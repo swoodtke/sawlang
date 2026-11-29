@@ -18,7 +18,7 @@ import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.types.{TC_HOLDS_ERROR, TcKind, TcType}
 import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TC_WALK_CELL, TC_WALK_DEPTH_REFUSED, TC_WALK_ENUM,
-                           TC_WALK_NO_MOVE, TC_WALK_TRIVIAL, TcMemo, tc_memo}
+                           TC_WALK_NO_MOVE, TC_WALK_RULE_BASE, TC_WALK_TRIVIAL, TcMemo, tc_memo}
 
 // Every nominal type's Copy tier, `layer`'s computed.
 public func tc_compute_tiers(p: &var TcProgram, layer: &FrontLayer) {
@@ -641,7 +641,7 @@ extension TcProgram {
     // Declaration `d`'s rule for question `q`: its fields' and payloads'
     // summaries joined, over its own parameters.
     func inline_rule(&var self, d: Int, q: Int) -> Int {
-        let key = q + 1
+        let key = TC_WALK_RULE_BASE + q
         let known = self.walks.get(d, key)
         if known == TC_RULE_BUILDING {
             return tc_summary(false, 0)

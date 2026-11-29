@@ -4,7 +4,10 @@
 // (SL:architecture principle 6).
 
 // The questions `TcProgram.walks` keys its answers by, beside a TypeId or a
-// declaration. An inline question's declaration rules are its tag plus one.
+// declaration. An inline question's declaration rules are keyed by its tag
+// plus `TC_WALK_RULE_BASE`, a range no other question's tag reaches, since a
+// declaration index and a TypeId are both small Ints that collide in one key.
+public static TC_WALK_RULE_BASE: Int = 64
 public static TC_WALK_NO_MOVE: Int = 0
 public static TC_WALK_CELL: Int = 2
 public static TC_WALK_TRIVIAL: Int = 4
