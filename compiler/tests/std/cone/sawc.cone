@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 386 declarations in 25 modules
+# 393 declarations in 25 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -169,7 +169,7 @@ std.float: 14
   method Float._shortest
   method Float.to_bits
 
-std.map: 19
+std.map: 26
   enum MapSlot
   func is_occupied
   func is_tombstone
@@ -179,15 +179,22 @@ std.map: 19
   method Map.bucket_of
   method Map.contains_key
   method Map.copy
+  method Map.copy_slot
   method Map.deinit
   method Map.get
   method Map.hash_of
   method Map.insert
+  method Map.key_slot
   method Map.len
+  method Map.place
   method Map.rehash
   method Map.rehash_target
+  method Map.release_table
+  method Map.slot_kind
   method Map.table
+  method Map.take_slot
   method Map.try_copy
+  method Map.with_table
   struct Map
 
 std.mem: 2

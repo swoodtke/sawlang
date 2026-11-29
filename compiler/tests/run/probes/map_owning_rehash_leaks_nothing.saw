@@ -1,0 +1,55 @@
+// probe: stated
+// about: an owning Map through growth, a tombstone-clearing rehash, a replace, try_copy and copy drops every entry once (SL-1202)
+// stage 0: the rehash it walks is the self-hosted std's
+// speeds: -O0 -O2
+// leaks: none
+// prints: len 220 220 220 hits 220
+// prints: done 220
+// `rehash` moves each entry out of the old table into a fresh `Map` and
+// gives the old table back; `try_copy` copies each slot into its own table.
+// Heap keys and values make a leaked table or a doubly dropped entry visible
+// to the leak check and AddressSanitizer: a `rehash` that skips giving the old
+// table back leaks here.
+
+func name(i: Int) -> String {
+    "key-{i}-padding-so-it-is-heap"
+}
+
+func run() -> Int {
+    var m = Map<String, String>()
+    var i = 0
+    while i < 300 {
+        let _ = try! m.insert(name(i), "value-{i}-also-heap-allocated")
+        i = i + 1
+    }
+    i = 0
+    while i < 300 {
+        if i % 3 != 0 {
+            let _ = m.remove(name(i))
+        }
+        i = i + 1
+    }
+    i = 300
+    while i < 420 {
+        let _ = try! m.insert(name(i), "late-{i}-value-heap")
+        i = i + 1
+    }
+    let _ = try! m.insert(name(0), "replaced-value-heap")
+    let c = try! m.try_copy()
+    let d = m.copy()
+    var hits = 0
+    i = 0
+    while i < 420 {
+        if c.contains_key(name(i)) && d.contains_key(name(i)) {
+            hits = hits + 1
+        }
+        i = i + 1
+    }
+    print("len {} {} {} hits {}", m.len(), c.len(), d.len(), hits)
+    hits
+}
+
+func main() {
+    let h = run()
+    print("done {}", h)
+}

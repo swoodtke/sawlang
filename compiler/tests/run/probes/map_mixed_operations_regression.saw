@@ -1,0 +1,72 @@
+// probe: stated
+// about: Map and Set results with ordinary keys through growth, tombstones, rehash, copy, keys and set algebra (SL-1202)
+// stage 0: has no oracle for these builds here, so the lines are the ones main's std printed before the Map rewrite
+// speeds: -O0 -O2
+// prints: len=300 hits=300 sum=209700
+// prints: dup=3 names=2 a_in_dup=true
+// prints: c2=300 c2_get_399=1197
+// prints: s=10 u=11 x=1 d=9
+// prints: packed=10203040506070809
+// Behaviour of the overlay's Map/Set rewrites with ordinary keys, on main:
+// growth, tombstones, rehash in place, copy, keys/values, set algebra.
+func main() {
+    var m = Map<Int, Int>()
+    var i = 0
+    while i < 200 {
+        let _ = try! m.insert(i, i * 3)
+        i = i + 1
+    }
+    i = 0
+    while i < 200 {
+        if i % 2 == 0 { let _ = m.remove(i) }
+        i = i + 1
+    }
+    i = 200
+    while i < 400 {
+        let _ = try! m.insert(i, i * 3)
+        i = i + 1
+    }
+    var sum = 0
+    var hits = 0
+    i = 0
+    while i < 400 {
+        if let v = m.get(i) {
+            sum = sum + v
+            hits = hits + 1
+        }
+        i = i + 1
+    }
+    print("len={m.len()} hits={hits} sum={sum}")
+    var names = Map<String, String>()
+    let _ = try! names.insert("a", "x")
+    let _ = try! names.insert("b", "y")
+    let _ = try! names.insert("c", "z")
+    let dup = names.copy()
+    let _ = names.remove("a")
+    print("dup={dup.len()} names={names.len()} a_in_dup={dup.contains_key("a")}")
+    let c2 = try! m.try_copy()
+    print("c2={c2.len()} c2_get_399={c2.get(399)!}")
+    var s = Set<Int>()
+    i = 0
+    while i < 50 {
+        let _ = try! s.insert(i % 10)
+        i = i + 1
+    }
+    var t = Set<Int>()
+    let _ = try! t.insert(3)
+    let _ = try! t.insert(30)
+    let u = try! s.union(&t)
+    let x = try! s.intersection(&t)
+    let d = try! s.difference(&t)
+    print("s={s.len()} u={u.len()} x={x.len()} d={d.len()}")
+    let ks = try! s.to_vector()
+    var vs = ks.copy()
+    vs.sort()
+    var j = 0
+    var packed = 0
+    while j < vs.len() {
+        packed = packed * 100 + vs[j]
+        j = j + 1
+    }
+    print("packed={packed}")
+}

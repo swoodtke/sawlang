@@ -1,0 +1,554 @@
+// probe: stated
+// about: Map and Set entry points hold no raw table pointer across a key's suspending hash or equals, in a group, a pool and Task.spawn (SL-1202)
+// stage 0: has no coroutine transform that refuses a task frame holding a raw pointer, so it is no oracle for these builds
+// speeds: -O0 -O2
+// prints: map_insert grp 1
+// prints: map_insert_many grp 20
+// prints: map_contains_key grp 1
+// prints: map_remove grp 1
+// prints: map_setitem grp 3
+// prints: map_get grp 5
+// prints: map_index_read grp 5
+// prints: map_find grp 2
+// prints: map_each_closure grp 11
+// prints: map_keys grp 2
+// prints: map_values grp 2
+// prints: map_try_copy_h grp 2
+// prints: map_copy_h grp 1
+// prints: map_drop grp 2
+// prints: set_copy_h grp 1
+// prints: set_try_copy_h grp 1
+// prints: set_insert grp 1
+// prints: set_contains grp 1
+// prints: set_remove grp 1
+// prints: set_of grp 1
+// prints: set_from_vector grp 2
+// prints: set_to_vector grp 2
+// prints: set_union grp 2
+// prints: set_intersection grp 2
+// prints: set_difference grp 0
+// prints: set_is_subset grp 1
+// prints: map_insert pool 1
+// prints: map_insert_many pool 20
+// prints: map_contains_key pool 1
+// prints: map_remove pool 1
+// prints: map_setitem pool 3
+// prints: map_get pool 5
+// prints: map_index_read pool 5
+// prints: map_find pool 2
+// prints: map_each_closure pool 11
+// prints: map_keys pool 2
+// prints: map_values pool 2
+// prints: map_try_copy_h pool 2
+// prints: map_copy_h pool 1
+// prints: map_drop pool 2
+// prints: set_copy_h pool 1
+// prints: set_try_copy_h pool 1
+// prints: set_insert pool 1
+// prints: set_contains pool 1
+// prints: set_remove pool 1
+// prints: set_of pool 1
+// prints: set_from_vector pool 2
+// prints: set_to_vector pool 2
+// prints: set_union pool 2
+// prints: set_intersection pool 2
+// prints: set_difference pool 0
+// prints: set_is_subset pool 1
+// prints: map_insert task 1
+// prints: map_insert_many task 20
+// prints: map_contains_key task 1
+// prints: map_remove task 1
+// prints: map_setitem task 3
+// prints: map_get task 5
+// prints: map_index_read task 5
+// prints: map_find task 2
+// prints: map_each_closure task 11
+// prints: map_keys task 2
+// prints: map_values task 2
+// prints: map_try_copy_h task 2
+// prints: map_copy_h task 1
+// prints: map_drop task 2
+// prints: set_copy_h task 1
+// prints: set_try_copy_h task 1
+// prints: set_insert task 1
+// prints: set_contains task 1
+// prints: set_remove task 1
+// prints: set_of task 1
+// prints: set_from_vector task 2
+// prints: set_to_vector task 2
+// prints: set_union task 2
+// prints: set_intersection task 2
+// prints: set_difference task 0
+// prints: set_is_subset task 1
+// One task per entry over a key whose `hash` and `equals` call `yield_now()`:
+// the frame of a task spawned on a worker thread may not hold a raw pointer
+// across the suspension, which `Map.insert`, `rehash`, `try_copy` and the
+// probing lookups used to do.
+import std.task.*
+
+struct Pk { k: Int }
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool { yield_now(); self.k == other.k }
+}
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) { yield_now(); h.write_int(self.k) }
+}
+
+// ExplicitCopy with a plain copy; hash and equals park.
+struct Ph { k: Int }
+extension Ph: Equatable {
+    func equals(&self, other: &Self) -> Bool { yield_now(); self.k == other.k }
+}
+extension Ph: Hashable {
+    func hash(&self, h: &var Hasher) { yield_now(); h.write_int(self.k) }
+}
+extension Ph: ExplicitCopy {
+    func copy(&self) -> Ph { Ph(k: self.k) }
+    func deinit(&var self) {}
+}
+
+
+func run_map_insert(sd: Int) -> Int {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: sd), 5)
+    m.len()
+}
+
+func run_map_insert_many(sd: Int) -> Int {
+    var m = Map<Pk, Int>()
+    var i = 0
+    while i < 20 { let _ = try! m.insert(Pk(k: sd + i), i); i = i + 1 }
+    m.len()
+}
+
+func make_map_contains_key() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_contains_key(m: Map<Pk, Int>) -> Int {
+    if m.contains_key(Pk(k: 1)) { 1 } else { 0 }
+}
+
+func make_map_remove() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_remove(m: Map<Pk, Int>) -> Int {
+    var mm = move m
+    let _ = mm.remove(Pk(k: 1))
+    mm.len()
+}
+
+func make_map_setitem() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_setitem(m: Map<Pk, Int>) -> Int {
+    var mm = move m
+    mm[Pk(k: 3)] = 9
+    mm.len()
+}
+
+func make_map_get() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_get(m: Map<Pk, Int>) -> Int {
+    m.get(Pk(k: 1)) ?? 0
+}
+
+func make_map_index_read() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_index_read(m: Map<Pk, Int>) -> Int {
+    let x = m[Pk(k: 1)]
+    x
+}
+
+func make_map_find() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_find(m: Map<Pk, Int>) -> Int {
+    var mm = move m
+    let key = Pk(k: 1)
+    if var e = mm.find(&key) { e += 1 }
+    mm.len()
+}
+
+func make_map_each_closure() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_each_closure(m: Map<Pk, Int>) -> Int {
+    var total = 0
+    m.each({ [&var total] k, v in total += v })
+    total
+}
+
+func make_map_keys() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_keys(m: Map<Pk, Int>) -> Int {
+    let ks = try! m.keys()
+    ks.len()
+}
+
+func make_map_values() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_values(m: Map<Pk, Int>) -> Int {
+    let vs = try! m.values()
+    vs.len()
+}
+
+func make_map_try_copy_h() -> Map<Ph, Int> {
+    var m = Map<Ph, Int>()
+    let _ = try! m.insert(Ph(k: 1), 5)
+    let _ = try! m.insert(Ph(k: 2), 5)
+    return move m
+}
+
+func run_map_try_copy_h(m: Map<Ph, Int>) -> Int {
+    let c = try! m.try_copy()
+    c.len()
+}
+
+func make_map_copy_h() -> Map<Ph, Int> {
+    var m = Map<Ph, Int>()
+    let _ = try! m.insert(Ph(k: 1), 5)
+    return move m
+}
+
+func run_map_copy_h(m: Map<Ph, Int>) -> Int {
+    let c = m.copy()
+    c.len()
+}
+
+func make_map_drop() -> Map<Pk, Int> {
+    var m = Map<Pk, Int>()
+    let _ = try! m.insert(Pk(k: 1), 5)
+    let _ = try! m.insert(Pk(k: 2), 6)
+    return move m
+}
+
+func run_map_drop(m: Map<Pk, Int>) -> Int {
+    m.len()
+}
+
+func make_set_copy_h() -> Set<Ph> {
+    var s = Set<Ph>()
+    let _ = try! s.insert(Ph(k: 1))
+    return move s
+}
+
+func run_set_copy_h(s: Set<Ph>) -> Int {
+    let c = s.copy()
+    c.len()
+}
+
+func make_set_try_copy_h() -> Set<Ph> {
+    var s = Set<Ph>()
+    let _ = try! s.insert(Ph(k: 1))
+    return move s
+}
+
+func run_set_try_copy_h(s: Set<Ph>) -> Int {
+    let c = try! s.try_copy()
+    c.len()
+}
+
+func run_set_insert(sd: Int) -> Int {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: sd))
+    s.len()
+}
+
+func make_set_contains() -> Set<Pk> {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: 1))
+    let _ = try! s.insert(Pk(k: 2))
+    return move s
+}
+
+func run_set_contains(s: Set<Pk>) -> Int {
+    if s.contains(Pk(k: 1)) { 1 } else { 0 }
+}
+
+func make_set_remove() -> Set<Pk> {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: 1))
+    let _ = try! s.insert(Pk(k: 2))
+    return move s
+}
+
+func run_set_remove(s: Set<Pk>) -> Int {
+    var ss = move s
+    if ss.remove(Pk(k: 1)) { 1 } else { 0 }
+}
+
+func run_set_of(sd: Int) -> Int {
+    let s = try! Set<Pk>.of(Pk(k: sd))
+    s.len()
+}
+
+func run_set_from_vector(sd: Int) -> Int {
+    var v = Vector<Pk>()
+    try! v.push(Pk(k: sd))
+    try! v.push(Pk(k: sd + 1))
+    let s = try! Set<Pk>(from: move v)
+    s.len()
+}
+
+func make_set_to_vector() -> Set<Pk> {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: 1))
+    let _ = try! s.insert(Pk(k: 2))
+    return move s
+}
+
+func run_set_to_vector(s: Set<Pk>) -> Int {
+    let v = try! s.to_vector()
+    v.len()
+}
+
+func make_set_union() -> Set<Pk> {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: 1))
+    let _ = try! s.insert(Pk(k: 2))
+    return move s
+}
+
+func run_set_union(s: Set<Pk>) -> Int {
+    let u = try! s.union(&s)
+    u.len()
+}
+
+func make_set_intersection() -> Set<Pk> {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: 1))
+    let _ = try! s.insert(Pk(k: 2))
+    return move s
+}
+
+func run_set_intersection(s: Set<Pk>) -> Int {
+    let u = try! s.intersection(&s)
+    u.len()
+}
+
+func make_set_difference() -> Set<Pk> {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: 1))
+    let _ = try! s.insert(Pk(k: 2))
+    return move s
+}
+
+func run_set_difference(s: Set<Pk>) -> Int {
+    let u = try! s.difference(&s)
+    u.len()
+}
+
+func make_set_is_subset() -> Set<Pk> {
+    var s = Set<Pk>()
+    let _ = try! s.insert(Pk(k: 1))
+    let _ = try! s.insert(Pk(k: 2))
+    return move s
+}
+
+func run_set_is_subset(s: Set<Pk>) -> Int {
+    if try! s.is_subset(&s) { 1 } else { 0 }
+}
+
+func main() {
+    // grp
+    var group_grp = TaskGroup()
+    let h_grp_map_insert = group_grp.spawn(run_map_insert(1))
+    let h_grp_map_insert_many = group_grp.spawn(run_map_insert_many(1))
+    let h_grp_map_contains_key = group_grp.spawn(run_map_contains_key(make_map_contains_key()))
+    let h_grp_map_remove = group_grp.spawn(run_map_remove(make_map_remove()))
+    let h_grp_map_setitem = group_grp.spawn(run_map_setitem(make_map_setitem()))
+    let h_grp_map_get = group_grp.spawn(run_map_get(make_map_get()))
+    let h_grp_map_index_read = group_grp.spawn(run_map_index_read(make_map_index_read()))
+    let h_grp_map_find = group_grp.spawn(run_map_find(make_map_find()))
+    let h_grp_map_each_closure = group_grp.spawn(run_map_each_closure(make_map_each_closure()))
+    let h_grp_map_keys = group_grp.spawn(run_map_keys(make_map_keys()))
+    let h_grp_map_values = group_grp.spawn(run_map_values(make_map_values()))
+    let h_grp_map_try_copy_h = group_grp.spawn(run_map_try_copy_h(make_map_try_copy_h()))
+    let h_grp_map_copy_h = group_grp.spawn(run_map_copy_h(make_map_copy_h()))
+    let h_grp_map_drop = group_grp.spawn(run_map_drop(make_map_drop()))
+    let h_grp_set_copy_h = group_grp.spawn(run_set_copy_h(make_set_copy_h()))
+    let h_grp_set_try_copy_h = group_grp.spawn(run_set_try_copy_h(make_set_try_copy_h()))
+    let h_grp_set_insert = group_grp.spawn(run_set_insert(1))
+    let h_grp_set_contains = group_grp.spawn(run_set_contains(make_set_contains()))
+    let h_grp_set_remove = group_grp.spawn(run_set_remove(make_set_remove()))
+    let h_grp_set_of = group_grp.spawn(run_set_of(1))
+    let h_grp_set_from_vector = group_grp.spawn(run_set_from_vector(1))
+    let h_grp_set_to_vector = group_grp.spawn(run_set_to_vector(make_set_to_vector()))
+    let h_grp_set_union = group_grp.spawn(run_set_union(make_set_union()))
+    let h_grp_set_intersection = group_grp.spawn(run_set_intersection(make_set_intersection()))
+    let h_grp_set_difference = group_grp.spawn(run_set_difference(make_set_difference()))
+    let h_grp_set_is_subset = group_grp.spawn(run_set_is_subset(make_set_is_subset()))
+    print("map_insert grp {h_grp_map_insert.join()}")
+    print("map_insert_many grp {h_grp_map_insert_many.join()}")
+    print("map_contains_key grp {h_grp_map_contains_key.join()}")
+    print("map_remove grp {h_grp_map_remove.join()}")
+    print("map_setitem grp {h_grp_map_setitem.join()}")
+    print("map_get grp {h_grp_map_get.join()}")
+    print("map_index_read grp {h_grp_map_index_read.join()}")
+    print("map_find grp {h_grp_map_find.join()}")
+    print("map_each_closure grp {h_grp_map_each_closure.join()}")
+    print("map_keys grp {h_grp_map_keys.join()}")
+    print("map_values grp {h_grp_map_values.join()}")
+    print("map_try_copy_h grp {h_grp_map_try_copy_h.join()}")
+    print("map_copy_h grp {h_grp_map_copy_h.join()}")
+    print("map_drop grp {h_grp_map_drop.join()}")
+    print("set_copy_h grp {h_grp_set_copy_h.join()}")
+    print("set_try_copy_h grp {h_grp_set_try_copy_h.join()}")
+    print("set_insert grp {h_grp_set_insert.join()}")
+    print("set_contains grp {h_grp_set_contains.join()}")
+    print("set_remove grp {h_grp_set_remove.join()}")
+    print("set_of grp {h_grp_set_of.join()}")
+    print("set_from_vector grp {h_grp_set_from_vector.join()}")
+    print("set_to_vector grp {h_grp_set_to_vector.join()}")
+    print("set_union grp {h_grp_set_union.join()}")
+    print("set_intersection grp {h_grp_set_intersection.join()}")
+    print("set_difference grp {h_grp_set_difference.join()}")
+    print("set_is_subset grp {h_grp_set_is_subset.join()}")
+    // pool
+    var group_pool = try! TaskGroup(threads: 2)
+    let h_pool_map_insert = group_pool.spawn(run_map_insert(1))
+    let h_pool_map_insert_many = group_pool.spawn(run_map_insert_many(1))
+    let h_pool_map_contains_key = group_pool.spawn(run_map_contains_key(make_map_contains_key()))
+    let h_pool_map_remove = group_pool.spawn(run_map_remove(make_map_remove()))
+    let h_pool_map_setitem = group_pool.spawn(run_map_setitem(make_map_setitem()))
+    let h_pool_map_get = group_pool.spawn(run_map_get(make_map_get()))
+    let h_pool_map_index_read = group_pool.spawn(run_map_index_read(make_map_index_read()))
+    let h_pool_map_find = group_pool.spawn(run_map_find(make_map_find()))
+    let h_pool_map_each_closure = group_pool.spawn(run_map_each_closure(make_map_each_closure()))
+    let h_pool_map_keys = group_pool.spawn(run_map_keys(make_map_keys()))
+    let h_pool_map_values = group_pool.spawn(run_map_values(make_map_values()))
+    let h_pool_map_try_copy_h = group_pool.spawn(run_map_try_copy_h(make_map_try_copy_h()))
+    let h_pool_map_copy_h = group_pool.spawn(run_map_copy_h(make_map_copy_h()))
+    let h_pool_map_drop = group_pool.spawn(run_map_drop(make_map_drop()))
+    let h_pool_set_copy_h = group_pool.spawn(run_set_copy_h(make_set_copy_h()))
+    let h_pool_set_try_copy_h = group_pool.spawn(run_set_try_copy_h(make_set_try_copy_h()))
+    let h_pool_set_insert = group_pool.spawn(run_set_insert(1))
+    let h_pool_set_contains = group_pool.spawn(run_set_contains(make_set_contains()))
+    let h_pool_set_remove = group_pool.spawn(run_set_remove(make_set_remove()))
+    let h_pool_set_of = group_pool.spawn(run_set_of(1))
+    let h_pool_set_from_vector = group_pool.spawn(run_set_from_vector(1))
+    let h_pool_set_to_vector = group_pool.spawn(run_set_to_vector(make_set_to_vector()))
+    let h_pool_set_union = group_pool.spawn(run_set_union(make_set_union()))
+    let h_pool_set_intersection = group_pool.spawn(run_set_intersection(make_set_intersection()))
+    let h_pool_set_difference = group_pool.spawn(run_set_difference(make_set_difference()))
+    let h_pool_set_is_subset = group_pool.spawn(run_set_is_subset(make_set_is_subset()))
+    print("map_insert pool {h_pool_map_insert.join()}")
+    print("map_insert_many pool {h_pool_map_insert_many.join()}")
+    print("map_contains_key pool {h_pool_map_contains_key.join()}")
+    print("map_remove pool {h_pool_map_remove.join()}")
+    print("map_setitem pool {h_pool_map_setitem.join()}")
+    print("map_get pool {h_pool_map_get.join()}")
+    print("map_index_read pool {h_pool_map_index_read.join()}")
+    print("map_find pool {h_pool_map_find.join()}")
+    print("map_each_closure pool {h_pool_map_each_closure.join()}")
+    print("map_keys pool {h_pool_map_keys.join()}")
+    print("map_values pool {h_pool_map_values.join()}")
+    print("map_try_copy_h pool {h_pool_map_try_copy_h.join()}")
+    print("map_copy_h pool {h_pool_map_copy_h.join()}")
+    print("map_drop pool {h_pool_map_drop.join()}")
+    print("set_copy_h pool {h_pool_set_copy_h.join()}")
+    print("set_try_copy_h pool {h_pool_set_try_copy_h.join()}")
+    print("set_insert pool {h_pool_set_insert.join()}")
+    print("set_contains pool {h_pool_set_contains.join()}")
+    print("set_remove pool {h_pool_set_remove.join()}")
+    print("set_of pool {h_pool_set_of.join()}")
+    print("set_from_vector pool {h_pool_set_from_vector.join()}")
+    print("set_to_vector pool {h_pool_set_to_vector.join()}")
+    print("set_union pool {h_pool_set_union.join()}")
+    print("set_intersection pool {h_pool_set_intersection.join()}")
+    print("set_difference pool {h_pool_set_difference.join()}")
+    print("set_is_subset pool {h_pool_set_is_subset.join()}")
+    // task
+    let h_task_map_insert = Task.spawn(run_map_insert(1))
+    let h_task_map_insert_many = Task.spawn(run_map_insert_many(1))
+    let h_task_map_contains_key = Task.spawn(run_map_contains_key(make_map_contains_key()))
+    let h_task_map_remove = Task.spawn(run_map_remove(make_map_remove()))
+    let h_task_map_setitem = Task.spawn(run_map_setitem(make_map_setitem()))
+    let h_task_map_get = Task.spawn(run_map_get(make_map_get()))
+    let h_task_map_index_read = Task.spawn(run_map_index_read(make_map_index_read()))
+    let h_task_map_find = Task.spawn(run_map_find(make_map_find()))
+    let h_task_map_each_closure = Task.spawn(run_map_each_closure(make_map_each_closure()))
+    let h_task_map_keys = Task.spawn(run_map_keys(make_map_keys()))
+    let h_task_map_values = Task.spawn(run_map_values(make_map_values()))
+    let h_task_map_try_copy_h = Task.spawn(run_map_try_copy_h(make_map_try_copy_h()))
+    let h_task_map_copy_h = Task.spawn(run_map_copy_h(make_map_copy_h()))
+    let h_task_map_drop = Task.spawn(run_map_drop(make_map_drop()))
+    let h_task_set_copy_h = Task.spawn(run_set_copy_h(make_set_copy_h()))
+    let h_task_set_try_copy_h = Task.spawn(run_set_try_copy_h(make_set_try_copy_h()))
+    let h_task_set_insert = Task.spawn(run_set_insert(1))
+    let h_task_set_contains = Task.spawn(run_set_contains(make_set_contains()))
+    let h_task_set_remove = Task.spawn(run_set_remove(make_set_remove()))
+    let h_task_set_of = Task.spawn(run_set_of(1))
+    let h_task_set_from_vector = Task.spawn(run_set_from_vector(1))
+    let h_task_set_to_vector = Task.spawn(run_set_to_vector(make_set_to_vector()))
+    let h_task_set_union = Task.spawn(run_set_union(make_set_union()))
+    let h_task_set_intersection = Task.spawn(run_set_intersection(make_set_intersection()))
+    let h_task_set_difference = Task.spawn(run_set_difference(make_set_difference()))
+    let h_task_set_is_subset = Task.spawn(run_set_is_subset(make_set_is_subset()))
+    print("map_insert task {h_task_map_insert.join()}")
+    print("map_insert_many task {h_task_map_insert_many.join()}")
+    print("map_contains_key task {h_task_map_contains_key.join()}")
+    print("map_remove task {h_task_map_remove.join()}")
+    print("map_setitem task {h_task_map_setitem.join()}")
+    print("map_get task {h_task_map_get.join()}")
+    print("map_index_read task {h_task_map_index_read.join()}")
+    print("map_find task {h_task_map_find.join()}")
+    print("map_each_closure task {h_task_map_each_closure.join()}")
+    print("map_keys task {h_task_map_keys.join()}")
+    print("map_values task {h_task_map_values.join()}")
+    print("map_try_copy_h task {h_task_map_try_copy_h.join()}")
+    print("map_copy_h task {h_task_map_copy_h.join()}")
+    print("map_drop task {h_task_map_drop.join()}")
+    print("set_copy_h task {h_task_set_copy_h.join()}")
+    print("set_try_copy_h task {h_task_set_try_copy_h.join()}")
+    print("set_insert task {h_task_set_insert.join()}")
+    print("set_contains task {h_task_set_contains.join()}")
+    print("set_remove task {h_task_set_remove.join()}")
+    print("set_of task {h_task_set_of.join()}")
+    print("set_from_vector task {h_task_set_from_vector.join()}")
+    print("set_to_vector task {h_task_set_to_vector.join()}")
+    print("set_union task {h_task_set_union.join()}")
+    print("set_intersection task {h_task_set_intersection.join()}")
+    print("set_difference task {h_task_set_difference.join()}")
+    print("set_is_subset task {h_task_set_is_subset.join()}")
+}

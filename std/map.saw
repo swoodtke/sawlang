@@ -79,9 +79,11 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
                 return AllocError(size: target * sizeof<MapSlot<K, V>>(), align: alignof<MapSlot<K, V>>())
             }
         }
+        // Hashing first keeps the table pointer out of a suspending `hash` (SL-1202).
+        let hash = self.hash_of(&key)
         let buf = self.table()
         let mask = self.capacity - 1
-        let b = open_bucket(buf, self.hash_of(&key) & mask, mask)
+        let b = open_bucket(buf, hash & mask, mask)
         if not is_tombstone(buf, b) {
             self.used = self.used + 1
         }
@@ -232,28 +234,45 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
         if self.capacity == 0 {
             return -1
         }
-        let buf = self.table()
         let mask = self.capacity - 1
         var b = self.hash_of(&key) & mask
         var probes = 0
         while probes < self.capacity {
-            var stop = false
-            match buf[b] {
-                case Empty -> { stop = true },
-                case Tombstone -> {},
-                case Occupied(k, _) -> {
+            let kind = self.slot_kind(b)
+            if kind == 2 {
+                return -1
+            }
+            if kind == 1 {
+                if let k = self.key_slot(b) {
                     if k == key {
                         return b
                     }
                 }
             }
-            if stop {
-                return -1
-            }
             b = (b + 1) & mask
             probes = probes + 1
         }
         return -1
+    }
+
+    // 0: tombstone; 1: occupied; 2: empty.
+    func slot_kind(&self, b: Int) unsafe -> Int {
+        let buf = self.table()
+        match buf[b] {
+            case Empty -> { return 2 },
+            case Tombstone -> { return 0 },
+            case Occupied(_, _) -> { return 1 }
+        }
+    }
+
+    // Lends the key of an occupied slot where it sits.
+    func key_slot(&self, b: Int) unsafe borrows -> &K? {
+        let buf = self.table()
+        match buf[b] {
+            case Occupied(borrow let k, _) -> { lend k },
+            case Empty -> { return None },
+            case Tombstone -> { return None }
+        }
     }
 
     // The slot count the next rehash moves to: the first table; double when
@@ -274,9 +293,38 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
     // every caller relies on to report all-or-nothing: the new table is
     // allocated before any entry moves.
     func rehash(&var self, target: Int) unsafe -> Bool {
+        guard let table = Map<K, V, A>.with_table(target) else {
+            return false
+        }
+        var next = move table
+        var j = 0
+        while j < self.capacity {
+            let slot = self.take_slot(j)
+            match move slot {
+                case Occupied(k, v) -> {
+                    let home = next.hash_of(&k)
+                    next.place(home, move k, move v)
+                },
+                case Empty -> {},
+                case Tombstone -> {}
+            }
+            j = j + 1
+        }
+        self.release_table()
+        self.slots = next.slots
+        self.capacity = target
+        self.used = self.live
+        next.slots = None
+        next.capacity = 0
+        true
+    }
+
+    // A map over a fresh table of `target` Empty slots, or None when `A`
+    // refuses.
+    static func with_table(target: Int) unsafe -> Map<K, V, A>? {
         let bytes = target * sizeof<MapSlot<K, V>>()
         guard let raw = A().alloc(bytes, alignof<MapSlot<K, V>>()) else {
-            return false
+            return None
         }
         let fresh = raw as UnsafePointer<MapSlot<K, V>>
         var i = 0
@@ -284,29 +332,34 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
             fresh[i] = MapSlot<K, V>.Empty
             i = i + 1
         }
-        let mask = target - 1
+        return Map<K, V, A>(slots: fresh, live: 0, used: 0, capacity: target)
+    }
+
+    // Moves the slot at `j` out and leaves it Empty, so the table is whole
+    // between two entries.
+    func take_slot(&var self, j: Int) unsafe -> MapSlot<K, V> {
+        let old = self.table()
+        let slot = move old[j]
+        old[j] = MapSlot<K, V>.Empty
+        return move slot
+    }
+
+    // Places an entry in the first open bucket from `home`.
+    func place(&var self, home: Int, key: K, value: V) unsafe {
+        let buf = self.table()
+        let mask = self.capacity - 1
+        let b = open_bucket(buf, home & mask, mask)
+        buf[b] = MapSlot<K, V>.Occupied(key: move key, value: move value)
+        self.live = self.live + 1
+        self.used = self.used + 1
+    }
+
+    // Gives the table back to `A`; its slots are all Empty.
+    func release_table(&var self) unsafe {
         if self.capacity > 0 {
-            let old = self.table()
-            var j = 0
-            while j < self.capacity {
-                let slot = move old[j]
-                match move slot {
-                    case Occupied(k, v) -> {
-                        let b = open_bucket(fresh, self.hash_of(&k) & mask, mask)
-                        fresh[b] = MapSlot<K, V>.Occupied(key: move k, value: move v)
-                    },
-                    case Empty -> {},
-                    case Tombstone -> {}
-                }
-                j = j + 1
-            }
-            let old_raw = old as UnsafePointer<Int8>
-            A().dealloc(old_raw, self.capacity * sizeof<MapSlot<K, V>>(), alignof<MapSlot<K, V>>())
+            let raw = self.table() as UnsafePointer<Int8>
+            A().dealloc(raw, self.capacity * sizeof<MapSlot<K, V>>(), alignof<MapSlot<K, V>>())
         }
-        self.slots = fresh
-        self.capacity = target
-        self.used = self.live
-        true
     }
 }
 
@@ -458,17 +511,13 @@ extension Map<K: ExplicitCopy, V: ExplicitCopy, A: Allocator = GlobalAllocator> 
         if not out.rehash(self.capacity) {
             return AllocError(size: self.capacity * sizeof<MapSlot<K, V>>(), align: alignof<MapSlot<K, V>>())
         }
-        let from = self.table()
-        let to = out.table()
-        let mask = self.capacity - 1
         var i = 0
         while i < self.capacity {
-            match from[i] {
+            let slot = self.copy_slot(i)
+            match move slot {
                 case Occupied(k, v) -> {
-                    let b = open_bucket(to, out.hash_of(&k) & mask, mask)
-                    to[b] = MapSlot<K, V>.Occupied(key: k.copy(), value: v.copy())
-                    out.live = out.live + 1
-                    out.used = out.used + 1
+                    let home = out.hash_of(&k)
+                    out.place(home, move k, move v)
                 },
                 case Empty -> {},
                 case Tombstone -> {}
@@ -476,5 +525,15 @@ extension Map<K: ExplicitCopy, V: ExplicitCopy, A: Allocator = GlobalAllocator> 
             i = i + 1
         }
         return move out
+    }
+
+    // A copy of the slot at `j`, key and value at their own tier.
+    func copy_slot(&self, j: Int) unsafe -> MapSlot<K, V> {
+        let from = self.table()
+        match from[j] {
+            case Occupied(k, v) -> { return MapSlot<K, V>.Occupied(key: k.copy(), value: v.copy()) },
+            case Empty -> { return MapSlot<K, V>.Empty },
+            case Tombstone -> { return MapSlot<K, V>.Tombstone }
+        }
     }
 }
