@@ -204,6 +204,13 @@ public struct TcUnmetBound {
     trait_decl: Int
 }
 
+// Which condition an evaluation answers: whether a requirement may suspend,
+// or whether it is not sync-callable (SL-1202).
+public enum TcSide {
+    case Suspend,
+    case NonSync
+}
+
 // What an extension's head writes in its parameter list (`head_kind`).
 public enum TcHeadKind {
     // Each one renames the extended type's parameter: a generic extension.

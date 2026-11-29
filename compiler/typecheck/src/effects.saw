@@ -28,7 +28,7 @@ import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAIRED, TC_EFFECT_BLOCKING, TC_EFFECT_BORROWS,
                                TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_WRITTEN_RETURN,
                                TC_FORBID_CLOSURE, TC_FORBID_COPY, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
-                               TC_FORBID_SYNC, TC_FORBID_THREAD,
+                               TC_FORBID_SYNC, TC_FORBID_THREAD, TcSide,
                                TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_SUMMARY_BODY, TC_SUMMARY_TABLE, TC_SUMMARY_UNTABLED,
                                TcAtom, TcCall, TcConformance, TcItem, TcRole, TcStatus, TcStatusKind,
                                TcSummary, TcUnit, TcUse}
@@ -482,14 +482,14 @@ extension TcProgram {
             let a = acc.suspend_atoms[k]
             k = k + 1
             let t = self.path_type(a.ty, &hops)
-            self.eval_condition(t, a.req, e, true, &var at_root)
+            self.eval_condition(t, a.req, e, TcSide.Suspend, &var at_root)
         }
         k = 0
         while k < acc.nonsync_atoms.len() {
             let a = acc.nonsync_atoms[k]
             k = k + 1
             let t = self.path_type(a.ty, &hops)
-            self.eval_condition(t, a.req, e, false, &var at_root)
+            self.eval_condition(t, a.req, e, TcSide.NonSync, &var at_root)
         }
         self.path_takes(&at_root, kind)
     }
@@ -1106,7 +1106,7 @@ extension TcProgram {
             return
         }
         let sync_kind = a.kind == TC_FORBID_SYNC
-        self.eval_condition(recv, a.req, e, not sync_kind, &var acc)
+        self.eval_condition(recv, a.req, e, if sync_kind { TcSide.NonSync } else { TcSide.Suspend }, &var acc)
         if a.kind == TC_FORBID_THREAD {
             if acc.suspends && tc_thread_struck(acc.thread_causes) != 0 {
                 self.refuse_forbidden(e, d, &a, recv)
@@ -1133,7 +1133,7 @@ extension TcProgram {
             let req = reqs[k]
             k = k + 1
             var acc = TcAcc(owner: owner, unit: -1)
-            self.eval_condition(from, req, id, true, &var acc)
+            self.eval_condition(from, req, id, TcSide.Suspend, &var acc)
             if acc.suspends {
                 self.refuse_suspending_dispatch(id, from, tr, req)
                 return

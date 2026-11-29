@@ -39,7 +39,7 @@ import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.effects
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.model.{TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY, TC_FORBID_ROOT_ERASED,
-                               TC_FORBID_ROOT_VALUE, TC_SUMMARY_BODY, TcConstPosition, TcStatus, TcStatusKind, TcUnmetBound}
+                               TC_FORBID_ROOT_VALUE, TC_SUMMARY_BODY, TcConstPosition, TcSide, TcStatus, TcStatusKind, TcUnmetBound}
 import sawtypecheck.summaries.{TcAcc, tc_thread_struck}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.tier.{tc_compute_tiers}
@@ -1580,7 +1580,7 @@ extension MonoProgram {
             j = j + 1
             let t = self.substituted(k, a.ty)
             var at = TcAcc(owner: -1, unit: -1)
-            self.dp.bc.mir.tc.eval_condition(t, a.req, node, true, &var at)
+            self.dp.bc.mir.tc.eval_condition(t, a.req, node, TcSide.Suspend, &var at)
             if at.suspends {
                 acc.suspends = true
             }

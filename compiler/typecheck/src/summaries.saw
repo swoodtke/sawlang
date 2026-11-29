@@ -24,7 +24,7 @@ import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKING, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_CLOSURE_CALL,
                                TC_CAUSE_COOPERATIVE, TC_CAUSE_DISPATCH, TC_CAUSE_PAIRED, TC_CAUSE_TEST_SUSPEND,
-                               TC_CAUSE_UNCLASSIFIED,
+                               TC_CAUSE_UNCLASSIFIED, TcSide,
                                TC_COPY_COVERED, TC_EFFECT_CONSTEXPR, TC_EFFECT_ESCAPING, TC_EFFECT_SYNC,TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY,
                                TC_FORBID_CLOSURE, TC_FORBID_COPY, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD,
@@ -1499,14 +1499,14 @@ extension TcProgram {
         while k < s.suspend_count {
             let a = self.atoms[s.suspend_first + k]
             let t = self.call_subst(a.ty, d, &c)
-            self.eval_condition(t, a.req, e, true, &var acc)
+            self.eval_condition(t, a.req, e, TcSide.Suspend, &var acc)
             k = k + 1
         }
         k = 0
         while k < s.nonsync_count {
             let a = self.atoms[s.nonsync_first + k]
             let t = self.call_subst(a.ty, d, &c)
-            self.eval_condition(t, a.req, e, false, &var acc)
+            self.eval_condition(t, a.req, e, TcSide.NonSync, &var acc)
             k = k + 1
         }
         k = 0
@@ -1547,23 +1547,23 @@ extension TcProgram {
             acc.add_cause(TC_CAUSE_DISPATCH)
             return
         }
-        self.eval_condition(recv, req, e, true, &var acc)
-        self.eval_condition(recv, req, e, false, &var acc)
+        self.eval_condition(recv, req, e, TcSide.Suspend, &var acc)
+        self.eval_condition(recv, req, e, TcSide.NonSync, &var acc)
     }
 
-    // Whether `req` through type `t` may suspend (`suspension`) or is not
+    // Whether `req` through type `t` may suspend (`TcSide.Suspend`) or is not
     // sync-callable: a condition kept when `t` is the caller's own
     // parameter, else the implementation's summary.
-    public func eval_condition(&var self, t: Int, req: Int, e: Int, suspension: Bool, acc: &var TcAcc) {
+    public func eval_condition(&var self, t: Int, req: Int, e: Int, side: TcSide, acc: &var TcAcc) {
         var followed = tc_memo()
-        self.eval_condition_in(t, req, e, suspension, &var acc, &var followed)
+        self.eval_condition_in(t, req, e, side, &var acc, &var followed)
     }
 
     // One condition of an evaluation. An implementation's conditions name
     // its own parameters, which the receiver's arguments fill, or `Self`,
     // which the receiver does, so each (receiver, requirement) pair is
     // followed once and a cycle through `Self` adds nothing more.
-    func eval_condition_in(&var self, t: Int, req: Int, e: Int, suspension: Bool, acc: &var TcAcc,
+    func eval_condition_in(&var self, t: Int, req: Int, e: Int, side: TcSide, acc: &var TcAcc,
                            followed: &var TcMemo) {
         if self.declares_sync(req) {
             return
@@ -1573,23 +1573,23 @@ extension TcProgram {
         if kind == TcKind.Param || kind == TcKind.SelfType {
             if self.is_own_condition(recv, acc.owner) {
                 let a = TcAtom(ty: recv, req: req, site: e, origin: e, kind: 0)
-                if suspension {
+                if side == TcSide.Suspend {
                     try! acc.suspend_atoms.push(a)
                 } else {
                     try! acc.nonsync_atoms.push(a)
                 }
                 // A `copy()` called through a parameter runs its
                 // instantiation's copy glue, which cannot suspend (SL-877).
-                if suspension && self.is_copy_requirement(req) {
+                if side == TcSide.Suspend && self.is_copy_requirement(req) {
                     try! acc.forbids.push(TcAtom(ty: recv, req: req, site: e, origin: e, kind: TC_FORBID_COPY))
                 }
                 return
             }
-            self.conservative(suspension, &var acc)
+            self.conservative(side, &var acc)
             return
         }
         if kind == TcKind.Any {
-            if not suspension {
+            if side == TcSide.NonSync {
                 acc.nonsync = true
                 acc.add_cause(TC_CAUSE_DISPATCH)
             }
@@ -1598,14 +1598,14 @@ extension TcProgram {
         if kind == TcKind.Error {
             return
         }
-        let side = if suspension { 1 } else { 0 }
-        if not followed.mark(recv, req * 2 + side) {
+        let side_index = if side == TcSide.Suspend { 0 } else { 1 }
+        if not followed.mark(recv, req * 3 + side_index) {
             return
         }
         // Either policy's `copy()` is the type's one copy, which a Copy-tier
         // type answers for `ExplicitCopy`'s too, however it is written.
         if self.is_copy_requirement(req) {
-            self.eval_copy_condition(recv, e, suspension, &var acc)
+            self.eval_copy_condition(recv, e, side, &var acc)
             return
         }
         let impl = self.impl_of(recv, req)
@@ -1616,11 +1616,11 @@ extension TcProgram {
         if s.drives {
             acc.drives = true
         }
-        if suspension && s.suspends {
+        if side == TcSide.Suspend && s.suspends {
             acc.suspends = true
             acc.add_causes_of(&s)
         }
-        if not suspension && s.nonsync {
+        if side == TcSide.NonSync && s.nonsync {
             acc.nonsync = true
             acc.add_causes_of(&s)
         }
@@ -1630,19 +1630,19 @@ extension TcProgram {
         // `causes`, where a task root would refuse it again with a path that
         // ends at the requirement.
         acc.thread_causes = acc.thread_causes | (s.thread_causes & (TC_CAUSE_BLOCKS_THREAD | TC_CAUSE_PAIRED))
-        let first = if suspension { s.suspend_first } else { s.nonsync_first }
-        let count = if suspension { s.suspend_count } else { s.nonsync_count }
+        let first = if side == TcSide.Suspend { s.suspend_first } else { s.nonsync_first }
+        let count = if side == TcSide.Suspend { s.suspend_count } else { s.nonsync_count }
         var k = 0
         while k < count {
             let a = self.atoms[first + k]
             let inner = self.impl_subst(a.ty, impl, recv)
-            self.eval_condition_in(inner, a.req, e, suspension, &var acc, &var followed)
+            self.eval_condition_in(inner, a.req, e, side, &var acc, &var followed)
             k = k + 1
         }
     }
 
-    func conservative(&self, suspension: Bool, acc: &var TcAcc) {
-        if suspension {
+    func conservative(&self, side: TcSide, acc: &var TcAcc) {
+        if side == TcSide.Suspend {
             acc.suspends = true
         }
         acc.nonsync = true
@@ -1928,14 +1928,14 @@ extension TcProgram {
             let a = self.atoms[s.suspend_first + k]
             k = k + 1
             let inner = self.impl_subst(a.ty, hook, t)
-            self.eval_condition(inner, a.req, e, true, &var acc)
+            self.eval_condition(inner, a.req, e, TcSide.Suspend, &var acc)
         }
         k = 0
         while k < s.nonsync_count {
             let a = self.atoms[s.nonsync_first + k]
             k = k + 1
             let inner = self.impl_subst(a.ty, hook, t)
-            self.eval_condition(inner, a.req, e, false, &var acc)
+            self.eval_condition(inner, a.req, e, TcSide.NonSync, &var acc)
         }
     }
 
@@ -2061,7 +2061,7 @@ extension TcProgram {
     // `copy()`: the type's copy, as the glue that answers a requirement call
     // makes it (`eval_copy`), with a hook it reaches through glue counted as
     // the suspension the instantiation's forbidden condition refuses.
-    func eval_copy_condition(&var self, t: Int, e: Int, suspension: Bool, acc: &var TcAcc) {
+    func eval_copy_condition(&var self, t: Int, e: Int, side: TcSide, acc: &var TcAcc) {
         let depth = self.copy_depth
         var w = 0
         while w < depth {
@@ -2080,23 +2080,23 @@ extension TcProgram {
         self.eval_copy(t, e, true, &var inner)
         self.copy_depth = depth
         let blocked = inner.blocked_hook >= 0
-        if suspension && (inner.suspends || blocked) {
+        if side == TcSide.Suspend && (inner.suspends || blocked) {
             acc.suspends = true
             acc.causes = acc.causes | inner.causes
             acc.thread_causes = acc.thread_causes | inner.thread_causes
         }
-        if not suspension && (inner.nonsync || inner.suspends || blocked) {
+        if side == TcSide.NonSync && (inner.nonsync || inner.suspends || blocked) {
             acc.nonsync = true
             acc.causes = acc.causes | inner.causes
             acc.thread_causes = acc.thread_causes | inner.thread_causes
         }
         var k = 0
-        while suspension && k < inner.suspend_atoms.len() {
+        while side == TcSide.Suspend && k < inner.suspend_atoms.len() {
             try! acc.suspend_atoms.push(inner.suspend_atoms[k])
             k = k + 1
         }
         k = 0
-        while not suspension && k < inner.nonsync_atoms.len() {
+        while side == TcSide.NonSync && k < inner.nonsync_atoms.len() {
             try! acc.nonsync_atoms.push(inner.nonsync_atoms[k])
             k = k + 1
         }
@@ -3259,7 +3259,7 @@ extension TcProgram {
                     while j < reqs.len() {
                         var acc = TcAcc(owner: top.decl, unit: -1)
                         let req = reqs[j]
-                        self.eval_condition(from, req, item.node, true, &var acc)
+                        self.eval_condition(from, req, item.node, TcSide.Suspend, &var acc)
                         if acc.suspends {
                             try! out.push(self.node_problem(item.node, "a coercion to `any` dispatches to an implementation that may suspend, and nothing refused it"))
                         }
