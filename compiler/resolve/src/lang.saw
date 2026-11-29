@@ -105,7 +105,10 @@ public enum ResLang {
     case RangeFromStruct,
     case RangeToStruct,
     case RangeToInclusiveStruct,
-    case RangeFullStruct
+    case RangeFullStruct,
+    // The park point a task's contended `Mutex` acquire cedes at, until the
+    // releaser sets the waiter's ready word (SL-1202).
+    case ParkLockFunction
 }
 
 // One role's row: its index in the table, the name its declaration carries
@@ -175,6 +178,7 @@ public func res_lang_roles() -> Vector<ResLang> {
     try! out.push(ResLang.RangeToStruct)
     try! out.push(ResLang.RangeToInclusiveStruct)
     try! out.push(ResLang.RangeFullStruct)
+    try! out.push(ResLang.ParkLockFunction)
     move out
 }
 
@@ -189,6 +193,7 @@ public func res_lang_suspends(role: ResLang) -> Bool {
         case ParkChannelFunction -> true,
         case ParkOffloadFunction -> true,
         case ParkThreadFunction -> true,
+        case ParkLockFunction -> true,
         case _ -> false
     }
 }
@@ -302,7 +307,8 @@ public func res_lang_row(role: ResLang) -> ResLangRow {
         case RangeFromStruct -> ResLangRow.new_vocabulary(48, "RangeFrom"),
         case RangeToStruct -> ResLangRow.new_vocabulary(49, "RangeTo"),
         case RangeToInclusiveStruct -> ResLangRow.new_vocabulary(50, "RangeToInclusive"),
-        case RangeFullStruct -> ResLangRow.new_vocabulary(51, "RangeFull")
+        case RangeFullStruct -> ResLangRow.new_vocabulary(51, "RangeFull"),
+        case ParkLockFunction -> ResLangRow.task_function(52, "__saw_park_lock")
     }
 }
 

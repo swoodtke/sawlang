@@ -1,0 +1,9 @@
+// The lock park (SL-1202): it records the waiter node's ready word, its
+// tagged address and its operand, in the park word and arms nothing, since a
+// release stores the word the executor reads. `lock_wait` is the lane's
+// addition to `std.task` (compiler/tests/coro/README.md, "The lane").
+import std.task.{lock_wait}
+
+func main() {
+    lock_wait(-4096)
+}

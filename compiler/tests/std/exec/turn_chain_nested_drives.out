@@ -1,0 +1,8 @@
+A: task true
+B: task true above(A) true above(B) true
+C: task true above(A) true above(B) true above(C) true
+C: thread tag true stranger false null false
+B after C: task true above(C) false above(B) true
+A after B: task true above(B) false above(A) true
+0 steps
+outside: identity true above(A) false above(B) false above(C) false

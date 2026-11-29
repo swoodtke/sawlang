@@ -196,6 +196,9 @@ func coro_park_kind(coro: &CoroProgram, c: Int) -> CoroPointKind? {
     if d == coro.mono.dp.bc.mir.tc.res.lang_item(ResLang.ParkThreadFunction) {
         return CoroPointKind.ParkThread
     }
+    if d == coro.mono.dp.bc.mir.tc.res.lang_item(ResLang.ParkLockFunction) {
+        return CoroPointKind.ParkLock
+    }
     None
 }
 
@@ -986,6 +989,10 @@ func coro_lower_park(coro: &var CoroProgram, cx: &CoroContext, f: Int, ctx: Int,
             b
         },
         case ParkThread -> {
+            coro_record_word(&var coro, &cx, f, b, ctx, args[0], node)
+            b
+        },
+        case ParkLock -> {
             coro_record_word(&var coro, &cx, f, b, ctx, args[0], node)
             b
         },

@@ -163,6 +163,12 @@ public(package) func __saw_park_channel(word: Int) {
     panic("std.task: a channel park reached code generation unlowered")
 }
 
+// A `Mutex` waiter's ready word, by its address with the lock tag
+// (`__saw_exec_lock_park`). A cancel does not end it.
+public(package) func __saw_park_lock(word: Int) {
+    panic("std.task: a lock park reached code generation unlowered")
+}
+
 // Offload job `job`'s completion.
 public(package) func __saw_park_offload(job: Int) {
     panic("std.task: an offload park reached code generation unlowered")

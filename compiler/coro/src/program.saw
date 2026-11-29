@@ -226,6 +226,8 @@ public enum CoroPointKind {
     case ParkOffload,
     // A thread's exit, through its control block's handshake word.
     case ParkThread,
+    // A `Mutex` acquire's wait, through its waiter node's ready word.
+    case ParkLock,
     // Drives an embedded child: starts it at state 0, then resumes it,
     // returning `Pending` while it pends and continuing once it is `Ready`.
     // The call's own block has already written the child's parameter slots,

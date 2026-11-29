@@ -1,8 +1,7 @@
 // expect-panic: `__saw_drive(...)` at the site: the driven frame recorded park word 2, which names no park
 // A drive point refuses a park word on the null address that is none of the
 // encoding's constants, here the offload tag beneath no job: the null address
-// is one of the two places the constants sit, so no park on memory names it
-// (`drive_timer_park` pins tag 3).
+// is one of the two places the constants sit, so no park on memory names it.
 
 import std.taskgroup.{FrameDescriptor, Poll, TaskContext}
 import std.taskgroup.{__saw_exec_drive}

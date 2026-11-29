@@ -1,0 +1,88 @@
+// Nested drives keep the turn chain a lock's owner words are read against
+// (SL-1202): inside each drive the running task's identity is its own
+// context, every enclosing drive's context is on the chain above it, and
+// each drive's end restores what its caller saw. A thread tag is above on
+// every turn, a stranger's tag and the null word never are.
+
+import std.taskgroup.{FrameDescriptor, Poll, TaskContext}
+import std.taskgroup.{__saw_exec_drive_steps, __saw_exec_holder_above, __saw_exec_task_identity}
+
+extern "C" {
+    func __saw_rt_lock_owner() -> Int
+}
+
+struct Shared {
+    a: Int
+    b: Int
+    c: Int
+}
+
+struct Level {
+    which: Int
+    shared: Int
+    descriptor: Int
+    inner: Int
+}
+
+func level_resume(frame: UnsafePointer<UInt8>, cx: UnsafePointer<TaskContext>) unsafe -> Poll {
+    let level = frame as UnsafePointer<Level>
+    let sh = level[0].shared as UnsafePointer<Shared>
+    let me = cx as Int
+    let which = level[0].which
+    if which == 0 {
+        sh[0].a = me
+        print("A: task {}", __saw_exec_task_identity() == me)
+        let _ = __saw_exec_drive_steps(level[0].descriptor as UnsafePointer<FrameDescriptor>,
+                                       level[0].inner as UnsafePointer<UInt8>, "A's drive of B")
+        print("A after B: task {} above(B) {} above(A) {}", __saw_exec_task_identity() == me,
+              __saw_exec_holder_above(sh[0].b), __saw_exec_holder_above(sh[0].a))
+    } else if which == 1 {
+        sh[0].b = me
+        print("B: task {} above(A) {} above(B) {}", __saw_exec_task_identity() == me,
+              __saw_exec_holder_above(sh[0].a), __saw_exec_holder_above(sh[0].b))
+        let _ = __saw_exec_drive_steps(level[0].descriptor as UnsafePointer<FrameDescriptor>,
+                                       level[0].inner as UnsafePointer<UInt8>, "B's drive of C")
+        print("B after C: task {} above(C) {} above(B) {}", __saw_exec_task_identity() == me,
+              __saw_exec_holder_above(sh[0].c), __saw_exec_holder_above(sh[0].b))
+    } else {
+        sh[0].c = me
+        print("C: task {} above(A) {} above(B) {} above(C) {}", __saw_exec_task_identity() == me,
+              __saw_exec_holder_above(sh[0].a), __saw_exec_holder_above(sh[0].b),
+              __saw_exec_holder_above(sh[0].c))
+        let thread = (__saw_rt_lock_owner() << 1) | 1
+        print("C: thread tag {} stranger {} null {}", __saw_exec_holder_above(thread),
+              __saw_exec_holder_above(thread + 2), __saw_exec_holder_above(0))
+    }
+    Poll.Ready
+}
+
+func drop_nothing(at: UnsafePointer<UInt8>) unsafe {
+}
+
+func run() unsafe {
+    let descriptor = FrameDescriptor(resume: { f, c in level_resume(f, c) },
+                                     size: sizeof<Level>(), align: alignof<Level>(),
+                                     result_offset: 0, result_size: 0, result_align: 1,
+                                     drop_result: { p in drop_nothing(p) }, backtrace: -1, thread_bound: 0)
+    let d = (&descriptor) as UnsafePointer<FrameDescriptor>
+    var shared = Shared(a: 0, b: 0, c: 0)
+    let sh_ptr = (&shared) as UnsafePointer<Shared>
+    let sh = sh_ptr as Int
+    var c = Level(which: 2, shared: sh, descriptor: 0, inner: 0)
+    let c_ptr = (&c) as UnsafePointer<Level>
+    let c_at = c_ptr as Int
+    var b = Level(which: 1, shared: sh, descriptor: d as Int, inner: c_at)
+    let b_ptr = (&b) as UnsafePointer<Level>
+    let b_at = b_ptr as Int
+    var a = Level(which: 0, shared: sh, descriptor: d as Int, inner: b_at)
+    let a_at = (&a) as UnsafePointer<UInt8>
+    let steps = __saw_exec_drive_steps(d, a_at, "the outer drive of A")
+    print("{} steps", steps)
+    print("outside: identity {} above(A) {} above(B) {} above(C) {}", __saw_exec_task_identity() == 0,
+          __saw_exec_holder_above(shared.a), __saw_exec_holder_above(shared.b),
+          __saw_exec_holder_above(shared.c))
+}
+
+func main() {
+    run()
+}

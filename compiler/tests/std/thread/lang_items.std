@@ -50,4 +50,5 @@
     (RangeFrom std.prelude.RangeFrom)
     (RangeTo std.prelude.RangeTo)
     (RangeToInclusive std.prelude.RangeToInclusive)
-    (RangeFull std.prelude.RangeFull)))
+    (RangeFull std.prelude.RangeFull)
+    (__saw_park_lock std.task.__saw_park_lock)))

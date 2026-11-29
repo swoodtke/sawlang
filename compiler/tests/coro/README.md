@@ -321,7 +321,7 @@ lowers:
 - a park, of any reason: a call of one of `std.task`'s park points, by its
   lang role (`__saw_park_ready`, which `yield_now`'s body is;
   `__saw_park_timer`, which `sleep`'s is; `__saw_park_fd` and
-  `__saw_park_fd_until`; `__saw_park_channel`; `__saw_park_offload`;
+  `__saw_park_fd_until`; `__saw_park_channel`; `__saw_park_lock`; `__saw_park_offload`;
   `__saw_park_thread`, which a task's `Thread.join` parks at), or of
   the test intrinsic `__saw_suspend`, a ready park;
 - a call of a `blocking` extern, which is offloaded (below);
@@ -992,7 +992,7 @@ method, a default body and an accessor's prologue. The run lane's
 executor's half, SL:coroutines A14b, is not here yet; the run pins come with
 A14b.
 
-The park goldens, `park_timer`, `park_fd`, `park_channel`, `park_offload`
+The park goldens, `park_timer`, `park_fd`, `park_channel`, `park_lock`, `park_offload`
 and `park_signal`, are one park reason each (the ready park is
 `drive_and_park`'s and the drive goldens'), with the record before the arm in
 each lowered body; `park_fd` holds

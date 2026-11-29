@@ -55,6 +55,9 @@ extern "C" {
     // none; the store answers -1 when the runtime cannot keep it (runtime/ABI.md).
     func __saw_rt_thread_executor() -> Int
     func __saw_rt_set_thread_executor(record: Int) -> Int
+    // The calling thread's lock identity (runtime/ABI.md): `__saw_exec_holder_above`
+    // compares a thread-tagged owner word with it.
+    func __saw_rt_lock_owner() -> Int
 }
 
 // The park word vocabulary: what a frame records through `TaskContext.park`
@@ -70,6 +73,7 @@ extern "C" {
 //   tag 2   an offload job: the job's completion, ready once its C call has
 //           returned; the job's pipe is armed through `__saw_exec_io_register`,
 //           so the call's end rouses the poll
+//   tag 3   a `Mutex` waiter's ready word: ready once the releaser sets it
 //
 // The other bits are the address as it is, never negated, so a word's sign
 // says nothing about its reason: on a 32-bit target whose memory lies above
@@ -77,8 +81,8 @@ extern "C" {
 // compares a park word's order, only its bits.
 //
 // Four constants name the other states. Each sits on the null address or on
-// tag 3, where no address-carrying word can fall, so a constant and a park
-// on memory never collide:
+// tag 3 beside an address no allocation has, so a constant and a park on
+// memory never collide:
 //
 //   0    ready: resume on the next sweep (`yield_now`, a budget yield)
 //   1    a timer, whose deadline is the context's `deadline` word
@@ -90,13 +94,14 @@ extern "C" {
 //
 // The compiler's park lowering writes the first three as constants and the
 // runtime's reactors latch -1, so those values are fixed. Any other word on
-// tag 3 or the null address names no park, and a frame that records one is
-// refused. That refusal checks those bits alone: every other word is read as
-// an address, so a stray aligned non-null value is taken for a park on
-// memory, not caught. Only std and the compiler's lowering write a park word,
-// so no value of a program's own reaches one. A cancel wakes a park of any reason but a join or an offload's
-// completion (`park_wakes`), the two waits a cancel does not end; each other
-// reason has its own lowering and its own executor half. `PARK_UNSET` is
+// the null address names no park, and a frame that records one is refused.
+// That refusal checks those bits alone: every other word is read as an
+// address, so a stray aligned non-null value is taken for a park on memory,
+// not caught. Only std and the compiler's lowering write a park word, so no
+// value of a program's own reaches one. A cancel wakes a park of any reason
+// but a join, an offload's completion or a lock wait (`park_wakes`), the
+// waits a cancel does not end; each other reason has its own lowering and its
+// own executor half. `PARK_UNSET` is
 // written before every resume, so a frame that reports `Pending` without
 // recording a park is caught rather than read as stale (SL:coroutines §3.3).
 static PARK_READY: Int = 0
@@ -106,9 +111,12 @@ static PARK_UNSET: Int = 3
 
 // The tag bits of an address-carrying park word, and each tag's reason. The
 // join's tag is std.thread's (`PARK_TAG_JOIN`), whose join builds that word.
+// Tag 3 names a lock wait only on a non-null address: `PARK_UNSET` is tag 3 on
+// the null address and `PARK_FD` is a constant, both read before any tag.
 static PARK_TAG_MASK: Int = 3
 static PARK_TAG_CHANNEL: Int = 0
 static PARK_TAG_OFFLOAD: Int = 2
+static PARK_TAG_LOCK: Int = 3
 
 // The wait a park word names, by the vocabulary above.
 enum ParkReason {
@@ -118,15 +126,20 @@ enum ParkReason {
     case Channel,
     case Join,
     case Offload,
+    // A `Mutex` acquire's wait for its holder's release (`__saw_exec_lock_park`).
+    case Lock,
     // `PARK_UNSET`: nothing recorded since the last resume.
     case Unset,
-    // Tag 3 or the null address, and no constant: no park the executor
+    // The null address beneath a tag no constant names: no park the executor
     // performs.
     case Unknown
 }
 
 // The one decoding of a park word's reason: the four constants exactly, then
-// the tag of a word that carries a non-null address.
+// the tag of a word that carries a non-null address. The four tags are all
+// taken (a lock wait has the last), so every non-null word on any tag is read
+// as an address and names a park; only the null address beneath a
+// non-constant tag is refused.
 //
 // ENTRY POINTS:
 //   park_wakes
@@ -140,6 +153,8 @@ enum ParkReason {
 //   polls_for
 //   bounded_by
 //   waits_on
+//   waits_for_word
+//   lock_parked
 //   expired_sleep
 //   timer_parked
 //   SleepEntry.live
@@ -170,12 +185,15 @@ func park_reason(park: Int) -> ParkReason {
     if tag == PARK_TAG_OFFLOAD {
         return ParkReason.Offload
     }
+    if tag == PARK_TAG_LOCK {
+        return ParkReason.Lock
+    }
     ParkReason.Unknown
 }
 
 // The address an address-carrying park word names, its tag cleared: the word
-// at the address for a channel or a join, and the job's handle for an
-// offload. Meaningful only for a word `park_reason` reads as one of those.
+// at the address for a channel, a join or a lock wait, and the job's handle
+// for an offload. Meaningful only for a word `park_reason` reads as one of those.
 //
 // ENTRY POINTS:
 //   park_reason
@@ -190,6 +208,7 @@ func park_address(park: Int) -> Int {
 //
 // ENTRY POINTS:
 //   __saw_exec_channel_park
+//   __saw_exec_lock_park
 //   __saw_exec_offload_park
 func park_on(address: Int, tag: Int, what: String) -> Int {
     if address == 0 {
@@ -210,6 +229,17 @@ func park_on(address: Int, tag: Int, what: String) -> Int {
 //   drive_until_set
 public(package) func __saw_exec_channel_park(word: UnsafePointer<Int>) unsafe -> Int {
     park_on(word as Int, PARK_TAG_CHANNEL, "a channel's readiness word")
+}
+
+// The park word of a `Mutex` acquire's wait: ready once the releaser stores 1
+// in the waiter's `ready` word at `word`, the first field of the waiter node,
+// so the word's address is the node's. A cancel does not end it
+// (`park_wakes`), as it does not end a join. (SL-1202)
+//
+// ENTRY POINTS:
+//   Mutex.park_acquire
+public(package) func __saw_exec_lock_park(word: UnsafePointer<Int>) unsafe -> Int {
+    park_on(word as Int, PARK_TAG_LOCK, "a lock waiter's ready word")
 }
 
 // Whether the executor waits on park word `park` by blocking in the reactor's
@@ -1084,6 +1114,11 @@ struct ExecutorRecord {
     // in code no frame lowers. Only the record's own thread reads or writes
     // it (`begin_turn`).
     current: Int
+    // The address of the innermost open turn's `TurnLink`, each linked to the
+    // turn it is nested in, or 0 outside every turn: the contexts suspended
+    // below the running one on this thread's stack (`__saw_exec_holder_above`).
+    // Only the record's own thread reads or writes it (`begin_turn`).
+    turn: Int
     // How many timer parks this thread has recorded, its cooperative groups'
     // tasks' and its drive points' own: the count their sleeps take their
     // order from (`take_sleep_order`). Only the record's own thread reads or
@@ -1343,7 +1378,7 @@ func claim_record() unsafe -> UnsafePointer<ExecutorRecord> {
     let raw = exec_alloc(size, align, "executor")
     let fresh = raw as UnsafePointer<ExecutorRecord>
     fresh[0] = ExecutorRecord(groups: 0, waiting: 0, sweeps: 0, background: 0, next: 0, live: 1, latch: 0,
-                              turns: 0, current: 0, sleeps: 0, drives: 0, regroups: 0, walks: 0, wake: SleepQueue(),
+                              turns: 0, current: 0, turn: 0, sleeps: 0, drives: 0, regroups: 0, walks: 0, wake: SleepQueue(),
                               worker: 0, pool_task: 0)
     var linked = false
     while not linked {
@@ -1837,6 +1872,10 @@ func request_cancel(cell: UnsafePointer<TaskCell>) unsafe {
 // is seen at this read, and nothing a cancel writes can be overwritten by a
 // later record (SL:coroutines R3).
 //
+// A lock park registers its node in `Mutex`'s side table; the executor reads
+// only the node's `ready` word, which the releaser stores before it pokes the
+// reactor (`__saw_exec_lock_wake`). A cancel does not wake it.
+//
 // A channel park registers nothing anywhere: the park word itself is the
 // registration, and every resume overwrites it with `PARK_UNSET` first. It is
 // read only while its task is live and parked, when the receiver's handle,
@@ -1854,6 +1893,9 @@ func park_wakes(cx: UnsafePointer<TaskContext>) unsafe -> Bool {
     }
     if reason == ParkReason.Offload {
         return offload_finished(park_address(park))
+    }
+    if reason == ParkReason.Lock {
+        return __saw_atomic_load_i64_seq_cst(park_address(park) as UnsafePointer<Int>) != 0
     }
     if reason == ParkReason.Ready || cx[0].cancel[0] {
         return true
@@ -2004,18 +2046,33 @@ func resume_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePoint
 // bookkeeping, since an unclaimed result dropped there is the finished
 // task's own teardown. A panic aborts, so no turn is ever left open past one.
 //
+// `link` is a local of the opener, live across the whole turn, which the
+// record's `turn` chain threads through: begin and end bracket it in one
+// frame, so a drive (which has no cell) takes part like any turn (SL-1202).
+//
 // ENTRY POINTS:
 //   resume_slot
 //   worker_resume
 //   drive_frame
-func begin_turn(record: UnsafePointer<ExecutorRecord>, context: UnsafePointer<TaskContext>) unsafe -> Int {
+func begin_turn(record: UnsafePointer<ExecutorRecord>, context: UnsafePointer<TaskContext>,
+                link: UnsafePointer<TurnLink>) unsafe -> Int {
     let outer = record[0].current
+    link[0] = TurnLink(context: context as Int, outer: record[0].turn)
+    record[0].turn = link as Int
     record[0].current = context as Int
     outer
 }
 
-func end_turn(record: UnsafePointer<ExecutorRecord>, outer: Int) unsafe {
+func end_turn(record: UnsafePointer<ExecutorRecord>, outer: Int, link: UnsafePointer<TurnLink>) unsafe {
     record[0].current = outer
+    record[0].turn = link[0].outer
+}
+
+// One open turn on a thread's stack: the task context it runs and the
+// enclosing turn's link, 0 at the bottom. Lives in its opener's frame.
+struct TurnLink {
+    context: Int
+    outer: Int
 }
 
 // Whether the task whose turn the calling thread is running has been asked
@@ -2063,7 +2120,9 @@ func resume_slot(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointer<
     cell[0].turn = record[0].drives
     unlock_queue(at)
     let context = (&cell[0].context) as UnsafePointer<TaskContext>
-    let outer = begin_turn(record, context)
+    var link = TurnLink(context: 0, outer: 0)
+    let link_at = (&link) as UnsafePointer<TurnLink>
+    let outer = begin_turn(record, context, link_at)
     // A cooperative task's values are its thread's, whatever pool turn this
     // sweep is nested in.
     let outer_task = record[0].pool_task
@@ -2093,7 +2152,7 @@ func resume_slot(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointer<
     }
     unlock_queue(at)
     retire(retired)
-    end_turn(record, outer)
+    end_turn(record, outer, link_at)
     parked
 }
 
@@ -2982,11 +3041,12 @@ func quiescent_now(waiter: Int, walker: UnsafePointer<ExecutorRecord>) unsafe ->
     if some_thread_runs() {
         return false
     }
+    LOCK_WAIT_SEEN.store(0)
     let turns = turns_now()
     var parked = false
     if waiter != 0 {
         let w = waiter as UnsafePointer<TaskContext>
-        if not channel_parked(w) {
+        if not (channel_parked(w) || lock_parked(w)) {
             return false
         }
         parked = true
@@ -3119,12 +3179,34 @@ func channel_parked(cx: UnsafePointer<TaskContext>) unsafe -> Bool {
     park_reason(park) == ParkReason.Channel
 }
 
+// Whether the park recorded through `cx` is a lock waiter's ready word that is
+// still clear: a wait only a release's poke ends, which the deadlock walk
+// counts as waiting for good by elimination, as a channel's. A parked task
+// holds no lock, so the holder it waits for is code the walk sees running.
+// Seeing one records that the report should name a lock (`LOCK_WAIT_SEEN`).
+func lock_parked(cx: UnsafePointer<TaskContext>) unsafe -> Bool {
+    if park_wakes(cx) {
+        return false
+    }
+    let park = park_word(cx)
+    if park_reason(park) != ParkReason.Lock {
+        return false
+    }
+    LOCK_WAIT_SEEN.store(1)
+    true
+}
+
+// Set when a deadlock walk meets a lock-parked task, so the report names the
+// lock; the walk clears it as it begins (`quiescent_now`).
+static LOCK_WAIT_SEEN: Atomic<Int> = Atomic(0)
+
 // Whether the frame's park recorded through `cx` waits for good: a channel
-// word that is clear, or a join that has not woken. A thread's join word is
-// set before its exit lowers `RUNNING_THREADS`, which the walk reads first, so
-// a frame's join that has not woken at that point waits on a task.
+// word that is clear, a lock waiter's word that is clear, or a join that has
+// not woken. A thread's join word is set before its exit lowers
+// `RUNNING_THREADS`, which the walk reads first, so a frame's join that has
+// not woken at that point waits on a task.
 func task_parked(cx: UnsafePointer<TaskContext>) unsafe -> Bool {
-    if channel_parked(cx) {
+    if channel_parked(cx) || lock_parked(cx) {
         return true
     }
     let park = park_word(cx)
@@ -3165,6 +3247,9 @@ func check_quiescent(waiter: Int, walker: UnsafePointer<ExecutorRecord>) unsafe 
     if not DEADLOCK_REPORTED.compare_exchange(0, 1) {
         return
     }
+    if LOCK_WAIT_SEEN.load() != 0 {
+        panic("deadlock: a task waits for a `Mutex` held by a task or a thread that is waiting for it, and nothing in this program can release it. A lock held further up this thread's stack, by a window a task was run inside, is released only once that task returns, and that task is waiting for the window")
+    }
     if POOL_DRIVES.load() > 0 {
         panic("deadlock: every task is waiting to receive from a channel, or to join a `TaskGroup(threads:)` task that is, and nothing in this program can send. A join or a pool's teardown made in thread context, or by a pool's task, runs that thread's other tasks until it returns, so the waits begun inside it return first. A producer that is finished must say so with close()")
     }
@@ -3183,18 +3268,19 @@ func bounded_by(park: Int, deadline: UInt64) -> Bool {
 
 // Whether park word `park` waits for a word in memory that no poll latches,
 // so only its writer's poke ends a blocked poll: a channel's readiness word,
-// or a join's handshake word.
+// a join's handshake word, or a lock waiter's ready word.
 func waits_for_word(park: Int) -> Bool {
     match park_reason(park) {
         case Channel -> true,
         case Join -> true,
+        case Lock -> true,
         case _ -> false
     }
 }
 
 // Whether the executor performs the wait park word `park` records. A ready
-// park needs none; a cancel wakes every reason but a join and an offload
-// (`park_wakes`).
+// park needs none; a cancel wakes every reason but a join, an offload and a
+// lock wait (`park_wakes`).
 func waits_on(park: Int) -> Bool {
     match park_reason(park) {
         case Unset -> false,
@@ -3256,6 +3342,66 @@ func poke_reactor() {
     if r != 0 {
         __saw_rt_reactor_wake(r)
     }
+}
+
+// Rouses the executor after a `Mutex` release stored a parked waiter's `ready`
+// word, so a thread blocked in the poll looks again. A direct call, never a
+// function value: a release inside a static root's window may not reach the
+// sweep (SL-1202).
+//
+// ENTRY POINTS:
+//   Mutex.wake_one
+public(package) func __saw_exec_lock_wake() {
+    poke_reactor()
+}
+
+// The calling context's owner word for a lock: the address of the context of
+// the task whose turn this thread is running, or 0 when it is not in a task's
+// turn (a thread, or between turns). Reads the raw executor seam and never
+// claims a record, since a thread that never touched the executor has none. A
+// context is 8-aligned, so bit 0 is clear and a thread's tag, which sets it,
+// never equals one (SL-1202).
+//
+// ENTRY POINTS:
+//   lock_identity
+public(package) func __saw_exec_task_identity() unsafe -> Int {
+    let r = __saw_rt_thread_executor()
+    if r == 0 {
+        return 0
+    }
+    (r as UnsafePointer<ExecutorRecord>)[0].current
+}
+
+// Whether `holder`, a lock's owner word, belongs to this thread's own stack
+// above the caller: a thread tag equal to this thread's, or a task context on
+// this thread's turn chain. Such a holder cannot run again until the caller's
+// frames return, so a caller that cannot park waits for it for good. Parity
+// is read with `& 1`: a tag can be a negative odd word, which `% 2` reads as
+// even (SL-1202).
+//
+// ENTRY POINTS:
+//   Mutex.lock
+//   Mutex.get
+public(package) func __saw_exec_holder_above(holder: Int) unsafe -> Bool {
+    if holder == 0 {
+        return false
+    }
+    if (holder & 1) == 1 {
+        return holder == ((__saw_rt_lock_owner() << 1) | 1)
+    }
+    let r = __saw_rt_thread_executor()
+    if r == 0 {
+        return false
+    }
+    var link = (r as UnsafePointer<ExecutorRecord>)[0].turn
+    while link != 0 {
+        let at = link as UnsafePointer<TurnLink>
+        if at[0].context == holder {
+            return true
+        }
+        link = at[0].outer
+    }
+    false
 }
 
 // The executor's half of a thread's life, which std.thread reports to the
@@ -3778,7 +3924,9 @@ func worker_resume(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointe
         let context = (&cell[0].context) as UnsafePointer<TaskContext>
         let descriptor = cell[0].descriptor
         unlock_queue(at)
-        let outer = begin_turn(record, context)
+        var link = TurnLink(context: 0, outer: 0)
+        let link_at = (&link) as UnsafePointer<TurnLink>
+        let outer = begin_turn(record, context, link_at)
         let outer_task = record[0].pool_task
         record[0].pool_task = cell as Int
         let poll = resume_frame(descriptor, frame, context)
@@ -3825,7 +3973,7 @@ func worker_resume(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointe
                 }
             }
         }
-        end_turn(record, outer)
+        end_turn(record, outer, link_at)
         // A join waits for a completion on the condition variable, and a
         // peer that saw this frame active waits there for its outcome. A
         // stopping pool's last completion is what its polling workers leave
@@ -4047,7 +4195,7 @@ public(package) func __saw_exec_close_background() unsafe {
 static DRIVE_NOTHING_LIVE: Int64 = -1
 
 // The answer of a background drive whose live tasks wait with no deadline:
-// on a descriptor, a channel, a join or an offload.
+// on a descriptor, a channel, a join, an offload or a lock.
 static DRIVE_NO_DEADLINE: Int64 = 9_223_372_036_854_775_807
 
 /// Runs the calling thread's cooperative tasks for one bounded turn, those of
@@ -4255,15 +4403,17 @@ func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointe
     let word = cx[0].park
     let record = this_executor()
     var steps = 0
+    var link = TurnLink(context: 0, outer: 0)
+    let link_at = (&link) as UnsafePointer<TurnLink>
     while true {
         // A turn per resume, so the sweep below runs as the drive's caller,
         // not as the driven frame.
-        let outer = begin_turn(record, cx)
+        let outer = begin_turn(record, cx, link_at)
         let outer_task = record[0].pool_task
         record[0].pool_task = 0
         let poll = resume_frame(descriptor, frame, cx)
         record[0].pool_task = outer_task
-        end_turn(record, outer)
+        end_turn(record, outer, link_at)
         if poll == Poll.Ready {
             return steps
         }
@@ -4930,6 +5080,23 @@ func dump_task(sink: &var DumpSink, table: UnsafePointer<UInt8>, number: Int, sl
     }
 }
 
+// The byte offset of `owner` in `Mutex`'s waiter node, whose first field is the
+// ready word a lock park names. The node's `owner` is the address of the
+// lock's owner word, which outlives its waiter's borrow. The node is five
+// `Int`s with `owner` the fourth, so the offset is three words, at whatever
+// width the target has: the node must keep that order (SL-1202).
+static LOCK_WAITER_OWNER_OFFSET: Int = 3 * sizeof<Int>()
+
+// The owner word of the lock the lock park `park` waits for, 0 when the lock
+// is free at the read.
+func lock_holder(park: Int) unsafe -> Int {
+    let at = load_word((park_address(park) + LOCK_WAITER_OWNER_OFFSET) as UnsafePointer<Int>)
+    if at == 0 {
+        return 0
+    }
+    load_word(at as UnsafePointer<Int>)
+}
+
 // Why a task is not running, in the executor's own vocabulary: `active` is a
 // frame on some thread's stack, and otherwise the park its cell records says.
 func dump_status(sink: &var DumpSink, active: Bool, cell: UnsafePointer<TaskCell>) unsafe {
@@ -4945,6 +5112,18 @@ func dump_status(sink: &var DumpSink, active: Bool, cell: UnsafePointer<TaskCell
         case Join -> dump_text(&var sink, "joining"),
         case Channel -> dump_text(&var sink, "channel-parked"),
         case Offload -> dump_text(&var sink, "offload-parked"),
+        case Lock -> {
+            dump_text(&var sink, "lock-parked")
+            let owner = lock_holder(park)
+            if owner != 0 {
+                // A holder's context is never dereferenced, only its tag bit.
+                if (owner & 1) == 1 {
+                    dump_text(&var sink, " (held by a thread)")
+                } else {
+                    dump_text(&var sink, " (held by a task)")
+                }
+            }
+        },
         // A frame that reported `Pending` and recorded no park, which the
         // executor is panicking about as this runs.
         case _ -> dump_text(&var sink, "unrecorded")

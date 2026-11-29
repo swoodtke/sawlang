@@ -117,7 +117,7 @@ EXEC_ENTRIES = ("__saw_exec_offload_park", "__saw_exec_record_count", "__saw_exe
                 "__saw_exec_timer_deadline", "__saw_exec_io_register", "__saw_exec_offload_pipe",
                 "__saw_exec_offload_done", "__saw_exec_background", "__saw_exec_close_background",
                 "__saw_exec_drive_main", "__saw_exec_drive", "__saw_exec_drive_steps",
-                "__saw_spawn")
+                "__saw_exec_task_identity", "__saw_exec_holder_above", "__saw_spawn")
 # The OS-thread engine's programs and lang-item table (SL-965).
 THREAD = os.path.join(HERE, "thread")
 TIMEOUT = 300

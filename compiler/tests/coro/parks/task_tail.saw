@@ -20,6 +20,12 @@ public func channel_wait(word: Int) {
     __saw_park_channel(word)
 }
 
+/// Parks until the lock waiter's ready word whose tagged address is `word` is
+/// set.
+public func lock_wait(word: Int) {
+    __saw_park_lock(word)
+}
+
 /// Parks until offload job `job` completes.
 public func offload_wait(job: Int) {
     __saw_park_offload(job)

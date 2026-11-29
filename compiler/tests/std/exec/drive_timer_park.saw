@@ -1,15 +1,12 @@
-// expect-panic: `__saw_drive(...)` at the site: the driven frame recorded park word 1000003, which names no park
 // A drive point resumes a ready yield at once, and hands a timer park to the
 // executor's sweep, which idles until the deadline the frame's context
-// records; each counts as one `Pending` (SL-645, SL:coroutines A11). A frame
-// that records a park word no park has is refused, naming the word and the
-// site, rather than waited on. The words the encoding can refuse are those
-// on tag 3 or the null address that are none of its constants: any other
-// word is read as an address, so a refusal checks those bits, not the word's
-// whole value. `drive_null_park` pins the null address.
+// records; each counts as one `Pending` (SL-645, SL:coroutines A11). Every non-null park word names a park (tag 3 is
+// a lock wait), so the one word the encoding can refuse is the null address
+// beneath a non-constant tag, which `drive_null_park` pins and the drive refuses,
+// naming the word and the site, rather than waiting on it.
 
 import std.taskgroup.{FrameDescriptor, Poll, TaskContext}
-import std.taskgroup.{__saw_exec_drive, __saw_exec_drive_steps, __saw_exec_timer_deadline}
+import std.taskgroup.{__saw_exec_drive_steps, __saw_exec_timer_deadline}
 
 extern "C" {
     func __saw_rt_clock_monotonic_nanos() -> Int64
@@ -20,8 +17,7 @@ struct Sleeper {
     deadline: UInt64
 }
 
-// Yields, sleeps, then is done; then, started again, records a park word
-// that names no park: a non-null address on tag 3.
+// Yields, sleeps, then is done.
 func sleeper_resume(frame: UnsafePointer<UInt8>, cx: UnsafePointer<TaskContext>) unsafe -> Poll {
     let f = frame as UnsafePointer<Sleeper>
     let state = f[0].state
@@ -43,9 +39,7 @@ func sleeper_resume(frame: UnsafePointer<UInt8>, cx: UnsafePointer<TaskContext>)
         print("sleeper wakes at its deadline: {}", now >= f[0].deadline)
         return Poll.Ready
     }
-    print("sleeper parks")
-    cx[0].park[0] = 1000003
-    Poll.Pending
+    Poll.Ready
 }
 
 func drop_nothing(at: UnsafePointer<UInt8>) unsafe {
@@ -60,7 +54,6 @@ func run() unsafe {
     var storage = Sleeper(state: 0, deadline: 0)
     let frame = (&storage) as UnsafePointer<UInt8>
     print("{} steps", __saw_exec_drive_steps(d, frame, "`__saw_drive_steps(...)` at the site"))
-    __saw_exec_drive(d, frame, "`__saw_drive(...)` at the site")
     print("drove")
 }
 

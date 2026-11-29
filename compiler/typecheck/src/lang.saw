@@ -235,7 +235,8 @@ func tc_lang_expected(role: ResLang) -> Vector<String> {
             try! out.push("struct")
             try! out.push("(field last Int public)")
         },
-        case RangeFullStruct -> try! out.push("struct")
+        case RangeFullStruct -> try! out.push("struct"),
+        case ParkLockFunction -> try! out.push("func (signature (params (word Int owned)) -> Void)")
     }
     move out
 }
