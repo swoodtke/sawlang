@@ -29,7 +29,7 @@
     (field Looker.k 104:5 private Int)
     (extension 107:1 (target static_root_summaries.Looker) (conforms static_root_summaries.Probe))
     (method Looker.look 108:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends no) (sync-callable yes) (roots (exclusive static_root_summaries.BOOT))))
-    (func look_at 114:6 private (signature (generics (T (bounds static_root_summaries.Probe))) (params (p &T shared)) -> Int) (summary body (suspends when T.Probe.look) (sync-callable unless T.Probe.look) (roots-when T.Probe.look)))
+    (func look_at 114:6 private (signature (generics (T (bounds static_root_summaries.Probe))) (params (p &T shared)) -> Int) (summary body (suspends when T.Probe.look) (sync-callable unless T.Probe.look) (park-when T.Probe.look) (roots-when T.Probe.look)))
     (func look_concrete 118:6 private (signature (params (l &static_root_summaries.Looker shared)) -> Int) (summary body (suspends no) (sync-callable yes) (roots (exclusive static_root_summaries.BOOT))))
     (struct Key 123:8 private)
     (field Key.n 124:5 private Int)

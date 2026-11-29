@@ -48,6 +48,10 @@ public struct TcAcc {
     // Whether a gathered call may run the executor's sweep (`TcSummary.drives`).
     drives: Bool
     nonsync: Bool
+    // Whether a gathered call is a park site (`TcSummary.parks`), and the
+    // conditions that make one at an instantiation.
+    parks: Bool
+    park_atoms: Vector<TcAtom>
     // The `TC_CAUSE_*` kinds behind `suspends` and `nonsync`, and those a
     // thread-context copy has (`TcSummary.thread_causes`).
     causes: Int
@@ -90,7 +94,7 @@ extension TcAcc: NoCopy {}
 
 extension TcAcc {
     public init(owner: Int, unit: Int) -> TcAcc {
-        TcAcc(suspends: false, drives: false, nonsync: false, causes: 0, thread_causes: 0, suspend_atoms: Vector<TcAtom>(),
+        TcAcc(suspends: false, drives: false, nonsync: false, parks: false, park_atoms: Vector<TcAtom>(), causes: 0, thread_causes: 0, suspend_atoms: Vector<TcAtom>(),
               nonsync_atoms: Vector<TcAtom>(), copies: Vector<TcAtom>(), forbids: Vector<TcAtom>(), owner: owner,
               unit: unit, blocked_hook: -1, blocked_type: -1, hooks: Vector<Int>(), hook_types: Vector<Int>(),
               roots: Vector<Int>(), root_when: Vector<TcAtom>(), root_units: Vector<Int>(), root_opaque: false,
@@ -1077,11 +1081,19 @@ extension TcProgram {
         if inner.nonsync {
             acc.nonsync = true
         }
+        if inner.parks {
+            acc.parks = true
+        }
         acc.causes = acc.causes | inner.causes
         acc.thread_causes = acc.thread_causes | inner.thread_causes
         var k = 0
         while k < inner.suspend_atoms.len() {
             try! acc.suspend_atoms.push(inner.suspend_atoms[k])
+            k = k + 1
+        }
+        k = 0
+        while k < inner.park_atoms.len() {
+            try! acc.park_atoms.push(inner.park_atoms[k])
             k = k + 1
         }
         k = 0
@@ -1164,6 +1176,10 @@ extension TcProgram {
             acc.thread_causes = TC_CAUSE_BLOCKS_THREAD
             acc.suspend_atoms = Vector<TcAtom>()
             acc.nonsync_atoms = Vector<TcAtom>()
+            // Thread context runs the twins, so nothing in a `blocking` body
+            // parks.
+            acc.parks = false
+            acc.park_atoms = Vector<TcAtom>()
         }
         self.join_twin_roots(d, &var acc)
         var s = self.summary_from(d, &var acc)
@@ -1198,6 +1214,12 @@ extension TcProgram {
             self.push_unique(&acc.nonsync_atoms, true)
         }
         s.nonsync_count = self.atoms.len() - s.nonsync_first
+        s.parks = acc.parks && not sync
+        s.park_first = self.atoms.len()
+        if not sync {
+            self.push_unique(&acc.park_atoms, true)
+        }
+        s.park_count = self.atoms.len() - s.park_first
         s.copy_first = self.atoms.len()
         self.push_unique(&acc.copies, false)
         s.copy_count = self.atoms.len() - s.copy_first
@@ -1241,10 +1263,10 @@ extension TcProgram {
         if a.state != b.state || a.suspends != b.suspends || a.drives != b.drives || a.nonsync != b.nonsync || a.causes != b.causes {
             return false
         }
-        if a.thread_causes != b.thread_causes {
+        if a.thread_causes != b.thread_causes || a.parks != b.parks {
             return false
         }
-        self.same_run(a.suspend_first, a.suspend_count, b.suspend_first, b.suspend_count, true) && self.same_run(a.nonsync_first, a.nonsync_count, b.nonsync_first, b.nonsync_count, true) && self.same_run(a.copy_first, a.copy_count, b.copy_first, b.copy_count, false) && self.same_run(a.forbid_first, a.forbid_count, b.forbid_first, b.forbid_count, true) && self.same_roots(&a, &b)
+        self.same_run(a.suspend_first, a.suspend_count, b.suspend_first, b.suspend_count, true) && self.same_run(a.park_first, a.park_count, b.park_first, b.park_count, true) &&self.same_run(a.nonsync_first, a.nonsync_count, b.nonsync_first, b.nonsync_count, true) && self.same_run(a.copy_first, a.copy_count, b.copy_first, b.copy_count, false) && self.same_run(a.forbid_first, a.forbid_count, b.forbid_first, b.forbid_count, true) && self.same_roots(&a, &b)
     }
 
     func same_run(&self, af: Int, an: Int, bf: Int, bn: Int, by_requirement: Bool) -> Bool {
@@ -1437,7 +1459,24 @@ extension TcProgram {
 
     // A call of function `d` at call record `c`: its summary, each condition
     // over `d`'s parameters rewritten at the call's type arguments.
+    //
+    // THE PAIR EFFECT: a `sync` pair's call costs its twin's summary, the
+    // body every context but a park site runs, plus a park. The default's
+    // roots still count, since a park site runs the default.
+    //
+    // ENTRY POINTS:
+    //     eval_made_call
     func eval_instance(&var self, d: Int, c: &TcCall, e: Int, acc: &var TcAcc) {
+        let twin = self.sync_twin_of(d)
+        if twin >= 0 {
+            let own = self.summary_for(d, &acc)
+            self.note_root_key(d, &var acc)
+            self.note_summary_roots(&own, d, &c, e, &var acc)
+            let t = self.summary_for(twin, &acc)
+            self.eval_summary(&t, twin, &c, e, &var acc)
+            acc.parks = true
+            return
+        }
         let s = self.summary_for(d, &acc)
         self.note_root_key(d, &var acc)
         self.eval_summary(&s, d, &c, e, &var acc)
@@ -1490,9 +1529,12 @@ extension TcProgram {
         if s.nonsync {
             acc.nonsync = true
         }
+        if s.parks {
+            acc.parks = true
+        }
         acc.add_causes_of(&s)
         self.note_summary_roots(&s, d, &c, e, &var acc)
-        if s.suspend_count == 0 && s.nonsync_count == 0 && s.copy_count == 0 && s.forbid_count == 0 {
+        if s.suspend_count == 0 && s.nonsync_count == 0 && s.park_count == 0 && s.copy_count == 0 && s.forbid_count == 0 {
             return
         }
         var k = 0
@@ -1507,6 +1549,13 @@ extension TcProgram {
             let a = self.atoms[s.nonsync_first + k]
             let t = self.call_subst(a.ty, d, &c)
             self.eval_condition(t, a.req, e, TcSide.NonSync, &var acc)
+            k = k + 1
+        }
+        k = 0
+        while k < s.park_count {
+            let a = self.atoms[s.park_first + k]
+            let t = self.call_subst(a.ty, d, &c)
+            self.eval_condition(t, a.req, e, TcSide.Park, &var acc)
             k = k + 1
         }
         k = 0
@@ -1549,11 +1598,22 @@ extension TcProgram {
         }
         self.eval_condition(recv, req, e, TcSide.Suspend, &var acc)
         self.eval_condition(recv, req, e, TcSide.NonSync, &var acc)
+        self.eval_condition(recv, req, e, TcSide.Park, &var acc)
     }
 
-    // Whether `req` through type `t` may suspend (`TcSide.Suspend`) or is not
-    // sync-callable: a condition kept when `t` is the caller's own
-    // parameter, else the implementation's summary.
+    // Whether `req` through type `t` may suspend (`TcSide.Suspend`), is not
+    // sync-callable (`NonSync`) or parks (`Park`): a condition kept when `t`
+    // is the caller's own parameter, else the implementation's summary.
+    //
+    // THE PARK CONDITION FUNNEL: `eval_condition_in` at `Park` keeps an own
+    // parameter's condition, resolves a concrete implementation through its
+    // summary's `parks`, and answers nothing where the callee is a vtable
+    // entry, glue or a foreign parameter, none of which is a frame.
+    //
+    // ENTRY POINTS:
+    //     eval_summary
+    //     eval_requirement
+    //     eval_hook
     public func eval_condition(&var self, t: Int, req: Int, e: Int, side: TcSide, acc: &var TcAcc) {
         var followed = tc_memo()
         self.eval_condition_in(t, req, e, side, &var acc, &var followed)
@@ -1572,11 +1632,18 @@ extension TcProgram {
         let kind = self.kind_of(recv)
         if kind == TcKind.Param || kind == TcKind.SelfType {
             if self.is_own_condition(recv, acc.owner) {
+                // A copy through a bound is never a park site, so it keeps
+                // no condition to resolve.
+                if side == TcSide.Park && self.is_copy_requirement(req) {
+                    return
+                }
                 let a = TcAtom(ty: recv, req: req, site: e, origin: e, kind: 0)
                 if side == TcSide.Suspend {
                     try! acc.suspend_atoms.push(a)
-                } else {
+                } else if side == TcSide.NonSync {
                     try! acc.nonsync_atoms.push(a)
+                } else {
+                    try! acc.park_atoms.push(a)
                 }
                 // A `copy()` called through a parameter runs its
                 // instantiation's copy glue, which cannot suspend (SL-877).
@@ -1598,14 +1665,17 @@ extension TcProgram {
         if kind == TcKind.Error {
             return
         }
-        let side_index = if side == TcSide.Suspend { 0 } else { 1 }
+        let side_index = if side == TcSide.Suspend { 0 } else if side == TcSide.NonSync { 1 } else { 2 }
         if not followed.mark(recv, req * 3 + side_index) {
             return
         }
         // Either policy's `copy()` is the type's one copy, which a Copy-tier
-        // type answers for `ExplicitCopy`'s too, however it is written.
+        // type answers for `ExplicitCopy`'s too, however it is written. A
+        // copy reached through a bound or glue is never a park site.
         if self.is_copy_requirement(req) {
-            self.eval_copy_condition(recv, e, side, &var acc)
+            if side != TcSide.Park {
+                self.eval_copy_condition(recv, e, side, &var acc)
+            }
             return
         }
         let impl = self.impl_of(recv, req)
@@ -1613,6 +1683,20 @@ extension TcProgram {
             return
         }
         let s = self.summary_for(impl, &acc)
+        if side == TcSide.Park {
+            // Whatever `s.suspends` says: a body can park without suspending.
+            if s.parks {
+                acc.parks = true
+            }
+            var j = 0
+            while j < s.park_count {
+                let a = self.atoms[s.park_first + j]
+                j = j + 1
+                let inner = self.impl_subst(a.ty, impl, recv)
+                self.eval_condition_in(inner, a.req, e, side, &var acc, &var followed)
+            }
+            return
+        }
         if s.drives {
             acc.drives = true
         }
@@ -1642,6 +1726,11 @@ extension TcProgram {
     }
 
     func conservative(&self, side: TcSide, acc: &var TcAcc) {
+        // A foreign parameter's implementation cannot be resolved, and an
+        // unresolved park is not one: it answers N, which is sound.
+        if side == TcSide.Park {
+            return
+        }
         if side == TcSide.Suspend {
             acc.suspends = true
         }
@@ -1922,6 +2011,9 @@ extension TcProgram {
         if s.nonsync {
             acc.nonsync = true
         }
+        if s.parks {
+            acc.parks = true
+        }
         acc.add_causes_of(&s)
         var k = 0
         while k < s.suspend_count {
@@ -1936,6 +2028,13 @@ extension TcProgram {
             k = k + 1
             let inner = self.impl_subst(a.ty, hook, t)
             self.eval_condition(inner, a.req, e, TcSide.NonSync, &var acc)
+        }
+        k = 0
+        while k < s.park_count {
+            let a = self.atoms[s.park_first + k]
+            k = k + 1
+            let inner = self.impl_subst(a.ty, hook, t)
+            self.eval_condition(inner, a.req, e, TcSide.Park, &var acc)
         }
     }
 
@@ -2650,11 +2749,16 @@ extension TcProgram {
         }
     }
 
-    // A pair's default also runs its `blocking` twin, in thread context, so
-    // its sets join the default's, the twin's conditions rewritten over the
-    // default's own type parameters.
+    // A pair's default also runs its `blocking` or `sync` twin, in thread
+    // context, so its sets join the default's.
     func join_twin_roots(&var self, d: Int, acc: &var TcAcc) {
-        let twin = self.blocking_twin_of(d)
+        self.join_twin_roots_of(d, self.blocking_twin_of(d), &var acc)
+        self.join_twin_roots_of(d, self.sync_twin_of(d), &var acc)
+    }
+
+    // Twin `twin`'s sets, its conditions rewritten over default `d`'s own
+    // type parameters.
+    func join_twin_roots_of(&var self, d: Int, twin: Int, acc: &var TcAcc) {
         if twin < 0 {
             return
         }
@@ -3024,6 +3128,14 @@ extension TcProgram {
         if (s.causes & TC_CAUSE_BLOCKS_THREAD) != 0 {
             try! out.append(" (blocks-thread)")
         }
+        if s.parks {
+            try! out.append(" (parks)")
+        }
+        if s.park_count > 0 {
+            try! out.append(" (park-when")
+            self.append_atoms(&var out, s.park_first, s.park_count)
+            try! out.append(")")
+        }
         if s.copy_count > 0 {
             try! out.append(" (copy")
             self.append_atoms(&var out, s.copy_first, s.copy_count)
@@ -3194,7 +3306,7 @@ extension TcProgram {
     }
 
     func verify_conditions(&self, d: Int, s: &TcSummary, out: &var Vector<String>) {
-        let total = s.suspend_count + s.nonsync_count + s.copy_count + s.forbid_count + s.root_when_count
+        let total = s.suspend_count + s.nonsync_count + s.park_count + s.copy_count + s.forbid_count + s.root_when_count
         var runs = Vector<Int>()
         try! runs.push(s.root_when_first)
         try! runs.push(s.root_when_count)
@@ -3206,11 +3318,13 @@ extension TcProgram {
         try! runs.push(s.copy_count)
         try! runs.push(s.forbid_first)
         try! runs.push(s.forbid_count)
+        try! runs.push(s.park_first)
+        try! runs.push(s.park_count)
         if total == 0 {
             return
         }
         var r = 0
-        while r < 10 {
+        while r < 12 {
             let first = runs[r]
             let count = runs[r + 1]
             let forbids = r == 8

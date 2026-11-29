@@ -1,0 +1,206 @@
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// Where a call parks, per the task-aware lock's context matrix (SL-1202): a
+// call of a `sync` pair's default parks, and so does a call whose callee's
+// summary parks, through helpers, methods, generic instances, bounds and
+// operators. A park is never a suspension, and a `sync` function, a closure,
+// a function value and a thread-context body drop it.
+import std.task.{ParkCell, park_probe, park_through}
+
+// Row 1: a plain helper, at any depth.
+func helper(n: Int) -> Int {
+    park_probe(n)
+}
+
+func deep(n: Int) -> Int {
+    helper(n) + 1
+}
+
+// Row 2: a method on a concrete receiver.
+struct Counter {
+    n: Int
+}
+
+extension Counter {
+    func bump(&self) -> Int {
+        park_probe(self.n)
+    }
+}
+
+func use_method(c: &Counter) -> Int {
+    c.bump()
+}
+
+// Row 3: a generic function whose body calls the pair.
+func generic<T>(t: &T) -> Int {
+    park_probe(1)
+}
+
+func use_generic() -> Int {
+    generic(&1)
+}
+
+// Row 4: a requirement called through a bound parks exactly where the
+// instance's implementation does.
+trait Probe {
+    func probe(&self) -> Int
+}
+
+struct Parking {}
+
+struct Quiet {}
+
+extension Parking: Probe {
+    func probe(&self) -> Int {
+        park_probe(1)
+    }
+}
+
+extension Quiet: Probe {
+    func probe(&self) -> Int {
+        1
+    }
+}
+
+func via_bound<T: Probe>(t: &T) -> Int {
+    t.probe()
+}
+
+func at_parking() -> Int {
+    via_bound(&Parking())
+}
+
+func at_quiet() -> Int {
+    via_bound(&Quiet())
+}
+
+// Row 4, std generics: the pair's own bound resolves per instance.
+struct ParkKey {
+    id: Int
+}
+
+extension ParkKey: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(park_probe(self.id))
+    }
+}
+
+struct PlainKey {
+    id: Int
+}
+
+extension PlainKey: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(self.id)
+    }
+}
+
+func through_parking(k: &ParkKey) -> Int {
+    park_through(&k)
+}
+
+func through_plain(k: &PlainKey) -> Int {
+    park_through(&k)
+}
+
+// Row 5: an operator reaching a written implementation.
+extension Parking: Equatable {
+    func equals(&self, other: &Parking) -> Bool {
+        park_probe(0) == 1000
+    }
+}
+
+func operator_parks(a: &Parking, b: &Parking) -> Bool {
+    a == b
+}
+
+// Row 6: a compiler-synthesized hook is glue, which is never a park site.
+struct Pair {
+    a: Int
+    b: Int
+}
+
+@synthesize
+extension Pair: Equatable {}
+
+func glue_equals(x: Pair, y: Pair) -> Bool {
+    x == y
+}
+
+// Row 9: a closure's call reaches no caller's park.
+func closure_only() -> Int {
+    let f = { park_probe(3) }
+    0
+}
+
+// Row 10: a sync pair taken as a value is its twin.
+func as_value() -> Int {
+    let f = park_probe
+    f(1)
+}
+
+// Row 14: an `any Trait` call is a vtable entry.
+func through_any(p: &any Probe) -> Int {
+    p.probe()
+}
+
+// Row 17a: an accessor's prologue parks the accessor's summary.
+func through_accessor(cell: &var ParkCell) -> Int {
+    borrow var slot = cell.slot() {
+        slot = 5
+    }
+    0
+}
+
+// Row 19: a `sync` function drops the park, and a call of the pair in it is
+// the twin's.
+func in_sync(n: Int) sync -> Int {
+    park_probe(n)
+}
+
+func calls_sync(n: Int) -> Int {
+    in_sync(n)
+}
+
+// Row 21: neither a main that never suspends nor one that does is made to
+// suspend by a park.
+func main() {
+    print("{}", park_probe(1))
+}
+
+// Row 12: a `copy()` written for a type parks where a copy of the type is
+// made, and not where a bound or generated glue reaches it.
+struct Parked {
+    n: Int
+}
+
+extension Parked: Copy {
+    func copy(&self) -> Parked {
+        Parked(n: park_probe(self.n))
+    }
+}
+
+struct Holder {
+    p: Parked
+}
+
+@synthesize
+extension Holder: Copy {}
+
+func copy_at_site(p: Parked) -> Int {
+    let q = p
+    p.n + q.n
+}
+
+func copy_through_bound<T: Copy>(t: &T) -> T {
+    t.copy()
+}
+
+func copy_through_glue(h: Holder) -> Int {
+    let g = h
+    h.p.n + g.p.n
+}
+
+// Row 20: a `blocking` function runs the twins, so nothing in it parks.
+func in_thread() blocking -> Int {
+    park_probe(1)
+}

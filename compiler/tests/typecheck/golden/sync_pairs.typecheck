@@ -1,6 +1,6 @@
 (Module sync_pairs
   (declarations
-    (func main 9:6 private (signature (params) -> Void) (summary body (suspends yes) (sync-callable no))))
+    (func main 9:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable no) (parks))))
   (members)
   (views)
   (conformances)

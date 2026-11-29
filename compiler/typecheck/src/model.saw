@@ -205,10 +205,12 @@ public struct TcUnmetBound {
 }
 
 // Which condition an evaluation answers: whether a requirement may suspend,
-// or whether it is not sync-callable (SL-1202).
+// whether it is not sync-callable, or whether the instance's implementation
+// parks, which is neither (SL-1202).
 public enum TcSide {
     case Suspend,
-    case NonSync
+    case NonSync,
+    case Park
 }
 
 // What an extension's head writes in its parameter list (`head_kind`).
@@ -545,6 +547,13 @@ public struct TcSummary {
     nonsync: Bool
     nonsync_first: Int
     nonsync_count: Int
+    // Whether a call of the body is a park site: a call of a `sync` pair's
+    // default, or of a body that makes one. It is never `suspends` or a
+    // cause; the conditions are the parameters whose requirement's
+    // implementation may park (SL-1202).
+    parks: Bool
+    park_first: Int
+    park_count: Int
     copy_first: Int
     copy_count: Int
     forbid_first: Int
@@ -561,7 +570,7 @@ public struct TcSummary {
 extension TcSummary {
     public static func blank() -> TcSummary {
         TcSummary(state: TC_SUMMARY_NONE, causes: 0, thread_causes: 0, suspends: false, drives: false, suspend_first: 0, suspend_count: 0,
-                  nonsync: false, nonsync_first: 0, nonsync_count: 0, copy_first: 0, copy_count: 0,
+                  nonsync: false, nonsync_first: 0, nonsync_count: 0, parks: false, park_first: 0, park_count: 0, copy_first: 0, copy_count: 0,
                   forbid_first: 0, forbid_count: 0, root_first: 0, root_count: 0, root_when_first: 0,
                   root_when_count: 0)
     }
