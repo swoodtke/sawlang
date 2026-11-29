@@ -1,0 +1,8 @@
+// refuses: overload.indistinguishable
+// flags: --std-overlay compiler/tests/typecheck/refuse/overload.indistinguishable.sync-and-blocking-twin/std
+// message: is already declared
+// a default with both a `blocking` and a `sync` twin: the second twin is a redeclaration, since a default has one twin
+
+func main() {
+    print("compiled")
+}

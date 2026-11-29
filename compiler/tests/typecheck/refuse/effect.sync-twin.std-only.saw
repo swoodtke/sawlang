@@ -1,0 +1,16 @@
+// refuses: effect.sync-twin.std-only at 10:6
+// a `sync` twin written in user code: the pair chooses its body by the
+// context of the call, which only std's declarations are written for
+// (conformance row K178)
+
+func fetch(n: Int) -> Int {
+    n
+}
+
+func fetch(n: Int) sync -> Int {
+    n
+}
+
+func main() {
+    print("compiled")
+}

@@ -1,0 +1,8 @@
+// refuses: overload.indistinguishable
+// flags: --std-overlay compiler/tests/typecheck/refuse/overload.indistinguishable.sync-twin-third/std
+// message: is already declared
+// a third declaration of a `sync` pair is a redeclaration, since a default has one twin
+
+func main() {
+    print("compiled")
+}

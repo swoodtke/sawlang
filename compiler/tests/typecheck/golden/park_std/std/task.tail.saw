@@ -1,0 +1,43 @@
+// Sync pairs as std declares them, appended to std's task.saw for the
+// typecheck goldens that read them through `--std-overlay`: a free function, a
+// generic one and an accessor, each a default that suspends and its `sync`
+// twin (SL-1202).
+
+/// Adds 1000 to `n`, parking the task first; its twin does not park.
+public func park_probe(n: Int) -> Int {
+    yield_now()
+    n + 1000
+}
+
+public func park_probe(n: Int) sync -> Int {
+    n
+}
+
+/// Hashes `t`; the default parks exactly when `T`'s `hash` does.
+public func park_through<T: Hashable>(t: &T) -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    h.finish()
+}
+
+public func park_through<T: Hashable>(t: &T) sync -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    h.finish()
+}
+
+public struct ParkCell {
+    n: Int
+}
+
+extension ParkCell {
+    /// Lends the cell's number, parking the task first; its twin does not park.
+    public func slot(&var self) borrows -> &var Int {
+        yield_now()
+        lend self.n
+    }
+
+    public func slot(&var self) sync borrows -> &var Int {
+        lend self.n
+    }
+}

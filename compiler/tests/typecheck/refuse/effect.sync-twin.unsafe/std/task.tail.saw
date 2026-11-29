@@ -1,0 +1,9 @@
+// The pair under test, appended to std's task.saw.
+
+public func sp_unsafe(n: Int) -> Int {
+    yield_now()
+    n
+}
+public func sp_unsafe(n: Int) unsafe sync -> Int {
+    n
+}

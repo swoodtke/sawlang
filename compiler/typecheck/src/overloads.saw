@@ -10,14 +10,14 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDeclKind}
+import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtypecheck.candidates.{TcOverrideFault}
 import sawtypecheck.checks.{tc_check_inits}
 import sawtypecheck.conform.{tc_check_copy_policies}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_CONSTEXPR, TC_EFFECT_CONSUMES,
-                               TC_EFFECT_UNSAFE, TC_FLAG_STATIC, TcSig}
+                               TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_STATIC, TcSig}
 import sawtypecheck.program.{TcProgram}
 // For the extension writing `ext_self_type` and `extensions_disjoint`.
 import sawtypecheck.signatures.{TcContext}
@@ -396,8 +396,8 @@ extension TcProgram {
     // each declaration after the first refused, once, when it is
     // indistinguishable from an earlier one. A `copy()` or a `deinit` that
     // its placement rule refuses on its own is left to that rule. A default
-    // and a `blocking` declaration that no call tells apart are a pair
-    // instead, matched by `match_blocking_twin` (spec, Pairs).
+    // and a `blocking` or `sync` declaration that no call tells apart are a
+    // pair instead, matched by `match_pair_twin` (spec, Pairs).
     //
     // ENTRY POINTS:
     //     check_function_sets
@@ -416,7 +416,7 @@ extension TcProgram {
                 i = i + 1
                 if not self.placed_elsewhere(earlier) && self.indistinguishable(earlier, later) {
                     if self.pairs_with(earlier, later) {
-                        self.match_blocking_twin(earlier, later)
+                        self.match_pair_twin(earlier, later)
                     } else if self.res.twin_accessor(later) >= 0 || self.res.twin_accessor(earlier) >= 0 {
                         self.refuse_twin_exists(earlier, later)
                     } else {
@@ -429,14 +429,20 @@ extension TcProgram {
     }
 
     // Whether indistinguishable declarations `a` and `b` are a pair's default
-    // and twin: exactly one is `blocking`, neither is a trait requirement,
-    // which takes no `blocking` at all, and neither is paired already, so a
-    // second twin is a redeclaration.
+    // and twin: exactly one is `blocking`, or exactly one is `sync` and
+    // neither is `blocking`; neither is a trait requirement, which takes no
+    // twin at all, and neither is paired already, so a second twin of either
+    // kind is a redeclaration.
     func pairs_with(&var self, a: Int, b: Int) -> Bool {
         let blocking_a = self.declares_blocking(a)
         let blocking_b = self.declares_blocking(b)
+        // Exactly one `blocking` makes a blocking pair whatever `sync` the
+        // default carries (a `sync` default with a `blocking` twin is one);
+        // with neither `blocking`, exactly one `sync` word makes a sync pair.
         if blocking_a == blocking_b {
-            return false
+            if blocking_a || self.declares_sync_word(a) == self.declares_sync_word(b) {
+                return false
+            }
         }
         let req = ResDeclKind.Requirement
         let init_req = ResDeclKind.InitRequirement
@@ -445,31 +451,58 @@ extension TcProgram {
         if kind_a == req || kind_b == req || kind_a == init_req || kind_b == init_req {
             return false
         }
-        let free = self.blocking_twins[a] < 0 && self.pair_defaults[a] < 0
-        free && self.blocking_twins[b] < 0 && self.pair_defaults[b] < 0
+        let free = self.blocking_twins[a] < 0 && self.sync_twins[a] < 0 && self.pair_defaults[a] < 0
+        free && self.blocking_twins[b] < 0 && self.sync_twins[b] < 0 && self.pair_defaults[b] < 0
+    }
+
+    // Whether `d` is written with the `sync` word itself; `constexpr` also
+    // makes a function sync, and is no twin.
+    func declares_sync_word(&self, d: Int) -> Bool {
+        (self.sigs[d].effects & TC_EFFECT_SYNC) != 0
     }
 
     // THE PAIR FUNNEL: indistinguishable declarations `a` and `b`, one of them
-    // `blocking`, recorded as a default and its twin (spec, Pairs). The twin
-    // directly follows its default in one scope and repeats its signature,
-    // or it is refused, once, naming the first difference. The pair is kept
-    // either way, so no call sees the twin as a candidate.
-    func match_blocking_twin(&var self, a: Int, b: Int) {
-        let twin = if self.declares_blocking(a) { a } else { b }
+    // `blocking` or `sync`, recorded as a default and its twin (spec, Pairs).
+    // The twin directly follows its default in one scope and repeats its
+    // signature, or it is refused, once, naming the first difference. The pair
+    // is kept either way, so no call sees the twin as a candidate. A `sync`
+    // pair outside std is refused and recorded nowhere (SL-1202).
+    //
+    // ENTRY POINTS:
+    //     refuse_indistinguishable
+    func match_pair_twin(&var self, a: Int, b: Int) {
+        let sync_kind = not self.declares_blocking(a) && not self.declares_blocking(b)
+        let twin = if sync_kind {
+            if self.declares_sync_word(a) { a } else { b }
+        } else if self.declares_blocking(a) {
+            a
+        } else {
+            b
+        }
         let def = if twin == a { b } else { a }
-        self.blocking_twins[def] = twin
+        let kind = if sync_kind { "sync" } else { "blocking" }
+        if sync_kind {
+            let module = self.res.decls[twin].module
+            if self.res.module(module).kind != ResModuleKind.Std {
+                self.refuse_sync_twin_outside_std(def, twin)
+                return
+            }
+            self.sync_twins[def] = twin
+        } else {
+            self.blocking_twins[def] = twin
+        }
         self.pair_defaults[twin] = def
         if not self.twin_follows(def, twin) {
-            self.refuse_twin(def, twin, "must be the declaration directly after it, in the same extension block, struct body or top level, with nothing between them but blank lines and comments: move it to directly follow `")
+            self.refuse_twin(def, twin, kind, "must be the declaration directly after it, in the same extension block, struct body or top level, with nothing between them but blank lines and comments: move it to directly follow `")
             return
         }
         let what = self.twin_difference(def, twin)
         if what.len() > 0 {
-            self.refuse_twin(def, twin, what)
+            self.refuse_twin(def, twin, kind, what)
             return
         }
         if self.carries_doc(twin) {
-            self.refuse_twin(def, twin, "carries a `///` comment, and a pair has one, on its default, describing both bodies: move the comment to `")
+            self.refuse_twin(def, twin, kind, "carries a `///` comment, and a pair has one, on its default, describing both bodies: move the comment to `")
         }
     }
 
@@ -645,9 +678,9 @@ extension TcProgram {
         false
     }
 
-    // `twin` refused as `def`'s twin: `what`, which ends opening a quote,
-    // then `def`'s name.
-    func refuse_twin(&var self, def: Int, twin: Int, what: String) {
+    // `twin` refused as `def`'s `kind` twin: `what`, which ends opening a
+    // quote, then `def`'s name.
+    func refuse_twin(&var self, def: Int, twin: Int, kind: String, what: String) {
         let first = self.res.decls[def]
         let site = self.decl_site(def)
         let node = self.res.nodes[site]
@@ -655,7 +688,11 @@ extension TcProgram {
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.overload_text(twin))
-        try! msg.append(" blocking` is the `blocking` twin of `")
+        try! msg.append(" ")
+        try! msg.append(kind)
+        try! msg.append("` is the `")
+        try! msg.append(kind)
+        try! msg.append("` twin of `")
         try! msg.append(self.overload_text(def))
         try! msg.append("` at ")
         try! msg.append(position)
@@ -665,7 +702,26 @@ extension TcProgram {
         try! msg.append("`")
         let info = self.res.decls[twin]
         let leaf = self.decl_site(twin)
-        self.refuse_in(info.module, leaf, "effect.blocking-twin", msg.build())
+        let rule = if kind == "sync" { "effect.sync-twin" } else { "effect.blocking-twin" }
+        self.refuse_in(info.module, leaf, rule, msg.build())
+    }
+
+    // A `sync` twin written outside std: the pair chooses its body by the
+    // context of the call, which only std's declarations are written for.
+    func refuse_sync_twin_outside_std(&var self, def: Int, twin: Int) {
+        let first = self.res.decls[def]
+        let node = self.res.nodes[self.decl_site(def)]
+        let position = self.res.position_text(first.module, node.start)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.overload_text(twin))
+        try! msg.append(" sync` would be the `sync` twin of `")
+        try! msg.append(self.overload_text(def))
+        try! msg.append("` at ")
+        try! msg.append(position)
+        try! msg.append(", and only std declares such a pair: it chooses its body by the context of the call. Give the two different names, or write one function")
+        let info = self.res.decls[twin]
+        self.refuse_in(info.module, self.decl_site(twin), "effect.sync-twin.std-only", msg.build())
     }
 
     // Whether member `d` is a `copy()` or a `deinit` written outside its

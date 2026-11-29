@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.static/std
+// message: differs in `static`
+// a `sync` twin that is `static` where its default is not
+
+func main() {
+    print("compiled")
+}

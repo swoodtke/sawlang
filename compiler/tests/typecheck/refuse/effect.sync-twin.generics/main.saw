@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.generics/std
+// message: has other generic parameters or bounds
+// a `sync` twin whose generic parameter is named apart from its default's
+
+func main() {
+    print("compiled")
+}

@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.placement/std
+// message: must be the declaration directly after it
+// a `sync` twin that does not directly follow its default: another declaration stands between them
+
+func main() {
+    print("compiled")
+}

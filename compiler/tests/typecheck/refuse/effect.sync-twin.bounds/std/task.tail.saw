@@ -1,0 +1,9 @@
+// The pair under test, appended to std's task.saw.
+
+public func sp_bounds<T>(x: T) -> Int {
+    yield_now()
+    1
+}
+public func sp_bounds<T: Copy>(x: T) sync -> Int {
+    2
+}

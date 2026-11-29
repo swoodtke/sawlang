@@ -1,0 +1,12 @@
+// The pair under test, appended to std's task.saw.
+
+public func sp_both(n: Int) -> Int {
+    yield_now()
+    n
+}
+public func sp_both(n: Int) blocking -> Int {
+    n
+}
+public func sp_both(n: Int) sync -> Int {
+    n
+}

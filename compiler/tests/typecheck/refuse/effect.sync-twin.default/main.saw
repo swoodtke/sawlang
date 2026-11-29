@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin.default
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.default/std
+// message: never suspends
+// a `sync` pair whose default never suspends, so the pair has nothing to choose between
+
+func main() {
+    print("compiled")
+}

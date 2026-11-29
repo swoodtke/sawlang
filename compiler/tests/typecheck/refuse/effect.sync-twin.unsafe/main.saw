@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.unsafe/std
+// message: differs in `unsafe`
+// a `sync` twin that is `unsafe` where its default is not
+
+func main() {
+    print("compiled")
+}

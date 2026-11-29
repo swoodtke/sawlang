@@ -1,0 +1,9 @@
+// The pair under test, appended to std's task.saw.
+
+public func sp_value(n: Int = 1) -> Int {
+    yield_now()
+    n
+}
+public func sp_value(n: Int = 1) sync -> Int {
+    n
+}

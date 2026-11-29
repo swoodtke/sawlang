@@ -72,7 +72,7 @@ _RULE_ID = re.compile(r'"((?:type|conformance|synthesize|copy|unsafe|slice|membe
                       r'init|deinit|effect|match|result|borrowing|borrows|consumes|static|'
                       r'capture|closure|escaping|mutability|nomove|constant|float|static_assert|trait|atomic|lends|'
                       r'export|extern|erasure|spawn|drive|overload|zeroinit|entry|import|alloc|memory|atomics|'
-                      r'attribute|funcpointer)\.[a-z-]+)"')
+                      r'attribute|funcpointer)\.[a-z-]+(?:\.[a-z-]+)?)"')
 
 
 def rel(path):
@@ -87,13 +87,47 @@ def sawc(args):
 _OVERLAYS = {}
 
 
+TAIL_SUFFIX = ".tail.saw"
+
+
+def _tail_of(over_dir, name):
+    """The overlay's `NAME.tail.saw` beside `over_dir/NAME.saw`, or None."""
+    if not name.endswith(".saw"):
+        return None
+    tail = os.path.join(over_dir, name[:-len(".saw")] + TAIL_SUFFIX)
+    return tail if os.path.isfile(tail) else None
+
+
+def _place_file(std_file, over_dir, name, dest):
+    """`dest`: the overlay's `name` when it holds one, else std's `std_file`
+    with the overlay's `NAME.tail.saw` appended after a newline when it holds
+    that, else a link to std's."""
+    own = os.path.join(over_dir, name)
+    tail = _tail_of(over_dir, name)
+    if os.path.isfile(own):
+        os.symlink(own, dest)
+    elif tail is not None:
+        with open(std_file) as fh:
+            text = fh.read()
+        with open(tail) as fh:
+            text += "\n" + fh.read()
+        with open(dest, "w") as fh:
+            fh.write(text)
+    else:
+        os.symlink(std_file, dest)
+
+
 def std_overlay(directory):
     """A std root made of the checkout's std with the files under `directory`
     laid over it, for a fixture that needs a std file the checkout does not
-    hold (a strong default of a seam). Made once per run, under the system's
-    temporary directory; each top-level entry of std is a link, except the
-    directories the overlay also holds, which are merged one level down, and the
-    files it holds, which replace std's."""
+    hold (a strong default of a seam) or std's own file with test declarations
+    added. Made once per run, under the system's temporary directory; each
+    top-level entry of std is a link, except the directories the overlay also
+    holds, which are merged one level down, and the files it holds, which
+    replace std's. An overlay file named `NAME.tail.saw`, at either depth, is
+    appended after a newline to a generated copy of std's `NAME.saw`, so test
+    declarations join a module std already lists (a std module cannot be
+    added: the list of them is fixed). Reused by the MIR and mono lanes."""
     if directory in _OVERLAYS:
         return _OVERLAYS[directory]
     root = tempfile.mkdtemp(prefix="typecheck-std-overlay-")
@@ -103,14 +137,13 @@ def std_overlay(directory):
         if os.path.isdir(os.path.join(over, name)):
             os.mkdir(os.path.join(root, name))
             for inner in os.listdir(os.path.join(std, name)):
-                if not os.path.exists(os.path.join(over, name, inner)):
-                    os.symlink(os.path.join(std, name, inner), os.path.join(root, name, inner))
+                _place_file(os.path.join(std, name, inner), os.path.join(over, name), inner,
+                            os.path.join(root, name, inner))
             for inner in os.listdir(os.path.join(over, name)):
-                os.symlink(os.path.join(over, name, inner), os.path.join(root, name, inner))
-        elif os.path.isfile(os.path.join(over, name)):
-            os.symlink(os.path.join(over, name), os.path.join(root, name))
+                if not inner.endswith(TAIL_SUFFIX) and not os.path.exists(os.path.join(root, name, inner)):
+                    os.symlink(os.path.join(over, name, inner), os.path.join(root, name, inner))
         else:
-            os.symlink(os.path.join(std, name), os.path.join(root, name))
+            _place_file(os.path.join(std, name), over, name, os.path.join(root, name))
     _OVERLAYS[directory] = root
     return root
 

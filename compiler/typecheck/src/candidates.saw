@@ -126,7 +126,7 @@ extension TcProgram {
         var k = first
         while k < first + count {
             let member = self.members[k]
-            if member.name == name && not self.is_blocking_twin(member.decl) && self.member_seen(k, viewer, in_test) {
+            if member.name == name && not self.is_pair_twin(member.decl) && self.member_seen(k, viewer, in_test) {
                 try! out.push(k)
             }
             k = k + 1
@@ -254,7 +254,7 @@ extension TcProgram {
         while k < first + count {
             let member = self.members[k]
             let info = self.res.decls[member.decl]
-            if info.kind == ResDeclKind.Init && not self.is_blocking_twin(member.decl) && self.member_seen(k, viewer, in_test) {
+            if info.kind == ResDeclKind.Init && not self.is_pair_twin(member.decl) && self.member_seen(k, viewer, in_test) {
                 try! out.push(k)
             }
             k = k + 1
@@ -415,7 +415,7 @@ extension TcProgram {
         let found = self.res.overload_decls(m, name, viewer, in_test)
         var k = 0
         while k < found.len() {
-            if not self.is_blocking_twin(found[k]) {
+            if not self.is_pair_twin(found[k]) {
                 try! out.push(found[k])
             }
             k = k + 1

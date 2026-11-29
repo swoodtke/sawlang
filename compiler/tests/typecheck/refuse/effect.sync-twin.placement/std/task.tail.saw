@@ -1,0 +1,14 @@
+// The pair under test, appended to std's task.saw.
+
+public func sp_place(n: Int) -> Int {
+    yield_now()
+    n
+}
+
+public func sp_between() -> Int {
+    3
+}
+
+public func sp_place(n: Int) sync -> Int {
+    n
+}

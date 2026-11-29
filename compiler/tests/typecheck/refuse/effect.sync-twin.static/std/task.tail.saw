@@ -1,0 +1,13 @@
+// The pair under test, appended to std's task.saw.
+
+public struct SpStatic { id: Int }
+
+extension SpStatic {
+    public func start(&self, n: Int) -> Int {
+        yield_now()
+        self.id + n
+    }
+    public static func start(n: Int) sync -> Int {
+        n
+    }
+}

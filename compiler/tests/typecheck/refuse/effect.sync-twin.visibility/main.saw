@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.visibility/std
+// message: has another visibility
+// a `sync` twin with another visibility than its default
+
+func main() {
+    print("compiled")
+}

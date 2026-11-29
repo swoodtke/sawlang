@@ -1,0 +1,11 @@
+// The pair under test, appended to std's task.saw.
+
+/// Fetches `n`.
+public func sp_doc(n: Int) -> Int {
+    yield_now()
+    n
+}
+/// Fetches `n`, quickly.
+public func sp_doc(n: Int) sync -> Int {
+    n
+}

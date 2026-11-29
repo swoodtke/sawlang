@@ -666,9 +666,10 @@ public struct TcProgram {
     // Every written `any Trait` node, in the order `mk_any` formed it, which
     // the object-safety funnel judges once requirements are known.
     erased_nodes: Vector<Int>
-    // By declaration: a pair's `blocking` twin of a default, and the default
-    // of a twin, or -1 (`match_blocking_twin`).
+    // By declaration: a pair's `blocking` twin of a default, its `sync` twin,
+    // and the default of a twin of either kind, or -1 (`match_pair_twin`).
     blocking_twins: Vector<Int>  // front: rewritten in place
+    sync_twins: Vector<Int>  // front: rewritten in place
     pair_defaults: Vector<Int>  // front: rewritten in place
     // The constant positions whose value an instantiation fixes, by record
     // (`note_instance_check`): each length, repeat count or written value
@@ -834,7 +835,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       length_param_owners: Vector<Int>(), length_param_indexes: Vector<Int>(),
                       profile: tc_profile(false, false, false), no_hidden_alloc: false, target: target,
                       export_symbols: Vector<String>(), export_nodes: Vector<Int>(), export_yields_to: Vector<Int>(),
-                      erased_nodes: Vector<Int>(), blocking_twins: Vector<Int>(), pair_defaults: Vector<Int>(),
+                      erased_nodes: Vector<Int>(), blocking_twins: Vector<Int>(), sync_twins: Vector<Int>(), pair_defaults: Vector<Int>(),
                       instance_checks: Vector<Int>(), instance_check_types: Vector<Int>(),
                       instance_check_holders: Vector<Int>(), instance_check_owners: Vector<Int>(),
                       instance_check_indexes: Vector<Int>(), instance_check_uses: Vector<TcConstPosition>(),
@@ -892,6 +893,7 @@ extension TcProgram {
             try! self.export_nodes.push(-1)
             try! self.export_yields_to.push(-1)
             try! self.blocking_twins.push(-1)
+            try! self.sync_twins.push(-1)
             try! self.pair_defaults.push(-1)
             k = k + 1
         }
@@ -915,10 +917,18 @@ extension TcProgram {
         d >= 0 && d < self.sigs.len() && (self.sigs[d].effects & TC_EFFECT_BLOCKING) != 0
     }
 
-    // Whether declaration `d` is a pair's `blocking` twin, which no call
-    // names: the default is the operation's one declaration.
-    public func is_blocking_twin(&self, d: Int) -> Bool {
+    // Whether declaration `d` is a pair's twin, `blocking` or `sync`, which no
+    // call names: the default is the operation's one declaration.
+    public func is_pair_twin(&self, d: Int) -> Bool {
         d >= 0 && d < self.pair_defaults.len() && self.pair_defaults[d] >= 0
+    }
+
+    // The `sync` twin of pair default `d`, or -1.
+    public func sync_twin_of(&self, d: Int) -> Int {
+        if d < 0 || d >= self.sync_twins.len() {
+            return -1
+        }
+        self.sync_twins[d]
     }
 
     // The `blocking` twin of pair default `d`, or -1.

@@ -412,6 +412,10 @@ extension TcProgram {
         if (s.flags & TC_FLAG_DERIVED_TWIN) != 0 {
             try! out.append(" derived-twin")
         }
+        if self.is_pair_twin(d) && self.sync_twin_of(self.pair_defaults[d]) == d {
+            try! out.append(" sync-twin-of ")
+            try! out.append(self.res.decl_path(self.pair_defaults[d]))
+        }
         try! out.append(")")
     }
 

@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.default-value/std
+// message: gives a parameter a default value
+// a `sync` twin that writes a parameter's default value, which a call evaluates from the default's declaration
+
+func main() {
+    print("compiled")
+}

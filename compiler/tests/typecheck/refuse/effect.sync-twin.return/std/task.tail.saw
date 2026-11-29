@@ -1,0 +1,13 @@
+// The pair under test, appended to std's task.saw.
+
+public struct SpReturn { id: Int }
+
+extension SpReturn {
+    public func take(&self) -> Int {
+        yield_now()
+        self.id
+    }
+    public func take(&self) sync -> Bool {
+        self.id > 0
+    }
+}

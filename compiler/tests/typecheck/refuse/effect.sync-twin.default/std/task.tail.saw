@@ -1,0 +1,8 @@
+// The pair under test, appended to std's task.saw.
+
+public func sp_plain(n: Int) -> Int {
+    n
+}
+public func sp_plain(n: Int) sync -> Int {
+    n
+}

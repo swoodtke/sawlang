@@ -1,0 +1,18 @@
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// A std `sync` pair is recognised (the overlay's `std.task` declares three: a
+// function, a generic function and an accessor), a call names only its
+// default, and a default named as a function value is its `sync` twin, which
+// the function-value check accepts where the default, a suspending function,
+// is refused (conformance row K178).
+import std.task.{ParkCell, park_probe, park_through}
+
+func main() {
+    let n = park_probe(1)
+    var cell = ParkCell(n: n)
+    let h = park_through(&n)
+    let f = park_probe
+    print("{} {}", f(2), h)
+    borrow var slot = cell.slot() {
+        slot = 5
+    }
+}

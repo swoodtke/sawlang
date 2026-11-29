@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.return/std
+// message: returns another type
+// a `sync` twin that returns another type than its default
+
+func main() {
+    print("compiled")
+}

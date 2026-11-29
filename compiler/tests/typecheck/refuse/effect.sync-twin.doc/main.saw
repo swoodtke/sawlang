@@ -1,0 +1,8 @@
+// refuses: effect.sync-twin
+// flags: --std-overlay compiler/tests/typecheck/refuse/effect.sync-twin.doc/std
+// message: carries a `///` comment
+// a `sync` twin that carries a `///` comment, which a pair has only on its default
+
+func main() {
+    print("compiled")
+}
