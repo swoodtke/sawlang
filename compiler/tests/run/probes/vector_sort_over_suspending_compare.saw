@@ -1,0 +1,68 @@
+// probe: stated
+// about: Vector.sort over an element whose compare suspends, in each spawn form (SL-1202)
+// stage 0: refuses the sort as suspending recursion, so its output is no oracle
+// speeds: -O0 -O2
+// prints: group true true
+// prints: pool true true
+// prints: task true true
+// `sym_merge` merges from an explicit stack and `greater_at` reads the two
+// elements as places, so a `compare` that yields neither recurses nor holds a
+// raw pointer across the yield. Three keys and thirty keys, the thirty in
+// descending order, each sorted inside a task of every spawn form; each
+// answers whether the WHOLE vector came out as 1, 2, ... n, since a merge
+// that dropped a pending piece would still leave the smallest key first.
+import std.task.*
+
+struct Pk { k: Int }
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool { yield_now(); self.k == other.k }
+}
+extension Pk: Comparable {
+    func compare(&self, other: &Self) -> Ordering { yield_now(); self.k.compare(&other.k) }
+}
+
+// Whether `v` holds exactly the keys 1, 2, ... `v.len()` in that order.
+func in_order(v: &Vector<Pk>) -> Bool {
+    var j = 0
+    while j < v.len() {
+        if v[j].k != j + 1 {
+            return false
+        }
+        j = j + 1
+    }
+    true
+}
+
+func sort_three() -> Bool {
+    var v = Vector<Pk>()
+    try! v.push(Pk(k: 3))
+    try! v.push(Pk(k: 1))
+    try! v.push(Pk(k: 2))
+    v.sort()
+    in_order(&v)
+}
+
+func sort_thirty() -> Bool {
+    var v = Vector<Pk>()
+    var i = 0
+    while i < 30 {
+        try! v.push(Pk(k: 30 - i))
+        i = i + 1
+    }
+    v.sort()
+    in_order(&v)
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(sort_three())
+    let b = group.spawn(sort_thirty())
+    print("group {a.join()} {b.join()}")
+    var pool = try! TaskGroup(threads: 2)
+    let c = pool.spawn(sort_three())
+    let d = pool.spawn(sort_thirty())
+    print("pool {c.join()} {d.join()}")
+    let e = Task.spawn(sort_three())
+    let f = Task.spawn(sort_thirty())
+    print("task {e.join()} {f.join()}")
+}

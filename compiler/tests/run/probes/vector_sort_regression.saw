@@ -1,0 +1,62 @@
+// probe: stated
+// about: Vector.sort of 300 pseudo-random elements is sorted, over a suspending compare and over Int (SL-1202)
+// stage 0: refuses the suspending sort as suspending recursion, so its output is no oracle
+// speeds: -O0 -O2
+// prints: plain bad=0
+// prints: task bad=0
+// The iterative `sym_merge` sorts 300 elements correctly: once on main over
+// `Int` and once in a task over an element whose `compare` yields.
+import std.task.*
+
+struct Pk { k: Int }
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool { self.k == other.k }
+}
+extension Pk: Comparable {
+    func compare(&self, other: &Self) -> Ordering { yield_now(); self.k.compare(&other.k) }
+}
+
+func scrambled(n: Int) -> Vector<Int> {
+    var v = Vector<Int>()
+    var x = 12345
+    var i = 0
+    while i < n {
+        x = (x * 1103515245 + 12345) % 2147483648
+        try! v.push(x % 1000)
+        i = i + 1
+    }
+    move v
+}
+
+func run(n: Int) -> Int {
+    let src = scrambled(n)
+    var v = Vector<Pk>()
+    var i = 0
+    while i < src.len() {
+        try! v.push(Pk(k: src[i]))
+        i = i + 1
+    }
+    v.sort()
+    i = 1
+    var bad = 0
+    while i < v.len() {
+        if v[i - 1].k > v[i].k { bad = bad + 1 }
+        i = i + 1
+    }
+    bad
+}
+
+func main() {
+    var plain = scrambled(300)
+    plain.sort()
+    var i = 1
+    var bad = 0
+    while i < plain.len() {
+        if plain[i - 1] > plain[i] { bad = bad + 1 }
+        i = i + 1
+    }
+    print("plain bad={bad}")
+    var group = TaskGroup()
+    let h = group.spawn(run(300))
+    print("task bad={h.join()}")
+}

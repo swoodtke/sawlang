@@ -524,11 +524,7 @@ func merge_sort<O: SortOrder, A: Allocator>(v: &var Vector<O.Element, A>, order:
 // Whether the element at `i` orders strictly after the one at `j`.
 func greater_at<O: SortOrder, A: Allocator>(v: &Vector<O.Element, A>, i: Int, j: Int, order: &O,
                                             compare: (&O.Element, &O.Element) -> Ordering) unsafe -> Bool {
-    guard let left = v.buffer else {
-        return false
-    }
-    let right = left
-    order.greater(&left[i], &right[j], compare)
+    order.greater(&v[i], &v[j], compare)
 }
 
 // Sorts `low..<high`; an element moves only past a strictly greater
@@ -548,76 +544,105 @@ func insertion_sort<O: SortOrder, A: Allocator>(v: &var Vector<O.Element, A>, lo
 
 // Merges the sorted runs `low..<middle` and `middle..<high` in place. It
 // splits both runs at a point found by binary search, rotates the two inner
-// pieces past each other and recurses on each side, so the depth is
-// O(log n). Ties resolve toward the left run, which is the stability rule.
-func sym_merge<O: SortOrder, A: Allocator>(v: &var Vector<O.Element, A>, low: Int, middle: Int, high: Int,
+// pieces past each other and merges each side from a stack of pending triples
+// rather than by recursion, since a suspending `compare` cannot sit in a
+// recursive call cycle. Ties resolve toward the left run, which is the
+// stability rule. (SL-1202)
+//
+// The stack holds 70 triples. A triple of length n splits into a left piece of
+// floor(n / 2) and a right piece of at most ceil(n / 2), and only a triple of
+// length 4 or more splits (each run needs two elements). A length is below
+// 2^63, so a triple at depth k has length at most 2^(63 - k) and splits only
+// for k <= 61. Popping a triple at depth k leaves at most k siblings pending,
+// and its two children make k + 2 <= 63, within 70.
+func sym_merge<O: SortOrder, A: Allocator>(v: &var Vector<O.Element, A>, first: Int, between: Int, past: Int,
                                            order: &O, compare: (&O.Element, &O.Element) -> Ordering) {
-    if middle - low == 1 {
-        // The one left element goes before the first right element that is
-        // not strictly less than it.
-        var i = middle
-        var j = high
-        while i < j {
-            let h = i + (j - i) / 2
-            if greater_at(&v, low, h, &order, compare) {
-                i = h + 1
+    var pending = [0; 210]
+    pending[0] = first
+    pending[1] = between
+    pending[2] = past
+    var top = 1
+    while top > 0 {
+        top = top - 1
+        let low = pending[top * 3]
+        let middle = pending[top * 3 + 1]
+        let high = pending[top * 3 + 2]
+        if middle - low == 1 {
+            // The one left element goes before the first right element that is
+            // not strictly less than it.
+            var i = middle
+            var j = high
+            while i < j {
+                let h = i + (j - i) / 2
+                if greater_at(&v, low, h, &order, compare) {
+                    i = h + 1
+                } else {
+                    j = h
+                }
+            }
+            var k = low
+            while k < i - 1 {
+                v.swap(k, k + 1)
+                k = k + 1
+            }
+            continue
+        }
+        if high - middle == 1 {
+            // The one right element goes before the first left element that is
+            // strictly greater than it.
+            var i = low
+            var j = middle
+            while i < j {
+                let h = i + (j - i) / 2
+                if not greater_at(&v, h, middle, &order, compare) {
+                    i = h + 1
+                } else {
+                    j = h
+                }
+            }
+            var k = middle
+            while k > i {
+                v.swap(k, k - 1)
+                k = k - 1
+            }
+            continue
+        }
+        let half = low + (high - low) / 2
+        let span = half + middle
+        var start = low
+        var bound = middle
+        if middle > half {
+            start = span - high
+            bound = half
+        }
+        let last = span - 1
+        while start < bound {
+            let c = start + (bound - start) / 2
+            if not greater_at(&v, c, last - c, &order, compare) {
+                start = c + 1
             } else {
-                j = h
+                bound = c
             }
         }
-        var k = low
-        while k < i - 1 {
-            v.swap(k, k + 1)
-            k = k + 1
+        let stop = span - start
+        if start < middle && middle < stop {
+            v.rotate(start, middle, stop)
         }
-        return
-    }
-    if high - middle == 1 {
-        // The one right element goes before the first left element that is
-        // strictly greater than it.
-        var i = low
-        var j = middle
-        while i < j {
-            let h = i + (j - i) / 2
-            if not greater_at(&v, h, middle, &order, compare) {
-                i = h + 1
-            } else {
-                j = h
-            }
+        if top + 2 > 70 {
+            panic("Vector.sort: merge stack overflow")
         }
-        var k = middle
-        while k > i {
-            v.swap(k, k - 1)
-            k = k - 1
+        if low < start && start < half {
+            pending[top * 3] = low
+            pending[top * 3 + 1] = start
+            pending[top * 3 + 2] = half
+            top = top + 1
         }
-        return
-    }
-    let half = low + (high - low) / 2
-    let span = half + middle
-    var start = low
-    var bound = middle
-    if middle > half {
-        start = span - high
-        bound = half
-    }
-    let last = span - 1
-    while start < bound {
-        let c = start + (bound - start) / 2
-        if not greater_at(&v, c, last - c, &order, compare) {
-            start = c + 1
-        } else {
-            bound = c
+        if half < stop && stop < high {
+            pending[top * 3] = half
+            pending[top * 3 + 1] = stop
+            pending[top * 3 + 2] = high
+            top = top + 1
         }
-    }
-    let stop = span - start
-    if start < middle && middle < stop {
-        v.rotate(start, middle, stop)
-    }
-    if low < start && start < half {
-        sym_merge(&var v, low, start, half, &order, compare)
-    }
-    if half < stop && stop < high {
-        sym_merge(&var v, half, stop, high, &order, compare)
     }
 }
 
@@ -951,74 +976,95 @@ func slice_insertion_sort<T: Comparable>(s: &var [T], low: Int, high: Int) {
 }
 
 // `sym_merge` over a slice: the runs `low..<middle` and `middle..<high`
-// merged in place, ties resolving toward the left run.
-func slice_sym_merge<T: Comparable>(s: &var [T], low: Int, middle: Int, high: Int) {
-    if middle - low == 1 {
-        // The one left element goes before the first right element that is
-        // not strictly less than it.
-        var i = middle
-        var j = high
-        while i < j {
-            let h = i + (j - i) / 2
-            if slice_greater(&s, low, h) {
-                i = h + 1
+// merged in place, ties resolving toward the left run. The pending stack is
+// bounded as `sym_merge`'s is.
+func slice_sym_merge<T: Comparable>(s: &var [T], first: Int, between: Int, past: Int) {
+    var pending = [0; 210]
+    pending[0] = first
+    pending[1] = between
+    pending[2] = past
+    var top = 1
+    while top > 0 {
+        top = top - 1
+        let low = pending[top * 3]
+        let middle = pending[top * 3 + 1]
+        let high = pending[top * 3 + 2]
+        if middle - low == 1 {
+            // The one left element goes before the first right element that is
+            // not strictly less than it.
+            var i = middle
+            var j = high
+            while i < j {
+                let h = i + (j - i) / 2
+                if slice_greater(&s, low, h) {
+                    i = h + 1
+                } else {
+                    j = h
+                }
+            }
+            var k = low
+            while k < i - 1 {
+                s.swap(k, k + 1)
+                k = k + 1
+            }
+            continue
+        }
+        if high - middle == 1 {
+            // The one right element goes before the first left element that is
+            // strictly greater than it.
+            var i = low
+            var j = middle
+            while i < j {
+                let h = i + (j - i) / 2
+                if not slice_greater(&s, h, middle) {
+                    i = h + 1
+                } else {
+                    j = h
+                }
+            }
+            var k = middle
+            while k > i {
+                s.swap(k, k - 1)
+                k = k - 1
+            }
+            continue
+        }
+        let half = low + (high - low) / 2
+        let span = half + middle
+        var start = low
+        var bound = middle
+        if middle > half {
+            start = span - high
+            bound = half
+        }
+        let last = span - 1
+        while start < bound {
+            let c = start + (bound - start) / 2
+            if not slice_greater(&s, c, last - c) {
+                start = c + 1
             } else {
-                j = h
+                bound = c
             }
         }
-        var k = low
-        while k < i - 1 {
-            s.swap(k, k + 1)
-            k = k + 1
+        let stop = span - start
+        if start < middle && middle < stop {
+            slice_rotate(&var s, start, middle, stop)
         }
-        return
-    }
-    if high - middle == 1 {
-        // The one right element goes before the first left element that is
-        // strictly greater than it.
-        var i = low
-        var j = middle
-        while i < j {
-            let h = i + (j - i) / 2
-            if not slice_greater(&s, h, middle) {
-                i = h + 1
-            } else {
-                j = h
-            }
+        if top + 2 > 70 {
+            panic("slice sort: merge stack overflow")
         }
-        var k = middle
-        while k > i {
-            s.swap(k, k - 1)
-            k = k - 1
+        if low < start && start < half {
+            pending[top * 3] = low
+            pending[top * 3 + 1] = start
+            pending[top * 3 + 2] = half
+            top = top + 1
         }
-        return
-    }
-    let half = low + (high - low) / 2
-    let span = half + middle
-    var start = low
-    var bound = middle
-    if middle > half {
-        start = span - high
-        bound = half
-    }
-    let last = span - 1
-    while start < bound {
-        let c = start + (bound - start) / 2
-        if not slice_greater(&s, c, last - c) {
-            start = c + 1
-        } else {
-            bound = c
+        if half < stop && stop < high {
+            pending[top * 3] = half
+            pending[top * 3 + 1] = stop
+            pending[top * 3 + 2] = high
+            top = top + 1
         }
-    }
-    let stop = span - start
-    if start < middle && middle < stop {
-        slice_rotate(&var s, start, middle, stop)
-    }
-    if low < start && start < half {
-        slice_sym_merge(&var s, low, start, half)
-    }
-    if half < stop && stop < high {
-        slice_sym_merge(&var s, half, stop, high)
     }
 }
 
