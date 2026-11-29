@@ -2,7 +2,8 @@
 """The fixpoint lane: the compiler built by itself agrees with the one the seed
 built, and building itself again changes nothing.
 
-    python compiler/tests/fixpoint/fixpoint_lane.py                       # default mode
+    python compiler/tests/fixpoint/fixpoint_lane.py                       # integrity mode
+    SAW_FIXPOINT_TWIN=1 python compiler/tests/fixpoint/fixpoint_lane.py   # twin mode
     SAW_FIXPOINT_FULL=1 python compiler/tests/fixpoint/fixpoint_lane.py   # full mode
 
 The seed (sawc compiled from the `.ll` `compiler/seed/manifest.tsv` names) builds
@@ -17,7 +18,7 @@ The lane requires:
   twice, and built from a copy of `compiler/` and `std/` in another directory;
 - **the fixpoint**: Stage 2's `.ll` of the driver is Stage 1's, byte for byte,
   and Stage 3 links into Stage 2's bytes;
-- **the lanes**: every `sawc` invocation that `compiler/tests/run.py`'s
+- **the lanes** (twin and full modes): every `sawc` invocation that `compiler/tests/run.py`'s
   sawc-driven lanes make (the lex fixtures, the subset checker's readings,
   the recognizer's token dumps, parse, resolve, typecheck, MIR, eval, std, borrowck, drops, mono and the run
   lane's builds) runs under Stage 1 and Stage 2 through `twin.py`, which hands
@@ -27,15 +28,20 @@ The lane requires:
   (`tools/gate_jobs.py`), and the records are judged in a fixed order: by
   lane, then by arguments.
 
-What the lanes' part compares depends on the mode, which the summary line
-names. **Full mode** (`SAW_FIXPOINT_FULL=1`, what the battery's `fixpoint`
-stage and so the periodic full battery on main run) compares every call. The
-**default mode** (the per-patch gate's) compares every call but the
+The mode, which the summary line names, decides whether the lanes' part runs
+and what it compares. **Integrity mode** (no variable set; the per-patch gate's)
+runs the seed, determinism and fixpoint checks and no replay: a server run that
+passes its tests takes the compiler as working. **Twin mode**
+(`SAW_FIXPOINT_TWIN=1`) adds the replay, comparing every call but the
 generator's and the mutator's candidate texts (`generate.py`, `negative.py`),
 which they make and lex as they go, many thousands of them: those lex with
 Stage 2 alone (`lexdump.candidate_sawc`). It still compares every case text,
 corpus file and parse-lane input, the lex fixtures, every other lane's calls,
-and the generated cases' recorded results, which the case files hold.
+and the generated cases' recorded results, which the case files hold. It is the
+diagnostic to run by hand after a failed gate, and a step of the seed bump
+(`compiler/README.md`). **Full mode** (`SAW_FIXPOINT_FULL=1`, what the
+battery's `fixpoint` stage and so the periodic full battery on main run)
+compares every call. Setting both variables is refused.
 
 An invocation whose outputs differ fails unless `mismatches.tsv` lists it
 (`ARGUMENTS<TAB>REASON`, the arguments joined by single spaces) with the
@@ -83,11 +89,17 @@ LANES = ("golden", "subset", "grammar_lint", "recognizer", "grammar_parse", "par
 
 
 def mode():
-    """"full" under SAW_FIXPOINT_FULL=1, else "default" (the docstring above)."""
-    value = os.environ.get("SAW_FIXPOINT_FULL", "")
-    if value not in ("", "0", "1"):
-        raise SystemExit("SAW_FIXPOINT_FULL is %r; it is 1 for full mode, or unset" % value)
-    return "full" if value == "1" else "default"
+    """"full" under SAW_FIXPOINT_FULL=1, "twin" under SAW_FIXPOINT_TWIN=1, else
+    "integrity" (the docstring above); both set is refused."""
+    flags = {}
+    for name, label in (("SAW_FIXPOINT_FULL", "full"), ("SAW_FIXPOINT_TWIN", "twin")):
+        value = os.environ.get(name, "")
+        if value not in ("", "0", "1"):
+            raise SystemExit("%s is %r; it is 1 for %s mode, or unset" % (name, value, label))
+        flags[label] = value == "1"
+    if flags["full"] and flags["twin"]:
+        raise SystemExit("SAW_FIXPOINT_FULL and SAW_FIXPOINT_TWIN are both set; choose one mode")
+    return "full" if flags["full"] else "twin" if flags["twin"] else "integrity"
 
 
 def rel(path):
@@ -237,7 +249,7 @@ def replay_lanes(failures, counts, lanes=LANES, new=None, out=OUT, budget=None, 
     os.chmod(twin, 0o755)
     budget = min(budget or gate_jobs.jobs(), gate_jobs.jobs())
     env = {"FIXPOINT_REF": build.STAGE1, "FIXPOINT_NEW": new or build.STAGE2, "FIXPOINT_LOG": log}
-    if mode() == "default":
+    if mode() == "twin":
         env["SAWC_CANDIDATE_BINARY"] = build.STAGE2
     start = time.time()
     _, results = R.run_steps([R.STEP_BY_NAME[name] for name in lanes], sawc=twin, env=env, budget=budget,
@@ -436,24 +448,30 @@ def run():
         # `.build/seed-check/` and the lanes' own directories), so beside the
         # replay each check runs on a token of its own; each part keeps its own
         # failures, merged in this order.
-        parts = [(check_seed, [], {}), (check_driver_ir, [], {}), (check_stage3, [], {}),
-                 (replay_lanes, [], {})]
+        parts = [(check_seed, [], {}), (check_driver_ir, [], {}), (check_stage3, [], {})]
+        replaying = mode() != "integrity"
+        checks = list(parts)
+        if replaying:
+            parts.append((replay_lanes, [], {}))
+        records = None
         with gate_jobs.budget():
             if gate_jobs.jobs() >= 2:
-                threads = [threading.Thread(target=_on_token, args=part) for part in parts[:-1]]
+                threads = [threading.Thread(target=_on_token, args=part) for part in checks]
                 for t in threads:
                     t.start()
             else:
                 threads = []
-                for check, part_failures, part_counts in parts[:-1]:
+                for check, part_failures, part_counts in checks:
                     check(part_failures, part_counts)
-            records = replay_lanes(parts[-1][1], parts[-1][2], progress=sys.stderr)
+            if replaying:
+                records = replay_lanes(parts[-1][1], parts[-1][2], progress=sys.stderr)
             for t in threads:
                 t.join()
         for _, part_failures, part_counts in parts:
             failures += part_failures
             counts.update(part_counts)
-        judge(failures, counts, records)
+        if replaying:
+            judge(failures, counts, records)
     return failures, counts
 
 

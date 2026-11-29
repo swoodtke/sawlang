@@ -544,8 +544,11 @@ pins. A bump is a patch of its own, and its diff is the manifest and the pin:
    `sawlang-linux` VM, from the same commit, copies them back into
    `.build/seed-write/`, and publishes them from this machine
    (`seed.py publish`), since the VM has no key.
-4. `./.venv/bin/python compiler/tools/seed.py check`, then commit
-   `seed/manifest.tsv` and `seed/pin` on top of that commit.
+4. `./.venv/bin/python compiler/tools/seed.py check`, then
+   `SAW_FIXPOINT_TWIN=1 ./.venv/bin/python compiler/tests/fixpoint/fixpoint_lane.py`,
+   which must be clean (the per-patch gate runs the lane without its twin
+   replay), then commit `seed/manifest.tsv` and `seed/pin` on top of that
+   commit.
 
 Stage 1 is the seed compiling the tree's `std/` as well as `compiler/`, so a
 std change that needs a compiler feature the seed lacks, a new intrinsic say,
@@ -739,15 +742,17 @@ below that runs sawc runs Stage 2. It checks these things.
 Two lanes run apart from the runner. The corpus differential's regression
 gate (`tests/corpusdiff/README.md`) runs every corpus program through sawc
 and fails on any verdict that moved from its baseline. The per-patch gate runs
-the fixpoint lane when `compiler/` (the seed included), `std/`, `runtime/` or
-`tests/corpus/` changes, and the battery's `fixpoint` stage runs it by hand:
+the fixpoint lane's integrity checks when `compiler/` (the seed included),
+`std/`, `runtime/` or `tests/corpus/` changes, and the battery's `fixpoint`
+stage runs it in full mode by hand (the twin replay, below, is
+`SAW_FIXPOINT_TWIN=1` or full mode):
 
 - **The fixpoint** (`tests/fixpoint/fixpoint_lane.py`): the seed check
   (`tools/seed.py check`, "The seed" above), then Stage 1's `.ll` of
   its own driver is the same bytes over two builds and from another
   directory, Stage 2 writes that same `.ll`, Stage 3 (Stage 2 building
-  itself) links into Stage 2's bytes, and every `sawc` invocation the
-  runner's sawc-driven lanes make gives the same output and exit status
+  itself) links into Stage 2's bytes; and, in twin and full modes, every `sawc`
+  invocation the runner's sawc-driven lanes make gives the same output and exit status
   under Stage 2 as under Stage 1, but for the mismatches
   `tests/fixpoint/mismatches.tsv` adjudicates.
 

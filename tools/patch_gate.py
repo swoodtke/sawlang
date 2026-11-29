@@ -46,10 +46,9 @@ SUITE_INPUTS = {
         "compiler/",                # the compiler the stages are built from, and the seed
         "std/",                     # the std the seed and Stage 1 build against
         "runtime/",                 # the runtime Stage 1 builds, which every later link takes
-        "compiler/tests/fixpoint/", # the lane, twin.py and mismatches.tsv
+        "compiler/tests/fixpoint/", # the lane (twin.py and mismatches.tsv serve its twin and full modes)
         "compiler/tools/build.py",  # which builds both stages
-        "tests/corpus/",            # the programs the replayed lanes run sawc over
-        "tools/gate_jobs.py",       # how many invocations run at once
+        "tools/gate_jobs.py",       # how many checks run at once
     ),
     "grammar corpus": (
         "GRAMMAR.md",               # the grammar it recognizes with

@@ -161,8 +161,10 @@ Stage 0 snapshot's regeneration run it.
   gate itself changes (`build.sh`, `tools/patch_gate.py`,
   `tools/suite_lock.sh`, `.sawtracker/`), or when the changed paths are
   unknown. The parts: the `fixpoint` lane
-  (`compiler/tests/fixpoint/fixpoint_lane.py`) over `compiler/`, `std/`,
-  `runtime/` and `tests/corpus/`; the full `grammarcorpus` over
+  (`compiler/tests/fixpoint/fixpoint_lane.py`, its integrity checks: the seed,
+  determinism and the fixed point, not the twin replay, which is
+  `SAW_FIXPOINT_TWIN=1` or full mode, for diagnosis and seed bumps) over
+  `compiler/`, `std/` and `runtime/`; the full `grammarcorpus` over
   `GRAMMAR.md`, `LANGUAGE_SPEC.md`, `compiler/tests/grammar/` and what sawc's
   token dump and parser come from (`compiler/lex/`, `compiler/parse/`,
   `compiler/driver/`, `compiler/tools/build.py`, `compiler/seed/`) — without

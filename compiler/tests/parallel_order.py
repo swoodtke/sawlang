@@ -25,7 +25,7 @@
 - `sawc lex @LIST` frames each listed file exactly as the single-file
   commands print it, and under the twin a difference in one listed file is
   reported naming it;
-- in the fixpoint lane's default mode the generator's and mutator's
+- in the fixpoint lane's twin mode the generator's and mutator's
   candidate texts lex with Stage 2 alone and every other text through the
   twin, which still catches a difference on a case text; in full mode the
   candidates go through the twin too.
@@ -387,9 +387,9 @@ def run():
 
 def check_candidates(failures, F, build, wrapper):
     """Candidate-text workers lex with SAWC_CANDIDATE_BINARY when a runner
-    sets it (the fixpoint lane's default mode) and with the chosen sawc
+    sets it (the fixpoint lane's twin mode) and with the chosen sawc
     otherwise (full mode); the generator and the mutator are such workers;
-    and in default mode a Stage 2 difference on a case text is still caught."""
+    and in twin mode a Stage 2 difference on a case text is still caught."""
     import cases
     import lexdump
     import recognize
@@ -416,12 +416,12 @@ def check_candidates(failures, F, build, wrapper):
     try:
         build.SAWC = wrappers["chosen"]
         lexdump._built[:] = []
-        for candidates, default_mode, want in ((True, True, "candidate"), (False, True, "chosen"),
-                                               (True, False, "chosen")):
+        for candidates, twin_mode, want in ((True, True, "candidate"), (False, True, "chosen"),
+                                            (True, False, "chosen")):
             for log in logs.values():
                 if os.path.exists(log):
                     os.remove(log)
-            if default_mode:
+            if twin_mode:
                 os.environ["SAWC_CANDIDATE_BINARY"] = wrappers["candidate"]
             else:
                 os.environ.pop("SAWC_CANDIDATE_BINARY", None)
@@ -431,9 +431,9 @@ def check_candidates(failures, F, build, wrapper):
             if calls(want) == 0 or calls(other) != 0:
                 failures.append("parallel order: %s workers in %s mode lexed %d times with the %s sawc and %d "
                                 "with the %s one, expected only the %s one"
-                                % ("candidate-text" if candidates else "other", "default" if default_mode else "full",
+                                % ("candidate-text" if candidates else "other", "twin" if twin_mode else "full",
                                    calls(want), want, calls(other), other, want))
-        # A difference on a case text, in default mode, through the twin.
+        # A difference on a case text, in twin mode, through the twin.
         log = os.path.join(work, "twin-log")
         os.makedirs(log)
         twin = os.path.join(work, "sawc-twin")
@@ -462,7 +462,7 @@ def check_candidates(failures, F, build, wrapper):
         judged = []
         F.judge(judged, {}, records)
         if not any(line.startswith("fixpoint mismatch: sawc lex ") for line in judged):
-            failures.append("parallel order: in default mode a Stage 2 difference on a case text is not caught "
+            failures.append("parallel order: in twin mode a Stage 2 difference on a case text is not caught "
                             "(%d twin records)" % len(records))
     finally:
         build.SAWC, lexdump._built[:] = saved[0], saved[1]

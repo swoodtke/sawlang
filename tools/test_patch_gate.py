@@ -89,7 +89,7 @@ CASES = (
     ({"std/vector.saw"}, BACKEND),
     ({"runtime/common/os_ops.saw"}, BACKEND),
     ({"runtime/ABI.md"}, ("compiler tests", "fixpoint", "corpusdiff", "blade", "freestanding")),
-    ({"tests/corpus/hello.saw"}, ("compiler tests", "fixpoint", "corpusdiff", GRAMMAR_FILES)),
+    ({"tests/corpus/hello.saw"}, ("compiler tests", "corpusdiff", GRAMMAR_FILES)),
     ({"tests/float_vectors/shortest.tsv"}, ("compiler tests", "corpusdiff")),
     ({"compiler/tests/corpusdiff/corpus_diff.tsv"}, ("compiler tests", "fixpoint", "corpusdiff")),
     ({"compiler/tests/oracle.py"}, ("compiler tests", "fixpoint", "corpusdiff")),
@@ -277,7 +277,35 @@ def check_gate_cache():
         os.environ.update(saved)
 
 
+def check_fixpoint_mode():
+    """The fixpoint lane's mode: integrity by default, twin and full by their
+    variables, and a refusal for both or a bad value."""
+    sys.path.insert(0, os.path.join(REPO, "compiler", "tests", "fixpoint"))
+    import fixpoint_lane
+    saved = {k: os.environ.pop(k, None) for k in ("SAW_FIXPOINT_TWIN", "SAW_FIXPOINT_FULL")}
+    try:
+        def got(**env):
+            for k in saved:
+                os.environ.pop(k, None)
+            os.environ.update(env)
+            try:
+                return fixpoint_lane.mode()
+            except SystemExit:
+                return "refused"
+        want = (({}, "integrity"), ({"SAW_FIXPOINT_TWIN": "1"}, "twin"), ({"SAW_FIXPOINT_FULL": "1"}, "full"),
+                ({"SAW_FIXPOINT_TWIN": "1", "SAW_FIXPOINT_FULL": "1"}, "refused"),
+                ({"SAW_FIXPOINT_TWIN": "yes"}, "refused"), ({"SAW_FIXPOINT_FULL": "2"}, "refused"))
+        for env, mode in want:
+            check(got(**env) == mode, "fixpoint mode under %s is %s, want %s" % (env, got(**env), mode))
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 def main():
+    check_fixpoint_mode()
     check_plans()
     check_parts()
     check_run_part()
