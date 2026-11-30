@@ -1089,7 +1089,7 @@ executor knows nothing about. Its callers: the cancel wake (a `cancel()` on an
 already io-parked task rouses the poll; the scheduler re-checks `cancelled()`
 and wakes the parked frame, which returns `Err(IoError)` at its loop top), the
 MT worker pool, where a worker's progress has to reach a scheduler parked on
-another thread, and a channel send's poke. A wake fired with nothing parked is
+another thread, and a channel send's or a `Mutex` release's poke. A wake fired with nothing parked is
 not lost: the source is state rather than an edge, so the next `poll` returns
 on it at once. Which frames are woken stays precise (a non-cancelled sibling
 parked on an idle fd stays parked); the broadcast is over pollers, not frames.
@@ -1535,10 +1535,12 @@ the join's twin among them, run the thread's tasks until they end.
 
 Under a runtime that owns the group the deadlock report stands down, from
 `__saw_main`'s first instruction, or in a program with no `main` from the first
-drive or close: a sweep that finds every task waiting on a channel or a join,
+drive or close: a sweep that finds every task waiting on a channel, a lock or a join,
 with nothing in the program able to run, waits in the reactor's poll instead of
 panicking, since the event may be the runtime's to deliver, between its drives
-or from another thread. That poll is the runtime's, so a runtime that knows no
+or from another thread. A task parked on a `Mutex` is such a wait: its release,
+on any thread, pokes the reactor (`__saw_rt_reactor_wake`), and the next drive
+resumes the task. That poll is the runtime's, so a runtime that knows no
 event can come is the one to report it.
 
 The answer, on the monotonic clock of `__saw_rt_clock_monotonic_nanos`:
@@ -1547,7 +1549,7 @@ The answer, on the monotonic clock of `__saw_rt_clock_monotonic_nanos`:
 |---|---|---|
 | `-1` | no task is live on the thread | waits on its own events alone |
 | `0` | a task can run now | drives again before it waits |
-| `INT64_MAX` | every live task waits on something with no deadline: a descriptor, a channel, a task's or a thread's join or an offload, or is further up the thread's stack | waits on its own events; drives again after a reactor wake or an event that may have readied a descriptor |
+| `INT64_MAX` | every live task waits on something with no deadline: a descriptor, a channel, a lock, a task's or a thread's join or an offload, or is further up the thread's stack | waits on its own events; drives again after a reactor wake or an event that may have readied a descriptor |
 | other | the earliest deadline among the live tasks' timed parks, in nanoseconds | waits no later than that instant, then drives again |
 
 Called on the thread whose tasks it runs: before the runtime blocks that thread
@@ -1572,7 +1574,9 @@ because a background task may loop until asked to stop; join after, because a
 cancelled task finishes through its own code, which is where its values are
 released. The join waits as a sweep does, so it reaches the reactor's poll and
 the clock, and a task parked where a cancel does not wake it (a task's or a
-thread's join, an offload) holds it open until that wait ends. The group is left empty, and a
+thread's join, an offload, a lock) holds it open until that wait ends: a task
+parked on a `Mutex` a live thread holds takes the lock at the release and ends
+as a cancelled task. The group is left empty, and a
 later `Task.spawn` on the thread spawns into it again.
 
 Called once per thread, at that thread's end: for the thread that ran

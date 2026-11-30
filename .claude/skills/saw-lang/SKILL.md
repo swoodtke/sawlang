@@ -4214,11 +4214,32 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
     the lock (`os_unfair_lock` / futex) and its owner, allocates nothing,
     has no `deinit` and an INFALLIBLE constructor, and zero is unlocked —
     so `static REGISTRY: Mutex<Int>` works with no initializer exactly as
-    `SpinLock` does. Blocks the calling THREAD; not reentrant: a thread that
-    takes a mutex it already holds (a second `Arc` copy, a helper naming the
-    static, a task a thread-context `join()` runs inside the window) PANICS naming
+    `SpinLock` does. The owner is the running TASK in a task's turn and the
+    THREAD otherwise; not reentrant: an owner that takes a mutex it already
+    holds (a second `Arc` copy, a helper naming the static) PANICS naming
     `Mutex.lock`/`Mutex.get`, where it used to die silently on macOS
-    (SIGKILL) and deadlock on Linux (SL-843).
+    (SIGKILL) and deadlock on Linux (SL-843). **Task-aware (SL-1202,
+    implemented): a task meeting ANOTHER owner's hold PARKS where its
+    code is a frame (a task root, a suspending function, a helper reached from
+    one) — siblings run, a release wakes one waiter, no cancellation point,
+    no signature changes and nothing becomes suspending — and BLOCKS the
+    thread where it cannot (a closure, a default parameter value, a `sync` function, a `deinit`, a render (`to_string` included),
+    a copy the compiler makes, a tuple/Optional/array/`@synthesize` comparison
+    over a locking part, inside another lock's window, thread context).** A
+    block whose holder is further up THIS thread's stack (a task a window's
+    teardown ran, a `blocking` helper's join) PANICS instead (the lock is held
+    further up this thread's stack, and this call cannot park). `sync` is the
+    out: a `sync` function never parks, its locks block. A lock before `lend`
+    in a `borrows` accessor may park, one after it blocks. A value held across
+    a lock wait meets the frame rules (`Send`, size, `@align`; a `&K` needs
+    `K: Sync`) and a recursive helper that parks is `coro.parking-cycle`; the
+    refusal names the lock. A wait nothing can end is the deadlock report
+    (dump word `lock-parked (held by a task|thread)`). A comparison or hash
+    over a tuple/`Optional`/array/`@synthesize`d type whose part's
+    implementation SUSPENDS is `effect.structural-through-glue` (SL-877), where
+    a direct `a == b` in thread context runs the blocking twin: that
+    asymmetry is SL-1203's to remove. Pairs may have a `sync` twin in std only
+    (spec: Sync twins). `SpinLock` stays thread/core-owned and never parks.
   - **`Once<T>`** (`import std.once.*`) — state COMPUTED once at a moment
     the program picks, then read as a plain value. `static LIMITS:
     Once<Limits>` (zero is UNSET), `LIMITS.set(...)` once, `LIMITS.get()`

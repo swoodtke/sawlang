@@ -7522,12 +7522,14 @@ let taken = b.value()
 
 ### Synchronized Access
 
-**Status: `Mutex<T>` implemented (hosted), with its `lock()` accessor and the
-re-entry panic; `RwLock` planned.** `Mutex<T>` is TWO INLINE WORDS beside its
+**Status: `Mutex<T>` implemented (hosted), with its `lock()` accessor, the
+re-entry panic and task-aware acquisition (SL-1202): a task that meets another
+owner's hold parks instead of blocking its thread. `RwLock` planned.**
+`Mutex<T>` is TWO INLINE WORDS beside its
 payload: the lock, which is `os_unfair_lock` on macOS and a futex on Linux, and
-the owner, which records the thread holding the lock. Zero means unlocked with
-no owner on both hosts. It is `NoCopy`, allocates nothing and frees
-nothing. `lock()` is a `borrows` accessor that lends the guarded payload under
+the owner, which records the task or thread holding the lock. Zero means
+unlocked with no owner on both hosts. It is `NoCopy`, allocates nothing and
+frees nothing. `lock()` is a `borrows` accessor that lends the guarded payload under
 the lock: a [cell-carrying](#interior-mutability) `(&self) borrows -> &var T`,
 declared `borrows(sync)`. The window is the critical section, and the lock is
 released when the window closes, on every way out. `get()` snapshots the
@@ -7555,16 +7557,112 @@ itself. The receiver is `&self`, so `lock()` works on a `let` mutex, a `&Mutex`
 parameter or a static, while the root charge is still exclusive for the window
 (see [Receiver access](#receiver-access-is-a-second-fact)).
 
-**A contended `lock()` blocks the calling thread, inside a task too.** It is
-the one wait in std that a task makes with its thread blocked, and it runs none
-of that thread's other tasks meanwhile. The wait always ends. The window is
-`borrows(sync)`, so no task can suspend while it holds the lock: the holder is a
-thread, or a task inside a window that runs to its end without ceding. It is
-never a suspended task waiting for a task on the blocked thread, which is the
-shape that turns a blocking join into a deadlock (see
-[Cooperative tasks](#cooperative-tasks-taskgroup)). A long critical section
-still stalls every task on the waiting thread, so a task that would wait long
-for shared state is better served by a `Channel`.
+**A lock has an owner, and the owner is a task or a thread.** An acquisition
+records the running task when it happens inside a task's turn, and the calling
+thread otherwise: a `Thread.spawn` body, a `blocking` function, a `main` that
+never suspends, and what those call. Two tasks of one thread are two owners.
+Freestanding, a thread's identity is its core plus its interrupt context, so an
+interrupt handler that meets a hold its own core's task took is another owner
+and never the task it interrupted.
+
+**A task that meets another owner's hold parks where it can, and waits where
+it cannot.** Which one a call does depends on where the call is written, and
+[Sync twins](#sync-twins) lists the positions. Where the code runs as a task's
+frame (a task root, a suspending function, and the helpers a frame reaches),
+`lock()` and `get()` PARK the task: the executor runs the thread's other tasks,
+a release wakes one parked waiter, and the task takes the lock once it can.
+Locking makes no function suspending, and no signature changes. Where the code
+cannot park (a closure, a `sync` function, a `deinit`, a render, `to_string`
+included, a copy the compiler makes, anything inside another `borrows(sync)`
+window, thread context), the same call BLOCKS the thread when the holder is
+elsewhere, as `lock()` always has. When the holder is further up this thread's
+own stack, no wait can end, since the holder cannot continue until this call
+returns, so the call panics:
+
+```text
+Mutex.lock: the lock is held further up this thread's stack, and this call cannot park (it is in a lock window, a sync function, a closure, a deinit, a render, or a copy the compiler makes); take the lock where the task can suspend
+```
+
+`Mutex.get` names itself in place of `Mutex.lock`. The holder is above when a task runs inside the
+window of the lock it wants: a group's teardown that has no frame to park in,
+or a `blocking` helper's join or receive, runs the thread's other tasks inside
+the caller's window.
+
+```saw
+import std.mutex.{Mutex}
+import std.task.*
+
+static LEDGER: Mutex<Int>
+
+func late_post() -> Int {
+    sleep(Duration.ms(1))
+    borrow var total = LEDGER.lock() { total = total + 1; total }
+}
+
+func linger() -> Int {
+    sleep(Duration.ms(40))
+    0
+}
+
+func close_books() sync {
+    let group = TaskGroup()
+    let lingering = group.spawn(linger())
+}
+
+func main() blocking {
+    let group = TaskGroup()
+    let poster = group.spawn(late_post())
+    borrow var total = LEDGER.lock() {
+        close_books()               // runs `late_post` inside this window
+        total = total + 100
+    }
+    print("books closed at {}", LEDGER.get())   // prints: books closed at 100
+}
+```
+
+`late_post` runs inside `main`'s window, wakes, and asks for the lock `main`
+holds. It is a task root, so the call parks: `close_books` returns, the window
+closes, its release wakes `late_post`, and the task takes the lock when `main`'s
+group ends, after `main` printed `books closed at 100`. A task parked on a lock
+holds no lock itself. The window is `borrows(sync)`, so the park is always
+before the lock is taken, and `get()` copies the payload under the lock through
+a call that never parks (see [Sync twins](#sync-twins)).
+
+**A lock wait is no cancellation point.** A cancel does not wake a task parked
+on a lock, as it does not wake a join: the task stays parked, without spinning,
+takes the lock when it is released, and runs on as a cancelled task to its end.
+A cancelled waiter that woke at once would find the lock still held and park
+again.
+
+**A release wakes one waiter, and nothing is promised about which.** There is
+no hand-off and no queue order: a thread or a running task may take the lock
+between the release and the woken task's retry, and the woken task parks again
+if it loses. A waiter has no bound on how long it loses.
+
+**A lock wait that nothing can end is reported.** The deadlock report counts a
+lock-parked task as waiting, as it counts one parked on a channel, and decides
+by elimination under the same rules (see [Cooperative
+tasks](#cooperative-tasks-taskgroup)). When no task can run and no thread runs
+code that could release the lock, the program panics with the task dump
+attached:
+
+```text
+deadlock: a task waits for a `Mutex` held by a task or a thread that is waiting
+for it, and nothing in this program can release it. A lock held further up this
+thread's stack, by a window a task was run inside, is released only once that
+task returns, and that task is waiting for the window
+```
+
+A holder that is running code of its own, a thread or a task inside a window,
+keeps the report quiet, since it will release. A lock-order cycle is not a
+parked wait: the second acquire sits inside the first's window, where nothing
+can park. On one thread it panics at once, as above, and between two threads
+each blocks and the walk, which counts a blocked thread as code that can run,
+reports nothing.
+
+`SpinLock` is thread- and core-owned and does not park: it spins, and panics on
+a hold of the same thread. A contended `SpinLock` held further up a task's
+thread panics in the task too; use a `Mutex` where a task should wait.
 
 **A `static` holds one with no initializer.** Zero is unlocked, so the whole
 value is zerofill and an idle mutex costs no image bytes. `Mutex` declares
@@ -7594,10 +7692,11 @@ an IDLE mutex relocates two words and a payload, and nothing was pointing at
 either — which is why `Mutex` is ordinary `NoCopy` and deliberately not
 [`NoMove`](#the-nomove-trait-pinned-types).
 
-`lock` blocks the calling THREAD on a contended lock. Prefer a `Channel` where
-a task would otherwise wait. The window cannot span a suspension, because
-`lock` is `borrows(sync)`: a task can resume on a different worker, and the
-lock would then be released by a thread that is not its owner.
+A long critical section still holds the lock for every waiter, so state that a
+task would wait long for is better served by a `Channel`. The window cannot
+span a suspension, because `lock` is `borrows(sync)`: a task can resume on a
+different worker, and the lock would then be released by a thread that is not
+its owner.
 
 **A lock is not reentrant, and re-entry never deadlocks.** A re-entrant lock
 would hand out two live `&var T` to one payload.
@@ -7606,17 +7705,27 @@ would hand out two live `&var T` to one payload.
   the mutex is held exclusively for the window, and a second `m.lock()` inside
   it is refused.
 - Re-entry through another name panics at run time. The name can be a second
-  `Arc` copy of the mutex, a static that a helper called inside the window
-  reaches, or a task the window's thread runs inside it, which a thread-context
-  `join()` does. The lock records its owner, and acquiring, by `lock()` or
-  `get()`, panics when it finds its own, before it would wait. A lock that
-  another thread holds is waited for as usual.
-- Every wait that runs other tasks reaches that last name. A thread-context
-  `Task.join()`, a pool's `join()` or `Deinit`, and a thread-context
-  `Thread.join()` or `Channel.receive()` run the waiting thread's tasks inside
-  the window while it has any, so a task they run that takes the lock the
-  window holds panics at its `lock()`. A task's own `join()` cannot be written
-  in the window at all: it suspends, and the window is `borrows(sync)`.
+  `Arc` copy of the mutex or a static that a helper called inside the window
+  reaches. The lock records its owner, and acquiring, by `lock()` or `get()`,
+  panics when it finds its own, before it would wait: the same task, or the
+  same thread outside a task's turn. A lock that another owner holds is waited
+  for as above.
+
+  ```text
+  Mutex.lock: this task or thread already holds the lock — a lock is not reentrant, and it was reached again through another name or by a task run inside its window
+  ```
+
+  `Mutex.get` names itself in place of `Mutex.lock`. `SpinLock`'s text says
+  "this thread".
+- A different task of the same thread is never a re-entry. It meets the hold
+  as another owner's, and parks or panics as above. The tasks that can run
+  inside a window are the ones a wait there runs: a group's teardown with no
+  frame, and a `blocking` helper's `Task.join()`, `Thread.join()` or
+  `Channel.receive()`, a pool's `join()` or `Deinit`, which run the waiting
+  thread's tasks while it has any. A wait that needs the task that waits for the
+  window cannot end, and is the report above. A `join()` written in the window
+  itself is refused at compile time (`borrows.sync-window`), in a task and in
+  thread context alike: it suspends, and the window is `borrows(sync)`.
 
 `RwLock` (multiple readers XOR single writer) is planned; it is not yet in the
 stdlib.
@@ -10261,8 +10370,10 @@ the multi-task `TaskGroup` (designs 44/45/52/52b, below).
   payload, zero when unlocked. `lock()` is a `borrows(sync)` accessor that
   lends the payload under the lock for the lend's window, and the lock is
   not reentrant: a second `m.lock()` inside the window is a compile error, and
-  re-entry through another name panics. See [Synchronized Access](#synchronized-access), which also says
-  which parts are planned.
+  re-entry through another name panics. A contended acquisition parks a task
+  where the code is a frame and blocks the thread elsewhere. See
+  [Synchronized Access](#synchronized-access), which also says which parts are
+  planned.
 - **Escaping-closure heap environments — `Copy`, refcounted env**
   (design 71 + 73) — a closure used in value position (bound, returned, stored,
   or passed to `spawn`) outlives its creating frame, so its captured environment
@@ -11143,6 +11254,12 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
     `Optional` (dropped, or set to `None`), a tuple, a `Box` or an `Arc`, or
     one replaced through a `&var` reference.
 
+  The parking copy of a helper that locks (see [Sync twins](#sync-twins)) is a
+  frame, so a group whose scope ends in it parks too. A task of another group
+  that a teardown runs inside a lock's window, and that takes that lock, parks
+  on it, and the teardown returns without it. A task of the torn-down group
+  that does so is the lock-wait deadlock.
+
   Inside a static root's exclusive window no other task may run
   ([Lending a static](#lending-a-static)), so there a join, a call that may join
   or tear a group down, a drive, and the drop of any value that holds a
@@ -11431,7 +11548,11 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   a `join()` of another task counts as waiting, like one parked on a channel:
   it continues only once the joined task finishes, so a join of a task that
   waits for good is reported with it, and the dump marks the joiner `joining`
-  at its join's line. A task waiting
+  at its join's line. A task parked on a `Mutex` counts the same way: it
+  continues only once the holder releases, so it is reported when the holder is
+  a window further up the walking thread's stack whose own wait is for that
+  task, and when no thread or task that could release is running. The report
+  then names the lock, and the dump marks the task `lock-parked`. A task waiting
   in a join or a drive further up its own thread's stack counts as unable to
   run, on a pool's worker too, since it continues only once the waits begun
   above it return. A task that can run (one ticking on a timer, one sleeping,
@@ -11498,10 +11619,11 @@ threads, no lock).
   no other thread can add one to its groups. With no live cooperative task
   the wait blocks the calling thread, and a pool dropped there waits for its
   tasks with nothing else running on that thread. A wait that runs other
-  tasks runs them inside its caller's window, so holding a lock across it is
-  the same re-entry as holding one across a cooperative `join()`: a task it
-  runs that takes the lock panics at its `lock()`, naming the lock (see
-  [Synchronized Access](#synchronized-access)).
+  tasks runs them inside its caller's window, so a task it runs that takes
+  the lock the window holds meets a hold further up its own thread's stack: it
+  parks where it can, and the wait returns without it, and it panics where it
+  cannot (see [Synchronized Access](#synchronized-access)). A wait that needs
+  that task before it can return is the lock-wait deadlock the report names.
 - **A wait that nests returns after the waits begun inside it.** A task's
   `join()` parks and nests nothing, so a joiner is never on its thread's stack
   while the thread runs its other tasks, and two tasks may join each other's
@@ -11983,7 +12105,9 @@ body, and every other copy takes the default. A `main` that never suspends
 takes the default too, and when the default suspends, that `main` suspends
 and runs the executor, like any other `main` that calls a suspending function.
 A pair is context selection rather than overloading by effect: there is one
-operation, and no call can name the twin.
+operation, and no call can name the twin. std also declares pairs whose twin is
+`sync` and blocks the thread where the default parks the task (see [Sync
+twins](#sync-twins)).
 
 `Thread.join()` from a task parks the task until the thread finishes, while
 the executor runs the others, and `Task.join()` from a task parks it until the
@@ -12041,6 +12165,158 @@ The pair has one doc comment, on the default, and it describes both contexts.
 A `///` on the twin is refused. The default may not block: it is the body
 every task runs, so a default whose body blocks is refused at its declaration
 with the path, as a task root would refuse it.
+
+##### Sync twins
+
+**Status: implemented (SL-1202): the declaration rules and their refusals, the
+park effect, the structural-glue refusal, the compiler's choice between a
+pair's two bodies, and std's pairs (`Mutex.lock` and `Mutex.get`).** A
+`Mutex` wait parks its task without making its caller suspend. It is declared
+as a pair whose twin is `sync` instead of `blocking`: the DEFAULT parks the
+task, and the SYNC TWIN blocks the thread.
+
+```saw-fragment
+extension Mutex<T> {
+    /// Locks the mutex: a task parks until the owner lets go, and a thread
+    /// blocks.
+    public func lock(&self) unsafe borrows(sync) -> &var T { ... }
+    public func lock(&self) unsafe sync borrows(sync) -> &var T { ... }
+}
+```
+
+The two declarations follow the rules of [Pairs](#pairs): adjacent, one
+signature, one doc comment on the default, no parameter defaults on the twin.
+Two rules differ. The default must suspend, or it is refused
+(`effect.sync-twin.default`), since a pair whose default never parks has
+nothing to select. And only std declares one: in any other module a `sync`
+twin is `effect.sync-twin.std-only`.
+
+**Which body a call takes.** The compiler picks it for each compiled copy of
+the caller, at each call. A call that PARKS (P) takes the default, and every
+other call (N) takes the `sync` twin. A call is P when it is written where its
+code runs as a task's frame and where a task may cede. A helper that reaches
+a pair through P calls gets two compiled copies: its ordinary copy, which calls
+the twin, and a PARKING copy, which calls the default and is a frame. The
+parking copy is made for callers that are frames, so no signature changes and
+no caller becomes suspending, and a caller that is not a frame calls the
+ordinary copy. A pair's effect at a call is the twin's, plus the park.
+
+| Where the call is written | Takes |
+|---|---|
+| a helper, method, generic function or `Mutex` method called from a frame, at any depth, on a concrete or generic receiver | the default, so the task parks |
+| a requirement call through a bound (`t.hash()` under `T: Hashable`), the hashing, comparing and iterating of std's generics included | the default when that instance's implementation locks, and the twin otherwise |
+| an operator or a `for` on a concrete type that reaches a written implementation (`==` to `equals`, `<`, `next`) | the default |
+| a slice call (`v[a..b].sort()`, `fill`, `copy`, `get`) | the default |
+| a `copy()` written at the copy site | the default |
+| a call before `lend` in a `borrows` accessor opened at a call that parks | the default |
+| a pool worker's task | the default |
+| a compiler-synthesized comparison or hash over a tuple, an `Optional`, a fixed array, or a `@synthesize`d struct or enum | the twin (see below) |
+| a collection literal | the twin |
+| a closure body, a function value, a `FuncPointer` | the twin |
+| a default parameter value | the twin |
+| a `deinit`, drop glue, a render (a `Printable`'s `format` runs the twin wherever it is called, `to_string()` included), an `any Trait` dispatch, an `@export` body | the twin |
+| a copy through glue or a type parameter (`T.copy()`, which `Mutex.get` runs) | the twin |
+| a call after `lend` in a `borrows` accessor | the twin |
+| anything inside an open `borrows(sync)` window (a `Mutex`, a `SpinLock`, a static root), and everything it calls | the twin |
+| a `sync` function and everything it calls | the twin |
+| thread context: a `Thread.spawn` body, a `blocking` function, a `main` that never suspends | the twin |
+
+Freestanding follows the same table with the same words; an interrupt handler
+takes the twin. A `sync` function is the documented way out of any parking
+behavior: it never parks, so its locks block the thread, and so do those of its
+callees. A pair taken as a function value is its twin, since a value has no
+frame to park in.
+
+**Locking in an accessor.** A `borrows` accessor runs in two halves around its
+`lend`, the prologue before and the epilogue after (see
+[Places](#places-borrows-and-lend)). A lock taken before `lend` may park, when
+the accessor's window opens where a task may cede. A lock taken after it
+blocks, even there: the window's close is an ordinary call whenever the epilogue
+does not suspend, and an ordinary call cannot name a half that parks. A window
+carried across `lend` (`lend self.m.lock()`) opens in the prologue, where it may
+park, and closes in the epilogue with the body its open chose.
+
+```saw-fragment
+extension Ledger {
+    func entry(&var self, index: Int) borrows -> &var Entry {
+        stamp(&self.audit)     // a helper that locks, before `lend`: a task parks
+        lend self.entries[index]
+        count(&self.tally)     // a helper that locks, after `lend`: blocks the
+    }                          // thread, and panics when this thread holds it
+}
+```
+
+**Through a bound.** A lock wait parks through a generic bound as it does
+through a plain call, resolved for each instance: `Map<K, V>.insert` over a `K`
+whose `hash` locks parks, and over a `K` whose `hash` does not, it does not.
+Nothing in a generic body needs to say so. What a frame holds across a park
+meets the frame's rules, and the refusal names the lock: a pointer or a
+non-`Sync` reference held across the wait is not `Send` and cannot cross to
+another worker, a local past the task frame's size limit is `task.frame-size`,
+and an `@align` local is refused by its alignment. A `&K` held across a lock
+wait needs `K: Sync`, so a pool task inserting into a `Map` whose key type is
+`Send` and not `Sync`, and whose `hash` locks, is refused. Declare the helper
+`sync` to take the lock by blocking instead. std's `Map`, `Set` and
+`Vector.sort` hold no raw pointer across a `hash`, `equals` or `compare`.
+
+**A recursion that parks is refused, per instance.** A frame's size is known at
+compile time, and a recursive parking helper has none until task frames are
+heap-allocated (SL-322). A cycle of parking copies reached where a task parks is
+`coro.parking-cycle`, naming the instance and the lock wait, and a generic whose
+other instance does not lock makes no cycle. Declare the recursive function
+`sync`, so its lock blocks the thread, or break the cycle.
+
+**A parking copy tears its groups down by parking.** It is a frame, so a
+`TaskGroup` local whose scope ends in it parks the task until the group is
+empty, as in every frame (*A group's teardown in a task parks*, under
+[Suspension and the coroutine transform](#suspension-and-the-coroutine-transform)).
+
+**Generated glue cannot park, and cannot run a twin either.** The comparison
+and hash the compiler writes for a tuple, an `Optional`, a fixed array and a
+`@synthesize`d type call their parts' implementations from code that is never
+a frame, so a part that locks takes the twin and blocks, and a part that
+suspends has no way to. A part whose implementation may suspend is refused where
+the comparison is written (SL-877 lifts it):
+
+```saw-error
+// error-rule: effect.structural-through-glue
+// error-contains: cannot suspend yet (SL-877)
+import std.channel.{Channel}
+
+struct Pk {
+    n: Int
+    ch: Arc<Channel<Int>>
+}
+
+extension Pk: NoCopy {}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        let got = try! self.ch.value().receive()
+        self.n + got == other.n + got
+    }
+}
+
+func direct(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    let a = Pk(n: 1, ch: ch.copy())
+    let b = Pk(n: 1, ch: ch.copy())
+    a == b                      // runs `equals`' blocking twin
+}
+
+func tupled(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    let a = Pk(n: 1, ch: ch.copy())
+    let b = Pk(n: 1, ch: ch.copy())
+    (move a, 1) == (move b, 1)  // error: this compares `(Pk, Int)` through generated
+}                               // glue, and `Pk.equals` may suspend: a comparison or
+                                // hash through generated glue cannot suspend yet (SL-877)
+```
+
+The asymmetry is the one users meet: in thread context a direct `a == b` over
+an `equals` that suspends runs the blocking twin, while the tuple, `Optional`,
+array or `@synthesize`d comparison of the same values is refused. It is the
+glue's limit and not a rule about the types, and SL-1203 removes it by giving
+the glue frames. The same refusal covers a `Map` or `Set` keyed by such a tuple
+whose element's `hash` suspends.
 
 ##### Where `blocking` is written
 
@@ -12406,8 +12682,11 @@ end.
 THE THREAD'S END WAITS FOR THE JOIN, and so for every wait a cancel does not
 end. A background task parked in `Thread.join()` keeps waiting after its cancel
 (a thread cannot be asked to stop), and so does one whose offloaded `blocking`
-call is still running; either holds its thread's end open until that wait
-finishes, as it holds `main`'s exit. A background task that ignores its cancel
+call is still running, and one parked on a `Mutex` a live thread holds; any of
+them holds its thread's end open until that wait finishes, as it holds `main`'s
+exit. The lock waiter takes the lock when the holder releases it, runs on as a
+cancelled task, and the end completes; the deadlock report stays quiet while
+the holder's thread runs. A background task that ignores its cancel
 keeps its thread from ending at all. A DETACHED thread still running at process
 exit is terminated by the operating system with its background tasks, which
 are released no more than the rest of what it holds.
@@ -12772,9 +13051,12 @@ saw tasks: 2 live (unsynchronized snapshot)
 advancing across dumps is a slot that has been reused. The last word is the
 task's state: `running` (resumed right now, on some thread), `ready` (runnable,
 waiting its turn), `sleeping` (a timer), `io-parked` (a descriptor),
-`channel-parked` (a channel), `joining` (a `Thread.join` or a `Task.join`), `offload-parked` (an
+`channel-parked` (a channel), `lock-parked` (a `Mutex`), `joining` (a
+`Thread.join` or a `Task.join`), `offload-parked` (an
 offloaded `blocking` call), or `unrecorded` (it suspended without recording a
-park).
+park). A lock-parked task names its holder's kind, `lock-parked (held by a
+task)` or `lock-parked (held by a thread)`, read from the owner word's low bit;
+the holder itself is never dereferenced.
 
 **The panic path prints one for you.** A program that dies with tasks in flight
 writes its dump after the panic line, on standard error with it. A
@@ -13219,7 +13501,8 @@ name: `Channel.receive` suspends a task and blocks only in thread context.
 
 `Arc<Mutex<T>>` — see [Synchronized Access](#synchronized-access).
 `Mutex.lock()` is a `borrows(sync)` accessor: suspending inside its window,
-while the lock is held, is a compile error.
+while the lock is held, is a compile error. A task that finds the lock held by
+another owner parks before the window opens.
 
 ### Send and Sync
 
