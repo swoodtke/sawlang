@@ -301,7 +301,7 @@ fn -> Int {
 
     bb0: {
         _2 = ref(shared, (*_1));
-        _3 = call generic.Weigh.doubled() (owner generic.Crate) [move _2] -> [return: bb1] suspends when T.Weigh.doubled; => #16
+        _3 = call generic.Weigh.doubled() (owner generic.Crate) [move _2] -> [return: bb1] suspends when T.Weigh.doubled park? site; => #16
     }
 
     bb1: {
@@ -427,7 +427,7 @@ fn -> Int {
 
     bb0: {
         _2 = ref(shared, (*_1));
-        _3 = call generic.Weigh.weight() (owner generic.Crate) [move _2] -> [return: bb1] suspends when Self.Weigh.weight; => #20
+        _3 = call generic.Weigh.weight() (owner generic.Crate) [move _2] -> [return: bb1] suspends when Self.Weigh.weight park? site; => #20
     }
 
     bb1: {

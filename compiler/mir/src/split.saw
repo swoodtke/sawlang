@@ -21,6 +21,7 @@ import sawmir.model.{MirAccessor, MirAggregate, MirArm, MirBlock, MirCall, MirCa
                          MirProj, MirProjKind, MirRvalue, MirRvalueKind, MirStmt, MirStmtKind, MirSuspend,
                          MirSwitchKind, MirTermKind, MirWindow}
 import sawmir.program.{MirLoop, MirProgram, MirScopeEntry}
+import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.model.{TcLend}
 import sawtypecheck.program.{TcProgram}
@@ -780,7 +781,7 @@ extension MirProgram {
                     self.assign(ret, rv)
                     self.ret()
                 } else {
-                    self.copy_terminator(&block, &half)
+                    self.copy_terminator(&block, &half, false, &carried)
                 }
                 self.source_restore(saved)
             }
@@ -902,7 +903,7 @@ extension MirProgram {
             if keep[b] {
                 let block = self.blocks[source.block_first + b]
                 self.enter(half.block_map[b])
-                self.copy_terminator(&block, &half)
+                self.copy_terminator(&block, &half, true, &carried)
             }
             b = b + 1
         }
@@ -1209,14 +1210,21 @@ extension MirProgram {
         }
     }
 
-    // Block `block`'s terminator, copied into the current block.
-    func copy_terminator(&var self, block: &MirBlock, half: &MirHalf) {
+    // Block `block`'s terminator, copied into the current block. THE HALF
+    // RULE: a call copied into an epilogue is no park site, except the close
+    // of a window the prologue opened (`carried`, in the source's numbering),
+    // which selects what its open selected (SL-1202).
+    //
+    // ENTRY POINTS:
+    //     build_prologue
+    //     build_epilogue
+    func copy_terminator(&var self, block: &MirBlock, half: &MirHalf, epilogue: Bool, carried: &Vector<Int>) {
         let saved = self.source_as(block.term_node, block.term_closing)
-        self.copy_terminator_at(&block, &half)
+        self.copy_terminator_at(&block, &half, epilogue, &carried)
         self.source_restore(saved)
     }
 
-    func copy_terminator_at(&var self, block: &MirBlock, half: &MirHalf) {
+    func copy_terminator_at(&var self, block: &MirBlock, half: &MirHalf, epilogue: Bool, carried: &Vector<Int>) {
         match block.term {
             case Open -> {},
             case Goto -> self.goto(half.block_map[block.target]),
@@ -1267,6 +1275,9 @@ extension MirProgram {
                 }
                 if c.absent >= 0 {
                     c.absent = half.block_map[c.absent]
+                }
+                if epilogue && not (c.kind == MirCallKind.WindowClose && tc_contains(&carried, c.window)) {
+                    c.park_site = false
                 }
                 if c.window >= 0 && (c.kind == MirCallKind.WindowOpen || c.kind == MirCallKind.WindowClose) {
                     c.window = half.window_map[c.window]

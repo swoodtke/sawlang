@@ -77,7 +77,7 @@ fn default_requirement.bound_fills(t: &T) -> Int {
 
     bb1: {
         _3 = ref(shared, (*_1));
-        _4 = call default_requirement.P.m(n: Int) (owner T) [move _3, move _2] -> [return: bb2] suspends when T.P.m;
+        _4 = call default_requirement.P.m(n: Int) (owner T) [move _3, move _2] -> [return: bb2] suspends when T.P.m park? site;
     }
 
     bb2: {
@@ -94,7 +94,7 @@ fn default_requirement.bound_explicit(t: &T) -> Int {
 
     bb0: {
         _2 = ref(shared, (*_1));
-        _3 = call default_requirement.P.m(n: Int) (owner T) [move _2, const 2: Int] -> [return: bb1] suspends when T.P.m;
+        _3 = call default_requirement.P.m(n: Int) (owner T) [move _2, const 2: Int] -> [return: bb1] suspends when T.P.m park? site;
     }
 
     bb1: {
@@ -116,7 +116,7 @@ fn default_requirement.bound_quiet(t: &T) -> Int {
 
     bb1: {
         _3 = ref(shared, (*_1));
-        _4 = call default_requirement.P.q(n: Int) (owner T) [move _3, move _2] -> [return: bb2] suspends when T.P.q;
+        _4 = call default_requirement.P.q(n: Int) (owner T) [move _3, move _2] -> [return: bb2] suspends when T.P.q park? site;
     }
 
     bb2: {
@@ -135,7 +135,7 @@ fn default_requirement.bound_static() -> Int {
     }
 
     bb1: {
-        _2 = call default_requirement.P.make(n: Int) (owner T) [move _1] -> [return: bb2] suspends when T.P.make;
+        _2 = call default_requirement.P.make(n: Int) (owner T) [move _1] -> [return: bb2] suspends when T.P.make park? site;
     }
 
     bb2: {

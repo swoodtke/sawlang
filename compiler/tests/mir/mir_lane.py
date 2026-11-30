@@ -32,12 +32,16 @@ sys.path.insert(0, os.path.join(COMPILER, "tools"))
 import build  # noqa: E402
 import fixture_headers  # noqa: E402
 
+sys.path.insert(0, os.path.join(TESTS, "typecheck"))
+from typecheck_lane import with_std_root  # noqa: E402
+
 GOLDEN = os.path.join(HERE, "golden")
 SPANS = os.path.join(HERE, "spans")
 REFUSE = os.path.join(HERE, "refuse")
 TIMEOUT = 300
 
 _HEADER = re.compile(r"^// refuses: (\S+)(?: at (\d+:\d+))?$")
+_FLAGS = re.compile(r"^// flags: (.*)$")
 
 
 def rel(path):
@@ -132,16 +136,31 @@ def check_headers(failures):
             failures.append("mir header %s:%d: %s" % (rel(path), row, sentence))
 
 
+def golden_flags(src):
+    """The flags a golden program's first line `// flags: ...` passes."""
+    with open(src) as fh:
+        m = _FLAGS.match(fh.readline().rstrip("\n"))
+    return tuple(m.group(1).split()) if m else ()
+
+
 def check_golden(failures, counts, write, spans=False):
     if spans:
         cases = [(src, os.path.splitext(src)[0] + ".mir")
                  for src in sorted(glob.glob(os.path.join(SPANS, "*.saw")))]
-        code, out = sawc(["--dump", "--spans", "--std-root", "std"] + [rel(src) for src, _ in cases])
+        groups = {(): cases}
         key = "mir span golden cases"
     else:
-        cases = golden_cases()
-        code, out = sawc(["--dump", "--std-root", "std"] + [rel(src) for src, _ in cases])
+        groups = {}
+        for src, exp in golden_cases():
+            groups.setdefault(golden_flags(src), []).append((src, exp))
         key = "mir golden cases"
+    for flags, cases in sorted(groups.items()):
+        args = ["--dump"] + (["--spans"] if spans else []) + with_std_root(list(flags))
+        code, out = sawc(args + [rel(src) for src, _ in cases])
+        check_golden_group(failures, counts, write, key, cases, out)
+
+
+def check_golden_group(failures, counts, write, key, cases, out):
     got = {path: without_std_modules(record) for path, record in records(out).items()}
     for src, exp in cases:
         record = got.get(rel(src))

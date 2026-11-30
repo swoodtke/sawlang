@@ -382,7 +382,7 @@ fn -> Result<Void, std.alloc.AllocError> {
         _3 = move _4;
         _5 = copy _3;
         _6 = ref(exclusive, (*_1));
-        _7 = call std.vector.Vector.reserve_slots(wanted: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2] suspends when A.Allocator.alloc A.Allocator.dealloc A.Allocator.init; => #24
+        _7 = call std.vector.Vector.reserve_slots(wanted: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2] suspends when A.Allocator.alloc A.Allocator.dealloc A.Allocator.init park? site; => #24
     }
 
     bb1: {
@@ -773,7 +773,7 @@ fn -> Bool {
 
     bb4: {
         _4 = move _7;
-        _8 = call builtin init (owner std.alloc.GlobalAllocator) [] -> [return: bb5];
+        _8 = call builtin init (owner std.alloc.GlobalAllocator) [] -> [return: bb5] park? site;
     }
 
     bb5: {
@@ -788,7 +788,7 @@ fn -> Bool {
 
     bb7: {
         _13 = ref(shared, _8);
-        _14 = call std.alloc.Allocator.alloc(size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _13, move _11, move _12] -> [return: bb8] suspends when A.Allocator.alloc; => #33
+        _14 = call std.alloc.Allocator.alloc(size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _13, move _11, move _12] -> [return: bb8] suspends when A.Allocator.alloc park? site; => #33
     }
 
     bb8: {
@@ -834,7 +834,7 @@ fn -> Bool {
     }
 
     bb15: {
-        _24 = call builtin init (owner std.alloc.GlobalAllocator) [] -> [return: bb18];
+        _24 = call builtin init (owner std.alloc.GlobalAllocator) [] -> [return: bb18] park? site;
     }
 
     bb16: {
@@ -864,7 +864,7 @@ fn -> Bool {
 
     bb20: {
         _30 = ref(shared, _24);
-        call std.alloc.Allocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _30, move _25, move _28, move _29] -> [return: bb21] suspends when A.Allocator.dealloc; => #29
+        call std.alloc.Allocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _30, move _25, move _28, move _29] -> [return: bb21] suspends when A.Allocator.dealloc park? site; => #29
     }
 
     bb21: {
@@ -966,7 +966,7 @@ fn -> Void {
     bb5: {
         _10 = cast(copy _2 as UnsafePointer<Int8>);
         _9 = move _10;
-        _11 = call builtin init (owner std.alloc.GlobalAllocator) [] -> [return: bb9];
+        _11 = call builtin init (owner std.alloc.GlobalAllocator) [] -> [return: bb9] park? site;
     }
 
     bb6: {
@@ -1000,7 +1000,7 @@ fn -> Void {
 
     bb11: {
         _17 = ref(shared, _11);
-        call std.alloc.Allocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _17, move _12, move _15, move _16] -> [return: bb12] suspends when A.Allocator.dealloc; => #29
+        call std.alloc.Allocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _17, move _12, move _15, move _16] -> [return: bb12] suspends when A.Allocator.dealloc park? site; => #29
     }
 
     bb12: {

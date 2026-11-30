@@ -46,7 +46,7 @@ fn points.run(w: &T) -> Int {
 
     bb0: {
         _2 = ref(shared, (*_1));
-        _3 = call points.Worker.step() (owner T) [move _2] -> [return: bb1] suspends when T.Worker.step;
+        _3 = call points.Worker.step() (owner T) [move _2] -> [return: bb1] suspends when T.Worker.step park? site;
     }
 
     bb1: {

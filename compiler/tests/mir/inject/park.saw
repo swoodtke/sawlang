@@ -1,0 +1,50 @@
+// The program compiler/mir/tests/verify_park.saw lowers, then edits: `Cell.halves`
+// calls `bump` after its `lend`, so the epilogue holds an ordinary call, and
+// `Grid.at`'s `lend` sits inside a `borrow` block, so its epilogue closes a
+// carried window. The verifier must report a park site set on the first and
+// admit one set on the second's close (SL-1202).
+
+func bump(n: Int) -> Int {
+    n + 1
+}
+
+struct Cell {
+    n: Int
+}
+
+extension Cell {
+    func halves(&var self) borrows -> &var Int {
+        lend self.n
+        self.n = bump(self.n)
+    }
+}
+
+struct Row {
+    cells: [Int; 4]
+}
+
+extension Row {
+    func [](&var self, i: Int) borrows -> &var Int {
+        lend self.cells[i]
+    }
+}
+
+struct Grid {
+    row: Row
+}
+
+extension Grid {
+    func at(&var self, i: Int) borrows -> &var Int {
+        borrow var cell = self.row[i] {
+            lend cell
+        }
+    }
+}
+
+func main() {
+    var c = Cell(n: 1)
+    c.halves() += 1
+    var g = Grid(row: Row(cells: [1, 2, 3, 4]))
+    g.at(1) += 1
+    print(c.n + g.row.cells[1])
+}

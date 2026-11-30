@@ -233,7 +233,7 @@ fn optional_compared.same(a: T?, b: T) -> Bool {
 
     bb1: {
         _6 = ref(shared, ((*_3) as Some).0);
-        _7 = call Equatable.equals(other: &Self) (owner T) [move _6, move _4] -> [return: bb4] suspends when T.Equatable.equals;
+        _7 = call Equatable.equals(other: &Self) (owner T) [move _6, move _4] -> [return: bb4] suspends when T.Equatable.equals park? site;
     }
 
     bb2: {

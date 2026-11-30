@@ -903,19 +903,53 @@ extension MirProgram {
 
     // The class of a budget point placed here: charge-only inside a
     // `borrows(sync)` window that is open here, yield-capable otherwise.
+    //
+    // ENTRY POINTS:
+    //     park_site
+    //     budget_class
     public func budget_class(&self) -> Bool {
+        not self.sync_window_open()
+    }
+
+    // Whether a `borrows(sync)` window is open at the current point.
+    func sync_window_open(&self) -> Bool {
         var k = 0
         while k < self.scope.len() {
             let entry = self.scope[k]
             if entry.window {
                 let w = self.window(entry.index)
                 if w.sync {
-                    return false
+                    return true
                 }
             }
             k = k + 1
         }
-        true
+        false
+    }
+
+    // Whether a call built here may park: not inside a closure or a
+    // `borrows(sync)` window. An accessor's epilogue is made later from the
+    // whole body (`split_accessor`), which clears the flag there (SL-1202).
+    //
+    // ENTRY POINTS:
+    //     mark_park
+    func park_site(&self) -> Bool {
+        not self.sync_window_open() && self.funcs[self.cur].kind != MirFuncKind.Closure
+    }
+
+    // Sets call `c`'s park mark from what evaluating it gathered.
+    //
+    // ENTRY POINTS:
+    //     mark_suspension
+    //     mark_drives
+    func mark_park(&self, c: &var MirCall, acc: &TcAcc) {
+        c.park = MirSuspend.Never
+        if acc.parks {
+            c.park = MirSuspend.Always
+        } else if acc.park_atoms.len() > 0 {
+            c.park = MirSuspend.When
+        }
+        c.park_site = self.park_site()
     }
 
     // Pops the innermost scope without emitting its exits, which the
@@ -1081,7 +1115,8 @@ extension MirProgram {
                 absent: -1, window: -1, suspend: MirSuspend.Never, cond_first: self.conds.len(),
                 cond_count: 0, node: node, half: -1, spawn: MirSpawnForm.Absent,
                 drive: MirDriveForm.Absent, ordering_operator: -1, copied: -1, root_first: self.roots.len(),
-                root_count: 0, root_opaque: false, drives: false)
+                root_count: 0, root_opaque: false, drives: false, park: MirSuspend.Never,
+                park_site: false)
     }
 
     // Ends the current block in call `c` and continues in a new block on its
@@ -1198,6 +1233,7 @@ extension MirProgram {
         var acc = TcAcc(owner: self.funcs[self.cur].owner, unit: -1)
         self.call_effect(e, &c, &var acc)
         c.drives = acc.drives
+        self.mark_park(&var c, &acc)
     }
 
     // Records call `c`'s roots, the run its marks name, in the pool.
@@ -1243,6 +1279,7 @@ extension MirProgram {
     // Call `c`'s suspension point from what evaluating it gathered.
     func mark_suspension(&var self, c: &var MirCall, acc: &TcAcc) {
         c.drives = acc.drives
+        self.mark_park(&var c, &acc)
         let f = self.cur
         let threaded = self.thread_context(f)
         if self.thread_plain_call(threaded, &acc) {
@@ -1413,7 +1450,24 @@ extension MirProgram {
         } else {
             self.mark_drives(info.node, &var c)
         }
+        self.copy_open_park(w, &var c)
         let _ = self.call_and_continue(c)
+    }
+
+    // A close selects what its open selected, so it takes the open's park
+    // flags (`mark_park`).
+    func copy_open_park(&self, w: Int, c: &var MirCall) {
+        let node = c.node
+        var k = self.calls.len() - 1
+        while k >= 0 {
+            let o = self.calls[k]
+            if o.kind == MirCallKind.WindowOpen && o.window == w && o.node == node {
+                c.park = o.park
+                c.park_site = o.park_site
+                return
+            }
+            k = k - 1
+        }
     }
 
     // Scopes.

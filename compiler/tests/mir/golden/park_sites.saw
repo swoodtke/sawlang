@@ -1,0 +1,84 @@
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// Where a call is a park site (SL-1202): the flag is ` site` on a call whose
+// `park` mark is set, and `park_site()` is false in a closure, inside a
+// `borrows(sync)` window and in every accessor epilogue, the close of a
+// window the prologue opened excepted.
+import std.task.{ParkCell, park_probe}
+
+// An ordinary body: the call is a site.
+func plain(n: Int) -> Int {
+    park_probe(n)
+}
+
+// Inside a `borrows(sync)` window and inside a closure: no site.
+struct Guarded {
+    n: Int
+}
+
+extension Guarded {
+    func hold(&var self) sync borrows(sync) -> &var Int {
+        lend self.n
+    }
+}
+
+func in_sync_window(g: &var Guarded) -> Int {
+    borrow var n = g.hold() {
+        n = park_probe(n)
+    }
+    park_probe(1)
+}
+
+func in_closure() -> Int {
+    let f = { park_probe(3) }
+    0
+}
+
+// Rows 17a and 17b: the prologue's call keeps its site, the epilogue's has
+// none.
+struct Cell {
+    n: Int
+}
+
+extension Cell {
+    func halves(&var self) borrows -> &var Int {
+        self.n = park_probe(self.n)
+        lend self.n
+        self.n = park_probe(self.n)
+    }
+}
+
+// A carried window: the prologue opens `ParkCell.slot`'s window and the
+// epilogue's close keeps its open's flags.
+struct Outer {
+    c: ParkCell
+}
+
+extension Outer {
+    func inner(&var self) borrows -> &var Int {
+        lend self.c.slot()
+    }
+}
+
+// A pair window whose accessor suspends only after `lend`: its open, marked
+// through `mark_drives` since the prologue does not suspend, is a site, and
+// its close takes the open's flags.
+func epilogue_only(c: &var ParkCell) {
+    borrow var s = c.late() {
+        s = 2
+    }
+}
+
+// A window opened and closed after `lend`: cleared at both ends.
+struct Later {
+    c: ParkCell
+    n: Int
+}
+
+extension Later {
+    func after(&var self) borrows -> &var Int {
+        lend self.n
+        borrow var s = self.c.slot() {
+            s = 1
+        }
+    }
+}

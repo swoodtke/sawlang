@@ -104,7 +104,7 @@ fn default_suspension.run(t: &T, n: Int) -> Int {
 
     bb0: {
         _3 = ref(shared, (*_1));
-        _4 = call default_suspension.Worker.step() (owner T) [move _3] -> [return: bb1] suspends when T.Worker.step;
+        _4 = call default_suspension.Worker.step() (owner T) [move _3] -> [return: bb1] suspends when T.Worker.step park? site;
     }
 
     bb1: {
@@ -198,7 +198,7 @@ fn default_suspension.generic(t: &T) -> Int {
     }
 
     bb1: {
-        _4 = call default_suspension.run(t: &T, n: Int) (inst T) [move _2, move _3] -> [return: bb2] suspends when T.Worker.step;
+        _4 = call default_suspension.run(t: &T, n: Int) (inst T) [move _2, move _3] -> [return: bb2] suspends when T.Worker.step park? site;
     }
 
     bb2: {

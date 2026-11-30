@@ -41,7 +41,7 @@ fn std.box.Box.make(value: T) -> Result<std.box.Box<T, A>, std.alloc.AllocError>
 
     bb2: {
         _4 = move _5;
-        _6 = call builtin init (owner A) [] -> [return: bb4] suspends when A.Allocator.init;
+        _6 = call builtin init (owner A) [] -> [return: bb4] suspends when A.Allocator.init park? site;
     }
 
     bb3: {
@@ -56,7 +56,7 @@ fn std.box.Box.make(value: T) -> Result<std.box.Box<T, A>, std.alloc.AllocError>
         _7 = copy _2;
         _8 = copy _4;
         _9 = ref(shared, _6);
-        _10 = call std.alloc.Allocator.alloc(size: Int, align: Int) (owner A) [move _9, move _7, move _8] -> [return: bb5] suspends when A.Allocator.alloc;
+        _10 = call std.alloc.Allocator.alloc(size: Int, align: Int) (owner A) [move _9, move _7, move _8] -> [return: bb5] suspends when A.Allocator.alloc park? site;
     }
 
     bb5: {
@@ -109,7 +109,7 @@ fn std.vector.Vector.push(value: T) -> Result<Void, std.alloc.AllocError> {
         _3 = move _4;
         _5 = copy _3;
         _6 = ref(exclusive, (*_1));
-        _7 = call std.vector.Vector.reserve_slots(wanted: Int) (owner std.vector.Vector<T, A>) [move _6, move _5] -> [return: bb2] suspends when A.Allocator.alloc A.Allocator.dealloc A.Allocator.init;
+        _7 = call std.vector.Vector.reserve_slots(wanted: Int) (owner std.vector.Vector<T, A>) [move _6, move _5] -> [return: bb2] suspends when A.Allocator.alloc A.Allocator.dealloc A.Allocator.init park? site;
     }
 
     bb1: {

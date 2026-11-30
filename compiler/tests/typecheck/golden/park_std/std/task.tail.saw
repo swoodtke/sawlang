@@ -40,4 +40,16 @@ extension ParkCell {
     public func slot(&var self) sync borrows -> &var Int {
         lend self.n
     }
+
+    /// Lends the cell's number and parks the task after the window closes;
+    /// its twin does not park. Its prologue does not suspend, so its window's
+    /// open is marked through `mark_drives`.
+    public func late(&var self) borrows -> &var Int {
+        lend self.n
+        yield_now()
+    }
+
+    public func late(&var self) sync borrows -> &var Int {
+        lend self.n
+    }
 }

@@ -1,0 +1,117 @@
+// The MIR verifier holds an accessor's epilogue to THE HALF RULE: no call in
+// it is a park site but the close of a window the prologue opened (SL-1202).
+// The verifier reads no text, so the fixture `compiler/tests/mir/inject/park.saw`
+// is lowered, found clean, then edited: an ordinary epilogue call is marked a
+// park site and must be reported, and a carried window's close marked the
+// same is admitted. Paths are the repository root's, where the runner runs.
+import sawmir.api.{mir_lower_file}
+import sawtarget.layout.{target_front_end}
+import sawmir.model.{MirCallKind, MirFuncKind, MirTermKind}
+import sawmir.program.{MirProgram}
+import sawmir.verify.{mir_verify_module}
+
+// The index of module `name`, or -1.
+func module_index(p: &MirProgram, name: String) -> Int {
+    var m = 0
+    while m < p.tc.res.module_count() {
+        if p.tc.res.module_name(m).equals(name) {
+            return m
+        }
+        m = m + 1
+    }
+    return -1
+}
+
+// Whether `text` holds `word` at some byte.
+func holds(text: &String, word: String) -> Bool {
+    let n = text.len()
+    let w = word.len()
+    var at = 0
+    while at + w <= n {
+        var k = 0
+        while k < w && text.byte_at(at + k) == word.byte_at(k) {
+            k = k + 1
+        }
+        if k == w {
+            return true
+        }
+        at = at + 1
+    }
+    false
+}
+
+// How many of `found` hold `word`.
+func reported(found: &Vector<String>, word: String) -> Int {
+    var count = 0
+    var k = 0
+    while k < found.len() {
+        let line = found.get(k) ?? ""
+        if holds(&line, word) {
+            count = count + 1
+        }
+        k = k + 1
+    }
+    count
+}
+
+// The call of module `m`'s first epilogue block that ends in a call of
+// `kind`, restricted to epilogues that do (`carrying`) or do not carry a
+// window; -1 when there is none.
+func epilogue_call(p: &MirProgram, m: Int, kind: MirCallKind, carrying: Bool) -> Int {
+    var f = 0
+    while f < p.funcs.len() {
+        let info = p.funcs[f]
+        if info.module == m && info.kind == MirFuncKind.Epilogue && (info.carried_count > 0) == carrying {
+            var b = 0
+            while b < info.block_count {
+                let block = p.blocks[info.block_first + b]
+                if block.term == MirTermKind.Call && p.calls[block.call].kind == kind {
+                    return block.call
+                }
+                b = b + 1
+            }
+        }
+        f = f + 1
+    }
+    return -1
+}
+
+// The fixture lowered and checked clean.
+func lowered_park(names: &Vector<String>, dirs: &Vector<String>) -> MirProgram {
+    var lowerings = 0
+    var p = mir_lower_file("compiler/tests/mir/inject/park.saw", "std", &names, &dirs, &var lowerings,
+                           target: target_front_end("arm64-apple-darwin", ""))
+    let m = module_index(&p, "park")
+    assert(m >= 0, "the fixture did not load: run from the repository root")
+    assert(p.diags.len() == 0 && p.tc.error_count() == 0, "the fixture is refused")
+    let clean = mir_verify_module(&var p, m)
+    assert(clean.len() == 0, "the fixture's MIR is not clean before the edit")
+    move p
+}
+
+func main() {
+    let names = Vector<String>()
+    let dirs = Vector<String>()
+
+    // An ordinary call in an epilogue marked a park site.
+    var p = lowered_park(&names, &dirs)
+    let m = module_index(&p, "park")
+    let at = epilogue_call(&p, m, MirCallKind.Function, false)
+    assert(at >= 0, "the fixture's epilogue holds no ordinary call")
+    var call = p.calls[at]
+    call.park_site = true
+    p.calls[at] = call
+    let found = mir_verify_module(&var p, m)
+    assert(reported(&found, "epilogue is a park site") == 1, "the verifier admits a park site in an epilogue")
+
+    // A carried window's close marked the same is the rule's one exception.
+    var q = lowered_park(&names, &dirs)
+    let qm = module_index(&q, "park")
+    let close = epilogue_call(&q, qm, MirCallKind.WindowClose, true)
+    assert(close >= 0, "the fixture's carrying epilogue holds no close")
+    var shut = q.calls[close]
+    shut.park_site = true
+    q.calls[close] = shut
+    let admitted = mir_verify_module(&var q, qm)
+    assert(reported(&admitted, "park site") == 0, "the verifier refuses a carried close that keeps its open's flags")
+}

@@ -830,6 +830,14 @@ extension MirProgram {
                 k = k + 1
             }
         }
+        if c.park == MirSuspend.Always {
+            try! out.append(" park")
+        } else if c.park == MirSuspend.When {
+            try! out.append(" park?")
+        }
+        if c.park != MirSuspend.Never && c.park_site {
+            try! out.append(" site")
+        }
         try! out.append(";")
     }
 }

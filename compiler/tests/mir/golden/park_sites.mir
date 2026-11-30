@@ -1,0 +1,250 @@
+module park_sites
+
+fn park_sites.plain(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Int;
+
+    bb0: {
+        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+fn prologue park_sites.Guarded.hold() -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var park_sites.Guarded;  // self
+    let _2: &var Int;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1).n);
+        _0 = move _2;
+        return;
+    }
+}
+
+fn epilogue park_sites.Guarded.hold() -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn park_sites.in_sync_window(g: &var park_sites.Guarded) -> Int {
+    let _0: Int;  // return
+    let _1: &var park_sites.Guarded;  // param g
+    let _2: &var Int;
+    let _3: &var park_sites.Guarded;
+    let _4: &var Int;  // ref n
+    let _5: Int;
+    let _6: Int;
+    window w0: park_sites.Guarded.hold() exclusive sync;
+
+    bb0: {
+        _3 = ref(exclusive, (*_1));
+        _2 = window_open w0 prologue park_sites.Guarded.hold() (owner park_sites.Guarded) [move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        _4 = ref(exclusive, (*_2));
+        _5 = call std.task.park_probe(n: Int) [copy (*_4)] -> [return: bb2] park;
+    }
+
+    bb2: {
+        (*_4) = move _5;
+        window_close w0 epilogue park_sites.Guarded.hold() (owner park_sites.Guarded) -> [return: bb3];
+    }
+
+    bb3: {
+        _6 = call std.task.park_probe(n: Int) [const 1: Int] -> [return: bb4] park site;
+    }
+
+    bb4: {
+        _0 = move _6;
+        return;
+    }
+}
+
+fn park_sites.in_closure() -> Int {
+    let _0: Int;  // return
+    let _1: () sendable -> Int;  // f
+    let _2: () sendable -> Int;
+
+    bb0: {
+        _2 = closure#0 of park_sites.in_closure() [];
+        _1 = move _2;
+        _0 = const 0: Int;
+        drop(_1);
+        return;
+    }
+}
+
+fn closure#0 of park_sites.in_closure() -> Int {
+    let _0: Int;  // return
+    let _1: &();  // env
+    let _2: Int;
+
+    bb0: {
+        _2 = call std.task.park_probe(n: Int) [const 3: Int] -> [return: bb1] park;
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+fn prologue park_sites.Cell.halves() -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var (&var park_sites.Cell,);  // record
+    let _2: &var park_sites.Cell;  // self
+    let _3: Int;
+    let _4: &var Int;
+
+    bb0: {
+        _3 = call std.task.park_probe(n: Int) [copy (*_2).n] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        (*_2).n = move _3;
+        _4 = ref(exclusive, (*_2).n);
+        _0 = move _4;
+        (*_1).0 = move _2;
+        return;
+    }
+}
+
+fn epilogue park_sites.Cell.halves() -> Void {
+    let _0: Void;  // return
+    let _1: &var (&var park_sites.Cell,);  // record
+    let _2: &var park_sites.Cell;  // self
+    let _3: Int;
+
+    bb0: {
+        _2 = move (*_1).0;
+        goto -> bb1;
+    }
+
+    bb1: {
+        _3 = call std.task.park_probe(n: Int) [copy (*_2).n] -> [return: bb2] park;
+    }
+
+    bb2: {
+        (*_2).n = move _3;
+        return;
+    }
+}
+
+fn prologue park_sites.Outer.inner() -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var park_sites.Outer;  // self
+    let _2: &var Int;
+    let _3: &var std.task.ParkCell;
+    let _4: &var Int;
+    window w0: std.task.ParkCell.slot() exclusive;
+
+    bb0: {
+        _3 = ref(exclusive, (*_1).c);
+        _2 = window_open w0 prologue std.task.ParkCell.slot() (owner std.task.ParkCell) [move _3] -> [present: bb1] park site;
+    }
+
+    bb1: {
+        _4 = ref(exclusive, (*_2));
+        _0 = move _4;
+        return;
+    }
+}
+
+fn epilogue park_sites.Outer.inner() -> Void {
+    let _0: Void;  // return
+    window w0: std.task.ParkCell.slot() exclusive;
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        window_close w0 epilogue std.task.ParkCell.slot() (owner std.task.ParkCell) -> [return: bb2] park site;
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn park_sites.epilogue_only(c: &var std.task.ParkCell) -> Void {
+    let _0: Void;  // return
+    let _1: &var std.task.ParkCell;  // param c
+    let _2: &var Int;
+    let _3: &var std.task.ParkCell;
+    let _4: &var Int;  // ref s
+    window w0: std.task.ParkCell.late() exclusive;
+
+    bb0: {
+        _3 = ref(exclusive, (*_1));
+        _2 = window_open w0 prologue std.task.ParkCell.late() (owner std.task.ParkCell) [move _3] -> [present: bb1] park site;
+    }
+
+    bb1: {
+        _4 = ref(exclusive, (*_2));
+        (*_4) = const 2: Int;
+        window_close w0 epilogue std.task.ParkCell.late() (owner std.task.ParkCell) -> [return: bb2] park site;
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+fn prologue park_sites.Later.after() -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var (&var park_sites.Later,);  // record
+    let _2: &var park_sites.Later;  // self
+    let _3: &var Int;
+
+    bb0: {
+        _3 = ref(exclusive, (*_2).n);
+        _0 = move _3;
+        (*_1).0 = move _2;
+        return;
+    }
+}
+
+fn epilogue park_sites.Later.after() -> Void {
+    let _0: Void;  // return
+    let _1: &var (&var park_sites.Later,);  // record
+    let _2: &var park_sites.Later;  // self
+    let _3: &var Int;
+    let _4: &var std.task.ParkCell;
+    let _5: &var Int;  // ref s
+    window w0: std.task.ParkCell.slot() exclusive;
+
+    bb0: {
+        _2 = move (*_1).0;
+        goto -> bb1;
+    }
+
+    bb1: {
+        _4 = ref(exclusive, (*_2).c);
+        _3 = window_open w0 prologue std.task.ParkCell.slot() (owner std.task.ParkCell) [move _4] -> [present: bb2] park;
+    }
+
+    bb2: {
+        _5 = ref(exclusive, (*_3));
+        (*_5) = const 1: Int;
+        window_close w0 epilogue std.task.ParkCell.slot() (owner std.task.ParkCell) -> [return: bb3] park;
+    }
+
+    bb3: {
+        return;
+    }
+}

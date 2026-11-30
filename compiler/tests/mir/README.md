@@ -8,7 +8,9 @@ covers, and the constructs the lowering refuses.
 mir/
   README.md        this specification
   mir_lane.py      the lane compiler/tests/run.py runs
-  golden/          NAME.saw, a program, and NAME.mir, its expected record
+  golden/          NAME.saw, a program, and NAME.mir, its expected record; a
+                   first line `// flags: --std-overlay DIR` builds it against
+                   std with the overlay DIR laid over it
   spans/           NAME.saw, a program, and NAME.mir, its expected `--spans` record
   refuse/          NAME.saw, a construct the lowering refuses
   inject/          NAME.saw, a program a unit program lowers, then edits, to
