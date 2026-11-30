@@ -160,7 +160,7 @@ fn -> Void {
     }
 }
 
-item #6: park_resolve.digest(t: &T) inst park_resolve.ParkKey  (from #0)
+item #6: park_resolve.digest(t: &T) inst park_resolve.ParkKey park  (from #0)
 fn -> Int {
     let _0: Int;  // return
     let _1: &park_resolve.ParkKey;  // param t
@@ -179,7 +179,7 @@ fn -> Int {
         _2 = move _3;
         _4 = ref(exclusive, _2);
         _5 = ref(shared, (*_1));
-        call Hashable.hash(h: &var Hasher) (owner park_resolve.ParkKey) [move _5, move _4] -> [return: bb2] suspends when T.Hashable.hash park site; => #14
+        call Hashable.hash(h: &var Hasher) (owner park_resolve.ParkKey) [move _5, move _4] -> [return: bb2] suspends park site; => #14
     }
 
     bb2: {
@@ -306,7 +306,7 @@ fn -> Hasher {
     }
 }
 
-item #14: park_resolve.ParkKey.hash(h: &var Hasher)  (from #6)
+item #14: park_resolve.ParkKey.hash(h: &var Hasher) park  (from #6)
 fn -> Void {
     let _0: Void;  // return
     let _1: &park_resolve.ParkKey;  // self
@@ -315,7 +315,7 @@ fn -> Void {
     let _4: &var Hasher;
 
     bb0: {
-        _3 = call std.task.park_probe(n: Int) [copy (*_1).id] -> [return: bb1] park site; => #19
+        _3 = call std.task.park_probe(n: Int) [copy (*_1).id] -> [return: bb1] suspends park site; => #19
     }
 
     bb1: {
@@ -440,13 +440,19 @@ fn -> Bool {
     }
 }
 
-item #19: std.task.park_probe(n: Int) sync twin  (from #14)
+item #19: std.task.park_probe(n: Int)  (from #14)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
+    let _2: Int;
 
     bb0: {
-        _0 = copy _1;
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #5
+    }
+
+    bb1: {
+        _2 = Add(copy _1, const 1000: Int);
+        _0 = move _2;
         return;
     }
 }

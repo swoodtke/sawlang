@@ -686,6 +686,9 @@ extension MonoProgram {
                 if self.thread_keyed(k) {
                     try! out.append(" thread")
                 }
+                if self.park_keyed(k) {
+                    try! out.append(" park")
+                }
                 // A `sync` twin repeats its default's signature, and a program
                 // may reach both, so its items need a name of their own; a
                 // `blocking` twin's signature already spells `blocking`

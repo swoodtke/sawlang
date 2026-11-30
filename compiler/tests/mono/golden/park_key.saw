@@ -1,0 +1,65 @@
+// The PARK key (SL-1202):
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// A plain helper that parks only through a pair is reached at a park site by
+// its own ` park` item, whose `park_probe` call is the default and `Always`,
+// beside its ordinary item calling the twin. A non-pair accessor opened at a
+// park site gets ` park` halves (the prologue's call the default, the
+// epilogue's the twin); opened elsewhere, ordinary halves with both twins.
+import std.task.{park_probe, yield_now}
+
+func helper(n: Int) -> Int {
+    park_probe(n)
+}
+
+func at_site(n: Int) -> Int {
+    yield_now()
+    helper(n)
+}
+
+func off_site(n: Int) -> Int {
+    helper(n)
+}
+
+struct Cell {
+    n: Int
+}
+
+extension Cell {
+    func at(&var self) borrows -> &var Int {
+        let _ = park_probe(1)
+        lend self.n
+        let _ = park_probe(2)
+    }
+}
+
+func open_at_site(c: &var Cell) -> Int {
+    yield_now()
+    borrow var s = c.at() {
+        s = 1
+    }
+    0
+}
+
+func open_off_site(c: &var Cell) -> Int {
+    borrow var s = c.at() {
+        s = 2
+    }
+    0
+}
+
+// A `sync` function is no frame, so its calls name the ordinary items and the
+// twins.
+func in_sync(c: &var Cell) sync -> Int {
+    borrow var s = c.at() {
+        s = 3
+    }
+    helper(4)
+}
+
+func main() {
+    var c = Cell(n: 0)
+    let a = open_at_site(&var c)
+    let b = open_off_site(&var c)
+    let d = in_sync(&var c)
+    print(at_site(1) + off_site(2) + a + b + d)
+}

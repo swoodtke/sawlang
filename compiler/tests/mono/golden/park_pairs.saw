@@ -59,6 +59,15 @@ func twin_slot(c: &var ParkCell) -> Int {
     0
 }
 
+// A `sync` function is no frame: a pair's accessor opened there runs the
+// twin's halves.
+func sync_slot(c: &var ParkCell) sync -> Int {
+    borrow var s = c.slot() {
+        s = 2
+    }
+    0
+}
+
 // A non-pair accessor whose epilogue calls the pair, so its summary parks
 // while its prologue never suspends: at a park site its open is a park call
 // and its close stays plain, naming an epilogue whose `park_probe` runs the
@@ -105,6 +114,6 @@ func main() {
     var o = Outer(c: ParkCell(n: 2))
     var t = try! Thread.spawn { in_thread(5) }
     var cell = ParkCell(n: 3)
-    let sum = at_site(1) + helper(2) + in_closure() + in_sync(4) + in_window(&var g) + twin_slot(&var cell) + late_site(&var cell) + late_twin(&var cell) + use_inner(&var o)
+    let sum = at_site(1) + helper(2) + in_closure() + in_sync(4) + in_window(&var g) + twin_slot(&var cell) + sync_slot(&var cell) + late_site(&var cell) + late_twin(&var cell) + use_inner(&var o)
     print(sum + t.join())
 }

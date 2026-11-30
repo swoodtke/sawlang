@@ -21,7 +21,7 @@ import sawmono.program.{MONO_CHAIN_LIMIT, MONO_DEPTH_LIMIT, MONO_KEY_CONSTANT_CH
                             MONO_KEY_DISPATCHED, MONO_KEY_DROP, MONO_KEY_EXTERN, MONO_KEY_FUNCTION,
                             MONO_KEY_INSTANCE_CHECKED, MONO_KEY_MEMBER, MONO_KEY_RELOCATIONS, MONO_KEY_RENDER,
                             MONO_KEY_RENDER_SLOT, MONO_KEY_ROOT_JUDGED, MONO_KEY_SIZE_CHECKED, MONO_KEY_TASK_ROOT, MONO_KEY_THREAD, MONO_KEY_TRY_ERROR,
-                            MONO_KEY_VTABLE, MonoItem,
+                            MONO_KEY_PARK, MONO_KEY_VTABLE, MonoItem,
                             MONO_KEY_STUCK_REPORTED, MonoItemKind, MonoProgram, MonoStuckMeeting, MonoThreadSpawn, MonoVtable}
 import sawtypecheck.arith.{TcFault, tc_arith_normalize, tc_arith_text}
 import sawtypecheck.bodies.{tc_check_bodies}
@@ -1984,7 +1984,7 @@ extension MonoProgram {
                 }
                 let chosen = self.selected_callee(k, target.decl, &info)
                 let body = self.body_of[chosen]
-                let key = if chosen != target.decl { MONO_KEY_FUNCTION } else { self.callee_key(k, &info) }
+                let key = if chosen != target.decl { MONO_KEY_FUNCTION } else { self.callee_key(k, chosen, &info) }
                 let item = self.call_item_of(k, body, chosen, target.self_type, &info, key)
                 self.set_call_item(c, item)
                 self.resolve_park(k, target.decl, info.node)
@@ -1997,7 +1997,7 @@ extension MonoProgram {
                 }
                 let body = self.defaults.value(at)
                 let decl = info.target
-                let key = self.callee_key(k, &info)
+                let key = self.callee_key(k, decl, &info)
                 let item = self.call_item_of(k, body, decl, -1, &info, key)
                 self.set_call_item(c, item)
             },
@@ -2008,24 +2008,31 @@ extension MonoProgram {
         }
     }
 
-    // THE THREAD KEY FUNNEL: the key of the item call `info` in item `k`
-    // reaches. A plain call from a thread-context item to a body that, at
-    // the call's instance, suspends only by `blocking`, or reaches a pair,
-    // reaches that body's thread-context item, where its own `blocking`
+    // THE CONTEXT KEY FUNNEL: the key of the item call `info` of `decl` in
+    // item `k` reaches. A plain call from a thread-context item to a body
+    // that, at the call's instance, suspends only by `blocking`, or reaches a
+    // pair, reaches that body's thread-context item, where its own `blocking`
     // calls are plain too and its pairs run their twins; the ordinary item
     // is a frame there, which a plain call cannot run, or runs the pairs'
-    // defaults. Every other call reaches the ordinary item.
+    // defaults. A park call to a body that is no pair and does not suspend at
+    // the instance reaches that body's PARK item, where the parks below it
+    // are default calls; a window's open and close read the prologue alike,
+    // so one window's halves key alike. Every other call reaches the ordinary
+    // item (SL-1202).
     // ENTRY POINTS:
     //     resolve_call
     //     resolve_window
-    func callee_key(&var self, k: Int, info: &MirCall) -> Int {
-        if info.suspend != MirSuspend.Never || not self.is_thread_item(k) {
+    func callee_key(&var self, k: Int, decl: Int, info: &MirCall) -> Int {
+        if info.suspend == MirSuspend.Never && self.is_thread_item(k) {
+            var acc = self.instance_effect(k, &info)
+            let reached = acc.thread_causes & (TC_CAUSE_BLOCKING | TC_CAUSE_PAIRED)
+            if reached != 0 && tc_thread_struck(acc.thread_causes) == 0 {
+                return MONO_KEY_THREAD
+            }
             return MONO_KEY_FUNCTION
         }
-        var acc = self.instance_effect(k, &info)
-        let reached = acc.thread_causes & (TC_CAUSE_BLOCKING | TC_CAUSE_PAIRED)
-        if reached != 0 && tc_thread_struck(acc.thread_causes) == 0 {
-            return MONO_KEY_THREAD
+        if self.park_call(k, &info) && self.dp.bc.mir.tc.sync_twin_of(decl) < 0 && not self.call_suspends_at(k, &info) {
+            return MONO_KEY_PARK
         }
         MONO_KEY_FUNCTION
     }
@@ -2152,7 +2159,7 @@ extension MonoProgram {
         }
         let half = info.half
         let decl = info.target
-        let key = self.callee_key(k, &info)
+        let key = self.callee_key(k, decl, &info)
         let item = self.call_item_of(k, half, decl, -1, &info, key)
         self.set_call_item(c, item)
     }
