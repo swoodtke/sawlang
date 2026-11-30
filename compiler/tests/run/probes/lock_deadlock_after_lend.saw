@@ -1,0 +1,54 @@
+// probe: panics
+// about: a lock taken after `lend` in an accessor opened at a parkable site blocks rather than parks, so the hold further up the thread's stack panics DEADLOCK, conformance row K232 and row 17b (SL-1202)
+// stage 0: its std's lock names no owner kind, so the same program panics as a re-entry
+// speeds: -O0 -O2
+// panics: Mutex.get: the lock is held further up this thread's stack, and this call cannot park
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+struct Slot {
+    n: Int
+}
+
+extension Slot {
+    // The epilogue's `get` is no frame: it runs the blocking twin even where
+    // the accessor was opened at a parkable site.
+    func at(&var self) borrows -> &var Int {
+        lend self.n
+        let _ = M.get()
+    }
+}
+
+func reach() -> Int {
+    var s = Slot(n: 1)
+    borrow var n = s.at() { n = n + 1 }
+    s.n
+}
+
+// Wakes while the window's teardown waits, which runs it.
+func locker() -> Int {
+    sleep(Duration.ms(1))
+    reach()
+}
+
+func slow() -> Int {
+    sleep(Duration.ms(40))
+    0
+}
+
+func drop_live_group() sync {
+    let g = TaskGroup()
+    let h = g.spawn(slow())
+}
+
+func main() blocking {
+    let group = TaskGroup()
+    let l = group.spawn(locker())
+    borrow var m = M.lock() {
+        drop_live_group()
+        m = m + 100
+    }
+    print("total {}", M.get())
+}

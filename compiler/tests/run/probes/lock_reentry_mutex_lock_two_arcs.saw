@@ -2,7 +2,7 @@
 // about: `Mutex.lock` on a lock the calling thread holds through another `Arc` copy panics naming the lock, rather than waiting for itself (SL-843)
 // stage 0: cannot parse a `borrow` block, and its std's locks check no owner
 // speeds: -O0 -O2
-// panics: Mutex.lock: this thread already holds the lock
+// panics: Mutex.lock: this task or thread already holds the lock
 // Two copies of one `Arc` are two names for one lock, so the window on
 // `a`'s lock does not refuse the acquisition through `b`: it is the run-time
 // owner check that catches it.

@@ -605,10 +605,6 @@ func coro_glue_site(coro: &CoroProgram, k: Int) -> Int {
 // ENTRY POINTS:
 //   coro_solve_suspension
 func coro_refuse_suspending_formats(coro: &var CoroProgram) {
-    let req = coro_format_requirement(&coro)
-    if req < 0 {
-        return
-    }
     var k = 0
     while k < coro.suspending.len() {
         let item = k
@@ -616,9 +612,8 @@ func coro_refuse_suspending_formats(coro: &var CoroProgram) {
         if not coro.suspending[item] {
             continue
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: if not coro_writes_requirement(&coro, coro.item_decl(item), req) {
         let d = coro.item_decl(item)
-        if not coro_writes_requirement(&coro, d, req) {
+        if not coro.mono.dp.bc.mir.tc.writes_format(d) {
             continue
         }
         var msg = StringBuilder()
@@ -634,46 +629,6 @@ func coro_refuse_suspending_formats(coro: &var CoroProgram) {
         let node = coro.mono.dp.bc.mir.tc.decl_site(d)
         coro.refuse(item, node, "coro.format-suspends", msg.build())
     }
-}
-
-// `Printable`'s `format` requirement, or -1.
-func coro_format_requirement(coro: &CoroProgram) -> Int {
-    let printable = coro.mono.dp.bc.mir.tc.known.printable
-    if printable < 0 {
-        return -1
-    }
-    let reqs = coro.mono.dp.bc.mir.tc.members_of(printable)
-    var j = 0
-    while j < reqs.len() {
-        let name = coro.mono.dp.bc.mir.tc.res.decls[reqs[j]].name
-        if coro.mono.dp.bc.mir.tc.name_text(name).equals("format") {
-            return reqs[j]
-        }
-        j = j + 1
-    }
-    return -1
-}
-
-// Whether declaration `d` is a conformance's written member for requirement
-// `req`, whichever trait refining the requirement's that conformance names.
-func coro_writes_requirement(coro: &CoroProgram, d: Int, req: Int) -> Bool {
-    if d < 0 {
-        return false
-    }
-    var k = 0
-    while k < coro.mono.dp.bc.mir.tc.conformances.len() {
-        let c = coro.mono.dp.bc.mir.tc.conformances[k]
-        k = k + 1
-        var j = 0
-        while j < c.status_count {
-            let st = coro.mono.dp.bc.mir.tc.statuses[c.status_first + j]
-            j = j + 1
-            if st.kind == TcStatusKind.Written && st.member == d && st.requirement == req {
-                return true
-            }
-        }
-    }
-    false
 }
 
 // The type of item `k`'s receiver, its concrete body's first parameter's

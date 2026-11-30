@@ -1,17 +1,21 @@
 // probe: panics
-// about: a cooperative task of the window's thread that takes the lock, run inside the window by the window's teardown, panics at the re-entry, conformance row K206 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
+// about: a task run by a window's teardown that takes the window's lock inside another lock's window cannot park and meets the hold further up its thread's stack, so it panics DEADLOCK, conformance row K232 (SL-1202)
+// stage 0: its std's lock names no owner kind, so the same program panics as a re-entry
 // speeds: -O0 -O2
-// panics: Mutex.lock: this thread already holds the lock
+// panics: Mutex.lock: the lock is held further up this thread's stack, and this call cannot park
 import std.mutex.{Mutex}
 import std.task.*
 
 static M: Mutex<Int>
+static OTHER: Mutex<Int>
 
 // Wakes while the window's teardown waits, which runs it.
 func locker() -> Int {
     sleep(Duration.ms(1))
-    borrow var m = M.lock() { m = m + 1 }
+    borrow var o = OTHER.lock() {
+        borrow var m = M.lock() { m = m + 1 }
+        o = o + 1
+    }
     0
 }
 

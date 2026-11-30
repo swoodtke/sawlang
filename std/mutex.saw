@@ -1,4 +1,4 @@
-//! `Mutex<T>`: mutual exclusion for state several threads share.
+//! `Mutex<T>`: mutual exclusion for state several threads and tasks share.
 //!
 //! A mutex is two inline words beside its payload: the lock and its owner. It
 //! allocates nothing, frees nothing, and needs no constructor to be valid:
@@ -16,18 +16,58 @@
 //! ```
 //!
 //! The lock word is the runtime's: `os_unfair_lock` on macOS and a futex on
-//! Linux, both zero when unlocked. A contended `lock` blocks the calling
-//! thread, so prefer a `Channel` where a task would otherwise wait.
+//! Linux, both zero when unlocked. The owner is the running task inside a
+//! task's turn and the thread otherwise. A task that meets another owner's
+//! hold parks where its code is already a frame, and its thread runs other
+//! tasks meanwhile; everywhere else a contended `lock` blocks the calling
+//! thread, and a hold further up the same thread's stack panics instead of
+//! waiting for itself.
+
+import std.task.{__saw_park_lock}
+import std.taskgroup.{__saw_exec_holder_above, __saw_exec_lock_park, __saw_exec_lock_wake, __saw_exec_task_identity}
 
 extern "C" {
     // Acquire and release one platform word, zero = unlocked (runtime/ABI.md).
     // The protocol is the runtime's, so std never knows which host it is on.
     func __saw_rt_lock_acquire(state: UnsafePointer<Int>)
     func __saw_rt_lock_release(state: UnsafePointer<Int>)
-    // The calling thread's identity: nonzero, and distinct between any two
-    // threads alive at once.
+    // One attempt at the acquire: 1 taken, 0 busy. Never blocks.
+    func __saw_rt_lock_try_acquire(state: UnsafePointer<Int>) -> Int
+    // The calling thread's identity: positive (top bit clear), and distinct
+    // between any two threads alive at once.
     func __saw_rt_lock_owner() -> Int
 }
+
+// One bucket of the side table that holds the parked waiters: a runtime
+// one-word lock and the first waiter's address, zero when empty.
+struct LockBucket {
+    lock: Int,
+    head: Int
+}
+
+// A parked acquire's node, a local of `park_acquire` and so resident in the
+// task's frame across the park. All `Int` fields keep the frame `Send`, and
+// the field order is the executor's dump's contract: `ready` is first so the
+// park word's address is the node's, and `owner` sits at the offset
+// `LOCK_WAITER_OWNER_OFFSET` reads.
+struct LockWaiter {
+    ready: Int,
+    next: Int,
+    key: Int,
+    owner: Int,
+    linked: Int
+}
+
+static LOCK_BUCKETS: Int = 64
+static LOCK_BUCKET_MASK: Int = LOCK_BUCKETS - 1
+// Locks differ in bits above the word's alignment, so the index skips them.
+static LOCK_KEY_SHIFT: Int = 3
+
+unsafe static var LOCK_WAITS: [LockBucket; LOCK_BUCKETS] = [LockBucket(lock: 0, head: 0); LOCK_BUCKETS]
+
+// Waiters linked in any bucket. A release reads it to skip the table when
+// nobody waits.
+static LOCK_PARKED: Atomic<Int>
 
 /// A value guarded by a lock.
 ///
@@ -41,14 +81,13 @@ extern "C" {
 /// lock across one. It is `Sync` when `T` is `Send`, and a bare `static` of
 /// one is legal when `T` is valid at zero.
 ///
-/// Locking is not reentrant. A thread that takes a mutex it already holds,
-/// through another name for it or from a task it runs inside the window,
-/// panics rather than waiting for itself.
+/// Locking is not reentrant. A task or thread that takes a mutex it already
+/// holds, through another name for it, panics rather than waiting for itself.
 public struct Mutex<T> {
     private state: UnsafeMutableInterior<Int>,
-    // The holding thread's identity, or zero. Only the holder writes its own
-    // identity here, and it clears it before releasing, so a thread that
-    // finds its own identity holds the lock.
+    // The holder's identity (`lock_identity`), or zero. Only the holder writes
+    // its own identity here, and it clears it before releasing, so a context
+    // that finds its own identity holds the lock.
     private owner: Atomic<Int>,
     private value: UnsafeMutableInterior<T>
 }
@@ -63,6 +102,124 @@ extension Mutex<T: ZeroInit>: ZeroInit {}
 // No hand-written `deinit`: the word owns no OS resource and no block.
 extension Mutex<T>: NoCopy {}
 
+// The word a lock's acquire records as its owner. A task's is the address of
+// its context, 8-aligned so bit 0 is clear; a thread's is its runtime
+// identity shifted up with bit 0 set. The shift never panics: a legal answer
+// with bit w-2 set tags to a negative odd word. A runtime answering a top-bit
+// or zero identity fails here, at the first acquire, instead of making two
+// contexts share a word (runtime/ABI.md).
+//
+// ENTRY POINTS:
+//   Mutex.lock
+//   Mutex.get
+func lock_identity() unsafe sync -> Int {
+    let task = __saw_exec_task_identity()
+    if task != 0 {
+        return task
+    }
+    let thread = __saw_rt_lock_owner()
+    if thread <= 0 {
+        panic("Mutex: __saw_rt_lock_owner() answered {}, which breaks runtime/ABI.md's lock-owner clause (a positive word, top bit clear)", thread)
+    }
+    (thread << 1) | 1
+}
+
+// The side table's bucket for the lock whose state word is at `key`.
+func lock_bucket(key: Int) unsafe sync -> UnsafePointer<LockBucket> {
+    let index = (key >> LOCK_KEY_SHIFT) & LOCK_BUCKET_MASK
+    (&LOCK_WAITS[index]) as UnsafePointer<LockBucket>
+}
+
+func lock_node_address(node: &var LockWaiter) unsafe sync -> Int {
+    ((&node) as UnsafePointer<LockWaiter>) as Int
+}
+
+// The park word of `node`: its ready word's address with the lock tag, made
+// by the executor's one encoding.
+func lock_park_word(node: &var LockWaiter) unsafe sync -> Int {
+    __saw_exec_lock_park((&node.ready) as UnsafePointer<Int>)
+}
+
+// Links `node` at the head of its lock's bucket and counts it. The ready word
+// is cleared first so the executor does not resume the park at once.
+func lock_enqueue(key: Int, owner: Int, node: &var LockWaiter) unsafe sync {
+    let bucket = lock_bucket(key)
+    let mine = lock_node_address(&var node)
+    __saw_rt_lock_acquire((&bucket[0].lock) as UnsafePointer<Int>)
+    __saw_atomic_store_i64_seq_cst((&node.ready) as UnsafePointer<Int>, 0)
+    node.key = key
+    node.owner = owner
+    node.linked = 1
+    node.next = bucket[0].head
+    bucket[0].head = mine
+    let _ = LOCK_PARKED.fetch_add(1)
+    __saw_rt_lock_release((&bucket[0].lock) as UnsafePointer<Int>)
+}
+
+// Unlinks `node` when a waker has not already, and counts it out: the waiter
+// whose retry won takes the bucket lock, so no waker is still writing the
+// node when its frame goes on. A waker that unlinked first has already
+// decremented, so this does nothing then.
+func lock_dequeue_self(key: Int, node: &var LockWaiter) unsafe sync {
+    let bucket = lock_bucket(key)
+    let mine = lock_node_address(&var node)
+    __saw_rt_lock_acquire((&bucket[0].lock) as UnsafePointer<Int>)
+    if node.linked == 1 {
+        var at = bucket[0].head
+        if at == mine {
+            bucket[0].head = node.next
+        } else {
+            while at != 0 {
+                let candidate = at as UnsafePointer<LockWaiter>
+                if candidate[0].next == mine {
+                    candidate[0].next = node.next
+                    break
+                }
+                at = candidate[0].next
+            }
+        }
+        node.linked = 0
+        let _ = LOCK_PARKED.fetch_add(-1)
+    }
+    __saw_rt_lock_release((&bucket[0].lock) as UnsafePointer<Int>)
+}
+
+// Wakes the first waiter parked on the lock at `key`. The waker unlinks the
+// node, clears `linked` and stores `ready` all inside the bucket lock, and
+// touches the node no further, since the resumed task may free its frame.
+//
+// ENTRY POINTS:
+//   Mutex.release
+func lock_wake_one(key: Int) unsafe sync {
+    let bucket = lock_bucket(key)
+    var woke = false
+    __saw_rt_lock_acquire((&bucket[0].lock) as UnsafePointer<Int>)
+    var before = 0
+    var at = bucket[0].head
+    while at != 0 {
+        let candidate = at as UnsafePointer<LockWaiter>
+        if candidate[0].key == key {
+            let after = candidate[0].next
+            if before == 0 {
+                bucket[0].head = after
+            } else {
+                (before as UnsafePointer<LockWaiter>)[0].next = after
+            }
+            candidate[0].linked = 0
+            let _ = LOCK_PARKED.fetch_add(-1)
+            __saw_atomic_store_i64_seq_cst((&candidate[0].ready) as UnsafePointer<Int>, 1)
+            woke = true
+            break
+        }
+        before = at
+        at = candidate[0].next
+    }
+    __saw_rt_lock_release((&bucket[0].lock) as UnsafePointer<Int>)
+    if woke {
+        __saw_exec_lock_wake()
+    }
+}
+
 extension Mutex<T> {
     /// Wraps `value` behind a fresh unlocked mutex.
     ///
@@ -73,51 +230,141 @@ extension Mutex<T> {
         Mutex<T>(state: UnsafeMutableInterior(0), owner: Atomic(0), value: UnsafeMutableInterior(move value))
     }
 
-    /// Blocks until the lock is free, then lends the payload for the window.
+    /// Waits until the lock is free, then lends the payload for the window.
     ///
-    /// The lock is released when the window closes, on every way out. A
-    /// contended lock blocks the calling thread, a task's thread included,
-    /// and runs none of its other tasks meanwhile. The window cannot suspend,
-    /// but a wait made inside it (a group's teardown, or a join or a receive
-    /// in a `blocking` helper) runs the holding thread's other tasks, and a
-    /// task run that way which takes this lock panics, as any re-entry does.
-    /// A wait inside the window that needs a thread blocked on this lock
-    /// never ends, and the deadlock report does not see it. Panics when the
-    /// calling thread already holds the lock.
-    public func lock(&self) unsafe sync borrows(sync) -> &var T {
-        let caller = __saw_rt_lock_owner()
-        if self.owner.load() == caller {
-            panic("Mutex.lock: this thread already holds the lock — a lock is not reentrant, and it was reached again through another name or by a task run inside its window")
+    /// The lock is released when the window closes, on every way out. A task
+    /// that finds another owner's hold parks where its code is a frame (a
+    /// task's own body, or a function that suspends or that a suspending
+    /// caller reaches), and its thread runs other tasks until the release
+    /// wakes it. Where the call cannot park (a lock window, a `sync`
+    /// function, a closure, a `deinit`, a thread's own code) a contended lock
+    /// blocks the calling thread. The window cannot suspend, but a wait made
+    /// inside it (a group's teardown, or a join or a receive in a `blocking`
+    /// helper) runs the holding thread's other tasks, and a task run that way
+    /// which takes this lock parks until the window closes, which the wait
+    /// inside the window never lets happen: the deadlock report names it.
+    /// Panics when the caller already holds the lock, or, where the call
+    /// cannot park, when the holder is further up this thread's stack.
+    public func lock(&self) unsafe borrows(sync) -> &var T {
+        let me = lock_identity()
+        self.refuse_reentry(me, "Mutex.lock")
+        if not self.try_take(me) {
+            self.park_acquire(me)
         }
-        self.acquire(caller)
         lend self.value.ptr()[0]
         self.release()
     }
 
-    // The caller checks the owner first, with a message of its own: a thread
-    // waiting for a lock it holds would never wake. The message is a literal so
-    // that the panic path allocates nothing.
-    func acquire(&self, caller: Int) unsafe sync {
-        __saw_rt_lock_acquire(self.state.ptr())
-        self.owner.store(caller)
+    public func lock(&self) unsafe sync borrows(sync) -> &var T {
+        let me = lock_identity()
+        self.refuse_reentry(me, "Mutex.lock")
+        self.block_acquire(me, "Mutex.lock")
+        lend self.value.ptr()[0]
+        self.release()
     }
 
+    // The caller checks the owner first, with a message of its own: a context
+    // waiting for a lock it holds would never wake. The message is a literal
+    // plus a name so that the panic path allocates nothing.
+    func refuse_reentry(&self, me: Int, what: String) unsafe sync {
+        if self.owner.load() == me {
+            panic("{}: this task or thread already holds the lock — a lock is not reentrant, and it was reached again through another name or by a task run inside its window", what)
+        }
+    }
+
+    // The owner word's address, which a parked waiter's node carries so the
+    // deadlock dump can say what kind of context holds the lock.
+    func owner_address(&self) unsafe sync -> Int {
+        ((&self.owner) as UnsafePointer<Int>) as Int
+    }
+
+    // One attempt at the lock, recording `me` when it wins.
+    func try_take(&self, me: Int) unsafe sync -> Bool {
+        if __saw_rt_lock_try_acquire(self.state.ptr()) == 1 {
+            self.owner.store(me)
+            return true
+        }
+        false
+    }
+
+    // Takes the lock by blocking the thread. A holder further up this
+    // thread's stack cannot run until the caller returns, so waiting for it
+    // never ends, and the call panics instead.
+    func block_acquire(&self, me: Int, what: String) unsafe sync {
+        if __saw_exec_holder_above(self.owner.load()) {
+            panic("{}: the lock is held further up this thread's stack, and this call cannot park (it is in a lock window, a sync function, a closure, a deinit, a render, or a copy the compiler makes); take the lock where the task can suspend", what)
+        }
+        __saw_rt_lock_acquire(self.state.ptr())
+        self.owner.store(me)
+    }
+
+    // The waiter's last look before it parks: a seq_cst fence, then one try.
+    // The release's fence and its read of the waiter count pair with it, so
+    // either the releaser sees this waiter or this try sees the release. A win
+    // unlinks the node.
+    func retry_take(&self, node: &var LockWaiter, me: Int) unsafe sync -> Bool {
+        __saw_atomic_fence_seq_cst()
+        if self.try_take(me) {
+            lock_dequeue_self(self.state.ptr() as Int, &var node)
+            return true
+        }
+        false
+    }
+
+    // Waits for the lock by parking the task: enqueue, retry, park, and again
+    // when a wake lost the race to a barging acquirer. Not a cancellation
+    // point, so a cancelled task stays parked until the release wakes it.
+    func park_acquire(&self, me: Int) unsafe {
+        let key = self.state.ptr() as Int
+        var node = LockWaiter(ready: 0, next: 0, key: 0, owner: 0, linked: 0)
+        while true {
+            lock_enqueue(key, self.owner_address(), &var node)
+            if self.retry_take(&var node, me) {
+                return
+            }
+            __saw_park_lock(lock_park_word(&var node))
+            if node.linked != 0 {
+                panic("Mutex: a lock park resumed while still queued")
+            }
+            if self.try_take(me) {
+                return
+            }
+        }
+    }
+
+    // Clears the owner and releases the word, then wakes one waiter when any
+    // is linked. The fence orders the release before the count's read (the
+    // waiter's `retry_take` fence is its twin).
     func release(&self) unsafe sync {
         self.owner.store(0)
         __saw_rt_lock_release(self.state.ptr())
+        __saw_atomic_fence_seq_cst()
+        if LOCK_PARKED.load() != 0 {
+            lock_wake_one(self.state.ptr() as Int)
+        }
     }
 }
 
 extension Mutex<T: ExplicitCopy> {
     /// Returns a copy of the payload, read under the lock.
     ///
-    /// Panics when the calling thread already holds the lock.
+    /// Waits as `lock` does, and panics on the same re-entry and, where the
+    /// call cannot park, the same hold further up the stack.
     public func get(&self) unsafe -> T {
-        let caller = __saw_rt_lock_owner()
-        if self.owner.load() == caller {
-            panic("Mutex.get: this thread already holds the lock — a lock is not reentrant, and it was reached again through another name or by a task run inside its window")
+        let me = lock_identity()
+        self.refuse_reentry(me, "Mutex.get")
+        if not self.try_take(me) {
+            self.park_acquire(me)
         }
-        self.acquire(caller)
+        let snapshot = self.value.ptr()[0].copy()
+        self.release()
+        move snapshot
+    }
+
+    public func get(&self) unsafe sync -> T {
+        let me = lock_identity()
+        self.refuse_reentry(me, "Mutex.get")
+        self.block_acquire(me, "Mutex.get")
         let snapshot = self.value.ptr()[0].copy()
         self.release()
         move snapshot

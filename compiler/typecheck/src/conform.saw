@@ -289,6 +289,47 @@ extension TcProgram {
         move out
     }
 
+    // Whether declaration `d` is a conformance's written `Printable.format`,
+    // the body a render calls into stack scratch at every position, so it
+    // never parks wherever it is called from (SL-1202).
+    // ENTRY POINTS:
+    //     callee_key
+    //     coro_refuse_suspending_formats
+    public func writes_format(&self, d: Int) -> Bool {
+        let printable = self.known.printable
+        if d < 0 || printable < 0 {
+            return false
+        }
+        let reqs = self.members_of(printable)
+        var req = -1
+        var r = 0
+        while r < reqs.len() {
+            let member = reqs[r]
+            let name = self.res.decls[member].name
+            if self.name_text(name).equals("format") {
+                req = member
+            }
+            r = r + 1
+        }
+        if req < 0 {
+            return false
+        }
+        var k = 0
+        while k < self.conformances.len() {
+            let c = self.conformances[k]
+            k = k + 1
+            var j = 0
+            while j < c.status_count {
+                let st = self.statuses[c.status_first + j]
+                j = j + 1
+                if st.kind == TcStatusKind.Written && st.member == d && st.requirement == req {
+                    return true
+                }
+            }
+        }
+        false
+    }
+
     // Trait `t` and every trait it refines, transitively, each once.
     public func trait_and_ancestors(&self, t: Int) -> Vector<Int> {
         var out = Vector<Int>()

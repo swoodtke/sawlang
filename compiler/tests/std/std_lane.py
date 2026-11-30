@@ -711,9 +711,59 @@ def blocks_of(body):
     return blocks
 
 
+# A call a PARK item would run: the flag the MIR dump prints after the return
+# edge and any `suspends`.
+_PARK_FLAG = re.compile(r"-> \[return: bb\d+\][^;]*\bpark\b")
+
+
+def call_order_problem(body, names):
+    """Why the calls in `names` do not appear in that order in `body`'s text, or
+    None."""
+    at = -1
+    for name in names:
+        found = body.find(name, at + 1)
+        if found < 0:
+            return "does not call `%s` after the calls before it" % name
+        at = found
+    return None
+
+
+def mutex_order_problems(dump, functions):
+    """The ordering the lost-wake argument rests on: the release's
+    seam call, then its seq_cst fence, then the waiter count's load; the
+    waiter's fence, then its try; and no park call between either `get`
+    body's acquire and release (the by-hand hold makes only glue and `sync`
+    calls) (SL-1202)."""
+    problems = []
+    release = [t for h, t in functions.items() if h.startswith("fn std.mutex.Mutex.release() ")]
+    if len(release) != 1:
+        return ["std mir: no single `Mutex.release` in the new std's MIR"]
+    found = call_order_problem(
+        release[0], ["__saw_rt_lock_release", "__saw_atomic_fence_seq_cst", "Atomic.load"])
+    if found:
+        problems.append("std mir: `Mutex.release` %s, so a waiter's wake could be lost" % found)
+    retry = [t for h, t in functions.items() if h.startswith("fn std.mutex.Mutex.retry_take(")]
+    if len(retry) != 1:
+        return problems + ["std mir: no single `Mutex.retry_take` in the new std's MIR"]
+    found = call_order_problem(retry[0], ["__saw_atomic_fence_seq_cst", "Mutex.try_take"])
+    if found:
+        problems.append("std mir: `Mutex.retry_take` %s, so a release could be missed" % found)
+    # Both `get` bodies share one header, so `functions` holds only the last.
+    gets = [m.group(0) for m in re.finditer(
+        r"^fn std\.mutex\.Mutex\.get\(\) -> T \{\n.*?^\}\n", dump, re.M | re.S)]
+    if len(gets) != 2:
+        problems.append("std mir: %d `Mutex.get` bodies in the new std's MIR, not 2" % len(gets))
+    for body in gets:
+        held = body[body.find("lock_identity"):]
+        if any(_PARK_FLAG.search(line) for line in held.split("\n") if "call" in line):
+            problems.append("std mir: a `Mutex.get` body makes a park call, which could park holding the lock")
+    return problems
+
+
 def check_mir_pins(failures, counts, write):
     _, dump = sawc("mir", "--dump", "--std-root", NEW_ROOT, rel(ENTRY))
     functions = mir_functions(dump)
+    failures += mutex_order_problems(dump, functions)
     for header in REFCOUNT_HOOKS:
         found = [text for line, text in functions.items() if line.startswith(header + " ")]
         if len(found) != 1:

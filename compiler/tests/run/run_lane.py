@@ -5529,6 +5529,63 @@ def check_volatile_accesses(failures, counts):
     counts["run volatile accesses pinned"] = counts.get("run volatile accesses pinned", 0) + 1
 
 
+FENCE_PROBE = "atomic_fence_seq_cst.saw"
+
+
+def check_fence_seq_cst(failures, counts):
+    """`probes/atomic_fence_seq_cst.saw`, a `Mutex` shared by a task and a
+    thread: the `.ll` of the build at each speed names `fence seq_cst`, which
+    the release's and the waiter's orderings need, and the program
+    prints its line (SL-1202)."""
+    probe = os.path.join(PROBES, FENCE_PROBE)
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        r = subprocess.run([build.SAWC, "build", speed, "-g0", "--emit-ll", "--std-root", "std", rel(probe)],
+                           cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s: sawc wrote no .ll: %s" % (where, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        if "fence seq_cst" not in r.stdout:
+            failures.append("%s: the .ll names no `fence seq_cst`" % where)
+            continue
+        out = os.path.join(OUT, "fence_seq_cst" + speed)
+        b = subprocess.run([build.SAWC, "build", speed, "-g0", "--std-root", "std", rel(probe), "-o", out],
+                           cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if b.returncode != 0:
+            failures.append("%s: build failed: %s" % (where, (b.stdout + b.stderr).strip()[:300]))
+            continue
+        run = subprocess.run([out], capture_output=True, text=True, timeout=RUN_TIMEOUT)
+        if run.returncode != 0 or run.stdout != "fence 11\n":
+            failures.append("%s: exit %d, printed %r, not `fence 11`" % (where, run.returncode, run.stdout))
+            continue
+        counts["run fence probes"] = counts.get("run fence probes", 0) + 1
+
+
+def check_lock_dump_holder(probe_name, holder):
+    """The check of a `lock_dump_*` probe: its run prints `seen` and a task
+    dump holding `lock-parked (held by HOLDER)`, the holder kind the executor
+    reads from the waiter node's owner field (conformance row K235). The
+    dump's frame lines name std's lines, so only the kind is held."""
+    def check(failures, counts):
+        probe = os.path.join(PROBES, probe_name)
+        for speed in ("-O0", "-O2"):
+            where = "run %s %s" % (rel(probe), speed)
+            out = os.path.join(OUT, probe_name[:-4] + speed)
+            b = subprocess.run([build.SAWC, "build", speed, "-g0", "--std-root", "std", rel(probe), "-o", out],
+                               cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+            if b.returncode != 0:
+                failures.append("%s: build failed: %s" % (where, (b.stdout + b.stderr).strip()[:300]))
+                continue
+            run = subprocess.run([out], capture_output=True, text=True, timeout=RUN_TIMEOUT)
+            want = "lock-parked (held by %s)" % holder
+            if run.returncode != 0 or want not in run.stdout or not run.stdout.endswith("seen\n"):
+                failures.append("%s: exit %d, and standard output lacks `%s` before `seen`: %s"
+                                % (where, run.returncode, want, run.stdout[:400]))
+                continue
+            counts["run lock dumps"] = counts.get("run lock dumps", 0) + 1
+    return check
+
+
 # The custom probes, each checked by its own function. `executable_path.saw`
 # is run through a renamed link on `PATH` from another directory, and what it
 # must print is its binary's real path, which no header line can state. The
@@ -5790,6 +5847,9 @@ CUSTOM_PROBES = {
     LINK_INPUTS_PROBE: check_link_inputs,
     LINK_FRAMEWORK_PROBE: check_link_framework,
     "export_link_collection.saw": check_export_link_collection,
+    FENCE_PROBE: check_fence_seq_cst,
+    "lock_dump_names_a_thread_holder.saw": check_lock_dump_holder("lock_dump_names_a_thread_holder.saw", "a thread"),
+    "lock_dump_names_a_task_holder.saw": check_lock_dump_holder("lock_dump_names_a_task_holder.saw", "a task"),
     "leaks_check_sees_a_leak.saw": check_leak_detection,
     "print_lines_stay_whole.saw": check_print_lines,
     "print_beside_a_panic.saw": check_print_beside_a_panic,

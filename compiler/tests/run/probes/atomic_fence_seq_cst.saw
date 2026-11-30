@@ -1,0 +1,25 @@
+// probe: custom
+// about: a `Mutex` program shared by a task and a thread names `fence seq_cst` in the `.ll` of every build, the fence the lost-wake argument rests on (SL-1202)
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+
+func bump() sync {
+    borrow var m = M.lock() { m = m + 1 }
+}
+
+func task_bump() -> Int {
+    borrow var m = M.lock() { m = m + 10 }
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { bump() }
+    var group = TaskGroup()
+    let a = group.spawn(task_bump())
+    let _ = a.join()
+    thread.join()
+    print("fence {}", M.get())
+}

@@ -1,0 +1,44 @@
+// prints: render 1
+// prints: to_string 2
+// prints: interpolated 3
+// prints: sib
+// prints: sib
+// A `format` body is a render position wherever it is called, so it runs its
+// pairs' twins on every route: a direct render, `to_string`'s default body
+// calling it at a park site, and an interpolation. The task never parks, so
+// the sibling prints nothing until it is done, and every value is `n`, not
+// `n + 1000` (SL-1202).
+import std.task.{park_probe, yield_now}
+
+struct Fmt { n: Int }
+
+extension Fmt: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append(park_probe(self.n))
+    }
+}
+
+func run() -> Int {
+    print("render {}", Fmt(n: 1))
+    print("to_string {}", Fmt(n: 2).to_string())
+    print("interpolated {Fmt(n: 3)}")
+    0
+}
+
+func sibling() -> Int {
+    var n = 0
+    while n < 2 {
+        print("sib")
+        yield_now()
+        n = n + 1
+    }
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(run())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+}

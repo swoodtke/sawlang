@@ -936,7 +936,14 @@ omits` lines, and at most one `c helper` line. A probe states one kind, and a li
 its kind does not take fails it, as does a missing one, so no header claims
 what the lane does not check. A custom probe needs an entry in
 `CUSTOM_PROBES`, and every entry there needs its custom probe; the entry
-says why the check cannot be header lines. There are twenty-four.
+says why the check cannot be header lines. There are twenty-seven.
+`atomic_fence_seq_cst.saw` is a `Mutex` shared by a task and a thread: the
+`.ll` of its -O0 and -O2 builds names `fence seq_cst`, and it prints
+`fence 11`. `lock_dump_names_a_thread_holder.saw` and
+`lock_dump_names_a_task_holder.saw` print `dump_tasks()` beside a lock-parked
+task, and the check holds only the holder kind in the dump's line
+(`lock-parked (held by a thread)` and `(held by a task)`), since the line's
+frames name lines of std (SL-1202).
 `main_error_bounded_no_hidden_alloc.saw` returns a 5,000-byte `Err` from
 `main`: built without a flag its standard error is `error: ` and the whole
 error, and built with `--no-hidden-alloc` it is `error: ` and the error cut

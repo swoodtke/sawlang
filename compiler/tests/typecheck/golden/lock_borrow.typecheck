@@ -1,6 +1,6 @@
 (Module lock_borrow
   (declarations
-    (func peek 6:6 private (signature (params (m &std.mutex.Mutex<Int> shared)) -> Bool) (summary body (suspends no) (sync-callable yes))))
+    (func peek 6:6 private (signature (params (m &std.mutex.Mutex<Int> shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks))))
   (members)
   (views)
   (conformances)

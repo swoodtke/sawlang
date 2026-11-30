@@ -201,15 +201,6 @@ std.mem: 2
   func copy_bytes
   func drop_in_place
 
-std.mutex: 7
-  extern __saw_rt_lock_acquire
-  extern __saw_rt_lock_owner
-  extern __saw_rt_lock_release
-  method Mutex.acquire
-  method Mutex.lock
-  method Mutex.release
-  struct Mutex
-
 std.panic: 2
   extern __saw_rt_panic
   func panic_sink
@@ -319,6 +310,15 @@ std.set: 6
   method Set.deinit
   method Set.insert
   struct Set
+
+std.spinlock: 7
+  enum LockState
+  extern __saw_rt_lock_owner
+  extern __saw_rt_thread_yield
+  method SpinLock.acquire
+  method SpinLock.lock
+  method SpinLock.release
+  struct SpinLock
 
 std.string: 31
   extern __saw_rt_alloc

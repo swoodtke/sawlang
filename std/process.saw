@@ -18,7 +18,7 @@
 //! that have exited, so a cancelled `output` leaves no zombie behind.
 
 import std.data.{Data}
-import std.mutex.{Mutex}
+import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
 import std.task.{io_wait, sleep, yield_now}
 
@@ -98,9 +98,11 @@ struct ProcessOrphans {
     capacity: Int
 }
 
-// Guarded by a `Mutex`: spawns run on any thread, and the sweep only polls, so
-// the lock is never held across a wait.
-static PROCESS_ORPHANS: Mutex<ProcessOrphans>
+// Guarded by a `SpinLock`: spawns run on any thread, and the sweep only polls,
+// so each window is a short `sync` section that never waits. A `Mutex` would
+// pull the task executor into sawc's own driver, which reaches this module and
+// must not depend on it (SL-1202).
+static PROCESS_ORPHANS: SpinLock<ProcessOrphans>
 
 /// A program to run as a child process, with its arguments.
 public struct Command {
@@ -374,6 +376,7 @@ extension Command {
     // Spawns the child with `flags` and returns its job handle, or the cause
     // the spawn gave.
     func spawned(&self, flags: Int) unsafe -> Result<Int, SystemError> {
+        process_sweep()
         if process_holds_nul(self.program) || self.bad_environment {
             return SystemError.raised("spawn", SystemErrorKind.InvalidArgument, self.program)
         }
@@ -404,7 +407,6 @@ extension Command {
             block[end + k] = ARGV_END_BYTE
             k = k + 1
         }
-        process_sweep()
         let answer = self.spawn_seam(argv, flags)
         GlobalAllocator().dealloc(block, size, align)
         answer

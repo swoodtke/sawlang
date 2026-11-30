@@ -2018,8 +2018,9 @@ extension MonoProgram {
     // pair's default included (a twin is never selected at one), reaches that
     // body's PARK item, where the parks below it
     // are default calls; a window's open and close read the prologue alike,
-    // so one window's halves key alike. Every other call reaches the ordinary
-    // item (SL-1202).
+    // so one window's halves key alike. A call of a `format` body reaches its
+    // ordinary item, a render position wherever it is called. Every other
+    // call reaches the ordinary item (SL-1202).
     // ENTRY POINTS:
     //     resolve_call
     //     resolve_window
@@ -2032,7 +2033,8 @@ extension MonoProgram {
             }
             return MONO_KEY_FUNCTION
         }
-        if self.park_call(k, &info) && not self.call_suspends_at(k, &info) {
+        if self.park_call(k, &info) && not self.call_suspends_at(k, &info) &&
+            not self.dp.bc.mir.tc.writes_format(decl) {
             return MONO_KEY_PARK
         }
         MONO_KEY_FUNCTION

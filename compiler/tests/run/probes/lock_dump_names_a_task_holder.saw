@@ -1,0 +1,49 @@
+// probe: custom
+// about: the task dump names a lock-parked task's holder as a task when a pool task holds the lock, conformance row K235 (SL-1202)
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static DUMPED: Atomic<Int>
+
+func holder() -> Int {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while DUMPED.load() == 0 {
+        }
+        m = 1
+    }
+    0
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    borrow var m = M.lock() { m = m + 1 }
+    0
+}
+
+func dumper() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    yield_now()
+    yield_now()
+    dump_tasks()
+    DUMPED.store(1)
+    0
+}
+
+func main() {
+    let pool = try! TaskGroup(threads: 2)
+    let h = pool.spawn(holder())
+    var group = TaskGroup()
+    let a = group.spawn(waiter())
+    let b = group.spawn(dumper())
+    let _ = a.join()
+    let _ = b.join()
+    let _ = h.join()
+    print("seen")
+}

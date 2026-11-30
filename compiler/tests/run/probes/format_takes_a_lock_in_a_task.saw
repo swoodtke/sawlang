@@ -1,0 +1,36 @@
+// probe: stated
+// about: a `Printable` whose `format` takes a `Mutex` renders in a task by every route, since a render is never a parking position, conformance row 13 (SL-1210)
+// stage 0: its std's lock blocks and its renders were never parked
+// speeds: -O0 -O2
+// prints: render 1
+// prints: to_string 2
+// prints: interpolated 3
+// prints: locks 3
+import std.mutex.{Mutex}
+
+static M: Mutex<Int>
+
+struct Fmt {
+    n: Int
+}
+
+extension Fmt: Printable {
+    func format(&self, into: &var StringBuilder) {
+        borrow var m = M.lock() { m = m + 1 }
+        try! into.append(self.n)
+    }
+}
+
+func render() -> Int {
+    print("render {}", Fmt(n: 1))
+    print("to_string {}", Fmt(n: 2).to_string())
+    print("interpolated {Fmt(n: 3)}")
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let h = group.spawn(render())
+    let _ = h.join()
+    print("locks {}", M.get())
+}
