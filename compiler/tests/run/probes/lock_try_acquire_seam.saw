@@ -1,0 +1,30 @@
+// probe: stated
+// about: `__saw_rt_lock_try_acquire` takes a free word, refuses a held one (the same thread's included) and takes it again after the release (SL-1202)
+// stage 0: not run; the seam is the new runtime's
+// speeds: -O0 -O2
+// prints: free 1
+// prints: again 0
+// prints: held 0
+// prints: after release 1
+// A user program may declare a runtime seam through `extern`. The word is
+// the runtime's own one-word lock, zero when free.
+
+extern "C" {
+    func __saw_rt_lock_try_acquire(word: UnsafePointer<Int>) -> Int
+    func __saw_rt_lock_acquire(word: UnsafePointer<Int>)
+    func __saw_rt_lock_release(word: UnsafePointer<Int>)
+}
+
+unsafe static var FREE: Int = 0
+unsafe static var HELD: Int = 0
+
+func main() unsafe {
+    let free = (&FREE) as UnsafePointer<Int>
+    print("free {}", __saw_rt_lock_try_acquire(free))
+    print("again {}", __saw_rt_lock_try_acquire(free))
+    let held = (&HELD) as UnsafePointer<Int>
+    __saw_rt_lock_acquire(held)
+    print("held {}", __saw_rt_lock_try_acquire(held))
+    __saw_rt_lock_release(held)
+    print("after release {}", __saw_rt_lock_try_acquire(held))
+}

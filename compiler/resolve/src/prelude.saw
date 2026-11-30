@@ -83,6 +83,7 @@ public func res_declare_synthetic_builtins(p: &var ResProgram) {
         p.builtin_function("__saw_atomic_store_i64_seq_cst")
         p.builtin_function("__saw_atomic_add_i64_seq_cst")
         p.builtin_function("__saw_atomic_cmpxchg_i64_seq_cst")
+        p.builtin_function("__saw_atomic_fence_seq_cst")
         // The in-place drop: it runs the pointee's glue at its own address,
         // which no Saw source can spell without first moving the value
         // (SL-662).

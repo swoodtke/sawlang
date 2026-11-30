@@ -130,6 +130,7 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_lock_acquire",
     "__saw_rt_lock_release",
     "__saw_rt_lock_owner",
+    "__saw_rt_lock_try_acquire",
     "__saw_rt_thread_yield",
     # The blocking-extern offload.
     "__saw_rt_offload_start",

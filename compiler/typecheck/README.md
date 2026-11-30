@@ -448,7 +448,7 @@ These are the reversible readings U6b2 made; SL-447's report lists them.
   `__saw_atomic_sub_i64_release` take an `UnsafePointer<Int>` and an `Int`
   delta and return the old value, `__saw_atomic_load_i64_relaxed` takes an
   `UnsafePointer<Int>` and returns the word (D24), and
-  `__saw_atomic_fence_acquire` takes nothing. A plain load is an ordinary
+  `__saw_atomic_fence_acquire` and `__saw_atomic_fence_seq_cst` take nothing. A plain load is an ordinary
   read through a pointer. Its in-place drop, `__saw_deinit_in_place`, takes
   one `UnsafePointer<T>`, a const pointer refused, and gives `Void` (SL-662).
 - A documented enum case's doc comment is a child of its node, and no raw

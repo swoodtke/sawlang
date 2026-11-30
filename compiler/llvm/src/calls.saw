@@ -1701,6 +1701,10 @@ extension LlEmitter {
             self.put("fence acquire")
             return
         }
+        if name.equals("__saw_atomic_fence_seq_cst") {
+            self.put("fence seq_cst")
+            return
+        }
         let p = mono.dp.bc.mir.lists[info.arg_first]
         let at = self.operand_value(&var mono, &var target, p, node)
         let seq_cst = name.equals("__saw_atomic_load_i64_seq_cst") || name.equals("__saw_atomic_store_i64_seq_cst") || name.equals("__saw_atomic_add_i64_seq_cst") || name.equals("__saw_atomic_cmpxchg_i64_seq_cst")

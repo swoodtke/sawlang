@@ -334,3 +334,13 @@ func rt_lock_acquire(state: UnsafePointer<Int>) unsafe {
 func rt_lock_release(state: UnsafePointer<Int>) unsafe {
     state[0] = 0
 }
+
+/// The non-blocking take: a test-and-set, since one context cannot race it.
+@export("__saw_rt_lock_try_acquire")
+func rt_lock_try_acquire(state: UnsafePointer<Int>) unsafe -> Int {
+    if state[0] != 0 {
+        return 0
+    }
+    state[0] = 1
+    1
+}

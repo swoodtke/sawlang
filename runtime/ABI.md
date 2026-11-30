@@ -1107,7 +1107,9 @@ reaches: `__saw_rt_thread_executor` and `__saw_rt_set_thread_executor`,
 `__saw_rt_clock_monotonic_nanos`, `__saw_rt_sleep_ns`, and
 `__saw_rt_reactor_create`, `_poll`, `_wake` and `_destroy`. A program that
 uses channels needs `__saw_rt_lock_acquire` and `_release` as well, and
-nothing else. std reaches the pool's code (the thread seams and the gate
+nothing else. A program that uses `Mutex` also reaches `__saw_rt_lock_owner`,
+`__saw_rt_lock_try_acquire`, `__saw_rt_thread_executor` and
+`__saw_rt_reactor_wake`. std reaches the pool's code (the thread seams and the gate
 operations above them), a blocked thread's channel gate and the offload seams
 only through function values the code that needs them installs, so a
 cooperative program references none of them.
@@ -1125,6 +1127,7 @@ A single-threaded environment with no interrupt source, the suite's
 | `reactor_wake` | mark a wake pending |
 | `reactor_destroy` | nothing: there is no race to lose on one thread |
 | `lock_acquire`, `lock_release` | set and clear the word; a held word at acquire is a re-entry, which panics |
+| `lock_try_acquire` | test-and-set: `0` for a held word, otherwise set it and return `1` |
 
 No descriptor can be armed in such an environment, so `reactor_register` and
 `_unregister` are never reached. A kernel whose timers and devices raise
@@ -1287,10 +1290,28 @@ Host bodies: macOS is `os_unfair_lock_lock`/`_unlock` in Saw
 stays C because a futex needs 32-bit atomics through a pointer, which Saw
 cannot spell (DF-186c).
 
+### `__saw_rt_lock_try_acquire(state: word*) -> word`
+**The non-blocking take (SL-1202).** The same word as `acquire`: answers `1`
+when the lock was free and is now held by the caller, `0` when it was busy.
+It never blocks and never panics, and it answers `0` for a word the calling
+thread itself holds (the re-entry check is std's). `sync`.
+
+**Ordering.** The attempt reads the word atomically, and a success acquires;
+nothing more. A caller that needs the attempt ordered after its own earlier
+operations (std's `Mutex` pairs a waiter's registration with the releaser's
+fence this way) issues its own seq_cst fence before the call, so a body needs
+no fence and no seq_cst compare-exchange, and may use a stronger one. Host
+bodies: macOS is `os_unfair_lock_trylock` alone, in Saw
+(`rt/host_macos/lock.saw`); Linux is a seq_cst compare-exchange from `0` to
+`1`, seq_cst on failure too, in `rt/shim.c`; a single-threaded freestanding
+body is a test-and-set.
+
 ### `__saw_rt_lock_owner() -> word`
 **The lock owner (SL-843).** The identity of the calling context, which a lock
-records as its owner and compares against before it acquires: nonzero, and
-distinct between any two contexts that can hold a lock at the same time. A lock
+records as its owner and compares against before it acquires: positive (the
+top bit clear), so std can shift it left by one and set the low bit to tell a
+thread's identity from a task's, and distinct between any two contexts that can
+hold a lock at the same time. A lock
 that finds its own identity recorded is being re-entered, and panics. `sync`,
 and it allocates nothing, since a lock's panic path must not allocate.
 
@@ -1664,6 +1685,7 @@ a flag bit.
 | SL-1143 | `__saw_main`, the program entry: not a seam, a definition the compiler makes in every object with a `main`, freestanding included, which a freestanding runtime's start-up calls. A freestanding `main` now reaches `__saw_rt_write_error` and the output lock pair when it returns a `Result`, and the executor set when it suspends. No seam's signature moved |
 | SL-1150 | `__saw_background_drive` and `__saw_background_close`, the background group's entries: not seams, definitions the compiler makes in a freestanding object whose runtime declares both, which that runtime calls. No seam's signature moved |
 | SL-933 | `__saw_rt_pthread_mutex_{lock,unlock,try_lock,destroy}` and `__saw_rt_pthread_cond_{wait,broadcast,destroy}`: seven new symbols, the operations on the gates std made through the two init seams, which std called as `pthread_*` directly. No existing signature moved |
+| SL-1202 | `__saw_rt_lock_try_acquire`: one new symbol, the non-blocking take of the one-word lock, which `Mutex` needs to wait as a task; a freestanding runtime that links `Mutex` supplies it. `__saw_rt_lock_owner`'s contract gains "top bit clear". No existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -1845,8 +1867,8 @@ and moves to Saw when its gap closes:
 - `__saw_rt_set_nonblocking`: calls the variadic `fcntl(fd, F_SETFL, ...)`.
   It is in C for a reason that no longer holds (DF-113c): Saw does declare
   variadic externs now (`open` in `rt/common/os_ops.saw`).
-- `__saw_rt_lock_acquire` / `_release` on Linux: a futex needs 32-bit atomics
-  through a pointer (DF-186c).
+- `__saw_rt_lock_acquire` / `_release` / `_try_acquire` on Linux: a futex needs
+  32-bit atomics through a pointer (DF-186c).
 - Runtime-internal helpers the Saw bodies call, for the same gaps (per-host C
   macros and struct layouts, an extern global, a signal handler's function
   pointer): `__saw_open_flags`, the `getaddrinfo` projections

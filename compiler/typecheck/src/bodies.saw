@@ -14763,9 +14763,10 @@ extension TcProgram {
     // old value, a load takes a word pointer and returns the word, a store
     // takes a word pointer and the word, the compare-exchange takes a word
     // pointer, the expected word and the desired one and returns whether it
-    // swapped, and the acquire fence takes nothing.
+    // swapped, and the two fences, acquire and sequentially consistent, take
+    // nothing.
     func atomic_intrinsic(&var self, e: Int, d: Int, name: String, args: &TcArgs) -> Int {
-        let fence = name.equals("__saw_atomic_fence_acquire")
+        let fence = name.equals("__saw_atomic_fence_acquire") || name.equals("__saw_atomic_fence_seq_cst")
         let load = name.equals("__saw_atomic_load_i64_relaxed") || name.equals("__saw_atomic_load_i64_seq_cst")
         let store = name.equals("__saw_atomic_store_i64_seq_cst")
         let exchange = name.equals("__saw_atomic_cmpxchg_i64_seq_cst")

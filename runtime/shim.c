@@ -939,6 +939,17 @@ void __saw_rt_lock_release(void *state) {
     }
 }
 
+/* The try: a compare-exchange from unlocked to locked. The contract needs only
+ * an atomic read and an acquire on success; seq_cst is stronger and costs
+ * nothing here. A word the caller holds is 1 or 2, so the exchange fails and
+ * the answer is 0. */
+long __saw_rt_lock_try_acquire(void *state) {
+    uint32_t *word = (uint32_t *)state;
+    uint32_t expected = 0;
+    return __atomic_compare_exchange_n(word, &expected, 1u, 0,
+                                       __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? 1 : 0;
+}
+
 /* ---- DF-113a: no C struct layout ---------------------------------------
  * `struct epoll_event` is packed on x86_64 only: 12 bytes with `data` at 4
  * there, 16 bytes with `data` at 8 elsewhere (aarch64 included).

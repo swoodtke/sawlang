@@ -16,6 +16,7 @@
 extern "C" {
     func os_unfair_lock_lock(l: UnsafePointer<Int>)
     func os_unfair_lock_unlock(l: UnsafePointer<Int>)
+    func os_unfair_lock_trylock(l: UnsafePointer<Int>) -> Bool
 }
 
 @export("__saw_rt_lock_acquire")
@@ -26,4 +27,11 @@ func rt_lock_acquire(word: UnsafePointer<Int>) unsafe {
 @export("__saw_rt_lock_release")
 func rt_lock_release(word: UnsafePointer<Int>) unsafe {
     os_unfair_lock_unlock(word)
+}
+
+// The caller orders the call with its own fence, so the body is the bare try
+// (runtime/ABI.md, `__saw_rt_lock_try_acquire`).
+@export("__saw_rt_lock_try_acquire")
+func rt_lock_try_acquire(word: UnsafePointer<Int>) unsafe -> Int {
+    if os_unfair_lock_trylock(word) { 1 } else { 0 }
 }
