@@ -1,0 +1,19 @@
+// The fixture of `compiler/tests/coro/parks/verify_park_summaries.saw`: a task
+// root whose call of a plain helper is a park call, so the helper has a PARK
+// item that suspends by calling the pair's default, though typecheck's summary
+// of the helper says it never suspends. Needs the coro lane's park std.
+import std.task.{park_probe}
+
+func helper() -> Int {
+    park_probe(1)
+}
+
+func run() -> Int {
+    helper()
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(run())
+    print("{}", t.join())
+}

@@ -25,6 +25,7 @@ import sawcoro.frames.{coro_driven_child, coro_frame_of}
 import sawcoro.lifetimes.{coro_lifetime_across}
 import sawcoro.lower.{coro_is_teardown_park}
 import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
+import sawcoro.suspends.{coro_lock_wait_text}
 import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirAggregate, MirCallKind, MirRvalueKind, MirSpawnForm, MirStmtKind, MirTermKind, mir_spawn_leading}
 import sawmir.program.{MirProgram}
@@ -283,7 +284,7 @@ func coro_check_frame_values(coro: &var CoroProgram, root: Int, item: Int, rf: I
                 continue
             }
             let local = coro.mono.dp.bc.mir.locals[info.local_first + value.local]
-            coro_refuse_value(&var coro, root, item, pass == 0, local.name, value.ty)
+            coro_refuse_value(&var coro, root, item, pass == 0, local.name, value.ty, &frame, &value)
             return true
         }
         pass = pass + 1
@@ -320,7 +321,43 @@ func coro_crosses_only_teardown(coro: &CoroProgram, frame: &CoroFrame, v: &CoroV
     true
 }
 
-func coro_refuse_value(coro: &var CoroProgram, root: Int, item: Int, param: Bool, name: Int, ty: Int) {
+// THE LOCK-WAIT CLAUSE: the sentence a refusal about a value of `frame`, item
+// `item`'s, adds when the first suspension the value spans is a park call, the
+// rewrite's call of a lock-waiting default or PARK item. It names the call
+// and the chain of items to the park, says the task waits by parking, and
+// offers `sync` when `item` is a PARK item, a copy of a body that can be
+// declared so. Empty for any other suspension (SL-1202).
+// ENTRY POINTS:
+//     coro_refuse_value
+//     coro_refuse_task_frame (taskframe.saw)
+//     coro_check_frame_alignment (align.saw)
+public func coro_lock_wait_clause(coro: &CoroProgram, item: Int, frame: &CoroFrame, value: &CoroValue) -> String {
+    var j = 0
+    while j < frame.suspend_count {
+        if coro_lifetime_across(&coro, &frame, &value, j) {
+            let call = coro.suspends[frame.suspend_first + j].call
+            if call < 0 || not coro.mono.is_park_call(call) {
+                return ""
+            }
+            var out = StringBuilder()
+            try! out.append(" The value is held across a lock wait: the task ")
+            try! out.append(coro_lock_wait_text(&coro, item, call))
+            try! out.append(", and a task waits for a lock by parking. Use the value before that call or make it after")
+            if coro.mono.park_keyed(item) {
+                try! out.append(", or declare `")
+                try! out.append(coro.item_label(item))
+                try! out.append("` `sync`, so the lock blocks the thread there instead")
+            }
+            try! out.append(".")
+            return out.build()
+        }
+        j = j + 1
+    }
+    ""
+}
+
+func coro_refuse_value(coro: &var CoroProgram, root: Int, item: Int, param: Bool, name: Int, ty: Int,
+                       frame: &CoroFrame, value: &CoroValue) {
     var msg = coro_send_lead(&coro, root)
     if param {
         try! msg.append("parameter `")
@@ -350,6 +387,7 @@ func coro_refuse_value(coro: &var CoroProgram, root: Int, item: Int, param: Bool
         try! msg.append(" is held across a suspension but is not `Send`")
         try! msg.append(hint)
         try! msg.append(", so the task frame cannot cross to a worker thread.")
+        try! msg.append(coro_lock_wait_clause(&coro, item, &frame, &value))
     }
     let node = coro.item_node(item)
     coro.refuse_within(item, root, node, "coro.spawn-not-send", msg.build())

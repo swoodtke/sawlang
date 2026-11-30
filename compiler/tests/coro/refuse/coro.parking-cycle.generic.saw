@@ -1,0 +1,33 @@
+// refuses: coro.parking-cycle at 19:1
+// std-root: park
+// message: a parking recursion is not allowed: the cycle `walk -> walk`
+// message: waits for a lock at `Key.hash()` (`walk` → `Key.hash` → `park_probe`)
+// A generic recursion at an instance whose `hash` parks: that instance is a
+// cycle of park calls, where the same function at `Plain` is not
+// (accept/coro.parking-cycle.other-instance.saw) (SL-1202).
+import std.task.{park_probe}
+
+struct Key { k: Int }
+
+extension Key: Hashable {
+    func hash(&self, h: &var Hasher) {
+        let _ = park_probe(self.k)
+        h.write_int(self.k)
+    }
+}
+
+func walk<T: Hashable>(n: Int, t: &T) -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    if n == 0 {
+        return 0
+    }
+    return walk(n - 1, &t) + 1
+}
+
+func main() {
+    let k = Key(k: 1)
+    var group = TaskGroup()
+    let t = group.spawn(walk(3, &k))
+    print("{}", t.join())
+}

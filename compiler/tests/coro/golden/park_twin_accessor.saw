@@ -1,0 +1,44 @@
+// Rows 17a and 17b of the context matrix: a call in a non-pair accessor's
+// prologue, before `lend`, is a park at a window opened at a park site, so the
+// prologue is a frame; a call in its epilogue runs the twin, so the epilogue
+// is not. The pair accessor `ParkCell.slot` opens at the same site with both
+// halves defaults.
+import std.task.{ParkCell, park_probe}
+
+struct Cell {
+    n: Int
+    m: Int
+}
+
+extension Cell {
+    func before(&var self) borrows -> &var Int {
+        self.n = park_probe(1)
+        lend self.n
+    }
+
+    func after(&var self) borrows -> &var Int {
+        lend self.n
+        self.m = park_probe(2)
+    }
+}
+
+func run() -> Int {
+    var c = Cell(n: 0, m: 0)
+    var p = ParkCell(n: 0)
+    borrow var a = c.before() {
+        a = a
+    }
+    borrow var b = c.after() {
+        b = b
+    }
+    borrow var s = p.slot() {
+        s = s + 1
+    }
+    c.n + c.m + p.n
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(run())
+    print("{}", t.join())
+}

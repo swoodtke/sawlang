@@ -41,6 +41,7 @@ SAMPLES = {
     "warns": "// warns: 1",
     "stage 0": "// stage 0: cannot parse it",
     "stage0": "// stage0: name.saw",
+    "std-root": "// std-root: park",
 }
 LANES = ("typecheck_lane", "resolve_lane", "mir_lane", "borrowck_lane", "drops_lane", "mono_lane", "coro_lane",
          "eval_lane", "std_lane")

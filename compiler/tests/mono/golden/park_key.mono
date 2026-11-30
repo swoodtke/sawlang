@@ -523,7 +523,7 @@ fn -> Void {
     }
 }
 
-item #24: std.task.park_probe(n: Int)  (from #15)
+item #24: std.task.park_probe(n: Int) park  (from #15)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n

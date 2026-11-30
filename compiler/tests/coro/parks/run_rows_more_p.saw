@@ -1,0 +1,69 @@
+// prints: row7 before
+// prints: sib
+// prints: row7 after 1
+// prints: sib
+// prints: row12 direct 1012
+// prints: sib
+// prints: sib
+// A slice `sort` over a `compare` that parks and a directly called `copy()`
+// whose body parks both park the task (rows 7 and 12-direct): the sibling
+// prints once at each park, between the task's own lines (SL-1202).
+import std.task.{park_probe, yield_now}
+
+struct Key { k: Int }
+
+extension Key: Equatable {
+    func equals(&self, other: &Self) -> Bool { self.k == other.k }
+}
+
+extension Key: Comparable {
+    func compare(&self, other: &Self) -> Ordering {
+        let _ = park_probe(0)
+        if self.k < other.k {
+            return Ordering.Less
+        }
+        if self.k > other.k {
+            return Ordering.Greater
+        }
+        Ordering.Equal
+    }
+}
+
+struct Dup { n: Int }
+
+extension Dup: ExplicitCopy {
+    func copy(&self) -> Dup {
+        Dup(n: park_probe(self.n))
+    }
+}
+
+func run() -> Int {
+    var v = Vector<Key>()
+    try! v.push(Key(k: 2))
+    try! v.push(Key(k: 1))
+    print("row7 before")
+    v[0..2].sort()
+    print("row7 after {}", v[0].k)
+    let d = Dup(n: 12)
+    let e = d.copy()
+    print("row12 direct {}", e.n)
+    0
+}
+
+func sibling() -> Int {
+    var n = 0
+    while n < 4 {
+        print("sib")
+        yield_now()
+        n = n + 1
+    }
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(run())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+}

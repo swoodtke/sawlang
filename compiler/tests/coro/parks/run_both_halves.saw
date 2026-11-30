@@ -1,0 +1,72 @@
+// prints: both 2017
+// ll: define internal i32 @"saw resume run_both_halves.probe_off() park"
+// ll: define internal i32 @"saw resume run_both_halves.through_off(k: &run_both_halves.Key) park"
+// ll: define internal i32 @"saw resume std.task.park_probe(n: Int) park"
+// A program reaching both a sync pair's default and its twin builds, since
+// the two items have different symbols: an accessor pair's halves, a generic
+// pair at a parking instance and a free function. `run` is a task root, so a
+// plain helper it calls (`probe_off`) is a park site's callee and its PARK
+// item runs the default: 1002, not 2 (SL-1202).
+import std.task.{ParkCell, park_probe, park_through, yield_now}
+
+struct Key { k: Int }
+
+extension Key: Equatable {
+    func equals(&self, other: &Self) -> Bool { self.k == other.k }
+}
+
+extension Key: Hashable {
+    func hash(&self, h: &var Hasher) {
+        let _ = park_probe(self.k)
+        h.write_int(self.k)
+    }
+}
+
+func slot_default(c: &var ParkCell) -> Int {
+    yield_now()
+    borrow var s = c.slot() {
+        s = s + 1
+    }
+    c.n
+}
+
+func slot_twin(c: &var ParkCell) -> Int {
+    borrow var s = c.slot() {
+        s = s + 10
+    }
+    c.n
+}
+
+func through_site(k: &Key) -> Int {
+    yield_now()
+    let _ = park_through(&k)
+    1
+}
+
+func through_off(k: &Key) -> Int {
+    let _ = park_through(&k)
+    1
+}
+
+func probe_site() -> Int {
+    yield_now()
+    park_probe(1)
+}
+
+func probe_off() -> Int {
+    park_probe(2)
+}
+
+func run() -> Int {
+    var c = ParkCell(n: 0)
+    let a = slot_default(&var c)
+    let b = slot_twin(&var c)
+    let k = Key(k: 3)
+    a + b + through_site(&k) + through_off(&k) + probe_site() + probe_off()
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(run())
+    print("both {}", t.join())
+}

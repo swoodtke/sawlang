@@ -36,7 +36,10 @@ directory specifies:
   out: `sawc coro --layouts` gives each a record with no `INVARIANT` line;
 - each unit program under `parks/`, a verifier injection over a fixture of
   `inject/` that needs the park std, builds and exits 0 once that std is
-  made.
+  made;
+- a fixture whose leading comment says `// std-root: park` is checked under that
+  std, and each `parks/run_*.saw` program is built against it at `-O0` and
+  `-O2`, run, and held to its `// prints:` lines and `// ll:` lines.
 """
 import glob
 import hashlib
@@ -68,6 +71,7 @@ REFUSE_LAYOUT = os.path.join(HERE, "refuse_layout")
 MODULES = os.path.join(HERE, "modules")
 PARKS = os.path.join(HERE, "parks")
 PARKS_TAIL = os.path.join(PARKS, "task_tail.saw")
+RUN_PREFIX = "run_"
 PARK_ROOT = os.path.join(REPO, ".build", "coro-lane")
 RULES_SOURCE = os.path.join(COMPILER, "coro", "src", "suspends.saw")
 AGREEMENT = (os.path.join(TESTS, "mono", "golden"), os.path.join(TESTS, "run"))
@@ -87,6 +91,9 @@ _MESSAGE = re.compile(r"^// message: (.+)$")
 _FLAGS = re.compile(r"^// flags: (.*)$")
 _ACCEPTS = re.compile(r"^// accepts: (.+)$")
 _RULE = re.compile(r'try! out\.push\("([^"]+)"\)')
+_STD_PARK = re.compile(r"^// std-root: park$")
+_PRINTS = re.compile(r"^// prints: ?(.*)$")
+_LL = re.compile(r"^// ll: (.+)$")
 
 
 def rel(path):
@@ -119,6 +126,35 @@ def coro_rules():
     body = text[text.index("func coro_rules"):]
     body = body[:body.index("move out")]
     return _RULE.findall(body)
+
+
+def leading_comment(path):
+    """The lines of `path`'s leading comment."""
+    out = []
+    for line in read_text(path).split("\n"):
+        if not line.startswith("//"):
+            break
+        out.append(line)
+    return out
+
+
+def wants_park_std(path):
+    """Whether a fixture's leading comment says `// std-root: park`: it is brought
+    under the park std, whose `task.saw` declares the sync pairs."""
+    return any(_STD_PARK.match(line) for line in leading_comment(path))
+
+
+def records_for(args, cases, park_root):
+    """`sawc coro ARGS` over `cases`, each under std, or under the park std
+    when it says so, as one record per program."""
+    parks = [p for p in cases if wants_park_std(p)]
+    plain = [p for p in cases if p not in parks]
+    got = {}
+    for root, group in (("std", plain), (park_root, parks)):
+        if group:
+            code, out = sawc(args + ["--std-root", root] + module_args() + [rel(p) for p in group])
+            got.update(borrowck_lane.records(out))
+    return got
 
 
 def errors(record):
@@ -348,6 +384,7 @@ HEADER_RULE = fixture_headers.Rule(
     [fixture_headers.Header("refuses", _HEADER.pattern, "// refuses: RULE at ROW:COL", rows=(1,)),
      fixture_headers.Header("accepts", _ACCEPTS.pattern, "// accepts: TEXT", rows=(1,)),
      fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS", rows=(2,)),
+     fixture_headers.Header("std-root", _STD_PARK.pattern, "// std-root: park", rows=(2, 3)),
      fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True),
      fixture_headers.Header("stage0", _STAGE0.pattern, "// stage0: PATH.saw", rows=(1,), detect="stage ?0")],
     misspelt={"messages": "message"})
@@ -369,10 +406,9 @@ def check_headers(failures):
             failures.append("coro header %s:%d: %s" % (rel(path), row, sentence))
 
 
-def check_refusals(failures, counts, rules):
+def check_refusals(failures, counts, rules, park_root):
     cases = sorted(glob.glob(os.path.join(REFUSE, "*.saw")))
-    code, out = sawc(["--check", "--std-root", "std"] + module_args() + [rel(p) for p in cases])
-    got = borrowck_lane.records(out)
+    got = records_for(["--check"], cases, park_root)
     covered = set()
     for path in cases:
         with open(path) as fh:
@@ -425,15 +461,14 @@ def check_refusals(failures, counts, rules):
     counts["coro rules"] = len(rules)
 
 
-def check_acceptances(failures, counts, rules):
+def check_acceptances(failures, counts, rules, park_root):
     """Each fixture in `accept/` checks clean: no `ERROR` and no `INVARIANT`
     line. Its `// accepts: RULE` header names the rule whose refusals it is
     the control of, and the file is named for that rule."""
     cases = sorted(glob.glob(os.path.join(ACCEPT, "*.saw")))
     if not cases:
         return
-    code, out = sawc(["--check", "--std-root", "std"] + module_args() + [rel(p) for p in cases])
-    got = borrowck_lane.records(out)
+    got = records_for(["--check"], cases, park_root)
     for path in cases:
         header = _ACCEPTS.match(read_text(path).split("\n")[0])
         if header is None:
@@ -453,7 +488,7 @@ def check_acceptances(failures, counts, rules):
         counts["coro acceptance fixtures"] = counts.get("coro acceptance fixtures", 0) + 1
 
 
-def check_layout_refusals(failures, counts):
+def check_layout_refusals(failures, counts, park_root):
     """Each fixture in `refuse_layout/`, a frame whose bytes do not fit the
     target's `Int`, is refused first at its header's position by its header's
     rule under `sawc coro --layouts`, which is where frames are laid out, with
@@ -470,7 +505,8 @@ def check_layout_refusals(failures, counts):
         flags = _FLAGS.match(lines[1]) if len(lines) > 1 else None
         args = flags.group(1).split() if flags else []
         messages = [m.group(1) for m in (_MESSAGE.match(line) for line in lines if line.startswith("// message:")) if m]
-        code, out = sawc(["--layouts", "--std-root", "std"] + args + [rel(path)])
+        root = park_root if wants_park_std(path) else "std"
+        code, out = sawc(["--layouts", "--std-root", root] + args + [rel(path)])
         record = borrowck_lane.records(out).get(rel(path), "")
         found = errors(record)
         if accepts is not None:
@@ -555,7 +591,7 @@ def check_park_injections(failures, counts):
     work = tempfile.mkdtemp(prefix="injections-", dir=PARK_ROOT)
     try:
         for src in sorted(glob.glob(os.path.join(PARKS, "*.saw"))):
-            if src == PARKS_TAIL:
+            if src == PARKS_TAIL or os.path.basename(src).startswith(RUN_PREFIX):
                 continue
             name = os.path.splitext(os.path.basename(src))[0]
             exe = os.path.join(work, name)
@@ -572,6 +608,53 @@ def check_park_injections(failures, counts):
                 failures.append("coro injection %s: exit %d: %s"
                                 % (rel(src), r.returncode, first_line(r.stderr) or first_line(r.stdout)))
             counts["coro park injections"] = counts.get("coro park injections", 0) + 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def check_park_run(failures, counts, park_root):
+    """THE PARK RUN STEP: each `parks/run_*.saw` program built against the park
+    std at `-O0` and `-O2` and run, its output equal to its `// prints:` lines
+    (one line each, in order); and the `.ll` of each holds every `// ll: TEXT`
+    line's text. Programs print a sibling task's line at a park, so the order
+    shows which calls parked (SL-1202)."""
+    work = tempfile.mkdtemp(prefix="park-run-", dir=PARK_ROOT)
+    try:
+        for src in sorted(glob.glob(os.path.join(PARKS, RUN_PREFIX + "*.saw"))):
+            lines = leading_comment(src)
+            want = [m.group(1) for m in (_PRINTS.match(line) for line in lines) if m]
+            holds = [m.group(1) for m in (_LL.match(line) for line in lines) if m]
+            name = os.path.splitext(os.path.basename(src))[0]
+            if not want:
+                failures.append("coro park run %s: no `// prints: TEXT` line" % rel(src))
+                continue
+            for level in ("-O0", "-O2"):
+                where = "coro park run %s %s" % (rel(src), level)
+                exe = os.path.join(work, name + level)
+                r = build.run_sawc([build.SAWC, "build", level, "--std-root", park_root, rel(src), "-o", exe],
+                                   cwd=REPO, timeout=build.LINK_TIMEOUT)
+                if r.returncode != 0:
+                    failures.append("%s: does not build: %s" % (where, first_line(r.stdout + r.stderr)))
+                    continue
+                try:
+                    run = subprocess.run([exe], cwd=REPO, capture_output=True, text=True, timeout=TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    failures.append("%s: timed out" % where)
+                    continue
+                got = run.stdout.split("\n")
+                if got and got[-1] == "":
+                    got.pop()
+                if run.returncode != 0 or got != want:
+                    failures.append("%s: exit %d, printed %s, wanted %s (%s)"
+                                    % (where, run.returncode, got, want, first_line(run.stderr)))
+                counts["coro park runs"] = counts.get("coro park runs", 0) + 1
+            if holds:
+                r = build.run_sawc([build.SAWC, "build", "--std-root", park_root, "--emit-ll", rel(src)],
+                                   cwd=REPO, timeout=build.LINK_TIMEOUT)
+                for text in holds:
+                    if text not in r.stdout:
+                        failures.append("coro park run %s: the `.ll` does not hold %r" % (rel(src), text))
+                counts["coro park run listings"] = counts.get("coro park run listings", 0) + 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -603,12 +686,13 @@ def run(write=False):
                   ".bttable", park_root, prefix=BT_PREFIX)
     build.guarded(failures, "coro bt stage0", check_bt_stage0, failures, counts)
     build.guarded(failures, "coro bt ir", check_bt_ir, failures, counts)
-    build.guarded(failures, "coro refusal", check_refusals, failures, counts, rules)
-    build.guarded(failures, "coro acceptance", check_acceptances, failures, counts, rules)
-    build.guarded(failures, "coro layout refusal", check_layout_refusals, failures, counts)
+    build.guarded(failures, "coro refusal", check_refusals, failures, counts, rules, park_root)
+    build.guarded(failures, "coro acceptance", check_acceptances, failures, counts, rules, park_root)
+    build.guarded(failures, "coro layout refusal", check_layout_refusals, failures, counts, park_root)
     build.guarded(failures, "coro task frame flag", check_task_frame_flag, failures, counts)
     build.guarded(failures, "coro agreement", check_agreement, failures, counts)
     build.guarded(failures, "coro park injections", check_park_injections, failures, counts)
+    build.guarded(failures, "coro park run", check_park_run, failures, counts, park_root)
     return failures, counts
 
 

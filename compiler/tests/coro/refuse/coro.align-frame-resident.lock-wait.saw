@@ -1,0 +1,24 @@
+// refuses: coro.align-frame-resident at 12:5
+// std-root: park
+// message: `@align` is not supported on `scratch`: it lives in this function's coroutine frame
+// message: the task waits for a lock at `park_probe()` (`hold` → `park_probe`)
+// message: or declare `hold` `sync`, so the lock blocks the thread there instead
+// An aligned local a plain helper holds across a lock wait: the PARK item's
+// frame keeps it, and the refusal names the lock (SL-1202).
+import std.task.{park_probe}
+
+func hold(n: Int) -> Int {
+    @align(8)
+    var scratch: [UInt8; 32] = [0; 32]
+    let a = park_probe(n)
+    scratch[0] as Int + a
+}
+
+func work() -> Int {
+    hold(1)
+}
+
+func main() {
+    var group = TaskGroup()
+    print(group.spawn(work()).join())
+}

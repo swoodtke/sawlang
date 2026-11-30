@@ -440,7 +440,7 @@ fn -> Bool {
     }
 }
 
-item #19: std.task.park_probe(n: Int)  (from #14)
+item #19: std.task.park_probe(n: Int) park  (from #14)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n

@@ -2014,8 +2014,9 @@ extension MonoProgram {
     // pair, reaches that body's thread-context item, where its own `blocking`
     // calls are plain too and its pairs run their twins; the ordinary item
     // is a frame there, which a plain call cannot run, or runs the pairs'
-    // defaults. A park call to a body that is no pair and does not suspend at
-    // the instance reaches that body's PARK item, where the parks below it
+    // defaults. A park call to a body that does not suspend at the instance, a
+    // pair's default included (a twin is never selected at one), reaches that
+    // body's PARK item, where the parks below it
     // are default calls; a window's open and close read the prologue alike,
     // so one window's halves key alike. Every other call reaches the ordinary
     // item (SL-1202).
@@ -2031,7 +2032,7 @@ extension MonoProgram {
             }
             return MONO_KEY_FUNCTION
         }
-        if self.park_call(k, &info) && self.dp.bc.mir.tc.sync_twin_of(decl) < 0 && not self.call_suspends_at(k, &info) {
+        if self.park_call(k, &info) && not self.call_suspends_at(k, &info) {
             return MONO_KEY_PARK
         }
         MONO_KEY_FUNCTION

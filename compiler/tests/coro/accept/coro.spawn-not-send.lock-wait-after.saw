@@ -1,0 +1,22 @@
+// accepts: coro.spawn-not-send
+// std-root: park
+// The same helper made after the lock wait: the closure vector does not span
+// the park, so the frame stays `Send` (SL-1202).
+import std.task.{park_probe}
+
+func hold(n: Int) -> Int {
+    let a = park_probe(n)
+    var v = Vector<() sync -> Int>()
+    try! v.push({ 1 })
+    a + v.len()
+}
+
+func work(n: Int) -> Int {
+    hold(n)
+}
+
+func main() {
+    let group = try! TaskGroup(threads: 2)
+    let h = group.spawn(work(1))
+    print(h.join())
+}

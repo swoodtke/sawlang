@@ -1,0 +1,46 @@
+// prints: sib
+// prints: n 1001
+// prints: sib
+// A call in a non-pair accessor's prologue, before `lend`, parks the task
+// when the window opens at a park site (row 17a), so the sibling prints
+// before the task's own line (SL-1202).
+import std.task.{park_probe, yield_now}
+
+struct Cell {
+    n: Int
+    m: Int
+}
+
+extension Cell {
+    func at(&var self) borrows -> &var Int {
+        self.n = park_probe(1)
+        lend self.n
+    }
+}
+
+func run() -> Int {
+    var c = Cell(n: 0, m: 0)
+    borrow var s = c.at() {
+        s = s
+    }
+    print("n {}", c.n)
+    0
+}
+
+func sibling() -> Int {
+    var n = 0
+    while n < 2 {
+        print("sib")
+        yield_now()
+        n = n + 1
+    }
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(run())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+}

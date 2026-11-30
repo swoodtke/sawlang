@@ -2026,7 +2026,7 @@ fn -> Void {
     }
 }
 
-item #48: std.task.park_probe(n: Int)  (from #13)
+item #48: std.task.park_probe(n: Int) park  (from #13)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
@@ -2100,7 +2100,7 @@ fn -> Void {
     }
 }
 
-item #55: prologue std.task.ParkCell.slot() receiver exclusive  (from #18)
+item #55: prologue std.task.ParkCell.slot() receiver exclusive park  (from #18)
 fn -> &var Int {
     let _0: &var Int;  // return
     let _1: &var std.task.ParkCell;  // self
@@ -2117,7 +2117,7 @@ fn -> &var Int {
     }
 }
 
-item #56: epilogue std.task.ParkCell.slot() receiver exclusive  (from #18)
+item #56: epilogue std.task.ParkCell.slot() receiver exclusive park  (from #18)
 fn -> Void {
     let _0: Void;  // return
 

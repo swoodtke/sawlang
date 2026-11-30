@@ -41,6 +41,7 @@ public func coro_rules() -> Vector<String> {
     try! out.push("coro.drive-in-suspending")
     try! out.push("coro.format-suspends")
     try! out.push("coro.not-yet")
+    try! out.push("coro.parking-cycle")
     try! out.push("coro.spawn-not-send")
     try! out.push("coro.suspending-cycle")
     try! out.push("coro.task-drop-blocks")
@@ -390,6 +391,79 @@ func coro_sort_ints(values: &var Vector<Int>) {
     }
 }
 
+// Whether the cycle `start` -> ... -> `last` -> `start` that `coro_refuse_cycle`
+// found, each item's `parent` on the path, is held together by park calls
+// alone, the rewrite's calls of a PARK item or a pair's default.
+func coro_cycle_only_parks(coro: &CoroProgram, edges: &CoroEdges, start: Int, last: Int, parent: &Vector<Int>) -> Bool {
+    if last < 0 || not coro_edges_only_park(&coro, &edges, last, start) {
+        return false
+    }
+    var v = last
+    while v >= 0 && v != start {
+        let u = parent[v]
+        if u < 0 || not coro_edges_only_park(&coro, &edges, u, v) {
+            return false
+        }
+        v = u
+    }
+    true
+}
+
+// Whether `from` calls `to`, and every such call is a park call.
+func coro_edges_only_park(coro: &CoroProgram, edges: &CoroEdges, from: Int, to: Int) -> Bool {
+    var found = false
+    var j = 0
+    while j < edges.out_count[from] {
+        let e = edges.out_first[from] + j
+        j = j + 1
+        if edges.callee[e] != to {
+            continue
+        }
+        if not coro.mono.is_park_call(edges.call[e]) {
+            return false
+        }
+        found = true
+    }
+    found
+}
+
+// How a refusal names the lock wait of call `call` in item `item`: the call
+// that parks, then the items between the two down to the park (SL-1202).
+// ENTRY POINTS:
+//     coro_refuse_cycle
+//     coro_lock_wait_clause
+public func coro_lock_wait_text(coro: &CoroProgram, item: Int, call: Int) -> String {
+    var out = StringBuilder()
+    try! out.append("waits for a lock at `")
+    if call >= 0 {
+        try! out.append(coro_source_label(&coro, call))
+    }
+    try! out.append("()` (`")
+    try! out.append(coro.item_label(item))
+    try! out.append("`")
+    var at = if call >= 0 { coro.mono.call_item(call) } else { -1 }
+    while at >= 0 {
+        try! out.append(" → `")
+        try! out.append(coro.item_label(at))
+        try! out.append("`")
+        // The chain ends at a pair's default, where the lock is taken: what
+        // lies below it is std's.
+        let d = coro.item_decl(at)
+        if d >= 0 && coro.mono.dp.bc.mir.tc.sync_twin_of(d) >= 0 {
+            break
+        }
+        let next = coro.cause_item[at]
+        if next < 0 && coro.cause_call[at] >= 0 {
+            try! out.append(" → `")
+            try! out.append(coro_source_label(&coro, coro.cause_call[at]))
+            try! out.append("`")
+        }
+        at = next
+    }
+    try! out.append(")")
+    out.build()
+}
+
 // Refuses the cycle through `start`: the shortest path from it back to
 // itself inside its component, found breadth first.
 func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Vector<Int>, start: Int) {
@@ -440,6 +514,19 @@ func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Ve
     }
     try! chain.append(" -> ")
     try! chain.append(coro.item_label(start))
+    if coro_cycle_only_parks(&coro, &edges, start, last, &parent) {
+        var text = StringBuilder()
+        try! text.append("a parking recursion is not allowed: the cycle `")
+        try! text.append(chain.build())
+        try! text.append("` ")
+        try! text.append(coro_lock_wait_text(&coro, start, coro.cause_call[start]))
+        try! text.append("; a lock wait parks the task, and a recursive parking cycle has no compile-time frame size until ")
+        try! text.append("heap-allocated task frames (SL-322). Declare `")
+        try! text.append(coro.item_label(start))
+        try! text.append("` `sync`, so its lock blocks the thread, or break the cycle")
+        coro.refuse(start, coro.item_node(start), "coro.parking-cycle", text.build())
+        return
+    }
     var msg = StringBuilder()
     try! msg.append("suspending recursion is not allowed: the suspending-call cycle `")
     try! msg.append(chain.build())
@@ -732,10 +819,30 @@ func coro_check_summaries(coro: &var CoroProgram) {
         }
         if s.suspends && not mine {
             coro_disagree(&var coro, item, "typecheck's summary says it suspends")
-        } else if not s.suspends && s.suspend_count == 0 && mine {
+        } else if not s.suspends && s.suspend_count == 0 && mine && not coro_parks_only(&coro, item) {
             coro_disagree(&var coro, item, "typecheck's summary says it never suspends")
         }
     }
+}
+
+// Whether item `k`'s suspension is a park the PARK rewrite made: a PARK item
+// (its summary describes the ordinary item), or a body whose every suspension
+// point is a call in `park_calls` (SL-1202).
+func coro_parks_only(coro: &CoroProgram, k: Int) -> Bool {
+    if coro.mono.park_keyed(k) {
+        return true
+    }
+    let f = coro.mono.items[k].body
+    let info = coro.mono.dp.bc.mir.funcs[f]
+    var b = 0
+    while b < info.block_count {
+        let block = coro.mono.dp.bc.mir.blocks[info.block_first + b]
+        b = b + 1
+        if block.term == MirTermKind.Call && coro_call_suspends(&coro, block.call) && not coro.mono.is_park_call(block.call) {
+            return false
+        }
+    }
+    true
 }
 
 func coro_disagree(coro: &var CoroProgram, k: Int, why: String) {

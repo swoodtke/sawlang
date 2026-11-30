@@ -1,0 +1,48 @@
+// prints: closure 5
+// prints: sync 6
+// prints: value 7
+// prints: sib
+// prints: sib
+// prints: thread 8
+// A call in a closure body, a `sync` function, a named function value and a
+// thread body runs a pair's twin, so the task never parks and the sibling
+// prints nothing until it is done (rows 9, 10, 19 and 20), and the twin
+// answers `n`, not `n + 1000` (SL-1202).
+import std.task.{park_probe, yield_now}
+
+func in_sync(n: Int) sync -> Int {
+    park_probe(n)
+}
+
+func plain(n: Int) -> Int {
+    park_probe(n)
+}
+
+func run() -> Int {
+    let f = { park_probe(5) }
+    print("closure {}", f())
+    print("sync {}", in_sync(6))
+    let g: (Int) -> Int = plain
+    print("value {}", g(7))
+    0
+}
+
+func sibling() -> Int {
+    var n = 0
+    while n < 2 {
+        print("sib")
+        yield_now()
+        n = n + 1
+    }
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(run())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+    var t = try! Thread.spawn { park_probe(8) }
+    print("thread {}", t.join())
+}

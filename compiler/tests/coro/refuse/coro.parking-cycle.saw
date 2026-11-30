@@ -1,0 +1,22 @@
+// refuses: coro.parking-cycle at 11:1
+// std-root: park
+// message: a parking recursion is not allowed: the cycle `walk -> walk`
+// message: waits for a lock at `park_probe()` (`walk` → `park_probe`)
+// message: heap-allocated task frames (SL-322)
+// message: Declare `walk` `sync`
+// A helper that calls itself and parks, spawned: the PARK item of `walk` calls
+// itself at a park site, a cycle of park calls, refused per instance (SL-1202).
+import std.task.{park_probe}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return park_probe(0)
+    }
+    return walk(n - 1) + park_probe(n)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(walk(3))
+    print("{}", t.join())
+}

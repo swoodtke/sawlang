@@ -40,6 +40,9 @@ coro/
                           refusals a unit program counts
   modules/                packages a fixture imports, one directory each
   parks/task_tail.saw     what the park goldens' copy of std adds to task.saw
+  parks/run_NAME.saw      a program the park run step builds and runs
+                          against that copy, its output in `// prints:`
+                          lines
   parks/NAME.saw          a verifier injection's unit program that needs
                           that copy, which the lane runs (see "The verifier")
   census.py               the coroutine census, for information
@@ -132,6 +135,16 @@ unconditional, the decision must agree with it at every instantiation: a
 body typecheck says suspends suspends here, one it says never suspends does
 not, and a closure body never suspends. A disagreement is an `INVARIANT`
 line, not a refusal: one of the two stages is wrong.
+
+A **park** is a suspension the summary does not count: mono rewrites a call
+that parks at a park site to `Always` and records it (`MonoProgram.park_calls`),
+and a PARK item (the copy of a helper made for such a call) suspends by it
+though its declaration's summary says the helper never suspends. So the
+"never suspends" disagreement is skipped for a PARK item and for a body whose
+every suspension point is a park call; the "suspends" disagreement is not
+(`parks/verify_park_summaries.saw`). A cycle whose every edge is a park call
+is `coro.parking-cycle`, per instance, where any other is
+`coro.suspending-cycle`.
 
 ## Frames
 
@@ -852,6 +865,7 @@ their lowering is verified with every build.
 | `coro.closure-drop-blocks` | a closure body, a `Thread.spawn` brace excepted, whose drops reach a `blocking` `deinit` through the blocking-drop funnel, at the closure's construction, once per site, the message naming the path to the drop: a call through a closure's function value adds no edge to the walk, so a closure built in thread context and called in a task would otherwise drop the value unrefused (spec, "A closure body may not block") | `coro.closure-drop-blocks`, a closure built in a `main` declared `blocking` and called by a group task; `thread`, the same built in a `Thread.spawn` body that hosts the group (K182); the run probe `blocking_drop_closure_moves_it_out` is the accepted control |
 | `coro.drive-in-suspending` | a drive site (`__saw_drive` or `__saw_drive_steps`) in an item that has a frame: one that suspends, as Stage 0 refuses it (DF-218n), or a task root, which runs inside an executor too; at the site, with Stage 0's message naming the root to call directly, where it embeds | `coro.drive-in-suspending`, from `tests/corpus/drive_site_in_suspending_body`; `function`, from `drive_site_in_suspending_function`; and `task-root`, a spawned body that never suspends |
 | `coro.suspending-cycle` | a cycle of items that suspend, which has no finite frame since a callee's frame is embedded in its caller's by value; once per strongly connected component, naming the shortest cycle through its first item in item order, at that item's declaration, with the note that the refusal is pending SL-322's heap frames | `coro.suspending-cycle` and its variants, one from each of the eight recursion tests of `tests/corpus/errors/`, and `generic`, a cycle that suspends at one instantiation only |
+| `coro.parking-cycle` | a cycle of items whose every edge is a park call, a recursion that waits for a lock at each level: refused per instance, once per component, at the first item's declaration, naming the cycle, THE LOCK-WAIT CLAUSE (`coro_lock_wait_text`) and the `sync` out, with the note that the refusal is pending SL-322's heap frames. THE LOCK-WAIT CLAUSE (`coro_lock_wait_clause`, `compiler/coro/src/send.saw`) also ends a `coro.spawn-not-send`, `coro.align-frame-resident` and `task.frame-size` refusal about a value held across a park call | `coro.parking-cycle` and `generic`, a recursion at an instance whose `hash` parks, with `accept/coro.parking-cycle.other-instance` at one whose `hash` does not; `coro.spawn-not-send.lock-wait` (and `accept/` `lock-wait-after`), `coro.align-frame-resident.lock-wait` and `refuse_layout/task.frame-size.lock-wait` |
 | `coro.not-yet` | an item that needs a frame this compiler does not lower (Lowering, above), at its first suspending call that is not lowered, the chain through it in the message: each child it drives that is not lowered, then the source that ends it, so a frame holding a lowered park beside one that is not names the one that is not; failing a call, at the call its suspension was found through; only when no cycle is refused, and only the program's own items when any of them is refused, every std item that suspends being reached from one. No source program reaches it: each suspension typecheck admits is a shape this compiler lowers, so it is a backstop | no fixture: the unit program `compiler/coro/tests/refuse_not_yet.saw` leaves a decided `inject/not_yet.saw`'s drive reaching no item, beside a ready park, and decides again (the lane's `INJECTED_RULES`) |
 | `coro.spawn-not-send` | the Send-on-frames gate (spec, Multi-threaded execution): a task root that a `group.spawn` site, into any group, or a `Task.spawn` site spawns, whose frame carries a value that is not `Send`. A reference is judged by Rust's rule at every depth, `&T` by `T: Sync` and `&var T` by `T: Send`, so a borrowing struct crosses when each reference it holds does. A function-typed parameter is judged by the closure its call passes, the spawn site's for a root's and the embedding call's for a child's, where the argument is a closure written there or the caller's own parameter so judged; any other function value keeps its written type. Refused once per root and site passing a closure, naming the first of its parameters, then its resident locals, then each embedded child's parameters and resident locals, then its result, at the declaration holding the value, or at the closure for a closure's capture, in sawc's spelling with Stage 0's sentence | `coro.spawn-not-send`, a `&TaskGroup` parameter into `TaskGroup()`; `local`, a resident local (K02); `callee`, a child's resident local; `result`, the root's result; `group`, a group held across a suspension; `closure-capture`, the closure a root's parameter holds; `closure-chain`, the closure a child's parameter holds, written at the root's call of it; `closure-field`, a function value held in a field; `generic-instances`, a generic root spawned at two instances; and `join-inversion`, a spawned joiner holding its group across the suspension a join inversion needs, which makes the inversion unreachable from a spawned task (K196, K200). The unit program `compiler/coro/tests/send_matrix.saw` judges the position matrix over `inject/send_matrix.saw` in every spawn form (K196) |
 | `coro.copy-through-glue` | THE GLUE BACKSTOP (`coro_refuse_suspending_glue`): a copy glue item whose body calls an item that suspends, at the copy that first reached the glue: glue calls each part's hook as a plain call, so it has no frame to suspend into yet (SL-877). Typecheck refuses each such copy it sees at the copy or at the instantiating call (`effect.copy-through-glue`); this is the instantiation it cannot see, a bound's implementation reached through a generic caller (SL-859) | `coro.copy-through-glue`, `Box1<Heavy>.make` copying its `T` reached through `run<M: Maker>` |
@@ -899,9 +913,17 @@ that `sawc coro --layouts` reports no `INVARIANT` line over the
 mono lane's golden programs and the run lane's programs, which is where a
 disagreement with typecheck would show, and lays out every frame they hold.
 Every package under `modules/` is mapped with `--module-path` by its
-directory's name. Last, it builds each unit program under `parks/` with
-sawc, against the new std and the stage packages, and requires it to exit 0
-(see "The verifier"). Nothing in the lane runs Stage 0.
+directory's name. A fixture whose second or third line is `// std-root: park` is
+brought under the park std (`parks/task_tail.saw` appended to `task.saw`),
+which declares the sync pairs `park_probe` and `park_through` and the
+accessor pair `ParkCell.slot`. It builds each unit program under `parks/`
+with sawc, against the new std and the stage packages, and requires it to
+exit 0 (see "The verifier"). Last, THE PARK RUN STEP builds each
+`parks/run_*.saw` program against the park std at `-O0` and `-O2`, runs it,
+and requires its output to equal its `// prints:` lines, one per line, and
+its `.ll` to hold each `// ll:` line. The programs run a sibling task beside
+the one that calls the pair, so a sibling's line between two of the task's
+shows where the task parked. Nothing in the lane runs Stage 0.
 
 ## The Stage 0 snapshot and the census
 

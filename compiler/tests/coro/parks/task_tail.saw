@@ -48,3 +48,54 @@ extension SignalWatch {
         __saw_park_fd(self.fd, 0)
     }
 }
+
+// Sync pairs as the typecheck lane's park std declares them (SL-1202): a free
+// function, a generic one and an accessor, each a default that suspends and
+// its `sync` twin.
+
+/// Adds 1000 to `n`, parking the task first; its twin does not park.
+public func park_probe(n: Int) -> Int {
+    yield_now()
+    n + 1000
+}
+
+public func park_probe(n: Int) sync -> Int {
+    n
+}
+
+/// Hashes `t`; the default parks exactly when `T`'s `hash` does.
+public func park_through<T: Hashable>(t: &T) -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    h.finish()
+}
+
+public func park_through<T: Hashable>(t: &T) sync -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    h.finish()
+}
+
+public struct ParkCell {
+    n: Int
+}
+
+extension ParkCell {
+    /// Lends the cell's number, parking the task first; its twin does not park.
+    public func slot(&var self) borrows -> &var Int {
+        yield_now()
+        lend self.n
+    }
+
+    public func slot(&var self) sync borrows -> &var Int {
+        lend self.n
+    }
+
+    /// Lends the cell's number, then calls `park_probe` once the window
+    /// closes. It is no pair: a pair's default must not suspend after its
+    /// `lend`.
+    public func after(&var self) borrows -> &var Int {
+        lend self.n
+        let _ = park_probe(1)
+    }
+}

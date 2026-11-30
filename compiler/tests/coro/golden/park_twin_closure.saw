@@ -1,0 +1,20 @@
+// Rows 9 and 10 of the context matrix: a closure body and a named function
+// value never run a pair's default, so the task has no park and the pair's
+// twin is the only item the pair gets.
+import std.task.{park_probe}
+
+func plain(n: Int) -> Int {
+    park_probe(n)
+}
+
+func run() -> Int {
+    let f = { park_probe(5) }
+    let g: (Int) -> Int = plain
+    f() + g(7)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(run())
+    print("{}", t.join())
+}

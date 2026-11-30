@@ -1,0 +1,46 @@
+// prints: m 2
+// prints: sib
+// prints: sib
+// A call in a non-pair accessor's epilogue, after `lend`, runs the twin: the
+// window's close is a plain call, so the task never parks and the sibling
+// prints only after it (row 17b, SL-1202).
+import std.task.{park_probe, yield_now}
+
+struct Cell {
+    n: Int
+    m: Int
+}
+
+extension Cell {
+    func at(&var self) borrows -> &var Int {
+        lend self.n
+        self.m = park_probe(2)
+    }
+}
+
+func run() -> Int {
+    var c = Cell(n: 0, m: 0)
+    borrow var s = c.at() {
+        s = s
+    }
+    print("m {}", c.m)
+    0
+}
+
+func sibling() -> Int {
+    var n = 0
+    while n < 2 {
+        print("sib")
+        yield_now()
+        n = n + 1
+    }
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(run())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+}

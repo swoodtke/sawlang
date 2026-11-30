@@ -1,0 +1,120 @@
+// prints: row8 literal 2
+// prints: row12 through T 12
+// prints: row13 13
+// prints: row14 14
+// prints: row15 15
+// prints: row18 18
+// prints: default 9
+// prints: row11 deinit 11
+// prints: sib
+// prints: sib
+// Each call here runs a pair's twin, so the task never parks and the sibling
+// prints nothing until the task is done, and every value is `n`, not
+// `n + 1000`: a `Set` literal of an element whose `hash` parks (row 8), a
+// `deinit` (11, printed as the task's scope ends), a `copy()` through a type parameter (12), a `format` (13),
+// an `any` dispatch (14), an `@export` body (15), a call inside a
+// `borrows(sync)` window (18) and a default parameter value (SL-1202).
+import std.mutex.{Mutex}
+import std.task.{park_probe, yield_now}
+
+struct Key { k: Int }
+
+extension Key: Equatable {
+    func equals(&self, other: &Self) -> Bool { self.k == other.k }
+}
+
+extension Key: Hashable {
+    func hash(&self, h: &var Hasher) {
+        let _ = park_probe(self.k)
+        h.write_int(self.k)
+    }
+}
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) { print("row11 deinit {}", park_probe(self.id)) }
+}
+
+struct Dup { n: Int }
+
+extension Dup: ExplicitCopy {
+    func copy(&self) -> Dup {
+        Dup(n: park_probe(self.n))
+    }
+}
+
+func dup<T: ExplicitCopy>(t: &T) -> T {
+    t.copy()
+}
+
+struct Fmt { n: Int }
+
+extension Fmt: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append(park_probe(self.n))
+    }
+}
+
+trait Speak {
+    func say(&self) -> Int
+}
+
+struct Speaker { n: Int }
+
+extension Speaker: Speak {
+    func say(&self) -> Int { park_probe(self.n) }
+}
+
+func hear(s: &any Speak) -> Int {
+    s.say()
+}
+
+@export("park_rows_exported")
+func exported(n: Int) -> Int {
+    park_probe(n)
+}
+
+func with_default(n: Int = park_probe(9)) -> Int {
+    n
+}
+
+func run() -> Int {
+    let s: Set<Key> = {Key(k: 1), Key(k: 2)}
+    print("row8 literal {}", s.len())
+    let r = Res(id: 11)
+    let _ = r.id
+    var d = Dup(n: 12)
+    let e = dup(&d)
+    print("row12 through T {}", e.n)
+    let f = Fmt(n: 13)
+    print("row13 {}", f)
+    let sp = Speaker(n: 14)
+    print("row14 {}", hear(&sp))
+    print("row15 {}", exported(15))
+    let m = Mutex<Int>(value: 0)
+    borrow var c = m.lock() {
+        c = park_probe(18)
+    }
+    print("row18 {}", m.get())
+    print("default {}", with_default())
+    0
+}
+
+func sibling() -> Int {
+    var n = 0
+    while n < 2 {
+        print("sib")
+        yield_now()
+        n = n + 1
+    }
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(run())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+}

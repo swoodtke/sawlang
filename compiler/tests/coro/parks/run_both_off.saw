@@ -1,0 +1,70 @@
+// prints: both 1017
+// ll: define internal i64 @"saw std.task.park_probe(n: Int) sync twin"
+// The same pairs reached off a park site: `off_all` is `sync`, so the helper
+// it calls runs the twin and so does the accessor, while `run`'s own calls
+// park: 1 + 1 + 1001 from the site, 11 + 1 + 2 from `off_all` (SL-1202).
+import std.task.{ParkCell, park_probe, park_through, yield_now}
+
+struct Key { k: Int }
+
+extension Key: Equatable {
+    func equals(&self, other: &Self) -> Bool { self.k == other.k }
+}
+
+extension Key: Hashable {
+    func hash(&self, h: &var Hasher) {
+        let _ = park_probe(self.k)
+        h.write_int(self.k)
+    }
+}
+
+func slot_default(c: &var ParkCell) -> Int {
+    yield_now()
+    borrow var s = c.slot() {
+        s = s + 1
+    }
+    c.n
+}
+
+func through_site(k: &Key) -> Int {
+    yield_now()
+    let _ = park_through(&k)
+    1
+}
+
+func through_off(k: &Key) -> Int {
+    let _ = park_through(&k)
+    1
+}
+
+func probe_site() -> Int {
+    yield_now()
+    park_probe(1)
+}
+
+func probe_off() -> Int {
+    park_probe(2)
+}
+
+func off_all(c: &var ParkCell, k: &Key) sync -> Int {
+    var total = 0
+    borrow var s = c.slot() {
+        s = s + 10
+    }
+    total = total + c.n
+    total = total + through_off(&k)
+    total + probe_off()
+}
+
+func run() -> Int {
+    var c = ParkCell(n: 0)
+    let a = slot_default(&var c)
+    let k = Key(k: 3)
+    a + through_site(&k) + probe_site() + off_all(&var c, &k)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(run())
+    print("both {}", t.join())
+}

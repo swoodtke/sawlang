@@ -1,0 +1,59 @@
+// The coro exemption (compiler/tests/coro/README.md, "The suspension
+// decision"): a PARK item suspends by calling a pair's default though its
+// declaration's summary says it never suspends, and an ordinary item whose
+// every suspension is a park call does too, so neither is reported. The
+// fixture `compiler/tests/coro/inject/park_items.saw` is decided clean under
+// the coro lane's copy of std, whose `task.saw` ends in `task_tail.saw`; the
+// lane builds and runs this program once that copy is made. Then the park
+// calls are forgotten and the decision is made again: the ordinary item
+// `run` is reported, and the PARK item of `helper` still is not. Paths are
+// the repository root's, where the lane runs it (SL-1202).
+import sawcoro.api.{coro_lower_file}
+import sawcoro.suspends.{coro_solve_suspension}
+import sawtarget.layout.{target_front_end}
+// For the extension writing `item_name`.
+import sawmono.dump.{mono_dump_layouts}
+
+// Whether `text` holds `word` at some byte.
+func holds(text: &String, word: String) -> Bool {
+    let n = text.len()
+    let w = word.len()
+    var at = 0
+    while at + w <= n {
+        var k = 0
+        while k < w && text.byte_at(at + k) == word.byte_at(k) {
+            k = k + 1
+        }
+        if k == w {
+            return true
+        }
+        at = at + 1
+    }
+    false
+}
+
+func main() {
+    let names = Vector<String>()
+    let dirs = Vector<String>()
+    var front = StringBuilder()
+    var coro = coro_lower_file(out: &var front, path: "compiler/tests/coro/inject/park_items.saw",
+                               std_root: ".build/coro-lane/std", notes: false, names: &names, dirs: &dirs,
+                               target: target_front_end("arm64-apple-darwin", ""))
+    assert(not coro.blocked && coro.diags.len() == 0, "the fixture is refused: run it through the coro lane")
+    assert(coro.problems.len() == 0, "the fixture's decision is not clean: {}", coro.problems.get(0) ?? "")
+    assert(coro.mono.park_calls.len() > 0, "the fixture has no park call")
+    coro.mono.park_calls = Vector<Int>()
+    coro_solve_suspension(&var coro)
+    var seen_run = false
+    var k = 0
+    while k < coro.problems.len() {
+        let p = coro.problems[k]
+        k = k + 1
+        assert(not holds(&p, "park`"), "a PARK item is reported: {}", p)
+        if holds(&p, "`park_items.run() task root`") {
+            seen_run = true
+        }
+    }
+    assert(coro.problems.len() == 1 && seen_run, "{} problems, wanted `run`'s alone: {}", coro.problems.len(),
+           coro.problems.get(0) ?? "")
+}

@@ -12,6 +12,7 @@
 
 import sawcoro.frames.{coro_frame_of}
 import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
+import sawcoro.send.{coro_lock_wait_clause}
 import sawmir.dump.{mir_dump_module}
 import sawmir.model.{MirCallKind, MirLocalKind, MirTermKind}
 
@@ -136,7 +137,49 @@ func coro_refuse_task_frame(coro: &var CoroProgram, item: Int, root: Int, node: 
         coro_append_slot(&coro, &var msg, &frame, &v)
         named = named + 1
     }
+    let waits = coro_blame_lock_wait(&coro, at)
+    if waits.len() > 0 {
+        try! msg.append(".")
+        try! msg.append(waits)
+    }
     coro.refuse_within(item, root, node, "task.frame-size", msg.build())
+}
+
+// THE LOCK-WAIT CLAUSE for the slot a refusal names first: the largest local
+// of frame `at` or, for a child's frame, of the child it embeds, down to the
+// frame that holds the local (SL-1202).
+func coro_blame_lock_wait(coro: &CoroProgram, at: Int) -> String {
+    var frame = coro.frames[at]
+    var depth = 0
+    while depth <= coro.frames.len() {
+        depth = depth + 1
+        var best = -1
+        var j = 0
+        while j < frame.value_count {
+            let v = coro.values[frame.value_first + j]
+            let slot = v.kind != CoroValueKind.State && v.kind != CoroValueKind.Budget
+            if slot && v.size > 0 && (best < 0 || v.size > coro.values[frame.value_first + best].size) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best < 0 {
+            return ""
+        }
+        let v = coro.values[frame.value_first + best]
+        if v.kind == CoroValueKind.Local {
+            return coro_lock_wait_clause(&coro, frame.item, &frame, &v)
+        }
+        if v.kind != CoroValueKind.Child {
+            return ""
+        }
+        let next = coro_frame_of(&coro, v.child)
+        if next < 0 {
+            return ""
+        }
+        frame = coro.frames[next]
+    }
+    ""
 }
 
 // `NAME (TYPE) N bytes`, or for a child's slot `the frame of NAME N bytes`.

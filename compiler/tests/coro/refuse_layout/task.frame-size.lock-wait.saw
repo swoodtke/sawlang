@@ -1,0 +1,26 @@
+// refuses: task.frame-size at 24:13
+// flags: --max-task-frame=64KiB
+// std-root: park
+// message: Largest: the frame of `hold`
+// message: The value is held across a lock wait: the task waits for a lock at `park_probe()` (`hold` → `park_probe`)
+// message: or declare `hold` `sync`, so the lock blocks the thread there instead
+// A plain helper holds a large array across a lock wait: the frame of its
+// PARK item is over the limit, and the refusal names the lock. Never built;
+// `coro --layouts` only (SL-1202).
+import std.task.{park_probe}
+
+func hold() -> Int {
+    var a = [0u8; 70_000]
+    let n = park_probe(1)
+    a[0] = 1
+    n + a.len()
+}
+
+func outer() -> Int {
+    hold()
+}
+
+func main() {
+    let t = Task.spawn(outer())
+    let _ = t.join()
+}

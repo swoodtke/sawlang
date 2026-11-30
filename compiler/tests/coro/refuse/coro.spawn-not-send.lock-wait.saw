@@ -1,0 +1,26 @@
+// refuses: coro.spawn-not-send at 11:1
+// std-root: park
+// message: local `v` of type `std.vector.Vector<() sync -> Int, std.alloc.GlobalAllocator>` in `hold` is held across a suspension but is not `Send`
+// message: held across a lock wait: the task waits for a lock at `park_probe()` (`hold` → `park_probe`)
+// message: or declare `hold` `sync`, so the lock blocks the thread there instead
+// A value a plain helper holds across a lock wait: the call to the pair is a
+// park at the task's site, so the helper's frame carries the closure vector
+// across it and the refusal names the lock (SL-1202).
+import std.task.{park_probe}
+
+func hold(n: Int) -> Int {
+    var v = Vector<() sync -> Int>()
+    try! v.push({ 1 })
+    let a = park_probe(n)
+    a + v.len()
+}
+
+func work(n: Int) -> Int {
+    hold(n)
+}
+
+func main() {
+    let group = try! TaskGroup(threads: 2)
+    let h = group.spawn(work(1))
+    print(h.join())
+}

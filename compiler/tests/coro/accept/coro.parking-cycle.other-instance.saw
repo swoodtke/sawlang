@@ -1,0 +1,30 @@
+// accepts: coro.parking-cycle
+// std-root: park
+// A generic recursion at an instance whose `hash` does not park: that
+// instance makes no PARK item and no cycle of park calls, though `Key`'s,
+// which parks, is a cycle (refuse/coro.parking-cycle.generic.saw) (SL-1202).
+import std.task.{park_probe}
+
+struct Plain { k: Int }
+
+extension Plain: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(self.k)
+    }
+}
+
+func walk<T: Hashable>(n: Int, t: &T) -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    if n == 0 {
+        return 0
+    }
+    return walk(n - 1, &t) + 1
+}
+
+func main() {
+    let p = Plain(k: 1)
+    var group = TaskGroup()
+    let t = group.spawn(walk(3, &p))
+    print("{}", t.join())
+}

@@ -1,0 +1,94 @@
+// prints: sib
+// prints: helper 1005
+// prints: sib
+// prints: method 1006
+// prints: sib
+// prints: generic parking 1
+// prints: generic plain 1
+// prints: sib
+// prints: operator true
+// prints: sib
+// prints: set 1
+// prints: sib
+// ll: define internal i32 @"saw resume std.task.park_through(t: &T) inst run_rows_p.Key park"
+// A task parks at each call a plain helper, a method, a generic pair at an
+// instance whose `hash` parks, an operator and a std generic's bound call
+// reach (rows 1-5 and 22), and does not park at
+// a generic instance whose implementation does not (row 4). The sibling
+// prints once per park it gets, so a line between two of the task's shows
+// where the park was (SL-1202).
+import std.task.{park_probe, park_through, yield_now}
+
+struct Key { k: Int }
+
+extension Key: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        let _ = park_probe(0)
+        self.k == other.k
+    }
+}
+
+extension Key: Hashable {
+    func hash(&self, h: &var Hasher) {
+        let _ = park_probe(self.k)
+        h.write_int(self.k)
+    }
+}
+
+struct Plain { k: Int }
+
+extension Plain: Equatable {
+    func equals(&self, other: &Self) -> Bool { self.k == other.k }
+}
+
+extension Plain: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(self.k)
+    }
+}
+
+struct Holder { n: Int }
+
+extension Holder {
+    func total(&self) -> Int { park_probe(self.n) }
+}
+
+func helper(n: Int) -> Int {
+    park_probe(n)
+}
+
+func run() -> Int {
+    print("helper {}", helper(5))
+    let h = Holder(n: 6)
+    print("method {}", h.total())
+    let k = Key(k: 3)
+    let p = Plain(k: 3)
+    let _ = park_through(&k)
+    print("generic parking 1")
+    let _ = park_through(&p)
+    print("generic plain 1")
+    let same = k == Key(k: 3)
+    print("operator {}", same)
+    var set = Set<Key>()
+    let _ = try! set.insert(Key(k: 9))
+    print("set {}", set.len())
+    0
+}
+
+func sibling() -> Int {
+    var n = 0
+    while n < 6 {
+        print("sib")
+        yield_now()
+        n = n + 1
+    }
+    0
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(run())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+}

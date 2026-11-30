@@ -1,0 +1,29 @@
+// Rows 1, 2 and 19 of the context matrix: a plain helper and a method called
+// from a task root are PARK items that call the pair's default, and the same
+// pair reached from a `sync` function is its twin, an ordinary item.
+import std.task.{park_probe}
+
+struct Holder { n: Int }
+
+extension Holder {
+    func total(&self) -> Int { park_probe(self.n) }
+}
+
+func helper(n: Int) -> Int {
+    park_probe(n)
+}
+
+func quiet(n: Int) sync -> Int {
+    park_probe(n)
+}
+
+func run() -> Int {
+    let h = Holder(n: 2)
+    helper(1) + h.total() + quiet(3)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(run())
+    print("{}", t.join())
+}

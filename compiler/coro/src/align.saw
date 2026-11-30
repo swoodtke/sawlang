@@ -10,6 +10,7 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawcoro.program.{CoroProgram, CoroValueKind}
+import sawcoro.send.{coro_lock_wait_clause}
 import sawdrops.program.{DropsProgram}
 import sawmir.program.{MirProgram}
 import sawmono.program.{MonoProgram}
@@ -55,6 +56,11 @@ public func coro_check_frame_alignment(coro: &var CoroProgram) {
                     try! msg.append("`: its scope ends before the function suspends, but sawc keeps it in this function's coroutine frame to the end of the function (SL-932)")
                 }
                 try! msg.append(", and a frame field cannot carry an alignment yet — move the aligned buffer into a `sync` helper that does not suspend, or hold it in an `@align`ed `static`")
+                let waits = coro_lock_wait_clause(&coro, frame.item, &frame, &value)
+                if waits.len() > 0 {
+                    try! msg.append(".")
+                    try! msg.append(waits)
+                }
                 coro.refuse(frame.item, statement, "coro.align-frame-resident", msg.build())
             }
         }
