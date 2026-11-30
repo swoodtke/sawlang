@@ -1,0 +1,43 @@
+// A task of the runtime-owned background group that meets a held `Mutex`
+// parks and completes: `main` holds the lock and a window helper's nested
+// sweep runs the spawned task, which parks on it. The window's close wakes
+// it, and the runtime's drive after `main` finishes it.
+
+import fscore.*
+import fsgroup
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+func locker() {
+    sleep(Duration.ms(1))
+    borrow var m = M.lock() { m = m + 1 }
+    report("locker_took_the_lock", M.get())
+}
+
+func slow() -> Int {
+    sleep(Duration.ms(20))
+    0
+}
+
+func drop_live_group() sync {
+    let g = TaskGroup()
+    let h = g.spawn(slow())
+}
+
+func main() {
+    let t = Task.spawn(locker())
+    t.detach()
+    borrow var m = M.lock() {
+        drop_live_group()
+        report("window_closes", 1)
+        m = m + 100
+    }
+    report("main_returns", M.get())
+}
+
+@export("fs_after_main")
+func after_main() {
+    report("after_main", 1)
+}

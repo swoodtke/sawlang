@@ -1,0 +1,46 @@
+// A task that meets a held `Mutex` parks, in a freestanding image with one
+// context: a window's teardown runs a cooperative task that takes the
+// window's lock, the task parks on it, and the window's close wakes it.
+//
+// The dump written while it is parked names the holder's kind from the
+// waiter node's owner word, which the executor reads at three words in, so
+// the case pins that offset at the target's word width.
+
+import fscore.*
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+func locker() -> Int {
+    sleep(Duration.ms(1))
+    borrow var m = M.lock() { m = m + 1 }
+    report("locker_took_the_lock", 1)
+    0
+}
+
+func slow() -> Int {
+    sleep(Duration.ms(20))
+    dump_tasks()
+    0
+}
+
+func drop_live_group() sync {
+    let g = TaskGroup()
+    let h = g.spawn(slow())
+}
+
+@export("fs_main")
+func fs_main() unsafe blocking {
+    let group = TaskGroup()
+    let l = group.spawn(locker())
+    borrow var m = M.lock() {
+        drop_live_group()
+        report("window_closes", 1)
+        m = m + 100
+    }
+    check_value("total_after_window", M.get(), 100)
+    check_value("locker_joined", l.join(), 0)
+    check_value("total_after_locker", M.get(), 101)
+    finish("mutex_park_cooperative")
+}

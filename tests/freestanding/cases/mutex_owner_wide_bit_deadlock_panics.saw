@@ -1,0 +1,46 @@
+// The same legal answer with bit w-2 set, with the hold above: a window's
+// teardown runs a task that takes the window's lock in a `sync` function,
+// where it cannot park. The holder is a thread tag, negative and odd, further
+// up this thread's stack, so the acquire panics as a deadlock, neither a
+// re-entry nor a block.
+
+import fscore.*
+import fsrt
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+func take() sync {
+    borrow var m = M.lock() { m = m + 1 }
+}
+
+func locker() -> Int {
+    sleep(Duration.ms(1))
+    take()
+    0
+}
+
+func slow() -> Int {
+    sleep(Duration.ms(20))
+    0
+}
+
+func drop_live_group() sync {
+    let g = TaskGroup()
+    let h = g.spawn(slow())
+}
+
+@export("fs_main")
+func fs_main() unsafe blocking {
+    fsrt.OWNER_ANSWER = 1 << (sizeof<Int>() * 8 - 2)
+    check("reached_the_lock", true)
+    let group = TaskGroup()
+    let l = group.spawn(locker())
+    borrow var m = M.lock() {
+        drop_live_group()
+        m = m + 100
+    }
+    check("never_unwound", false)
+    finish("mutex_owner_wide_bit_deadlock_panics")
+}

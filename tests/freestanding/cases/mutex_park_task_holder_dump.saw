@@ -1,0 +1,52 @@
+// The dump of a lock-parked task names a TASK holder as a task, in a
+// freestanding image. A group task takes the lock and, inside its window, a
+// sync helper's teardown runs a sibling that parks on it, and a dumper task
+// writes the dump meanwhile.
+//
+// A task's owner tag is its context address, which is even, so the dump reads
+// the owner word's low bit as a task. Read from any offset but the owner's, it
+// would find the odd held value of the test-and-set lock and say "thread".
+
+import fscore.*
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+func dump_when_parked() -> Int {
+    sleep(Duration.ms(20))
+    dump_tasks()
+    0
+}
+
+func drop_live_group() sync {
+    let g = TaskGroup()
+    let h = g.spawn(dump_when_parked())
+}
+
+func holder() -> Int {
+    borrow var m = M.lock() {
+        drop_live_group()
+        report("window_closes", 1)
+        m = m + 100
+    }
+    0
+}
+
+func locker() -> Int {
+    sleep(Duration.ms(1))
+    borrow var m = M.lock() { m = m + 1 }
+    report("locker_took_the_lock", 1)
+    0
+}
+
+@export("fs_main")
+func fs_main() unsafe blocking {
+    let group = TaskGroup()
+    let h = group.spawn(holder())
+    let l = group.spawn(locker())
+    check_value("holder_joined", h.join(), 0)
+    check_value("locker_joined", l.join(), 0)
+    check_value("total", M.get(), 101)
+    finish("mutex_park_task_holder_dump")
+}

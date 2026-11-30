@@ -1,0 +1,26 @@
+// A legal lock-owner answer with bit w-2 set (`1 << 30` on a 32-bit word)
+// tags to a negative odd word. The tag is read as a thread by its low bit, so
+// a second acquire of the held lock through another name (a second `Arc`
+// copy) panics as a re-entry rather than waiting for itself.
+
+import fscore.*
+import fsrt
+import std.mutex.{Mutex}
+
+func again(other: &Mutex<Int>) -> Int {
+    borrow var m = other.lock() { m = m + 1; m }
+}
+
+@export("fs_main")
+func fs_main() unsafe blocking {
+    fsrt.OWNER_ANSWER = 1 << (sizeof<Int>() * 8 - 2)
+    check("reached_the_lock", true)
+    let a = try! Arc<Mutex<Int>>(value: Mutex<Int>(value: 0))
+    let b = a.copy()
+    let r = borrow var m = a.value().lock() {
+        m = 10
+        again(&b.value())
+    }
+    check_value("never_reentered", r, 0)
+    finish("mutex_owner_wide_bit_reentry_panics")
+}

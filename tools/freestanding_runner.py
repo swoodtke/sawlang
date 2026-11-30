@@ -855,6 +855,72 @@ TEST_CASES = [
                        "fs done cooperative_drive ok"],
         "expect_clean_exit": True,
     },
+    {
+        # A `Mutex` park that wakes: a task run by a window's teardown parks on
+        # the window's lock, and the dump names the holder (a thread) by the
+        # waiter node's owner word.
+        "name": "mutex_park_cooperative",
+        "expect_out": ["lock-parked (held by a thread)",
+                       "fs value window_closes=1",
+                       "fs check total_after_window=1",
+                       "fs value locker_took_the_lock=1",
+                       "fs check locker_joined=1",
+                       "fs check total_after_locker=1",
+                       "fs done mutex_park_cooperative ok"],
+        "expect_clean_exit": True,
+    },
+    {
+        # The dump names a task holder as a task: the owner word's offset in
+        # the waiter node, read at the target's word width.
+        "name": "mutex_park_task_holder_dump",
+        "expect_out": ["lock-parked (held by a task)",
+                       "fs value window_closes=1",
+                       "fs check holder_joined=1",
+                       "fs value locker_took_the_lock=1",
+                       "fs check locker_joined=1",
+                       "fs check total=1",
+                       "fs done mutex_park_task_holder_dump ok"],
+        "expect_clean_exit": True,
+    },
+    {
+        # The same park under a runtime that owns the background group: the
+        # spawned task parks inside `main`'s window and the drive after `main`
+        # finishes it.
+        "name": "mutex_park_background",
+        "expect_out": ["fs value window_closes=1",
+                       "fs value main_returns=100",
+                       "fs value locker_took_the_lock=101",
+                       "fs group settled=nothing-live",
+                       "fs entry status=0"],
+        "expect_clean_exit": True,
+    },
+    # The lock-owner clause (runtime/ABI.md), one case per panic since a panic
+    # ends the image: `fsrt.OWNER_ANSWER` is what `__saw_rt_lock_owner` answers.
+    {
+        "name": "mutex_owner_top_bit_panics",
+        "expect_out": ["fs check reached_the_lock=1",
+                       "panic at ",
+                       "Mutex: __saw_rt_lock_owner() answered",
+                       "which breaks runtime/ABI.md's lock-owner clause"],
+        "expect_clean_exit": False,
+        "expect_status": 64,
+    },
+    {
+        "name": "mutex_owner_wide_bit_reentry_panics",
+        "expect_out": ["fs check reached_the_lock=1",
+                       "panic at ",
+                       "Mutex.lock: this task or thread already holds the lock"],
+        "expect_clean_exit": False,
+        "expect_status": 64,
+    },
+    {
+        "name": "mutex_owner_wide_bit_deadlock_panics",
+        "expect_out": ["fs check reached_the_lock=1",
+                       "panic at ",
+                       "Mutex.lock: the lock is held further up this thread's stack, and this call cannot park"],
+        "expect_clean_exit": False,
+        "expect_status": 64,
+    },
     # --- the program entry ----------------------------------------------------
     # Each case declares `main` and imports `fsentry`, whose `fs_main` calls
     # the entry sawc defines, `__saw_main`, prints its status and stops the

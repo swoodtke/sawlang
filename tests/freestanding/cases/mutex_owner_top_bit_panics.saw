@@ -1,0 +1,18 @@
+// A runtime that answers a top-bit lock owner breaks runtime/ABI.md's
+// lock-owner clause, and the first `Mutex` acquire panics naming it instead
+// of tagging two contexts to one word.
+
+import fscore.*
+import fsrt
+import std.mutex.{Mutex}
+
+static M: Mutex<Int>
+
+@export("fs_main")
+func fs_main() unsafe blocking {
+    fsrt.OWNER_ANSWER = Int.min
+    check("reached_the_lock", true)
+    borrow var m = M.lock() { m = m + 1 }
+    check("never_locked", false)
+    finish("mutex_owner_top_bit_panics")
+}
