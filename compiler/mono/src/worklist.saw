@@ -1587,7 +1587,113 @@ extension MonoProgram {
             acc.causes = acc.causes | at.causes
             acc.thread_causes = acc.thread_causes | at.thread_causes
         }
+        j = 0
+        while j < acc.park_atoms.len() {
+            let a = acc.park_atoms[j]
+            j = j + 1
+            let t = self.substituted(k, a.ty)
+            var at = TcAcc(owner: -1, unit: -1)
+            self.dp.bc.mir.tc.eval_condition(t, a.req, node, TcSide.Park, &var at)
+            if at.parks {
+                acc.parks = true
+            }
+        }
         move acc
+    }
+
+    // THE HALF SUSPENSION: whether the code call `info` enters as a FRAME
+    // suspends at item `k`'s arguments. A window's open and close read the
+    // accessor's prologue for both, since the prologue is the half a park
+    // lives in and the two halves key alike.
+    // ENTRY POINTS:
+    //     copy_call
+    func call_suspends_at(&var self, k: Int, info: &MirCall) -> Bool {
+        if info.kind == MirCallKind.WindowOpen || info.kind == MirCallKind.WindowClose {
+            let a = self.dp.bc.mir.accessor_of[info.target]
+            if a < 0 || not self.dp.bc.mir.accessors[a].prologue_suspends {
+                return false
+            }
+            return self.instance_effect(k, &info).suspends
+        }
+        if info.suspend == MirSuspend.Never {
+            return false
+        }
+        self.instance_effect(k, &info).suspends
+    }
+
+    // Whether declaration `d`'s summary suspends at item `k`'s arguments.
+    func summary_suspends_at(&var self, k: Int, d: Int) -> Bool {
+        if d < 0 || not self.dp.bc.mir.tc.is_function_decl(d) || self.dp.bc.mir.tc.summaries[d].state != TC_SUMMARY_BODY {
+            return false
+        }
+        let s = self.dp.bc.mir.tc.summaries[d]
+        if s.suspends {
+            return true
+        }
+        let node = self.dp.bc.mir.tc.res.decls[d].node
+        var j = 0
+        while j < s.suspend_count {
+            let a = self.dp.bc.mir.tc.atoms[s.suspend_first + j]
+            j = j + 1
+            let t = self.substituted(k, a.ty)
+            var at = TcAcc(owner: -1, unit: -1)
+            self.dp.bc.mir.tc.eval_condition(t, a.req, node, TcSide.Suspend, &var at)
+            if at.suspends {
+                return true
+            }
+        }
+        false
+    }
+
+    // THE FRAME-ITEM FUNNEL: whether item `k` runs as a frame, a body a park
+    // can live in. A thread item and an item of a closure, a default, glue,
+    // a render or an `@export` body never is. A body is one when it is a task
+    // root, a PARK item, or its declaration suspends at `k`; an accessor's
+    // half (THE HALVES) answers the prologue's question, so a carried close
+    // selects what its open selected, and never the declaration's summary
+    // alone, which an accessor suspending only after `lend` would satisfy for
+    // a prologue no plain open could run.
+    // ENTRY POINTS:
+    //     park_call
+    func frame_item(&var self, k: Int) -> Bool {
+        if k < 0 || k >= self.items.len() || self.items[k].kind != MonoItemKind.Function || self.is_thread_item(k) {
+            return false
+        }
+        let info = self.dp.bc.mir.funcs[self.items[k].source]
+        if info.decl < 0 {
+            return false
+        }
+        if info.kind == MirFuncKind.Body {
+            let symbol = self.dp.bc.mir.tc.export_symbols.get(info.decl) ?? ""
+            if symbol.len() > 0 {
+                return false
+            }
+            return self.is_task_root(k) || self.park_keyed(k) || self.summary_suspends_at(k, info.decl)
+        }
+        if info.kind == MirFuncKind.Prologue || info.kind == MirFuncKind.Epilogue {
+            if self.park_keyed(k) {
+                return true
+            }
+            let a = self.dp.bc.mir.accessor_of[info.decl]
+            return a >= 0 && self.dp.bc.mir.accessors[a].prologue_suspends && self.summary_suspends_at(k, info.decl)
+        }
+        false
+    }
+
+    // THE PARK CALL FUNNEL: whether call `info` in item `k` is a park call,
+    // one that runs a pair's default or a PARK item: at a park site of a
+    // frame item, and a park at `k`'s instance (SL-1202).
+    // ENTRY POINTS:
+    //     copy_call
+    //     selected_callee
+    func park_call(&var self, k: Int, info: &MirCall) -> Bool {
+        if not info.park_site || info.park == MirSuspend.Never || not self.frame_item(k) {
+            return false
+        }
+        if info.park == MirSuspend.Always {
+            return true
+        }
+        self.instance_effect(k, &info).parks
     }
 
     func copy_rvalue(&var self, k: Int, r: Int) -> Int {
@@ -1607,6 +1713,18 @@ extension MonoProgram {
         var info = self.dp.bc.mir.calls[c]
         if self.thread_plain_copy(k, &info) {
             info.suspend = MirSuspend.Never
+        }
+        // A concrete call has no condition left: `park?` is what its instance
+        // answers, as `suspends when` is.
+        if info.park == MirSuspend.When {
+            info.park = if self.instance_effect(k, &info).parks { MirSuspend.Always } else { MirSuspend.Never }
+        }
+        // A close keeps its own flag and takes only its selection from the
+        // open's inputs (`resolve_window`).
+        var parked = false
+        if info.kind != MirCallKind.WindowClose && self.park_call(k, &info) && not self.call_suspends_at(k, &info) {
+            info.suspend = MirSuspend.Always
+            parked = true
         }
         let args = self.copy_list(k, info.arg_first, info.arg_count)
         let callee = self.copy_operand(k, info.callee)
@@ -1631,6 +1749,9 @@ extension MonoProgram {
         info.owner = self.concrete_type(k, info.owner)
         let at = self.dp.bc.mir.calls.len()
         try! self.dp.bc.mir.calls.push(info)
+        if parked {
+            try! self.park_calls.push(at)
+        }
         at
     }
 }
@@ -1861,7 +1982,7 @@ extension MonoProgram {
                         return
                     }
                 }
-                let chosen = self.selected_callee(k, target.decl)
+                let chosen = self.selected_callee(k, target.decl, &info)
                 let body = self.body_of[chosen]
                 let key = if chosen != target.decl { MONO_KEY_FUNCTION } else { self.callee_key(k, &info) }
                 let item = self.call_item_of(k, body, chosen, target.self_type, &info, key)
@@ -1909,17 +2030,22 @@ extension MonoProgram {
         MONO_KEY_FUNCTION
     }
 
-    // THE PAIR SELECTION: the declaration whose body a call of `decl` in
-    // item `k` runs: a pair's `blocking` twin in a thread-context item, and
-    // `decl` itself in every other (spec, Pairs). A twin's own body is thread
-    // context wherever it is reached, so its item is the ordinary one.
+    // THE PAIR SELECTION: the declaration whose body call `info` of `decl` in
+    // item `k` runs: a pair's `blocking` twin in a thread-context item, a
+    // `sync` pair's twin unless the call is a park call, and `decl` itself in
+    // every other (spec, Pairs). A twin's own body is thread context
+    // wherever it is reached, so its item is the ordinary one.
     // ENTRY POINTS:
     //     resolve_call
     //     resolve_window
-    func selected_callee(&self, k: Int, decl: Int) -> Int {
+    func selected_callee(&var self, k: Int, decl: Int, info: &MirCall) -> Int {
         let twin = self.dp.bc.mir.tc.blocking_twin_of(decl)
         if twin >= 0 && self.is_thread_item(k) {
             return twin
+        }
+        let sync_twin = self.dp.bc.mir.tc.sync_twin_of(decl)
+        if sync_twin >= 0 && not self.park_call(k, &info) {
+            return sync_twin
         }
         decl
     }
@@ -2013,11 +2139,11 @@ extension MonoProgram {
             self.refuse(info.node, "mono.not-yet", "a borrow of an accessor whose body is not lowered")
             return
         }
-        let chosen = self.selected_callee(k, info.target)
+        let chosen = self.selected_callee(k, info.target, &info)
         if chosen != info.target {
             let twin = self.twin_half(info.half, chosen)
             if twin < 0 {
-                self.refuse(info.node, "mono.not-yet", "a borrow of a pair's `blocking` accessor whose body is not lowered")
+                self.refuse(info.node, "mono.not-yet", "a borrow of a pair's twin accessor whose body is not lowered")
                 return
             }
             let item = self.call_item_of(k, twin, chosen, -1, &info, MONO_KEY_FUNCTION)

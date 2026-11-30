@@ -216,6 +216,9 @@ public struct MonoProgram {
     // The items of the exported functions, in declaration order, each a root
     // the backend defines under its C symbol.
     export_items: Vector<Int>
+    // The concrete calls whose suspension the park rewrite made `Always`, in
+    // increasing order of call index (`copy_call`).
+    park_calls: Vector<Int>
     // The items of the non-generic top-level functions an `@section` places,
     // in declaration order: roots, so an unreached one is an item at all.
     placed_items: Vector<Int>
@@ -276,6 +279,9 @@ public static MONO_KEY_SIZE_CHECKED: Int = 17
 // (declaration, 18) -> the item whose instance had its static-root
 // conditions judged (`judge_instance_roots`).
 public static MONO_KEY_ROOT_JUDGED: Int = 18
+// (source function, 19) -> its PARK items, a frame item's specialization made
+// for a park site (`park_keyed`) (SL-1202).
+public static MONO_KEY_PARK: Int = 19
 
 // A stuck constant value met where no position writes it: `ty` the value's
 // type id, met in item `current` as the argument `index` of `owner`'s const
@@ -327,7 +333,7 @@ public func mono_program(dp: DropsProgram, blocked: Bool) -> MonoProgram {
                 literal_pushes: Vector<Int>(), vtables: Vector<MonoVtable>(), vtable_slots: Vector<Int>(),
                 erase_vtables: Vector<Int>(), erase_allocs: Vector<Int>(), dispatch_slots: Vector<Int>(), depth_call: -1, depth_glue: -1, depth_chain: -1, current: -1, blocked: blocked,
                 body_of: move bodies, defaults: ResIndex(), derived: ResIndex(), export_items: Vector<Int>(),
-                placed_items: Vector<Int>(), lowerings: 0, stuck_meetings: Vector<MonoStuckMeeting>())
+                park_calls: Vector<Int>(), placed_items: Vector<Int>(), lowerings: 0, stuck_meetings: Vector<MonoStuckMeeting>())
 }
 
 extension MonoProgram {
@@ -580,6 +586,38 @@ extension MonoProgram {
         false
     }
 
+    // Whether item `k` is a frame item's PARK specialization, made for the
+    // calls of a park site.
+    public func park_keyed(&self, k: Int) -> Bool {
+        if k < 0 || k >= self.items.len() || self.items[k].kind != MonoItemKind.Function {
+            return false
+        }
+        let source = self.items[k].source
+        var at = self.by_key.first(source, MONO_KEY_PARK)
+        while at >= 0 {
+            if self.by_key.value(at) == k {
+                return true
+            }
+            at = self.by_key.following(at)
+        }
+        false
+    }
+
+    // Whether concrete call `c` is one the park rewrite made `Always`.
+    public func is_park_call(&self, c: Int) -> Bool {
+        var lo = 0
+        var hi = self.park_calls.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if self.park_calls[mid] < c {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        lo < self.park_calls.len() && self.park_calls[lo] == c
+    }
+
     // Concrete call `c` reaches item `item`. A function value's glue is a
     // count changed by one atomic step and, at a last release, its captures'
     // drops, so a call of it never suspends, whatever the generic call it
@@ -647,6 +685,16 @@ extension MonoProgram {
                 }
                 if self.thread_keyed(k) {
                     try! out.append(" thread")
+                }
+                // A `sync` twin repeats its default's signature, and a program
+                // may reach both, so its items need a name of their own; a
+                // `blocking` twin's signature already spells `blocking`
+                // (SL-1202).
+                if self.dp.bc.mir.tc.is_pair_twin(decl) {
+                    let default = self.dp.bc.mir.tc.pair_defaults[decl]
+                    if self.dp.bc.mir.tc.sync_twin_of(default) == decl {
+                        try! out.append(" sync twin")
+                    }
                 }
             },
             case DropGlue -> {

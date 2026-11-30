@@ -1,0 +1,11 @@
+// A sync pair named as a function value (SL-1202):
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// resolves to the twin's item, whichever context it is named in: the
+// program's one `park_probe` item has no `yield_now` call.
+import std.task.{park_probe, yield_now}
+
+func main() {
+    yield_now()
+    let f = park_probe
+    print(f(7))
+}

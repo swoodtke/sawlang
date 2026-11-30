@@ -194,14 +194,14 @@ fn chains.Napper.twice() -> Int {
         _2 = ref(shared, (*(*_7).[40: &chains.Bed]));
         (*_7).[32: &chains.Bed] = move _2;
         (*_7).[0: Int] = const 1: Int;
-        call chains.Napper.nap() (owner chains.Bed) [] -> [return: bb4] suspends when Self.Napper.nap park? site;
+        call chains.Napper.nap() (owner chains.Bed) [] -> [return: bb4] suspends when Self.Napper.nap;
     }
 
     bb1: {
         _4 = ref(shared, (*(*_7).[40: &chains.Bed]));
         (*_7).[32: &chains.Bed] = move _4;
         (*_7).[0: Int] = const 2: Int;
-        call chains.Napper.nap() (owner chains.Bed) [] -> [return: bb6] suspends when Self.Napper.nap park? site;
+        call chains.Napper.nap() (owner chains.Bed) [] -> [return: bb6] suspends when Self.Napper.nap;
     }
 
     bb2: {

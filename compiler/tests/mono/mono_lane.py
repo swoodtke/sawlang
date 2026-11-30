@@ -93,33 +93,55 @@ def sawc(args):
     return r.returncode, r.stdout
 
 
+def golden_flags(src):
+    """The flags a golden program's second line `// flags: ...` passes."""
+    return refusal_flags(src)
+
+
+def golden_sources(flagged=False):
+    """The golden programs that pass no flags, or (`flagged`) those that do,
+    whose records are the dump's alone: a std overlay's declarations have no
+    layout table, target twin or Stage 0 probe."""
+    return [src for src in sorted(glob.glob(os.path.join(GOLDEN, "*.saw"))) if bool(golden_flags(src)) == flagged]
+
+
 def check_golden(failures, counts, write):
-    cases = sorted(glob.glob(os.path.join(GOLDEN, "*.saw")))
+    groups = {}
+    for src in golden_sources(True):
+        groups.setdefault(golden_flags(src), []).append(src)
+    for flags, cases in sorted(groups.items()):
+        _, out = sawc(["--dump"] + typecheck_lane.with_std_root(list(flags)) + [rel(s) for s in cases])
+        check_golden_records(failures, counts, write, "--dump", ".mono", cases, out)
+    cases = golden_sources()
     for mode, suffix in (("--dump", ".mono"), ("--layouts", ".layouts")):
         code, out = sawc([mode, "--std-root", "std"] + [rel(s) for s in cases])
-        got = borrowck_lane.records(out)
-        for src in cases:
-            exp = os.path.splitext(src)[0] + suffix
-            record = got.get(rel(src))
-            if record is None:
-                failures.append("mono golden %s: no %s record" % (rel(src), mode))
-                continue
-            if write:
-                with open(exp, "w") as fh:
-                    fh.write(record)
-                continue
-            if not os.path.exists(exp):
-                failures.append("mono golden %s: no expectation %s" % (rel(src), rel(exp)))
-                continue
-            with open(exp) as fh:
-                expected = fh.read()
-            if expected != record:
-                failures.append("mono golden %s: the %s record differs at %s"
-                                % (rel(src), mode, borrowck_lane.first_difference(expected, record)))
-            for line in record.split("\n"):
-                if line.startswith(("ERROR\t", "INVARIANT\t")):
-                    failures.append("mono golden %s: %s" % (rel(src), line))
-            counts["mono golden records"] = counts.get("mono golden records", 0) + 1
+        check_golden_records(failures, counts, write, mode, suffix, cases, out)
+
+
+def check_golden_records(failures, counts, write, mode, suffix, cases, out):
+    got = borrowck_lane.records(out)
+    for src in cases:
+        exp = os.path.splitext(src)[0] + suffix
+        record = got.get(rel(src))
+        if record is None:
+            failures.append("mono golden %s: no %s record" % (rel(src), mode))
+            continue
+        if write:
+            with open(exp, "w") as fh:
+                fh.write(record)
+            continue
+        if not os.path.exists(exp):
+            failures.append("mono golden %s: no expectation %s" % (rel(src), rel(exp)))
+            continue
+        with open(exp) as fh:
+            expected = fh.read()
+        if expected != record:
+            failures.append("mono golden %s: the %s record differs at %s"
+                            % (rel(src), mode, borrowck_lane.first_difference(expected, record)))
+        for line in record.split("\n"):
+            if line.startswith(("ERROR\t", "INVARIANT\t")):
+                failures.append("mono golden %s: %s" % (rel(src), line))
+        counts["mono golden records"] = counts.get("mono golden records", 0) + 1
 
 
 # Each pair of triples whose layouts are one table: the bare-metal AArch64
@@ -132,7 +154,7 @@ def check_target_layouts(failures, counts):
     """Each golden program's `--layouts` record for a target of
     `SAME_LAYOUT_TARGETS` equals its record for the target it is paired
     with, and carries no `ERROR` or `INVARIANT` line."""
-    cases = sorted(glob.glob(os.path.join(GOLDEN, "*.saw")))
+    cases = golden_sources()
     for target, twin in SAME_LAYOUT_TARGETS:
         _, out = sawc(["--layouts", "--target", target, "--std-root", "std"] + [rel(s) for s in cases])
         _, twin_out = sawc(["--layouts", "--target", twin, "--std-root", "std"] + [rel(s) for s in cases])
@@ -165,7 +187,7 @@ def check_own_targets(failures, counts, write):
     """Each golden program's `--dump` and `--layouts` records for a target of
     `OWN_LAYOUT_TARGETS` equal `golden/NAME.SUFFIX.mono` and
     `golden/NAME.SUFFIX.layouts`, and carry no `ERROR` or `INVARIANT` line."""
-    cases = sorted(glob.glob(os.path.join(GOLDEN, "*.saw")))
+    cases = golden_sources()
     for target, suffix in OWN_LAYOUT_TARGETS:
         for mode, ext in (("--dump", ".mono"), ("--layouts", ".layouts")):
             _, out = sawc([mode, "--target", target, "--std-root", "std"] + [rel(s) for s in cases])
@@ -408,7 +430,7 @@ def probes():
     """{golden program name: (its source, rows, probe text)} for every golden
     program with a layout probe."""
     out = {}
-    for src in sorted(glob.glob(os.path.join(GOLDEN, "*.saw"))):
+    for src in golden_sources():
         found = layout_probe(src)
         if found is not None:
             out[os.path.splitext(os.path.basename(src))[0]] = (src, found[0], found[1])
@@ -487,7 +509,7 @@ def check_lowerings(failures, counts):
     """Each driver subcommand that reads a program lowers its source to MIR
     the number of times `LOWERINGS` says: once from `mir` on, so the
     evaluator and the stages after it read one lowering, and never before."""
-    cases = sorted(glob.glob(os.path.join(GOLDEN, "*.saw"))) + LOWERING_PROGRAMS
+    cases = golden_sources() + LOWERING_PROGRAMS
     for command, want in LOWERING_COMMANDS:
         try:
             r = build.run_sawc([build.SAWC, command, "--check", "--lowerings", "--std-root", "std"]

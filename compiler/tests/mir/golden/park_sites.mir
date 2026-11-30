@@ -187,17 +187,17 @@ fn park_sites.epilogue_only(c: &var std.task.ParkCell) -> Void {
     let _2: &var Int;
     let _3: &var std.task.ParkCell;
     let _4: &var Int;  // ref s
-    window w0: std.task.ParkCell.late() exclusive;
+    window w0: std.task.ParkCell.after() exclusive;
 
     bb0: {
         _3 = ref(exclusive, (*_1));
-        _2 = window_open w0 prologue std.task.ParkCell.late() (owner std.task.ParkCell) [move _3] -> [present: bb1] park site;
+        _2 = window_open w0 prologue std.task.ParkCell.after() (owner std.task.ParkCell) [move _3] -> [present: bb1] park site;
     }
 
     bb1: {
         _4 = ref(exclusive, (*_2));
         (*_4) = const 2: Int;
-        window_close w0 epilogue std.task.ParkCell.late() (owner std.task.ParkCell) -> [return: bb2] park site;
+        window_close w0 epilogue std.task.ParkCell.after() (owner std.task.ParkCell) -> [return: bb2] park site;
     }
 
     bb2: {

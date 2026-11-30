@@ -1,0 +1,39 @@
+// A call through a bound at its instance (SL-1202):
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// `park?` is answered per instance: the call of `h.hash` in the generic body
+// is `park` at `ParkKey`, whose `hash` parks, and carries no flag at
+// `PlainKey`. No `park?` survives in a concrete item.
+import std.task.{park_probe, yield_now}
+
+struct ParkKey {
+    id: Int
+}
+
+extension ParkKey: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(park_probe(self.id))
+    }
+}
+
+struct PlainKey {
+    id: Int
+}
+
+extension PlainKey: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(self.id)
+    }
+}
+
+func digest<T: Hashable>(t: &T) -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    h.finish()
+}
+
+func main() {
+    yield_now()
+    let a = ParkKey(id: 1)
+    let b = PlainKey(id: 2)
+    print(digest(&a) + digest(&b))
+}

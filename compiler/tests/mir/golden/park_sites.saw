@@ -59,11 +59,11 @@ extension Outer {
     }
 }
 
-// A pair window whose accessor suspends only after `lend`: its open, marked
-// through `mark_drives` since the prologue does not suspend, is a site, and
-// its close takes the open's flags.
+// A window whose accessor parks only after `lend`: its open, marked through
+// `mark_drives` since the prologue does not suspend, is a site, and its close
+// takes the open's flags.
 func epilogue_only(c: &var ParkCell) {
-    borrow var s = c.late() {
+    borrow var s = c.after() {
         s = 2
     }
 }

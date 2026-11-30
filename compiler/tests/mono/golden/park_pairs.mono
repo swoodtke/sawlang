@@ -1,0 +1,4078 @@
+item #0: park_pairs.main()
+fn -> Void {
+    let _0: Void;  // return
+    let _1: park_pairs.Guarded;  // g
+    let _2: park_pairs.Guarded;
+    let _3: park_pairs.Outer;  // o
+    let _4: std.task.ParkCell;
+    let _5: park_pairs.Outer;
+    let _6: std.thread.Thread<Int>;  // t
+    let _7: () sendable -> Int;
+    let _8: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;
+    let _9: std.thread.Thread<Int>;
+    let _10: std.task.ParkCell;  // cell
+    let _11: std.task.ParkCell;
+    let _12: Int;  // sum
+    let _13: Int;
+    let _14: Int;
+    let _15: Int;
+    let _16: Int;
+    let _17: Int;
+    let _18: Int;
+    let _19: Int;
+    let _20: &var park_pairs.Guarded;
+    let _21: Int;
+    let _22: Int;
+    let _23: &var std.task.ParkCell;
+    let _24: Int;
+    let _25: Int;
+    let _26: &var std.task.ParkCell;
+    let _27: Int;
+    let _28: Int;
+    let _29: &var std.task.ParkCell;
+    let _30: Int;
+    let _31: Int;
+    let _32: &var park_pairs.Outer;
+    let _33: Int;
+    let _34: Int;
+    let _35: Int;
+    let _36: &var std.thread.Thread<Int>;
+    let _37: Int;
+    let _38: Int;
+
+    bb0: {
+        _2 = park_pairs.Guarded { n: const 1: Int };
+        _1 = move _2;
+        _4 = std.task.ParkCell { n: const 2: Int };
+        _5 = park_pairs.Outer { c: move _4 };
+        _3 = move _5;
+        _7 = closure#0 of park_pairs.main() [];
+        _8 = call builtin Thread.spawn (spawn thread) [move _7] -> [return: bb1];
+    }
+
+    bb1: {
+        _9 = move (_8 as Ok!).0;
+        _6 = move _9;
+        _11 = std.task.ParkCell { n: const 3: Int };
+        _10 = move _11;
+        _13 = call park_pairs.at_site(n: Int) [const 1: Int] -> [return: bb2] suspends park site; => #13
+    }
+
+    bb2: {
+        _14 = call park_pairs.helper(n: Int) [const 2: Int] -> [return: bb3] suspends park site; => #14
+    }
+
+    bb3: {
+        _15 = Add(move _13, move _14);
+        _16 = call park_pairs.in_closure() [] -> [return: bb4] suspends; => #15
+    }
+
+    bb4: {
+        _17 = Add(move _15, move _16);
+        _18 = call park_pairs.in_sync(n: Int) [const 4: Int] -> [return: bb5]; => #16
+    }
+
+    bb5: {
+        _19 = Add(move _17, move _18);
+        _20 = ref(exclusive, _1);
+        _21 = call park_pairs.in_window(g: &var park_pairs.Guarded) [move _20] -> [return: bb6] suspends park site; => #17
+    }
+
+    bb6: {
+        _22 = Add(move _19, move _21);
+        _23 = ref(exclusive, _10);
+        _24 = call park_pairs.twin_slot(c: &var std.task.ParkCell) [move _23] -> [return: bb7] suspends park site; => #18
+    }
+
+    bb7: {
+        _25 = Add(move _22, move _24);
+        _26 = ref(exclusive, _10);
+        _27 = call park_pairs.late_site(c: &var std.task.ParkCell) [move _26] -> [return: bb8] suspends park site; => #19
+    }
+
+    bb8: {
+        _28 = Add(move _25, move _27);
+        _29 = ref(exclusive, _10);
+        _30 = call park_pairs.late_twin(c: &var std.task.ParkCell) [move _29] -> [return: bb9] suspends park site; => #20
+    }
+
+    bb9: {
+        _31 = Add(move _28, move _30);
+        _32 = ref(exclusive, _3);
+        _33 = call park_pairs.use_inner(o: &var park_pairs.Outer) [move _32] -> [return: bb10] suspends park site; => #21
+    }
+
+    bb10: {
+        _34 = Add(move _31, move _33);
+        _12 = move _34;
+        _35 = copy _12;
+        _36 = ref(exclusive, _6);
+        _37 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _36] -> [return: bb11] suspends; => #22
+    }
+
+    bb11: {
+        _38 = Add(move _35, move _37);
+        call builtin print [move _38] -> [return: bb12];
+    }
+
+    bb12: {
+        drop(_6);
+        return;
+    }
+}
+
+item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)
+fn -> Never {
+    let _0: Never;  // return
+    let _1: UnsafePointer<Int8>;  // param message
+    let _2: Int;  // param length
+    let _3: Int;  // at
+    let _4: &Atomic<Int>;
+    let _5: Int;
+    let _6: Bool;
+    let _7: Bool;
+    let _8: &Atomic<Int>;
+    let _9: Bool;
+    let _10: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;  // report
+    let _11: UnsafePointer<UInt8>;
+    let _12: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;
+
+    bb0: {
+        _4 = ref(shared, static std.panic.PANIC_REPORT);
+        _5 = call Atomic.load() (owner Atomic<Int>) [move _4] -> [return: bb1]; => #24
+    }
+
+    bb1: {
+        _3 = move _5;
+        _7 = Ne(copy _3, const 0: Int);
+        switch move _7 -> [true: bb4, false: bb5];
+    }
+
+    bb2: {
+        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, copy _2] -> !; => #25
+    }
+
+    bb3: {
+        switch move _6 -> [true: bb7, false: bb8];
+    }
+
+    bb4: {
+        _8 = ref(shared, static std.panic.PANIC_REPORTING);
+        _9 = call Atomic.compare_exchange(expected: Int, desired: Int) (owner Atomic<Int>) [move _8, const 0: Int, const 1: Int] -> [return: bb6]; => #26
+    }
+
+    bb5: {
+        _6 = const false: Bool;
+        goto -> bb3;
+    }
+
+    bb6: {
+        _6 = move _9;
+        goto -> bb3;
+    }
+
+    bb7: {
+        _11 = cast(copy _3 as UnsafePointer<UInt8>);
+        _12 = from_raw(move _11 as FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>);
+        _10 = move _12;
+        call value copy _10 [copy _1, copy _2] -> [return: bb9];
+    }
+
+    bb8: {
+        goto -> bb2;
+    }
+
+    bb9: {
+        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, const 0: Int] -> !; => #25
+    }
+}
+
+item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)
+fn -> String {
+    let _0: String;  // return
+    let _1: UnsafePointer<Int8>;  // param bytes
+    let _2: String;
+
+    bb0: {
+        _2 = String { bytes: copy _1 };
+        _0 = move _2;
+        return;
+    }
+}
+
+item #3: std.string.string_bytes(text: &String)
+fn -> UnsafePointer<Int8> {
+    let _0: UnsafePointer<Int8>;  // return
+    let _1: &String;  // param text
+
+    bb0: {
+        _0 = copy (*_1).bytes;
+        return;
+    }
+}
+
+item #4: std.string.string_length(text: &String)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &String;  // param text
+    let _2: &String;
+    let _3: Int;
+
+    bb0: {
+        _2 = ref(shared, (*_1));
+        _3 = call std.string.String.len() (owner String) [move _2] -> [return: bb1]; => #27
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+}
+
+item #5: std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)  (from #0)
+fn -> std.stringbuilder.StringBuilder {
+    let _0: std.stringbuilder.StringBuilder;  // return
+    let _1: UnsafePointer<Int8>;  // param bytes
+    let _2: Int;  // param capacity
+    let _3: Bool;
+    let _4: Int;
+    let _5: UnsafePointer<Int8>?;
+    let _6: std.stringbuilder.StringBuilder;
+
+    bb0: {
+        _3 = Lt(copy _2, copy static std.stringbuilder.MIN_FIXED_CAPACITY);
+        switch move _3 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _4 = const 0: Int;
+        _1[_4] = const 0: Int8;
+        _5 = UnsafePointer<Int8>?::Some(copy _1);
+        _6 = std.stringbuilder.StringBuilder { buffer: move _5, length: const 0: Int, capacity: copy _2, fixed: const true: Bool, truncated: const false: Bool };
+        _0 = move _6;
+        return;
+    }
+
+    bb2: {
+        call builtin panic [const "StringBuilder(bytes:capacity:): capacity is too small to format into": String] -> !;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #6: std.stringbuilder.StringBuilder.len()  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &std.stringbuilder.StringBuilder;  // self
+
+    bb0: {
+        _0 = copy (*_1).length;
+        return;
+    }
+}
+
+item #7: drop glue std.stringbuilder.StringBuilder  (from #0)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // param
+    let _2: &var std.stringbuilder.StringBuilder;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.deinit() (owner std.stringbuilder.StringBuilder) [move _2] -> [return: bb1]; => #28
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #8: std.systemerror.SystemError.format(into: &var std.stringbuilder.StringBuilder)  (from #0)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &std.systemerror.SystemError;  // self
+    let _2: &var std.stringbuilder.StringBuilder;  // param into
+    let _3: &String;
+    let _4: String;
+    let _5: &var std.stringbuilder.StringBuilder;
+    let _6: Result<Void, std.alloc.AllocError>;
+    let _7: Void;
+    let _8: String;  // subject
+    let _9: &String;
+    let _10: String;
+    let _11: &var std.stringbuilder.StringBuilder;
+    let _12: Result<Void, std.alloc.AllocError>;
+    let _13: Void;
+    let _14: &var std.stringbuilder.StringBuilder;
+    let _15: &String;
+    let _16: String;
+    let _17: &var std.stringbuilder.StringBuilder;
+    let _18: Result<Void, std.alloc.AllocError>;
+    let _19: Void;
+    let _20: &var std.stringbuilder.StringBuilder;
+    let _21: Result<Void, std.alloc.AllocError>;
+    let _22: Void;
+    let _23: &std.systemerror.SystemErrorKind;
+    let _24: String;
+    let _25: &var std.stringbuilder.StringBuilder;
+    let _26: Result<Void, std.alloc.AllocError>;
+    let _27: Void;
+    let _28: Bool;  // unnamed
+    let _29: Bool;
+    let _30: Bool;
+    let _31: &var std.stringbuilder.StringBuilder;
+    let _32: Result<Void, std.alloc.AllocError>;
+    let _33: Void;
+    let _34: Int;
+    let _35: &var std.stringbuilder.StringBuilder;
+    let _36: Result<Void, std.alloc.AllocError>;
+    let _37: Void;
+    let _38: &var std.stringbuilder.StringBuilder;
+    let _39: Result<Void, std.alloc.AllocError>;
+    let _40: Void;
+
+    bb0: {
+        _3 = ref(shared, (*_1).operation);
+        _4 = call std.string.String.copy() (owner String) [move _3] -> [return: bb1]; => #30
+    }
+
+    bb1: {
+        _5 = ref(exclusive, (*_2));
+        _6 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _5, move _4] -> [return: bb2]; => #31
+    }
+
+    bb2: {
+        _7 = copy (_6 as Ok!).0;
+        drop(_6);
+        switch discriminant((*_1).subject) -> [Some: bb4, None: bb5];
+    }
+
+    bb3: {
+        _20 = ref(exclusive, (*_2));
+        _21 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _20, const " failed (": String] -> [return: bb11]; => #31
+    }
+
+    bb4: {
+        _9 = ref(shared, ((*_1).subject as Some).0);
+        _10 = call std.string.String.copy() (owner String) [move _9] -> [return: bb6]; => #30
+    }
+
+    bb5: {
+        goto -> bb3;
+    }
+
+    bb6: {
+        _8 = move _10;
+        _11 = ref(exclusive, (*_2));
+        _12 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _11, const " \"": String] -> [return: bb7]; => #31
+    }
+
+    bb7: {
+        _13 = copy (_12 as Ok!).0;
+        drop(_12);
+        _14 = ref(exclusive, (*_2));
+        _15 = ref(shared, _8);
+        _16 = call std.string.String.copy() (owner String) [move _15] -> [return: bb8]; => #30
+    }
+
+    bb8: {
+        call std.systemerror.append_subject(into: &var std.stringbuilder.StringBuilder, subject: String) [move _14, move _16] -> [return: bb9]; => #33
+    }
+
+    bb9: {
+        _17 = ref(exclusive, (*_2));
+        _18 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _17, const "\"": String] -> [return: bb10]; => #31
+    }
+
+    bb10: {
+        _19 = copy (_18 as Ok!).0;
+        drop(_18);
+        drop(_8);
+        goto -> bb3;
+    }
+
+    bb11: {
+        _22 = copy (_21 as Ok!).0;
+        drop(_21);
+        _23 = ref(shared, (*_1).kind);
+        _24 = call std.systemerror.SystemErrorKind.describe() (owner std.systemerror.SystemErrorKind) [move _23] -> [return: bb12]; => #35
+    }
+
+    bb12: {
+        _25 = ref(exclusive, (*_2));
+        _26 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _25, move _24] -> [return: bb13]; => #31
+    }
+
+    bb13: {
+        _27 = copy (_26 as Ok!).0;
+        drop(_26);
+        switch discriminant((*_1).kind) -> [Unknown: bb15, otherwise: bb16];
+    }
+
+    bb14: {
+        switch copy _28 -> [true: bb21, false: bb22];
+    }
+
+    bb15: {
+        goto -> bb17;
+    }
+
+    bb16: {
+        goto -> bb18;
+    }
+
+    bb17: {
+        _28 = const true: Bool;
+        goto -> bb14;
+    }
+
+    bb18: {
+        _28 = const false: Bool;
+        goto -> bb14;
+    }
+
+    bb19: {
+        _38 = ref(exclusive, (*_2));
+        _39 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _38, const ")": String] -> [return: bb27]; => #31
+    }
+
+    bb20: {
+        switch move _29 -> [true: bb23, false: bb24];
+    }
+
+    bb21: {
+        _30 = Ne(copy (*_1).code, const 0: Int);
+        _29 = move _30;
+        goto -> bb20;
+    }
+
+    bb22: {
+        _29 = const false: Bool;
+        goto -> bb20;
+    }
+
+    bb23: {
+        _31 = ref(exclusive, (*_2));
+        _32 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _31, const ", errno ": String] -> [return: bb25]; => #31
+    }
+
+    bb24: {
+        goto -> bb19;
+    }
+
+    bb25: {
+        _33 = copy (_32 as Ok!).0;
+        drop(_32);
+        _34 = copy (*_1).code;
+        _35 = ref(exclusive, (*_2));
+        _36 = call std.stringbuilder.StringBuilder.append(value: Int) (owner std.stringbuilder.StringBuilder) [move _35, move _34] -> [return: bb26]; => #36
+    }
+
+    bb26: {
+        _37 = copy (_36 as Ok!).0;
+        drop(_36);
+        goto -> bb19;
+    }
+
+    bb27: {
+        _40 = copy (_39 as Ok!).0;
+        drop(_39);
+        return;
+    }
+}
+
+item #9: closure#0 of park_pairs.main()  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: ();  // env
+    let _2: Int;
+
+    bb0: {
+        _2 = call park_pairs.in_thread(n: Int) blocking [const 5: Int] -> [return: bb1]; => #37
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+item #10: std.thread.Thread.__saw_control_block() args Int  (from #0)
+fn -> UnsafePointer<std.thread.ThreadControlBlock<Int>> {
+    let _0: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;
+
+    bb0: {
+        _1 = call std.thread.alloc_thread_block() (inst Int) [] -> [return: bb1]; => #38
+    }
+
+    bb1: {
+        _0 = move _1;
+        return;
+    }
+}
+
+item #11: std.thread.Thread.__saw_started(block: UnsafePointer<std.thread.ThreadControlBlock<T>>, status: Int) args Int  (from #0)
+fn -> Result<std.thread.Thread<Int>, std.systemerror.SystemError> {
+    let _0: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // param block
+    let _2: Int;  // param status
+    let _3: Bool;
+    let _4: std.systemerror.SystemError;  // failure
+    let _5: Int;
+    let _6: std.systemerror.SystemError;
+    let _7: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;
+    let _8: std.thread.Thread<Int>;
+    let _9: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;
+
+    bb0: {
+        _3 = Ne(copy _2, const 0: Int);
+        switch move _3 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _8 = call std.thread.Thread.__saw_adopt(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) (owner std.thread.Thread<Int>) [copy _1] -> [return: bb7]; => #39
+    }
+
+    bb2: {
+        _5 = Sub(const 0: Int, copy _2);
+        _6 = call std.systemerror.SystemError.of(operation: String, tag: Int) (owner std.systemerror.SystemError) [const "pthread_create": String, move _5] -> [return: bb4]; => #40
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _4 = move _6;
+        call std.thread.free_thread_block(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) (inst Int) [copy _1] -> [return: bb5]; => #41
+    }
+
+    bb5: {
+        call std.thread.thread_finished() [] -> [return: bb6]; => #42
+    }
+
+    bb6: {
+        _7 = Result<std.thread.Thread<Int>, std.systemerror.SystemError>::Err(move _4);
+        _0 = move _7;
+        return;
+    }
+
+    bb7: {
+        _9 = Result<std.thread.Thread<Int>, std.systemerror.SystemError>::Ok(move _8);
+        _0 = move _9;
+        return;
+    }
+}
+
+item #12: std.thread.Thread.__saw_exit(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) args Int  (from #0)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // param block
+    let _2: Int;  // size
+    let _3: Int;
+    let _4: std.thread.ThreadEvent;
+    let _5: Bool;
+    let _6: Int;  // previous
+    let _7: UnsafePointer<std.thread.ThreadControlBlock<Int>>;
+    let _8: Int;
+    let _9: Int;
+    let _10: std.thread.ThreadEvent;
+    let _11: Bool;
+    let _12: Bool;  // freed
+    let _13: Bool;
+    let _14: Int;
+    let _15: &Int;
+    let _16: UnsafePointer<Int>;
+
+    bb0: {
+        _3 = call builtin sizeof (inst std.thread.ThreadControlBlock<Int>) [] -> [return: bb1];
+    }
+
+    bb1: {
+        _2 = move _3;
+        _4 = std.thread.ThreadEvent::ExitBegins;
+        _5 = call std.thread.notify_observer(event: std.thread.ThreadEvent, word: Int) [move _4, const 0: Int] -> [return: bb2]; => #43
+    }
+
+    bb2: {
+        _7 = copy _1;
+        _8 = Sub(const 0: Int, copy _2);
+        _9 = call std.thread.exchange_state(block: UnsafePointer<std.thread.ThreadControlBlock<T>>, value: Int) (inst Int) [move _7, move _8] -> [return: bb3]; => #44
+    }
+
+    bb3: {
+        _6 = move _9;
+        _10 = std.thread.ThreadEvent::ExitPublished;
+        _11 = call std.thread.notify_observer(event: std.thread.ThreadEvent, word: Int) [move _10, const 0: Int] -> [return: bb4]; => #43
+    }
+
+    bb4: {
+        _12 = const false: Bool;
+        _13 = Eq(copy _6, const 0: Int);
+        switch move _13 -> [true: bb6, false: bb7];
+    }
+
+    bb5: {
+        call std.thread.thread_finished() [] -> [return: bb10]; => #42
+    }
+
+    bb6: {
+        _14 = const 0: Int;
+        _15 = ref(shared, _1[_14].result);
+        _16 = cast(move _15 as UnsafePointer<Int>);
+        call std.mem.drop_in_place(at: UnsafePointer<T>) (inst Int) [move _16] -> [return: bb8]; => #45
+    }
+
+    bb7: {
+        goto -> bb5;
+    }
+
+    bb8: {
+        call std.thread.free_thread_block(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) (inst Int) [copy _1] -> [return: bb9]; => #41
+    }
+
+    bb9: {
+        _12 = const true: Bool;
+        goto -> bb5;
+    }
+
+    bb10: {
+        _0 = copy _12;
+        return;
+    }
+}
+
+item #13: park_pairs.at_site(n: Int)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Int;
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb2] suspends park site; => #47
+    }
+
+    bb2: {
+        _0 = move _2;
+        return;
+    }
+}
+
+item #14: park_pairs.helper(n: Int)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Int;
+
+    bb0: {
+        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] park site; => #48
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+item #15: park_pairs.in_closure()  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: () sendable -> Int;  // f
+    let _2: () sendable -> Int;
+    let _3: Int;
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _2 = closure#0 of park_pairs.in_closure() [];
+        _1 = move _2;
+        _3 = call value copy _1 [] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _3;
+        drop(_1);
+        return;
+    }
+}
+
+item #16: park_pairs.in_sync(n: Int)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Int;
+
+    bb0: {
+        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] park site; => #48
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+item #17: park_pairs.in_window(g: &var park_pairs.Guarded)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &var park_pairs.Guarded;  // param g
+    let _2: &var Int;
+    let _3: &var park_pairs.Guarded;
+    let _4: &var Int;  // ref n
+    let _5: Int;
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_1));
+        _2 = window_open w0 prologue park_pairs.Guarded.hold() (owner park_pairs.Guarded) [move _3] -> [present: bb2]; => #52
+    }
+
+    bb2: {
+        _4 = ref(exclusive, (*_2));
+        _5 = call std.task.park_probe(n: Int) [copy (*_4)] -> [return: bb3] park; => #48
+    }
+
+    bb3: {
+        (*_4) = move _5;
+        window_close w0 epilogue park_pairs.Guarded.hold() (owner park_pairs.Guarded) -> [return: bb4]; => #53
+    }
+
+    bb4: {
+        _0 = const 0: Int;
+        return;
+    }
+}
+
+item #18: park_pairs.twin_slot(c: &var std.task.ParkCell)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &var std.task.ParkCell;  // param c
+    let _2: &var Int;
+    let _3: &var std.task.ParkCell;
+    let _4: &var Int;  // ref s
+
+    bb0: {
+        _3 = ref(exclusive, (*_1));
+        _2 = window_open w0 prologue std.task.ParkCell.slot() (owner std.task.ParkCell) [move _3] -> [present: bb1] park site; => #54
+    }
+
+    bb1: {
+        _4 = ref(exclusive, (*_2));
+        (*_4) = const 1: Int;
+        window_close w0 epilogue std.task.ParkCell.slot() (owner std.task.ParkCell) -> [return: bb2] park site; => #55
+    }
+
+    bb2: {
+        _0 = const 0: Int;
+        return;
+    }
+}
+
+item #19: park_pairs.late_site(c: &var std.task.ParkCell)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &var std.task.ParkCell;  // param c
+    let _2: &var Int;
+    let _3: &var std.task.ParkCell;
+    let _4: &var Int;  // ref s
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_1));
+        _2 = window_open w0 prologue std.task.ParkCell.after() (owner std.task.ParkCell) [move _3] -> [present: bb2] suspends park site; => #56
+    }
+
+    bb2: {
+        _4 = ref(exclusive, (*_2));
+        (*_4) = const 1: Int;
+        window_close w0 epilogue std.task.ParkCell.after() (owner std.task.ParkCell) -> [return: bb3] park site; => #57
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        return;
+    }
+}
+
+item #20: park_pairs.late_twin(c: &var std.task.ParkCell)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &var std.task.ParkCell;  // param c
+    let _2: &var Int;
+    let _3: &var std.task.ParkCell;
+    let _4: &var Int;  // ref s
+
+    bb0: {
+        _3 = ref(exclusive, (*_1));
+        _2 = window_open w0 prologue std.task.ParkCell.after() (owner std.task.ParkCell) [move _3] -> [present: bb1] park site; => #56
+    }
+
+    bb1: {
+        _4 = ref(exclusive, (*_2));
+        (*_4) = const 2: Int;
+        window_close w0 epilogue std.task.ParkCell.after() (owner std.task.ParkCell) -> [return: bb2] park site; => #57
+    }
+
+    bb2: {
+        _0 = const 0: Int;
+        return;
+    }
+}
+
+item #21: park_pairs.use_inner(o: &var park_pairs.Outer)  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &var park_pairs.Outer;  // param o
+    let _2: &var Int;
+    let _3: &var park_pairs.Outer;
+    let _4: &var Int;  // ref n
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_1));
+        _2 = window_open w0 prologue park_pairs.Outer.inner() (owner park_pairs.Outer) [move _3] -> [present: bb2] suspends park site; => #58
+    }
+
+    bb2: {
+        _4 = ref(exclusive, (*_2));
+        (*_4) = const 1: Int;
+        window_close w0 epilogue park_pairs.Outer.inner() (owner park_pairs.Outer) -> [return: bb3] park site; => #59
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        return;
+    }
+}
+
+item #22: std.thread.Thread.join() args Int  (from #0)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &var std.thread.Thread<Int>;  // self
+    let _2: &std.thread.Thread<Int>;
+    let _3: &std.thread.Thread<Int>;
+    let _4: UnsafePointer<Int>;
+    let _5: Int;
+    let _6: Bool;
+    let _7: &std.thread.Thread<Int>;
+    let _8: UnsafePointer<Int>;
+    let _9: Int;
+    let _10: &var std.thread.Thread<Int>;
+    let _11: Int;
+
+    bb0: {
+        _2 = ref(shared, (*_1));
+        call std.thread.Thread.check_fate_open(what: String) (owner std.thread.Thread<Int>) [move _2, const "Thread.join": String] -> [return: bb1]; => #60
+    }
+
+    bb1: {
+        goto -> bb2;
+    }
+
+    bb2: {
+        _3 = ref(shared, (*_1));
+        _4 = call std.thread.Thread.__saw_exit_word() (owner std.thread.Thread<Int>) [move _3] -> [return: bb4]; => #61
+    }
+
+    bb3: {
+        _10 = ref(exclusive, (*_1));
+        _11 = call std.thread.Thread.__saw_reap() (owner std.thread.Thread<Int>) [move _10] -> [return: bb11]; => #62
+    }
+
+    bb4: {
+        _5 = call builtin __saw_atomic_load_i64_seq_cst [move _4] -> [return: bb5];
+    }
+
+    bb5: {
+        _6 = Ge(copy _5, const 0: Int);
+        switch move _6 -> [true: bb6, false: bb3];
+    }
+
+    bb6: {
+        budget(yield-capable);
+        goto -> bb7;
+    }
+
+    bb7: {
+        _7 = ref(shared, (*_1));
+        _8 = call std.thread.Thread.__saw_exit_word() (owner std.thread.Thread<Int>) [move _7] -> [return: bb8]; => #61
+    }
+
+    bb8: {
+        _9 = call std.thread.thread_join_park(word: UnsafePointer<Int>) [move _8] -> [return: bb9]; => #63
+    }
+
+    bb9: {
+        call std.thread.__saw_park_thread(word: Int) [move _9] -> [return: bb10] suspends; => #64
+    }
+
+    bb10: {
+        goto -> bb2;
+    }
+
+    bb11: {
+        _0 = move _11;
+        return;
+    }
+}
+
+item #23: drop glue std.thread.Thread<Int>  (from #0)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.thread.Thread<Int>;  // param
+    let _2: &var std.thread.Thread<Int>;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1));
+        call std.thread.Thread.deinit() (owner std.thread.Thread<Int>) [move _2] -> [return: bb1]; => #65
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #24: Atomic.load() args Int  (from #1)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &Atomic<Int>;  // self
+    let _2: &Atomic<Int>;
+    let _3: Int;
+
+    bb0: {
+        _2 = ref(shared, (*_1));
+        _3 = call atomic_load_word(a: &Atomic<T>) (inst Int) [move _2] -> [return: bb1]; => #66
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+}
+
+item #25: extern __saw_rt_panic  (from #1)
+
+item #26: Atomic.compare_exchange(expected: Int, desired: Int) args Int  (from #1)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: &Atomic<Int>;  // self
+    let _2: Int;  // param expected
+    let _3: Int;  // param desired
+    let _4: &Atomic<Int>;
+    let _5: Bool;
+
+    bb0: {
+        _4 = ref(shared, (*_1));
+        _5 = call atomic_exchange_word(a: &Atomic<T>, expected: Int, desired: Int) (inst Int) [move _4, copy _2, copy _3] -> [return: bb1]; => #67
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+item #27: std.string.String.len()  (from #4)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &String;  // self
+    let _2: UnsafePointer<Int>;  // words
+    let _3: UnsafePointer<Int>;
+    let _4: Int;
+
+    bb0: {
+        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
+        _2 = move _3;
+        _4 = copy static std.string.LENGTH_SLOT;
+        _0 = copy _2[_4];
+        return;
+    }
+}
+
+item #28: std.stringbuilder.StringBuilder.deinit()  (from #7)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: UnsafePointer<Int8>;  // buf
+    let _3: std.alloc.GlobalAllocator;
+    let _4: UnsafePointer<Int8>;
+    let _5: Int;
+    let _6: &std.alloc.GlobalAllocator;
+
+    bb0: {
+        switch copy (*_1).fixed -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        switch discriminant((*_1).buffer) -> [Some: bb5, None: bb6];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        return;
+    }
+
+    bb5: {
+        _2 = copy ((*_1).buffer as Some).0;
+        _3 = std.alloc.GlobalAllocator { };
+        _4 = copy _2;
+        _5 = copy (*_1).capacity;
+        _6 = ref(shared, _3);
+        call std.alloc.GlobalAllocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _6, move _4, move _5, const 1: Int] -> [return: bb7]; => #68
+    }
+
+    bb6: {
+        goto -> bb4;
+    }
+
+    bb7: {
+        goto -> bb4;
+    }
+}
+
+item #29: std.alloc.AllocError.format(into: &var std.stringbuilder.StringBuilder)  (from #8)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &std.alloc.AllocError;  // self
+    let _2: &var std.stringbuilder.StringBuilder;  // param into
+    let _3: &var std.stringbuilder.StringBuilder;
+    let _4: Result<Void, std.alloc.AllocError>;
+    let _5: Void;
+    let _6: Int;
+    let _7: &var std.stringbuilder.StringBuilder;
+    let _8: Result<Void, std.alloc.AllocError>;
+    let _9: Void;
+    let _10: &var std.stringbuilder.StringBuilder;
+    let _11: Result<Void, std.alloc.AllocError>;
+    let _12: Void;
+    let _13: Int;
+    let _14: &var std.stringbuilder.StringBuilder;
+    let _15: Result<Void, std.alloc.AllocError>;
+    let _16: Void;
+    let _17: &var std.stringbuilder.StringBuilder;
+    let _18: Result<Void, std.alloc.AllocError>;
+    let _19: Void;
+
+    bb0: {
+        _3 = ref(exclusive, (*_2));
+        _4 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _3, const "allocation of ": String] -> [return: bb1]; => #31
+    }
+
+    bb1: {
+        _5 = copy (_4 as Ok!).0;
+        drop(_4);
+        _6 = copy (*_1).size;
+        _7 = ref(exclusive, (*_2));
+        _8 = call std.stringbuilder.StringBuilder.append(value: Int) (owner std.stringbuilder.StringBuilder) [move _7, move _6] -> [return: bb2]; => #36
+    }
+
+    bb2: {
+        _9 = copy (_8 as Ok!).0;
+        drop(_8);
+        _10 = ref(exclusive, (*_2));
+        _11 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _10, const " bytes (align ": String] -> [return: bb3]; => #31
+    }
+
+    bb3: {
+        _12 = copy (_11 as Ok!).0;
+        drop(_11);
+        _13 = copy (*_1).align;
+        _14 = ref(exclusive, (*_2));
+        _15 = call std.stringbuilder.StringBuilder.append(value: Int) (owner std.stringbuilder.StringBuilder) [move _14, move _13] -> [return: bb4]; => #36
+    }
+
+    bb4: {
+        _16 = copy (_15 as Ok!).0;
+        drop(_15);
+        _17 = ref(exclusive, (*_2));
+        _18 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _17, const ") failed": String] -> [return: bb5]; => #31
+    }
+
+    bb5: {
+        _19 = copy (_18 as Ok!).0;
+        drop(_18);
+        return;
+    }
+}
+
+item #30: std.string.String.copy()  (from #8)
+fn -> String {
+    let _0: String;  // return
+    let _1: &String;  // self
+    let _2: UnsafePointer<Int>;  // words
+    let _3: UnsafePointer<Int>;
+    let _4: UnsafePointer<Int>;  // count
+    let _5: Int;
+    let _6: &Int;
+    let _7: UnsafePointer<Int>;
+    let _8: Int;
+    let _9: Bool;
+    let _10: Int;
+    let _11: String;
+
+    bb0: {
+        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
+        _2 = move _3;
+        _5 = copy static std.string.REFCOUNT_SLOT;
+        _6 = ref(shared, _2[_5]);
+        _7 = cast(move _6 as UnsafePointer<Int>);
+        _4 = move _7;
+        _8 = call builtin __saw_atomic_load_i64_relaxed [copy _4] -> [return: bb2];
+    }
+
+    bb1: {
+        _11 = String { bytes: copy (*_1).bytes };
+        _0 = move _11;
+        return;
+    }
+
+    bb2: {
+        _9 = Ne(copy _8, copy static std.string.IMMORTAL);
+        switch move _9 -> [true: bb3, false: bb4];
+    }
+
+    bb3: {
+        _10 = call builtin __saw_atomic_add_i64 [copy _4, const 1: Int] -> [return: bb5];
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+
+    bb5: {
+        goto -> bb1;
+    }
+}
+
+item #31: std.stringbuilder.StringBuilder.append(s: String)  (from #8)
+fn -> Result<Void, std.alloc.AllocError> {
+    let _0: Result<Void, std.alloc.AllocError>;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: String;  // param s
+    let _3: &String;
+    let _4: &var std.stringbuilder.StringBuilder;
+    let _5: Result<Void, std.alloc.AllocError>;
+
+    bb0: {
+        _3 = ref(shared, _2);
+        _4 = ref(exclusive, (*_1));
+        _5 = call std.stringbuilder.StringBuilder.append_text(s: &String) (owner std.stringbuilder.StringBuilder) [move _4, move _3] -> [return: bb1]; => #69
+    }
+
+    bb1: {
+        _0 = move _5;
+        drop(_2);
+        return;
+    }
+}
+
+item #32: drop glue Result<Void, std.alloc.AllocError>  (from #8)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var Result<Void, std.alloc.AllocError>;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #33: std.systemerror.append_subject(into: &var std.stringbuilder.StringBuilder, subject: String)  (from #8)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // param into
+    let _2: String;  // param subject
+    let _3: Bool;  // clean
+    let _4: Int;  // i
+    let _5: Int;
+    let _6: &String;
+    let _7: Int;
+    let _8: Bool;
+    let _9: Int;
+    let _10: &String;
+    let _11: Byte;
+    let _12: UInt8;
+    let _13: Bool;
+    let _14: Int;
+    let _15: &String;
+    let _16: String;
+    let _17: &var std.stringbuilder.StringBuilder;
+    let _18: Result<Void, std.alloc.AllocError>;
+    let _19: Void;
+    let _20: Int;  // k
+    let _21: Int;
+    let _22: &String;
+    let _23: Int;
+    let _24: Bool;
+    let _25: Byte;  // b
+    let _26: Int;
+    let _27: &String;
+    let _28: Byte;
+    let _29: UInt8;
+    let _30: Bool;
+    let _31: &var std.stringbuilder.StringBuilder;
+    let _32: Result<Void, std.alloc.AllocError>;
+    let _33: Void;
+    let _34: Byte;
+    let _35: &var std.stringbuilder.StringBuilder;
+    let _36: Result<Void, std.alloc.AllocError>;
+    let _37: Void;
+    let _38: Int;
+
+    bb0: {
+        _3 = const true: Bool;
+        _4 = const 0: Int;
+        goto -> bb1;
+    }
+
+    bb1: {
+        _5 = copy _4;
+        _6 = ref(shared, _2);
+        _7 = call std.string.String.len() (owner String) [move _6] -> [return: bb3]; => #27
+    }
+
+    bb2: {
+        switch copy _3 -> [true: bb11, false: bb12];
+    }
+
+    bb3: {
+        _8 = Lt(move _5, copy _7);
+        switch move _8 -> [true: bb4, false: bb2];
+    }
+
+    bb4: {
+        budget(yield-capable);
+        goto -> bb5;
+    }
+
+    bb5: {
+        _9 = copy _4;
+        _10 = ref(shared, _2);
+        _11 = call std.string.String.byte_at(index: Int) (owner String) [move _10, move _9] -> [return: bb7]; => #70
+    }
+
+    bb6: {
+        _14 = Add(copy _4, const 1: Int);
+        _4 = move _14;
+        goto -> bb1;
+    }
+
+    bb7: {
+        _12 = alias(move _11 as UInt8);
+        _13 = Eq(move _12, const 0: UInt8);
+        switch move _13 -> [true: bb8, false: bb9];
+    }
+
+    bb8: {
+        _3 = const false: Bool;
+        goto -> bb6;
+    }
+
+    bb9: {
+        goto -> bb6;
+    }
+
+    bb10: {
+        _20 = const 0: Int;
+        goto -> bb15;
+    }
+
+    bb11: {
+        _15 = ref(shared, _2);
+        _16 = call std.string.String.copy() (owner String) [move _15] -> [return: bb13]; => #30
+    }
+
+    bb12: {
+        goto -> bb10;
+    }
+
+    bb13: {
+        _17 = ref(exclusive, (*_1));
+        _18 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _17, move _16] -> [return: bb14]; => #31
+    }
+
+    bb14: {
+        _19 = copy (_18 as Ok!).0;
+        drop(_18);
+        drop(_2);
+        return;
+    }
+
+    bb15: {
+        _21 = copy _20;
+        _22 = ref(shared, _2);
+        _23 = call std.string.String.len() (owner String) [move _22] -> [return: bb17]; => #27
+    }
+
+    bb16: {
+        drop(_2);
+        return;
+    }
+
+    bb17: {
+        _24 = Lt(move _21, copy _23);
+        switch move _24 -> [true: bb18, false: bb16];
+    }
+
+    bb18: {
+        budget(yield-capable);
+        goto -> bb19;
+    }
+
+    bb19: {
+        _26 = copy _20;
+        _27 = ref(shared, _2);
+        _28 = call std.string.String.byte_at(index: Int) (owner String) [move _27, move _26] -> [return: bb20]; => #70
+    }
+
+    bb20: {
+        _25 = move _28;
+        _29 = alias(copy _25 as UInt8);
+        _30 = Eq(move _29, const 0: UInt8);
+        switch move _30 -> [true: bb22, false: bb23];
+    }
+
+    bb21: {
+        _38 = Add(copy _20, const 1: Int);
+        _20 = move _38;
+        goto -> bb15;
+    }
+
+    bb22: {
+        _31 = ref(exclusive, (*_1));
+        _32 = call std.stringbuilder.StringBuilder.append(s: String) (owner std.stringbuilder.StringBuilder) [move _31, const "\\0": String] -> [return: bb24]; => #31
+    }
+
+    bb23: {
+        _34 = copy _25;
+        _35 = ref(exclusive, (*_1));
+        _36 = call std.stringbuilder.StringBuilder.append(b: Byte) (owner std.stringbuilder.StringBuilder) [move _35, move _34] -> [return: bb25]; => #71
+    }
+
+    bb24: {
+        _33 = copy (_32 as Ok!).0;
+        drop(_32);
+        goto -> bb21;
+    }
+
+    bb25: {
+        _37 = copy (_36 as Ok!).0;
+        drop(_36);
+        goto -> bb21;
+    }
+}
+
+item #34: drop glue String  (from #8)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var String;  // param
+    let _2: &var String;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1));
+        call std.string.String.deinit() (owner String) [move _2] -> [return: bb1]; => #72
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #35: std.systemerror.SystemErrorKind.describe()  (from #8)
+fn -> String {
+    let _0: String;  // return
+    let _1: &std.systemerror.SystemErrorKind;  // self
+
+    bb0: {
+        switch discriminant((*_1)) -> [WouldBlock: bb2, InProgress: bb3, AlreadyConnected: bb4, Interrupted: bb5, ConnectionReset: bb6, ConnectionRefused: bb7, ConnectionAborted: bb8, BrokenPipe: bb9, NotConnected: bb10, NotFound: bb11, PermissionDenied: bb12, AlreadyExists: bb13, AddressInUse: bb14, InvalidArgument: bb15, ResourcesExhausted: bb16, Unknown: bb17, HostUnreachable: bb18, NetworkUnreachable: bb19, TimedOut: bb20, HostDown: bb21, NetworkDown: bb22, InvalidDescriptor: bb23, InputOutputFailed: bb24, UnexpectedEnd: bb25, NotExecutable: bb26, InvalidUtf8: bb27];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb28;
+    }
+
+    bb3: {
+        goto -> bb29;
+    }
+
+    bb4: {
+        goto -> bb30;
+    }
+
+    bb5: {
+        goto -> bb31;
+    }
+
+    bb6: {
+        goto -> bb32;
+    }
+
+    bb7: {
+        goto -> bb33;
+    }
+
+    bb8: {
+        goto -> bb34;
+    }
+
+    bb9: {
+        goto -> bb35;
+    }
+
+    bb10: {
+        goto -> bb36;
+    }
+
+    bb11: {
+        goto -> bb37;
+    }
+
+    bb12: {
+        goto -> bb38;
+    }
+
+    bb13: {
+        goto -> bb39;
+    }
+
+    bb14: {
+        goto -> bb40;
+    }
+
+    bb15: {
+        goto -> bb41;
+    }
+
+    bb16: {
+        goto -> bb42;
+    }
+
+    bb17: {
+        goto -> bb43;
+    }
+
+    bb18: {
+        goto -> bb44;
+    }
+
+    bb19: {
+        goto -> bb45;
+    }
+
+    bb20: {
+        goto -> bb46;
+    }
+
+    bb21: {
+        goto -> bb47;
+    }
+
+    bb22: {
+        goto -> bb48;
+    }
+
+    bb23: {
+        goto -> bb49;
+    }
+
+    bb24: {
+        goto -> bb50;
+    }
+
+    bb25: {
+        goto -> bb51;
+    }
+
+    bb26: {
+        goto -> bb52;
+    }
+
+    bb27: {
+        goto -> bb53;
+    }
+
+    bb28: {
+        _0 = const "would block": String;
+        goto -> bb1;
+    }
+
+    bb29: {
+        _0 = const "in progress": String;
+        goto -> bb1;
+    }
+
+    bb30: {
+        _0 = const "already connected": String;
+        goto -> bb1;
+    }
+
+    bb31: {
+        _0 = const "interrupted": String;
+        goto -> bb1;
+    }
+
+    bb32: {
+        _0 = const "connection reset": String;
+        goto -> bb1;
+    }
+
+    bb33: {
+        _0 = const "connection refused": String;
+        goto -> bb1;
+    }
+
+    bb34: {
+        _0 = const "connection aborted": String;
+        goto -> bb1;
+    }
+
+    bb35: {
+        _0 = const "broken pipe": String;
+        goto -> bb1;
+    }
+
+    bb36: {
+        _0 = const "not connected": String;
+        goto -> bb1;
+    }
+
+    bb37: {
+        _0 = const "not found": String;
+        goto -> bb1;
+    }
+
+    bb38: {
+        _0 = const "permission denied": String;
+        goto -> bb1;
+    }
+
+    bb39: {
+        _0 = const "already exists": String;
+        goto -> bb1;
+    }
+
+    bb40: {
+        _0 = const "address in use": String;
+        goto -> bb1;
+    }
+
+    bb41: {
+        _0 = const "invalid argument": String;
+        goto -> bb1;
+    }
+
+    bb42: {
+        _0 = const "resources exhausted": String;
+        goto -> bb1;
+    }
+
+    bb43: {
+        _0 = const "other error": String;
+        goto -> bb1;
+    }
+
+    bb44: {
+        _0 = const "host unreachable": String;
+        goto -> bb1;
+    }
+
+    bb45: {
+        _0 = const "network unreachable": String;
+        goto -> bb1;
+    }
+
+    bb46: {
+        _0 = const "timed out": String;
+        goto -> bb1;
+    }
+
+    bb47: {
+        _0 = const "host is down": String;
+        goto -> bb1;
+    }
+
+    bb48: {
+        _0 = const "network is down": String;
+        goto -> bb1;
+    }
+
+    bb49: {
+        _0 = const "invalid descriptor": String;
+        goto -> bb1;
+    }
+
+    bb50: {
+        _0 = const "input/output failed": String;
+        goto -> bb1;
+    }
+
+    bb51: {
+        _0 = const "unexpected end of data": String;
+        goto -> bb1;
+    }
+
+    bb52: {
+        _0 = const "not an executable": String;
+        goto -> bb1;
+    }
+
+    bb53: {
+        _0 = const "not valid UTF-8": String;
+        goto -> bb1;
+    }
+}
+
+item #36: std.stringbuilder.StringBuilder.append(value: Int)  (from #8)
+fn -> Result<Void, std.alloc.AllocError> {
+    let _0: Result<Void, std.alloc.AllocError>;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: Int;  // param value
+    let _3: Int;
+    let _4: &var std.stringbuilder.StringBuilder;
+    let _5: Result<Void, std.alloc.AllocError>;
+
+    bb0: {
+        _3 = copy _2;
+        _4 = ref(exclusive, (*_1));
+        _5 = call std.stringbuilder.StringBuilder.append_decimal(value: Int) (owner std.stringbuilder.StringBuilder) [move _4, move _3] -> [return: bb1]; => #73
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+item #37: park_pairs.in_thread(n: Int) blocking  (from #9)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Int;
+
+    bb0: {
+        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] park site; => #48
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+item #38: std.thread.alloc_thread_block() inst Int  (from #10)
+fn -> UnsafePointer<std.thread.ThreadControlBlock<Int>> {
+    let _0: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // return
+    let _1: Int;  // size
+    let _2: Int;
+    let _3: std.alloc.GlobalAllocator;
+    let _4: Int;
+    let _5: Int;
+    let _6: &std.alloc.GlobalAllocator;
+    let _7: UnsafePointer<Int8>?;
+    let _8: UnsafePointer<Int8>;  // raw
+    let _9: std.alloc.AllocError;
+    let _10: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // block
+    let _11: UnsafePointer<std.thread.ThreadControlBlock<Int>>;
+    let _12: Int;
+    let _13: Int;
+    let _14: UnsafePointer<UInt8>;
+    let _15: Int;
+    let _16: &Atomic<Int>;
+    let _17: Int;
+
+    bb0: {
+        _2 = call builtin sizeof (inst std.thread.ThreadControlBlock<Int>) [] -> [return: bb1];
+    }
+
+    bb1: {
+        _1 = move _2;
+        _3 = std.alloc.GlobalAllocator { };
+        _4 = copy _1;
+        _5 = copy static std.thread.THREAD_BLOCK_ALIGN;
+        _6 = ref(shared, _3);
+        _7 = call std.alloc.GlobalAllocator.alloc(size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _6, move _4, move _5] -> [return: bb2]; => #74
+    }
+
+    bb2: {
+        switch discriminant(_7) -> [Some: bb3, None: bb4];
+    }
+
+    bb3: {
+        _8 = copy (_7 as Some).0;
+        _11 = cast(copy _8 as UnsafePointer<std.thread.ThreadControlBlock<Int>>);
+        _10 = move _11;
+        _12 = const 0: Int;
+        _10[_12].tid = const 0: Int;
+        _13 = const 0: Int;
+        _14 = cast(const 0: Int as UnsafePointer<UInt8>);
+        _10[_13].env = move _14;
+        _15 = const 0: Int;
+        _10[_15].state = copy _1;
+        _16 = ref(shared, static std.thread.RUNNING_THREADS);
+        _17 = call Atomic.fetch_add(v: Int) (owner Atomic<Int>) [move _16, const 1: Int] -> [return: bb5]; => #75
+    }
+
+    bb4: {
+        _9 = std.alloc.AllocError { size: copy _1, align: copy static std.thread.THREAD_BLOCK_ALIGN };
+        call builtin panic [format "Thread.spawn: {}", move _9] -> !;
+    }
+
+    bb5: {
+        _0 = copy _10;
+        return;
+    }
+}
+
+item #39: std.thread.Thread.__saw_adopt(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) args Int  (from #11)
+fn -> std.thread.Thread<Int> {
+    let _0: std.thread.Thread<Int>;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // param block
+    let _2: std.thread.Thread<Int>;
+
+    bb0: {
+        _2 = std.thread.Thread<Int> { block: copy _1, joined: const false: Bool };
+        _0 = move _2;
+        return;
+    }
+}
+
+item #40: std.systemerror.SystemError.of(operation: String, tag: Int)  (from #11)
+fn -> std.systemerror.SystemError {
+    let _0: std.systemerror.SystemError;  // return
+    let _1: String;  // param operation
+    let _2: Int;  // param tag
+    let _3: &String;
+    let _4: String;
+    let _5: String?;
+    let _6: std.systemerror.SystemErrorKind;
+    let _7: Int;
+    let _8: std.systemerror.SystemError;
+
+    bb0: {
+        _3 = ref(shared, _1);
+        _4 = call std.string.String.copy() (owner String) [move _3] -> [return: bb1]; => #30
+    }
+
+    bb1: {
+        _5 = String?::None;
+        _6 = call std.systemerror.system_error_kind(tag: Int) [copy _2] -> [return: bb2]; => #76
+    }
+
+    bb2: {
+        _7 = call std.systemerror.__saw_rt_last_raw_code() [] -> [return: bb3]; => #77
+    }
+
+    bb3: {
+        _8 = std.systemerror.SystemError { operation: move _4, subject: move _5, kind: move _6, code: move _7 };
+        _0 = move _8;
+        drop(_1);
+        return;
+    }
+}
+
+item #41: std.thread.free_thread_block(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) inst Int  (from #11)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // param block
+    let _2: std.alloc.GlobalAllocator;
+    let _3: UnsafePointer<Int8>;
+    let _4: Int;
+    let _5: Int;
+    let _6: &std.alloc.GlobalAllocator;
+
+    bb0: {
+        _2 = std.alloc.GlobalAllocator { };
+        _3 = cast(copy _1 as UnsafePointer<Int8>);
+        _4 = call builtin sizeof (inst std.thread.ThreadControlBlock<Int>) [] -> [return: bb1];
+    }
+
+    bb1: {
+        _5 = copy static std.thread.THREAD_BLOCK_ALIGN;
+        _6 = ref(shared, _2);
+        call std.alloc.GlobalAllocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _6, move _3, move _4, move _5] -> [return: bb2]; => #68
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+item #42: std.thread.thread_finished()  (from #11)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: Int;
+    let _2: &Atomic<Int>;
+    let _3: Int;
+    let _4: std.thread.ThreadEvent;
+    let _5: Bool;
+
+    bb0: {
+        _1 = Neg(const 1: Int);
+        _2 = ref(shared, static std.thread.RUNNING_THREADS);
+        _3 = call Atomic.fetch_add(v: Int) (owner Atomic<Int>) [move _2, move _1] -> [return: bb1]; => #75
+    }
+
+    bb1: {
+        _4 = std.thread.ThreadEvent::Finished;
+        _5 = call std.thread.notify_observer(event: std.thread.ThreadEvent, word: Int) [move _4, const 0: Int] -> [return: bb2]; => #43
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+item #43: std.thread.notify_observer(event: std.thread.ThreadEvent, word: Int)  (from #12)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: std.thread.ThreadEvent;  // param event
+    let _2: Int;  // param word
+    let _3: Int;  // at
+    let _4: &Atomic<Int>;
+    let _5: Int;
+    let _6: Bool;
+    let _7: FuncPointer<(std.thread.ThreadEvent, Int) sync -> Bool>;  // observer
+    let _8: UnsafePointer<UInt8>;
+    let _9: FuncPointer<(std.thread.ThreadEvent, Int) sync -> Bool>;
+    let _10: Bool;
+
+    bb0: {
+        _4 = ref(shared, static std.thread.THREAD_OBSERVER);
+        _5 = call Atomic.load() (owner Atomic<Int>) [move _4] -> [return: bb1]; => #24
+    }
+
+    bb1: {
+        _3 = move _5;
+        _6 = Eq(copy _3, const 0: Int);
+        switch move _6 -> [true: bb3, false: bb4];
+    }
+
+    bb2: {
+        _8 = cast(copy _3 as UnsafePointer<UInt8>);
+        _9 = from_raw(move _8 as FuncPointer<(std.thread.ThreadEvent, Int) sync -> Bool>);
+        _7 = move _9;
+        _10 = call value copy _7 [copy _1, copy _2] -> [return: bb5];
+    }
+
+    bb3: {
+        _0 = const false: Bool;
+        return;
+    }
+
+    bb4: {
+        goto -> bb2;
+    }
+
+    bb5: {
+        _0 = move _10;
+        return;
+    }
+}
+
+item #44: std.thread.exchange_state(block: UnsafePointer<std.thread.ThreadControlBlock<T>>, value: Int) inst Int  (from #12)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // param block
+    let _2: Int;  // param value
+    let _3: UnsafePointer<Int>;  // word
+    let _4: Int;
+    let _5: &Int;
+    let _6: UnsafePointer<Int>;
+    let _7: Int;  // seen
+    let _8: Int;
+    let _9: Bool;
+    let _10: Bool;
+    let _11: Int;
+
+    bb0: {
+        _4 = const 0: Int;
+        _5 = ref(shared, _1[_4].state);
+        _6 = cast(move _5 as UnsafePointer<Int>);
+        _3 = move _6;
+        _8 = call builtin __saw_atomic_load_i64_seq_cst [copy _3] -> [return: bb1];
+    }
+
+    bb1: {
+        _7 = move _8;
+        goto -> bb2;
+    }
+
+    bb2: {
+        _9 = call builtin __saw_atomic_cmpxchg_i64_seq_cst [copy _3, copy _7, copy _2] -> [return: bb4];
+    }
+
+    bb3: {
+        _0 = copy _7;
+        return;
+    }
+
+    bb4: {
+        _10 = Not(move _9);
+        switch move _10 -> [true: bb5, false: bb3];
+    }
+
+    bb5: {
+        budget(yield-capable);
+        goto -> bb6;
+    }
+
+    bb6: {
+        _11 = call builtin __saw_atomic_load_i64_seq_cst [copy _3] -> [return: bb7];
+    }
+
+    bb7: {
+        _7 = move _11;
+        goto -> bb2;
+    }
+}
+
+item #45: std.mem.drop_in_place(at: UnsafePointer<T>) inst Int  (from #12)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<Int>;  // param at
+    let _2: UnsafePointer<Int>;
+
+    bb0: {
+        _2 = copy _1;
+        drop((*_2));
+        return;
+    }
+}
+
+item #46: std.task.yield_now()  (from #13)
+fn -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        call std.task.__saw_park_ready() [] -> [return: bb1] suspends; => #78
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #47: std.task.park_probe(n: Int)  (from #13)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Int;
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _2 = Add(copy _1, const 1000: Int);
+        _0 = move _2;
+        return;
+    }
+}
+
+item #48: std.task.park_probe(n: Int) sync twin  (from #14)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+
+    bb0: {
+        _0 = copy _1;
+        return;
+    }
+}
+
+item #49: closure#0 of park_pairs.in_closure()  (from #15)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &();  // env
+    let _2: Int;
+
+    bb0: {
+        _2 = call std.task.park_probe(n: Int) [const 3: Int] -> [return: bb1] park; => #48
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+item #50: copy glue () sendable -> Int  (from #15)
+
+item #51: drop glue () sendable -> Int  (from #15)
+
+item #52: prologue park_pairs.Guarded.hold() receiver exclusive  (from #17)
+fn -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var park_pairs.Guarded;  // self
+    let _2: &var Int;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1).n);
+        _0 = move _2;
+        return;
+    }
+}
+
+item #53: epilogue park_pairs.Guarded.hold() receiver exclusive  (from #17)
+fn -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #54: prologue std.task.ParkCell.slot() receiver exclusive sync twin  (from #18)
+fn -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var std.task.ParkCell;  // self
+    let _2: &var Int;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1).n);
+        _0 = move _2;
+        return;
+    }
+}
+
+item #55: epilogue std.task.ParkCell.slot() receiver exclusive sync twin  (from #18)
+fn -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #56: prologue std.task.ParkCell.after() receiver exclusive  (from #19)
+fn -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var std.task.ParkCell;  // self
+    let _2: &var Int;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1).n);
+        _0 = move _2;
+        return;
+    }
+}
+
+item #57: epilogue std.task.ParkCell.after() receiver exclusive  (from #19)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: Int;
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        _1 = call std.task.park_probe(n: Int) [const 1: Int] -> [return: bb2] park; => #48
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+item #58: prologue park_pairs.Outer.inner() receiver exclusive  (from #21)
+fn -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var park_pairs.Outer;  // self
+    let _2: &var Int;
+    let _3: &var std.task.ParkCell;
+    let _4: &var Int;
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _3 = ref(exclusive, (*_1).c);
+        _2 = window_open w0 prologue std.task.ParkCell.slot() (owner std.task.ParkCell) [move _3] -> [present: bb2] suspends park site; => #79
+    }
+
+    bb2: {
+        _4 = ref(exclusive, (*_2));
+        _0 = move _4;
+        return;
+    }
+}
+
+item #59: epilogue park_pairs.Outer.inner() receiver exclusive  (from #21)
+fn -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        window_close w0 epilogue std.task.ParkCell.slot() (owner std.task.ParkCell) -> [return: bb2] park site; => #80
+    }
+
+    bb2: {
+        return;
+    }
+}
+
+item #60: std.thread.Thread.check_fate_open(what: String) args Int  (from #22)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &std.thread.Thread<Int>;  // self
+    let _2: String;  // param what
+    let _3: &String;
+
+    bb0: {
+        switch copy (*_1).joined -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        drop(_2);
+        return;
+    }
+
+    bb2: {
+        _3 = ref(shared, _2);
+        call builtin panic [format "{}: this thread's fate was already written", move _3] -> !;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #61: std.thread.Thread.__saw_exit_word() args Int  (from #22)
+fn -> UnsafePointer<Int> {
+    let _0: UnsafePointer<Int>;  // return
+    let _1: &std.thread.Thread<Int>;  // self
+    let _2: UnsafePointer<Int>;
+
+    bb0: {
+        _2 = call std.thread.thread_exit_word(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) (inst Int) [copy (*_1).block] -> [return: bb1]; => #81
+    }
+
+    bb1: {
+        _0 = move _2;
+        return;
+    }
+}
+
+item #62: std.thread.Thread.__saw_reap() args Int  (from #22)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &var std.thread.Thread<Int>;  // self
+    let _2: Int;  // result
+    let _3: Int;
+
+    bb0: {
+        _3 = call std.thread.reap_thread_block(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) (inst Int) [copy (*_1).block] -> [return: bb1]; => #82
+    }
+
+    bb1: {
+        _2 = move _3;
+        (*_1).joined = const true: Bool;
+        _0 = move _2;
+        return;
+    }
+}
+
+item #63: std.thread.thread_join_park(word: UnsafePointer<Int>)  (from #22)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<Int>;  // param word
+    let _2: Int;  // address
+    let _3: Int;
+    let _4: Bool;
+    let _5: Int;
+    let _6: Bool;
+    let _7: Int;
+
+    bb0: {
+        _3 = cast(copy _1 as Int);
+        _2 = move _3;
+        _4 = Eq(copy _2, const 0: Int);
+        switch move _4 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _5 = BitAnd(copy _2, copy static std.thread.PARK_TAG_BITS);
+        _6 = Ne(move _5, const 0: Int);
+        switch move _6 -> [true: bb5, false: bb6];
+    }
+
+    bb2: {
+        call builtin panic [const "Thread.join: the thread's handshake word is null, so no park word can name it": String] -> !;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _7 = BitOr(copy _2, copy static std.thread.PARK_TAG_JOIN);
+        _0 = move _7;
+        return;
+    }
+
+    bb5: {
+        call builtin panic [format "Thread.join: the thread's handshake word at {} is not aligned to 4, so no park word can name it", copy _2] -> !;
+    }
+
+    bb6: {
+        goto -> bb4;
+    }
+}
+
+item #64: std.thread.__saw_park_thread(word: Int)  (from #22)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: Int;  // param word
+
+    bb0: {
+        call builtin panic [const "std.thread: a thread park reached code generation unlowered": String] -> !;
+    }
+}
+
+item #65: std.thread.Thread.deinit() args Int  (from #23)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.thread.Thread<Int>;  // self
+    let _2: Bool;
+
+    bb0: {
+        _2 = Not(copy (*_1).joined);
+        switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        call builtin panic [const "Thread was dropped without being joined or detached — `join()` waits for it and takes its result, `detach()` gives the thread to the process": String] -> !;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #66: atomic_load_word(a: &Atomic<T>) inst Int  (from #24)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &Atomic<Int>;  // param a
+    let _2: &UnsafeMutableInterior<Int>;
+    let _3: UnsafePointer<Int>;
+    let _4: UnsafePointer<Int>;
+    let _5: Int;
+
+    bb0: {
+        _2 = ref(shared, (*_1).value);
+        _3 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _2] -> [return: bb1]; => #83
+    }
+
+    bb1: {
+        _4 = cast(move _3 as UnsafePointer<Int>);
+        _5 = call builtin __saw_atomic_load_i64_seq_cst [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _5;
+        return;
+    }
+}
+
+item #67: atomic_exchange_word(a: &Atomic<T>, expected: Int, desired: Int) inst Int  (from #26)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: &Atomic<Int>;  // param a
+    let _2: Int;  // param expected
+    let _3: Int;  // param desired
+    let _4: &UnsafeMutableInterior<Int>;
+    let _5: UnsafePointer<Int>;
+    let _6: UnsafePointer<Int>;
+    let _7: Bool;
+
+    bb0: {
+        _4 = ref(shared, (*_1).value);
+        _5 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _4] -> [return: bb1]; => #83
+    }
+
+    bb1: {
+        _6 = cast(move _5 as UnsafePointer<Int>);
+        _7 = call builtin __saw_atomic_cmpxchg_i64_seq_cst [move _6, copy _2, copy _3] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _7;
+        return;
+    }
+}
+
+item #68: std.alloc.GlobalAllocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int)  (from #28)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &std.alloc.GlobalAllocator;  // self
+    let _2: UnsafePointer<Int8>;  // param ptr
+    let _3: Int;  // param size
+    let _4: Int;  // param align
+
+    bb0: {
+        call std.alloc.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [copy _2, copy _3, copy _4] -> [return: bb1]; => #84
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #69: std.stringbuilder.StringBuilder.append_text(s: &String)  (from #31)
+fn -> Result<Void, std.alloc.AllocError> {
+    let _0: Result<Void, std.alloc.AllocError>;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: &String;  // param s
+    let _3: Int;  // n
+    let _4: &String;
+    let _5: Int;
+    let _6: Bool;
+    let _7: Int;  // needed
+    let _8: Int;
+    let _9: Int;
+    let _10: Int;
+    let _11: &var std.stringbuilder.StringBuilder;
+    let _12: Bool;
+    let _13: Bool;
+    let _14: &String;
+    let _15: Int;
+    let _16: &var std.stringbuilder.StringBuilder;
+    let _17: Int;
+    let _18: &std.stringbuilder.StringBuilder;
+    let _19: Int;
+    let _20: std.alloc.AllocError;
+    let _21: Result<Void, std.alloc.AllocError>;
+    let _22: UnsafePointer<Int8>;  // buf
+    let _23: Int;  // i
+    let _24: Bool;
+    let _25: Int;
+    let _26: Int;
+    let _27: &String;
+    let _28: Byte;
+    let _29: Int8;
+    let _30: Int;
+    let _31: Int;
+    let _32: Int;
+
+    bb0: {
+        _4 = ref(shared, (*_2));
+        _5 = call std.string.String.len() (owner String) [move _4] -> [return: bb1]; => #27
+    }
+
+    bb1: {
+        _3 = move _5;
+        _6 = Eq(copy _3, const 0: Int);
+        switch move _6 -> [true: bb3, false: bb4];
+    }
+
+    bb2: {
+        _8 = Add(copy (*_1).length, copy _3);
+        _9 = Add(move _8, const 1: Int);
+        _7 = move _9;
+        _10 = copy _7;
+        _11 = ref(exclusive, (*_1));
+        _12 = call std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _11, move _10] -> [return: bb6]; => #85
+    }
+
+    bb3: {
+        _0 = Result<Void, std.alloc.AllocError>::Ok(const (): Void);
+        return;
+    }
+
+    bb4: {
+        goto -> bb2;
+    }
+
+    bb5: {
+        switch discriminant((*_1).buffer) -> [Some: bb15, None: bb16];
+    }
+
+    bb6: {
+        _13 = Not(move _12);
+        switch move _13 -> [true: bb7, false: bb8];
+    }
+
+    bb7: {
+        switch copy (*_1).fixed -> [true: bb10, false: bb11];
+    }
+
+    bb8: {
+        goto -> bb5;
+    }
+
+    bb9: {
+        _17 = copy _7;
+        _18 = ref(shared, (*_1));
+        _19 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _18, move _17] -> [return: bb13]; => #86
+    }
+
+    bb10: {
+        _14 = ref(shared, (*_2));
+        _15 = copy _3;
+        _16 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.overflow(s: &String, n: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _14, move _15] -> [return: bb12]; => #87
+    }
+
+    bb11: {
+        goto -> bb9;
+    }
+
+    bb12: {
+        _0 = Result<Void, std.alloc.AllocError>::Ok(const (): Void);
+        return;
+    }
+
+    bb13: {
+        _20 = std.alloc.AllocError { size: move _19, align: const 1: Int };
+        _21 = Result<Void, std.alloc.AllocError>::Err(move _20);
+        _0 = move _21;
+        return;
+    }
+
+    bb14: {
+        _0 = Result<Void, std.alloc.AllocError>::Ok(const (): Void);
+        return;
+    }
+
+    bb15: {
+        _22 = copy ((*_1).buffer as Some).0;
+        _23 = const 0: Int;
+        goto -> bb17;
+    }
+
+    bb16: {
+        goto -> bb14;
+    }
+
+    bb17: {
+        _24 = Lt(copy _23, copy _3);
+        switch move _24 -> [true: bb19, false: bb18];
+    }
+
+    bb18: {
+        _31 = Add(copy (*_1).length, copy _3);
+        (*_1).length = move _31;
+        _32 = copy (*_1).length;
+        _22[_32] = const 0: Int8;
+        goto -> bb14;
+    }
+
+    bb19: {
+        budget(yield-capable);
+        goto -> bb20;
+    }
+
+    bb20: {
+        _25 = Add(copy (*_1).length, copy _23);
+        _26 = copy _23;
+        _27 = ref(shared, (*_2));
+        _28 = call std.string.String.byte_at(index: Int) (owner String) [move _27, move _26] -> [return: bb21]; => #70
+    }
+
+    bb21: {
+        _29 = from(truncating:)(move _28 as Int8);
+        _22[_25] = move _29;
+        _30 = Add(copy _23, const 1: Int);
+        _23 = move _30;
+        goto -> bb17;
+    }
+}
+
+item #70: std.string.String.byte_at(index: Int)  (from #33)
+fn -> Byte {
+    let _0: Byte;  // return
+    let _1: &String;  // self
+    let _2: Int;  // param index
+    let _3: Bool;
+    let _4: Bool;
+    let _5: Int;
+    let _6: &String;
+    let _7: Int;
+    let _8: Bool;
+    let _9: Int;
+    let _10: &String;
+    let _11: Int;
+    let _12: Int;
+    let _13: UInt8;
+    let _14: Byte;
+
+    bb0: {
+        _4 = Lt(copy _2, const 0: Int);
+        switch move _4 -> [true: bb4, false: bb3];
+    }
+
+    bb1: {
+        _12 = copy _2;
+        _13 = from(truncating:)(copy (*_1).bytes[_12] as UInt8);
+        _14 = alias(move _13 as Byte);
+        _0 = move _14;
+        return;
+    }
+
+    bb2: {
+        switch move _3 -> [true: bb6, false: bb7];
+    }
+
+    bb3: {
+        _5 = copy _2;
+        _6 = ref(shared, (*_1));
+        _7 = call std.string.String.len() (owner String) [move _6] -> [return: bb5]; => #27
+    }
+
+    bb4: {
+        _3 = const true: Bool;
+        goto -> bb2;
+    }
+
+    bb5: {
+        _8 = Ge(move _5, copy _7);
+        _3 = move _8;
+        goto -> bb2;
+    }
+
+    bb6: {
+        _9 = copy _2;
+        _10 = ref(shared, (*_1));
+        _11 = call std.string.String.len() (owner String) [move _10] -> [return: bb8]; => #27
+    }
+
+    bb7: {
+        goto -> bb1;
+    }
+
+    bb8: {
+        call builtin panic [format "String.byte_at: index out of range: {} (len {})", move _9, copy _11] -> !;
+    }
+}
+
+item #71: std.stringbuilder.StringBuilder.append(b: Byte)  (from #33)
+fn -> Result<Void, std.alloc.AllocError> {
+    let _0: Result<Void, std.alloc.AllocError>;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: Byte;  // param b
+    let _3: Int;
+    let _4: &var std.stringbuilder.StringBuilder;
+    let _5: Result<Void, std.alloc.AllocError>;
+
+    bb0: {
+        _3 = cast(copy _2 as Int);
+        _4 = ref(exclusive, (*_1));
+        _5 = call std.stringbuilder.StringBuilder.append_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _4, move _3] -> [return: bb1]; => #88
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+item #72: std.string.String.deinit()  (from #34)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var String;  // self
+    let _2: UnsafePointer<Int>;  // words
+    let _3: UnsafePointer<Int>;
+    let _4: UnsafePointer<Int>;  // count
+    let _5: Int;
+    let _6: &Int;
+    let _7: UnsafePointer<Int>;
+    let _8: Int;
+    let _9: Bool;
+    let _10: Int;  // old
+    let _11: Int;
+    let _12: Bool;
+    let _13: Bool;
+    let _14: Int;  // header_bytes
+    let _15: Int;
+    let _16: Int;
+    let _17: Int;
+    let _18: UnsafePointer<Int8>;  // block
+    let _19: UnsafePointer<Int8>;
+    let _20: UnsafePointer<Int8>;
+    let _21: Int;
+    let _22: Int;
+    let _23: Int;
+    let _24: Int;
+
+    bb0: {
+        _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
+        _2 = move _3;
+        _5 = copy static std.string.REFCOUNT_SLOT;
+        _6 = ref(shared, _2[_5]);
+        _7 = cast(move _6 as UnsafePointer<Int>);
+        _4 = move _7;
+        _8 = call builtin __saw_atomic_load_i64_relaxed [copy _4] -> [return: bb2];
+    }
+
+    bb1: {
+        _11 = call builtin __saw_atomic_sub_i64_release [copy _4, const 1: Int] -> [return: bb5];
+    }
+
+    bb2: {
+        _9 = Eq(copy _8, copy static std.string.IMMORTAL);
+        switch move _9 -> [true: bb3, false: bb4];
+    }
+
+    bb3: {
+        return;
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+
+    bb5: {
+        _10 = move _11;
+        _12 = Lt(copy _10, const 1: Int);
+        switch move _12 -> [true: bb7, false: bb8];
+    }
+
+    bb6: {
+        _13 = Eq(copy _10, const 1: Int);
+        switch move _13 -> [true: bb10, false: bb11];
+    }
+
+    bb7: {
+        call builtin panic [const "String: over-release of a String reference (refcount underflow)": String] -> !;
+    }
+
+    bb8: {
+        goto -> bb6;
+    }
+
+    bb9: {
+        return;
+    }
+
+    bb10: {
+        call builtin __saw_atomic_fence_acquire [] -> [return: bb12];
+    }
+
+    bb11: {
+        goto -> bb9;
+    }
+
+    bb12: {
+        _15 = copy static std.string.HEADER_WORDS;
+        _16 = call builtin sizeof (inst Int) [] -> [return: bb13];
+    }
+
+    bb13: {
+        _17 = Mul(move _15, move _16);
+        _14 = move _17;
+        _19 = cast(copy _4 as UnsafePointer<Int8>);
+        _18 = move _19;
+        _20 = copy _18;
+        _21 = copy _14;
+        _22 = copy static std.string.LENGTH_SLOT;
+        _23 = Add(move _21, copy _2[_22]);
+        _24 = Add(move _23, const 1: Int);
+        call std.string.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [move _20, move _24, copy static std.string.BLOCK_ALIGN] -> [return: bb14]; => #84
+    }
+
+    bb14: {
+        goto -> bb9;
+    }
+}
+
+item #73: std.stringbuilder.StringBuilder.append_decimal(value: Int)  (from #36)
+fn -> Result<Void, std.alloc.AllocError> {
+    let _0: Result<Void, std.alloc.AllocError>;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: Int;  // param value
+    let _3: Int;  // n
+    let _4: Bool;
+    let _5: Int;
+    let _6: Int;  // digits
+    let _7: Int;  // scale
+    let _8: Int;  // probe
+    let _9: Int;
+    let _10: Bool;
+    let _11: Int;
+    let _12: Int;
+    let _13: Int;
+    let _14: Int;  // sign
+    let _15: Bool;
+    let _16: Int;  // needed
+    let _17: Int;
+    let _18: Int;
+    let _19: Int;
+    let _20: Bool;
+    let _21: Int;
+    let _22: &var std.stringbuilder.StringBuilder;
+    let _23: Bool;
+    let _24: Bool;
+    let _25: Bool;
+    let _26: Int;
+    let _27: &std.stringbuilder.StringBuilder;
+    let _28: Int;
+    let _29: std.alloc.AllocError;
+    let _30: Result<Void, std.alloc.AllocError>;
+    let _31: Bool;
+    let _32: Int;
+    let _33: &var std.stringbuilder.StringBuilder;
+    let _34: Bool;
+    let _35: Int;  // digit
+    let _36: Int;
+    let _37: Int;
+    let _38: Int;
+    let _39: Int;
+    let _40: &var std.stringbuilder.StringBuilder;
+    let _41: Int;
+
+    bb0: {
+        _4 = Lt(copy _2, const 0: Int);
+        switch move _4 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _6 = const 1: Int;
+        _7 = const 1: Int;
+        _8 = copy _3;
+        goto -> bb4;
+    }
+
+    bb2: {
+        _3 = copy _2;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _5 = Sub(const 0: Int, copy _2);
+        _3 = move _5;
+        goto -> bb1;
+    }
+
+    bb4: {
+        _9 = Neg(const 10: Int);
+        _10 = Le(copy _8, move _9);
+        switch move _10 -> [true: bb6, false: bb5];
+    }
+
+    bb5: {
+        _15 = Lt(copy _2, const 0: Int);
+        switch move _15 -> [true: bb9, false: bb10];
+    }
+
+    bb6: {
+        budget(yield-capable);
+        goto -> bb7;
+    }
+
+    bb7: {
+        _11 = Div(copy _8, const 10: Int);
+        _8 = move _11;
+        _12 = Mul(copy _7, const 10: Int);
+        _7 = move _12;
+        _13 = Add(copy _6, const 1: Int);
+        _6 = move _13;
+        goto -> bb4;
+    }
+
+    bb8: {
+        _17 = Add(copy (*_1).length, copy _14);
+        _18 = Add(move _17, copy _6);
+        _19 = Add(move _18, const 1: Int);
+        _16 = move _19;
+        _21 = copy _16;
+        _22 = ref(exclusive, (*_1));
+        _23 = call std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _22, move _21] -> [return: bb13]; => #85
+    }
+
+    bb9: {
+        _14 = const 1: Int;
+        goto -> bb8;
+    }
+
+    bb10: {
+        _14 = const 0: Int;
+        goto -> bb8;
+    }
+
+    bb11: {
+        _31 = Lt(copy _2, const 0: Int);
+        switch move _31 -> [true: bb20, false: bb21];
+    }
+
+    bb12: {
+        switch move _20 -> [true: bb16, false: bb17];
+    }
+
+    bb13: {
+        _24 = Not(move _23);
+        switch move _24 -> [true: bb14, false: bb15];
+    }
+
+    bb14: {
+        _25 = Not(copy (*_1).fixed);
+        _20 = move _25;
+        goto -> bb12;
+    }
+
+    bb15: {
+        _20 = const false: Bool;
+        goto -> bb12;
+    }
+
+    bb16: {
+        _26 = copy _16;
+        _27 = ref(shared, (*_1));
+        _28 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _27, move _26] -> [return: bb18]; => #86
+    }
+
+    bb17: {
+        goto -> bb11;
+    }
+
+    bb18: {
+        _29 = std.alloc.AllocError { size: move _28, align: const 1: Int };
+        _30 = Result<Void, std.alloc.AllocError>::Err(move _29);
+        _0 = move _30;
+        return;
+    }
+
+    bb19: {
+        goto -> bb23;
+    }
+
+    bb20: {
+        _32 = copy static std.stringbuilder.MINUS_SIGN;
+        _33 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _33, move _32] -> [return: bb22]; => #89
+    }
+
+    bb21: {
+        goto -> bb19;
+    }
+
+    bb22: {
+        goto -> bb19;
+    }
+
+    bb23: {
+        _34 = Gt(copy _7, const 0: Int);
+        switch move _34 -> [true: bb25, false: bb24];
+    }
+
+    bb24: {
+        _0 = Result<Void, std.alloc.AllocError>::Ok(const (): Void);
+        return;
+    }
+
+    bb25: {
+        budget(yield-capable);
+        goto -> bb26;
+    }
+
+    bb26: {
+        _36 = Div(copy _3, copy _7);
+        _37 = Rem(move _36, const 10: Int);
+        _38 = Sub(const 0: Int, move _37);
+        _35 = move _38;
+        _39 = Add(copy static std.stringbuilder.ASCII_ZERO, copy _35);
+        _40 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _40, move _39] -> [return: bb27]; => #89
+    }
+
+    bb27: {
+        _41 = Div(copy _7, const 10: Int);
+        _7 = move _41;
+        goto -> bb23;
+    }
+}
+
+item #74: std.alloc.GlobalAllocator.alloc(size: Int, align: Int)  (from #38)
+fn -> UnsafePointer<Int8>? {
+    let _0: UnsafePointer<Int8>?;  // return
+    let _1: &std.alloc.GlobalAllocator;  // self
+    let _2: Int;  // param size
+    let _3: Int;  // param align
+    let _4: UnsafePointer<Int8>?;
+
+    bb0: {
+        _4 = call std.alloc.__saw_rt_alloc(size: Int, align: Int) [copy _2, copy _3] -> [return: bb1]; => #90
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+item #75: Atomic.fetch_add(v: Int) args Int  (from #38)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &Atomic<Int>;  // self
+    let _2: Int;  // param v
+    let _3: &Atomic<Int>;
+    let _4: Int;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = call atomic_add_word(a: &Atomic<T>, v: Int) (inst Int) [move _3, copy _2] -> [return: bb1]; => #91
+    }
+
+    bb1: {
+        _0 = move _4;
+        return;
+    }
+}
+
+item #76: std.systemerror.system_error_kind(tag: Int)  (from #40)
+fn -> std.systemerror.SystemErrorKind {
+    let _0: std.systemerror.SystemErrorKind;  // return
+    let _1: Int;  // param tag
+    let _2: Bool;
+    let _3: std.systemerror.SystemErrorKind;
+    let _4: Bool;
+    let _5: std.systemerror.SystemErrorKind;
+    let _6: Bool;
+    let _7: std.systemerror.SystemErrorKind;
+    let _8: Bool;
+    let _9: std.systemerror.SystemErrorKind;
+    let _10: Bool;
+    let _11: std.systemerror.SystemErrorKind;
+    let _12: Bool;
+    let _13: std.systemerror.SystemErrorKind;
+    let _14: Bool;
+    let _15: std.systemerror.SystemErrorKind;
+    let _16: Bool;
+    let _17: std.systemerror.SystemErrorKind;
+    let _18: Bool;
+    let _19: std.systemerror.SystemErrorKind;
+    let _20: Bool;
+    let _21: std.systemerror.SystemErrorKind;
+    let _22: Bool;
+    let _23: std.systemerror.SystemErrorKind;
+    let _24: Bool;
+    let _25: std.systemerror.SystemErrorKind;
+    let _26: Bool;
+    let _27: std.systemerror.SystemErrorKind;
+    let _28: Bool;
+    let _29: std.systemerror.SystemErrorKind;
+    let _30: Bool;
+    let _31: std.systemerror.SystemErrorKind;
+    let _32: Bool;
+    let _33: std.systemerror.SystemErrorKind;
+    let _34: Bool;
+    let _35: std.systemerror.SystemErrorKind;
+    let _36: Bool;
+    let _37: std.systemerror.SystemErrorKind;
+    let _38: Bool;
+    let _39: std.systemerror.SystemErrorKind;
+    let _40: Bool;
+    let _41: std.systemerror.SystemErrorKind;
+    let _42: Bool;
+    let _43: std.systemerror.SystemErrorKind;
+    let _44: Bool;
+    let _45: std.systemerror.SystemErrorKind;
+    let _46: Bool;
+    let _47: std.systemerror.SystemErrorKind;
+    let _48: std.systemerror.SystemErrorKind;
+
+    bb0: {
+        _2 = Eq(copy _1, copy static std.systemerror.TAG_WOULD_BLOCK);
+        switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _3 = std.systemerror.SystemErrorKind::WouldBlock;
+        _0 = move _3;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _4 = Eq(copy _1, copy static std.systemerror.TAG_IN_PROGRESS);
+        switch move _4 -> [true: bb4, false: bb5];
+    }
+
+    bb4: {
+        _5 = std.systemerror.SystemErrorKind::InProgress;
+        _0 = move _5;
+        goto -> bb1;
+    }
+
+    bb5: {
+        _6 = Eq(copy _1, copy static std.systemerror.TAG_ALREADY_CONNECTED);
+        switch move _6 -> [true: bb6, false: bb7];
+    }
+
+    bb6: {
+        _7 = std.systemerror.SystemErrorKind::AlreadyConnected;
+        _0 = move _7;
+        goto -> bb1;
+    }
+
+    bb7: {
+        _8 = Eq(copy _1, copy static std.systemerror.TAG_INTERRUPTED);
+        switch move _8 -> [true: bb8, false: bb9];
+    }
+
+    bb8: {
+        _9 = std.systemerror.SystemErrorKind::Interrupted;
+        _0 = move _9;
+        goto -> bb1;
+    }
+
+    bb9: {
+        _10 = Eq(copy _1, copy static std.systemerror.TAG_CONNECTION_RESET);
+        switch move _10 -> [true: bb10, false: bb11];
+    }
+
+    bb10: {
+        _11 = std.systemerror.SystemErrorKind::ConnectionReset;
+        _0 = move _11;
+        goto -> bb1;
+    }
+
+    bb11: {
+        _12 = Eq(copy _1, copy static std.systemerror.TAG_CONNECTION_REFUSED);
+        switch move _12 -> [true: bb12, false: bb13];
+    }
+
+    bb12: {
+        _13 = std.systemerror.SystemErrorKind::ConnectionRefused;
+        _0 = move _13;
+        goto -> bb1;
+    }
+
+    bb13: {
+        _14 = Eq(copy _1, copy static std.systemerror.TAG_CONNECTION_ABORTED);
+        switch move _14 -> [true: bb14, false: bb15];
+    }
+
+    bb14: {
+        _15 = std.systemerror.SystemErrorKind::ConnectionAborted;
+        _0 = move _15;
+        goto -> bb1;
+    }
+
+    bb15: {
+        _16 = Eq(copy _1, copy static std.systemerror.TAG_BROKEN_PIPE);
+        switch move _16 -> [true: bb16, false: bb17];
+    }
+
+    bb16: {
+        _17 = std.systemerror.SystemErrorKind::BrokenPipe;
+        _0 = move _17;
+        goto -> bb1;
+    }
+
+    bb17: {
+        _18 = Eq(copy _1, copy static std.systemerror.TAG_NOT_CONNECTED);
+        switch move _18 -> [true: bb18, false: bb19];
+    }
+
+    bb18: {
+        _19 = std.systemerror.SystemErrorKind::NotConnected;
+        _0 = move _19;
+        goto -> bb1;
+    }
+
+    bb19: {
+        _20 = Eq(copy _1, copy static std.systemerror.TAG_NOT_FOUND);
+        switch move _20 -> [true: bb20, false: bb21];
+    }
+
+    bb20: {
+        _21 = std.systemerror.SystemErrorKind::NotFound;
+        _0 = move _21;
+        goto -> bb1;
+    }
+
+    bb21: {
+        _22 = Eq(copy _1, copy static std.systemerror.TAG_PERMISSION_DENIED);
+        switch move _22 -> [true: bb22, false: bb23];
+    }
+
+    bb22: {
+        _23 = std.systemerror.SystemErrorKind::PermissionDenied;
+        _0 = move _23;
+        goto -> bb1;
+    }
+
+    bb23: {
+        _24 = Eq(copy _1, copy static std.systemerror.TAG_ALREADY_EXISTS);
+        switch move _24 -> [true: bb24, false: bb25];
+    }
+
+    bb24: {
+        _25 = std.systemerror.SystemErrorKind::AlreadyExists;
+        _0 = move _25;
+        goto -> bb1;
+    }
+
+    bb25: {
+        _26 = Eq(copy _1, copy static std.systemerror.TAG_ADDRESS_IN_USE);
+        switch move _26 -> [true: bb26, false: bb27];
+    }
+
+    bb26: {
+        _27 = std.systemerror.SystemErrorKind::AddressInUse;
+        _0 = move _27;
+        goto -> bb1;
+    }
+
+    bb27: {
+        _28 = Eq(copy _1, copy static std.systemerror.TAG_INVALID_ARGUMENT);
+        switch move _28 -> [true: bb28, false: bb29];
+    }
+
+    bb28: {
+        _29 = std.systemerror.SystemErrorKind::InvalidArgument;
+        _0 = move _29;
+        goto -> bb1;
+    }
+
+    bb29: {
+        _30 = Eq(copy _1, copy static std.systemerror.TAG_RESOURCES_EXHAUSTED);
+        switch move _30 -> [true: bb30, false: bb31];
+    }
+
+    bb30: {
+        _31 = std.systemerror.SystemErrorKind::ResourcesExhausted;
+        _0 = move _31;
+        goto -> bb1;
+    }
+
+    bb31: {
+        _32 = Eq(copy _1, copy static std.systemerror.TAG_HOST_UNREACHABLE);
+        switch move _32 -> [true: bb32, false: bb33];
+    }
+
+    bb32: {
+        _33 = std.systemerror.SystemErrorKind::HostUnreachable;
+        _0 = move _33;
+        goto -> bb1;
+    }
+
+    bb33: {
+        _34 = Eq(copy _1, copy static std.systemerror.TAG_NETWORK_UNREACHABLE);
+        switch move _34 -> [true: bb34, false: bb35];
+    }
+
+    bb34: {
+        _35 = std.systemerror.SystemErrorKind::NetworkUnreachable;
+        _0 = move _35;
+        goto -> bb1;
+    }
+
+    bb35: {
+        _36 = Eq(copy _1, copy static std.systemerror.TAG_TIMED_OUT);
+        switch move _36 -> [true: bb36, false: bb37];
+    }
+
+    bb36: {
+        _37 = std.systemerror.SystemErrorKind::TimedOut;
+        _0 = move _37;
+        goto -> bb1;
+    }
+
+    bb37: {
+        _38 = Eq(copy _1, copy static std.systemerror.TAG_HOST_DOWN);
+        switch move _38 -> [true: bb38, false: bb39];
+    }
+
+    bb38: {
+        _39 = std.systemerror.SystemErrorKind::HostDown;
+        _0 = move _39;
+        goto -> bb1;
+    }
+
+    bb39: {
+        _40 = Eq(copy _1, copy static std.systemerror.TAG_NETWORK_DOWN);
+        switch move _40 -> [true: bb40, false: bb41];
+    }
+
+    bb40: {
+        _41 = std.systemerror.SystemErrorKind::NetworkDown;
+        _0 = move _41;
+        goto -> bb1;
+    }
+
+    bb41: {
+        _42 = Eq(copy _1, copy static std.systemerror.TAG_INVALID_DESCRIPTOR);
+        switch move _42 -> [true: bb42, false: bb43];
+    }
+
+    bb42: {
+        _43 = std.systemerror.SystemErrorKind::InvalidDescriptor;
+        _0 = move _43;
+        goto -> bb1;
+    }
+
+    bb43: {
+        _44 = Eq(copy _1, copy static std.systemerror.TAG_INPUT_OUTPUT_FAILED);
+        switch move _44 -> [true: bb44, false: bb45];
+    }
+
+    bb44: {
+        _45 = std.systemerror.SystemErrorKind::InputOutputFailed;
+        _0 = move _45;
+        goto -> bb1;
+    }
+
+    bb45: {
+        _46 = Eq(copy _1, copy static std.systemerror.TAG_NOT_EXECUTABLE);
+        switch move _46 -> [true: bb46, false: bb47];
+    }
+
+    bb46: {
+        _47 = std.systemerror.SystemErrorKind::NotExecutable;
+        _0 = move _47;
+        goto -> bb1;
+    }
+
+    bb47: {
+        _48 = std.systemerror.SystemErrorKind::Unknown;
+        _0 = move _48;
+        goto -> bb1;
+    }
+}
+
+item #77: extern __saw_rt_last_raw_code  (from #40)
+
+item #78: std.task.__saw_park_ready()  (from #46)
+fn -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        call builtin panic [const "std.task: a ready park reached code generation unlowered": String] -> !;
+    }
+}
+
+item #79: prologue std.task.ParkCell.slot() receiver exclusive  (from #58)
+fn -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var std.task.ParkCell;  // self
+    let _2: &var Int;
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #46
+    }
+
+    bb1: {
+        _2 = ref(exclusive, (*_1).n);
+        _0 = move _2;
+        return;
+    }
+}
+
+item #80: epilogue std.task.ParkCell.slot() receiver exclusive  (from #59)
+fn -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+item #81: std.thread.thread_exit_word(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) inst Int  (from #61)
+fn -> UnsafePointer<Int> {
+    let _0: UnsafePointer<Int>;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // param block
+    let _2: Int;
+    let _3: &Int;
+    let _4: UnsafePointer<Int>;
+
+    bb0: {
+        _2 = const 0: Int;
+        _3 = ref(shared, _1[_2].state);
+        _4 = cast(move _3 as UnsafePointer<Int>);
+        _0 = move _4;
+        return;
+    }
+}
+
+item #82: std.thread.reap_thread_block(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) inst Int  (from #62)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: UnsafePointer<std.thread.ThreadControlBlock<Int>>;  // param block
+    let _2: Int;
+    let _3: std.thread.PosixThread;
+    let _4: &std.thread.PosixThread;
+    let _5: UnsafePointer<Int>;  // at
+    let _6: Int;
+    let _7: &Int;
+    let _8: UnsafePointer<Int>;
+    let _9: Int;  // result
+    let _10: Int;
+
+    bb0: {
+        _2 = const 0: Int;
+        _3 = std.thread.PosixThread { handle: copy _1[_2].tid };
+        _4 = ref(shared, _3);
+        call std.thread.PosixThread.wait_for_exit() (owner std.thread.PosixThread) [move _4] -> [return: bb1]; => #92
+    }
+
+    bb1: {
+        _6 = const 0: Int;
+        _7 = ref(shared, _1[_6].result);
+        _8 = cast(move _7 as UnsafePointer<Int>);
+        _5 = move _8;
+        _10 = const 0: Int;
+        _9 = move _5[_10];
+        call std.thread.free_thread_block(block: UnsafePointer<std.thread.ThreadControlBlock<T>>) (inst Int) [copy _1] -> [return: bb2]; => #41
+    }
+
+    bb2: {
+        _0 = move _9;
+        return;
+    }
+}
+
+item #83: UnsafeMutableInterior.ptr() args Int  (from #66)
+fn -> UnsafePointer<Int> {
+    let _0: UnsafePointer<Int>;  // return
+    let _1: &UnsafeMutableInterior<Int>;  // self
+    let _2: &Int;
+    let _3: UnsafePointer<Int>;
+
+    bb0: {
+        _2 = ref(shared, (*_1).value);
+        _3 = cast(move _2 as UnsafePointer<Int>);
+        _0 = move _3;
+        return;
+    }
+}
+
+item #84: extern __saw_rt_dealloc  (from #68)
+
+item #85: std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int)  (from #69)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: Int;  // param wanted
+    let _3: Int;
+    let _4: Int;
+    let _5: Bool;
+    let _6: Bool;
+    let _7: Int;  // target
+    let _8: Int;
+    let _9: &std.stringbuilder.StringBuilder;
+    let _10: Int;
+    let _11: std.alloc.GlobalAllocator;
+    let _12: Int;
+    let _13: &std.alloc.GlobalAllocator;
+    let _14: UnsafePointer<Int8>?;
+    let _15: UnsafePointer<Int8>;  // fresh
+    let _16: UnsafePointer<Int8>;  // old
+    let _17: std.alloc.GlobalAllocator;
+    let _18: UnsafePointer<Int8>;
+    let _19: Int;
+    let _20: &std.alloc.GlobalAllocator;
+    let _21: Int;
+    let _22: UnsafePointer<Int8>?;
+
+    bb0: {
+        switch copy (*_1).fixed -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _6 = Ge(copy (*_1).capacity, copy _2);
+        switch move _6 -> [true: bb5, false: bb6];
+    }
+
+    bb2: {
+        _3 = copy _2;
+        _4 = Sub(copy (*_1).capacity, copy static std.stringbuilder.MARKER_LEN);
+        _5 = Le(move _3, move _4);
+        _0 = move _5;
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _8 = copy _2;
+        _9 = ref(shared, (*_1));
+        _10 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _9, move _8] -> [return: bb7]; => #86
+    }
+
+    bb5: {
+        _0 = const true: Bool;
+        return;
+    }
+
+    bb6: {
+        goto -> bb4;
+    }
+
+    bb7: {
+        _7 = move _10;
+        _11 = std.alloc.GlobalAllocator { };
+        _12 = copy _7;
+        _13 = ref(shared, _11);
+        _14 = call std.alloc.GlobalAllocator.alloc(size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _13, move _12, const 1: Int] -> [return: bb8]; => #74
+    }
+
+    bb8: {
+        switch discriminant(_14) -> [Some: bb9, None: bb10];
+    }
+
+    bb9: {
+        _15 = copy (_14 as Some).0;
+        switch discriminant((*_1).buffer) -> [Some: bb12, None: bb13];
+    }
+
+    bb10: {
+        _0 = const false: Bool;
+        return;
+    }
+
+    bb11: {
+        _22 = UnsafePointer<Int8>?::Some(copy _15);
+        (*_1).buffer = move _22;
+        (*_1).capacity = copy _7;
+        _0 = const true: Bool;
+        return;
+    }
+
+    bb12: {
+        _16 = copy ((*_1).buffer as Some).0;
+        call std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int) [copy _16, copy _15, copy (*_1).length] -> [return: bb14]; => #93
+    }
+
+    bb13: {
+        _21 = const 0: Int;
+        _15[_21] = const 0: Int8;
+        goto -> bb11;
+    }
+
+    bb14: {
+        _17 = std.alloc.GlobalAllocator { };
+        _18 = copy _16;
+        _19 = copy (*_1).capacity;
+        _20 = ref(shared, _17);
+        call std.alloc.GlobalAllocator.dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) (owner std.alloc.GlobalAllocator) [move _20, move _18, move _19, const 1: Int] -> [return: bb15]; => #68
+    }
+
+    bb15: {
+        goto -> bb11;
+    }
+}
+
+item #86: std.stringbuilder.StringBuilder.grow_target(wanted: Int)  (from #69)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &std.stringbuilder.StringBuilder;  // self
+    let _2: Int;  // param wanted
+    let _3: Int;  // doubled
+    let _4: Bool;
+    let _5: Int;
+    let _6: Bool;
+
+    bb0: {
+        _4 = Eq(copy (*_1).capacity, const 0: Int);
+        switch move _4 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _6 = Lt(copy _3, copy _2);
+        switch move _6 -> [true: bb5, false: bb6];
+    }
+
+    bb2: {
+        _3 = copy static std.stringbuilder.FIRST_CAPACITY;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _5 = Mul(copy (*_1).capacity, const 2: Int);
+        _3 = move _5;
+        goto -> bb1;
+    }
+
+    bb4: {
+        return;
+    }
+
+    bb5: {
+        _0 = copy _2;
+        goto -> bb4;
+    }
+
+    bb6: {
+        _0 = copy _3;
+        goto -> bb4;
+    }
+}
+
+item #87: std.stringbuilder.StringBuilder.overflow(s: &String, n: Int)  (from #69)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: &String;  // param s
+    let _3: Int;  // param n
+    let _4: UnsafePointer<Int8>;  // buf
+    let _5: Int;  // fits
+    let _6: Int;
+    let _7: Int;
+    let _8: Int;
+    let _9: Bool;
+    let _10: Bool;
+    let _11: Bool;
+    let _12: Int;
+    let _13: &String;
+    let _14: Byte;
+    let _15: Int;
+    let _16: &std.stringbuilder.StringBuilder;
+    let _17: Bool;
+    let _18: Int;
+    let _19: Int;  // i
+    let _20: Bool;
+    let _21: Int;
+    let _22: Int;
+    let _23: &String;
+    let _24: Byte;
+    let _25: Int8;
+    let _26: Int;
+    let _27: Int;
+    let _28: &var std.stringbuilder.StringBuilder;
+
+    bb0: {
+        switch copy (*_1).truncated -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        switch discriminant((*_1).buffer) -> [Some: bb5, None: bb6];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _28 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _28] -> [return: bb24]; => #94
+    }
+
+    bb5: {
+        _4 = copy ((*_1).buffer as Some).0;
+        _6 = Sub(copy (*_1).capacity, const 1: Int);
+        _7 = Sub(move _6, copy static std.stringbuilder.MARKER_LEN);
+        _8 = Sub(move _7, copy (*_1).length);
+        _5 = move _8;
+        _9 = Gt(copy _5, copy _3);
+        switch move _9 -> [true: bb8, false: bb9];
+    }
+
+    bb6: {
+        goto -> bb4;
+    }
+
+    bb7: {
+        goto -> bb10;
+    }
+
+    bb8: {
+        _5 = copy _3;
+        goto -> bb7;
+    }
+
+    bb9: {
+        goto -> bb7;
+    }
+
+    bb10: {
+        _11 = Gt(copy _5, const 0: Int);
+        switch move _11 -> [true: bb13, false: bb14];
+    }
+
+    bb11: {
+        _19 = const 0: Int;
+        goto -> bb19;
+    }
+
+    bb12: {
+        switch move _10 -> [true: bb17, false: bb11];
+    }
+
+    bb13: {
+        _12 = copy _5;
+        _13 = ref(shared, (*_2));
+        _14 = call std.string.String.byte_at(index: Int) (owner String) [move _13, move _12] -> [return: bb15]; => #70
+    }
+
+    bb14: {
+        _10 = const false: Bool;
+        goto -> bb12;
+    }
+
+    bb15: {
+        _15 = cast(move _14 as Int);
+        _16 = ref(shared, (*_1));
+        _17 = call std.stringbuilder.StringBuilder.is_continuation(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb16]; => #95
+    }
+
+    bb16: {
+        _10 = move _17;
+        goto -> bb12;
+    }
+
+    bb17: {
+        budget(yield-capable);
+        goto -> bb18;
+    }
+
+    bb18: {
+        _18 = Sub(copy _5, const 1: Int);
+        _5 = move _18;
+        goto -> bb10;
+    }
+
+    bb19: {
+        _20 = Lt(copy _19, copy _5);
+        switch move _20 -> [true: bb21, false: bb20];
+    }
+
+    bb20: {
+        _27 = Add(copy (*_1).length, copy _5);
+        (*_1).length = move _27;
+        goto -> bb4;
+    }
+
+    bb21: {
+        budget(yield-capable);
+        goto -> bb22;
+    }
+
+    bb22: {
+        _21 = Add(copy (*_1).length, copy _19);
+        _22 = copy _19;
+        _23 = ref(shared, (*_2));
+        _24 = call std.string.String.byte_at(index: Int) (owner String) [move _23, move _22] -> [return: bb23]; => #70
+    }
+
+    bb23: {
+        _25 = from(truncating:)(move _24 as Int8);
+        _4[_21] = move _25;
+        _26 = Add(copy _19, const 1: Int);
+        _19 = move _26;
+        goto -> bb19;
+    }
+
+    bb24: {
+        return;
+    }
+}
+
+item #88: std.stringbuilder.StringBuilder.append_byte(b: Int)  (from #71)
+fn -> Result<Void, std.alloc.AllocError> {
+    let _0: Result<Void, std.alloc.AllocError>;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: Int;  // param b
+    let _3: Int;  // needed
+    let _4: Int;
+    let _5: Int;
+    let _6: &var std.stringbuilder.StringBuilder;
+    let _7: Bool;
+    let _8: Bool;
+    let _9: &var std.stringbuilder.StringBuilder;
+    let _10: Int;
+    let _11: &std.stringbuilder.StringBuilder;
+    let _12: Int;
+    let _13: std.alloc.AllocError;
+    let _14: Result<Void, std.alloc.AllocError>;
+    let _15: Int;
+    let _16: &var std.stringbuilder.StringBuilder;
+
+    bb0: {
+        _4 = Add(copy (*_1).length, const 2: Int);
+        _3 = move _4;
+        _5 = copy _3;
+        _6 = ref(exclusive, (*_1));
+        _7 = call std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _6, move _5] -> [return: bb2]; => #85
+    }
+
+    bb1: {
+        _15 = copy _2;
+        _16 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb10]; => #89
+    }
+
+    bb2: {
+        _8 = Not(move _7);
+        switch move _8 -> [true: bb3, false: bb4];
+    }
+
+    bb3: {
+        switch copy (*_1).fixed -> [true: bb6, false: bb7];
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+
+    bb5: {
+        _10 = copy _3;
+        _11 = ref(shared, (*_1));
+        _12 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _11, move _10] -> [return: bb9]; => #86
+    }
+
+    bb6: {
+        _9 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _9] -> [return: bb8]; => #94
+    }
+
+    bb7: {
+        goto -> bb5;
+    }
+
+    bb8: {
+        _0 = Result<Void, std.alloc.AllocError>::Ok(const (): Void);
+        return;
+    }
+
+    bb9: {
+        _13 = std.alloc.AllocError { size: move _12, align: const 1: Int };
+        _14 = Result<Void, std.alloc.AllocError>::Err(move _13);
+        _0 = move _14;
+        return;
+    }
+
+    bb10: {
+        _0 = Result<Void, std.alloc.AllocError>::Ok(const (): Void);
+        return;
+    }
+}
+
+item #89: std.stringbuilder.StringBuilder.place_byte(b: Int)  (from #73)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: Int;  // param b
+    let _3: Bool;
+    let _4: Int;
+    let _5: Int;
+    let _6: Bool;
+    let _7: &var std.stringbuilder.StringBuilder;
+    let _8: UnsafePointer<Int8>;  // buf
+    let _9: Int;
+    let _10: Int8;
+    let _11: Int;
+    let _12: Int;
+
+    bb0: {
+        switch copy (*_1).fixed -> [true: bb3, false: bb4];
+    }
+
+    bb1: {
+        switch discriminant((*_1).buffer) -> [Some: bb9, None: bb10];
+    }
+
+    bb2: {
+        switch move _3 -> [true: bb5, false: bb6];
+    }
+
+    bb3: {
+        _4 = Add(copy (*_1).length, const 2: Int);
+        _5 = Sub(copy (*_1).capacity, copy static std.stringbuilder.MARKER_LEN);
+        _6 = Gt(move _4, move _5);
+        _3 = move _6;
+        goto -> bb2;
+    }
+
+    bb4: {
+        _3 = const false: Bool;
+        goto -> bb2;
+    }
+
+    bb5: {
+        _7 = ref(exclusive, (*_1));
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _7] -> [return: bb7]; => #94
+    }
+
+    bb6: {
+        goto -> bb1;
+    }
+
+    bb7: {
+        return;
+    }
+
+    bb8: {
+        return;
+    }
+
+    bb9: {
+        _8 = copy ((*_1).buffer as Some).0;
+        _9 = copy (*_1).length;
+        _10 = from(truncating:)(copy _2 as Int8);
+        _8[_9] = move _10;
+        _11 = Add(copy (*_1).length, const 1: Int);
+        (*_1).length = move _11;
+        _12 = copy (*_1).length;
+        _8[_12] = const 0: Int8;
+        goto -> bb8;
+    }
+
+    bb10: {
+        goto -> bb8;
+    }
+}
+
+item #90: extern __saw_rt_alloc  (from #74)
+
+item #91: atomic_add_word(a: &Atomic<T>, v: Int) inst Int  (from #75)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: &Atomic<Int>;  // param a
+    let _2: Int;  // param v
+    let _3: &UnsafeMutableInterior<Int>;
+    let _4: UnsafePointer<Int>;
+    let _5: UnsafePointer<Int>;
+    let _6: Int;
+
+    bb0: {
+        _3 = ref(shared, (*_1).value);
+        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb1]; => #83
+    }
+
+    bb1: {
+        _5 = cast(move _4 as UnsafePointer<Int>);
+        _6 = call builtin __saw_atomic_add_i64_seq_cst [move _5, copy _2] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _6;
+        return;
+    }
+}
+
+item #92: std.thread.PosixThread.wait_for_exit()  (from #82)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &std.thread.PosixThread;  // self
+    let _2: Int;
+    let _3: Bool;
+    let _4: Int;
+
+    bb0: {
+        _2 = call std.thread.__saw_rt_thread_join(handle: Int) [copy (*_1).handle] -> [return: bb2]; => #96
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _3 = Ne(copy _2, const 0: Int);
+        switch move _3 -> [true: bb3, false: bb4];
+    }
+
+    bb3: {
+        _4 = call std.thread.__saw_rt_last_raw_code() [] -> [return: bb5]; => #77
+    }
+
+    bb4: {
+        goto -> bb1;
+    }
+
+    bb5: {
+        call builtin panic [format "Thread.join: joining the thread failed (errno {})", copy _4] -> !;
+    }
+}
+
+item #93: std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)  (from #85)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: UnsafePointer<Int8>;  // param source
+    let _2: UnsafePointer<Int8>;  // param target
+    let _3: Int;  // param count
+    let _4: Int;  // i
+    let _5: Bool;
+    let _6: Int;
+    let _7: Int;
+    let _8: Int;
+
+    bb0: {
+        _4 = const 0: Int;
+        goto -> bb1;
+    }
+
+    bb1: {
+        _5 = Lt(copy _4, copy _3);
+        switch move _5 -> [true: bb3, false: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        budget(yield-capable);
+        goto -> bb4;
+    }
+
+    bb4: {
+        _6 = copy _4;
+        _7 = copy _4;
+        _2[_6] = copy _1[_7];
+        _8 = Add(copy _4, const 1: Int);
+        _4 = move _8;
+        goto -> bb1;
+    }
+}
+
+item #94: std.stringbuilder.StringBuilder.mark_truncated()  (from #87)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var std.stringbuilder.StringBuilder;  // self
+    let _2: UnsafePointer<Int8>;  // buf
+    let _3: Int;
+    let _4: Int8;
+    let _5: Int;
+    let _6: Int8;
+    let _7: Int;
+    let _8: Int8;
+    let _9: Int;
+    let _10: Int;
+
+    bb0: {
+        switch copy (*_1).truncated -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        (*_1).truncated = const true: Bool;
+        switch discriminant((*_1).buffer) -> [Some: bb5, None: bb6];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        return;
+    }
+
+    bb5: {
+        _2 = copy ((*_1).buffer as Some).0;
+        _3 = copy (*_1).length;
+        _4 = from(truncating:)(copy static std.stringbuilder.MARKER_BYTE_0 as Int8);
+        _2[_3] = move _4;
+        _5 = Add(copy (*_1).length, const 1: Int);
+        _6 = from(truncating:)(copy static std.stringbuilder.MARKER_BYTE_1 as Int8);
+        _2[_5] = move _6;
+        _7 = Add(copy (*_1).length, const 2: Int);
+        _8 = from(truncating:)(copy static std.stringbuilder.MARKER_BYTE_2 as Int8);
+        _2[_7] = move _8;
+        _9 = Add(copy (*_1).length, copy static std.stringbuilder.MARKER_LEN);
+        (*_1).length = move _9;
+        _10 = copy (*_1).length;
+        _2[_10] = const 0: Int8;
+        goto -> bb4;
+    }
+
+    bb6: {
+        goto -> bb4;
+    }
+}
+
+item #95: std.stringbuilder.StringBuilder.is_continuation(b: Int)  (from #87)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: &std.stringbuilder.StringBuilder;  // self
+    let _2: Int;  // param b
+    let _3: Bool;
+    let _4: Bool;
+    let _5: Bool;
+
+    bb0: {
+        _4 = Ge(copy _2, copy static std.stringbuilder.CONTINUATION_FIRST);
+        switch move _4 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _0 = move _3;
+        return;
+    }
+
+    bb2: {
+        _5 = Lt(copy _2, copy static std.stringbuilder.CONTINUATION_END);
+        _3 = move _5;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _3 = const false: Bool;
+        goto -> bb1;
+    }
+}
+
+item #96: extern __saw_rt_thread_join  (from #92)
