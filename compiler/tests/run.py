@@ -140,6 +140,7 @@ import child_groups  # noqa: E402  (on sys.path through census)
 import coro_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "run"))
+import lock_stress  # noqa: E402
 import run_lane  # noqa: E402
 import sanitize_lane  # noqa: E402
 
@@ -720,6 +721,12 @@ def run_sanitize(run):
         run.count(key, n)
 
 
+def run_lockstress(run):
+    """The lock lanes (compiler/tests/run/lock_stress.py): the lost-wake pair
+    against generated std copies, and the contended stress run."""
+    _run_module(run, lock_stress)
+
+
 def run_complexity(run):
     """The complexity lane (compiler/tests/complexity/complexity_lane.py): each
     generated shape's median instruction ratio between 2N and N under its
@@ -821,6 +828,7 @@ STEPS = (
     Step("coro", "built"),
     Step("programs", "built", calls_overlap=True),
     Step("sanitize", "built", calls_overlap=True),
+    Step("lockstress", "built"),
     Step("complexity", "built", calls_overlap=True),
     Step("census", "built", calls_overlap=True, width=2),
     Step("parallel_order", "built", calls_overlap=True),

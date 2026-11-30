@@ -1,0 +1,60 @@
+// probe: stated
+// about: a detached `Task.spawn` task that meets a lock a `Thread.spawn` thread holds parks, so a detached sibling runs while the holder still holds, conformance row K230 (SL-1202)
+// stage 0: its std's `Mutex.lock` blocks the executor's thread, so the sibling never runs
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: waiter locked
+// prints: total 11
+// Both tasks are detached, so `main` yields until the waiter's flag. The
+// holder releases only after the sibling's flag, which orders the lines.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static SIBLING: Atomic<Int>
+static LOCKING: Atomic<Int>
+static DONE: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        print("holder release")
+        m = m + 10
+    }
+}
+
+func waiter() {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    LOCKING.store(1)
+    borrow var m = M.lock() {
+        print("waiter locked")
+        m = m + 1
+    }
+    DONE.store(1)
+}
+
+func sibling() {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    Task.spawn(waiter()).detach()
+    Task.spawn(sibling()).detach()
+    while DONE.load() == 0 {
+        yield_now()
+    }
+    thread.join()
+    print("total {}", M.get())
+}

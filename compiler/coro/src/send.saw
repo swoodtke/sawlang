@@ -383,6 +383,7 @@ func coro_refuse_value(coro: &var CoroProgram, root: Int, item: Int, param: Bool
         try! msg.append(" is not `Send`")
         try! msg.append(hint)
         try! msg.append(", so the task frame cannot cross to a worker thread. Share thread-safe state via `Arc` (and `Mutex` for mutation) or a `Channel` instead of moving it in.")
+        try! msg.append(coro_lock_wait_clause(&coro, item, &frame, &value))
     } else {
         try! msg.append(" is held across a suspension but is not `Send`")
         try! msg.append(hint)

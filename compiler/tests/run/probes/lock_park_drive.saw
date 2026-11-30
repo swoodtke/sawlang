@@ -1,0 +1,55 @@
+// probe: stated
+// about: `__saw_drive` over a call that locks a mutex a `Thread.spawn` thread holds parks inside the drive, and the drive's sweep runs a detached sibling meanwhile, conformance row K230 (SL-1202)
+// stage 0: has no drive park
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: take 11
+// `main` suspends nowhere, so `take` runs as the drive's root frame and the
+// drive performs its park. The holder releases only after the sibling's
+// flag, which only the drive's sweep can set while `take` is parked: the
+// sibling waits for `take`'s `LOCKING` flag, stored just before its `lock()`.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static SIBLING: Atomic<Int>
+static LOCKING: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        print("holder release")
+        m = 10
+    }
+}
+
+func take() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    LOCKING.store(1)
+    borrow var m = M.lock() {
+        m = m + 1
+        m
+    }
+}
+
+func sibling() {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    thread.detach()
+    Task.spawn(sibling()).detach()
+    print("take {}", __saw_drive(take()))
+}

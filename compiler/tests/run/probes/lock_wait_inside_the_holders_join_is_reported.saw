@@ -1,0 +1,29 @@
+// probe: panics
+// about: a thread-context join, made inside a window, of a task that takes the window's lock is a wait nothing can end, so the deadlock walk reports it, conformance row K233 (SL-1202)
+// stage 0: its std's lock names no owner kind, so the same program panics as a re-entry
+// speeds: -O0 -O2
+// panics: deadlock: a task waits for a `Mutex` held by a task or a thread that is waiting for it
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+func locker() -> Int {
+    borrow var m = M.lock() { m = m + 1 }
+    0
+}
+
+// A pool's join in thread context runs the thread's other tasks until it
+// returns, so `locker` runs inside the window it waits for.
+func join_it() blocking -> Int {
+    let group = try! TaskGroup(threads: 1)
+    let h = group.spawn(locker())
+    h.join()
+}
+
+func main() blocking {
+    borrow var m = M.lock() {
+        let _ = join_it()
+        m = m + 100
+    }
+}

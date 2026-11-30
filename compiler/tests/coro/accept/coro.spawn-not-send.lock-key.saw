@@ -1,0 +1,36 @@
+// accepts: coro.spawn-not-send
+// The refusal's control (refuse/coro.spawn-not-send.lock-key.saw): the same
+// pool task and insert, with a `Cell` whose fields are `Sync`, so the `&Cell`
+// the insert holds across the lock wait may cross (SL-1202).
+import std.mutex.{Mutex}
+
+static HASHED: Mutex<Int>
+
+struct Cell {
+    id: Int
+}
+
+extension Cell: Equatable {
+    func equals(&self, other: &Cell) -> Bool {
+        self.id == other.id
+    }
+}
+
+extension Cell: Hashable {
+    func hash(&self, h: &var Hasher) {
+        borrow var n = HASHED.lock() { n = n + 1 }
+        h.write_int(self.id)
+    }
+}
+
+func fill() -> Int {
+    var m = Map<Cell, Int>()
+    try! m.insert(Cell(id: 1), 1)
+    m.len()
+}
+
+func main() {
+    let group = try! TaskGroup(threads: 2)
+    let h = group.spawn(fill())
+    print("{}", h.join())
+}

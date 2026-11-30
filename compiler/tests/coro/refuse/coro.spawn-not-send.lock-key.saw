@@ -1,0 +1,49 @@
+// refuses: coro.spawn-not-send at 41:10
+// message: in `Map.bucket_of` is not `Send`, so the task frame cannot cross to a worker thread
+// message: held across a lock wait: the task waits for a lock at `Map.hash_of()` (`Map.bucket_of` → `Map.hash_of` → `Cell.hash` → `Mutex.lock`)
+// message: or declare `Map.bucket_of` `sync`, so the lock blocks the thread there instead
+// A pool task's `Map<Cell, Int>.insert` whose `Cell.hash` locks a `Mutex`: the
+// insert holds `&Cell` across the lock wait, and `Cell` is `Send` and not
+// `Sync` (SL-1202).
+import std.mutex.{Mutex}
+
+static HASHED: Mutex<Int>
+
+struct Cell {
+    id: UnsafeMutableInterior<Int>
+}
+
+extension Cell {
+    init(id: Int) unsafe -> Cell {
+        Cell(id: UnsafeMutableInterior(id))
+    }
+
+    func read(&self) unsafe -> Int {
+        self.id.ptr()[0]
+    }
+}
+
+extension Cell: Equatable {
+    func equals(&self, other: &Cell) -> Bool {
+        self.read() == other.read()
+    }
+}
+
+extension Cell: Hashable {
+    func hash(&self, h: &var Hasher) {
+        borrow var n = HASHED.lock() { n = n + 1 }
+        h.write_int(self.read())
+    }
+}
+
+func fill() -> Int {
+    var m = Map<Cell, Int>()
+    try! m.insert(Cell(id: 1), 1)
+    m.len()
+}
+
+func main() {
+    let group = try! TaskGroup(threads: 2)
+    let h = group.spawn(fill())
+    print("{}", h.join())
+}

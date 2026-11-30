@@ -1,0 +1,62 @@
+// probe: stated
+// about: a `Task.spawn` task that meets a lock a `Thread.spawn` thread holds parks, so a sibling runs while the holder still holds, and `join` returns both, conformance row K230 (SL-1202)
+// stage 0: its std's `Mutex.lock` blocks the executor's thread, so the sibling never runs
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: waiter locked
+// prints: total 11
+// The sibling waits for the waiter's `LOCKING` flag, stored just before
+// its `lock()`, so on one thread it can run only once the waiter has given
+// the thread up inside the acquire, which only a park does. The holder
+// releases only after the sibling's flag, so the order of the
+// lines shows the park, not just the total.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static SIBLING: Atomic<Int>
+static LOCKING: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        print("holder release")
+        m = m + 10
+    }
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    LOCKING.store(1)
+    borrow var m = M.lock() {
+        print("waiter locked")
+        m = m + 1
+    }
+    0
+}
+
+func sibling() -> Int {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    let a = Task.spawn(waiter())
+    let b = Task.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+    thread.join()
+    print("total {}", M.get())
+}

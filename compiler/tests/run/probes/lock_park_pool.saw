@@ -1,0 +1,64 @@
+// probe: stated
+// about: a `TaskGroup(threads: 1)` task that meets a lock a `Thread.spawn` thread holds parks, so the pool's one worker runs a sibling while the holder still holds, conformance row K230 (SL-1202)
+// stage 0: its std's `Mutex.lock` blocks the worker, so the sibling never runs
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: waiter locked
+// prints: total 11
+// The pool has one worker, so a blocked acquire would leave the sibling
+// unrun and the holder waiting for its flag for good. The order of the lines
+// is the evidence: the holder releases only after the sibling's flag, and the
+// sibling waits for the waiter's `LOCKING` flag, stored just before its
+// `lock()`, so the one worker reaches the sibling only once the waiter has
+// given it up inside the acquire.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static SIBLING: Atomic<Int>
+static LOCKING: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        print("holder release")
+        m = m + 10
+    }
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    LOCKING.store(1)
+    borrow var m = M.lock() {
+        print("waiter locked")
+        m = m + 1
+    }
+    0
+}
+
+func sibling() -> Int {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = try! TaskGroup(threads: 1)
+    let a = group.spawn(waiter())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+    thread.join()
+    print("total {}", M.get())
+}

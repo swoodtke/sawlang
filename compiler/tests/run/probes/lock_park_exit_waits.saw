@@ -1,0 +1,61 @@
+// probe: stated
+// about: a detached task lock-parked behind a live `Thread.spawn` holder when `main` returns is waited for: a sibling runs while it is parked, no deadlock is reported, and the lines print after `main returns`, conformance row K230 (SL-1202)
+// stage 0: its std's lock blocks the executor's thread, so the sibling never runs
+// speeds: -O0 -O2
+// prints: main returns
+// prints: sibling ran
+// prints: task locked
+// The close runs `take`, which parks behind the holder. The sibling waits for
+// `take`'s `LOCKING` flag, stored just before its `lock()`, so it runs only
+// once `take` has given up the thread inside the acquire, and the holder
+// releases only after the sibling's flag, 100 ms later: the close then finds
+// the task parked on a lock a live thread still holds, and waits for the
+// release instead of reporting a wait nothing can end.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+extern "C" {
+    func __saw_rt_sleep_ns(ns: UInt64)
+}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static LOCKING: Atomic<Int>
+static SIBLING: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        __saw_rt_sleep_ns(100_000_000)
+        m = 1
+    }
+}
+
+func take() {
+    LOCKING.store(1)
+    borrow var m = M.lock() {
+        print("task locked")
+        m = m + 1
+    }
+}
+
+func sibling() {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    thread.detach()
+    while HELD.load() == 0 {
+    }
+    Task.spawn(take()).detach()
+    Task.spawn(sibling()).detach()
+    print("main returns")
+}

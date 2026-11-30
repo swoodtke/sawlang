@@ -1,0 +1,45 @@
+// A release that lands between a waiter's failed try and its enqueue: the
+// waiter's retry is what finds the lock free (`lock_stress.py`, SL-1202).
+// Built against std copies that carry `__test_lock_try_failed`, which
+// production std does not have.
+//
+// The handshakes fix the interleaving. The thread takes the lock and waits
+// for the task's first failed try, which holds the task there until the
+// thread's release (the LAST one) completes, its waiter count read 0. The
+// task then enqueues, and only its retry can take the free lock; without
+// the retry it parks with nobody left to release, and `main`'s join reports
+// the wait.
+import std.mutex.{Mutex, __test_lock_try_failed}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while __test_lock_try_failed() < 1 {
+        }
+        m = m + 1
+    }
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    borrow var m = M.lock() {
+        m = m + 10
+    }
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = TaskGroup()
+    let task = group.spawn(waiter())
+    thread.join()
+    let _ = task.join()
+    print("ok")
+}

@@ -1,0 +1,68 @@
+// probe: stated
+// about: a release on another thread wakes a task parked on the lock while the executor's thread is idle in its reactor, conformance row K236 (SL-1202)
+// stage 0: its std's lock blocks the executor's thread, so the sibling never runs
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: waiter locked
+// prints: total 11
+// The sibling waits for the waiter's `LOCKING` flag, stored just before its
+// `lock()`, so it runs only once the waiter has parked. The holder then waits
+// 100 ms, long enough for the thread to go idle in its reactor, so only the
+// release's poke can end the park: a lost wake hangs the program, and the
+// lane's timeout fails it.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+extern "C" {
+    func __saw_rt_sleep_ns(ns: UInt64)
+}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static LOCKING: Atomic<Int>
+static SIBLING: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        __saw_rt_sleep_ns(100_000_000)
+        print("holder release")
+        m = m + 10
+    }
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    LOCKING.store(1)
+    borrow var m = M.lock() {
+        print("waiter locked")
+        m = m + 1
+    }
+    0
+}
+
+func sibling() -> Int {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = TaskGroup()
+    let a = group.spawn(waiter())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+    thread.join()
+    print("total {}", M.get())
+}

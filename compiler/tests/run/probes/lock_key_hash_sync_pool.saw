@@ -1,0 +1,49 @@
+// probe: stated
+// about: a pool task's `Map<Cell, Int>.insert` whose `Cell.hash` locks a `Mutex` compiles and runs when `Cell` is `Sync`, conformance row K241 (SL-1202)
+// stage 0: its std's `Mutex.lock` blocks the worker, and it checks no `Sync` across a lock wait
+// speeds: -O0 -O2
+// prints: sum 6
+// prints: hashed true
+// The insert holds `&Cell` across the lock wait `hash` may make, which needs
+// `Cell: Sync`; a plain `Int` field makes it so. The refusal for a key that
+// is `Send` and not `Sync` is `coro/refuse/coro.spawn-not-send.lock-key.saw`.
+import std.mutex.{Mutex}
+import std.task.*
+
+static HASHED: Mutex<Int>
+
+struct Cell {
+    id: Int
+}
+
+extension Cell: Equatable {
+    func equals(&self, other: &Cell) -> Bool {
+        self.id == other.id
+    }
+}
+
+extension Cell: Hashable {
+    func hash(&self, h: &var Hasher) {
+        borrow var n = HASHED.lock() { n = n + 1 }
+        h.write_int(self.id)
+    }
+}
+
+func fill() -> Int {
+    var m = Map<Cell, Int>()
+    try! m.insert(Cell(id: 1), 1)
+    try! m.insert(Cell(id: 2), 2)
+    try! m.insert(Cell(id: 3), 3)
+    var sum = 0
+    for key in 1..4 {
+        sum = sum + m.get(Cell(id: key))!
+    }
+    sum
+}
+
+func main() {
+    let group = try! TaskGroup(threads: 2)
+    let h = group.spawn(fill())
+    print("sum {}", h.join())
+    print("hashed {}", HASHED.get() >= 6)
+}

@@ -1,0 +1,81 @@
+// A contended `Mutex` shared by every context a program can run in: tasks of
+// four threads' groups, a pool's tasks, and two threads that block, taking
+// 10000 increments in all (`lock_stress.py`, SL-1202). A lost wake hangs it.
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+import std.thread.{Thread}
+
+func bump_task(m: Arc<Mutex<Int>>, rounds: Int) -> Int {
+    var i = 0
+    while i < rounds {
+        borrow var v = m.value().lock() { v = v + 1 }
+        yield_now()
+        i = i + 1
+    }
+    rounds
+}
+
+func group_of(m: &Arc<Mutex<Int>>, tasks: Int, rounds: Int) -> Int {
+    var group = TaskGroup()
+    var handles = Vector<Task<Int>>()
+    var k = 0
+    while k < tasks {
+        try! handles.push(group.spawn(bump_task(m.copy(), rounds)))
+        k = k + 1
+    }
+    var done = 0
+    while handles.len() > 0 {
+        let h = handles.pop()!
+        done = done + h.join()
+    }
+    done
+}
+
+func pool_of(m: &Arc<Mutex<Int>>, tasks: Int, rounds: Int) -> Int {
+    var group = try! TaskGroup(threads: 4)
+    var handles = Vector<Task<Int>>()
+    var k = 0
+    while k < tasks {
+        try! handles.push(group.spawn(bump_task(m.copy(), rounds)))
+        k = k + 1
+    }
+    var done = 0
+    while handles.len() > 0 {
+        let h = handles.pop()!
+        done = done + h.join()
+    }
+    done
+}
+
+func plain(m: Arc<Mutex<Int>>, rounds: Int) -> Int {
+    var i = 0
+    while i < rounds {
+        borrow var v = m.value().lock() { v = v + 1 }
+        i = i + 1
+    }
+    rounds
+}
+
+func main() blocking {
+    let m = try! Arc<Mutex<Int>>(value: Mutex<Int>(value: 0))
+    var threads = Vector<Thread<Int>>()
+    var k = 0
+    while k < 4 {
+        let mk = m.copy()
+        try! threads.push(try! Thread.spawn { [mk] in group_of(&mk, 8, 200) })
+        k = k + 1
+    }
+    k = 0
+    while k < 2 {
+        let mk = m.copy()
+        try! threads.push(try! Thread.spawn { [mk] in plain(mk, 1000) })
+        k = k + 1
+    }
+    let pooled = pool_of(&m, 8, 200)
+    var done = pooled
+    while threads.len() > 0 {
+        var t = threads.pop()!
+        done = done + t.join()
+    }
+    print("total {}", m.value().get())
+}

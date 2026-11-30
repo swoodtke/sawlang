@@ -1,0 +1,60 @@
+// probe: stated
+// about: a generic recursion spawned at an instance whose `hash` does not lock compiles and runs, in a program whose other instance's `hash` locks a `Mutex`, conformance row K240 (SL-1202)
+// stage 0: checks no parking cycle, and its std's lock blocks the thread
+// speeds: -O0 -O2
+// prints: plain 3
+// prints: locked 3
+// prints: hashed 4
+// `walk<LockedNode>` spawned is `coro.parking-cycle` (coro/refuse/
+// coro.parking-cycle.generic.saw); here `LockedNode` is only walked on a
+// thread, where its lock blocks and no frame parks.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static HASHED: Mutex<Int>
+
+struct PlainNode {
+    k: Int
+}
+
+extension PlainNode: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(self.k)
+    }
+}
+
+struct LockedNode {
+    k: Int
+}
+
+extension LockedNode: Hashable {
+    func hash(&self, h: &var Hasher) {
+        borrow var n = HASHED.lock() { n = n + 1 }
+        h.write_int(self.k)
+    }
+}
+
+func walk<T: Hashable>(n: Int, t: &T) -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    if n == 0 {
+        return 0
+    }
+    return walk(n - 1, &t) + 1
+}
+
+func walk_on_a_thread() sync -> Int {
+    let k = LockedNode(k: 1)
+    walk(3, &k)
+}
+
+func main() {
+    let p = PlainNode(k: 1)
+    var group = TaskGroup()
+    let t = group.spawn(walk(3, &p))
+    print("plain {}", t.join())
+    var thread = try! Thread.spawn { walk_on_a_thread() }
+    print("locked {}", thread.join())
+    print("hashed {}", HASHED.get())
+}

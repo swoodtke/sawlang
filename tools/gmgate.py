@@ -246,6 +246,11 @@ CONCURRENCY = (
             # A task cancelled during its offloaded call keeps its frame until
             # the call has written into it and the take has returned.
             RUN_LANE + "offload_cancel_waits_for_the_call.saw",
+            # A parked lock acquire's node is a frame local its waker writes
+            # and the resumed frame frees, on a group, a pool and `Task.spawn`.
+            RUN_LANE + "probes/lock_park_group_spawn.saw",
+            RUN_LANE + "probes/lock_park_pool.saw",
+            RUN_LANE + "probes/lock_park_task_spawn_join.saw",
         ),
         blocked=()),
     Category(
@@ -293,6 +298,10 @@ CONCURRENCY = (
             RUN_LANE + "task_spawn_and_embed.saw",
             # Valued, Void and cancelled background tasks.
             CORPUS + "background_task_spawn.saw",
+            # A lock park performed by a drive point and by the exit's close,
+            # each node freed by the frame the release resumes.
+            RUN_LANE + "probes/lock_park_drive.saw",
+            RUN_LANE + "probes/lock_park_exit_waits.saw",
         ),
         blocked=()),
     Category(
