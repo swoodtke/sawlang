@@ -1,0 +1,33 @@
+// probe: stated
+// about: a direct `==` in a `blocking` function runs the `equals` pair's blocking twin (SL-1202)
+// stage 0: not run; v0.18.0 has no sync pairs
+// speeds: -O0 -O2
+// prints: direct true
+// The tuple form of the same comparison is refused (refuse/effect.structural-through-glue.blocking).
+import std.channel.{Channel}
+
+struct Pk {
+    n: Int
+    ch: Arc<Channel<Int>>
+}
+
+extension Pk: NoCopy {}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        let got = try! self.ch.value().receive()
+        self.n + got == other.n + got
+    }
+}
+
+func direct(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    let a = Pk(n: 1, ch: ch.copy())
+    let b = Pk(n: 1, ch: ch.copy())
+    a == b
+}
+
+func main() blocking {
+    let ch = try! Arc<Channel<Int>>(value: try! Channel<Int>())
+    try! ch.value().send(5)
+    print("direct {}", direct(&ch))
+}

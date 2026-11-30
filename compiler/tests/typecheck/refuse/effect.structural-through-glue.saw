@@ -1,0 +1,22 @@
+// refuses: effect.structural-through-glue at 21:5
+// a tuple `==` over an element whose `equals` suspends, in a function that may suspend
+// message: this compares `(effect.structural-through-glue.Pk, Int)` through generated glue
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        yield_now()
+        self.n == other.n
+    }
+}
+
+func tuple_eq() -> Bool {
+    let a = Pk(n: 1)
+    let b = Pk(n: 1)
+    (a, 1) == (b, 1)
+}

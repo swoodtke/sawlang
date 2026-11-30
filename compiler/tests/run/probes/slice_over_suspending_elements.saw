@@ -1,0 +1,70 @@
+// probe: stated
+// about: a slice's `sort` over elements whose `compare` suspends, and `copy` and `fill` over plain ones, in each spawn form (SL-1202)
+// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
+// speeds: -O0 -O2
+// prints: group 1 2 9
+// prints: pool 1 2 9
+// prints: task 1 2 9
+// A slice call's element conditions are the std funnel's, so a suspending
+// `compare` is a suspension of the call, driven in the task. A suspending
+// `copy` is refused instead (refuse/effect.copy-through-glue.slice-copy).
+import std.task.*
+
+struct Pk { k: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool { yield_now(); self.k == other.k }
+}
+
+extension Pk: Comparable {
+    func compare(&self, other: &Self) -> Ordering { yield_now(); self.k.compare(&other.k) }
+}
+
+struct Pc { k: Int }
+
+extension Pc: ExplicitCopy {
+    func copy(&self) -> Pc { Pc(k: self.k) }
+    func deinit(&var self) {}
+}
+
+func sorted_first() -> Int {
+    var v = Vector<Pk>()
+    try! v.push(Pk(k: 3))
+    try! v.push(Pk(k: 1))
+    try! v.push(Pk(k: 2))
+    v[0..3].sort()
+    v[0].k
+}
+
+func copied_len() -> Int {
+    var v = Vector<Pc>()
+    try! v.push(Pc(k: 3))
+    try! v.push(Pc(k: 1))
+    let c = v[0..2].copy()
+    c.len()
+}
+
+func filled_first() -> Int {
+    var v = Vector<Pc>()
+    try! v.push(Pc(k: 3))
+    try! v.push(Pc(k: 1))
+    v[0..2].fill(Pc(k: 9))
+    v[0].k
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(sorted_first())
+    let b = group.spawn(copied_len())
+    let c = group.spawn(filled_first())
+    print("group {a.join()} {b.join()} {c.join()}")
+    var pool = try! TaskGroup(threads: 2)
+    let d = pool.spawn(sorted_first())
+    let e = pool.spawn(copied_len())
+    let f = pool.spawn(filled_first())
+    print("pool {d.join()} {e.join()} {f.join()}")
+    let g = Task.spawn(sorted_first())
+    let h = Task.spawn(copied_len())
+    let i = Task.spawn(filled_first())
+    print("task {g.join()} {h.join()} {i.join()}")
+}

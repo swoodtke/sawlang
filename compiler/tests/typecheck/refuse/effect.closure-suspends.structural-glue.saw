@@ -1,0 +1,26 @@
+// refuses: effect.closure-suspends at 23:12
+// a closure body's tuple `==` over a suspending `equals`: the closure rule and the glue rule both refuse
+// errors: 2
+// message: a closure body cannot suspend
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        yield_now()
+        self.n == other.n
+    }
+}
+
+func closure_arm(x: Int) -> Int {
+    let a = Pk(n: 1)
+    let b = Pk(n: 1)
+    let f = { y: Int in
+        if (a, 1) == (b, 1) { y } else { 0 }
+    }
+    f(x)
+}

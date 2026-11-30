@@ -1,0 +1,24 @@
+// refuses: effect.sync at 23:5
+// a slice `sort` over an element whose `compare` suspends, called from a `sync` function
+// message: `sort_it` is declared `sync`, and it calls `slice_sort`, which may suspend
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool { self.n == other.n }
+}
+
+extension Pk: Comparable {
+    func compare(&self, other: &Pk) -> Ordering {
+        yield_now()
+        self.n.compare(&other.n)
+    }
+}
+
+func sort_it(v: &var Vector<Pk>) sync {
+    v[0..2].sort()
+}

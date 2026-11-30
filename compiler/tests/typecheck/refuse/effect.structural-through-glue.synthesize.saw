@@ -1,0 +1,30 @@
+// refuses: effect.structural-through-glue at 29:5
+// an `@synthesize`d struct `==` whose member's `equals` suspends
+// message: this compares `effect.structural-through-glue.synthesize.Wrap` through generated glue
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        yield_now()
+        self.n == other.n
+    }
+}
+
+struct Wrap {
+    k: Pk
+    m: Int
+}
+
+@synthesize
+extension Wrap: Equatable {}
+
+func wrap_eq() -> Bool {
+    let a = Wrap(k: Pk(n: 1), m: 2)
+    let b = Wrap(k: Pk(n: 1), m: 2)
+    a == b
+}

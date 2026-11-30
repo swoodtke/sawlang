@@ -27,7 +27,7 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKING, TC_CAUSE_BLOCKS_T
                                TC_CAUSE_UNCLASSIFIED, TcSide,
                                TC_COPY_COVERED, TC_EFFECT_CONSTEXPR, TC_EFFECT_ESCAPING, TC_EFFECT_SYNC,TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY,
                                TC_FORBID_CLOSURE, TC_FORBID_COPY, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
-                               TC_FORBID_SYNC, TC_FORBID_THREAD,
+                               TC_FORBID_GLUE, TC_FORBID_SYNC, TC_FORBID_THREAD,
                                TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY,
                                TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_DECLARED, TC_SUMMARY_NONE, TC_SUMMARY_TABLE,
                                TC_SUMMARY_UNTABLED, TC_TIER_COPY, TcAdjust, TcAdjustKind, TcAtom,
@@ -88,6 +88,12 @@ public struct TcAcc {
     closure_keys: Vector<Int>
     closure_edges: Vector<Int>
     closure_when: Vector<TcAtom>
+    // How many generated-glue parts' evaluations enclose this one
+    // (`eval_parts`), which bounds the walk of a recursive type.
+    glue_depth: Int
+    // Whether glue over a part that definitely suspends was met, as against
+    // one that suspends at some instantiation (the forbid alone).
+    glued: Bool
 }
 
 extension TcAcc: NoCopy {}
@@ -98,7 +104,23 @@ extension TcAcc {
               nonsync_atoms: Vector<TcAtom>(), copies: Vector<TcAtom>(), forbids: Vector<TcAtom>(), owner: owner,
               unit: unit, blocked_hook: -1, blocked_type: -1, hooks: Vector<Int>(), hook_types: Vector<Int>(),
               roots: Vector<Int>(), root_when: Vector<TcAtom>(), root_units: Vector<Int>(), root_opaque: false,
-              closure_keys: Vector<Int>(), closure_edges: Vector<Int>(), closure_when: Vector<TcAtom>())
+              closure_keys: Vector<Int>(), closure_edges: Vector<Int>(), closure_when: Vector<TcAtom>(),
+              glue_depth: 0, glued: false)
+    }
+
+    // Whether a gathered call meets generated glue over a part that suspends
+    // whatever the owner's parameters are (`eval_parts` records it as a
+    // forbid, not as `suspends`; a part that suspends at some instantiation
+    // is its callers' forbid).
+    public func has_glue(&self) -> Bool {
+        self.glued
+    }
+
+    // THE SUSPEND-SIDE READ: whether a gathered call may suspend, glue
+    // included. Every reader of the suspend side asks this, never `suspends`
+    // alone (SL-1186).
+    public func may_suspend(&self) -> Bool {
+        self.suspends || self.has_glue()
     }
 
     // A cause a call has in every context alike.
@@ -112,6 +134,13 @@ extension TcAcc {
         self.causes = self.causes | s.causes
         self.thread_causes = self.thread_causes | s.thread_causes
     }
+}
+
+// Whether a forbidden condition of `kind` may name a type built over the
+// owner's parameters (a glue type, whose parts a caller fills), not only a
+// bare parameter.
+public func tc_forbid_over_built(kind: Int) -> Bool {
+    kind == TC_FORBID_GLUE || kind == TC_FORBID_ERASE || kind == TC_FORBID_CLOSURE || kind == TC_FORBID_THREAD
 }
 
 // The causes in `causes`, a thread-context set, that thread context refuses
@@ -1224,6 +1253,18 @@ extension TcProgram {
         self.push_unique(&acc.copies, false)
         s.copy_count = self.atoms.len() - s.copy_first
         s.forbid_first = self.atoms.len()
+        // A glue forbid over a concrete type is refused where it is met
+        // (`check_glue_site`), so it names no caller's condition.
+        var generic_forbids = Vector<TcAtom>()
+        var g = 0
+        while g < acc.forbids.len() {
+            let f = acc.forbids[g]
+            g = g + 1
+            if f.kind != TC_FORBID_GLUE || self.mentions_param(f.ty) {
+                try! generic_forbids.push(f)
+            }
+        }
+        acc.forbids = move generic_forbids
         self.push_unique(&acc.forbids, true)
         s.forbid_count = self.atoms.len() - s.forbid_first
         self.store_roots(&acc, &var s)
@@ -1422,6 +1463,13 @@ extension TcProgram {
             acc.add_cause(TC_CAUSE_TEST_SUSPEND)
             return
         }
+        // THE SLICE CALL: a slice's `sort`, `fill`, `copy` and `get` record
+        // their std funnel as the target with the element as its one type
+        // argument, so the element's conditions are the funnel's.
+        if c.role == TcRole.Builtin && c.target >= 0 && self.is_slice_funnel(c.target) {
+            self.eval_instance(c.target, &c, e, &var acc)
+            return
+        }
         // A construction through a bound is a call of its init requirement on
         // its owner, as a requirement call is; every other builtin is an
         // operation of the language's own, which neither suspends nor blocks.
@@ -1448,6 +1496,12 @@ extension TcProgram {
         }
         let target = c.target
         self.eval_instance(target, &c, e, &var acc)
+    }
+
+    // Whether `d` is one of the std functions a slice method calls.
+    public func is_slice_funnel(&self, d: Int) -> Bool {
+        let k = self.known
+        d >= 0 && (d == k.slice_get || d == k.slice_sort || d == k.slice_fill || d == k.slice_copy)
     }
 
     // Whether call record `c` is a construction through a bound, `T(args)`
@@ -1569,7 +1623,7 @@ extension TcProgram {
         while k < s.forbid_count {
             let a = self.atoms[s.forbid_first + k]
             let t = self.call_subst(a.ty, d, &c)
-            if self.is_own_condition(t, acc.owner) {
+            if self.is_own_condition(t, acc.owner) || (tc_forbid_over_built(a.kind) && self.mentions_param(t)) {
                 try! acc.forbids.push(TcAtom(ty: t, req: a.req, site: e, origin: a.origin, kind: a.kind))
             }
             k = k + 1
@@ -1680,6 +1734,9 @@ extension TcProgram {
         }
         let impl = self.impl_of(recv, req)
         if impl < 0 {
+            if self.is_synthesized(recv, req) || self.is_structural(recv, req) {
+                self.eval_parts(recv, req, e, side, false, &var acc, &var followed)
+            }
             return
         }
         let s = self.summary_for(impl, &acc)
@@ -2001,7 +2058,7 @@ extension TcProgram {
             let a = self.atoms[s.forbid_first + j]
             j = j + 1
             let inner = self.strip_refs(self.impl_subst(a.ty, hook, t))
-            if self.is_own_condition(inner, acc.owner) {
+            if self.is_own_condition(inner, acc.owner) || (tc_forbid_over_built(a.kind) && self.mentions_param(inner)) {
                 try! acc.forbids.push(TcAtom(ty: inner, req: a.req, site: e, origin: a.origin, kind: a.kind))
             }
         }
@@ -2519,7 +2576,7 @@ extension TcProgram {
         let impl = self.impl_of(recv, req)
         if impl < 0 {
             if self.is_synthesized(recv, req) || self.is_structural(recv, req) {
-                self.eval_synthesized_parts(recv, req, e, &var acc, &var followed)
+                self.eval_parts(recv, req, e, TcSide.NonSync, true, &var acc, &var followed)
             }
             return
         }
@@ -2582,24 +2639,107 @@ extension TcProgram {
     }
 
     // A synthesized body calls the same requirement on each part of the
-    // type, a struct's fields or an enum case's payloads, so it opens what
-    // they do.
-    func eval_synthesized_parts(&var self, t: Int, req: Int, e: Int, acc: &var TcAcc, followed: &var TcMemo) {
+    // type, a tuple's elements, an array's element, a struct's fields or an
+    // enum case's payloads, so it opens what they do.
+    //
+    // THE PARTS FUNNEL: `root` evaluates the parts' static roots. The
+    // `Suspend` side refuses a part that may suspend, concretely or through
+    // an own parameter, with a `TC_FORBID_GLUE` forbid on the glue type and
+    // does not make the call suspend, since generated glue cannot run a
+    // suspension. `NonSync` follows the parts' implementations. The `Park`
+    // side adds nothing: glue never parks (SL-877).
+    //
+    // ENTRY POINTS:
+    //     eval_root_condition_in
+    //     eval_condition_in
+    func eval_parts(&var self, t: Int, req: Int, e: Int, side: TcSide, root: Bool, acc: &var TcAcc,
+                    followed: &var TcMemo) {
+        if side == TcSide.Park && not root {
+            return
+        }
+        let parts = self.glue_parts(t)
+        var k = 0
+        if root {
+            while k < parts.len() {
+                self.eval_root_condition_in(parts[k], req, e, &var acc, &var followed)
+                k = k + 1
+            }
+            return
+        }
+        if side == TcSide.NonSync {
+            while k < parts.len() {
+                self.eval_condition_in(parts[k], req, e, side, &var acc, &var followed)
+                k = k + 1
+            }
+            return
+        }
+        // The outermost glue judges its parts by a walk of its own: a
+        // (type, requirement) pair the enclosing walk already followed must
+        // not hide a suspension from it. Nested glue shares that walk's memo,
+        // which stops a recursive type at its revisit, so nesting has no
+        // limit; the depth guard is runaway growth, and answers bad.
+        var sub = TcAcc(owner: acc.owner, unit: acc.unit)
+        sub.glue_depth = acc.glue_depth + 1
+        var bad = acc.glue_depth >= 64
+        if not bad {
+            if acc.glue_depth == 0 {
+                var inner = tc_memo()
+                self.glue_walk(&parts, req, e, &var sub, &var inner)
+            } else {
+                self.glue_walk(&parts, req, e, &var sub, &var followed)
+            }
+        }
+        let definite = bad || sub.suspends || sub.glued
+        if definite {
+            acc.glued = true
+        }
+        bad = definite || sub.suspend_atoms.len() > 0
+        k = 0
+        while k < sub.forbids.len() {
+            let a = sub.forbids[k]
+            k = k + 1
+            if a.kind == TC_FORBID_GLUE {
+                bad = true
+            } else {
+                try! acc.forbids.push(a)
+            }
+        }
+        if sub.drives {
+            acc.drives = true
+        }
+        if bad {
+            try! acc.forbids.push(TcAtom(ty: t, req: req, site: e, origin: e, kind: TC_FORBID_GLUE))
+        }
+    }
+
+    // Each of `parts` met at `req` on the suspend side, into `sub`.
+    func glue_walk(&var self, parts: &Vector<Int>, req: Int, e: Int, sub: &var TcAcc, memo: &var TcMemo) {
+        var k = 0
+        while k < parts.len() {
+            self.eval_condition_in(parts[k], req, e, TcSide.Suspend, &var sub, &var memo)
+            k = k + 1
+        }
+    }
+
+    // The types a synthesized or structural requirement is called on, one
+    // per part of `t`.
+    public func glue_parts(&var self, t: Int) -> Vector<Int> {
+        var out = Vector<Int>()
         let info = self.types.ty(t)
         if info.kind == TcKind.Tuple {
             var p = 0
             while p < info.count {
-                self.eval_root_condition_in(self.types.arg(t, p), req, e, &var acc, &var followed)
+                try! out.push(self.types.arg(t, p))
                 p = p + 1
             }
-            return
+            return move out
         }
         if info.kind == TcKind.Array {
-            self.eval_root_condition_in(info.b, req, e, &var acc, &var followed)
-            return
+            try! out.push(info.b)
+            return move out
         }
         if info.kind != TcKind.Nominal || self.is_primitive_decl(info.decl) {
-            return
+            return move out
         }
         let d = info.decl
         var args = Vector<Int>()
@@ -2617,18 +2757,17 @@ extension TcProgram {
             k = k + 1
             let mk = self.res.decls[m].kind
             if mk == ResDeclKind.Field && kind == ResDeclKind.Struct {
-                let part = self.subst(self.sigs[m].result, &s)
-                self.eval_root_condition_in(part, req, e, &var acc, &var followed)
+                try! out.push(self.subst(self.sigs[m].result, &s))
             } else if mk == ResDeclKind.Case && kind == ResDeclKind.Enum {
                 let cs = self.sigs[m]
                 var p = 0
                 while p < cs.param_count {
-                    let part = self.subst(self.params[cs.param_first + p].ty, &s)
-                    self.eval_root_condition_in(part, req, e, &var acc, &var followed)
+                    try! out.push(self.subst(self.params[cs.param_first + p].ty, &s))
                     p = p + 1
                 }
             }
         }
+        move out
     }
 
     // The function values the call at node `e` runs or is handed, counted at
@@ -3182,6 +3321,8 @@ extension TcProgram {
                 try! one.append("(root-value ")
             } else if a.kind == TC_FORBID_ROOT_ERASED {
                 try! one.append("(root-any ")
+            } else if a.kind == TC_FORBID_GLUE {
+                try! one.append("(glue ")
             }
             try! one.append(self.type_text(a.ty))
             if a.req >= 0 {
@@ -3334,7 +3475,7 @@ extension TcProgram {
                 let a = self.atoms[first + k]
                 k = k + 1
                 // An erasure of a type built over parameters is judged at each instance.
-                let built = forbids && a.kind == TC_FORBID_ROOT_ERASED && self.mentions_param(a.ty)
+                let built = forbids && (a.kind == TC_FORBID_ROOT_ERASED || tc_forbid_over_built(a.kind)) && self.mentions_param(a.ty)
                 if not built && not self.is_own_condition(a.ty, d) {
                     try! out.push(self.summary_problem(d, "has a condition over a type that is not its own parameter"))
                 }
@@ -3360,7 +3501,7 @@ extension TcProgram {
             } else if item.kind == TC_ITEM_CALL && unit.node >= 0 {
                 var acc = TcAcc(owner: top.decl, unit: -1)
                 self.eval_call(item.node, &var acc)
-                if acc.suspends {
+                if acc.may_suspend() {
                     try! out.push(self.node_problem(item.node, "a closure body's call may suspend, and nothing refused it"))
                 }
             } else if item.kind == TC_ITEM_ERASE {
@@ -3374,7 +3515,7 @@ extension TcProgram {
                         var acc = TcAcc(owner: top.decl, unit: -1)
                         let req = reqs[j]
                         self.eval_condition(from, req, item.node, TcSide.Suspend, &var acc)
-                        if acc.suspends {
+                        if acc.may_suspend() {
                             try! out.push(self.node_problem(item.node, "a coercion to `any` dispatches to an implementation that may suspend, and nothing refused it"))
                         }
                         j = j + 1

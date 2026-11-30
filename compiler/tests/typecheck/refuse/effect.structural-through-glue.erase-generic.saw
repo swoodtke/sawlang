@@ -1,0 +1,31 @@
+// refuses: effect.structural-through-glue at 30:5
+// a generic body making its `T` an `any Hashable`, instantiated at a tuple whose element's `hash` suspends
+// message: through generated glue
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool { self.n == other.n }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        yield_now()
+        h.write_int(self.n)
+    }
+}
+
+func hash_any(x: &any Hashable) -> Int { 1 }
+
+func erase_t<T: Hashable>(x: &T) -> Int {
+    hash_any(&x)
+}
+
+func use() -> Int {
+    let a = Pk(n: 1)
+    erase_t(&(a, 1))
+}

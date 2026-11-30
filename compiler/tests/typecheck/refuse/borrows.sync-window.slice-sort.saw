@@ -1,0 +1,36 @@
+// refuses: borrows.sync-window at 33:9
+// a slice `sort` over an element whose `compare` suspends, in the block of a borrow a `borrows(sync)` accessor lends
+
+import std.task.{yield_now}
+
+struct Guarded {
+    n: Int
+}
+
+extension Guarded {
+    func lock(&var self) sync borrows(sync) -> &var Int {
+        lend self.n
+    }
+}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool { self.n == other.n }
+}
+
+extension Pk: Comparable {
+    func compare(&self, other: &Pk) -> Ordering {
+        yield_now()
+        self.n.compare(&other.n)
+    }
+}
+
+func sort_in(g: &var Guarded, v: &var Vector<Pk>) {
+    borrow var n = g.lock() {
+        v[0..2].sort()
+        n += 1
+    }
+}

@@ -10137,7 +10137,17 @@ extension TcProgram {
         } else {
             self.set_use(base, TcUse.BorrowVar)
         }
-        self.record_builtin(e, -1, TcRole.Builtin, text)
+        if callee >= 0 && not self.has_error(element) {
+            self.build_decl(callee)
+            var one = Vector<Int>()
+            try! one.push(element)
+            let at = self.record_call(e, callee, TcRole.Builtin, -1, &one)
+            var made = self.calls[at]
+            made.spelling = self.res.intern(text)
+            self.calls[at] = made
+        } else {
+            self.record_builtin(e, -1, TcRole.Builtin, text)
+        }
         if get {
             let r = self.mk_optional(element)
             return self.set_type(e, r, false)

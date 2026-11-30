@@ -1,0 +1,25 @@
+// refuses: effect.structural-through-glue at 24:5
+// a tuple `==` in a `blocking` function over an `equals` whose only suspension is a pair call: the glue cannot run the blocking twin, though the direct `a == b` does (golden `structural_glue_accepted`)
+// message: this compares `(effect.structural-through-glue.blocking.Pk, Int)` through generated glue
+
+import std.channel.{Channel}
+
+struct Pk {
+    n: Int
+    ch: Arc<Channel<Int>>
+}
+
+extension Pk: NoCopy {}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        let got = try! self.ch.value().receive()
+        self.n + got == other.n + got
+    }
+}
+
+func tupled(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    let a = Pk(n: 1, ch: ch.copy())
+    let b = Pk(n: 1, ch: ch.copy())
+    (move a, 1) == (move b, 1)
+}

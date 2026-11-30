@@ -1,0 +1,27 @@
+// refuses: effect.blocking-body at 26:5
+// a `blocking` body instantiating a generic tuple `==` over a suspending `equals`: the thread arm and the glue rule both refuse
+// errors: 2
+// message: cannot suspend in `thread_arm`, which is `blocking`
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        yield_now()
+        self.n == other.n
+    }
+}
+
+func eq_tuple<T: Equatable>(a: &T, b: &T) -> Bool {
+    (a, 1) == (b, 1)
+}
+
+func thread_arm() blocking -> Bool {
+    let a = Pk(n: 1)
+    let b = Pk(n: 1)
+    eq_tuple(&a, &b)
+}

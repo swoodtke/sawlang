@@ -1,0 +1,54 @@
+// flags: --std-root std
+// What generated glue accepts (SL-1202): a structural `==` over parts that
+// never suspend, a direct `==` on a type whose `equals` suspends only through
+// a pair call in a `blocking` function (it runs the blocking twin), and a
+// slice `sort` over a suspending `compare` in a function that may suspend.
+import std.channel.{Channel}
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+    ch: Arc<Channel<Int>>
+}
+
+extension Pk: NoCopy {}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        let got = try! self.ch.value().receive()
+        self.n + got == other.n + got
+    }
+}
+
+func direct(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    let a = Pk(n: 1, ch: ch.copy())
+    let b = Pk(n: 1, ch: ch.copy())
+    a == b
+}
+
+func plain_tuple() sync -> Bool {
+    (1, "a") == (1, "a")
+}
+
+func plain_optional(a: &Int?, b: &Int?) sync -> Bool {
+    a == b
+}
+
+struct Yk {
+    n: Int
+}
+
+extension Yk: Equatable {
+    func equals(&self, other: &Yk) -> Bool { self.n == other.n }
+}
+
+extension Yk: Comparable {
+    func compare(&self, other: &Yk) -> Ordering {
+        yield_now()
+        self.n.compare(&other.n)
+    }
+}
+
+func sort_it(v: &var Vector<Yk>) {
+    v[0..2].sort()
+}

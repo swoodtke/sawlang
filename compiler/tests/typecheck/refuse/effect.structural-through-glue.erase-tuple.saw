@@ -1,0 +1,27 @@
+// refuses: effect.structural-through-glue at 26:14
+// a tuple whose element's `hash` suspends, made `any Hashable`: the coercion is refused as glue, naming the part
+// message: through generated glue, and `effect.structural-through-glue.erase-tuple.Pk.hash` may suspend
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool { self.n == other.n }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        yield_now()
+        h.write_int(self.n)
+    }
+}
+
+func hash_any(x: &any Hashable) -> Int { 1 }
+
+func use() -> Int {
+    let a = Pk(n: 1)
+    hash_any(&(a, 1))
+}
