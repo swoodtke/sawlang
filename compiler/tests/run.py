@@ -51,7 +51,8 @@ snapshot in `coro/stage0/` is whole and prints the coroutine census, which
 gates nothing; and checks that a serial and a parallel run print the same
 (`parallel_order.py`); checks every Saw example in README.md, CLAUDE.md,
 LANGUAGE_SPEC.md and the saw-lang skill as its fence and output pins claim
-(`tools/docverify.py`); and checks LANGUAGE_SPEC.md's std module table against
+(`tools/docverify.py`); renders the API-docs fixture with `tools/sawdoc.py` and
+checks the pages (`sawdoc`, no sawc); and checks LANGUAGE_SPEC.md's std module table against
 resolve's prelude list, with its fixtures (`prelude_doc/`). The lanes' oracles are Stage 0's recorded snapshots
 (`oracle.py`); no step runs Stage 0 over the compiler's own source.
 The inventory of Stage 0 workaround markers prints first, then each failure as
@@ -766,6 +767,24 @@ def run_docs(run):
     run.fail("docs: tools/docverify.py printed no `docverify: N blocks OK` line")
 
 
+def run_sawdoc(run):
+    """The API-docs renderer against its fixture (`tools/test_sawdoc.py`; no sawc)."""
+    proc = subprocess.run([sys.executable, os.path.join(REPO, "tools", "test_sawdoc.py")],
+                          cwd=REPO, capture_output=True, text=True)
+    lines = (proc.stdout + proc.stderr).splitlines()
+    if proc.returncode != 0:
+        for line in lines[-30:]:
+            run.fail(line)
+        run.fail("sawdoc: tools/test_sawdoc.py exited %d" % proc.returncode)
+        return
+    for line in lines:
+        found = re.match(r"Ran (\d+) tests?", line)
+        if found:
+            run.count("sawdoc tests", int(found.group(1)))
+            return
+    run.fail("sawdoc: tools/test_sawdoc.py printed no `Ran N tests` line")
+
+
 def run_prelude_doc(run):
     """The spec's std module table against resolve's prelude list, and the
     checker against its agreeing and disagreeing fixtures."""
@@ -821,6 +840,7 @@ STEPS = (
     Step("eval", "built"),
     Step("std", "built", calls_overlap=True),
     Step("docs", "built", width=4),
+    Step("sawdoc", "always"),
     Step("borrowck", "built"),
     Step("drops", "built"),
     Step("mono", "built"),

@@ -1,33 +1,33 @@
 //! The `--emit-docs` place surface (design 141).
 //
-// Docs document what the AUTHOR wrote (design 121), and a `borrows` accessor
-// reaches the emitter already LOWERED -- the place transform runs inside
-// `parse_source` so that registration, inference, monomorphization and codegen
-// all see an ordinary generic method. The emitter therefore undoes the rewrite
-// for rendering: the synthesized `__window` / `__absent` parameters and the
-// `__R` result type parameter are dropped, and `-> __R` goes back to naming the
-// PLACE. Without that, a documented subscript would read
-// `func []<__R>(&self, i: Int, __window: (&var Int) sync -> __R) sync -> __R`,
-// which is the compiler's business and not the reader's.
+// A documented `borrows` accessor reads as the author wrote it: the signature
+// keeps the declared receiver, the `borrows` word and the lent result, such as
+// `func [](&var self, i: Int) borrows -> &var Int`.
 //
 // `sync` is not rendered on a borrows accessor: it is implied by `borrows` (a
 // place window may not span a suspension) and the author never writes it.
 //
-// SL-333 puts BOTH facts a caller needs into the entry. `returns` carries the
-// declared window mode -- `&var Int` may be written through, `&Int` may only be
-// read -- and `"self"` carries R4's receiver eligibility: `"window"` for an
-// accessor whose receiver is borrowed with the window's own flavor (so a `let`
-// root may read through it), `"borrows-var"` for an EXCLUSIVE-ONLY one, whose
-// body mutates `self` outside the place it lends and which therefore takes the
-// receiver exclusively at every use site, reads included. Neither is readable
-// off the sigil, which is why reporting the sigil would say the opposite of the
-// truth.
+// `returns` carries the declared lend: `&var Int` may be written through,
+// `&Int` may only be read. `"self"` is read off the declared receiver, as for
+// any method: `&self` is `"borrows"` and `&var self` is `"borrows-var"`.
+//
+// The `lends` record carries what the receiver cannot show: the lent type, the
+// root charge (`"shared"` or `"exclusive"`, from the receiver and the lend) and
+// whether the accessor is `borrows(sync)`. `tally` writes `self` outside the
+// place it lends, so it declares no `&self` form; `peek` is the shared one.
+//
+// Neither fact is the sigil alone: a `&self` accessor may lend `&var T` over
+// a cell-carrying type, and its root charge is then exclusive.
+//
+// The doc comments below are the golden's `doc` fields.
+//
+// The golden's `line` values count this header, so keep its length fixed.
 
 // EXPECT: docs
 // COMPILE-FLAGS: --emit-docs
 // EXPECT-OUTPUT:
 // {
-//   "schema_version": 4,
+//   "schema_version": 5,
 //   "modules": [
 //     {
 //       "name": "doc_emit_borrows",
@@ -56,10 +56,15 @@
 //               ],
 //               "returns": "&var Int",
 //               "effect": "sync",
-//               "self": "window",
+//               "self": "borrows-var",
 //               "static": false,
+//               "lends": {
+//                 "type": "Int",
+//                 "root": "exclusive",
+//                 "sync": false
+//               },
 //               "doc": "The element at `i`, as a place.",
-//               "line": 151
+//               "line": 171
 //             },
 //             {
 //               "kind": "method",
@@ -76,10 +81,15 @@
 //               ],
 //               "returns": "&var Int?",
 //               "effect": "sync",
-//               "self": "window",
+//               "self": "borrows-var",
 //               "static": false,
+//               "lends": {
+//                 "type": "Int?",
+//                 "root": "exclusive",
+//                 "sync": false
+//               },
 //               "doc": "The element at `i` if it exists -- an optional place.",
-//               "line": 159
+//               "line": 179
 //             },
 //             {
 //               "kind": "method",
@@ -96,10 +106,15 @@
 //               ],
 //               "returns": "&Int",
 //               "effect": "sync",
-//               "self": "window",
+//               "self": "borrows",
 //               "static": false,
+//               "lends": {
+//                 "type": "Int",
+//                 "root": "shared",
+//                 "sync": false
+//               },
 //               "doc": "The element at `i`, READ-ONLY -- a shared lend.",
-//               "line": 167
+//               "line": 187
 //             },
 //             {
 //               "kind": "method",
@@ -118,12 +133,17 @@
 //               "effect": "sync",
 //               "self": "borrows-var",
 //               "static": false,
+//               "lends": {
+//                 "type": "Int",
+//                 "root": "exclusive",
+//                 "sync": false
+//               },
 //               "doc": "The element at `i`, counting the visit -- EXCLUSIVE-ONLY.",
-//               "line": 175
+//               "line": 195
 //             }
 //           ],
 //           "doc": null,
-//           "line": 149,
+//           "line": 169,
 //           "module": "doc_emit_borrows"
 //         },
 //         {
@@ -136,7 +156,7 @@
 //           "conformances": [],
 //           "fields": [],
 //           "doc": null,
-//           "line": 147,
+//           "line": 167,
 //           "module": "doc_emit_borrows"
 //         }
 //       ]

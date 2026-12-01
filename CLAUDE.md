@@ -135,7 +135,8 @@ run the stage binaries directly (`build.SAWC`; `SAWC_STAGE=1` selects Stage
 
 `--module-path` maps a package name to a module dir (Blade uses this per
 dependency). Not in `sawc` yet, though the spec documents them: the `-W`
-warnings (SL-879) and `--emit-docs` (SL-880).
+warnings (SL-879). `--emit-docs` writes the API JSON (schema 5), which
+`tools/sawdoc.py html|page|pdf` renders (SL-880).
 
 `sawc0` is v0.18.0's compiler, the frozen Python Stage 0. This tree does not
 hold it: `bin/sawc0` forwards to the v0 checkout `tools/toolchain.py v0-root`
@@ -702,7 +703,7 @@ Doc comments (121):
 `///` (following decl) + `//!` (module) lexed as trivia
 (`sawc lex --docs` dump), parser-attached with unattached-doc
 errors, `--emit-docs` JSON of the typechecked surface (design-80 gate on
-members; not in `sawc` yet, SL-880); std.task + std.time docstringed; the saw-docs skill is the
+members; `tools/sawdoc.py` renders it); std.task + std.time docstringed; the saw-docs skill is the
 style guide for all user-facing doc text.
 The Aug-6 batch (135-161): `--no-hidden-alloc` rejects the THREE allocations
 the compiler inserts that no source construct names — interpolation anywhere

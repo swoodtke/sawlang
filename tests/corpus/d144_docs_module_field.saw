@@ -10,7 +10,7 @@
 // COMPILE-FLAGS: --emit-docs
 // EXPECT-OUTPUT:
 // {
-//   "schema_version": 4,
+//   "schema_version": 5,
 //   "modules": [
 //     {
 //       "name": "d144_docs_module_field",

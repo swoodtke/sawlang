@@ -847,7 +847,7 @@ crossmodule_embed_annotation_positions.saw	pass	-	-
 crossmodule_embed_type_identity.saw	pass	-	-
 crossmodule_embed_type_name_head.saw	pass	-	-
 d144_bare_ambiguity_error.saw	pass	-	name.ambiguous: ambiguous `Widget`: two imports bind it to different declarations; qualify the use, or import it from a single module
-d144_docs_module_field.saw	refused	driver driver.usage	sawc build takes no --emit-docs
+d144_docs_module_field.saw	pass	judged by its own directives (edited since its oracle)	built
 d144_private_type_identity.saw	pass	-	-
 d144_public_same_name_alias.saw	pass	-	-
 d249_bare_import_tie_names_both_origins_error.saw	pass	-	call.ambiguous: ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: chime(n: Int) [modules.d249_tie_b]; chime(n: Int) [modules.d249_tie_a
@@ -950,12 +950,12 @@ div_by_zero_panics.saw	pass	-	-
 doc_comment_attachment.saw	pass	-	-
 doc_comment_module_placement_error.saw	pass	-	resolve.parse-refused: a `//!` comment stands only before the file's first token (syntax.lex.module-doc): make it a `//` comment, or move it to the top; the parser refuses `tests/corpus/doc_comment_mo
 doc_comment_unattached_error.saw	pass	-	resolve.parse-refused: this doc comment documents no declaration (syntax.lex.doc-attach): make it a `//` comment, or move it before a declaration; the parser refuses `tests/corpus/doc_comment_unattach
-doc_emit_borrows.saw	refused	driver driver.usage	sawc build takes no --emit-docs
-doc_emit_effect.saw	refused	driver driver.usage	sawc build takes no --emit-docs
-doc_emit_json.saw	refused	driver driver.usage	sawc build takes no --emit-docs
-doc_emit_static_method.saw	refused	driver driver.usage	sawc build takes no --emit-docs
-doc_emit_static_var.saw	refused	driver driver.usage	sawc build takes no --emit-docs
-doc_emit_unsafe.saw	refused	driver driver.usage	sawc build takes no --emit-docs
+doc_emit_borrows.saw	pass	judged by its own directives (edited since its oracle)	built
+doc_emit_effect.saw	pass	judged by its own directives (edited since its oracle)	built
+doc_emit_json.saw	pass	judged by its own directives (edited since its oracle)	built
+doc_emit_static_method.saw	pass	judged by its own directives (edited since its oracle)	built
+doc_emit_static_var.saw	pass	judged by its own directives (edited since its oracle)	built
+doc_emit_unsafe.saw	pass	judged by its own directives (edited since its oracle)	built
 drive_site_in_suspending_body.saw	pass	-	coro.drive-in-suspending: `__saw_drive` may not appear in `main`, which itself suspends. This body already runs inside an executor, so `s(...)` needs no drive site: call it directly and the suspending
 drive_site_in_suspending_function.saw	pass	-	coro.drive-in-suspending: `__saw_drive_steps` may not appear in `runner`, which itself suspends. This body already runs inside an executor, so `s(...)` needs no drive site: call it directly and the su
 duration_prelude.saw	pass	-	-
@@ -1050,7 +1050,7 @@ errors/array_immutable.saw	pass	-	mutability.immutable: this assignment writes `
 errors/array_mixed_types.saw	pass	-	type.mismatch: expected `Int`, the type of the collection's element, and found `String`
 errors/array_non_int_index.saw	pass	-	type.mismatch: expected `Int`, the type of the parameter, and found `String`
 errors/array_wrong_type.saw	pass	-	type.mismatch: expected `Int`, the type of the assignment's target, and found `String`
-errors/background_spawn_needs_a_hosted_entry.saw	pass	judged by its own directives (edited since its oracle)	spawn.freestanding: freestanding profile: `Task.spawn` needs the process-wide background task group, which a freestanding runtime provides only by driving and closing it through the entries `__saw_bac
+errors/background_spawn_needs_a_hosted_entry.saw	pass	judged by its own directives (edited since its oracle)	export.suspends: `@export` function `entry` may suspend: C calls an export directly, with no executor to resume it, so an exported body is sync
 errors/blocking_extern_decl_conflict.saw	pass	-	extern.blocking-disagree: `__saw_rt_last_raw_code` is declared `blocking` here, but another declaration of the same symbol, in `std.systemerror`, says the opposite: `blocking` is part of an extern's c
 errors/blocking_extern_sync_reject.saw	pass	-	effect.sync: `f` is declared `sync`, and it calls `slow`, which may suspend
 errors/borrowing_field_alias_exclusive.saw	pass	-	mutability.immutable: this assignment writes `self.source.value`, and `self.source` is a shared reference, through which nothing is written: take it as `&var`

@@ -534,7 +534,7 @@ print("{#file}:{#line} - msg")  // #file/#line/#function: definition-site consts
   ordinary. One space after the marker is stripped; body text is opaque
   (Markdown by convention). A block that documents nothing is a clean error
   ("doc comment is not followed by a documentable declaration"), never a silent
-  drop. `--emit-docs` (not yet in `sawc`, SL-880) emits the whole surface as
+  drop. `sawc build --emit-docs` emits the whole surface as
   JSON (signatures, suspending-vs-sync effect, self borrows/consumes,
   conformances) for the entry module plus every module it imports; write
   user-facing doc text per the saw-docs skill. A `borrows` accessor's `self`

@@ -1,0 +1,1318 @@
+// `sawc build --emit-docs`: the API JSON of a type-checked program.
+//
+// Declarations come from the resolved program's declaration table and its
+// parse trees (doc comments, lines, default values); everything a reader
+// cannot see in the source text, such as resolved types, conformances, receiver
+// and effect words, and whether a function suspends, comes from the checked
+// program's signature and summary tables. The JSON is the input of the
+// `sawdoc` site generator, so the compiler's job ends here (SL-880).
+//
+// Shape (schema_version 5):
+//
+//     {"schema_version": 5,
+//      "modules": [
+//        {"name": "std.time", "source": "time.saw", "doc": "...",
+//         "items": [ ... ]}]}
+//
+// An item always carries `kind`, `name`, `signature`, `doc`, `line` and, except
+// an `extension`, which is no nameable entity, `visibility`. A type-naming item
+// (struct, enum, trait, typealias, extension) also carries `module`, the dotted
+// path of its defining module, so two packages' `Header`s tell apart; names and
+// rendered types stay short everywhere. Kind-specific keys: `generics` and
+// `conformances` on types, `fields` on a struct, `cases` on an enum, `methods`
+// on a trait or extension, and `params`, `returns`, `effect`, `self` and
+// `static` on a callable. `self` is `borrows` for `&self`, `borrows-var` for
+// `&var self`, `consumes` for a `consumes` method and null for a static or a
+// function. A `borrows` accessor adds `lends`, the lent type, the root charge
+// and whether it is `borrows(sync)`; a `@synthesize(shared)` twin is its own
+// item with `synthesized: "shared"`.
+//
+// Ordering is total and machine-independent: modules by name, items by kind,
+// then name, then line, a type's methods by name then line, fields and cases in
+// declaration order. A private field, method or init is left out unless `all`
+// asks for it; a top-level declaration is always listed with its visibility.
+// A pair's twin, `blocking` or `sync`, and every compiler-synthesized
+// declaration are never documented.
+
+import sawparse.grammar.{Alt}
+import sawparse.tree.{NodeShape}
+import sawresolve.collect
+import sawresolve.dump.{res_sort_strings, res_string_less}
+import sawresolve.model.{ResDeclKind, ResModuleKind, ResVis}
+import sawtypecheck.arith.{tc_arith_text}
+import sawtypecheck.model.{TC_EFFECT_BORROWS_SYNC, TC_EFFECT_CONSUMES, TC_EFFECT_UNSAFE, TC_FLAG_DERIVED_TWIN,
+                               TC_FLAG_STATIC, TC_FLAG_UNSAFE_STRUCT, TC_FLAG_UNSAFE_VAR, TcGeneric, TcLend, TcReceiver}
+import sawtypecheck.program.{TcProgram}
+import sawtypecheck.spell.{tc_effects_text}
+import sawtypecheck.summaries
+import sawtypecheck.types.{TcKind}
+
+static DOCS_SCHEMA_VERSION: Int = 5
+
+// The JSON text of one document or fragment, pretty-printed with two-space
+// indentation as `json.dumps(indent=2)` does: an empty container is `[]` or
+// `{}`, and every element starts its own line. `empty` holds, per open
+// container, whether it has no element yet.
+struct DocWriter {
+    out: StringBuilder
+    depth: Int
+    empty: Vector<Bool>
+}
+
+extension DocWriter: NoCopy {}
+
+extension DocWriter {
+    func put(&var self, text: String) {
+        try! self.out.append(text)
+    }
+
+    func indent(&var self) {
+        var k = 0
+        while k < self.depth {
+            try! self.out.append("  ")
+            k = k + 1
+        }
+    }
+
+    func open(&var self, bracket: String) {
+        self.put(bracket)
+        self.depth = self.depth + 1
+        try! self.empty.push(true)
+    }
+
+    func close(&var self, bracket: String) {
+        let was_empty = self.empty.pop()!
+        self.depth = self.depth - 1
+        if not was_empty {
+            self.put("\n")
+            self.indent()
+        }
+        self.put(bracket)
+    }
+
+    // The separator before the next element of the open container.
+    func sep(&var self) {
+        let top = self.empty.len() - 1
+        if self.empty[top] {
+            self.empty[top] = false
+        } else {
+            self.put(",")
+        }
+        self.put("\n")
+        self.indent()
+    }
+
+    // A JSON string, escaped as Python's `ensure_ascii=False` writes it: the
+    // bytes of a UTF-8 scalar pass through, so only ASCII is rewritten.
+    func string(&var self, text: String) {
+        self.put("\"")
+        var run = 0
+        var i = 0
+        while i < text.len() {
+            let b = text.byte_at(i) as Int
+            var escape = ""
+            if b == 34 {
+                escape = "\\\""
+            } else if b == 92 {
+                escape = "\\\\"
+            } else if b == 10 {
+                escape = "\\n"
+            } else if b == 13 {
+                escape = "\\r"
+            } else if b == 9 {
+                escape = "\\t"
+            } else if b == 8 {
+                escape = "\\b"
+            } else if b == 12 {
+                escape = "\\f"
+            } else if b < 32 {
+                let hex = "0123456789abcdef"
+                var unit = StringBuilder()
+                try! unit.append("\\u00")
+                try! unit.append(hex.substring(b / 16, b / 16 + 1))
+                try! unit.append(hex.substring(b % 16, b % 16 + 1))
+                escape = unit.build()
+            }
+            if escape.len() > 0 {
+                self.put(text.substring(run, i))
+                self.put(escape)
+                run = i + 1
+            }
+            i = i + 1
+        }
+        self.put(text.substring(run, text.len()))
+        self.put("\"")
+    }
+
+    func key(&var self, name: String) {
+        self.sep()
+        self.string(name)
+        self.put(": ")
+    }
+
+    func str_field(&var self, name: String, value: String) {
+        self.key(name)
+        self.string(value)
+    }
+
+    func opt_field(&var self, name: String, value: String?) {
+        self.key(name)
+        if let text = value {
+            self.string(text)
+        } else {
+            self.put("null")
+        }
+    }
+
+    func bool_field(&var self, name: String, value: Bool) {
+        self.key(name)
+        self.put(if value { "true" } else { "false" })
+    }
+
+    func int_field(&var self, name: String, value: Int) {
+        self.key(name)
+        self.put(value.to_string())
+    }
+}
+
+// One top-level item, rendered, with the keys the items sort by.
+struct DocItem {
+    kind: String
+    name: String
+    line: Int
+    body: String
+}
+
+// --------------------------------------------------------------------- facts
+
+func docs_vis_text(v: ResVis) -> String {
+    if v == ResVis.Public {
+        return "public"
+    }
+    if v == ResVis.Package {
+        return "public(package)"
+    }
+    if v == ResVis.Parent {
+        return "public(parent)"
+    }
+    "private"
+}
+
+func docs_vis_prefix(v: ResVis) -> String {
+    if v == ResVis.Private {
+        return ""
+    }
+    var out = StringBuilder()
+    try! out.append(docs_vis_text(v))
+    try! out.append(" ")
+    out.build()
+}
+
+// Compiler-synthesized declarations (coroutine frames, drive and spawn
+// wrappers) are never part of a documented surface.
+func docs_synthetic(name: String) -> Bool {
+    name.starts_with("__") || name.starts_with("_CatchError_")
+}
+
+func docs_is_attribute(p: &TcProgram, c: Int) -> Bool {
+    guard let alt = p.res.alt_of(c) else {
+        return false
+    }
+    alt == Alt.Attr_Attribute_Export || alt == Alt.Attr_Attribute_ExportSymbol || alt == Alt.Attr_Attribute_Section ||
+        alt == Alt.Attr_Attribute_Synthesize || alt == Alt.Attr_Attribute_Align || alt == Alt.Attr_Attribute_Weak ||
+        alt == Alt.Attr_Attribute_SynthesizeShared
+}
+
+// The Doc child of `node`, or -1.
+func docs_doc_child(p: &TcProgram, node: Int) -> Int {
+    if node < 0 || p.res.is_leaf(node) {
+        return -1
+    }
+    let n = p.res.child_count(node)
+    var k = 0
+    while k < n {
+        let c = p.res.child(node, k)
+        if p.res.node(c).shape == NodeShape.Doc {
+            return c
+        }
+        k = k + 1
+    }
+    -1
+}
+
+// The doc comment of a declaration, its lines joined by newlines, held by
+// `outer` (a Declaration or an ExtensionMember) or by the declaration's own
+// node; None when it has none.
+func docs_doc(p: &TcProgram, m: Int, outer: Int, node: Int) -> String? {
+    var doc = docs_doc_child(&p, outer)
+    if doc < 0 {
+        doc = docs_doc_child(&p, node)
+    }
+    if doc < 0 {
+        return None
+    }
+    var out = StringBuilder()
+    let n = p.res.child_count(doc)
+    var k = 0
+    while k < n {
+        if k > 0 {
+            try! out.append("\n")
+        }
+        try! out.append(p.res.text_of(m, p.res.child(doc, k)))
+        k = k + 1
+    }
+    out.build()
+}
+
+// The 1-based line holding byte `offset` of module `m`.
+func docs_line_at(p: &TcProgram, m: Int, offset: Int) -> Int {
+    let info = p.res.module(m)
+    if info.line_count == 0 {
+        return 1
+    }
+    var lo = 0
+    var hi = info.line_count - 1
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2
+        if p.res.line_starts[info.line_base + mid] <= offset {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
+    }
+    lo + 1
+}
+
+// The line a declaration starts on: its first token past the doc comment and
+// any attribute, so a doc comment never moves it.
+func docs_line(p: &TcProgram, m: Int, outer: Int, node: Int) -> Int {
+    let holder = if outer >= 0 { outer } else { node }
+    if not p.res.is_leaf(holder) {
+        let n = p.res.child_count(holder)
+        var k = 0
+        while k < n {
+            let c = p.res.child(holder, k)
+            if p.res.node(c).shape != NodeShape.Doc && not docs_is_attribute(&p, c) {
+                return docs_line_at(&p, m, p.res.node(c).start)
+            }
+            k = k + 1
+        }
+    }
+    docs_line_at(&p, m, p.res.node(node).start)
+}
+
+// --------------------------------------------------------------------- types
+
+// Type `t` in Saw syntax with every nominal type by its short name; `named`
+// lets a distinct alias print as its own name, which the alias's own target
+// must not.
+func docs_type_text(p: &TcProgram, t: Int, named: Bool) -> String {
+    var out = StringBuilder()
+    docs_append_type(&p, &var out, t, named)
+    out.build()
+}
+
+func docs_append_type(p: &TcProgram, out: &var StringBuilder, t: Int, named: Bool) {
+    if t < 0 {
+        try! out.append("?")
+        return
+    }
+    let info = p.types.ty(t)
+    if named && info.alias >= 0 {
+        try! out.append(p.res.decl_path(info.alias))
+        return
+    }
+    match info.kind {
+        case Nominal -> {
+            if info.decl == p.known.optional && info.count == 1 {
+                let inner = p.types.arg(t, 0)
+                let inner_info = p.types.ty(inner)
+                let wrap = inner_info.kind == TcKind.Ref || inner_info.kind == TcKind.Func
+                if wrap {
+                    try! out.append("(")
+                }
+                docs_append_type(&p, &var out, inner, true)
+                if wrap {
+                    try! out.append(")")
+                }
+                try! out.append("?")
+                return
+            }
+            try! out.append(p.res.decl_path(info.decl))
+            if info.count > 0 {
+                try! out.append("<")
+                var k = 0
+                while k < info.count {
+                    if k > 0 {
+                        try! out.append(", ")
+                    }
+                    docs_append_type(&p, &var out, p.types.arg(t, k), true)
+                    k = k + 1
+                }
+                try! out.append(">")
+            }
+        },
+        case Param -> {
+            let s = p.sigs[info.decl]
+            if info.a < s.generic_count {
+                try! out.append(p.name_text(p.generics[s.generic_first + info.a].name))
+            } else {
+                try! out.append("?")
+            }
+        },
+        case SelfType -> try! out.append("Self"),
+        case Projection -> {
+            docs_append_type(&p, &var out, p.types.arg(t, 0), true)
+            try! out.append(".")
+            try! out.append(p.name_text(p.res.decls[info.decl].name))
+        },
+        case Tuple -> {
+            try! out.append("(")
+            var k = 0
+            while k < info.count {
+                if k > 0 {
+                    try! out.append(", ")
+                }
+                let label = p.types.label(t, k)
+                if label >= 0 {
+                    try! out.append(p.name_text(label))
+                    try! out.append(": ")
+                }
+                docs_append_type(&p, &var out, p.types.arg(t, k), true)
+                k = k + 1
+            }
+            if info.count == 1 && not info.labeled {
+                try! out.append(",")
+            }
+            try! out.append(")")
+        },
+        case Func -> {
+            try! out.append("(")
+            var k = 0
+            while k < info.count {
+                if k > 0 {
+                    try! out.append(", ")
+                }
+                docs_append_type(&p, &var out, p.types.arg(t, k), true)
+                k = k + 1
+            }
+            try! out.append(")")
+            try! out.append(tc_effects_text(info.a))
+            try! out.append(" -> ")
+            docs_append_type(&p, &var out, info.b, true)
+        },
+        case Ref -> {
+            try! out.append(if info.a == 1 { "&var " } else { "&" })
+            docs_append_type(&p, &var out, info.b, true)
+        },
+        case Slice -> {
+            try! out.append(if info.a == 1 { "&var [" } else { "&[" })
+            docs_append_type(&p, &var out, info.b, true)
+            try! out.append("]")
+        },
+        case Array -> {
+            try! out.append("[")
+            docs_append_type(&p, &var out, info.b, true)
+            try! out.append("; ")
+            docs_append_type(&p, &var out, p.types.arg(t, 0), true)
+            try! out.append("]")
+        },
+        case Any -> {
+            try! out.append("any ")
+            try! out.append(p.res.decl_path(info.decl))
+        },
+        case ConstInt -> try! out.append(tc_arith_text(info.a, 64, info.b == 0)),
+        case ConstExpr -> try! out.append(p.type_text(t)),
+        case Error -> try! out.append("(error)")
+    }
+}
+
+func docs_type(p: &TcProgram, t: Int) -> String {
+    docs_type_text(&p, t, true)
+}
+
+// ------------------------------------------------------------------ generics
+
+func docs_bound_names(p: &TcProgram, g: &TcGeneric) -> Vector<String> {
+    var names = Vector<String>()
+    var k = 0
+    while k < g.bound_count {
+        try! names.push(p.res.decl_path(p.traits[g.bound_first + k]))
+        k = k + 1
+    }
+    move names
+}
+
+// The type of constant parameter `index` of `d`. An extension's parameter
+// renames the extended type's, so its type is read there.
+func docs_const_type(p: &TcProgram, d: Int, index: Int) -> String {
+    let s = p.sigs[d]
+    let own = p.generics[s.generic_first + index].const_type
+    if own >= 0 {
+        return docs_type(&p, own)
+    }
+    if p.res.decls[d].kind == ResDeclKind.Extension && s.result >= 0 {
+        let target = p.types.ty(s.result)
+        if target.kind == TcKind.Nominal && target.decl >= 0 {
+            let ts = p.sigs[target.decl]
+            if index < ts.generic_count {
+                let renamed = p.generics[ts.generic_first + index].const_type
+                if renamed >= 0 {
+                    return docs_type(&p, renamed)
+                }
+            }
+        }
+    }
+    "?"
+}
+
+// The `<T: A + B = Int, const N: Int>` tail of a declaration, empty when it
+// has no generic parameters.
+func docs_generics_text(p: &TcProgram, d: Int) -> String {
+    let s = p.sigs[d]
+    if s.generic_count == 0 {
+        return ""
+    }
+    var out = StringBuilder()
+    try! out.append("<")
+    var k = 0
+    while k < s.generic_count {
+        let g = p.generics[s.generic_first + k]
+        if k > 0 {
+            try! out.append(", ")
+        }
+        if g.is_const {
+            try! out.append("const ")
+            try! out.append(p.name_text(g.name))
+            try! out.append(": ")
+            try! out.append(docs_const_type(&p, d, k))
+        } else {
+            try! out.append(p.name_text(g.name))
+            let bounds = docs_bound_names(&p, &g)
+            var b = 0
+            while b < bounds.len() {
+                try! out.append(if b == 0 { ": " } else { " + " })
+                try! out.append(bounds.get(b) ?? "")
+                b = b + 1
+            }
+        }
+        if g.default_type >= 0 {
+            try! out.append(" = ")
+            try! out.append(docs_type(&p, g.default_type))
+        }
+        k = k + 1
+    }
+    try! out.append(">")
+    out.build()
+}
+
+func docs_write_generics(w: &var DocWriter, p: &TcProgram, d: Int) {
+    let s = p.sigs[d]
+    w.key("generics")
+    w.open("[")
+    var k = 0
+    while k < s.generic_count {
+        let g = p.generics[s.generic_first + k]
+        w.sep()
+        w.open("\{")
+        w.str_field("name", p.name_text(g.name))
+        w.key("bounds")
+        w.open("[")
+        let bounds = docs_bound_names(&p, &g)
+        var b = 0
+        while b < bounds.len() {
+            w.sep()
+            w.string(bounds.get(b) ?? "")
+            b = b + 1
+        }
+        w.close("]")
+        if g.default_type >= 0 {
+            w.str_field("default", docs_type(&p, g.default_type))
+        } else {
+            w.opt_field("default", None)
+        }
+        if g.is_const {
+            w.bool_field("const", true)
+            w.str_field("value_type", docs_const_type(&p, d, k))
+        }
+        w.close("\}")
+        k = k + 1
+    }
+    w.close("]")
+}
+
+func docs_write_names(w: &var DocWriter, name: String, names: &Vector<String>) {
+    w.key(name)
+    w.open("[")
+    var k = 0
+    while k < names.len() {
+        w.sep()
+        w.string(names.get(k) ?? "")
+        k = k + 1
+    }
+    w.close("]")
+}
+
+// The traits `d`'s signature lists (a trait's parents, an extension's
+// conformances) in the order written.
+func docs_listed_traits(p: &TcProgram, d: Int) -> Vector<String> {
+    var names = Vector<String>()
+    let s = p.sigs[d]
+    var k = 0
+    while k < s.trait_count {
+        try! names.push(p.res.decl_path(p.traits[s.trait_first + k]))
+        k = k + 1
+    }
+    move names
+}
+
+func docs_conformance_suffix(names: &Vector<String>) -> String {
+    if names.len() == 0 {
+        return ""
+    }
+    var out = StringBuilder()
+    var k = 0
+    while k < names.len() {
+        try! out.append(if k == 0 { ": " } else { ", " })
+        try! out.append(names.get(k) ?? "")
+        k = k + 1
+    }
+    out.build()
+}
+
+// The traits type `d` conforms to, short names sorted and each once.
+func docs_conformances(p: &TcProgram, d: Int) -> Vector<String> {
+    var names = Vector<String>()
+    var k = 0
+    while k < p.conformances.len() {
+        let c = p.conformances[k]
+        k = k + 1
+        if c.type_decl != d || c.trait_decl < 0 {
+            continue
+        }
+        let name = p.res.decl_path(c.trait_decl)
+        if docs_synthetic(name) {
+            continue
+        }
+        var seen = false
+        var j = 0
+        while j < names.len() {
+            if (names.get(j) ?? "").equals(name) {
+                seen = true
+            }
+            j = j + 1
+        }
+        if not seen {
+            try! names.push(name)
+        }
+    }
+    res_sort_strings(&var names)
+    move names
+}
+
+// -------------------------------------------------------------------- callable
+
+// Parameter `index` of declaration `d`'s default value text as written, or
+// None when it has none.
+func docs_default_text(p: &TcProgram, d: Int, index: Int) -> String? {
+    let info = p.res.decls[d]
+    let n = p.res.child_count(info.node)
+    var seen = 0
+    var k = 0
+    while k < n {
+        let c = p.res.child(info.node, k)
+        k = k + 1
+        if p.res.is_alt(c, Alt.Decl_Param_Plain) || p.res.is_alt(c, Alt.Decl_Param_Default) {
+            if seen == index {
+                if not p.res.is_alt(c, Alt.Decl_Param_Default) {
+                    return None
+                }
+                let expr = p.res.last_node_child(c)
+                if expr < 0 {
+                    return None
+                }
+                return p.res.text_of(info.module, expr)
+            }
+            seen = seen + 1
+        }
+    }
+    None
+}
+
+// Whether callable `d` suspends: false for a declared `sync` function, else
+// what its summary says.
+func docs_suspends(p: &TcProgram, d: Int) -> Bool {
+    if p.declares_sync(d) {
+        return false
+    }
+    d < p.summaries.len() && p.summaries[d].suspends
+}
+
+func docs_self_kind(p: &TcProgram, d: Int) -> String? {
+    let s = p.sigs[d]
+    if s.receiver == TcReceiver.Absent {
+        return None
+    }
+    if (s.effects & TC_EFFECT_CONSUMES) != 0 {
+        return "consumes"
+    }
+    if s.receiver == TcReceiver.Exclusive {
+        return "borrows-var"
+    }
+    "borrows"
+}
+
+// One func, method or init. `vis` is what it reports: a trait method has none
+// of its own and takes its trait's.
+func docs_write_callable(w: &var DocWriter, p: &TcProgram, d: Int, vis: ResVis) {
+    let info = p.res.decls[d]
+    let s = p.sigs[d]
+    let is_init = info.kind == ResDeclKind.Init || info.kind == ResDeclKind.InitRequirement
+    let is_static = (s.flags & TC_FLAG_STATIC) != 0 && not is_init
+    var twin = false
+    var source = d
+    if (s.flags & TC_FLAG_DERIVED_TWIN) != 0 {
+        twin = true
+        let original = p.res.twin_accessor(d)
+        if original >= 0 {
+            source = original
+        }
+    }
+    let from = p.res.decls[source]
+    let name = p.name_text(info.name)
+    let owned = info.parent >= 0
+    // The signature, as the source spells it.
+    var rendered = Vector<String>()
+    if s.receiver == TcReceiver.Shared {
+        try! rendered.push("&self")
+    } else if s.receiver == TcReceiver.Exclusive {
+        try! rendered.push("&var self")
+    }
+    var k = 0
+    while k < s.param_count {
+        let param = p.params[s.param_first + k]
+        var text = StringBuilder()
+        try! text.append(p.name_text(param.name))
+        try! text.append(": ")
+        try! text.append(docs_type(&p, param.ty))
+        if let default = docs_default_text(&p, d, k) {
+            try! text.append(" = ")
+            try! text.append(default)
+        }
+        try! rendered.push(text.build())
+        k = k + 1
+    }
+    let returns = docs_type(&p, s.result)
+    var signature = StringBuilder()
+    try! signature.append(docs_vis_prefix(vis))
+    if is_init {
+        try! signature.append("init")
+    } else {
+        try! signature.append(if is_static { "static func " } else { "func " })
+        try! signature.append(name)
+    }
+    try! signature.append(docs_generics_text(&p, d))
+    try! signature.append("(")
+    k = 0
+    while k < rendered.len() {
+        if k > 0 {
+            try! signature.append(", ")
+        }
+        try! signature.append(rendered.get(k) ?? "")
+        k = k + 1
+    }
+    try! signature.append(")")
+    try! signature.append(tc_effects_text(s.effects))
+    if not returns.equals("Void") {
+        try! signature.append(" -> ")
+        try! signature.append(returns)
+    }
+    let suspension = if docs_suspends(&p, d) { "suspending" } else { "sync" }
+    var effect = suspension
+    if (s.effects & TC_EFFECT_UNSAFE) != 0 {
+        var joined = StringBuilder()
+        try! joined.append("unsafe ")
+        try! joined.append(suspension)
+        effect = joined.build()
+    }
+
+    w.open("\{")
+    w.str_field("kind", if is_init { "init" } else if owned { "method" } else { "func" })
+    w.str_field("name", name)
+    w.str_field("signature", signature.build())
+    w.str_field("visibility", docs_vis_text(vis))
+    docs_write_generics(&var w, &p, d)
+    w.key("params")
+    w.open("[")
+    k = 0
+    while k < s.param_count {
+        let param = p.params[s.param_first + k]
+        let ptype = p.types.ty(param.ty)
+        w.sep()
+        w.open("\{")
+        w.str_field("name", p.name_text(param.name))
+        w.str_field("label", p.name_text(param.name))
+        w.str_field("type", docs_type(&p, param.ty))
+        if let default = docs_default_text(&p, d, k) {
+            w.str_field("default", default)
+        }
+        if ptype.kind == TcKind.Ref {
+            w.str_field("reference", if ptype.a == 1 { "var" } else { "shared" })
+        }
+        w.close("\}")
+        k = k + 1
+    }
+    w.close("]")
+    w.str_field("returns", returns)
+    w.str_field("effect", effect)
+    w.opt_field("self", docs_self_kind(&p, d))
+    w.bool_field("static", is_static)
+    if s.lending != TcLend.NotBorrows {
+        // The lent type is the result without its reference sigil; the root
+        // is held exclusively when the receiver or the lend is `&var`.
+        var lent = returns
+        if lent.starts_with("&var ") {
+            lent = lent.substring(5, lent.len())
+        } else if lent.starts_with("&") {
+            lent = lent.substring(1, lent.len())
+        }
+        w.key("lends")
+        w.open("\{")
+        w.str_field("type", lent)
+        w.str_field("root", if s.receiver == TcReceiver.Exclusive || s.lending_exclusive { "exclusive" } else { "shared" })
+        w.bool_field("sync", (s.effects & TC_EFFECT_BORROWS_SYNC) != 0)
+        w.close("\}")
+    }
+    if twin {
+        w.str_field("synthesized", "shared")
+    }
+    w.opt_field("doc", docs_doc(&p, from.module, from.outer, from.node))
+    w.int_field("line", docs_line(&p, from.module, from.outer, from.node))
+    w.close("\}")
+}
+
+// Whether a member is listed: not synthesized, not a pair's twin, not test
+// code, and not private unless `all` keeps it.
+func docs_listed_member(p: &TcProgram, d: Int, vis: ResVis, all: Bool) -> Bool {
+    let info = p.res.decls[d]
+    if info.test_only || info.name < 0 || p.is_pair_twin(d) {
+        return false
+    }
+    if docs_synthetic(p.name_text(info.name)) {
+        return false
+    }
+    all || vis != ResVis.Private
+}
+
+// The listed callable members of `owner` of the given kinds, ordered by name
+// then line.
+func docs_methods(p: &TcProgram, owner: Int, trait_member: Bool, vis: ResVis, all: Bool) -> Vector<Int> {
+    var found = Vector<Int>()
+    let module = p.res.decls[owner].module
+    let md = p.res.module(module)
+    var k = md.decl_first
+    while k < md.decl_first + md.decl_count {
+        let info = p.res.decls[k]
+        let member = if trait_member {
+            info.kind == ResDeclKind.Requirement || info.kind == ResDeclKind.InitRequirement
+        } else {
+            info.kind == ResDeclKind.Method || info.kind == ResDeclKind.Init
+        }
+        if info.parent == owner && member && docs_listed_member(&p, k, if trait_member { vis } else { info.vis }, all) {
+            try! found.push(k)
+        }
+        k = k + 1
+    }
+    // An insertion sort by (name, line), stable.
+    var i = 1
+    while i < found.len() {
+        let item = found[i]
+        let item_name = p.name_text(p.res.decls[item].name)
+        let item_line = docs_decl_line(&p, item)
+        var j = i - 1
+        var placing = true
+        while j >= 0 && placing {
+            let other = found[j]
+            let other_name = p.name_text(p.res.decls[other].name)
+            let before = res_string_less(&item_name, &other_name) ||
+                (item_name.equals(other_name) && item_line < docs_decl_line(&p, other))
+            if before {
+                found[j + 1] = other
+                j = j - 1
+            } else {
+                placing = false
+            }
+        }
+        found[j + 1] = item
+        i = i + 1
+    }
+    move found
+}
+
+// The line a member's item reports: its own, or its accessor's for a twin.
+func docs_decl_line(p: &TcProgram, d: Int) -> Int {
+    var source = d
+    if (p.sigs[d].flags & TC_FLAG_DERIVED_TWIN) != 0 {
+        let original = p.res.twin_accessor(d)
+        if original >= 0 {
+            source = original
+        }
+    }
+    let info = p.res.decls[source]
+    docs_line(&p, info.module, info.outer, info.node)
+}
+
+func docs_write_methods(w: &var DocWriter, p: &TcProgram, members: &Vector<Int>, trait_vis: ResVis, trait_member: Bool) {
+    w.key("methods")
+    w.open("[")
+    var k = 0
+    while k < members.len() {
+        let d = members[k]
+        w.sep()
+        docs_write_callable(&var w, &p, d, if trait_member { trait_vis } else { p.res.decls[d].vis })
+        k = k + 1
+    }
+    w.close("]")
+}
+
+// --------------------------------------------------------------------- items
+
+func docs_module_field(w: &var DocWriter, p: &TcProgram, m: Int) {
+    w.str_field("module", p.res.module_name(m))
+}
+
+func docs_struct_item(w: &var DocWriter, p: &TcProgram, d: Int, all: Bool) {
+    let info = p.res.decls[d]
+    let s = p.sigs[d]
+    let unsafe_struct = (s.flags & TC_FLAG_UNSAFE_STRUCT) != 0
+    let name = p.name_text(info.name)
+    var signature = StringBuilder()
+    try! signature.append(docs_vis_prefix(info.vis))
+    try! signature.append(if unsafe_struct { "unsafe struct " } else { "struct " })
+    try! signature.append(name)
+    try! signature.append(docs_generics_text(&p, d))
+    w.open("\{")
+    w.str_field("kind", "struct")
+    w.str_field("name", name)
+    w.str_field("signature", signature.build())
+    w.str_field("visibility", docs_vis_text(info.vis))
+    w.bool_field("unsafe", unsafe_struct)
+    docs_write_generics(&var w, &p, d)
+    let conformances = docs_conformances(&p, d)
+    docs_write_names(&var w, "conformances", &conformances)
+    w.key("fields")
+    w.open("[")
+    let md = p.res.module(info.module)
+    var k = md.decl_first
+    while k < md.decl_first + md.decl_count {
+        let f = p.res.decls[k]
+        k = k + 1
+        if f.parent != d || f.kind != ResDeclKind.Field {
+            continue
+        }
+        if f.vis == ResVis.Private && not all {
+            continue
+        }
+        w.sep()
+        w.open("\{")
+        w.str_field("name", p.name_text(f.name))
+        w.str_field("type", docs_type(&p, p.sigs[k - 1].result))
+        w.str_field("visibility", docs_vis_text(f.vis))
+        w.opt_field("doc", docs_doc(&p, f.module, f.outer, f.node))
+        w.int_field("line", docs_line(&p, f.module, f.outer, f.node))
+        w.close("\}")
+    }
+    w.close("]")
+    w.opt_field("doc", docs_doc(&p, info.module, info.outer, info.node))
+    w.int_field("line", docs_line(&p, info.module, info.outer, info.node))
+    docs_module_field(&var w, &p, info.module)
+    w.close("\}")
+}
+
+func docs_enum_item(w: &var DocWriter, p: &TcProgram, d: Int) {
+    let info = p.res.decls[d]
+    let name = p.name_text(info.name)
+    var signature = StringBuilder()
+    try! signature.append(docs_vis_prefix(info.vis))
+    try! signature.append("enum ")
+    try! signature.append(name)
+    try! signature.append(docs_generics_text(&p, d))
+    w.open("\{")
+    w.str_field("kind", "enum")
+    w.str_field("name", name)
+    w.str_field("signature", signature.build())
+    w.str_field("visibility", docs_vis_text(info.vis))
+    docs_write_generics(&var w, &p, d)
+    let conformances = docs_conformances(&p, d)
+    docs_write_names(&var w, "conformances", &conformances)
+    w.key("cases")
+    w.open("[")
+    let md = p.res.module(info.module)
+    var k = md.decl_first
+    while k < md.decl_first + md.decl_count {
+        let c = p.res.decls[k]
+        let at = k
+        k = k + 1
+        if c.parent != d || c.kind != ResDeclKind.Case {
+            continue
+        }
+        let cs = p.sigs[at]
+        w.sep()
+        w.open("\{")
+        w.str_field("name", p.name_text(c.name))
+        w.key("payload")
+        w.open("[")
+        var j = 0
+        while j < cs.param_count {
+            let field = p.params[cs.param_first + j]
+            w.sep()
+            w.open("\{")
+            w.str_field("name", p.name_text(field.name))
+            w.str_field("type", docs_type(&p, field.ty))
+            w.close("\}")
+            j = j + 1
+        }
+        w.close("]")
+        w.opt_field("doc", docs_doc(&p, c.module, c.outer, c.node))
+        w.close("\}")
+    }
+    w.close("]")
+    w.opt_field("doc", docs_doc(&p, info.module, info.outer, info.node))
+    w.int_field("line", docs_line(&p, info.module, info.outer, info.node))
+    docs_module_field(&var w, &p, info.module)
+    w.close("\}")
+}
+
+func docs_trait_item(w: &var DocWriter, p: &TcProgram, d: Int, all: Bool) {
+    let info = p.res.decls[d]
+    let name = p.name_text(info.name)
+    let parents = docs_listed_traits(&p, d)
+    var signature = StringBuilder()
+    try! signature.append(docs_vis_prefix(info.vis))
+    try! signature.append("trait ")
+    try! signature.append(name)
+    try! signature.append(docs_generics_text(&p, d))
+    try! signature.append(docs_conformance_suffix(&parents))
+    w.open("\{")
+    w.str_field("kind", "trait")
+    w.str_field("name", name)
+    w.str_field("signature", signature.build())
+    w.str_field("visibility", docs_vis_text(info.vis))
+    docs_write_generics(&var w, &p, d)
+    docs_write_names(&var w, "parent_traits", &parents)
+    let members = docs_methods(&p, d, true, info.vis, all)
+    docs_write_methods(&var w, &p, &members, info.vis, true)
+    w.opt_field("doc", docs_doc(&p, info.module, info.outer, info.node))
+    w.int_field("line", docs_line(&p, info.module, info.outer, info.node))
+    docs_module_field(&var w, &p, info.module)
+    w.close("\}")
+}
+
+// The short name of the type an extension extends, as its head names it.
+func docs_extension_target(p: &TcProgram, d: Int) -> String {
+    let result = p.sigs[d].result
+    if result >= 0 {
+        let info = p.types.ty(result)
+        if info.kind == TcKind.Nominal && info.decl >= 0 {
+            return p.res.decl_path(info.decl)
+        }
+        return docs_type_text(&p, result, false)
+    }
+    "?"
+}
+
+func docs_extension_item(w: &var DocWriter, p: &TcProgram, d: Int, all: Bool) {
+    let info = p.res.decls[d]
+    let target = docs_extension_target(&p, d)
+    let conformances = docs_listed_traits(&p, d)
+    var signature = StringBuilder()
+    try! signature.append("extension ")
+    try! signature.append(target)
+    try! signature.append(docs_generics_text(&p, d))
+    try! signature.append(docs_conformance_suffix(&conformances))
+    w.open("\{")
+    w.str_field("kind", "extension")
+    w.str_field("name", target)
+    w.str_field("signature", signature.build())
+    docs_write_generics(&var w, &p, d)
+    docs_write_names(&var w, "conformances", &conformances)
+    let members = docs_methods(&p, d, false, ResVis.Private, all)
+    docs_write_methods(&var w, &p, &members, ResVis.Private, false)
+    w.opt_field("doc", docs_doc(&p, info.module, info.outer, info.node))
+    w.int_field("line", docs_line(&p, info.module, info.outer, info.node))
+    docs_module_field(&var w, &p, info.module)
+    w.close("\}")
+}
+
+func docs_alias_item(w: &var DocWriter, p: &TcProgram, d: Int) {
+    let info = p.res.decls[d]
+    let name = p.name_text(info.name)
+    let target = docs_type_text(&p, p.sigs[d].result, false)
+    var signature = StringBuilder()
+    try! signature.append(docs_vis_prefix(info.vis))
+    try! signature.append("type ")
+    try! signature.append(name)
+    try! signature.append(" = ")
+    try! signature.append(target)
+    w.open("\{")
+    w.str_field("kind", "typealias")
+    w.str_field("name", name)
+    w.str_field("signature", signature.build())
+    w.str_field("visibility", docs_vis_text(info.vis))
+    w.str_field("target", target)
+    w.opt_field("doc", docs_doc(&p, info.module, info.outer, info.node))
+    w.int_field("line", docs_line(&p, info.module, info.outer, info.node))
+    docs_module_field(&var w, &p, info.module)
+    w.close("\}")
+}
+
+func docs_static_item(w: &var DocWriter, p: &TcProgram, d: Int) {
+    let info = p.res.decls[d]
+    let name = p.name_text(info.name)
+    let mutable = (p.sigs[d].flags & TC_FLAG_UNSAFE_VAR) != 0
+    let type_text = docs_type(&p, p.sigs[d].result)
+    var signature = StringBuilder()
+    try! signature.append(docs_vis_prefix(info.vis))
+    try! signature.append(if mutable { "unsafe static var " } else { "static " })
+    try! signature.append(name)
+    try! signature.append(": ")
+    try! signature.append(type_text)
+    w.open("\{")
+    w.str_field("kind", "static")
+    w.str_field("name", name)
+    w.str_field("signature", signature.build())
+    w.str_field("visibility", docs_vis_text(info.vis))
+    w.bool_field("unsafe", mutable)
+    w.bool_field("mutable", mutable)
+    w.str_field("type", type_text)
+    w.opt_field("doc", docs_doc(&p, info.module, info.outer, info.node))
+    w.int_field("line", docs_line(&p, info.module, info.outer, info.node))
+    w.close("\}")
+}
+
+// The top-level items of module `m`, rendered at the depth they sit at, then
+// ordered by (kind, name, line).
+func docs_module_items(p: &TcProgram, m: Int, all: Bool) -> Vector<DocItem> {
+    var items = Vector<DocItem>()
+    let md = p.res.module(m)
+    var k = md.decl_first
+    while k < md.decl_first + md.decl_count {
+        let d = k
+        k = k + 1
+        let info = p.res.decls[d]
+        // A pair is one operation, documented once, by its default; the
+        // member path drops twins the same way (docs_listed_member).
+        if info.parent >= 0 || info.test_only || p.is_pair_twin(d) {
+            continue
+        }
+        var kind = ""
+        if info.kind == ResDeclKind.Struct {
+            kind = "struct"
+        } else if info.kind == ResDeclKind.Enum {
+            kind = "enum"
+        } else if info.kind == ResDeclKind.Trait {
+            kind = "trait"
+        } else if info.kind == ResDeclKind.Extension {
+            kind = "extension"
+        } else if info.kind == ResDeclKind.Alias {
+            kind = "typealias"
+        } else if info.kind == ResDeclKind.Static {
+            kind = "static"
+        } else if info.kind == ResDeclKind.Func {
+            kind = "func"
+        } else {
+            continue
+        }
+        var name = ""
+        if info.kind == ResDeclKind.Extension {
+            name = docs_extension_target(&p, d)
+        } else {
+            name = p.name_text(info.name)
+        }
+        if docs_synthetic(name) {
+            continue
+        }
+        var w = DocWriter(out: StringBuilder(), depth: 4, empty: Vector<Bool>())
+        w.indent()
+        if info.kind == ResDeclKind.Struct {
+            docs_struct_item(&var w, &p, d, all)
+        } else if info.kind == ResDeclKind.Enum {
+            docs_enum_item(&var w, &p, d)
+        } else if info.kind == ResDeclKind.Trait {
+            docs_trait_item(&var w, &p, d, all)
+        } else if info.kind == ResDeclKind.Extension {
+            docs_extension_item(&var w, &p, d, all)
+        } else if info.kind == ResDeclKind.Alias {
+            docs_alias_item(&var w, &p, d)
+        } else if info.kind == ResDeclKind.Static {
+            docs_static_item(&var w, &p, d)
+        } else {
+            docs_write_callable(&var w, &p, d, info.vis)
+        }
+        let line = docs_line(&p, info.module, info.outer, info.node)
+        try! items.push(DocItem(kind: kind, name: name, line: line, body: w.out.build()))
+    }
+    var i = 1
+    while i < items.len() {
+        let item = items[i]
+        var j = i - 1
+        var placing = true
+        while j >= 0 && placing {
+            let other = items[j]
+            var before = false
+            if not item.kind.equals(other.kind) {
+                before = res_string_less(&item.kind, &other.kind)
+            } else if not item.name.equals(other.name) {
+                before = res_string_less(&item.name, &other.name)
+            } else {
+                before = item.line < other.line
+            }
+            if before {
+                items[j + 1] = other
+                j = j - 1
+            } else {
+                placing = false
+            }
+        }
+        items[j + 1] = item
+        i = i + 1
+    }
+    move items
+}
+
+// ------------------------------------------------------------------- modules
+
+// The basename of module `m`'s file.
+func docs_source_name(p: &TcProgram, m: Int) -> String {
+    let path = p.res.module_file(m)
+    var cut = 0
+    var i = 0
+    while i < path.len() {
+        if (path.byte_at(i) as Int) == 47 {
+            cut = i + 1
+        }
+        i = i + 1
+    }
+    path.substring(cut, path.len())
+}
+
+// The modules a program documents: its entry and package modules, and the std
+// modules those import by name, so a file that imports what it wants
+// documented is the whole driver.
+func docs_wanted(p: &TcProgram) -> Vector<Bool> {
+    var wanted = Vector<Bool>()
+    var k = 0
+    while k < p.res.module_count() {
+        let kind = p.res.module(k).kind
+        try! wanted.push(p.res.module(k).available && (kind == ResModuleKind.Entry || kind == ResModuleKind.Package))
+        k = k + 1
+    }
+    var imported = Vector<Bool>()
+    k = 0
+    while k < p.res.module_count() {
+        try! imported.push(false)
+        k = k + 1
+    }
+    k = 0
+    while k < p.res.imports.len() {
+        let imp = p.res.imports[k]
+        k = k + 1
+        if imp.test_only || imp.target < 0 || not wanted[imp.module] {
+            continue
+        }
+        let target = p.res.module(imp.target)
+        if target.available && (target.kind == ResModuleKind.Std || target.kind == ResModuleKind.Builtin) {
+            imported[imp.target] = true
+        }
+    }
+    k = 0
+    while k < imported.len() {
+        if imported[k] {
+            wanted[k] = true
+        }
+        k = k + 1
+    }
+    move wanted
+}
+
+// THE DOCUMENTATION FUNNEL: the API JSON of checked program `p`, with private
+// members kept when `all`.
+// ENTRY POINTS:
+//     driver_emit_docs
+public func docs_json(p: &TcProgram, all: Bool) -> String {
+    let wanted = docs_wanted(&p)
+    var order = Vector<Int>()
+    var k = 0
+    while k < wanted.len() {
+        if wanted[k] {
+            try! order.push(k)
+        }
+        k = k + 1
+    }
+    var i = 1
+    while i < order.len() {
+        let item = order[i]
+        let item_name = p.res.module_name(item)
+        var j = i - 1
+        var placing = true
+        while j >= 0 && placing {
+            let other_name = p.res.module_name(order[j])
+            if res_string_less(&item_name, &other_name) {
+                order[j + 1] = order[j]
+                j = j - 1
+            } else {
+                placing = false
+            }
+        }
+        order[j + 1] = item
+        i = i + 1
+    }
+    var w = DocWriter(out: StringBuilder(), depth: 0, empty: Vector<Bool>())
+    w.open("\{")
+    w.int_field("schema_version", DOCS_SCHEMA_VERSION)
+    w.key("modules")
+    w.open("[")
+    k = 0
+    while k < order.len() {
+        let m = order[k]
+        k = k + 1
+        w.sep()
+        w.open("\{")
+        w.str_field("name", p.res.module_name(m))
+        w.str_field("source", docs_source_name(&p, m))
+        let root = p.res.module(m).root
+        var doc: String? = None
+        if root >= 0 {
+            let found = docs_doc_child(&p, root)
+            if found >= 0 {
+                var text = StringBuilder()
+                let lines = p.res.child_count(found)
+                var j = 0
+                while j < lines {
+                    if j > 0 {
+                        try! text.append("\n")
+                    }
+                    try! text.append(p.res.text_of(m, p.res.child(found, j)))
+                    j = j + 1
+                }
+                doc = text.build()
+            }
+        }
+        w.opt_field("doc", doc)
+        w.key("items")
+        let items = docs_module_items(&p, m, all)
+        w.open("[")
+        var n = 0
+        while n < items.len() {
+            // An item is rendered ahead at its own depth, so it joins as text.
+            w.sep()
+            w.put(items[n].body.substring(w.depth * 2, items[n].body.len()))
+            n = n + 1
+        }
+        w.close("]")
+        w.close("\}")
+    }
+    w.close("]")
+    w.close("\}")
+    w.out.build()
+}

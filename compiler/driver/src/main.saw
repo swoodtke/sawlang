@@ -33,6 +33,7 @@
 //   sawc build FILE [-o OUT]       the entry file's program compiled and linked by clang
 //   sawc build -c FILE [-o OUT]    the entry file's program compiled by clang to an object, and not linked
 //   sawc build --emit-ll FILE      the entry file's program as one `.ll` on standard output
+//   sawc build --emit-docs FILE    the entry file's program type-checked, and its API JSON written in place of code
 //   sawc build --time-stages FILE  the build, then one `time: STAGE MS ms` line per stage on standard error
 //   sawc build --codegen-units=module FILE  the build with one module per Saw module, compiled in parallel
 //                                  and linked with ThinLTO, or as `--lto=full|none` says, each unit's
@@ -106,6 +107,7 @@ import std.path.{Path}
 import std.process.{Child, Command}
 import std.systemerror.{SystemError}
 import std.time
+import docs.{docs_json}
 import sha256.{Sha256}
 
 static DRIVER_EXIT_LEX_ERROR: Int = 1
@@ -148,7 +150,10 @@ func driver_usage() -> Int {
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
     print("                  [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...")
     print("                  [--link-library-path DIR]... [--link-framework NAME]...")
-    print("                  (FILE [-o OUT] | --emit-ll FILE)")
+    print("                  (FILE [-o OUT] | --emit-ll FILE | (--emit-docs | --emit-docs-all) FILE [-o OUT])")
+    print("       --emit-docs             type-check FILE and write its API JSON (schema_version 5), for it and every module it")
+    print("                               imports, to OUT or standard output instead of compiling; --emit-docs-all keeps the")
+    print("                               private members; it takes none of -c, --emit-ll and --runtime")
     print("       --link-object FILE      a C object the executable links, after the runtime's; --link-archive FILE a static")
     print("                               archive, after every object; --link-library NAME and --link-library-path DIR are")
     print("                               `-lNAME` and `-LDIR`; --link-framework NAME is a Mach-O framework")
@@ -236,6 +241,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var timed = false
     var no_cache = false
     var no_front = false
+    var docs = false
+    var docs_all = false
     var task_frame = 0
     var inputs = driver_link_inputs()
     var link_flag = ""
@@ -268,6 +275,11 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
             }
             warn = true
             i = i + 1
+        } else if arg.equals("--emit-docs") {
+            docs = true
+        } else if arg.equals("--emit-docs-all") {
+            docs = true
+            docs_all = true
         } else if arg.equals("--emit-ll") {
             emit = true
         } else if arg.equals("--no-object-cache") {
@@ -330,6 +342,19 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
             path = arg
         }
         i = i + 1
+    }
+    if docs {
+        let conflict = if object { "-c" } else if emit { "--emit-ll" } else if provider { "--runtime" } else { "" }
+        if conflict.len() > 0 {
+            print("sawc build: --emit-docs writes the API JSON in place of code, so it cannot be combined with {conflict}")
+            return DRIVER_EXIT_USAGE
+        }
+        if path.len() == 0 {
+            return driver_usage()
+        }
+        let docs_triple = if triple.len() > 0 { triple } else { driver_check_triple() }
+        return driver_emit_docs(path, out, std_root, docs_triple, features, &names, &dirs, freestanding, hidden,
+                                no_front, docs_all)
     }
     if path.len() == 0 || (emit && out.len() > 0) {
         return driver_usage()
@@ -5154,6 +5179,53 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
         k = k + 1
     }
     status
+}
+
+// `sawc build --emit-docs`: entry file `path` type-checked, and its API JSON
+// (`docs_json`) written to `out`, else printed; `all` keeps private members.
+// A program that does not check prints its diagnostics and exits 1 with no
+// JSON. `--module-path` and `--std-root` apply as for a build.
+func driver_emit_docs(path: String, out: String, std_root_given: String, triple: String, features: String,
+                      names: &Vector<String>, dirs: &Vector<String>, freestanding: Bool, hidden: Bool,
+                      no_front: Bool, all: Bool) -> Int {
+    guard let target = driver_check_target(triple, features, freestanding) else {
+        return DRIVER_EXIT_USAGE
+    }
+    let std_root = driver_std_root("sawc build", std_root_given)
+    if std_root.len() == 0 {
+        return DRIVER_EXIT_USAGE
+    }
+    let front_on = driver_front_choice("sawc build", no_front)
+    if front_on < 0 {
+        return DRIVER_EXIT_USAGE
+    }
+    var front = driver_front(std_root, target, false, freestanding, false, front_on == 1, false)
+    let plan = driver_plan(&front, path, &names, &dirs)
+    let entry_names = driver_entry_names(&plan)
+    let entry_dirs = driver_entry_dirs(&plan)
+    var cut = driver_front_chain(&var front, &plan, false, hidden)
+    let first = cut.drops.bc.mir.tc.res.module_count()
+    asserts_program_layer(&var cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, hidden)
+    let checking = TypecheckOptions(std_root: std_root, dump: false, notes: false, interfaces: false,
+                                    summaries: false, warn_borrow_prefix: false)
+    var record = StringBuilder()
+    let result = typecheck_record_from(out: &var record, p: &cut.drops.bc.mir.tc, options: &checking, first: first)
+    if result != 0 {
+        let _ = driver_print_record(&var record, result)
+        return 1
+    }
+    let json = docs_json(&cut.drops.bc.mir.tc, all)
+    if out.len() == 0 {
+        print(json)
+        return 0
+    }
+    var text = StringBuilder()
+    try! text.append(json)
+    try! text.append("\n")
+    if not driver_write_file(out, text.build()) {
+        return 1
+    }
+    0
 }
 
 // `sawc fix`: in each FILE, every old `borrow` prefix SL:borrowing §12 makes

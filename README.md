@@ -573,8 +573,8 @@ See [Module System](LANGUAGE_SPEC.md#8-module-system) in the spec.
   filled in at compile time, and panics carry a `panic at FILE:LINE:` prefix
   ([spec](LANGUAGE_SPEC.md#source-location-literals)).
 - **Doc comments are checked.** `///` documents the declaration that follows,
-  `//!` the file. `--emit-docs` writes them as JSON (not yet in `sawc`,
-  SL-880) ([spec](LANGUAGE_SPEC.md#doc-comments)).
+  `//!` the file. `--emit-docs` writes them as JSON, which `tools/sawdoc.py`
+  renders as HTML or PDF ([spec](LANGUAGE_SPEC.md#doc-comments)).
 
 ## Standard library
 
@@ -785,7 +785,20 @@ sawc compiles that target for. `sawc --build-id` prints one line that
 identifies the compiler binary, the std it compiles against and its runtime
 records, which Blade uses to tell a rebuilt toolchain from the one that made
 the last build. The spec documents some flags `sawc` does not take yet: the `-W`
-categories other than `borrow-prefix` (SL-879) and `--emit-docs` (SL-880).
+categories other than `borrow-prefix` (SL-879).
+
+## API documentation
+
+`tools/sawdoc.py` renders the `///` and `//!` doc comments of a program as
+HTML. `tools/sawdoc.py html --std -o DIR` writes a site for the standard
+library: an index, a page per module, and a stylesheet. Give it a `.saw` file
+instead of `--std` to document that file's modules, adding `--module-path
+NAME=DIR` for each package it imports and `--all` to include private members.
+`page` writes the same documentation as one self-contained HTML file, and `pdf`
+renders it as a paginated PDF with a bookmark outline, using WeasyPrint
+(`brew install weasyprint`; `SAWDOC_WEASYPRINT` names another binary).
+`--json FILE` renders the output of `sawc build --emit-docs` that you
+saved earlier.
 
 ## Running tests
 
@@ -910,8 +923,9 @@ Saw is in active development. Implemented so far:
 - **Systems work**: pluggable allocators, memory-mapped I/O, `static_assert`,
   C-ABI exports, `--no-hidden-alloc`.
 - **Tooling**: checked doc comments, a dead-stripped link, and the self-hosting
-  Blade package manager. `--emit-docs` and the `-W` warning categories other
-  than `borrow-prefix` are not yet in `sawc` (SL-880, SL-879).
+  Blade package manager, and API docs as HTML or PDF (`tools/sawdoc.py`). The
+  `-W` warning categories other than `borrow-prefix` are not yet in `sawc`
+  (SL-879).
 
 LANGUAGE_SPEC.md is the authoritative language reference. Where `sawc` doesn't
 yet do what it says, the spec marks the gap with its tracker issue.

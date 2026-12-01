@@ -11,13 +11,53 @@
 // COMPILE-FLAGS: --emit-docs
 // EXPECT-OUTPUT:
 // {
-//   "schema_version": 4,
+//   "schema_version": 5,
 //   "modules": [
 //     {
 //       "name": "doc_emit_effect",
 //       "source": "doc_emit_effect.saw",
 //       "doc": "The `--emit-docs` effect field, read off the effect graph.",
 //       "items": [
+//         {
+//           "kind": "extension",
+//           "name": "Holder",
+//           "signature": "extension Holder",
+//           "generics": [],
+//           "conformances": [],
+//           "methods": [
+//             {
+//               "kind": "method",
+//               "name": "take",
+//               "signature": "public func take(&self) -> Int",
+//               "visibility": "public",
+//               "generics": [],
+//               "params": [],
+//               "returns": "Int",
+//               "effect": "sync",
+//               "self": "borrows",
+//               "static": false,
+//               "doc": "Takes the value; a task waits without blocking its thread.",
+//               "line": 215
+//             }
+//           ],
+//           "doc": null,
+//           "line": 213,
+//           "module": "doc_emit_effect"
+//         },
+//         {
+//           "kind": "func",
+//           "name": "fetch",
+//           "signature": "public func fetch() -> Int",
+//           "visibility": "public",
+//           "generics": [],
+//           "params": [],
+//           "returns": "Int",
+//           "effect": "sync",
+//           "self": null,
+//           "static": false,
+//           "doc": "Reads a value; a task waits without blocking its thread.",
+//           "line": 206
+//         },
 //         {
 //           "kind": "func",
 //           "name": "main",
@@ -30,7 +70,7 @@
 //           "self": null,
 //           "static": false,
 //           "doc": null,
-//           "line": 137
+//           "line": 198
 //         },
 //         {
 //           "kind": "func",
@@ -50,7 +90,7 @@
 //           "self": null,
 //           "static": false,
 //           "doc": "Suspends: sleeps before answering.",
-//           "line": 121
+//           "line": 182
 //         },
 //         {
 //           "kind": "func",
@@ -70,7 +110,7 @@
 //           "self": null,
 //           "static": false,
 //           "doc": "Suspends transitively: it only calls `nap`.",
-//           "line": 127
+//           "line": 188
 //         },
 //         {
 //           "kind": "func",
@@ -90,7 +130,7 @@
 //           "self": null,
 //           "static": false,
 //           "doc": "Sync: no suspension anywhere below it.",
-//           "line": 132
+//           "line": 193
 //         },
 //         {
 //           "kind": "func",
@@ -110,7 +150,28 @@
 //           "self": null,
 //           "static": false,
 //           "doc": "Declared `sync`: the checker proved the body suspension-free.",
-//           "line": 135
+//           "line": 196
+//         },
+//         {
+//           "kind": "struct",
+//           "name": "Holder",
+//           "signature": "public struct Holder",
+//           "visibility": "public",
+//           "unsafe": false,
+//           "generics": [],
+//           "conformances": [],
+//           "fields": [
+//             {
+//               "name": "n",
+//               "type": "Int",
+//               "visibility": "public",
+//               "doc": null,
+//               "line": 210
+//             }
+//           ],
+//           "doc": null,
+//           "line": 209,
+//           "module": "doc_emit_effect"
 //         }
 //       ]
 //     }
@@ -136,4 +197,21 @@ public func promised(n: Int) sync -> Int { plain(n) }
 
 func main() {
     print(nap_twice(0) + plain(1) + promised(1))
+}
+
+// A pair is one operation: only its default is documented, top-level and
+// member alike.
+
+/// Reads a value; a task waits without blocking its thread.
+public func fetch() -> Int { 1 }
+public func fetch() blocking -> Int { 2 }
+
+public struct Holder {
+    n: Int
+}
+
+extension Holder {
+    /// Takes the value; a task waits without blocking its thread.
+    public func take(&self) -> Int { self.n }
+    public func take(&self) blocking -> Int { self.n }
 }

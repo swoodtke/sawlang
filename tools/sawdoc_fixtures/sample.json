@@ -1,0 +1,297 @@
+{
+  "schema_version": 5,
+  "modules": [
+    {
+      "name": "demo",
+      "source": "demo.saw",
+      "doc": "A user-like module that uses `Mutex` from the std-like one.\n\nIt holds a `Dup` type and a `Dup` function, so the name is ambiguous here.",
+      "items": [
+        {
+          "kind": "struct",
+          "name": "Dup",
+          "signature": "public struct Dup",
+          "visibility": "public",
+          "unsafe": false,
+          "generics": [],
+          "conformances": [],
+          "fields": [],
+          "doc": "One of two items named `Dup`.",
+          "line": 3,
+          "module": "demo"
+        },
+        {
+          "kind": "func",
+          "name": "Dup",
+          "signature": "public func Dup() -> Int",
+          "visibility": "public",
+          "generics": [],
+          "params": [],
+          "returns": "Int",
+          "effect": "sync",
+          "self": null,
+          "static": false,
+          "doc": "The other `Dup`.",
+          "line": 5
+        },
+        {
+          "kind": "func",
+          "name": "guarded",
+          "signature": "public func guarded(m: Mutex<Int>) -> Int",
+          "visibility": "public",
+          "generics": [],
+          "params": [
+            {"name": "m", "label": "m", "type": "Mutex<Int>"}
+          ],
+          "returns": "Int",
+          "effect": "suspending",
+          "self": null,
+          "static": false,
+          "doc": "Locks `m` and reads it.\n\nDo not run this: <script>alert(1)</script> stays text.\n\nSee [the Saw site](https://sawlang.com/docs) and [bad](javascript:alert(1)).",
+          "line": 9
+        },
+        {
+          "kind": "static",
+          "name": "counter",
+          "signature": "public unsafe static var counter: Int",
+          "visibility": "public",
+          "unsafe": true,
+          "mutable": true,
+          "type": "Int",
+          "doc": "A global **counter**, *unsynchronized*.",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "name": "std.sample",
+      "source": "sample.saw",
+      "doc": "A std-like module.\n\nThe doc text covers the Markdown subset.\n\n# Overview\n\nA paragraph with `code`, **bold**, *em* and a [link](#Mutex).\n\n- first item\n  - nested one\n  - nested two\n- second item\n\n1. one\n2. two\n\n```saw\nlet m = Mutex(0)\nprint(\"<b>\")\n```\n\n<script>alert(\"module\")</script>",
+      "items": [
+        {
+          "kind": "struct",
+          "name": "Mutex",
+          "signature": "public struct Mutex<T: Send, const N: Int = 1>",
+          "visibility": "public",
+          "unsafe": false,
+          "generics": [
+            {"name": "T", "bounds": ["Send"], "default": null},
+            {"name": "N", "bounds": [], "default": "1", "const": true, "value_type": "Int"}
+          ],
+          "conformances": ["Equatable", "Printable"],
+          "fields": [
+            {"name": "value", "type": "T", "visibility": "public", "doc": "The guarded `value`.", "line": 12},
+            {"name": "state", "type": "Int", "visibility": "private", "doc": null, "line": 13}
+          ],
+          "doc": "A lock around a `T`.\n\n```saw-fragment\nlet m = Mutex(1)\n```",
+          "line": 10,
+          "module": "std.sample"
+        },
+        {
+          "kind": "enum",
+          "name": "Edge",
+          "signature": "public enum Edge",
+          "visibility": "public",
+          "generics": [],
+          "conformances": [],
+          "cases": [
+            {"name": "Start", "payload": [], "doc": "The start."},
+            {"name": "End", "payload": [{"name": "at", "type": "Int"}], "doc": "The end, at a tick."}
+          ],
+          "doc": "Which end of a span.",
+          "line": 30,
+          "module": "std.sample"
+        },
+        {
+          "kind": "typealias",
+          "name": "Ticks",
+          "signature": "public type Ticks = Vector<Int>",
+          "visibility": "public",
+          "target": "Vector<Int>",
+          "doc": "A list of ticks.",
+          "line": 40,
+          "module": "std.sample"
+        },
+        {
+          "kind": "trait",
+          "name": "Ticked",
+          "signature": "public trait Ticked<T: Equatable>: Printable",
+          "visibility": "public",
+          "generics": [{"name": "T", "bounds": ["Equatable"], "default": null}],
+          "parent_traits": ["Printable"],
+          "methods": [
+            {
+              "kind": "method",
+              "name": "tick",
+              "signature": "public func tick(&self) -> Int",
+              "visibility": "public",
+              "generics": [],
+              "params": [],
+              "returns": "Int",
+              "effect": "sync",
+              "self": "borrows",
+              "static": false,
+              "doc": "The current tick.",
+              "line": 46
+            }
+          ],
+          "doc": "Something with a tick.",
+          "line": 44,
+          "module": "std.sample"
+        },
+        {
+          "kind": "func",
+          "name": "spin",
+          "signature": "public func spin(n: Int = 3) unsafe -> Int",
+          "visibility": "public",
+          "generics": [],
+          "params": [{"name": "n", "label": "n", "type": "Int", "default": "3"}],
+          "returns": "Int",
+          "effect": "unsafe sync",
+          "self": null,
+          "static": false,
+          "doc": "Spins `n` times.",
+          "line": 50
+        },
+        {
+          "kind": "static",
+          "name": "LIMIT",
+          "signature": "public static LIMIT: Int",
+          "visibility": "public",
+          "unsafe": false,
+          "mutable": false,
+          "type": "Int",
+          "doc": null,
+          "line": 55
+        },
+        {
+          "kind": "extension",
+          "name": "Mutex",
+          "signature": "extension Mutex<T: Send>: Ticked",
+          "generics": [{"name": "T", "bounds": ["Send"], "default": null}],
+          "conformances": ["Ticked"],
+          "methods": [
+            {
+              "kind": "init",
+              "name": "init",
+              "signature": "public init(value: T)",
+              "visibility": "public",
+              "generics": [],
+              "params": [{"name": "value", "label": "value", "type": "T"}],
+              "returns": null,
+              "effect": "sync",
+              "self": null,
+              "static": false,
+              "doc": "Wraps `value`.",
+              "line": 60
+            },
+            {
+              "kind": "method",
+              "name": "lock",
+              "signature": "public func lock(&self) -> Int",
+              "visibility": "public",
+              "generics": [],
+              "params": [],
+              "returns": "Int",
+              "effect": "suspending",
+              "self": "borrows",
+              "static": false,
+              "doc": "Waits for the lock.",
+              "line": 64
+            },
+            {
+              "kind": "method",
+              "name": "new",
+              "signature": "public static func new() -> Mutex",
+              "visibility": "public",
+              "generics": [],
+              "params": [],
+              "returns": "Mutex",
+              "effect": "sync",
+              "self": null,
+              "static": true,
+              "doc": "A static method.",
+              "line": 68
+            },
+            {
+              "kind": "method",
+              "name": "[]",
+              "signature": "public func [](&var self, i: Int) borrows -> &var Int",
+              "visibility": "public",
+              "generics": [],
+              "params": [{"name": "i", "label": "i", "type": "Int"}],
+              "returns": "&var Int",
+              "effect": "sync",
+              "self": "borrows-var",
+              "lends": {"type": "Int", "root": "exclusive", "sync": true},
+              "static": false,
+              "doc": "The element at `i`, as a place.",
+              "line": 72
+            },
+            {
+              "kind": "method",
+              "name": "peek",
+              "signature": "public func peek(&self, i: Int) borrows -> &Int",
+              "visibility": "public",
+              "generics": [],
+              "params": [{"name": "i", "label": "i", "type": "Int"}],
+              "returns": "&Int",
+              "effect": "sync",
+              "self": "borrows",
+              "lends": {"type": "Int", "root": "shared", "sync": false},
+              "static": false,
+              "doc": "A shared place.",
+              "line": 76
+            },
+            {
+              "kind": "method",
+              "name": "into_inner",
+              "signature": "public func into_inner(self) -> T",
+              "visibility": "public",
+              "generics": [],
+              "params": [],
+              "returns": "T",
+              "effect": "sync",
+              "self": "consumes",
+              "static": false,
+              "doc": "Consumes the lock.",
+              "line": 80
+            },
+            {
+              "kind": "method",
+              "name": "push",
+              "signature": "public func push(&var self, v: T)",
+              "visibility": "public",
+              "generics": [],
+              "params": [{"name": "v", "label": "v", "type": "T"}],
+              "returns": null,
+              "effect": "sync",
+              "self": "borrows-var",
+              "static": false,
+              "doc": "Appends `v`.",
+              "line": 84
+            },
+            {
+              "kind": "method",
+              "name": "slot",
+              "signature": "public func slot(&self, i: Int) borrows -> &Int",
+              "visibility": "public",
+              "generics": [],
+              "params": [{"name": "i", "label": "i", "type": "Int"}],
+              "returns": "&Int",
+              "effect": "sync",
+              "self": "borrows",
+              "lends": {"type": "Int", "root": "shared", "sync": false},
+              "synthesized": "shared",
+              "static": false,
+              "doc": "The shared accessor `@synthesize(shared)` derives.",
+              "line": 88
+            }
+          ],
+          "doc": "Lock operations.",
+          "line": 58,
+          "module": "std.sample"
+        }
+      ]
+    }
+  ]
+}

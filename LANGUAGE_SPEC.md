@@ -1749,7 +1749,7 @@ func main() { print(0) }
 // help: join the two runs, or make one a `//` comment
 ```
 
-`--emit-docs` (not yet in `sawc`, SL-880) type-checks the program and writes a JSON
+`sawc build --emit-docs` type-checks the program and writes a JSON
 description of it instead of code (to `-o`, else stdout). It covers the entry
 file's module and every module the program imports, `std` included, so a file
 that imports what you want documented is the whole driver. Each item carries its
@@ -1771,7 +1771,7 @@ accessor therefore reports `self` as `borrows`, since it serves a `let` root,
 and its root charge as `exclusive`. A `&self` accessor derived by
 `@synthesize(shared)` is its own item, marked `synthesized: "shared"`.
 
-**Status:** `sawc` has no `--emit-docs` yet (SL-880).
+**Status: implemented** (SL-880).
 
 ### Composite Types
 
@@ -18830,9 +18830,9 @@ The inputs are not part of `--build-id`, the object cache or the ThinLTO cache:
 none of them reaches a module's compile. A build tool that reuses an
 executable must watch the files itself.
 
-**Not yet in `sawc`.** The spec documents several flags of v0.18.0's compiler,
+**Not yet in `sawc`.** The spec documents flags of v0.18.0's compiler,
 `sawc0`, that `sawc` does not take yet: the design-150 warning categories
-(`-W all`, `-W shadowed-qualifier`; SL-879); and `--emit-docs` (SL-880).
+(`-W all`, `-W shadowed-qualifier`; SL-879).
 `-W borrow-prefix` is accepted. Code that needs them, and the
 sources frozen in v0.18.0's language (Blade, `libs/`), build with `sawc0`,
 which `bin/sawc0` runs from a v0.18.0 checkout (`SAWLANG_V0_ROOT`, else the tag
