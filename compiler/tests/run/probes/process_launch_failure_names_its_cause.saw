@@ -29,6 +29,15 @@ import std.path.{Path}
 import std.process.{Command}
 import std.systemerror.{SystemErrorKind}
 
+// `name`'s value, or `fallback` when it is not set; any other failure panics.
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
 extern "C" {
     func getpid() -> Int32
 }
@@ -54,7 +63,7 @@ func waited(c: Command) -> String {
 }
 
 func main() {
-    let root = Path(s: (try! Env.get("TMPDIR")) ?? "/tmp")
+    let root = Path(s: env_or("TMPDIR", "/tmp"))
     let dir = root.join("saw_probe_launch_{getpid()}")
     try! Directory.create(dir)
     try! Directory.set_current(dir)

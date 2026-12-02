@@ -6,6 +6,7 @@ import blade.resolver.*
 import blade.manifest.*
 import std.env.{Env}
 import std.path.{Path}
+import std.systemerror.{SystemErrorKind}
 
 extern "C" {
     func system(command: UnsafePointer<Int8>) -> Int32
@@ -17,10 +18,10 @@ func sh(cmd: String) unsafe -> Bool {
 }
 
 func compiler() -> String {
-    if let c = (try! Env.get("SAWC")) {
-        c
-    } else {
-        "sawc"
+    match Env.get("SAWC") {
+        case Ok(c) -> c,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> "sawc",
+        case Err(e) -> panic("{}", e)
     }
 }
 

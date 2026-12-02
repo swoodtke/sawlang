@@ -12,6 +12,17 @@ import std.file.{File}
 import std.net.{TcpListener, TcpStream}
 import std.path.{Path}
 import std.process.{Command}
+import std.systemerror.{SystemErrorKind}
+
+// The argument at `index`, or `fallback` when there is none; any other
+// failure panics.
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
 
 func own_count() -> Int {
     (try! Directory.list(Path(s: "/dev/fd"))).len()
@@ -25,7 +36,7 @@ func child_count(program: String) -> Int {
 }
 
 func main() {
-    if ((try! Env.argument(1)) ?? "").equals("count") {
+    if argument_or(1, "").equals("count") {
         print(own_count())
         return
     }

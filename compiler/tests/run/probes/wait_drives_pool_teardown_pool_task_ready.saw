@@ -25,7 +25,7 @@ func run_pool(ch: Channel<Int>, out: Channel<Int>) {
 func tear_down_pool(ch: Channel<Int>) -> Int {
     let out = try! Channel<Int>()
     run_pool(ch, out)
-    (try! out.try_receive())!
+    try! out.try_receive()
 }
 
 func on_worker() -> Int {

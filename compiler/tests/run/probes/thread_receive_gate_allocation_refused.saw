@@ -36,6 +36,15 @@ func shown(got: &Result<Int, ChannelError>) -> String {
     }
 }
 
+// Whether a poll finds the open channel empty, which is what an untouched
+// queue answers.
+func is_empty(ch: &Channel<Int>) -> Bool {
+    match ch.try_receive() {
+        case Err(Empty) -> true,
+        case _ -> false
+    }
+}
+
 func main() {
     let ch = try! Channel<Int>()
     var receiver = try! Thread.spawn { [ch] in
@@ -45,7 +54,7 @@ func main() {
         __saw_rt_alloc_deny_after(-1)
         print("refused: {shown(&first)}")
         print("refused again: {shown(&second)}")
-        print("the queue is untouched: {(try! ch.try_receive()).is_none()}")
+        print("the queue is untouched: {is_empty(&ch)}")
 
         try! ch.send(7)
         print("after the refusals: {try! ch.receive()}")

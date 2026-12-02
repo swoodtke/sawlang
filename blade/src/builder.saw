@@ -335,7 +335,7 @@ extension Builder {
     // The compiler command. Honours a `SAWC` override so an in-tree compiler can
     // drive the build (matches the tester).
     public func compiler(&self) -> String {
-        if let c = (try! Env.get("SAWC")) {
+        if let c = environment_value("SAWC") {
             c
         } else {
             "sawc"
@@ -558,7 +558,7 @@ extension Builder {
             w = w + 1
         }
         try! b.append("\ntools={tools}\n")
-        if let named = try! Env.get("SAWC") {
+        if let named = environment_value("SAWC") {
             try! b.append("\nsawc={named}\n")
         } else {
             try! b.append("\nsawc-unset\n")

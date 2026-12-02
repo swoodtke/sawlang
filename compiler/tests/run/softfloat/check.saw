@@ -10,6 +10,7 @@
 import std.env.{Env}
 import std.file.{File}
 import std.path.{Path}
+import std.systemerror.{SystemErrorKind}
 import softfloat.float
 
 extern "C" {
@@ -111,7 +112,11 @@ func to_float(t: &var Tally, line: Int, f: &Vector<String>) {
 }
 
 func main() -> Int {
-    let path = (try! Env.argument(1)) ?? panic("usage: check VECTORS")
+    let path = match Env.argument(1) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> panic("usage: check VECTORS"),
+        case Err(e) -> panic("{}", e)
+    }
     var file = try! File.open(Path(s: path))
     let text = try! (try! file.read()).to_string()
     let lines = try! text.split("\n")

@@ -1,12 +1,12 @@
 // probe: stated
-// about: an environment value that is not UTF-8 is Env.get's Err of kind InvalidUtf8, never a panic, beside the Ok of a UTF-8 value and the Ok(None) of an unset one (SL-895)
+// about: an environment value that is not UTF-8 is Env.get's Err of kind InvalidUtf8, never a panic, beside the Ok of a UTF-8 value and the NotFound of an unset one (SL-895)
 // stage 0: its frozen std's `Env.get` returns `String?` and panics on the value
 // speeds: -O0 -O2
 // leaks: none
 // prints: bad value InvalidUtf8 true
 // prints: bad value renders getenv "SAW_PROBE_NOT_UTF8" failed (not valid UTF-8)
 // prints: good value ab
-// prints: unset is None true
+// prints: unset NotFound true
 // The value is stored through C's setenv, since no `String` can carry the
 // byte 0xFF that makes it invalid.
 import std.env.{Env}
@@ -50,12 +50,12 @@ func main() unsafe {
     }
     store("SAW_PROBE_NOT_UTF8", "ab", false)
     match Env.get("SAW_PROBE_NOT_UTF8") {
-        case Ok(found) -> print("good value {}", found ?? "<none>"),
+        case Ok(found) -> print("good value {}", found),
         case Err(e) -> print("good value UNEXPECTED {}", e)
     }
     try! Env.unset("SAW_PROBE_NOT_UTF8")
     match Env.get("SAW_PROBE_NOT_UTF8") {
-        case Ok(found) -> print("unset is None {}", found.is_none()),
-        case Err(e) -> print("unset UNEXPECTED {}", e)
+        case Ok(_) -> print("unset UNEXPECTED ok"),
+        case Err(e) -> print("unset NotFound {}", e.kind() == SystemErrorKind.NotFound)
     }
 }

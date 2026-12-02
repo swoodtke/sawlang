@@ -14,6 +14,15 @@ import std.env.{Env}
 import std.process.{Command, CommandOutput}
 import std.systemerror.{SystemErrorKind}
 
+// `name`'s value, or `fallback` when it is not set; any other failure panics.
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
 // The child prints the three variables, bracketed, as it received them.
 func script() -> String {
     "printf '[%s|%s|%s]' \"$SAW_PROBE_FIRST\" \"$SAW_PROBE_SECOND\" \"$SAW_PROBE_INHERITED\""
@@ -50,7 +59,7 @@ func main() {
     let out = try! c.output()
     print("child saw {}", out.stdout)
     print("parent has first {}", Env.contains("SAW_PROBE_FIRST"))
-    print("parent keeps parent {}", ((try! Env.get("SAW_PROBE_INHERITED")) ?? "") == "parent")
+    print("parent keeps parent {}", env_or("SAW_PROBE_INHERITED", "") == "parent")
     print("empty name InvalidArgument {}", bad("", "v"))
     print("name with = InvalidArgument {}", bad("A=B", "v"))
     print("NUL in value InvalidArgument {}", bad("SAW_PROBE_NUL", "a\0b"))

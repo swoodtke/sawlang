@@ -1949,6 +1949,10 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   truncation is reported by the marker, not by a fake `AllocError`. That is why
   a `format` body spells `try!` — the storage it writes into cannot refuse, and
   the trait's signature leaves no error channel anyway.
+- **A `Result`'s `Ok` HOLDS NO "NOT THERE" OPTIONAL (SL-1212).** `Ok(T?)` is
+  for data whose `None` is ordinary (`Map.insert`'s replaced value); "not
+  found" and "nothing yet" are errors: `Env.get`/`Env.argument` give
+  `Err` of kind `NotFound`, `Channel.try_receive` gives `Err(Empty)`.
 - FAILABLE-RETURNS-RESULT (design 92, non-negotiable): a fallible op SURFACES
   its failure — `Result<T, IoError/…>` (caller must handle/`try`), or `T?` for an
   uninteresting/expected absence. NEVER a `Void` return that drops the error, and
@@ -1997,9 +2001,11 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   and `Directory.set_current(path)` changes it (`std.directory`).
   TEXT FROM THE OS IS CHECKED, NEVER A PANIC: bytes that are not UTF-8 are the
   op's `Err` of kind `SystemErrorKind.InvalidUtf8` — `Env.get(name) ->
-  Result<String?, SystemError>` (`Ok(None)` = unset, so a default is
-  `(try! Env.get("TMPDIR")) ?? "/tmp"` or a `match`; `??` and `if let` do not
-  take the Result itself), `Env.argument(i) -> Result<String?, SystemError>`,
+  Result<String, SystemError>` (unset = `Err` of kind `NotFound`, so a default
+  is a `match` with `case Err(e) if e.kind() == SystemErrorKind.NotFound -> "/tmp"`
+  and an arm that panics or propagates any other error; `try?` would read
+  `InvalidUtf8` as unset. `Env.contains(name)` is the existence check), `Env.argument(i) -> Result<String, SystemError>`
+  (out of range = `NotFound`),
   `Env.args() -> Result<Vector<String>, SystemError>` (growth refused =
   `ResourcesExhausted`), and `Directory.current`, `Env.executable_path`, `Path.canonical`,
   `Directory.list` (one bad entry fails the WHOLE listing until a `Path` can
@@ -2899,7 +2905,7 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   a generic `Wrap<T>` declares nothing, its instance decides.
 - **A CHANNEL WAIT IS A PARK, AND CHANNELS CLOSE EXPLICITLY (design 230).**
   `receive() -> Result<T, ChannelError>`, `send`/`close ->
-  Result<Void, ChannelError>`, `enum ChannelError { case Closed, case Cancelled,
+  Result<Void, ChannelError>`, `enum ChannelError { case Empty, case Closed, case Cancelled,
   case Alloc(e: AllocError), case System(e: SystemError) }` (`System` is a
   blocked thread's refused lock; a receive TIMEOUT is the reserved next case).
   `Alloc` arrived with design 234 §1 and CARRIES the leaf error rather than
@@ -2914,25 +2920,27 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   check is at the loop top, ahead of the queue read, so a cancelled consumer stops
   instead of taking one more message. Hand-rolling the loop with `try_receive` +
   `cancelled()` still works and is no longer the only way to be cancellable.
-  **`try_receive` is `-> Result<T?, ChannelError>` since design 234 §4**, not the
-  bare `T?` it used to be: `Ok(Some(v))` a message, `Ok(None)` nothing yet,
-  `Err(Closed)` closed AND drained. Would-block is not an error; a closed channel
-  is, because a poll loop that cannot tell the two apart waits forever. The
-  drain idiom composes a `try` with a `while let` — the `try` peels the error
-  channel, the `while let` peels the optional:
+  **`try_receive` is `-> Result<T, ChannelError>`**: `Ok(v)` a message,
+  `Err(Empty)` nothing yet (a poll's normal answer, not a failure),
+  `Err(Closed)` closed AND drained. A poll loop matches `Err(Empty)` to go
+  on and treats `Err(Closed)` as the end. `try?` would also read `Alloc` and
+  `System` as the end, so a drain matches:
   ```saw-fragment
   func drain(ch: Channel<Job>) -> Result<Int, ChannelError> {
       var n = 0
-      while let job = try ch.try_receive() { run(job); n = n + 1 }
-      return n
+      while {
+          match ch.try_receive() {
+              case Ok(job) -> { run(job); n = n + 1 },
+              case Err(Empty) -> { return n },
+              case Err(Closed) -> { return n },
+              case Err(e) -> { return e }
+          }
+      }
   }
   ```
-  That works in a SUSPENDING body too since DF-245d (fixed Aug 22) — see the
-  container-HEAD rule in the concurrency section: a propagating `try` in a
-  head used to be refused there, and `try! ch.try_receive()` was the
-  workaround, so distrust the plain `try` spelling in an older build. A pre-234
-  build has the bare `T?`, so `if let v = ch.try_receive()` without a `try!`
-  means the code predates Aug 22.
+  That works in a SUSPENDING body too (the head is a hoisted position). A
+  build where `try_receive` answers `Result<T?, ChannelError>` with
+  `Ok(None)` for "nothing yet" predates SL-1212.
   `close()` is the part you have to WRITE. A handle carries no sender/receiver
   role — every handle is the same handle, and a waiting receiver holds one too —
   so nothing can work out that the producers are gone. Say so:
@@ -3467,10 +3475,10 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   `while` whose condition suspends is a clean error (its result comes out of a
   `break <value>`, which a suspension-spanning loop does not support).
   **A PROPAGATING `try` IN A HEAD WORKS TOO (DF-245d, fixed Aug 22)** — the same
-  five head slots, and the drain loop design 234 §4 asks for is the one that
-  wanted it:
+  five head slots, and a read loop over a `Result<T?, E>` source, where
+  `Ok(None)` is the end of the input, is the one that wanted it:
   ```saw-fragment
-  while let job = try ch.try_receive() { run(job) }   // in a spawned task
+  while let line = try reader.next() { handle(line) }   // in a spawned task; `next()` answers `Result<Line?, ReadError>`
   guard let cfg = try load(path) else { return 0 }
   if (try grab(n)) > 0 { … }
   for i in 0..(try count()) { … }
@@ -4123,8 +4131,8 @@ rest name no method; a call to one means the code predates Aug 25.
 `copy()` is the `ExplicitCopy` hook on each of the three and its signature
 belongs to the trait (DF-257b holds the naming ruling for the family).
 `try_` otherwise means NON-BLOCKING and nothing else: the poll variant of an
-operation that could block, shaped `Result<T?, E>` where `Ok(None)` is "nothing
-yet" (`Channel.try_receive`), or a plain `T?` where there is no error path at
+operation that could block, shaped `Result<T, E>` where an `Empty` case of `E`
+is "nothing yet" (`Channel.try_receive`), or a plain `T?` where there is no error path at
 all (`SpinLock.try_lock`, `Once.try_get`).
 
 `try!` is the migration spelling and the fail-fast one; it panics NAMING the

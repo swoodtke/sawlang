@@ -21,13 +21,23 @@ import std.directory.{Directory}
 import std.env.{Env}
 import std.file.{File}
 import std.path.{Path}
+import std.systemerror.{SystemErrorKind}
+
+// `name`'s value, or `fallback` when it is not set; any other failure panics.
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
 
 extern "C" {
     func getpid() -> Int32
 }
 
 func scratch_root() -> Path {
-    let root = Path(s: (try! Env.get("TMPDIR")) ?? "/tmp")
+    let root = Path(s: env_or("TMPDIR", "/tmp"))
     let pid = getpid()
     root.join("saw_directory_list_{pid}")
 }

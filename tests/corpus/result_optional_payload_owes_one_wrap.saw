@@ -11,9 +11,9 @@
 // the plain-optional tail by DF-286c face 4; this pins it at the Result
 // boundary, which that fix did not reach.
 //
-// The generic rows are the shape the corpus actually met — `Channel<T>`'s
-// `try_receive` returns `Result<T?, ChannelError>`, so a `Channel<Int?>`
-// instantiates `T?` to `Int??`. It compiled only because the coroutine
+// The generic rows are the shape the corpus actually met — a `Channel<Int?>`
+// whose poll gave `Result<T?, ChannelError>` at `T = Int?`, so `T?` was
+// `Int??`. It compiled only because the coroutine
 // transform's re-entry re-snapshotted an ALREADY-CHECKED template and the clone
 // inherited the wrap the instance check could not re-derive (DF-292a). Design
 // 266 deletes that re-entry, so the instance is materialized once from a

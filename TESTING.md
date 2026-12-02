@@ -210,7 +210,8 @@ func observer(gate: Channel<Int>, ready: Channel<Int>) -> Int {
     while not arrived {
         sleep(Duration.ms(POLL_TICK_MS))
         match ready.try_receive() {
-            case Ok(report) -> { arrived = report.is_some() },
+            case Ok(_) -> { arrived = true },
+            case Err(Empty) -> {},
             case Err(e) -> { panic("the ready channel failed: {}", e.describe()) }
         }
         ticks = ticks + 1

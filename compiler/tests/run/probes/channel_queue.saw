@@ -1,5 +1,10 @@
+// probe: stated
+// about: a channel queue hands out what was queued before a close and then reports `Closed`, `try_receive` answers `Err(Empty)` on an open empty channel and the head message on a full one, and two producers reach one consumer in order (SL-1212)
+// stage 0: its frozen std's `Channel.try_receive` answers `T?` where this program matches `Err(Empty)`, so Stage 0 cannot build it or runs a different program (SL-1212)
+// speeds: -O0 -O2
+// prints: the channel queue holds
 // A channel's queue: a receive after `close` hands out what was queued and
-// then reports `Closed`; `try_receive` answers at once, `None` on an empty
+// then reports `Closed`; `try_receive` answers at once, `Err(Empty)` on an empty
 // channel and the head message on a full one; and messages from two
 // producers reach one consumer each in the order its producer sent them.
 
@@ -64,13 +69,14 @@ func main() -> Int {
 
     let poll = try! Channel<Int>()
     match poll.try_receive() {
-        case Ok(got) -> assert(got.is_none(), "an empty channel answers None"),
+        case Ok(_) -> panic("an empty channel has no message"),
+        case Err(Empty) -> {},
         case Err(_) -> panic("an open, empty channel is not closed")
     }
     try! poll.send(5)
     try! poll.send(6)
     match poll.try_receive() {
-        case Ok(got) -> assert((got ?? 0) == 5,"a full channel answers its head message"),
+        case Ok(got) -> assert(got == 5, "a full channel answers its head message"),
         case Err(_) -> panic("an open channel with a message is not closed")
     }
 
@@ -82,5 +88,6 @@ func main() -> Int {
     low.join()
     high.join()
     assert(consumer.join() == 6, "the consumer takes all six messages")
+    print("the channel queue holds")
     0
 }

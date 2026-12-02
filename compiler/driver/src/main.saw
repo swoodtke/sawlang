@@ -1180,7 +1180,7 @@ func driver_codegen_choice(flag_units: String, flag_lto: String, speed: String, 
 // no text.
 func driver_environment(name: String) -> String {
     match Env.get(name) {
-        case Ok(value) -> value ?? "",
+        case Ok(value) -> value,
         case Err(_) -> ""
     }
 }

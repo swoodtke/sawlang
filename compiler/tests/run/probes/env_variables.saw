@@ -1,5 +1,5 @@
 // probe: stated
-// about: Env.get, set, unset and contains over a variable of the program's own, Env.get's Ok(None) for one that is unset (SL-895)
+// about: Env.get, set, unset and contains over a variable of the program's own, Env.get's NotFound for one that is unset (SL-895)
 // stage 0: its frozen std's `Env.get` returns `String?`, with no channel for a value that is not UTF-8
 // speeds: -O0 -O2
 // prints: false
@@ -21,22 +21,22 @@ func main() {
     print(Env.contains("SAW_RUN_PIN_VAR"))
     try! Env.set("SAW_RUN_PIN_VAR", "first")
     print(Env.contains("SAW_RUN_PIN_VAR"))
-    print((try! Env.get("SAW_RUN_PIN_VAR"))!)
+    print(try! Env.get("SAW_RUN_PIN_VAR"))
 
     // overwrite: false leaves the value alone and still succeeds.
     try! Env.set("SAW_RUN_PIN_VAR", "second", overwrite: false)
-    print((try! Env.get("SAW_RUN_PIN_VAR"))!)
+    print(try! Env.get("SAW_RUN_PIN_VAR"))
     try! Env.set("SAW_RUN_PIN_VAR", "third")
-    print((try! Env.get("SAW_RUN_PIN_VAR"))!)
+    print(try! Env.get("SAW_RUN_PIN_VAR"))
 
     // An empty value is a set variable.
     try! Env.set("SAW_RUN_PIN_VAR", "")
     print(Env.contains("SAW_RUN_PIN_VAR"))
-    print((try! Env.get("SAW_RUN_PIN_VAR"))!.len())
+    print((try! Env.get("SAW_RUN_PIN_VAR")).len())
 
     try! Env.unset("SAW_RUN_PIN_VAR")
     print(Env.contains("SAW_RUN_PIN_VAR"))
-    if let _ = try! Env.get("SAW_RUN_PIN_VAR") {
+    if Env.contains("SAW_RUN_PIN_VAR") {
         print("still set")
     } else {
         print("unset")

@@ -76,11 +76,15 @@ func drain(out: Channel<Int>) unsafe -> Int {
         if start.elapsed().as_millis() >= WAIT_MS {
             panic("main stalled after {} of {} values", got, TOTAL)
         }
-        if let v = try! out.try_receive() {
-            sum = sum + v
-            got = got + 1
-        } else {
-            yield_now()
+        match out.try_receive() {
+            case Ok(v) -> {
+                sum = sum + v
+                got = got + 1
+            },
+            case Err(Empty) -> {
+                yield_now()
+            },
+            case Err(e) -> panic("{}", e)
         }
     }
     return sum

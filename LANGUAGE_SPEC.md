@@ -8416,12 +8416,14 @@ genuinely mix.** `ChannelError` is the worked example. A channel operation can
 fail because the channel is closed, because the waiting task was cancelled,
 because the allocator refused a queue node, or because the operating system
 refused the lock a blocked thread waits on, and those are unrelated sources.
+(`try_receive` adds one more answer, `Empty`, for a poll that finds nothing yet.)
 The generic one CARRIES the leaf rather than restating its vocabulary:
 
 ```saw
 import std.systemerror.{SystemError}
 
 public enum ChannelError {
+    case Empty,                    // `try_receive` found nothing yet; not a failure
     case Closed,
     case Cancelled,
     case Alloc(e: AllocError),     // the leaf itself, not a copy of its fields
@@ -8453,26 +8455,33 @@ reach. errno's flatness was C's lack of sum types, not a design to copy.
 Crossing between tiers is written, never inferred — see
 [Error routing at `try`](#error-routing-at-try).
 
+**A `Result`'s `Ok` holds an Optional only when `None` is ordinary data**, such
+as the replaced value `Map.insert` returns. It never holds one to mean "not
+found" or "nothing yet": that case is an error. `Env.get(name)` and
+`Env.argument(index)` answer `Err` of kind `NotFound` for an unset variable or
+an index out of range, and `Channel.try_receive()` answers `Err(Empty)`.
+
 ### `try_` means non-blocking
 
 The prefix is reserved for the non-blocking variant of an operation that could
 otherwise block, and it means nothing else. The standard shape is the blocking
-operation's error type with the payload optionalized:
+operation's signature with one more error case for "not yet":
 
 ```saw-fragment
 func receive(&self) -> Result<T, ChannelError>       // parks until a message arrives
-func try_receive(&self) unsafe -> Result<T?, ChannelError>  // answers at once
+func try_receive(&self) unsafe -> Result<T, ChannelError>  // answers at once
 ```
 
-`Ok(None)` is "nothing yet". Would-block is not an error — it is the normal
-answer to a poll — while `Err(Closed)` still surfaces, because a closed channel
-must not look like an empty one. Where the non-blocking variant has no error
+`Err(Empty)` is "nothing yet". It is the normal answer to a poll, not a
+failure, and it is a different case from `Err(Closed)`, so a closed channel
+cannot look like an empty one. Where the non-blocking variant has no error
 path at all, a plain `T?` says everything: `SpinLock.try_lock` answers `None`
 when another thread holds the lock, and `Once.try_get` answers `None` before the
 value has been set.
 
-The two peel apart cleanly at a call site, the `try` taking the error channel
-and the `while let` taking the optional:
+A drain loop that stops at the first `Empty` or `Closed` matches them, and
+lets any other error leave through the error channel (`try?` would read an
+`Alloc` or `System` error as the end of the queue):
 
 ```saw
 import std.channel.*
@@ -8483,11 +8492,17 @@ func run(job: Job) {}
 
 func drain(ch: Channel<Job>) -> Result<Int, ChannelError> {
     var n = 0
-    while let job = try ch.try_receive() {   // ends on empty, propagates on closed
-        run(job)
-        n = n + 1
+    while {
+        match ch.try_receive() {
+            case Ok(job) -> {
+                run(job)
+                n = n + 1
+            },
+            case Err(Empty) -> { return n },     // nothing queued right now
+            case Err(Closed) -> { return n },    // closed and drained
+            case Err(e) -> { return e }
+        }
     }
-    return n
 }
 ```
 
@@ -11053,9 +11068,50 @@ Observable rules:
     caller instead of panicking (`try!`) or losing the cause (`try?`). It may
     sit in a `return` or a block tail, and in a CONTAINER HEAD — an `if let` /
     `guard let` / `while let` subject, an `if` or `while` condition, a `for`
-    range endpoint, a `match` scrutinee — which is what makes the non-blocking
-    drain loop `while let job = try ch.try_receive() { … }` write the same way
-    in a task as in sync code. Both were refused before Aug 22 (a `return` until
+    range endpoint, a `match` scrutinee — which is what makes a read loop over a
+    `Result<T?, E>` source, where `Ok(None)` is the end of the input, write the
+    same way in a task as in sync code:
+
+    ```saw
+    import std.task.*
+
+    enum ReadError { case Broken }
+    extension ReadError: Printable {
+        func format(&self, into: &var StringBuilder) { try! into.append("broken") }
+    }
+    extension ReadError: Error {}
+
+    struct Reader { left: Int }
+
+    extension Reader {
+        // End of input is data, `Ok(None)`; a broken source is the `Err`.
+        func next(&var self) -> Result<Int?, ReadError> {
+            yield_now()
+            if self.left == 0 {
+                return None
+            }
+            self.left = self.left - 1
+            return self.left
+        }
+    }
+
+    func total(count: Int) -> Result<Int, ReadError> {
+        var reader = Reader(left: count)
+        var sum = 0
+        while let value = try reader.next() {   // a propagating `try` in a head
+            sum = sum + value
+        }
+        return sum
+    }
+
+    func main() {
+        var group = TaskGroup()
+        let h = group.spawn(total(4))
+        print(try! h.join())                    // prints: 6
+    }
+    ```
+
+    Both were refused before Aug 22 (a `return` until
     DF-244a, a head until DF-245d), naming `Poll` — a type the source never
     mentions — or failing as an internal error, so `try!` was the workaround and
     an older build still needs it.
@@ -11439,7 +11495,8 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   transform lowers each `let v = ch.receive()` / `ch.receive()` call site INLINE
   into a non-blocking-attempt + park loop against the caller's own frame (no
   callee frame — so no generic-method-frame gap); `try_receive()` remains
-  available for a hand-rolled loop.
+  available for a hand-rolled loop, and answers `Err(Empty)` when nothing is
+  queued.
   **A parked receive observes cancellation.** `receive` checks at its loop top,
   ahead of the queue read, and answers `Err(Cancelled)` — so `h.cancel()` on a
   consumer waiting for a message ends it, exactly as it ends one waiting on a
@@ -11467,6 +11524,7 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   public func receive(&self) -> Result<T, ChannelError>
 
   public enum ChannelError {
+      case Empty,                    // try_receive: nothing queued yet
       case Closed,
       case Cancelled,
       case Alloc(e: AllocError),     // design 234 §1: carry the leaf
@@ -12542,9 +12600,9 @@ func producer(ch: Channel<Int>) {
     }
     try! ch.close()                           // without this the consumer would
 }                                             // wait forever — see close(), above
-// (`try_receive() -> Result<T?, ChannelError>` is still available for a
-//  hand-rolled loop, e.g. one with its own `if cancelled() { ... }` on the empty
-//  branch. `receive` observes cancellation itself and answers `Err(Cancelled)`,
+// (`try_receive() -> Result<T, ChannelError>` is still available for a
+//  hand-rolled loop, e.g. one with its own `if cancelled() { ... }` on the
+//  `Err(Empty)` branch. `receive` observes cancellation itself and answers `Err(Cancelled)`,
 //  so a hand-rolled loop is a choice now rather than the only way.)
 
 // A TaskGroup may live in a SUSPENDING function's own frame (design 62 G1):
@@ -16694,9 +16752,10 @@ a file name or a path that the system hands back is bytes, and a `String`
 holds only UTF-8, so every std operation that makes one into a `String` or a
 `Path` checks it first. Bytes that are not UTF-8 are that operation's
 `Err(SystemError)` of kind `InvalidUtf8`, never a panic and never a silent
-replacement. The operations are `Env.get(name) -> Result<String?,
-SystemError>` (`Ok(None)`: not set), `Env.argument(index) -> Result<String?,
-SystemError>` (`Ok(None)`: out of range), `Env.args() -> Result<Vector<String>,
+replacement. The operations are `Env.get(name) -> Result<String,
+SystemError>` (`NotFound`: not set; `Env.contains(name)` is the plain existence
+check), `Env.argument(index) -> Result<String, SystemError>` (`NotFound`: out
+of range; an argument that is not UTF-8 names the operation `argument`), `Env.args() -> Result<Vector<String>,
 SystemError>` (a vector that cannot grow is `ResourcesExhausted`),
 `Directory.current()`, `Env.executable_path()`, `Path.canonical()`,
 `Directory.list` and `Command.output()`. A `Path` holds only UTF-8 for now

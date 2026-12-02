@@ -70,9 +70,8 @@ func main() {
     while handled < BOTH_HANDLED {
         sleep(Duration.ms(POLL_TICK_MS))
         match progress.try_receive() {
-            case Ok(report) -> {
-                if let total = report { handled = total }
-            },
+            case Ok(total) -> { handled = total },
+            case Err(Empty) -> {},
             case Err(e) -> { panic("the progress channel failed: {}", e.describe()) }
         }
         ticks = ticks + 1

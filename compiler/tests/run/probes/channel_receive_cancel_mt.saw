@@ -1,5 +1,10 @@
-// tests/corpus/channel_receive_cancel_mt less its directives (SL-578):
-// a `TaskGroup(threads: N)` pool program, held to Stage 0's run.
+// probe: stated
+// about: a task parked in `receive()` inside a `threads: N` group is reached by `cancel()`, with a progress channel polled through `Err(Empty)` (SL-1212)
+// stage 0: its frozen std's `Channel.try_receive` answers `T?` where this program matches `Err(Empty)`, so Stage 0 cannot build it or runs a different program (SL-1212)
+// speeds: -O0 -O2
+// prints: the receiving task was cancelled
+// prints: handled 30
+// tests/corpus/channel_receive_cancel_mt less its directives (SL-578).
 //
 // DF-230a at the OTHER engine: a task parked in `receive()` inside an MT group
 // (`threads: N`) is reached by `cancel()` too.
@@ -69,9 +74,8 @@ func main() {
     while handled < BOTH_HANDLED {
         sleep(Duration.ms(POLL_TICK_MS))
         match progress.try_receive() {
-            case Ok(report) -> {
-                if let total = report { handled = total }
-            },
+            case Ok(total) -> { handled = total },
+            case Err(Empty) -> {},
             case Err(e) -> { panic("the progress channel failed: {}", e.describe()) }
         }
         ticks = ticks + 1

@@ -1,3 +1,9 @@
+// probe: stated
+// about: a consumer polling with `try_receive` drains what is queued, then leaves through its own control flow once it finds the channel `Err(Empty)` and its task cancelled (SL-1212)
+// stage 0: its frozen std's `Channel.try_receive` answers `T?` where this program matches `Err(Empty)`, so Stage 0 cannot build it or runs a different program (SL-1212)
+// speeds: -O0 -O2
+// prints: 55
+// prints: 30
 // tests/corpus/taskgroup_cancel_receive less its directives (SL-571 c2): a
 // consumer polling with `try_receive` drains what is queued, then leaves
 // through its own control flow once it finds the channel empty and its task
@@ -21,9 +27,13 @@ func consumer(ch: Channel<Int>) -> Int {
     var sum = 0
     while true {
         var empty = true
-        if let v = try! ch.try_receive() {
-            sum = sum + v
-            empty = false
+        match ch.try_receive() {
+            case Ok(v) -> {
+                sum = sum + v
+                empty = false
+            },
+            case Err(Empty) -> {},
+            case Err(e) -> panic("{}", e)
         }
         if empty {
             if cancelled() {

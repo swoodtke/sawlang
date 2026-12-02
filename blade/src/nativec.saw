@@ -7,7 +7,7 @@
 // side by side as cooperative tasks, at most `parallel_jobs()` at once.
 
 import blade.linkinputs.*
-import blade.sosimg.{recorded_tool}
+import blade.sosimg.{environment_value, recorded_tool}
 
 import blade.layout.*
 
@@ -293,7 +293,7 @@ public func parallel_jobs() -> Int {
     if ceiling < 1 {
         ceiling = 1
     }
-    let asked = ((try! Env.get("SAW_GATE_JOBS")) ?? "").to_int() ?? 0
+    let asked = (environment_value("SAW_GATE_JOBS") ?? "").to_int() ?? 0
     if asked > 0 && asked < ceiling {
         return asked
     }
@@ -410,13 +410,10 @@ func run_pending(pending: Vector<RunJob>, workers: Int) -> Result<Vector<RunDone
     var going = true
     while going {
         match finished.try_receive() {
-            case Ok(next) -> {
-                if let done = next {
-                    try! answers.push(done)
-                } else {
-                    going = false
-                }
+            case Ok(done) -> {
+                try! answers.push(done)
             },
+            // Nothing queued, closed, or refused: the collection ends either way.
             case Err(_) -> { going = false }
         }
     }

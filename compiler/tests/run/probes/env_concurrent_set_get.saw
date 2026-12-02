@@ -14,6 +14,16 @@
 // copies the value out under it (SL-737). The summary is the same on every
 // run whatever the interleaving.
 import std.env.{Env}
+import std.systemerror.{SystemErrorKind}
+
+// `name`'s value, or `fallback` when it is not set; any other failure panics.
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
 
 static THREADS: Int = 4
 static ROUNDS: Int = 2000
@@ -49,12 +59,12 @@ func hammer(me: Int) unsafe -> Int {
     while round < ROUNDS {
         let want = "own-{me}-{round}-abcdefghijklmnopqrstuvwxyz"
         try! Env.set(own, want)
-        let mine = (try! Env.get(own)) ?? ""
+        let mine = env_or(own, "")
         if mine != want {
             wrong = wrong + 1
         }
         try! Env.set(shared_name(), shared_value(me))
-        let shared = (try! Env.get(shared_name())) ?? ""
+        let shared = env_or(shared_name(), "")
         if not is_shared_value(shared) {
             wrong = wrong + 1
         }
@@ -92,8 +102,8 @@ func main() {
     print("threads {}", THREADS)
     print("rounds {}", ROUNDS)
     print("reads that saw no stored value {}", wrong)
-    if let last = try! Env.get(shared_name()) {
-        print("shared value at the end is one written {}", is_shared_value(last))
+    if Env.contains(shared_name()) {
+        print("shared value at the end is one written {}", is_shared_value(env_or(shared_name(), "")))
     } else {
         print("shared value at the end is missing")
     }

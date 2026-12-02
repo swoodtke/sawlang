@@ -30,6 +30,7 @@ import std.data.{Data}
 import std.env.{Env}
 import std.file.{File}
 import std.path.{Path}
+import std.systemerror.{SystemErrorKind}
 
 // =============================================================================
 // Errors
@@ -690,12 +691,23 @@ public func recorded_tool(recorded: String, name: String) -> String? {
     None
 }
 
+/// The value of environment variable `name`, or `None` when it is not set.
+/// Any other failure, such as a value that is not UTF-8, panics, so a broken
+/// environment is never read as an unset one.
+public func environment_value(name: String) -> String? {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> None,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
 /// The cross-compiler driving the native translation unit. An SOS image is
 /// built for a bare-metal triple, so this is never the host toolchain by
 /// accident. `SOS_CLANG` wins; otherwise the `clang` line of `recorded`, what
 /// `sawc tools --target T` printed for the image's target; otherwise `clang`.
 public func sos_clang(recorded: String) -> String {
-    if let named = try! Env.get("SOS_CLANG") {
+    if let named = environment_value("SOS_CLANG") {
         return named
     }
     recorded_tool(recorded, "clang") ?? "clang"
@@ -704,7 +716,7 @@ public func sos_clang(recorded: String) -> String {
 /// The linker. `SOS_LD` wins; otherwise the `ld.lld` line of `recorded`, the one
 /// beside the recorded clang; otherwise `ld.lld`.
 public func sos_ld(recorded: String) -> String {
-    if let named = try! Env.get("SOS_LD") {
+    if let named = environment_value("SOS_LD") {
         return named
     }
     recorded_tool(recorded, "ld.lld") ?? "ld.lld"
@@ -713,8 +725,8 @@ public func sos_ld(recorded: String) -> String {
 /// Whether the build must ask `sawc` for the target's tools: a variable that
 /// is unset leaves one of the two to the recorded answer.
 public func sos_tools_wanted() -> Bool {
-    let clang_set = if let _ = try! Env.get("SOS_CLANG") { true } else { false }
-    let ld_set = if let _ = try! Env.get("SOS_LD") { true } else { false }
+    let clang_set = Env.contains("SOS_CLANG")
+    let ld_set = Env.contains("SOS_LD")
     not (clang_set && ld_set)
 }
 

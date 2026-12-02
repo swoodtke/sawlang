@@ -9,10 +9,9 @@
 // message accepted into a queue that has said it is finished, which the last two
 // lines check by counting what is actually there.
 //
-// Design 234 §4 sharpened the last check. `try_receive` answers
-// `Result<T?, ChannelError>` now, so the poll after the drain distinguishes
-// "closed, nothing will ever come" from "empty right now" — this file used to
-// read both as a bare `None` and could only say the queue was empty.
+// The last check is sharp: `try_receive` answers `Err(Empty)` for "empty right
+// now" and `Err(Closed)` for "closed, nothing will ever come", so the poll
+// after the drain tells the two apart.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // second close: channel is closed
@@ -39,15 +38,10 @@ func main() {
 
     // The queue holds exactly what it held before the close: the one message
     // sent while it was open, and nothing the refused send left behind.
-    print("queued {}", (try! ch.try_receive())!)
+    print("queued {}", try! ch.try_receive())
     match ch.try_receive() {
-        case Ok(more) -> {
-            if let extra = more {
-                print("unexpected {extra}")
-            } else {
-                print("unexpected: empty rather than closed")
-            }
-        },
+        case Ok(extra) -> print("unexpected {extra}"),
+        case Err(Empty) -> print("unexpected: empty rather than closed"),
         case Err(e) -> print("drained, then: {e}")
     }
 }

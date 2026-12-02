@@ -101,14 +101,21 @@ struct ChannelNode<T> {
 
 /// Why a channel operation could not be carried out.
 ///
-/// `Closed` is reported by `receive` once a closed channel has been drained,
-/// and by `send` and `close` on a channel that is already closed. `Cancelled`
+/// `Empty` is reported by `try_receive` when nothing is queued yet.
+///
+/// `Closed` is reported by `receive` and `try_receive` once a closed channel
+/// has been drained, and by `send` and `close` on a channel that is already
+/// closed. `Cancelled`
 /// is reported by `receive` when the waiting task was cancelled. `Alloc`
 /// carries the allocator's own refusal when a queue node or a blocked
 /// receiver's gate cannot be made. `System` carries the operating system's
 /// refusal of that gate's lock.
 public enum ChannelError {
-    /// The channel was closed with `close()` and, for `receive`, drained.
+    /// Nothing is queued yet and the channel is open. It is `try_receive`'s
+    /// normal answer to a poll, not a failure, and the call never suspends.
+    case Empty,
+    /// The channel was closed with `close()` and, for `receive` and
+    /// `try_receive`, drained.
     case Closed,
     /// The waiting task was cancelled. `receive` reports it before it looks at
     /// the queue, so a cancelled consumer stops rather than taking one more
@@ -128,6 +135,7 @@ extension ChannelError {
     /// Returns a short description of the failure.
     public func describe(&self) -> String {
         match self {
+            case Empty -> "nothing is queued yet",
             case Closed -> "channel is closed",
             case Cancelled -> "the receiving task was cancelled",
             case Alloc(_) -> "the channel could not allocate memory",
@@ -222,20 +230,23 @@ extension Channel<T: Send> {
 
     /// Takes the next message if one is queued, answering at once either way.
     ///
-    /// - `Ok(Some(v))`: a message, dequeued.
-    /// - `Ok(None)`: nothing yet. Would-block is the normal answer to a poll,
-    ///   not an error.
+    /// - `Ok(v)`: a message, dequeued.
+    /// - `Err(Empty)`: nothing yet and the channel is open. A poll's normal
+    ///   answer, not a failure.
     /// - `Err(Closed)`: the channel is closed and drained, so no message will
     ///   ever arrive.
     ///
     /// Never suspends; `receive()` is the spelling that waits.
-    public func try_receive(&self) unsafe -> Result<T?, ChannelError> {
+    public func try_receive(&self) unsafe -> Result<T, ChannelError> {
         var drained = false
         let got = self.take(&var drained)
         if drained {
             return ChannelError.Closed
         }
-        return move got
+        guard let message = move got else {
+            return ChannelError.Empty
+        }
+        return move message
     }
 
     /// Waits for the next message.

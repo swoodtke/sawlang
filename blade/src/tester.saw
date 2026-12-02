@@ -11,6 +11,7 @@ import blade.builder.{Builder, BuildError}
 import blade.layout.*
 import blade.manifest.*
 import blade.resolver.*
+import blade.sosimg.{environment_value}
 import std.directory.{Directory}
 import std.env.{Env}
 import std.path.{Path}
@@ -33,7 +34,7 @@ extension Tester {
     // the same, but honours a `SAWC` override so a not-yet-installed compiler
     // (e.g. the checkout's `bin/sawc`) can drive the loop.
     public func compiler(&self) -> String {
-        if let c = (try! Env.get("SAWC")) {
+        if let c = environment_value("SAWC") {
             c
         } else {
             "sawc"
@@ -144,7 +145,7 @@ extension Tester {
         // fail identically — don't bury that under N mysterious FAILEDs. Say so
         // once, with the fix, and stop. (A silent fallback to a missing compiler
         // that fails the whole suite is exactly the failure this design kills.)
-        let has_sawc_env = if let _c = (try! Env.get("SAWC")) { true } else { false }
+        let has_sawc_env = Env.contains("SAWC")
         if not has_sawc_env {
             var probe = Command(program: "sawc")
             try! probe.arg("--version")

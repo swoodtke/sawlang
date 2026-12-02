@@ -1,14 +1,15 @@
 // probe: stated
-// about: an argument that is not UTF-8 is the Err of kind InvalidUtf8 of Env.argument and Env.args, never a panic, beside their Ok once it is UTF-8 again and argument's Ok(None) out of range (SL-895)
+// about: an argument that is not UTF-8 is the Err of kind InvalidUtf8 of Env.argument and Env.args, never a panic, beside their Ok once it is UTF-8 again and argument's NotFound out of range (SL-895)
 // stage 0: its frozen std's `Env.argument` returns `String?` and panics on the argument
 // speeds: -O0 -O2
 // leaks: none
 // prints: argument InvalidUtf8 true
-// prints: argument renders args failed (not valid UTF-8)
+// prints: argument renders argument failed (not valid UTF-8)
 // prints: args InvalidUtf8 true
 // prints: argument restored true
 // prints: args restored true
-// prints: out of range is None true
+// prints: out of range NotFound true
+// prints: out of range renders argument "1" failed (not found)
 // The program's own name, argv[0], is made invalid in place by writing 0xFF
 // over its last byte, which no launcher here can pass, and then restored.
 import std.env.{Env}
@@ -39,7 +40,7 @@ func main() unsafe {
     }
     name[last] = kept
     match Env.argument(0) {
-        case Ok(found) -> print("argument restored {}", found.is_some()),
+        case Ok(_) -> print("argument restored true"),
         case Err(e) -> print("argument UNEXPECTED {}", e)
     }
     match Env.args() {
@@ -47,7 +48,10 @@ func main() unsafe {
         case Err(e) -> print("args UNEXPECTED {}", e)
     }
     match Env.argument(Env.argument_count()) {
-        case Ok(found) -> print("out of range is None {}", found.is_none()),
-        case Err(e) -> print("out of range UNEXPECTED {}", e)
+        case Ok(_) -> print("out of range UNEXPECTED ok"),
+        case Err(e) -> {
+            print("out of range NotFound {}", e.kind() == SystemErrorKind.NotFound)
+            print("out of range renders {}", e)
+        }
     }
 }

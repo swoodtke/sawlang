@@ -14,6 +14,16 @@ import std.process.{Command}
 import std.systemerror.{SystemErrorKind}
 import std.thread.{Thread}
 
+// The argument at `index`, or `fallback` when there is none; any other
+// failure panics.
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
 static THREADS: Int = 4
 static LAUNCHES: Int = 20
 
@@ -55,7 +65,7 @@ func launch_many(program: String, rounds: Int) -> Int {
 }
 
 func main() -> Int {
-    if ((try! Env.argument(1)) ?? "").equals("count") {
+    if argument_or(1, "").equals("count") {
         return own_count()
     }
     let program = try! Env.executable_path()

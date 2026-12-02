@@ -2,9 +2,9 @@
 //
 // The question the sweep asked of `Channel<Int?>`: does a `None` VALUE collide
 // with the channel's own "nothing here" signal? It does not. `try_receive`
-// returns `T?`, so at `T = Int?` a queued `None` comes back with its OUTER
-// layer PRESENT and an empty queue comes back outer-absent — the two are
-// distinguishable, and a sent `None` is neither swallowed nor reordered.
+// reports an empty queue as `Err(Empty)`, so at `T = Int?` a queued `None`
+// comes back as `Ok(None)` — the two are distinguishable, and a sent `None`
+// is neither swallowed nor reordered.
 //
 // Also pinned here: an `Int??` local held ACROSS A SUSPEND keeps both layers
 // through the coroutine frame slot, and `Arc<Int?>`/`Mutex<Int?>` lend an
@@ -52,9 +52,21 @@ func main() {
     try! ch.send(n)
     try! ch.send(a)
 
-    if let got = try! ch.try_receive() { print("t1 present {got ?? -1}") } else { print("t1 EMPTY") }
-    if let got = try! ch.try_receive() { print("t2 present {got ?? -1}") } else { print("t2 EMPTY") }
-    if let got = try! ch.try_receive() { print("t3 present {got ?? -1}") } else { print("t3 EMPTY") }
+    match ch.try_receive() {
+        case Ok(got) -> print("t1 present {got ?? -1}"),
+        case Err(Empty) -> print("t1 EMPTY"),
+        case Err(e) -> panic("{}", e)
+    }
+    match ch.try_receive() {
+        case Ok(got) -> print("t2 present {got ?? -1}"),
+        case Err(Empty) -> print("t2 EMPTY"),
+        case Err(e) -> panic("{}", e)
+    }
+    match ch.try_receive() {
+        case Ok(got) -> print("t3 present {got ?? -1}"),
+        case Err(Empty) -> print("t3 EMPTY"),
+        case Err(e) -> panic("{}", e)
+    }
 
     var group = TaskGroup()
     let h = group.spawn(across_suspend())

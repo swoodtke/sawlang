@@ -19,7 +19,7 @@ func run_pool_alone(out: Channel<Int>) {
 func tear_down_pool_alone() -> Int {
     let out = try! Channel<Int>()
     run_pool_alone(out)
-    (try! out.try_receive())!
+    try! out.try_receive()
 }
 
 func body() -> Int {

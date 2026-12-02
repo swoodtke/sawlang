@@ -37,8 +37,8 @@ func join_blocking() blocking -> Int {
 
 func is_closed(signal: Channel<Bool>) -> Bool {
     match signal.try_receive() {
-        case Ok(_) -> false,
-        case Err(_) -> true
+        case Err(Closed) -> true,
+        case _ -> false
     }
 }
 

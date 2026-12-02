@@ -31,8 +31,12 @@ func feed(inbox: Channel<Int>, v: Int) {
 func wait_for(inbox: Channel<Int>) unsafe -> Int {
     let start = Instant.now()
     while true {
-        if let v = try! inbox.try_receive() {
-            return v
+        match inbox.try_receive() {
+            case Ok(v) -> {
+                return v
+            },
+            case Err(Empty) -> {},
+            case Err(e) -> panic("{}", e)
         }
         if start.elapsed().as_millis() >= WAIT_MS {
             panic("main: the pool task never delivered before the join")

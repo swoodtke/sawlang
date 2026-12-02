@@ -34,10 +34,10 @@ func main() {
     print(sum)
     var closed = false
     match ch.try_receive() {
-        case Err(_) -> {
+        case Err(Closed) -> {
             closed = true
         },
-        case Ok(_) -> {
+        case _ -> {
             closed = false
         }
     }

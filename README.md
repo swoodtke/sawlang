@@ -191,6 +191,7 @@ source:
 
 ```saw-fragment
 public enum ChannelError {
+    case Empty,
     case Closed,
     case Cancelled,
     case Alloc(e: AllocError),
