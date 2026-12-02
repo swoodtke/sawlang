@@ -1,0 +1,12 @@
+// probe: panics
+// about: `String.scalar(at:)` panics when the position is not less than the scalar count, naming the index and the count (SL-1213)
+// stage 0: its std has no `scalar(at:)`
+// speeds: -O0 -O2
+// prints: 🦀
+// panics: String.scalar(at:): index out of range: 7 (scalar count 7)
+
+func main() {
+    let text = "naïve 🦀"
+    print(text.scalar(at: 6))
+    print(text.scalar(at: 7))
+}

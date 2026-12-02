@@ -4665,9 +4665,10 @@ which drags the obligation into the caller through the trigger rule itself.
 Std policy: an `unsafe` function is short enough to review as a unit.
 **Accessor rule:** on a safe type every indexed accessor is checked. A direct
 accessor PANICS out of range (`Vector.[]`/`set`/`swap`/`swap_out`, `Data.[]`,
-`Data.set`, `FixedBuf.set`, `String.byte_at`/`substring`); a
+`Data.set`, `FixedBuf.set`, `String.byte_at`/`scalar(at:)`/`substring`); a
 `get`-shaped one returns `None`/`Err` (`Vector.get`, `Data.get`, `Data.slice`,
-`FixedBuf.get`). Never a silent
+`FixedBuf.get`). `s.scalar(at: i)` counts scalars, not bytes, and is O(n):
+collect `scalars()` into a `Vector<Scalar>` for repeated access. Never a silent
 no-op, never a clamp, never an ignorable status flag (`Data.set` returned one).
 The rule is about the NAME, so a member is on its list whatever type declares
 it — `FixedBuf.get` panicked and returned a bare `Byte` until DF-294a, which

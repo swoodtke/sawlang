@@ -1529,6 +1529,10 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   Each iterator holds its OWN retain on the source string, so iterating a
   temporary (`for c in makeString().scalars()`) is safe.
 
+  `scalar(at: i) -> Scalar` returns the `i`-th scalar in the order `scalars()`
+  yields them and panics when `i` is negative or not less than the scalar count,
+  like `byte_at`. It walks the UTF-8 from the start, so it is O(n); collect
+  `scalars()` into a `Vector<Scalar>` for repeated random access.
   There is no grapheme view. A grapheme cluster needs Unicode segmentation
   tables, which is a library's problem rather than the standard library's; the
   names `characters()` and `graphemes()` are left free for one.
@@ -18040,7 +18044,7 @@ function is short enough to review as a unit.
 On a safe type, every indexed accessor is checked. Unchecked access exists only
 through `UnsafePointer`. An out-of-range index **panics** for a direct accessor
 (`Vector.[]`, `Vector.set`, `Vector.swap`, `Vector.swap_out`, `Data.[]`,
-`Data.set`, `FixedBuf.set`, `String.byte_at`, `String.substring`, a slice's
+`Data.set`, `FixedBuf.set`, `String.byte_at`, `String.scalar(at:)`, `String.substring`, a slice's
 `s[i]` and `swap`) or yields `None`/`Err` for a `get`-shaped one
 (`Vector.get`, `Data.get`, `Data.slice`, `FixedBuf.get`, a slice's `get`).
 Never a silent no-op,

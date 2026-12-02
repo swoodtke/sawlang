@@ -251,6 +251,36 @@ extension String {
         StringScalars(s: self, index: 0, length: self.len())
     }
 
+    /// Returns the Unicode scalar at scalar position `at`, counting scalars
+    /// rather than bytes, in the order `scalars()` yields them. Panics if `at`
+    /// is negative or not less than the number of scalars.
+    ///
+    /// This walks the UTF-8 from the start, so it costs O(n); collect `scalars()`
+    /// into a `Vector<Scalar>` for repeated random access.
+    public func scalar(&self, at: Int) -> Scalar {
+        var it = self.scalars()
+        var position = 0
+        if at >= 0 {
+            while let found = it.next() {
+                if position == at {
+                    return found
+                }
+                position += 1
+            }
+        }
+        panic("String.scalar(at:): index out of range: {} (scalar count {})", at, self.scalar_count())
+    }
+
+    // Counts scalars for the out-of-range message only.
+    func scalar_count(&self) -> Int {
+        var it = self.scalars()
+        var n = 0
+        while let _ = it.next() {
+            n += 1
+        }
+        n
+    }
+
     // Decodes the UTF-8 sequence starting at byte `at` (`len` is the string's
     // length) into `(scalar, width)`: width 1 to 4 and the scalar's value, or
     // width 0 for a malformed sequence (an invalid lead, a bad or short

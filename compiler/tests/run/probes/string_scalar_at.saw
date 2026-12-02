@@ -1,0 +1,20 @@
+// probe: stated
+// about: `String.scalar(at:)` counts scalars, not bytes: positions 0, 2 and 6 of "naïve 🦀" are `n`, `ï` (2 bytes) and `🦀` (4 bytes) (SL-1213)
+// stage 0: its std has no `scalar(at:)`
+// speeds: -O0 -O2
+// prints: n
+// prints: ï
+// prints: 🦀
+// prints: 110
+// prints: 239
+// prints: 129408
+
+func main() {
+    let text = "naïve 🦀"
+    print(text.scalar(at: 0))
+    print(text.scalar(at: 2))
+    print(text.scalar(at: 6))
+    print(text.scalar(at: 0).value())
+    print(text.scalar(at: 2).value())
+    print(text.scalar(at: 6).value())
+}
