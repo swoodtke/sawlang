@@ -39,7 +39,7 @@ import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_STATIC, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
                                TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjust, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend, TcMember, TcParam,
-                               TcPendingConstant, TcReceiver, TcRelocation, TcRole, TcSig, TcSource, TcStaticTyping, TcStaticVerdict, TcUse}
+                               TcPendingConstant, TcReceiver, TcRelocation, TcRole, TcSig, TcSource, TcStaticTyping, TcStatusKind, TcStaticVerdict, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.overloads.{tc_check_redeclarations}
 import sawtypecheck.program.{TcProgram}
@@ -8880,42 +8880,160 @@ extension TcProgram {
         self.set_type(e, v, false)
     }
 
-    // What a `for` over a `t` hands out: the payload of its `next`'s
-    // Optional, recorded as the loop's target.
+    // What a `for` over a `t` hands out: the `Item` its `Iterator`
+    // conformance assigns, with the conformance's own `next` recorded as the
+    // loop's target (the requirement itself for a type parameter), never a
+    // method that merely shares the name. THE `for`-OPERAND FUNNEL: nothing
+    // else decides that an operand is an iterator, and a `next` without the
+    // conformance does not make one.
+    // ENTRY POINTS:
+    //     for_expr
     func iterator_item(&var self, e: Int, seq: Int, t: Int) -> Int {
         if self.has_error(t) {
             return self.error_type
         }
-        let next_name = self.res.intern("next")
-        let m = self.current
+        let iterator = self.known.iterator
         let in_test = self.current_test
-        let found = self.members_for(t, next_name, m, in_test)
-        var k = 0
-        while k < found.len() {
-            let at = found[k]
-            if self.is_method_member(at, false) {
-                let member = self.members[at]
-                self.build_decl(member.decl)
-                let s = self.sigs[member.decl]
-                let sub = self.member_subst(at, t)
-                let result = self.subst(s.result, &sub)
-                if self.is_optional(result) {
-                    let none = Vector<Int>()
-                    let _ = self.record_call(e, member.decl, TcRole.Iterator, t, &none)
-                    return self.arg_of(result, 0)
-                }
-            }
-            k = k + 1
+        var conforms = false
+        if iterator >= 0 {
+            conforms = self.satisfies(t, iterator, self.current_decl, self.current_ext, self.current, in_test)
         }
+        let next_name = self.res.intern("next")
+        if conforms {
+            let item = self.iterator_item_type(t, iterator)
+            let witness = self.iterator_next_witness(t, iterator, next_name)
+            if witness >= 0 {
+                self.build_decl(witness)
+                let none = Vector<Int>()
+                let _ = self.record_call(e, witness, TcRole.Iterator, t, &none)
+                return item
+            }
+        }
+        let has_next = self.has_next_member(t, next_name)
         if self.refuse_unmet_member(seq) {
             return self.error_type
         }
         var msg = StringBuilder()
-        try! msg.append("`for` walks an iterator, and `")
+        try! msg.append("`for` walks a type that conforms to `Iterator`, and `")
         try! msg.append(self.type_text(t))
-        try! msg.append("` has no `next` that hands out an Optional")
-        self.refuse(seq, "type.mismatch", msg.build())
+        if self.iterator_conformance_in_tests_only(t, iterator) {
+            try! msg.append("` conforms to it only in test code")
+        } else if has_next {
+            try! msg.append("` has a `next` but does not conform to it; write `extension ")
+            try! msg.append(self.type_text(t))
+            try! msg.append(": Iterator \{ type Item = ...; ... \}`")
+        } else {
+            try! msg.append("` does not")
+        }
+        self.refuse(seq, "for.not-iterator", msg.build())
         self.error_type
+    }
+
+    // The declaration that meets `Iterator.next` for `t`: the written `next`
+    // of its visible conformance, or the requirement for a type parameter,
+    // or -1.
+    func iterator_next_witness(&var self, t: Int, iterator: Int, next_name: Int) -> Int {
+        var req = -1
+        let members = self.members_of(iterator)
+        var m = 0
+        while m < members.len() {
+            let info = self.res.decls[members[m]]
+            if info.kind == ResDeclKind.Requirement && info.name == next_name {
+                req = members[m]
+            }
+            m = m + 1
+        }
+        if req < 0 {
+            return -1
+        }
+        let info = self.types.ty(t)
+        if info.kind != TcKind.Nominal {
+            var cands = Vector<TcCand>()
+            self.method_candidates(&var cands, t, next_name, false)
+            var k = 0
+            while k < cands.len() {
+                if cands[k].decl == req {
+                    return req
+                }
+                k = k + 1
+            }
+            return -1
+        }
+        var pass = 0
+        while pass < 2 {
+            var c = 0
+            while c < self.conformances.len() {
+                let one = self.conformances[c]
+                c = c + 1
+                if one.type_decl != info.decl || one.trait_decl != iterator {
+                    continue
+                }
+                if self.is_test_only_conformance(c - 1) != (pass == 1) {
+                    continue
+                }
+                if not self.conformance_visible(c - 1, self.current, self.current_test) {
+                    continue
+                }
+                var j = 0
+                while j < one.status_count {
+                    let st = self.statuses[one.status_first + j]
+                    j = j + 1
+                    if st.requirement == req && st.kind == TcStatusKind.Written {
+                        return st.member
+                    }
+                }
+            }
+            pass = pass + 1
+        }
+        -1
+    }
+
+    // Whether `t` has an `Iterator` conformance that only test code may use.
+    func iterator_conformance_in_tests_only(&self, t: Int, iterator: Int) -> Bool {
+        let info = self.types.ty(t)
+        if info.kind != TcKind.Nominal || iterator < 0 || self.current_test {
+            return false
+        }
+        var c = 0
+        while c < self.conformances.len() {
+            let one = self.conformances[c]
+            c = c + 1
+            if one.type_decl == info.decl && one.trait_decl == iterator && self.is_test_only_conformance(c - 1) {
+                return true
+            }
+        }
+        false
+    }
+
+    // The `Item` that `t`'s `Iterator` conformance assigns: a projection
+    // while `t` is a type parameter.
+    func iterator_item_type(&var self, t: Int, iterator: Int) -> Int {
+        let members = self.members_of(iterator)
+        var k = 0
+        while k < members.len() {
+            if self.res.decls[members[k]].kind == ResDeclKind.AssocType {
+                return self.project(t, members[k])
+            }
+            k = k + 1
+        }
+        self.error_type
+    }
+
+    // Whether nominal type `t` has an instance method `next`, which only
+    // sharpens the refusal's fix.
+    func has_next_member(&var self, t: Int, next_name: Int) -> Bool {
+        if self.kind_of(t) != TcKind.Nominal {
+            return false
+        }
+        let found = self.members_for(t, next_name, self.current, self.current_test)
+        var k = 0
+        while k < found.len() {
+            if self.is_method_member(found[k], false) {
+                return true
+            }
+            k = k + 1
+        }
+        false
     }
 
     // `borrow let x = place, var y = place { }`: each binding a place, then

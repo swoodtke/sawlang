@@ -1,0 +1,22 @@
+// refuses: for.not-iterator at 19:14
+// a conformance declared only under `@test` is not one ordinary code may walk
+
+struct Count {
+    n: Int
+}
+
+@test
+extension Count: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        None
+    }
+}
+
+func main() {
+    var c = Count(n: 0)
+    for x in c {
+        print(x)
+    }
+}

@@ -1,0 +1,23 @@
+// refuses: for.not-iterator at 20:14
+// a type that conforms to another trait and has a `next` is not an iterator
+
+trait Stepper {
+    func next(&var self) -> Int?
+}
+
+struct Counter {
+    n: Int
+}
+
+extension Counter: Stepper {
+    func next(&var self) -> Int? {
+        None
+    }
+}
+
+func main() {
+    var c = Counter(n: 0)
+    for x in c {
+        print(x)
+    }
+}

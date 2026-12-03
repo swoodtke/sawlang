@@ -1,4 +1,4 @@
-// refuses: mutability.immutable at 34:14
+// refuses: mutability.immutable at 36:14
 // a `for` head through a `&var self` accessor lending a borrowing struct,
 // with no shared twin, on a `let` root (SL-470)
 
@@ -12,7 +12,9 @@ borrows struct Walk {
     index: Int
 }
 
-extension Walk {
+extension Walk: Iterator {
+    type Item = Int
+
     func next(&var self) -> Int? {
         if self.index >= 4 {
             return None

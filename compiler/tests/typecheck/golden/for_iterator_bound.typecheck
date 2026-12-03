@@ -1,0 +1,61 @@
+(Module for_iterator_bound
+  (declarations
+    (struct Countdown 4:8 private)
+    (field Countdown.n 5:5 private Int)
+    (extension 8:1 (target for_iterator_bound.Countdown) (conforms Iterator))
+    (type-assign Countdown.Item 9:10 Int)
+    (method Countdown.next 11:10 private (signature (receiver exclusive) (params) -> Int?) (summary body (suspends no) (sync-callable yes)))
+    (func same 20:6 private (signature (generics (I (bounds Iterator))) (params (it I owned)) -> I) (summary body (suspends no) (sync-callable yes)))
+    (func count 24:6 private (signature (generics (I (bounds Iterator))) (params (it I owned)) -> Int) (summary body (suspends when I.Iterator.next) (sync-callable unless I.Iterator.next) (park-when I.Iterator.next) (roots-when I.Iterator.next)))
+    (func main 32:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (for_iterator_bound.Countdown
+      (field n Int private declared)
+      (type-assign Item public (extension for_iterator_bound))
+      (method next private (extension for_iterator_bound))))
+  (views
+    (for_iterator_bound.Countdown n Item next))
+  (conformances
+    (for_iterator_bound.Countdown Iterator 8:22 (Item written) (next written)))
+  (copy-tier
+    (for_iterator_bound.Countdown Copy))
+  (bodies
+    (Countdown.next 11:10
+      (12:9-14:10 If Void value temp)
+      (12:12-12:23 Binary.pair Bool value temp (op ==))
+      (12:12-12:18 Member Int place borrow)
+      (12:12-12:16 SelfExpr for_iterator_bound.Countdown place project)
+      (12:22-12:23 IntLit Int value borrow)
+      (13:20-13:24 NoneLit Int? value temp)
+      (15:9-15:15 Member Int place write)
+      (15:9-15:13 SelfExpr for_iterator_bound.Countdown place project)
+      (15:18-15:28 Binary Int value temp (op -))
+      (15:18-15:24 Member Int place copy)
+      (15:18-15:22 SelfExpr for_iterator_bound.Countdown place project)
+      (15:27-15:28 IntLit Int value temp)
+      (16:9-16:15 Member Int (some Int?) place copy)
+      (16:9-16:13 SelfExpr for_iterator_bound.Countdown place project))
+    (same 20:6
+      (21:5-21:7 Name I place move))
+    (count 24:6
+      (25:9-25:10 BindingName Int place temp)
+      (25:13-25:14 IntLit Int value temp)
+      (26:5-28:6 For.plain Void value temp (iterator Iterator.next() (owner I)))
+      (26:9-26:10 BindingName I.Item place temp)
+      (26:14-26:22 Call.paren I value borrow (call for_iterator_bound.same(it: I) (inst I)))
+      (26:19-26:21 Name I place move)
+      (27:9-27:10 Name Int place write)
+      (27:13-27:18 Binary Int value temp (op +))
+      (27:13-27:14 Name Int place copy)
+      (27:17-27:18 IntLit Int value temp)
+      (29:5-29:6 Name Int place copy))
+    (main 32:6
+      (33:5-33:34 Call.paren Void value temp (builtin print))
+      (33:11-33:33 Call.paren Int value borrow (call for_iterator_bound.count(it: I) (inst for_iterator_bound.Countdown)))
+      (33:17-33:32 Call.paren for_iterator_bound.Countdown value temp (memberwise for_iterator_bound.Countdown (owner for_iterator_bound.Countdown)))
+      (33:30-33:31 IntLit Int value temp)
+      (34:5-34:23 Call.paren Void value temp (builtin print))
+      (34:11-34:22 Call.paren Int value borrow (call for_iterator_bound.count(it: I) (inst Range)))
+      (34:17-34:21 Range.closed Range value temp (op ..))
+      (34:17-34:18 IntLit Int value temp)
+      (34:20-34:21 IntLit Int value temp))))

@@ -1183,7 +1183,12 @@ var u = w.copy()       // explicit duplicate
   VALUE-returning signature says the result borrows the receiver, and `lends
   self` at the initializer is the body's proof. THE VALUE LIVES ONLY IN ITS
   WINDOW: the DIRECT head of a `for` (a temporary receiver is kept alive for
-  the loop, so `for x in make_vector().iter()` works). `let it = v.iter()` is
+  the loop, so `for x in make_vector().iter()` works). A `for` operand must
+  CONFORM to `Iterator` (ranges do): a type with a `next` and no `extension
+  T: Iterator` is `for.not-iterator`. A `<I: Iterator>` parameter's iterator is
+  walked through a call's result (`for x in same(it)`) for now; `for x in it`
+  over the parameter itself waits on SL-1216.
+  `let it = v.iter()` is
   refused, and so are an argument, a field, a `move` operand, a `??` operand
   and a closure return. NOTHING ERASES IT either: not `Optional<It>`,
   `Vector<It>`, `Box<It>`, a bare `T`, an `any Trait`, or a function type's

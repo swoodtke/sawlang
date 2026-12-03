@@ -955,6 +955,8 @@ func process(input: String?) {
 }
 ```
 
+The operand of a `for` loop must have a type that conforms to `Iterator`, which includes a range and a type parameter bounded by `Iterator` (`sawc` walks such a parameter's iterator through a call's result for now; `for x in it` over the parameter itself is not built yet, SL-1216). A type that has a `next` method but no `Iterator` conformance is refused (`for.not-iterator`), and the loop variable's type is the conformance's `Item`.
+
 An arm that exactly duplicates an earlier one is a compile error:
 
 ```saw-error

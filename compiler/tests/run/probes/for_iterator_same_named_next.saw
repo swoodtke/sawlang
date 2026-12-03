@@ -1,0 +1,123 @@
+// probe: stated
+// about: a `for` records the `next` its `Iterator` conformance writes, not another method named `next` declared in an earlier or later extension, returning `Int` or `Int?` (SL-1217)
+// stage 0: walks any type with a `next`, conformance or not, so it is no oracle for which `next` the conformance names
+// speeds: -O0 -O2
+// prints: 2
+// prints: 1
+// prints: 0
+// prints: 2
+// prints: 1
+// prints: 0
+// prints: 2
+// prints: 1
+// prints: 0
+// prints: 2
+// prints: 1
+// prints: 0
+
+struct BeforeInt {
+    n: Int
+}
+
+extension BeforeInt {
+    func next(&var self, by: Int) -> Int {
+        self.n = self.n - by
+        self.n
+    }
+}
+
+extension BeforeInt: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        if self.n == 0 {
+            return None
+        }
+        self.n = self.n - 1
+        self.n
+    }
+}
+
+struct AfterInt {
+    n: Int
+}
+
+extension AfterInt: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        if self.n == 0 {
+            return None
+        }
+        self.n = self.n - 1
+        self.n
+    }
+}
+
+extension AfterInt {
+    func next(&var self, by: Int) -> Int {
+        self.n = self.n - by
+        self.n
+    }
+}
+
+struct BeforeOptional {
+    n: Int
+}
+
+extension BeforeOptional {
+    func next(&var self, by: Int) -> Int? {
+        self.n = self.n - by
+        self.n
+    }
+}
+
+extension BeforeOptional: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        if self.n == 0 {
+            return None
+        }
+        self.n = self.n - 1
+        self.n
+    }
+}
+
+struct AfterOptional {
+    n: Int
+}
+
+extension AfterOptional: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        if self.n == 0 {
+            return None
+        }
+        self.n = self.n - 1
+        self.n
+    }
+}
+
+extension AfterOptional {
+    func next(&var self, by: Int) -> Int? {
+        self.n = self.n - by
+        self.n
+    }
+}
+
+func main() {
+    for x in BeforeInt(n: 3) {
+        print(x)
+    }
+    for x in AfterInt(n: 3) {
+        print(x)
+    }
+    for x in BeforeOptional(n: 3) {
+        print(x)
+    }
+    for x in AfterOptional(n: 3) {
+        print(x)
+    }
+}

@@ -1,0 +1,63 @@
+// probe: stated
+// about: a type parameter bounded by `Iterator`, or by a trait refining it, is walked by a `for` over a call's result (SL-1217)
+// stage 0: refuses a `for` over a type parameter, so it is no oracle for the bounded walk
+// speeds: -O0 -O2
+// prints: 3
+// prints: 4
+// prints: 3
+
+struct Countdown {
+    n: Int
+}
+
+extension Countdown: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        if self.n == 0 {
+            return None
+        }
+        self.n = self.n - 1
+        self.n
+    }
+}
+
+trait Peek: Iterator {
+    func peeked(&self) -> Int
+}
+
+extension Countdown: Peek {
+    func peeked(&self) -> Int {
+        self.n
+    }
+}
+
+func same<I: Iterator>(it: I) -> I {
+    it
+}
+
+func same_peek<I: Peek>(it: I) -> I {
+    it
+}
+
+func count<I: Iterator>(it: I) -> Int {
+    var n = 0
+    for _ in same(it) {
+        n = n + 1
+    }
+    n
+}
+
+func count_peek<I: Peek>(it: I) -> Int {
+    var n = 0
+    for _ in same_peek(it) {
+        n = n + 1
+    }
+    n
+}
+
+func main() {
+    print(count(Countdown(n: 3)))
+    print(count(0..4))
+    print(count_peek(Countdown(n: 3)))
+}

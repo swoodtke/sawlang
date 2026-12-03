@@ -1,0 +1,52 @@
+// probe: stated
+// about: a `for` operand is an iterator when its type conforms to `Iterator`: a conforming struct, a range, `scalars()` and `iter()` (SL-1217)
+// stage 0: walks any type with a `next`, conformance or not, so it is no oracle for the conformance rule
+// speeds: -O0 -O2
+// prints: 6
+// prints: 10
+// prints: 3
+// prints: 3
+
+struct Countdown {
+    n: Int
+}
+
+extension Countdown: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        if self.n == 0 {
+            return None
+        }
+        let v = self.n
+        self.n = self.n - 1
+        v
+    }
+}
+
+func main() {
+    var sum = 0
+    for x in Countdown(n: 3) {
+        sum = sum + x
+    }
+    print(sum)
+    var total = 0
+    for i in 0..5 {
+        total = total + i
+    }
+    print(total)
+    var scalars = 0
+    for _ in "abc".scalars() {
+        scalars = scalars + 1
+    }
+    print(scalars)
+    var v = Vector<Int>()
+    try! v.push(1)
+    try! v.push(2)
+    try! v.push(3)
+    var seen = 0
+    for _ in v.iter() {
+        seen = seen + 1
+    }
+    print(seen)
+}

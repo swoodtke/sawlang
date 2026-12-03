@@ -253,7 +253,8 @@ func sample(c: &Counter) -> Bool {
 func ordinary() -> Int {
     let a = Money(cents: 1, tag: "a")
     var k = 0
-    for x in Count(n: 3) {
+    var counted = Count(n: 3)
+    while let x = counted.next() {
         k = k + x
     }
     let early = Early(n: 1)

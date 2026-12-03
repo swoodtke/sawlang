@@ -1,4 +1,4 @@
-// refuses: type.bound at 21:14
+// refuses: type.bound at 23:14
 // a `for` loop over a type whose `next` is declared in a bounded extension
 // its argument does not meet (SL-463)
 
@@ -6,7 +6,9 @@ struct Token { id: Int }
 extension Token: NoCopy {}
 
 struct Walk<T> { v: T, n: Int }
-extension Walk<T: Equatable> {
+extension Walk<T: Equatable>: Iterator {
+    type Item = Int
+
     func next(&var self) -> Int? {
         if self.n == 0 {
             return None

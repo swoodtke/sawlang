@@ -1,0 +1,35 @@
+// A `for` over a type parameter bounded by `Iterator` checks, and its item is
+// the bound's `Item` (SL-1217).
+
+struct Countdown {
+    n: Int
+}
+
+extension Countdown: Iterator {
+    type Item = Int
+
+    func next(&var self) -> Int? {
+        if self.n == 0 {
+            return None
+        }
+        self.n = self.n - 1
+        self.n
+    }
+}
+
+func same<I: Iterator>(it: I) -> I {
+    it
+}
+
+func count<I: Iterator>(it: I) -> Int {
+    var n = 0
+    for _ in same(it) {
+        n = n + 1
+    }
+    n
+}
+
+func main() {
+    print(count(Countdown(n: 3)))
+    print(count(0..4))
+}

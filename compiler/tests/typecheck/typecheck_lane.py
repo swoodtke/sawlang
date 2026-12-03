@@ -67,7 +67,7 @@ _FLAGS = re.compile(r"^// flags: (.*)$")
 _ERRORS = re.compile(r"^// errors: (\d+)$")
 _MESSAGE = re.compile(r"^// message: (.+)$")
 _WARNS = re.compile(r"^// warns: (\d+)$")
-_RULE_ID = re.compile(r'"((?:type|conformance|synthesize|copy|unsafe|slice|member|call|infer|'
+_RULE_ID = re.compile(r'"((?:for|type|conformance|synthesize|copy|unsafe|slice|member|call|infer|'
                       r'transfer|subscript|pattern|format|extension|implicit-member|operator|'
                       r'init|deinit|effect|match|result|borrowing|borrows|consumes|static|'
                       r'capture|closure|escaping|mutability|nomove|constant|float|static_assert|trait|atomic|lends|'

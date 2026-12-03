@@ -1,0 +1,19 @@
+// refuses: for.not-iterator at 16:14
+// a `next` without an `Iterator` conformance does not make an iterator
+
+struct Counter {
+    n: Int
+}
+
+extension Counter {
+    func next(&var self) -> Int? {
+        None
+    }
+}
+
+func main() {
+    var c = Counter(n: 0)
+    for x in c {
+        print(x)
+    }
+}
