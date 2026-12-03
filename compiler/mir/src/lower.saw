@@ -4787,6 +4787,7 @@ extension MirProgram {
             let format_at = self.format_position(e, &name)
             let args = self.builtin_operands_from(e, format_at)
             self.append_all(&var all, &args)
+            call.terminated = name.equals("print") && self.print_terminated(e)
         }
         call.arg_first = self.push_args(&all)
         call.arg_count = all.len()
@@ -4868,6 +4869,23 @@ extension MirProgram {
         MirVal(operand: self.op_const(MirConstKind.Unit, "()", t))
     }
 
+    // Whether `print` call `e` ends in a labelled argument, which typecheck
+    // admits only as `terminator:`.
+    func print_terminated(&self, e: Int) -> Bool {
+        let callee = self.tc.res.first_node_child(e)
+        var last = -1
+        let n = self.tc.child_count(e)
+        var k = 0
+        while k < n {
+            let c = self.tc.child(e, k)
+            k = k + 1
+            if c != callee && not self.tc.is_leaf(c) {
+                last = c
+            }
+        }
+        last >= 0 && self.tc.has_alt(last, Alt.Expr_Argument_Labelled)
+    }
+
     // Which written argument of builtin call `e`, named `name`, is a format
     // string, or -1: the message of `print`, `panic` or `assert` that format
     // arguments follow or that holds `{}` slots. It renders through stack
@@ -4884,11 +4902,15 @@ extension MirProgram {
             return -1
         }
         let written = self.written_arguments(e)
-        if written.len() <= at {
+        var count = written.len()
+        if name.equals("print") && self.print_terminated(e) {
+            count = count - 1
+        }
+        if count <= at {
             return -1
         }
         let fmt = written[at]
-        if written.len() > at + 1 {
+        if count > at + 1 {
             return at
         }
         if not self.tc.has_alt(fmt, Alt.Expr_Interpolation) {

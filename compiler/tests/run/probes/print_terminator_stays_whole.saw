@@ -1,0 +1,41 @@
+// probe: custom
+// about: two threads each print 1000 numbered calls longer than a pipe's atomic write and ending in a `terminator:`, and every call's output arrives whole, in each thread's order (SL-1220)
+// Each call writes the thread's number, the call's number and `LINE_WIDTH`
+// bytes of `x` as its parts, then `"!\n"` as its terminator. The lane runs the
+// program many times at each level and reads every line back, so a terminator
+// separated from its parts by another thread's text fails it
+// (`check_print_terminated_lines`).
+import std.thread.{Thread}
+
+static LINES: Int = 1000
+static LINE_WIDTH: Int = 5000
+
+// `LINE_WIDTH` bytes of `x`.
+func filler() unsafe -> String {
+    var text = StringBuilder()
+    var i = 0
+    while i < LINE_WIDTH {
+        try! text.append("x")
+        i = i + 1
+    }
+    text.build()
+}
+
+// Prints this thread's calls; returns how many.
+func print_lines(thread: Int) unsafe -> Int {
+    let text = filler()
+    var n = 0
+    while n < LINES {
+        print("{} {} {}", thread, n, text, terminator: "!\n")
+        n = n + 1
+    }
+    n
+}
+
+func main() unsafe {
+    let one = 1
+    let two = 2
+    var first = try! Thread.spawn { [one] in print_lines(one) }
+    var second = try! Thread.spawn { [two] in print_lines(two) }
+    let _ = first.join() + second.join()
+}

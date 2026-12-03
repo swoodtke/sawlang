@@ -1,0 +1,7 @@
+// refuses: call.label at 6:21
+// message: `print` takes no label but `terminator:`
+// Any other label on `print` is refused.
+
+func main() {
+    print("a", end: "")
+}

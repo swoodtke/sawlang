@@ -936,7 +936,7 @@ omits` lines, and at most one `c helper` line. A probe states one kind, and a li
 its kind does not take fails it, as does a missing one, so no header claims
 what the lane does not check. A custom probe needs an entry in
 `CUSTOM_PROBES`, and every entry there needs its custom probe; the entry
-says why the check cannot be header lines. There are twenty-seven.
+says why the check cannot be header lines. There are twenty-eight.
 `atomic_fence_seq_cst.saw` is a `Mutex` shared by a task and a thread: the
 `.ll` of its -O0 and -O2 builds names `fence seq_cst`, and it prints
 `fence 11`. `lock_dump_names_a_thread_holder.saw` and
@@ -1056,7 +1056,7 @@ directory, and must print its binary's real path, which no header can state:
 what the manifest lookup rests on. `print_lines_stay_whole.saw` is run 50
 times at -O0 and at -O2; its two threads' lines, each longer than a pipe's
 atomic write, must all come back whole and in each thread's order, an
-interleaving no header can state. `print_beside_a_panic.saw` must end by
+interleaving no header can state. `print_terminator_stays_whole.saw` is the same check for calls ending in a `terminator:`. `print_beside_a_panic.saw` must end by
 SIGABRT with its panic beside a thread printing in a loop, once with both
 streams merged and drained (every line whole, the panic between lines) and
 once with standard output a pipe nobody reads.

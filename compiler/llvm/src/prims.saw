@@ -275,6 +275,41 @@ extension LlEmitter {
         self.assign(call.build())
     }
 
+    // `length` bytes at `ptr` to standard output through the runtime's plain
+    // write seam, under the output lock, with no line break. Returns the
+    // seam's status.
+    public func write_part(&var self, ptr: String, length: String) -> String {
+        var declaration = StringBuilder()
+        try! declaration.append("declare ")
+        try! declaration.append(self.word)
+        try! declaration.append(" @__saw_rt_write(ptr, ")
+        try! declaration.append(self.word)
+        try! declaration.append(")")
+        self.declare("__saw_rt_write", declaration.build())
+        var call = StringBuilder()
+        try! call.append("call ")
+        try! call.append(self.word)
+        try! call.append(" @__saw_rt_write(ptr ")
+        try! call.append(ptr)
+        try! call.append(", ")
+        try! call.append(self.word)
+        try! call.append(" ")
+        try! call.append(length)
+        try! call.append(")")
+        self.assign(call.build())
+    }
+
+    // A claim of the output lock, and its release (runtime/ABI.md).
+    public func output_lock(&var self) {
+        self.declare("__saw_rt_output_lock", "declare void @__saw_rt_output_lock()")
+        self.put("call void @__saw_rt_output_lock()")
+    }
+
+    public func output_unlock(&var self) {
+        self.declare("__saw_rt_output_unlock", "declare void @__saw_rt_output_unlock()")
+        self.put("call void @__saw_rt_output_unlock()")
+    }
+
     // `text`'s bytes.
     public func text_bytes(&self, text: String) -> Vector<Int> {
         var bytes = Vector<Int>()

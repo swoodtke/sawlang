@@ -182,7 +182,9 @@ written in pieces (a task dump on standard output). Returns `0` or `-tag`, as
 
 > **Amended in sawc 0.16.0 (SL-768):** it returned `void`, took no lock, and
 > ignored `fwrite`'s and `fflush`'s results, so a closed standard output lost
-> every line without the program seeing it. `print` no longer calls it.
+> every line without the program seeing it. A `print` with a `terminator:`
+> calls it once per part between `__saw_rt_output_lock` and
+> `__saw_rt_output_unlock`; any other `print` calls `__saw_rt_write_line`.
 
 ### `__saw_rt_output_lock() -> void`
 ### `__saw_rt_output_unlock() -> void`

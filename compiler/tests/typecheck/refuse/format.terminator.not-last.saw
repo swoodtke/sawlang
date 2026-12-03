@@ -1,0 +1,7 @@
+// refuses: format.terminator at 6:28
+// message: `terminator:` is the last argument of `print`, after the format arguments
+// The label goes after every format argument.
+
+func main() {
+    print("a", terminator: ", ", 1)
+}

@@ -1116,7 +1116,7 @@ extension MirProgram {
                 cond_count: 0, node: node, half: -1, spawn: MirSpawnForm.Absent,
                 drive: MirDriveForm.Absent, ordering_operator: -1, copied: -1, root_first: self.roots.len(),
                 root_count: 0, root_opaque: false, drives: false, park: MirSuspend.Never,
-                park_site: false)
+                park_site: false, terminated: false)
     }
 
     // Ends the current block in call `c` and continues in a new block on its

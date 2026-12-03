@@ -1,0 +1,7 @@
+// refuses: format.terminator at 6:41
+// message: `terminator:` takes a `String`
+// A terminator that is not a String.
+
+func main() {
+    print("Enter a name: ", terminator: 5)
+}

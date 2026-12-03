@@ -54,6 +54,7 @@ type UserId = Int          // DISTINCT type; flows TO Int; back via UserId(i)
 let raw = id as Int        // explicit projection toward underlying
 print("hi {name}: {p}")    // interpolation; user types need Printable
 print("{#file}:{#line} - msg")  // #file/#line/#function: definition-site consts
+print("Name: ", terminator: "")  // no newline; `terminator:` goes last, after format args
 ```
 - `#file`/`#line`/`#function` (design 98) are compile-time magic literals
   expanding at their DEFINITION site (zero runtime cost): `#file` → source

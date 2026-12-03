@@ -763,15 +763,23 @@ rather than exiting, and the environment decides what the status does
 
 A handful of functions are compiler-known (no import needed):
 
-- `print(value?)` — write a value plus a newline; no argument prints a bare
-  newline. The value may be any `Printable`: the Int family, `Bool`, `String`,
-  `Float` and the user types that conform, or a string interpolation.
+- `print(value?, terminator: String = "\n")` — write a value plus the
+  terminator, a newline by default; no argument prints a bare newline. The
+  value may be any `Printable`: the Int family, `Bool`, `String`, `Float` and
+  the user types that conform, or a string interpolation. `terminator:` is
+  the last argument, after any format arguments, and takes a `String` that
+  may be empty: `print("Enter a name: ", terminator: "")` writes no newline,
+  and `print(terminator: "")` writes nothing. The terminator adds no
+  allocation, so it compiles under `--no-hidden-alloc`. `panic` and `assert`
+  take no terminator.
 
-  A `print` line is never split by another `print`, at any length: the
-  runtime writes all of a line's parts and its newline under one
+  A `print` call's output is never split by another `print`, at any length:
+  the runtime writes all of a call's parts and its terminator under one
   process-wide output lock. The guarantee covers Saw's own output and C code
   in the program that writes through stdio's `stdout`; it does not cover a
-  raw `write` to file descriptor 1.
+  raw `write` to file descriptor 1. A call's bytes reach the descriptor before
+  `print` returns, whatever the terminator, so a prompt shows before a
+  following read and output written before a panic or an abort is not lost.
 
   `print` stays infallible in type, and a write that fails panics:
   `panic at FILE:LINE: failed printing to stdout: write failed (KIND)`, where

@@ -1,0 +1,12 @@
+// probe: panics
+// about: output a `print` with an empty terminator wrote reaches standard output before a panic ends the process (SL-1220)
+// stage 0: not run; the argument is newer than v0.18.0
+// speeds: -O0 -O2
+// prints: partial
+// panics: stop
+// The call writes no line break, so nothing tells a line-buffered stream to
+// flush it; the abort that follows the panic discards anything still held.
+func main() {
+    print("partial", terminator: "")
+    panic("stop")
+}

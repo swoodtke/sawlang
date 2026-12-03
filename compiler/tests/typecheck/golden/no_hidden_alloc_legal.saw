@@ -83,4 +83,6 @@ func main() {
         case Ok(found) -> print("{}", found),
         case Err(e) -> print("{}", e)
     }
+    print("n = {} ", n, terminator: "")
+    print(terminator: "")
 }

@@ -4186,13 +4186,28 @@ PRINT_STRESS_LINES = 1000
 PRINT_STRESS_SPEEDS = ("-O0", "-O2")
 
 
+# The same line with a `terminator:` ending it, as `print_terminator_stays_whole.saw` writes it.
+_WHOLE_TERMINATED_LINE = re.compile(rb"^([12]) (\d+) x{5000}!$")
+
+
 def check_print_lines(failures, counts):
     """Two threads' `print` lines are never split by each other: each run of
     `probes/print_lines_stay_whole.saw` writes, through a pipe, 1000 lines per
     thread longer than a pipe's atomic write, and each must come back whole,
     each thread's in its order. Interleaving is the operating system's, so no
     header line can state the output."""
-    probe = os.path.join(PROBES, "print_lines_stay_whole.saw")
+    check_whole_lines(failures, counts, "print_lines_stay_whole.saw", _WHOLE_LINE)
+
+
+def check_print_terminated_lines(failures, counts):
+    """The same check for a call ending in `terminator: "!\\n"`: its parts and
+    its terminator are one locked write, so another thread's text never lands
+    between them (SL-1220)."""
+    check_whole_lines(failures, counts, "print_terminator_stays_whole.saw", _WHOLE_TERMINATED_LINE)
+
+
+def check_whole_lines(failures, counts, name, whole):
+    probe = os.path.join(PROBES, name)
     for speed in PRINT_STRESS_SPEEDS:
         where = "run %s %s" % (rel(probe), speed)
         ok, binary, log = build_new(probe, speed)
@@ -4205,7 +4220,7 @@ def check_print_lines(failures, counts):
             problem = None
             next_line = {b"1": 0, b"2": 0}
             for line in lines_of(out.decode("latin-1")):
-                m = _WHOLE_LINE.match(line.encode("latin-1"))
+                m = whole.match(line.encode("latin-1"))
                 if m is None:
                     problem = "a split line %r" % line[:80]
                     break
@@ -5852,6 +5867,7 @@ CUSTOM_PROBES = {
     "lock_dump_names_a_task_holder.saw": check_lock_dump_holder("lock_dump_names_a_task_holder.saw", "a task"),
     "leaks_check_sees_a_leak.saw": check_leak_detection,
     "print_lines_stay_whole.saw": check_print_lines,
+    "print_terminator_stays_whole.saw": check_print_terminated_lines,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
     "teardown_park_is_reported_when_nothing_can_run.saw": check_teardown_park_reported,
     "dump_tasks_beside_recycling_pool_workers.saw": check_dump_beside_churn(

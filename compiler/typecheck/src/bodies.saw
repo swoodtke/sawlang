@@ -14719,9 +14719,40 @@ extension TcProgram {
         let name_id = self.res.decls[d].name
         let name = self.name_text(name_id)
         var k = 0
+        // `print`'s `terminator:` argument, or -1; `count` is the arguments
+        // before the first label, the message and its format arguments.
+        var terminator = -1
+        var count = args.values.len()
+        var labelled = false
+        var spelled = 0
+        while k < args.labels.len() {
+            if args.labels[k] >= 0 && name.equals("print") && self.name_text(args.labels[k]).equals("terminator") {
+                spelled = spelled + 1
+            }
+            k = k + 1
+        }
+        k = 0
         while k < args.labels.len() {
             if args.labels[k] >= 0 {
-                self.refuse(args.values[k], "call.label", "a builtin function's arguments take no labels")
+                let is_terminator = name.equals("print") && self.name_text(args.labels[k]).equals("terminator")
+                if not labelled {
+                    count = k
+                    if is_terminator && k == args.labels.len() - 1 {
+                        terminator = k
+                    }
+                }
+                if is_terminator {
+                    if labelled {
+                        self.refuse(args.values[k], "format.terminator", "`print` takes `terminator:` once")
+                    } else if terminator < 0 && spelled == 1 {
+                        self.refuse(args.values[k], "format.terminator", "`terminator:` is the last argument of `print`, after the format arguments")
+                    }
+                } else if name.equals("print") {
+                    self.refuse(args.values[k], "call.label", "`print` takes no label but `terminator:`")
+                } else {
+                    self.refuse(args.values[k], "call.label", "a builtin function's arguments take no labels")
+                }
+                labelled = true
             }
             k = k + 1
         }
@@ -14784,22 +14815,22 @@ extension TcProgram {
         }
         var start = 0
         if name.equals("assert") {
-            if args.values.len() == 0 {
+            if count == 0 {
                 self.refuse(e, "call.arity", "`assert` takes a condition")
             } else {
                 self.check_condition(args.values[0])
             }
             start = 1
-        } else if args.values.len() == 0 && not name.equals("print") {
+        } else if count == 0 && not name.equals("print") {
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(name)
             try! msg.append("` takes a message")
             self.refuse(e, "call.arity", msg.build())
         }
-        if args.values.len() > start {
+        if count > start {
             let fmt = args.values[start]
-            let rest = args.values.len() - start - 1
+            let rest = count - start - 1
             let slots = self.placeholder_count(fmt)
             if rest == 0 && slots == 0 {
                 let _ = self.expr(fmt, TC_WANT_NONE)
@@ -14844,7 +14875,7 @@ extension TcProgram {
                     self.refuse(fmt, "format.slot-count", msg.build())
                 }
                 k = start + 1
-                while k < args.values.len() {
+                while k < count {
                     let v = args.values[k]
                     let _ = self.expr(v, TC_WANT_NONE)
                     self.check_formattable(v)
@@ -14858,6 +14889,18 @@ extension TcProgram {
                 }
             }
         }
+        if terminator >= 0 {
+            self.check_terminator(args.values[terminator])
+        }
+        // Arguments a refusal above set aside are still typed.
+        k = count
+        while k < args.values.len() {
+            if k != terminator {
+                let _ = self.expr(args.values[k], TC_WANT_NONE)
+                self.set_use(args.values[k], TcUse.Borrow)
+            }
+            k = k + 1
+        }
         self.record_builtin(e, d, TcRole.Builtin, name)
         if name.equals("panic") || name.equals("assert") {
             self.string_position(e, TcStringPosition.Panic)
@@ -14868,6 +14911,30 @@ extension TcProgram {
         }
         let t = self.void_type()
         self.set_type(e, t, false)
+    }
+
+    // `print`'s `terminator:` value: a `String` written after the message
+    // under the same output lock.
+    func check_terminator(&var self, v: Int) {
+        let _ = self.expr(v, TC_WANT_NONE)
+        let ft = self.final_type(v)
+        if self.has_error(ft) {
+            self.consume(v)
+            return
+        }
+        if not self.is_string(ft) {
+            self.refuse(v, "format.terminator", "`terminator:` takes a `String`")
+            self.set_use(v, TcUse.Borrow)
+            return
+        }
+        if self.has_alt(v, Alt.Expr_String) {
+            self.string_position(v, TcStringPosition.Message)
+        } else if self.has_alt(v, Alt.Expr_Interpolation) {
+            self.string_position(v, TcStringPosition.Interpolation)
+        } else {
+            self.string_position(v, TcStringPosition.Argument)
+        }
+        self.consume(v)
     }
 
     // Whether a message of type `t` renders through a synthesized

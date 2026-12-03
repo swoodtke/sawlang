@@ -412,6 +412,9 @@ public struct MirCall {
     // (SL-1202).
     park: MirSuspend
     park_site: Bool
+    // A `print` call whose last operand is its `terminator:` value, written
+    // in place of the line break.
+    terminated: Bool
 }
 
 // A window a body opens: the accessor, whether it lends exclusively, and

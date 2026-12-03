@@ -1,0 +1,7 @@
+// refuses: format.terminator at 6:44
+// message: `print` takes `terminator:` once
+// The label may appear once.
+
+func main() {
+    print("a", terminator: "", terminator: "")
+}
