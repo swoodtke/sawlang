@@ -1,0 +1,18 @@
+// refuses: type.mismatch at 15:16
+// `borrow let` over a tuple pattern of a conditional lend (conformance row P48)
+
+struct Table { entry: (Int, Int) }
+extension Table: NoCopy {}
+
+extension Table {
+    func entry(&self) borrows -> &(Int, Int)? {
+        lend self.entry
+    }
+}
+
+func main() {
+    let t = Table(entry: (1, 2))
+    borrow let (a, b) = t.entry() {
+        print(a)
+    }
+}

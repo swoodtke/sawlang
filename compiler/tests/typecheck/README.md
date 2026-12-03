@@ -1816,6 +1816,7 @@ must not start with one of those words.
 | `funcpointer.source` | a value of function type where a `FuncPointer` is expected: only a closure literal or a function's name builds one |
 | `subscript.role` | a subscript of a type that declares no `[]`, or a role it declares and derives no accessor for (SL:borrowing §5.2) |
 | `pattern.case-mismatch` | a lone name resolve took for a case none of whose candidates is a case of the matched type, naming the case and suggesting the rename (D13) |
+| `pattern.refutable` | an element of a tuple pattern over a lent place that is no name, `_` or nested tuple: the binding can't fail, so the value is tested with `if let` or `match` (P48) |
 | `format.slot-count` | a format string whose `{}` slots and arguments differ in number, or a formatted message that is no literal |
 | `format.argument` | a format argument or interpolated segment that is neither Printable nor a primitive; and at `main`, the error type of a `main` returning a `Result`, which an `Err` renders (`.main-error`, SL-874) |
 | `format.mixed` | a format string that interpolates a value beside its `{}` slots or arguments (spec, "Format arguments and the allocation-free path"), judged where the string-position funnel records it as `format` |

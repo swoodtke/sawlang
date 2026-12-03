@@ -396,3 +396,4 @@ INDEX.md, or when an owner is not one of the words below.
 | P42 | §3.9 | a shared window on a static root spans a suspension in a task and a blocking call: run probe `compiler/tests/run/probes/lend_static_root_across_suspension.saw` |
 | P43 | typecheck | `effect.borrows-value`: `compiler/tests/typecheck/refuse/effect.borrows-value.saw` and `effect.borrows-value.sync.saw` |
 | P46 | U6d2 | the String and Data rows: `compiler/tests/borrowck/refuse/loan.drop-while-borrowed.string-bytes.saw` and `loan.window-root.data-iter.saw` (the collection rows join with SL-871 U6) |
+| P48 | U6d2 | no copy and no move of a part of a lent place: golden `compiler/tests/borrowck/golden/place_patterns.saw`; the refusals are typecheck's, `compiler/tests/typecheck/refuse/pattern.refutable.lent-tuple.saw`, `type.mismatch.lent-tuple-arity.saw`, `type.mismatch.lent-tuple-conditional.saw` and `mutability.immutable.lent-tuple-var.saw` |

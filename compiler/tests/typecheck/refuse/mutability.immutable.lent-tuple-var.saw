@@ -1,0 +1,18 @@
+// refuses: mutability.immutable at 15:25
+// `borrow var` over a tuple pattern of a read-only lend (conformance row P48)
+
+struct Table { entry: (Int, Int) }
+extension Table: NoCopy {}
+
+extension Table {
+    func entry(&self) borrows -> &(Int, Int) {
+        lend self.entry
+    }
+}
+
+func main() {
+    let t = Table(entry: (1, 2))
+    borrow var (a, b) = t.entry() {
+        print(a)
+    }
+}

@@ -8,6 +8,8 @@ and the dedup decisions are meant to be audited from it.
 
 **897 rows**, counted from the table when SL-871 U3 added P46 and K245, the String and Data
 producers as borrowing structs and their owning twins; previously
+**896 rows**, counted from the table when SL-871 added P48, a tuple pattern over a
+lent place binding the components' places at every binding head; previously
 **895 rows**, counted from the table when SL-1150 added K229, a freestanding
 `Task.spawn` never silently dropped, covered by the freestanding suite and the
 typecheck fixtures, and amended K226 (under such a runtime a driven task's join
@@ -654,6 +656,7 @@ Claim source: spec 4 *Places (`borrows` and `lend`)*; designs 141, 146, 179, 188
 | P42 | a shared window on a static root spans a suspension in a task and a blocking call, and its epilogue runs once | run probe `compiler/tests/run/probes/lend_static_root_across_suspension.saw` | SL-1156 |
 | P43 | no `borrows` function is a function value: a free function with or without `borrows(sync)`, named without a call | `compiler/tests/typecheck/refuse/effect.borrows-value.saw` and `effect.borrows-value.sync.saw` | SL-1156 (SL-1172: an accepted program died in mono with an INVARIANT) |
 | P46 | the source stays held for the whole loop with the producer's charge: a body that reassigns or moves a String, or grows a Data, is refused; reads compose; a temporary receiver lives for the loop (String and Data rows; the collection rows join with SL-871 U6) | `errors/std_iterator_body_mutates_source.saw` + `compiler/tests/run/probes/string_data_iterators_borrow.saw` | SL-871 (design 275 U3 made the producers borrowing structs; a Data's push in a `for` over `d.iter()` was accepted before) |
+| P48 | a tuple pattern over a lent place binds the components' places at every binding head (`match`, `borrow let` and `borrow var`, `if let` and `while let` over a conditional lend; `for` follows with SL-1214): no copy, no move, `_` binds nothing, a nested tuple recurses, `var` binds writable through a `&var` lend; a refutable element, an arity mismatch and `var` over a read-only lend are refused | `tests/corpus/conformance/P48_pattern_over_a_lent_place.saw`, and the refusals `compiler/tests/typecheck/refuse/pattern.refutable.lent-tuple.saw`, `type.mismatch.lent-tuple-arity.saw`, `type.mismatch.lent-tuple-conditional.saw` and `mutability.immutable.lent-tuple-var.saw` | SL-871 U2 (bug SL-1219) |
 
 ## The unsafe surface
 

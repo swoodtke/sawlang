@@ -1,0 +1,89 @@
+// Conformance row P48 — a tuple pattern over a lent place binds the
+// components' places at every binding head: `match`, `borrow let` and
+// `borrow var`, `if let` and `while let` over a conditional lend. Nothing is
+// copied or moved (the `Vector<Int>` part is ExplicitCopy and stays in the
+// table), `_` binds nothing, a nested tuple recurses, and `var` binds the
+// parts writable through a `&var` lend (SL-871).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// match k 1
+// borrow k 1
+// borrow _ 1
+// nested a 7
+// if k 1
+// while k 1
+// borrow var 2
+// if var 3
+// table 3
+
+struct Table {
+    entry: (key: String, value: Vector<Int>)
+    deep: ((String, Int), Vector<Int>)
+    present: Bool
+}
+extension Table: NoCopy {}
+
+extension Table {
+    func entry(&self) borrows -> &(key: String, value: Vector<Int>) {
+        lend self.entry
+    }
+
+    func deep(&self) borrows -> &((String, Int), Vector<Int>) {
+        lend self.deep
+    }
+
+    func entry_if(&self) borrows -> &(key: String, value: Vector<Int>)? {
+        if not self.present {
+            return None
+        }
+        lend self.entry
+    }
+
+    func entry_mut(&var self) borrows -> &var (key: String, value: Vector<Int>) {
+        lend self.entry
+    }
+
+    func entry_if_mut(&var self) borrows -> &var (key: String, value: Vector<Int>)? {
+        if not self.present {
+            return None
+        }
+        lend self.entry
+    }
+}
+
+func main() {
+    var v = Vector<Int>()
+    try! v.push(1)
+    var w = Vector<Int>()
+    try! w.push(7)
+    var t = Table(entry: (key: "k", value: move v), deep: (("a", 7), move w), present: true)
+
+    match t.entry() {
+        case (k, val) -> { print("match {} {}", k, val.len()) }
+    }
+    borrow let (k, val) = t.entry() {
+        print("borrow {} {}", k, val.len())
+    }
+    borrow let (_, val) = t.entry() {
+        print("borrow _ {}", val.len())
+    }
+    borrow let ((name, _), items) = t.deep() {
+        print("nested {} {}", name, items[0])
+    }
+    if let (k, val) = t.entry_if() {
+        print("if {} {}", k, val.len())
+    }
+    while let (k, val) = t.entry_if() {
+        print("while {} {}", k, val.len())
+        break
+    }
+    borrow var (_, vals) = t.entry_mut() {
+        try! vals.push(2)
+        print("borrow var {}", vals.len())
+    }
+    if var (_, vals) = t.entry_if_mut() {
+        try! vals.push(3)
+        print("if var {}", vals.len())
+    }
+    print("table {}", t.entry.value.len())
+}

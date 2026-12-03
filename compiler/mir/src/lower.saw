@@ -7019,7 +7019,8 @@ extension MirProgram {
                     continue
                 }
                 let p = self.place_of(place)
-                let _ = self.bind_one(target, p)
+                var bound = Vector<Int>()
+                self.bind_pattern(target, p, &var bound)
             } else if self.tc.has_alt(c, Alt.Stmt_Block) {
                 block = c
             }

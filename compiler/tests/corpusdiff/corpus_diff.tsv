@@ -457,6 +457,7 @@ conformance/P28_let_copies_a_lend.saw	pass	judged by its own directives (no orac
 conformance/P29_window_opens_after_its_arguments.saw	pass	judged by its own directives (no oracle)	-
 conformance/P30_role_by_position.saw	pass	judged by its own directives (no oracle)	-
 conformance/P32_old_prefix_transition.saw	pass	judged by its own directives (no oracle)	-
+conformance/P48_pattern_over_a_lent_place.saw	pass	judged by its own directives (no oracle)	-
 conformance/R07_return_optional_ref.saw	pass	-	type.mismatch: expected `&Int?`, the type of the function's result, which the body's last expression is, and found `&Int`
 conformance/R08_return_vector_of_ref.saw	pass	-	type.reference-position: a return type may not name a reference: `std.vector.Vector<&Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and references are parameters only: a reference b
 conformance/R16_array_literal_of_refs.saw	pass	-	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it

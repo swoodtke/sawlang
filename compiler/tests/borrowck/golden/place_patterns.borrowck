@@ -1,0 +1,468 @@
+module place_patterns
+
+fn prologue place_patterns.Table.entry() {
+    loan L0: shared (*_1).entry;  // ref at 18:9
+
+    bb0: {
+        [] {} _2 = ref(shared, (*_1).entry);
+        [] {L0} _0 = move _2;
+        [] {L0} return;
+    }
+}
+
+fn epilogue place_patterns.Table.entry() {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] return;
+    }
+}
+
+fn prologue place_patterns.Table.deep() {
+    loan L0: shared (*_1).deep;  // ref at 22:9
+
+    bb0: {
+        [] {} _2 = ref(shared, (*_1).deep);
+        [] {L0} _0 = move _2;
+        [] {L0} return;
+    }
+}
+
+fn epilogue place_patterns.Table.deep() {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] return;
+    }
+}
+
+fn prologue place_patterns.Table.entry_if() {
+    loan L0: shared (*_1).entry;  // ref at 29:9
+
+    bb0: {
+        [] {} _2 = Not(copy (*_1).present);
+        [] {} switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        [] {} _3 = ref(shared, (*_1).entry);
+        [] {L0} _4 = (&(key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>))?::Some(move _3);
+        [] {L0} _0 = move _4;
+        [] {L0} return;
+    }
+
+    bb2: {
+        [] {} _0 = (&(key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>))?::None;
+        [] {} return;
+    }
+
+    bb3: {
+        [] {} goto -> bb1;
+    }
+}
+
+fn epilogue place_patterns.Table.entry_if() {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] return;
+    }
+}
+
+fn prologue place_patterns.Table.entry_mut() {
+    loan L0: exclusive (*_1).entry;  // ref at 33:9
+
+    bb0: {
+        [] {} _2 = ref(exclusive, (*_1).entry);
+        [] {L0} _0 = move _2;
+        [] {L0} return;
+    }
+}
+
+fn epilogue place_patterns.Table.entry_mut() {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] return;
+    }
+}
+
+fn prologue place_patterns.Table.entry_if_mut() {
+    loan L0: exclusive (*_1).entry;  // ref at 40:9
+
+    bb0: {
+        [] {} _2 = Not(copy (*_1).present);
+        [] {} switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        [] {} _3 = ref(exclusive, (*_1).entry);
+        [] {L0} _4 = (&var (key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>))?::Some(move _3);
+        [] {L0} _0 = move _4;
+        [] {L0} return;
+    }
+
+    bb2: {
+        [] {} _0 = (&var (key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>))?::None;
+        [] {} return;
+    }
+
+    bb3: {
+        [] {} goto -> bb1;
+    }
+}
+
+fn epilogue place_patterns.Table.entry_if_mut() {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] return;
+    }
+}
+
+fn place_patterns.main() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _4: Result<Void, std.alloc.AllocError>;  // _4
+    place _6: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // w
+    place _7: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _7
+    place _9: Result<Void, std.alloc.AllocError>;  // _9
+    place _11: place_patterns.Table;  // t
+    place _12: (key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>);  // _12
+    place _13: (String, Int);  // _13
+    place _14: ((String, Int), std.vector.Vector<Int, std.alloc.GlobalAllocator>);  // _14
+    place _15: place_patterns.Table;  // _15
+    place _60: Result<Void, std.alloc.AllocError>;  // _60
+    place _68: Result<Void, std.alloc.AllocError>;  // _68
+    place _11.entry: (key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>);  // t.entry
+    place _11.entry.1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // t.entry.1
+    loan L0: exclusive _1;  // argument at 46:10
+    loan L1: exclusive _6;  // argument at 48:10
+    loan L2: shared _11;  // ref at 51:5
+    loan L3: shared _11;  // window w0 at 51:5
+    loan L4: shared (*_16).0;  // ref at 52:15
+    loan L5: shared (*_16).1;  // ref at 52:18
+    loan L6: shared _11;  // ref at 54:5
+    loan L7: shared _11;  // window w1 at 54:5
+    loan L8: shared (*_18);  // argument at 52:49
+    loan L9: shared (*_19);  // argument at 52:52
+    loan L10: shared (*_23).0;  // ref at 54:17
+    loan L11: shared (*_23).1;  // ref at 54:20
+    loan L12: shared (*_25);  // argument at 55:31
+    loan L13: shared (*_26);  // argument at 55:34
+    loan L14: shared _11;  // ref at 57:5
+    loan L15: shared _11;  // window w2 at 57:5
+    loan L16: shared (*_30).1;  // ref at 57:20
+    loan L17: shared (*_32);  // argument at 58:30
+    loan L18: shared _11;  // ref at 60:5
+    loan L19: shared _11;  // window w3 at 60:5
+    loan L20: shared (*_35).0.0;  // ref at 60:18
+    loan L21: shared (*_35).1;  // ref at 60:28
+    loan L22: shared (*_37);  // argument at 61:31
+    loan L23: shared (*_38);  // ref at 61:37
+    loan L24: shared (*_38);  // window w4 at 61:37
+    loan L25: shared _11;  // ref at 63:5
+    loan L26: shared _11;  // window w5 at 63:5
+    loan L27: shared (*_42).0;  // ref at 63:13
+    loan L28: shared (*_42).1;  // ref at 63:16
+    loan L29: shared (*_44);  // argument at 64:27
+    loan L30: shared (*_45);  // argument at 64:30
+    loan L31: shared _11;  // ref at 66:5
+    loan L32: shared _11;  // window w6 at 66:5
+    loan L33: exclusive _11;  // ref at 70:5
+    loan L34: exclusive _11;  // window w7 at 70:5
+    loan L35: shared (*_49).0;  // ref at 66:16
+    loan L36: shared (*_49).1;  // ref at 66:19
+    loan L37: shared (*_51);  // argument at 67:30
+    loan L38: shared (*_52);  // argument at 67:33
+    loan L39: exclusive (*_56).1;  // ref at 70:20
+    loan L40: exclusive (*_58);  // argument at 71:14
+    loan L41: shared (*_58);  // argument at 72:32
+    loan L42: exclusive _11;  // ref at 74:5
+    loan L43: exclusive _11;  // window w8 at 74:5
+    loan L44: shared _11.entry.1;  // argument at 78:23
+    loan L45: exclusive (*_64).1;  // ref at 74:16
+    loan L46: exclusive (*_66);  // argument at 75:14
+    loan L47: shared (*_66);  // argument at 76:28
+
+    bb0: {
+        [U U U U U U U U U U U U U U U] {} _2 = call std.vector.Vector.init() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U U U U U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U U U U U U] {} _3 = ref(exclusive, _1);
+        [W M U U U U U U U U U U U U U] {L0} _4 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _3, const 1: Int] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W U U U U U U U U U U U U] {} _5 = copy (_4 as Ok!).0;
+        [W M W U U U U U U U U U U U U] {} drop(_4);  // static
+        [W M D U U U U U U U U U U U U] {} _7 = call std.vector.Vector.init() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M D U W U U U U U U U U U U] {} _6 = move _7;
+        [W M D W M U U U U U U U U U U] {} _8 = ref(exclusive, _6);
+        [W M D W M U U U U U U U U U U] {L1} _9 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _8, const 7: Int] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M D W M W U U U U U U U U U] {} _10 = copy (_9 as Ok!).0;
+        [W M D W M W U U U U U U U U U] {} drop(_9);  // static
+        [W M D W M D U U U U U U U U U] {} _12 = (const "k": String, move _1);
+        [M M D W M D U W U U U U U U U] {} _13 = (const "a": String, const 7: Int);
+        [M M D W M D U W W U U U U U U] {} _14 = (move _13, move _6);
+        [M M D M M D U W M W U U U U U] {} _15 = place_patterns.Table { entry: move _12, deep: move _14, present: const true: Bool };
+        [M M D M M D U M M M W U U U U] {} _11 = move _15;
+        [M M D M M D W M M M M U U W W] {} _17 = ref(shared, _11);
+        [M M D M M D W M M M M U U W W] {L2} _16 = window_open w0 prologue place_patterns.Table.entry() (owner place_patterns.Table) [move _17] -> [present: bb5];
+    }
+
+    bb5: {
+        [M M D M M D W M M M M U U W W] {L2 L3} _18 = ref(shared, (*_16).0);
+        [M M D M M D W M M M M U U W W] {L2 L3 L4} _19 = ref(shared, (*_16).1);
+        [M M D M M D W M M M M U U W W] {L2 L3 L4 L5} goto -> bb7;
+    }
+
+    bb6: {
+        [M M D M M D W M M M M U U W W] {} _24 = ref(shared, _11);
+        [M M D M M D W M M M M U U W W] {L6} _23 = window_open w1 prologue place_patterns.Table.entry() (owner place_patterns.Table) [move _24] -> [present: bb11];
+    }
+
+    bb7: {
+        [M M D M M D W M M M M U U W W] {L2 L3 L4 L5} _20 = ref(shared, (*_18));
+        [M M D M M D W M M M M U U W W] {L2 L3 L4 L5 L8} _21 = ref(shared, (*_19));
+        [M M D M M D W M M M M U U W W] {L2 L3 L4 L5 L8 L9} _22 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _21] -> [return: bb8];
+    }
+
+    bb8: {
+        [M M D M M D W M M M M U U W W] {L2 L3 L4 L8} call builtin print [format "match {} {}", move _20, copy _22] -> [return: bb9];
+    }
+
+    bb9: {
+        [M M D M M D W M M M M U U W W] {L2 L3} window_close w0 epilogue place_patterns.Table.entry() (owner place_patterns.Table) -> [return: bb10];
+    }
+
+    bb10: {
+        [M M D M M D W M M M M U U W W] {} goto -> bb6;
+    }
+
+    bb11: {
+        [M M D M M D W M M M M U U W W] {L6 L7} _25 = ref(shared, (*_23).0);
+        [M M D M M D W M M M M U U W W] {L6 L7 L10} _26 = ref(shared, (*_23).1);
+        [M M D M M D W M M M M U U W W] {L6 L7 L10 L11} _27 = ref(shared, (*_25));
+        [M M D M M D W M M M M U U W W] {L6 L7 L10 L11 L12} _28 = ref(shared, (*_26));
+        [M M D M M D W M M M M U U W W] {L6 L7 L10 L11 L12 L13} _29 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _28] -> [return: bb12];
+    }
+
+    bb12: {
+        [M M D M M D W M M M M U U W W] {L6 L7 L10 L12} call builtin print [format "borrow {} {}", move _27, copy _29] -> [return: bb13];
+    }
+
+    bb13: {
+        [M M D M M D W M M M M U U W W] {L6 L7} window_close w1 epilogue place_patterns.Table.entry() (owner place_patterns.Table) -> [return: bb14];
+    }
+
+    bb14: {
+        [M M D M M D W M M M M U U W W] {} _31 = ref(shared, _11);
+        [M M D M M D W M M M M U U W W] {L14} _30 = window_open w2 prologue place_patterns.Table.entry() (owner place_patterns.Table) [move _31] -> [present: bb15];
+    }
+
+    bb15: {
+        [M M D M M D W M M M M U U W W] {L14 L15} _32 = ref(shared, (*_30).1);
+        [M M D M M D W M M M M U U W W] {L14 L15 L16} _33 = ref(shared, (*_32));
+        [M M D M M D W M M M M U U W W] {L14 L15 L16 L17} _34 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _33] -> [return: bb16];
+    }
+
+    bb16: {
+        [M M D M M D W M M M M U U W W] {L14 L15} call builtin print [format "borrow _ {}", copy _34] -> [return: bb17];
+    }
+
+    bb17: {
+        [M M D M M D W M M M M U U W W] {L14 L15} window_close w2 epilogue place_patterns.Table.entry() (owner place_patterns.Table) -> [return: bb18];
+    }
+
+    bb18: {
+        [M M D M M D W M M M M U U W W] {} _36 = ref(shared, _11);
+        [M M D M M D W M M M M U U W W] {L18} _35 = window_open w3 prologue place_patterns.Table.deep() (owner place_patterns.Table) [move _36] -> [present: bb19];
+    }
+
+    bb19: {
+        [M M D M M D W M M M M U U W W] {L18 L19} _37 = ref(shared, (*_35).0.0);
+        [M M D M M D W M M M M U U W W] {L18 L19 L20} _38 = ref(shared, (*_35).1);
+        [M M D M M D W M M M M U U W W] {L18 L19 L20 L21} _39 = ref(shared, (*_37));
+        [M M D M M D W M M M M U U W W] {L18 L19 L20 L21 L22} _41 = ref(shared, (*_38));
+        [M M D M M D W M M M M U U W W] {L18 L19 L20 L21 L22 L23} _40 = window_open w4 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _41, const 0: Int] -> [present: bb20];
+    }
+
+    bb20: {
+        [M M D M M D W M M M M U U W W] {L18 L19 L20 L21 L22 L23 L24} call builtin print [format "nested {} {}", move _39, copy (*_40)] -> [return: bb21];
+    }
+
+    bb21: {
+        [M M D M M D W M M M M U U W W] {L18 L19 L21 L23 L24} window_close w4 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb22];
+    }
+
+    bb22: {
+        [M M D M M D W M M M M U U W W] {L18 L19} window_close w3 epilogue place_patterns.Table.deep() (owner place_patterns.Table) -> [return: bb23];
+    }
+
+    bb23: {
+        [M M D M M D W M M M M U U W W] {} _43 = ref(shared, _11);
+        [M M D M M D W M M M M U U W W] {L25} _42 = window_open w5 prologue place_patterns.Table.entry_if() (owner place_patterns.Table) [move _43] -> [present: bb25, absent: bb26];
+    }
+
+    bb24: {
+        [M M D M M D W M M M M U U W W] {} goto -> bb30;
+    }
+
+    bb25: {
+        [M M D M M D W M M M M U U W W] {L25 L26} _44 = ref(shared, (*_42).0);
+        [M M D M M D W M M M M U U W W] {L25 L26 L27} _45 = ref(shared, (*_42).1);
+        [M M D M M D W M M M M U U W W] {L25 L26 L27 L28} _46 = ref(shared, (*_44));
+        [M M D M M D W M M M M U U W W] {L25 L26 L27 L28 L29} _47 = ref(shared, (*_45));
+        [M M D M M D W M M M M U U W W] {L25 L26 L27 L28 L29 L30} _48 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _47] -> [return: bb27];
+    }
+
+    bb26: {
+        [M M D M M D W M M M M U U W W] {} goto -> bb24;
+    }
+
+    bb27: {
+        [M M D M M D W M M M M U U W W] {L25 L26 L27 L29} call builtin print [format "if {} {}", move _46, copy _48] -> [return: bb28];
+    }
+
+    bb28: {
+        [M M D M M D W M M M M U U W W] {L25 L26} window_close w5 epilogue place_patterns.Table.entry_if() (owner place_patterns.Table) -> [return: bb29];
+    }
+
+    bb29: {
+        [M M D M M D W M M M M U U W W] {} goto -> bb24;
+    }
+
+    bb30: {
+        [M M D M M D W M M M M U U W W] {} _50 = ref(shared, _11);
+        [M M D M M D W M M M M U U W W] {L31} _49 = window_open w6 prologue place_patterns.Table.entry_if() (owner place_patterns.Table) [move _50] -> [present: bb32, absent: bb33];
+    }
+
+    bb31: {
+        [M M D M M D W M M M M U U W W] {} _57 = ref(exclusive, _11);
+        [M M D M M D W M M M M U U W W] {L33} _56 = window_open w7 prologue place_patterns.Table.entry_mut() (owner place_patterns.Table) [move _57] -> [present: bb38];
+    }
+
+    bb32: {
+        [M M D M M D W M M M M U U W W] {L31 L32} _51 = ref(shared, (*_49).0);
+        [M M D M M D W M M M M U U W W] {L31 L32 L35} _52 = ref(shared, (*_49).1);
+        [M M D M M D W M M M M U U W W] {L31 L32 L35 L36} budget(yield-capable);
+        [M M D M M D W M M M M U U W W] {L31 L32 L35 L36} goto -> bb34;
+    }
+
+    bb33: {
+        [M M D M M D W M M M M U U W W] {} goto -> bb31;
+    }
+
+    bb34: {
+        [M M D M M D W M M M M U U W W] {L31 L32 L35 L36} _53 = ref(shared, (*_51));
+        [M M D M M D W M M M M U U W W] {L31 L32 L35 L36 L37} _54 = ref(shared, (*_52));
+        [M M D M M D W M M M M U U W W] {L31 L32 L35 L36 L37 L38} _55 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _54] -> [return: bb35];
+    }
+
+    bb35: {
+        [M M D M M D W M M M M U U W W] {L31 L32 L35 L37} call builtin print [format "while {} {}", move _53, copy _55] -> [return: bb36];
+    }
+
+    bb36: {
+        [M M D M M D W M M M M U U W W] {L31 L32} window_close w6 epilogue place_patterns.Table.entry_if() (owner place_patterns.Table) -> [return: bb37];
+    }
+
+    bb37: {
+        [M M D M M D W M M M M U U W W] {} goto -> bb31;
+    }
+
+    bb38: {
+        [M M D M M D W M M M M U U W W] {L33 L34} _58 = ref(exclusive, (*_56).1);
+        [M M D M M D W M M M M U U W W] {L33 L34 L39} _59 = ref(exclusive, (*_58));
+        [M M D M M D W M M M M U U W W] {L33 L34 L39 L40} _60 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _59, const 2: Int] -> [return: bb39];
+    }
+
+    bb39: {
+        [M M D M M D W M M M M W U W W] {L33 L34 L39} _61 = copy (_60 as Ok!).0;
+        [M M D M M D W M M M M W U W W] {L33 L34 L39} drop(_60);  // static
+        [M M D M M D W M M M M D U W W] {L33 L34 L39} _62 = ref(shared, (*_58));
+        [M M D M M D W M M M M D U W W] {L33 L34 L39 L41} _63 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _62] -> [return: bb40];
+    }
+
+    bb40: {
+        [M M D M M D W M M M M D U W W] {L33 L34} call builtin print [format "borrow var {}", copy _63] -> [return: bb41];
+    }
+
+    bb41: {
+        [M M D M M D W M M M M D U W W] {L33 L34} window_close w7 epilogue place_patterns.Table.entry_mut() (owner place_patterns.Table) -> [return: bb42];
+    }
+
+    bb42: {
+        [M M D M M D W M M M M D U W W] {} _65 = ref(exclusive, _11);
+        [M M D M M D W M M M M D U W W] {L42} _64 = window_open w8 prologue place_patterns.Table.entry_if_mut() (owner place_patterns.Table) [move _65] -> [present: bb44, absent: bb45];
+    }
+
+    bb43: {
+        [M M D M M D W M M M M D UD W W] {} _72 = ref(shared, _11.entry.1);
+        [M M D M M D W M M M M D UD W W] {L44} _73 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _72] -> [return: bb50];
+    }
+
+    bb44: {
+        [M M D M M D W M M M M D U W W] {L42 L43} _66 = ref(exclusive, (*_64).1);
+        [M M D M M D W M M M M D U W W] {L42 L43 L45} _67 = ref(exclusive, (*_66));
+        [M M D M M D W M M M M D U W W] {L42 L43 L45 L46} _68 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _67, const 3: Int] -> [return: bb46];
+    }
+
+    bb45: {
+        [M M D M M D W M M M M D U W W] {} goto -> bb43;
+    }
+
+    bb46: {
+        [M M D M M D W M M M M D W W W] {L42 L43 L45} _69 = copy (_68 as Ok!).0;
+        [M M D M M D W M M M M D W W W] {L42 L43 L45} drop(_68);  // static
+        [M M D M M D W M M M M D D W W] {L42 L43 L45} _70 = ref(shared, (*_66));
+        [M M D M M D W M M M M D D W W] {L42 L43 L45 L47} _71 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _70] -> [return: bb47];
+    }
+
+    bb47: {
+        [M M D M M D W M M M M D D W W] {L42 L43} call builtin print [format "if var {}", copy _71] -> [return: bb48];
+    }
+
+    bb48: {
+        [M M D M M D W M M M M D D W W] {L42 L43} window_close w8 epilogue place_patterns.Table.entry_if_mut() (owner place_patterns.Table) -> [return: bb49];
+    }
+
+    bb49: {
+        [M M D M M D W M M M M D D W W] {} goto -> bb43;
+    }
+
+    bb50: {
+        [M M D M M D W M M M M D UD W W] {} call builtin print [format "table {}", copy _73] -> [return: bb51];
+    }
+
+    bb51: {
+        [M M D M M D W M M M M D UD W W] {} drop(_11);  // static
+        [M M D M M D D M M M M D UD D D] {} drop(_6);  // elided
+        [M M D D M D D M M M M D UD D D] {} drop(_1);  // elided
+        [D M D D M D D M M M M D UD D D] {} return;
+    }
+}

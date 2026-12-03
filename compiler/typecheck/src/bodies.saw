@@ -8465,10 +8465,11 @@ extension TcProgram {
             self.bind_target(target, poisoned, TcOrigin.Temporary)
             return
         }
-        if place && named && not self.has_error(t) && self.is_optional(t) {
+        let tupled = self.has_alt(target, Alt.Pat_Tuple_Positional)
+        if place && (named || tupled) && not self.has_error(t) && self.is_optional(t) {
             self.lend_heads[head] = true
             self.lend_mode(subject, writable)
-            self.bind_borrow(target, self.arg_of(t, 0), writable)
+            self.bind_place_pattern(target, self.arg_of(t, 0), writable)
             return
         }
         self.set_use(subject, TcUse.Test)
@@ -8612,7 +8613,7 @@ extension TcProgram {
                 self.refuse_operand(subject, "`borrow` unwraps an optional place", t)
             }
         }
-        self.bind_borrow(target, payload, exclusive)
+        self.bind_place_pattern(target, payload, exclusive)
     }
 
     // A `borrow let` or `borrow var` binding of a place of type `t`.
@@ -8631,6 +8632,76 @@ extension TcProgram {
         } else {
             self.set_use(target, TcUse.Borrow)
         }
+    }
+
+    // The binding head `target` over a lent place of type `t`: a name binds
+    // the place (`bind_borrow`), a tuple pattern binds each component's own
+    // place, read-only or, `exclusive`, writable; `_` binds nothing and a
+    // nested tuple recurses. A refutable element is refused, since the
+    // pattern must match every value the place holds. A `match` arm is not
+    // an entry point: its arms may be refutable, and `check_pattern` already
+    // binds a lent scrutinee's parts in place (SL-871).
+    //
+    // ENTRY POINTS:
+    //     borrow_block (`borrow let (a, b) = place { }`)
+    //     check_optional_binding (`if let`, `if var` and `while let` over a lend)
+    //     check_borrow_unwrap (`if borrow let`, `while borrow var`)
+    func bind_place_pattern(&var self, target: Int, t: Int, exclusive: Bool) {
+        if not self.has_alt(target, Alt.Pat_Tuple_Positional) {
+            self.bind_borrow(target, t, exclusive)
+            return
+        }
+        self.test_pattern(target, t)
+        var parts = Vector<Int>()
+        let n = self.child_count(target)
+        var k = 0
+        while k < n {
+            let c = self.child(target, k)
+            if not self.is_leaf(c) {
+                try! parts.push(c)
+            }
+            k = k + 1
+        }
+        let info = self.types.ty(t)
+        let fits = info.kind == TcKind.Tuple && info.count == parts.len()
+        if not fits && not self.has_error(t) {
+            self.refuse_pattern(target, "a tuple pattern of this many elements does not match the value", t)
+        }
+        k = 0
+        while k < parts.len() {
+            var et = self.error_type
+            if fits {
+                et = self.types.arg(t, k)
+            }
+            self.bind_place_part(parts[k], et, exclusive)
+            k = k + 1
+        }
+    }
+
+    // One element of a tuple pattern over a lent place.
+    func bind_place_part(&var self, p: Int, t: Int, exclusive: Bool) {
+        if self.has_alt(p, Alt.Pat_Tuple_Positional) {
+            self.bind_place_pattern(p, t, exclusive)
+            return
+        }
+        if self.has_alt(p, Alt.Pat_Wildcard) {
+            self.test_pattern(p, t)
+            return
+        }
+        if self.has_alt(p, Alt.Pat_Name) {
+            let leaf = self.res.first_leaf(p)
+            let b = self.binding_at(leaf)
+            if b.kind != ResBindKind.Cases {
+                if self.text(self.current, leaf).equals("_") {
+                    self.test_pattern(p, t)
+                    return
+                }
+                self.bind_borrow(p, t, exclusive)
+                return
+            }
+        }
+        self.test_pattern(p, t)
+        self.refuse(p, "pattern.refutable", "this binding can't fail, so each element must be a name, `_` or a nested tuple: write `if let` or `match` to test the value")
     }
 
     // `match`: the scrutinee, then each arm's pattern, guard and body. With
@@ -9069,7 +9140,13 @@ extension TcProgram {
                 if not self.has_error(pt) && self.kind_of(pt) == TcKind.Slice {
                     pt = self.reborrowed(pt, exclusive)
                 }
-                self.bind_borrow(target, pt, exclusive)
+                if self.has_alt(target, Alt.Pat_Tuple_Positional) && not self.has_error(pt) && self.is_optional(pt) {
+                    let poisoned = self.error_type
+                    self.refuse(target, "type.mismatch", "this lend is conditional (an Optional), which `borrow let` can't destructure: write `if let (a, b) = …` to test it")
+                    self.bind_place_pattern(target, poisoned, exclusive)
+                    continue
+                }
+                self.bind_place_pattern(target, pt, exclusive)
                 let leaf = self.res.first_leaf(target)
                 if leaf >= 0 && self.is_optional(pt) && self.lends_conditionally(self.unparen(place)) {
                     self.lent_optional_bindings[leaf] = true
