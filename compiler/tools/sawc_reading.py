@@ -1731,6 +1731,9 @@ class Reader:
             name = unescape_leaf(leaves(n)[0])
             return BorrowBindingPattern(name=name, mutable=n.kind == "BorrowBindPat.var",
                                         line=self.anchor(n, "BORROW"))
+        if b == "VarBindPat":
+            name = unescape_leaf(leaves(n)[0])
+            return A.BindingPattern(name=name, line=self.anchor(n, "VAR"))
         if b == "TuplePat":
             line = self.anchor(n, "LPAREN")
             return A.TuplePattern(elements=[self.pattern(k) for k in nodes(n)], line=line)

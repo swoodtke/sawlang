@@ -1,0 +1,117 @@
+// probe: stated
+// about: `Map` keeps each entry's key and value as one payload, and growth, replace, remove, place writes, reads, copies and visits all see it whole (SL-871)
+// stage 0: cannot build it, since it does not parse `borrow` and its `Map.[]` is a conditional lend
+// speeds: -O0 -O2
+// leaks: none
+// prints: built 40 removed 7
+// prints: replaced 1 500 501
+// prints: found 2 90 placed 2 110
+// prints: each 39 1310
+// prints: copies 39 38 true
+// prints: copy ok true 30
+// prints: get 16 absent true
+// prints: copy keys 30 435 values 1305 get 21 absent true
+// Each arm of the table's slot (an entry payload) is read by a different
+// method, so each one gets a heap key and a Vector value, which a payload
+// dropped twice or never shows to the leak check and AddressSanitizer.
+
+func name(i: Int) -> String {
+    "key-{i}-padding-so-it-is-heap"
+}
+
+func main() {
+    var m = Map<String, Vector<Int>>()
+    var i = 0
+    while i < 40 {
+        var v = Vector<Int>()
+        try! v.push(i)
+        let _ = try! m.insert(name(i), move v)
+        i = i + 1
+    }
+    print("built {} removed {}", m.len(), 7)
+
+    var again = Vector<Int>()
+    try! again.push(500)
+    try! again.push(501)
+    if let old = try! m.insert(name(5), move again) {
+        print("replaced {} {} {}", old.len(), m[name(5)][0], m[name(5)][1])
+    }
+    if let gone = m.remove(name(7)) {
+        if gone[0] != 7 {
+            panic("remove returned the wrong value")
+        }
+    }
+
+    let nine = name(9)
+    if var f = m.find(&nine) {
+        try! f.push(90)
+    }
+    borrow var eleven = m[name(11)] {
+        try! eleven.push(110)
+    }
+    print("found {} {} placed {} {}", m[name(9)].len(), m[name(9)][1], m[name(11)].len(), m[name(11)][1])
+
+    var n = 0
+    var total = 0
+    m.each({ [&var n, &var total] k, v in
+        n = n + 1
+        total = total + v[0] + v.len()
+    })
+    print("each {} {}", n, total)
+
+    let c = m.copy()
+    let _ = m.remove(name(0))
+    print("copies {} {} {}", c.len(), m.len(), c.contains_key(name(0)))
+
+    var words = Map<String, String>()
+    i = 0
+    while i < 30 {
+        let _ = try! words.insert(name(i), "value-{i}-heap-allocated")
+        i = i + 1
+    }
+    let t = try! words.try_copy()
+    let _ = words.remove(name(3))
+    print("copy ok {} {}", t.contains_key(name(3)), t.len())
+
+    var squares = Map<String, Int>()
+    i = 0
+    while i < 10 {
+        let _ = try! squares.insert("s-{i}", i * i)
+        i = i + 1
+    }
+    var four = 0
+    if let s = squares.get("s-4") {
+        four = s
+    }
+    var missing = true
+    if let _ = squares.get("s-99") {
+        missing = false
+    }
+    print("get {} absent {}", four, missing)
+
+    var triples = Map<Int, Int>()
+    i = 0
+    while i < 30 {
+        let _ = try! triples.insert(i, i * 3)
+        i = i + 1
+    }
+    var ksum = 0
+    var vsum = 0
+    let ks = try! triples.keys()
+    let vs = try! triples.values()
+    i = 0
+    while i < ks.len() {
+        ksum = ksum + ks[i]
+        vsum = vsum + vs[i]
+        i = i + 1
+    }
+    var got = 0
+    if let g = triples.get(7) {
+        got = g
+    }
+    var none = true
+    if let _ = triples.get(99) {
+        none = false
+    }
+    print("copy keys {} {} values {} get {} absent {}", ks.len(), ksum, vsum, got, none)
+}
