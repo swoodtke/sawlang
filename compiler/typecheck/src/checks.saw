@@ -2044,6 +2044,57 @@ public func tc_check_test_only_overlaps(p: &var TcProgram, layer: &FrontLayer) {
     p.check_test_only_shadows(&layer)
 }
 
+// The refusal of a type that conforms to both `Iterator` and
+// `LendingIterator`.
+public func tc_check_one_iterator(p: &var TcProgram, layer: &FrontLayer) {
+    p.check_one_iterator(&layer)
+}
+
+extension TcProgram {
+    // A type walks as one kind of iterator, so `for x in t` has one meaning
+    // for it: the second of its two iterator conformances is refused, naming
+    // both (SL-871).
+    public func check_one_iterator(&var self, layer: &FrontLayer) {
+        let owned = self.known.iterator
+        let lending = self.known.lending_iterator
+        if owned < 0 || lending < 0 {
+            return
+        }
+        var k = layer.tc_conformance_first
+        while k < self.conformances.len() {
+            let c = self.conformances[k]
+            k = k + 1
+            if c.type_decl < 0 || (c.trait_decl != owned && c.trait_decl != lending) {
+                continue
+            }
+            let other = if c.trait_decl == owned { lending } else { owned }
+            var j = 0
+            while j < k - 1 {
+                let first = self.conformances[j]
+                j = j + 1
+                if first.type_decl == c.type_decl && first.trait_decl == other {
+                    self.refuse_two_iterators(k - 1, j - 1)
+                    break
+                }
+            }
+        }
+    }
+
+    func refuse_two_iterators(&var self, at: Int, first: Int) {
+        let c = self.conformances[at]
+        let f = self.conformances[first]
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.res.decl_path(c.type_decl))
+        try! msg.append("` conforms to both `Iterator` and `LendingIterator`, so `for x in` it would have two meanings: it already conforms to `")
+        try! msg.append(self.res.decl_path(f.trait_decl))
+        try! msg.append("` at ")
+        try! msg.append(self.res.node_position(f.module, f.node))
+        try! msg.append("; a type hands out owned items or lends its elements, never both")
+        self.refuse_in(c.module, c.node, "conformance.two-iterators", msg.build())
+    }
+}
+
 // Test-only conformances beside production ones.
 extension TcProgram {
     // A test-only conformance to a trait a production type already meets in

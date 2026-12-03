@@ -3600,7 +3600,8 @@ extension TcProgram {
             case Expr_WhileLet_Let -> self.while_let_expr(e),
             case Expr_WhileLet_Var -> self.while_let_expr(e),
             case Expr_While_Borrow -> self.while_borrow_expr(e),
-            case Expr_For_Plain -> self.for_expr(e),
+            case Expr_For_Plain -> self.for_expr(e, false),
+            case Expr_For_Borrow -> self.for_borrow_expr(e, alt),
             case Borrow_Block -> self.borrow_block(e, want),
             case Borrow_Place_Shared -> self.borrow_place(e, false),
             case Borrow_Place_Var -> self.borrow_place(e, true),
@@ -8646,6 +8647,7 @@ extension TcProgram {
     //     borrow_block (`borrow let (a, b) = place { }`)
     //     check_optional_binding (`if let`, `if var` and `while let` over a lend)
     //     check_borrow_unwrap (`if borrow let`, `while borrow var`)
+    //     for_expr (`for x in it` and `for borrow let x in it` over a lending iterator)
     func bind_place_pattern(&var self, target: Int, t: Int, exclusive: Bool) {
         if not self.has_alt(target, Alt.Pat_Tuple_Positional) {
             self.bind_borrow(target, t, exclusive)
@@ -8922,9 +8924,26 @@ extension TcProgram {
         self.set_type(e, t, false)
     }
 
+    // `for borrow let x in seq { }`, the deprecated spelling of `for x in
+    // seq` over a `LendingIterator`; `for borrow var` is not built yet. The
+    // construct wraps a `Borrow_For_Let` node that holds the target, head
+    // and body, so the loop's call record is keyed by that node.
+    func for_borrow_expr(&var self, e: Int, alt: Alt) -> Int {
+        let inner = self.res.first_node_child(e)
+        if inner < 0 || not self.has_alt(inner, Alt.Borrow_For_Let) {
+            self.not_in_slice(e, alt)
+            let poisoned = self.error_type
+            return self.set_type(e, poisoned, false)
+        }
+        let t = self.for_expr(inner, true)
+        self.set_type(e, t, false)
+    }
+
     // `for x in seq { }`: the head is borrowed for the whole loop, and each
-    // item is what its iterator's `next` hands out (SL:borrowing §2.6).
-    func for_expr(&var self, e: Int) -> Int {
+    // item is what its iterator's `next` hands out. Over a `LendingIterator`
+    // the item is a place of the iterator's source, bound read-only for the
+    // body (`spelled_borrow`: written `for borrow let`). (SL:borrowing §2.6)
+    func for_expr(&var self, e: Int, spelled_borrow: Bool) -> Int {
         let target = self.res.first_node_child(e)
         let body = self.res.last_node_child(e)
         var seq = -1
@@ -8942,8 +8961,12 @@ extension TcProgram {
         // iterator writes it (SL-871).
         self.lend_mode(seq, false)
         let t = self.through_refs(seq)
-        let item = self.iterator_item(e, seq, t)
-        self.bind_target(target, item, TcOrigin.Temporary)
+        let item = self.iterator_item(e, seq, t, spelled_borrow)
+        if self.for_lends(e) {
+            self.bind_place_pattern(target, item, false)
+        } else {
+            self.bind_target(target, item, TcOrigin.Temporary)
+        }
         try! self.loop_breaks.push(0)
         let _ = self.check_block(body, TC_WANT_STMT, TcTail.Plain)
         let _ = self.pop_loop()
@@ -8951,28 +8974,46 @@ extension TcProgram {
         self.set_type(e, v, false)
     }
 
-    // What a `for` over a `t` hands out: the `Item` its `Iterator`
-    // conformance assigns, with the conformance's own `next` recorded as the
-    // loop's target (the requirement itself for a type parameter), never a
-    // method that merely shares the name. THE `for`-OPERAND FUNNEL: nothing
-    // else decides that an operand is an iterator, and a `next` without the
-    // conformance does not make one.
+    // What a `for` over a `t` hands out: the `Item` its `Iterator` or
+    // `LendingIterator` conformance assigns, with the conformance's own
+    // `next` recorded as the loop's target (the requirement itself for a type
+    // parameter), never a method that merely shares the name. An `Iterator`
+    // hands out owned items; a `LendingIterator`'s `next` lends a place of
+    // type `Item`, and `for_lends` reads that verdict off the recorded call.
+    // `spelled_borrow` marks the `for borrow let` spelling, which only a lending
+    // iterator answers. THE `for`-OPERAND FUNNEL: nothing else decides that
+    // an operand is an iterator, and a `next` without the conformance does
+    // not make one.
     // ENTRY POINTS:
     //     for_expr
-    func iterator_item(&var self, e: Int, seq: Int, t: Int) -> Int {
+    func iterator_item(&var self, e: Int, seq: Int, t: Int, spelled_borrow: Bool) -> Int {
         if self.has_error(t) {
             return self.error_type
         }
         let iterator = self.known.iterator
+        let lending = self.known.lending_iterator
         let in_test = self.current_test
         var conforms = false
         if iterator >= 0 {
             conforms = self.satisfies(t, iterator, self.current_decl, self.current_ext, self.current, in_test)
         }
+        var lends = false
+        if lending >= 0 && not conforms {
+            lends = self.satisfies(t, lending, self.current_decl, self.current_ext, self.current, in_test)
+        }
         let next_name = self.res.intern("next")
-        if conforms {
-            let item = self.iterator_item_type(t, iterator)
-            let witness = self.iterator_next_witness(t, iterator, next_name)
+        if conforms && spelled_borrow {
+            var msg = StringBuilder()
+            try! msg.append("`for borrow let` lends each item where it sits, and `")
+            try! msg.append(self.type_text(t))
+            try! msg.append("` hands out owned items, so it has nothing to lend; write `for x in …`")
+            self.refuse(seq, "for.borrow-owned", msg.build())
+            return self.error_type
+        }
+        if conforms || lends {
+            let which = if conforms { iterator } else { lending }
+            let item = self.iterator_item_type(t, which)
+            let witness = self.iterator_next_witness(t, which, next_name)
             if witness >= 0 {
                 self.build_decl(witness)
                 let none = Vector<Int>()
@@ -8985,12 +9026,12 @@ extension TcProgram {
             return self.error_type
         }
         var msg = StringBuilder()
-        try! msg.append("`for` walks a type that conforms to `Iterator`, and `")
+        try! msg.append("`for` walks a type that conforms to `Iterator` or `LendingIterator`, and `")
         try! msg.append(self.type_text(t))
-        if self.iterator_conformance_in_tests_only(t, iterator) {
-            try! msg.append("` conforms to it only in test code")
+        if self.iterator_conformance_in_tests_only(t, iterator) || self.iterator_conformance_in_tests_only(t, lending) {
+            try! msg.append("` conforms to one only in test code")
         } else if has_next {
-            try! msg.append("` has a `next` but does not conform to it; write `extension ")
+            try! msg.append("` has a `next` but conforms to neither; write `extension ")
             try! msg.append(self.type_text(t))
             try! msg.append(": Iterator \{ type Item = ...; ... \}`")
         } else {
@@ -8998,6 +9039,18 @@ extension TcProgram {
         }
         self.refuse(seq, "for.not-iterator", msg.build())
         self.error_type
+    }
+
+    // Whether the `for` at `e` walks a `LendingIterator`: the `next` it
+    // recorded lends a place, so the item is bound as a place of the source
+    // and not as an owned value.
+    public func for_lends(&self, e: Int) -> Bool {
+        let at = self.call_at[e]
+        if at < 0 {
+            return false
+        }
+        let target = self.calls[at].target
+        target >= 0 && self.sigs[target].lending == TcLend.ConditionalPlace
     }
 
     // The declaration that meets `Iterator.next` for `t`: the written `next`
@@ -18129,6 +18182,9 @@ extension TcProgram {
             k = k - 1
             if let alt = self.node_alt(path[k]) {
                 let found = tc_binder_of(alt)
+                if found == TcBinder.ForLoop && self.for_lends(path[k]) {
+                    return TcBinder.BorrowLet
+                }
                 if found != TcBinder.Unknown {
                     return found
                 }

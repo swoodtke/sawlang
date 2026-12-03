@@ -470,7 +470,7 @@ extension TcProgram {
             self.walk_chain(&var w, id, &var st)
         } else if self.has_alt(id, Alt.Expr_While_Conditional) || self.has_alt(id, Alt.Expr_While_Infinite) || self.has_alt(id, Alt.Expr_WhileLet_Let) || self.has_alt(id, Alt.Expr_WhileLet_Var) || self.has_alt(id, Alt.Expr_While_Borrow) {
             self.walk_repeated(&var w, id, -1, TC_FRAME_LOOP, &var st)
-        } else if self.has_alt(id, Alt.Expr_For_Plain) {
+        } else if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Borrow_For_Let) {
             let seq = self.for_sequence(id)
             self.walk_path(&var w, seq, &var st)
             self.walk_repeated(&var w, id, seq, TC_FRAME_LOOP, &var st)

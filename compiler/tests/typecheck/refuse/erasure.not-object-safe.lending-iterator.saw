@@ -1,0 +1,9 @@
+// refuses: erasure.not-object-safe at 4:15
+// `LendingIterator` has an associated type, so it is not erased
+
+func take(s: &any LendingIterator) -> Int {
+    1
+}
+
+func main() {
+}

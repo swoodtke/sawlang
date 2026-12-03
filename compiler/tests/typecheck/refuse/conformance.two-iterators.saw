@@ -1,0 +1,23 @@
+// refuses: conformance.two-iterators at 14:19
+// a type conforms to `Iterator` or `LendingIterator`, never both (conformance row K246)
+
+struct Cursor { index: Int }
+
+extension Cursor: Iterator {
+    type Item = Int
+
+    public func next(&var self) -> Int? {
+        None
+    }
+}
+
+extension Cursor: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        lend self.index
+    }
+}
+
+func main() {
+}

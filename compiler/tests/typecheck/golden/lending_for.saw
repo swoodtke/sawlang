@@ -1,0 +1,90 @@
+// A `for` over a `LendingIterator` binds each element as a place of its source (SL-871).
+
+struct Bag { items: Vector<Vector<Int>> }
+extension Bag: NoCopy {}
+
+borrows struct Walk {
+    private bag: &Bag
+    private index: Int
+}
+
+extension Walk: LendingIterator {
+    type Item = Vector<Int>
+
+    public func next(&var self) borrows -> &Vector<Int>? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag {
+    func walk(&self) borrows -> Walk {
+        Walk(bag: lends self, index: 0)
+    }
+}
+
+enum Slot {
+    case Empty
+    case Full(entry: (key: Int, value: Vector<Int>))
+}
+extension Slot: NoCopy {}
+
+borrows struct Items {
+    private slots: &Vector<Slot>
+    private index: Int
+}
+
+extension Items: LendingIterator {
+    type Item = (key: Int, value: Vector<Int>)
+
+    public func next(&var self) borrows -> &(key: Int, value: Vector<Int>)? {
+        while self.index < self.slots.len() {
+            let i = self.index
+            self.index = i + 1
+            borrow let slot = self.slots[i] {
+                match slot {
+                    case Full(e) -> { lend e },
+                    case Empty -> { }
+                }
+            }
+        }
+        return None
+    }
+}
+
+struct Table { slots: Vector<Slot> }
+extension Table: NoCopy {}
+
+extension Table {
+    func items(&self) borrows -> Items {
+        Items(slots: lends self.slots, index: 0)
+    }
+}
+
+func keys(table: &Table) -> Int {
+    var n = 0
+    for e in table.items() {
+        n = n + e.key + e.value.len()
+    }
+    n
+}
+
+func total(bag: &Bag) -> Int {
+    var n = 0
+    for x in bag.walk() {
+        n = n + x.len()
+    }
+    for borrow let y in bag.walk() {
+        n = n + y.len()
+    }
+    n
+}
+
+func main() {
+    let bag = Bag(items: Vector<Vector<Int>>())
+    print(total(&bag))
+}

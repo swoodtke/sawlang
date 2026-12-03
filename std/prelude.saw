@@ -218,6 +218,16 @@ public trait Iterator {
     func next(&var self) -> Item?
 }
 
+/// A source a `for` loop walks by lending each element where it sits.
+///
+/// Each `next()` lends the next element read-only, or `None` past the last
+/// one. The lend closes before the next call, so one element is lent at a time.
+/// A type conforms to this trait or to `Iterator`, never both.
+public trait LendingIterator {
+    type Item
+    func next(&var self) borrows -> &Item?
+}
+
 /// The half-open range `current..end`.
 public struct Range {
     current: Int

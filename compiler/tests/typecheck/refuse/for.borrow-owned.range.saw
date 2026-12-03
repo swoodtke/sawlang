@@ -1,0 +1,8 @@
+// refuses: for.borrow-owned at 5:25
+// `for borrow let` lends each item where it sits, and a range hands out owned items
+
+func main() {
+    for borrow let i in 0..3 {
+        print(i)
+    }
+}

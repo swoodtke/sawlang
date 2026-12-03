@@ -211,6 +211,10 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("WriteOnly", "builtin")
     p.prelude_name("FuncPointer", "builtin")
     p.prelude_name("Iterator", "builtin")
+    if p.std_new {
+        // Stage 0's vocabulary has no lending trait.
+        p.prelude_name("LendingIterator", "builtin")
+    }
     p.prelude_name("Range", "builtin")
     p.prelude_name("RangeInclusive", "builtin")
     if p.std_new {

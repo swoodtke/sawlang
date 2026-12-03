@@ -108,7 +108,9 @@ public enum ResLang {
     case RangeFullStruct,
     // The park point a task's contended `Mutex` acquire cedes at, until the
     // releaser sets the waiter's ready word (SL-1202).
-    case ParkLockFunction
+    case ParkLockFunction,
+    // The trait a `for` walks by lending each element in place (SL-871).
+    case LendingIteratorTrait
 }
 
 // One role's row: its index in the table, the name its declaration carries
@@ -179,6 +181,7 @@ public func res_lang_roles() -> Vector<ResLang> {
     try! out.push(ResLang.RangeToInclusiveStruct)
     try! out.push(ResLang.RangeFullStruct)
     try! out.push(ResLang.ParkLockFunction)
+    try! out.push(ResLang.LendingIteratorTrait)
     move out
 }
 
@@ -308,7 +311,8 @@ public func res_lang_row(role: ResLang) -> ResLangRow {
         case RangeToStruct -> ResLangRow.new_vocabulary(49, "RangeTo"),
         case RangeToInclusiveStruct -> ResLangRow.new_vocabulary(50, "RangeToInclusive"),
         case RangeFullStruct -> ResLangRow.new_vocabulary(51, "RangeFull"),
-        case ParkLockFunction -> ResLangRow.task_function(52, "__saw_park_lock")
+        case ParkLockFunction -> ResLangRow.task_function(52, "__saw_park_lock"),
+        case LendingIteratorTrait -> ResLangRow.new_vocabulary(53, "LendingIterator")
     }
 }
 

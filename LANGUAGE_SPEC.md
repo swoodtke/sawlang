@@ -963,7 +963,7 @@ func process(input: String?) {
 }
 ```
 
-The operand of a `for` loop must have a type that conforms to `Iterator`, which includes a range and a type parameter bounded by `Iterator` (`sawc` walks such a parameter's iterator through a call's result for now; `for x in it` over the parameter itself is not built yet, SL-1216). A type that has a `next` method but no `Iterator` conformance is refused (`for.not-iterator`), and the loop variable's type is the conformance's `Item`.
+The operand of a `for` loop must have a type that conforms to `Iterator` or `LendingIterator` (see "Two iterator traits"), which includes a range and a type parameter bounded by `Iterator` (`sawc` walks such a parameter's iterator through a call's result for now; `for x in it` over the parameter itself is not built yet, SL-1216). A type that has a `next` method but neither conformance is refused (`for.not-iterator`), and the loop variable's type is the conformance's `Item`.
 
 An arm that exactly duplicates an earlier one is a compile error:
 
@@ -2940,6 +2940,12 @@ func process<T: Display + Equatable>(item: T) { ... }
 trait Iterator {
     type Item
     func next(&var self) -> Item?
+}
+
+// The lending twin: each `next` lends the element where it sits
+trait LendingIterator {
+    type Item
+    func next(&var self) borrows -> &Item?
 }
 
 // Trait refinement (supertraits)
@@ -7407,7 +7413,11 @@ Three rules follow from the exclusive charge:
 `for i in 0..n`. `LendingIterator` lends each element in turn,
 `func next(&var self) borrows -> &var Item?`, or `&Item?` for a shared one;
 collections implement it. Each iteration is one nested borrow, closed before
-the next `next`, so no more than one element is lent at a time.
+the next `next`, so no more than one element is lent at a time. An
+implementation may lend more than the requirement (`-> &var Item?` meets
+`-> &Item?`; not built yet, SL-601). A type conforms to `Iterator` or to
+`LendingIterator`, never both: the second conformance is refused
+(`conformance.two-iterators`), so `for x in t` has one meaning per type.
 
 ```saw-fragment
 for s in sessions.iter() { print(s.name) }
@@ -7417,13 +7427,15 @@ for var c in grid.cells() { c.weight += 1 }
 - Over a `LendingIterator`, `for x in …` binds each element's place read-only
   and `for var x in …` binds it writable (`syntax.expr.for.var`). The
   collection is charged for the whole loop, exclusively for `for var`, so the
-  body cannot push to the vector it is walking. The `LendingIterator` meaning
-  is planned: `for var x in` parses today, and over an `Iterator` it is a
-  mutable binding of each owned item (not built in `sawc` yet, SL-601).
+  body cannot push to the vector it is walking. `sawc` typechecks the shared
+  form; `for var x in` parses today and is not built (SL-601), and the
+  lending `for` is not lowered to MIR yet. Over an `Iterator`, `for var x in`
+  is a mutable binding of each owned item (not built either).
 - `for borrow let x in …` and `for borrow var x in …` are v0.18.0's spellings
-  (`syntax.borrow.for`, deprecated), and `for borrow let i in 0..n` is
-  refused, since a range has nothing to lend, with a hint naming
-  `for i in 0..n` (not built in `sawc` yet, SL-601).
+  (`syntax.borrow.for`, deprecated). `for borrow let x in …` means `for x in …`
+  over a `LendingIterator`, and `for borrow let i in 0..n` is refused
+  (`for.borrow-owned`), since a range has nothing to lend. `for borrow var`
+  is not built (SL-601).
 
 **Owned fields and `deinit` are supported**, and two things happen at the
 window's close in this order: the borrowing struct is destroyed, and then the
@@ -16898,8 +16910,8 @@ Concurrency has no module of its own beyond those: it is colorless, with no
 `group.spawn(f(args))` and `Task.spawn(f(args))`, both `-> Task<T>`, are the
 cooperative one. See [§6 Concurrency](#6-concurrency) for the real API.
 
-`Iterator`, `Equatable`, `Comparable`, `Hashable`, `Printable`, `Error`, `Send`
-and `Sync` are prelude traits declared in `std/prelude.saw`, not module
+`Iterator`, `LendingIterator`, `Equatable`, `Comparable`, `Hashable`,
+`Printable`, `Error`, `Send` and `Sync` are prelude traits declared in `std/prelude.saw`, not module
 contents. `Atomic<Int>` is likewise a builtin, not a module: prelude-bare,
 nothing to import, and so is [`Byte`](#byte) — every byte API in std names it,
 so there is no module it could sensibly be imported from. There is no `Deque`,

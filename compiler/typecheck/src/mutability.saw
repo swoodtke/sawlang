@@ -550,6 +550,10 @@ extension TcProgram {
         while at >= 0 {
             if let alt = self.node_alt(at) {
                 let found = tc_binder_of(alt)
+                // A lending `for`'s binding lends a place, as `borrow let` does.
+                if found == TcBinder.ForLoop && self.for_lends(at) {
+                    return TcBinder.BorrowLet
+                }
                 if found != TcBinder.Unknown {
                     return found
                 }

@@ -1,0 +1,15 @@
+// refuses: conformance.signature at 9:17
+// a `LendingIterator`'s `next` lends: one that returns the item by value does not meet the requirement (conformance row P47)
+
+struct Cursor { index: Int }
+
+extension Cursor: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) -> Int? {
+        None
+    }
+}
+
+func main() {
+}

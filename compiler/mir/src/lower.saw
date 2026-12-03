@@ -6857,6 +6857,10 @@ extension MirProgram {
             return
         }
         let c = self.tc.calls[at]
+        if c.target >= 0 && self.tc.sigs[c.target].lending == TcLend.ConditionalPlace {
+            self.not_yet(e, "a `for` over a lending iterator")
+            return
+        }
         let outer = self.open_scope()
         let it = self.iterator_of(seq)
         if it < 0 {

@@ -122,6 +122,11 @@ func tc_lang_expected(role: ResLang) -> Vector<String> {
             try! out.push("(assoc-type Item)")
             try! out.push("(requirement next (signature (receiver exclusive) (params) -> Self.Item?))")
         },
+        case LendingIteratorTrait -> {
+            try! out.push("trait")
+            try! out.push("(assoc-type Item)")
+            try! out.push("(requirement next (signature (receiver exclusive) (params) (effects borrows) (lend conditional-place shared) -> &Self.Item?))")
+        },
         case RangeStruct -> {
             try! out.push("struct")
             try! out.push("(field current Int public)")

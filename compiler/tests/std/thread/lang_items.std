@@ -51,4 +51,5 @@
     (RangeTo std.prelude.RangeTo)
     (RangeToInclusive std.prelude.RangeToInclusive)
     (RangeFull std.prelude.RangeFull)
-    (__saw_park_lock std.task.__saw_park_lock)))
+    (__saw_park_lock std.task.__saw_park_lock)
+    (LendingIterator std.prelude.LendingIterator)))
