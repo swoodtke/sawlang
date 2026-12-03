@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 393 declarations in 25 modules
+# 399 declarations in 25 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -268,9 +268,11 @@ std.process: 23
   struct Command
   struct ProcessOrphans
 
-std.scalar: 6
+std.scalar: 8
+  enum CharacterError
   enum InvalidScalar
   init Scalar.init
+  method CharacterError.format
   method InvalidScalar.format
   method Scalar.format
   method Scalar.value
@@ -320,7 +322,7 @@ std.spinlock: 7
   method SpinLock.release
   struct SpinLock
 
-std.string: 31
+std.string: 35
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
   func digit_value
@@ -335,6 +337,7 @@ std.string: 31
   method String.contains
   method String.copy
   method String.copy_range
+  method String.decode_at
   method String.deinit
   method String.ends_with
   method String.equals
@@ -345,12 +348,15 @@ std.string: 31
   method String.len
   method String.parse_signed
   method String.parse_unsigned
+  method String.scalars
   method String.split
   method String.starts_with
   method String.substring
   method String.to_int
   method String.to_uint
+  method StringScalars.next
   struct String
+  struct StringScalars
   struct Utf8Error
 
 std.stringbuilder: 17

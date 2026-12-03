@@ -1,0 +1,28 @@
+// probe: stated
+// about: Scalar(character:) makes the scalar a one-character string holds and names why a string is not one (SL-1218)
+// stage 0: v0.18.0's std has no Scalar(character:) or CharacterError
+// speeds: -O0 -O2
+// prints: x 120
+// prints: ï 239
+// prints: 🦀 129408
+// prints: not a character: the string is empty
+// prints: not a character: the string holds 2 scalars
+// prints: not a character: the string holds 2 scalars
+// prints: not a character: the string holds 3 scalars
+
+func show(text: String) {
+    match Scalar(character: text) {
+        case Ok(s) -> print("{s} {s.value()}"),
+        case Err(e) -> print("{e}")
+    }
+}
+
+func main() {
+    show("x")
+    show("ï")
+    show("🦀")
+    show("")
+    show("xy")
+    show("e\u{301}")
+    show("xyz")
+}

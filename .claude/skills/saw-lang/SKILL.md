@@ -5344,6 +5344,15 @@ construct in the owner and lend `&driver` down.
   carrying the refused number — so `"{e}"` reads
   `55296 is not a Unicode scalar value: a UTF-16 surrogate`. `try? Scalar(value: n)`
   is the spelling when absence is the whole answer.
+  `Scalar(character: String) -> Result<Scalar, CharacterError>` makes the scalar a
+  one-character string holds: `Empty` for `""`, `MoreThanOne(count:)` (the exact
+  count) for two or more scalars, `e` + U+0301 included. `CharacterError` and
+  `InvalidScalar` are `Printable + Error` and IMPORTED
+  (`import std.scalar.{CharacterError, InvalidScalar}`), but only to WRITE the
+  type's name: `match`ing on the `Result` needs no import. An error is in the
+  prelude only when ordinary code must name it (`AllocError`, `EncodeError`,
+  `DecodeError`). There is no
+  `'x'` literal; `try! Scalar(character: "x")` is the spelling.
   GOTCHA: **`Scalar(34)` does NOT compile.** Struct/`init` construction is
   order-independent NAME matching, so the label is written —
   `try! Scalar(value: 34)`, and the refusal is `struct initialization requires

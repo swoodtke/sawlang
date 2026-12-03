@@ -247,7 +247,6 @@ public func res_declare_prelude(p: &var ResProgram) {
         p.prelude_name("Serialize", "std.serialize")
         p.prelude_name("Deserialize", "std.serialize")
     }
-    p.prelude_name("InvalidScalar", "std.scalar")
     p.prelude_name("Scalar", "std.scalar")
     p.prelude_name("StringBytes", "std.string")
     p.prelude_name("StringScalars", "std.string")

@@ -1376,6 +1376,22 @@ func escape_count(s: String) -> Int {
 print(escape_count("say \"hi\""))      // prints: 2
 ```
 
+`Scalar(character:)` makes the scalar a one-character string holds. It answers
+`Result<Scalar, CharacterError>`: `Empty` for `""`, and `MoreThanOne(count:)`
+for a string of two or more scalars, with the exact count. A character written
+as several scalars (`e` followed by U+0301) is `MoreThanOne`, because a
+`Scalar` is one scalar value. `CharacterError` conforms to `Printable` and
+`Error`. There is no `'x'` literal, so this is the spelling for a character
+written as a string.
+
+```saw-body
+match Scalar(character: "xyz") {
+    case Ok(s) -> print(s),
+    case Err(e) -> print("{e}")
+}
+// prints: not a character: the string holds 3 scalars
+```
+
 A `Scalar` is not a grapheme cluster. Segmenting `é` written as `e` plus a
 combining accent, or a flag emoji, needs Unicode tables that no part of the
 standard library carries.
@@ -15980,7 +15996,8 @@ Not all of std is auto-visible. The **prelude** — the names usable without an
   `Duration` is the only thing it takes.
 
 Everything else in std is **import-required**: `File`, `Directory`, `Path`,
-`Data`, `Channel`, `Mutex`, `SpinLock`, `Once`, `Instant`, `IoError`, `Utf8Error`, the
+`Data`, `Channel`, `Mutex`, `SpinLock`, `Once`, `Instant`, `IoError`, `Utf8Error`,
+`InvalidScalar`, `CharacterError`, the
 whole `net` surface (`TcpListener`/`TcpStream`), `yield_now` (std.task —
 design 114), `FixedBuf`/`FixedStringBuilder` (std.fixedbuf),
 `CborEncoder`/`CborDecoder` (std.cbor), `SlabHead` and the slab free
@@ -15992,6 +16009,17 @@ the three import forms that supply it (`sawc` still reports `name.undefined` for
 `FixedBuf` and `FixedStringBuilder`, SL-1043). Because a non-imported std
 module is not even compiled into the program, a user is free to define its OWN
 `IoError`/`File`/etc. with no clash.
+
+**An error type is in the prelude only when ordinary code must write its
+name.** Handling an error never names it: `case Err(e)`, `try`, `try!` and
+printing all work without the type in scope. A name is forced only when the
+type appears in a signature the code writes. That is why `Error` (the trait),
+`AllocError` (every allocating std operation returns it, so code passing an
+allocation failure up writes it in its own signatures) and `EncodeError` /
+`DecodeError` (implementing the prelude traits `Serialize` and `Deserialize`
+writes them) are bare, and why an error a single operation returns, such as
+`InvalidScalar`, `CharacterError` or `Utf8Error`, is imported. The rest of a
+prelude name's cost is that it is reserved: no program may declare its own.
 
 The gate covers **every position a type is written**, not only the positions
 that build a value of it. A signature that merely receives a gated type needs
@@ -16815,7 +16843,7 @@ need one of the three [import forms](#imports).
 | `std.vector` | `Vector<T, A>` | yes |
 | `std.map` / `std.set` | `Map<K, V, A>`, `Set<T, A>` | yes |
 | `std.string` | `String` methods, `Utf8Error` | `String`, `StringBytes`, `StringScalars` |
-| `std.scalar` | `Scalar`, `InvalidScalar` | yes |
+| `std.scalar` | `Scalar`, `InvalidScalar`, `CharacterError` | `Scalar` |
 | `std.stringbuilder` | `StringBuilder` | yes |
 | `std.arc` / `std.box` | `Arc<T>`, `Box<T, A>` | yes |
 | `std.alloc` | `Allocator`, `GlobalAllocator`, `AllocError` | `Allocator`, `GlobalAllocator`, `AllocError` |

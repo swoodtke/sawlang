@@ -38,6 +38,33 @@ extension InvalidScalar: Printable {
 
 extension InvalidScalar: Error {}
 
+/// Why a string is not one character, as `Scalar(character:)` reads it.
+public enum CharacterError {
+    /// The string is empty.
+    case Empty,
+    /// The string holds `count` scalars, two or more.
+    case MoreThanOne(count: Int)
+}
+
+/// Rejections say what the string held.
+extension CharacterError: Printable {
+    /// Writes that the string is not a character and how many scalars it held.
+    public func format(&self, into: &var StringBuilder) {
+        match self {
+            case Empty -> {
+                try! into.append("not a character: the string is empty")
+            },
+            case MoreThanOne(count) -> {
+                try! into.append("not a character: the string holds ")
+                try! into.append(count)
+                try! into.append(" scalars")
+            }
+        }
+    }
+}
+
+extension CharacterError: Error {}
+
 /// One Unicode scalar value.
 ///
 /// Build one with `Scalar(value:)` and read the code point back with
@@ -59,6 +86,30 @@ extension Scalar {
             return InvalidScalar.Surrogate(value: value)
         }
         return Scalar(raw: value)
+    }
+
+    /// Makes the scalar a one-character string holds, or reports why there is
+    /// none.
+    ///
+    /// `Err(CharacterError.Empty)` is the empty string. `Err(CharacterError.MoreThanOne)`
+    /// is a string of two or more scalars, so a character written as several
+    /// scalars (`e` followed by U+0301) is refused: a `Scalar` is one scalar
+    /// value, not one user-perceived character. Accepting a string reads at
+    /// most two scalars; refusing one counts them all, so the error states the
+    /// exact number.
+    public init(character: String) -> Result<Scalar, CharacterError> {
+        var it = character.scalars()
+        guard let first = it.next() else {
+            return CharacterError.Empty
+        }
+        guard let _ = it.next() else {
+            return first
+        }
+        var count = 2
+        while let _ = it.next() {
+            count += 1
+        }
+        return CharacterError.MoreThanOne(count: count)
     }
 
     /// Returns the code point, in `0..0x10FFFF`.
