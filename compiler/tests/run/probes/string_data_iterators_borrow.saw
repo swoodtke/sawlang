@@ -1,0 +1,156 @@
+// probe: stated
+// about: `String.bytes()`, `String.scalars()` and `Data.iter()` borrow their source for the `for` that names them, at every operand position; `OwnedScalars` and `OwnedBytes` hold their own retain, so a field stores one and a function returns one (SL-871)
+// stage 0: its std holds each iterator's source by value, so no Stage 0 run states the borrow
+// speeds: -O0 -O2
+// prints: let 294
+// prints: var 294
+// prints: field 294
+// prints: param 294
+// prints: var-param 294
+// prints: temporary 2
+// prints: scalars 3
+// prints: data 6
+// prints: suspend 294
+// prints: task 294
+// prints: field-twin 165
+// prints: data-twin 24
+// prints: returned-scalars 165
+// prints: scalar-at 121
+// prints: character 97
+import std.data.{Data, OwnedBytes}
+import std.task.{yield_now}
+
+struct Holder {
+    text: String
+}
+
+struct Lexer {
+    input: OwnedScalars
+    line: Int
+}
+
+struct ByteReader {
+    input: OwnedBytes
+}
+
+extension ByteReader: NoCopy {}
+
+func heap(n: Int) -> String { "q{n}" }
+
+func sum_param(text: &String) -> Int {
+    var n = 0
+    for b in text.bytes() {
+        n = n + (b as Int)
+    }
+    n
+}
+
+func sum_var_param(text: &var String) -> Int {
+    var n = 0
+    for b in text.bytes() {
+        n = n + (b as Int)
+    }
+    n
+}
+
+func make_scalars() -> OwnedScalars {
+    OwnedScalars(heap(4))
+}
+
+func make_reader() -> ByteReader {
+    var d = Data()
+    try! d.push(7)
+    try! d.push(8)
+    try! d.push(9)
+    ByteReader(input: OwnedBytes(of: d))
+}
+
+func yielding_sum(text: String) -> Int {
+    var n = 0
+    for b in text.bytes() {
+        yield_now()
+        n = n + (b as Int)
+    }
+    n
+}
+
+func main() {
+    let text = "abc"
+    var n = 0
+    for b in text.bytes() {
+        n = n + (b as Int)
+    }
+    print("let {}", n)
+
+    var vtext = "abc"
+    n = 0
+    for b in vtext.bytes() {
+        n = n + (b as Int)
+    }
+    print("var {}", n)
+    vtext = "changed after the loop"
+
+    let h = Holder(text: "abc")
+    n = 0
+    for b in h.text.bytes() {
+        n = n + (b as Int)
+    }
+    print("field {}", n)
+
+    print("param {}", sum_param(&text))
+    var mtext = "abc"
+    print("var-param {}", sum_var_param(&var mtext))
+
+    var m = 0
+    for _ in heap(5).bytes() {
+        m = m + 1
+    }
+    print("temporary {}", m)
+
+    var s = 0
+    for c in "é€😀".scalars() {
+        if c.value() > 0 {
+            s = s + 1
+        }
+    }
+    print("scalars {}", s)
+
+    var d = Data()
+    try! d.push(1)
+    try! d.push(2)
+    try! d.push(3)
+    var dn = 0
+    for b in d.iter() {
+        dn = dn + (b as Int)
+    }
+    print("data {}", dn)
+
+    print("suspend {}", yielding_sum("abc"))
+    var group = TaskGroup()
+    let t = group.spawn(yielding_sum("abc"))
+    print("task {}", t.join())
+
+    var lx = Lexer(input: OwnedScalars(heap(4)), line: 1)
+    var sn = 0
+    while let c = lx.input.next() {
+        sn = sn + c.value()
+    }
+    print("field-twin {}", sn)
+
+    var rd = make_reader()
+    var rn = 0
+    while let b = rd.input.next() {
+        rn = rn + (b as Int)
+    }
+    print("data-twin {}", rn)
+
+    var back = make_scalars()
+    var bn = 0
+    while let c = back.next() {
+        bn = bn + c.value()
+    }
+    print("returned-scalars {}", bn)
+
+    print("scalar-at {}", "xyz".scalar(at: 1).value())
+    print("character {}", (try! Scalar(character: "a")).value())
+}

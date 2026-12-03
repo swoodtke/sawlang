@@ -1,0 +1,14 @@
+// refuses: loan.drop-while-borrowed at 10:9
+// `String.bytes()` is std's borrowing struct: the `for` holds its window,
+// shared on the string, for the whole loop, so reassigning the string in the
+// body would release bytes the iterator is reading (spec, Borrowing structs)
+
+func main() {
+    var text = "abc"
+    var n = 0
+    for b in text.bytes() {
+        text = "other"
+        n = n + (b as Int)
+    }
+    print(n)
+}

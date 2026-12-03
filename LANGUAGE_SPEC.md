@@ -1552,8 +1552,14 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   it is (`"café".byte_at(4) as Int` is 169, not -87), and scalars are
   [`Scalar`](#scalar), which prints as the character it stands for.
   `String` itself *is* `Comparable` (byte-lexicographic ordering, design 48).
-  Each iterator holds its OWN retain on the source string, so iterating a
-  temporary (`for c in makeString().scalars()`) is safe.
+  Each iterator is a borrowing struct (see [Borrowing structs](#borrowing-structs)):
+  it borrows the string for the loop that names it, a `for` head or a `borrow`
+  block, so a body that reassigns or moves the string is refused, and iterating
+  a temporary (`for c in makeString().scalars()`) is safe because the temporary
+  lives for the loop. A bare `let it = s.scalars()` is refused. Where a cursor
+  must be stored or returned, `OwnedScalars(s)` (prelude) is the owning twin: it
+  holds its own retain on the string and yields the same scalars. `bytes()` has
+  no owning twin; hold an index and call `byte_at`.
 
   `scalar(at: i) -> Scalar` returns the `i`-th scalar in the order `scalars()`
   yields them and panics when `i` is negative or not less than the scalar count,
@@ -1689,9 +1695,13 @@ shared until written.
   declarations because only the exclusive one runs the uniqueness gate (see
   [Shared and exclusive accessors](#shared-and-exclusive-accessors)). `get(i)`
   is the optional copy beside a panicking `[]`, not a different kind of read.
-- **Iterating holds a retain.** `iter()` returns a `DataIterator` that owns a
-  `Data`, so an iterator outliving the binding it came from still reads live
-  bytes.
+- **Iterating borrows.** `iter()` returns a `DataIterator`, a borrowing struct
+  that holds the `Data` for the `for` loop that names it, so the body cannot
+  write the `Data` and a bare `let it = d.iter()` is refused. `OwnedBytes(d)`
+  (`import std.data`) is the owning twin: it holds a retain on the bytes, so one
+  stored in a field or returned from the function that built the `Data` still
+  reads live bytes, and a later write to the source separates the block rather
+  than reaching it.
 
 Out of range, `set`/`d[i]` panic and `get`/`slice` answer
 `None` — design 130's accessor rule, the same split `Vector` uses. A refused
@@ -16850,7 +16860,7 @@ need one of the three [import forms](#imports).
 |---|---|---|
 | `std.vector` | `Vector<T, A>` | yes |
 | `std.map` / `std.set` | `Map<K, V, A>`, `Set<T, A>` | yes |
-| `std.string` | `String` methods, `Utf8Error` | `String`, `StringBytes`, `StringScalars` |
+| `std.string` | `String` methods, `Utf8Error` | `String`, `StringBytes`, `StringScalars`, `OwnedScalars` |
 | `std.scalar` | `Scalar`, `InvalidScalar`, `CharacterError` | `Scalar` |
 | `std.stringbuilder` | `StringBuilder` | yes |
 | `std.arc` / `std.box` | `Arc<T>`, `Box<T, A>` | yes |

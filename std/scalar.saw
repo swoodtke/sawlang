@@ -5,6 +5,8 @@
 //! in one place, the fallible `init`; past it, `value()` always answers and
 //! `StringBuilder.append(scalar:)` always encodes. Nothing here allocates.
 
+import std.string.{OwnedScalars}
+
 static MAX_SCALAR: Int = 0x10FFFF
 static SURROGATE_MIN: Int = 0xD800
 static SURROGATE_MAX: Int = 0xDFFF
@@ -98,7 +100,7 @@ extension Scalar {
     /// most two scalars; refusing one counts them all, so the error states the
     /// exact number.
     public init(character: String) -> Result<Scalar, CharacterError> {
-        var it = character.scalars()
+        var it = OwnedScalars(character)
         guard let first = it.next() else {
             return CharacterError.Empty
         }

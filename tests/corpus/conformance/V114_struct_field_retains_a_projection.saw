@@ -13,15 +13,17 @@
 // simply absent, which is why the `member` row below was correct on the same
 // program where the tuple and array rows read freed storage.
 //
-// THE `self` ROW WAS LIVE IN std, AND SILENT. `String.bytes()` is written
-// `StringBytes(s: self, index: 0, length: self.len())`, and its own comment
-// promises that "the iterator holds its OWN retain on the String" so an
-// iterator outliving a temporary receiver keeps the bytes alive. No retain was
-// emitted. Pre-fix, `heap(1).bytes()` summed its bytes to 0 instead of 169 —
-// exit 0, no diagnostic, a wrong answer read out of a released payload — and
-// `scalars()` did the same. That row is the reason this boundary is a
-// conformance row rather than a regression test: `self` joined the checker's
-// producer reads at SL-218 and the stamp was there to be read the whole time.
+// THE `self` ROW WAS LIVE IN std, AND SILENT. `String.bytes()` was written
+// `StringBytes(s: self, ...)` over a field that held the String by value, so an
+// iterator outliving a temporary receiver had to keep the bytes alive. No
+// retain was emitted. Pre-fix, `heap(1).bytes()` summed its bytes to 0 instead
+// of 169 — exit 0, no diagnostic, a wrong answer read out of a released
+// payload — and `scalars()` did the same. That row is the reason this boundary
+// is a conformance row rather than a regression test: `self` joined the
+// checker's producer reads at SL-218 and the stamp was there to be read the
+// whole time. The std face is now `OwnedScalars(s: of, ...)`, whose field holds
+// the String by value, and the borrowing `bytes()`, whose temporary receiver
+// lives for its `for`.
 //
 // THE ORACLE IS `Arc.strong_count()` for the projection rows (a missing retain
 // is invisible in a value — see V110) and the std iterator's own SUM for the
@@ -72,7 +74,7 @@ struct Box2 { held: Owned }
 extension Box2: NoCopy {}
 
 // The `self` row in user code: a method building a struct that stores its own
-// receiver. This is std's `StringBytes(s: self, ...)` shape, written out.
+// receiver, the shape `OwnedScalars` builds from its argument.
 struct Keeper { a: Arc<Res> }
 @synthesize
 extension Keeper: Copy {}
@@ -119,14 +121,14 @@ func sync_rows(base: &Arc<Res>) {
     let k = Holder(a: base.copy()).keep()
     print("self {}", k.a.strong_count())
 
-    // The std face of that row, observed the way a user meets it: the iterator
-    // outlives the temporary receiver it was built from.
-    var it = heap(1).bytes()
+    // The std face of that row, observed the way a user meets it: the borrowing
+    // iterator keeps its temporary receiver for the loop, and the owning twin
+    // outlives the temporary it was built from.
     var total = 0
-    while let b = it.next() { total = total + (b as Int) }
+    for b in heap(1).bytes() { total = total + (b as Int) }
     print("bytes {}", total)
 
-    var sc = heap(2).scalars()
+    var sc = OwnedScalars(heap(2))
     var stotal = 0
     while let s = sc.next() { stotal = stotal + s.value() }
     print("scalars {}", stotal)

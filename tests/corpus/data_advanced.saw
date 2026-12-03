@@ -12,7 +12,7 @@
 
 // Test Data with slices, set, copy, and iterator
 
-import std.data.{Data}
+import std.data.{Data, OwnedBytes}
 func main() {
     // Create and populate Data
     var data = Data()
@@ -54,7 +54,7 @@ func main() {
     try! data2.push(101 as UInt8)  // e
     try! data2.push(108 as UInt8)  // l
 
-    var iter = data2.iter()
+    var iter = OwnedBytes(data2)
     var done = false
     while not done {
         if let byte = iter.next() {

@@ -519,11 +519,11 @@ extension Data {
 
     /// Returns an iterator over these bytes, each a `Byte`.
     ///
-    /// The iterator holds a retain on the bytes, so one returned from a
-    /// function outlives the binding it was made from, and a later write to
-    /// this `Data` separates the block rather than reaching the iterator.
-    public func iter(&self) -> DataIterator {
-        DataIterator(source: self.copy(), index: 0)
+    /// The iterator borrows this `Data` for as long as it lives, so a `for`
+    /// loop is where it is named and its body cannot write the `Data`. To keep
+    /// a byte cursor in a field or return it, use `OwnedBytes(data)`.
+    public func iter(&self) borrows -> DataIterator {
+        DataIterator(source: lends self, index: 0)
     }
 
     // Whether this `Data` is the sole owner of its block; an empty one owns
@@ -691,9 +691,33 @@ extension Data: Copy {
 
 /// The iterator `Data.iter()` returns.
 ///
-/// It owns a retained `Data`, so it reads the bytes as they were when it was
-/// made.
-public struct DataIterator {
+/// It borrows the `Data` it walks, so it reads the bytes as they are.
+public borrows struct DataIterator {
+    private source: &Data
+    private index: Int
+}
+
+extension DataIterator: Iterator {
+    type Item = Byte
+
+    /// Returns the next byte, or `None` past the last one.
+    public func next(&var self) -> Byte? {
+        if self.index >= self.source.len() {
+            return None
+        }
+        let value = self.source.get(self.index)
+        self.index = self.index + 1
+        value
+    }
+}
+
+/// A byte iterator that owns a retained `Data`, so it reads the bytes as they
+/// were when it was made.
+///
+/// It can be stored in a field or returned from the function that built the
+/// `Data`, and a later write to the source separates the block rather than
+/// reaching the iterator.
+public struct OwnedBytes {
     private source: Data
     private index: Int
 }
@@ -701,9 +725,16 @@ public struct DataIterator {
 // A copy retains the same bytes and keeps its own position, the tier its
 // `Data` field already carries.
 @synthesize
-extension DataIterator: Copy {}
+extension OwnedBytes: Copy {}
 
-extension DataIterator: Iterator {
+extension OwnedBytes {
+    /// Creates an iterator over `of`'s bytes, in order.
+    public init(of: Data) -> OwnedBytes {
+        OwnedBytes(source: of.copy(), index: 0)
+    }
+}
+
+extension OwnedBytes: Iterator {
     type Item = Byte
 
     /// Returns the next byte, or `None` past the last one.

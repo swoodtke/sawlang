@@ -1,0 +1,19 @@
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `text.scalars()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in text.scalars() { … }`
+// EXPECT-ERROR-CONTAINS: `text.bytes()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in text.bytes() { … }`
+// EXPECT-ERROR-CONTAINS: `d.iter()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in d.iter() { … }`
+//
+// Conformance row K245's fences (SL-871): String's and Data's producers are
+// borrowing structs, so the K142 value-position fence applies to them as it
+// does to a collection's. A `let` or a `var` cannot hold one, and the owning
+// twins (`OwnedScalars`, `OwnedBytes`) are the forms that store.
+import std.data.{Data}
+
+func main() {
+    let text = "abc"
+    let it = text.scalars()
+    var again = text.bytes()
+    var d = Data()
+    try! d.push(1)
+    let di = d.iter()
+}

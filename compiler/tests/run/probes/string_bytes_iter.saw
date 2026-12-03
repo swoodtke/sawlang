@@ -1,6 +1,17 @@
-// `String.bytes()`: every byte in order as a `Byte`, a byte at or above 0x80
-// read unsigned, nothing from an empty string, `None` again after the end, and
-// an iterator that keeps a temporary heap receiver alive for the whole loop.
+// probe: stated
+// about: `String.bytes()` yields every byte in order as a `Byte`, a byte at or above 0x80 read unsigned, nothing from an empty string, and borrows a temporary heap receiver for the whole `for`; `OwnedBytes` outlives its source (SL-871)
+// stage 0: its std holds each iterator's source by value and has no owning twin, so no Stage 0 run states these
+// speeds: -O0 -O2
+// prints: 104
+// prints: 105
+// prints: 33
+// prints: 9 1341
+// prints: empty 0
+// prints: true
+// prints: false
+// prints: held 539
+// prints: high bytes 4000
+import std.data.{OwnedBytes}
 
 func heap(n: Int) -> String {
     "x{n}é"
@@ -25,14 +36,12 @@ func main() {
     }
     print("empty {}", empty)
 
-    var it = "ab".bytes()
-    while let b = it.next() {
+    for b in "ab".bytes() {
         print(b == 97)
     }
-    print(it.next().is_none())
-    print(it.next().is_none())
 
-    var held = heap(7).bytes()
+    // The owning byte twin outlives the temporary String it was built from.
+    var held = OwnedBytes(of: try! heap(7).to_data())
     var sum = 0
     while let b = held.next() {
         sum = sum + (b as Int)

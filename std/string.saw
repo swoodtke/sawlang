@@ -236,19 +236,25 @@ extension String {
         Byte(UInt8.from(truncating: self.bytes[index]))
     }
 
-    // The iterator holds its own retain on the String, so
-    // `for b in make_string().bytes()` keeps the bytes alive for the whole loop.
+    // The iterator lends the string itself, and a `for` over a temporary
+    // receiver keeps that temporary alive for the loop (SL-871).
     /// Returns an iterator over the string's bytes, in order.
-    public func bytes(&self) -> StringBytes {
-        StringBytes(s: self, index: 0, length: self.len())
+    ///
+    /// The iterator borrows the string for as long as it lives, so a `for`
+    /// loop is where it is named.
+    public func bytes(&self) borrows -> StringBytes {
+        StringBytes(s: lends self, index: 0)
     }
 
     // A String always holds valid UTF-8, so a decode error is unreachable; on a
     // buffer corrupted by unsafe code the iterator stops (`StringScalars.next`).
     /// Returns an iterator over the Unicode scalar values the string's UTF-8
     /// encodes, in order.
-    public func scalars(&self) -> StringScalars {
-        StringScalars(s: self, index: 0, length: self.len())
+    ///
+    /// The iterator borrows the string for as long as it lives. To keep a
+    /// scalar cursor in a field or return it, use `OwnedScalars(text)`.
+    public func scalars(&self) borrows -> StringScalars {
+        StringScalars(s: lends self, index: 0)
     }
 
     /// Returns the Unicode scalar at scalar position `at`, counting scalars
@@ -258,10 +264,9 @@ extension String {
     /// This walks the UTF-8 from the start, so it costs O(n); collect `scalars()`
     /// into a `Vector<Scalar>` for repeated random access.
     public func scalar(&self, at: Int) -> Scalar {
-        var it = self.scalars()
         var position = 0
         if at >= 0 {
-            while let found = it.next() {
+            for found in self.scalars() {
                 if position == at {
                     return found
                 }
@@ -273,9 +278,8 @@ extension String {
 
     // Counts scalars for the out-of-range message only.
     func scalar_count(&self) -> Int {
-        var it = self.scalars()
         var n = 0
-        while let _ = it.next() {
+        for _ in self.scalars() {
             n += 1
         }
         n
@@ -862,15 +866,13 @@ extension String: Printable {
     }
 }
 
-// Both iterators hold the source String by value: String is Copy, so the
-// field retains it and the synthesized deinit releases it. That retain keeps a
-// temporary receiver's bytes alive across every `next()` in
-// `for c in make_string().scalars()`.
+// The two borrowing iterators hold a reference to the source String, never a
+// retain: the `for` that names one is the window that keeps the string alive,
+// a temporary receiver included. `OwnedScalars` is the form that stores.
 /// The iterator `String.bytes()` returns: each byte of the string, in order.
-public struct StringBytes {
-    private s: String
+public borrows struct StringBytes {
+    private s: &String
     private index: Int
-    private length: Int
 }
 
 extension StringBytes: Iterator {
@@ -878,7 +880,7 @@ extension StringBytes: Iterator {
 
     /// Returns the next byte, or `None` past the last one.
     public func next(&var self) -> Byte? {
-        if self.index < self.length {
+        if self.index < self.s.len() {
             let at = self.index
             let b = self.s.byte_at(at)
             self.index = at + 1
@@ -891,10 +893,9 @@ extension StringBytes: Iterator {
 
 /// The iterator `String.scalars()` returns: each Unicode scalar value the
 /// string's UTF-8 encodes, in order.
-public struct StringScalars {
-    private s: String
+public borrows struct StringScalars {
+    private s: &String
     private index: Int
-    private length: Int
 }
 
 extension StringScalars: Iterator {
@@ -902,11 +903,11 @@ extension StringScalars: Iterator {
 
     /// Returns the next scalar, or `None` past the last one.
     public func next(&var self) -> Scalar? {
-        if self.index >= self.length {
+        if self.index >= self.s.len() {
             return None
         }
         let at = self.index
-        let length = self.length
+        let length = self.s.len()
         let d = self.s.decode_at(at, length)
         if d.1 == 0 {
             // Malformed: unreachable for a String, which always holds valid
@@ -918,6 +919,45 @@ extension StringScalars: Iterator {
         self.index = at + d.1
         // `decode_at` rejects surrogates and anything past U+10FFFF, so this
         // construction cannot fail.
+        try! Scalar(value: d.0)
+    }
+}
+
+// The twin holds the String by value: String is Copy, so the field retains it
+// and the synthesized deinit releases it, which is what lets the cursor outlive
+// the binding it was made from.
+/// A scalar iterator that holds its own reference to the string, so it can be
+/// stored in a field or returned from a function.
+public struct OwnedScalars {
+    private s: String
+    private index: Int
+}
+
+extension OwnedScalars {
+    /// Creates an iterator over `of`'s scalars, in order.
+    public init(of: String) -> OwnedScalars {
+        OwnedScalars(s: of, index: 0)
+    }
+}
+
+extension OwnedScalars: Iterator {
+    type Item = Scalar
+
+    /// Returns the next scalar, or `None` past the last one.
+    public func next(&var self) -> Scalar? {
+        if self.index >= self.s.len() {
+            return None
+        }
+        let at = self.index
+        let length = self.s.len()
+        let d = self.s.decode_at(at, length)
+        if d.1 == 0 {
+            // Malformed: unreachable for a String; stop rather than loop.
+            self.index = length
+            return None
+        }
+        self.index = at + d.1
+        // `decode_at` rejects surrogates and anything past U+10FFFF.
         try! Scalar(value: d.0)
     }
 }

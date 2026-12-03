@@ -508,7 +508,7 @@ conformance/V110_loop_head_moves_that_stay_legal.saw	pass	-	-
 conformance/V111_discard_let_retains_a_projection.saw	pass	-	-
 conformance/V112_destructuring_let_retains_a_projection.saw	wrong	stdout differs	line 25: sawc "E4 if-let fresh        inside 5 after 3", Stage 0 "E4 if-let fresh        inside 4 after 3"
 conformance/V113_chain_assign_retains_a_projection.saw	pass	-	-
-conformance/V114_struct_field_retains_a_projection.saw	pass	-	-
+conformance/V114_struct_field_retains_a_projection.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/V115_stored_closure_owns_its_captures.saw	refused	typecheck type.mismatch	expected `Result<() sync -> Int, V115_stored_closure_owns_its_captures.Res>`, the type of the function's result, which the body's last expression is, and found `() sendable -> Int`
 conformance/V116_non_escaping_closure_keeps_its_stack_env.saw	pass	-	-
 conformance/V11_copy_on_nocopy.saw	refused	typecheck member.unknown	`Result<std.box.Box<Int, std.alloc.GlobalAllocator>, std.alloc.AllocError>` is NoCopy, so it has no `copy()`; move it instead
@@ -862,11 +862,11 @@ d249_selective_import_binds_whole_overload_set.saw	pass	-	-
 d249_selective_import_of_one_twin.saw	pass	-	-
 d249_std_json_and_cbor_both_name_encode.saw	pass	-	-
 d249_std_selective_import_of_a_two_owner_name.saw	pass	-	-
-data_advanced.saw	pass	-	-
+data_advanced.saw	pass	judged by its own directives (edited since its oracle)	-
 data_cow_self_append.saw	pass	-	-
 data_cow_slice.saw	pass	-	-
 data_cow_value_semantics.saw	pass	-	-
-data_iter_outlives_source.saw	pass	-	-
+data_iter_outlives_source.saw	pass	judged by its own directives (edited since its oracle)	-
 data_place_shared_read.saw	pass	-	-
 data_set_oob_panic.saw	pass	-	-
 data_simple.saw	pass	-	-
@@ -1058,6 +1058,7 @@ errors/borrowing_field_is_read_only.saw	pass	-	mutability.immutable: this assign
 errors/borrowing_producer_alias_return.saw	pass	-	lends.path: every returning path of `Owner.bad` must construct `It` with `lends self` in every reference field, and this path yields `other.iter()`, which is not a construction of it written in this b
 errors/borrowing_producer_composite_return.saw	pass	judged by its own directives (edited since its oracle)	borrows.result: `Owner.opt_sugar` is declared `borrows`, and lends `It?`: a `borrows` declaration names the LENT REFERENCE and its mode, not a returned value; write `borrows -> &It?` if a use site may
 errors/borrowing_producer_stores_no_borrow.saw	pass	-	borrowing.containment: `other.iter()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in other.iter() { … }`, or name it with `borrow let held = other.iter() {
+errors/borrowing_string_producer_positions.saw	pass	judged by its own directives (no oracle)	borrowing.containment: `text.scalars()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in text.scalars() { … }`, or name it with `borrow let it = text.scalars(
 errors/borrowing_struct_alias_compositions.saw	pass	judged by its own directives (edited since its oracle)	borrowing.containment: the borrowing struct `borrowing_struct_alias_compositions.It` is stored in a field: it carries a loan, and lives only where a `borrows` function lends it, the head of a `borrow`
 errors/borrowing_struct_exclusive_field.saw	pass	judged by its own directives (edited since its oracle)	type.reference-position: a borrowing struct's field holds `&T` or `&var T`, which `lends self` fills, and `&[Int]` is a slice, which no `lends self` makes: hold a reference to the collection and read
 errors/borrowing_struct_origin.saw	pass	-	lends.origin: `lends self.items` lends a projection of the receiver, and `lends self` is the only spelling: the window a `borrows` call opens charges its receiver's root, and a projection (`lends self
@@ -1367,6 +1368,7 @@ errors/static_non_sync.saw	pass	-	static.not-sync: the static `P` has type `Unsa
 errors/static_string_not_const.saw	pass	-	static.not-constant: `"hello"` is not a constant, and a static's initializer is a constant expression: a `String` is never a constant; state that has to be computed wants `static X: Once<T>`, set once
 errors/static_user_init_not_const.saw	pass	-	static.not-constant: `Region(pages: 1)` is not a constant, and a static's initializer is a constant expression: a call runs only at run time, an `init` body included; only a type alias's construction,
 errors/static_var_without_unsafe.saw	pass	-	resolve.parse-refused: a mutable static is `unsafe static var`, and `unsafe` marks a mutable one (syntax.decl.refused-static): write `unsafe static var X: T = …`, or `static X: T = …`; the parser refu
+errors/std_iterator_body_mutates_source.saw	pass	judged by its own directives (no oracle)	loan.drop-while-borrowed: `text` is dropped here while the window of `bytes` opened at 14:14 holds `text` shared until the window closes; a borrowed value cannot be dropped, by its scope's end or by a
 errors/string_interpolation_unescaped_brace.saw	pass	-	resolve.parse-refused: Unexpected character (parse-error); the parser refuses `tests/corpus/errors/string_interpolation_unescaped_brace.saw`, so its declarations are not available
 errors/string_unknown_escape.saw	pass	-	resolve.parse-refused: unknown escape in a string literal (syntax.lex.escape); the parser refuses `tests/corpus/errors/string_unknown_escape.saw`, so its declarations are not available
 errors/subscript_must_be_borrows.saw	wrong	accepts a refusal test	Parse error at 12:35: a `[]` subscript must be `borrows` — `v[i]` names a PLACE in the container, not a value read out of it. Write `func [](&var self, ...) borrows -> &var T`; a value-returning looku
@@ -2138,6 +2140,7 @@ overload_set_reaches_qualified_receiver.saw	pass	-	-
 overload_set_reaches_qualified_static.saw	pass	-	-
 overload_set_reaches_unnamed_receiver.saw	pass	-	-
 overload_through_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
+owned_twins_outlive_their_source.saw	pass	judged by its own directives (no oracle)	-
 owning_aggregate_copy.saw	pass	-	-
 package_tier_foreign_relative_reach_error.saw	wrong	accepts a refusal test	`pkg_secret` is public(package) in `module_tests.pkg232n.src.lib`
 package_tier_foreign_relative_selection_error.saw	wrong	accepts a refusal test	`pkg_secret` is public(package) in `module_tests.pkg232n.src.lib`
@@ -2408,7 +2411,7 @@ string_implicit_copy.saw	pass	-	-
 string_interp_owned.saw	pass	-	-
 string_interpolation.saw	pass	-	-
 string_interpolation_escaped_braces.saw	pass	-	-
-string_iterator_retains_its_receiver.saw	pass	-	-
+string_iterator_retains_its_receiver.saw	pass	judged by its own directives (edited since its oracle)	-
 string_len_o1.saw	pass	-	-
 string_lifetime.saw	pass	-	-
 string_literal_immortal.saw	pass	-	-

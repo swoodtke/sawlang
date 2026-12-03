@@ -1,5 +1,5 @@
 // probe: stated
-// about: `Data.iter()` yields each byte as a `Byte`, owns a retain that outlives its source and keeps the bytes it was made over, and heads a `for` (SL-1009)
+// about: `Data.iter()` borrows its source and heads a `for`; `OwnedBytes` yields each byte as a `Byte`, owns a retain that outlives its source and keeps the bytes it was made over (SL-1009)
 // stage 0: its std has `DataIterator`, but these retain and `Byte` pins are stated for the current std
 // speeds: -O0 -O2
 // prints: several 10
@@ -20,13 +20,13 @@
 // prints: loop 6
 // prints: loop 7
 // prints: sum 18
-import std.data.{Data, DataIterator}
+import std.data.{Data, OwnedBytes}
 
-func make_iter() -> DataIterator {
+func make_iter() -> OwnedBytes {
     var d = Data()
     try! d.push(7)
     try! d.push(8)
-    d.iter()
+    OwnedBytes(d)
 }
 
 func main() {
@@ -34,13 +34,12 @@ func main() {
     try! d.push(10)
     try! d.push(20)
     try! d.push(30)
-    var it = d.iter()
-    while let b = it.next() {
+    for b in d.iter() {
         print("several {}", b as UInt8)
     }
 
     let e = Data()
-    var eit = e.iter()
+    var eit = OwnedBytes(e)
     if eit.next() == None {
         print("empty done")
     }
@@ -52,12 +51,12 @@ func main() {
     }
     print("kept done")
 
-    // A write after `iter()` separates the shared block.
+    // A write after the twin is made separates the shared block.
     var s = Data()
     try! s.push(1)
     try! s.push(2)
     try! s.push(3)
-    var old = s.iter()
+    var old = OwnedBytes(s)
     try! s.push(4)
     while let b = old.next() {
         print("old {}", b as UInt8)

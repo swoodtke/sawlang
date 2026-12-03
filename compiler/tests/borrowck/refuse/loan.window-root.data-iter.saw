@@ -1,0 +1,17 @@
+// refuses: loan.window-root at 13:14
+// `Data.iter()` is std's borrowing struct: the `for` holds its window, shared
+// on the `Data`, for the whole loop, so a `push` in the body, which could
+// reallocate the block the iterator reads, conflicts with it (spec, Borrowing
+// structs)
+import std.data.{Data}
+
+func main() {
+    var d = Data()
+    try! d.push(1)
+    var sum = 0
+    for b in d.iter() {
+        try! d.push(b)
+        sum = sum + (b as Int)
+    }
+    print(sum)
+}

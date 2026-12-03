@@ -1,0 +1,49 @@
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `text` is dropped here while the window of `bytes` opened at
+// EXPECT-ERROR-CONTAINS: `d` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `other` is moved here while the window of `scalars` opened at
+//
+// Conformance row P46's String and Data rows (SL-871): the borrowing
+// iterators hold their source for the whole `for`, so a body that reassigns a
+// String, grows a Data, or moves a String away is refused. A read of the source
+// beside the loop composes (`reads_compose`, which is not refused).
+import std.data.{Data}
+
+func reassign() {
+    var text = "abc"
+    for b in text.bytes() {
+        text = "other"
+    }
+}
+
+func grow() {
+    var d = Data()
+    try! d.push(1)
+    for b in d.iter() {
+        try! d.push(b)
+    }
+}
+
+func moves() {
+    var other = "abc"
+    for c in other.scalars() {
+        let gone = move other
+    }
+}
+
+func reads_compose() -> Int {
+    var d = Data()
+    try! d.push(1)
+    var n = 0
+    for b in d.iter() {
+        n = n + d.len()
+    }
+    n
+}
+
+func main() {
+    reassign()
+    grow()
+    moves()
+    print(reads_compose())
+}

@@ -1,0 +1,56 @@
+// `OwnedScalars` and `OwnedBytes` hold their own retain on their source, so
+// they are the storable forms of the borrowing producers: a field keeps one, a
+// function returns one, and the bytes stay alive after the binding they were
+// made from is gone or reassigned.
+//
+// Conformance row K245 (SL-871): the heap String and the heap Data are
+// load-bearing, since a string LITERAL is immortal.
+//
+// EXPECT: success
+// EXPECT-OUTPUT: scalars 165
+// EXPECT-OUTPUT: bytes 24
+// EXPECT-OUTPUT: reassigned 165
+// EXPECT-OUTPUT: field 120
+import std.data.{Data, OwnedBytes}
+
+struct Cursor {
+    scalars: OwnedScalars
+}
+
+func heap(n: Int) -> String { "q{n}" }
+
+func scalars_of_temporary() -> OwnedScalars {
+    OwnedScalars(heap(4))
+}
+
+func bytes_of_dead_data() -> OwnedBytes {
+    var d = Data()
+    try! d.push(7)
+    try! d.push(8)
+    try! d.push(9)
+    OwnedBytes(d)
+}
+
+func main() {
+    var sc = scalars_of_temporary()
+    var total = 0
+    while let c = sc.next() { total = total + c.value() }
+    print("scalars {}", total)
+
+    var bytes = bytes_of_dead_data()
+    var btotal = 0
+    while let b = bytes.next() { btotal = btotal + (b as Int) }
+    print("bytes {}", btotal)
+
+    var text = heap(4)
+    var held = OwnedScalars(text)
+    text = "something else entirely"
+    var rtotal = 0
+    while let c = held.next() { rtotal = rtotal + c.value() }
+    print("reassigned {}", rtotal)
+
+    var cursor = Cursor(scalars: OwnedScalars("x"))
+    var ftotal = 0
+    while let c = cursor.scalars.next() { ftotal = ftotal + c.value() }
+    print("field {}", ftotal)
+}

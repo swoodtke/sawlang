@@ -331,6 +331,8 @@ std.string: 35
   func string_from_bytes
   func string_length
   func string_literal
+  init OwnedScalars.init
+  method OwnedScalars.next
   method String.byte_at
   method String.c_bytes
   method String.c_string
@@ -348,15 +350,13 @@ std.string: 35
   method String.len
   method String.parse_signed
   method String.parse_unsigned
-  method String.scalars
   method String.split
   method String.starts_with
   method String.substring
   method String.to_int
   method String.to_uint
-  method StringScalars.next
+  struct OwnedScalars
   struct String
-  struct StringScalars
   struct Utf8Error
 
 std.stringbuilder: 17
