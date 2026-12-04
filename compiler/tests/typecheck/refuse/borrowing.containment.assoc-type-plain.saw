@@ -1,0 +1,18 @@
+// refuses: borrowing.containment at 13:10
+// a borrowing struct assigned to a plain associated type carries its loan out of every window (conformance row K249)
+// message: is assigned to an associated type that is not declared `borrows type`
+
+import std.vector.{VectorIterator}
+
+trait Named {
+    type Iter
+    func size(&self) -> Int
+}
+
+extension Vector<T: Copy, A: Allocator = GlobalAllocator>: Named {
+    type Iter = VectorIterator<T, A>
+    func size(&self) -> Int { self.len() }
+}
+
+func main() {
+}

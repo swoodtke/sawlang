@@ -214,6 +214,8 @@ public func res_declare_prelude(p: &var ResProgram) {
     if p.std_new {
         // Stage 0's vocabulary has no lending trait.
         p.prelude_name("LendingIterator", "builtin")
+        // Listed before std declares it: a name std lacks is skipped. (SL-1214)
+        p.prelude_name("Iterable", "builtin")
     }
     p.prelude_name("Range", "builtin")
     p.prelude_name("RangeInclusive", "builtin")

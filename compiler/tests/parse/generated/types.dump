@@ -605,70 +605,75 @@
 
 // case: syntax.generic.params.list/alt
 (File
-  (Declaration.enum
-    (Enum a (GenericParam.type b))))
+  (Declaration.extension
+    (Extension (Path a) (GenericParam.type b))))
 
 // case: syntax.generic.params.list/rep:2:("," generic-param)*=0
 (File
-  (Declaration.enum
-    (Enum a (GenericParam.type b))))
+  (Declaration.extension
+    (Extension (Path a) (GenericParam.type b))))
 
 // case: syntax.generic.params.list/rep:2:("," generic-param)*=1
 (File
-  (Declaration.enum
-    (Enum a (GenericParam.type b) (GenericParam.type c))))
+  (Declaration.extension
+    (Extension (Path a) (GenericParam.type b) (GenericParam.type c))))
 
 // case: syntax.generic.params.list/rep:2:("," generic-param)*=many
 (File
-  (Declaration.enum
-    (Enum a (GenericParam.type b) (GenericParam.type c) (GenericParam.type d) (GenericParam.type e))))
+  (Declaration.extension
+    (Extension (Path a) (GenericParam.type b) (GenericParam.type c) (GenericParam.type d) (GenericParam.type e))))
 
 // case: syntax.generic.param.type/alt
 (File
-  (Declaration.enum
-    (Enum a (GenericParam.type b))))
+  (Declaration.extension
+    (Extension (Path a) (GenericParam.type b))))
 
 // case: syntax.generic.param.type/opt:1:bound-list?=absent
 (File
-  (Declaration.enum
-    (Enum a (GenericParam.type b))))
+  (Declaration.extension
+    (Extension (Path a) (GenericParam.type b))))
 
 // case: syntax.generic.param.type/opt:1:bound-list?=present
 (File
-  (Declaration.enum
-    (Enum a
+  (Declaration.extension
+    (Extension
+      (Path a)
       (GenericParam.type b (Path c)))))
 
 // case: syntax.generic.param.type/opt:2:("=" type)?=absent
 (File
-  (Declaration.enum
-    (Enum a (GenericParam.type b))))
+  (Declaration.extension
+    (Extension (Path a) (GenericParam.type b))))
 
 // case: syntax.generic.param.type/opt:2:("=" type)?=present
 (File
-  (Declaration.enum
-    (Enum a
+  (Declaration.extension
+    (Extension
+      (Path a)
       (GenericParam.type b =
         (NamedType (Path c))))))
 
 // case: syntax.generic.param.const/alt
 (File
-  (Declaration.enum
-    (Enum a
+  (Declaration.extension
+    (Extension
+      (Path a)
       (GenericParam.const b
         (NamedType (Path c))))))
 
 // case: syntax.generic.param.const/opt:4:("=" const-expr)?=absent
 (File
-  (Declaration.enum
-    (Enum a
+  (Declaration.extension
+    (Extension
+      (Path a)
       (GenericParam.const b
         (NamedType (Path c))))))
 
 // case: syntax.generic.param.const/opt:4:("=" const-expr)?=present
 (File
-  (Declaration.enum
-    (Enum a
+  (Declaration.extension
+    (Extension
+      (Path a)
       (GenericParam.const b
         (NamedType (Path c))
         =
@@ -676,8 +681,9 @@
 
 // case: syntax.generic.param.type/pair:1:bound-list?=present,2:("=" type)?=present
 (File
-  (Declaration.enum
-    (Enum a
+  (Declaration.extension
+    (Extension
+      (Path a)
       (GenericParam.type b
         (Path c)
         =
@@ -685,27 +691,27 @@
 
 // case: syntax.generic.bounds/alt
 (File
-  (Declaration.enum
-    (Enum a
-      (GenericParam.type b (Path c)))))
+  (Declaration.trait
+    (Trait a
+      (AssocType.plain b (Path c)))))
 
 // case: syntax.generic.bounds/rep:2:("+" path)*=0
 (File
-  (Declaration.enum
-    (Enum a
-      (GenericParam.type b (Path c)))))
+  (Declaration.trait
+    (Trait a
+      (AssocType.plain b (Path c)))))
 
 // case: syntax.generic.bounds/rep:2:("+" path)*=1
 (File
-  (Declaration.enum
-    (Enum a
-      (GenericParam.type b (Path c) + (Path d)))))
+  (Declaration.trait
+    (Trait a
+      (AssocType.plain b (Path c) + (Path d)))))
 
 // case: syntax.generic.bounds/rep:2:("+" path)*=many
 (File
-  (Declaration.enum
-    (Enum a
-      (GenericParam.type b (Path c) + (Path d) + (Path e) + (Path f)))))
+  (Declaration.trait
+    (Trait a
+      (AssocType.plain b (Path c) + (Path d) + (Path e) + (Path f)))))
 
 // case: syntax.generic.args.list/alt
 (File

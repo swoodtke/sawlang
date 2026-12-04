@@ -40,6 +40,8 @@ public static TC_FLAG_ALIAS_BUILDING: Int = 1024
 // The `&self` twin `@synthesize(shared)` derives, whose body is its
 // accessor's checked again under the shared signature.
 public static TC_FLAG_DERIVED_TWIN: Int = 2048
+// An associated type declared `borrows type` (SL-1214).
+public static TC_FLAG_BORROWS_TYPE: Int = 4096
 
 // The three Copy tiers (design 219), strongest last: a composite takes the
 // strongest of its parts.

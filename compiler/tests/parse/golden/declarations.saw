@@ -273,3 +273,14 @@ public enum Optional<T> {
     case None
 }
 enum E { case None(x: Int) }
+
+// case: syntax.decl.assoc-type.borrowing/marker-and-bounds
+trait Walkable {
+    borrows type Iter: LendingIterator
+    borrows type Both: LendingIterator + Send
+    borrows type Bare
+    type Plain: Iterator
+    type Many: Iterator + Send
+    type Item
+    func iter(&self) borrows -> Iter
+}

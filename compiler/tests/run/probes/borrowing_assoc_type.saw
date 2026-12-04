@@ -1,0 +1,47 @@
+// probe: stated
+// about: a `borrows type` is met by a borrowing struct, and a `borrows` requirement lends it (SL-1214)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// leaks: none
+// prints: 6
+
+public trait Walkable {
+    borrows type Iter: LendingIterator
+    func iter(&self) borrows -> Iter
+}
+
+struct Bag { items: Vector<Int> }
+extension Bag: NoCopy {}
+
+borrows struct BagWalk {
+    bag: &Bag
+    index: Int
+}
+
+extension BagWalk: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag: Walkable {
+    type Iter = BagWalk
+    func iter(&self) borrows -> BagWalk {
+        BagWalk(bag: lends self, index: 0)
+    }
+}
+
+func main() {
+    let b = Bag(items: [1, 2, 3])
+    var n = 0
+    for x in b.iter() {
+        n += x
+    }
+    print(n)
+}

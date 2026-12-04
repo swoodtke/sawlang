@@ -479,7 +479,8 @@ syntax.decl.trait-parents	U4g
 syntax.decl.trait-members	U4g
 syntax.decl.trait-member.assoc-type	U4g
 syntax.decl.trait-member.requirement	U4g
-syntax.decl.assoc-type	U4g
+syntax.decl.assoc-type.plain	SL-1214
+syntax.decl.assoc-type.borrowing	SL-1214
 syntax.decl.requirement	U4g
 syntax.decl.trait-member.init-requirement	SL-966
 syntax.decl.init-requirement	SL-966

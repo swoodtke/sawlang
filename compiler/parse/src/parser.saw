@@ -2738,14 +2738,10 @@ extension Parser {
             return self.refuse_member_private()
         }
         if self.word_at(0, "type") && next == TokenKind.Ident {
-            self.see(Alt.Decl_TraitMember_AssocType)
-            self.see(Alt.Decl_AssocType)
-            let start = self.here()
-            let mark = self.builder.mark()
-            self.advance()
-            self.take_leaf()
-            self.close(mark, Alt.Decl_AssocType, start)
-            return true
+            return self.parse_assoc_type(Alt.Decl_AssocType_Plain)
+        }
+        if self.kind() == TokenKind.Borrows && self.word_at(1, "type") && self.kind_at(2) == TokenKind.Ident {
+            return self.parse_assoc_type(Alt.Decl_AssocType_Borrowing)
         }
         if self.kind() == TokenKind.Func || (self.kind() == TokenKind.Static && next == TokenKind.Func) {
             self.see(Alt.Decl_TraitMember_Requirement)
@@ -2760,6 +2756,36 @@ extension Parser {
             return self.refuse_static_head()
         }
         self.error("expected a requirement, an init requirement or an associated type")
+    }
+
+    // `assoc-type-decl ::= 'type' IDENT bound-list? | "borrows" 'type' IDENT bound-list?`.
+    // The `borrows` and `type` words are implied by the node's alternative,
+    // so neither is a leaf (SL-1214).
+    func parse_assoc_type(&var self, alt: Alt) -> Bool {
+        self.see(Alt.Decl_TraitMember_AssocType)
+        self.see(alt)
+        let start = self.here()
+        let mark = self.builder.mark()
+        if alt == Alt.Decl_AssocType_Borrowing {
+            self.advance()
+        }
+        self.advance()
+        self.take_leaf()
+        if self.kind() == TokenKind.Colon {
+            self.see(Alt.Generic_Bounds)
+            self.advance()
+            if not self.parse_path() {
+                return false
+            }
+            while self.kind() == TokenKind.Plus {
+                self.take_leaf()
+                if not self.parse_path() {
+                    return false
+                }
+            }
+        }
+        self.close(mark, alt, start)
+        true
     }
 
     // `init-requirement ::= "init" "(" param-list? ")" effect-slot return-clause?`,

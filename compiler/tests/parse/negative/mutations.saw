@@ -650,11 +650,20 @@ trait a { init ( () }
 // case: syntax.decl.trait-member.init-requirement/alt/swap:2
 trait  {   a  init () }
 
-// case: syntax.decl.assoc-type/alt/dup:3
-trait a { { type b }
+// case: syntax.decl.assoc-type.plain/alt/dup:2
+trait a a { type b }
 
-// case: syntax.decl.assoc-type/alt/swap:4
-trait a {  b   type  }
+// case: syntax.decl.assoc-type.borrowing/alt/drop:2
+trait   { borrows type b }
+
+// case: syntax.decl.assoc-type.borrowing/alt/dup:2
+trait a a { borrows type b }
+
+// case: syntax.decl.assoc-type.borrowing/alt/swap:5
+trait a { borrows  b   type  }
+
+// case: syntax.decl.assoc-type.borrowing/alt/close:7
+trait a { borrows type b
 
 // case: syntax.decl.requirement/alt/drop:6
 trait a { static func  () }
@@ -1425,40 +1434,40 @@ func a( {   )  b as () -> c }
 func a(  { b as () -> c }
 
 // case: syntax.generic.params.list/alt/drop:7
-enum a < b > {
+extension a < b > {
 
 // case: syntax.generic.params.list/alt/dup:3
-enum a < < b > { }
+extension a < < b > { }
 
 // case: syntax.generic.params.list/alt/swap:4
-enum a <  >   b  { }
+extension a <  >   b  { }
 
 // case: syntax.generic.param.type/alt/drop:3
-enum a   b > { }
+extension a   b > { }
 
 // case: syntax.generic.param.type/alt/dup:2
-enum a a < b > { }
+extension a a < b > { }
 
 // case: syntax.generic.param.const/alt/drop:10
-enum a < const b: c > {
+extension a < const b: c > {
 
 // case: syntax.generic.param.const/alt/dup:6
-enum a < const b: : c > { }
+extension a < const b: : c > { }
 
 // case: syntax.generic.param.const/alt/swap:1
- a   enum  < const b: c > { }
+ a   extension  < const b: c > { }
 
-// case: syntax.generic.bounds/alt/drop:7
-enum a < b: c   { }
+// case: syntax.generic.bounds/alt/drop:2
+trait   { type b: c }
 
-// case: syntax.generic.bounds/alt/dup:5
-enum a < b: : c > { }
+// case: syntax.generic.bounds/alt/dup:1
+trait trait a { type b: c }
 
-// case: syntax.generic.bounds/alt/swap:3
-enum a  b   < : c > { }
+// case: syntax.generic.bounds/alt/swap:2
+trait  {   a  type b: c }
 
-// case: syntax.generic.bounds/alt/close:9
-enum a < b: c > {
+// case: syntax.generic.bounds/alt/close:8
+trait a { type b: c
 
 // case: syntax.generic.args.list/alt/drop:7
 type a = b < c

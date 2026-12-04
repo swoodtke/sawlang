@@ -1,0 +1,14 @@
+// refuses: borrowing.containment at 10:6
+// a `borrows type` projection is a borrowing struct: a type argument would take it by value (conformance row K249)
+// message: the borrowing struct `C.Iter` is taken as a parameter by value
+
+trait Walkable {
+    borrows type Iter
+    func iter(&self) borrows -> Iter
+}
+
+func gather<C: Walkable>(c: &C, v: Vector<C.Iter>) {
+}
+
+func main() {
+}

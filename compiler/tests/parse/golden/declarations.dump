@@ -583,3 +583,18 @@
         (PayloadField x
           (NamedType (Path Int)))
         \)))))
+
+// case: syntax.decl.assoc-type.borrowing/marker-and-bounds
+(File
+  (Declaration.trait
+    (Trait Walkable
+      (AssocType.borrowing Iter (Path LendingIterator))
+      (AssocType.borrowing Both (Path LendingIterator) + (Path Send))
+      (AssocType.borrowing Bare)
+      (AssocType.plain Plain (Path Iterator))
+      (AssocType.plain Many (Path Iterator) + (Path Send))
+      (AssocType.plain Item)
+      (Requirement iter
+        (Param.receiver (Receiver.shared))
+        borrows
+        (NamedType (Path Iter))))))

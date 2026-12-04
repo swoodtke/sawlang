@@ -2957,6 +2957,28 @@ trait ExplicitCopy: Deinit {
 }
 ```
 
+**An associated type may carry bounds and the `borrows` marker.** A bound list
+is spelled as a generic parameter's: `type Iter: LendingIterator`, or
+`type Iter: A + B`. `borrows type Iter` declares that every conformer assigns a
+[borrowing struct](#borrowing-structs), named directly: a conformance that
+assigns an `Int`, or an `Optional` of a borrowing struct, is refused
+(`conformance.assoc-borrowing`). The marker is what lets a `borrows`
+requirement lend the type, and it makes the projection `C.Iter` a borrowing
+struct in a generic body: `let it = c.iter()`, a field of that type, a plain
+return and a type argument are each refused, as they are for the struct itself.
+The assignment in an extension (`type Iter = BagWalk`) repeats neither the
+marker nor the bounds.
+
+```saw-fragment
+trait Walkable {
+    borrows type Iter: LendingIterator
+    func iter(&self) borrows -> Iter
+}
+```
+
+Checking that an assignment meets its bounds, and calling through a
+projection's bounds in a generic body, are not implemented yet.
+
 **A static requirement spells `static`**, on the same terms as a
 [static method](#static-methods): a requirement with no receiver is declared
 `static func`, and one that omits the keyword is a clean error at the
@@ -7365,7 +7387,7 @@ reallocated read freed memory in safe code.
 whether the type argument is written or a call infers it — may not sit in a function type's return or parameters (`() -> It`,
 `(It) -> Int`, however deeply nested), may not be erased into an `any Trait`
 existential, and may not be a parameter, a struct field, a plain return type or
-an associated type. Each is refused at
+an associated type that is not declared `borrows type`. Each is refused at
 the declaration that names the type, so a helper that would forward one cannot
 be written rather than being caught at its call. Inside the struct's own
 methods, a call that infers a type parameter from `self` (`advance(self)` for

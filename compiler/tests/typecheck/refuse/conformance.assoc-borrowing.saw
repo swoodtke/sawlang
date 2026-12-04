@@ -1,0 +1,16 @@
+// refuses: conformance.assoc-borrowing at 12:10
+// an assignment to a `borrows type` is a `borrows struct`, and `Int` is not one (conformance row K249)
+// message: `Marked.Iter` is a `borrows type`
+
+trait Marked {
+    borrows type Iter
+}
+
+struct Bag { n: Int }
+
+extension Bag: Marked {
+    type Iter = Int
+}
+
+func main() {
+}

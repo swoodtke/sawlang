@@ -233,55 +233,55 @@ func a() { b as & c }
 func a() { b as () -> c }
 
 // case: syntax.generic.params.list/alt
-enum a < b > { }
+extension a < b > { }
 
 // case: syntax.generic.params.list/rep:2:("," generic-param)*=0
-enum a < b > { }
+extension a < b > { }
 
 // case: syntax.generic.params.list/rep:2:("," generic-param)*=1
-enum a < b, c > { }
+extension a < b, c > { }
 
 // case: syntax.generic.params.list/rep:2:("," generic-param)*=many
-enum a < b, c, d, e > { }
+extension a < b, c, d, e > { }
 
 // case: syntax.generic.param.type/alt
-enum a < b > { }
+extension a < b > { }
 
 // case: syntax.generic.param.type/opt:1:bound-list?=absent
-enum a < b > { }
+extension a < b > { }
 
 // case: syntax.generic.param.type/opt:1:bound-list?=present
-enum a < b: c > { }
+extension a < b: c > { }
 
 // case: syntax.generic.param.type/opt:2:("=" type)?=absent
-enum a < b > { }
+extension a < b > { }
 
 // case: syntax.generic.param.type/opt:2:("=" type)?=present
-enum a < b = c > { }
+extension a < b = c > { }
 
 // case: syntax.generic.param.const/alt
-enum a < const b: c > { }
+extension a < const b: c > { }
 
 // case: syntax.generic.param.const/opt:4:("=" const-expr)?=absent
-enum a < const b: c > { }
+extension a < const b: c > { }
 
 // case: syntax.generic.param.const/opt:4:("=" const-expr)?=present
-enum a < const b: c = d > { }
+extension a < const b: c = d > { }
 
 // case: syntax.generic.param.type/pair:1:bound-list?=present,2:("=" type)?=present
-enum a < b: c = d > { }
+extension a < b: c = d > { }
 
 // case: syntax.generic.bounds/alt
-enum a < b: c > { }
+trait a { type b: c }
 
 // case: syntax.generic.bounds/rep:2:("+" path)*=0
-enum a < b: c > { }
+trait a { type b: c }
 
 // case: syntax.generic.bounds/rep:2:("+" path)*=1
-enum a < b: c + d > { }
+trait a { type b: c + d }
 
 // case: syntax.generic.bounds/rep:2:("+" path)*=many
-enum a < b: c + d + e + f > { }
+trait a { type b: c + d + e + f }
 
 // case: syntax.generic.args.list/alt
 type a = b < c >

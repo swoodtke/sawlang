@@ -1,0 +1,15 @@
+// refuses: borrowing.containment at 11:14
+// a `borrows type` projection is a borrowing struct in a generic body: a `let` cannot hold it (conformance row K249)
+// message: lends a borrowing struct
+
+trait Walkable {
+    borrows type Iter
+    func iter(&self) borrows -> Iter
+}
+
+func hold<C: Walkable>(c: &C) {
+    let it = c.iter()
+}
+
+func main() {
+}

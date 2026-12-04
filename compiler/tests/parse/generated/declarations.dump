@@ -1497,7 +1497,7 @@
 // case: syntax.decl.trait/opt:7:trait-member-list?=present
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait/pair:2:generic-params?=present,3:trait-parents?=present
 (File
@@ -1517,7 +1517,7 @@
 // case: syntax.decl.trait/pair:2:generic-params?=present,7:trait-member-list?=present
 (File
   (Declaration.trait
-    (Trait a (GenericParam.type b) (AssocType c))))
+    (Trait a (GenericParam.type b) (AssocType.plain c))))
 
 // case: syntax.decl.trait/pair:3:trait-parents?=present,4:NEWLINE*=many
 (File
@@ -1532,7 +1532,7 @@
 // case: syntax.decl.trait/pair:3:trait-parents?=present,7:trait-member-list?=present
 (File
   (Declaration.trait
-    (Trait a (Path b) (AssocType c))))
+    (Trait a (Path b) (AssocType.plain c))))
 
 // case: syntax.decl.trait/pair:4:NEWLINE*=many,6:NEWLINE*=many
 (File
@@ -1541,12 +1541,12 @@
 // case: syntax.decl.trait/pair:4:NEWLINE*=many,7:trait-member-list?=present
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait/pair:6:NEWLINE*=many,7:trait-member-list?=present
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait-parents/alt
 (File
@@ -1571,47 +1571,47 @@
 // case: syntax.decl.trait-members/alt
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait-members/rep:1:(NEWLINE+ trait-member)*=0
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait-members/rep:1:(NEWLINE+ trait-member)*=1
 (File
   (Declaration.trait
-    (Trait a (AssocType b) (AssocType c))))
+    (Trait a (AssocType.plain b) (AssocType.plain c))))
 
 // case: syntax.decl.trait-members/rep:1:(NEWLINE+ trait-member)*=many
 (File
   (Declaration.trait
-    (Trait a (AssocType b) (AssocType c) (AssocType d) (AssocType e))))
+    (Trait a (AssocType.plain b) (AssocType.plain c) (AssocType.plain d) (AssocType.plain e))))
 
 // case: syntax.decl.trait-members/rep:2:NEWLINE*=0
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait-members/rep:2:NEWLINE*=1
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait-members/rep:2:NEWLINE*=many
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait-members/pair:1:(NEWLINE+ trait-member)*=many,2:NEWLINE*=many
 (File
   (Declaration.trait
-    (Trait a (AssocType b) (AssocType c) (AssocType d) (AssocType e))))
+    (Trait a (AssocType.plain b) (AssocType.plain c) (AssocType.plain d) (AssocType.plain e))))
 
 // case: syntax.decl.trait-member.assoc-type/alt
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
 
 // case: syntax.decl.trait-member.requirement/alt
 (File
@@ -1623,10 +1623,37 @@
   (Declaration.trait
     (Trait a (InitRequirement))))
 
-// case: syntax.decl.assoc-type/alt
+// case: syntax.decl.assoc-type.plain/alt
 (File
   (Declaration.trait
-    (Trait a (AssocType b))))
+    (Trait a (AssocType.plain b))))
+
+// case: syntax.decl.assoc-type.plain/opt:2:bound-list?=absent
+(File
+  (Declaration.trait
+    (Trait a (AssocType.plain b))))
+
+// case: syntax.decl.assoc-type.plain/opt:2:bound-list?=present
+(File
+  (Declaration.trait
+    (Trait a
+      (AssocType.plain b (Path c)))))
+
+// case: syntax.decl.assoc-type.borrowing/alt
+(File
+  (Declaration.trait
+    (Trait a (AssocType.borrowing b))))
+
+// case: syntax.decl.assoc-type.borrowing/opt:3:bound-list?=absent
+(File
+  (Declaration.trait
+    (Trait a (AssocType.borrowing b))))
+
+// case: syntax.decl.assoc-type.borrowing/opt:3:bound-list?=present
+(File
+  (Declaration.trait
+    (Trait a
+      (AssocType.borrowing b (Path c)))))
 
 // case: syntax.decl.requirement/alt
 (File

@@ -1,0 +1,68 @@
+// K249 (SL-1214 U1a): A `borrows type` NAMES A BORROWING STRUCT, and an
+// associated type that is not declared one names none.
+//
+// `borrows type Iter` is the associated-type twin of `borrows struct`: every
+// conformer assigns a borrowing struct, a `borrows` requirement may lend it,
+// and the projection `C.Iter` is a borrowing struct for every containment rule
+// in a generic body. The rows below repeat the positions: a `let` holding the
+// lent value, a struct field, a plain return and a by-value parameter that
+// names it in a type argument. The assignment rows are the other direction: a
+// `borrows type` takes a borrowing struct named directly (not an `Int`, not an
+// `Optional` of one), and a PLAIN associated type takes no borrowing struct at
+// any depth, so `type Iter = VectorIterator<T, A>` under a plain `type Iter`
+// is the hole a loan escaped through.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `Marked.Iter` is a `borrows type`, so a conformance assigns it a `borrows struct` named directly
+// EXPECT-ERROR-CONTAINS: `Int` is not one
+// EXPECT-ERROR-CONTAINS: is assigned to an associated type that is not declared `borrows type`
+// EXPECT-ERROR-CONTAINS: lends a borrowing struct, which lives only as long as a block
+// EXPECT-ERROR-CONTAINS: the borrowing struct `C.Iter` is stored in a field
+// EXPECT-ERROR-CONTAINS: the borrowing struct `C.Iter` is returned plainly
+// EXPECT-ERROR-CONTAINS: the borrowing struct `C.Iter` is taken as a parameter by value
+// EXPECT-ERROR-ABSENT: internal compiler error
+
+import std.vector.{VectorIterator}
+
+trait Marked {
+    borrows type Iter
+}
+
+struct Bag { n: Int }
+
+extension Bag: Marked {
+    type Iter = Int
+}
+
+trait Named {
+    type Iter
+    func size(&self) -> Int
+}
+
+extension Vector<T: Copy, A: Allocator = GlobalAllocator>: Named {
+    type Iter = VectorIterator<T, A>
+    func size(&self) -> Int { self.len() }
+}
+
+trait Walkable {
+    borrows type Iter
+    func iter(&self) borrows -> Iter
+}
+
+func hold<C: Walkable>(c: &C) {
+    let it = c.iter()
+}
+
+struct Holder<C: Walkable> {
+    it: C.Iter
+}
+extension Holder<C: Walkable>: NoCopy {}
+
+func hand<C: Walkable>(c: &C) -> C.Iter {
+    c.iter()
+}
+
+func gather<C: Walkable>(c: &C, v: Vector<C.Iter>) {
+}
+
+func main() {
+}

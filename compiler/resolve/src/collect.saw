@@ -93,6 +93,11 @@ extension ResProgram {
         return -1
     }
 
+    // Whether `id` is an associated-type declaration, plain or `borrows`.
+    public func is_assoc_type_node(&self, id: Int) -> Bool {
+        self.is_alt(id, Alt.Decl_AssocType_Plain) || self.is_alt(id, Alt.Decl_AssocType_Borrowing)
+    }
+
     // The last leaf of the run of leaves that opens `id`'s children, past any
     // leading Doc or Visibility node: a struct's name after its modifier.
     public func leading_name_leaf(&self, id: Int) -> Int {
@@ -359,8 +364,8 @@ extension ResProgram {
         var k = 0
         while k < n {
             let c = self.child(t, k)
-            if self.is_alt(c, Alt.Decl_AssocType) {
-                let leaf = self.first_leaf(c)
+            if self.is_assoc_type_node(c) {
+                let leaf = self.leading_name_leaf(c)
                 let name = self.leaf_name(leaf)
                 let _ = self.add_member(ResDeclKind.AssocType, leaf, c, c, vis, parent, test_only,
                                         false, name)

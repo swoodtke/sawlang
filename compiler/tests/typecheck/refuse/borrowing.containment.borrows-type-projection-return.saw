@@ -1,0 +1,15 @@
+// refuses: borrowing.containment at 10:6
+// a `borrows type` projection is a borrowing struct: a plain return cannot hand it out (conformance row K249)
+// message: is returned plainly
+
+trait Walkable {
+    borrows type Iter
+    func iter(&self) borrows -> Iter
+}
+
+func hand<C: Walkable>(c: &C) -> C.Iter {
+    c.iter()
+}
+
+func main() {
+}

@@ -1129,8 +1129,23 @@ trait a { static func b() }
 // case: syntax.decl.trait-member.init-requirement/alt
 trait a { init () }
 
-// case: syntax.decl.assoc-type/alt
+// case: syntax.decl.assoc-type.plain/alt
 trait a { type b }
+
+// case: syntax.decl.assoc-type.plain/opt:2:bound-list?=absent
+trait a { type b }
+
+// case: syntax.decl.assoc-type.plain/opt:2:bound-list?=present
+trait a { type b: c }
+
+// case: syntax.decl.assoc-type.borrowing/alt
+trait a { borrows type b }
+
+// case: syntax.decl.assoc-type.borrowing/opt:3:bound-list?=absent
+trait a { borrows type b }
+
+// case: syntax.decl.assoc-type.borrowing/opt:3:bound-list?=present
+trait a { borrows type b: c }
 
 // case: syntax.decl.requirement/alt
 trait a { static func b() }

@@ -72,6 +72,9 @@ extension TcProgram {
         if info.kind == TcKind.Nominal && self.is_borrowing_struct(info.decl) {
             return t
         }
+        if info.kind == TcKind.Projection && self.is_borrows_type(info.decl) {
+            return t
+        }
         if self.types.branches(t) && not seen.mark(t, 0) {
             return -1
         }
@@ -136,6 +139,7 @@ extension TcProgram {
                 self.check_static_type(decl)
             }
         }
+        self.check_assoc_assignments(&layer)
         var k = layer.func_node_first
         while k < self.func_nodes.len() {
             let node = self.func_nodes[k]
@@ -153,6 +157,71 @@ extension TcProgram {
                 self.refuse_containment(m, node, found, "carried by a function type")
             }
         }
+    }
+
+    // THE ASSOCIATED-TYPE ASSIGNMENT FUNNEL: each type an extension assigns to
+    // an associated type its conformance meets. A `borrows type` takes a
+    // `borrows struct` named directly, and a plain one names no borrowing
+    // struct at any depth, so the loan stays where a `borrows` function lends
+    // it (spec, Borrowing structs).
+    // ENTRY POINTS:
+    //     check_containment_signatures
+    func check_assoc_assignments(&var self, layer: &FrontLayer) {
+        var at = layer.tc_conformance_first
+        while at < self.conformances.len() {
+            let here = at
+            at = at + 1
+            let c = self.conformances[here]
+            if self.is_interface(c.module) {
+                continue
+            }
+            let traits = self.trait_and_ancestors(c.trait_decl)
+            var t = 0
+            while t < traits.len() {
+                let requirements = self.members_of(traits[t])
+                t = t + 1
+                var r = 0
+                while r < requirements.len() {
+                    let req = requirements[r]
+                    r = r + 1
+                    if self.res.decls[req].kind != ResDeclKind.AssocType {
+                        continue
+                    }
+                    let assigned = self.assignment_for(here, req)
+                    if assigned >= 0 && self.res.decls[assigned].parent == c.ext {
+                        self.check_assoc_assignment(req, assigned)
+                    }
+                }
+            }
+        }
+    }
+
+    func check_assoc_assignment(&var self, req: Int, assigned: Int) {
+        self.build_decl(assigned)
+        let info = self.res.decls[assigned]
+        let t = self.sigs[assigned].result
+        if t < 0 || self.has_error(t) {
+            return
+        }
+        let site = self.decl_site(assigned)
+        if not self.is_borrows_type(req) {
+            let found = self.borrowing_named(t)
+            if found >= 0 {
+                self.refuse_containment(info.module, site, found, "assigned to an associated type that is not declared `borrows type`")
+            }
+            return
+        }
+        let shape = self.types.ty(t)
+        if shape.kind == TcKind.Nominal && self.is_borrowing_struct(shape.decl) {
+            return
+        }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.res.decl_path(req))
+        try! msg.append("` is a `borrows type`, so a conformance assigns it a `borrows struct` named directly; `")
+        try! msg.append(self.type_text(t))
+        try! msg.append("` is not one")
+        self.refuse_in(info.module, site, "conformance.assoc-borrowing", msg.build())
     }
 
     // Refuses, with no message of its own, each module whose body calls a
@@ -1384,6 +1453,9 @@ extension TcProgram {
             return -1
         }
         if info.kind == TcKind.Nominal && self.is_borrowing_struct(info.decl) {
+            return -1
+        }
+        if info.kind == TcKind.Projection && self.is_borrows_type(info.decl) {
             return -1
         }
         self.borrowing_named(t)

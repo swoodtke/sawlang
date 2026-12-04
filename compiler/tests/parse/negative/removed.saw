@@ -57,7 +57,7 @@ type a = () blocking -> b
 type a = (b: c, d)
 
 // case: syntax.generic.params.refused-comma
-enum a < b, > { }
+extension a < b, > { }
 
 // case: syntax.generic.args.refused-comma
 type a = b < c, >
@@ -218,7 +218,7 @@ type a = (b: c, d)
 type a = (b, c: d)
 
 // case: syntax.generic.refused-param-comma
-enum a < b, > { }
+extension a < b, > { }
 
 // case: syntax.generic.refused-arg-comma
 type a = b < c, >

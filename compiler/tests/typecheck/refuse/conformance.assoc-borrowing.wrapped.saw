@@ -1,0 +1,21 @@
+// refuses: conformance.assoc-borrowing at 17:10
+// a `borrows type` names its borrowing struct directly: inside an `Optional` it would hide the loan (conformance row K249)
+// message: so a conformance assigns it a `borrows struct` named directly
+
+trait Marked {
+    borrows type Iter
+}
+
+struct Bag { n: Int }
+extension Bag: NoCopy {}
+
+borrows struct BagWalk {
+    bag: &Bag
+}
+
+extension Bag: Marked {
+    type Iter = Optional<BagWalk>
+}
+
+func main() {
+}

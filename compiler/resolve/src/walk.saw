@@ -397,14 +397,31 @@ extension ResProgram {
         var k = 0
         while k < n {
             let c = self.child(t, k)
-            if self.is_alt(c, Alt.Decl_AssocType) {
-                let leaf = self.first_leaf(c)
+            if self.is_assoc_type_node(c) {
+                let leaf = self.leading_name_leaf(c)
                 let name = self.leaf_name(leaf)
                 let member = self.members.first(d, name)
                 let decl = if member >= 0 { self.members.value(member) } else { -1 }
                 let m = self.current
                 self.bind_type_level(name, ResBinding(kind: ResBindKind.Decl, module: m,
                                                       decl: decl, name: -1, node: -1))
+            }
+            k = k + 1
+        }
+        // An associated type's bounds name traits, as a generic parameter's do.
+        k = 0
+        while k < n {
+            let c = self.child(t, k)
+            if self.is_assoc_type_node(c) {
+                let parts = self.child_count(c)
+                var j = 0
+                while j < parts {
+                    let b = self.child(c, j)
+                    if self.is_alt(b, Alt.Type_Path) {
+                        let _ = self.walk_path(b, ResSpace.Type)
+                    }
+                    j = j + 1
+                }
             }
             k = k + 1
         }
@@ -424,8 +441,8 @@ extension ResProgram {
         k = 0
         while refines && k < n {
             let c = self.child(t, k)
-            if self.is_alt(c, Alt.Decl_AssocType) {
-                let leaf = self.first_leaf(c)
+            if self.is_assoc_type_node(c) {
+                let leaf = self.leading_name_leaf(c)
                 self.defer_restated(leaf, d)
             }
             k = k + 1

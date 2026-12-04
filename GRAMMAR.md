@@ -557,8 +557,9 @@ trait-member ::= assoc-type-decl  @syntax.decl.trait-member.assoc-type
     | refused-effect-prefix  @syntax.decl.trait-member.refused-effect-prefix
     | refused-member-private  @syntax.decl.trait-member.refused-private
 
-# syntax.decl.assoc-type  status=current  spec="Traits"  node=AssocType
-assoc-type-decl ::= 'type' IDENT
+# syntax.decl.assoc-type  status=current  spec="Traits"  node=AssocType  ref="SL-1214"
+assoc-type-decl ::= 'type' IDENT bound-list?  @syntax.decl.assoc-type.plain
+    | "borrows" 'type' IDENT bound-list?  @syntax.decl.assoc-type.borrowing
 
 # syntax.decl.requirement  status=current  spec="Traits"  node=Requirement
 requirement ::= "static"? "func" IDENT generic-params? "(" param-list? ")" effect-slot return-clause? default-body?

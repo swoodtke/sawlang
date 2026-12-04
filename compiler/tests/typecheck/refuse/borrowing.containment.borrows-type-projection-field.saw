@@ -1,0 +1,16 @@
+// refuses: borrowing.containment at 11:5
+// a `borrows type` projection is a borrowing struct: a field cannot store it (conformance row K249)
+// message: is stored in a field
+
+trait Walkable {
+    borrows type Iter
+    func iter(&self) borrows -> Iter
+}
+
+struct Holder<C: Walkable> {
+    it: C.Iter
+}
+extension Holder<C: Walkable>: NoCopy {}
+
+func main() {
+}
