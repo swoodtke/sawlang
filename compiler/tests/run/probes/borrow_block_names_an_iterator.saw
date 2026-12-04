@@ -1,0 +1,189 @@
+// probe: stated
+// about: a `borrow` block names a borrowing iterator for its body, std's and a user's (SL-871)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// leaks: none
+// prints: sum 6
+// prints: named
+// prints: words 3
+// prints: peek 2
+// prints: over 3
+// prints: temporary 9
+// prints: bytes 2
+// prints: deinit at 2
+// prints: user 3
+// prints: deinit at 1
+// prints: user break 1
+// prints: deinit at 0
+// prints: user early 0
+// prints: while let 6
+// prints: reassigned xyz
+// Spec-derived expectation (no oracle): `borrow var it = PRODUCER { … }`
+// binds the borrowing struct itself for the block, so `next` runs through it
+// and a scanner may look ahead; the producer's window on its source is open
+// for the block and closes after the struct is destroyed, on the end, a
+// `break` and a `return` alike. The spelling the `let` refusal offers,
+// `borrow let b = text.scalars() { … }`, compiles as written; a `let`
+// binding only reads, so it cannot call `next`. A temporary receiver lives
+// for the block.
+import std.data.{Data}
+
+borrows struct Counter {
+    source: &Vector<Int>,
+    index: Int
+}
+
+extension Counter: NoCopy {
+    func deinit(&var self) {
+        print("deinit at {}", self.index)
+    }
+}
+
+extension Counter: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? {
+        if self.index >= self.source.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        self.source[i]
+    }
+}
+
+extension Vector<Int> {
+    func counter(&self) borrows -> Counter {
+        Counter(source: lends self, index: 0)
+    }
+}
+
+// Splits `text` at spaces.
+func count_words(text: String) -> Int {
+    var words = 0
+    var inside = false
+    borrow var it = text.scalars() {
+        while let c = it.next() {
+            if c.value() == 32 {
+                inside = false
+            } else if not inside {
+                inside = true
+                words = words + 1
+            }
+        }
+    }
+    words
+}
+
+// Looks one scalar ahead with a second named iterator over the same source.
+func peek_sum(text: String) -> Int {
+    var total = 0
+    borrow var it = text.scalars() {
+        borrow var ahead = text.scalars() {
+            let _ = ahead.next()
+            while let c = it.next() {
+                if let n = ahead.next() {
+                    total = total + n.value() - c.value() + 1
+                }
+            }
+        }
+    }
+    total
+}
+
+func first_over(v: Vector<Int>, limit: Int) -> Int {
+    borrow var it = v.iter() {
+        while let x = it.next() {
+            if x > limit {
+                return x
+            }
+        }
+    }
+    -1
+}
+
+func make() -> Vector<Int> {
+    [4, 5]
+}
+
+func user_sum(v: Vector<Int>) -> Int {
+    var n = 0
+    borrow var it = v.counter() {
+        while let x = it.next() {
+            n = n + x
+        }
+    }
+    n
+}
+
+func user_break(v: Vector<Int>) -> Int {
+    var n = 0
+    borrow var it = v.counter() {
+        while let x = it.next() {
+            n = x
+            break
+        }
+    }
+    n
+}
+
+func user_early(v: Vector<Int>) -> Int {
+    borrow var it = v.counter() {
+        return 0
+    }
+    -1
+}
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    var n = 0
+    borrow var it = v.iter() {
+        while let x = it.next() {
+            n = n + x
+        }
+    }
+    print("sum {}", n)
+
+    let text = "ab c"
+    borrow let b = text.scalars() {
+        print("named")
+    }
+
+    print("words {}", count_words("a bb  ccc"))
+    print("peek {}", peek_sum("ab"))
+    print("over {}", first_over([1, 2, 3, 4], 2))
+
+    var total = 0
+    borrow var t = make().iter() {
+        while let x = t.next() {
+            total = total + x
+        }
+    }
+    print("temporary {}", total)
+
+    var d = Data()
+    try! d.push(7)
+    try! d.push(8)
+    var bytes = 0
+    borrow var di = d.iter() {
+        while let x = di.next() {
+            bytes = bytes + 1
+        }
+    }
+    print("bytes {}", bytes)
+
+    let small: Vector<Int> = [1, 2]
+    print("user {}", user_sum(small.copy()))
+    print("user break {}", user_break(small.copy()))
+    print("user early {}", user_early(small.copy()))
+
+    var again = "abc"
+    var seen = 0
+    borrow var s = again.scalars() {
+        while let c = s.next() {
+            seen = seen + c.value() - 96
+        }
+    }
+    print("while let {}", seen)
+    again = "xyz"
+    print("reassigned {}", again)
+}

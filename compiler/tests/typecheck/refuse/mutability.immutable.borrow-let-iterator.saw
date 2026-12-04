@@ -1,0 +1,12 @@
+// refuses: mutability.immutable at 8:23
+// a `borrow let` iterator only reads, so `next` (a `&var self` method) is
+// refused: advancing it is `borrow var` (SL-871, K247)
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    var n = 0
+    borrow let it = v.iter() {
+        while let x = it.next() {
+            n = n + x
+        }
+    }
+}

@@ -1,0 +1,12 @@
+// refuses: loan.window-root at 9:18
+// the iterator a `borrow` block names holds the window of its producer on the
+// source for the whole block: growing the source inside it is refused
+// (SL-871, K247)
+func main() {
+    var v: Vector<Int> = [1, 2]
+    borrow var it = v.iter() {
+        while let x = it.next() {
+            try! v.push(x)
+        }
+    }
+}

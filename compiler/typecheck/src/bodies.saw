@@ -859,7 +859,7 @@ extension TcProgram {
             try! msg.append(place)
             try! msg.append("` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in ")
             try! msg.append(place)
-            try! msg.append(" \{ … \}`, or name it with `borrow let ")
+            try! msg.append(" \{ … \}`, or name it with `borrow var ")
             try! msg.append(name)
             try! msg.append(" = ")
             try! msg.append(place)
@@ -9414,9 +9414,14 @@ extension TcProgram {
                     let poisoned = self.error_type
                     return self.set_type(e, poisoned, false)
                 }
-                self.lend_mode(place, exclusive)
+                // A call that lends a borrowing struct names the struct for
+                // the block: the window it holds is on the source, shared,
+                // and `var` only lets the binding advance the struct
+                // (SL-871).
+                let struct_head = self.lends_borrowing_struct(place)
+                self.lend_mode(place, exclusive && not struct_head)
                 var pt = self.through_refs(place)
-                if not self.has_error(pt) && not self.expr_place[place] {
+                if not self.has_error(pt) && not struct_head && not self.expr_place[place] {
                     self.refuse_not_a_place(place)
                 }
                 // A view's binding is the slice in the binding's own mode.
@@ -9444,6 +9449,18 @@ extension TcProgram {
         }
         let t = self.check_block(block, bw, TcTail.Plain)
         self.set_type(e, t, false)
+    }
+
+    // Whether `e`, a `borrow` block's head, is itself a call of a `borrows`
+    // function that lends a borrowing struct (`v.iter()`, `text.scalars()`).
+    public func lends_borrowing_struct(&self, e: Int) -> Bool {
+        let node = self.unparen(e)
+        let c = self.call_at[node]
+        if c < 0 || not self.is_call_alt(node) || self.calls[c].role != TcRole.Call || self.calls[c].target < 0 {
+            return false
+        }
+        let s = self.sigs[self.calls[c].target]
+        (s.effects & TC_EFFECT_BORROWS) != 0 && s.lending == TcLend.BorrowingStruct
     }
 
     // `borrow place` and `borrow var place` in a statement: the place,

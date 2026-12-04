@@ -1,0 +1,12 @@
+// refuses: borrowing.containment at 8:18
+// a `for` over a `borrow` block's iterator would move it into the loop, which
+// a borrowing struct refuses; the message names `while let` (SL-871, K247)
+// message: cannot be moved: walk it with `while let x = it.next() { … }`
+func main() {
+    let text = "abc"
+    borrow var it = text.scalars() {
+        for c in it {
+            print(c)
+        }
+    }
+}

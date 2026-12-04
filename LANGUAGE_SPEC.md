@@ -6228,7 +6228,7 @@ func main() {
 
 An ExplicitCopy element's refusal offers `sessions[0].copy()` instead of
 taking the element out, and `let it = v.iter()` names `for x in v.iter()` and
-`borrow let it = v.iter() { … }`.
+`borrow var it = v.iter() { … }`.
 
 ##### Named lends
 
@@ -7302,8 +7302,11 @@ declaration's terms.**
 
 **Status: partially implemented.** The `for`-headed form is built, shared and
 exclusive: `&T` and `&var T` fields, a `&self` or `&var self` origin, and a
-temporary receiver at the head. A binding head other than `for` and
-`LendingIterator` are planned. A **borrowing struct** is a type that holds a
+temporary receiver at the head. A `borrow let` or `borrow var` block names one
+for its body too (`borrow var it = text.scalars() { while let c = it.next() { … } }`);
+only `borrow var` can call `next`, and a `for x in it` over that binding is
+refused, naming `while let`. Other binding heads are
+planned. A **borrowing struct** is a type that holds a
 lent place. It is declared `borrows struct`, one of its fields is a plain
 reference, and a `borrows` function returns one by value:
 

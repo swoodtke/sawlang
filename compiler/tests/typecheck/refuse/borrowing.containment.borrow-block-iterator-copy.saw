@@ -1,0 +1,9 @@
+// refuses: borrowing.containment at 7:13
+// the iterator a `borrow` block names lives only in that block: binding it to
+// another name is refused (SL-871, K247)
+func main() {
+    let v: Vector<Int> = [1, 2]
+    borrow var it = v.iter() {
+        let kept = it
+    }
+}

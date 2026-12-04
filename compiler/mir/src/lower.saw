@@ -7125,29 +7125,7 @@ extension MirProgram {
                     self.not_yet(seq, "a `for` head that lends a place")
                     return -1
                 }
-                let base = self.tc.call_receiver(seq)
-                let saved = self.source_at(seq)
-                let mark = self.scope.len()
-                var steps = Vector<MirStep>()
-                self.prepare_base(base, &var steps)
-                // A receiver a call returned holds nothing of the place the
-                // windows below it lend, so they close before the loop
-                // (SL:borrowing §12.1).
-                if self.crosses_fresh_value(&steps) {
-                    self.close_windows_since(mark)
-                }
-                let args = self.call_arguments(seq, &c, true)
-                let p = self.realize_all(&steps)
-                let first = self.push_args(&args)
-                let exclusive = self.borrows_exclusively(base)
-                let count = args.len()
-                let opened = self.lent_struct_window(seq, p, exclusive, first, count)
-                self.source_restore(saved)
-                self.scope_window(opened.window)
-                // Registered after its window, so it is destroyed first: a
-                // `deinit` may still read through its reference.
-                self.scope_owned(opened.dest)
-                return self.place_local(opened.dest)
+                return self.open_lent_struct(seq, &c)
             }
         }
         // A named head the typechecker judged (K151): a writable place is
@@ -7169,6 +7147,38 @@ extension MirProgram {
         let v = self.lower_val(seq)
         let p = self.as_place(v, seq)
         p
+    }
+
+    // THE BORROWING-STRUCT HEAD FUNNEL: call `seq` lends a borrowing struct,
+    // whose window on the source opens here and closes with the innermost
+    // scope; the struct is that scope's, destroyed before the window ends.
+    // Returns the struct's place.
+    // ENTRY POINTS:
+    //     iterator_of (a `for` head)
+    //     lower_borrow_block (a `borrow let`/`var` head)
+    func open_lent_struct(&var self, seq: Int, c: &TcCall) -> Int {
+        let base = self.tc.call_receiver(seq)
+        let saved = self.source_at(seq)
+        let mark = self.scope.len()
+        var steps = Vector<MirStep>()
+        self.prepare_base(base, &var steps)
+        // A receiver a call returned holds nothing of the place the windows
+        // below it lend, so they close before the block (SL:borrowing §12.1).
+        if self.crosses_fresh_value(&steps) {
+            self.close_windows_since(mark)
+        }
+        let args = self.call_arguments(seq, &c, true)
+        let p = self.realize_all(&steps)
+        let first = self.push_args(&args)
+        let exclusive = self.borrows_exclusively(base)
+        let count = args.len()
+        let opened = self.lent_struct_window(seq, p, exclusive, first, count)
+        self.source_restore(saved)
+        self.scope_window(opened.window)
+        // Registered after its window, so it is destroyed first: a `deinit`
+        // may still read through its reference.
+        self.scope_owned(opened.dest)
+        self.place_local(opened.dest)
     }
 
     // The window of an accessor that lends a borrowing struct by value: its
@@ -7216,6 +7226,14 @@ extension MirProgram {
             if self.tc.has_alt(c, Alt.Borrow_Binding_Let) || self.tc.has_alt(c, Alt.Borrow_Binding_Var) {
                 let target = self.tc.res.first_node_child(c)
                 let place = self.tc.res.last_node_child(c)
+                if self.tc.lends_borrowing_struct(place) {
+                    let head = self.tc.unparen(place)
+                    let producer = self.tc.calls[self.tc.call_at[head]]
+                    let p = self.open_lent_struct(head, &producer)
+                    var bound = Vector<Int>()
+                    self.bind_pattern(target, p, false, &var bound)
+                    continue
+                }
                 let subject = self.lend_subject(place)
                 if self.conditional_lend(subject) {
                     self.bind_optional_place(target, subject)
