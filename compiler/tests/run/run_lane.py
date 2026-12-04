@@ -5159,7 +5159,7 @@ def check_sawc_tools(failures, counts):
         beside = os.path.join(os.path.dirname(clang), "ld.lld")
         if (r.returncode != 0 or r.stderr or not os.path.isfile(clang)
                 or ("ld.lld" in found) != os.path.isfile(beside) or found.get("ld.lld", beside) != beside
-                or not set(found) <= {"clang", "ld.lld", "objcopy", "triple"}
+                or not set(found) <= {"clang", "ld.lld", "objcopy", "triple"}  # no `cpu`: neither has a CPU table
                 or ("objcopy" in found and not os.path.isfile(found["objcopy"]))):
             failures.append("%s for %s exits %d with %r, not an existing clang, an ld.lld only beside it, the "
                             "record's objcopy and a triple" % (where, label, r.returncode, r.stdout + r.stderr))
@@ -5284,6 +5284,140 @@ def check_xtensa_object(failures, counts):
                         % (where, r.returncode, groups, XTENSA_GROUP))
         return
     counts["run xtensa objects"] = 1
+
+
+XTENSA_CPU_ESP32 = '"target-cpu"="esp32" "target-features"="-windowed,-fp,-loop,-mac16,-bool"'
+CPU_REFUSAL_UNKNOWN = ("%s: --target-cpu names `esp99`, which is not a CPU of " + XTENSA_TARGET
+                       + ": it takes `esp32s3` (the default) or `esp32`")
+CPU_REFUSAL_NONE = "%s: --target-cpu names `%s`, and %s takes no CPU: sawc compiles it for the triple and its --target-features"
+
+
+def check_target_cpu(failures, counts):
+    """`--target-cpu`, the CPU funnel's flag. The default CPU is `esp32s3`, so
+    `xtensa_object.saw`'s `.ll` with no flag and with `--target-cpu esp32s3` is
+    one text, and still holds `XTENSA_GROUP`; with `--target-cpu esp32` it
+    differs only in the `"target-cpu"` of its attribute groups. `sawc tools`
+    prints a `cpu` line for a triple with a CPU table, and none for the host or
+    aarch64. Each refusal is its text and exit status 2, from `build`, `tools`
+    and the checking subcommands; with a recorded clang that reports the CPU
+    unknown, the build is refused naming that clang (a copy of sawc beside a
+    stub clang), and with Espressif's clang `-c --target-cpu esp32` writes an
+    Xtensa object."""
+    probe = rel(os.path.join(PROBES, XTENSA_PROBE))
+    where = "run --target-cpu"
+    head = [build.SAWC, "build", "--freestanding", "-g0", "--emit-ll", "--std-root", "std", "--target", XTENSA_TARGET]
+
+    def emitted(extra):
+        return subprocess.run(head + extra + [probe], cwd=REPO, capture_output=True, text=True,
+                              timeout=BUILD_TIMEOUT)
+
+    default = emitted([])
+    named = emitted(["--target-cpu", "esp32s3"])
+    other = emitted(["--target-cpu", "esp32"])
+    if default.returncode != 0 or named.returncode != 0 or other.returncode != 0:
+        failures.append("%s: --emit-ll exits %d, %d and %d (default, esp32s3, esp32): %s"
+                        % (where, default.returncode, named.returncode, other.returncode,
+                           (default.stderr + named.stderr + other.stderr + default.stdout[:200])[:300]))
+        return
+    if default.stdout != named.stdout:
+        failures.append("%s: --target-cpu esp32s3 writes an .ll that is not the default's" % where)
+    groups = [line for line in default.stdout.split("\n") if line.startswith("attributes #")]
+    if not groups or XTENSA_GROUP not in groups[0]:
+        failures.append("%s: the default .ll's attribute groups are %r, not one holding %s"
+                        % (where, groups, XTENSA_GROUP))
+    plain = default.stdout.split("\n")
+    changed = other.stdout.split("\n")
+    pairs = [(a, b) for a, b in zip(plain, changed) if a != b]
+    if len(plain) != len(changed) or not pairs or not all(
+            a.startswith("attributes #") and a.replace('"target-cpu"="esp32s3"', '"target-cpu"="esp32"') == b
+            for a, b in pairs):
+        failures.append("%s: --target-cpu esp32 changes %d lines, not only each attribute group's \"target-cpu\": %r"
+                        % (where, len(pairs), pairs[:2]))
+    elif not all(XTENSA_CPU_ESP32 in b for _, b in pairs[:1]):
+        failures.append("%s: the esp32 attribute group is %r, not one holding %s" % (where, pairs[0][1], XTENSA_CPU_ESP32))
+    for flags, want in (([], "esp32s3"), (["--target-cpu", "esp32s3"], "esp32s3"), (["--target-cpu", "esp32"], "esp32")):
+        r = subprocess.run([build.SAWC, "tools", "--target", XTENSA_TARGET] + flags, capture_output=True,
+                           text=True, timeout=BUILD_TIMEOUT)
+        if os.path.exists(build.runtime_manifest(XTENSA_TARGET)) and (
+                r.returncode != 0 or tool_lines(r.stdout).get("cpu") != want):
+            failures.append("%s: sawc tools --target %s %s exits %d with %r, not a `cpu %s` line"
+                            % (where, XTENSA_TARGET, " ".join(flags), r.returncode, r.stdout + r.stderr, want))
+    refusals = (
+        (["build", "--emit-ll", "--freestanding", "--target", XTENSA_TARGET, "--target-cpu", "esp99", probe],
+         CPU_REFUSAL_UNKNOWN % "sawc build"),
+        (["build", "--emit-ll", "--freestanding", "--target", BARE_METAL_TARGET, "--target-cpu", "cortex-m4", probe],
+         CPU_REFUSAL_NONE % ("sawc build", "cortex-m4", BARE_METAL_TARGET)),
+        (["build", "--emit-ll", "--target-cpu", "esp32", probe],
+         CPU_REFUSAL_NONE % ("sawc build", "esp32", build.host_triple())),
+        (["tools", "--target", XTENSA_TARGET, "--target-cpu", "esp99"], CPU_REFUSAL_UNKNOWN % "sawc tools"),
+        (["tools", "--target-cpu", "esp32"], CPU_REFUSAL_NONE % ("sawc tools", "esp32", build.host_triple())),
+        (["mono", "--check", "--std-root", "std", "--target", XTENSA_TARGET, "--target-cpu", "esp99", probe],
+         CPU_REFUSAL_UNKNOWN % "sawc mono"),
+        (["coro", "--check", "--std-root", "std", "--target", XTENSA_TARGET, "--target-cpu", "esp99", probe],
+         CPU_REFUSAL_UNKNOWN % "sawc coro"),
+        (["typecheck", "--check", "--std-root", "std", "--target", XTENSA_TARGET, "--target-cpu", "esp99", probe],
+         CPU_REFUSAL_UNKNOWN % "sawc typecheck"),
+        (["build", "--emit-docs", "--std-root", "std", "--target", XTENSA_TARGET, "--target-cpu", "esp99", probe],
+         CPU_REFUSAL_UNKNOWN % "sawc build"),
+    )
+    for arguments, text in refusals:
+        r = subprocess.run([build.SAWC] + arguments, cwd=REPO, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        if r.returncode != 2 or r.stdout.strip() != text or r.stderr:
+            failures.append("%s: `sawc %s` exits %d with %r, not 2 and %r"
+                            % (where, " ".join(arguments[:-1]), r.returncode, (r.stdout + r.stderr)[:300], text))
+    r = subprocess.run([build.SAWC, "build", "--emit-ll", "--freestanding", "--target", XTENSA_TARGET,
+                        "--target-cpu"], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    if r.returncode != 2 or not r.stdout.startswith("usage: sawc"):
+        failures.append("%s: --target-cpu with no value exits %d with %r, not the usage text"
+                        % (where, r.returncode, r.stdout[:80]))
+    counts["run target-cpu checks"] = 3 + len(refusals)
+    recorded = os.path.exists(build.runtime_manifest(XTENSA_TARGET))
+    if recorded:
+        obj = os.path.join(OUT, "xtensa_esp32.o")
+        if os.path.exists(obj):
+            os.remove(obj)
+        r = subprocess.run([build.SAWC, "build", "-c", "--freestanding", "--std-root", "std", "--target",
+                            XTENSA_TARGET, "--target-cpu", "esp32", probe, "-o", obj], cwd=REPO, capture_output=True,
+                           text=True, timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        symbols, why = object_symbols(obj, False) if os.path.exists(obj) else (None, "no object")
+        if r.returncode != 0 or said or symbols is None or symbols.get(XTENSA_EXPORT) != "T":
+            failures.append("%s: -c --target-cpu esp32 exits %d with %r and defines `%s` as %s (%s), not T"
+                            % (where, r.returncode, said[:300], XTENSA_EXPORT, (symbols or {}).get(XTENSA_EXPORT),
+                               why))
+    else:
+        counts[XTENSA_SKIPPED] = counts.get(XTENSA_SKIPPED, 0) + 1
+    if under_twin():
+        left_to_runpy(counts)
+        return
+    if not recorded:
+        return
+    # A recorded clang that does not know the CPU is named in the refusal.
+    work = os.path.join(OUT, "target-cpu")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    shutil.copy(build.SAWC, os.path.join(work, "sawc"))
+    for path in glob.glob(os.path.join(os.path.dirname(os.path.realpath(build.SAWC)), "sawc-runtime*.txt")):
+        shutil.copy(path, work)
+    stub = os.path.join(work, "stub-clang")
+    with open(stub, "w") as fh:
+        fh.write("#!/bin/sh\necho \"'esp32' is not a recognized processor for this target (ignoring processor)\" >&2\n")
+    os.chmod(stub, 0o755)
+    record = os.path.join(work, os.path.basename(build.runtime_manifest(XTENSA_TARGET)))
+    with open(record) as fh:
+        lines = fh.read().splitlines()
+    with open(record, "w") as fh:
+        fh.write("\n".join("clang " + stub if line.startswith("clang ") else line for line in lines) + "\n")
+    r = subprocess.run([os.path.join(work, "sawc"), "build", "-c", "--freestanding", "--std-root", "std", "--target",
+                        XTENSA_TARGET, "--target-cpu", "esp32", probe, "-o", os.path.join(work, "stubbed.o")],
+                       cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    text = ("sawc build: --target-cpu names `esp32`, which %s's clang (%s) does not recognize as a processor; LLVM "
+            "would build for its generic CPU, so check the clang the record names" % (XTENSA_TARGET, stub))
+    if r.returncode != 2 or r.stdout.strip() != text:
+        failures.append("%s: a recorded clang that reports the CPU unknown exits %d with %r, not 2 and %r"
+                        % (where, r.returncode, (r.stdout + r.stderr)[:300], text))
+    counts["run target-cpu checks"] += 2
 
 
 # Windowed Xtensa keeps no frame pointer: it would be a7, the sixth argument
@@ -5935,6 +6069,8 @@ NOT_UNDER_TWIN = (
                                 "a wrapper with no record beside it"),
     (check_sawc_tools, False, "its refusal part copies the binary beside the records less one, for the same "
                               "reason"),
+    (check_target_cpu, False, "its last part copies the binary beside a record naming a stub clang, for the same "
+                              "reason"),
     (check_object_cache, True, "it counts one compiler's cache entries, and the twin writes two compilers' to one "
                                "cache"),
     (check_front_cache, True, "it counts one compiler's cache images and expects the other stage to miss them"),
@@ -6001,6 +6137,7 @@ def run(names=None, write=False):
         check_foreign_targets(failures, counts)
         check_clang_choice(failures, counts)
         check_sawc_tools(failures, counts)
+        check_target_cpu(failures, counts)
         word32_ir.check(failures, counts)
         float_lowering.check(failures, counts)
         builtin_lowering.check(failures, counts)

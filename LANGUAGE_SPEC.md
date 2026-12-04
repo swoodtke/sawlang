@@ -17188,13 +17188,16 @@ sawc kernel.saw -o kernel.o --freestanding --target aarch64-unknown-none-elf \
 Note what such a kernel takes on with them: SIMD registers are live state, so
 every context switch has to save and restore them.
 
-`xtensa-esp-unknown-elf` is the ESP32-S3. Every function is compiled for
-`esp32s3` in the call0 convention, with no floating-point, zero-overhead loop,
-MAC16 or boolean-register instruction (`-windowed,-fp,-loop,-mac16,-bool`),
-whether the build is freestanding or not, since two objects of one image must
-agree on the calling convention. Word atomics are inline (`s32c1i`); with
-`-s32c1i` in `--target-features` they are calls of the five `__atomic_*_4`
-routines above, which the environment then supplies.
+`xtensa-esp-unknown-elf` is the ESP32-S3 by default, and `--target-cpu esp32`
+makes it the original ESP32 (an LX6 core). Every function is compiled for the
+CPU, `esp32s3` unless named, in the call0 convention, with no floating-point,
+zero-overhead loop, MAC16 or boolean-register instruction
+(`-windowed,-fp,-loop,-mac16,-bool`), whether the build is freestanding or not,
+since two objects of one image must agree on the calling convention. The list
+is the same for both CPUs: it states what sawc's output relies on, and both
+CPUs have the compare-and-swap word atomics need. Word atomics are inline
+(`s32c1i`); with `-s32c1i` in `--target-features` they are calls of the five
+`__atomic_*_4` routines above, which the environment then supplies.
 `--target-features` ADDS to that default rather than replacing it, and a later
 mention wins: `+fp` gives call0 with the FPU, and windowed code takes an
 explicit `+windowed`, which selects the windowed ABI: every object of an image,
@@ -17205,11 +17208,24 @@ carries the CPU and the default list, and the operand follows it:
 ```text
 "target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool"
 "target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool,+fp"
+"target-cpu"="esp32" "target-features"="-windowed,-fp,-loop,-mac16,-bool"
 ```
 
-The first is the default and the second is `--target-features +fp`. `sawc`
-reads this target as having no floating-point unit under every feature list,
-`+fp` included, so the object defines the soft-float routines above.
+The first is the default, the second is `--target-features +fp`, and the third
+is `--target-cpu esp32`. The CPU attribute is the only difference between the two modules, and the
+machine code `sawc` generates for them is the same, since it emits none of the
+S3's own `ee.*` instructions. The C half of an image names its CPU itself,
+with `-mcpu=esp32s3` or `-mcpu=esp32`, and there the two differ: the `ee.*`
+instructions are legal in C and assembly for `esp32s3` and not for `esp32`. sawc passes no option for the
+ESP32's PSRAM cache workaround (`-mfix-esp32-psram-cache-issue`), so code it
+builds for `esp32` must not use external PSRAM on silicon revision 0 or 1.
+A CPU is a property of the triple: only `xtensa-esp-unknown-elf` has a table
+of them, `esp32s3` (the default) and `esp32`, and `--target-cpu` on any other
+triple, or with a name the table lacks, is a usage error naming the table.
+`sawc tools --target-cpu NAME` prints the CPU as a `cpu NAME` line, which a
+build tool checks against `sawc`'s own table.
+`sawc` reads this target as having no floating-point unit under every feature
+list, `+fp` included, so the object defines the soft-float routines above.
 
 Each function's literals sit in a `.literal.NAME` section beside its
 `.text.NAME`, and the code loads them with `l32r`, which reaches a literal at
@@ -18853,8 +18869,9 @@ builds on first use.
 
 ```
 sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR]
-           [--target TRIPLE] [--target-features FEATURES] [--sanitize address]
-           [--freestanding] [--runtime] [--no-hidden-alloc] [-W borrow-prefix]
+           [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]
+           [--sanitize address] [--freestanding] [--runtime] [--no-hidden-alloc]
+           [-W borrow-prefix]
            [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none]
            [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE]
            [--module-path NAME=DIR]... [--link-object FILE]... [--link-archive FILE]...
@@ -18864,7 +18881,7 @@ sawc [BUILD-FLAG]... FILE.saw [-o OUT]     the same as `sawc build`
 sawc fix [--check] [--std-root DIR] [--module-path NAME=DIR]... FILE...
 sawc runtime [--std-root DIR] [--rt-root DIR] [--target TRIPLE] [--clang PATH]
              (--out DIR | --emit-ll FILE)
-sawc tools [--target TRIPLE]
+sawc tools [--target TRIPLE] [--target-cpu NAME]
 sawc lex | parse | resolve | typecheck | mir | eval | borrowck | drops | mono | coro ...
 sawc --version
 sawc --build-id [--std-root DIR]
@@ -18893,14 +18910,24 @@ sawc --build-id [--std-root DIR]
   `arm64-apple-darwin`, `x86_64-unknown-linux-gnu`,
   `aarch64-unknown-linux-gnu`, or the bare-metal `aarch64-unknown-none-elf`,
   `riscv32-unknown-none-elf` (`+m,+a,+c` by default; a `--target-features`
-  operand replaces it) and `xtensa-esp-unknown-elf` (the ESP32-S3: call0,
-  with no FPU, loop, MAC16 or boolean-register instruction by default;
-  `--target-features` adds to that default). A bare-metal triple has no C library or runtime
+  operand replaces it) and `xtensa-esp-unknown-elf` (the ESP32-S3 unless
+  `--target-cpu esp32` is given: call0, with no FPU, loop, MAC16 or
+  boolean-register instruction by default; `--target-features` adds to that
+  default). A bare-metal triple has no C library or runtime
   to link against, so it builds only with `-c` or `--freestanding`; a link for
   it is refused.
 - `--target-features FEATURES` names the LLVM subtarget features every
   function is compiled for, a comma-separated list such as `+m,+a,+c` (see
   Profiles).
+- `--target-cpu NAME` names the CPU the target is compiled for, written into
+  each function as its `"target-cpu"` attribute. Without it a triple with a CPU
+  table is compiled for the table's first entry: `xtensa-esp-unknown-elf` takes
+  `esp32s3` (the default) or `esp32`, and no other triple has a table, so a CPU
+  there is a usage error (exit status 2) naming the triple. A name the table
+  lacks is refused naming the table, and so is one the recorded clang does not
+  recognize as a processor. The checking subcommands take it beside
+  `--target-features`. `sawc tools` prints a `cpu NAME` line, after `triple`, for
+  a triple with a table (see Profiles).
 - `--module-path NAME=DIR` maps package NAME to source directory DIR
   (`import NAME` -> `DIR/lib.saw`, `import NAME.sub` -> `DIR/sub.saw`).
   Repeatable; this is how the package manager wires dependencies, and how a
@@ -18960,7 +18987,9 @@ sawc --build-id [--std-root DIR]
   of that name sits in the clang's directory; `objcopy`, when the record
   names one; and `triple`, whose operand is the clang triple `sawc` compiles
   that target's module for (a Darwin target's carries a deployment version, so
-  C compiled for any other spelling links with a warning). Blade runs it to find
+  C compiled for any other spelling links with a warning); then `cpu`, whose
+  operand is the CPU `--target-cpu` names (the default without it), for a
+  target that has a CPU table. Blade runs it to find
   the tools of an image's target. A target with
   no record gets the refusal `sawc build` prints for it, and exit 1.
 - The stage subcommands (`lex` through `coro`) run the compiler's front end to

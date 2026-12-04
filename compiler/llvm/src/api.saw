@@ -43,6 +43,9 @@ public struct BuildOptions {
     // `--target-features`: the LLVM subtarget feature string every function
     // is compiled for, or "".
     features: String
+    // The CPU every function is compiled for (`target_cpu`'s answer), or ""
+    // for a triple that names none.
+    cpu: String
     // `-c`: the module is an object's, which owes no `main`.
     object: Bool
     // `--max-task-frame`: the most bytes a task's frame may take, or 0 for the
@@ -94,7 +97,7 @@ func llvm_build_planned(out: &var StringBuilder, ir: &var StringBuilder, exports
     // A runtime's source carries no line tables, whatever the flag says.
     let lines = options.debug_info && not coro.mono.dp.bc.mir.tc.profile.runtime_source()
     let text = llvm_emit_program(&var coro.mono, &var target, move lowering, options.speed, options.module_triple,
-                                 lines, features: options.features, object: options.object)
+                                 lines, cpu: options.cpu, features: options.features, object: options.object)
     stagetime_end(StageTime.Llvm)
     if text.len() == 0 {
         try! out.append(head)

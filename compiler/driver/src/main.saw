@@ -93,9 +93,9 @@ import sawmono.frontimage.{FRONT_IMAGE_FORMAT, FrontCut, front_image_decode, fro
 import sawparse.api.{ParseOptions, parse_record}
 import sawparse.reader.{redump}
 import sawresolve.api.{ResolveOptions, ResolveStart, resolve_record_from}
-import sawtarget.layout.{TargetFeatureState, target_bare_metal, target_clang_triple, target_effective_features,
-                         target_feature_state, target_front_end, target_known, target_mach_o, target_object_machine,
-                         target_triples, target_word_bytes}
+import sawtarget.layout.{TargetFeatureState, target_bare_metal, target_clang_triple, target_cpu, target_cpu_refusal,
+                         target_effective_features, target_feature_state, target_front_end, target_known,
+                         target_mach_o, target_object_machine, target_triples, target_word_bytes}
 import sawtypecheck.program.{TcProgram, TcTarget}
 import sawtypecheck.api.{TypecheckOptions, append_tc_warnings, tc_module_is_std, typecheck_record_from}
 import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_shim_seams, tc_runtime_sources}
@@ -126,26 +126,28 @@ func driver_usage() -> Int {
     print("                    [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc typecheck (--dump | --check) [--notes] [--interfaces] [--summaries] [--runtime]")
     print("                      [--freestanding] [--no-hidden-alloc] [--lowerings] [-W borrow-prefix] [--std-root DIR]")
-    print("                      [--target TRIPLE] [--target-features FEATURES] [--module-path NAME=DIR]...")
-    print("                      [FILE | @LIST]...")
+    print("                      [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
+    print("                      [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc fix [--check] [--std-root DIR] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc mir (--dump | --check) [--notes] [--spans] [--lowerings] [--std-root DIR] [--target TRIPLE]")
-    print("                [--target-features FEATURES] [--module-path NAME=DIR]... [FILE | @LIST]...")
+    print("                [--target-features FEATURES] [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc eval (--dump | --check) [--notes] [--lowerings] [--std-root DIR] [--target TRIPLE]")
-    print("                 [--target-features FEATURES] [--module-path NAME=DIR]... [FILE | @LIST]...")
+    print("                 [--target-features FEATURES] [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc borrowck (--dump [--dump-skip-std] | --check) [--notes] [--lowerings] [--std-root DIR]")
-    print("                     [--target TRIPLE] [--target-features FEATURES] [--module-path NAME=DIR]...")
-    print("                     [FILE | @LIST]...")
+    print("                     [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
+    print("                     [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc drops (--dump [--dump-skip-std] | --check) [--notes] [--lowerings] [--std-root DIR]")
-    print("                  [--target TRIPLE] [--target-features FEATURES] [--module-path NAME=DIR]...")
-    print("                  [FILE | @LIST]...")
+    print("                  [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
+    print("                  [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc mono (--dump | --layouts | --check) [--notes] [--lowerings] [--std-root DIR]")
-    print("                 [--target TRIPLE] [--target-features FEATURES] [--module-path NAME=DIR]... [FILE | @LIST]...")
+    print("                 [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
+    print("                 [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc coro (--dump | --layouts | --lowered | --bt-table | --check) [--notes] [--freestanding]")
     print("                 [--max-task-frame=SIZE] [--std-root DIR] [--target TRIPLE] [--target-features FEATURES]")
-    print("                 [--module-path NAME=DIR]... [FILE | @LIST]...")
+    print("                 [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR] [--target TRIPLE]")
-    print("                  [--target-features FEATURES] [--sanitize address] [--freestanding] [--runtime] [--no-hidden-alloc]")
+    print("                  [--target-features FEATURES] [--target-cpu NAME] [--sanitize address] [--freestanding]")
+    print("                  [--runtime] [--no-hidden-alloc]")
     print("                  [-W borrow-prefix] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none]")
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
     print("                  [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...")
@@ -162,7 +164,10 @@ func driver_usage() -> Int {
     print("       (resolve through coro, and fix, each also take --no-front-cache)")
     print("       sawc runtime [--std-root DIR] [--rt-root DIR] [--target TRIPLE] [--clang PATH]")
     print("                    (--out DIR | --emit-ll FILE)")
-    print("       sawc tools [--target TRIPLE]")
+    print("       sawc tools [--target TRIPLE] [--target-cpu NAME]")
+    print("       --target-cpu NAME       the CPU the target is compiled for, checked against the target's own list; the")
+    print("                               default is the target's first (xtensa-esp-unknown-elf: esp32s3, or esp32), and a")
+    print("                               target with no list refuses it")
     print("       sawc [BUILD-FLAG]... FILE.saw [-o OUT]   the same as `sawc build`")
     print("       sawc --version")
     print("       sawc --build-id [--std-root DIR]   an identity of the compiler, the std it compiles against and its")
@@ -236,6 +241,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var warn = false
     var object = false
     var features = ""
+    var cpu = ""
     var units = ""
     var lto = ""
     var timed = false
@@ -251,7 +257,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         let arg = args.get(i) ?? ""
         let level = driver_speed_level(arg)
         let valued = (arg.equals("--std-root") || arg.equals("--module-path") || arg.equals("--target")
-                      || arg.equals("--sanitize") || arg.equals("--target-features"))
+                      || arg.equals("--sanitize") || arg.equals("--target-features") || arg.equals("--target-cpu"))
         if level.len() > 0 {
             speed = level
         } else if arg.starts_with("--codegen-units=") {
@@ -330,6 +336,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                     return DRIVER_EXIT_USAGE
                 }
                 features = value
+            } else if arg.equals("--target-cpu") {
+                cpu = value
             } else if arg.equals("-o") {
                 out = value
             } else if not driver_add_mapping(&var names, &var dirs, value) {
@@ -353,8 +361,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
             return driver_usage()
         }
         let docs_triple = if triple.len() > 0 { triple } else { driver_check_triple() }
-        return driver_emit_docs(path, out, std_root, docs_triple, features, &names, &dirs, freestanding, hidden,
-                                no_front, docs_all)
+        return driver_emit_docs(path, out, std_root, docs_triple, cpu, features, &names, &dirs, freestanding,
+                                hidden, no_front, docs_all)
     }
     if path.len() == 0 || (emit && out.len() > 0) {
         return driver_usage()
@@ -423,7 +431,12 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         return DRIVER_EXIT_USAGE
     }
     let written_features = features
-    features = target_effective_features(triple, features, freestanding)
+    let written_cpu = cpu
+    guard let resolved_cpu = driver_target_cpu("sawc build", triple, cpu) else {
+        return DRIVER_EXIT_USAGE
+    }
+    cpu = resolved_cpu
+    features = target_effective_features(triple, cpu, features, freestanding)
     var front = driver_front(std_root, target_front_end(triple, features), false, freestanding, provider,
                              front_on == 1, timed)
     let plan = driver_plan(&front, path, &names, &dirs)
@@ -431,8 +444,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         let emitting = BuildOptions(std_root: std_root, target: triple, speed: speed,
                                     module_triple: target_clang_triple(triple), runtime: false,
                                     freestanding: freestanding, provider: provider, no_hidden_alloc: hidden,
-                                    sanitize_address: sanitize, debug_info: debug, features: features, object: object,
-                                    max_task_frame: task_frame)
+                                    sanitize_address: sanitize, debug_info: debug, features: features, cpu: cpu,
+                                    object: object, max_task_frame: task_frame)
         return driver_emit(path, &var front, &plan, &emitting, warn)
     }
     // Another target links against its own runtime, which a manifest of its
@@ -474,16 +487,16 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     let options = BuildOptions(std_root: std_root, target: triple, speed: speed, module_triple: clang_triple,
                                runtime: false, freestanding: freestanding, provider: provider,
                                no_hidden_alloc: hidden, sanitize_address: sanitize, debug_info: debug,
-                               features: features, object: object, max_task_frame: task_frame)
+                               features: features, cpu: cpu, object: object, max_task_frame: task_frame)
     var record = StringBuilder()
     var ir = StringBuilder()
     let compiler = if cross { foreign_clang.build() } else { clang.build() }
     let token = driver_cache_token()
-    if written_features.len() > 0 {
+    if written_features.len() > 0 || written_cpu.len() > 0 {
         if not driver_make_default_directory(defaulted) {
             return 1
         }
-        let named = driver_check_feature_names(compiler, clang_triple, triple, features, out, token)
+        let named = driver_check_feature_names(compiler, clang_triple, triple, cpu, features, out, token)
         if named != 0 {
             return named
         }
@@ -3637,7 +3650,8 @@ func driver_task_frame_size(command: String, value: String) -> Int? {
 }
 
 // THE FEATURE-NAME CHECK: whether the clang at `clang` recognizes each name
-// in `features` for `clang_triple`, which it compiles the build's IR for.
+// in `features`, and the CPU `cpu` when one is named, for `clang_triple`,
+// which it compiles the build's IR for.
 // LLVM drops a name it does not know with a warning and builds without it,
 // so a misspelled `+strict-align` would cost an alignment guarantee with the
 // build still passing: a probe module carrying the list is compiled first,
@@ -3646,11 +3660,17 @@ func driver_task_frame_size(command: String, value: String) -> Int? {
 // printed, and 1 when the probe cannot run.
 // ENTRY POINTS:
 //     driver_build
-func driver_check_feature_names(clang: String, clang_triple: String, triple: String, features: String,
+func driver_check_feature_names(clang: String, clang_triple: String, triple: String, cpu: String, features: String,
                                 out: String, token: String) -> Int {
     let probe = driver_scratch_path(out, token, ".features.ll")
     var text = StringBuilder()
-    try! text.append("define void @sawc_feature_probe() #0 \{\n  ret void\n\}\n\nattributes #0 = \{ \"target-features\"=\"")
+    try! text.append("define void @sawc_feature_probe() #0 \{\n  ret void\n\}\n\nattributes #0 = \{")
+    if cpu.len() > 0 {
+        try! text.append(" \"target-cpu\"=\"")
+        try! text.append(cpu)
+        try! text.append("\"")
+    }
+    try! text.append(" \"target-features\"=\"")
     try! text.append(features)
     try! text.append("\" \}\n")
     if not driver_write_file(probe, text.build()) {
@@ -3670,6 +3690,11 @@ func driver_check_feature_names(clang: String, clang_triple: String, triple: Str
     let _ = File.remove(Path(s: probe))
     guard let said = captured else {
         return 1
+    }
+    // A CPU clang does not know is built for its generic CPU, with a warning.
+    if cpu.len() > 0 && said.contains("' is not a recognized processor for this target") {
+        print("sawc build: --target-cpu names `{}`, which {}'s clang ({}) does not recognize as a processor; LLVM would build for its generic CPU, so check the clang the record names", cpu, triple, clang)
+        return DRIVER_EXIT_USAGE
     }
     let marker = "' is not a recognized feature for this target"
     var unknown = Vector<String>()
@@ -4302,18 +4327,25 @@ func driver_tool(command: String, tool: String, program: String, arguments: &Vec
 // for the target (the host without `--target`), one `NAME PATH` line each:
 // `clang`, always; `ld.lld`, when one sits in that clang's directory; and
 // `objcopy`, when the record names one; then `triple CLANG_TRIPLE`, the triple sawc
-// compiles the target's module for, which a build tool compiles C for. A target
+// compiles the target's module for, which a build tool compiles C for; then
+// `cpu NAME`, the CPU `--target-cpu` names (the triple's default without it),
+// for a triple that takes one. A target
 // with no record prints the refusal `sawc build` prints for it and exits 1.
 func driver_tools(args: &Vector<String>) -> Int {
     var triple = ""
+    var requested = ""
     var i = 2
     while i < args.len() {
         let arg = args.get(i) ?? ""
         let value = args.get(i + 1) ?? ""
-        if value.len() == 0 || not arg.equals("--target") {
+        if value.len() == 0 || not (arg.equals("--target") || arg.equals("--target-cpu")) {
             return driver_usage()
         }
-        triple = value
+        if arg.equals("--target") {
+            triple = value
+        } else {
+            requested = value
+        }
         i = i + 2
     }
     if triple.len() > 0 && not target_known(triple) {
@@ -4325,6 +4357,9 @@ func driver_tools(args: &Vector<String>) -> Int {
     var objcopy = StringBuilder()
     let host = driver_read_runtime("sawc tools", &var objects, &var clang, &var objcopy)
     if host.len() == 0 {
+        return DRIVER_EXIT_USAGE
+    }
+    guard let cpu = driver_target_cpu("sawc tools", if triple.len() > 0 { triple } else { host }, requested) else {
         return DRIVER_EXIT_USAGE
     }
     var clang_path = clang.build()
@@ -4354,6 +4389,9 @@ func driver_tools(args: &Vector<String>) -> Int {
         print("objcopy {}", copier)
     }
     print("triple {}", target_clang_triple(if triple.len() > 0 { triple } else { host }))
+    if cpu.len() > 0 {
+        print("cpu {}", cpu)
+    }
     0
 }
 
@@ -4435,7 +4473,7 @@ func driver_runtime(args: &Vector<String>) -> Int {
     let options = BuildOptions(std_root: std_root, target: host, speed: speed,
                                module_triple: target_clang_triple(host), runtime: true, freestanding: false,
                                provider: false, no_hidden_alloc: false,
-                               sanitize_address: false, debug_info: false, features: "", object: false,
+                               sanitize_address: false, debug_info: false, features: "", cpu: "", object: false,
                                max_task_frame: 0)
     let names = Vector<String>()
     let dirs = Vector<String>()
@@ -4668,9 +4706,12 @@ func driver_check_triple() -> String {
 // The target record of a checking subcommand, for `triple` with the
 // subtarget features `features`, the `--target-features` operand, which the
 // record is asked about as the effective list (`target_effective_features`)
-// the build subcommand compiles under; or none, once the reason is printed,
-// for a triple sawc does not describe or a malformed feature list.
-func driver_check_target(triple: String, features: String, freestanding: Bool) -> TcTarget? {
+// the build subcommand compiles under, and the CPU `requested`, the
+// `--target-cpu` operand; or none, once the reason is printed under
+// `command`'s name, for a triple sawc does not describe, a malformed feature
+// list or a CPU the triple does not take.
+func driver_check_target(command: String, triple: String, requested: String, features: String,
+                         freestanding: Bool) -> TcTarget? {
     if not target_known(triple) {
         print("sawc: unknown target {triple}")
         return None
@@ -4678,7 +4719,24 @@ func driver_check_target(triple: String, features: String, freestanding: Bool) -
     if features.len() > 0 && not driver_features_ok(features) {
         return None
     }
-    target_front_end(triple, target_effective_features(triple, features, freestanding))
+    guard let cpu = driver_target_cpu(command, triple, requested) else {
+        return None
+    }
+    target_front_end(triple, target_effective_features(triple, cpu, features, freestanding))
+}
+
+// The driver's one reader of `--target-cpu`: the CPU `requested` names for
+// `triple` (`target_cpu`), or none once `command`'s refusal is printed.
+// ENTRY POINTS:
+//     driver_build
+//     driver_check_target
+//     driver_tools
+func driver_target_cpu(command: String, triple: String, requested: String) -> String? {
+    guard let cpu = target_cpu(triple, requested) else {
+        print("{}", target_cpu_refusal(command, triple, requested))
+        return None
+    }
+    cpu
 }
 
 func driver_mono(args: &Vector<String>) -> Int {
@@ -4691,6 +4749,7 @@ func driver_mono(args: &Vector<String>) -> Int {
     var std_root = ""
     var triple = driver_check_triple()
     var features = ""
+    var cpu = ""
     var names = Vector<String>()
     var dirs = Vector<String>()
     var inputs = Vector<DriverInput>()
@@ -4710,7 +4769,7 @@ func driver_mono(args: &Vector<String>) -> Int {
         } else if arg.equals("--no-front-cache") {
             no_front = true
         } else if (arg.equals("--std-root") || arg.equals("--module-path") || arg.equals("--target")
-                   || arg.equals("--target-features")) {
+                   || arg.equals("--target-features") || arg.equals("--target-cpu")) {
             let value = args.get(i + 1) ?? ""
             if value.len() == 0 {
                 return driver_usage()
@@ -4721,6 +4780,8 @@ func driver_mono(args: &Vector<String>) -> Int {
                 triple = value
             } else if arg.equals("--target-features") {
                 features = value
+            } else if arg.equals("--target-cpu") {
+                cpu = value
             } else if not driver_add_mapping(&var names, &var dirs, value) {
                 return driver_usage()
             }
@@ -4743,7 +4804,7 @@ func driver_mono(args: &Vector<String>) -> Int {
     if modes != 1 {
         return driver_usage()
     }
-    guard let checked_for = driver_check_target(triple, features, false) else {
+    guard let checked_for = driver_check_target("sawc mono", triple, cpu, features, false) else {
         return DRIVER_EXIT_USAGE
     }
     std_root = driver_std_root("sawc mono", std_root)
@@ -4801,6 +4862,7 @@ func driver_coro(args: &Vector<String>) -> Int {
     var std_root = ""
     var triple = driver_check_triple()
     var features = ""
+    var cpu = ""
     var names = Vector<String>()
     var dirs = Vector<String>()
     var inputs = Vector<DriverInput>()
@@ -4829,7 +4891,7 @@ func driver_coro(args: &Vector<String>) -> Int {
             }
             task_frame = size
         } else if (arg.equals("--std-root") || arg.equals("--module-path") || arg.equals("--target")
-                   || arg.equals("--target-features")) {
+                   || arg.equals("--target-features") || arg.equals("--target-cpu")) {
             let value = args.get(i + 1) ?? ""
             if value.len() == 0 {
                 return driver_usage()
@@ -4840,6 +4902,8 @@ func driver_coro(args: &Vector<String>) -> Int {
                 triple = value
             } else if arg.equals("--target-features") {
                 features = value
+            } else if arg.equals("--target-cpu") {
+                cpu = value
             } else if not driver_add_mapping(&var names, &var dirs, value) {
                 return driver_usage()
             }
@@ -4863,7 +4927,7 @@ func driver_coro(args: &Vector<String>) -> Int {
     if modes != 1 {
         return driver_usage()
     }
-    guard let checked_for = driver_check_target(triple, features, freestanding) else {
+    guard let checked_for = driver_check_target("sawc coro", triple, cpu, features, freestanding) else {
         return DRIVER_EXIT_USAGE
     }
     std_root = driver_std_root("sawc coro", std_root)
@@ -5016,6 +5080,7 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     var std_root = ""
     var triple = driver_check_triple()
     var features = ""
+    var cpu = ""
     var names = Vector<String>()
     var dirs = Vector<String>()
     var inputs = Vector<DriverInput>()
@@ -5053,7 +5118,8 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
         } else if arg.equals("--spans") && stage == DRIVER_STAGE_MIR {
             spans = true
         } else if (arg.equals("--std-root") || arg.equals("--module-path")
-                   || ((arg.equals("--target") || arg.equals("--target-features")) && stage != DRIVER_STAGE_RESOLVE)) {
+                   || ((arg.equals("--target") || arg.equals("--target-features") || arg.equals("--target-cpu"))
+                       && stage != DRIVER_STAGE_RESOLVE)) {
             let value = args.get(i + 1) ?? ""
             if value.len() == 0 {
                 return driver_usage()
@@ -5064,6 +5130,8 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
                 triple = value
             } else if arg.equals("--target-features") {
                 features = value
+            } else if arg.equals("--target-cpu") {
+                cpu = value
             } else if not driver_add_mapping(&var names, &var dirs, value) {
                 return driver_usage()
             }
@@ -5088,10 +5156,10 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     var command = StringBuilder()
     try! command.append("sawc ")
     try! command.append(args.get(1) ?? "")
-    guard let checked_for = driver_check_target(triple, features, freestanding) else {
+    let named = command.build()
+    guard let checked_for = driver_check_target(named, triple, cpu, features, freestanding) else {
         return DRIVER_EXIT_USAGE
     }
-    let named = command.build()
     std_root = driver_std_root(named, std_root)
     if std_root.len() == 0 {
         return DRIVER_EXIT_USAGE
@@ -5185,10 +5253,10 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
 // (`docs_json`) written to `out`, else printed; `all` keeps private members.
 // A program that does not check prints its diagnostics and exits 1 with no
 // JSON. `--module-path` and `--std-root` apply as for a build.
-func driver_emit_docs(path: String, out: String, std_root_given: String, triple: String, features: String,
-                      names: &Vector<String>, dirs: &Vector<String>, freestanding: Bool, hidden: Bool,
-                      no_front: Bool, all: Bool) -> Int {
-    guard let target = driver_check_target(triple, features, freestanding) else {
+func driver_emit_docs(path: String, out: String, std_root_given: String, triple: String, cpu: String,
+                      features: String, names: &Vector<String>, dirs: &Vector<String>, freestanding: Bool,
+                      hidden: Bool, no_front: Bool, all: Bool) -> Int {
+    guard let target = driver_check_target("sawc build", triple, cpu, features, freestanding) else {
         return DRIVER_EXIT_USAGE
     }
     let std_root = driver_std_root("sawc build", std_root_given)

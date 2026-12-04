@@ -3,9 +3,9 @@
 // intrinsic, every other one being std's Saw body (SL-944). The run lane's
 // float-instruction check compiles each cell's intrinsics with the clang
 // build.py chooses and refuses a libcall where a row here says instruction.
-import sawtarget.layout.{TargetFeatureState, TargetFloatMethod, target_bare_metal, target_cpu,
-                         target_effective_features, target_feature_state, target_float_instruction, target_known,
-                         target_float_unit, target_native_atomics, target_word_bytes}
+import sawtarget.layout.{TargetFeatureState, TargetFloatMethod, target_bare_metal, target_cpu, target_cpu_refusal,
+                         target_cpus, target_effective_features, target_feature_state, target_float_instruction,
+                         target_known, target_float_unit, target_front_end, target_native_atomics, target_word_bytes}
 
 // Each method's answer for one cell, as seven letters in `abs floor ceil
 // round sqrt min max` order: `i` for the intrinsic, `s` for the Saw body.
@@ -83,27 +83,64 @@ func main() {
     assert(target_native_atomics(xt, "-windowed,-fp,-loop,-mac16,-bool"), "the default list keeps s32c1i")
     assert(not target_native_atomics(xt, "-s32c1i"), "-s32c1i has no atomics")
     assert(target_native_atomics(xt, "-s32c1i,+s32c1i"), "a later +s32c1i wins")
-    // The CPU the triple implies, and the feature funnel's two rules.
-    assert(target_cpu(xt).equals("esp32s3"), "the triple implies the ESP32-S3")
-    assert(target_cpu("riscv32-unknown-none-elf").equals(""), "riscv32 names no CPU")
-    assert(target_cpu("arm64-apple-darwin").equals(""), "a hosted triple names no CPU")
+    // The CPU funnel: a triple's default is its table's first row, a named CPU
+    // the table holds is itself, and a name it lacks is none.
+    assert(target_cpus(xt).len() == 2, "xtensa takes two CPUs")
+    assert(target_cpus(xt)[0].equals("esp32s3"), "the S3 is the default")
+    assert(target_cpus(xt)[1].equals("esp32"), "the ESP32 is the other")
+    assert(target_cpus("riscv32-unknown-none-elf").len() == 0, "riscv32 takes no CPU")
+    assert(target_cpus("arm64-apple-darwin").len() == 0, "a hosted triple takes no CPU")
+    assert((target_cpu(xt, "") ?? "?").equals("esp32s3"), "no operand is the triple's default")
+    assert((target_cpu(xt, "esp32s3") ?? "?").equals("esp32s3"), "the default by name")
+    assert((target_cpu(xt, "esp32") ?? "?").equals("esp32"), "the other CPU by name")
+    assert(target_cpu(xt, "esp99").is_none(), "a CPU the table lacks is refused")
+    assert(target_cpu(xt, "ESP32").is_none(), "names are exact")
+    assert((target_cpu("riscv32-unknown-none-elf", "") ?? "?").equals(""), "riscv32 names no CPU")
+    assert((target_cpu("arm64-apple-darwin", "") ?? "?").equals(""), "a hosted triple names no CPU")
+    assert(target_cpu("riscv32-unknown-none-elf", "cortex-m4").is_none(), "a CPU on a triple with none is refused")
+    assert(target_cpu("arm64-apple-darwin", "esp32").is_none(), "a CPU of another triple is refused")
+    assert(target_cpu_refusal("sawc build", xt, "esp99").equals(
+        "sawc build: --target-cpu names `esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32`"),
+           "the refusal for an unknown CPU")
+    assert(target_cpu_refusal("sawc tools", "riscv32-unknown-none-elf", "cortex-m4").equals(
+        "sawc tools: --target-cpu names `cortex-m4`, and riscv32-unknown-none-elf takes no CPU: sawc compiles it for the triple and its --target-features"),
+           "the refusal for a triple with no CPUs")
+    // The feature funnel's rules. One list serves both Xtensa CPUs, and the
+    // front end's answers do not depend on which one.
     let default_list = "-windowed,-fp,-loop,-mac16,-bool"
-    assert(target_effective_features(xt, "", true).equals(default_list), "freestanding default")
-    assert(target_effective_features(xt, "", false).equals(default_list), "the default applies to every build")
-    assert(target_effective_features(xt, "+fp", true).equals("-windowed,-fp,-loop,-mac16,-bool,+fp"),
+    let s3 = "esp32s3"
+    let lx6 = "esp32"
+    assert(target_effective_features(xt, s3, "", true).equals(default_list), "freestanding default")
+    assert(target_effective_features(xt, s3, "", false).equals(default_list), "the default applies to every build")
+    assert(target_effective_features(xt, lx6, "", true).equals(default_list), "the ESP32 has the same default")
+    assert(target_effective_features(xt, lx6, "+fp", true).equals("-windowed,-fp,-loop,-mac16,-bool,+fp"),
+           "an operand adds to the ESP32's default too")
+    assert(target_effective_features(xt, s3, "+fp", true).equals("-windowed,-fp,-loop,-mac16,-bool,+fp"),
            "an operand adds to the default")
-    assert(target_effective_features(xt, "+windowed", false).equals("-windowed,-fp,-loop,-mac16,-bool,+windowed"),
+    assert(target_effective_features(xt, s3, "+windowed", false).equals("-windowed,-fp,-loop,-mac16,-bool,+windowed"),
            "windowed code is an explicit +windowed")
-    assert(target_effective_features("aarch64-unknown-none-elf", "+neon", true).equals("+neon"),
+    let operands = ["", "+fp", "-s32c1i", "+windowed", "+fp,+loop,+mac16,+bool"]
+    var o = 0
+    while o < operands.len() {
+        let list_s3 = target_effective_features(xt, s3, operands[o], true)
+        let list_lx6 = target_effective_features(xt, lx6, operands[o], true)
+        let front_s3 = target_front_end(xt, list_s3)
+        let front_lx6 = target_front_end(xt, list_lx6)
+        assert(front_s3.atomics == front_lx6.atomics, "the CPUs agree on atomics for [{}]", operands[o])
+        assert(front_s3.float_unit == front_lx6.float_unit, "the CPUs agree on the FP unit for [{}]", operands[o])
+        o = o + 1
+    }
+    assert(target_native_atomics(xt, target_effective_features(xt, lx6, "", true)), "the ESP32 has s32c1i")
+    assert(target_effective_features("aarch64-unknown-none-elf", "", "+neon", true).equals("+neon"),
            "on aarch64 an operand replaces the default")
     let rv = "riscv32-unknown-none-elf"
-    assert(target_effective_features(rv, "", true).equals("+m,+a,+c"), "riscv32 freestanding default")
-    assert(target_effective_features(rv, "", false).equals("+m,+a,+c"), "the riscv32 default applies to every build")
-    assert(target_effective_features(rv, "+m", true).equals("+m"), "on riscv32 an operand replaces the default")
-    assert(target_effective_features(rv, "+m,-a,+c", false).equals("+m,-a,+c"), "a list without +a is kept")
-    assert(target_native_atomics(rv, target_effective_features(rv, "", false)), "the default has atomics")
-    assert(not target_native_atomics(rv, target_effective_features(rv, "+m,-a,+c", false)), "-a has none")
-    assert(not target_float_unit(rv, target_effective_features(rv, "", false)), "the default has no FP unit")
-    assert(target_effective_features("x86_64-unknown-linux-gnu", "", false).equals(""), "a hosted triple has none")
+    assert(target_effective_features(rv, "", "", true).equals("+m,+a,+c"), "riscv32 freestanding default")
+    assert(target_effective_features(rv, "", "", false).equals("+m,+a,+c"), "the riscv32 default applies to every build")
+    assert(target_effective_features(rv, "", "+m", true).equals("+m"), "on riscv32 an operand replaces the default")
+    assert(target_effective_features(rv, "", "+m,-a,+c", false).equals("+m,-a,+c"), "a list without +a is kept")
+    assert(target_native_atomics(rv, target_effective_features(rv, "", "", false)), "the default has atomics")
+    assert(not target_native_atomics(rv, target_effective_features(rv, "", "+m,-a,+c", false)), "-a has none")
+    assert(not target_float_unit(rv, target_effective_features(rv, "", "", false)), "the default has no FP unit")
+    assert(target_effective_features("x86_64-unknown-linux-gnu", "", "", false).equals(""), "a hosted triple has none")
     print("float instructions: ok")
 }

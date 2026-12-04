@@ -371,8 +371,9 @@ public func target_object_machine(triple: String) -> Int {
     0
 }
 
-// THE FEATURE FUNNEL: the subtarget feature list a compile for `triple`
-// runs with. Three rules, by architecture. On aarch64 `explicit`, the
+// THE FEATURE FUNNEL: the subtarget feature list a compile for `triple` and
+// its CPU `cpu` (`target_cpu`'s answer) runs with. Three rules, by
+// architecture. On aarch64 `explicit`, the
 // `--target-features` operand, replaces the default outright; a `freestanding`
 // build with none gets the profile's default, Advanced SIMD and the FP unit
 // off, since an AArch64 core traps both at EL1 until its boot code enables
@@ -387,12 +388,16 @@ public func target_object_machine(triple: String) -> Int {
 // list (`+fp` gives call0 with the FPU, `+windowed` windowed code). The
 // default is call0, no FPU, and no loop, MAC16 or boolean-register option, so
 // the special registers generated code touches are SAR and SCOMPARE1 by
-// construction. Every other triple gets none, since which extensions a part
-// has is a fact about the part.
+// construction; it is one list for `esp32s3` and `esp32`, since those are
+// facts about sawc's output and both CPUs have `s32c1i`. Every other triple
+// gets none, since which extensions a part has is a fact about the part.
+// A CPU reaches the front end (`target_front_end`) only through this list, so
+// each CPU's default names every feature the front end asks about: `TcTarget`
+// and the front cache key carry no CPU of their own.
 // ENTRY POINTS:
 //     driver_build
 //     driver_check_target
-public func target_effective_features(triple: String, explicit: String, freestanding: Bool) -> String {
+public func target_effective_features(triple: String, cpu: String, explicit: String, freestanding: Bool) -> String {
     if triple.starts_with("xtensa") {
         var list = StringBuilder()
         try! list.append("-windowed,-fp,-loop,-mac16,-bool")
@@ -414,17 +419,75 @@ public func target_effective_features(triple: String, explicit: String, freestan
     ""
 }
 
-// The CPU a function of a module for `triple` is compiled for, written as its
-// `"target-cpu"` attribute, or "" when the triple names none. clang takes no
-// CPU flag for IR input, so the attribute is the only selector; `xtensa`
-// means the ESP32-S3.
-// ENTRY POINTS:
-//     ll_function_attribute_group
-public func target_cpu(triple: String) -> String {
+// The CPUs a compile for `triple` may name with `--target-cpu`, the default
+// first; empty for a triple sawc compiles for the triple and its features
+// alone. A row added here owes its default feature list in
+// `target_effective_features`.
+public func target_cpus(triple: String) -> Vector<String> {
+    var out = Vector<String>()
     if triple.equals("xtensa-esp-unknown-elf") {
-        return "esp32s3"
+        try! out.push("esp32s3")
+        try! out.push("esp32")
     }
-    ""
+    move out
+}
+
+// THE CPU FUNNEL: the CPU a compile for `triple` is for, `requested` being the
+// `--target-cpu` operand ("" when none was given): the triple's default
+// (`target_cpus`' first, or "" for a triple whose table is empty) for "", the
+// name itself when the table holds it, and None when it does not, which the
+// caller refuses with `target_cpu_refusal`. clang takes no CPU flag for IR
+// input, so the answer reaches it as the `"target-cpu"` attribute alone, and
+// reaches the front end only through `target_effective_features`.
+// ENTRY POINTS:
+//     driver_target_cpu
+public func target_cpu(triple: String, requested: String) -> String? {
+    let table = target_cpus(triple)
+    if requested.len() == 0 {
+        return table.get(0) ?? ""
+    }
+    var k = 0
+    while k < table.len() {
+        if table[k].equals(requested) {
+            return requested
+        }
+        k = k + 1
+    }
+    None
+}
+
+// What `command` prints when `target_cpu` refuses `requested` for `triple`:
+// the CPUs the triple takes, or that it takes none.
+public func target_cpu_refusal(command: String, triple: String, requested: String) -> String {
+    let table = target_cpus(triple)
+    var text = StringBuilder()
+    try! text.append(command)
+    try! text.append(": --target-cpu names `")
+    try! text.append(requested)
+    try! text.append("`, ")
+    if table.len() == 0 {
+        try! text.append("and ")
+        try! text.append(triple)
+        try! text.append(" takes no CPU: sawc compiles it for the triple and its --target-features")
+        return text.build()
+    }
+    try! text.append("which is not a CPU of ")
+    try! text.append(triple)
+    try! text.append(": it takes ")
+    var k = 0
+    while k < table.len() {
+        if k > 0 {
+            try! text.append(if k + 1 == table.len() { " or " } else { ", " })
+        }
+        try! text.append("`")
+        try! text.append(table[k])
+        try! text.append("`")
+        if k == 0 {
+            try! text.append(" (the default)")
+        }
+        k = k + 1
+    }
+    text.build()
 }
 
 // Whether `triple` is one this module describes.

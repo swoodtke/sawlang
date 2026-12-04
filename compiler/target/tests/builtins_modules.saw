@@ -4,10 +4,12 @@
 // every freestanding target, the 64-bit integer helpers where the word is 32
 // bits, the soft-float routines where the target has no FP unit, the seams'
 // weak defaults on every freestanding target, and none hosted (SL-948).
-import sawtarget.layout.{target_builtins_modules, target_effective_features, target_float_unit, target_front_end}
+import sawtarget.layout.{target_builtins_modules, target_cpu, target_effective_features, target_float_unit,
+                         target_front_end}
 
 func row(triple: String, explicit: String, freestanding: Bool, want: String) {
-    let features = target_effective_features(triple, explicit, freestanding)
+    let cpu = target_cpu(triple, "") ?? ""
+    let features = target_effective_features(triple, cpu, explicit, freestanding)
     let target = target_front_end(triple, features)
     let modules = target_builtins_modules(triple, freestanding, target.float_unit)
     var got = StringBuilder()

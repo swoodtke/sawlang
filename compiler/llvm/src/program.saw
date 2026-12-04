@@ -42,12 +42,13 @@ import sawtypecheck.typeops.{TcClient}
 // manifest carries to clang; `module_triple`, when not empty, is the triple
 // the module names, which the driver passes clang as `-target`. With
 // `debug`, the module carries line tables (debug.saw). `features` is the
-// `--target-features` string the attribute group carries. With `object`, the
+// `--target-features` string the attribute group carries, beside `cpu`, the
+// CPU it names ("" for none). With `object`, the
 // module is a `-c` object's: it has the executable's linkage, and when the
 // program declares no `main` it owes none and gets no C entry and no argument
 // accessors, which only an entry point defines.
 public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lowering: LlLowering, speed: String,
-                              module_triple: String, debug: Bool, features: String = "",
+                              module_triple: String, debug: Bool, cpu: String, features: String = "",
                               object: Bool = false) -> String {
     var e = LlEmitter(lowering: move lowering)
     e.builtins = ll_builtin_items(&mono)
@@ -274,7 +275,7 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
         }
     }
     try! out.append("\n\n")
-    try! out.append(ll_function_attribute_group(&target, e.lowering.sanitize, speed, features,
+    try! out.append(ll_function_attribute_group(&target, cpu, e.lowering.sanitize, speed, features,
                                                 builtins: ll_any_builtin(&e.builtins)))
     let metadata = e.debug_metadata(&mono)
     try! out.append(metadata)

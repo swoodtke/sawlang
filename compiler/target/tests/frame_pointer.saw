@@ -27,9 +27,9 @@ func main() {
     let xt = "xtensa-esp-unknown-elf"
     // Xtensa: call0 by default, windowed only by an explicit `+windowed`, the
     // last mention winning; a list that names neither is Espressif's windowed.
-    row(xt, target_effective_features(xt, "", true), TargetFramePointer.NonLeaf)
-    row(xt, target_effective_features(xt, "+windowed", true), TargetFramePointer.Omitted)
-    row(xt, target_effective_features(xt, "+windowed,-windowed", true), TargetFramePointer.NonLeaf)
+    row(xt, target_effective_features(xt, "esp32s3","", true), TargetFramePointer.NonLeaf)
+    row(xt, target_effective_features(xt, "esp32s3","+windowed", true), TargetFramePointer.Omitted)
+    row(xt, target_effective_features(xt, "esp32s3","+windowed,-windowed", true), TargetFramePointer.NonLeaf)
     row(xt, "-windowed,-fp,-loop,-mac16,-bool", TargetFramePointer.NonLeaf)
     row(xt, "-windowed,-fp,-loop,-mac16,-bool,+windowed", TargetFramePointer.Omitted)
     row(xt, "-windowed,+windowed,-windowed", TargetFramePointer.NonLeaf)
@@ -38,11 +38,11 @@ func main() {
 
     // Every other target keeps a frame pointer in each function that calls.
     let rv = "riscv32-unknown-none-elf"
-    row(rv, target_effective_features(rv, "", true), TargetFramePointer.NonLeaf)
+    row(rv, target_effective_features(rv, "","", true), TargetFramePointer.NonLeaf)
     row("arm64-apple-darwin", "", TargetFramePointer.NonLeaf)
     row("aarch64-unknown-linux-gnu", "", TargetFramePointer.NonLeaf)
     row("x86_64-unknown-linux-gnu", "", TargetFramePointer.NonLeaf)
-    row("aarch64-unknown-none-elf", target_effective_features("aarch64-unknown-none-elf", "", true),
+    row("aarch64-unknown-none-elf", target_effective_features("aarch64-unknown-none-elf", "", "", true),
         TargetFramePointer.NonLeaf)
     // The triple decides first: a list naming `+windowed` means nothing off Xtensa.
     row("aarch64-unknown-none-elf", "+windowed", TargetFramePointer.NonLeaf)
