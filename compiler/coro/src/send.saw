@@ -343,7 +343,7 @@ public func coro_lock_wait_clause(coro: &CoroProgram, item: Int, frame: &CoroFra
             try! out.append(" The value is held across a lock wait: the task ")
             try! out.append(coro_lock_wait_text(&coro, item, call))
             try! out.append(", and a task waits for a lock by parking. Use the value before that call or make it after")
-            if coro.mono.park_keyed(item) {
+            if coro.mono.park_keyed(item) && coro.item_decl(item) >= 0 {
                 try! out.append(", or declare `")
                 try! out.append(coro.item_label(item))
                 try! out.append("` `sync`, so the lock blocks the thread there instead")

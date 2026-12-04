@@ -13,10 +13,12 @@ import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
 import sawmir.build.{mir_func_local}
 import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirConstKind, MirFunc, MirFuncKind, MirLocalKind,
-                         MirOperandKind, MirProjKind, MirRvalueKind}
+                         MirOperandKind, MirProjKind, MirRvalueKind, MirSuspend}
 import sawmir.program.{MirProgram}
 import sawmono.program.{MONO_KEY_COPY, MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram}
 import sawresolve.model.{ResDeclKind}
+import sawtypecheck.model.{TcSide}
+import sawtypecheck.summaries.{TcAcc}
 import sawresolve.program.{ResProgram}
 import sawtarget.layout.{target_enum_cases, target_member_type, target_struct_fields}
 import sawtypecheck.program.{TcProgram}
@@ -458,6 +460,19 @@ extension MonoProgram {
     public func structural_hook(&var self, req: Int) -> Bool {
         let hook = self.hook_of(req)
         hook == MonoHook.Equals || hook == MonoHook.Compare || hook == MonoHook.Hash
+    }
+
+    // Whether member glue of requirement `req` on concrete type `t` takes a
+    // context key: an aggregate's structural hook, whose parts' hooks may
+    // park, where a scalar's glue is a leaf with nothing to key.
+    // ENTRY POINTS:
+    //     glued
+    public func keyed_glue(&var self, req: Int, t: Int) -> Bool {
+        if not self.structural_hook(req) {
+            return false
+        }
+        let kind = self.glue_kind(self.dp.bc.mir.tc.representation(t))
+        self.aggregate_kind(kind)
     }
 
     // Whether requirement `req` is the `copy()` of `Copy` or `ExplicitCopy`.
@@ -1758,8 +1773,31 @@ extension MonoProgram {
         c.arg_first = self.dp.bc.mir.push_args(&args)
         c.arg_count = 2
         c.dest = self.dp.bc.mir.place_local(answer)
+        self.mark_glue_call(k, &var c, pt)
         let _ = self.dp.bc.mir.call_and_continue(c)
         answer
+    }
+
+    // THE GLUE CALL MARK: call `c` of a glue item's part hook, marked as MIR
+    // marks a call from its callee's concrete effect at part type `pt` and
+    // the item's context: it parks and suspends as the part's hook does, it is
+    // a park site, and in a thread item a suspension that is only `blocking`
+    // or a pair is a plain call. A PARK item's parking parts become
+    // suspension points once the body is whole (`rewrite_glue_parks`).
+    // ENTRY POINTS:
+    //     part_hook
+    func mark_glue_call(&var self, k: Int, c: &var MirCall, pt: Int) {
+        let node = self.items[k].origin_node
+        var effect = TcAcc(owner: -1, unit: -1)
+        self.dp.bc.mir.tc.eval_condition(pt, c.target, node, TcSide.Suspend, &var effect)
+        var parking = TcAcc(owner: -1, unit: -1)
+        self.dp.bc.mir.tc.eval_condition(pt, c.target, node, TcSide.Park, &var parking)
+        c.drives = effect.drives
+        c.park_site = true
+        c.park = if parking.parks { MirSuspend.Always } else { MirSuspend.Never }
+        if effect.suspends && not self.dp.bc.mir.thread_plain_call(self.is_thread_item(k), &effect) {
+            c.suspend = MirSuspend.Always
+        }
     }
 
     // The backing integer type of raw-backed enum declaration `d`, or -1.

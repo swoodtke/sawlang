@@ -21,7 +21,8 @@ import sawmono.program.{MONO_CHAIN_LIMIT, MONO_DEPTH_LIMIT, MONO_KEY_CONSTANT_CH
                             MONO_KEY_DISPATCHED, MONO_KEY_DROP, MONO_KEY_EXTERN, MONO_KEY_FUNCTION,
                             MONO_KEY_INSTANCE_CHECKED, MONO_KEY_MEMBER, MONO_KEY_RELOCATIONS, MONO_KEY_RENDER,
                             MONO_KEY_RENDER_SLOT, MONO_KEY_ROOT_JUDGED, MONO_KEY_SIZE_CHECKED, MONO_KEY_TASK_ROOT, MONO_KEY_THREAD, MONO_KEY_TRY_ERROR,
-                            MONO_KEY_PARK, MONO_KEY_VTABLE, MonoItem,
+                            MONO_KEY_PARK, MONO_KEY_VTABLE, MonoItem, MONO_KEY_COPY_PARK, MONO_KEY_COPY_THREAD,
+                            MONO_KEY_MEMBER_PARK, MONO_KEY_MEMBER_THREAD,
                             MONO_KEY_STUCK_REPORTED, MonoItemKind, MonoProgram, MonoStuckMeeting, MonoThreadSpawn, MonoVtable}
 import sawtypecheck.arith.{TcFault, tc_arith_normalize, tc_arith_text}
 import sawtypecheck.bodies.{tc_check_bodies}
@@ -980,13 +981,35 @@ extension MonoProgram {
                 }
                 self.build_copy_glue(k)
             },
-            case MemberGlue -> self.build_member_glue(k),
+            case MemberGlue -> {
+                let calls_first = self.dp.bc.mir.calls.len()
+                self.build_member_glue(k)
+                self.rewrite_glue_parks(k, calls_first)
+            },
             case Extern -> {}
         }
         let body = self.items[k].body
         if body >= 0 {
             self.judge_forced_errors(k, body, places_first)
             self.resolve_function(k, body)
+        }
+    }
+
+    // Member glue item `k`'s body made the calls from `calls_first` on, each
+    // marked by THE GLUE CALL MARK; the ones that park in a PARK item become
+    // suspension points by THE PARK REWRITE, as a function's are in
+    // `copy_call`.
+    // ENTRY POINTS:
+    //     instantiate
+    func rewrite_glue_parks(&var self, k: Int, calls_first: Int) {
+        var c = calls_first
+        while c < self.dp.bc.mir.calls.len() {
+            var info = self.dp.bc.mir.calls[c]
+            if self.park_rewrite(k, &var info) {
+                self.dp.bc.mir.calls[c] = info
+                try! self.park_calls.push(c)
+            }
+            c = c + 1
         }
     }
 
@@ -1222,7 +1245,9 @@ extension MonoProgram {
     }
 
     // THE GLUE FUNNEL: the drop glue of type `t` (`kind` MONO_KEY_DROP) or its
-    // copy glue (MONO_KEY_COPY), made when new; -1 when refused.
+    // copy glue (MONO_KEY_COPY, or its PARK or THREAD item under
+    // MONO_KEY_COPY_PARK or MONO_KEY_COPY_THREAD), made when new; -1 when
+    // refused.
     // ENTRY POINTS:
     //     need_drop
     //     need_operand
@@ -1238,7 +1263,7 @@ extension MonoProgram {
             return -1
         }
         var item_kind = MonoItemKind.DropGlue
-        if kind == MONO_KEY_COPY {
+        if kind != MONO_KEY_DROP {
             item_kind = MonoItemKind.CopyGlue
         }
         let k = self.items.len()
@@ -1567,6 +1592,9 @@ extension MonoProgram {
     // bound's method does", which no key may be chosen from (SL-776).
     func instance_effect(&var self, k: Int, info: &MirCall) -> TcAcc {
         let source = self.items[k].source
+        if source < 0 {
+            return self.glue_effect(&info)
+        }
         let owner = self.dp.bc.mir.funcs[source].owner
         var acc = TcAcc(owner: owner, unit: -1)
         let node = info.node
@@ -1601,12 +1629,43 @@ extension MonoProgram {
         move acc
     }
 
+    // What a part call `info` of a glue item adds: the requirement it calls
+    // evaluated at its concrete owner, which is all the call has, since glue
+    // has no source declaration to read a summary from.
+    func glue_effect(&var self, info: &MirCall) -> TcAcc {
+        var acc = TcAcc(owner: -1, unit: -1)
+        if info.kind != MirCallKind.Function || info.target < 0 || info.owner < 0 {
+            return move acc
+        }
+        if self.dp.bc.mir.tc.res.decls[info.target].kind != ResDeclKind.Requirement {
+            return move acc
+        }
+        self.dp.bc.mir.tc.eval_condition(info.owner, info.target, info.node, TcSide.Suspend, &var acc)
+        var parked = TcAcc(owner: -1, unit: -1)
+        self.dp.bc.mir.tc.eval_condition(info.owner, info.target, info.node, TcSide.Park, &var parked)
+        acc.parks = parked.parks
+        move acc
+    }
+
+    // Whether member glue item `k`'s hook suspends at its type, which THE
+    // PARTS FUNNEL answers from its parts. Copy glue answers false until THE
+    // COPY COST FUNNEL joins its parts.
+    func glue_suspends(&var self, k: Int) -> Bool {
+        let it = self.items[k]
+        if it.kind != MonoItemKind.MemberGlue {
+            return false
+        }
+        var acc = TcAcc(owner: -1, unit: -1)
+        self.dp.bc.mir.tc.eval_condition(it.glue_type, it.decl, it.origin_node, TcSide.Suspend, &var acc)
+        acc.suspends
+    }
+
     // THE HALF SUSPENSION: whether the code call `info` enters as a FRAME
     // suspends at item `k`'s arguments. A window's open and close read the
     // accessor's prologue for both, since the prologue is the half a park
     // lives in and the two halves key alike.
     // ENTRY POINTS:
-    //     copy_call
+    //     park_rewrite
     func call_suspends_at(&var self, k: Int, info: &MirCall) -> Bool {
         if info.kind == MirCallKind.WindowOpen || info.kind == MirCallKind.WindowClose {
             let a = self.dp.bc.mir.accessor_of[info.target]
@@ -1646,17 +1705,25 @@ extension MonoProgram {
     }
 
     // THE FRAME-ITEM FUNNEL: whether item `k` runs as a frame, a body a park
-    // can live in. A thread item and an item of a closure, a default, glue,
-    // a render or an `@export` body never is. A body is one when it is a task
-    // root, a PARK item, or its declaration suspends at `k`; an accessor's
-    // half (THE HALVES) answers the prologue's question, so a carried close
-    // selects what its open selected, and never the declaration's summary
-    // alone, which an accessor suspending only after `lend` would satisfy for
-    // a prologue no plain open could run.
+    // can live in. A thread item and an item of a closure, a default, a
+    // render, drop glue or an `@export` body never is. A body is one when it
+    // is a task root, a PARK item, or its declaration suspends at `k`; an
+    // accessor's half (THE HALVES) answers the prologue's question, so a
+    // carried close selects what its open selected, and never the
+    // declaration's summary alone, which an accessor suspending only after
+    // `lend` would satisfy for a prologue no plain open could run. A member
+    // glue or copy glue item is one when it is a PARK item or its hook
+    // suspends at its type (`glue_suspends`).
     // ENTRY POINTS:
     //     park_call
     func frame_item(&var self, k: Int) -> Bool {
-        if k < 0 || k >= self.items.len() || self.items[k].kind != MonoItemKind.Function || self.is_thread_item(k) {
+        if k < 0 || k >= self.items.len() || self.is_thread_item(k) {
+            return false
+        }
+        if self.glue_context_item(k) {
+            return not self.function_value_glue(k) && (self.park_keyed(k) || self.glue_suspends(k))
+        }
+        if self.items[k].kind != MonoItemKind.Function {
             return false
         }
         let info = self.dp.bc.mir.funcs[self.items[k].source]
@@ -1684,7 +1751,7 @@ extension MonoProgram {
     // one that runs a pair's default or a PARK item: at a park site of a
     // frame item, and a park at `k`'s instance (SL-1202).
     // ENTRY POINTS:
-    //     copy_call
+    //     park_rewrite
     //     selected_callee
     func park_call(&var self, k: Int, info: &MirCall) -> Bool {
         if not info.park_site || info.park == MirSuspend.Never || not self.frame_item(k) {
@@ -1709,6 +1776,22 @@ extension MonoProgram {
         at
     }
 
+    // THE PARK REWRITE: call `info` in item `k`, when it is a park call that
+    // does not suspend at `k`'s instance, becomes a suspension point so a
+    // frame runs its callee; returns whether it did, for the caller to record
+    // the concrete call in `park_calls`. A close keeps its own flag and takes
+    // only its selection from the open's inputs (`resolve_window`).
+    // ENTRY POINTS:
+    //     copy_call
+    //     mark_glue_call
+    public func park_rewrite(&var self, k: Int, info: &var MirCall) -> Bool {
+        if info.kind != MirCallKind.WindowClose && self.park_call(k, &info) && not self.call_suspends_at(k, &info) {
+            info.suspend = MirSuspend.Always
+            return true
+        }
+        false
+    }
+
     func copy_call(&var self, k: Int, c: Int) -> Int {
         var info = self.dp.bc.mir.calls[c]
         if self.thread_plain_copy(k, &info) {
@@ -1719,13 +1802,7 @@ extension MonoProgram {
         if info.park == MirSuspend.When {
             info.park = if self.instance_effect(k, &info).parks { MirSuspend.Always } else { MirSuspend.Never }
         }
-        // A close keeps its own flag and takes only its selection from the
-        // open's inputs (`resolve_window`).
-        var parked = false
-        if info.kind != MirCallKind.WindowClose && self.park_call(k, &info) && not self.call_suspends_at(k, &info) {
-            info.suspend = MirSuspend.Always
-            parked = true
-        }
+        let parked = self.park_rewrite(k, &var info)
         let args = self.copy_list(k, info.arg_first, info.arg_count)
         let callee = self.copy_operand(k, info.callee)
         let dest = self.copy_place(k, info.dest)
@@ -1973,7 +2050,8 @@ extension MonoProgram {
                 }
                 var target = MonoTarget(decl: info.target, self_type: -1, item: -1)
                 if decl.kind == ResDeclKind.Requirement {
-                    target = self.resolve_requirement(info.target, info.owner, k, info.node)
+                    let glue_key = self.callee_key(k, info.target, &info)
+                    target = self.resolve_requirement(info.target, info.owner, k, info.node, glue_key)
                     if target.decl < 0 {
                         return
                     }
@@ -2429,12 +2507,14 @@ extension MonoProgram {
     // refused as a derivation's unmet member when a derived type's glue asked
     // (`refuse_unmet_member`); any other is a broken invariant, since
     // typecheck's bound and derivation checks refuse every program that
-    // reaches one. `item` is -1 unless the answer is glue.
+    // reaches one. `item` is -1 unless the answer is glue, which takes the
+    // context `key` THE CONTEXT KEY FUNNEL chose for the call; a caller with
+    // no call passes MONO_KEY_FUNCTION.
     // ENTRY POINTS:
     //     resolve_call
     //     render_of
     //     fill_slot
-    func resolve_requirement(&var self, req: Int, owner: Int, k: Int, node: Int) -> MonoTarget {
+    func resolve_requirement(&var self, req: Int, owner: Int, k: Int, node: Int, key: Int) -> MonoTarget {
         let trait_decl = self.dp.bc.mir.tc.res.decls[req].parent
         let d = self.dp.bc.mir.tc.nominal_decl(owner)
         var c = 0
@@ -2464,7 +2544,7 @@ extension MonoProgram {
                     return self.derived_target(req, d, owner, k, node)
                 }
                 if status.kind == TcStatusKind.Synthesized || status.kind == TcStatusKind.Implicit {
-                    return self.glued(req, owner, k, node)
+                    return self.glued(req, owner, k, node, key)
                 }
             }
         }
@@ -2472,10 +2552,10 @@ extension MonoProgram {
             if (self.dp.bc.mir.tc.sigs[req].flags & TC_FLAG_DEFAULT_BODY) != 0 {
                 return MonoTarget(decl: req, self_type: owner, item: -1)
             }
-            return self.glued(req, owner, k, node)
+            return self.glued(req, owner, k, node, key)
         }
         if self.met_without_conformance(req, owner) {
-            return self.glued(req, owner, k, node)
+            return self.glued(req, owner, k, node, key)
         }
         if self.refuse_unmet_member(req, owner, k) {
             return MonoTarget(decl: -1, self_type: -1, item: -1)
@@ -2784,15 +2864,23 @@ extension MonoProgram {
     // member glue, whose table (`member_refusal`) decides each kind's cells;
     // an aggregate's member glue calls its parts' hooks, which come back here
     // through the requirement funnel.
+    // An aggregate's structural hook reaches the item of the context `key`
+    // the call chose (THE CONTEXT KEY FUNNEL), a PARK item whose parts' parks
+    // are default calls or a THREAD item whose parts run their twins; every
+    // other glue answers one item.
     // ENTRY POINTS:
     //     resolve_requirement
-    func glued(&var self, req: Int, owner: Int, k: Int, node: Int) -> MonoTarget {
+    func glued(&var self, req: Int, owner: Int, k: Int, node: Int, key: Int) -> MonoTarget {
         var item = -1
         let bitwise = mono_copies_bitwise(&var self.dp.bc.mir.tc, owner)
         if self.copy_hook(req) && self.copy_glue_builds(owner) && not bitwise {
             item = self.glue_of(owner, MONO_KEY_COPY, k, node)
         } else {
-            item = self.member_glue_of(req, owner, k, node)
+            var context = MONO_KEY_FUNCTION
+            if self.keyed_glue(req, owner) {
+                context = key
+            }
+            item = self.member_glue_of(req, owner, context, k, node)
         }
         if item < 0 {
             return MonoTarget(decl: -1, self_type: -1, item: -1)
@@ -2808,11 +2896,20 @@ extension MonoProgram {
     // on an alias receiver arrives at the alias; the representation key only
     // dedupes, so a written key costs a second, identical glue item, not
     // behaviour.
+    // `key` is the call's context key: MONO_KEY_PARK and MONO_KEY_THREAD name
+    // the item's PARK and THREAD specializations, anything else the ordinary
+    // one.
     // ENTRY POINTS:
     //     glued
-    public func member_glue_of(&var self, req: Int, written: Int, origin: Int, node: Int) -> Int {
+    public func member_glue_of(&var self, req: Int, written: Int, key: Int, origin: Int, node: Int) -> Int {
         let t = self.dp.bc.mir.tc.representation(written)
-        var at = self.by_key.first(t, MONO_KEY_MEMBER)
+        var member_key = MONO_KEY_MEMBER
+        if key == MONO_KEY_PARK {
+            member_key = MONO_KEY_MEMBER_PARK
+        } else if key == MONO_KEY_THREAD {
+            member_key = MONO_KEY_MEMBER_THREAD
+        }
+        var at = self.by_key.first(t, member_key)
         while at >= 0 {
             let found = self.by_key.value(at)
             if self.items[found].decl == req {
@@ -2841,7 +2938,7 @@ extension MonoProgram {
                                       args_first: first, args_count: 0, inst_first: first, inst_count: 0,
                                       self_type: -1, glue_type: t, decl: req, body: -1, origin: origin,
                                       origin_node: node))
-        self.by_key.add(t, MONO_KEY_MEMBER, k)
+        self.by_key.add(t, member_key, k)
         k
     }
 
@@ -3211,7 +3308,7 @@ extension MonoProgram {
             }
             return slot
         }
-        let target = self.resolve_requirement(req, t, k, node)
+        let target = self.resolve_requirement(req, t, k, node, MONO_KEY_FUNCTION)
         var item = target.item
         if target.decl >= 0 && item < 0 {
             item = self.member_item_at(k, target.decl, target.self_type, t, node)
@@ -3484,7 +3581,7 @@ extension MonoProgram {
         let vt = self.vtables[v]
         let slots = self.dp.bc.mir.tc.dispatch_requirements(vt.trait_decl)
         let req = slots[slot]
-        let target = self.resolve_requirement(req, vt.concrete, k, node)
+        let target = self.resolve_requirement(req, vt.concrete, k, node, MONO_KEY_FUNCTION)
         var item = target.item
         if target.decl >= 0 && item < 0 {
             item = self.member_item_at(k, target.decl, target.self_type, vt.concrete, node)

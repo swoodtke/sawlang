@@ -1,0 +1,33 @@
+// A structural hook's park item (SL-1203):
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// A tuple `==` over a part whose `equals` calls a pair, written at a park site
+// of a frame item, reaches the tuple's member glue ` park` item, whose part
+// call is the default's ` park` item and `Always`; written in a `sync` function
+// it reaches the ordinary member glue, whose part call is the twin.
+import std.task.{park_probe, yield_now}
+
+struct Parking {
+    id: Int
+}
+
+extension Parking: Equatable {
+    func equals(&self, other: &Parking) -> Bool {
+        park_probe(self.id) == park_probe(other.id)
+    }
+}
+
+func at_site(a: &(Parking, Int), b: &(Parking, Int)) -> Bool {
+    yield_now()
+    a == b
+}
+
+func in_sync(a: &(Parking, Int), b: &(Parking, Int)) sync -> Bool {
+    a == b
+}
+
+func main() {
+    let a = (Parking(id: 1), 2)
+    let b = (Parking(id: 1), 2)
+    print(at_site(&a, &b))
+    print(in_sync(&a, &b))
+}

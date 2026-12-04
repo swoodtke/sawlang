@@ -282,6 +282,13 @@ public static MONO_KEY_ROOT_JUDGED: Int = 18
 // (source function, 19) -> its PARK items, a frame item's specialization made
 // for a park site (`park_keyed`) (SL-1202).
 public static MONO_KEY_PARK: Int = 19
+// (type, 20..23) -> the PARK and THREAD items of a type's member glue and copy
+// glue, specialized apart from the ordinary item as a function's are
+// (`park_keyed`, `thread_keyed`) (SL-1203).
+public static MONO_KEY_MEMBER_PARK: Int = 20
+public static MONO_KEY_MEMBER_THREAD: Int = 21
+public static MONO_KEY_COPY_PARK: Int = 22
+public static MONO_KEY_COPY_THREAD: Int = 23
 
 // A stuck constant value met where no position writes it: `ty` the value's
 // type id, met in item `current` as the argument `index` of `owner`'s const
@@ -562,21 +569,29 @@ extension MonoProgram {
     // extern is a plain call in one (`thread_plain_call`), and a pair runs
     // its twin there (`selected_callee`).
     public func is_thread_item(&self, k: Int) -> Bool {
-        if k < 0 || k >= self.items.len() || self.items[k].kind != MonoItemKind.Function {
+        if k < 0 || k >= self.items.len() {
+            return false
+        }
+        if self.glue_context_item(k) {
+            return self.thread_keyed(k)
+        }
+        if self.items[k].kind != MonoItemKind.Function {
             return false
         }
         let source = self.items[k].source
         self.dp.bc.mir.thread_context(source) || self.thread_keyed(k)
     }
 
-    // Whether item `k` is a helper's thread-context item, a separate item from
-    // its ordinary one.
-    public func thread_keyed(&self, k: Int) -> Bool {
-        if k < 0 || k >= self.items.len() || self.items[k].kind != MonoItemKind.Function {
-            return false
-        }
-        let source = self.items[k].source
-        var at = self.by_key.first(source, MONO_KEY_THREAD)
+    // Whether item `k` is a member glue or copy glue item, which takes the
+    // context keys by its type as a function does by its source (SL-1203).
+    public func glue_context_item(&self, k: Int) -> Bool {
+        let kind = self.items[k].kind
+        kind == MonoItemKind.MemberGlue || kind == MonoItemKind.CopyGlue
+    }
+
+    // Whether item `k` is the one `by_key` holds under (`owner`, `key`).
+    func keyed_by(&self, owner: Int, key: Int, k: Int) -> Bool {
+        var at = self.by_key.first(owner, key)
         while at >= 0 {
             if self.by_key.value(at) == k {
                 return true
@@ -586,21 +601,42 @@ extension MonoProgram {
         false
     }
 
-    // Whether item `k` is a frame item's PARK specialization, made for the
-    // calls of a park site.
-    public func park_keyed(&self, k: Int) -> Bool {
-        if k < 0 || k >= self.items.len() || self.items[k].kind != MonoItemKind.Function {
+    // Whether item `k` is a helper's thread-context item, a separate item from
+    // its ordinary one; a glue item's is keyed by its type.
+    public func thread_keyed(&self, k: Int) -> Bool {
+        if k < 0 || k >= self.items.len() {
             return false
         }
-        let source = self.items[k].source
-        var at = self.by_key.first(source, MONO_KEY_PARK)
-        while at >= 0 {
-            if self.by_key.value(at) == k {
-                return true
-            }
-            at = self.by_key.following(at)
+        let it = self.items[k]
+        if it.kind == MonoItemKind.MemberGlue {
+            return self.keyed_by(it.glue_type, MONO_KEY_MEMBER_THREAD, k)
         }
-        false
+        if it.kind == MonoItemKind.CopyGlue {
+            return self.keyed_by(it.glue_type, MONO_KEY_COPY_THREAD, k)
+        }
+        if it.kind != MonoItemKind.Function {
+            return false
+        }
+        self.keyed_by(it.source, MONO_KEY_THREAD, k)
+    }
+
+    // Whether item `k` is a frame item's PARK specialization, made for the
+    // calls of a park site; a glue item's is keyed by its type.
+    public func park_keyed(&self, k: Int) -> Bool {
+        if k < 0 || k >= self.items.len() {
+            return false
+        }
+        let it = self.items[k]
+        if it.kind == MonoItemKind.MemberGlue {
+            return self.keyed_by(it.glue_type, MONO_KEY_MEMBER_PARK, k)
+        }
+        if it.kind == MonoItemKind.CopyGlue {
+            return self.keyed_by(it.glue_type, MONO_KEY_COPY_PARK, k)
+        }
+        if it.kind != MonoItemKind.Function {
+            return false
+        }
+        self.keyed_by(it.source, MONO_KEY_PARK, k)
     }
 
     // Whether concrete call `c` is one the park rewrite made `Always`.
@@ -707,12 +743,14 @@ extension MonoProgram {
             case CopyGlue -> {
                 try! out.append("copy glue ")
                 try! out.append(self.dp.bc.mir.tc.type_text(it.glue_type))
+                self.append_context(&var out, k)
             },
             case MemberGlue -> {
                 try! out.append("member glue ")
                 try! out.append(self.dp.bc.mir.tc.target_text(it.decl))
                 try! out.append(" on ")
                 try! out.append(self.dp.bc.mir.tc.type_text(it.glue_type))
+                self.append_context(&var out, k)
             },
             case Extern -> {
                 try! out.append("extern ")
@@ -721,6 +759,17 @@ extension MonoProgram {
             }
         }
         out.build()
+    }
+
+    // A glue item's context suffix, which a function item's name spells the
+    // same way: ` thread` or ` park`.
+    func append_context(&self, out: &var StringBuilder, k: Int) {
+        if self.thread_keyed(k) {
+            try! out.append(" thread")
+        }
+        if self.park_keyed(k) {
+            try! out.append(" park")
+        }
     }
 
     // The declaration source function `f` belongs to, a closure's being its

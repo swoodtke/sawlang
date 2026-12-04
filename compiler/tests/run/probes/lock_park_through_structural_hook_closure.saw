@@ -1,0 +1,46 @@
+// probe: panics
+// about: a task run by a window's teardown that compares a tuple inside a closure cannot park and meets the hold further up its thread's stack, so it panics DEADLOCK, conformance row K252 (SL-1203)
+// stage 0: its glue cannot park either, so the same program panics the same way
+// speeds: -O0 -O2
+// panics: Mutex.lock: the lock is held further up this thread's stack, and this call cannot park
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+struct Pk { n: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        borrow var m = M.lock() { m = m + 1 }
+        self.n == other.n
+    }
+}
+
+// Wakes while the window's teardown waits, which runs it.
+func locker() -> Int {
+    sleep(Duration.ms(1))
+    let compare = { (Pk(n: 1), 2) == (Pk(n: 1), 2) }
+    print("locker compared {}", compare())
+    0
+}
+
+func slow() -> Int {
+    sleep(Duration.ms(40))
+    0
+}
+
+func drop_live_group() sync {
+    let g = TaskGroup()
+    let h = g.spawn(slow())
+}
+
+func main() blocking {
+    let group = TaskGroup()
+    let l = group.spawn(locker())
+    borrow var m = M.lock() {
+        drop_live_group()
+        m = m + 100
+    }
+    print("total {}", M.get())
+}

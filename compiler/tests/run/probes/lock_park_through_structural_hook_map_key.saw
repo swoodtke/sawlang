@@ -1,0 +1,80 @@
+// probe: stated
+// about: a lock in the `hash` of a `@synthesize`d key's field, reached by a `Map.insert` in a group task while a `Thread.spawn` thread holds it, parks the task so a sibling runs before the holder lets go, conformance row K252 (SL-1203)
+// stage 0: its glue blocks the executor's thread, so the sibling never runs and the probe hangs
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: waiter inserted 1
+// prints: total 11
+// The shape of the tuple probe, with the lock taken by a part's `hash` that a
+// `Map` calls through its `@synthesize`d key.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static LOCKING: Atomic<Int>
+static SIBLING: Atomic<Int>
+
+struct Pk { n: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool { self.n == other.n }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        LOCKING.store(1)
+        borrow var m = M.lock() { m = m + 1 }
+        h.write_int(self.n)
+    }
+}
+
+struct Key { p: Pk, n: Int }
+
+@synthesize
+extension Key: Equatable {}
+
+@synthesize
+extension Key: Hashable {}
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        print("holder release")
+        m = m + 10
+    }
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    var table: Map<Key, Int> = {:}
+    let _ = try! table.insert(Key(p: Pk(n: 1), n: 2), 5)
+    print("waiter inserted {}", table.len())
+    0
+}
+
+func sibling() -> Int {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = TaskGroup()
+    let a = group.spawn(waiter())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+    thread.join()
+    print("total {}", M.get())
+}

@@ -122,7 +122,12 @@ public func coro_bt_table(coro: &CoroProgram, word_bits: Int) -> Vector<Int> {
         // suspension, in block order. A suspension lowered to no point, an
         // effect-only call, keeps its number and no line.
         coro_bt_states(&coro, &folds, &index, r - 1, frame.suspend_count, &var states)
-        let node = coro.item_node(resume.item)
+        // A generated hook has no declaration: its file is the comparison's
+        // that first reached it.
+        var node = coro.item_node(resume.item)
+        if node < 0 {
+            node = coro.mono.items[resume.item].origin_node
+        }
         let site = coro_bt_site(&coro, node)
         coro_bt_u32(&var frames, strings.add(coro.mono.item_name(resume.item)))
         coro_bt_u32(&var frames, strings.add(coro.item_label(resume.item)))

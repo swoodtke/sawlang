@@ -5735,6 +5735,40 @@ def check_lock_dump_holder(probe_name, holder):
     return check
 
 
+def check_hook_frame_dump(failures, counts):
+    """The check of `probes/dump_names_a_structural_hook_frame.saw`: a task
+    parked in a lock inside a part's `equals`, reached through a tuple `==`,
+    is dumped with the tuple hook's frame between the part's line and its
+    caller's, named as the dump of any item without a declaration names it
+    (conformance row K256). Only the frames' order is held, since the first
+    lines name std's."""
+    name = "dump_names_a_structural_hook_frame.saw"
+    probe = os.path.join(PROBES, name)
+    wanted = ("in Pk.equals", "in member glue Equatable.equals(other: &Self) on (", "Int) park",
+              "in compare_pairs", "in waiter")
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        out = os.path.join(OUT, name[:-4] + speed)
+        b = subprocess.run([build.SAWC, "build", speed, "-g0", "--std-root", "std", rel(probe), "-o", out],
+                           cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if b.returncode != 0:
+            failures.append("%s: build failed: %s" % (where, (b.stdout + b.stderr).strip()[:300]))
+            continue
+        run = subprocess.run([out], capture_output=True, text=True, timeout=RUN_TIMEOUT)
+        lines = [line for line in run.stdout.split("\n") if line.startswith("    at ")]
+        frames = [line for line in lines if any(w in line for w in (wanted[0], wanted[1], wanted[3], wanted[4]))]
+        in_order = (len(frames) == 4 and wanted[0] in frames[0] and wanted[1] in frames[1]
+                    and wanted[2] in frames[1] and wanted[3] in frames[2] and wanted[4] in frames[3])
+        if run.returncode != 0 or not run.stdout.endswith("seen\n") or not in_order:
+            failures.append("%s: exit %d, and the dump does not hold the hook's frame between `Pk.equals` "
+                            "and `compare_pairs` before `seen`: %s" % (where, run.returncode, run.stdout[:600]))
+            continue
+        if "?:" in "".join(frames):
+            failures.append("%s: the hook's frame line names no file: %s" % (where, "".join(frames)[:300]))
+            continue
+        counts["run hook frame dumps"] = counts.get("run hook frame dumps", 0) + 1
+
+
 # The custom probes, each checked by its own function. `executable_path.saw`
 # is run through a renamed link on `PATH` from another directory, and what it
 # must print is its binary's real path, which no header line can state. The
@@ -5999,6 +6033,7 @@ CUSTOM_PROBES = {
     FENCE_PROBE: check_fence_seq_cst,
     "lock_dump_names_a_thread_holder.saw": check_lock_dump_holder("lock_dump_names_a_thread_holder.saw", "a thread"),
     "lock_dump_names_a_task_holder.saw": check_lock_dump_holder("lock_dump_names_a_task_holder.saw", "a task"),
+    "dump_names_a_structural_hook_frame.saw": check_hook_frame_dump,
     "leaks_check_sees_a_leak.saw": check_leak_detection,
     "print_lines_stay_whole.saw": check_print_lines,
     "print_terminator_stays_whole.saw": check_print_terminated_lines,

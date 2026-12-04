@@ -1,0 +1,63 @@
+// probe: custom
+// about: the task dump of a task parked in a lock inside a part's `equals`, reached through a tuple `==`, names the hook's frame between the comparing function and the part, conformance row K256 (SL-1203)
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static DUMPED: Atomic<Int>
+
+struct Pk { n: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        borrow var m = M.lock() { m = m + 1 }
+        self.n == other.n
+    }
+}
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while DUMPED.load() == 0 {
+        }
+        m = 1
+    }
+}
+
+func compare_pairs() -> Bool {
+    (Pk(n: 1), 2) == (Pk(n: 1), 2)
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    if compare_pairs() {
+        return 1
+    }
+    0
+}
+
+func dumper() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    yield_now()
+    yield_now()
+    dump_tasks()
+    DUMPED.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = TaskGroup()
+    let a = group.spawn(waiter())
+    let b = group.spawn(dumper())
+    let _ = a.join()
+    let _ = b.join()
+    thread.join()
+    print("seen")
+}
