@@ -1,3 +1,16 @@
+// probe: stated
+// about: the op budget charges every loop shape a driven body carries without changing its iteration count (SL-871)
+// stage 0: not run; the probe states its counts itself, so a source edit needs no re-record
+// speeds: -O0 -O2
+// prints: range 1000
+// prints: suspending 300
+// prints: continue 500
+// prints: nested 600
+// prints: 7
+// prints: 302
+// prints: 7
+// prints: 4
+//
 // tests/corpus/taskgroup_budget_loop_semantics, with `__saw_drive` in place
 // of its `TaskGroup` (SL:coroutines A9): the op budget charges every loop
 // shape a driven body carries without changing its iteration count, and the
@@ -5,8 +18,8 @@
 // the budget; a `while` whose body already suspends, where the charge rides
 // beside the suspension; a `while` with `continue`, which reaches a point of
 // its own, so half the iterations never counted still charge; and nested
-// loops, whose points charge one counter per frame. The corpus program's
-// `for` over a `Vector` waits on SL-601.
+// loops, whose points charge one counter per frame. A `for` over a `Vector`'s
+// `iter()` drives like these and is left to the corpus program.
 import std.task.*
 
 func count_range(n: Int) -> Int {

@@ -963,7 +963,9 @@ func process(input: String?) {
 }
 ```
 
-The operand of a `for` loop must have a type that conforms to `Iterator` or `LendingIterator` (see "Two iterator traits"), which includes a range and a type parameter bounded by `Iterator` (`sawc` walks such a parameter's iterator through a call's result for now; `for x in it` over the parameter itself is not built yet, SL-1216). A type that has a `next` method but neither conformance is refused (`for.not-iterator`), and the loop variable's type is the conformance's `Item`.
+The operand of a `for` loop must have a type that conforms to `Iterator` or `LendingIterator` (see "Two iterator traits"), which includes a range and a type parameter bounded by `Iterator`. A type that has a `next` method but neither conformance is refused (`for.not-iterator`), and the loop variable's type is the conformance's `Item`.
+
+A `for` over a named iterator advances it where it stands. A `var` local or a `&var` reference is advanced in place and keeps its position after the loop or a `break`. A `let` local or a `&` reference whose type is `Copy` is copied, and the copy is advanced; one that is not `Copy` is refused (`transfer.implicit-copy`), naming `var`, `&var` and `move it`. `move it` and a temporary are consumed by the loop.
 
 An arm that exactly duplicates an earlier one is a compile error:
 
@@ -1557,7 +1559,7 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   block, so a body that reassigns or moves the string is refused, and iterating
   a temporary (`for c in makeString().scalars()`) is safe because the temporary
   lives for the loop. A bare `let it = s.scalars()` is refused. Where a cursor
-  must be stored or returned, `OwnedScalars(s)` (prelude) is the owning twin: it
+  must be stored or returned, `OwnedScalars(of: s)` (prelude) is the owning twin: it
   holds its own retain on the string and yields the same scalars. `bytes()` has
   no owning twin; hold an index and call `byte_at`.
 
@@ -1697,7 +1699,7 @@ shared until written.
   is the optional copy beside a panicking `[]`, not a different kind of read.
 - **Iterating borrows.** `iter()` returns a `DataIterator`, a borrowing struct
   that holds the `Data` for the `for` loop that names it, so the body cannot
-  write the `Data` and a bare `let it = d.iter()` is refused. `OwnedBytes(d)`
+  write the `Data` and a bare `let it = d.iter()` is refused. `OwnedBytes(of: d)`
   (`import std.data`) is the owning twin: it holds a retain on the bytes, so one
   stored in a field or returned from the function that built the `Data` still
   reads live bytes, and a later write to the source separates the block rather
@@ -4591,7 +4593,7 @@ the type](#policy-conformances-declared-beside-the-type)).
   copy that runs generated code over a value's parts (a tuple, an Optional,
   a fixed array, an enum or a `@synthesize` conformance holding the type, and
   the later elements of a repeat literal) and a generic body's copy of a type
-  parameter, `Vector.copy()` and a `for` over `v.iter()` among them. Such a
+  parameter, `Vector.copy()` and a `for` over `v.enumerated()` among them (a `for` over `v.iter()` lends each element and copies none). Such a
   copy is refused where it is written, or at the call that instantiates the
   generic body, when the hook it reaches suspends:
 
@@ -6361,7 +6363,7 @@ bump(&var g[4])         // exclusive, spanning the call
 `borrow` prefix (`borrow var v[i] += 1`, `bump(borrow var g[4])`), and every
 binding of one with `borrow` after its keyword (`if borrow let x = …`,
 `for borrow var x in …`, `case Some(borrow var x)`). v0.19.0 still accepts each
-of those spellings with the meaning it had (not built in `sawc` yet, SL-601);
+of those spellings with the meaning it had;
 they are GRAMMAR.md's `deprecated` rows, and a later release refuses them.
 Under `-W borrow-prefix`, each prefix these rules make redundant draws the
 `borrows.redundant-prefix` warning with a fix-it naming the spelling that
@@ -7519,7 +7521,7 @@ print(counts.find(&"b")?.n ?? 0)          // absent: no window opens
 if let e = counts.find(&"b") { ... }      // presence test: no copy, any tier
 ```
 
-A map's value lives inside an enum payload (`MapSlot.Occupied(key:value:)`), and
+A map's value lives inside an enum payload (`MapSlot.Occupied(entry: (key: K, value: V))`), and
 the accessor reaches it by borrowing the slot, matching the bound place and
 lending the arm's binding. So the window addresses the value in the table: a
 `Vector` value grows through `m["k"].push(x)` rather than being read
@@ -10169,7 +10171,7 @@ Vector-backed linear-scan `Map` was **retired** in design 54; there is now one
   Values are unrestricted too. A **payload-free enum** is a legal key: it is a
   bare tag that owns nothing, the reason it conforms to `Equatable` and
   `Hashable` automatically.
-- Slots are an enum `{ Empty, Tombstone, Occupied(key, value) }`, so a fresh
+- Slots are an enum `{ Empty, Tombstone, Occupied(entry: (key: K, value: V)) }`, so a fresh
   table is deinit-safe even for owning key/value types; slot updates/removals
   move the old slot out (`Vector.swap_out`, a refcount-neutral move), so nothing
   leaks or double-frees. `Map` is **`ExplicitCopy` when `K` and `V` both are**

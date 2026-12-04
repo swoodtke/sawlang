@@ -705,8 +705,8 @@ of `T` happens here, and `T.copy()` suspends"). GOTCHA: a copy through
 generated glue cannot suspend yet (SL-877) and is refused at the copy
 (`effect.copy-through-glue`): a tuple/Optional/array/enum/`@synthesize` type
 holding the hooked type copied whole, `[a; 3]`, a generic body's silent copy of
-`T`, and std's `Vector.copy()`, `Vector.get` and `for x in v.iter()` at that
-type. Keep hooks cheap and infallible anyway: one runs on every silent
+`T`, and std's `Vector.copy()`, `Vector.get` and `for e in v.enumerated()` at
+that type (`for x in v.iter()` lends each element and copies nothing). Keep hooks cheap and infallible anyway: one runs on every silent
 transfer. std's own hooks (`Arc`, `Channel`, `Vector`) never suspend.
 **WRAPPERS CARRY THE TIER OF WHAT THEY WRAP** (design 139). Every type has
 exactly one transfer class, and a composite is never weaker than its parts: an
@@ -1184,11 +1184,11 @@ var u = w.copy()       // explicit duplicate
   VALUE-returning signature says the result borrows the receiver, and `lends
   self` at the initializer is the body's proof. THE VALUE LIVES ONLY IN ITS
   WINDOW: the DIRECT head of a `for` (a temporary receiver is kept alive for
-  the loop, so `for x in make_vector().iter()` works). A `for` operand must
-  CONFORM to `Iterator` (ranges do): a type with a `next` and no `extension
-  T: Iterator` is `for.not-iterator`. A `<I: Iterator>` parameter's iterator is
-  walked through a call's result (`for x in same(it)`) for now; `for x in it`
-  over the parameter itself waits on SL-1216.
+  the loop, so `for x in make_vector().iter()` works) or a `borrow` block's
+  binding (below). A `for` operand must CONFORM to `Iterator` (ranges do) or
+  `LendingIterator`: a type with a `next` and neither is `for.not-iterator`.
+  `for x in it` over a `<I: Iterator>` parameter `it: &var I` advances the
+  caller's iterator in place.
   `let it = v.iter()` is
   refused, and so are an argument, a field, a `move` operand, a `??` operand
   and a closure return. NOTHING ERASES IT either: not `Optional<It>`,
@@ -1209,14 +1209,29 @@ var u = w.copy()       // explicit duplicate
   other reference field (`borrowing.exclusive-alias`: both would alias the
   one root). A write through the `&var` field follows its path: from a
   `&self` method it's refused.
-  **STILL PLANNED:** a `borrow` block head as the second legal position
-  (SL-871 unit 2), and LENT items. RULED SHAPE: ONE `LendingIterator`,
-  `func next(&var self) borrows -> &Item?`; an impl may lend MORE
-  (`-> &var Item?`), and `for var` needs the concrete `next` to lend
-  `&var` (SL-871 unit 3).
-  `for s in sessions.iter() { … }` / `for var c in grid.cells() { … }` will
-  lend each element in place over a `LendingIterator`. `for var x in` PARSES
-  today; over an `Iterator` it is a mutable binding of each owned item.
+  **LENDING ITERATION (SL-871).** ONE `LendingIterator`, `func next(&var
+  self) borrows -> &Item?`; an implementation may lend MORE (`-> &var Item?`),
+  and a type conforms to it or to `Iterator`, never both. `for s in
+  sessions.iter() { … }` binds each element's place read-only, so `iter()` on
+  `Vector`/`Set`/`FixedBuf` and `Map.items()` carry no `T: Copy` bound and
+  walk a NoCopy element. `for var x in` over a `LendingIterator` needs a
+  concrete `next` that lends `-> &var Item?`; no std collection has one, so
+  `for var x in v.iter()` is `for.var-needs-exclusive-lend`. Over an
+  `Iterator` it is a mutable binding of each owned item. A `borrow` block
+  names a borrowing iterator for its body:
+  ```saw-fragment
+  borrow var it = text.scalars() {
+      while let ch = it.next() { n = n + 1 }
+  }
+  ```
+  and `for x in it` over that binding is refused naming `while let`
+  (`borrowing.containment`). `let it = text.scalars()` stays refused.
+  `String.scalars()`/`bytes()` and `Data.iter()` BORROW their source for the
+  loop; the storable twins are `OwnedScalars(of: s)` (prelude, for
+  `scalars()`) and `OwnedBytes(of: d)` (`import std.data.{OwnedBytes}`, for
+  `Data.iter()`), which hold a retain and fit a field or a return. `bytes()`
+  has no twin. `for (k, v) in m` and `Iterable` are not built
+  (SL-1214): write `for e in m.items() { e.key … e.value }`.
   Fences: any borrow may span a suspend unless the accessor is
   `borrows(sync)`; function types carry `borrows`/`borrows(sync)` (legal to
   spell, but no expression makes such a value: no method references, and a closure
@@ -1304,7 +1319,10 @@ var scratch: [Int8; 256] = [0; 256] // REPEAT literal: N copies of one value
   Values unrestricted. Iteration order
   unspecified — sort `keys()` for determinism.
 - Iterate: `m.each { k, v in ... }`, `each_key`, `keys()/values()`
-  snapshots (Copy elements); `v.iter()`, `v.enumerated()` (for-in),
+  snapshots (Copy elements); `for e in m.items() { e.key … e.value }` lends
+  each entry read-only as `(key:, value:)` at any copy tier (the `for` head
+  takes one name, so `for (k, v) in m` is not a form); `v.iter()` (lends, no
+  bound), `v.enumerated()` (owned pairs, `T: Copy`),
   `each`/`map<U>`/`fold<A>`/`each_indexed` closures; Set algebra:
   union/intersection/difference/is_subset (elements `T: Copy`).
 - **EVERY std VISITOR LENDS (design 264)** — visiting is observation, so no
@@ -1343,9 +1361,9 @@ var scratch: [Int8; 256] = [0; 256] // REPEAT literal: N copies of one value
   SUSPECT in older builds, where the entry-module spelling was refused and
   the IMPORTED one compiled and silently dropped the suspension (SL-316:
   `__saw_drive_steps` reported 0 where 2 were owed, and the io face of it
-  parked the cooperative executor's own thread). `iter`/`enumerated`
-  KEEP `T: Copy` — `next()` hands out an element the consumer owns, which
-  is a real copy at the source (design 122). `sort` requires only
+  parked the cooperative executor's own thread). `iter` lends each element
+  and carries NO bound (see ITERATION below); `enumerated` KEEPS `T: Copy`
+  — it hands out an owned `(Int, T)` pair, a real copy at the source. `sort` requires only
   `T: Comparable`, so a NoCopy or ExplicitCopy element sorts: it asks `>`
   of lent comparands, and elements move only by swap (a build that refuses
   a NoCopy `sort` on `T: Copy` predates SL-974). `sort` is sync-callable, so
@@ -3517,9 +3535,8 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   through `next()`; any `Iterator` conformer works, the head is evaluated
   once, and `continue` re-enters at `next()`. It was a clean refusal ("use a
   `while` loop over an index") before, so a build that gives that message
-  predates U3 — and, since the op budget now charges such a loop's back-edge,
-  a `for x in v.iter()` in a MULTI-THREADED task body is refused on `Send`
-  (the iterator holds a reference): index there instead.
+  predates U3. A `for x in v.iter()` in a `threads: N` task body works: the
+  iterator holds a `&Vector<T>`, which is `Send` when `Vector<T>` is `Sync`.
   **AND THE INLINE `try EXPR catch { … }` SPLITS (SL-215).** A suspending call
   in its catch embeds, and a `break`/`continue` written there reaches the loop
   it names — the transform rewrites the inline form into the block form it
@@ -5163,10 +5180,25 @@ construct in the owner and lend `&driver` down.
   `[]=(r, c, value:)`. `swap_out(i, v)` moves a slot out. `Set` has no element
   accessor on purpose: its elements are the table's keys, and a write through
   one would change an element's hash.
+- **A `for` ADVANCES A NAMED `var` ITERATOR IN PLACE** (SL-871 unit 7): after
+  `var r = 0..10; for i in r { if i == 3 { break } }`, `r.next()` is `4`. A
+  `let` or `&` iterator that is `Copy` is copied and the original stays put; a
+  non-`Copy` one is refused (`transfer.implicit-copy`, naming `var`/`&var` and
+  `move it`); `move it` and a temporary are consumed. Reusing a `var` iterator
+  after a `for` and expecting it unchanged is the mistake.
+- **`for var x in` OVER A STD COLLECTION IS REFUSED**: no std iterator lends
+  `-> &var`, so `for var x in v.iter()` is `for.var-needs-exclusive-lend`.
+  Write the write through the place (`v[i] += 1`) or a `borrow var e = v[i]`
+  block.
 - **ITERATION, RANGES AND READS.**
-  `iter()`/`enumerated()` carry a `T: Copy` bound (design 122): `next()` yields
-  an element the consumer OWNS, so a NoCopy element is reached through a place
-  (`v[i]`, a `borrow` block), never a plain `for` loop. **AND THE ITERATOR
+  `iter()` on `Vector`/`Set`/`FixedBuf` and `Map.items()` LEND each element
+  read-only through `LendingIterator` and carry NO `T: Copy` bound, so a
+  NoCopy element walks with a plain `for x in v.iter()` (a Copy element is
+  read as `x` like any place). `enumerated()` keeps owned `(Int, T)` pairs and
+  its `T: Copy` bound. `String.scalars()`/`bytes()` and `Data.iter()` borrow
+  their source too; `OwnedScalars` (for `scalars()`) and `OwnedBytes` (for
+  `Data.iter()`) are the storable twins.
+  **AND THE ITERATOR
   BORROWS THE VECTOR FOR THE WHOLE LOOP** (design 275 U3): it is a `borrows
   struct` holding `&Vector<T, A>`, the `for` statement is its window, and the
   body may read the collection but not grow it, replace it, move it or swap its

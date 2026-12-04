@@ -484,8 +484,28 @@ extension Document {
 
 `sawc` still accepts the `borrow` prefix v0.18.0 wrote on every unnamed lend.
 `-W borrow-prefix` warns where it is redundant, and `sawc fix FILE...` drops
-it. A `borrows struct` holds a lent place for exactly one `for` statement, so
-the loop borrows the collection for its whole run:
+it. A `borrows struct` holds a lent place for one `for` statement or one
+`borrow` block, so the loop borrows the collection for its whole run. The
+standard collections' `iter()` lends each element read-only, so a move-only
+element needs no copy to be walked:
+
+```saw
+struct Session { name: String, hits: Int }
+extension Session: NoCopy {}
+
+func main() {
+    var sessions = Vector<Session>()
+    try! sessions.push(Session(name: "alpha", hits: 3))
+    try! sessions.push(Session(name: "beta", hits: 4))
+    var total = 0
+    for s in sessions.iter() {   // lends each Session where it sits
+        total = total + s.hits
+    }
+    print(total)                 // prints: 7
+}
+```
+
+The body may read the collection and may not change it:
 
 ```saw-error
 // error-rule: loan.window-root
