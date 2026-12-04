@@ -1,0 +1,80 @@
+// probe: stated
+// about: a `&var self` receiver that is a place writes in place; a NoCopy value receiver, and a Copy-tier value receiver whose result is used, stay legal (SL-1221)
+// stage 0: not run; the probe holds sawc to a rule v0.18.0 does not have (SL-1221)
+// speeds: -O0 -O2
+// leaks: none
+// prints: map 1
+// prints: vector 1
+// prints: find 1
+// prints: optional 1
+// prints: paren 1
+// prints: thread joined
+// prints: range 0
+// prints: peek 1 0
+// prints: arg 1
+// prints: moved 1
+
+struct Counter { n: Int }
+extension Counter {
+    func bump(&var self) { self.n += 1 }
+}
+
+struct Handle { n: Int }
+extension Handle: NoCopy {}
+extension Handle {
+    func bump(&var self) -> Int {
+        self.n += 1
+        self.n
+    }
+}
+
+struct Ctr { n: Int }
+extension Ctr {
+    func next(&var self) -> Int? {
+        self.n += 1
+        self.n
+    }
+}
+
+func work() {}
+
+func main() {
+    var m = Map<String, Counter>()
+    m["a"] = Counter(n: 0)
+    m["a"].bump()
+    print("map {}", m["a"].n)
+
+    var v = Vector<Counter>()
+    try! v.push(Counter(n: 0))
+    v[0].bump()
+    print("vector {}", v[0].n)
+
+    var w = Vector<Counter>()
+    try! w.push(Counter(n: 0))
+    w.find(0)!.bump()
+    print("find {}", w[0].n)
+
+    var o: Counter? = Counter(n: 0)
+    o!.bump()
+    print("optional {}", o!.n)
+
+    var c = Counter(n: 0)
+    (c).bump()
+    print("paren {}", c.n)
+
+    (try! Thread.spawn { work() }).join()
+    print("thread joined")
+
+    let first = (0..5).next()
+    print("range {}", first!)
+
+    var cs = Vector<Ctr>()
+    try! cs.push(Ctr(n: 0))
+    let peek = cs.get(0)!.next()
+    print("peek {} {}", peek!, cs[0].n)
+    print("arg {}", cs.get(0)!.next()!)
+
+    let h = Handle(n: 0)
+    let moved = (move h).bump()
+    print("moved {}", moved)
+}

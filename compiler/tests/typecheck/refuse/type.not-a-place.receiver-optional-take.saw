@@ -1,0 +1,10 @@
+// refuses: type.not-a-place at 9:5
+// `take` on `Map.get`'s optional copy empties the copy and loses it
+
+struct Counter { n: Int }
+
+func main() {
+    var m = Map<String, Counter>()
+    m["a"] = Counter(n: 0)
+    m.get("a").take()
+}

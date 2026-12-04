@@ -813,6 +813,9 @@ extension TcProgram {
             self.consume(value)
             t = self.read_through_reference(value)
         }
+        if self.text(self.current, target).equals("_") {
+            self.refuse_discarded_copy_receiver(value)
+        }
         self.bind_target(target, t, TcOrigin.Temporary)
         // `let g = f` keeps a non-escaping `f`'s kind (SL:open-questions D35).
         if self.has_alt(target, Alt.Stmt_BindingName) && self.nonescaping_value(value) {
@@ -14909,7 +14912,7 @@ extension TcProgram {
         let result = self.subst(written, &s2)
         self.poison_if(result)
         if receiver >= 0 {
-            self.receive(receiver, c, sig)
+            self.receive(e, receiver, c, sig)
         }
         if (sig.effects & TC_EFFECT_BORROWS) != 0 {
             let lent = self.referent(result)
@@ -14960,7 +14963,7 @@ extension TcProgram {
     // A method's receiver: borrowed shared or exclusive as its signature
     // declares, or consumed by a `consumes` method. A `borrows` accessor's
     // borrow waits for its use site (`settle_places`).
-    func receive(&var self, receiver: Int, c: TcCand, sig: TcSig) {
+    func receive(&var self, call: Int, receiver: Int, c: TcCand, sig: TcSig) {
         if (sig.effects & TC_EFFECT_CONSUMES) != 0 {
             // A `?.` hop reads its payload in place, so only a temporary's
             // payload is the hop's to give (spec, Optionals).
@@ -14985,6 +14988,14 @@ extension TcProgram {
         }
         let t = self.final_type(receiver)
         if sig.receiver == TcReceiver.Exclusive {
+            if not self.expr_place[receiver] && self.copy_valued(t) {
+                if sig.result < 0 || sig.result == self.void_type() {
+                    self.refuse_copy_receiver(receiver)
+                } else {
+                    try! self.copy_receivers.push(call)
+                    try! self.copy_receivers.push(receiver)
+                }
+            }
             let r = self.mk_ref(true, t)
             self.add_adjust(receiver, TcAdjustKind.BorrowVar, r)
             self.set_use(receiver, TcUse.BorrowVar)
@@ -17894,6 +17905,7 @@ extension TcProgram {
     //   check_statement_as
     //   arm_body
     func check_discarded(&var self, e: Int) {
+        self.refuse_discarded_copy_receiver(e)
         if self.refuse_discarded_closure(e) {
             return
         }
@@ -18615,6 +18627,76 @@ extension TcProgram {
         self.refuse(leaf, "type.arity", msg.build())
     }
 
+    // Whether a value of type `t` is copied where it is read (Copy tier, or a
+    // type parameter bounded `Copy`), so a write through it lands on a copy.
+    func copy_valued(&var self, t: Int) -> Bool {
+        let copy = self.known.copy
+        if copy < 0 {
+            return false
+        }
+        let env = self.current_decl
+        let ext = self.current_ext
+        let viewer = self.current
+        let in_test = self.current_test
+        self.satisfies(t, copy, env, ext, viewer, in_test)
+    }
+
+    // Whether call `e`, whose result is discarded, wrote a Copy-tier value
+    // receiver: with the result unused the write is the call's only effect.
+    // ENTRY POINTS:
+    //   check_discarded
+    //   check_let (the `_` target)
+    func refuse_discarded_copy_receiver(&var self, e: Int) {
+        if e < 0 {
+            return
+        }
+        // A `try`, `try!` or `try?` over the call passes its payload on, so a
+        // discard of the payload discards the call's result.
+        var head = self.unparen(e)
+        while self.has_alt(head, Alt.Expr_Try_Propagate) || self.has_alt(head, Alt.Expr_Try_Force) || self.has_alt(head, Alt.Expr_Try_Optional) {
+            head = self.unparen(self.res.first_node_child(head))
+        }
+        let top = head
+        if self.res.nodes[head].shape == NodeShape.OptionalChain {
+            head = self.res.first_node_child(head)
+        }
+        var k = 0
+        while k + 1 < self.copy_receivers.len() {
+            if self.copy_receivers[k] == head || self.copy_receivers[k] == top {
+                self.refuse_copy_receiver(self.copy_receivers[k + 1])
+                return
+            }
+            k = k + 2
+        }
+    }
+
+    // An exclusive receiver that is a Copy-tier value: the write would land
+    // on a hidden copy and be lost (SL-1221).
+    func refuse_copy_receiver(&var self, receiver: Int) {
+        let at = self.call_at[receiver]
+        if at >= 0 && self.lend_refused(self.calls[at].target) {
+            return
+        }
+        let m = self.node_module(receiver)
+        let written = self.text(m, receiver)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(written)
+        try! msg.append("` is a value (a copy), not a place, and the write is this call's only effect, so it would land on the copy and be lost: bind it (`var x = ")
+        try! msg.append(written)
+        try! msg.append("`) and write `x`, or reach the element in place (`m[k]`, `v[i]`, `m.find(&k)`)")
+        self.refuse(receiver, "type.not-a-place", msg.build())
+    }
+
+    // The refusal of a write, move or exclusive borrow of a value that is no
+    // place. ENTRY POINTS:
+    //   check_target
+    //   check_chain_write
+    //   ref_expr
+    //   move_expr
+    //   borrow var heads
+    //   builtin take
+    //   receive (through refuse_copy_receiver)
     func refuse_not_a_place(&var self, e: Int) {
         let at = self.call_at[e]
         if at >= 0 && self.lend_refused(self.calls[at].target) {

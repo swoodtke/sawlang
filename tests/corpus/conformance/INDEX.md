@@ -8,6 +8,7 @@ and the dedup decisions are meant to be audited from it.
 
 **902 rows**, counted from the table when SL-871 U1b added K244, a lent element spanning a suspension; previously
 **901 rows**, counted from the table when SL-871 U1b added P45, a lent element's window and its escapes; previously
+**901 rows**, counted from the table when SL-1221 added M46, an exclusive receiver of a Copy type a place or refused; previously
 **900 rows**, counted from the table when SL-871 U1a added P44, P47 and K246, a `for` over
 a `LendingIterator` and the one-iterator-trait rule; previously
 **897 rows**, counted from the table when SL-871 U3 added P46 and K245, the String and Data
@@ -321,6 +322,7 @@ Claim source: spec 2 *Variables and Mutability* + 4 *Reference Types*; designs 4
 | M43 | writing the PAYLOAD of a `let` optional (`o!.n = 5`) | `M43_write_optional_payload_of_let.saw` | 227 — the same one-hop-short walk as M37, on the payload projection |
 | M44 | a `&var self` method reached through an INLINE array element of a `let` root | `M44_var_self_call_through_inline_array_element.saw` | 227 — the RECEIVER half of DF-225j: the write spelling was refused and the method spelling ran |
 | M45 | a `[&v]` capture NARROWS a `&var` reference PARAMETER, a slice's included, and the body's write is refused | owed to the self-hosted compiler (SL-607): `compiler/tests/typecheck/refuse/mutability.immutable.shared-capture-reference.saw` and `compiler/tests/typecheck/refuse/mutability.immutable.shared-capture-slice.saw` hold `sawc` to it | SL-607 — M36's rule for `self`, at the other binding a capture reborrows: the capture's mode, not the parameter's, decides what the body may write. `sawc0` refuses the `Vector` form too; no example pins it there |
+| M46 | an exclusive (`&var self`) receiver of a Copy-tier type is a place, or refused: `m.get(k)!.bump()` would write a hidden copy and lose the write, so a value receiver whose type is Copy is `type.not-a-place` when the write is the call's only effect (a `Void` method, or a discarded result); a used result, and a NoCopy value receiver (a fresh unique owner), stay legal | owed to the self-hosted compiler (SL-1221): `compiler/tests/typecheck/refuse/type.not-a-place.receiver-*.saw` hold `sawc` to it, and `compiler/tests/run/probes/receiver_places_write_in_place.saw` runs the legal forms | SL-1221 — the receiver position of `type.not-a-place`, the one sibling (`check_target`, `ref_expr`, `move_expr`) that skipped the check |
 
 ## References are parameters only — they can never escape
 

@@ -1,0 +1,12 @@
+// refuses: type.not-a-place at 11:6
+// a `try!` value is never a place
+
+struct Counter { n: Int }
+extension Counter { func bump(&var self) { self.n += 1 } }
+
+func ok(c: Counter) -> Result<Counter, Counter> { Result<Counter, Counter>.Ok(value: c) }
+
+func main() {
+    var c = Counter(n: 0)
+    (try! ok(c: c)).bump()
+}

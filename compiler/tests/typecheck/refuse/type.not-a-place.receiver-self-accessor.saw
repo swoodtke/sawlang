@@ -1,0 +1,16 @@
+// refuses: type.not-a-place at 11:9
+// a by-value accessor on `self` returns a copy, not the field
+
+struct Counter { n: Int }
+extension Counter { func bump(&var self) { self.n += 1 } }
+
+struct Holder { c: Counter }
+extension Holder {
+    func current(&self) -> Counter { self.c }
+    func go(&var self) {
+        self.current().bump()
+    }
+}
+
+func main() {
+}

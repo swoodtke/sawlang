@@ -4202,6 +4202,14 @@ A derived `copy()` duplicates an existing value field by field and calls no
 - Methods use `&self` (shared reference) or `&var self` (exclusive reference).
   Both receivers are borrows and the sigil says so; a bare `var self` is a
   compile error pointing at `&var self`
+- A `&var self` call needs a place to write when the write is its only effect.
+  A Copy-tier value receiver (`m.get(k)!.bump()`, `pair().0.bump()`,
+  `(o ?? c).bump()`) is a copy, so a `Void` method on it, or a call whose result
+  is discarded (a statement, `let _ =`), would lose the write and is refused
+  `type.not-a-place`; bind the value to a `var` and write that, or reach the
+  element in place (`m[k]`, `v[i]`). A call whose result is used
+  (`let first = (0..5).next()`) is legal, and so is a NoCopy value receiver, a
+  fresh unique owner (`(try! Thread.spawn { work() }).join()`)
 - A method with no receiver is declared `static` (below)
 - A custom `init` returns the receiver, or `Result<Receiver, E>` when it can
   fail

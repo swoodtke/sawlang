@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:6
+// a `match` value is never a place
+
+struct Counter { n: Int }
+extension Counter { func bump(&var self) { self.n += 1 } }
+
+func main() {
+    var c = Counter(n: 0)
+    var d = Counter(n: 0)
+    (match c.n { case 1 -> c, case _ -> d }).bump()
+}

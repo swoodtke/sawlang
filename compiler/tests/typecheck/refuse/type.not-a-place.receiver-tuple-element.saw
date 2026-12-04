@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:5
+// a tuple element of a call result is a copy
+
+struct Counter { n: Int }
+extension Counter { func bump(&var self) { self.n += 1 } }
+
+func pair() -> (Counter, Int) { (Counter(n: 0), 1) }
+
+func main() {
+    pair().0.bump()
+}

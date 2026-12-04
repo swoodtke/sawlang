@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:13
+// a result bound to `_` is discarded, so the write to the copy is the call's only effect
+
+struct Ctr { n: Int }
+extension Ctr { func next(&var self) -> Int? { self.n += 1; self.n } }
+
+func main() {
+    var v = Vector<Ctr>()
+    try! v.push(Ctr(n: 0))
+    let _ = v.get(0)!.next()
+}

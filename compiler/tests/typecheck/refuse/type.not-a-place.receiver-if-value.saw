@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:6
+// a branch value is never a place, even when each branch names one
+
+struct Counter { n: Int }
+extension Counter { func bump(&var self) { self.n += 1 } }
+
+func main() {
+    var c = Counter(n: 0)
+    var d = Counter(n: 0)
+    (if c.n == 0 { c } else { d }).bump()
+}

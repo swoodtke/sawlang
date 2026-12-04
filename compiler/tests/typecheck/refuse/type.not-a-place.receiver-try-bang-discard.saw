@@ -1,0 +1,13 @@
+// refuses: type.not-a-place at 12:11
+// a payload discarded through `try!` discards the call's result, so the write to the copy is its only effect
+
+struct Counter { n: Int }
+extension Counter {
+    func step(&var self) -> Result<Int, Int> { self.n += 1; Result<Int, Int>.Ok(value: self.n) }
+}
+
+func main() {
+    var c = Counter(n: 0)
+    let o: Counter? = None
+    try! (o ?? c).step()
+}

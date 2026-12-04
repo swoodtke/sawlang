@@ -70,6 +70,7 @@ INDEX.md, or when an owner is not one of the words below.
 | M43 | typecheck | `mutability.immutable`: `compiler/tests/typecheck/refuse/mutability.immutable.optional-payload.saw` |
 | M44 | typecheck | `mutability.immutable`: `compiler/tests/typecheck/refuse/mutability.immutable.array-element-receiver.saw` |
 | M45 | typecheck | `mutability.immutable` (SL-607): `compiler/tests/typecheck/refuse/mutability.immutable.shared-capture-reference.saw`, a slice, `compiler/tests/typecheck/refuse/mutability.immutable.shared-capture-slice.saw` |
+| M46 | typecheck | `type.not-a-place` (SL-1221): `compiler/tests/typecheck/refuse/type.not-a-place.receiver-map-get.saw` and the other `type.not-a-place.receiver-*` fixtures |
 
 ## References are parameters only
 

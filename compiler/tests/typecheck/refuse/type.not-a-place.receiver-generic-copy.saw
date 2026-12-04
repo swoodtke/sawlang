@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 7:5
+// a `T: Copy` value receiver is a copy in a generic body too
+
+trait Bumper { func bump(&var self) }
+
+func bump_first<T: Copy + Bumper>(v: &Vector<T>) {
+    v.get(0)!.bump()
+}
+
+func main() {
+}

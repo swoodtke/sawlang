@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:5
+// an exclusive receiver that is `Vector.get`'s copy would write the copy and lose it
+
+struct Counter { n: Int }
+extension Counter { func bump(&var self) { self.n += 1 } }
+
+func main() {
+    var v = Vector<Counter>()
+    try! v.push(Counter(n: 0))
+    v.get(0)!.bump()
+}

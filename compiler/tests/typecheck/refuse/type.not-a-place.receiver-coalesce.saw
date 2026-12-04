@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:6
+// a `??` value is never a place, so the write would land on a copy of `c`
+
+struct Counter { n: Int }
+extension Counter { func bump(&var self) { self.n += 1 } }
+
+func main() {
+    var c = Counter(n: 0)
+    let o: Counter? = None
+    (o ?? c).bump()
+}

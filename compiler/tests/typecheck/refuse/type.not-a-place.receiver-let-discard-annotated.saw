@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:19
+// an annotated `let _: T =` discards the result too
+
+struct Counter { n: Int }
+extension Counter { func step(&var self) -> Int { self.n += 1; self.n } }
+
+func main() {
+    var c = Counter(n: 0)
+    let o: Counter? = None
+    let _: Int = (o ?? c).step()
+}

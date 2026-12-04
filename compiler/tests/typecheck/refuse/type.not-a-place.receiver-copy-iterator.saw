@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:5
+// advancing a copy of a Copy iterator yields the same item every time
+
+struct Ctr { n: Int }
+extension Ctr { func next(&var self) -> Int? { self.n += 1; self.n } }
+
+func main() {
+    var v = Vector<Ctr>()
+    try! v.push(Ctr(n: 0))
+    v.get(0)!.next()
+}

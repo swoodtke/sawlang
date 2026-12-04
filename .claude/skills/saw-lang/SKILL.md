@@ -4713,6 +4713,11 @@ construct in the owner and lend `&driver` down.
   pointing at `&var self`; a bare `self` is likewise rejected. `consumes`
   (design 260) does NOT add a third mode — it rides the effect slot beside a
   `&var self` receiver; see CONSUMING RECEIVERS in the ownership section.
+- A `&var self` call on a Copy-tier VALUE receiver is refused `type.not-a-place`
+  when the write is its only effect (a `Void` method, or a discarded result):
+  `m.get(k)!.bump()`, `pair().0.bump()`, `(o ?? c).bump()`. Write
+  `m[k].bump()` / `v[i].bump()`, or bind a `var`. A used result
+  (`let x = (0..5).next()`) and a NoCopy value receiver are fine.
 - **ON A `borrows` ACCESSOR THE RECEIVER SIGIL SETTLES THE ROOT** (SL:borrowing
   §3) — read this before writing an accessor. A `&var self` accessor borrows
   its receiver EXCLUSIVELY at every use, reads included, whatever its body does:
