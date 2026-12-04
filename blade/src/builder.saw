@@ -963,21 +963,56 @@ extension Builder {
     // tools that compile for the target; "" when both `SOS_CLANG` and `SOS_LD`
     // are set (nothing to ask), or when the query fails or the compiler has no
     // such command, so the callers fall back to their defaults.
-    func recorded_tools(&self, target: String) -> String {
-        if not sos_tools_wanted() {
+    //
+    // A manifest `target-cpu` is checked by the same query, whatever the two
+    // variables say: sawc's table is the one list of CPUs, and a refusal fails
+    // the build before anything compiles, with sawc's own account of what the
+    // target takes. A query that cannot answer for a stated CPU is an error too,
+    // since nothing else can vouch for it.
+    func recorded_tools(&self, cfg: &SosConfig) -> Result<String, BuildError> {
+        let cpu_stated = cfg.target_cpu_stated
+        let cpu_empty = cfg.target_cpu.is_empty()
+        if not cpu_stated && not sos_tools_wanted() {
             return ""
         }
+        // An empty `target-cpu` is asked about through a name no table holds,
+        // so sawc's refusal lists what the target takes.
+        let asked = if cpu_empty { empty_target_cpu_probe() } else { cfg.target_cpu }
         var query = self.compiler_command()
         try! query.arg("tools")
         try! query.arg("--target")
-        try! query.arg(target)
-        guard let out = try? query.output() else {
-            return ""
+        try! query.arg(cfg.target)
+        if cpu_stated {
+            try! query.arg("--target-cpu")
+            try! query.arg(asked)
+            query.merge_stderr()
         }
-        if not out.success() {
-            return ""
+        let answer = try? query.output()
+        if not cpu_stated {
+            guard let out = answer else {
+                return ""
+            }
+            if not out.success() {
+                return ""
+            }
+            return out.stdout
         }
-        out.stdout
+        guard let out = answer else {
+            return BuildError(msg: "Saw.toml [sos]: [{cfg.section}] target-cpu: could not ask sawc whether `{cfg.target_cpu}` is a CPU of {cfg.target}")
+        }
+        if cpu_empty {
+            if let refusal = empty_target_cpu_refusal_text(out.stdout, cfg.section) {
+                return BuildError(msg: refusal)
+            }
+            return BuildError(msg: "Saw.toml [sos]: [{cfg.section}] target-cpu is empty: name a CPU")
+        }
+        if out.success() {
+            return out.stdout
+        }
+        if let refusal = target_cpu_refusal_text(out.stdout, cfg.section, cfg.target_cpu) {
+            return BuildError(msg: refusal)
+        }
+        return BuildError(msg: "Saw.toml [sos]: [{cfg.section}] target-cpu: `sawc tools --target {cfg.target} --target-cpu {cfg.target_cpu}` failed:\n{out.stdout}")
     }
 
     // Build an SOS process image (design 140 unit B; sos/spec.md §6).
@@ -1025,7 +1060,7 @@ extension Builder {
 
         // The tools the build will run, resolved once: the hash names them and
         // the compile below runs them.
-        let recorded = self.recorded_tools(cfg.target)
+        let recorded = try self.recorded_tools(&cfg)
         let clang = sos_clang(recorded)
         let linker = sos_ld(recorded)
         let plan = try self.link_plan(&res, cfg.target, &layout)
@@ -1095,6 +1130,10 @@ extension Builder {
         }
         if not self.manifest.task_frame_flag().is_empty() {
             try! saw.arg(self.manifest.task_frame_flag())
+        }
+        if not cfg.target_cpu.is_empty() {
+            try! saw.arg("--target-cpu")
+            try! saw.arg(cfg.target_cpu)
         }
         if not cfg.target_features.is_empty() {
             try! saw.arg("--target-features")

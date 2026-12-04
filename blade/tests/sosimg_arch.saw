@@ -1,5 +1,5 @@
 // Test: the per-architecture toolchain answers for an SOS image — the
-// toolchain defaults, the CPU that is the triple's and never the manifest's,
+// toolchain defaults, the CPU (the triple's, or the manifest's `target-cpu`),
 // and the C half's command line.
 //
 // The two halves of an image are compiled for one calling convention and one
@@ -8,6 +8,7 @@
 
 import blade.sosimg.{
     SosConfig, load_sos_config, toolchain_defaults, native_compile_arguments,
+    target_cpu_refusal_text, empty_target_cpu_probe, empty_target_cpu_refusal_text,
 }
 import std.path.{Path}
 
@@ -88,22 +89,63 @@ func check_config() {
     let rv = load("tests/fixtures/sosmulti", "riscv32-unknown-none-elf")
     assert(rv.mcpu.is_empty(), "riscv32 has no mcpu")
 
+    assert(xt.target_cpu.is_empty(), "no key, so sawc gets no --target-cpu")
+
     // A key stated in the triple's section wins, as `march` does; the CPU
     // stays the triple's.
     let over = load("tests/fixtures/sosxtensa_override", xtensa_triple())
     assert(over.mcpu.equals("esp32s3"), "the cpu is the triple's")
+    assert(over.target_cpu.is_empty(), "an absent key stays absent")
     assert(over.target_features.equals("+fp"), "an explicit target-features wins")
 
-    // A manifest that states a CPU is refused: sawc compiles the Saw half for
-    // the triple's, so a stated one would reach the C half alone.
+    // `target-cpu` names the CPU of both halves.
+    let lx6 = load("tests/fixtures/sosxtensa_cpu", xtensa_triple())
+    assert(lx6.mcpu.equals("esp32"), "the C half's CPU is the key's")
+    assert(lx6.target_cpu.equals("esp32"), "and sawc is handed it")
+    assert(lx6.section.equals("sos.xtensa-esp-unknown-elf"), "the section a refusal names")
+    assert(lx6.native_features.equals(xtensa_features()), "the same feature list for the ESP32")
+
+    // A name Blade cannot judge loads; sawc's table refuses it at the build.
+    let unknown = load("tests/fixtures/sosxtensa_cpu_unknown", xtensa_triple())
+    assert(unknown.target_cpu.equals("esp99"), "a stated CPU is carried as written")
+
+    // A manifest `mcpu` is refused, naming the key that replaces it.
     match load_sos_config(Path(s: "tests/fixtures/sosxtensa_mcpu"), xtensa_triple()) {
         case Ok(_) -> panic("a manifest `mcpu` should be refused"),
         case Err(e) -> {
             let said = "{e}"
             assert(said.contains("`mcpu` is not a manifest key"), "the refusal names the rule")
-            assert(said.contains("`esp32s3` for `xtensa-esp-unknown-elf`"), "and the triple's CPU")
+            assert(said.contains("the CPU is `target-cpu`'s (`esp32s3` for `xtensa-esp-unknown-elf` when it is absent)"),
+                   "and the key and the triple's CPU")
         }
     }
+}
+
+func xt_unstated() -> SosConfig {
+    load("tests/fixtures/sosmulti", xtensa_triple())
+}
+
+func check_cpu_refusal() {
+    let sawc_says = "sawc tools: --target-cpu names `esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32`\n"
+    let text = target_cpu_refusal_text(sawc_says, "sos.xtensa-esp-unknown-elf", "esp99") ?? "none"
+    assert(text.equals("Saw.toml [sos]: [sos.xtensa-esp-unknown-elf] target-cpu: `esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32`"),
+           "sawc's table is carried into the refusal")
+    assert(target_cpu_refusal_text("clang /usr/bin/clang\n", "sos", "esp32").is_none(), "tool lines are no refusal")
+
+    // An empty `target-cpu` is stated and refused, with sawc's table.
+    let empty = load("tests/fixtures/sosxtensa_cpu_empty", xtensa_triple())
+    assert(empty.target_cpu_stated && empty.target_cpu.is_empty(), "an empty key is a stated key")
+    assert(not xt_unstated().target_cpu_stated, "an absent key is not stated")
+    let probe = empty_target_cpu_probe()
+    let table_says = "sawc tools: --target-cpu names `{probe}`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32`\n"
+    let empty_text = empty_target_cpu_refusal_text(table_says, "sos.xtensa-esp-unknown-elf") ?? "none"
+    assert(empty_text.equals("Saw.toml [sos]: [sos.xtensa-esp-unknown-elf] target-cpu is empty: name a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32`"),
+           "the empty-key refusal carries sawc's table")
+    let none_says = "sawc tools: --target-cpu names `{probe}`, and riscv32-unknown-none-elf takes no CPU: sawc compiles it for the triple and its --target-features\n"
+    let none_text = empty_target_cpu_refusal_text(none_says, "sos") ?? "none"
+    assert(none_text.equals("Saw.toml [sos]: [sos] target-cpu is empty, and riscv32-unknown-none-elf takes no CPU: sawc compiles it for the triple and its --target-features"),
+           "a triple with no CPUs says so")
+    assert(target_cpu_refusal_text(sawc_says, "sos", "esp32").is_none(), "another CPU's refusal is not this one's")
 }
 
 func check_native_arguments() {
@@ -138,11 +180,18 @@ func check_native_arguments() {
         "-Xclang -target-feature -Xclang -bool -Xclang -target-feature -Xclang +fp -ffreestanding"),
         "manifest features come after the native list")
     assert(joined(&over_args).contains("-mcpu=esp32s3"), "the triple's cpu")
+
+    // A stated CPU reaches the C half in place of the triple's.
+    let lx6 = load("tests/fixtures/sosxtensa_cpu", xtensa_triple())
+    let lx6_args = native_compile_arguments(&lx6, "xt.c", "out.o")
+    let lx6_want = "--target=xtensa-esp-unknown-elf -mcpu=esp32 {feature_flags()} {common()} xt.c -o out.o"
+    assert(joined(&lx6_args).equals(lx6_want), "xtensa C unit for the ESP32")
 }
 
 func main() {
     check_defaults()
     check_config()
+    check_cpu_refusal()
     check_native_arguments()
     print("sosimg_arch: ok")
 }

@@ -1561,9 +1561,7 @@ TEST_CASES = [
         "blade": True,
         "package": "bladepkg",
         "image": "fsblade",
-        # The ESP32 rows join once the package's manifest can name Blade's
-        # `target-cpu` key for them (SL-1204).
-        "arches": ["riscv32", "arm64", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "arm64", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": ["fs: hello from a Blade-built image",
                        "fs check blade_built_image_ran=1",
                        "fs check blade_arithmetic=1",

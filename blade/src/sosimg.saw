@@ -160,9 +160,20 @@ public struct SosConfig {
     /// The CPU the C half is compiled for (`-mcpu=`), or "" for a triple whose
     /// toolchain takes `-march` instead. Espressif's clang selects an Xtensa
     /// chip this way and refuses `-march` and `-mabi`. It is the triple's
-    /// (`toolchain_defaults`) and never the manifest's: sawc compiles the Saw
-    /// half for the triple's CPU, so a manifest `mcpu` is refused.
+    /// (`toolchain_defaults`) unless the manifest states `target-cpu`; sawc is
+    /// handed the same CPU, so both halves of an image agree.
     mcpu: String
+    /// The manifest's `target-cpu`, or "" when it states none: sawc gets
+    /// `--target-cpu` only for a stated one, so an image without the key is
+    /// compiled exactly as before the key existed.
+    target_cpu: String
+    /// Whether the manifest states `target-cpu` at all, an empty value
+    /// included: an empty one is refused at the build, naming what the target
+    /// takes.
+    target_cpu_stated: Bool
+    /// The manifest table the per-machine keys came from, `sos` or
+    /// `sos.<triple>`, for a refusal that names it.
+    section: String
     /// Subtarget features the C half is compiled with that sawc applies to the
     /// Saw half by itself (the triple's own default, comma-separated), or "".
     /// The two halves of an image must agree on them, `-windowed` above all:
@@ -327,8 +338,9 @@ struct ToolchainFields {
     linker_script: String?
     march: String?
     mabi: String?
-    // Read only to refuse it: the CPU is the triple's.
+    // Read only to refuse it: the CPU is `target-cpu`'s.
     mcpu: String?
+    target_cpu: String?
     target_features: String?
     native: String?
     device_window: UInt?
@@ -342,6 +354,7 @@ func toolchain_fields_from(t: &TomlTable, manifest: String, label: String) -> Re
     let march = try in_manifest(manifest, t.optional_string("march"))
     let mabi = try in_manifest(manifest, t.optional_string("mabi"))
     let mcpu = try in_manifest(manifest, t.optional_string("mcpu"))
+    let target_cpu = try in_manifest(manifest, t.optional_string("target-cpu"))
     let target_features = try in_manifest(manifest, t.optional_string("target-features"))
     let native = try in_manifest(manifest, t.optional_string("native"))
     let window = try manifest_word(&t, manifest, "device-window", "{label}.device-window")
@@ -355,6 +368,7 @@ func toolchain_fields_from(t: &TomlTable, manifest: String, label: String) -> Re
         march: march,
         mabi: mabi,
         mcpu: mcpu,
+        target_cpu: target_cpu,
         target_features: target_features,
         native: native,
         device_window: window,
@@ -536,22 +550,23 @@ func sos_config_from(sos: &TomlTable, manifest: String, requested: String) -> Re
     }
 
     let toolchain = try chosen_toolchain(&sos, manifest, section_name.equals("sos"), target, section_name)
-    // sawc takes the CPU from the triple and has no flag for it, so a stated
-    // one could reach the C half alone and split the image's two halves.
+    // `target-cpu` is the one key that names the CPU, because it reaches both
+    // halves of an image; `mcpu` would reach the C half alone.
     if toolchain.mcpu != None {
         let fixed = toolchain_defaults(target).mcpu
         if fixed.is_empty() {
             return SosError(msg: "[{section_name}] mcpu: `mcpu` is not a manifest key, and `{target}` names no CPU")
         }
-        return SosError(msg: "[{section_name}] mcpu: `mcpu` is not a manifest key: the CPU is the target's, `{fixed}` for `{target}`, and both halves of an image are compiled for it")
+        return SosError(msg: "[{section_name}] mcpu: `mcpu` is not a manifest key: the CPU is `target-cpu`'s (`{fixed}` for `{target}` when it is absent), and both halves of an image are compiled for it")
     }
+    let stated_cpu = toolchain.target_cpu ?? ""
     let linker_script = toolchain.linker_script ?? ""
     if linker_script.is_empty() {
         return SosError(msg: "[{section_name}] linker-script is required (an SOS image has a fixed load address)")
     }
 
     // Toolchain flags default from the TRIPLE, so a profile that needs none
-    // gets none. An explicit key wins, except the CPU, which is the triple's.
+    // gets none. An explicit key wins.
     let defaults = toolchain_defaults(target)
 
     // THE DEVICE WINDOW (design 178's finale constraint 1). Absent for every
@@ -573,7 +588,10 @@ func sos_config_from(sos: &TomlTable, manifest: String, requested: String) -> Re
         march: toolchain.march ?? defaults.march,
         mabi: toolchain.mabi ?? defaults.mabi,
         target_features: toolchain.target_features ?? defaults.target_features,
-        mcpu: defaults.mcpu,
+        mcpu: if stated_cpu.is_empty() { defaults.mcpu } else { stated_cpu },
+        target_cpu: stated_cpu,
+        target_cpu_stated: toolchain.target_cpu != None,
+        section: section_name,
         native_features: defaults.native_features,
         linker_script: linker_script,
         native: toolchain.native ?? "",
@@ -700,6 +718,57 @@ public func environment_value(name: String) -> String? {
         case Err(e) if e.kind() == SystemErrorKind.NotFound -> None,
         case Err(e) -> panic("{}", e)
     }
+}
+
+/// The manifest's refusal of a `target-cpu` sawc does not take, read out of
+/// what `sawc tools --target T --target-cpu C` printed, or `None` when `recorded`
+/// holds no such refusal. sawc's own words carry the table (`it takes ...`), so
+/// Blade keeps no CPU list.
+public func target_cpu_refusal_text(recorded: String, section: String, cpu: String) -> String? {
+    if let rest = target_cpu_refusal_rest(recorded, cpu) {
+        return "Saw.toml [sos]: [{section}] target-cpu: `{cpu}`, {rest}"
+    }
+    None
+}
+
+/// What sawc says after "--target-cpu names `cpu`, " in `recorded`.
+func target_cpu_refusal_rest(recorded: String, cpu: String) -> String? {
+    let marker = "--target-cpu names `{cpu}`, "
+    let lines = try! recorded.split("\n")
+    var i = 0
+    while i < lines.len() {
+        let line = lines.get(i) ?? ""
+        if line.contains(marker) {
+            let parts = try! line.split(marker)
+            if parts.len() == 2 {
+                return parts.get(1) ?? ""
+            }
+        }
+        i = i + 1
+    }
+    None
+}
+
+/// The probe CPU Blade asks sawc about to learn what a target takes when the
+/// manifest's `target-cpu` is empty: no table holds it, so sawc's refusal lists
+/// the table.
+public func empty_target_cpu_probe() -> String {
+    "empty-target-cpu-probe"
+}
+
+/// The refusal of an empty `target-cpu`, naming what the target takes in sawc's
+/// words, read from sawc's refusal of `empty_target_cpu_probe()`. `None` when
+/// `recorded` holds no such refusal.
+public func empty_target_cpu_refusal_text(recorded: String, section: String) -> String? {
+    guard let rest = target_cpu_refusal_rest(recorded, empty_target_cpu_probe()) else {
+        return None
+    }
+    let table_prefix = "which is not a CPU of "
+    if rest.starts_with(table_prefix) {
+        let tail = rest.substring(table_prefix.len(), rest.len())
+        return "Saw.toml [sos]: [{section}] target-cpu is empty: name a CPU of {tail}"
+    }
+    "Saw.toml [sos]: [{section}] target-cpu is empty, {rest}"
 }
 
 /// The cross-compiler driving the native translation unit. An SOS image is

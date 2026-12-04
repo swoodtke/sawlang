@@ -67,6 +67,9 @@ SMOKE_DIR = os.path.join(WORK_DIR, "smoke")
 SELF_BUILT = os.path.join(BLADE_DIR, ".build", "host", "blade")
 SMOKE_PACKAGE = "smoke_app"
 XTENSA_TRIPLE = "xtensa-esp-unknown-elf"
+# The CPUs sawc's table names for XTENSA_TRIPLE, each of which a manifest's
+# `target-cpu` may state.
+XTENSA_CPUS = ("esp32s3", "esp32")
 BUILD_TIMEOUT_S = 900
 TEST_TIMEOUT_S = 900
 SMOKE_TIMEOUT_S = 300
@@ -198,6 +201,21 @@ def check_xtensa_drift():
     if cpus != {cpu}:
         raise Failure("sawc compiles the Saw half of an %s image for cpu %s, and Blade gives the C half %r"
                       % (XTENSA_TRIPLE, sorted(cpus), cpu))
+    # A manifest `target-cpu` reaches both halves as the same word: Blade gives
+    # the C half `-mcpu=NAME` and sawc `--target-cpu NAME`.
+    for named in XTENSA_CPUS:
+        out = step("Blade's Xtensa C features match sawc's for --target-cpu %s" % named,
+                   [build.SAWC, "build", "--freestanding", "--target", XTENSA_TRIPLE,
+                    "--target-cpu", named, "--emit-ll", source],
+                   BUILD_TIMEOUT_S)
+        found = set(re.findall(r'"target-features"="([^"]*)"', out))
+        if found != {features}:
+            raise Failure("sawc compiles the Saw half of an %s image for cpu %s with target-features %s, and Blade gives the C half %r"
+                          % (XTENSA_TRIPLE, named, sorted(found), features))
+        cpus = set(re.findall(r'"target-cpu"="([^"]*)"', out))
+        if cpus != {named}:
+            raise Failure("sawc compiles the Saw half of an %s image for cpu %s as %s, and Blade gives the C half -mcpu=%s"
+                          % (XTENSA_TRIPLE, named, sorted(cpus), named))
 
 
 AARCH64_TRIPLE = "aarch64-unknown-none-elf"

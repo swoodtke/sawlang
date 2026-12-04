@@ -1,0 +1,11 @@
+[package]
+name = "sosxtensa_cpu_empty"
+version = "0.1.0"
+
+[sos]
+emit = "sosimg"
+
+[sos.xtensa-esp-unknown-elf]
+linker-script = "xt.ld"
+native = "xt.c"
+target-cpu = ""

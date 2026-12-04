@@ -16651,6 +16651,7 @@ image tag for; the error names it.
 | `native` | string | machine | The C and assembly sources compiled beside the Saw object, separated by spaces. Default: none. |
 | `march`, `mabi` | string | machine | Passed to the C compiler as `-march=` and `-mabi=`. Default: `rv32imac_zicsr` and `ilp32` for a `riscv32` triple, none otherwise. |
 | `target-features` | string | machine | The list handed to `sawc --target-features`. Default: `+m,+a,+c` for a `riscv32` triple, none otherwise. On an `xtensa` triple it adds to sawc's default list, as `--target-features` does. |
+| `target-cpu` | string | machine | The CPU both halves of the image are compiled for: passed to `sawc --target-cpu` and to the C compiler as `-mcpu=`. Default: the triple's (`esp32s3` for `xtensa-esp-unknown-elf`, none otherwise), and then `sawc` is given no `--target-cpu`. `sawc`'s table decides what a triple accepts. |
 | `device-window` | integer, or string | machine | The base address of a memory-mapped window the image records. An integer, or a string in decimal or `0x`-prefixed hexadecimal. Default: no window. |
 | `device-window-size` | integer, or string | machine | The window's length in bytes, in the same forms. Default: 4096. |
 
@@ -16680,18 +16681,27 @@ for every subcommand.
 
 Paths are passed to the tools as written. An empty `march`, `mabi` or CPU is
 not passed at all. For an `xtensa` triple the C compiler gets `-mcpu=esp32s3`
-and the default features of the Xtensa paragraph in Profiles, each as
+(`-mcpu=` the manifest's `target-cpu`, when it states one) and the default features of the Xtensa paragraph in Profiles, each as
 `-Xclang -target-feature -Xclang <feature>`, then the manifest's
 `target-features`, so the C and Saw halves of an image agree on the calling
 convention. An assembly unit (`.S`) there is built with `-fintegrated-as`.
 
-The CPU is the triple's, and no key names it: an `mcpu` key is refused. Each
+The CPU is `target-cpu`'s: an `mcpu` key is refused, because it would reach the
+C half alone. Before anything compiles, a stated `target-cpu` is checked by
+running `sawc tools --target TRIPLE --target-cpu NAME`, so `sawc`'s table is the
+one list of CPUs and a refusal fails the build with `sawc`'s own account of what
+the triple takes. A CPU for the ESP32 reaches `sawc` and the C compiler as
+`esp32`; code `sawc` builds for it must not touch external PSRAM on revision 0
+and 1 silicon. Each
 refusal is an error from `blade build`, headed `Saw.toml [sos]:`. The text
 follows the heading, here for each case:
 
 | Case | Text |
 |---|---|
-| `mcpu` in `[sos.xtensa-esp-unknown-elf]` | `` [sos.xtensa-esp-unknown-elf] mcpu: `mcpu` is not a manifest key: the CPU is the target's, `esp32s3` for `xtensa-esp-unknown-elf`, and both halves of an image are compiled for it `` |
+| `mcpu` in `[sos.xtensa-esp-unknown-elf]` | `` [sos.xtensa-esp-unknown-elf] mcpu: `mcpu` is not a manifest key: the CPU is `target-cpu`'s (`esp32s3` for `xtensa-esp-unknown-elf` when it is absent), and both halves of an image are compiled for it `` |
+| `target-cpu = "esp99"` in `[sos.xtensa-esp-unknown-elf]` | `` [sos.xtensa-esp-unknown-elf] target-cpu: `esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32` `` |
+| `target-cpu = ""` in `[sos.xtensa-esp-unknown-elf]` | `` [sos.xtensa-esp-unknown-elf] target-cpu is empty: name a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32` `` |
+| `target-cpu` in `[sos.riscv32-unknown-none-elf]` | `` [sos.riscv32-unknown-none-elf] target-cpu: `cortex-m4`, and riscv32-unknown-none-elf takes no CPU: sawc compiles it for the triple and its --target-features `` |
 | `mcpu` in a flat `[sos]` for `riscv32-unknown-none-elf` | `` [sos] mcpu: `mcpu` is not a manifest key, and `riscv32-unknown-none-elf` names no CPU `` |
 | `emit = "elf"` | `` [sos] emit: expected "sosimg", got `elf` `` |
 | `[sos]` with no `target` and no `[sos.<triple>]` table | `[sos] target is required (the cross-compilation triple), or a [sos.<triple>] section per machine` |
