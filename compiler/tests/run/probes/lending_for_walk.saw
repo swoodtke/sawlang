@@ -1,0 +1,229 @@
+// probe: stated
+// about: a user LendingIterator walked by `for` and `for borrow let`: break, continue, return, a suspending body, each element's window closing per iteration (SL-871)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// `Walk` borrows a `Bag` and lends each inner vector in place. `Marked`
+// owns its items and prints when it is destroyed, which is when its loop
+// ends, whatever the way out.
+// prints: sum 17
+// prints: borrow sum 23
+// prints: skip 12
+// prints: stop 5
+// prints: found 4
+// prints: driven 12
+// prints: iterator dropped
+// prints: after loop 1
+// prints: iterator dropped
+// prints: after break 1
+// prints: iterator dropped
+// prints: after return 1
+// prints: nested 36
+// prints: empty 0
+import std.task.{yield_now}
+
+struct Bag { items: Vector<Vector<Int>> }
+extension Bag: NoCopy {}
+
+borrows struct Walk {
+    private bag: &Bag
+    private index: Int
+}
+
+extension Walk: LendingIterator {
+    type Item = Vector<Int>
+
+    public func next(&var self) borrows -> &Vector<Int>? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag {
+    func walk(&self) borrows -> Walk {
+        Walk(bag: lends self, index: 0)
+    }
+}
+
+func filled() -> Bag {
+    var bag = Bag(items: Vector<Vector<Int>>())
+    var a = Vector<Int>()
+    try! a.push(1)
+    try! a.push(2)
+    var b = Vector<Int>()
+    try! b.push(3)
+    try! b.push(4)
+    try! b.push(2)
+    var c = Vector<Int>()
+    try! c.push(5)
+    try! bag.items.push(move a)
+    try! bag.items.push(move b)
+    try! bag.items.push(move c)
+    move bag
+}
+
+func total(bag: &Bag) -> Int {
+    var n = 0
+    for x in bag.walk() {
+        for v in x.iter() {
+            n = n + v
+        }
+    }
+    n
+}
+
+func total_borrow(bag: &Bag) -> Int {
+    var n = 0
+    for borrow let x in bag.walk() {
+        if x.len() == 3 {
+            continue
+        }
+        n = n + x.len()
+    }
+    for borrow let x in bag.walk() {
+        n = n + x.len() * 10
+        break
+    }
+    n
+}
+
+func skipping(bag: &Bag) -> Int {
+    var n = 0
+    for x in bag.walk() {
+        if x.len() == 2 {
+            continue
+        }
+        n = n + x.len() + 4
+    }
+    n
+}
+
+func stopping(bag: &Bag) -> Int {
+    var n = 0
+    for x in bag.walk() {
+        n = n + x.len()
+        if n >= 3 {
+            break
+        }
+    }
+    n
+}
+
+func finding(bag: &Bag) -> Int {
+    for x in bag.walk() {
+        if x.len() == 1 {
+            return x.len() + 3
+        }
+    }
+    -1
+}
+
+func driven_total(bag: &Bag) -> Int {
+    var n = 0
+    for x in bag.walk() {
+        yield_now()
+        n = n + x.len() * 2
+        yield_now()
+    }
+    n
+}
+
+func nested(bag: &Bag) -> Int {
+    var n = 0
+    for x in bag.walk() {
+        for y in bag.walk() {
+            n = n + x.len() + y.len()
+        }
+    }
+    n
+}
+
+// An owning iterator with a deinit shows when the loop ends the iterator.
+struct Marked {
+    private items: Vector<Int>
+    private index: Int
+}
+extension Marked: NoCopy {
+    func deinit(&var self) { print("iterator dropped") }
+}
+extension Marked: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func marked() -> Marked {
+    var v = Vector<Int>()
+    try! v.push(1)
+    Marked(items: move v, index: 0)
+}
+
+func exhaust() -> Int {
+    var n = 0
+    for x in marked() {
+        n = n + x
+    }
+    print("after loop {}", n)
+    n
+}
+
+func broken() -> Int {
+    var n = 0
+    for x in marked() {
+        n = n + x
+        break
+    }
+    print("after break {}", n)
+    n
+}
+
+func returned() -> Int {
+    for x in marked() {
+        let r = x + 0
+        return r
+    }
+    0
+}
+
+func empty() -> Int {
+    var n = 0
+    for x in Walk0() {
+        n = n + x
+    }
+    n
+}
+
+struct Walk0 {}
+extension Walk0: NoCopy {}
+extension Walk0: LendingIterator {
+    type Item = Int
+    public func next(&var self) borrows -> &Int? {
+        return None
+    }
+}
+
+func main() {
+    let bag = filled()
+    print("sum {}", total(&bag))
+    print("borrow sum {}", total_borrow(&bag))
+    print("skip {}", skipping(&bag))
+    print("stop {}", stopping(&bag))
+    print("found {}", finding(&bag))
+    print("driven {}", driven_total(&bag))
+    let _ = exhaust()
+    let _ = broken()
+    let r = returned()
+    print("after return {}", r)
+    print("nested {}", nested(&bag))
+    print("empty {}", empty())
+}

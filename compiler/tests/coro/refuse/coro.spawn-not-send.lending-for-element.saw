@@ -1,0 +1,51 @@
+// refuses: coro.spawn-not-send at 36:1
+// message: cannot spawn `owned`: local `e` of type `&coro.spawn-not-send.lending-for-element.Cell` is held across a suspension but is not `Send`
+// A lent element of a non-Sync type held across a suspension in a
+// `threads: 2` task: the frame holds a `&Cell`, which is `Send` only when
+// `Cell: Sync` (conformance row K244).
+
+import std.task.*
+
+struct Cell { n: UnsafeMutableInterior<Int> }
+
+extension Cell {
+    init(n: Int) unsafe -> Cell { Cell(n: UnsafeMutableInterior(n)) }
+    func get(&self) unsafe -> Int { self.n.ptr()[0] }
+}
+extension Cell: NoCopy {}
+
+struct Cells {
+    private items: Vector<Cell>
+    private index: Int
+}
+extension Cells: NoCopy {}
+
+extension Cells: LendingIterator {
+    type Item = Cell
+
+    public func next(&var self) borrows -> &Cell? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func owned() -> Int {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 4))
+    var total = 0
+    for e in Cells(items: move v, index: 0) {
+        yield_now()
+        total = total + e.get()
+    }
+    total
+}
+
+func main() {
+    let pool = try! TaskGroup(threads: 2)
+    let h = pool.spawn(owned())
+    print(h.join())
+}

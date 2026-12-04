@@ -1,0 +1,80 @@
+// probe: stated
+// about: a lent element of a lending `for` held across a suspension: driven, in a spawned task and in a `threads: 2` group task (SL-871)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// The element is a `&Vector<Int>`, `Send` because `Vector<Int>` is `Sync`, so the
+// frame carries it across each `yield_now` on every engine.
+// prints: driven 10
+// prints: spawned 10
+// prints: group 10
+// prints: group sum 40
+import std.task.*
+
+struct Rows {
+    private items: Vector<Vector<Int>>
+    private index: Int
+}
+extension Rows: NoCopy {}
+
+extension Rows: LendingIterator {
+    type Item = Vector<Int>
+
+    public func next(&var self) borrows -> &Vector<Int>? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func rows() -> Rows {
+    var items = Vector<Vector<Int>>()
+    var a = Vector<Int>()
+    try! a.push(1)
+    try! a.push(2)
+    var b = Vector<Int>()
+    try! b.push(3)
+    try! b.push(4)
+    try! items.push(move a)
+    try! items.push(move b)
+    Rows(items: move items, index: 0)
+}
+
+func walk() -> Int {
+    var total = 0
+    for row in rows() {
+        yield_now()
+        for v in row.iter() {
+            yield_now()
+            total = total + v
+        }
+        yield_now()
+    }
+    total
+}
+
+func main() {
+    print("driven {}", walk())
+    let t = Task.spawn(walk())
+    print("spawned {}", t.join())
+    let pool = try! TaskGroup(threads: 2)
+    let h = pool.spawn(walk())
+    print("group {}", h.join())
+    var handles = Vector<Task<Int>>()
+    var k = 0
+    while k < 4 {
+        let g = pool.spawn(walk())
+        try! handles.push(move g)
+        k = k + 1
+    }
+    var sum = 0
+    while handles.len() > 0 {
+        if let hh = handles.pop() {
+            var g = move hh
+            sum = sum + g.join()
+        }
+    }
+    print("group sum {}", sum)
+}

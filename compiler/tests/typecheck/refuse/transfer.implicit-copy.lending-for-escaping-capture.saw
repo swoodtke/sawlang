@@ -1,0 +1,32 @@
+// refuses: transfer.implicit-copy at 25:18
+// an escaping closure captures a lent element by value, which an ExplicitCopy element does not allow (conformance row P45)
+
+struct Cursor {
+    private items: Vector<Vector<Int>>
+    private index: Int
+}
+extension Cursor: NoCopy {}
+
+extension Cursor: LendingIterator {
+    type Item = Vector<Int>
+
+    public func next(&var self) borrows -> &Vector<Int>? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func make(items: Vector<Vector<Int>>) -> () -> Int {
+    for x in Cursor(items: move items, index: 0) {
+        return { x.len() }
+    }
+    return { 0 }
+}
+
+func main() {
+    print(make(Vector<Vector<Int>>())())
+}

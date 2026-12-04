@@ -1251,6 +1251,7 @@ func mir_is_control_alt(alt: Alt) -> Bool {
         case Expr_WhileLet_Var -> true,
         case Expr_While_Borrow -> true,
         case Expr_For_Plain -> true,
+        case Expr_For_Borrow -> true,
         case Borrow_Block -> true,
         case Expr_Try_Catch -> true,
         case Expr_TryBlock -> true,
@@ -3748,18 +3749,33 @@ extension MirProgram {
                             edges: Bool) -> MirOpen {
         let c = self.tc.calls[self.tc.call_at[e]]
         let s = self.tc.sigs[c.target]
+        var lent = self.tc.expr_types[e]
+        if s.lending == TcLend.ConditionalPlace || s.lending == TcLend.ConditionalSlice {
+            lent = self.tc.arg_of(lent, 0)
+        }
+        self.window_open_record(e, &c, lent, receiver, exclusive, first, count, edges)
+    }
+
+    // `window_open` for a call record `c` whose lent type is not `e`'s own
+    // expression type: `lent` is the type the window lends, a conditional
+    // lend's payload. The funnel for every window a lend opens.
+    //
+    // ENTRY POINTS:
+    //     window_open
+    //     lower_for
+    func window_open_record(&var self, e: Int, c: &TcCall, lent: Int, receiver: Int, exclusive: Bool, first: Int,
+                            count: Int, edges: Bool) -> MirOpen {
+        let s = self.tc.sigs[c.target]
         let conditional = s.lending == TcLend.ConditionalPlace || s.lending == TcLend.ConditionalSlice
         let sync = (s.effects & TC_EFFECT_BORROWS_SYNC) != 0
         let w = self.new_window(c.target, exclusive, sync, conditional, e)
-        let lent = self.tc.expr_types[e]
         var dest_type = self.tc.mk_ref(exclusive, lent)
         // A lent slice arrives as the slice itself, in the window's mode.
         if s.lending == TcLend.Slice {
             dest_type = self.tc.reborrowed(lent, exclusive)
         }
         if conditional {
-            let payload = self.tc.arg_of(lent, 0)
-            let r = self.tc.mk_ref(exclusive, payload)
+            let r = self.tc.mk_ref(exclusive, lent)
             dest_type = if edges { r } else { self.tc.mk_optional(r) }
         }
         let d = self.new_temp(dest_type)
@@ -6313,6 +6329,7 @@ extension MirProgram {
             case Expr_WhileLet_Var -> self.lower_while_let(e),
             case Expr_While_Borrow -> self.lower_while_borrow(e),
             case Expr_For_Plain -> self.lower_for(e),
+            case Expr_For_Borrow -> self.lower_for_borrow(e),
             case Borrow_Block -> self.lower_borrow_block(e, dest),
             case Expr_Try_Catch -> self.lower_try_catch(e, dest),
             case Expr_TryBlock -> self.lower_try_block(e, dest),
@@ -6947,6 +6964,12 @@ extension MirProgram {
         self.enter(exit)
     }
 
+    // `for borrow let x in seq { }`: the `for` it wraps.
+    func lower_for_borrow(&var self, e: Int) {
+        let inner = self.tc.res.first_node_child(e)
+        self.lower_for(inner)
+    }
+
     // `for x in seq { }`: the head borrowed for the whole loop, a window when
     // a `borrows` accessor lends it, and each item what its iterator's
     // `next` hands out (SL:borrowing §2.6).
@@ -6969,14 +6992,17 @@ extension MirProgram {
             return
         }
         let c = self.tc.calls[at]
-        if c.target >= 0 && self.tc.sigs[c.target].lending == TcLend.ConditionalPlace {
-            self.not_yet(e, "a `for` over a lending iterator")
-            return
-        }
+        let lending = c.target >= 0 && self.tc.sigs[c.target].lending == TcLend.ConditionalPlace
         let outer = self.open_scope()
         let it = self.iterator_of(seq)
         if it < 0 {
             self.close_scope()
+            return
+        }
+        if lending {
+            self.lower_lending_for(e, &c, target, body, it)
+            self.close_scope()
+            let _ = outer
             return
         }
         let head = self.new_block()
@@ -7036,6 +7062,55 @@ extension MirProgram {
         self.enter(exit)
         self.close_scope()
         let _ = outer
+    }
+
+    // The loop of a `for` over a lending iterator `it`: each iteration opens
+    // `next`'s window on the iterator, binds the lent element for the body and
+    // closes the element's window at its end, as `while let` does over a
+    // conditional lend. The caller closes the scope that owns the iterator.
+    // (SL:borrowing §12.2)
+    func lower_lending_for(&var self, e: Int, c: &TcCall, target: Int, body: Int, it: Int) {
+        let head = self.new_block()
+        let exit = self.new_block()
+        self.goto(head)
+        self.enter(head)
+        let depth = self.open_scope()
+        let item_opt = self.tc.call_subst(self.tc.sigs[c.target].result, c.target, &c)
+        // `next` declares `&Item?`, which typechecks as a reference to the
+        // Optional of the lent place's type.
+        var lent = item_opt
+        if self.tc.kind_of(lent) == TcKind.Ref {
+            lent = self.tc.referent(lent)
+        }
+        let element = self.tc.arg_of(lent, 0)
+        let opened = self.window_open_record(e, &c, element, it, true, 0, 0, true)
+        let w = self.place_local(opened.dest)
+        let inner = self.lent_type(&opened)
+        let payload = self.project(w, MirProjKind.Deref, -1, -1, inner)
+        let test = MirTest(present: opened.present, absent: opened.absent, payload: payload, window: opened.window,
+                           whole: -1, consuming: false)
+        self.enter(opened.absent)
+        self.unwind_to(depth)
+        let absent = self.current
+        self.enter(opened.present)
+        let h = MirHead(test: test, depth: depth, absent: absent)
+        let yields = self.budget_class()
+        try! self.loops.push(MirLoop(head: head, exit: exit, depth: depth, yields: yields, node: e))
+        let _ = self.open_scope()
+        var bound = Vector<Int>()
+        self.bind_test(&test, target, true, depth, &var bound)
+        self.scope_all(&bound)
+        self.loop_budget(e, yields)
+        self.lower_block(body, -1)
+        let saved = self.source_closing(body)
+        self.close_scope()
+        let exit_edge = self.close_head(&h)
+        self.source_restore(saved)
+        self.goto(head)
+        self.pop_loop()
+        self.enter(exit_edge)
+        self.goto(exit)
+        self.enter(exit)
     }
 
     // The place a `for` loop's iterator lives in for the whole loop: the

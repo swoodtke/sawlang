@@ -1,0 +1,87 @@
+// probe: stated
+// about: a lending `for` over a temporary iterator, left by `break`, `return` and exhaustion, with the iterator destroyed once and no use after its window (SL-871)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// The iterator is a value the loop owns, so it is destroyed when the loop ends
+// by any way out; the sanitize lane runs this under AddressSanitizer.
+// prints: iterator dropped
+// prints: broke 1
+// prints: iterator dropped
+// prints: returned 2
+// prints: iterator dropped
+// prints: exhausted 6
+// prints: iterator dropped
+// prints: continued 3
+
+struct Texts {
+    private items: Vector<String>
+    private index: Int
+}
+extension Texts: NoCopy {
+    func deinit(&var self) { print("iterator dropped") }
+}
+
+extension Texts: LendingIterator {
+    type Item = String
+
+    public func next(&var self) borrows -> &String? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func texts() -> Texts {
+    var items = Vector<String>()
+    try! items.push("1")
+    try! items.push("2")
+    try! items.push("3")
+    Texts(items: move items, index: 0)
+}
+
+func broke() -> Int {
+    var n = 0
+    for t in texts() {
+        n = n + (t.to_int() ?? 0)
+        break
+    }
+    n
+}
+
+func returned() -> Int {
+    for t in texts() {
+        if (t.to_int() ?? 0) == 3 {
+            return (t.to_int() ?? 0) - 1
+        }
+    }
+    0
+}
+
+func exhausted() -> Int {
+    var n = 0
+    for t in texts() {
+        n = n + (t.to_int() ?? 0)
+    }
+    n
+}
+
+func continued() -> Int {
+    var n = 0
+    for t in texts() {
+        if (t.to_int() ?? 0) == 3 {
+            continue
+        }
+        n = n + (t.to_int() ?? 0)
+    }
+    n
+}
+
+func main() {
+    print("broke {}", broke())
+    print("returned {}", returned())
+    print("exhausted {}", exhausted())
+    print("continued {}", continued())
+}

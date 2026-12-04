@@ -1,0 +1,32 @@
+// refuses: type.mismatch at 25:16
+// a lent element cannot be returned: a return type names no reference (conformance row P45)
+
+struct Cursor {
+    private items: Vector<Int>
+    private index: Int
+}
+extension Cursor: NoCopy {}
+
+extension Cursor: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func first(items: Vector<Int>) -> &Int {
+    for x in Cursor(items: move items, index: 0) {
+        return x
+    }
+    panic("empty")
+}
+
+func main() {
+    print(1)
+}

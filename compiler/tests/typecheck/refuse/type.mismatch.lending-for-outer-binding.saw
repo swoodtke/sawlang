@@ -1,0 +1,29 @@
+// refuses: type.mismatch at 24:23
+// a lent element cannot be stored in a binding outside the loop: no binding names a reference (conformance row P45)
+
+struct Cursor {
+    private items: Vector<Int>
+    private index: Int
+}
+extension Cursor: NoCopy {}
+
+extension Cursor: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func main() {
+    var keep: &Int? = None
+    for x in Cursor(items: Vector<Int>(), index: 0) {
+        keep = x
+    }
+    print(1)
+}

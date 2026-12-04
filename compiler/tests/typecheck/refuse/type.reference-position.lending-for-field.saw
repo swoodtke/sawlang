@@ -1,0 +1,29 @@
+// refuses: type.reference-position at 24:11
+// a lent element cannot be stored in a field: no field names a reference (conformance row P45)
+
+struct Cursor {
+    private items: Vector<Int>
+    private index: Int
+}
+extension Cursor: NoCopy {}
+
+extension Cursor: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+struct Holder {
+    held: &Int?
+}
+
+func main() {
+    print(1)
+}
