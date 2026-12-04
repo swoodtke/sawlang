@@ -1,0 +1,252 @@
+// probe: stated
+// about: `for var` over a LendingIterator whose `next` lends `&var` writes each element where it sits: the container shows it after the loop, through break, continue, return, a suspending body and `for borrow var`; over an Iterator it is a mutable owned binding, and it picks the `&var self` producer of a same-name pair (SL-871)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// `Cells` borrows a `Grid` exclusively and lends each cell `&var`, which
+// meets the trait's `&Item?` (the one relaxation of the conformance check).
+// prints: cells 10 20 30
+// prints: plus 11 21 31
+// prints: borrow 12 22 32
+// prints: first 100 22 32
+// prints: skip 100 44 64
+// prints: found 7 7 44 64
+// prints: driven 8 45 65
+// prints: rows 2 2 2
+// prints: owned 6
+// prints: look 3
+// prints: poke 205 101 102
+// prints: look 203
+// prints: named 2 20
+import std.task.{yield_now}
+
+struct Grid {
+    cells: Vector<Int>
+    rows: Vector<Vector<Int>>
+}
+extension Grid: NoCopy {}
+
+borrows struct Cells {
+    private grid: &var Grid
+    private index: Int
+}
+
+extension Cells: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &var Int? {
+        if self.index >= self.grid.cells.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.cells[i]
+    }
+}
+
+borrows struct Rows {
+    private grid: &var Grid
+    private index: Int
+}
+
+extension Rows: LendingIterator {
+    type Item = Vector<Int>
+
+    public func next(&var self) borrows -> &var Vector<Int>? {
+        if self.index >= self.grid.rows.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.rows[i]
+    }
+}
+
+extension Grid {
+    func cells(&var self) borrows -> Cells {
+        Cells(grid: lends self, index: 0)
+    }
+
+    func rows(&var self) borrows -> Rows {
+        Rows(grid: lends self, index: 0)
+    }
+
+    func show(&self, label: String) {
+        print("{} {} {} {}", label, self.cells[0], self.cells[1], self.cells[2])
+    }
+}
+
+func found(g: &var Grid) -> Int {
+    for var x in g.cells() {
+        x = 7
+        return x
+    }
+    -1
+}
+
+func driven(g: &var Grid) {
+    for var x in g.cells() {
+        yield_now()
+        x += 1
+        yield_now()
+    }
+}
+
+// A same-name pair: `for x` takes the shared producer, `for var` the
+// exclusive one, and the two iterate different types.
+struct Bag { items: Vector<Int> }
+extension Bag: NoCopy {}
+
+borrows struct Look {
+    private bag: &Bag
+    private index: Int
+}
+
+borrows struct Poke {
+    private bag: &var Bag
+    private index: Int
+}
+
+extension Look: Iterator {
+    type Item = Int
+
+    public func next(&var self) -> Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        self.bag.items[i]
+    }
+}
+
+extension Poke: Iterator {
+    type Item = Int
+
+    public func next(&var self) -> Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        self.bag.items[i] = self.bag.items[i] + 100
+        self.bag.items[i]
+    }
+}
+
+extension Bag {
+    func cells(&self) borrows -> Look {
+        Look(bag: lends self, index: 0)
+    }
+
+    func cells(&var self) borrows -> Poke {
+        Poke(bag: lends self, index: 0)
+    }
+}
+
+// An owning lending iterator, advanced in place through a named `&var`
+// reference and then a named local: the writes land in its own items.
+struct Marked {
+    private items: Vector<Int>
+    private index: Int
+}
+extension Marked: NoCopy {}
+
+extension Marked: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &var Int? {
+        if self.index >= self.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.items[i]
+    }
+}
+
+func bump_first(m: &var Marked) {
+    for var x in m {
+        x = x + 1
+        break
+    }
+}
+
+func looked(b: &Bag) -> Int {
+    var n = 0
+    for x in b.cells() {
+        n = n + x
+    }
+    n
+}
+
+func main() {
+    var g = Grid(cells: Vector<Int>(), rows: Vector<Vector<Int>>())
+    try! g.cells.push(1)
+    try! g.cells.push(2)
+    try! g.cells.push(3)
+    for var x in g.cells() {
+        x = x * 10
+    }
+    g.show("cells")
+    for var x in g.cells() {
+        x += 1
+    }
+    g.show("plus")
+    for borrow var x in g.cells() {
+        x = x + 1
+    }
+    g.show("borrow")
+    for var x in g.cells() {
+        x = 100
+        break
+    }
+    g.show("first")
+    for var x in g.cells() {
+        if x > 50 {
+            continue
+        }
+        x = x * 2
+    }
+    g.show("skip")
+    let r = found(&var g)
+    print("found {} {} {} {}", r, g.cells[0], g.cells[1], g.cells[2])
+    driven(&var g)
+    g.show("driven")
+    var a = Vector<Int>()
+    try! a.push(1)
+    var b = Vector<Int>()
+    try! b.push(2)
+    try! g.rows.push(move a)
+    try! g.rows.push(move b)
+    for var row in g.rows() {
+        try! row.push(0)
+    }
+    print("rows {} {} {}", g.rows[0].len(), g.rows[1].len(), g.rows.len())
+    var owned = 0
+    for var i in 0..3 {
+        i = i * 2
+        owned = owned + i
+    }
+    print("owned {}", owned)
+    var items = Vector<Int>()
+    try! items.push(1)
+    try! items.push(2)
+    var bag = Bag(items: move items)
+    print("look {}", looked(&bag))
+    var poked = 0
+    for var x in bag.cells() {
+        x = x + 1
+        poked = poked + x
+    }
+    print("poke {} {} {}", poked, bag.items[0], bag.items[1])
+    print("look {}", looked(&bag))
+    var seeds = Vector<Int>()
+    try! seeds.push(1)
+    try! seeds.push(2)
+    var marked = Marked(items: move seeds, index: 0)
+    bump_first(&var marked)
+    for var x in marked {
+        x = x * 10
+    }
+    print("named {} {}", marked.items[0], marked.items[1])
+}

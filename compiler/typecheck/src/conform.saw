@@ -13,7 +13,7 @@ import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_CONSUMES,
                                TC_EFFECT_UNSAFE, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC,
                                TC_FLAG_SYNTHESIZE, TcConformance, TcHeadKind, TcParam, TcReceiver,
-                               TcSig, TcStatus, TcStatusKind}
+                               TcLend, TcSig, TcStatus, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
@@ -1452,7 +1452,7 @@ extension TcProgram {
             k = k + 1
         }
         let want_result = self.subst(r.result, &renamed)
-        if want_result != m.result {
+        if want_result != m.result && not self.lends_more_of(want_result, r, m) {
             return "its result type differs"
         }
         if (r.effects & TC_EFFECT_UNSAFE) != 0 && (m.effects & TC_EFFECT_UNSAFE) == 0 {
@@ -1470,6 +1470,26 @@ extension TcProgram {
             return "a `borrows(sync)` implementation cannot meet a plain `borrows` requirement"
         }
         ""
+    }
+
+    // Whether implementation `m` lends exactly what requirement `r` (whose
+    // result is `want`) does, in a stronger mode: `-> &var T?` meets
+    // `-> &T?`, since an exclusive lend serves every shared use. The one
+    // place a result type need not be equal; an implementation never lends
+    // less (SL:borrowing §12.7).
+    func lends_more_of(&self, want: Int, r: TcSig, m: TcSig) -> Bool {
+        if r.lending != TcLend.ConditionalPlace || m.lending != TcLend.ConditionalPlace {
+            return false
+        }
+        if r.lending_exclusive || not m.lending_exclusive {
+            return false
+        }
+        let wanted = self.types.ty(want)
+        let given = self.types.ty(m.result)
+        if wanted.kind != TcKind.Ref || given.kind != TcKind.Ref {
+            return false
+        }
+        wanted.b == given.b
     }
 
     // Whether conformance `at`, whose trait and its ancestors are `traits`,

@@ -1,0 +1,36 @@
+// refuses: for.var-needs-exclusive-lend at 33:25
+// the deprecated `for borrow var` spelling means `for var` and is refused the same way (conformance row P50)
+
+struct Bag { items: Vector<Vector<Int>> }
+extension Bag: NoCopy {}
+
+borrows struct Walk {
+    private bag: &Bag
+    private index: Int
+}
+
+extension Walk: LendingIterator {
+    type Item = Vector<Int>
+
+    public func next(&var self) borrows -> &Vector<Int>? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag {
+    func walk(&self) borrows -> Walk {
+        Walk(bag: lends self, index: 0)
+    }
+}
+
+func main() {
+    var bag = Bag(items: Vector<Vector<Int>>())
+    for borrow var x in bag.walk() {
+        try! x.push(1)
+    }
+}

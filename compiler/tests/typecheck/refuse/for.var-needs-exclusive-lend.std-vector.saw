@@ -1,0 +1,13 @@
+// refuses: for.var-needs-exclusive-lend at 8:18
+// std's `Vector.iter()` lends each element read-only, so `for var` over it is refused, naming the shared lend (conformance row P50)
+
+func main() {
+    var v = Vector<Int>()
+    try! v.push(1)
+    var n = 0
+    for var x in v.iter() {
+        x = x + 1
+        n = n + x
+    }
+    print(n)
+}

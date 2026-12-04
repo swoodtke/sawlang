@@ -3649,7 +3649,8 @@ extension TcProgram {
             case Expr_WhileLet_Let -> self.while_let_expr(e),
             case Expr_WhileLet_Var -> self.while_let_expr(e),
             case Expr_While_Borrow -> self.while_borrow_expr(e),
-            case Expr_For_Plain -> self.for_expr(e, false),
+            case Expr_For_Plain -> self.for_expr(e, false, false),
+            case Expr_For_Var -> self.for_expr(e, false, true),
             case Expr_For_Borrow -> self.for_borrow_expr(e, alt),
             case Borrow_Block -> self.borrow_block(e, want),
             case Borrow_Place_Shared -> self.borrow_place(e, false),
@@ -9053,26 +9054,31 @@ extension TcProgram {
         self.set_type(e, t, false)
     }
 
-    // `for borrow let x in seq { }`, the deprecated spelling of `for x in
-    // seq` over a `LendingIterator`; `for borrow var` is not built yet. The
-    // construct wraps a `Borrow_For_Let` node that holds the target, head
-    // and body, so the loop's call record is keyed by that node.
+    // `for borrow let x in seq { }` and `for borrow var x in seq { }`, the
+    // deprecated spellings of `for x in seq` and `for var x in seq` over a
+    // `LendingIterator`. The construct wraps a `Borrow_For_Let` or
+    // `Borrow_For_Var` node that holds the target, head and body, so the
+    // loop's call record is keyed by that node.
     func for_borrow_expr(&var self, e: Int, alt: Alt) -> Int {
         let inner = self.res.first_node_child(e)
-        if inner < 0 || not self.has_alt(inner, Alt.Borrow_For_Let) {
+        let writable = inner >= 0 && self.has_alt(inner, Alt.Borrow_For_Var)
+        if inner < 0 || not (writable || self.has_alt(inner, Alt.Borrow_For_Let)) {
             self.not_in_slice(e, alt)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
-        let t = self.for_expr(inner, true)
+        let t = self.for_expr(inner, true, writable)
         self.set_type(e, t, false)
     }
 
     // `for x in seq { }`: the head is borrowed for the whole loop, and each
     // item is what its iterator's `next` hands out. Over a `LendingIterator`
     // the item is a place of the iterator's source, bound read-only for the
-    // body (`spelled_borrow`: written `for borrow let`). (SL:borrowing §2.6)
-    func for_expr(&var self, e: Int, spelled_borrow: Bool) -> Int {
+    // body (`spelled_borrow`: written `for borrow let`), or writable when the
+    // loop is `for var` (`writable`) and the concrete `next` lends `&var`.
+    // Over an `Iterator`, `for var` binds each owned item mutably.
+    // (SL:borrowing §2.6)
+    func for_expr(&var self, e: Int, spelled_borrow: Bool, writable: Bool) -> Int {
         let target = self.res.first_node_child(e)
         let body = self.res.last_node_child(e)
         var seq = -1
@@ -9085,12 +9091,29 @@ extension TcProgram {
             }
             k = k + 1
         }
+        // `for var` takes the `&var self` producer of a same-name pair, and
+        // the pick decides the head's type, so it is made at resolution.
+        let outer_head = self.exclusive_head
+        if writable {
+            self.exclusive_head = seq
+        }
         let _ = self.expr(seq, TC_WANT_NONE)
+        self.exclusive_head = outer_head
         self.check_iterator_head(seq)
         let t = self.through_refs(seq)
-        let item = self.iterator_item(e, seq, t, spelled_borrow)
-        if self.for_lends(e) {
-            self.bind_place_pattern(target, item, false, PatternHead.For)
+        let item = self.iterator_item(e, seq, t, spelled_borrow, writable)
+        let lends = self.for_lends(e)
+        // `for var` charges its head exclusively for the whole loop.
+        if writable && not self.names_iterator_place(seq) && not (lends && not self.next_lends_exclusively(e)) {
+            self.lend_mode(seq, true)
+        }
+        if lends {
+            var exclusive = writable
+            if writable && not self.next_lends_exclusively(e) {
+                self.refuse_for_var_lend(e, seq, t)
+                exclusive = false
+            }
+            self.bind_place_pattern(target, item, exclusive, PatternHead.For)
         } else {
             self.bind_target(target, item, TcOrigin.Temporary)
         }
@@ -9216,7 +9239,7 @@ extension TcProgram {
     // not make one.
     // ENTRY POINTS:
     //     for_expr
-    func iterator_item(&var self, e: Int, seq: Int, t: Int, spelled_borrow: Bool) -> Int {
+    func iterator_item(&var self, e: Int, seq: Int, t: Int, spelled_borrow: Bool, writable: Bool) -> Int {
         if self.has_error(t) {
             return self.error_type
         }
@@ -9234,9 +9257,10 @@ extension TcProgram {
         let next_name = self.res.intern("next")
         if conforms && spelled_borrow {
             var msg = StringBuilder()
-            try! msg.append("`for borrow let` lends each item where it sits, and `")
+            try! msg.append(if writable { "`for borrow var`" } else { "`for borrow let`" })
+            try! msg.append(" lends each item where it sits, and `")
             try! msg.append(self.type_text(t))
-            try! msg.append("` hands out owned items, so it has nothing to lend; write `for x in …`")
+            try! msg.append(if writable { "` hands out owned items, so it has nothing to lend; write `for var x in …`" } else { "` hands out owned items, so it has nothing to lend; write `for x in …`" })
             self.refuse(seq, "for.borrow-owned", msg.build())
             return self.error_type
         }
@@ -9281,6 +9305,27 @@ extension TcProgram {
         }
         let target = self.calls[at].target
         target >= 0 && self.sigs[target].lending == TcLend.ConditionalPlace
+    }
+
+    // Whether the lending `for` at `e` took a `next` that lends `&var`: the
+    // concrete one of its conformance, which only that conformance's author
+    // can widen (SL:borrowing §12.7).
+    func next_lends_exclusively(&self, e: Int) -> Bool {
+        let at = self.call_at[e]
+        if at < 0 {
+            return false
+        }
+        let target = self.calls[at].target
+        target >= 0 && self.sigs[target].lending_exclusive
+    }
+
+    // `for var` over a lending iterator whose `next` lends a read-only place.
+    func refuse_for_var_lend(&var self, e: Int, seq: Int, t: Int) {
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.type_text(t))
+        try! msg.append(".next` lends a read-only place (`-> &T?`); `for var` needs a `next` that lends `-> &var T?`")
+        self.refuse(seq, "for.var-needs-exclusive-lend", msg.build())
     }
 
     // The declaration that meets `Iterator.next` for `t`: the written `next`
@@ -13942,7 +13987,7 @@ extension TcProgram {
         if best.len() == 1 {
             return best[0]
         }
-        let shared = self.shared_twin(&cands, &best)
+        let shared = self.shared_twin(e, &cands, &best)
         if shared >= 0 {
             return shared
         }
@@ -14013,7 +14058,7 @@ extension TcProgram {
     // Of two tied candidates that are one accessor's shared and exclusive
     // twins, the shared one, the exclusive one kept in `chosen_twin` for a
     // use that writes (design 141); -1 for any other tie.
-    func shared_twin(&var self, cands: &Vector<TcCand>, best: &Vector<Int>) -> Int {
+    func shared_twin(&var self, e: Int, cands: &Vector<TcCand>, best: &Vector<Int>) -> Int {
         if best.len() != 2 {
             return -1
         }
@@ -14036,11 +14081,20 @@ extension TcProgram {
             }
             k = k + 1
         }
+        // A `for var` head takes the exclusive one and has no twin to switch
+        // to, since the binding writes.
+        let exclusive_pick = e == self.exclusive_head
         if sa.receiver == TcReceiver.Shared && sb.receiver == TcReceiver.Exclusive {
+            if exclusive_pick {
+                return best[1]
+            }
             self.chosen_twin = b.decl
             return best[0]
         }
         if sa.receiver == TcReceiver.Exclusive && sb.receiver == TcReceiver.Shared {
+            if exclusive_pick {
+                return best[0]
+            }
             self.chosen_twin = a.decl
             return best[1]
         }
@@ -16821,7 +16875,7 @@ extension TcProgram {
         guard let alt = self.node_alt(p) else {
             return false
         }
-        alt == Alt.Borrow_Place_Shared || alt == Alt.Borrow_Place_Var || alt == Alt.Borrow_OptionalTarget || alt == Alt.Borrow_Block || alt == Alt.Borrow_Binding_Let || alt == Alt.Borrow_Binding_Var || alt == Alt.Borrow_Unwrap_Let || alt == Alt.Borrow_Unwrap_Var || alt == Alt.Borrow_For_Let || alt == Alt.Borrow_For_Var || alt == Alt.Stmt_Lend || alt == Alt.Expr_Lends || alt == Alt.Expr_For_Plain || alt == Alt.Expr_For_Borrow
+        alt == Alt.Borrow_Place_Shared || alt == Alt.Borrow_Place_Var || alt == Alt.Borrow_OptionalTarget || alt == Alt.Borrow_Block || alt == Alt.Borrow_Binding_Let || alt == Alt.Borrow_Binding_Var || alt == Alt.Borrow_Unwrap_Let || alt == Alt.Borrow_Unwrap_Var || alt == Alt.Borrow_For_Let || alt == Alt.Borrow_For_Var || alt == Alt.Stmt_Lend || alt == Alt.Expr_Lends || alt == Alt.Expr_For_Plain || alt == Alt.Expr_For_Var || alt == Alt.Expr_For_Borrow
     }
 
     // Whether subscript `e` is the receiver of a `.copy()` call, which spells

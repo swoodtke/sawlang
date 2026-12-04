@@ -195,7 +195,9 @@ extension TcProgram {
                 continue
             }
             let e = c.node
-            if skipped[e] || self.window_use_writes(e, &tables) {
+            // A write use is judged by the place walk, which only a place
+            // reaches: a `for var` head is a call that lends a struct.
+            if skipped[e] || (self.window_use_writes(e, &tables) && self.expr_place[e]) {
                 continue
             }
             let receiver = self.call_receiver(e)
@@ -208,7 +210,9 @@ extension TcProgram {
             }
             let verdict = self.place_verdict(receiver, &var tables)
             if not verdict.ok {
-                self.refuse_exclusive_window(e, c.target, verdict)
+                let up = tables.parents[e]
+                let for_var = up >= 0 && self.res.first_node_child(up) != e && (self.has_alt(up, Alt.Expr_For_Var) || self.has_alt(up, Alt.Borrow_For_Var))
+                self.refuse_exclusive_window(e, c.target, verdict, for_var)
             }
         }
     }
@@ -585,9 +589,21 @@ extension TcProgram {
 
     // A read through accessor `d`, which borrows its receiver exclusively at
     // every use, of window `e` whose receiver `verdict` refuses to write.
-    func refuse_exclusive_window(&var self, e: Int, d: Int, verdict: TcWriteVerdict) {
+    func refuse_exclusive_window(&var self, e: Int, d: Int, verdict: TcWriteVerdict, for_var: Bool) {
         let m = self.node_module(e)
         var msg = StringBuilder()
+        if for_var {
+            // The producer may well have a shared twin: `for var` takes the
+            // exclusive one, so the twin is no way out.
+            try! msg.append("`for var` takes the `&var self` producer `")
+            try! msg.append(self.res.decl_path(d))
+            try! msg.append("`, which borrows its receiver exclusively; this use of `")
+            try! msg.append(self.text(m, e))
+            try! msg.append("` would let its receiver be written")
+            self.append_write_reason(&var msg, verdict)
+            self.refuse_in(m, e, "mutability.immutable", msg.build())
+            return
+        }
         try! msg.append("`")
         try! msg.append(self.res.decl_path(d))
         try! msg.append("` takes `&var self` and declares no shared twin, so every use borrows its receiver exclusively, a read included; this use of `")

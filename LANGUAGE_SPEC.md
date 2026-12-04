@@ -7427,7 +7427,7 @@ Three rules follow from the exclusive charge:
 collections implement it. Each iteration is one nested borrow, closed before
 the next `next`, so no more than one element is lent at a time. An
 implementation may lend more than the requirement (`-> &var Item?` meets
-`-> &Item?`; not built yet, SL-601). A type conforms to `Iterator` or to
+`-> &Item?`, and nothing else relaxes the match). A type conforms to `Iterator` or to
 `LendingIterator`, never both: the second conformance is refused
 (`conformance.two-iterators`), so `for x in t` has one meaning per type.
 
@@ -7437,17 +7437,19 @@ for var c in grid.cells() { c.weight += 1 }
 ```
 
 - Over a `LendingIterator`, `for x in …` binds each element's place read-only
-  and `for var x in …` binds it writable (`syntax.expr.for.var`). The
-  collection is charged for the whole loop, exclusively for `for var`, so the
-  body cannot push to the vector it is walking. `sawc` typechecks the shared
-  form; `for var x in` parses today and is not built (SL-601), and the
-  lending `for` is not lowered to MIR yet. Over an `Iterator`, `for var x in`
-  is a mutable binding of each owned item (not built either).
+  and `for var x in …` binds it writable (`syntax.expr.for.var`), so the write
+  lands in the collection. It needs a concrete `next` that lends `-> &var
+  Item?`: over one that lends a read-only place it is refused
+  (`for.var-needs-exclusive-lend`). The collection is charged for the whole
+  loop, exclusively for `for var`, so the body cannot read it or push to the
+  vector it is walking. Over a same-name `&self` and `&var self` producer pair,
+  `for var` takes the `&var self` one. Over an `Iterator`, `for var x in …` is
+  a mutable binding of each owned item.
 - `for borrow let x in …` and `for borrow var x in …` are v0.18.0's spellings
   (`syntax.borrow.for`, deprecated). `for borrow let x in …` means `for x in …`
-  over a `LendingIterator`, and `for borrow let i in 0..n` is refused
-  (`for.borrow-owned`), since a range has nothing to lend. `for borrow var`
-  is not built (SL-601).
+  and `for borrow var x in …` means `for var x in …`, each over a
+  `LendingIterator`; `for borrow let i in 0..n` and `for borrow var i in 0..n`
+  are refused (`for.borrow-owned`), since a range has nothing to lend.
 
 **Owned fields and `deinit` are supported**, and two things happen at the
 window's close in this order: the borrowing struct is destroyed, and then the

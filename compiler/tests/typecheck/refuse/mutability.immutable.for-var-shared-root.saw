@@ -1,0 +1,63 @@
+// refuses: mutability.immutable at 55:18
+// `for var` takes the `&var self` producer of a same-name pair, so a root that is only read cannot be its head (conformance row P50)
+
+struct Bag { items: Vector<Int> }
+extension Bag: NoCopy {}
+
+borrows struct Look {
+    private bag: &Bag
+    private index: Int
+}
+
+borrows struct Poke {
+    private bag: &var Bag
+    private index: Int
+}
+
+extension Look: Iterator {
+    type Item = Int
+
+    public func next(&var self) -> Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        self.bag.items[i]
+    }
+}
+
+extension Poke: Iterator {
+    type Item = Int
+
+    public func next(&var self) -> Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        self.bag.items[i]
+    }
+}
+
+extension Bag {
+    func cells(&self) borrows -> Look {
+        Look(bag: lends self, index: 0)
+    }
+
+    func cells(&var self) borrows -> Poke {
+        Poke(bag: lends self, index: 0)
+    }
+}
+
+func total(b: &Bag) -> Int {
+    var n = 0
+    for var x in b.cells() {
+        x = x + 1
+        n = n + x
+    }
+    n
+}
+
+func main() {
+}

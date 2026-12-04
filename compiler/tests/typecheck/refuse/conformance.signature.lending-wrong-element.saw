@@ -1,0 +1,26 @@
+// refuses: conformance.signature at 15:17
+// the one relaxation is the lend's mode: `-> &var Item?` meets `-> &Item?`, but a `next` that lends another element type does not (conformance row P50)
+
+struct Grid { names: Vector<String> }
+extension Grid: NoCopy {}
+
+borrows struct Names {
+    private grid: &var Grid
+    private index: Int
+}
+
+extension Names: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &var String? {
+        if self.index >= self.grid.names.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.names[i]
+    }
+}
+
+func main() {
+}

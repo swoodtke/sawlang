@@ -1,14 +1,40 @@
-// due: loan.window-root when `for borrow` enters the slice
-// refuses: slice.not-yet at 11:5
-// a `for` head is a borrow scope: an exclusive chain in its head charges the
+// refuses: loan.window-root at 38:13
+// a `for var` head is a borrow scope: an exclusive chain in its head charges the
 // root exclusively for the whole loop (SL:borrowing §2.6; SL-490)
 
+struct Grid { cells: Vector<Int> }
+extension Grid: NoCopy {}
+
+borrows struct Cells {
+    private grid: &var Grid
+    private index: Int
+}
+
+extension Cells: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &var Int? {
+        if self.index >= self.grid.cells.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.cells[i]
+    }
+}
+
+extension Grid {
+    func cells(&var self) borrows -> Cells {
+        Cells(grid: lends self, index: 0)
+    }
+}
+
 func main() {
-    var g = Vector<Vector<Int>>()
-    var row = Vector<Int>()
-    try! row.push(1)
-    try! g.push(move row)
-    for var x in g[0].iter() {
+    var g = Vector<Grid>()
+    var cells = Vector<Int>()
+    try! cells.push(1)
+    try! g.push(Grid(cells: move cells))
+    for var x in g[0].cells() {
         x = g.len()
     }
 }

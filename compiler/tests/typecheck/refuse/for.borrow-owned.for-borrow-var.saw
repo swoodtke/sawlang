@@ -1,0 +1,10 @@
+// refuses: for.borrow-owned at 6:25
+// `for borrow var` lends each item where it sits, and a range hands out owned items: write `for var i in …` (conformance row P50)
+
+func main() {
+    var n = 0
+    for borrow var i in 0..3 {
+        n = n + i
+    }
+    print(n)
+}

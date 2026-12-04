@@ -1,0 +1,36 @@
+// refuses: loan.window-root at 34:17
+// `for var` holds the collection exclusively for the whole loop, so the body can't even read it (conformance row P50)
+
+struct Grid { cells: Vector<Int> }
+extension Grid: NoCopy {}
+
+borrows struct Cells {
+    private grid: &var Grid
+    private index: Int
+}
+
+extension Cells: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &var Int? {
+        if self.index >= self.grid.cells.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.cells[i]
+    }
+}
+
+extension Grid {
+    func cells(&var self) borrows -> Cells {
+        Cells(grid: lends self, index: 0)
+    }
+}
+
+func main() {
+    var grid = Grid(cells: Vector<Int>())
+    for var x in grid.cells() {
+        x = x + grid.cells.len()
+    }
+}

@@ -1,0 +1,36 @@
+// refuses: mutability.immutable at 34:9
+// a plain `for` over an iterator that lends `&var` still binds each element read-only: only `for var` writes (conformance row P50)
+
+struct Grid { cells: Vector<Int> }
+extension Grid: NoCopy {}
+
+borrows struct Cells {
+    private grid: &var Grid
+    private index: Int
+}
+
+extension Cells: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &var Int? {
+        if self.index >= self.grid.cells.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.cells[i]
+    }
+}
+
+extension Grid {
+    func cells(&var self) borrows -> Cells {
+        Cells(grid: lends self, index: 0)
+    }
+}
+
+func main() {
+    var grid = Grid(cells: Vector<Int>())
+    for x in grid.cells() {
+        x = 1
+    }
+}

@@ -1473,7 +1473,7 @@ extension TcProgram {
                     block = c
                 }
             }
-        } else if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Borrow_For_Let) {
+        } else if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Expr_For_Var) || self.has_alt(id, Alt.Borrow_For_Let) || self.has_alt(id, Alt.Borrow_For_Var) {
             let target = self.res.first_node_child(id)
             block = self.res.last_node_child(id)
             let n = self.child_count(id)
@@ -1873,7 +1873,7 @@ extension TcProgram {
     // arguments, are noted before the walk reaches them.
     func check_origin_node(&var self, id: Int, proven: &Vector<Int>, refused: &Vector<Int>, heads: &var Vector<Int>,
                            lent: &var Vector<Int>) {
-        if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Borrow_For_Let) {
+        if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Expr_For_Var) || self.has_alt(id, Alt.Borrow_For_Let) || self.has_alt(id, Alt.Borrow_For_Var) {
             let target = self.res.first_node_child(id)
             let body = self.res.last_node_child(id)
             let n = self.child_count(id)
