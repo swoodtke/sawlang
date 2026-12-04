@@ -111,7 +111,7 @@ runs `compiler/tools/build.py --quiet` first, which builds the stages on first
 use and after any change to their sources, then execs `.build/sawc-stage2`.
 ```bash
 bin/sawc build [-O0|-O1|-O2|-Os|-Oz] [-g|-g0] [-c] [--std-root DIR] [--target TRIPLE]
-    [--target-features FEATURES] [--sanitize address] [--freestanding] [--runtime]
+    [--target-features FEATURES] [--target-cpu NAME] [--sanitize address] [--freestanding] [--runtime]
     [-W borrow-prefix] [--max-task-frame=SIZE] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none] [--no-object-cache]
     [--no-front-cache] [--module-path NAME=DIR]... [--link-object FILE]... [--link-archive FILE]...
     [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]... (FILE [-o OUT] | --emit-ll FILE)

@@ -4435,9 +4435,12 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
     (`+m,-a,+c`) makes atomics calls of the five `__atomic_*_4` routines the
     environment supplies; one without `+m` calls `__mulsi3`-class routines std lacks.
   - xtensa (ESP32-S3): below.
-- **`xtensa-esp-unknown-elf` is the ESP32-S3** and always compiles for `esp32s3`
-  with `-windowed,-fp,-loop,-mac16,-bool` (call0), freestanding or not.
-  `--target-features` ADDS to that list (`+fp` gives `…,-bool,+fp`) and a later
+- **`xtensa-esp-unknown-elf` is the ESP32-S3 by default** and compiles for
+  `esp32s3`; `--target-cpu esp32` selects the original ESP32 (LX6). Both take
+  `-windowed,-fp,-loop,-mac16,-bool` (call0), freestanding or not.
+  `sawc tools --target xtensa-esp-unknown-elf --target-cpu esp32` prints a
+  `cpu esp32` line; an unknown CPU, or one for a triple with no CPU table
+  (riscv32, aarch64), is refused. `--target-features` ADDS to that list (`+fp` gives `…,-bool,+fp`) and a later
   mention wins. Word atomics are inline `s32c1i`; `-s32c1i` makes them the five
   `__atomic_*_4` calls. `sawc` reads no FP unit under any list, `+fp` included, so
   the soft-float routines are defined. Only Espressif's clang (`~/.espressif`, `$IDF_TOOLS_PATH`)
@@ -4445,11 +4448,16 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
   link script keeps each `.literal.NAME` just ahead of its `.text.NAME`:
   `*(.literal .literal.* .text .text.*)`. All literals first, then all text,
   stops linking once the code passes that size (`R_XTENSA_SLOT0_OP out of range`).
+  PSRAM: on revision 0 and 1 ESP32 silicon, external PSRAM needs a compiler
+  workaround `sawc` does not apply, so `sawc`-built `esp32` code must not touch
+  external PSRAM there. There is no flag for it; revision 3 is unaffected.
 - **A package builds a freestanding image through its manifest** (Blade): `[sos]`
   `emit = "sosimg"` plus `priorities`, and a `[sos.<triple>]` table per machine
   (`linker-script` required, `native`, `march`, `mabi`, `target-features`,
-  `device-window`, `device-window-size`); `blade build --target <triple>` picks
-  one. `mcpu` is refused (the CPU is the triple's). `SOS_CLANG` and `SOS_LD`
+  `target-cpu`, `device-window`, `device-window-size`); `blade build --target
+  <triple>` picks one. `target-cpu` names the CPU of both halves (`esp32` or the
+  default `esp32s3` for xtensa, checked through `sawc tools --target-cpu`); `mcpu`
+  is refused, since it would reach only the C half. `SOS_CLANG` and `SOS_LD`
   override the C compiler and linker; unset, Blade takes the tools from
   `sawc tools --target <triple>` (for xtensa, Espressif's `clang` and the
   `ld.lld` beside it). `priorities` is an inline table or a `[sos.priorities]`

@@ -720,7 +720,7 @@ Stage 0 is the oracle: a difference is a sawc bug until shown otherwise
 `xtensa-esp-unknown-elf`, with no machine of either to run on. Each program
 of `riscv32/` is built `--emit-ll --freestanding --target TRIPLE`: for riscv32
 once with `+m,-a,+c` and once with `+m,+a,+c`, for Xtensa once with the
-target's defaults. The rest describes riscv32; Xtensa's differences follow it:
+target's defaults (the default CPU, `esp32s3`). The rest describes riscv32; Xtensa's differences follow it:
 
 - a `word_*.saw` program uses no type wider than the word, so every `i64` in
   its module must be an enum tag widened to the 64-bit tag carrier, or a
