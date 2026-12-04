@@ -1,0 +1,211 @@
+module refutable_heads
+
+fn prologue refutable_heads.Row.pair_if() -> (&(Int, Int))? {
+    let _0: (&(Int, Int))?;  // return
+    let _1: &refutable_heads.Row;  // self
+    let _2: Bool;
+    let _3: &(Int, Int);
+    let _4: (&(Int, Int))?;
+
+    bb0: {
+        _2 = Not(copy (*_1).present);
+        switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        _3 = ref(shared, (*_1).pair);
+        _4 = (&(Int, Int))?::Some(move _3);
+        _0 = move _4;
+        return;
+    }
+
+    bb2: {
+        _0 = (&(Int, Int))?::None;
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+fn epilogue refutable_heads.Row.pair_if() -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn refutable_heads.owned(o: (Int, refutable_heads.Color)?) -> Int {
+    let _0: Int;  // return
+    let _1: (Int, refutable_heads.Color)?;  // param o
+    let _2: Bool;
+
+    bb0: {
+        switch discriminant(_1) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        _0 = const 0: Int;
+        return;
+    }
+
+    bb2: {
+        _2 = Eq(copy (_1 as Some).0.0, const 1: Int);
+        switch move _2 -> [true: bb5, false: bb4];
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        goto -> bb3;
+    }
+
+    bb5: {
+        switch discriminant((_1 as Some).0.1) -> [Red: bb6, otherwise: bb4];
+    }
+
+    bb6: {
+        _0 = const 1: Int;
+        return;
+    }
+}
+
+fn refutable_heads.guarded(o: (Int, Int)?) -> Int {
+    let _0: Int;  // return
+    let _1: (Int, Int)?;  // param o
+    let _2: Bool;
+    let _3: Int;  // b
+
+    bb0: {
+        switch discriminant(_1) -> [Some: bb1, None: bb2];
+    }
+
+    bb1: {
+        _2 = Eq(copy (_1 as Some).0.0, const 1: Int);
+        switch move _2 -> [true: bb4, false: bb3];
+    }
+
+    bb2: {
+        _0 = const 0: Int;
+        return;
+    }
+
+    bb3: {
+        goto -> bb2;
+    }
+
+    bb4: {
+        _3 = copy (_1 as Some).0.1;
+        _0 = copy _3;
+        return;
+    }
+}
+
+fn refutable_heads.lent(r: &refutable_heads.Row) -> Int {
+    let _0: Int;  // return
+    let _1: &refutable_heads.Row;  // param r
+    let _2: &(Int, Int);
+    let _3: &refutable_heads.Row;
+    let _4: Bool;
+    let _5: &Int;  // ref b
+    window w0: refutable_heads.Row.pair_if() shared conditional;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _2 = window_open w0 prologue refutable_heads.Row.pair_if() (owner refutable_heads.Row) [move _3] -> [present: bb2, absent: bb3];
+    }
+
+    bb1: {
+        _0 = const 0: Int;
+        return;
+    }
+
+    bb2: {
+        _4 = Eq(copy (*_2).0, const 1: Int);
+        switch move _4 -> [true: bb5, false: bb4];
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        window_close w0 epilogue refutable_heads.Row.pair_if() (owner refutable_heads.Row) -> [return: bb6];
+    }
+
+    bb5: {
+        _5 = ref(shared, (*_2).1);
+        _0 = copy (*_5);
+        window_close w0 epilogue refutable_heads.Row.pair_if() (owner refutable_heads.Row) -> [return: bb7];
+    }
+
+    bb6: {
+        goto -> bb3;
+    }
+
+    bb7: {
+        return;
+    }
+}
+
+fn refutable_heads.main() -> Void {
+    let _0: Void;  // return
+    let _1: refutable_heads.Color;
+    let _2: (Int, refutable_heads.Color);
+    let _3: (Int, refutable_heads.Color)?;
+    let _4: Int;
+    let _5: (Int, Int);
+    let _6: (Int, Int)?;
+    let _7: Int;
+    let _8: refutable_heads.Row;  // r
+    let _9: (Int, Int);
+    let _10: refutable_heads.Row;
+    let _11: &refutable_heads.Row;
+    let _12: Int;
+
+    bb0: {
+        _1 = refutable_heads.Color::Red;
+        _2 = (const 1: Int, move _1);
+        _3 = (Int, refutable_heads.Color)?::Some(move _2);
+        _4 = call refutable_heads.owned(o: (Int, refutable_heads.Color)?) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        call builtin print [copy _4] -> [return: bb2];
+    }
+
+    bb2: {
+        _5 = (const 1: Int, const 2: Int);
+        _6 = (Int, Int)?::Some(move _5);
+        _7 = call refutable_heads.guarded(o: (Int, Int)?) [move _6] -> [return: bb3];
+    }
+
+    bb3: {
+        call builtin print [copy _7] -> [return: bb4];
+    }
+
+    bb4: {
+        _9 = (const 1: Int, const 2: Int);
+        _10 = refutable_heads.Row { pair: move _9, present: const true: Bool };
+        _8 = move _10;
+        _11 = ref(shared, _8);
+        _12 = call refutable_heads.lent(r: &refutable_heads.Row) [move _11] -> [return: bb5];
+    }
+
+    bb5: {
+        call builtin print [copy _12] -> [return: bb6];
+    }
+
+    bb6: {
+        drop(_8);
+        return;
+    }
+}

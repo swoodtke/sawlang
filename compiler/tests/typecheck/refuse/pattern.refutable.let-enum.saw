@@ -1,0 +1,10 @@
+// refuses: pattern.refutable at 8:10
+// message: a `let` binding can't fail, so `Red` can't be tested here: write `guard let`, `if let` or `match` to test the value
+enum Color {
+    case Red
+    case Blue
+}
+func main() {
+    let (Red, b) = (Color.Blue, 2)
+    print(b)
+}

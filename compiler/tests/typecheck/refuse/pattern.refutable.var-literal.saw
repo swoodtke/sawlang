@@ -1,0 +1,7 @@
+// refuses: pattern.refutable at 4:10
+// message: a `var` binding can't fail, so `1` can't be tested here: write `guard let`, `if let` or `match` to test the value
+func main() {
+    var (1, b) = (3, 2)
+    b = b + 1
+    print(b)
+}

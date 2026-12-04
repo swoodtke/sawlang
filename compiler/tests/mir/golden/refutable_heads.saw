@@ -1,0 +1,52 @@
+// A refutable element of a tuple pattern at a binding head that may fail is
+// tested before any part is taken: a literal compares, a case switches, and a
+// refused value leaves by the head's absent edge, over an owned Optional and
+// over a conditional lend, whose window closes on the refuted edge (SL-1215).
+
+enum Color {
+    case Red
+    case Blue
+}
+
+struct Row {
+    pair: (Int, Int)
+    present: Bool
+}
+extension Row: NoCopy {}
+
+extension Row {
+    func pair_if(&self) borrows -> &(Int, Int)? {
+        if not self.present {
+            return None
+        }
+        lend self.pair
+    }
+}
+
+func owned(o: (Int, Color)?) -> Int {
+    if let (1, Red) = o {
+        return 1
+    }
+    0
+}
+
+func guarded(o: (Int, Int)?) -> Int {
+    guard let (1, b) = o else {
+        return 0
+    }
+    b
+}
+
+func lent(r: &Row) -> Int {
+    if let (1, b) = r.pair_if() {
+        return b
+    }
+    0
+}
+
+func main() {
+    print(owned((1, Color.Red)))
+    print(guarded((1, 2)))
+    let r = Row(pair: (1, 2), present: true)
+    print(lent(&r))
+}

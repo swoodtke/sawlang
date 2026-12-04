@@ -153,6 +153,50 @@ public enum TcOrigin {
     case Lent
 }
 
+// The binding head a tuple pattern is written at. A head that cannot fail
+// (`let`, `var`, `borrow let`, `borrow var`) refuses a refutable element; one
+// that may (`if let`, `guard let`, `while let`) tests it (SL-1215).
+public enum PatternHead {
+    case Let,
+    case Var,
+    case BorrowLet,
+    case BorrowVar,
+    case IfLet,
+    case GuardLet,
+    case WhileLet,
+    case For
+}
+
+extension PatternHead {
+    func may_fail(&self) -> Bool {
+        self == PatternHead.IfLet || self == PatternHead.GuardLet || self == PatternHead.WhileLet
+    }
+
+    // The way out a refusal at this head names.
+    func way_out(&self) -> String {
+        if self == PatternHead.Let || self == PatternHead.Var {
+            return "write `guard let`, `if let` or `match` to test the value"
+        }
+        "write `if let` or `match` to test the value"
+    }
+
+    func word(&self) -> String {
+        if self == PatternHead.Let {
+            return "`let`"
+        }
+        if self == PatternHead.Var {
+            return "`var`"
+        }
+        if self == PatternHead.BorrowLet {
+            return "`borrow let`"
+        }
+        if self == PatternHead.BorrowVar {
+            return "`borrow var`"
+        }
+        "head"
+    }
+}
+
 extension TcProgram {
     // Sizes the side tables, then checks each body of each of `layer`'s
     // modules that is not an interface, and settles what each place's use
@@ -1096,6 +1140,8 @@ extension TcProgram {
         self.consume(value)
         let t = self.final_type(value)
         let from = TcOrigin.Temporary
+        let head = if self.has_alt(s, Alt.Stmt_Destructure_Mutable) { PatternHead.Var } else { PatternHead.Let }
+        self.require_irrefutable(target, head)
         self.check_pattern(target, t, from)
     }
 
@@ -8470,7 +8516,13 @@ extension TcProgram {
         if place && (named || tupled) && not self.has_error(t) && self.is_optional(t) {
             self.lend_heads[head] = true
             self.lend_mode(subject, writable)
-            self.bind_place_pattern(target, self.arg_of(t, 0), writable)
+            var kind = PatternHead.IfLet
+            if guarded {
+                kind = PatternHead.GuardLet
+            } else if self.has_alt(head, Alt.Expr_WhileLet_Let) || self.has_alt(head, Alt.Expr_WhileLet_Var) {
+                kind = PatternHead.WhileLet
+            }
+            self.bind_place_pattern(target, self.arg_of(t, 0), writable, kind)
             return
         }
         self.set_use(subject, TcUse.Test)
@@ -8614,7 +8666,7 @@ extension TcProgram {
                 self.refuse_operand(subject, "`borrow` unwraps an optional place", t)
             }
         }
-        self.bind_place_pattern(target, payload, exclusive)
+        self.bind_place_pattern(target, payload, exclusive, if exclusive { PatternHead.BorrowVar } else { PatternHead.BorrowLet })
     }
 
     // A `borrow let` or `borrow var` binding of a place of type `t`.
@@ -8638,17 +8690,25 @@ extension TcProgram {
     // The binding head `target` over a lent place of type `t`: a name binds
     // the place (`bind_borrow`), a tuple pattern binds each component's own
     // place, read-only or, `exclusive`, writable; `_` binds nothing and a
-    // nested tuple recurses. A refutable element is refused, since the
-    // pattern must match every value the place holds. A `match` arm is not
-    // an entry point: its arms may be refutable, and `check_pattern` already
-    // binds a lent scrutinee's parts in place (SL-871).
+    // nested tuple recurses. A head that may fail tests a refutable element
+    // against the part in place; one that cannot refuses it
+    // (`require_irrefutable`). A `match` arm is not an entry point: its arms
+    // may be refutable, and `check_pattern` already binds a lent scrutinee's
+    // parts in place (SL-871).
     //
     // ENTRY POINTS:
     //     borrow_block (`borrow let (a, b) = place { }`)
-    //     check_optional_binding (`if let`, `if var` and `while let` over a lend)
+    //     check_optional_binding (`if let`, `if var`, `guard let` and `while let` over a lend)
     //     check_borrow_unwrap (`if borrow let`, `while borrow var`)
     //     for_expr (`for x in it` and `for borrow let x in it` over a lending iterator)
-    func bind_place_pattern(&var self, target: Int, t: Int, exclusive: Bool) {
+    func bind_place_pattern(&var self, target: Int, t: Int, exclusive: Bool, head: PatternHead) {
+        if not head.may_fail() {
+            self.require_irrefutable(target, head)
+        }
+        self.bind_place_tuple(target, t, exclusive)
+    }
+
+    func bind_place_tuple(&var self, target: Int, t: Int, exclusive: Bool) {
         if not self.has_alt(target, Alt.Pat_Tuple_Positional) {
             self.bind_borrow(target, t, exclusive)
             return
@@ -8680,10 +8740,12 @@ extension TcProgram {
         }
     }
 
-    // One element of a tuple pattern over a lent place.
+    // One element of a tuple pattern over a lent place. A name binds the
+    // part's place and `_` tests nothing; any other element is checked as a
+    // `match` arm checks a part of a lent scrutinee.
     func bind_place_part(&var self, p: Int, t: Int, exclusive: Bool) {
         if self.has_alt(p, Alt.Pat_Tuple_Positional) {
-            self.bind_place_pattern(p, t, exclusive)
+            self.bind_place_tuple(p, t, exclusive)
             return
         }
         if self.has_alt(p, Alt.Pat_Wildcard) {
@@ -8702,8 +8764,72 @@ extension TcProgram {
                 return
             }
         }
-        self.test_pattern(p, t)
-        self.refuse(p, "pattern.refutable", "this binding can't fail, so each element must be a name, `_` or a nested tuple: write `if let` or `match` to test the value")
+        self.check_pattern(p, t, TcOrigin.Lent)
+    }
+
+    // The first element of pattern `p` that can fail to match, or -1: a
+    // literal, a range, an enum case (a lone name of one included, even of
+    // an enum with a single case) or `None`, however deep in a tuple. A name,
+    // `_` and a tuple of those cannot fail.
+    //
+    // ENTRY POINTS:
+    //     require_irrefutable
+    //     MIR's `open_head` (whether a refutable head has anything to test)
+    public func refutable_element(&self, p: Int) -> Int {
+        guard let alt = self.node_alt(p) else {
+            return -1
+        }
+        if alt == Alt.Pat_Tuple_Positional {
+            let n = self.child_count(p)
+            var k = 0
+            while k < n {
+                let c = self.child(p, k)
+                k = k + 1
+                if self.is_leaf(c) {
+                    continue
+                }
+                let found = self.refutable_element(c)
+                if found >= 0 {
+                    return found
+                }
+            }
+            return -1
+        }
+        if alt == Alt.Pat_Name {
+            let b = self.binding_at(self.res.first_leaf(p))
+            if b.kind == ResBindKind.Cases {
+                return p
+            }
+            return -1
+        }
+        let irrefutable = alt == Alt.Pat_Wildcard || alt == Alt.Stmt_BindingName || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding
+        if irrefutable {
+            return -1
+        }
+        p
+    }
+
+    // The one rule for a binding head that cannot fail: its pattern must not
+    // hold an element that can (`pattern.refutable`), and the refusal names
+    // the head's way out. A head that may fail tests such an element instead
+    // and never calls this.
+    //
+    // ENTRY POINTS:
+    //     check_destructure (`let (a, b) = e`, `var (a, b) = e`)
+    //     bind_place_pattern (`borrow let` and `borrow var`)
+    func require_irrefutable(&var self, target: Int, head: PatternHead) {
+        let e = self.refutable_element(target)
+        if e < 0 {
+            return
+        }
+        var msg = StringBuilder()
+        try! msg.append("a ")
+        try! msg.append(head.word())
+        try! msg.append(" binding can't fail, so `")
+        try! msg.append(self.text(self.current, e))
+        try! msg.append("` can't be tested here: ")
+        try! msg.append(head.way_out())
+        self.refuse(e, "pattern.refutable", msg.build())
     }
 
     // `match`: the scrutinee, then each arm's pattern, guard and body. With
@@ -8961,7 +9087,7 @@ extension TcProgram {
         let t = self.through_refs(seq)
         let item = self.iterator_item(e, seq, t, spelled_borrow)
         if self.for_lends(e) {
-            self.bind_place_pattern(target, item, false)
+            self.bind_place_pattern(target, item, false, PatternHead.For)
         } else {
             self.bind_target(target, item, TcOrigin.Temporary)
         }
@@ -9297,10 +9423,10 @@ extension TcProgram {
                 if self.has_alt(target, Alt.Pat_Tuple_Positional) && not self.has_error(pt) && self.is_optional(pt) {
                     let poisoned = self.error_type
                     self.refuse(target, "type.mismatch", "this lend is conditional (an Optional), which `borrow let` can't destructure: write `if let (a, b) = …` to test it")
-                    self.bind_place_pattern(target, poisoned, exclusive)
+                    self.bind_place_pattern(target, poisoned, exclusive, if exclusive { PatternHead.BorrowVar } else { PatternHead.BorrowLet })
                     continue
                 }
-                self.bind_place_pattern(target, pt, exclusive)
+                self.bind_place_pattern(target, pt, exclusive, if exclusive { PatternHead.BorrowVar } else { PatternHead.BorrowLet })
                 let leaf = self.res.first_leaf(target)
                 if leaf >= 0 && self.is_optional(pt) && self.lends_conditionally(self.unparen(place)) {
                     self.lent_optional_bindings[leaf] = true

@@ -458,6 +458,7 @@ conformance/P29_window_opens_after_its_arguments.saw	pass	judged by its own dire
 conformance/P30_role_by_position.saw	pass	judged by its own directives (no oracle)	-
 conformance/P32_old_prefix_transition.saw	pass	judged by its own directives (no oracle)	-
 conformance/P48_pattern_over_a_lent_place.saw	pass	judged by its own directives (no oracle)	-
+conformance/P49_refutable_element_in_a_binding_head.saw	pass	judged by its own directives (no oracle)	-
 conformance/R07_return_optional_ref.saw	pass	-	type.mismatch: expected `&Int?`, the type of the function's result, which the body's last expression is, and found `&Int`
 conformance/R08_return_vector_of_ref.saw	pass	-	type.reference-position: a return type may not name a reference: `std.vector.Vector<&Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and references are parameters only: a reference b
 conformance/R16_array_literal_of_refs.saw	pass	-	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
@@ -1817,7 +1818,7 @@ lend_var_epilogue_nesting.saw	pass	judged by its own directives (edited since it
 lend_var_generic_and_match.saw	pass	judged by its own directives (edited since its oracle)	-
 lend_var_two_specializations.saw	pass	-	-
 lends_is_contextual.saw	refused	typecheck call.not-callable	this is called, and it is a `Int`, not a function
-let_refutable_pattern_error.saw	wrong	accepts a refusal test	refutable pattern in `let`/`var`: only bindings, `_`, and nested tuples are allowed (literals/ranges/variants require `match`/`if let`)
+let_refutable_pattern_error.saw	pass	-	pattern.refutable: a `let` binding can't fail, so `0` can't be tested here: write `guard let`, `if let` or `match` to test the value
 let_struct_field_assign_error.saw	pass	-	mutability.immutable: this assignment writes `p.x`, and `p` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 let_struct_nested_field_assign_error.saw	pass	-	mutability.immutable: this assignment writes `o.inner.v`, and `o` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 let_tuple_destructure.saw	pass	-	-

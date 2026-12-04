@@ -1,0 +1,18 @@
+// refuses: pattern.refutable at 15:17
+// message: a `borrow var` binding can't fail, so `1` can't be tested here: write `if let` or `match` to test the value
+
+struct Table { entry: (Int, Int) }
+extension Table: NoCopy {}
+
+extension Table {
+    func entry(&var self) borrows -> &var (Int, Int) {
+        lend self.entry
+    }
+}
+
+func main() {
+    var t = Table(entry: (1, 2))
+    borrow var (1, b) = t.entry() {
+        print(b)
+    }
+}

@@ -1295,7 +1295,7 @@ extension MirProgram {
                 p = self.consumed_root(p, target)
             }
             self.begin_taking()
-            self.bind_pattern(target, p, &var bound)
+            self.bind_pattern(target, p, false, &var bound)
             let taken = self.taken_parts()
             if consuming {
                 self.dissolve(p, &taken, target)
@@ -6435,11 +6435,26 @@ extension MirProgram {
         let depth = self.open_scope()
         let chain = self.tc.chain_subject(head)
         var test = if chain >= 0 { self.assignment_test(head, chain) } else { self.optional_switch(subject, unwrap, target) }
+        let none = test.absent
         self.enter(test.absent)
         self.unwind_to(depth)
         let absent = self.current
         test.absent = -1
         self.enter(test.present)
+        // A refutable element is tested before any part is taken, so a value
+        // it refuses is still whole and leaves by the absent edge's exits;
+        // a lend's window, open on the present edge only, closes first.
+        if chain < 0 && target >= 0 && self.tc.refutable_element(target) >= 0 {
+            let refuted = self.new_block()
+            self.test_elements(target, test.payload, refuted)
+            let matched = self.current
+            self.enter(refuted)
+            if test.window >= 0 {
+                self.close_window(test.window)
+            }
+            self.goto(none)
+            self.enter(matched)
+        }
         MirHead(test: test, depth: depth, absent: absent)
     }
 
@@ -6579,7 +6594,7 @@ extension MirProgram {
     // unwrap keeps it open for the arm, whose scope then closes it.
     func bind_test(&var self, test: &MirTest, target: Int, unwrap: Bool, hold: Int, bound: &var Vector<Int>) {
         self.begin_taking()
-        self.bind_pattern(target, test.payload, &var bound)
+        self.bind_pattern(target, test.payload, true, &var bound)
         let taken = self.taken_parts()
         if test.consuming && hold >= 0 {
             self.hold_parts(test.whole, &taken, target, hold)
@@ -6597,10 +6612,80 @@ extension MirProgram {
         }
     }
 
-    // The bindings irrefutable pattern `p` makes of place `place`, each by
-    // the transfer typecheck recorded for it; the locals made go into
-    // `bound` for the caller's scope.
-    public func bind_pattern(&var self, p: Int, place: Int, bound: &var Vector<Int>) {
+    // The bindings pattern `p` makes of place `place`, each by the transfer
+    // typecheck recorded for it; the locals made go into `bound` for the
+    // caller's scope. A refutable element is skipped only where `tested` says
+    // its head already tested it (`test_elements`); anywhere else it is a
+    // fact typecheck failed to refuse, an INVARIANT line, never a silent
+    // skip (SL-1215).
+    //
+    // ENTRY POINTS:
+    //     lower_let (`let (a, b) = e`, tested false)
+    //     bind_test (`if let`, `guard let`, `while let`, tested by `open_head`)
+    //     lower_for (a `for` variable, tested false)
+    //     lower_borrow_block (`borrow let`, tested false)
+    public func bind_pattern(&var self, p: Int, place: Int, tested: Bool, bound: &var Vector<Int>) {
+        guard let alt = self.tc.node_alt(p) else {
+            return
+        }
+        if alt == Alt.Pat_Tuple_Positional || alt == Alt.Pat_Variant {
+            if alt == Alt.Pat_Variant && not tested {
+                self.missing(p, "a refutable pattern reached a binding that cannot fail")
+                return
+            }
+            var c = -1
+            var t = -1
+            if alt == Alt.Pat_Variant {
+                c = self.pattern_case(p)
+            } else {
+                t = self.place_type(place)
+            }
+            var index = 0
+            let n = self.tc.child_count(p)
+            var k = 0
+            while k < n {
+                let child = self.tc.child(p, k)
+                k = k + 1
+                if self.tc.is_leaf(child) {
+                    continue
+                }
+                var part = -1
+                if c >= 0 {
+                    part = self.payload_place(place, c, index, self.tc.expr_types[child])
+                } else {
+                    part = self.project(place, MirProjKind.Tuple, -1, index, self.tc.types.arg(t, index))
+                }
+                self.bind_pattern(child, part, tested, &var bound)
+                index = index + 1
+            }
+            return
+        }
+        if alt == Alt.Stmt_BindingName || alt == Alt.Pat_Name || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding {
+            if alt == Alt.Pat_Name && self.tc.call_at[p] >= 0 {
+                if not tested {
+                    self.missing(p, "a refutable pattern reached a binding that cannot fail")
+                }
+                return
+            }
+            let l = self.bind_one(p, place)
+            if l >= 0 {
+                try! bound.push(l)
+            }
+            return
+        }
+        if alt != Alt.Pat_Wildcard && not tested {
+            self.missing(p, "a refutable pattern reached a binding that cannot fail")
+        }
+    }
+
+    // Emits the tests of every refutable element of pattern `p` against
+    // `place`, in order: each failed test jumps to `fail`, and the code after
+    // the call runs only where all passed. A case's payload patterns are
+    // tested after its case.
+    //
+    // ENTRY POINTS:
+    //     open_head
+    func test_elements(&var self, p: Int, place: Int, fail: Int) {
         guard let alt = self.tc.node_alt(p) else {
             return
         }
@@ -6610,28 +6695,55 @@ extension MirProgram {
             let n = self.tc.child_count(p)
             var k = 0
             while k < n {
-                let c = self.tc.child(p, k)
+                let child = self.tc.child(p, k)
                 k = k + 1
-                if self.tc.is_leaf(c) {
+                if self.tc.is_leaf(child) {
                     continue
                 }
-                let part_type = self.tc.types.arg(t, index)
-                let part = self.project(place, MirProjKind.Tuple, -1, index, part_type)
-                self.bind_pattern(c, part, &var bound)
+                let part = self.project(place, MirProjKind.Tuple, -1, index, self.tc.types.arg(t, index))
+                self.test_elements(child, part, fail)
                 index = index + 1
             }
             return
         }
-        if alt == Alt.Stmt_BindingName || alt == Alt.Pat_Name || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding {
-            if alt == Alt.Pat_Name && self.tc.call_at[p] >= 0 {
-                return
+        if self.is_constructor(p) {
+            let c = self.pattern_case(p)
+            let ok = self.new_block()
+            var cases = Vector<Int>()
+            try! cases.push(c)
+            var targets = Vector<Int>()
+            try! targets.push(ok)
+            var otherwise = -1
+            if self.case_count(place) > 1 {
+                otherwise = fail
             }
-            let l = self.bind_one(p, place)
-            if l >= 0 {
-                try! bound.push(l)
+            self.switch_cases(place, &cases, &targets, otherwise)
+            self.enter(ok)
+            if alt == Alt.Pat_Variant {
+                var index = 0
+                let n = self.tc.child_count(p)
+                var k = 0
+                while k < n {
+                    let child = self.tc.child(p, k)
+                    k = k + 1
+                    if self.tc.is_leaf(child) {
+                        continue
+                    }
+                    let part = self.payload_place(place, c, index, self.tc.expr_types[child])
+                    self.test_elements(child, part, fail)
+                    index = index + 1
+                }
             }
+            return
+        }
+        if self.is_refutable(p) {
+            let o = self.pattern_test(MirCell(place: place, pattern: p))
+            let ok = self.new_block()
+            self.switch_bool(o, ok, fail)
+            self.enter(ok)
         }
     }
+
 
     // One binding of place `place` at pattern node `p`, by its recorded use:
     // a copy, a move or a hand-off into a local of its own, or a reference
@@ -6908,7 +7020,7 @@ extension MirProgram {
         let payload = self.project(np, MirProjKind.Payload, some, 0, item)
         var bound = Vector<Int>()
         self.begin_taking()
-        self.bind_pattern(target, payload, &var bound)
+        self.bind_pattern(target, payload, false, &var bound)
         // `next()`'s Optional is no scope's: the item's parts the pattern
         // does not take drop here.
         let taken = self.taken_parts()
@@ -7036,7 +7148,7 @@ extension MirProgram {
                 }
                 let p = self.place_of(place)
                 var bound = Vector<Int>()
-                self.bind_pattern(target, p, &var bound)
+                self.bind_pattern(target, p, false, &var bound)
             } else if self.tc.has_alt(c, Alt.Stmt_Block) {
                 block = c
             }

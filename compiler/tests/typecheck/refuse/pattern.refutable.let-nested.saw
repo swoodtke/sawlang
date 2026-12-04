@@ -1,0 +1,6 @@
+// refuses: pattern.refutable at 4:11
+// message: a `let` binding can't fail, so `1` can't be tested here: write `guard let`, `if let` or `match` to test the value
+func main() {
+    let ((1, x), b) = ((3, 4), 2)
+    print(x + b)
+}

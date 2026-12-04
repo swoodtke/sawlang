@@ -1,0 +1,200 @@
+// Conformance row P49 — a refutable element of a tuple pattern (a literal, a
+// string, a range, an enum case, a nested tuple holding one) is TESTED at a
+// binding head that may fail: `if let`, `if var`, `guard let` and `while let`,
+// over an owned Optional and over a conditional lend. A value the element does
+// not match takes the `else` path, with nothing bound and nothing leaked. The
+// heads that cannot fail refuse it (`pattern.refutable`, the refusal
+// fixtures named in the ledger) (SL-1215).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// lit 2
+// lit else
+// str 2
+// str else
+// range 2
+// range else
+// enum 2
+// enum else
+// nested 4 2
+// nested else
+// var 2
+// var else
+// guard 2
+// guard else
+// while 2
+// while else
+// lent if 2
+// lent if else
+// lent while 2
+// lent while else
+// lent nested 4 2
+// lent nested else
+// lent if else
+// drop body hit
+// drop hit
+// drop miss
+// drop else
+// variant 3 2
+// variant else
+
+enum Color {
+    case Red
+    case Green
+}
+
+struct Table {
+    entry: (Int, Int)
+    nested: ((Int, Int), Int)
+    present: Bool
+}
+extension Table: NoCopy {}
+
+extension Table {
+    func entry_if(&self) borrows -> &(Int, Int)? {
+        if not self.present {
+            return None
+        }
+        lend self.entry
+    }
+
+    func nested_if(&self) borrows -> &((Int, Int), Int)? {
+        if not self.present {
+            return None
+        }
+        lend self.nested
+    }
+}
+
+func owned_lit(v: Int) {
+    let o: (Int, Int)? = (v, 2)
+    if let (1, b) = o { print("lit {}", b) } else { print("lit else") }
+}
+
+func owned_str(v: String) {
+    let o: (String, Int)? = (v, 2)
+    if let ("a", b) = o { print("str {}", b) } else { print("str else") }
+}
+
+func owned_range(v: Int) {
+    let o: (Int, Int)? = (v, 2)
+    if let (1..5, b) = o { print("range {}", b) } else { print("range else") }
+}
+
+func owned_enum(v: Color) {
+    let o: (Color, Int)? = (v, 2)
+    if let (Red, b) = o { print("enum {}", b) } else { print("enum else") }
+}
+
+func owned_nested(v: (Int, Int)) {
+    let o: ((Int, Int), Int)? = (v, 2)
+    if let ((1, x), b) = o { print("nested {} {}", x, b) } else { print("nested else") }
+}
+
+func owned_var(v: Int) {
+    let o: (Int, Int)? = (v, 2)
+    if var (1, b) = o {
+        b = b + 0
+        print("var {}", b)
+    } else {
+        print("var else")
+    }
+}
+
+func owned_guard(v: Int) {
+    let o: (Int, Int)? = (v, 2)
+    guard let (1, b) = o else {
+        print("guard else")
+        return
+    }
+    print("guard {}", b)
+}
+
+func owned_while(v: Int) {
+    var o: (Int, Int)? = (v, 2)
+    var ran = false
+    while let (1, b) = o {
+        print("while {}", b)
+        ran = true
+        o = None
+    }
+    if not ran {
+        print("while else")
+    }
+}
+
+func lent_if(t: &Table) {
+    if let (1, b) = t.entry_if() { print("lent if {}", b) } else { print("lent if else") }
+}
+
+func lent_while(t: &Table) {
+    var ran = false
+    while let (1, b) = t.entry_if() {
+        print("lent while {}", b)
+        ran = true
+        break
+    }
+    if not ran {
+        print("lent while else")
+    }
+}
+
+func lent_nested(t: &Table) {
+    if let ((1, x), b) = t.nested_if() { print("lent nested {} {}", x, b) } else { print("lent nested else") }
+}
+
+struct Noisy {
+    name: String
+}
+extension Noisy: NoCopy {
+    func deinit(&var self) { print("drop {self.name}") }
+}
+
+// A value the element refuses is still whole: it deinits exactly once, and a
+// matched one hands its part to the binding, which deinits it once.
+func owned_drop(v: Int, name: String) {
+    let o: (Int, Noisy)? = (v, Noisy(name: name))
+    if let (1, n) = move o { print("drop body {}", n.name) } else { print("drop else") }
+}
+
+enum Shape {
+    case Dot(n: Int)
+    case Gone
+}
+
+func owned_variant(v: Shape) {
+    let o: (Shape, Int)? = (v, 2)
+    if let (Dot(x), b) = o { print("variant {} {}", x, b) } else { print("variant else") }
+}
+
+func main() {
+    owned_lit(1)
+    owned_lit(3)
+    owned_str("a")
+    owned_str("z")
+    owned_range(2)
+    owned_range(9)
+    owned_enum(Color.Red)
+    owned_enum(Color.Green)
+    owned_nested((1, 4))
+    owned_nested((3, 4))
+    owned_var(1)
+    owned_var(3)
+    owned_guard(1)
+    owned_guard(3)
+    owned_while(1)
+    owned_while(3)
+    let hit = Table(entry: (1, 2), nested: ((1, 4), 2), present: true)
+    let miss = Table(entry: (3, 2), nested: ((3, 4), 2), present: true)
+    let gone = Table(entry: (1, 2), nested: ((1, 4), 2), present: false)
+    lent_if(&hit)
+    lent_if(&miss)
+    lent_while(&hit)
+    lent_while(&miss)
+    lent_nested(&hit)
+    lent_nested(&miss)
+    lent_if(&gone)
+    owned_drop(1, "hit")
+    owned_drop(3, "miss")
+    owned_variant(Shape.Dot(n: 3))
+    owned_variant(Shape.Gone)
+}
