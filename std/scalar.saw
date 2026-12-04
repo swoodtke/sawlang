@@ -5,8 +5,6 @@
 //! in one place, the fallible `init`; past it, `value()` always answers and
 //! `StringBuilder.append(scalar:)` always encodes. Nothing here allocates.
 
-import std.string.{OwnedScalars}
-
 static MAX_SCALAR: Int = 0x10FFFF
 static SURROGATE_MIN: Int = 0xD800
 static SURROGATE_MAX: Int = 0xDFFF
