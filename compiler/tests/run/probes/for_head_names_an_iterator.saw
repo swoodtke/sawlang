@@ -1,0 +1,250 @@
+// probe: stated
+// about: a `for` advances the iterator its head names: in place for a `var` or `&var`, on a copy for a Copy `let` (SL-1216)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// A `var` local or a `&var` parameter is advanced in place: after a `break` or
+// the last item it is positioned where the loop stopped, and a callee that
+// takes part of a caller's iterator leaves the rest to the caller. A `let`
+// Copy-tier binding (a String-holding, an Arc-holding and a closure-holding
+// iterator, a range) is retained at the head, so it stays whole and a second
+// loop starts from its own state; an ExplicitCopy binding is duplicated with
+// `.copy()`. `for n in move it` drops the iterator once, at the loop's close,
+// and a generic `I: Iterator` parameter is walked by `move` or through `&var`.
+// Sync and driven alike.
+// prints: 7
+// prints: drop counter
+// prints: after move sync
+// prints: drop counter
+// prints: after move driven
+// prints: walk 7
+// prints: copy tier sync 30 abc 5 0
+// prints: copy tier driven 30 abc 5 0
+// prints: arc sync 6 0 3
+// prints: arc driven 6 0 3
+// prints: closure sync 120 0
+// prints: closure driven 120 0
+// prints: explicit copy 9 0 2
+// prints: generic 5 3
+// prints: after break 3
+// prints: exhausted true
+// prints: callee 6
+// prints: caller resumes 22
+// prints: let copy 12
+// prints: counter at 2
+// prints: generic rest 2
+// prints: generic range 5
+// prints: driven 6
+// prints: drop counter
+// prints: drop res 2
+// prints: drop res 1
+import std.task.{yield_now}
+
+struct Counter { index: Int }
+extension Counter: NoCopy {
+    func deinit(&var self) { print("drop counter") }
+}
+extension Counter: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? {
+        if self.index == 0 { self.index = 1; 7 } else { None }
+    }
+}
+
+struct Words { text: String, index: Int }      // the automatic Copy tier
+extension Words: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? {
+        if self.index < self.text.len() { self.index = self.index + 1; self.index }
+        else { None }
+    }
+}
+
+struct Res { n: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop res {}", self.n) }
+}
+
+struct Shared { cell: Arc<Res>, index: Int }   // the declared Copy tier
+@synthesize
+extension Shared: Copy {}
+extension Shared: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? {
+        if self.index < 2 { self.index = self.index + 1; self.index } else { None }
+    }
+}
+
+struct Closed { f: () sync -> Int, index: Int }   // a closure env: Copy tier
+extension Closed: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? {
+        if self.index < 2 { self.index = self.index + 1; self.f() } else { None }
+    }
+}
+
+struct Held { items: Vector<Int>, index: Int }
+@synthesize
+extension Held: ExplicitCopy {}
+extension Held: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? {
+        if self.index < self.items.len() {
+            let i = self.index
+            self.index = i + 1
+            self.items[i]
+        } else { None }
+    }
+}
+
+func move_sync() sync {
+    let it = Counter(index: 0)
+    for n in move it { print(n) }
+    print("after move sync")
+}
+
+func move_driven() -> Int {
+    let it = Counter(index: 0)
+    var total = 0
+    for n in move it { yield_now(); total = total + n }
+    print("after move driven")
+    total
+}
+
+func copy_tier_sync(n: Int) sync {
+    let it = Words(text: "abc {n}", index: 0)
+    var t = 0
+    for x in it { t = t + x }
+    for x in it { t = t + x }                  // the binding is still whole
+    print("copy tier sync {t} {it.text} {it.index}")
+}
+
+func copy_tier_driven(n: Int) {
+    let it = Words(text: "abc {n}", index: 0)
+    var t = 0
+    for x in it { yield_now(); t = t + x }
+    for x in it { yield_now(); t = t + x }
+    print("copy tier driven {t} {it.text} {it.index}")
+}
+
+func arc_sync(cell: Arc<Res>) sync {
+    let it = Shared(cell: cell.copy(), index: 0)
+    var t = 0
+    for x in it { t = t + x }
+    for x in it { t = t + x }
+    print("arc sync {t} {it.index} {cell.strong_count()}")
+}
+
+func arc_driven(cell: Arc<Res>) {
+    let it = Shared(cell: cell.copy(), index: 0)
+    var t = 0
+    for x in it { yield_now(); t = t + x }
+    for x in it { yield_now(); t = t + x }
+    print("arc driven {t} {it.index} {cell.strong_count()}")
+}
+
+func closure_sync(k: Int) sync {
+    let it = Closed(f: { k * 10 }, index: 0)
+    var t = 0
+    for x in it { t = t + x }
+    for x in it { t = t + x }
+    print("closure sync {t} {it.index}")
+}
+
+func closure_driven(k: Int) {
+    let it = Closed(f: { k * 10 }, index: 0)
+    var t = 0
+    for x in it { yield_now(); t = t + x }
+    for x in it { yield_now(); t = t + x }
+    print("closure driven {t} {it.index}")
+}
+
+func explicit_copy() sync {
+    var v: Vector<Int> = [4, 5]
+    let it = Held(items: move v, index: 0)
+    var t = 0
+    for n in it.copy() { t = t + n }
+    print("explicit copy {t} {it.index} {it.items.len()}")
+}
+
+func walk<I: Iterator>(it: I) -> Int {
+    var n = 0
+    for x in move it { n = n + 1 }
+    n
+}
+
+struct Ticker { index: Int }
+extension Ticker: NoCopy {
+    func deinit(&var self) { print("drop counter") }
+}
+extension Ticker: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? {
+        if self.index < 4 { self.index = self.index + 1; self.index } else { None }
+    }
+}
+
+func take_two(it: &var Range) -> Int {
+    var s = 0
+    for x in it {
+        s = s + x
+        if x == 3 { break }
+    }
+    s
+}
+
+func rest<I: Iterator>(it: &var I) -> Int {
+    var n = 0
+    for _ in it { n = n + 1 }
+    n
+}
+
+func driven_var() -> Int {
+    var r = 0..4
+    var s = 0
+    for x in r { yield_now(); s = s + x; if x == 1 { break } }
+    for x in r { yield_now(); s = s + x }
+    s
+}
+
+func in_place() {
+    var r = 0..5
+    for i in r { if i == 2 { break } }
+    print("after break {r.next()!}")
+    var q = 0..3
+    for _ in q { }
+    print("exhausted {q.next() == None}")
+    var w = 0..8
+    print("callee {take_two(&var w)}")
+    var sum = 0
+    for x in w { sum = sum + x }
+    print("caller resumes {sum}")
+    let fixed = 0..4
+    var t = 0
+    for x in fixed { t = t + x }
+    for x in fixed { t = t + x }
+    print("let copy {t}")
+    var c = Ticker(index: 0)
+    for n in c { if n == 2 { break } }
+    print("counter at {c.index}")
+    print("generic rest {rest(&var c)}")
+    var g = 0..6
+    for _ in g { break }
+    print("generic range {rest(&var g)}")
+    print("driven {__saw_drive(driven_var())}")
+}
+
+func main() {
+    move_sync()
+    print("walk {__saw_drive(move_driven())}")
+    copy_tier_sync(5)
+    __saw_drive(copy_tier_driven(5))
+    let one = try! Arc(value: Res(n: 1))
+    arc_sync(one.copy())
+    let two = try! Arc(value: Res(n: 2))
+    __saw_drive(arc_driven(two.copy()))
+    closure_sync(3)
+    __saw_drive(closure_driven(3))
+    explicit_copy()
+    print("generic {walk(it: 0..5)} {walk(it: 3..6)}")
+    in_place()
+}

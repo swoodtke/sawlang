@@ -2,7 +2,7 @@
 // "Two iterator traits", whose `next` lends each element in place. The frozen
 // parser refuses `borrows` on any requirement.
 
-public trait LendingIterator {
+public trait LentWalk {
     type Item
     func next(&var self) borrows -> &var Item?
 }

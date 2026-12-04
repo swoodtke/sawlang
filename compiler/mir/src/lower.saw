@@ -6963,9 +6963,21 @@ extension MirProgram {
                 return self.place_local(opened.dest)
             }
         }
-        if self.tc.expr_place[seq] {
-            self.not_yet(seq, "a `for` over an iterator place")
-            return -1
+        // A named head the typechecker judged (K151): a writable place is
+        // advanced in place, through its referent when it is a `&var`; a
+        // read-only Copy one is copied by its own transfer.
+        if self.tc.expr_place[seq] && not self.tc.has_alt(seq, Alt.Expr_Move_Place) {
+            let ty = self.tc.expr_types[seq]
+            if self.tc.expr_use[seq] == TcUse.BorrowVar {
+                let v = self.lower_val(seq)
+                let p = self.as_place(v, seq)
+                if self.tc.kind_of(ty) == TcKind.Ref {
+                    return self.project(p, MirProjKind.Deref, -1, -1, self.tc.referent(ty))
+                }
+                return p
+            }
+            let o = self.operand(seq)
+            return self.as_place(MirVal(operand: o), seq)
         }
         let v = self.lower_val(seq)
         let p = self.as_place(v, seq)

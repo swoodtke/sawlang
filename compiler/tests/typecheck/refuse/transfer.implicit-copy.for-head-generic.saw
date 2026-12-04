@@ -1,0 +1,9 @@
+// refuses: transfer.implicit-copy at 7:14
+// a `for` over a by-value parameter of a type no bound makes Copy is refused,
+// whose fixes are `move it` and `&var it`
+
+func count<I: Iterator>(it: I) -> Int {
+    var n = 0
+    for _ in it { n = n + 1 }
+    n
+}

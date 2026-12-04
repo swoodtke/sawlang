@@ -2159,7 +2159,7 @@ panic_non_string_error.saw	wrong	accepts a refusal test	`panic` expects a String
 panic_source_location.saw	pass	-	-
 parse_recovery_two_errors.saw	pass	-	resolve.parse-refused: expected a type (parse-error); the parser refuses `tests/corpus/parse_recovery_two_errors.saw`, so its declarations are not available, and 1 more refusal follows: `sawc parse --
 path_simple.saw	pass	judged by its own directives (edited since its oracle)	-
-payload_derived_binding_fills_default_type_args.saw	refused	mir slice.not-yet	a `for` over an iterator place is not lowered to MIR in the bootstrap slice yet
+payload_derived_binding_fills_default_type_args.saw	pass	-	-
 place_abstract_value_read.saw	pass	-	-
 place_assignment_targets.saw	pass	judged by its own directives (edited since its oracle)	-
 place_comparison_operand_is_a_borrow.saw	pass	judged by its own directives (edited since its oracle)	-

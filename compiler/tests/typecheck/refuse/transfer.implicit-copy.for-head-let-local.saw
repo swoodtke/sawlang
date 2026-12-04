@@ -1,0 +1,19 @@
+// refuses: transfer.implicit-copy at 18:14
+// a `for` over a `let` NoCopy iterator cannot advance it in place and has no
+// copy to advance, whose fix is `var it`
+
+struct Counter {
+    index: Int
+}
+
+extension Counter: NoCopy {}
+
+extension Counter: Iterator {
+    type Item = Int
+    func next(&var self) -> Int? { None }
+}
+
+func walk() {
+    let it = Counter(index: 0)
+    for n in it { print(n) }
+}

@@ -37,7 +37,7 @@ import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text}
 import sawtypecheck.fold.{TcFold}
 import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.members.{tc_build_members}
-import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_STATIC, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
+import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT, TC_FLAG_STATIC, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
                                TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjust, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend, TcMember, TcParam,
                                TcPendingConstant, TcReceiver, TcRelocation, TcRole, TcSig, TcSource, TcStaticTyping, TcStatusKind, TcStaticVerdict, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
@@ -8957,9 +8957,7 @@ extension TcProgram {
             k = k + 1
         }
         let _ = self.expr(seq, TC_WANT_NONE)
-        // A plain `for` only reads its head; `for var` over a lending
-        // iterator writes it (SL-871).
-        self.lend_mode(seq, false)
+        self.check_iterator_head(seq)
         let t = self.through_refs(seq)
         let item = self.iterator_item(e, seq, t, spelled_borrow)
         if self.for_lends(e) {
@@ -8972,6 +8970,109 @@ extension TcProgram {
         let _ = self.pop_loop()
         let v = self.void_type()
         self.set_type(e, v, false)
+    }
+
+    // THE NAMED-HEAD FUNNEL (K151): a `for` advances the iterator its head
+    // names, keyed on whether the place may be written. A `var` local, a
+    // `&var` reference or a field of either is advanced in place, as `while
+    // let x = it.next()` would; a read-only place (a `let`, a parameter taken
+    // by value, a `&` reference) is copied when its type is Copy and refused
+    // otherwise. A `move`, a call's result and a range are the loop's own.
+    // ENTRY POINTS:
+    //     for_expr
+    func check_iterator_head(&var self, seq: Int) {
+        if not self.names_iterator_place(seq) {
+            // A plain `for` only reads its head; `for var` over a lending
+            // iterator writes it (SL-871).
+            self.lend_mode(seq, false)
+            return
+        }
+        let own = self.expr_types[seq]
+        let reference = self.kind_of(own) == TcKind.Ref
+        let value = if reference { self.referent(own) } else { own }
+        let info = self.types.ty(value)
+        if info.kind == TcKind.Nominal && info.decl >= 0 && (self.sigs[info.decl].flags & TC_FLAG_BORROWS_STRUCT) != 0 {
+            self.refuse_borrowing_head(seq, value)
+            self.lend_mode(seq, false)
+            return
+        }
+        let writable = if reference { self.is_exclusive_ref(own) } else { self.hint_root(seq).writable }
+        if writable {
+            self.lend_mode(seq, true)
+            return
+        }
+        if not self.head_copies(value) {
+            self.refuse_head_transfer(seq, value, reference)
+            self.lend_mode(seq, false)
+            return
+        }
+        if reference {
+            let _ = self.read_value(seq)
+        }
+        self.consume(seq)
+    }
+
+    // Whether a read-only head of type `t` may be copied for the loop: a
+    // Copy type, or a type parameter some bound makes `Copy`.
+    func head_copies(&var self, t: Int) -> Bool {
+        if not self.open_tier(t) {
+            return self.copies_silently(t)
+        }
+        let copy = self.known.copy
+        copy >= 0 && self.satisfies(t, copy, self.current_decl, self.current_ext, self.current, self.current_test)
+    }
+
+    // Whether `for` head `seq` is a name or a place read in the open: not a
+    // call's result, a range or a spelled `move`, which the loop owns.
+    func names_iterator_place(&self, seq: Int) -> Bool {
+        if seq < 0 || self.is_call_alt(seq) || self.expr_use[seq] != TcUse.Unused {
+            return false
+        }
+        let own = self.expr_types[seq]
+        if own < 0 || self.has_error(own) {
+            return false
+        }
+        self.expr_place[seq] && not self.has_alt(seq, Alt.Expr_Move_Place)
+    }
+
+    // A read-only head whose iterator is not Copy: the loop would advance it,
+    // which only a writable place allows, and copy it, which its type does not.
+    func refuse_head_transfer(&var self, seq: Int, t: Int, reference: Bool) {
+        let name = self.text(self.node_module(seq), seq)
+        var msg = StringBuilder()
+        try! msg.append("a `for` advances its iterator, and `")
+        try! msg.append(name)
+        try! msg.append("` is ")
+        if reference {
+            try! msg.append("a shared reference to `")
+        } else {
+            try! msg.append("a read-only place of type `")
+        }
+        try! msg.append(self.type_text(t))
+        try! msg.append("`, which ")
+        let tier = self.established_tier(t)
+        if tier.len() > 0 {
+            try! msg.append("is ")
+            try! msg.append(tier)
+        } else {
+            try! msg.append("no bound in scope makes `Copy`")
+        }
+        try! msg.append(" and so has no copy for the loop to advance: declare it `var` or take it as `&var` to advance it in place, or write `move ")
+        try! msg.append(name)
+        try! msg.append("` to hand it to the loop")
+        self.refuse(seq, "transfer.implicit-copy", msg.build())
+    }
+
+    // A borrowing struct bound by a `borrow` block cannot be the loop's own
+    // iterator: handing it over is a move, which it refuses (K142).
+    func refuse_borrowing_head(&var self, seq: Int, t: Int) {
+        var msg = StringBuilder()
+        try! msg.append("a `for` takes its iterator by value, and `")
+        try! msg.append(self.type_text(t))
+        try! msg.append("` is a borrowing struct, which lives only in its block and cannot be moved: walk it with `while let x = ")
+        try! msg.append(self.text(self.node_module(seq), seq))
+        try! msg.append(".next() \{ … \}`")
+        self.refuse(seq, "borrowing.containment", msg.build())
     }
 
     // What a `for` over a `t` hands out: the `Item` its `Iterator` or
