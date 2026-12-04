@@ -1,0 +1,157 @@
+module park_structural
+
+fn park_structural.Parking.equals(other: &park_structural.Parking) -> Bool {
+    let _0: Bool;  // return
+    let _1: &park_structural.Parking;  // self
+    let _2: &park_structural.Parking;  // param other
+    let _3: Int;
+    let _4: Int;
+    let _5: Bool;
+
+    bb0: {
+        _3 = call std.task.park_probe(n: Int) [copy (*_1).id] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _4 = call std.task.park_probe(n: Int) [copy (*_2).id] -> [return: bb2] park site;
+    }
+
+    bb2: {
+        _5 = Eq(copy _3, copy _4);
+        _0 = move _5;
+        return;
+    }
+}
+
+fn park_structural.Quiet.equals(other: &park_structural.Quiet) -> Bool {
+    let _0: Bool;  // return
+    let _1: &park_structural.Quiet;  // self
+    let _2: &park_structural.Quiet;  // param other
+    let _3: Bool;
+
+    bb0: {
+        _3 = Eq(copy (*_1).id, copy (*_2).id);
+        _0 = move _3;
+        return;
+    }
+}
+
+fn park_structural.tuple_parks(a: &(park_structural.Parking, Int), b: &(park_structural.Parking, Int)) -> Bool {
+    let _0: Bool;  // return
+    let _1: &(park_structural.Parking, Int);  // param a
+    let _2: &(park_structural.Parking, Int);  // param b
+    let _3: &(park_structural.Parking, Int);
+    let _4: &(park_structural.Parking, Int);
+    let _5: Bool;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = ref(shared, (*_2));
+        _5 = call Equatable.equals(other: &Self) (owner (park_structural.Parking, Int)) [move _3, move _4] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+fn park_structural.optional_parks(a: &park_structural.Parking?, b: &park_structural.Parking?) -> Bool {
+    let _0: Bool;  // return
+    let _1: &park_structural.Parking?;  // param a
+    let _2: &park_structural.Parking?;  // param b
+    let _3: &park_structural.Parking?;
+    let _4: &park_structural.Parking?;
+    let _5: Bool;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = ref(shared, (*_2));
+        _5 = call Equatable.equals(other: &Self) (owner park_structural.Parking?) [move _3, move _4] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+fn park_structural.array_parks(a: &[park_structural.Parking; 2], b: &[park_structural.Parking; 2]) -> Bool {
+    let _0: Bool;  // return
+    let _1: &[park_structural.Parking; 2];  // param a
+    let _2: &[park_structural.Parking; 2];  // param b
+    let _3: &[park_structural.Parking; 2];
+    let _4: &[park_structural.Parking; 2];
+    let _5: Bool;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = ref(shared, (*_2));
+        _5 = call Equatable.equals(other: &Self) (owner [park_structural.Parking; 2]) [move _3, move _4] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+fn park_structural.synthesized_parks(a: &park_structural.Holder, b: &park_structural.Holder) -> Bool {
+    let _0: Bool;  // return
+    let _1: &park_structural.Holder;  // param a
+    let _2: &park_structural.Holder;  // param b
+    let _3: &park_structural.Holder;
+    let _4: &park_structural.Holder;
+    let _5: Bool;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = ref(shared, (*_2));
+        _5 = call Equatable.equals(other: &Self) (owner park_structural.Holder) [move _3, move _4] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+fn park_structural.tuple_quiet(a: &(park_structural.Quiet, Int), b: &(park_structural.Quiet, Int)) -> Bool {
+    let _0: Bool;  // return
+    let _1: &(park_structural.Quiet, Int);  // param a
+    let _2: &(park_structural.Quiet, Int);  // param b
+    let _3: &(park_structural.Quiet, Int);
+    let _4: &(park_structural.Quiet, Int);
+    let _5: Bool;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = ref(shared, (*_2));
+        _5 = call Equatable.equals(other: &Self) (owner (park_structural.Quiet, Int)) [move _3, move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}
+
+fn park_structural.generic_tuple(a: &(T, Int), b: &(T, Int)) -> Bool {
+    let _0: Bool;  // return
+    let _1: &(T, Int);  // param a
+    let _2: &(T, Int);  // param b
+    let _3: &(T, Int);
+    let _4: &(T, Int);
+    let _5: Bool;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = ref(shared, (*_2));
+        _5 = call Equatable.equals(other: &Self) (owner (T, Int)) [move _3, move _4] -> [return: bb1] park? site;
+    }
+
+    bb1: {
+        _0 = move _5;
+        return;
+    }
+}

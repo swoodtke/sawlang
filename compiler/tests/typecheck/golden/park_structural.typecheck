@@ -1,0 +1,101 @@
+(Module park_structural
+  (declarations
+    (struct Parking 8:8 private)
+    (field Parking.id 9:5 private Int)
+    (extension 12:1 (target park_structural.Parking) (conforms Equatable))
+    (method Parking.equals 13:10 private (signature (receiver shared) (params (other &park_structural.Parking shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
+    (struct Quiet 18:8 private)
+    (field Quiet.id 19:5 private Int)
+    (extension 22:1 (target park_structural.Quiet) (conforms Equatable))
+    (method Quiet.equals 23:10 private (signature (receiver shared) (params (other &park_structural.Quiet shared)) -> Bool) (summary body (suspends no) (sync-callable yes)))
+    (func tuple_parks 28:6 private (signature (params (a &(park_structural.Parking, Int) shared) (b &(park_structural.Parking, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
+    (func optional_parks 32:6 private (signature (params (a &park_structural.Parking? shared) (b &park_structural.Parking? shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
+    (func array_parks 36:6 private (signature (params (a &[park_structural.Parking; 2] shared) (b &[park_structural.Parking; 2] shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
+    (struct Holder 40:8 private)
+    (field Holder.p 41:5 private park_structural.Parking)
+    (field Holder.n 42:5 private Int)
+    (extension 46:1 (target park_structural.Holder) (conforms Equatable) synthesize)
+    (func synthesized_parks 48:6 private (signature (params (a &park_structural.Holder shared) (b &park_structural.Holder shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
+    (func deep_parks 52:6 private (signature (params (a &((park_structural.Parking, Int), Int) shared) (b &((park_structural.Parking, Int), Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
+    (func tuple_quiet 56:6 private (signature (params (a &(park_structural.Quiet, Int) shared) (b &(park_structural.Quiet, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes)))
+    (func generic_tuple 60:6 private (signature (generics (T (bounds Equatable))) (params (a &(T, Int) shared) (b &(T, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable unless T.Equatable.equals) (park-when T.Equatable.equals) (refuses-when (glue (T, Int).Equatable.equals)) (roots-when T.Equatable.equals)))
+    (func generic_at_parking 64:6 private (signature (params (a &(park_structural.Parking, Int) shared) (b &(park_structural.Parking, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
+    (func generic_at_quiet 68:6 private (signature (params (a &(park_structural.Quiet, Int) shared) (b &(park_structural.Quiet, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (park_structural.Parking
+      (field id Int private declared)
+      (method equals private (extension park_structural)))
+    (park_structural.Quiet
+      (field id Int private declared)
+      (method equals private (extension park_structural)))
+    (park_structural.Holder
+      (field p park_structural.Parking private declared)
+      (field n Int private declared)
+      (method equals public (synthesized Equatable))))
+  (views
+    (park_structural.Parking id equals)
+    (park_structural.Quiet id equals)
+    (park_structural.Holder p n equals))
+  (conformances
+    (park_structural.Parking Equatable 12:20 (equals written))
+    (park_structural.Quiet Equatable 22:18 (equals written))
+    (park_structural.Holder Equatable 46:19 (equals synthesized)))
+  (copy-tier
+    (park_structural.Parking Copy)
+    (park_structural.Quiet Copy)
+    (park_structural.Holder Copy))
+  (bodies
+    (Parking.equals 13:10
+      (14:9-14:52 Binary.pair Bool value temp (op ==))
+      (14:9-14:28 Call.paren Int value borrow (call std.task.park_probe(n: Int)))
+      (14:20-14:27 Member Int place copy)
+      (14:20-14:24 SelfExpr park_structural.Parking place project)
+      (14:32-14:52 Call.paren Int value borrow (call std.task.park_probe(n: Int)))
+      (14:43-14:51 Member Int place copy)
+      (14:43-14:48 Name &park_structural.Parking (deref park_structural.Parking) place project))
+    (Quiet.equals 23:10
+      (24:9-24:28 Binary.pair Bool value temp (op ==))
+      (24:9-24:16 Member Int place borrow)
+      (24:9-24:13 SelfExpr park_structural.Quiet place project)
+      (24:20-24:28 Member Int place borrow)
+      (24:20-24:25 Name &park_structural.Quiet (deref park_structural.Quiet) place project))
+    (tuple_parks 28:6
+      (29:5-29:11 Binary.pair Bool value temp (operator Equatable.equals(other: &Self) == (owner (park_structural.Parking, Int))))
+      (29:5-29:6 Name &(park_structural.Parking, Int) (deref (park_structural.Parking, Int)) place borrow)
+      (29:10-29:11 Name &(park_structural.Parking, Int) (deref (park_structural.Parking, Int)) place borrow))
+    (optional_parks 32:6
+      (33:5-33:11 Binary.pair Bool value temp (operator Equatable.equals(other: &Self) == (owner park_structural.Parking?)))
+      (33:5-33:6 Name &park_structural.Parking? (deref park_structural.Parking?) place borrow)
+      (33:10-33:11 Name &park_structural.Parking? (deref park_structural.Parking?) place borrow))
+    (array_parks 36:6
+      (37:5-37:11 Binary.pair Bool value temp (operator Equatable.equals(other: &Self) == (owner [park_structural.Parking; 2])))
+      (37:5-37:6 Name &[park_structural.Parking; 2] (deref [park_structural.Parking; 2]) place borrow)
+      (37:10-37:11 Name &[park_structural.Parking; 2] (deref [park_structural.Parking; 2]) place borrow))
+    (synthesized_parks 48:6
+      (49:5-49:11 Binary.pair Bool value temp (operator Equatable.equals(other: &Self) == (owner park_structural.Holder)))
+      (49:5-49:6 Name &park_structural.Holder (deref park_structural.Holder) place borrow)
+      (49:10-49:11 Name &park_structural.Holder (deref park_structural.Holder) place borrow))
+    (deep_parks 52:6
+      (53:5-53:11 Binary.pair Bool value temp (operator Equatable.equals(other: &Self) == (owner ((park_structural.Parking, Int), Int))))
+      (53:5-53:6 Name &((park_structural.Parking, Int), Int) (deref ((park_structural.Parking, Int), Int)) place borrow)
+      (53:10-53:11 Name &((park_structural.Parking, Int), Int) (deref ((park_structural.Parking, Int), Int)) place borrow))
+    (tuple_quiet 56:6
+      (57:5-57:11 Binary.pair Bool value temp (operator Equatable.equals(other: &Self) == (owner (park_structural.Quiet, Int))))
+      (57:5-57:6 Name &(park_structural.Quiet, Int) (deref (park_structural.Quiet, Int)) place borrow)
+      (57:10-57:11 Name &(park_structural.Quiet, Int) (deref (park_structural.Quiet, Int)) place borrow))
+    (generic_tuple 60:6
+      (61:5-61:11 Binary.pair Bool value temp (operator Equatable.equals(other: &Self) == (owner (T, Int))))
+      (61:5-61:6 Name &(T, Int) (deref (T, Int)) place borrow)
+      (61:10-61:11 Name &(T, Int) (deref (T, Int)) place borrow))
+    (generic_at_parking 64:6
+      (65:5-65:26 Call.paren Bool value temp (call park_structural.generic_tuple(a: &(T, Int), b: &(T, Int)) (inst park_structural.Parking)))
+      (65:19-65:21 Ref.shared &(park_structural.Parking, Int) value temp)
+      (65:20-65:21 Name &(park_structural.Parking, Int) (deref (park_structural.Parking, Int)) place borrow)
+      (65:23-65:25 Ref.shared &(park_structural.Parking, Int) value temp)
+      (65:24-65:25 Name &(park_structural.Parking, Int) (deref (park_structural.Parking, Int)) place borrow))
+    (generic_at_quiet 68:6
+      (69:5-69:26 Call.paren Bool value temp (call park_structural.generic_tuple(a: &(T, Int), b: &(T, Int)) (inst park_structural.Quiet)))
+      (69:19-69:21 Ref.shared &(park_structural.Quiet, Int) value temp)
+      (69:20-69:21 Name &(park_structural.Quiet, Int) (deref (park_structural.Quiet, Int)) place borrow)
+      (69:23-69:25 Ref.shared &(park_structural.Quiet, Int) value temp)
+      (69:24-69:25 Name &(park_structural.Quiet, Int) (deref (park_structural.Quiet, Int)) place borrow))))

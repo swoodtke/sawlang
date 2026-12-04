@@ -2646,19 +2646,38 @@ extension TcProgram {
     // `Suspend` side refuses a part that may suspend, concretely or through
     // an own parameter, with a `TC_FORBID_GLUE` forbid on the glue type and
     // does not make the call suspend, since generated glue cannot run a
-    // suspension. `NonSync` follows the parts' implementations. The `Park`
-    // side adds nothing: glue never parks (SL-877).
+    // suspension. `NonSync` and `Park` follow the parts' implementations, so
+    // a part that parks makes the structural call park (SL-1203).
     //
     // ENTRY POINTS:
     //     eval_root_condition_in
     //     eval_condition_in
     func eval_parts(&var self, t: Int, req: Int, e: Int, side: TcSide, root: Bool, acc: &var TcAcc,
                     followed: &var TcMemo) {
-        if side == TcSide.Park && not root {
-            return
-        }
         let parts = self.glue_parts(t)
         var k = 0
+        if side == TcSide.Park && not root {
+            // The outermost glue judges its parts by a walk of its own, as
+            // the suspend side does; an unresolved or runaway walk is N.
+            if acc.glue_depth >= 64 {
+                return
+            }
+            acc.glue_depth = acc.glue_depth + 1
+            if acc.glue_depth == 1 {
+                var inner = tc_memo()
+                while k < parts.len() {
+                    self.eval_condition_in(parts[k], req, e, side, &var acc, &var inner)
+                    k = k + 1
+                }
+            } else {
+                while k < parts.len() {
+                    self.eval_condition_in(parts[k], req, e, side, &var acc, &var followed)
+                    k = k + 1
+                }
+            }
+            acc.glue_depth = acc.glue_depth - 1
+            return
+        }
         if root {
             while k < parts.len() {
                 self.eval_root_condition_in(parts[k], req, e, &var acc, &var followed)

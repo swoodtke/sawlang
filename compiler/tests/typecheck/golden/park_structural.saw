@@ -1,0 +1,70 @@
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// A structural comparison parks where a part's implementation parks: a tuple,
+// an `Optional`, a fixed array and a `@synthesize`d struct or enum over a part
+// whose `equals` calls a pair, and a generic one through its bound's park atom
+// (SL-1203).
+import std.task.{park_probe}
+
+struct Parking {
+    id: Int
+}
+
+extension Parking: Equatable {
+    func equals(&self, other: &Parking) -> Bool {
+        park_probe(self.id) == park_probe(other.id)
+    }
+}
+
+struct Quiet {
+    id: Int
+}
+
+extension Quiet: Equatable {
+    func equals(&self, other: &Quiet) -> Bool {
+        self.id == other.id
+    }
+}
+
+func tuple_parks(a: &(Parking, Int), b: &(Parking, Int)) -> Bool {
+    a == b
+}
+
+func optional_parks(a: &Parking?, b: &Parking?) -> Bool {
+    a == b
+}
+
+func array_parks(a: &[Parking; 2], b: &[Parking; 2]) -> Bool {
+    a == b
+}
+
+struct Holder {
+    p: Parking
+    n: Int
+}
+
+@synthesize
+extension Holder: Equatable {}
+
+func synthesized_parks(a: &Holder, b: &Holder) -> Bool {
+    a == b
+}
+
+func deep_parks(a: &((Parking, Int), Int), b: &((Parking, Int), Int)) -> Bool {
+    a == b
+}
+
+func tuple_quiet(a: &(Quiet, Int), b: &(Quiet, Int)) -> Bool {
+    a == b
+}
+
+func generic_tuple<T: Equatable>(a: &(T, Int), b: &(T, Int)) -> Bool {
+    a == b
+}
+
+func generic_at_parking(a: &(Parking, Int), b: &(Parking, Int)) -> Bool {
+    generic_tuple(&a, &b)
+}
+
+func generic_at_quiet(a: &(Quiet, Int), b: &(Quiet, Int)) -> Bool {
+    generic_tuple(&a, &b)
+}

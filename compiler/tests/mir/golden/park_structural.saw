@@ -1,0 +1,58 @@
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// A structural comparison is a park site where a part's implementation parks
+// (SL-1203): the call is marked ` park site` for a tuple, an `Optional`, a
+// fixed array and a `@synthesize`d struct, and `park? site` through a
+// generic body's bound; a never-parking part leaves the call unmarked.
+import std.task.{park_probe}
+
+struct Parking {
+    id: Int
+}
+
+extension Parking: Equatable {
+    func equals(&self, other: &Parking) -> Bool {
+        park_probe(self.id) == park_probe(other.id)
+    }
+}
+
+struct Quiet {
+    id: Int
+}
+
+extension Quiet: Equatable {
+    func equals(&self, other: &Quiet) -> Bool {
+        self.id == other.id
+    }
+}
+
+func tuple_parks(a: &(Parking, Int), b: &(Parking, Int)) -> Bool {
+    a == b
+}
+
+func optional_parks(a: &Parking?, b: &Parking?) -> Bool {
+    a == b
+}
+
+func array_parks(a: &[Parking; 2], b: &[Parking; 2]) -> Bool {
+    a == b
+}
+
+struct Holder {
+    p: Parking
+    n: Int
+}
+
+@synthesize
+extension Holder: Equatable {}
+
+func synthesized_parks(a: &Holder, b: &Holder) -> Bool {
+    a == b
+}
+
+func tuple_quiet(a: &(Quiet, Int), b: &(Quiet, Int)) -> Bool {
+    a == b
+}
+
+func generic_tuple<T: Equatable>(a: &(T, Int), b: &(T, Int)) -> Bool {
+    a == b
+}
