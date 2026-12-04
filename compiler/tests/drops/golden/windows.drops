@@ -6,9 +6,9 @@ fn windows.iterate(v: std.vector.Vector<String, std.alloc.GlobalAllocator>) -> I
     let _2: Int;  // total
     let _3: std.vector.VectorIterator<String, std.alloc.GlobalAllocator>;
     let _4: &std.vector.Vector<String, std.alloc.GlobalAllocator>;
-    let _5: String?;
+    let _5: &var String;
     let _6: &var std.vector.VectorIterator<String, std.alloc.GlobalAllocator>;
-    let _7: String;  // s
+    let _7: &String;  // ref s
     let _8: String;  // copied
     let _9: &String;
     let _10: String;
@@ -17,6 +17,7 @@ fn windows.iterate(v: std.vector.Vector<String, std.alloc.GlobalAllocator>) -> I
     let _13: Int;
     let _14: Int;
     window w0: std.vector.Vector.iter() shared;
+    window w1: std.vector.VectorIterator.next() exclusive conditional;
 
     bb0: {
         _2 = const 0: Int;
@@ -30,26 +31,26 @@ fn windows.iterate(v: std.vector.Vector<String, std.alloc.GlobalAllocator>) -> I
 
     bb2: {
         _6 = ref(exclusive, _3);
-        _5 = call std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) [move _6] -> [return: bb4];
+        _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
     }
 
     bb3: {
         drop(_3);
-        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) -> [return: bb9];
+        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) -> [return: bb10];
     }
 
     bb4: {
-        switch discriminant(_5) -> [Some: bb5, None: bb3];
-    }
-
-    bb5: {
-        _7 = move (_5 as Some).0;
+        _7 = ref(shared, (*_5));
         budget(yield-capable);
         goto -> bb6;
     }
 
+    bb5: {
+        goto -> bb3;
+    }
+
     bb6: {
-        _9 = ref(shared, _7);
+        _9 = ref(shared, (*_7));
         _10 = call std.string.String.copy() (owner String) [move _9] -> [return: bb7];
     }
 
@@ -64,11 +65,14 @@ fn windows.iterate(v: std.vector.Vector<String, std.alloc.GlobalAllocator>) -> I
         _14 = Add(move _11, move _13);
         _2 = move _14;
         drop(_8);
-        drop(_7);
-        goto -> bb2;
+        window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) -> [return: bb9];
     }
 
     bb9: {
+        goto -> bb2;
+    }
+
+    bb10: {
         _0 = copy _2;
         drop(_1);
         return;

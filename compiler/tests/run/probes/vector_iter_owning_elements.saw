@@ -1,6 +1,17 @@
-// `iter()` and `enumerated()` yield each element as a copy the loop owns,
-// which for a refcounted element is a retain released at the end of the
-// iteration: the counts are back where they started once the loop ends.
+// probe: stated
+// about: `iter()` lends each element, so a refcounted element and a hand-written `copy()` hook see no retain in the loop, while `enumerated()` still yields a copy the loop owns (SL-871)
+// stage 0: its std copies each element out of `iter()`, so no Stage 0 run states the counts
+// speeds: -O0 -O2
+// prints: alpha
+// prints: beta
+// prints: gamma
+// prints: letters 14
+// prints: 0 counts 3
+// prints: 1 counts 2
+// prints: shared after 2
+// prints: one sees 4
+// prints: two sees 4
+// prints: shared at end 4
 
 struct Tag {
     name: String,

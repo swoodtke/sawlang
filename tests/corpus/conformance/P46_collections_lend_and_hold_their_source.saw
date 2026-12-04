@@ -1,0 +1,103 @@
+// Conformance row P46's collection rows — Vector, Set, Map and FixedBuf lend
+// each element read-only to a `for` at any copy tier, and hold their source
+// shared for the whole loop: reads compose (a nested walk, `len()`), the
+// source is writable again at the first point after the loop, a temporary
+// receiver lives for the loop, and an empty or tombstoned table visits only
+// its live entries (SL-871).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// vector 3
+// noncopy 12
+// set 3
+// map 3 2
+// nested 20
+// temporary 2
+// after 4
+// fixedbuf 4
+import std.fixedbuf.{FixedBuf}
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+func make() -> Vector<Vector<Int>> {
+    var v = Vector<Vector<Int>>()
+    var a = Vector<Int>()
+    try! a.push(1)
+    try! a.push(2)
+    var b = Vector<Int>()
+    try! b.push(3)
+    try! v.push(move a)
+    try! v.push(move b)
+    move v
+}
+
+func main() {
+    var v = make()
+    var n = 0
+    for x in v.iter() {
+        n = n + x.len()
+    }
+    print("vector {}", n)
+
+    var r = Vector<Res>()
+    try! r.push(Res(id: 5))
+    try! r.push(Res(id: 7))
+    var ids = 0
+    for x in r.iter() {
+        ids = ids + x.id
+    }
+    print("noncopy {}", ids)
+
+    var s = Set<String>()
+    try! s.insert("a")
+    try! s.insert("bb")
+    var chars = 0
+    for k in s.iter() {
+        chars = chars + k.len()
+    }
+    print("set {}", chars)
+
+    var m = Map<String, Vector<Int>>()
+    var three = Vector<Int>()
+    try! three.push(1)
+    try! three.push(2)
+    try! three.push(3)
+    try! m.insert("one", move three)
+    try! m.insert("two", Vector<Int>())
+    try! m.insert("gone", Vector<Int>())
+    let _ = m.remove("gone")
+    var values = 0
+    var entries = 0
+    for e in m.items() {
+        values = values + e.value.len()
+        entries = entries + 1
+    }
+    print("map {} {}", values, entries)
+
+    var both = 0
+    for x in v.iter() {
+        for y in v.iter() {
+            both = both + x.len() + y.len() + v.len()
+        }
+    }
+    print("nested {}", both)
+
+    var temp = 0
+    for x in make().iter() {
+        temp = temp + 1
+    }
+    print("temporary {}", temp)
+
+    for x in v.iter() {
+        n = n + 1
+    }
+    try! v.push(Vector<Int>())
+    print("after {}", v.len() + 1)
+
+    var buf = FixedBuf<4>()
+    var count = 0
+    for b in buf.iter() {
+        count = count + 1
+    }
+    print("fixedbuf {}", count)
+}

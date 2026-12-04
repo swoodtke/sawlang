@@ -1,6 +1,6 @@
 // refuses: effect.copy-through-glue at 20:5
-// a `for` over a vector's `iter()` copies each element through `T`'s copy glue
-// message: this calls `VectorIterator.next` with `T` as `effect.copy-through-glue.for-loop.Heavy`
+// a `for` over a vector's `enumerated()` copies each element through `T`'s copy glue
+// message: this calls `EnumeratedIterator.next` with `T` as `effect.copy-through-glue.for-loop.Heavy`
 
 import std.task.*
 
@@ -17,8 +17,8 @@ extension Heavy: Copy {
 
 func f(v: &Vector<Heavy>) -> Int {
     var total = 0
-    for x in v.iter() {
-        total = total + x.n
+    for e in v.enumerated() {
+        total = total + e.1.n
     }
     total
 }

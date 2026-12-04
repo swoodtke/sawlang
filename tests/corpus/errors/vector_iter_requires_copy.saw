@@ -1,11 +1,10 @@
-// A plain `for x in …` copies each element out of the lent reference, so the
-// loop needs Copy elements (SL:borrowing §2.6). The Copy requirement sits on
-// the loop, not on `iter()`, which is callable for any `T`: this loop is
-// refused, not the call. Copying a NoCopy element would duplicate it into the
-// loop variable and deinit it twice.
-//
-// Reaching a NoCopy element in place is `for borrow let r in v.iter()`.
+// `iter()` lends each element where it sits, so it is callable for any `T` and
+// the loop runs over a NoCopy element: reading `r.name` in place is fine. What
+// the loop cannot do is read the element out as a value, which would duplicate
+// a NoCopy element and deinit it twice, so `let again = r` is refused where it
+// is written, as a value read of `v[i]` is.
 // EXPECT: error
+// EXPECT-ERROR-CONTAINS: which is NoCopy, by value
 
 struct Res { name: String }
 extension Res: NoCopy {
@@ -14,8 +13,9 @@ extension Res: NoCopy {
 
 func main() {
     var v = Vector<Res>()
-    v.push(Res(name: "a"))
+    let _ = v.push(Res(name: "a"))
     for r in v.iter() {
         print(r.name)
+        let again = r
     }
 }

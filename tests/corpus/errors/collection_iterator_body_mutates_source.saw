@@ -1,0 +1,63 @@
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `s` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `m` is borrowed exclusively here while the window of `items` opened at
+// EXPECT-ERROR-CONTAINS: `buf` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `v` is moved here while the window of `iter` opened at
+//
+// Conformance row P46's collection rows (SL-871): the lending iterators of
+// Set, Map, FixedBuf and Vector hold their source for the whole `for`, so a
+// body that grows, writes or moves it is refused. A read of the source beside
+// the loop composes (`reads_compose`, which is not refused).
+import std.fixedbuf.{FixedBuf}
+
+func grows_set() {
+    var s = Set<Int>()
+    try! s.insert(1)
+    for k in s.iter() {
+        try! s.insert(k + 1)
+    }
+}
+
+func grows_map() {
+    var m = Map<Int, Int>()
+    try! m.insert(1, 2)
+    for e in m.items() {
+        try! m.insert(e.key + 1, e.value)
+    }
+}
+
+func writes_buffer() {
+    var buf = FixedBuf<4>()
+    for b in buf.iter() {
+        buf.set(0, 1)
+    }
+}
+
+func moves_vector() {
+    var v = Vector<Int>()
+    try! v.push(1)
+    for x in v.iter() {
+        let gone = move v
+    }
+}
+
+func reads_compose() -> Int {
+    var m = Map<Int, Int>()
+    try! m.insert(1, 2)
+    var n = 0
+    for e in m.items() {
+        n = n + m.len() + e.value
+        for k in m.items() {
+            n = n + k.key
+        }
+    }
+    n
+}
+
+func main() {
+    grows_set()
+    grows_map()
+    writes_buffer()
+    moves_vector()
+    print(reads_compose())
+}

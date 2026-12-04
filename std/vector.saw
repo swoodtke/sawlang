@@ -356,6 +356,19 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
 // carries a copy bound. The vector is held for the whole call, so the closure
 // cannot grow it under a lent element.
 extension Vector<T, A: Allocator = GlobalAllocator> {
+    // The iterator borrows the vector itself, not its buffer, so the `for`
+    // statement is its window and a mutation in the body is an exclusivity
+    // error.
+    /// Returns an iterator that lends each element read-only
+    /// (`for x in v.iter()`).
+    ///
+    /// Nothing is copied, so a move-only element type is walkable. The
+    /// iterator borrows the vector for the whole loop, so the body may read it
+    /// but not add to it, remove from it or replace it.
+    public func iter(&self) borrows -> VectorIterator<T, A> {
+        VectorIterator<T, A>(vector: lends self, index: 0)
+    }
+
     /// Calls `body` with each element in order, lent as `&T`.
     ///
     /// Nothing is copied, so a move-only element type is visitable.
@@ -663,19 +676,6 @@ extension Vector<T: Copy, A: Allocator = GlobalAllocator> {
         buf[index]
     }
 
-    // `next()` hands the consumer an owned element, so a bitwise read of an
-    // owning element would give it two owners. The iterator borrows the vector
-    // itself, not its buffer, so the `for` statement is its window and a
-    // mutation in the body is an exclusivity error.
-    /// Returns an iterator over the vector's elements (`for x in v.iter()`).
-    ///
-    /// Each element is yielded as an owned copy, which is what requires
-    /// `T: Copy`. The iterator borrows the vector for the whole loop, so the
-    /// body may read it but not add to it, remove from it or replace it.
-    public func iter(&self) borrows -> VectorIterator<T, A> {
-        VectorIterator<T, A>(vector: lends self, index: 0)
-    }
-
     /// Returns an iterator yielding `(index, element)` pairs.
     ///
     /// Because elements are yielded by value, `T` must be `Copy`. Like
@@ -819,33 +819,27 @@ extension Vector<T: Comparable, A: Allocator = GlobalAllocator> {
 // pointer is what the vector can invalidate (SL-321).
 //
 // `public` only because `Vector.iter()` is public and a public signature may
-// not name a private type; a borrowing struct cannot be held, so its only use
-// is the head of a `for`.
-/// The iterator `Vector.iter()` returns; it lives only as the head of a `for`.
+// not name a private type; a borrowing struct cannot be held past a block, so
+// it is only ever a `for` head or a `borrow` block's binding.
+/// The iterator `Vector.iter()` returns; it lives only within one block.
 public borrows struct VectorIterator<T, A: Allocator = GlobalAllocator> {
     private vector: &Vector<T, A>
     private index: Int
 }
 
-// `next()` yields an element the consumer owns, so it spells `.copy()`; a bare
-// slot read would be a second owner. The bound is `ExplicitCopy` because the
-// body spells the copy; `iter()` keeps the stricter `T: Copy` at the producer.
-extension VectorIterator<T: ExplicitCopy, A: Allocator = GlobalAllocator>: Iterator {
+// The index advances in the prologue, before the `lend`, because the lend ends
+// the prologue.
+extension VectorIterator<T, A: Allocator = GlobalAllocator>: LendingIterator {
     type Item = T
 
-    /// Returns a copy of the next element, or `None` past the last one.
-    public func next(&var self) unsafe -> T? {
-        if self.index < self.vector.length {
-            let idx = self.index
-            self.index = self.index + 1
-            if let buf = self.vector.buffer {
-                buf[idx].copy()
-            } else {
-                None
-            }
-        } else {
-            None
+    /// Lends the next element read-only, or `None` past the last one.
+    public func next(&var self) borrows -> &T? {
+        if self.index >= self.vector.len() {
+            return None
         }
+        let i = self.index
+        self.index = i + 1
+        lend self.vector[i]
     }
 }
 

@@ -87,6 +87,40 @@ extension FixedBuf<N> {
         }
         self.data[i] = Byte(b)
     }
+
+    // The iterator borrows the buffer itself, so the `for` statement is its
+    // window and a `set` in the body is an exclusivity error.
+    /// Returns an iterator that lends each of the `N` bytes read-only
+    /// (`for b in buf.iter()`).
+    ///
+    /// A buffer has no written length, so the walk visits every byte, in
+    /// order. The buffer is held for the whole loop, so the body may read it
+    /// but not write it.
+    public func iter(&self) borrows -> FixedBufIterator<N> {
+        FixedBufIterator<N>(buf: lends self, index: 0)
+    }
+}
+
+// `public` because `FixedBuf.iter()` is; a `for` head or a block's binding.
+/// The iterator `FixedBuf.iter()` returns; it lives only within one
+/// block.
+public borrows struct FixedBufIterator<const N: Int> {
+    private buf: &FixedBuf<N>
+    private index: Int
+}
+
+extension FixedBufIterator<N>: LendingIterator {
+    type Item = Byte
+
+    /// Lends the next byte read-only, or `None` past the last one.
+    public func next(&var self) borrows -> &Byte? {
+        if self.index >= N {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.buf.data[i]
+    }
 }
 
 /// A string builder over `N` bytes of inline storage.

@@ -450,11 +450,12 @@ fn windows.iterate(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> Int 
     let _2: Int;  // sum
     let _3: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;
     let _4: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
-    let _5: Int?;
+    let _5: &var Int;
     let _6: &var std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;
-    let _7: Int;  // x
+    let _7: &Int;  // ref x
     let _8: Int;
     window w0: std.vector.Vector.iter() shared;
+    window w1: std.vector.VectorIterator.next() exclusive conditional;
 
     bb0: {
         _2 = const 0: Int;
@@ -468,31 +469,35 @@ fn windows.iterate(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> Int 
 
     bb2: {
         _6 = ref(exclusive, _3);
-        _5 = call std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _6] -> [return: bb4];
+        _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
     }
 
     bb3: {
         drop(_3);
-        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb7];
+        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
     }
 
     bb4: {
-        switch discriminant(_5) -> [Some: bb5, None: bb3];
-    }
-
-    bb5: {
-        _7 = copy (_5 as Some).0;
+        _7 = ref(shared, (*_5));
         budget(yield-capable);
         goto -> bb6;
     }
 
+    bb5: {
+        goto -> bb3;
+    }
+
     bb6: {
-        _8 = Add(copy _2, copy _7);
+        _8 = Add(copy _2, copy (*_7));
         _2 = move _8;
-        goto -> bb2;
+        window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb7];
     }
 
     bb7: {
+        goto -> bb2;
+    }
+
+    bb8: {
         _0 = copy _2;
         drop(_1);
         return;

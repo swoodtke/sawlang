@@ -1,0 +1,16 @@
+// refuses: loan.window-root at 12:14
+// `Set.iter()` is std's lending iterator: the `for` holds its window, shared
+// on the set, for the whole loop, so an `insert` in the body, which could
+// rehash the table the walker reads, conflicts with it (spec, Borrowing
+// structs)
+
+func main() {
+    var s = Set<Int>()
+    try! s.insert(1)
+    var sum = 0
+    for x in s.iter() {
+        try! s.insert(x + 1)
+        sum = sum + x
+    }
+    print(sum)
+}

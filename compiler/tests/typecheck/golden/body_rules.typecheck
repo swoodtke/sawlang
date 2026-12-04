@@ -79,7 +79,7 @@
       (62:9-62:14 BindingName Int place temp)
       (62:17-62:18 IntLit Int value temp)
       (63:5-65:6 For.plain Void value temp (iterator std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>)))
-      (63:9-63:10 BindingName Int place temp)
+      (63:9-63:10 BindingName Int place borrow)
       (63:14-63:22 Call.paren std.vector.VectorIterator<Int, std.alloc.GlobalAllocator> value borrow (call std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>)))
       (63:14-63:15 Name &std.vector.Vector<Int, std.alloc.GlobalAllocator> (deref std.vector.Vector<Int, std.alloc.GlobalAllocator>) (borrow &std.vector.Vector<Int, std.alloc.GlobalAllocator>) place borrow)
       (64:9-64:14 Name Int place update)

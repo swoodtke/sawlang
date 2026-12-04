@@ -59,7 +59,7 @@
       (32:9-32:10 BindingName std.vector.Vector<Void, std.alloc.GlobalAllocator> place temp)
       (32:13-32:27 Call.paren std.vector.Vector<Void, std.alloc.GlobalAllocator> value temp (call std.vector.Vector.init() (owner std.vector.Vector<Void, std.alloc.GlobalAllocator>)))
       (33:5-35:6 For.plain Void value temp (iterator std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Void, std.alloc.GlobalAllocator>)))
-      (33:9-33:10 BindingName Void place temp)
+      (33:9-33:10 BindingName Void place borrow)
       (33:14-33:22 Call.paren std.vector.VectorIterator<Void, std.alloc.GlobalAllocator> value borrow (call std.vector.Vector.iter() (owner std.vector.Vector<Void, std.alloc.GlobalAllocator>)))
       (33:14-33:15 Name std.vector.Vector<Void, std.alloc.GlobalAllocator> (borrow &std.vector.Vector<Void, std.alloc.GlobalAllocator>) place borrow)
       (34:9-34:17 Call.paren Void value temp (builtin print))

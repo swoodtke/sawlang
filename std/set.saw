@@ -74,6 +74,43 @@ extension Set<T, A: Allocator = GlobalAllocator> {
     public func each(&self, body: (&T) -> Void) {
         self.map.each_key(body)
     }
+
+    // The iterator borrows the set itself, so the `for` statement is its
+    // window and a mutation in the body is an exclusivity error.
+    /// Returns an iterator that lends each element read-only
+    /// (`for x in s.iter()`).
+    ///
+    /// Nothing is copied, so a move-only element type is walkable. The set is
+    /// held for the whole loop, so the body may read it but not insert into
+    /// it, remove from it or replace it. The order is unspecified.
+    public func iter(&self) borrows -> SetIterator<T, A> {
+        SetIterator<T, A>(set: lends self, index: 0)
+    }
+}
+
+// Same shape and visibility reason as `MapItems`: `public` because `iter()` is,
+// and only ever a `for` head or a `borrow` block's binding.
+/// The iterator `Set.iter()` returns; it lives only within one block.
+public borrows struct SetIterator<T: Hashable + Equatable, A: Allocator = GlobalAllocator> {
+    private set: &Set<T, A>
+    private index: Int
+}
+
+// A forwarded conditional lend is not usable, so the position is searched
+// first and the key lent unconditionally.
+extension SetIterator<T, A: Allocator = GlobalAllocator>: LendingIterator {
+    type Item = T
+
+    /// Lends the next element read-only, or `None` past the last one. The
+    /// order is unspecified.
+    public func next(&var self) unsafe borrows -> &T? {
+        let b = self.set.map.occupied_from(self.index)
+        if b < 0 {
+            return None
+        }
+        self.index = b + 1
+        lend self.set.map.key_at(b)
+    }
 }
 
 // Each operation here copies elements that stay in their sets, so the bound

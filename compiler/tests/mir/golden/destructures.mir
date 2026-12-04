@@ -772,21 +772,23 @@ fn destructures.iterated(items: std.vector.Vector<String, std.alloc.GlobalAlloca
     let _2: Int;  // total
     let _3: std.vector.VectorIterator<String, std.alloc.GlobalAllocator>;
     let _4: &std.vector.Vector<String, std.alloc.GlobalAllocator>;
-    let _5: String?;
+    let _5: &var String;
     let _6: &var std.vector.VectorIterator<String, std.alloc.GlobalAllocator>;
-    let _7: String;  // s
+    let _7: &String;  // ref s
     let _8: Int;
     let _9: &String;
     let _10: Int;
     let _11: Int;
     let _12: std.vector.VectorIterator<String, std.alloc.GlobalAllocator>;
     let _13: &std.vector.Vector<String, std.alloc.GlobalAllocator>;
-    let _14: String?;
+    let _14: &var String;
     let _15: &var std.vector.VectorIterator<String, std.alloc.GlobalAllocator>;
-    let _16: String;  // _
+    let _16: &String;  // ref _
     let _17: Int;
     window w0: std.vector.Vector.iter() shared;
-    window w1: std.vector.Vector.iter() shared;
+    window w1: std.vector.VectorIterator.next() exclusive conditional;
+    window w2: std.vector.Vector.iter() shared;
+    window w3: std.vector.VectorIterator.next() exclusive conditional;
 
     bb0: {
         _2 = const 0: Int;
@@ -800,74 +802,80 @@ fn destructures.iterated(items: std.vector.Vector<String, std.alloc.GlobalAlloca
 
     bb2: {
         _6 = ref(exclusive, _3);
-        _5 = call std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) [move _6] -> [return: bb4];
+        _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
     }
 
     bb3: {
         drop(_3);
-        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) -> [return: bb8];
+        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) -> [return: bb9];
     }
 
     bb4: {
-        switch discriminant(_5) -> [Some: bb5, None: bb3];
-    }
-
-    bb5: {
-        _7 = move (_5 as Some).0;
+        _7 = ref(shared, (*_5));
         budget(yield-capable);
         goto -> bb6;
     }
 
+    bb5: {
+        goto -> bb3;
+    }
+
     bb6: {
         _8 = copy _2;
-        _9 = ref(shared, _7);
+        _9 = ref(shared, (*_7));
         _10 = call std.string.String.len() (owner String) [move _9] -> [return: bb7];
     }
 
     bb7: {
         _11 = Add(move _8, move _10);
         _2 = move _11;
-        drop(_7);
-        goto -> bb2;
+        window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) -> [return: bb8];
     }
 
     bb8: {
-        _13 = ref(shared, _1);
-        _12 = window_open w1 prologue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) [move _13] -> [present: bb9];
+        goto -> bb2;
     }
 
     bb9: {
-        goto -> bb10;
+        _13 = ref(shared, _1);
+        _12 = window_open w2 prologue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) [move _13] -> [present: bb10];
     }
 
     bb10: {
-        _15 = ref(exclusive, _12);
-        _14 = call std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) [move _15] -> [return: bb12];
+        goto -> bb11;
     }
 
     bb11: {
-        drop(_12);
-        window_close w1 epilogue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) -> [return: bb15];
+        _15 = ref(exclusive, _12);
+        _14 = window_open w3 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) [move _15] -> [present: bb13, absent: bb14];
     }
 
     bb12: {
-        switch discriminant(_14) -> [Some: bb13, None: bb11];
+        drop(_12);
+        window_close w2 epilogue std.vector.Vector.iter() (owner std.vector.Vector<String, std.alloc.GlobalAllocator>) -> [return: bb17];
     }
 
     bb13: {
-        _16 = move (_14 as Some).0;
+        _16 = ref(shared, (*_14));
         budget(yield-capable);
-        goto -> bb14;
+        goto -> bb15;
     }
 
     bb14: {
-        _17 = Add(copy _2, const 1: Int);
-        _2 = move _17;
-        drop(_16);
-        goto -> bb10;
+        goto -> bb12;
     }
 
     bb15: {
+        _17 = Add(copy _2, const 1: Int);
+        _2 = move _17;
+        window_close w3 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<String, std.alloc.GlobalAllocator>) -> [return: bb16];
+    }
+
+    bb16: {
+        goto -> bb11;
+    }
+
+    bb17: {
         _0 = copy _2;
         drop(_1);
         return;

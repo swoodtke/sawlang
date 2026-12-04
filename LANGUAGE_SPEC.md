@@ -7305,8 +7305,9 @@ exclusive: `&T` and `&var T` fields, a `&self` or `&var self` origin, and a
 temporary receiver at the head. A `borrow let` or `borrow var` block names one
 for its body too (`borrow var it = text.scalars() { while let c = it.next() { … } }`);
 only `borrow var` can call `next`, and a `for x in it` over that binding is
-refused, naming `while let`. Other binding heads are
-planned. A **borrowing struct** is a type that holds a
+refused, naming `while let`. `LendingIterator` is built, and std's `Vector`,
+`Set`, `Map` and `FixedBuf` lend their elements through it. Other binding heads
+are planned. A **borrowing struct** is a type that holds a
 lent place. It is declared `borrows struct`, one of its fields is a plain
 reference, and a `borrows` function returns one by value:
 
@@ -7316,7 +7317,7 @@ public borrows struct VectorIterator<T, A: Allocator = GlobalAllocator> {
     private index: Int
 }
 
-extension Vector<T: Copy, A: Allocator = GlobalAllocator> {
+extension Vector<T, A: Allocator = GlobalAllocator> {
     public func iter(&self) borrows -> VectorIterator<T, A> {
         VectorIterator<T, A>(vector: lends self, index: 0)
     }
@@ -10073,10 +10074,13 @@ call it outside the closure
 The refusal does not depend on where the closure is written: a closure in an
 imported module's helper is refused exactly as one in the entry module.
 
-`iter` and `enumerated` keep `T: Copy`; `VectorIterator` and
-`EnumeratedIterator` conform to `Iterator` under `T: ExplicitCopy`. Theirs is a
-real constraint rather than an inherited one: `next()` hands the consumer an
-element it owns, which is a copy at the source.
+`iter` lends each element read-only and carries no copy bound:
+`VectorIterator` conforms to `LendingIterator`, so `for x in v.iter()` binds the
+stored element itself, a move-only element type is walkable, and the loop
+retains and copies nothing. A value read of the element follows its copy tier,
+as `v[i]` does. `enumerated` keeps `T: Copy`, and `EnumeratedIterator` conforms
+to `Iterator` under `T: ExplicitCopy`: its `(index, element)` pair is an owned
+value, so the element is a copy at the source.
 
 ### `Vector.sort` / `sort_by`
 
@@ -10192,7 +10196,9 @@ a NoCopy / move-only-Deinit element is a compile error, which is also why a
   newly inserted), `remove(v) -> Bool`, `contains(v) -> Bool`, `len()`,
   `is_empty()`, `each(body: (&T) -> Void)` (non-escaping visitor; the element is
   lent where it sits, and mutating the set inside its own `each` is a static
-  Law-of-Exclusivity error),
+  Law-of-Exclusivity error), `iter()` (a `LendingIterator` lending each
+  element read-only to a `for`, at any copy tier, with the set held shared for
+  the loop),
   `to_vector() -> Result<Vector<T, A>, AllocError>` (`T: Copy`),
   `Set(from: Vector<T, A>) -> Result<Set<T, A>, AllocError>` (consumes/drains the
   vector; NoCopy-safe), `Set.of(v)` (single-element factory, same shape).
@@ -10205,11 +10211,15 @@ a NoCopy / move-only-Deinit element is a compile error, which is also why a
 **Iteration** (`designs/57`). An iterator may borrow a map. It is a
 [borrowing struct](#borrowing-structs) lent by a `borrows` accessor, which holds
 the map with the accessor's root charge for the whole loop (shared for a
-`&self` accessor), and `for x in` / `for var x in` over a `LendingIterator`
-(planned) lends each element where it sits. `Map` declares no
-iterator, though: a map entry is a key and a value, and no item shape for
-lending one is specified. So a map has two iteration forms:
+`&self` accessor), and `for x in` over a `LendingIterator` lends each element
+where it sits. `Map.items()` is that iterator: it lends each entry read-only as
+`&(key: K, value: V)`, so `for e in m.items()` reads `e.key` and `e.value` in
+place at any copy tier of `K` and `V`. The key is never writable, and there is
+no exclusive map iterator; a per-entry write is `m[k]` or `find`. The map is
+held shared for the whole loop, so the body may read it and may not insert into
+it, remove from it or replace it. A map has three iteration forms:
 
+- **Entries**: `items()`, above. The order is unspecified.
 - **Visitors** (the zero-allocation primitive) — non-escaping closures, same
   borrow discipline as `Vector.sort_by`:
   `each(body: (&K, &V) -> Void)`, `each_key((&K) -> Void)`,
@@ -10224,8 +10234,8 @@ lending one is specified. So a map has two iteration forms:
 - **Snapshots** (the convenience, built on the visitors):
   `keys() -> Result<Vector<K, A>, AllocError>` (bounded `K: Copy`) and
   `values() -> Result<Vector<V, A>, AllocError>` (bounded `V: Copy`) — each
-  allocates the snapshot, so each reports. There is no `entries()` in v1 (a
-  tuple-of-copies has containment wrinkles the visitors already cover).
+  allocates the snapshot, so each reports. There is no `entries()` snapshot:
+  `items()` lends the entries without copying them.
 
 ### Numeric methods (`Int` / `Float`)
 
@@ -16938,8 +16948,10 @@ future row and the behaviour behind it cannot drift apart in silence.
 **`std.fixedbuf`** is **implemented** (`std/fixedbuf.saw`). It works in both
 profiles: it allocates nothing. `FixedBuf<N>` is `N` bytes of zeroed storage held
 inline, sized by a const generic parameter, with `capacity()`, `get`/`set`
-(bounds-checked, panicking out of range), and `ptr()` for the unsafe paths that
-need an address. `FixedStringBuilder<N>` is a `StringBuilder` over one of those
+(bounds-checked, panicking out of range), `iter()` (lends each of the `N` bytes
+read-only to a `for`; a buffer has no written length, so the walk visits all
+`N`), and `ptr()` for the unsafe paths that need an address.
+`FixedStringBuilder<N>` is a `StringBuilder` over one of those
 buffers: the same `append` surface, the same truncation behaviour (content that
 does not fit is cut on a UTF-8 boundary and marked `…`, reported by
 `is_truncated()`), and no allocator anywhere. `N` counts the whole buffer, of

@@ -457,6 +457,7 @@ conformance/P28_let_copies_a_lend.saw	pass	judged by its own directives (no orac
 conformance/P29_window_opens_after_its_arguments.saw	pass	judged by its own directives (no oracle)	-
 conformance/P30_role_by_position.saw	pass	judged by its own directives (no oracle)	-
 conformance/P32_old_prefix_transition.saw	pass	judged by its own directives (no oracle)	-
+conformance/P46_collections_lend_and_hold_their_source.saw	pass	judged by its own directives (no oracle)	-
 conformance/P48_pattern_over_a_lent_place.saw	pass	judged by its own directives (no oracle)	-
 conformance/P49_refutable_element_in_a_binding_head.saw	pass	judged by its own directives (no oracle)	-
 conformance/R07_return_optional_ref.saw	pass	-	type.mismatch: expected `&Int?`, the type of the function's result, which the body's last expression is, and found `&Int`
@@ -1094,6 +1095,7 @@ errors/cast170_const_out_of_range.saw	pass	-	constant.cast-range: `1000` is not 
 errors/cast170_from_bad_label.saw	pass	-	call.label: an integer's `from` takes an unlabeled argument, or `truncating:`
 errors/channel_not_send.saw	pass	-	type.bound: `channel_not_send.Handle` does not satisfy `Send`, the bound on `T` of `Channel`
 errors/closure_statement_never_called.saw	pass	-	closure.discarded: this closure literal is never called: there is no bare block statement, so a `{ ... }` standing as a statement builds a closure and drops it, and nothing inside it runs; call it, as
+errors/collection_iterator_body_mutates_source.saw	pass	judged by its own directives (no oracle)	loan.window-root: `s` is borrowed exclusively here while the window of `iter` opened at 16:14 holds `s` shared until the window closes; a window charges its whole root until it closes, so the root is
 errors/comparison_literal_out_of_range.saw	pass	-	type.mismatch: integer literal 200 does not fit in `Int8` (range -128..=127)
 errors/compound_assign_immutable.saw	pass	-	mutability.immutable: this compound assignment writes `x`, and `x` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/const_builtin_aggregate_length_error.saw	pass	-	static.not-constant: `sizeof<Region>()` is not a constant, and an array length is a constant expression: `const_builtin_aggregate_length_error.Region` is laid out only by code generation, so `sizeof`
@@ -1454,7 +1456,7 @@ errors/var_ref_into_shared_self.saw	pass	-	mutability.immutable: this exclusive 
 errors/var_self_receiver.saw	pass	-	resolve.parse-refused: a receiver is a reference (syntax.decl.refused-receiver): write `&self` or `&var self`; the parser refuses `tests/corpus/errors/var_self_receiver.saw`, so its declarations are n
 errors/vector_copy_nocopy_elem.saw	pass	-	name.not-in-prelude: `File` is not in the prelude and must be imported: `import std.file.{File}` selects it
 errors/vector_get_nocopy_alias.saw	pass	-	type.bound: `std.vector.Vector<vector_get_nocopy_alias.Item, std.alloc.GlobalAllocator>` has no member `get`: it is declared where `T: Copy`, and `vector_get_nocopy_alias.Item` does not satisfy `Copy`
-errors/vector_iter_requires_copy.saw	pass	-	result.discarded: the result of `push` is `Result<Void, std.alloc.AllocError>` and is silently discarded: handle it (`match` it, `try` or `try!` it, or return it), or write `let _ = ...` to discard it
+errors/vector_iter_requires_copy.saw	pass	judged by its own directives (edited since its oracle)	transfer.implicit-copy: this reads a place of type `vector_iter_requires_copy.Res`, which is NoCopy, by value: only a Copy type copies silently; a binding that only borrows has nothing to move, so bor
 errors/vector_ref_at_removed.saw	refused	typecheck member.unknown	`std.vector.Vector<Int, std.alloc.GlobalAllocator>` has no method `ref_at` this module can see
 errors/weak_export_signature_disagree.saw	pass	judged by its own directives (no oracle)	export.signature-disagree: `hook` is exported here as `(Int32) -> Int32`, and again, by `default_hook` in `weak_export_signature_disagree`, as `(Int) -> Int`: a weak definition and the one that replac
 errors/while_break_not_never.saw	pass	-	type.mismatch: expected `Never`, the type of the function's result, which the body's last expression is, and found `Void`
@@ -2638,7 +2640,7 @@ vector_literal_owning_use_after_move_error.saw	pass	-	move.use-after: `a.id` is 
 vector_map_fold.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
 vector_nested_each_borrows.saw	pass	-	-
 vector_nocopy_elem_construct.saw	pass	-	-
-vector_owning_element_safety.saw	pass	-	-
+vector_owning_element_safety.saw	pass	judged by its own directives (edited since its oracle)	-
 vector_pop_refcount_exact.saw	pass	-	-
 vector_set_oob_panic.saw	pass	-	-
 vector_simple.saw	pass	-	-

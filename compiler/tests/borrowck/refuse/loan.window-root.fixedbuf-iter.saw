@@ -1,0 +1,15 @@
+// refuses: loan.window-root at 12:9
+// `FixedBuf.iter()` is std's lending iterator: the `for` holds its window,
+// shared on the buffer, for the whole loop, so a `set` in the body conflicts
+// with it (spec, Borrowing structs)
+import std.fixedbuf.{FixedBuf}
+
+func main() {
+    var buf = FixedBuf<4>()
+    var sum = 0
+    for b in buf.iter() {
+        sum = sum + (b as Int)
+        buf.set(0, 1)
+    }
+    print(sum)
+}

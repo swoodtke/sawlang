@@ -1,0 +1,16 @@
+// refuses: loan.window-root at 12:14
+// `Map.items()` is std's lending iterator: the `for` holds its window, shared
+// on the map, for the whole loop, so an `insert` in the body, which could
+// rehash the table the walker reads, conflicts with it (spec, Borrowing
+// structs)
+
+func main() {
+    var m = Map<Int, Int>()
+    try! m.insert(1, 2)
+    var sum = 0
+    for e in m.items() {
+        try! m.insert(e.key + 1, e.value)
+        sum = sum + e.value
+    }
+    print(sum)
+}

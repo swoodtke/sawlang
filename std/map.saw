@@ -213,6 +213,46 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
         }
     }
 
+    // The iterator borrows the map itself, not its table, so the `for`
+    // statement is its window and a mutation in the body is an exclusivity
+    // error.
+    /// Returns an iterator that lends each entry read-only, as
+    /// `(key: K, value: V)` (`for e in m.items()`).
+    ///
+    /// Nothing is copied, so an entry of any copy tier is walkable. A key is
+    /// never writable through it. The map is held for the whole loop, so the
+    /// body may read it but not insert into it, remove from it or replace it.
+    /// The order is unspecified.
+    public func items(&self) borrows -> MapItems<K, V, A> {
+        MapItems<K, V, A>(map: lends self, index: 0)
+    }
+
+    // The first occupied slot at or after `from`, or -1.
+    public(package) func occupied_from(&self, from: Int) unsafe -> Int {
+        if self.capacity == 0 {
+            return -1
+        }
+        let buf = self.table()
+        var b = from
+        while b < self.capacity {
+            if is_occupied(buf, b) {
+                return b
+            }
+            b = b + 1
+        }
+        return -1
+    }
+
+    // Lends the key of the occupied slot `b`, which `occupied_from` found.
+    public(package) func key_at(&self, b: Int) unsafe borrows -> &K {
+        let buf = self.table()
+        match buf[b] {
+            case Occupied((k, _)) -> { lend k },
+            case Empty -> { panic("Map.key_at: the slot is empty") },
+            case Tombstone -> { panic("Map.key_at: the slot is removed") }
+        }
+    }
+
     // The slots. Every caller has a table: it checks `capacity` first, or
     // holds a bucket found in the table.
     func table(&self) unsafe -> UnsafePointer<MapSlot<K, V>> {
@@ -359,6 +399,42 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
         if self.capacity > 0 {
             let raw = self.table() as UnsafePointer<Int8>
             A().dealloc(raw, self.capacity * sizeof<MapSlot<K, V>>(), alignof<MapSlot<K, V>>())
+        }
+    }
+}
+
+// Holds the map itself, lent, and reads its table through it on every
+// `next()`. Lend the root, never the table: a snapshot of the table pointer is
+// what the map can invalidate.
+//
+// `public` only because `Map.items()` is public and a public signature may not
+// name a private type; a borrowing struct cannot be held past a block, so it
+// is only ever a `for` head or a `borrow` block's binding.
+/// The iterator `Map.items()` returns; it lives only within one block.
+public borrows struct MapItems<K: Hashable + Equatable, V, A: Allocator = GlobalAllocator> {
+    private map: &Map<K, V, A>
+    private index: Int
+}
+
+// The index advances in the prologue, before the `lend`, because the lend ends
+// the prologue.
+extension MapItems<K, V, A: Allocator = GlobalAllocator>: LendingIterator {
+    type Item = (key: K, value: V)
+
+    /// Lends the next entry read-only, or `None` past the last one. The order
+    /// is unspecified.
+    public func next(&var self) unsafe borrows -> &(key: K, value: V)? {
+        let b = self.map.occupied_from(self.index)
+        if b < 0 {
+            self.index = self.map.capacity
+            return None
+        }
+        self.index = b + 1
+        let buf = self.map.table()
+        match buf[b] {
+            case Occupied(e) -> { lend e },
+            case Empty -> { return None },
+            case Tombstone -> { return None }
         }
     }
 }
