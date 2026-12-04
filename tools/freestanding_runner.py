@@ -20,8 +20,8 @@ known absent is SKIPPED, with a line naming it and the tool, and the others
 run; the suite passes as a whole only if one ran or every one was skipped. It
 FAILS when presence cannot be determined: no PATH at all, a tool that is
 found but does not answer `--version`, a `SAWC_CLANG` that names no usable
-clang, or an Espressif emulator that lists no `esp32s3` machine
-(tools/test_freestanding_runner.py).
+clang, or an Espressif emulator that lists no machine a row names (`esp32s3`
+or `esp32`; tools/test_freestanding_runner.py).
 
 The suite lock is not taken here: the battery and the patch gate run this
 inside the lock their caller already holds.
@@ -107,13 +107,13 @@ def xtensa_features(features):
     return [flag for feature in features for flag in ("-Xclang", "-target-feature", "-Xclang", feature)]
 
 
-def xtensa_cc_args(windowed, extra=()):
-    """The C half's flags for an Xtensa row: `XTENSA_FEATURES`, with
-    `-windowed` turned to `+windowed` for the windowed ABI, then `extra`.
+def xtensa_cc_args(windowed, extra=(), cpu="esp32s3"):
+    """The C half's flags for an Xtensa row: `-mcpu=CPU`, `XTENSA_FEATURES`
+    with `-windowed` turned to `+windowed` for the windowed ABI, then `extra`.
     `-fintegrated-as` is for boot.S: the external assembler writes compressed
     debug sections the linker refuses."""
     features = ["+windowed" if windowed and f == "-windowed" else f for f in XTENSA_FEATURES]
-    return ["-mcpu=esp32s3"] + xtensa_features(features + list(extra)) + ["-fintegrated-as"]
+    return ["-mcpu=" + cpu] + xtensa_features(features + list(extra)) + ["-fintegrated-as"]
 
 
 # Where each row finds its tools, and how it boots. `qemu_from`: "path" is the
@@ -121,7 +121,11 @@ def xtensa_cc_args(windowed, extra=()):
 # root (`espressif_qemus`). `lld_from`: "path" is PATH's `ld.lld`, "clang" the
 # one beside the row's clang, which is the only one that links its objects.
 # `boot`: "kernel" hands QEMU the ELF, "flash" a flash image built from its
-# `PT_LOAD` segments (`flash_image`), `flash_base` being where flash executes.
+# `PT_LOAD` segments (`flash_image`), `flash_base` being where flash executes,
+# "esptool" an esptool image of them at `flash_offset` (`esptool_image`), with
+# the `chip_id` its header names and `image_ranges`, the RAM the ROM loads
+# into. `cpu`, when a row names one, is the `--target-cpu` its sawc command
+# passes; a row that names none leaves the triple's default.
 # `machine` names the board in the report. `ram_reads_negative` is whether a
 # stack address read as an `Int` is below zero: true only where RAM starts above
 # 2^31 on a 32-bit word. `hal_dir` and `link_dir` name the `hal/` directories
@@ -228,6 +232,42 @@ ARCHES.append(dict(
     cc_args=xtensa_cc_args(True),
     no_atomics={"features": "-s32c1i,+windowed",
                 "cc_args": xtensa_cc_args(True, ("-s32c1i",)),
+                "support": os.path.join(HAL_DIR, "xtensa", "atomics.c")},
+    windowed=True,
+))
+
+# The original ESP32 (LX6). Its ROM has no direct boot: the image is an esptool
+# image at flash offset 0x1000, which the ROM copies into RAM segment by
+# segment, so code runs from IRAM and nothing executes in place. `link.ld` and
+# `atomics.c` serve both ESP32 rows; the windowed row is the call0 row with
+# sawc and the C half both built `+windowed`.
+ARCHES.append(dict(
+    next(a for a in ARCHES if a["name"] == "xtensa"),
+    name="esp32",
+    hal_dir="esp32",
+    link_dir="esp32",
+    cpu="esp32",
+    boot="esptool",
+    flash_offset=0x1000,
+    chip_id=0,
+    # IRAM0 (code), and the DRAM below the ROM's own data (0x3FFE_0000 up).
+    image_ranges=((0x4007_0000, 0x400A_0000), (0x3FFA_E000, 0x3FFE_0000)),
+    machine="esp32",
+    qemu_args=["-machine", "esp32", "-semihosting"],
+    cc_args=xtensa_cc_args(False, cpu="esp32"),
+    no_atomics={"features": "-s32c1i",
+                "cc_args": xtensa_cc_args(False, ("-s32c1i",), cpu="esp32"),
+                "support": os.path.join(HAL_DIR, "xtensa", "atomics.c")},
+    load_base=0x4000_0000,
+))
+ARCHES.append(dict(
+    next(a for a in ARCHES if a["name"] == "esp32"),
+    name="esp32-windowed",
+    hal_dir="esp32-windowed",
+    features="+windowed",
+    cc_args=xtensa_cc_args(True, cpu="esp32"),
+    no_atomics={"features": "-s32c1i,+windowed",
+                "cc_args": xtensa_cc_args(True, ("-s32c1i",), cpu="esp32"),
                 "support": os.path.join(HAL_DIR, "xtensa", "atomics.c")},
     windowed=True,
 ))
@@ -772,7 +812,7 @@ TEST_CASES = [
         # an optimizer's repacking made a missing alignment a fault.
         "name": "align_attribute",
         "extra_flags": ["-Oz"],
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": ["fs check local_align_8=1",
                        "fs check local_align_64=1",
                        "fs check local_align_by_ref=1",
@@ -788,7 +828,7 @@ TEST_CASES = [
         # reads an unaligned one a byte at a time (SL-1158).
         "name": "param_alignment_frame",
         "extra_flags": ["-Oz"],
-        "arches": ["xtensa"],
+        "arches": ["xtensa", "esp32"],
         "expect_out": ["fs check refused_match=1",
                        "answered: answered, wanted Busy",
                        "fs check refused_answered=1",
@@ -1275,7 +1315,7 @@ TEST_CASES = [
         # A wider-than-word integer renders whole; riscv32 only, since on arm64
         # the word already is 64 bits.
         "name": "wide_value_rendering",
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": ["fs value signed=20014547621496",
                        "fs value unsigned=20014547621496",
                        "fs value negative=-20014547621496",
@@ -1360,7 +1400,7 @@ TEST_CASES = [
         # host-computed rows, at -O0 and, below, at -O2 (SL-948).
         "name": "integer_helpers",
         "extra_flags": ["-O0"],
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": INTEGER_HELPER_CHECKS + ["fs done integer_helpers ok"],
         "expect_clean_exit": True,
     },
@@ -1368,7 +1408,7 @@ TEST_CASES = [
         "name": "integer_helpers_optimized",
         "source": "integer_helpers",
         "extra_flags": ["-O2"],
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": INTEGER_HELPER_CHECKS + ["fs done integer_helpers ok"],
         "expect_clean_exit": True,
     },
@@ -1401,7 +1441,7 @@ TEST_CASES = [
         "name": "int64_operators_size",
         "source": "int64_operators",
         "extra_flags": ["-Oz"],
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": INT64_OPERATOR_CHECKS + ["fs done int64_operators ok"],
         "expect_clean_exit": True,
     },
@@ -1453,7 +1493,7 @@ TEST_CASES = [
         # exactly the spec's five routines, which `hal/riscv32/atomics.c`
         # supplies (the user's ruling: the environment provides them).
         "name": "atomics_libcall",
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "no_atomics": True,
         "expect_out": ["fs check load_after_store=1",
                        "fs check fetch_add_returns_before=1",
@@ -1474,7 +1514,7 @@ TEST_CASES = [
         # `UInt32` past `Int32.max` on a 32-bit `Int`, a `UInt64` past
         # `Int64.max` (arm64's `Int` is the host's, so its rows are the host's).
         "name": "const_generic_wide",
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": ["fs value u32_high=2147483648",
                        "fs value u32_max=4294967295",
                        "fs value mask=2147483648",
@@ -1492,7 +1532,7 @@ TEST_CASES = [
         # An unsuffixed literal argument takes its parameter's type on a
         # 32-bit target, and is one instance with its suffixed spelling.
         "name": "const_generic_literal",
-        "arches": ["riscv32", "xtensa", "xtensa-windowed"],
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": ["fs value head=2147483648",
                        "fs value mask=2147483648",
                        "fs value static_method=4294967295",
@@ -1521,6 +1561,9 @@ TEST_CASES = [
         "blade": True,
         "package": "bladepkg",
         "image": "fsblade",
+        # The ESP32 rows join once the package's manifest can name Blade's
+        # `target-cpu` key for them (SL-1204).
+        "arches": ["riscv32", "arm64", "xtensa", "xtensa-windowed"],
         "expect_out": ["fs: hello from a Blade-built image",
                        "fs check blade_built_image_ran=1",
                        "fs check blade_arithmetic=1",
@@ -1846,6 +1889,8 @@ def sawc_command(case, arch, obj):
         cmd.append("--no-hidden-alloc")
     if case.get("runtime", True):
         cmd.append("--runtime")
+    if arch.get("cpu"):
+        cmd += ["--target-cpu", arch["cpu"]]
     features = arch["no_atomics"]["features"] if case.get("no_atomics") else arch["features"]
     if features:
         cmd += ["--target-features", features]
@@ -1908,13 +1953,14 @@ def check_link_refusal(case, arch, shared, lld):
 
 def blade_package(case, arch):
     """The package directory Blade builds for the row. The checked-in manifest
-    states one boot stub and no target features per triple, so the windowed
-    row builds a copy of the package under its own build directory, with the
-    manifest's paths made absolute, the windowed boot stub, and `+windowed`
-    in the triple's section: Blade leaves its output under the package, so the
-    copy keeps the two Xtensa rows' images apart."""
+    states one boot stub and linker script and no target features or CPU per
+    triple, so a windowed row or one that names a CPU builds a copy of the
+    package under its own build directory, with the manifest's paths made
+    absolute, the row's boot stub and linker script, and its `+windowed` and
+    `target-cpu` in the triple's section: Blade leaves its output under the
+    package, so the copy keeps the Xtensa rows' images apart."""
     package = os.path.join(FS_DIR, case["package"])
-    if not arch.get("windowed"):
+    if not arch.get("windowed") and not arch.get("cpu"):
         return package
     copy = os.path.join(build_dir(arch), "blade", case["package"])
     shutil.rmtree(copy, ignore_errors=True)
@@ -1922,12 +1968,16 @@ def blade_package(case, arch):
     with open(os.path.join(package, "Saw.toml"), encoding="utf-8") as fh:
         text = fh.read()
     section = "[sos.%s]\n" % arch["triple"]
-    stub = "/hal/%s/boot.S" % arch["link_dir"]
+    stub = "/hal/xtensa/boot.S"
     if section not in text or stub not in text:
         raise ToolError("%s names no %s section with %s" % (os.path.join(package, "Saw.toml"), section.strip(), stub))
     text = re.sub(r"(?<![\w./])\.\./", FS_DIR + "/", text)
     text = text.replace(stub, "/hal/%s/boot.S" % arch["hal_dir"])
-    text = text.replace(section, section + 'target-features = "%s"\n' % arch["features"])
+    text = text.replace("/hal/xtensa/link.ld", "/hal/%s/link.ld" % arch["link_dir"])
+    extra = 'target-features = "%s"\n' % arch["features"] if arch["features"] else ""
+    if arch.get("cpu"):
+        extra += 'target-cpu = "%s"\n' % arch["cpu"]
+    text = text.replace(section, section + extra)
     with open(os.path.join(copy, "Saw.toml"), "w", encoding="utf-8") as fh:
         fh.write(text)
     return copy
@@ -2000,13 +2050,78 @@ def flash_image(elf, arch, path):
         fh.write(image)
 
 
+ESPTOOL_MAGIC = 0xE9
+ESPTOOL_MAX_SEGMENTS = 16
+# The header's SPI word: DIO mode, 4 MiB at 40 MHz.
+ESPTOOL_SPI_MODE = 2
+ESPTOOL_SPI_SIZE_SPEED = 0x20
+ESPTOOL_CHECKSUM_SEED = 0xEF
+
+
+def esptool_image(elf, arch, path):
+    """Write the flash image the original ESP32's ROM boots to `path`: 4 MiB
+    of 0xFF with an esptool image of the 32-bit little-endian `elf` at the
+    arch's `flash_offset`. The image is an 8-byte header (magic, segment count,
+    SPI mode, size and speed, the ELF's entry), a 16-byte extended header whose
+    u16 at image offset 12 is the arch's `chip_id` (the ROM refuses another),
+    each `PT_LOAD` segment as (address, length, bytes) at its load address, and
+    padding to 16 bytes ending in the XOR checksum of the segment bytes. A
+    segment outside the arch's `image_ranges`, more than 16 segments, or an
+    image that does not fit the flash past the offset raises ToolError naming
+    what is wrong."""
+    with open(elf, "rb") as fh:
+        data = fh.read()
+    if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
+        raise ToolError("%s is not a 32-bit little-endian ELF" % elf)
+    entry, = struct.unpack_from("<I", data, 24)
+    phoff, = struct.unpack_from("<I", data, 28)
+    phentsize, phnum = struct.unpack_from("<HH", data, 42)
+    segments = []
+    for i in range(phnum):
+        p_type, offset, vaddr, paddr, filesz, _memsz, _flags, _align = struct.unpack_from(
+            "<8I", data, phoff + phentsize * i)
+        if p_type != ELF_PT_LOAD or filesz == 0:
+            continue
+        if not any(low <= paddr and paddr + filesz <= high for low, high in arch["image_ranges"]):
+            raise ToolError("segment %d of %s loads %d bytes at %#x (virtual %#x), outside the RAM the ROM loads "
+                            "into: %s" % (i, elf, filesz, paddr, vaddr,
+                                          ", ".join("%#x..%#x" % r for r in arch["image_ranges"])))
+        body = data[offset:offset + filesz]
+        segments.append((paddr, body + b"\0" * (-len(body) % 4)))
+    if len(segments) > ESPTOOL_MAX_SEGMENTS:
+        raise ToolError("%s has %d loadable segments, more than the %d an esptool image holds"
+                        % (elf, len(segments), ESPTOOL_MAX_SEGMENTS))
+    body = bytearray(struct.pack("<BBBBI", ESPTOOL_MAGIC, len(segments), ESPTOOL_SPI_MODE,
+                                 ESPTOOL_SPI_SIZE_SPEED, entry))
+    # WP pin 0xEE (none), drive settings, chip id, minimum revision, maximum
+    # revision 0xFFFF, reserved, no appended hash.
+    body += struct.pack("<B3sHBHH4sB", 0xEE, b"\0\0\0", arch["chip_id"], 0, 0, 0xFFFF, b"\0" * 4, 0)
+    checksum = ESPTOOL_CHECKSUM_SEED
+    for address, segment in segments:
+        body += struct.pack("<II", address, len(segment)) + segment
+        for byte in segment:
+            checksum ^= byte
+    body += b"\0" * (15 - len(body) % 16) + bytes([checksum])
+    offset = arch["flash_offset"]
+    if offset + len(body) > FLASH_BYTES:
+        raise ToolError("%s's image is %d bytes, which does not fit the %d-byte flash from offset %#x"
+                        % (elf, len(body), FLASH_BYTES, offset))
+    image = bytearray(b"\xff" * FLASH_BYTES)
+    image[offset:offset + len(body)] = body
+    with open(path, "wb") as fh:
+        fh.write(image)
+
+
 def boot_arguments(arch, elf):
     """The QEMU arguments that boot the linked `elf`: the ELF itself, or the
     flash image built from it. Raises ToolError."""
     if arch["boot"] == "kernel":
         return ["-kernel", elf]
     image = os.path.splitext(elf)[0] + ".flash.bin"
-    flash_image(elf, arch, image)
+    if arch["boot"] == "esptool":
+        esptool_image(elf, arch, image)
+    else:
+        flash_image(elf, arch, image)
     return ["-drive", "file=%s,if=mtd,format=raw" % image]
 
 

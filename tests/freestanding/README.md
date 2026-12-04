@@ -51,7 +51,7 @@ beside the stages names (on macOS Apple's clang has no RISC-V backend, so
 riscv32's is Homebrew's LLVM). xtensa takes Espressif's: the clang under
 `$IDF_TOOLS_PATH` or `~/.espressif` (`tools/esp-clang`), the `ld.lld` beside it,
 and the newest `tools/qemu-xtensa/*/qemu/bin/qemu-system-xtensa` from the same
-roots, which must list an `esp32s3` machine. PATH's `qemu-system-xtensa` is never
+roots, which must list each Xtensa row's machine (`esp32s3` or `esp32`). PATH's `qemu-system-xtensa` is never
 used: Homebrew's has no such machine. An architecture with a tool known absent
 is skipped, with a line naming it and the tool, and the others run; when no
 architecture has its tools the suite skips and passes. When a tool's presence
@@ -59,9 +59,10 @@ cannot be determined (no PATH, a tool that does not answer, a `SAWC_CLANG` that
 names no usable clang, an Espressif emulator without the machine) it fails. It
 is the battery's `freestanding` stage and a part of the per-patch gate.
 
-Four rows run: riscv32 (`+m,+a,+c`, QEMU `virt -bios none`), arm64, xtensa
-(the ESP32-S3, call0, no FPU, QEMU `-machine esp32s3`) and xtensa-windowed,
-the same part in the windowed ABI. The xtensa
+Six rows run: riscv32 (`+m,+a,+c`, QEMU `virt -bios none`), arm64, xtensa
+(the ESP32-S3, call0, no FPU, QEMU `-machine esp32s3`), xtensa-windowed,
+the same part in the windowed ABI, and esp32 and esp32-windowed, the original
+ESP32 (described last). The xtensa
 row boots from a flash image the runner writes from the linked ELF: 4 MiB of
 0xFF with each `PT_LOAD` segment at its load address minus 0x4200_0000, as the
 ROM's direct boot expects (the magic words at 0x400, the first instruction at
@@ -90,6 +91,23 @@ ABI never emits it, and an object with no code, data alone, has no calling
 convention to disagree about. `window_depth` is the case for what only a
 windowed image gets wrong, recursion 2,000 deep and eight argument words 25
 deep, so windows spill and refill; it runs on every row.
+
+The `esp32` and `esp32-windowed` rows are the original ESP32 (LX6, QEMU
+`-machine esp32`), built with `--target-cpu esp32` and `-mcpu=esp32`. Its ROM
+has no direct boot, so the runner writes an esptool image instead
+(`esptool_image`): the header's entry, a chip id of 0 (the ROM refuses
+another), each `PT_LOAD` segment as (address, length, bytes) and the XOR
+checksum, at flash offset 0x1000. The ROM copies each segment to its RAM
+address, so nothing executes in place: code and its literal pools run from
+IRAM at 0x4008_0400 and `.rodata`, `.data`, `.bss` and the stack live in DRAM at
+0x3FFB_0000, since IRAM takes 32-bit accesses only. A segment outside those
+ranges, more than 16 segments, or an image past the flash fails the build. The
+stubs (`hal/esp32/boot.S`, `hal/esp32-windowed/boot.S`) copy nothing, switch
+off the two watchdogs and start timer group 0's timer 0 as the clock (40 MHz;
+the part has no SYSTIMER), and the UART is at 0x3FF4_0000. One
+`hal/esp32/link.ld` serves both rows, and `.fsmark` is IRAM's first word,
+0x4008_0000. The Blade case is not yet on these rows: it joins them once
+Blade's manifest can name the CPU.
 
 The cases marked `no_atomics` build for a part without native atomics (riscv32
 without the `A` extension, xtensa without `s32c1i`), where sawc's atomics are

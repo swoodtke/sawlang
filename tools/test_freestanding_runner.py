@@ -8,7 +8,8 @@ is known absent: not on PATH (or, for Xtensa, not under an Espressif tools
 root), or no clang `build.pick_clang` would choose for ITS triple. The other
 architectures run. When presence cannot be determined the suite fails (exit
 4): no PATH at all, a tool that does not answer `--version`, a `SAWC_CLANG`
-naming no usable clang, an Espressif emulator that lists no `esp32s3` machine.
+naming no usable clang, an Espressif emulator that lists no machine a row names
+(`esp32s3` or `esp32`).
 Each case runs the runner's `--tools` decision with stub tools first on a PATH
 that holds no real ones, `HOME` naming an empty directory (so no
 `~/.espressif`), and `HOMEBREW_PREFIX` naming no Homebrew unless the case is
@@ -22,7 +23,10 @@ soft-float routine undefined; recomputes every row of
 holds `cases/soft_float_vectors.saw`'s `CHECKSUMS` equal to the checksums
 of `compiler/tests/run/softfloat/vectors.txt`, in the runner's order; and
 builds a flash image from a synthetic ELF, refusing a segment outside the
-flash window; and requires the windowed Xtensa row to refuse a call0 object
+flash window; builds an esptool image from one (its header, chip id, checksum
+and offset) and refuses a segment outside the ROM's RAM, too many segments and
+an image past the flash; holds the ESP32 rows' `-mcpu=esp32` and
+`--target-cpu esp32` and the S3 rows' lack of one; and requires the windowed Xtensa row to refuse a call0 object
 (`abi_problem`), by name, while passing windowed and data-only ones.
 """
 import os
@@ -60,7 +64,11 @@ REFUSES = "#!/bin/sh\necho '%s: cannot run here' >&2\nexit 1\n"
 # An Espressif emulator: lists its machine under `-machine help`, as the real
 # one does, or answers with machines that are not an ESP32's.
 XTENSA_QEMU = "#!/bin/sh\nif [ \"$1\" = -machine ]; then\n  echo 'Supported machines are:'\n  echo '%s'\nfi\nexit 0\n"
-ESP32S3_QEMU = XTENSA_QEMU % "esp32s3             Espressif ESP32-S3 platform"
+ESP32S3_LINE = "esp32s3             Espressif ESP32-S3 platform"
+ESP32_LINE = "esp32               Espressif ESP32 platform"
+ESP32S3_QEMU = XTENSA_QEMU % ESP32S3_LINE
+ESP32_QEMU = XTENSA_QEMU % ESP32_LINE
+BOTH_QEMU = XTENSA_QEMU % (ESP32S3_LINE + "\n" + ESP32_LINE)
 OTHER_QEMU = XTENSA_QEMU % "lm32-evr             LatticeMico32 EVR32 eval system"
 XTENSA_QEMU_PATH = os.path.join("tools", "qemu-xtensa", "stub-1", "qemu", "bin", "qemu-system-xtensa")
 # The emulators the PATH stubs name, for the rows that find theirs on PATH.
@@ -113,7 +121,7 @@ def homebrew_serves(*names):
 # same beside this machine's real esp-clang tree); whether the real Homebrew
 # prefix is used; the extra runner arguments; the exit status; the texts the
 # output holds and must not hold; whether it says SKIPPED.
-def case(name, stubs, after=(), sawc_clang=None, idf=None, qemu=ESP32S3_QEMU, homebrew=False, args=(),
+def case(name, stubs, after=(), sawc_clang=None, idf=None, qemu=BOTH_QEMU, homebrew=False, args=(),
          status=0, texts=(), absent=(), skipped=False):
     return {"name": name, "stubs": stubs, "after": None if after is None else list(after),
             "sawc_clang": sawc_clang, "idf": idf, "qemu": qemu, "homebrew": homebrew, "args": list(args),
@@ -145,7 +153,7 @@ def cases():
     if "xtensa" in BY_NAME:
         # Both Xtensa rows find the same Espressif tools, and each decides for
         # itself: the same case per row.
-        rows = [n for n in ("xtensa", "xtensa-windowed") if n in BY_NAME]
+        rows = [n for n in ("xtensa", "xtensa-windowed", "esp32", "esp32-windowed") if n in BY_NAME]
         xtensa_clang = real_clang("xtensa")
         for row in rows:
             out += [
@@ -160,8 +168,13 @@ def cases():
                     case("%s clang, no emulator" % row, present(), sawc_clang=xtensa_clang, idf="empty",
                          args=["--arch", row], texts=["SKIPPED %s: qemu-system-xtensa is not under" % row],
                          skipped=True),
-                    case("%s emulator lists no esp32s3" % row, present(), sawc_clang=xtensa_clang, idf="emulator",
-                         qemu=OTHER_QEMU, args=["--arch", row], status=4, texts=["lists no `esp32s3` machine"]),
+                    case("%s emulator lists no %s" % (row, BY_NAME[row]["machine"]), present(),
+                         sawc_clang=xtensa_clang, idf="emulator", qemu=OTHER_QEMU, args=["--arch", row], status=4,
+                         texts=["lists no `%s` machine" % BY_NAME[row]["machine"]]),
+                    # The one Espressif emulator that lists the OTHER chip's machine is not the row's.
+                    case("%s emulator lists only the other chip" % row, present(), sawc_clang=xtensa_clang,
+                         idf="emulator", qemu=ESP32_QEMU if BY_NAME[row]["machine"] == "esp32s3" else ESP32S3_QEMU,
+                         args=["--arch", row], status=4, texts=["lists no `%s` machine" % BY_NAME[row]["machine"]]),
                     case("%s emulator does not answer" % row, present(), sawc_clang=xtensa_clang, idf="emulator",
                          qemu=REFUSES, args=["--arch", row], status=4, texts=["so whether it runs is unknown"]),
                     case("%s present" % row, present(), sawc_clang=xtensa_clang, idf="emulator",
@@ -300,6 +313,123 @@ def flash_problems():
     said = build_image([(0x42000408, b"\x06\x00\x00\x00")])
     if said is None or "magic" not in said:
         problems.append("flash_image accepts an image with no magic words: %s" % said)
+    return problems
+
+
+def synthetic_elf(segments, entry=0):
+    """A 32-bit little-endian ELF whose program headers are `segments`, each
+    (load address, bytes)."""
+    header = bytearray(52)
+    header[0:4] = b"\x7fELF"
+    header[4] = 1
+    header[5] = 1
+    struct.pack_into("<I", header, 24, entry)
+    struct.pack_into("<I", header, 28, 52)
+    struct.pack_into("<HH", header, 42, 32, len(segments))
+    body = bytearray()
+    phs = bytearray()
+    data_at = 52 + 32 * len(segments)
+    for paddr, data in segments:
+        phs += struct.pack("<8I", 1, data_at + len(body), paddr, paddr, len(data), len(data), 5, 4)
+        body += data
+    return bytes(header + phs + body)
+
+
+def esptool_problems():
+    """Why `esptool_image` does not do what its docstring says, or []: the
+    header, the chip id at image offset 12, the segments, the XOR checksum and
+    the offset of a good image; the three refusals; and the rows' CPU flags."""
+    arch = BY_NAME["esp32"]
+    problems = []
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, "synthetic-esp.elf")
+    image = os.path.join(OUT, "synthetic-esp.flash.bin")
+
+    def build_image(segments, entry=0x40080408):
+        with open(path, "wb") as fh:
+            fh.write(synthetic_elf(segments, entry))
+        try:
+            freestanding_runner.esptool_image(path, arch, image)
+        except freestanding_runner.ToolError as e:
+            return str(e)
+        return None
+
+    code = bytes(range(1, 9))
+    data = b"\xa5\x5a\x01"
+    said = build_image([(0x40080400, code), (0x3FFB0000, data)])
+    if said is not None:
+        problems.append("esptool_image refuses a good image: %s" % said)
+    else:
+        with open(image, "rb") as fh:
+            flash = fh.read()
+        offset = arch["flash_offset"]
+        if len(flash) != freestanding_runner.FLASH_BYTES or flash[:offset] != b"\xff" * offset:
+            problems.append("esptool_image's image is not 4 MiB of 0xFF below the image's offset")
+        body = flash[offset:]
+        if body[0] != 0xE9 or body[1] != 2:
+            problems.append("esptool_image's header does not start with the magic and two segments: %r" % body[:2])
+        if struct.unpack_from("<I", body, 4)[0] != 0x40080408:
+            problems.append("esptool_image's header does not carry the ELF's entry")
+        if struct.unpack_from("<H", body, 12)[0] != arch["chip_id"] or arch["chip_id"] != 0:
+            problems.append("esptool_image's chip id (u16 at image offset 12) is not 0")
+        if struct.unpack_from("<II", body, 24) != (0x40080400, 8) or body[32:40] != code:
+            problems.append("esptool_image's first segment is not (address, length, bytes)")
+        if struct.unpack_from("<II", body, 40) != (0x3FFB0000, 4) or body[48:52] != data + b"\0":
+            problems.append("esptool_image pads a segment to a word wrongly")
+        end = 52
+        padded = end + (15 - end % 16)
+        checksum = 0xEF
+        for byte in code + data + b"\0":
+            checksum ^= byte
+        if body[end:padded] != b"\0" * (padded - end) or body[padded] != checksum:
+            problems.append("esptool_image's padding or XOR checksum is wrong (want %#x at %d, found %#x)"
+                            % (checksum, padded, body[padded]))
+    said = build_image([(0x40080400, code), (0x42000000, data)])
+    if said is None or "0x42000000" not in said or "outside the RAM" not in said:
+        problems.append("esptool_image accepts a segment in the S3's flash window, or does not name it: %s" % said)
+    said = build_image([(0x400A0000 - 4, code)])
+    if said is None or "outside the RAM" not in said:
+        problems.append("esptool_image accepts a segment that ends past IRAM0: %s" % said)
+    said = build_image([(0x3FFB0000 + 16 * i, b"\0\0\0\0") for i in range(17)])
+    if said is None or "17 loadable segments" not in said:
+        problems.append("esptool_image accepts 17 segments: %s" % said)
+    big = dict(arch, flash_offset=freestanding_runner.FLASH_BYTES - 16)
+    with open(path, "wb") as fh:
+        fh.write(synthetic_elf([(0x40080400, code)]))
+    try:
+        freestanding_runner.esptool_image(path, big, image)
+        problems.append("esptool_image accepts an image that does not fit the flash")
+    except freestanding_runner.ToolError as e:
+        if "does not fit" not in str(e):
+            problems.append("esptool_image's flash overflow refusal does not say so: %s" % e)
+    return problems
+
+
+def cpu_problems():
+    """Why a row's CPU is not in both halves of its build, or []: the ESP32
+    rows' C half is `-mcpu=esp32` and their sawc command carries
+    `--target-cpu esp32`; the S3 rows' C half is `-mcpu=esp32s3` and their
+    sawc command carries no `--target-cpu`, so it is unchanged."""
+    problems = []
+    probe = {"name": "probe"}
+    for name, cpu in (("esp32", "esp32"), ("esp32-windowed", "esp32"), ("xtensa", None), ("xtensa-windowed", None)):
+        arch = BY_NAME.get(name)
+        if arch is None:
+            problems.append("no row named %s" % name)
+            continue
+        command = freestanding_runner.sawc_command(probe, arch, "probe.o")
+        flags = [a for a in arch["cc_args"] if a.startswith("-mcpu=")]
+        if flags != ["-mcpu=%s" % (cpu or "esp32s3")]:
+            problems.append("%s's C half is %s, not -mcpu=%s" % (name, flags, cpu or "esp32s3"))
+        if cpu is None and "--target-cpu" in command:
+            problems.append("%s's sawc command names a --target-cpu: %s" % (name, command))
+        if cpu is not None:
+            at = command.index("--target-cpu") if "--target-cpu" in command else -1
+            if at < 0 or command[at + 1] != cpu:
+                problems.append("%s's sawc command does not carry --target-cpu %s: %s" % (name, cpu, command))
+        atomics = [a for a in arch["no_atomics"]["cc_args"] if a.startswith("-mcpu=")]
+        if atomics != flags:
+            problems.append("%s's atomics object is built for %s, not %s" % (name, atomics, flags))
     return problems
 
 
@@ -558,12 +688,14 @@ def main():
     failures += vector_problems()
     failures += checksum_problems()
     failures += flash_problems()
+    failures += esptool_problems()
+    failures += cpu_problems()
     failures += abi_problems()
     failures += code_lines_problems()
     for failure in failures:
         print(failure)
     print("freestanding runner: %s: %d tool-decision cases, the soft-float list and symbol check, the integer helpers' "
-          "vectors, the soft-float checksums, the windowed row's ABI check" %("FAIL (%d)" % len(failures) if failures else "ok", ran))
+          "vectors, the soft-float checksums, the esptool image and the rows' CPUs, the windowed row's ABI check" %("FAIL (%d)" % len(failures) if failures else "ok", ran))
     return 1 if failures else 0
 
 
