@@ -22,12 +22,12 @@ import sawresolve.prelude.{res_is_test_intrinsic}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
-import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKING, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_CLOSURE_CALL,
+import sawtypecheck.model.{TC_BIND_DEFAULT, TC_EFFECT_BORROWS_SYNC, TC_CAUSE_BLOCKING, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_CLOSURE_CALL,
                                TC_CAUSE_COOPERATIVE, TC_CAUSE_DISPATCH, TC_CAUSE_PAIRED, TC_CAUSE_TEST_SUSPEND,
                                TC_CAUSE_UNCLASSIFIED, TcSide,
                                TC_COPY_COVERED, TC_EFFECT_CONSTEXPR, TC_EFFECT_ESCAPING, TC_EFFECT_SYNC,TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY,
                                TC_FORBID_CLOSURE, TC_FORBID_COPY, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
-                               TC_FORBID_GLUE, TC_FORBID_SYNC, TC_FORBID_THREAD,
+                               TC_FORBID_GLUE, TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW,
                                TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY,
                                TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_DECLARED, TC_SUMMARY_NONE, TC_SUMMARY_TABLE,
                                TC_SUMMARY_UNTABLED, TC_TIER_COPY, TcAdjust, TcAdjustKind, TcAtom,
@@ -140,7 +140,7 @@ extension TcAcc {
 // owner's parameters (a glue type, whose parts a caller fills), not only a
 // bare parameter.
 public func tc_forbid_over_built(kind: Int) -> Bool {
-    kind == TC_FORBID_GLUE || kind == TC_FORBID_ERASE || kind == TC_FORBID_CLOSURE || kind == TC_FORBID_THREAD
+    kind == TC_FORBID_GLUE || kind == TC_FORBID_ERASE || kind == TC_FORBID_CLOSURE || kind == TC_FORBID_THREAD || kind == TC_FORBID_WINDOW
 }
 
 // The causes in `causes`, a thread-context set, that thread context refuses
@@ -436,21 +436,30 @@ extension TcProgram {
 
     // The items under `root`, which belongs to unit `u` of top unit `top`: a
     // closure opens a unit of its own, and a construct refused as outside
-    // the slice adds nothing.
+    // the slice adds nothing. An item of the unit's own body under a
+    // `borrows(sync)` window is recorded in `window_index` under its site,
+    // the accessor the window opens (`sync_windows_at`).
     func collect_items(&var self, root: Int, u: Int, top: Int) {
         var stack = Vector<Int>()
         var owners = Vector<Int>()
+        var windows = Vector<Int>()
         try! stack.push(root)
         try! owners.push(u)
+        try! windows.push(-1)
         var depth = 1
         while depth > 0 {
             depth = depth - 1
             let id = stack[depth]
             let owner = owners[depth]
+            let window = windows[depth]
             if self.is_skipped_node(id) {
                 continue
             }
             var here = owner
+            var opened = Vector<Int>()
+            var opened_by = Vector<Int>()
+            self.sync_windows_at(id, &var opened, &var opened_by)
+            let first_item = self.items.len()
             if self.has_alt(id, Alt.Expr_Closure) {
                 self.note_capture_items(id, owner)
                 here = self.units.len()
@@ -468,22 +477,53 @@ extension TcProgram {
                 self.closure_units.add(id, 0, here)
             }
             self.note_items(id, here)
+            if window >= 0 {
+                var j = first_item
+                while j < self.items.len() {
+                    let item = self.items[j]
+                    j = j + 1
+                    if item.unit == owner && item.kind != TC_ITEM_ERASE && item.kind != TC_ITEM_LITERAL {
+                        self.window_index.add(self.copy_item_site_of(&item), 0, window)
+                    }
+                }
+            }
             var c = self.child_count(id) - 1
             while c >= 0 {
                 let child = self.child(id, c)
                 if not self.is_leaf(child) {
+                    // A window's block is the unit's own; a closure body in
+                    // it is not (`check_window_calls`).
+                    var inside = if here == owner { window } else { -1 }
+                    var o = 0
+                    while o < opened.len() {
+                        if opened[o] == child {
+                            inside = opened_by[o]
+                        }
+                        o = o + 1
+                    }
                     if depth < stack.len() {
                         stack[depth] = child
                         owners[depth] = here
+                        windows[depth] = inside
                     } else {
                         try! stack.push(child)
                         try! owners.push(here)
+                        try! windows.push(inside)
                     }
                     depth = depth + 1
                 }
                 c = c - 1
             }
         }
+    }
+
+    // The node an item's refusal sits at: a call's own, a copy or capture's
+    // site.
+    func copy_item_site_of(&self, item: &TcItem) -> Int {
+        if item.kind == TC_ITEM_CALL {
+            return item.node
+        }
+        self.copy_item_site(&item)
     }
 
     // Whether closure `id` is a `Thread.spawn` form's brace.
@@ -1002,13 +1042,17 @@ extension TcProgram {
             if item.kind == TC_ITEM_CALL {
                 let item_unit = self.units[item.unit]
                 let in_sync = item_unit.sync
-                if own && not in_sync {
+                let window = self.window_of(item.node)
+                if own && not in_sync && window < 0 {
                     self.eval_call(item.node, &var acc)
                 } else {
                     var inner = TcAcc(owner: unit.decl, unit: reader)
                     self.eval_call(item.node, &var inner)
                     if in_sync {
                         self.join_sync(&var acc, &var inner, item.node)
+                    }
+                    if window >= 0 {
+                        self.join_window(&var acc, &var inner, item.node)
                     }
                     if own {
                         self.join_own(&var acc, &var inner)
@@ -1029,6 +1073,9 @@ extension TcProgram {
                 self.eval_copy_item(&item, &var inner)
                 if item_unit.sync {
                     self.join_sync(&var acc, &var inner, site)
+                }
+                if self.window_of(site) >= 0 {
+                    self.join_window(&var acc, &var inner, site)
                 }
                 if own {
                     self.join_own(&var acc, &var inner)
@@ -1096,6 +1143,41 @@ extension TcProgram {
                                          kind: TC_FORBID_SYNC))
             k = k + 1
         }
+    }
+
+    // A call or copy under a `borrows(sync)` window, evaluated into `inner`:
+    // what would make it suspend at an instantiation becomes a forbidden
+    // condition, so the call that instantiates the body is refused, as a
+    // `sync` body's is (SL-1203).
+    func join_window(&var self, acc: &var TcAcc, inner: &var TcAcc, site: Int) {
+        var k = 0
+        while k < inner.suspend_atoms.len() {
+            let a = inner.suspend_atoms[k]
+            try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: site, origin: site,
+                                         kind: TC_FORBID_WINDOW))
+            k = k + 1
+        }
+        // A comparison through generated glue and a copy through a type
+        // parameter's hook are refused where they suspend, and the window
+        // rule refuses what would suspend there as well.
+        k = 0
+        while k < inner.forbids.len() {
+            let a = inner.forbids[k]
+            if a.kind == TC_FORBID_GLUE || a.kind == TC_FORBID_COPY {
+                try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: site, origin: site,
+                                             kind: TC_FORBID_WINDOW))
+            }
+            k = k + 1
+        }
+    }
+
+    // The accessor of the `borrows(sync)` window node `site` stands in, or -1.
+    public func window_of(&self, site: Int) -> Int {
+        let found = self.window_index.first(site, 0)
+        if found < 0 {
+            return -1
+        }
+        self.window_index.value(found)
     }
 
     // A call of the unit's own body, evaluated into `inner`, joins its
@@ -3342,6 +3424,8 @@ extension TcProgram {
                 try! one.append("(root-any ")
             } else if a.kind == TC_FORBID_GLUE {
                 try! one.append("(glue ")
+            } else if a.kind == TC_FORBID_WINDOW {
+                try! one.append("(window ")
             }
             try! one.append(self.type_text(a.ty))
             if a.req >= 0 {
@@ -3610,5 +3694,108 @@ extension TcProgram {
             }
             try! out.append("\n")
         }
+    }
+}
+
+// The `borrows(sync)` windows a body opens, which the type checker's window
+// check and the summaries' item walk both read.
+extension TcProgram {
+    // THE WINDOW FUNNEL: each (block, accessor) pair of the `borrows(sync)`
+    // windows node `id` opens, pushed onto `blocks` and `accessors`. A window
+    // judges a call per instance, so the summaries' item walk asks this too.
+    // ENTRY POINTS:
+    //     check_sync_window
+    //     collect_items
+    public func sync_windows_at(&self, id: Int, blocks: &var Vector<Int>, accessors: &var Vector<Int>) {
+        var block = -1
+        var accessor = -1
+        if self.has_alt(id, Alt.Borrow_Block) {
+            let n = self.child_count(id)
+            var k = 0
+            while k < n {
+                let c = self.child(id, k)
+                k = k + 1
+                if self.has_alt(c, Alt.Borrow_Binding_Let) || self.has_alt(c, Alt.Borrow_Binding_Var) {
+                    let place = self.res.last_node_child(c)
+                    let found = self.sync_lender(place)
+                    if found >= 0 && accessor < 0 {
+                        accessor = found
+                    }
+                } else if self.has_alt(c, Alt.Stmt_Block) {
+                    block = c
+                }
+            }
+        } else if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Expr_For_Var) || self.has_alt(id, Alt.Borrow_For_Let) || self.has_alt(id, Alt.Borrow_For_Var) {
+            let target = self.res.first_node_child(id)
+            block = self.res.last_node_child(id)
+            let n = self.child_count(id)
+            var k = 0
+            while k < n {
+                let c = self.child(id, k)
+                k = k + 1
+                if c != target && c != block && not self.is_leaf(c) {
+                    accessor = self.sync_lender(c)
+                }
+            }
+        } else if self.lend_heads[id] || self.has_alt(id, Alt.Expr_While_Borrow) {
+            // A `while let` or `while var` over a lend, or `while borrow`.
+            var head = id
+            if self.has_alt(id, Alt.Expr_While_Borrow) {
+                head = self.res.first_node_child(id)
+            }
+            accessor = self.sync_lender(self.res.last_node_child(head))
+            block = self.res.last_node_child(id)
+        } else if self.has_alt(id, Alt.Expr_If) || self.has_alt(id, Alt.Expr_ElseIf) {
+            self.sync_if_arms(id, &var blocks, &var accessors)
+            return
+        }
+        if block < 0 || accessor < 0 {
+            return
+        }
+        try! blocks.push(block)
+        try! accessors.push(accessor)
+    }
+
+    // Each arm of `if` node `id` whose head binds a `borrows(sync)` lend for
+    // its block: `if let`, `if var` or `if borrow`.
+    public func sync_if_arms(&self, id: Int, blocks: &var Vector<Int>, accessors: &var Vector<Int>) {
+        var accessor = -1
+        let n = self.child_count(id)
+        var k = 0
+        while k < n {
+            let c = self.child(id, k)
+            k = k + 1
+            if self.is_leaf(c) {
+                continue
+            }
+            if self.has_alt(c, Alt.Stmt_Block) {
+                if accessor >= 0 {
+                    try! blocks.push(c)
+                    try! accessors.push(accessor)
+                }
+                accessor = -1
+            } else if self.lend_heads[c] || self.has_alt(c, Alt.Borrow_Unwrap_Let) || self.has_alt(c, Alt.Borrow_Unwrap_Var) {
+                accessor = self.sync_lender(self.res.last_node_child(c))
+            }
+        }
+    }
+
+    // The `borrows(sync)` accessor the call at `place` names, or -1.
+    public func sync_lender(&self, place: Int) -> Int {
+        if place < 0 {
+            return -1
+        }
+        let at = self.call_at[place]
+        if at < 0 {
+            return -1
+        }
+        let c = self.calls[at]
+        if c.target < 0 {
+            return -1
+        }
+        if (self.sigs[c.target].effects & TC_EFFECT_BORROWS_SYNC) == 0 {
+            return -1
+        }
+        c.target
     }
 }

@@ -1,0 +1,20 @@
+// A bound call in a `borrows(sync)` window suspends at some instantiation only:
+// the borrow check treats it as no suspension point, since typecheck refuses
+// the instantiating call (conformance row P55).
+
+struct Guarded {
+    n: Int
+}
+
+extension Guarded {
+    func lock(&var self) sync borrows(sync) -> &var Int {
+        lend self.n
+    }
+}
+
+func bump<T: Equatable>(g: &var Guarded, a: &T, b: &T) -> Bool {
+    borrow var n = g.lock() {
+        n += 1
+        a.equals(&b)
+    }
+}

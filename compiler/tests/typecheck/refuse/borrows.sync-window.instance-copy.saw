@@ -1,0 +1,30 @@
+// refuses: borrows.sync-window at 29:5
+// errors: 2
+// a silent copy of `T` in a `borrows(sync)` window: the generic body compiles, and the call that instantiates it with a `copy()` that suspends is refused by the window rule, then the glue rule (conformance row P55)
+// message: its body calls it at
+
+import std.spinlock.*
+import std.task.{yield_now}
+
+struct Heavy {
+    n: Int
+}
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        Heavy(n: self.n + 1)
+    }
+}
+
+func peek<T: Copy>(l: &SpinLock<T>) -> T {
+    borrow let v = l.lock() { v }
+}
+
+func check(l: &SpinLock<Int>) -> Int {
+    peek(&l)
+}
+
+func refused(l: &SpinLock<Heavy>) -> Heavy {
+    peek(&l)
+}

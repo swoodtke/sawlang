@@ -6434,6 +6434,12 @@ borrow var n = counter.lock() {
   spin lock is `sync borrows(sync)`.
 - It is declared, never inferred, and nothing is written at the use site.
   Suspending inside such a borrow is a compile error that names the accessor.
+- A generic body is judged per instance, as a `sync` function is. A call or
+  copy in the window whose answer depends on a type parameter, such as
+  `a.equals(&b)` on a `T: Equatable`, compiles when it never suspends at the
+  types the body is instantiated with, and the call that instantiates it with a
+  type that does suspend is refused (`borrows.sync-window`). A call that
+  suspends at every type is refused where it is written.
 - It is for whatever is valid only on the current thread or CPU. A lock is the
   main case: a task can resume on a different worker after a suspension, so a
   lock held across one would be released by a thread that is not its owner.

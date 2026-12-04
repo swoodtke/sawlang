@@ -1,0 +1,30 @@
+// refuses: borrows.sync-window at 29:5
+// errors: 2
+// a tuple comparison over `T` in a `borrows(sync)` window: the generic body compiles, and the call that instantiates it with a suspending `equals` is refused by the window rule, then the glue rule (conformance row P55)
+// message: its body calls it at
+
+import std.spinlock.*
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        yield_now()
+        self.n == other.n
+    }
+}
+
+func same<T: Equatable>(l: &SpinLock<(T, Int)>, x: &(T, Int)) -> Bool {
+    borrow let v = l.lock() { v == x }
+}
+
+func check(l: &SpinLock<(Int, Int)>, x: &(Int, Int)) -> Bool {
+    same(&l, &x)
+}
+
+func refused(l: &SpinLock<(Pk, Int)>, x: &(Pk, Int)) -> Bool {
+    same(&l, &x)
+}

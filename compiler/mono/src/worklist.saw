@@ -1803,6 +1803,9 @@ extension MonoProgram {
             info.park = if self.instance_effect(k, &info).parks { MirSuspend.Always } else { MirSuspend.Never }
         }
         let parked = self.park_rewrite(k, &var info)
+        if info.sync_window && info.suspend == MirSuspend.When && info.kind != MirCallKind.WindowOpen && info.kind != MirCallKind.WindowClose && self.call_suspends_at(k, &info) {
+            try! self.problems.push("a call in a `borrows(sync)` window suspends at its instance, and typecheck refused none")
+        }
         let args = self.copy_list(k, info.arg_first, info.arg_count)
         let callee = self.copy_operand(k, info.callee)
         let dest = self.copy_place(k, info.dest)

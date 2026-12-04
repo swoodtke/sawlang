@@ -1126,12 +1126,17 @@ extension BorrowckProgram {
         var closing = block.term_closing
         var closes = -1
         var only_drives = false
+        // A call that suspends only at some instantiation is no suspension
+        // point of a `borrows(sync)` window: typecheck judges it per instance
+        // and refuses the instantiating call (SL-1203).
+        var per_instance = false
         if s >= 0 {
             node = self.mir.stmts[s].node
             closing = self.mir.stmts[s].closing
         } else if block.term == MirTermKind.Call {
             let c = self.mir.calls[block.call]
             only_drives = c.drives && c.suspend == MirSuspend.Never
+            per_instance = c.suspend == MirSuspend.When && not c.drives
             if c.kind == MirCallKind.WindowClose {
                 closes = c.window
             }
@@ -1142,7 +1147,7 @@ extension BorrowckProgram {
             // A drive is held out of a window on a static root only: another
             // task's write there is invisible, where a lock's re-entry panics.
             let held_out = not only_drives || (window.accessor >= 0 && self.mir.tc.sigs[window.accessor].root_decl >= 0)
-            if window.sync && w != closes && held_out && borrowck_bit(&open, 0, w) {
+            if window.sync && not per_instance && w != closes && held_out && borrowck_bit(&open, 0, w) {
                 var msg = StringBuilder()
                 if only_drives {
                     try! msg.append("this may drive the executor, running other tasks, while the `borrows(sync)` window of `")

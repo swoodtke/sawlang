@@ -546,6 +546,9 @@ public struct TcProgram {
     capture_count: Vector<Int>
     captures: Vector<TcCapture>
     closure_index: ResIndex
+    // Node -> the accessor of the `borrows(sync)` window an item's site stands
+    // in (`collect_items`).
+    window_index: ResIndex
     // By closure ordinal: whether the closure escapes (`closure_escapes`).
     closure_escaping: Vector<Bool>
     // By closure ordinal, once captures settle: the first capture that keeps
@@ -823,7 +826,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       meets_trait: Vector<Int>(), closures: Vector<Int>(),
                       closure_decls: Vector<Int>(), capture_first: Vector<Int>(),
                       capture_count: Vector<Int>(), captures: Vector<TcCapture>(),
-                      closure_index: ResIndex(), closure_escaping: Vector<Bool>(),
+                      closure_index: ResIndex(), window_index: ResIndex(), closure_escaping: Vector<Bool>(),
                       closure_blocker: Vector<Int>(), closure_blocker_trait: Vector<Int>(),
                       thread_forms: Vector<Int>(), thread_braces: Vector<Int>(), closure_never: false,
                       implied_copies: Vector<Int>(), narrow_atomics: Vector<Int>(), narrow_reported: Vector<Bool>(),

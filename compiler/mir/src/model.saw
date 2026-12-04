@@ -412,6 +412,10 @@ public struct MirCall {
     // (SL-1202).
     park: MirSuspend
     park_site: Bool
+    // Whether a `borrows(sync)` window is open where the call stands: a call
+    // that suspends only at some instantiation is judged there per instance
+    // by typecheck, and mono holds it to that (SL-1203).
+    sync_window: Bool
     // A `print` call whose last operand is its `terminator:` value, written
     // in place of the line break.
     terminated: Bool

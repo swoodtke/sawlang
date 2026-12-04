@@ -1,0 +1,23 @@
+// probe: stated
+// about: a generic body's bound call in a `borrows(sync)` lock window compiles and runs at a type whose `equals` never suspends, conformance row P55 (SL-1203)
+// stage 0: judges the window at the declaration and refuses the generic body
+// speeds: -O0 -O2
+// prints: same true
+// prints: tuple true
+import std.spinlock.*
+
+static L: SpinLock<Int>
+
+func same<T: Equatable>(l: &SpinLock<T>, x: &T) -> Bool {
+    borrow let v = l.lock() { v.equals(&x) }
+}
+
+func tuple_same<T: Equatable>(l: &SpinLock<(T, Int)>, x: &(T, Int)) -> Bool {
+    borrow let v = l.lock() { v == x }
+}
+
+func main() {
+    print("same {}", same(&L, &0))
+    let t = SpinLock(value: (1, 2))
+    print("tuple {}", tuple_same(&t, &(1, 2)))
+}
