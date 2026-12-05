@@ -171,6 +171,9 @@ public struct SosConfig {
     /// included: an empty one is refused at the build, naming what the target
     /// takes.
     target_cpu_stated: Bool
+    /// Whether `target_cpu` is `blade build --target-cpu`'s rather than the
+    /// manifest's, so a refusal names the flag and not a manifest section.
+    target_cpu_from_flag: Bool
     /// The manifest table the per-machine keys came from, `sos` or
     /// `sos.<triple>`, for a refusal that names it.
     section: String
@@ -591,6 +594,7 @@ func sos_config_from(sos: &TomlTable, manifest: String, requested: String) -> Re
         mcpu: if stated_cpu.is_empty() { defaults.mcpu } else { stated_cpu },
         target_cpu: stated_cpu,
         target_cpu_stated: toolchain.target_cpu != None,
+        target_cpu_from_flag: false,
         section: section_name,
         native_features: defaults.native_features,
         linker_script: linker_script,
@@ -601,6 +605,43 @@ func sos_config_from(sos: &TomlTable, manifest: String, requested: String) -> Re
         device_len: device_len,
     )
     return found
+}
+
+/// `cfg` with `cpu` as the CPU of both halves, for `blade build --target-cpu`:
+/// the flag replaces the manifest's `target-cpu`, and an empty `cpu` leaves
+/// `cfg` as loaded. The value is checked with the key's checks, at the build.
+public func with_target_cpu(cfg: &SosConfig, cpu: String) -> SosConfig {
+    if cpu.is_empty() {
+        return cfg
+    }
+    SosConfig(
+        target: cfg.target,
+        march: cfg.march,
+        mabi: cfg.mabi,
+        target_features: cfg.target_features,
+        mcpu: cpu,
+        target_cpu: cpu,
+        target_cpu_stated: true,
+        target_cpu_from_flag: true,
+        section: cfg.section,
+        native_features: cfg.native_features,
+        linker_script: cfg.linker_script,
+        native: cfg.native,
+        prio_map: cfg.prio_map,
+        rt_map: cfg.rt_map,
+        device_base: cfg.device_base,
+        device_len: cfg.device_len,
+    )
+}
+
+/// `blade build`'s refusal of a `--target-cpu` sawc does not take, read out of
+/// what `sawc tools --target T --target-cpu C` printed, or `None` when `recorded`
+/// holds no such refusal. It carries sawc's table as the manifest form does.
+public func target_cpu_flag_refusal_text(recorded: String, cpu: String) -> String? {
+    if let rest = target_cpu_refusal_rest(recorded, cpu) {
+        return "blade build: `--target-cpu {cpu}`, {rest}"
+    }
+    None
 }
 
 /// Whether `[sos.<name>]` is a table `[sos]` owns as one of its own keys, which

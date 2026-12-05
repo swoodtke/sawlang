@@ -8,7 +8,7 @@
 
 import blade.sosimg.{
     SosConfig, load_sos_config, toolchain_defaults, native_compile_arguments,
-    target_cpu_refusal_text, empty_target_cpu_probe, empty_target_cpu_refusal_text,
+    with_target_cpu, target_cpu_flag_refusal_text, target_cpu_refusal_text, empty_target_cpu_probe, empty_target_cpu_refusal_text,
 }
 import std.path.{Path}
 
@@ -188,7 +188,47 @@ func check_native_arguments() {
     assert(joined(&lx6_args).equals(lx6_want), "xtensa C unit for the ESP32")
 }
 
+// `blade build --target-cpu` replaces the manifest's `target-cpu` for both halves.
+func check_flag_override() {
+    // No flag: the config is exactly as loaded.
+    let plain = xt_unstated()
+    let same = with_target_cpu(&plain, "")
+    assert(same.mcpu.equals("esp32s3") && same.target_cpu.is_empty(), "no flag changes nothing")
+    assert(not same.target_cpu_stated && not same.target_cpu_from_flag, "and states no CPU")
+
+    // The flag over an absent key: both halves get it, and sawc is handed it.
+    let flagged = with_target_cpu(&plain, "esp32")
+    assert(flagged.mcpu.equals("esp32"), "the C half's CPU is the flag's")
+    assert(flagged.target_cpu.equals("esp32") && flagged.target_cpu_stated, "sawc is handed it")
+    assert(flagged.target_cpu_from_flag, "and a refusal names the flag")
+    let args = native_compile_arguments(&flagged, "xt.c", "out.o")
+    let want = "--target=xtensa-esp-unknown-elf -mcpu=esp32 {feature_flags()} {common()} xt.c -o out.o"
+    assert(joined(&args).equals(want), "the C half is compiled -mcpu=esp32")
+
+    // The flag over a manifest key: the flag wins.
+    let manifest = load("tests/fixtures/sosxtensa_cpu", xtensa_triple())
+    assert(manifest.target_cpu.equals("esp32"), "the manifest states esp32")
+    let back = with_target_cpu(&manifest, "esp32s3")
+    assert(back.mcpu.equals("esp32s3") && back.target_cpu.equals("esp32s3"), "the flag replaces the key")
+    let back_args = native_compile_arguments(&back, "xt.c", "out.o")
+    assert(joined(&back_args).contains("-mcpu=esp32s3"), "the C half follows the flag")
+    assert(not joined(&back_args).contains("-mcpu=esp32 "), "and not the key")
+    assert(back.section.equals(manifest.section), "the section is untouched")
+
+    // The flag's value is judged by sawc's table, and the text names the flag.
+    let sawc_says = "sawc tools: --target-cpu names `esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32`\n"
+    let text = target_cpu_flag_refusal_text(sawc_says, "esp99") ?? "none"
+    assert(text.equals("blade build: `--target-cpu esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32`"),
+           "sawc's table is carried into the flag's refusal")
+    let none_says = "sawc tools: --target-cpu names `cortex-m4`, and riscv32-unknown-none-elf takes no CPU: sawc compiles it for the triple and its --target-features\n"
+    let none_text = target_cpu_flag_refusal_text(none_says, "cortex-m4") ?? "none"
+    assert(none_text.equals("blade build: `--target-cpu cortex-m4`, and riscv32-unknown-none-elf takes no CPU: sawc compiles it for the triple and its --target-features"),
+           "a triple with no CPUs says so")
+    assert(target_cpu_flag_refusal_text("clang /usr/bin/clang\n", "esp32").is_none(), "tool lines are no refusal")
+}
+
 func main() {
+    check_flag_override()
     check_defaults()
     check_config()
     check_cpu_refusal()

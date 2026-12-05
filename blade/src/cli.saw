@@ -15,7 +15,7 @@ public struct ModulePath {
 }
 
 /// What `blade build` was asked for beyond the package itself. An empty string
-/// is "not given" for the three paths and for `target`: no triple, no
+/// is "not given" for the three paths, for `target` and for `target_cpu`: no triple, no
 /// directory and no file name is the empty string, so it cannot be mistaken for
 /// one. `target` is a sawc target triple; empty is the default hosted build
 /// (design 143).
@@ -24,6 +24,7 @@ public struct BuildOptions {
     target: String
     out_dir: String
     linker_script: String
+    target_cpu: String
     module_paths: Vector<ModulePath>
 }
 
@@ -124,6 +125,7 @@ public func command_spec(command: String) -> CommandSpec? {
         spec.flag("--force", false, false)
         spec.flag("--out-dir", true, false)
         spec.flag("--linker-script", true, false)
+        spec.flag("--target-cpu", true, false)
         spec.flag("--module-path", true, true)
         return move spec
     }
@@ -322,6 +324,7 @@ func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
                                target: scanned.value("--target") ?? "",
                                out_dir: scanned.value("--out-dir") ?? "",
                                linker_script: scanned.value("--linker-script") ?? "",
+                               target_cpu: scanned.value("--target-cpu") ?? "",
                                module_paths: move module_paths)
     return Cli(command: BladeCommand.Build(options: move options))
 }

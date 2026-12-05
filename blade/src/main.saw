@@ -54,6 +54,8 @@ func print_help() {
     print("              (Saw.lock, .blade/deps and sawc's caches stay where they are)")
     print("              --linker-script <file> replaces [sos.<triple>] linker-script")
     print("              (an image build only)")
+    print("              --target-cpu <name> replaces [sos.<triple>] target-cpu, for both")
+    print("              halves of the image (an image build only; sawc's table decides)")
     print("              --module-path NAME=DIR is passed to sawc, repeatable")
     print("  update      Re-resolve dependencies and rewrite Saw.lock")
     print("  run         Build and run the project")

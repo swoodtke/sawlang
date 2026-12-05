@@ -300,6 +300,9 @@ public struct Builder {
     // `--linker-script`, or empty: replaces the selected `[sos.<triple>]`
     // section's `linker-script` for an image build.
     private linker_script: String
+    // `--target-cpu`, or empty: replaces the selected section's `target-cpu`
+    // for an image build.
+    private target_cpu: String
     // `--module-path NAME=DIR`, passed to sawc after the dependencies' own.
     private module_paths: Vector<ModulePath>
 }
@@ -311,14 +314,14 @@ extension Builder {
     // A builder for the default hosted build.
     public init(m: Manifest) -> Builder {
         Builder(manifest: m, layout: BuildLayout(), requested_target: "",
-                linker_script: "", module_paths: Vector<ModulePath>())
+                linker_script: "", target_cpu: "", module_paths: Vector<ModulePath>())
     }
 
     // A builder for an explicit sawc target triple; an empty `target` is the
     // hosted default, which is how a command with no `--target` spells itself.
     public init(m: Manifest, target: String) -> Builder {
         Builder(manifest: m, layout: BuildLayout(triple: target),
-                requested_target: target, linker_script: "",
+                requested_target: target, linker_script: "", target_cpu: "",
                 module_paths: Vector<ModulePath>())
     }
 
@@ -329,6 +332,7 @@ extension Builder {
                 layout: BuildLayout(triple: options.target, out_dir: options.out_dir),
                 requested_target: options.target,
                 linker_script: options.linker_script,
+                target_cpu: options.target_cpu,
                 module_paths: options.module_paths.copy())
     }
 
@@ -471,8 +475,9 @@ extension Builder {
     //     none): each object's and archive's path and BYTES, then the library
     //     directories, libraries and frameworks by name; a named system
     //     library's contents are not tracked
-    //   - `tools`, the C compiler and linker an image build will run ("" for a
-    //     hosted build)
+    //   - `tools`, the C compiler and linker an image build will run, and the CPU
+    //     both halves compile for, whichever of the manifest or `--target-cpu`
+    //     named it ("" for a hosted build)
     //   - the `SAWC` command, or that it is unset
     //   - the compiler's identity, `compiler_identity()`: `sawc --build-id`,
     //     which covers the binary, its std and its runtime, or the first line
@@ -998,6 +1003,9 @@ extension Builder {
             return out.stdout
         }
         guard let out = answer else {
+            if cfg.target_cpu_from_flag {
+                return BuildError(msg: "blade build: `--target-cpu {cfg.target_cpu}`: could not ask sawc whether it is a CPU of {cfg.target}")
+            }
             return BuildError(msg: "Saw.toml [sos]: [{cfg.section}] target-cpu: could not ask sawc whether `{cfg.target_cpu}` is a CPU of {cfg.target}")
         }
         if cpu_empty {
@@ -1008,6 +1016,12 @@ extension Builder {
         }
         if out.success() {
             return out.stdout
+        }
+        if cfg.target_cpu_from_flag {
+            if let refusal = target_cpu_flag_refusal_text(out.stdout, cfg.target_cpu) {
+                return BuildError(msg: refusal)
+            }
+            return BuildError(msg: "blade build: `--target-cpu {cfg.target_cpu}`: `sawc tools --target {cfg.target} --target-cpu {cfg.target_cpu}` failed:\n{out.stdout}")
         }
         if let refusal = target_cpu_refusal_text(out.stdout, cfg.section, cfg.target_cpu) {
             return BuildError(msg: refusal)
@@ -1094,7 +1108,7 @@ extension Builder {
             try self.compile_native(clang, &image_jobs)
         }
         let hash = self.build_hash(&res, &layout, script, cfg.native, &plan,
-                                   "clang={clang}\nld={linker}")
+                                   "clang={clang}\nld={linker}\ncpu={cfg.mcpu}")
         if not force && is_up_to_date(&layout, &hash, image) {
             print("    Finished {image} (up to date)")
             return 0
@@ -1231,11 +1245,15 @@ extension Builder {
                 return BuildError(msg: sos_failure_text(named, "{e}"))
             }
         }
-        if let cfg = sos_cfg {
+        if let loaded = sos_cfg {
+            let cfg = with_target_cpu(&loaded, self.target_cpu)
             return self.build_sos_image(&cfg, force)
         }
         if not self.linker_script.is_empty() {
             return BuildError(msg: "blade build: `--linker-script` applies to an image build ([sos] in Saw.toml), and this package builds no image for {self.layout.target_name()}")
+        }
+        if not self.target_cpu.is_empty() {
+            return BuildError(msg: "blade build: `--target-cpu` applies to an image build ([sos] in Saw.toml), and this package builds no image for {self.layout.target_name()}")
         }
 
         guard let source_file = self.find_source_file() else {

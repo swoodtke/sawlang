@@ -11,7 +11,9 @@ Steps, each printed, the first failure ending the run:
   4. The CPU and feature list Blade gives the C half of an Xtensa image equal
      the ones sawc writes for the Saw half (`--emit-ll`, no clang needed).
   5. Blade refuses an unknown flag or word; `--module-path`, `--out-dir` and
-     `--linker-script` reach the build and its freshness check.
+     `--linker-script` reach the build and its freshness check; `--target-cpu`
+     replaces the manifest's CPU, rebuilds on a change and is refused when sawc does
+     not take it.
   5a. A dependency whose path holds a backslash or a double quote, or whose key
      needs quotes, resolves, locks and builds twice; a manifest the resolver
      cannot read is refused with its path, position and reason.
@@ -349,6 +351,7 @@ def check_blade_refuses_unknown_words(binary=None):
         (["build", "--module-path", "nonequals"], "blade build: `--module-path nonequals` must be NAME=DIR"),
         (["build", "--module-path", "a=nodir"], "no such directory `nodir`"),
         (["build", "--linker-script", "x.ld"], "`--linker-script` applies to an image build"),
+        (["build", "--target-cpu", "esp32"], "`--target-cpu` applies to an image build"),
         (["clean", "--out-dir", "d"], "blade clean: unknown flag `--out-dir`"),
         (["test", "--x"], "blade test: unknown flag `--x`"),
         (["tree", "stray"], "blade tree takes no arguments, got `stray`"),
@@ -540,6 +543,41 @@ def check_blade_out_dir_and_linker_script(binary=None):
         raise Failure("the edited manifest script was not linked")
     blade_refused(binary, flags + ["--linker-script", os.path.join(hal, "none.ld")], package, "does not exist")
     blade_refused(binary, flags + ["--linker-script", hal], package, "is a directory")
+
+
+def check_blade_target_cpu_flag(binary=None):
+    """`--target-cpu` replaces the manifest's `target-cpu` for one build and is
+    part of the freshness: building the one package for the default CPU, then
+    for another, rebuilds, and each is up to date on its own repeat. A CPU sawc
+    does not take, and a CPU on a triple with none, are refused with sawc's own
+    table, naming the flag."""
+    binary = binary or SELF_BUILT
+    triple = XTENSA_TRIPLE
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: --target-cpu is not checked" % triple, flush=True)
+        return
+    package, root = image_package()
+    out_dir = os.path.join(root, "cpu_out")
+    flags = ["build", "--target", triple, "--out-dir", out_dir]
+    image = os.path.join(out_dir, "fsblade.sosimg")
+    print("blade: blade build --target %s, then --target-cpu esp32, then back" % triple, flush=True)
+    blade_ok(binary, flags, package, "Compiling")
+    blade_ok(binary, flags, package, "(up to date)")
+    with open(image, "rb") as f:
+        default_image = f.read()
+    blade_ok(binary, flags + ["--target-cpu", "esp32"], package, "Compiling")
+    blade_ok(binary, flags + ["--target-cpu", "esp32"], package, "(up to date)")
+    blade_ok(binary, flags + ["--target-cpu=esp32s3"], package, "Compiling")
+    blade_ok(binary, flags + ["--target-cpu=esp32s3"], package, "(up to date)")
+    with open(image, "rb") as f:
+        if f.read() != default_image:
+            raise Failure("--target-cpu esp32s3 built a different image from the triple's default")
+    blade_refused(binary, flags + ["--target-cpu", "esp99"], package,
+                  "blade build: `--target-cpu esp99`, which is not a CPU of %s: it takes `esp32s3` (the default) or `esp32`" % triple)
+    other = "riscv32-unknown-none-elf"
+    if has_sawc_record(other):
+        blade_refused(binary, ["build", "--target", other, "--out-dir", out_dir, "--target-cpu", "cortex-m4"], package,
+                      "blade build: `--target-cpu cortex-m4`, and %s takes no CPU" % other)
 
 
 def elf_machine(path):
@@ -1420,6 +1458,7 @@ def lane():
         check_blade_lock_quoting()
         check_blade_resolver_says_why()
         check_blade_out_dir_and_linker_script()
+        check_blade_target_cpu_flag()
         check_blade_out_dir_names_target()
         check_blade_image_module_path()
         check_blade_freshness_hosted()
