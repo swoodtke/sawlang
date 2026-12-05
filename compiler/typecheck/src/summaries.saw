@@ -26,7 +26,7 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_EFFECT_BORROWS_SYNC, TC_CAUSE_BLO
                                TC_CAUSE_COOPERATIVE, TC_CAUSE_DISPATCH, TC_CAUSE_PAIRED, TC_CAUSE_TEST_SUSPEND,
                                TC_CAUSE_UNCLASSIFIED, TcSide,
                                TC_COPY_COVERED, TC_EFFECT_CONSTEXPR, TC_EFFECT_ESCAPING, TC_EFFECT_SYNC,TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY,
-                               TC_FORBID_CLOSURE, TC_FORBID_COPY, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
+                               TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_REPEAT, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW,
                                TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY,
                                TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_DECLARED, TC_SUMMARY_NONE, TC_SUMMARY_TABLE,
@@ -687,8 +687,28 @@ extension TcProgram {
         }
         var seen = TcMemo.empty()
         let parked = acc.parks
+        let suspend_from = acc.suspend_atoms.len()
+        let nonsync_from = acc.nonsync_atoms.len()
+        let park_from = acc.park_atoms.len()
         self.eval_glue_copy(t, e, &var acc, &var seen)
         acc.parks = parked
+        // What would suspend at an instantiation is refused there, since the
+        // loop is the backend's and no call of the body can carry it.
+        var k = suspend_from
+        while k < acc.suspend_atoms.len() {
+            let a = acc.suspend_atoms[k]
+            try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: e, origin: e, kind: TC_FORBID_REPEAT))
+            k = k + 1
+        }
+        while acc.suspend_atoms.len() > suspend_from {
+            let _ = acc.suspend_atoms.pop()
+        }
+        while acc.nonsync_atoms.len() > nonsync_from {
+            let _ = acc.nonsync_atoms.pop()
+        }
+        while acc.park_atoms.len() > park_from {
+            let _ = acc.park_atoms.pop()
+        }
     }
 
     // A capture item for each by-value copy capture of closure `id`, in unit
@@ -1137,18 +1157,6 @@ extension TcProgram {
             let a = inner.suspend_atoms[k]
             try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: site, origin: site,
                                          kind: TC_FORBID_WINDOW))
-            k = k + 1
-        }
-        // A copy through a type parameter's hook is refused where it
-        // suspends, and the window rule refuses what would suspend there as
-        // well.
-        k = 0
-        while k < inner.forbids.len() {
-            let a = inner.forbids[k]
-            if a.kind == TC_FORBID_COPY {
-                try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: site, origin: site,
-                                             kind: TC_FORBID_WINDOW))
-            }
             k = k + 1
         }
     }
@@ -1754,11 +1762,6 @@ extension TcProgram {
         let projected = kind == TcKind.Projection
         if kind == TcKind.Param || kind == TcKind.SelfType || projected {
             if self.is_own_subject(recv, acc.owner) {
-                // A copy through a bound is never a park site, so it keeps
-                // no condition to resolve.
-                if side == TcSide.Park && self.is_copy_requirement(req) {
-                    return
-                }
                 let a = TcAtom(ty: recv, req: req, site: e, origin: e, kind: 0)
                 if side == TcSide.Suspend {
                     try! acc.suspend_atoms.push(a)
@@ -1766,11 +1769,6 @@ extension TcProgram {
                     try! acc.nonsync_atoms.push(a)
                 } else {
                     try! acc.park_atoms.push(a)
-                }
-                // A `copy()` called through a parameter runs its
-                // instantiation's copy glue, which cannot suspend (SL-877).
-                if side == TcSide.Suspend && self.is_copy_requirement(req) {
-                    try! acc.forbids.push(TcAtom(ty: recv, req: req, site: e, origin: e, kind: TC_FORBID_COPY))
                 }
                 return
             }
@@ -2084,9 +2082,9 @@ extension TcProgram {
     // other copy that is not the bits runs generated glue, which copies each
     // part by that part's hook, so a concrete type costs the join of its
     // parts' hooks as a call of each would. A copy of a type parameter runs
-    // its instantiation's copy, which is refused at the instantiating call
-    // when it suspends. `spelled` is a spelled `[copy x]`, which an
-    // ExplicitCopy hook answers too (SL-877).
+    // its instantiation's copy, so it is a condition `T.copy` that the
+    // instantiating call resolves as a bound call's. `spelled` is a spelled
+    // `[copy x]`, which an ExplicitCopy hook answers too (SL-1203).
     // ENTRY POINTS:
     //     eval_copy_item
     //     eval_copy_condition
@@ -2191,8 +2189,8 @@ extension TcProgram {
         seen.set(t, 0, 1)
         let info = self.types.ty(t)
         match info.kind {
-            case Param -> self.forbid_copy_of(t, e, &var acc),
-            case SelfType -> self.forbid_copy_of(t, e, &var acc),
+            case Param -> self.copy_atoms_of(t, e, &var acc),
+            case SelfType -> self.copy_atoms_of(t, e, &var acc),
             case Tuple -> {
                 var k = 0
                 while k < info.count {
@@ -2215,27 +2213,7 @@ extension TcProgram {
         }
         let hook = self.policy_copy(d)
         if hook >= 0 {
-            var inner = TcAcc(owner: acc.owner, unit: acc.unit)
-            self.eval_hook(hook, t, e, &var inner)
-            if inner.suspends {
-                acc.suspends = true
-            }
-            if inner.nonsync {
-                acc.nonsync = true
-            }
-            if inner.parks {
-                acc.parks = true
-            }
-            acc.causes = acc.causes | inner.causes
-            acc.thread_causes = acc.thread_causes | inner.thread_causes
-            var k = 0
-            while k < inner.suspend_atoms.len() {
-                let a = inner.suspend_atoms[k]
-                k = k + 1
-                try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: e, origin: e, kind: TC_FORBID_COPY))
-            }
-            self.join_hook_conditions(&var acc, &inner)
-            self.join_roots(&var acc, &inner)
+            self.eval_hook(hook, t, e, &var acc)
             return
         }
         var args = Vector<Int>()
@@ -2267,31 +2245,10 @@ extension TcProgram {
         }
     }
 
-    // What a hook reached through glue, evaluated into `inner`, leaves the
-    // copy that reaches it: its Copy requirements, forbidden conditions and
-    // the hooks the copy site meets.
-    func join_hook_conditions(&var self, acc: &var TcAcc, inner: &TcAcc) {
-        var k = 0
-        while k < inner.copies.len() {
-            try! acc.copies.push(inner.copies[k])
-            k = k + 1
-        }
-        k = 0
-        while k < inner.forbids.len() {
-            try! acc.forbids.push(inner.forbids[k])
-            k = k + 1
-        }
-        k = 0
-        while k < inner.hooks.len() {
-            try! acc.hooks.push(inner.hooks[k])
-            try! acc.hook_types.push(inner.hook_types[k])
-            k = k + 1
-        }
-    }
-
     // A copy of the owner's type parameter `t`, which runs whatever copy its
-    // instantiation has: refused there when that copy suspends.
-    func forbid_copy_of(&var self, t: Int, e: Int, acc: &var TcAcc) {
+    // instantiation has: a suspension and a park at the instantiations whose
+    // copy does either, a call of `T.copy` as a bound call is.
+    func copy_atoms_of(&var self, t: Int, e: Int, acc: &var TcAcc) {
         if not self.is_own_condition(t, acc.owner) {
             return
         }
@@ -2299,7 +2256,10 @@ extension TcProgram {
         if req < 0 {
             return
         }
-        try! acc.forbids.push(TcAtom(ty: t, req: req, site: e, origin: e, kind: TC_FORBID_COPY))
+        let a = TcAtom(ty: t, req: req, site: e, origin: e, kind: 0)
+        try! acc.suspend_atoms.push(a)
+        try! acc.nonsync_atoms.push(a)
+        try! acc.park_atoms.push(a)
     }
 
     // Requirement `req` through concrete type `t` when it is a copy policy's
@@ -2324,6 +2284,9 @@ extension TcProgram {
         var inner = TcAcc(owner: acc.owner, unit: acc.unit)
         self.eval_copy(t, e, true, &var inner)
         self.copy_depth = depth
+        // A pair or a blocking call is no suspension, so a copy that reaches
+        // one carries it to a thread-context caller, which takes the twin.
+        acc.thread_causes = acc.thread_causes | (inner.thread_causes & (TC_CAUSE_BLOCKING | TC_CAUSE_BLOCKS_THREAD | TC_CAUSE_PAIRED))
         if side == TcSide.Suspend && inner.suspends {
             acc.suspends = true
             acc.causes = acc.causes | inner.causes
@@ -2345,6 +2308,11 @@ extension TcProgram {
         k = 0
         while side == TcSide.NonSync && k < inner.nonsync_atoms.len() {
             try! acc.nonsync_atoms.push(inner.nonsync_atoms[k])
+            k = k + 1
+        }
+        k = 0
+        while side == TcSide.Park && k < inner.park_atoms.len() {
+            try! acc.park_atoms.push(inner.park_atoms[k])
             k = k + 1
         }
     }
@@ -3382,8 +3350,8 @@ extension TcProgram {
                 try! one.append("(sync ")
             } else if a.kind == TC_FORBID_THREAD {
                 try! one.append("(thread ")
-            } else if a.kind == TC_FORBID_COPY {
-                try! one.append("(copy ")
+            } else if a.kind == TC_FORBID_REPEAT {
+                try! one.append("(repeat ")
             } else if a.kind == TC_FORBID_ROOT_VALUE {
                 try! one.append("(root-value ")
             } else if a.kind == TC_FORBID_ROOT_ERASED {

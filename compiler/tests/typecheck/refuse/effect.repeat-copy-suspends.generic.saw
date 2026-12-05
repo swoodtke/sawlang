@@ -1,0 +1,35 @@
+// refuses: effect.repeat-copy-suspends at 29:5
+// a repeat literal of a generic element: the body compiles, and the call that instantiates it with a `copy()` that suspends is refused
+// message: this calls `rep` with `T` as `effect.repeat-copy-suspends.generic.Heavy`, whose `Copy.copy` may suspend, and its body repeats an element at
+
+import std.task.*
+
+struct Heavy {
+    n: Int
+}
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        Heavy(n: self.n + 1)
+    }
+}
+
+struct Wrap<T: Copy> {
+    v: T
+    k: Int
+}
+
+func rep<T: Copy>(w: &Wrap<T>) -> Int {
+    let arr = [w; 3]
+    arr[2].k
+}
+
+func run(w: &Wrap<Heavy>) -> Int {
+    rep(&w)
+}
+
+func main() {
+    let w = Wrap(v: Heavy(n: 1), k: 4)
+    print(run(&w))
+}

@@ -1,13 +1,13 @@
 // probe: stated
-// about: a slice's `sort` over elements whose `compare` suspends, and `copy` and `fill` over plain ones, in each spawn form (SL-1202)
+// about: a slice's `sort` over elements whose `compare` suspends, and `copy` and `fill` over elements whose `copy()` suspends, in each spawn form (SL-1203)
 // stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: group 1 2 9
 // prints: pool 1 2 9
 // prints: task 1 2 9
 // A slice call's element conditions are the std funnel's, so a suspending
-// `compare` is a suspension of the call, driven in the task. A suspending
-// `copy` is refused instead (refuse/effect.copy-through-glue.slice-copy).
+// `compare` is a suspension of the call, driven in the task, and so is a
+// suspending `copy()` under the slice's `copy` and `fill`.
 import std.task.*
 
 struct Pk { k: Int }
@@ -23,7 +23,7 @@ extension Pk: Comparable {
 struct Pc { k: Int }
 
 extension Pc: ExplicitCopy {
-    func copy(&self) -> Pc { Pc(k: self.k) }
+    func copy(&self) -> Pc { yield_now(); Pc(k: self.k) }
     func deinit(&var self) {}
 }
 

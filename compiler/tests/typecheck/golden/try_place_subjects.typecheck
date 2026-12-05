@@ -17,7 +17,7 @@
     (func propagated 40:6 private (signature (params (r Result<try_place_subjects.Counted, try_place_subjects.Counted> owned)) -> Result<Int, try_place_subjects.Counted>) (summary body (suspends no) (sync-callable yes)))
     (func caught 45:6 private (signature (params (r Result<try_place_subjects.Counted, try_place_subjects.Counted> owned)) -> Int) (summary body (suspends no) (sync-callable yes)))
     (func once 50:6 private (signature (generics (T) (E)) (params (r Result<T, E> owned)) -> T) (summary body (suspends no) (sync-callable yes)))
-    (func twice 52:6 private (signature (generics (T) (E)) (params (r Result<T, E> owned)) -> T) (summary body (suspends no) (sync-callable yes) (copy T) (refuses-when (copy T.Copy.copy))))
+    (func twice 52:6 private (signature (generics (T) (E)) (params (r Result<T, E> owned)) -> T) (summary body (suspends when T.Copy.copy) (sync-callable unless T.Copy.copy) (park-when T.Copy.copy) (copy T)))
     (func main 57:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
   (members
     (try_place_subjects.Counted

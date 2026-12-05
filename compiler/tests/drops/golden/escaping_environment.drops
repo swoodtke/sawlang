@@ -121,11 +121,18 @@ fn closure#0 of escaping_environment.maybe(seed: Int) -> Int {
 fn escaping_environment.generic(x: T) -> () -> T {
     let _0: () -> T;  // return
     let _1: T;  // param x
-    let _2: () -> T;
+    let _2: &T;
+    let _3: T;
+    let _4: () -> T;
 
     bb0: {
-        _2 = closure#0 of escaping_environment.generic(x: T) [copy _1];
-        _0 = move _2;
+        _2 = ref(shared, _1);
+        _3 = call Copy.copy() (owner T) [move _2] -> [return: bb1] suspends when T.Copy.copy park? site;
+    }
+
+    bb1: {
+        _4 = closure#0 of escaping_environment.generic(x: T) [move _3];
+        _0 = move _4;
         drop(_1);
         return;
     }

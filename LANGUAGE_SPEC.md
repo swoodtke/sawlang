@@ -4690,17 +4690,60 @@ the type](#policy-conformances-declared-beside-the-type)).
   `Thread.spawn` body, a `blocking` function, a `borrows(sync)` window) such
   a copy meets that position's own rule, as a call of the hook there does.
 
-  A generic body's copy of a type parameter, `Vector.copy()` and a `for` over
-  `v.enumerated()` among them (a `for` over `v.iter()` lends each element and
-  copies none), and the later elements of a repeat literal cannot suspend
-  yet. Such a copy is refused where it is written, or at the call that
-  instantiates the generic body, when the hook it reaches suspends:
+  A generic body's copy of a type parameter calls the instantiation's copy,
+  so it suspends at the instantiations whose hook does, and the calls that
+  reach it with them. `Vector.get`, `Vector.copy()` and a `for` over
+  `v.enumerated()` are among them (a `for` over `v.iter()` lends each element
+  and copies none):
+
+  ```saw
+  import std.task.*
+
+  struct Heavy {
+      n: Int
+  }
+
+  extension Heavy: Copy {
+      func copy(&self) -> Heavy {
+          yield_now()
+          Heavy(n: self.n + 1)
+      }
+  }
+
+  func dup<T: Copy>(x: &T) -> T { x }
+
+  func run() -> Int {
+      let h = Heavy(n: 1)
+      dup(&h).n              // calls `Heavy.copy()` once, and suspends
+  }
+
+  func main() {
+      var group = TaskGroup()
+      let t = group.spawn(run())
+      print(t.join())        // prints: 2
+  }
+  ```
+
+  Where nothing may suspend, a generic body's copy is held to the position's
+  rule at each instantiation: a `sync` generic, a closure body or a
+  `borrows(sync)` window around the copy compiles for a type whose hook does
+  not suspend, and the call that instantiates it with one that does is
+  refused:
 
   ```
-  error: this calls `dup` with `T` as `Heavy`, whose `Copy.copy` may suspend,
-         and its body copies a value at line 19 whose copy reaches it through
-         generated glue or a type parameter's copy: a copy through generated
-         glue or a generic `T` cannot suspend yet (SL-877)
+  error: this calls `dup` with `T` as `Heavy`, whose `Copy.copy` is not
+         sync-callable, and its body calls it in a `sync` context at line 19
+  ```
+
+  The later elements of a repeat literal are the one copy that cannot
+  suspend yet: a loop that has no suspension point makes them. A repeat
+  literal whose element's hook suspends is refused where it is written, or at
+  the call that instantiates the generic body that holds it:
+
+  ```
+  error: a copy of `Heavy` happens here, and a repeat literal copies each
+         element after the first in a loop that has no suspension point, where
+         `Heavy.copy()`, the `copy()` of `Heavy`, suspends
   ```
 
   Every std hook (`Arc`, `Channel`, `Vector`) is suspension-free, and a hook
@@ -12462,7 +12505,8 @@ ordinary copy. A pair's effect at a call is the twin's, plus the park.
 | a default parameter value | the twin |
 | a `deinit`, drop glue, a render (a `Printable`'s `format` runs the twin wherever it is called, `to_string()` included), an `any Trait` dispatch, an `@export` body | the twin |
 | a copy of a tuple, an `Optional`, a fixed array, an enum or a `@synthesize`d struct whose part's `copy()` locks | as a direct call of the part: the default where the copy is a call that parks, the twin elsewhere, thread context included |
-| a copy through a type parameter (`T.copy()`, which `Mutex.get` runs) | the twin |
+| a copy through a type parameter (a generic body's silent copy of `T`, a spelled `T.copy()`), `Vector.get` and `Vector.copy()` among them | as a direct call of the hook at that instance: the default where the copy is a call that parks, the twin elsewhere, thread context included |
+| the copy `Mutex.get` makes of its payload while it holds the lock | the twin, wherever `get` runs: the copy is taken in a `sync` helper |
 | a call after `lend` in a `borrows` accessor | the twin |
 | anything inside an open `borrows(sync)` window (a `Mutex`, a `SpinLock`, a static root), and everything it calls | the twin |
 | a `sync` function and everything it calls | the twin |
@@ -12504,7 +12548,9 @@ and an `@align` local is refused by its alignment. A `&K` held across a lock
 wait needs `K: Sync`, so a pool task inserting into a `Map` whose key type is
 `Send` and not `Sync`, and whose `hash` locks, is refused. Declare the helper
 `sync` to take the lock by blocking instead. std's `Map`, `Set` and
-`Vector.sort` hold no raw pointer across a `hash`, `equals` or `compare`.
+`Vector.sort` hold no raw pointer across a `hash`, `equals` or `compare`, and
+`Vector.get`, `Vector.copy()`, `append` and `enumerated()` hold none across an
+element's `copy()`.
 
 **A recursion that parks is refused, per instance.** A frame's size is known at
 compile time, and a recursive parking helper has none until task frames are

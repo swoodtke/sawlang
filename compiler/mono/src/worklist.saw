@@ -21,7 +21,7 @@ import sawmono.program.{MONO_CHAIN_LIMIT, MONO_DEPTH_LIMIT, MONO_KEY_CONSTANT_CH
                             MONO_KEY_DISPATCHED, MONO_KEY_DROP, MONO_KEY_EXTERN, MONO_KEY_FUNCTION,
                             MONO_KEY_INSTANCE_CHECKED, MONO_KEY_MEMBER, MONO_KEY_RELOCATIONS, MONO_KEY_RENDER,
                             MONO_KEY_RENDER_SLOT, MONO_KEY_ROOT_JUDGED, MONO_KEY_SIZE_CHECKED, MONO_KEY_TASK_ROOT, MONO_KEY_THREAD, MONO_KEY_TRY_ERROR,
-                            MONO_KEY_PARK, MONO_KEY_PLAIN_COPY, MONO_KEY_VTABLE, MonoItem, MONO_KEY_COPY_PARK, MONO_KEY_COPY_THREAD,
+                            MONO_KEY_PARK, MONO_KEY_VTABLE, MonoItem, MONO_KEY_COPY_PARK, MONO_KEY_COPY_THREAD,
                             MONO_KEY_MEMBER_PARK, MONO_KEY_MEMBER_THREAD,
                             MONO_KEY_STUCK_REPORTED, MonoItemKind, MonoProgram, MonoStuckMeeting, MonoThreadSpawn, MonoVtable}
 import sawtypecheck.arith.{TcFault, tc_arith_normalize, tc_arith_text}
@@ -1308,13 +1308,7 @@ extension MonoProgram {
         if info.kind != MirOperandKind.Copy || mono_copies_bitwise(&var self.dp.bc.mir.tc, info.ty) {
             return
         }
-        let item = self.glue_of(info.ty, MONO_KEY_COPY, k, node)
-        if item >= 0 && self.by_key.first(item, MONO_KEY_PLAIN_COPY) < 0 {
-            self.by_key.add(item, MONO_KEY_PLAIN_COPY, 1)
-            try! self.plain_copies.push(item)
-            try! self.plain_copy_sources.push(k)
-            try! self.plain_copy_nodes.push(node)
-        }
+        let _ = self.glue_of(info.ty, MONO_KEY_COPY, k, node)
     }
 
     // THE CODE-ADDRESS FUNNEL: the item a `FuncPointer`'s code or a named

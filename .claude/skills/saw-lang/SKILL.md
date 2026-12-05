@@ -704,12 +704,14 @@ where a suspending call is: a `sync` function, a `deinit`, a closure body, a
 of `T` happens here, and `T.copy()` suspends"). A tuple/Optional/array/enum/
 `@synthesize` type holding the hooked type, copied whole (`o ?? a`, an
 argument and a `[t]` capture included), calls each part's hook the same way
-and suspends where written. GOTCHA: a copy through a type parameter cannot
-suspend yet (SL-877) and is refused at the instantiating call
-(`effect.copy-through-glue`): `[a; 3]`, a generic body's silent copy of `T`,
-and std's `Vector.copy()`, `Vector.get` and `for e in v.enumerated()` at that
-type (`for x in v.iter()` lends each element and copies nothing). Keep hooks cheap and infallible anyway: one runs on every silent
-transfer. std's own hooks (`Arc`, `Channel`, `Vector`) never suspend.
+and suspends where written. So does a generic body's silent copy of `T` at a
+type whose hook suspends, std's `Vector.copy()`, `Vector.get` and `for e in
+v.enumerated()` among them (`for x in v.iter()` lends each element and copies
+nothing); at a `sync` generic, a closure body or a `borrows(sync)` window the
+instantiating call is refused instead. GOTCHA: the later elements of a repeat
+literal `[a; 3]` are copied by a loop with no suspension point, so one whose
+hook suspends is refused (`effect.repeat-copy-suspends`). Keep hooks cheap and
+infallible anyway: one runs on every silent transfer. std's own hooks (`Arc`, `Channel`, `Vector`) never suspend.
 **WRAPPERS CARRY THE TIER OF WHAT THEY WRAP** (design 139). Every type has
 exactly one transfer class, and a composite is never weaker than its parts: an
 `Optional<T>`, a tuple, a `[T; N]`, an enum payload and a `Result<T, E>` all take

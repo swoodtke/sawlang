@@ -102,7 +102,7 @@ fn generics.copied(x: T) -> Int {
 
     bb0: {
         _2 = ref(shared, _1);
-        _3 = call ExplicitCopy.copy() (owner T) [move _2] -> [return: bb1];
+        _3 = call ExplicitCopy.copy() (owner T) [move _2] -> [return: bb1] suspends when T.Copy.copy park? site;
     }
 
     bb1: {
@@ -160,18 +160,23 @@ fn generics.Holder.hand(t: &T) -> Int {
     let _0: Int;  // return
     let _1: &generics.Holder<T>;  // self
     let _2: &T;  // param t
-    let _3: T;
-    let _4: &generics.Holder<T>;
-    let _5: Int;
+    let _3: &T;
+    let _4: T;
+    let _5: &generics.Holder<T>;
+    let _6: Int;
 
     bb0: {
-        _3 = copy (*_2);
-        _4 = ref(shared, (*_1));
-        _5 = call generics.Holder.take(v: T) (owner generics.Holder<T>) [move _4, move _3] -> [return: bb1];
+        _3 = ref(shared, (*_2));
+        _4 = call Copy.copy() (owner T) [move _3] -> [return: bb1] suspends when T.Copy.copy park? site;
     }
 
     bb1: {
-        _0 = move _5;
+        _5 = ref(shared, (*_1));
+        _6 = call generics.Holder.take(v: T) (owner generics.Holder<T>) [move _5, move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        _0 = move _6;
         return;
     }
 }

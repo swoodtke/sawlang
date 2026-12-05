@@ -2221,18 +2221,17 @@ extension MirProgram {
     // Whether a copy of `t` that writes no hook of its own is a call: its
     // generated glue reaches a hook that suspends, one that reaches a pair or
     // a `blocking` extern (a thread-context copy of it takes the twin), or one
-    // that parks at a position where a call may park. Any other copy stays an
-    // operand, whose glue runs the hooks plainly, so a hook that suspends
-    // where no call may is refused there by that position's own rule. A type
-    // naming an own parameter answers only for a hook its other parts reach
-    // for certain.
+    // that parks at a position where a call may park, or `t` names an own type
+    // parameter, whose instantiation's copy may do any of those. Any other
+    // copy stays an operand, whose glue runs the hooks plainly, so a hook that
+    // suspends where no call may is refused there by that position's own rule,
+    // at the call that instantiates a parameter.
     func copy_runs_hooks(&var self, t: Int) -> Bool {
         if t < 0 {
             return false
         }
         let kind = self.tc.kind_of(t)
-        if kind == TcKind.Ref || kind == TcKind.Slice || kind == TcKind.Func || kind == TcKind.Param ||
-            kind == TcKind.SelfType || self.tc.is_trivial(t) {
+        if kind == TcKind.Ref || kind == TcKind.Slice || kind == TcKind.Func || self.tc.is_trivial(t) {
             return false
         }
         var cost = -1
@@ -2244,7 +2243,9 @@ extension MirProgram {
             var acc = TcAcc(owner: self.funcs[self.cur].owner, unit: -1)
             self.tc.eval_copy(t, -1, true, &var acc)
             let paired = (acc.thread_causes & (TC_CAUSE_BLOCKING | TC_CAUSE_PAIRED)) != 0
-            cost = (if acc.suspends { 1 } else { 0 }) | (if acc.parks { 2 } else { 0 }) | (if paired { 4 } else { 0 })
+            let open = acc.suspend_atoms.len() > 0 || acc.park_atoms.len() > 0
+            cost = (if acc.suspends { 1 } else { 0 }) | (if acc.parks { 2 } else { 0 }) | (if paired { 4 } else { 0 }) |
+                   (if open { 8 } else { 0 })
             if concrete {
                 while self.copy_costs.len() <= t {
                     try! self.copy_costs.push(-1)
@@ -2252,7 +2253,10 @@ extension MirProgram {
                 self.copy_costs[t] = cost
             }
         }
-        (cost & 5) != 0 || ((cost & 2) != 0 && self.park_site())
+        if (cost & 5) != 0 {
+            return true
+        }
+        (cost & 10) != 0 && (self.park_site() || self.thread_context(self.cur))
     }
 
     // A call of `copy()` declaration `hook` on place `p` of type `t`, its

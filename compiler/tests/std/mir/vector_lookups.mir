@@ -17,10 +17,12 @@ fn std.vector.Vector.get(index: Int) -> T? {
     let _4: Bool;
     let _5: Bool;
     let _6: T?;
-    let _7: UnsafePointer<T>;  // buf
+    let _7: Bool;
     let _8: T?;
     let _9: Int;
-    let _10: T?;
+    let _10: &T;
+    let _11: T;
+    let _12: T?;
 
     bb0: {
         _4 = Lt(copy _2, const 0: Int);
@@ -28,7 +30,7 @@ fn std.vector.Vector.get(index: Int) -> T? {
     }
 
     bb1: {
-        switch discriminant((*_1).buffer) -> [Some: bb7, None: bb8];
+        switch discriminant((*_1).buffer) -> [Some: bb8, None: bb9];
     }
 
     bb2: {
@@ -57,16 +59,38 @@ fn std.vector.Vector.get(index: Int) -> T? {
     }
 
     bb7: {
-        _7 = copy ((*_1).buffer as Some).0;
         _9 = copy _2;
-        _10 = T?::Some(copy _7[_9]);
-        _0 = move _10;
-        return;
+        _10 = ref(shared, ((*_1).buffer as Some!).0[_9]);
+        _11 = call Copy.copy() (owner T) [move _10] -> [return: bb13] suspends when T.Copy.copy park? site;
     }
 
     bb8: {
+        _7 = const false: Bool;
+        goto -> bb10;
+    }
+
+    bb9: {
+        _7 = const true: Bool;
+        goto -> bb10;
+    }
+
+    bb10: {
+        switch move _7 -> [true: bb11, false: bb12];
+    }
+
+    bb11: {
         _8 = T?::None;
         _0 = move _8;
+        return;
+    }
+
+    bb12: {
+        goto -> bb7;
+    }
+
+    bb13: {
+        _12 = T?::Some(move _11);
+        _0 = move _12;
         return;
     }
 }

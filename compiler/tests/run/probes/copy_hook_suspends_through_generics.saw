@@ -1,0 +1,184 @@
+// probe: stated
+// about: a copy through a type parameter (a generic body's silent copy of `T`, of `(T, Int)` and of `T?`, a spelled `T.copy()`, `Vector.get`, `Vector.copy()`, a `for` over `enumerated()`, a slice's `copy` and `fill`, a bound's implementation reached through a generic caller) over a hook that suspends is itself a suspension, in a group task, a pool task and a `Task.spawn` task, conformance row K254 (SL-1203)
+// stage 0: not run; v0.18.0 refuses a copy through a generic `T` over a suspending hook
+// speeds: -O0 -O2
+// prints: silent 2
+// prints: tuple 2
+// prints: optional 2
+// prints: spelled 2
+// prints: get 2
+// prints: vector copy 2
+// prints: enumerated 2
+// prints: slice copy 2
+// prints: slice fill 9
+// prints: bound 1 1
+// prints: sync instance 11
+// prints: pool 2
+// prints: background 2
+// Each `Heavy.copy` yields, bumps `RAN` and returns `n + 1`, so the value read
+// back from a copy says how many times the hook ran on it, and `RAN` counts
+// the runs the bound's implementation makes. `Plain` copies without
+// suspending, which a `sync` generic instantiates. The last two lines run the
+// silent case in the other engines.
+import std.task.*
+
+static RAN: Atomic<Int>
+
+struct Heavy { n: Int }
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        RAN.fetch_add(1)
+        Heavy(n: self.n + 1)
+    }
+}
+
+struct Plain { n: Int }
+
+extension Plain: Copy {
+    func copy(&self) -> Plain { Plain(n: self.n + 10) }
+}
+
+struct Ledger { n: Int }
+
+extension Ledger: ExplicitCopy {
+    func copy(&self) -> Ledger {
+        yield_now()
+        Ledger(n: self.n + 1)
+    }
+}
+
+func dup<T: Copy>(x: &T) -> T { x }
+
+func dup_pair<T: Copy>(x: &(T, Int)) -> (T, Int) { x }
+
+func dup_optional<T: Copy>(x: &T?) -> T? { x }
+
+func dup_spelled<T: ExplicitCopy>(x: &T) -> T {
+    x.copy()
+}
+
+// Typecheck refuses this at a type whose copy suspends and accepts it at one
+// whose copy does not.
+func dup_sync<T: Copy>(x: &T) sync -> T { x }
+
+trait Maker {
+    func make(&self) -> Int
+}
+
+struct Holder<T: Copy> { v: T }
+
+extension Holder<T: Copy>: Maker {
+    func make(&self) -> Int {
+        let w = self.v
+        1
+    }
+}
+
+func run_maker<M: Maker>(m: &M) -> Int {
+    m.make()
+}
+
+func silent() -> Int {
+    let h = Heavy(n: 1)
+    dup(&h).n
+}
+
+func tuple_case() -> Int {
+    let t = (Heavy(n: 1), 5)
+    dup_pair(&t).0.n
+}
+
+func optional_case() -> Int {
+    let o: Heavy? = Heavy(n: 1)
+    dup_optional(&o)!.n
+}
+
+func spelled() -> Int {
+    let l = Ledger(n: 1)
+    dup_spelled(&l).n
+}
+
+func get_case() -> Int {
+    var v = Vector<Heavy>()
+    try! v.push(Heavy(n: 1))
+    let x = v.get(0)!
+    x.n
+}
+
+func vector_copy() -> Int {
+    var v = Vector<Ledger>()
+    try! v.push(Ledger(n: 1))
+    let w = v.copy()
+    w[0].n
+}
+
+func enumerated() -> Int {
+    var v = Vector<Heavy>()
+    try! v.push(Heavy(n: 1))
+    var total = 0
+    for e in v.enumerated() {
+        total = total + e.1.n
+    }
+    total
+}
+
+func slice_copy() -> Int {
+    var v = Vector<Ledger>()
+    try! v.push(Ledger(n: 3))
+    try! v.push(Ledger(n: 1))
+    let c = v[0..2].copy()
+    c[1].n
+}
+
+func slice_fill() -> Int {
+    var v = Vector<Ledger>()
+    try! v.push(Ledger(n: 3))
+    try! v.push(Ledger(n: 1))
+    v[0..2].fill(Ledger(n: 8))
+    v[0].n
+}
+
+func bound() -> Int {
+    let b = Holder(v: Heavy(n: 1))
+    run_maker(&b)
+}
+
+func sync_instance() -> Int {
+    let p = Plain(n: 1)
+    dup_sync(&p).n
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(silent())
+    print("silent {}", a.join())
+    let t = group.spawn(tuple_case())
+    print("tuple {}", t.join())
+    let o = group.spawn(optional_case())
+    print("optional {}", o.join())
+    let s = group.spawn(spelled())
+    print("spelled {}", s.join())
+    let g = group.spawn(get_case())
+    print("get {}", g.join())
+    let c = group.spawn(vector_copy())
+    print("vector copy {}", c.join())
+    let e = group.spawn(enumerated())
+    print("enumerated {}", e.join())
+    let k = group.spawn(slice_copy())
+    print("slice copy {}", k.join())
+    let f = group.spawn(slice_fill())
+    print("slice fill {}", f.join())
+    let before = RAN.load()
+    let b = group.spawn(bound())
+    print("bound {} {}", b.join(), RAN.load() - before)
+    print("sync instance {}", sync_instance())
+
+    var pool = try! TaskGroup(threads: 2)
+    let p = pool.spawn(silent())
+    print("pool {}", p.join())
+
+    let bg = Task.spawn(silent())
+    print("background {}", bg.join())
+}

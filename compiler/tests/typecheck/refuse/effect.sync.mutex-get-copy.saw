@@ -1,0 +1,22 @@
+// refuses: effect.sync at 21:5
+// `Mutex.get` takes its snapshot in a `sync` helper, so a payload whose `copy()` suspends is refused at the call that instantiates `get` with it, by the sync rule alone (conformance row K255)
+// errors: 1
+// message: this calls `Mutex.get` with `T` as `effect.sync.mutex-get-copy.Heavy`, whose `ExplicitCopy.copy` is not sync-callable
+
+import std.mutex.{Mutex}
+import std.task.*
+
+struct Heavy {
+    n: Int
+}
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        Heavy(n: self.n + 1)
+    }
+}
+
+func read(m: &Mutex<Heavy>) -> Int {
+    m.get().n
+}

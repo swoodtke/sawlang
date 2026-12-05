@@ -1,5 +1,4 @@
 // prints: row8 literal 2
-// prints: row12 through T 12
 // prints: row13 13
 // prints: row14 14
 // prints: row15 15
@@ -11,7 +10,7 @@
 // Each call here runs a pair's twin, so the task never parks and the sibling
 // prints nothing until the task is done, and every value is `n`, not
 // `n + 1000`: a `Set` literal of an element whose `hash` parks (row 8), a
-// `deinit` (11, printed as the task's scope ends), a `copy()` through a type parameter (12), a `format` (13),
+// `deinit` (11, printed as the task's scope ends), a `format` (13),
 // an `any` dispatch (14), an `@export` body (15), a call inside a
 // `borrows(sync)` window (18) and a default parameter value (SL-1202).
 import std.mutex.{Mutex}
@@ -34,18 +33,6 @@ struct Res { id: Int }
 
 extension Res: NoCopy {
     func deinit(&var self) { print("row11 deinit {}", park_probe(self.id)) }
-}
-
-struct Dup { n: Int }
-
-extension Dup: ExplicitCopy {
-    func copy(&self) -> Dup {
-        Dup(n: park_probe(self.n))
-    }
-}
-
-func dup<T: ExplicitCopy>(t: &T) -> T {
-    t.copy()
 }
 
 struct Fmt { n: Int }
@@ -84,9 +71,6 @@ func run() -> Int {
     print("row8 literal {}", s.len())
     let r = Res(id: 11)
     let _ = r.id
-    var d = Dup(n: 12)
-    let e = dup(&d)
-    print("row12 through T {}", e.n)
     let f = Fmt(n: 13)
     print("row13 {}", f)
     let sp = Speaker(n: 14)

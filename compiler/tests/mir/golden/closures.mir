@@ -146,35 +146,49 @@ fn closure#2 of closures.closures(limit: Int, total: &var Int, name: String) -> 
 fn closures.held(x: T) -> Int {
     let _0: Int;  // return
     let _1: T;  // param x
-    let _2: (T,);  // environment
-    let _3: &(T,);
-    let _4: (Int) -> Int;
-    let _5: Int;
-    let _6: (T,);  // environment
-    let _7: &(T,);
-    let _8: (Int) -> Int;
-    let _9: Int;
-    let _10: Int;
+    let _2: &T;
+    let _3: T;
+    let _4: (T,);  // environment
+    let _5: &(T,);
+    let _6: (Int) -> Int;
+    let _7: Int;
+    let _8: &T;
+    let _9: T;
+    let _10: (T,);  // environment
+    let _11: &(T,);
+    let _12: (Int) -> Int;
+    let _13: Int;
+    let _14: Int;
 
     bb0: {
-        _2 = (copy _1,);
-        _3 = ref(shared, _2);
-        _4 = closure#0 of closures.held(x: T) [move _3];
-        _5 = call closures.apply(f: (Int) -> Int, x: Int) [move _4, const 1: Int] -> [return: bb1];
+        _2 = ref(shared, _1);
+        _3 = call Copy.copy() (owner T) [move _2] -> [return: bb1] suspends when T.Copy.copy park? site;
     }
 
     bb1: {
-        _6 = (copy _1,);
-        _7 = ref(shared, _6);
-        _8 = closure#1 of closures.held(x: T) [move _7];
-        _9 = call closures.apply(f: (Int) -> Int, x: Int) [move _8, const 2: Int] -> [return: bb2];
+        _4 = (move _3,);
+        _5 = ref(shared, _4);
+        _6 = closure#0 of closures.held(x: T) [move _5];
+        _7 = call closures.apply(f: (Int) -> Int, x: Int) [move _6, const 1: Int] -> [return: bb2];
     }
 
     bb2: {
-        _10 = Add(move _5, move _9);
-        _0 = move _10;
-        drop(_6);
-        drop(_2);
+        _8 = ref(shared, _1);
+        _9 = call Copy.copy() (owner T) [move _8] -> [return: bb3] suspends when T.Copy.copy park? site;
+    }
+
+    bb3: {
+        _10 = (move _9,);
+        _11 = ref(shared, _10);
+        _12 = closure#1 of closures.held(x: T) [move _11];
+        _13 = call closures.apply(f: (Int) -> Int, x: Int) [move _12, const 2: Int] -> [return: bb4];
+    }
+
+    bb4: {
+        _14 = Add(move _7, move _13);
+        _0 = move _14;
+        drop(_10);
+        drop(_4);
         drop(_1);
         return;
     }

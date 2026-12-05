@@ -2,8 +2,8 @@
 // checks that consume phase 2's summaries. A `sync` body calls only
 // sync-callable targets, and copies nothing whose hook is not; each call
 // site meets its callee's inferred Copy requirement at its own type
-// arguments; a closure body never suspends; a copy through generated glue
-// reaches no hook that suspends; and a
+// arguments; a closure body never suspends; a repeat literal's loop copies no
+// element whose hook suspends; and a
 // coercion to `any Trait` is refused when an implementation it dispatches to
 // may suspend. The last two are what make a call through a function value or
 // an existential sound to treat as never suspending.
@@ -27,7 +27,7 @@ import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAIRED, TC_EFFECT_BLOCKING, TC_EFFECT_BORROWS,
                                TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_WRITTEN_RETURN,
-                               TC_FORBID_CLOSURE, TC_FORBID_COPY, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
+                               TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_REPEAT, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide,
                                TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_SUMMARY_BODY, TC_SUMMARY_TABLE, TC_SUMMARY_UNTABLED,
                                TcAtom, TcCall, TcConformance, TcItem, TcRole, TcStatus, TcStatusKind,
@@ -671,7 +671,7 @@ extension TcProgram {
         let t = if item.kind == TC_ITEM_CAPTURE { self.captures[item.node].ty } else { self.copy_item_type(item.node) }
         self.check_reached_hooks(site, owner, &acc)
         if item.kind == TC_ITEM_COPY && self.has_alt(item.node, Alt.Expr_Repeat) && acc.suspends && acc.hooks.len() > 0 {
-            self.refuse_glue_copy(site, t, acc.hook_types[0], acc.hooks[0])
+            self.refuse_repeat_copy(site, t, acc.hook_types[0], acc.hooks[0])
             return
         }
         if not acc.suspends && not acc.nonsync && (acc.causes & TC_CAUSE_BLOCKS_THREAD) == 0 {
@@ -759,16 +759,16 @@ extension TcProgram {
     // A repeat literal at `site`, element type `t`, whose later elements the
     // backend's loop copies by `hook`, the `copy()` of part type `part`,
     // which suspends: the loop has no suspension point to make of it.
-    func refuse_glue_copy(&var self, site: Int, t: Int, part: Int, hook: Int) {
+    func refuse_repeat_copy(&var self, site: Int, t: Int, part: Int, hook: Int) {
         var msg = StringBuilder()
         try! msg.append("a copy of `")
         try! msg.append(self.type_text(t))
-        try! msg.append("` happens here, and it runs generated glue that calls `")
+        try! msg.append("` happens here, and a repeat literal copies each element after the first in a loop that has no suspension point, where `")
         try! msg.append(self.res.decl_path(hook))
         try! msg.append("()`, the `copy()` of `")
         try! msg.append(self.type_text(part))
-        try! msg.append("`, which suspends: a copy through generated glue or a generic `T` cannot suspend yet (SL-877)")
-        self.refuse_at(site, "effect.copy-through-glue", msg.build())
+        try! msg.append("`, suspends")
+        self.refuse_at(site, "effect.repeat-copy-suspends", msg.build())
     }
 
     // A call inside a `sync` body must be sync-callable. Inside a generic
@@ -2499,13 +2499,13 @@ extension TcProgram {
             self.refuse_at(e, "effect.blocking-body", msg.build())
             return
         }
-        if a.kind == TC_FORBID_COPY {
-            try! msg.append("its body copies a value at ")
+        if a.kind == TC_FORBID_REPEAT {
+            try! msg.append("its body repeats an element at ")
             try! msg.append(self.res.module_file(m))
             try! msg.append(":")
             try! msg.append(self.res.node_position(m, a.origin))
-            try! msg.append(" whose copy reaches it through generated glue or a type parameter's copy: a copy through generated glue or a generic `T` cannot suspend yet (SL-877)")
-            self.refuse_at(e, "effect.copy-through-glue", msg.build())
+            try! msg.append(", and a repeat literal copies each element after the first in a loop that has no suspension point")
+            self.refuse_at(e, "effect.repeat-copy-suspends", msg.build())
             return
         }
         if a.kind == TC_FORBID_ERASE {

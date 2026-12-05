@@ -4,10 +4,12 @@
 // prints: sib
 // prints: row12 direct 1012
 // prints: sib
+// prints: row12 through T 1012
 // prints: sib
-// A slice `sort` over a `compare` that parks and a directly called `copy()`
-// whose body parks both park the task (rows 7 and 12-direct): the sibling
-// prints once at each park, between the task's own lines (SL-1202).
+// A slice `sort` over a `compare` that parks, a directly called `copy()` whose
+// body parks and the same `copy()` reached through a type parameter all park
+// the task (rows 7, 12-direct and 12-through-T): the sibling prints once at
+// each park, between the task's own lines (SL-1203).
 import std.task.{park_probe, yield_now}
 
 struct Key { k: Int }
@@ -37,6 +39,10 @@ extension Dup: ExplicitCopy {
     }
 }
 
+func dup<T: ExplicitCopy>(t: &T) -> T {
+    t.copy()
+}
+
 func run() -> Int {
     var v = Vector<Key>()
     try! v.push(Key(k: 2))
@@ -47,6 +53,8 @@ func run() -> Int {
     let d = Dup(n: 12)
     let e = d.copy()
     print("row12 direct {}", e.n)
+    let g = dup(&d)
+    print("row12 through T {}", g.n)
     0
 }
 

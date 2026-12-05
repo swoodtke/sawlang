@@ -510,9 +510,9 @@ public static TC_FORBID_ERASE: Int = 2
 public static TC_FORBID_SYNC: Int = 3
 // A `blocking` body that suspends, which no thread can resume.
 public static TC_FORBID_THREAD: Int = 4
-// A copy that runs generated glue or a type parameter's copy, which cannot
-// suspend (SL-877): refused where the copy's hook would.
-public static TC_FORBID_COPY: Int = 5
+// A repeat literal's element whose copy suspends at some instantiation: the
+// loop that copies it has no suspension point (SL-1203).
+public static TC_FORBID_REPEAT: Int = 5
 // A function value that may escape, or a coercion to `any`, whose code at some
 // instantiation reaches a static root (`borrows.root-value`, `borrows.root-erased`).
 public static TC_FORBID_ROOT_VALUE: Int = 6

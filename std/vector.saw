@@ -670,10 +670,12 @@ extension Vector<T: Copy, A: Allocator = GlobalAllocator> {
         if index < 0 || index >= self.length {
             return None
         }
-        guard let buf = self.buffer else {
+        if self.buffer == None {
             return None
         }
-        buf[index]
+        // No pointer local: an element whose `copy()` suspends would hold it
+        // across the suspension (SL-1203).
+        self.buffer![index]
     }
 
     /// Returns an iterator yielding `(index, element)` pairs.
@@ -744,10 +746,10 @@ extension Vector<T: ExplicitCopy, A: Allocator = GlobalAllocator> {
         var result = Vector<T, A>()
         // An empty vector may still hold a buffer (after `pop`, `clear` or
         // `reserve`), which its copy has no use for.
-        guard let source = self.buffer else {
+        if self.buffer == None {
             return move result
         }
-        try result.append_copies(source, self.length)
+        try result.append(&self[0..self.length])
         move result
     }
 }
@@ -761,42 +763,41 @@ extension Vector<T: ExplicitCopy, A: Allocator = GlobalAllocator> {
     /// vector to itself, `v.append(&v)`, is a compile error: `&v` holds `v`
     /// shared for the call, and `append` needs it exclusively.
     public func append(&var self, other: &[T]) unsafe -> Result<Void, AllocError> {
-        let count = other.len()
-        if count == 0 {
-            return
-        }
-        self.append_copies((&other[0]) as UnsafePointer<T>, count)
+        self.append_copies(&other)
     }
 
     // Every run of element copies onto a vector's end is made here: one
     // reservation, then each slot written in place, with no push and no bounds
     // check per element. For a type copied by its bits, `copy()` is a plain
     // load of them, so the optimizer turns the loop into a bulk copy at
-    // `memcpy` speed; any other type runs its copy glue per element (SL-961).
+    // `memcpy` speed; any other type runs its copy glue per element.
     // The length is set once at the end, which is sound because a panic in an
     // element's `copy()` ends the process, so no partly written vector is ever
-    // dropped. `source` must not point into this vector, whose buffer the
-    // reservation may move; the Law of Exclusivity keeps every entry from it.
+    // dropped. The Law of Exclusivity keeps `source` from naming this vector,
+    // whose buffer the reservation may move. No pointer is held across a
+    // copy, which may suspend: each slot's address is read as it is written
+    // (SL-1203).
     //
     // ENTRY POINTS:
     //   copy_elements
     //   append
-    func append_copies(&var self, source: UnsafePointer<T>, count: Int) unsafe -> Result<Void, AllocError> {
+    func append_copies(&var self, source: &[T]) unsafe -> Result<Void, AllocError> {
+        let count = source.len()
         if count == 0 {
             return
         }
         try self.reserve(count)
-        guard let buf = self.buffer else {
+        if self.buffer == None {
             panic("Vector.append: buffer is empty")
         }
-        let target = buf + self.length
+        let first = self.length
         var i = 0
         while i < count {
             // The slot is past the length, so this placement releases nothing.
-            target[i] = source[i].copy()
+            self.buffer![first + i] = source[i].copy()
             i = i + 1
         }
-        self.length = self.length + count
+        self.length = first + count
         return
     }
 }
@@ -866,8 +867,8 @@ extension EnumeratedIterator<T: ExplicitCopy, A: Allocator = GlobalAllocator>: I
         if self.index < self.vector.length {
             let idx = self.index
             self.index = self.index + 1
-            if let buf = self.vector.buffer {
-                (idx, buf[idx].copy())
+            if self.vector.buffer != None {
+                (idx, self.vector.buffer![idx].copy())
             } else {
                 None
             }

@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 399 declarations in 25 modules
+# 401 declarations in 25 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -220,7 +220,7 @@ std.path: 13
   method Path.realpath_text
   struct Path
 
-std.prelude: 21
+std.prelude: 22
   enum Optional
   enum Ordering
   enum Result
@@ -241,6 +241,7 @@ std.prelude: 21
   requirement Printable.to_string
   struct Atomic
   struct Hasher
+  struct Range
   struct UnsafeMutableInterior
 
 std.process: 23
@@ -423,13 +424,14 @@ std.utf8: 4
   func utf8_error_offset
   func utf8_sequence_width
 
-std.vector: 26
+std.vector: 27
   func greater_at
   func insertion_sort
   func merge_sort
   func sym_merge
   init Vector.init
   method NaturalOrder.greater
+  method Vector.append
   method Vector.append_copies
   method Vector.clear
   method Vector.copy

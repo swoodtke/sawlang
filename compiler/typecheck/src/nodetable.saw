@@ -29,7 +29,7 @@ extension TcNodeTable<T> {
 }
 
 // A table over the nodes from `base` to `end`, each holding `fill`.
-public func tc_node_table<T: Copy>(base: Int, end: Int, fill: T) -> TcNodeTable<T> {
+public func tc_node_table<T: Copy>(base: Int, end: Int, fill: T) sync -> TcNodeTable<T> {
     let count = if end > base { end - base } else { 0 }
     var values = try! Vector<T>(capacity: count)
     var k = 0

@@ -53,7 +53,7 @@
     (field Holder.p 184:5 private park_rows.Parked)
     (extension 188:1 (target park_rows.Holder) (conforms Copy) synthesize)
     (func copy_at_site 190:6 private (signature (params (p park_rows.Parked owned)) -> Int) (summary body (suspends no) (sync-callable yes) (parks)))
-    (func copy_through_bound 195:6 private (signature (generics (T (bounds Copy))) (params (t &T shared)) -> T) (summary body (suspends when T.Copy.copy) (sync-callable unless T.Copy.copy) (refuses-when (copy T.Copy.copy)) (roots-when T.Copy.copy)))
+    (func copy_through_bound 195:6 private (signature (generics (T (bounds Copy))) (params (t &T shared)) -> T) (summary body (suspends when T.Copy.copy) (sync-callable unless T.Copy.copy) (park-when T.Copy.copy) (roots-when T.Copy.copy)))
     (func copy_through_glue 199:6 private (signature (params (h park_rows.Holder owned)) -> Int) (summary body (suspends no) (sync-callable yes) (parks)))
     (func in_thread 205:6 private (signature (params) (effects blocking) -> Int) (summary body (suspends no) (sync-callable yes) (blocks-thread))))
   (members

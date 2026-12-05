@@ -351,7 +351,6 @@ compiler/typecheck/src/model.saw	refs.position	1	How the written arguments bind 
 compiler/typecheck/src/model.saw	refs.position	1	The records the signature half of type checking produces (SL:architecture
 compiler/typecheck/src/model.saw	refs.position	1	The three Copy tiers (design 219), strongest last: a composite takes the
 compiler/typecheck/src/model.saw	refs.position	1	The three subscript roles (SL:borrowing §5): a declared or derived
-compiler/typecheck/src/model.saw	refs.position	1	suspend (SL-877): refused where the copy's hook would.
 compiler/typecheck/src/model.saw	refs.position	1	that writes switches to (design 141); -1 for none.
 compiler/typecheck/src/mutability.saw	refs.count	1	(SL-472), and a shared one, `self`'s included, never either (SL-483).
 compiler/typecheck/src/mutability.saw	refs.count	1	environment a lowering synthesizes, such as a place window's (SL-472).

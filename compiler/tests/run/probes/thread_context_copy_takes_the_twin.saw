@@ -1,5 +1,5 @@
 // probe: stated
-// about: in thread context a copy takes a pair's twin whether the call is written (`p.copy()`) or the compiler makes it (a bare silent copy, a tuple's silent copy), as a generated comparison does; in a task each takes the default (SL-1203)
+// about: in thread context a copy takes a pair's twin whether the call is written (`p.copy()`) or the compiler makes it (a bare silent copy, a tuple's silent copy, a generic body's silent copy of `T` and of `(T, Int)`), as a generated comparison does; in a task each takes the default (SL-1203)
 // stage 0: not run; v0.18.0 has no sync pairs
 // speeds: -O0 -O2
 // prints: -- blocking function
@@ -8,6 +8,10 @@
 // prints: bare silent copy
 // prints: copy: twin
 // prints: tuple silent copy
+// prints: copy: twin
+// prints: generic silent copy
+// prints: copy: twin
+// prints: generic tuple copy
 // prints: copy: twin
 // prints: tuple equals
 // prints: equals: twin
@@ -18,6 +22,10 @@
 // prints: copy: twin
 // prints: tuple silent copy
 // prints: copy: twin
+// prints: generic silent copy
+// prints: copy: twin
+// prints: generic tuple copy
+// prints: copy: twin
 // prints: tuple equals
 // prints: equals: twin
 // prints: -- task
@@ -26,6 +34,10 @@
 // prints: bare silent copy
 // prints: copy: default
 // prints: tuple silent copy
+// prints: copy: default
+// prints: generic silent copy
+// prints: copy: default
+// prints: generic tuple copy
 // prints: copy: default
 // prints: tuple equals
 // prints: equals: default
@@ -82,6 +94,17 @@ func tuple_silent_copy(t: &(Part, Int)) -> Int {
     t2.1
 }
 
+func generic_silent_copy<T: Copy>(x: &T) {
+    print("generic silent copy")
+    let y = x
+}
+
+func generic_tuple_copy<T: Copy>(x: &(T, Int)) -> Int {
+    print("generic tuple copy")
+    let y = x
+    y.1
+}
+
 func tuple_equals(t: &(Part, Int)) -> Bool {
     print("tuple equals")
     t == t
@@ -91,8 +114,10 @@ func all(t: &(Part, Int)) -> Int {
     let a = written_copy(&t.0)
     let b = bare_silent_copy(&t.0)
     let c = tuple_silent_copy(&t)
+    generic_silent_copy(&t.0)
+    let h = generic_tuple_copy(&t)
     let d = tuple_equals(&t)
-    a + b + c
+    a + b + c + h
 }
 
 func in_blocking(t: &(Part, Int)) blocking -> Int {

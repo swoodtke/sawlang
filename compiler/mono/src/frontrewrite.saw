@@ -20,7 +20,7 @@ extension FrontRewrite<T: Deserialize>: Deserialize {}
 
 // `v[lo..hi]` as a vector of its own. An element is read by value, the
 // canonical copy of a Copy-tier one.
-public func front_suffix<T: Copy>(v: &Vector<T>, lo: Int, hi: Int) -> Vector<T> {
+public func front_suffix<T: Copy>(v: &Vector<T>, lo: Int, hi: Int) sync -> Vector<T> {
     var out = try! Vector<T>(capacity: if hi > lo { hi - lo } else { 0 })
     var i = lo
     while i < hi {
@@ -31,12 +31,12 @@ public func front_suffix<T: Copy>(v: &Vector<T>, lo: Int, hi: Int) -> Vector<T> 
 }
 
 // All of `v`, a snapshot of a rewritten table.
-public func front_copy<T: Copy>(v: &Vector<T>) -> Vector<T> {
+public func front_copy<T: Copy>(v: &Vector<T>) sync -> Vector<T> {
     front_suffix(&v, 0, v.len())
 }
 
 // `part`'s elements appended to `table`.
-public func front_append<T: Copy>(table: &var Vector<T>, part: &Vector<T>) {
+public func front_append<T: Copy>(table: &var Vector<T>, part: &Vector<T>) sync {
     try! table.reserve(part.len())
     var i = 0
     while i < part.len() {
@@ -47,7 +47,7 @@ public func front_append<T: Copy>(table: &var Vector<T>, part: &Vector<T>) {
 
 // A rewritten table whose entries are not compared, written whole; one whose
 // are is diffed by a function the slicer generates per element type.
-public func front_rewrite_whole<T: Copy>(after: &Vector<T>) -> FrontRewrite<T> {
+public func front_rewrite_whole<T: Copy>(after: &Vector<T>) sync -> FrontRewrite<T> {
     var at = Vector<Int>()
     var i = 0
     while i < after.len() {
@@ -59,7 +59,7 @@ public func front_rewrite_whole<T: Copy>(after: &Vector<T>) -> FrontRewrite<T> {
 
 // `change` applied to `table`: cut back to the new length when it is shorter,
 // each entry set, an index past the end appended.
-public func front_rewrite_apply<T: Copy>(table: &var Vector<T>, change: &FrontRewrite<T>) {
+public func front_rewrite_apply<T: Copy>(table: &var Vector<T>, change: &FrontRewrite<T>) sync {
     while table.len() > change.length {
         let _ = table.pop()
     }

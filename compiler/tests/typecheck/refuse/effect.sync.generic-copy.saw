@@ -1,0 +1,27 @@
+// refuses: effect.sync at 26:5
+// a generic body's silent copy of `T` in a `sync` function: it compiles, and the call that instantiates it with a `copy()` that suspends is refused by the sync rule, as a call of a bound's requirement is
+// errors: 1
+// message: this calls `dup` with `T` as `effect.sync.generic-copy.Heavy`, whose `Copy.copy` is not sync-callable
+
+import std.task.*
+
+struct Heavy {
+    n: Int
+}
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        Heavy(n: self.n + 1)
+    }
+}
+
+func dup<T: Copy>(x: &T) sync -> T { x }
+
+func fine(x: &Int) -> Int {
+    dup(&x)
+}
+
+func refused(h: &Heavy) -> Int {
+    dup(&h).n
+}

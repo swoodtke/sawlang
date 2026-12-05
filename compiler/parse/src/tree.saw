@@ -95,7 +95,7 @@ public func is_body_node(node: &AstNode) -> Bool {
 // Writes `value` at `used`, the logical end of `v`: over a slot a restore
 // freed, or onto the end. A vector kept this way shrinks by lowering its
 // logical length, which is how a speculation's work is undone in O(1).
-public func put_at<T: Copy>(v: &var Vector<T>, used: Int, value: T) {
+public func put_at<T: Copy>(v: &var Vector<T>, used: Int, value: T) sync {
     if used < v.len() {
         v[used] = value
     } else {
@@ -104,7 +104,7 @@ public func put_at<T: Copy>(v: &var Vector<T>, used: Int, value: T) {
 }
 
 // Cuts `v` down to its first `used` elements.
-public func trim_to<T: Copy>(v: &var Vector<T>, used: Int) {
+public func trim_to<T: Copy>(v: &var Vector<T>, used: Int) sync {
     if v.len() <= used {
         return
     }
