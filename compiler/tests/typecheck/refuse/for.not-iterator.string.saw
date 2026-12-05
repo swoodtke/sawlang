@@ -1,0 +1,11 @@
+// refuses: for.not-iterator at 8:14
+// errors: 1
+// message: walk `s.bytes()` or `s.scalars()`
+// a String is not Iterable: the message names its two producers
+
+func main() {
+    let s = "abc"
+    for x in s {
+        print(x)
+    }
+}

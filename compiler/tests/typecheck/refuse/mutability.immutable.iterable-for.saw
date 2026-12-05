@@ -1,0 +1,11 @@
+// refuses: mutability.immutable at 6:14
+// a `for` over an Iterable binds each element read-only, and a collection behind `&` stays read-only for the loop (conformance row P51)
+
+func grow(rows: &Vector<Vector<Int>>) {
+    for row in rows {
+        try! row.push(1)
+    }
+}
+
+func main() {
+}

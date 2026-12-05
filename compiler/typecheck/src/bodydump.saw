@@ -69,7 +69,8 @@ public func tc_role_text(r: TcRole) -> String {
         case Place -> "place",
         case Iterator -> "iterator",
         case Value -> "value",
-        case Spawn -> "spawn"
+        case Spawn -> "spawn",
+        case Iterable -> "iterable"
     }
 }
 
@@ -174,6 +175,12 @@ extension TcProgram {
         let at = self.call_at[id]
         if at >= 0 {
             self.append_call(&var out, at)
+        }
+        // A `for` over an `Iterable` also holds its operand's synthesized
+        // `iter()`, after the iterator's `next`.
+        let iter = self.for_iters[id]
+        if iter >= 0 {
+            self.append_call(&var out, iter)
         }
         let handler = self.catch_block_of(id)
         if handler >= 0 {

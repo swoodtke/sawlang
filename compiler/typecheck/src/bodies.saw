@@ -235,6 +235,7 @@ extension TcProgram {
             try! self.adj_head.push(-1)
             try! self.adj_tail.push(-1)
             try! self.call_at.push(-1)
+            try! self.for_iters.push(-1)
             try! self.spawn_roots.push(false)
             try! self.drive_roots.push(false)
             try! self.local_types.push(-1)
@@ -587,6 +588,15 @@ extension TcProgram {
     // read from, or -1. Returns the record's index.
     public func record_call(&var self, e: Int, target: Int, role: TcRole, owner: Int,
                             inst: &Vector<Int>) -> Int {
+        let at = self.push_call(e, target, role, owner, &inst)
+        self.call_at[e] = at
+        at
+    }
+
+    // Appends a call record that no node's `call_at` names, and returns its
+    // index: a `for` node's synthesized `iter()` is reached through `for_iters`.
+    public func push_call(&var self, e: Int, target: Int, role: TcRole, owner: Int,
+                          inst: &Vector<Int>) -> Int {
         let first = self.insts.len()
         var k = 0
         while k < inst.len() {
@@ -599,7 +609,6 @@ extension TcProgram {
                                     inst_first: first, inst_count: inst.len(), spelling: -1, twin: -1, pair: -1,
                                     bind_first: -1, bind_count: 0, variadic_from: -1,
                                     test: in_test, optional_operand: -1))
-        self.call_at[e] = at
         at
     }
 
@@ -9099,9 +9108,8 @@ extension TcProgram {
         }
         let _ = self.expr(seq, TC_WANT_NONE)
         self.exclusive_head = outer_head
-        self.check_iterator_head(seq)
-        let t = self.through_refs(seq)
-        let item = self.iterator_item(e, seq, t, spelled_borrow, writable)
+        let item = self.for_operand(e, seq, spelled_borrow, writable)
+        let t = self.final_type(seq)
         let lends = self.for_lends(e)
         // `for var` charges its head exclusively for the whole loop.
         if writable && not self.names_iterator_place(seq) && not (lends && not self.next_lends_exclusively(e)) {
@@ -9124,6 +9132,91 @@ extension TcProgram {
         self.set_type(e, v, false)
     }
 
+    // THE `for`-OPERAND FUNNEL: what a `for` operand is. An `Iterator` or a
+    // `LendingIterator` is the loop's iterator (its head judged by the
+    // named-head rules); an `Iterable` collection is walked through a
+    // synthesized `iter()` whose window is the loop, borrowed shared and
+    // never advanced or copied; anything else is refused. Nothing else
+    // decides it, and a `next` or an `iter` without the conformance does not
+    // count. Returns the item type.
+    // ENTRY POINTS:
+    //     for_expr (decides; records `next` in `call_at[e]`, `iter` in `for_iters[e]`)
+    //     for_iter_call (every later reader of an Iterable head)
+    func for_operand(&var self, e: Int, seq: Int, spelled_borrow: Bool, writable: Bool) -> Int {
+        let own = self.final_type(seq)
+        let inner = self.referent(own)
+        let head = if inner >= 0 { inner } else { own }
+        let iterator = self.known.iterator
+        let lending = self.known.lending_iterator
+        let iterable = self.known.iterable
+        let in_test = self.current_test
+        var walks = self.has_error(head)
+        if not walks && iterator >= 0 {
+            walks = self.satisfies(head, iterator, self.current_decl, self.current_ext, self.current, in_test)
+        }
+        if not walks && lending >= 0 {
+            walks = self.satisfies(head, lending, self.current_decl, self.current_ext, self.current, in_test)
+        }
+        if walks {
+            self.check_iterator_head(seq)
+            let t = self.through_refs(seq)
+            return self.iterator_item(e, seq, t, spelled_borrow, writable)
+        }
+        // Neither an iterator nor a lender: the operand is borrowed shared
+        // as an explicit `seq.iter()` would borrow its receiver, or refused
+        // with the one error.
+        self.lend_mode(seq, false)
+        let t = self.through_refs(seq)
+        if iterable >= 0 && self.satisfies(t, iterable, self.current_decl, self.current_ext, self.current, in_test) {
+            return self.iterable_item(e, seq, t, spelled_borrow, writable)
+        }
+        self.refuse_for_operand(seq, t)
+    }
+
+    // What a `for` over `Iterable` operand `seq` of type `t` hands out: the
+    // item of the iterator its conformance's `iter()` makes. The `iter()` is
+    // recorded beside the loop, in `for_iters[e]`, and the loop's `next`
+    // record is the iterator's own (`iterator_item`).
+    func iterable_item(&var self, e: Int, seq: Int, t: Int, spelled_borrow: Bool, writable: Bool) -> Int {
+        let iter_name = self.res.intern("iter")
+        let witness = self.conformance_witness(t, self.known.iterable, iter_name)
+        if witness < 0 {
+            return self.refuse_for_operand(seq, t)
+        }
+        self.build_decl(witness)
+        let none = Vector<Int>()
+        let at = self.push_call(seq, witness, TcRole.Iterable, t, &none)
+        self.for_iters[e] = at
+        // The iterator type is the witness's result at the operand's type:
+        // its arguments, and for a type parameter its bounds' projections.
+        var by_owner = self.owner_subst(t)
+        if self.kind_of(t) != TcKind.Nominal {
+            self.bound_projections(witness, t, &var by_owner)
+        }
+        let iter_type = self.subst(self.sigs[witness].result, &by_owner)
+        self.iterator_item(e, seq, iter_type, spelled_borrow, writable)
+    }
+
+    // The synthesized `iter()` record of the `for` at `e`, or -1 when its
+    // operand is the iterator itself.
+    public func for_iter_call(&self, e: Int) -> Int {
+        if e < 0 || e >= self.for_iters.len() {
+            return -1
+        }
+        self.for_iters[e]
+    }
+
+    // The node a call record's receiver is read from: a synthesized `for`
+    // `iter()`'s operand itself, or what `call_receiver` finds at the record's
+    // node.
+    public func record_receiver(&self, at: Int) -> Int {
+        let c = self.calls[at]
+        if c.role == TcRole.Iterable {
+            return c.node
+        }
+        self.call_receiver(c.node)
+    }
+
     // THE NAMED-HEAD FUNNEL (K151): a `for` advances the iterator its head
     // names, keyed on whether the place may be written. A `var` local, a
     // `&var` reference or a field of either is advanced in place, as `while
@@ -9131,7 +9224,7 @@ extension TcProgram {
     // by value, a `&` reference) is copied when its type is Copy and refused
     // otherwise. A `move`, a call's result and a range are the loop's own.
     // ENTRY POINTS:
-    //     for_expr
+    //     for_operand
     func check_iterator_head(&var self, seq: Int) {
         if not self.names_iterator_place(seq) {
             // A plain `for` only reads its head; `for var` over a lending
@@ -9234,11 +9327,10 @@ extension TcProgram {
     // hands out owned items; a `LendingIterator`'s `next` lends a place of
     // type `Item`, and `for_lends` reads that verdict off the recorded call.
     // `spelled_borrow` marks the `for borrow let` spelling, which only a lending
-    // iterator answers. THE `for`-OPERAND FUNNEL: nothing else decides that
-    // an operand is an iterator, and a `next` without the conformance does
-    // not make one.
+    // iterator answers. A `next` without the conformance does not make one.
     // ENTRY POINTS:
-    //     for_expr
+    //     for_operand
+    //     iterable_item
     func iterator_item(&var self, e: Int, seq: Int, t: Int, spelled_borrow: Bool, writable: Bool) -> Int {
         if self.has_error(t) {
             return self.error_type
@@ -9267,7 +9359,7 @@ extension TcProgram {
         if conforms || lends {
             let which = if conforms { iterator } else { lending }
             let item = self.iterator_item_type(t, which)
-            let witness = self.iterator_next_witness(t, which, next_name)
+            let witness = self.conformance_witness(t, which, next_name)
             if witness >= 0 {
                 self.build_decl(witness)
                 let none = Vector<Int>()
@@ -9275,21 +9367,46 @@ extension TcProgram {
                 return item
             }
         }
+        self.refuse_for_operand(seq, t)
+    }
+
+    // The one refusal of a `for` operand `seq` of type `t` that is neither an
+    // iterator nor an `Iterable` collection, with the way out for the types
+    // people reach for. Returns the error type.
+    func refuse_for_operand(&var self, seq: Int, t: Int) -> Int {
+        let next_name = self.res.intern("next")
         let has_next = self.has_next_member(t, next_name)
         if self.refuse_unmet_member(seq) {
             return self.error_type
         }
+        let array = self.kind_of(t) == TcKind.Array
+        let slice = self.kind_of(t) == TcKind.Slice
         var msg = StringBuilder()
-        try! msg.append("`for` walks a type that conforms to `Iterator` or `LendingIterator`, and `")
-        try! msg.append(self.type_text(t))
-        if self.iterator_conformance_in_tests_only(t, iterator) || self.iterator_conformance_in_tests_only(t, lending) {
-            try! msg.append("` conforms to one only in test code")
+        try! msg.append("`for` walks a type that conforms to `Iterator`, `LendingIterator` or `Iterable`, and ")
+        if array {
+            try! msg.append("a fixed array")
+        } else if slice {
+            try! msg.append("a slice")
+        } else {
+            try! msg.append("`")
+            try! msg.append(self.type_text(t))
+            try! msg.append("`")
+        }
+        let tests_only = self.iterator_conformance_in_tests_only(t, self.known.iterator) || self.iterator_conformance_in_tests_only(t, self.known.lending_iterator) || self.iterator_conformance_in_tests_only(t, self.known.iterable)
+        if tests_only {
+            try! msg.append(" conforms to one only in test code")
         } else if has_next {
-            try! msg.append("` has a `next` but conforms to neither; write `extension ")
+            try! msg.append(" has a `next` but conforms to none of them; write `extension ")
             try! msg.append(self.type_text(t))
             try! msg.append(": Iterator \{ type Item = ...; ... \}`")
+        } else if self.is_string(t) {
+            try! msg.append(" does not: walk `s.bytes()` or `s.scalars()`")
+        } else if self.is_nominal_of(t, self.known.data) {
+            try! msg.append(" does not: walk `d.iter()`, which hands out each byte")
+        } else if array || slice {
+            try! msg.append(" does not: walk its indices, `for i in 0..a.len()`")
         } else {
-            try! msg.append("` does not")
+            try! msg.append(" does not")
         }
         self.refuse(seq, "for.not-iterator", msg.build())
         self.error_type
@@ -9324,20 +9441,24 @@ extension TcProgram {
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.type_text(t))
-        try! msg.append(".next` lends a read-only place (`-> &T?`); `for var` needs a `next` that lends `-> &var T?`")
+        if self.for_iter_call(e) >= 0 {
+            try! msg.append("` is walked through its `iter()`, which lends each element read-only (`for x in v` walks `v.iter()`); `for var` needs a `next` that lends `-> &var T?`")
+        } else {
+            try! msg.append(".next` lends a read-only place (`-> &T?`); `for var` needs a `next` that lends `-> &var T?`")
+        }
         self.refuse(seq, "for.var-needs-exclusive-lend", msg.build())
     }
 
-    // The declaration that meets `Iterator.next` for `t`: the written `next`
-    // of its visible conformance, or the requirement for a type parameter,
-    // or -1.
-    func iterator_next_witness(&var self, t: Int, iterator: Int, next_name: Int) -> Int {
+    // The declaration that meets requirement `name` of `trait_decl` for `t`:
+    // the written member of its visible conformance, or the requirement for a
+    // type parameter, or -1.
+    func conformance_witness(&var self, t: Int, trait_decl: Int, name: Int) -> Int {
         var req = -1
-        let members = self.members_of(iterator)
+        let members = self.members_of(trait_decl)
         var m = 0
         while m < members.len() {
             let info = self.res.decls[members[m]]
-            if info.kind == ResDeclKind.Requirement && info.name == next_name {
+            if info.kind == ResDeclKind.Requirement && info.name == name {
                 req = members[m]
             }
             m = m + 1
@@ -9348,7 +9469,7 @@ extension TcProgram {
         let info = self.types.ty(t)
         if info.kind != TcKind.Nominal {
             var cands = Vector<TcCand>()
-            self.method_candidates(&var cands, t, next_name, false)
+            self.method_candidates(&var cands, t, name, false)
             var k = 0
             while k < cands.len() {
                 if cands[k].decl == req {
@@ -9364,7 +9485,7 @@ extension TcProgram {
             while c < self.conformances.len() {
                 let one = self.conformances[c]
                 c = c + 1
-                if one.type_decl != info.decl || one.trait_decl != iterator {
+                if one.type_decl != info.decl || one.trait_decl != trait_decl {
                     continue
                 }
                 if self.is_test_only_conformance(c - 1) != (pass == 1) {
@@ -16958,7 +17079,9 @@ extension TcProgram {
         let e = c.node
         self.current = self.node_module(e)
         self.current_test = c.test
-        if c.target < 0 || c.role == TcRole.Case || c.role == TcRole.Memberwise || c.role == TcRole.Builtin {
+        // A synthesized `for` `iter()` has no receiver node of its own: the
+        // loop settled its operand as a shared borrow (`for_operand`).
+        if c.target < 0 || c.role == TcRole.Case || c.role == TcRole.Memberwise || c.role == TcRole.Builtin || c.role == TcRole.Iterable {
             return
         }
         let subscript = self.has_alt(e, Alt.Expr_Subscript_Single) || self.has_alt(e, Alt.Expr_Subscript_Multi)

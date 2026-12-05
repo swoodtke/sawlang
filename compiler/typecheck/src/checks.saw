@@ -2107,19 +2107,21 @@ public func tc_check_test_only_overlaps(p: &var TcProgram, layer: &FrontLayer) {
     p.check_test_only_shadows(&layer)
 }
 
-// The refusal of a type that conforms to both `Iterator` and
-// `LendingIterator`.
+// The refusal of a type that conforms to two of `Iterator`,
+// `LendingIterator` and `Iterable`.
 public func tc_check_one_iterator(p: &var TcProgram, layer: &FrontLayer) {
     p.check_one_iterator(&layer)
 }
 
 extension TcProgram {
-    // A type walks as one kind of iterator, so `for x in t` has one meaning
-    // for it: the second of its two iterator conformances is refused, naming
-    // both (SL-871).
+    // A type walks as one kind of iterator, or is a collection one walks
+    // through `iter()`, so `for x in t` has one meaning for it: the second
+    // conformance among `Iterator`, `LendingIterator` and `Iterable` is
+    // refused, naming both (SL-871).
     public func check_one_iterator(&var self, layer: &FrontLayer) {
         let owned = self.known.iterator
         let lending = self.known.lending_iterator
+        let iterable = self.known.iterable
         if owned < 0 || lending < 0 {
             return
         }
@@ -2127,15 +2129,15 @@ extension TcProgram {
         while k < self.conformances.len() {
             let c = self.conformances[k]
             k = k + 1
-            if c.type_decl < 0 || (c.trait_decl != owned && c.trait_decl != lending) {
+            if c.type_decl < 0 || (c.trait_decl != owned && c.trait_decl != lending && c.trait_decl != iterable) {
                 continue
             }
-            let other = if c.trait_decl == owned { lending } else { owned }
             var j = 0
             while j < k - 1 {
                 let first = self.conformances[j]
                 j = j + 1
-                if first.type_decl == c.type_decl && first.trait_decl == other {
+                let other = first.trait_decl
+                if first.type_decl == c.type_decl && other != c.trait_decl && (other == owned || other == lending || other == iterable) {
                     self.refuse_two_iterators(k - 1, j - 1)
                     break
                 }
@@ -2146,14 +2148,27 @@ extension TcProgram {
     func refuse_two_iterators(&var self, at: Int, first: Int) {
         let c = self.conformances[at]
         let f = self.conformances[first]
+        let collection = c.trait_decl == self.known.iterable || f.trait_decl == self.known.iterable
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.res.decl_path(c.type_decl))
-        try! msg.append("` conforms to both `Iterator` and `LendingIterator`, so `for x in` it would have two meanings: it already conforms to `")
+        if collection {
+            try! msg.append("` conforms to both `")
+            try! msg.append(self.res.decl_path(f.trait_decl))
+            try! msg.append("` and `")
+            try! msg.append(self.res.decl_path(c.trait_decl))
+        } else {
+            try! msg.append("` conforms to both `Iterator` and `LendingIterator")
+        }
+        try! msg.append("`, so `for x in` it would have two meanings: it already conforms to `")
         try! msg.append(self.res.decl_path(f.trait_decl))
         try! msg.append("` at ")
         try! msg.append(self.res.node_position(f.module, f.node))
-        try! msg.append("; a type hands out owned items or lends its elements, never both")
+        if collection {
+            try! msg.append("; a type is a collection that `iter()` walks or an iterator, never both")
+        } else {
+            try! msg.append("; a type hands out owned items or lends its elements, never both")
+        }
         self.refuse_in(c.module, c.node, "conformance.two-iterators", msg.build())
     }
 }

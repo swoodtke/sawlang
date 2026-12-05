@@ -7059,7 +7059,7 @@ extension MirProgram {
         let c = self.tc.calls[at]
         let lending = c.target >= 0 && self.tc.sigs[c.target].lending == TcLend.ConditionalPlace
         let outer = self.open_scope()
-        let it = self.iterator_of(seq)
+        let it = self.iterator_of(e, seq)
         if it < 0 {
             self.close_scope()
             return
@@ -7180,7 +7180,11 @@ extension MirProgram {
 
     // The place a `for` loop's iterator lives in for the whole loop: the
     // value a `borrows` head lends in its window, or the head's value.
-    func iterator_of(&var self, seq: Int) -> Int {
+    func iterator_of(&var self, e: Int, seq: Int) -> Int {
+        if self.tc.for_iter_call(e) >= 0 {
+            self.not_yet(seq, "a for over an Iterable operand (U4b)")
+            return -1
+        }
         let at = self.tc.call_at[seq]
         if at >= 0 && self.tc.is_call_alt(seq) {
             let c = self.tc.calls[at]

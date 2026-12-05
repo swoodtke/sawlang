@@ -1,0 +1,10 @@
+// refuses: for.var-needs-exclusive-lend at 7:18
+// `for var x in v` walks `v.iter()`, which lends read-only, so it is refused (conformance row P51)
+
+func main() {
+    var v = Vector<Int>()
+    try! v.push(1)
+    for var x in v {
+        x = x + 1
+    }
+}

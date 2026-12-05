@@ -1096,7 +1096,7 @@ extension TcProgram {
     // a condition over the owner's own parameter is its callers'.
     func check_forbid_atom(&var self, e: Int, owner: Int, d: Int, a: &TcAtom, t: Int) {
         let recv = self.strip_refs(t)
-        if self.is_own_condition(recv, owner) {
+        if self.is_own_subject(recv, owner) {
             return
         }
         // A type built over the caller's own parameters is its callers'

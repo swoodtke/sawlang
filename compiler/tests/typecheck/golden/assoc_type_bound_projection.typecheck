@@ -21,7 +21,7 @@
     (field Holder.value 41:20 private T)
     (extension 43:1 (target assoc_type_bound_projection.Holder<T>) (where (T Equatable Printable)) (conforms assoc_type_bound_projection.Tagged))
     (type-assign Holder.Tag 44:10 T)
-    (func count 47:6 private (signature (generics (C (bounds assoc_type_bound_projection.Walkable))) (params (c &C shared)) -> Int) (summary body (suspends when C.Walkable.iter) (sync-callable unless C.Walkable.iter) (park-when C.Walkable.iter) (roots-when C.Walkable.iter)))
+    (func count 47:6 private (signature (generics (C (bounds assoc_type_bound_projection.Walkable))) (params (c &C shared)) -> Int) (summary body (suspends when C.Iter.LendingIterator.next C.Walkable.iter) (sync-callable unless C.Iter.LendingIterator.next C.Walkable.iter) (park-when C.Iter.LendingIterator.next C.Walkable.iter) (roots-when C.Walkable.iter)))
     (func main 55:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
   (members
     (assoc_type_bound_projection.Bag

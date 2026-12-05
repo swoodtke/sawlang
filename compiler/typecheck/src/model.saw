@@ -399,7 +399,11 @@ public enum TcRole: UInt8 {
     // not the body the form is written in (`TcProgram.spawn_roots`). The
     // OS-thread form, `Thread.spawn { ... }`, takes a brace and is a
     // `Builtin` (`TcProgram.thread_spawn`).
-    case Spawn = 12
+    case Spawn = 12,
+    // A `for` loop's synthesized `iter()` over an `Iterable` operand. Its
+    // node is the operand, whose own record, if any, stays in `call_at`, so
+    // the record is reached through `for_iters`, never through `call_at`.
+    case Iterable = 13
 }
 
 // One call's resolution: the declaration it calls, and at what. A member of a

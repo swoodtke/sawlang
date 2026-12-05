@@ -1,0 +1,67 @@
+// A `for` over an `Iterable` collection walks its synthesized `iter()` (SL-1214): the operand is
+// borrowed shared whatever its binding's mutability, and the loop's records are the `iter()` on the
+// operand and the iterator's `next` on the loop.
+
+func over_let() -> Int {
+    let v: Vector<Int> = [1, 2, 3]
+    var n = 0
+    for x in v {
+        n += x
+    }
+    n
+}
+
+func over_var() -> Int {
+    var v: Vector<Int> = [1, 2]
+    var n = 0
+    for x in v {
+        n += x
+    }
+    try! v.push(3)
+    n
+}
+
+func over_exclusive(v: &var Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        n += x
+    }
+    try! v.push(4)
+    n
+}
+
+func over_place(m: &Map<String, Vector<Int>>) -> Int {
+    var n = 0
+    for x in m["k"] {
+        n += x
+    }
+    n
+}
+
+func over_map(m: &Map<String, Vector<Int>>) -> Int {
+    var n = 0
+    for e in m {
+        n += e.value.len()
+    }
+    n
+}
+
+func over_set(s: &Set<String>) -> Int {
+    var n = 0
+    for e in s {
+        n += e.len()
+    }
+    n
+}
+
+func over_temporary() -> Int {
+    var n = 0
+    for x in make() {
+        n += x
+    }
+    n
+}
+
+func make() -> Vector<Int> {
+    [1, 2]
+}

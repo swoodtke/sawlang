@@ -1,0 +1,44 @@
+// A generic `for` over `C: Iterable` typechecks, and its summary names the iterator's `next` as well as
+// `iter()`: a `sync` loop is accepted where the implementation's `next` does not suspend (SL-1214).
+
+struct Bag { items: Vector<Int> }
+extension Bag: NoCopy {}
+
+borrows struct BagWalk {
+    private bag: &Bag
+    private index: Int
+}
+
+extension BagWalk: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag: Iterable {
+    type Iter = BagWalk
+
+    public func iter(&self) borrows -> BagWalk {
+        BagWalk(bag: lends self, index: 0)
+    }
+}
+
+func count<C: Iterable>(c: &C) sync -> Int {
+    var n = 0
+    for x in c {
+        n += 1
+    }
+    n
+}
+
+func main() {
+    let b = Bag(items: Vector<Int>())
+    print(count(&b))
+}

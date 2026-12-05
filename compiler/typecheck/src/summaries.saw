@@ -1425,6 +1425,12 @@ extension TcProgram {
     public func eval_call(&var self, e: Int, acc: &var TcAcc) {
         self.eval_target(e, &var acc)
         self.eval_filled_defaults(e, &var acc)
+        // A `for` over an `Iterable` calls its operand's `iter()` as well as
+        // the iterator's `next`.
+        let iter = self.for_iter_call(e)
+        if iter >= 0 {
+            self.eval_made_record(iter, e, &var acc)
+        }
     }
 
     // What the call of its target at node `e` adds, without the defaults it
@@ -1498,6 +1504,11 @@ extension TcProgram {
         if at < 0 {
             return
         }
+        self.eval_made_record(at, e, &var acc)
+    }
+
+    // What call record `at`, made at node `e`, adds to `acc`.
+    func eval_made_record(&var self, at: Int, e: Int, acc: &var TcAcc) {
         let c = self.calls[at]
         if c.role == TcRole.Value {
             if c.owner >= 0 && self.kind_of(c.owner) == TcKind.Func {
@@ -1675,7 +1686,7 @@ extension TcProgram {
         while k < s.forbid_count {
             let a = self.atoms[s.forbid_first + k]
             let t = self.call_subst(a.ty, d, &c)
-            if self.is_own_condition(t, acc.owner) || (tc_forbid_over_built(a.kind) && self.mentions_param(t)) {
+            if self.is_own_subject(t, acc.owner) || (tc_forbid_over_built(a.kind) && self.mentions_param(t)) {
                 try! acc.forbids.push(TcAtom(ty: t, req: a.req, site: e, origin: a.origin, kind: a.kind))
             }
             k = k + 1
@@ -1737,8 +1748,12 @@ extension TcProgram {
         }
         let recv = self.strip_refs(t)
         let kind = self.kind_of(recv)
-        if kind == TcKind.Param || kind == TcKind.SelfType {
-            if self.is_own_condition(recv, acc.owner) {
+        // A projection of the caller's own parameter (`C.Iter`, a lender a
+        // generic `for` walks) answers through its bound as the parameter
+        // does: the caller's instantiation resolves it.
+        let projected = kind == TcKind.Projection
+        if kind == TcKind.Param || kind == TcKind.SelfType || projected {
+            if self.is_own_subject(recv, acc.owner) {
                 // A copy through a bound is never a park site, so it keeps
                 // no condition to resolve.
                 if side == TcSide.Park && self.is_copy_requirement(req) {
@@ -1757,6 +1772,9 @@ extension TcProgram {
                 if side == TcSide.Suspend && self.is_copy_requirement(req) {
                     try! acc.forbids.push(TcAtom(ty: recv, req: req, site: e, origin: e, kind: TC_FORBID_COPY))
                 }
+                return
+            }
+            if projected {
                 return
             }
             self.conservative(side, &var acc)
@@ -1845,12 +1863,28 @@ extension TcProgram {
         acc.add_cause(TC_CAUSE_UNCLASSIFIED)
     }
 
+    // The parameter or `Self` a projection chain is rooted at (`C` of
+    // `C.Iter.Item`), or `t` itself when it is no projection.
+    func projection_root(&self, t: Int) -> Int {
+        var root = t
+        while root >= 0 && self.kind_of(root) == TcKind.Projection {
+            root = self.types.arg(root, 0)
+        }
+        root
+    }
+
     public func strip_refs(&self, t: Int) -> Int {
         var inner = t
         while inner >= 0 && self.kind_of(inner) == TcKind.Ref {
             inner = self.types.ty(inner).b
         }
         inner
+    }
+
+    // Whether `t` is `d`'s own parameter or a projection rooted at one
+    // (`C.Iter`), the subjects an effect condition may name.
+    public func is_own_subject(&self, t: Int, d: Int) -> Bool {
+        self.is_own_condition(self.projection_root(t), d)
     }
 
     // Whether type `t` is one of declaration `d`'s own condition subjects:
@@ -3509,7 +3543,7 @@ extension TcProgram {
                 k = k + 1
                 // An erasure of a type built over parameters is judged at each instance.
                 let built = forbids && (a.kind == TC_FORBID_ROOT_ERASED || tc_forbid_over_built(a.kind)) && self.mentions_param(a.ty)
-                if not built && not self.is_own_condition(a.ty, d) {
+                if not built && not self.is_own_subject(a.ty, d) {
                     try! out.push(self.summary_problem(d, "has a condition over a type that is not its own parameter"))
                 }
             }

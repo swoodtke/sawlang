@@ -1,0 +1,13 @@
+// refuses: for.not-iterator at 10:14
+// errors: 1
+// message: walk `d.iter()`, which hands out each byte
+// Data is not Iterable: the message names its producer
+
+import std.data.{Data}
+
+func main() {
+    let d = Data()
+    for x in d {
+        print(x)
+    }
+}

@@ -963,7 +963,7 @@ func process(input: String?) {
 }
 ```
 
-The operand of a `for` loop must have a type that conforms to `Iterator` or `LendingIterator` (see "Two iterator traits"), which includes a range and a type parameter bounded by `Iterator`. A type that has a `next` method but neither conformance is refused (`for.not-iterator`), and the loop variable's type is the conformance's `Item`.
+The operand of a `for` loop is classified once, in this order. A type that conforms to `Iterator` or `LendingIterator` (see "Two iterator traits") is the loop's iterator; this includes a range and a type parameter bounded by `Iterator`. A type that conforms to `Iterable` is a collection, and `for x in c` means `for x in c.iter()`: the operand is borrowed shared for the loop, whatever its binding's mutability, and is never advanced or copied. Anything else is refused (`for.not-iterator`), with one error: a `next` method without a conformance does not make an iterator, and the message names the way out for `String`, `Data`, a fixed array and a slice. The loop variable's type is the iterator's `Item`. `for var x in c` over an `Iterable` is refused (`for.var-needs-exclusive-lend`), because `iter()` lends each element read-only.
 
 A `for` over a named iterator advances it where it stands. A `var` local or a `&var` reference is advanced in place and keeps its position after the loop or a `break`. A `let` local or a `&` reference whose type is `Copy` is copied, and the copy is advanced; one that is not `Copy` is refused (`transfer.implicit-copy`), naming `var`, `&var` and `move it`. `move it` and a temporary are consumed by the loop.
 
@@ -7535,9 +7535,10 @@ Three rules follow from the exclusive charge:
 collections implement it. Each iteration is one nested borrow, closed before
 the next `next`, so no more than one element is lent at a time. An
 implementation may lend more than the requirement (`-> &var Item?` meets
-`-> &Item?`, and nothing else relaxes the match). A type conforms to `Iterator` or to
-`LendingIterator`, never both: the second conformance is refused
-(`conformance.two-iterators`), so `for x in t` has one meaning per type.
+`-> &Item?`, and nothing else relaxes the match). A type conforms to one of
+`Iterator`, `LendingIterator` and `Iterable`: the second conformance among them
+is refused (`conformance.two-iterators`), so `for x in t` has one meaning per
+type. A type is an iterator, or a collection that `iter()` walks, never both.
 
 ```saw-fragment
 for s in sessions.iter() { print(s.name) }

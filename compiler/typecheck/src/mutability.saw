@@ -191,7 +191,7 @@ extension TcProgram {
         while k < self.calls.len() {
             let c = self.calls[k]
             k = k + 1
-            if c.target < 0 || not self.accessor_exclusive_only(c.target) {
+            if c.target < 0 || c.role == TcRole.Iterable || not self.accessor_exclusive_only(c.target) {
                 continue
             }
             let e = c.node
@@ -242,7 +242,7 @@ extension TcProgram {
         while k < self.calls.len() {
             let c = self.calls[k]
             k = k + 1
-            if c.target < 0 || c.role == TcRole.BuiltinOperator || c.role == TcRole.Builtin {
+            if c.target < 0 || c.role == TcRole.BuiltinOperator || c.role == TcRole.Builtin || c.role == TcRole.Iterable {
                 continue
             }
             let e = c.node

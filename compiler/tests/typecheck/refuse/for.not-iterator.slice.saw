@@ -1,0 +1,14 @@
+// refuses: for.not-iterator at 7:14
+// errors: 1
+// a slice is not Iterable either
+
+func total(s: &[Int]) -> Int {
+    var n = 0
+    for x in s {
+        n += x
+    }
+    n
+}
+
+func main() {
+}

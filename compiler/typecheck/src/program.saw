@@ -424,6 +424,9 @@ public struct TcProgram {
     // Each call, operator, subscript and loop head's resolution: `call_at[e]`
     // indexes `calls`, whose instantiations are runs of `insts`.
     call_at: Vector<Int>
+    // Keyed by a `for` node: the index in `calls` of the synthesized `iter()`
+    // of its `Iterable` operand, or -1 when the operand is the iterator.
+    for_iters: Vector<Int>
     // Pairs (call, receiver): an exclusive call on a Copy-tier value, refused
     // when the call's result is discarded (`refuse_copy_receiver`).
     copy_receivers: Vector<Int>
@@ -836,7 +839,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       typed_count: Vector<Int>(), expr_place: Vector<Bool>(),
                       expr_use: Vector<TcUse>(), copy_partner: Vector<Int>(), adj_head: Vector<Int>(),
                       adj_tail: Vector<Int>(), adjusts: Vector<TcAdjust>(),
-                      call_at: Vector<Int>(), copy_receivers: Vector<Int>(), calls: Vector<TcCall>(), insts: Vector<Int>(),
+                      call_at: Vector<Int>(), for_iters: Vector<Int>(), copy_receivers: Vector<Int>(), calls: Vector<TcCall>(), insts: Vector<Int>(),
                       spawn_roots: Vector<Bool>(), drive_roots: Vector<Bool>(),
                       binds: Vector<Int>(),
                       local_types: Vector<Int>(), aliasing_bindings: Vector<Bool>(), lent_bindings: Vector<Bool>(), lent_optional_bindings: Vector<Bool>(), nonescaping_bindings: Vector<Bool>(),

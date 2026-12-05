@@ -1,0 +1,11 @@
+// refuses: for.not-iterator at 8:14
+// errors: 1
+// message: a fixed array does not: walk its indices
+// a fixed array is not Iterable: the message names the index walk
+
+func main() {
+    let a: [Int; 3] = [1, 2, 3]
+    for x in a {
+        print(x)
+    }
+}

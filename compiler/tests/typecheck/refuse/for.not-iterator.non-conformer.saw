@@ -1,0 +1,14 @@
+// refuses: for.not-iterator at 11:14
+// errors: 1
+// a collection that is not Iterable is refused once, with no named-head error beside it
+
+struct Bag {
+    n: Int
+}
+
+func main() {
+    var b = Bag(n: 0)
+    for x in b {
+        print(x)
+    }
+}

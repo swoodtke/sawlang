@@ -194,6 +194,12 @@ extension TcProgram {
                     self.verify_optional_operand(&var problems, m, id, &c)
                 }
             }
+            if not refused && self.for_iter_call(id) >= 0 {
+                let iter = self.calls[self.for_iter_call(id)]
+                if iter.target < 0 || iter.role != TcRole.Iterable || self.call_at[id] < 0 {
+                    self.body_problem(&var problems, m, id, "a `for` over an Iterable operand has no `iter()` target or no `next` record")
+                }
+            }
             let n = self.child_count(id)
             var c = n - 1
             while c >= 0 {

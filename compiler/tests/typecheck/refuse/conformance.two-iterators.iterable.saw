@@ -1,0 +1,42 @@
+// refuses: conformance.two-iterators at 33:16
+// a type is a collection that `iter()` walks or an iterator, never both (conformance row K246)
+
+struct Bag { items: Vector<Int>, index: Int }
+extension Bag: NoCopy {}
+
+borrows struct BagWalk {
+    private bag: &Bag
+    private index: Int
+}
+
+extension BagWalk: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag: Iterable {
+    type Iter = BagWalk
+
+    public func iter(&self) borrows -> BagWalk {
+        BagWalk(bag: lends self, index: 0)
+    }
+}
+
+extension Bag: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        lend self.index
+    }
+}
+
+func main() {
+}
