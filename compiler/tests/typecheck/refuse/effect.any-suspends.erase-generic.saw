@@ -1,6 +1,6 @@
-// refuses: effect.structural-through-glue at 26:14
-// a tuple whose element's `hash` suspends, made `any Hashable`: the coercion is refused as glue, naming the part
-// message: through generated glue, and `effect.structural-through-glue.erase-tuple.Pk.hash` may suspend
+// refuses: effect.any-suspends at 30:5
+// a generic body making its `T` an `any Hashable`, instantiated at a tuple whose element's `hash` suspends
+// message: and its body makes it `any` at
 
 import std.task.{yield_now}
 
@@ -21,7 +21,11 @@ extension Pk: Hashable {
 
 func hash_any(x: &any Hashable) -> Int { 1 }
 
+func erase_t<T: Hashable>(x: &T) -> Int {
+    hash_any(&x)
+}
+
 func use() -> Int {
     let a = Pk(n: 1)
-    hash_any(&(a, 1))
+    erase_t(&(a, 1))
 }

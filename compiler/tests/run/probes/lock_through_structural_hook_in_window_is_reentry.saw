@@ -1,0 +1,31 @@
+// probe: panics
+// about: a tuple `==` inside a lock's window reaches the same lock through a part's `equals` and meets it held by this thread, so it panics as the direct call does, conformance row K252 (SL-1203)
+// stage 0: its glue panics the same way
+// speeds: -O0 -O2
+// panics: Mutex.lock: this task or thread already holds the lock
+// A window is an N position: the acquire inside it cannot park, and the
+// holder is this very stack, so the hook neither waits nor parks.
+import std.mutex.{Mutex}
+
+static M: Mutex<Int>
+
+struct Pk { n: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        borrow var m = M.lock() { m = m + 1 }
+        self.n == other.n
+    }
+}
+
+func compare() -> Bool {
+    (Pk(n: 1), 2) == (Pk(n: 1), 2)
+}
+
+func main() blocking {
+    borrow var m = M.lock() {
+        print("compared {}", compare())
+        m = m + 100
+    }
+    print("total {}", M.get())
+}

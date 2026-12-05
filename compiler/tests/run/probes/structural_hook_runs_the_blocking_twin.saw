@@ -1,0 +1,83 @@
+// probe: stated
+// about: a tuple, `Optional`, array and `@synthesize`d comparison in a `blocking` function runs the `equals` pair's blocking twin, as the direct `==` does, conformance row K253 (SL-1203)
+// stage 0: not run; v0.18.0 has no sync pairs
+// speeds: -O0 -O2
+// prints: direct true
+// prints: tuple true
+// prints: optional true
+// prints: array true
+// prints: struct true
+// prints: thread true
+// Each comparison's only suspension is `Channel.receive`, a pair, so thread
+// context runs its blocking twin at every one of them, a `Thread.spawn` body's
+// included. Six values are queued, one per comparison.
+import std.channel.{Channel}
+import std.thread.{Thread}
+
+struct Pk {
+    n: Int
+    ch: Arc<Channel<Int>>
+}
+
+extension Pk: NoCopy {}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        let got = try! self.ch.value().receive()
+        self.n + got == other.n + got
+    }
+}
+
+struct Holder { k: Pk }
+
+extension Holder: NoCopy {}
+
+@synthesize
+extension Holder: Equatable {}
+
+func make(ch: &Arc<Channel<Int>>) -> Pk {
+    Pk(n: 1, ch: ch.copy())
+}
+
+func direct(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    make(&ch) == make(&ch)
+}
+
+func tupled(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    (make(&ch), 1) == (make(&ch), 1)
+}
+
+func optional(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    let a: Pk? = make(&ch)
+    let b: Pk? = make(&ch)
+    move a == move b
+}
+
+func arrayed(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    [make(&ch)] == [make(&ch)]
+}
+
+func synthesized(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    Holder(k: make(&ch)) == Holder(k: make(&ch))
+}
+
+func in_thread(ch: &Arc<Channel<Int>>) blocking -> Bool {
+    let shared = ch.copy()
+    var t = try! Thread.spawn { [move shared] in tupled(&shared) }
+    t.join()
+}
+
+func main() blocking {
+    let ch = try! Arc<Channel<Int>>(value: try! Channel<Int>())
+    var n = 0
+    while n < 6 {
+        try! ch.value().send(5)
+        n = n + 1
+    }
+    print("direct {}", direct(&ch))
+    print("tuple {}", tupled(&ch))
+    print("optional {}", optional(&ch))
+    print("array {}", arrayed(&ch))
+    print("struct {}", synthesized(&ch))
+    print("thread {}", in_thread(&ch))
+}

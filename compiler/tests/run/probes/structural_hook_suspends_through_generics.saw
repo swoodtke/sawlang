@@ -1,0 +1,131 @@
+// probe: stated
+// about: a structural hook over a suspending part suspends through a generic body's bound, at eight levels of nesting, as a `Set` key and under a slice `sort`, conformance row K251 (SL-1203)
+// stage 0: not run; v0.18.0 refuses each of these through generated glue
+// speeds: -O0 -O2
+// prints: tup 1
+// prints: bound 1
+// prints: deep 1
+// prints: set 1
+// prints: sort 1
+// prints: parts ran 5
+// `tup` and `same` are generic, so each is judged at the instantiating call:
+// the part's `equals` suspends at `Pk` and nowhere else. Each case runs one
+// hook once: the insert hashes one key, the sort compares one pair.
+import std.task.*
+
+static RAN: Atomic<Int>
+
+struct Pk { n: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        yield_now()
+        RAN.fetch_add(1)
+        self.n == other.n
+    }
+}
+
+extension Pk: Comparable {
+    func compare(&self, other: &Self) -> Ordering {
+        yield_now()
+        RAN.fetch_add(1)
+        self.n.compare(&other.n)
+    }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        yield_now()
+        RAN.fetch_add(1)
+        h.write_int(self.n)
+    }
+}
+
+struct S1 { k: Pk }
+struct S2 { s: S1 }
+struct S3 { s: S2 }
+struct S4 { s: S3 }
+struct S5 { s: S4 }
+struct S6 { s: S5 }
+struct S7 { s: S6 }
+struct S8 { s: S7 }
+
+@synthesize
+extension S1: Equatable {}
+@synthesize
+extension S2: Equatable {}
+@synthesize
+extension S3: Equatable {}
+@synthesize
+extension S4: Equatable {}
+@synthesize
+extension S5: Equatable {}
+@synthesize
+extension S6: Equatable {}
+@synthesize
+extension S7: Equatable {}
+@synthesize
+extension S8: Equatable {}
+
+struct Wrap { k: Pk }
+
+@synthesize
+extension Wrap: Equatable {}
+
+@synthesize
+extension Wrap: Comparable {}
+
+func tup<T: Equatable>(a: &T, b: &T) -> Bool {
+    (a, 1) == (b, 1)
+}
+
+func same<T: Equatable>(a: &T, b: &T) -> Bool {
+    a == b
+}
+
+func tup_case() -> Int {
+    let a = Pk(n: 1)
+    let b = Pk(n: 1)
+    if tup(&a, &b) { 1 } else { 0 }
+}
+
+func bound_case() -> Int {
+    let a = (Pk(n: 1), 2)
+    let b = (Pk(n: 1), 2)
+    if same(&a, &b) { 1 } else { 0 }
+}
+
+func deep_case() -> Int {
+    let a = S8(s: S7(s: S6(s: S5(s: S4(s: S3(s: S2(s: S1(k: Pk(n: 1)))))))))
+    let b = S8(s: S7(s: S6(s: S5(s: S4(s: S3(s: S2(s: S1(k: Pk(n: 1)))))))))
+    if a == b { 1 } else { 0 }
+}
+
+func set_case() -> Int {
+    var s = Set<(Pk, Int)>()
+    try! s.insert((Pk(n: 2), 1))
+    s.len()
+}
+
+func sort_case() -> Int {
+    var v = Vector<Wrap>()
+    try! v.push(Wrap(k: Pk(n: 2)))
+    try! v.push(Wrap(k: Pk(n: 1)))
+    v[0..2].sort()
+    v[0].k.n
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(tup_case())
+    let b = group.spawn(bound_case())
+    let c = group.spawn(deep_case())
+    let d = group.spawn(set_case())
+    let e = group.spawn(sort_case())
+    print("tup {}", a.join())
+    print("bound {}", b.join())
+    print("deep {}", c.join())
+    print("set {}", d.join())
+    print("sort {}", e.join())
+    print("parts ran {}", RAN.load())
+}

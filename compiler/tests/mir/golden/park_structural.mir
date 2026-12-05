@@ -147,7 +147,7 @@ fn park_structural.generic_tuple(a: &(T, Int), b: &(T, Int)) -> Bool {
     bb0: {
         _3 = ref(shared, (*_1));
         _4 = ref(shared, (*_2));
-        _5 = call Equatable.equals(other: &Self) (owner (T, Int)) [move _3, move _4] -> [return: bb1] park? site;
+        _5 = call Equatable.equals(other: &Self) (owner (T, Int)) [move _3, move _4] -> [return: bb1] suspends when T.Equatable.equals park? site;
     }
 
     bb1: {

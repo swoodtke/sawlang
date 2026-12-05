@@ -12373,7 +12373,7 @@ ordinary copy. A pair's effect at a call is the twin's, plus the park.
 | a `copy()` written at the copy site | the default |
 | a call before `lend` in a `borrows` accessor opened at a call that parks | the default |
 | a pool worker's task | the default |
-| a compiler-synthesized comparison or hash over a tuple, an `Optional`, a fixed array, or a `@synthesize`d struct or enum | the twin (see below) |
+| a compiler-synthesized comparison or hash over a tuple, an `Optional`, a fixed array, or a `@synthesize`d struct or enum | as a direct call of the part: the default where it is written as a call that parks, the twin elsewhere |
 | a collection literal | the twin |
 | a closure body, a function value, a `FuncPointer` | the twin |
 | a default parameter value | the twin |
@@ -12434,16 +12434,15 @@ other instance does not lock makes no cycle. Declare the recursive function
 empty, as in every frame (*A group's teardown in a task parks*, under
 [Suspension and the coroutine transform](#suspension-and-the-coroutine-transform)).
 
-**Generated glue cannot park, and cannot run a twin either.** The comparison
-and hash the compiler writes for a tuple, an `Optional`, a fixed array and a
-`@synthesize`d type call their parts' implementations from code that is never
-a frame, so a part that locks takes the twin and blocks, and a part that
-suspends has no way to. A part whose implementation may suspend is refused where
-the comparison is written (SL-877 lifts it):
+**A synthesized comparison is a call of its parts.** The comparison and hash the
+compiler writes for a tuple, an `Optional`, a fixed array and a `@synthesize`d
+struct or enum call each part's implementation, and take what that call takes
+where the comparison is written. A part that locks parks the task there, a part
+that suspends makes the comparison suspend, and in thread context a part whose
+only suspension is a pair runs the blocking twin, as a direct `a == b` does. A
+`Map` or `Set` keyed by such a type is the same call, made by `insert`:
 
-```saw-error
-// error-rule: effect.structural-through-glue
-// error-contains: cannot suspend yet (SL-877)
+```saw
 import std.channel.{Channel}
 
 struct Pk {
@@ -12460,26 +12459,56 @@ extension Pk: Equatable {
     }
 }
 
+func make(ch: &Arc<Channel<Int>>) -> Pk {
+    Pk(n: 1, ch: ch.copy())
+}
+
 func direct(ch: &Arc<Channel<Int>>) blocking -> Bool {
-    let a = Pk(n: 1, ch: ch.copy())
-    let b = Pk(n: 1, ch: ch.copy())
-    a == b                      // runs `equals`' blocking twin
+    make(&ch) == make(&ch)                 // runs `equals`' blocking twin
 }
 
 func tupled(ch: &Arc<Channel<Int>>) blocking -> Bool {
-    let a = Pk(n: 1, ch: ch.copy())
-    let b = Pk(n: 1, ch: ch.copy())
-    (move a, 1) == (move b, 1)  // error: this compares `(Pk, Int)` through generated
-}                               // glue, and `Pk.equals` may suspend: a comparison or
-                                // hash through generated glue cannot suspend yet (SL-877)
+    (make(&ch), 1) == (make(&ch), 1)       // runs it too
+}
+
+func main() blocking {
+    let ch = try! Arc<Channel<Int>>(value: try! Channel<Int>())
+    try! ch.value().send(5)
+    try! ch.value().send(5)
+    print("direct {}", direct(&ch))        // prints: direct true
+    print("tuple {}", tupled(&ch))         // prints: tuple true
+}
 ```
 
-The asymmetry is the one users meet: in thread context a direct `a == b` over
-an `equals` that suspends runs the blocking twin, while the tuple, `Optional`,
-array or `@synthesize`d comparison of the same values is refused. It is the
-glue's limit and not a rule about the types, and SL-1203 removes it by giving
-the glue frames. The same refusal covers a `Map` or `Set` keyed by such a tuple
-whose element's `hash` suspends.
+A position that refuses a direct call of the part refuses the comparison, with
+the same rule and the same words:
+
+```saw-error
+// error-rule: effect.sync
+// error-contains: is declared `sync`, and it calls `Equatable.equals`
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        yield_now()
+        self.n == other.n
+    }
+}
+
+func tuple_eq() sync -> Bool {
+    let a = Pk(n: 1)
+    let b = Pk(n: 1)
+    (a, 1) == (b, 1)    // error: `tuple_eq` is declared `sync`, and it calls
+}                       // `Equatable.equals`, which may suspend
+```
+
+The same holds in a closure body (`effect.closure-suspends`), a `deinit`, a
+`borrows(sync)` window (`borrows.sync-window`), and an erasure to `any Trait`
+(`effect.any-suspends`).
 
 ##### Where `blocking` is written
 

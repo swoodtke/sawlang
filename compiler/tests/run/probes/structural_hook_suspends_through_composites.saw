@@ -1,0 +1,101 @@
+// probe: stated
+// about: a tuple, `Optional`, fixed-array, `@synthesize`d struct and enum comparison over a part whose `equals` or `compare` suspends is itself a suspension, in a group task, conformance row K251 (SL-1203)
+// stage 0: not run; v0.18.0 refuses a comparison through generated glue over a suspending part
+// speeds: -O0 -O2
+// prints: tuple 1
+// prints: optional 1
+// prints: array 1
+// prints: struct 1
+// prints: enum 1
+// prints: unequal 0
+// prints: parts ran 7
+// Each `Pk.equals`/`compare` bumps `RAN` after it yields, so the count proves
+// the part ran once per compared element: the array's two, and one for each
+// of the other five comparisons.
+import std.task.*
+
+static RAN: Atomic<Int>
+
+struct Pk { n: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        yield_now()
+        RAN.fetch_add(1)
+        self.n == other.n
+    }
+}
+
+extension Pk: Comparable {
+    func compare(&self, other: &Self) -> Ordering {
+        yield_now()
+        RAN.fetch_add(1)
+        self.n.compare(&other.n)
+    }
+}
+
+struct Pair { k: Pk, v: Int }
+
+@synthesize
+extension Pair: Equatable {}
+
+enum Slot { case Held(k: Pk), case Free }
+
+@synthesize
+extension Slot: Equatable {}
+
+@synthesize
+extension Slot: Comparable {}
+
+func tuple_case() -> Int {
+    let a = (Pk(n: 1), 2)
+    let b = (Pk(n: 1), 2)
+    if a == b { 1 } else { 0 }
+}
+
+func optional_case() -> Int {
+    let a: Pk? = Pk(n: 1)
+    let b: Pk? = Pk(n: 1)
+    if a == b { 1 } else { 0 }
+}
+
+func array_case() -> Int {
+    let a = [Pk(n: 1), Pk(n: 2)]
+    let b = [Pk(n: 1), Pk(n: 2)]
+    if a == b { 1 } else { 0 }
+}
+
+func struct_case() -> Int {
+    let a = Pair(k: Pk(n: 1), v: 2)
+    let b = Pair(k: Pk(n: 1), v: 2)
+    if a == b { 1 } else { 0 }
+}
+
+func enum_case() -> Int {
+    let a = Slot.Held(k: Pk(n: 1))
+    let b = Slot.Held(k: Pk(n: 2))
+    if a < b { 1 } else { 0 }
+}
+
+func unequal_case() -> Int {
+    let a = (Pk(n: 1), 2)
+    let b = (Pk(n: 9), 2)
+    if a == b { 1 } else { 0 }
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(tuple_case())
+    let o = group.spawn(optional_case())
+    let r = group.spawn(array_case())
+    let s = group.spawn(struct_case())
+    let e = group.spawn(enum_case())
+    let u = group.spawn(unequal_case())
+    print("tuple {}", t.join())
+    print("optional {}", o.join())
+    print("array {}", r.join())
+    print("struct {}", s.join())
+    print("enum {}", e.join())
+    print("unequal {}", u.join())
+    print("parts ran {}", RAN.load())
+}

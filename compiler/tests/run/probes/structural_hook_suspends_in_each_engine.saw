@@ -1,0 +1,38 @@
+// probe: stated
+// about: a tuple comparison over a suspending `equals` runs in a group task, a pool task and a `Task.spawn` task, conformance row K251 (SL-1203)
+// stage 0: not run; v0.18.0 refuses the comparison through generated glue
+// speeds: -O0 -O2
+// prints: group 1
+// prints: pool 1
+// prints: background 1
+// All three engines run the same function, so the only difference between
+// the lines is the executor that drives the part's `yield_now()`.
+import std.task.*
+
+struct Pk { n: Int }
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        yield_now()
+        self.n == other.n
+    }
+}
+
+func compared() -> Int {
+    let a = (Pk(n: 1), 2)
+    let b = (Pk(n: 1), 2)
+    if a == b { 1 } else { 0 }
+}
+
+func main() {
+    var group = TaskGroup()
+    let g = group.spawn(compared())
+    print("group {}", g.join())
+
+    var pool = try! TaskGroup(threads: 2)
+    let p = pool.spawn(compared())
+    print("pool {}", p.join())
+
+    let b = Task.spawn(compared())
+    print("background {}", b.join())
+}

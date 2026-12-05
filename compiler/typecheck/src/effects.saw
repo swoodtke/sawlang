@@ -28,7 +28,7 @@ import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAIRED, TC_EFFECT_BLOCKING, TC_EFFECT_BORROWS,
                                TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_WRITTEN_RETURN,
                                TC_FORBID_CLOSURE, TC_FORBID_COPY, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
-                               TC_FORBID_GLUE, TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide,
+                               TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide,
                                TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_SUMMARY_BODY, TC_SUMMARY_TABLE, TC_SUMMARY_UNTABLED,
                                TcAtom, TcCall, TcConformance, TcItem, TcRole, TcStatus, TcStatusKind,
                                TcSummary, TcUnit, TcUse}
@@ -770,112 +770,6 @@ extension TcProgram {
         self.refuse_at(site, "effect.copy-through-glue", msg.build())
     }
 
-    // A use at `e` of requirement `req` on glue type `t`, a tuple, `Optional`,
-    // array or `@synthesize`d type, one of whose parts may suspend. `d` is the
-    // function whose call brings it, or -1 where the use is the call itself.
-    func refuse_glue_part(&var self, e: Int, d: Int, t: Int, req: Int) {
-        let part = self.glue_suspending_part(e, t, req)
-        let name = self.name_text(self.res.decls[req].name)
-        var msg = StringBuilder()
-        if d >= 0 && d != req {
-            try! msg.append("this calls `")
-            try! msg.append(self.res.decl_path(d))
-            try! msg.append("`, which ")
-        } else {
-            try! msg.append("this ")
-        }
-        if name.equals("equals") {
-            try! msg.append("compares")
-        } else if name.equals("compare") {
-            try! msg.append("orders")
-        } else if name.equals("hash") {
-            try! msg.append("hashes")
-        } else {
-            try! msg.append("calls `")
-            try! msg.append(name)
-            try! msg.append("` on")
-        }
-        try! msg.append(" `")
-        try! msg.append(self.type_text(t))
-        try! msg.append("` through generated glue, and `")
-        if part >= 0 {
-            try! msg.append(self.type_text(part))
-            try! msg.append(".")
-        }
-        try! msg.append(name)
-        try! msg.append("` may suspend: a comparison or hash through generated glue cannot suspend yet (SL-877)")
-        self.refuse_at(e, "effect.structural-through-glue", msg.build())
-    }
-
-    // The innermost part of glue type `t` whose `req` may suspend, or -1.
-    func glue_suspending_part(&var self, e: Int, t: Int, req: Int) -> Int {
-        let parts = self.glue_parts(t)
-        var k = 0
-        while k < parts.len() {
-            let p = self.strip_refs(parts[k])
-            k = k + 1
-            var acc = TcAcc(owner: -1, unit: -1)
-            self.eval_condition(p, req, e, TcSide.Suspend, &var acc)
-            var deeper = false
-            var j = 0
-            while j < acc.forbids.len() {
-                if acc.forbids[j].kind == TC_FORBID_GLUE {
-                    deeper = true
-                }
-                j = j + 1
-            }
-            if deeper {
-                let inner = self.glue_suspending_part(e, p, req)
-                if inner >= 0 {
-                    return inner
-                }
-            }
-            if acc.suspends {
-                return p
-            }
-        }
-        -1
-    }
-
-    // Whether call `c` can meet generated glue: a call of a comparison or
-    // hash requirement, or of a function with a condition to resolve at its
-    // type arguments.
-    func may_reach_glue(&self, c: &TcCall) -> Bool {
-        let d = c.target
-        if d < 0 {
-            return false
-        }
-        let info = self.res.decls[d]
-        if info.kind == ResDeclKind.Requirement && info.parent >= 0 {
-            let tr = info.parent
-            if tr == self.known.equatable || tr == self.known.hashable || tr == self.known.comparable {
-                return true
-            }
-        }
-        self.is_function_decl(d) && d < self.summaries.len() && self.summaries[d].suspend_count > 0
-    }
-
-    // THE GLUE SITE CHECK: the call at `e` met in full, so a concrete type
-    // that reaches generated glue over a part that may suspend, directly
-    // (`(a, 1) == (b, 1)`), through a generic function's `T`, or through a
-    // slice method's element, is refused where the call stands. A glue type
-    // that names a parameter is its callers' (`check_forbid_atom`).
-    // ENTRY POINTS:
-    //     check_call_site
-    func check_glue_site(&var self, e: Int, owner: Int) {
-        var acc = TcAcc(owner: owner, unit: -1)
-        self.eval_call(e, &var acc)
-        var k = 0
-        while k < acc.forbids.len() {
-            let a = acc.forbids[k]
-            k = k + 1
-            if a.kind == TC_FORBID_GLUE && not self.mentions_param(a.ty) {
-                self.refuse_glue_part(e, self.calls[self.call_at[e]].target, a.ty, a.req)
-                return
-            }
-        }
-    }
-
     // A call inside a `sync` body must be sync-callable. Inside a generic
     // body a call whose answer depends on a type argument is judged at each
     // instantiation, through the body's `refuses-when` conditions.
@@ -976,7 +870,7 @@ extension TcProgram {
     func check_closure_call(&var self, e: Int, owner: Int) {
         var acc = TcAcc(owner: owner, unit: -1)
         self.eval_call(e, &var acc)
-        if not acc.may_suspend() {
+        if not acc.suspends {
             if (acc.causes & TC_CAUSE_BLOCKS_THREAD) != 0 {
                 self.refuse_closure_block(e, owner)
             }
@@ -1118,9 +1012,6 @@ extension TcProgram {
             let s = self.summaries[d]
             self.check_summary_at(e, owner, d, &s, &c)
         }
-        if self.may_reach_glue(&c) {
-            self.check_glue_site(e, owner)
-        }
         var j = 0
         while j < c.bind_count && c.bind_first >= 0 {
             let filled = self.binds[c.bind_first + j] == TC_BIND_DEFAULT
@@ -1221,18 +1112,6 @@ extension TcProgram {
             return
         }
         var acc = TcAcc(owner: owner, unit: -1)
-        if a.kind == TC_FORBID_GLUE {
-            self.eval_condition(recv, a.req, e, TcSide.Suspend, &var acc)
-            var k = 0
-            while k < acc.forbids.len() {
-                if acc.forbids[k].kind == TC_FORBID_GLUE {
-                    self.refuse_forbidden(e, d, &a, recv)
-                    return
-                }
-                k = k + 1
-            }
-            return
-        }
         if a.kind == TC_FORBID_ROOT_VALUE || a.kind == TC_FORBID_ROOT_ERASED {
             self.eval_root_condition(recv, a.req, e, &var acc)
             if acc.roots.len() > 0 {
@@ -1242,7 +1121,7 @@ extension TcProgram {
         }
         if a.kind == TC_FORBID_WINDOW {
             self.eval_condition(recv, a.req, e, TcSide.Suspend, &var acc)
-            if acc.may_suspend() {
+            if acc.suspends {
                 self.refuse_forbidden(e, d, &a, recv)
             }
             return
@@ -1252,13 +1131,9 @@ extension TcProgram {
         if a.kind == TC_FORBID_THREAD {
             if acc.suspends && tc_thread_struck(acc.thread_causes) != 0 {
                 self.refuse_forbidden(e, d, &a, recv)
-            } else if acc.has_glue() {
-                self.refuse_glue_part(e, d, recv, a.req)
             }
         } else if (sync_kind && acc.nonsync) || (not sync_kind && acc.suspends) {
             self.refuse_forbidden(e, d, &a, recv)
-        } else if not sync_kind && acc.has_glue() {
-            self.refuse_glue_part(e, d, recv, a.req)
         }
     }
 
@@ -1282,14 +1157,6 @@ extension TcProgram {
             self.eval_condition(from, req, id, TcSide.Suspend, &var acc)
             if acc.suspends {
                 self.refuse_suspending_dispatch(id, from, tr, req)
-                return
-            }
-            // Glue is the cause when the type's own conformance is the
-            // compiler's: the dispatch reads "this hashes `(Pk, Int)`
-            // through generated glue, and `Pk.hash` may suspend", which names
-            // the part, where an `any` refusal would blame the glue type.
-            if acc.has_glue() {
-                self.refuse_glue_part(id, -1, from, req)
                 return
             }
         }
@@ -2599,10 +2466,6 @@ extension TcProgram {
             self.refuse_forbidden_root(e, d, &a, t)
             return
         }
-        if a.kind == TC_FORBID_GLUE {
-            self.refuse_glue_part(e, d, t, a.req)
-            return
-        }
         var msg = StringBuilder()
         try! msg.append("this calls `")
         try! msg.append(self.res.decl_path(d))
@@ -3150,8 +3013,8 @@ struct TcPathHop {
 // call.
 func tc_path_takes(acc: &TcAcc, kind: TcPathKind) -> Bool {
     match kind {
-        case Suspends -> acc.may_suspend(),
-        case NotSyncCallable -> acc.may_suspend() || acc.nonsync,
+        case Suspends -> acc.suspends,
+        case NotSyncCallable -> acc.suspends || acc.nonsync,
         case ThreadStruck -> tc_thread_struck(acc.thread_causes) != 0,
         case Blocks -> (acc.causes & TC_CAUSE_BLOCKS_THREAD) != 0,
         case Roots -> false

@@ -18,7 +18,7 @@
     (func synthesized_parks 48:6 private (signature (params (a &park_structural.Holder shared) (b &park_structural.Holder shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
     (func deep_parks 52:6 private (signature (params (a &((park_structural.Parking, Int), Int) shared) (b &((park_structural.Parking, Int), Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
     (func tuple_quiet 56:6 private (signature (params (a &(park_structural.Quiet, Int) shared) (b &(park_structural.Quiet, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes)))
-    (func generic_tuple 60:6 private (signature (generics (T (bounds Equatable))) (params (a &(T, Int) shared) (b &(T, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable unless T.Equatable.equals) (park-when T.Equatable.equals) (refuses-when (glue (T, Int).Equatable.equals)) (roots-when T.Equatable.equals)))
+    (func generic_tuple 60:6 private (signature (generics (T (bounds Equatable))) (params (a &(T, Int) shared) (b &(T, Int) shared)) -> Bool) (summary body (suspends when T.Equatable.equals) (sync-callable unless T.Equatable.equals) (park-when T.Equatable.equals) (roots-when T.Equatable.equals)))
     (func generic_at_parking 64:6 private (signature (params (a &(park_structural.Parking, Int) shared) (b &(park_structural.Parking, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes) (parks)))
     (func generic_at_quiet 68:6 private (signature (params (a &(park_structural.Quiet, Int) shared) (b &(park_structural.Quiet, Int) shared)) -> Bool) (summary body (suspends no) (sync-callable yes))))
   (members

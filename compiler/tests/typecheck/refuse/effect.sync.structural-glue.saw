@@ -1,6 +1,6 @@
 // refuses: effect.sync at 22:5
-// a tuple `==` over a suspending `equals` in a `sync` function: the sync rule, then the glue rule
-// errors: 2
+// a tuple `==` over a suspending `equals` in a `sync` function: the sync rule refuses, as it does a direct call of the part
+// errors: 1
 // message: `tuple_eq` is declared `sync`, and it calls `Equatable.equals`
 
 import std.task.{yield_now}

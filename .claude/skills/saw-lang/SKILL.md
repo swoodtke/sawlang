@@ -4266,10 +4266,12 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
     `K: Sync`) and a recursive helper that parks is `coro.parking-cycle`; the
     refusal names the lock. A wait nothing can end is the deadlock report
     (dump word `lock-parked (held by a task|thread)`). A comparison or hash
-    over a tuple/`Optional`/array/`@synthesize`d type whose part's
-    implementation SUSPENDS is `effect.structural-through-glue` (SL-877), where
-    a direct `a == b` in thread context runs the blocking twin: that
-    asymmetry is SL-1203's to remove. Pairs may have a `sync` twin in std only
+    over a tuple/`Optional`/array/`@synthesize`d type is a call of its
+    parts' implementations and takes what a direct call of the part takes
+    where it is written: a part that suspends or locks suspends or parks the
+    task, in thread context its pair runs the blocking twin, and at a `sync`,
+    closure or `Thread.spawn` position it meets that position's own rule
+    (`effect.sync`, `effect.closure-suspends`). Pairs may have a `sync` twin in std only
     (spec: Sync twins). `SpinLock` stays thread/core-owned and never parks.
   - **`Once<T>`** (`import std.once.*`) — state COMPUTED once at a moment
     the program picks, then read as a plain value. `static LIMITS:

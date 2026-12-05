@@ -3,7 +3,6 @@
 // stage 0: not run; v0.18.0 has no sync pairs
 // speeds: -O0 -O2
 // prints: direct true
-// The tuple form of the same comparison is refused (refuse/effect.structural-through-glue.blocking).
 import std.channel.{Channel}
 
 struct Pk {

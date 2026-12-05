@@ -1,6 +1,6 @@
 // refuses: effect.blocking-body at 26:5
-// a `blocking` body instantiating a generic tuple `==` over a suspending `equals`: the thread arm and the glue rule both refuse
-// errors: 2
+// a `blocking` body instantiating a generic tuple `==` over a suspending `equals`: the thread arm refuses, as it does a direct call of the part
+// errors: 1
 // message: cannot suspend in `thread_arm`, which is `blocking`
 
 import std.task.{yield_now}
