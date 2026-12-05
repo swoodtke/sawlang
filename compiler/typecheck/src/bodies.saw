@@ -66,6 +66,39 @@ public func tc_check_bodies(p: &var TcProgram, layer: &FrontLayer) {
     p.check_bodies(&layer)
 }
 
+// The shapes of the generic atomic intrinsics (`__saw_atomic_load`, ...),
+// which differ in operand count and result: the pointer is followed by the
+// operands of its pointee type, then the `UInt8` ordering codes.
+enum TcAtomicFamily {
+    case Absent,
+    case Load,
+    case Store,
+    case ReadModifyWrite,
+    case CompareExchange,
+    case Fence
+}
+
+// The shape of the generic atomic intrinsic `name` spells, or `Absent` for a
+// name outside the family, such as the word-sized `__saw_atomic_add_i64`.
+func tc_atomic_family(name: String) -> TcAtomicFamily {
+    if name.equals("__saw_atomic_load") {
+        return TcAtomicFamily.Load
+    }
+    if name.equals("__saw_atomic_store") {
+        return TcAtomicFamily.Store
+    }
+    if name.equals("__saw_atomic_compare_exchange") || name.equals("__saw_atomic_compare_exchange_weak") {
+        return TcAtomicFamily.CompareExchange
+    }
+    if name.equals("__saw_atomic_fence") || name.equals("__saw_atomic_compiler_fence") {
+        return TcAtomicFamily.Fence
+    }
+    if name.equals("__saw_atomic_swap") || name.equals("__saw_atomic_add") || name.equals("__saw_atomic_sub") || name.equals("__saw_atomic_and") || name.equals("__saw_atomic_or") || name.equals("__saw_atomic_xor") || name.equals("__saw_atomic_nand") || name.equals("__saw_atomic_max") || name.equals("__saw_atomic_min") {
+        return TcAtomicFamily.ReadModifyWrite
+    }
+    TcAtomicFamily.Absent
+}
+
 // A position that expects a value but names no type.
 static TC_WANT_NONE: Int = -1
 // A statement: the value is discarded, and a block's last expression is no
@@ -15545,6 +15578,10 @@ extension TcProgram {
     // swapped, and the two fences, acquire and sequentially consistent, take
     // nothing.
     func atomic_intrinsic(&var self, e: Int, d: Int, name: String, args: &TcArgs) -> Int {
+        let family = tc_atomic_family(name)
+        if family != TcAtomicFamily.Absent {
+            return self.atomic_family_intrinsic(e, d, name, family, &args)
+        }
         let fence = name.equals("__saw_atomic_fence_acquire") || name.equals("__saw_atomic_fence_seq_cst")
         let load = name.equals("__saw_atomic_load_i64_relaxed") || name.equals("__saw_atomic_load_i64_seq_cst")
         let store = name.equals("__saw_atomic_store_i64_seq_cst")
@@ -15591,6 +15628,80 @@ extension TcProgram {
         }
         let t = self.int_type()
         self.set_type(e, t, false)
+    }
+
+    // An atomic intrinsic of the generic family: the pointee `T` comes from
+    // the pointer operand, which may be a type parameter, so one name serves
+    // every width. The operands of `T` check against it and every ordering is
+    // a `UInt8` code; a compare-exchange answers `(T, Bool)`, the value found
+    // and whether it swapped. (SL-1226)
+    func atomic_family_intrinsic(&var self, e: Int, d: Int, name: String, family: TcAtomicFamily, args: &TcArgs) -> Int {
+        var wanted = 3
+        if family == TcAtomicFamily.Load {
+            wanted = 2
+        } else if family == TcAtomicFamily.CompareExchange {
+            wanted = 5
+        } else if family == TcAtomicFamily.Fence {
+            wanted = 1
+        }
+        var pointee = self.error_type
+        if args.values.len() != wanted {
+            var msg = StringBuilder()
+            try! msg.append("`")
+            try! msg.append(name)
+            try! msg.append("` takes ")
+            try! msg.append(wanted)
+            try! msg.append(" arguments")
+            self.refuse(e, "call.arity", msg.build())
+            self.type_args_alone(&args)
+        } else {
+            let order = self.prim(self.known.uint8)
+            var first = 0
+            if family != TcAtomicFamily.Fence {
+                let at = args.values[0]
+                let _ = self.expr(at, TC_WANT_NONE)
+                self.consume(at)
+                let t = self.final_type(at)
+                if not self.has_error(t) {
+                    if self.nominal_decl(t) != self.known.unsafe_pointer {
+                        var msg = StringBuilder()
+                        try! msg.append("`")
+                        try! msg.append(name)
+                        try! msg.append("` operates on the pointee of an `UnsafePointer<T>`, and this is `")
+                        try! msg.append(self.type_text(t))
+                        try! msg.append("`")
+                        self.refuse(at, "type.mismatch", msg.build())
+                    } else {
+                        pointee = self.nominal_args(t)[0]
+                    }
+                }
+                first = 1
+            }
+            let operands = if family == TcAtomicFamily.CompareExchange { 2 } else if family == TcAtomicFamily.Store || family == TcAtomicFamily.ReadModifyWrite { 1 } else { 0 }
+            var k = 0
+            while k < operands {
+                self.check_argument(args.values[first + k], pointee)
+                k = k + 1
+            }
+            while first + k < wanted {
+                self.check_argument(args.values[first + k], order)
+                k = k + 1
+            }
+        }
+        self.record_builtin(e, d, TcRole.Builtin, name)
+        if family == TcAtomicFamily.Store || family == TcAtomicFamily.Fence {
+            let t = self.void_type()
+            return self.set_type(e, t, false)
+        }
+        if family == TcAtomicFamily.CompareExchange {
+            var elements = Vector<Int>()
+            try! elements.push(pointee)
+            try! elements.push(self.bool_type())
+            let labels = Vector<Int>()
+            let t = self.mk_tuple(&elements, &labels)
+            return self.set_type(e, t, false)
+        }
+        self.set_type(e, pointee, false)
     }
 
     // The new std's in-place drop (SL-662): one `UnsafePointer<T>`, whose

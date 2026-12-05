@@ -75,7 +75,7 @@ public func mono_rules() -> Vector<String> {
 // ENTRY POINTS:
 //     resolve_call
 func mono_builtin_supported(name: String) -> Bool {
-    name.equals("print") || name.equals("panic") || name.equals("assert") || name.equals("init") || name.equals("len") || name.equals("swap") || name.equals("copy") || name.equals("sizeof") || name.equals("alignof") || name.equals("__saw_atomic_add_i64") || name.equals("__saw_atomic_sub_i64_release") || name.equals("__saw_atomic_fence_acquire") || name.equals("__saw_atomic_fence_seq_cst") || name.equals("__saw_atomic_load_i64_relaxed") || mono_seq_cst_atomic(name) || mono_test_suspension(name) || name.equals("Thread.spawn") || mono_memory_accessor(name) || name.equals("func_pointer_address")
+    name.equals("print") || name.equals("panic") || name.equals("assert") || name.equals("init") || name.equals("len") || name.equals("swap") || name.equals("copy") || name.equals("sizeof") || name.equals("alignof") || name.equals("__saw_atomic_add_i64") || name.equals("__saw_atomic_sub_i64_release") || name.equals("__saw_atomic_fence_acquire") || name.equals("__saw_atomic_fence_seq_cst") || name.equals("__saw_atomic_load_i64_relaxed") || mono_seq_cst_atomic(name) || mono_generic_atomic(name) || mono_test_suspension(name) || name.equals("Thread.spawn") || mono_memory_accessor(name) || name.equals("func_pointer_address")
 }
 
 // A view's accessors, which the backend lowers by the view's concrete type
@@ -100,6 +100,12 @@ func mono_test_suspension(name: String) -> Bool {
 // The sequentially consistent atomic intrinsics (SL:open-questions D39).
 func mono_seq_cst_atomic(name: String) -> Bool {
     name.equals("__saw_atomic_load_i64_seq_cst") || name.equals("__saw_atomic_store_i64_seq_cst") || name.equals("__saw_atomic_add_i64_seq_cst") || name.equals("__saw_atomic_cmpxchg_i64_seq_cst")
+}
+
+// The generic atomic intrinsics, spelled as resolve's `res_atomic_family`
+// lists them (SL-1226).
+func mono_generic_atomic(name: String) -> Bool {
+    name.equals("__saw_atomic_load") || name.equals("__saw_atomic_store") || name.equals("__saw_atomic_swap") || name.equals("__saw_atomic_add") || name.equals("__saw_atomic_sub") || name.equals("__saw_atomic_and") || name.equals("__saw_atomic_or") || name.equals("__saw_atomic_xor") || name.equals("__saw_atomic_nand") || name.equals("__saw_atomic_max") || name.equals("__saw_atomic_min") || name.equals("__saw_atomic_compare_exchange") || name.equals("__saw_atomic_compare_exchange_weak") || name.equals("__saw_atomic_fence") || name.equals("__saw_atomic_compiler_fence")
 }
 
 // A resolved call target: the declaration whose body runs, and the `Self`

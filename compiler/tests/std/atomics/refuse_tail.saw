@@ -1,0 +1,36 @@
+// The refusals of the generic atomic intrinsics, for the std lane's
+// `atomics/` check (compiler/tests/std/std_lane.py): the lane appends this
+// text to `prelude.saw` in the std copy, since a user module never sees an
+// intrinsic. Each `// refuses: RULE at L:C` line names the rule the call
+// below it is refused by, at that line and column of this file; the refusals
+// are, in order, exactly the ones the check reads.
+
+// refuses: call.arity at 10:5
+public func refused_arity(at: UnsafePointer<Int>) unsafe -> Int {
+    __saw_atomic_add(at, 1)
+}
+
+// refuses: type.mismatch at 15:29
+public func refused_order(at: UnsafePointer<Int>) unsafe -> Int {
+    __saw_atomic_add(at, 1, 4i64)
+}
+
+// refuses: type.mismatch at 20:26
+public func refused_value(at: UnsafePointer<Int>) unsafe -> Int {
+    __saw_atomic_add(at, "x", 4)
+}
+
+// refuses: type.mismatch at 25:23
+public func refused_pointer(at: Int) unsafe -> Int {
+    __saw_atomic_load(at, 4)
+}
+
+// refuses: call.arity at 30:5
+public func refused_fence() {
+    __saw_atomic_fence()
+}
+
+// refuses: call.arity at 35:5
+public func refused_exchange(at: UnsafePointer<Int>) unsafe -> (Int, Bool) {
+    __saw_atomic_compare_exchange(at, 1, 2, 4)
+}

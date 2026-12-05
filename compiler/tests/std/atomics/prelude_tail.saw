@@ -1,0 +1,83 @@
+// Probes over the generic atomic intrinsics for the std lane's `atomics/`
+// programs (compiler/tests/std/std_lane.py). The lane appends this text to
+// `prelude.saw` in a copy of std that only those programs check against; it
+// never ships in `std/`. Each probe holds one intrinsic's typing: at a type
+// parameter, which std's generic bodies use, and at the concrete widths. The
+// ordering is a `UInt8` code operand.
+
+public func probe_load<T>(at: UnsafePointer<T>, order: UInt8) unsafe -> T {
+    __saw_atomic_load(at, order)
+}
+
+public func probe_store<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe {
+    __saw_atomic_store(at, value, order)
+}
+
+public func probe_swap<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_swap(at, value, order)
+}
+
+public func probe_add<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_add(at, value, order)
+}
+
+public func probe_sub<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_sub(at, value, order)
+}
+
+public func probe_and<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_and(at, value, order)
+}
+
+public func probe_or<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_or(at, value, order)
+}
+
+public func probe_xor<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_xor(at, value, order)
+}
+
+public func probe_nand<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_nand(at, value, order)
+}
+
+public func probe_max<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_max(at, value, order)
+}
+
+public func probe_min<T>(at: UnsafePointer<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_min(at, value, order)
+}
+
+public func probe_compare_exchange<T>(at: UnsafePointer<T>, expected: T, desired: T, success: UInt8, failure: UInt8) unsafe -> (T, Bool) {
+    __saw_atomic_compare_exchange(at, expected, desired, success, failure)
+}
+
+public func probe_compare_exchange_weak<T>(at: UnsafePointer<T>, expected: T, desired: T, success: UInt8, failure: UInt8) unsafe -> (T, Bool) {
+    __saw_atomic_compare_exchange_weak(at, expected, desired, success, failure)
+}
+
+public func probe_fence(order: UInt8) {
+    __saw_atomic_fence(order)
+}
+
+public func probe_compiler_fence(order: UInt8) {
+    __saw_atomic_compiler_fence(order)
+}
+
+public func probe_bytes(at: UnsafePointer<UInt8>) unsafe -> UInt8 {
+    __saw_atomic_add(at, 1, 4)
+}
+
+public func probe_flag(at: UnsafePointer<Bool>) unsafe -> Bool {
+    __saw_atomic_swap(at, true, 1)
+}
+
+public func probe_pointer(at: UnsafePointer<UnsafePointer<Int>>, next: UnsafePointer<Int>) unsafe -> UnsafePointer<Int> {
+    __saw_atomic_swap(at, next, 4)
+}
+
+public func probe_pointer_cas(at: UnsafePointer<UnsafePointer<Int>>, expected: UnsafePointer<Int>, desired: UnsafePointer<Int>) unsafe -> Bool {
+    let (_, swapped) = __saw_atomic_compare_exchange(at, expected, desired, 4, 4)
+    swapped
+}

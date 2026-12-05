@@ -30,6 +30,11 @@ profile, and the lang-item table.
   through drop elaboration against `std/`, or, headed `// refuses: RULE at
   L:C`, is refused first there by that rule, a `loan.*` or `drop.*` rule in
   the drops stage's records and any other in typecheck's;
+- each `atomics/` program, which calls probes over the generic atomic
+  intrinsics (a user module cannot name one), checks clean through drop
+  elaboration against a copy of std whose `prelude.saw` ends in
+  `atomics/prelude_tail.saw`, and `atomics/refuse_tail.saw`'s calls are each
+  refused first by the rule its `// refuses:` line names, at its place;
 - each `exec/` program, which builds coroutine frames by hand with their
   descriptors and drives them through the executor's entries, builds with
   sawc against a copy of `std/` that exposes those `public(package)` entries
@@ -118,6 +123,14 @@ EXEC_ENTRIES = ("__saw_exec_offload_park", "__saw_exec_record_count", "__saw_exe
                 "__saw_exec_offload_done", "__saw_exec_background", "__saw_exec_close_background",
                 "__saw_exec_drive_main", "__saw_exec_drive", "__saw_exec_drive_steps",
                 "__saw_exec_task_identity", "__saw_exec_holder_above", "__saw_spawn")
+# The generic atomic intrinsics are std-only, so the `atomics/` programs check
+# against copies of std whose `prelude.saw` ends in probes over them: the
+# good ones, and those with the refusals' text after them (SL-1226).
+ATOMICS = os.path.join(HERE, "atomics")
+ATOMIC_TAIL = os.path.join(ATOMICS, "prelude_tail.saw")
+ATOMIC_REFUSE_TAIL = os.path.join(ATOMICS, "refuse_tail.saw")
+ATOMIC_STD = os.path.join(OUT, "atomic-std")
+ATOMIC_REFUSE_STD = os.path.join(OUT, "atomic-refuse-std")
 # The OS-thread engine's programs and lang-item table (SL-965).
 THREAD = os.path.join(HERE, "thread")
 TIMEOUT = 300
@@ -509,6 +522,74 @@ def check_calls(failures, counts):
             failures.append("std call %s: expected %s at %s first, refused as %s at %s"
                             % (path, m.group(1), m.group(2), errors[0][1], errors[0][2]))
         counts["std call refusals"] = counts.get("std call refusals", 0) + 1
+
+
+# ------------------------------------------------------ the atomic intrinsics
+
+def make_atomic_std(root, tails):
+    """A fresh copy of `std/` at `root` whose `prelude.saw` ends in each of
+    the files `tails`, each after a blank line. Returns the root, relative to
+    the repo, and the line of `prelude.saw` the first tail starts on."""
+    shutil.rmtree(root, ignore_errors=True)
+    shutil.copytree(os.path.join(REPO, NEW_ROOT), root)
+    path = os.path.join(root, "prelude.saw")
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    start = text.count("\n") + 2
+    for tail in tails:
+        with open(tail, encoding="utf-8") as fh:
+            text += "\n" + fh.read()
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return rel(root), start
+
+
+def atomic_refusals():
+    """[(rule, line, column)] the refusals `refuse_tail.saw` names, in file
+    order, each line counted from the file's first."""
+    out = []
+    with open(ATOMIC_REFUSE_TAIL, encoding="utf-8") as fh:
+        for line in fh:
+            m = _REFUSES.match(line.rstrip("\n"))
+            if m:
+                row, column = m.group(2).split(":")
+                out.append((m.group(1), int(row), int(column)))
+    return out
+
+
+def check_atomics(failures, counts):
+    """The generic atomic intrinsics, which a user module cannot name: each
+    `atomics/` program checks clean through drop elaboration against std
+    with `prelude_tail.saw`'s probes appended to its prelude, and against the
+    copy that also holds `refuse_tail.saw`, typecheck refuses exactly the
+    calls its `// refuses:` lines name, by those rules, at those places."""
+    programs = sorted(rel(p) for p in glob.glob(os.path.join(ATOMICS, "*.saw"))
+                      if os.path.basename(p) not in ("prelude_tail.saw", "refuse_tail.saw"))
+    root, _ = make_atomic_std(ATOMIC_STD, [ATOMIC_TAIL])
+    _, dropped = sawc("drops", "--check", "--std-root", root, *programs)
+    for path, lines in sorted(file_sections(dropped).items()):
+        for line in lines:
+            failures.append("std atomics %s: %s" % (path, line))
+    root, start = make_atomic_std(ATOMIC_REFUSE_STD, [ATOMIC_TAIL, ATOMIC_REFUSE_TAIL])
+    with open(ATOMIC_TAIL, encoding="utf-8") as fh:
+        start += fh.read().count("\n") + 1
+    _, typed = sawc("typecheck", "--check", "--std-root", root, *programs)
+    seen = []
+    for line in problems_of(typed):
+        fields = line.split("\t")
+        if len(fields) < 3:
+            failures.append("std atomics (refusals): %s" % line)
+            continue
+        where = fields[2].rsplit(":", 2)
+        if where[0].endswith("prelude.saw") and (fields[1], int(where[1]) - start + 1, int(where[2])) not in seen:
+            seen.append((fields[1], int(where[1]) - start + 1, int(where[2])))
+        elif not where[0].endswith("prelude.saw"):
+            failures.append("std atomics (refusals): %s" % line)
+    expected = atomic_refusals()
+    if seen != expected:
+        failures.append("std atomics: the refusals are %s, but refuse_tail.saw names %s" % (seen, expected))
+    counts["std atomic programs"] = len(programs)
+    counts["std atomic refusals"] = len(expected)
 
 
 # ----------------------------------------------------------------- the cones
@@ -985,6 +1066,7 @@ def run(write=False):
     build.guarded(failures, "std shapes", check_shapes, failures, counts)
     build.guarded(failures, "std pairs", check_pairs, failures, counts)
     build.guarded(failures, "std calls", check_calls, failures, counts)
+    build.guarded(failures, "std atomics", check_atomics, failures, counts)
     build.guarded(failures, "std exec", check_exec, failures, counts)
     build.guarded(failures, "std thread home", check_thread_home, failures, counts, write)
     build.guarded(failures, "std mir pins", check_mir_pins, failures, counts, write)

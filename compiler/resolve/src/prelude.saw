@@ -84,11 +84,41 @@ public func res_declare_synthetic_builtins(p: &var ResProgram) {
         p.builtin_function("__saw_atomic_add_i64_seq_cst")
         p.builtin_function("__saw_atomic_cmpxchg_i64_seq_cst")
         p.builtin_function("__saw_atomic_fence_seq_cst")
+        // The generic family: one name per operation at any pointee width,
+        // the ordering a `UInt8` code operand (SL-1226).
+        let operations = res_atomic_family()
+        var j = 0
+        while j < operations.len() {
+            p.builtin_function(operations.get(j) ?? "")
+            j = j + 1
+        }
         // The in-place drop: it runs the pointee's glue at its own address,
         // which no Saw source can spell without first moving the value
         // (SL-662).
         p.builtin_function("__saw_deinit_in_place")
     }
+}
+
+// The generic atomic intrinsics, one name per operation: the pointer, the
+// operands of its pointee type, then the ordering codes.
+public func res_atomic_family() -> Vector<String> {
+    var out = Vector<String>()
+    try! out.push("__saw_atomic_load")
+    try! out.push("__saw_atomic_store")
+    try! out.push("__saw_atomic_swap")
+    try! out.push("__saw_atomic_add")
+    try! out.push("__saw_atomic_sub")
+    try! out.push("__saw_atomic_and")
+    try! out.push("__saw_atomic_or")
+    try! out.push("__saw_atomic_xor")
+    try! out.push("__saw_atomic_nand")
+    try! out.push("__saw_atomic_max")
+    try! out.push("__saw_atomic_min")
+    try! out.push("__saw_atomic_compare_exchange")
+    try! out.push("__saw_atomic_compare_exchange_weak")
+    try! out.push("__saw_atomic_fence")
+    try! out.push("__saw_atomic_compiler_fence")
+    move out
 }
 
 // Whether `text` names an intrinsic of the new std's builtin module that only

@@ -1,0 +1,9 @@
+// refuses: slice.not-yet at 7:16
+// message: the compiler intrinsic `__saw_atomic_load` is not in the bootstrap slice yet
+
+// A user module never sees a generic atomic intrinsic either (SL-1226).
+func main() unsafe {
+    var word: Int = 0
+    let seen = __saw_atomic_load((&word) as UnsafePointer<Int>, 4)
+    print(seen)
+}
