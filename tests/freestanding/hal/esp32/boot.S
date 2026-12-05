@@ -9,6 +9,7 @@
  *   fs_platform_exit(code)          stop the machine carrying `code`
  *   fs_clock_ticks()                timer group 0's timer 0, 64 bits
  *   fs_clock_frequency()            the rate it counts at, in ticks per second
+ *   fs_cpu_cycles()                 CCOUNT, to hold that rate against the CPU's clock
  *
  * The ROM has no direct boot: it copies each segment of an esptool image to
  * its RAM address and enters the header's entry with a windowed call, with
@@ -32,8 +33,12 @@
     .equ RTC_WDTCONFIG0, 0x3FF4808C
     .equ RTC_WDTWPROTECT, 0x3FF480A4
     .equ WDT_KEY,        0x50D83AA1 /* unlocks a watchdog's registers for writing */
-    .equ T0_RUN,         0xC0004000 /* EN | INCREASE | DIVIDER 2: APB's 80 MHz halved */
-    .equ T0_HZ,          40000000
+    /* The ROM leaves the CPU and APB on the 40 MHz crystal (the PLL is off), so
+     * DIVIDER 2 counts at 20 MHz (cases/clock_rate.saw holds it against CCOUNT).
+     * A TIMG alarm never raises its interrupt under Espressif's QEMU `esp32`
+     * machine, so a timer interrupt here must use CCOMPARE0. */
+    .equ T0_RUN,         0xC0004000 /* EN | INCREASE | DIVIDER 2: APB's 40 MHz halved */
+    .equ T0_HZ,          20000000
     .equ SYS_EXIT,       1          /* simcall's exit service */
     .equ EXIT_FELL_OFF,  70         /* fs_main returned without reporting */
     .equ EXIT_FAULT,     71         /* an exception reached a vector */
@@ -365,7 +370,7 @@ fs_platform_exit:
 
 /* unsigned long long fs_clock_ticks(void)
  *
- * Timer 0 of timer group 0, a 64-bit counter at 40 MHz. Its value registers
+ * Timer 0 of timer group 0, a 64-bit counter at 20 MHz. Its value registers
  * hold a latch: a write to T0UPDATE takes one, and both halves are read from
  * it, so they cannot tear. */
     .section .text.clock, "ax"
@@ -388,4 +393,13 @@ fs_clock_ticks:
 fs_clock_frequency:
     l32r    a2, .Lt0_hz
     movi    a3, 0
+    ret
+
+/* unsigned fs_cpu_cycles(void): CCOUNT, which runs at the CPU's clock. A case
+ * sets it against `fs_clock_ticks` to hold the rate `fs_clock_frequency`
+ * claims. */
+    .align 4
+    .global fs_cpu_cycles
+fs_cpu_cycles:
+    rsr     a2, ccount
     ret

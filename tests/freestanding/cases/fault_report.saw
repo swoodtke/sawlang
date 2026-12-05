@@ -1,0 +1,18 @@
+// The boot stub's FAULT REPORT, on the Xtensa rows: a load from an address no
+// memory answers reaches a vector, which prints one line naming the vector, the
+// exception cause and where, and ends the machine with the stub's fault status.
+//
+// The line is built from several strings the stub loads through `l32r`
+// literals, so this case holds each of them: a literal that resolved to the
+// wrong place would print the wrong text, or none. The runner matches the
+// transcript's text in order, and the status is the stub's `EXIT_FAULT`.
+
+import fscore.*
+
+@export("fs_main")
+func fs_main() unsafe {
+    check("reached_fault_case", true)
+    let nowhere = 0 as UnsafePointer<Int>
+    check_value("loaded_nothing", nowhere[0], 0)
+    check("fell_through_the_fault", false)
+}

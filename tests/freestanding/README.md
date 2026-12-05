@@ -103,8 +103,8 @@ IRAM at 0x4008_0400 and `.rodata`, `.data`, `.bss` and the stack live in DRAM at
 0x3FFB_0000, since IRAM takes 32-bit accesses only. A segment outside those
 ranges, more than 16 segments, or an image past the flash fails the build. The
 stubs (`hal/esp32/boot.S`, `hal/esp32-windowed/boot.S`) copy nothing, switch
-off the two watchdogs and start timer group 0's timer 0 as the clock (40 MHz;
-the part has no SYSTIMER), and the UART is at 0x3FF4_0000. One
+off the two watchdogs and start timer group 0's timer 0 as the clock (20 MHz,
+APB's 40 MHz halved; the part has no SYSTIMER), and the UART is at 0x3FF4_0000. One
 `hal/esp32/link.ld` serves both rows, and `.fsmark` is IRAM's first word,
 0x4008_0000. The Blade case is not yet on these rows: it joins them once
 Blade's manifest can name the CPU.

@@ -1464,6 +1464,29 @@ TEST_CASES = [
         "expect_clean_exit": False,
         "expect_status": 64,
     },
+    {
+        # The boot stub's fault report: a load from nowhere reaches a vector,
+        # and the line it prints carries every string the stub loads through a
+        # literal, in order. 71 is the stub's `EXIT_FAULT`.
+        "name": "fault_report",
+        "arches": ["xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
+        "expect_out": ["fs check reached_fault_case=1",
+                       "fs: fault vector=0x",
+                       " exccause=0x",
+                       " epc1=0x",
+                       " excvaddr=0x"],
+        "expect_clean_exit": False,
+        "expect_status": 71,
+    },
+    {
+        # The ESP32 rows' timer rate against CCOUNT: `fs_clock_frequency` must
+        # name the rate the timer counts at.
+        "name": "clock_rate",
+        "arches": ["esp32", "esp32-windowed"],
+        "expect_out": ["fs check rate_matches_cpu_clock=1",
+                       "fs done clock_rate ok"],
+        "expect_clean_exit": True,
+    },
     # --- atomics --------------------------------------------------------------
     {
         # The word's atomics where the target has them: `Atomic<Int>`, a

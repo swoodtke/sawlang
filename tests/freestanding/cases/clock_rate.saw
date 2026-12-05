@@ -1,0 +1,39 @@
+// The ESP32 rows' clock rate, held against the CPU's own clock. The stub counts
+// time on timer group 0's timer 0 and `fs_clock_frequency` names its rate;
+// CCOUNT runs at the CPU's clock, which the ROM leaves on the 40 MHz crystal.
+// Over a spin the two deltas must stand in the ratio the claimed rate implies.
+// A divider the stub got wrong shows as a ratio off by a power of two, which no
+// case that sleeps and measures on the same clock can see.
+
+import fscore.*
+
+extern "C" {
+    func fs_clock_ticks() -> UInt64
+    func fs_clock_frequency() -> UInt64
+    func fs_cpu_cycles() -> UInt32
+}
+
+/// The CPU clock the ROM leaves: the crystal, with the PLL off.
+static CPU_HZ: UInt64 = 40000000
+
+@export("fs_main")
+func fs_main() unsafe {
+    let claimed = fs_clock_frequency()
+    let ticks_before = fs_clock_ticks()
+    let cycles_before = fs_cpu_cycles()
+    while fs_clock_ticks() - ticks_before < 200000 {
+    }
+    let cycles_after = fs_cpu_cycles()
+    let ticks = fs_clock_ticks() - ticks_before
+    let cycles = (cycles_after &- cycles_before) as UInt64
+    report_unsigned_wide("spin_ticks", ticks)
+    report_unsigned_wide("spin_cycles", cycles)
+    report_unsigned_wide("claimed_hz", claimed)
+
+    // cycles / ticks should be CPU_HZ / claimed, within 5% (the spin's own
+    // granularity and the read order).
+    let want = ticks * CPU_HZ
+    let got = cycles * claimed
+    check("rate_matches_cpu_clock", got * 100 > want * 95 && got * 100 < want * 105)
+    finish("clock_rate")
+}
