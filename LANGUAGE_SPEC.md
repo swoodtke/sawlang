@@ -2976,8 +2976,36 @@ trait Walkable {
 }
 ```
 
-Checking that an assignment meets its bounds, and calling through a
-projection's bounds in a generic body, are not implemented yet.
+**A conformance's assignment meets each bound** its associated type lists,
+with the extension's own bounds in scope, and a type that does not is refused
+at the assignment (`conformance.assoc-bound`):
+
+```saw-error
+// error-rule: conformance.assoc-bound
+// error-contains: which must conform to `LendingIterator`, and does not
+trait Walkable {
+    type Iter: LendingIterator
+}
+
+struct Bag { n: Int }
+extension Bag: NoCopy {}
+
+struct Dud { n: Int }
+
+extension Bag: Walkable {
+    type Iter = Dud    // error: `Dud` is not a `LendingIterator`
+}
+
+func main() {
+}
+```
+
+In a generic body a projection meets the bounds its declaration lists, as a
+type parameter meets its own: with `C: Walkable`, `c.iter()` returns `C.Iter`,
+and the `for` loop over it finds `LendingIterator.next` through that bound.
+A projection has no copy policy of its own, so it stays move-only. A bound on
+a projection itself (`C.Iter.Item: Copy`) has no spelling yet, so a generic
+body reads an element in place and cannot copy it.
 
 **A static requirement spells `static`**, on the same terms as a
 [static method](#static-methods): a requirement with no receiver is declared

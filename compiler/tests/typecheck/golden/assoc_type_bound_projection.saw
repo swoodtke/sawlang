@@ -1,0 +1,58 @@
+// A projection meets its associated type's declared bounds in a generic body:
+// `c.iter()` finds the trait's requirement, `next` is found on the projection
+// `C.Iter`, and the loop's item is `C.Iter.Item` (SL-1214).
+
+trait Walkable {
+    borrows type Iter: LendingIterator
+    func iter(&self) borrows -> Iter
+}
+
+trait Tagged {
+    type Tag: Equatable + Printable
+}
+
+struct Bag { items: Vector<Int> }
+extension Bag: NoCopy {}
+
+borrows struct BagWalk {
+    bag: &Bag
+    index: Int
+}
+
+extension BagWalk: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag: Walkable {
+    type Iter = BagWalk
+    func iter(&self) borrows -> BagWalk {
+        BagWalk(bag: lends self, index: 0)
+    }
+}
+
+struct Holder<T> { value: T }
+
+extension Holder<T: Equatable + Printable>: Tagged {
+    type Tag = T
+}
+
+func count<C: Walkable>(c: &C) -> Int {
+    var n = 0
+    for x in c.iter() {
+        n += 1
+    }
+    n
+}
+
+func main() {
+    let b = Bag(items: [1, 2, 3])
+    print(count(&b))
+}

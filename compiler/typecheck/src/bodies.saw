@@ -10782,6 +10782,30 @@ extension TcProgram {
                 }
                 j = j + 1
             }
+        } else if info.kind == TcKind.Projection {
+            // A projection offers what its associated type's declared bounds
+            // grant, as a type parameter does (SL-1214).
+            self.build_decl(info.decl)
+            let declared = self.sigs[info.decl]
+            var b = 0
+            while b < declared.trait_count {
+                let all = self.carried_traits(self.traits[declared.trait_first + b])
+                b = b + 1
+                var j = 0
+                while j < all.len() {
+                    let members = self.members_of(all[j])
+                    var r = 0
+                    while r < members.len() {
+                        let req = members[r]
+                        let ri = self.res.decls[req]
+                        if ri.kind == ResDeclKind.Requirement && ri.name == name && not tc_contains(&reqs, req) {
+                            try! reqs.push(req)
+                        }
+                        r = r + 1
+                    }
+                    j = j + 1
+                }
+            }
         }
         var k = 0
         while k < reqs.len() {

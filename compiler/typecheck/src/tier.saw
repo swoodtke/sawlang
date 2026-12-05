@@ -11,6 +11,7 @@ import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResDecl, ResDeclKind, ResModuleKind}
 import sawtypecheck.conform.{TcSubst}
+import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.model.{TC_EFFECT_SENDABLE, TC_TIER_COPY, TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcConformance,
                                TcGeneric, TcObligation, TcSig, TcTier, TcUse}
 import sawtypecheck.program.{TcProgram}
@@ -944,8 +945,9 @@ extension TcProgram {
             case Error -> true,
             case ConstInt -> true,
             case ConstExpr -> true,
-            // An associated type carries no bound, so its projection meets none.
-            case Projection -> false,
+            // A projection meets what its associated type's declared bounds
+            // grant, as a type parameter does (SL-1214).
+            case Projection -> self.projection_satisfies(info.decl, tr),
             case Param -> self.param_satisfies(info.decl, info.a, tr, env_decl, env_ext),
             case SelfType -> self.bound_carries(info.decl, tr),
             case Any -> self.trait_refines(info.decl, tr),
@@ -1034,6 +1036,20 @@ extension TcProgram {
         if tr == self.known.explicit_copy {
             let c = self.known.copy
             return self.param_satisfies(owner, index, c, env_decl, env_ext)
+        }
+        false
+    }
+
+    // Whether associated type `d` declares a bound that is `tr` or refines it.
+    func projection_satisfies(&var self, d: Int, tr: Int) -> Bool {
+        self.build_decl(d)
+        let s = self.sigs[d]
+        var k = 0
+        while k < s.trait_count {
+            if self.bound_carries(self.traits[s.trait_first + k], tr) {
+                return true
+            }
+            k = k + 1
         }
         false
     }

@@ -1,0 +1,19 @@
+// refuses: conformance.assoc-bound at 15:10
+// each bound of a list is checked: `Mark` meets `Equatable` (it is trivial) and not `Printable` (conformance row K249)
+// message: which must conform to `Printable`, and does not
+
+trait Tagged {
+    type Tag: Equatable + Printable
+}
+
+struct Mark { n: Int }
+
+struct Bag { n: Int }
+extension Bag: NoCopy {}
+
+extension Bag: Tagged {
+    type Tag = Mark
+}
+
+func main() {
+}

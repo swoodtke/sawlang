@@ -1,0 +1,16 @@
+// refuses: conformance.assoc-bound at 12:10
+// the bound is met under the extension's own bounds: an unbounded `T` is no `Printable` (conformance row K249)
+// message: with `Tag = T`, which must conform to `Printable`, and does not
+
+trait Tagged {
+    type Tag: Printable
+}
+
+struct Holder<T> { value: T }
+
+extension Holder<T>: Tagged {
+    type Tag = T
+}
+
+func main() {
+}

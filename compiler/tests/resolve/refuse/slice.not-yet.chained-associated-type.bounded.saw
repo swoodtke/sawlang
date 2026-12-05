@@ -1,0 +1,10 @@
+// refuses: slice.not-yet at 8:45
+// a bounded associated type's own member, `C.Iter.Item`, cannot be named in a signature yet (SL-1227)
+
+trait Walkable {
+    type Iter: LendingIterator
+}
+
+func skip<C: Walkable>(c: &C, item: &C.Iter.Item) -> Int {
+    0
+}

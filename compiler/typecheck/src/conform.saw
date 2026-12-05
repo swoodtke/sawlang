@@ -1771,7 +1771,7 @@ func tc_unsafe_disagreement(wanted: Int, given: Int) -> String {
 
 // The conformance refusals.
 extension TcProgram {
-    func conformance_head(&self, at: Int) -> String {
+    public func conformance_head(&self, at: Int) -> String {
         let c = self.conformances[at]
         var out = StringBuilder()
         try! out.append("`")

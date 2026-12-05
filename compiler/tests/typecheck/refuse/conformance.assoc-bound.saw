@@ -1,0 +1,19 @@
+// refuses: conformance.assoc-bound at 15:10
+// an assignment to a bounded associated type must meet the bound, and `Dud` is no `LendingIterator` (conformance row K249)
+// message: which must conform to `LendingIterator`, and does not
+
+trait Walkable {
+    type Iter: LendingIterator
+}
+
+struct Bag { n: Int }
+extension Bag: NoCopy {}
+
+struct Dud { n: Int }
+
+extension Bag: Walkable {
+    type Iter = Dud
+}
+
+func main() {
+}

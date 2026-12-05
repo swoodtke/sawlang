@@ -655,6 +655,7 @@ extension TcProgram {
         var at = layer.tc_conformance_first
         while at < self.conformances.len() {
             let c = self.conformances[at]
+            self.check_assoc_bounds(at)
             let traits = self.trait_and_ancestors(c.trait_decl)
             var k = 0
             while k < traits.len() {
@@ -864,6 +865,68 @@ extension TcProgram {
             try! msg.append(", which a bound on the extension's parameter can promise")
         }
         self.refuse_in(c.module, c.node, "synthesize.member", msg.build())
+    }
+
+    // THE ASSOCIATED-BOUND FUNNEL: each type conformance `at`'s own extension
+    // assigns to an associated type must meet every bound the declaration
+    // lists, with the extension's conditions in scope and as code that may use
+    // the conformance sees it. A parent trait's assignment is its own
+    // conformance's to check. (SL-1214)
+    // ENTRY POINTS:
+    //     check_required_conformances
+    func check_assoc_bounds(&var self, at: Int) {
+        let c = self.conformances[at]
+        if self.is_interface(c.module) {
+            return
+        }
+        let in_test = self.is_test_only_conformance(at)
+        let traits = self.trait_and_ancestors(c.trait_decl)
+        var t = 0
+        while t < traits.len() {
+            let requirements = self.members_of(traits[t])
+            t = t + 1
+            var r = 0
+            while r < requirements.len() {
+                let req = requirements[r]
+                r = r + 1
+                if self.res.decls[req].kind != ResDeclKind.AssocType {
+                    continue
+                }
+                let assigned = self.assignment_for(at, req)
+                if assigned < 0 || self.res.decls[assigned].parent != c.ext {
+                    continue
+                }
+                self.build_decl(req)
+                self.build_decl(assigned)
+                let declared = self.sigs[req]
+                let found = self.sigs[assigned].result
+                if found < 0 || self.has_error(found) {
+                    continue
+                }
+                var b = 0
+                while b < declared.trait_count {
+                    let bound = self.traits[declared.trait_first + b]
+                    b = b + 1
+                    if not self.satisfies(found, bound, c.type_decl, c.ext, c.module, in_test) {
+                        self.refuse_assoc_bound(at, req, assigned, found, bound)
+                    }
+                }
+            }
+        }
+    }
+
+    func refuse_assoc_bound(&var self, at: Int, req: Int, assigned: Int, found: Int, bound: Int) {
+        let c = self.conformances[at]
+        var msg = StringBuilder()
+        try! msg.append(self.conformance_head(at))
+        try! msg.append(" with `")
+        try! msg.append(self.name_text(self.res.decls[req].name))
+        try! msg.append(" = ")
+        try! msg.append(self.type_text(found))
+        try! msg.append("`, which must conform to `")
+        try! msg.append(self.res.decl_path(bound))
+        try! msg.append("`, and does not")
+        self.refuse_in(c.module, self.decl_site(assigned), "conformance.assoc-bound", msg.build())
     }
 
     func check_required(&var self, at: Int, tr: Int, needs: Int) {
