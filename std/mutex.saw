@@ -356,7 +356,7 @@ extension Mutex<T: ExplicitCopy> {
         if not self.try_take(me) {
             self.park_acquire(me)
         }
-        let snapshot = self.value.ptr()[0].copy()
+        let snapshot = self.snapshot()
         self.release()
         move snapshot
     }
@@ -365,8 +365,12 @@ extension Mutex<T: ExplicitCopy> {
         let me = lock_identity()
         self.refuse_reentry(me, "Mutex.get")
         self.block_acquire(me, "Mutex.get")
-        let snapshot = self.value.ptr()[0].copy()
+        let snapshot = self.snapshot()
         self.release()
         move snapshot
     }
+
+    // The copy runs in a `sync` body, so a hook that locks blocks here and
+    // never parks while this lock is held (SL-1203).
+    func snapshot(&self) unsafe sync -> T { self.value.ptr()[0].copy() }
 }
