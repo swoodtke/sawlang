@@ -277,6 +277,39 @@ public struct TcTarget {
     float_unit: Bool
 }
 
+// THE ATOMIC WIDTH FUNNEL: how wide an `Atomic<T>` the target lowers to an
+// instruction. A target with atomic instructions has every operation and every
+// ordering inline up to its word and an `__atomic_*` routine above it (an
+// `Atomic` of a wider type is a lock where the routine exists); a target
+// without them (riscv32 lacking `+a`, Xtensa with `-s32c1i`) has only the
+// environment's routines at the word, a declared contract that is the one
+// width left there. So the native width is the word where `atomics` holds and
+// nothing otherwise. A target whose atomics pass its word would need a column
+// of its own; no target here is one. (SL-1226)
+// ENTRY POINTS:
+//     (none until the atomic type funnel and mono's instance refusal)
+extension TcTarget {
+    // The widest atomic, in bytes, the target's instructions cover: the word,
+    // or 0 where the target has none.
+    public func atomic_native_bytes(&self) -> Int {
+        if self.atomics {
+            return self.word_bits / 8
+        }
+        0
+    }
+
+    // Whether an atomic of `bytes` bytes is legal on the target: within the
+    // native width, or the word itself where the environment supplies the
+    // word's routines.
+    public func atomic_bytes_native(&self, bytes: Int) -> Bool {
+        let native = self.atomic_native_bytes()
+        if native == 0 {
+            return bytes == self.word_bits / 8
+        }
+        bytes <= native
+    }
+}
+
 public struct TcProgram {
     res: ResProgram
     types: TcTypes

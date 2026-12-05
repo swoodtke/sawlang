@@ -1,0 +1,19 @@
+// XFAIL: SL-1226 — `Atomic.load` takes no ordering today, so the refusal that
+// a load has no release case cannot be stated: the call is refused for its
+// label, not for the ordering. `LoadOrder` has no `Release` case once unit U4
+// lands, and the error then names it.
+//
+// Conformance row K273 — an ordering an operation cannot take is a compile
+// error at the call
+//
+// A load orders by acquiring and a store by releasing; the ordering enums make
+// the other combinations unrepresentable, so there is no case to write.
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: no case `Release`
+
+static VALUE: Atomic<Int> = Atomic(7)
+
+func main() {
+    print("{}", VALUE.load(order: .Release))
+}

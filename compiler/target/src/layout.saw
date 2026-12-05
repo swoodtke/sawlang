@@ -189,6 +189,16 @@ public func target_native_atomics(triple: String, features: String) -> Bool {
     isa.contains("a") || isa.contains("g")
 }
 
+// Whether `triple`'s backend cannot lower `atomicrmw max|min|umax|umin` and so
+// takes a compare-exchange loop that sawc writes itself: Espressif's Xtensa
+// backend fails on the instruction from -O1 up, and compiles the loop to
+// `max`/`maxu` around `s32c1i`.
+// ENTRY POINTS:
+//     (none until the LLVM atomic lowering)
+public func target_atomic_minmax_loop(triple: String) -> Bool {
+    triple.starts_with("xtensa")
+}
+
 // What a subtarget feature list says about one feature.
 public enum TargetFeatureState {
     case On,

@@ -1,0 +1,18 @@
+// XFAIL: SL-1226 — `Atomic<Bool>` is refused whole today (`atomic.width`), so
+// the refusal of `fetch_add` at the call cannot be stated. Once unit U4 puts
+// the operations in extensions bounded by the atomic marker traits and unit U5
+// admits `Bool`, the type forms and the call is the `type.bound` error.
+//
+// Conformance row K276 — an operation exists only where it means something
+//
+// Arithmetic on a `Bool` or a pointer atomic has no meaning, so the method is
+// absent at that type and the call says which bound the type misses.
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: has no member `fetch_add`
+
+static FLAG: Atomic<Bool> = Atomic(true)
+
+func main() {
+    let _before = FLAG.fetch_add(1)
+}

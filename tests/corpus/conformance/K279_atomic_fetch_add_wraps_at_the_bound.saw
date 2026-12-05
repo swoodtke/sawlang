@@ -1,0 +1,21 @@
+// Conformance row K279 — a fixed-width atomic wraps as `&+` does
+//
+// `fetch_add` (and `fetch_sub`, once `Atomic<T>` has it) is the atomic's
+// wrapping arithmetic: at the type's bound it wraps and never panics, where `+`
+// does. A checked atomic add would be a compare-exchange loop, not the one
+// instruction. This control holds at `Int` today, in both directions; the other
+// widths and `fetch_sub` follow with `Atomic<T>` (SL-1226, unit U4).
+//
+// EXPECT: success
+// EXPECT-OUTPUT: true true true true
+
+static COUNTER: Atomic<Int> = Atomic(0)
+
+func main() {
+    COUNTER.store(Int.max)
+    let before_up = COUNTER.fetch_add(1)
+    let wrapped_up = COUNTER.load() == Int.min
+    let before_down = COUNTER.fetch_add(-1)
+    let wrapped_down = COUNTER.load() == Int.max
+    print("{} {} {} {}", before_up == Int.max, wrapped_up, before_down == Int.min, wrapped_down)
+}

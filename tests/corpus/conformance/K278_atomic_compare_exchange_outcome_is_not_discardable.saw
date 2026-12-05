@@ -1,0 +1,18 @@
+// XFAIL: SL-1226 — `Atomic.compare_exchange` answers a `Bool` today, which an
+// expression statement discards without a word. Unit U4 returns a `Result`, so
+// the discard is design 151's error.
+//
+// Conformance row K278 — a discarded compare-exchange outcome is the
+// discarded-`Result` error
+//
+// An exchange whose outcome nobody reads is a bug the type now catches:
+// `let _ =` is the spelled best-effort form.
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: is silently discarded
+
+static VALUE: Atomic<Int> = Atomic(5)
+
+func main() {
+    VALUE.compare_exchange(5, 6)
+}

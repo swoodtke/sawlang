@@ -1,0 +1,22 @@
+// XFAIL: SL-1226 — `Atomic.load` takes no ordering today: it is always
+// sequentially consistent, so a call that spells `order: .Acquire` is refused.
+// The ordering parameters arrive with std's `Atomic<T>` in unit U4.
+//
+// Conformance row K273 — the default is sequentially consistent and a weaker
+// order is written at the call
+//
+// The call without an ordering is the strongest one and the call that spells
+// one is the only place a weaker ordering appears. The implicit member
+// resolves through the parameter's type, so the call needs no import.
+//
+// EXPECT: success
+// EXPECT-OUTPUT: 7 7 7
+
+static VALUE: Atomic<Int> = Atomic(7)
+
+func main() {
+    let strong = VALUE.load()
+    let acquire = VALUE.load(order: .Acquire)
+    let relaxed = VALUE.load(order: .Relaxed)
+    print("{} {} {}", strong, acquire, relaxed)
+}
