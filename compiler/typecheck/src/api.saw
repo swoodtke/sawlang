@@ -215,6 +215,7 @@ extension TcProgram {
                         range_full: self.res.lang_item(ResLang.RangeFullStruct),
                         iterator: self.res.lang_item(ResLang.IteratorTrait),
                         lending_iterator: self.res.lang_item(ResLang.LendingIteratorTrait),
+                        iterable: self.res.lang_item(ResLang.IterableTrait),
                         box: self.top_decl(std_box, "Box"),
                         vector: self.top_decl(std_vector, "Vector"),
                         map: self.top_decl(std_map, "Map"), set: self.top_decl(std_set, "Set"),

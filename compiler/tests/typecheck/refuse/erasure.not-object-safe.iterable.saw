@@ -1,0 +1,11 @@
+// refuses: erasure.not-object-safe at 4:15
+// `Iterable` has an associated type, so it cannot be erased to `&any`
+
+func take(c: &any Iterable) -> Int {
+    1
+}
+
+func main() {
+    let v: Vector<Int> = [1, 2]
+    print(take(&v))
+}

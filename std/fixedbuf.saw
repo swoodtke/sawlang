@@ -101,6 +101,11 @@ extension FixedBuf<N> {
     }
 }
 
+// The requirement is met by `iter()` in the extension above.
+extension FixedBuf<N>: Iterable {
+    type Iter = FixedBufIterator<N>
+}
+
 // `public` because `FixedBuf.iter()` is; a `for` head or a block's binding.
 /// The iterator `FixedBuf.iter()` returns; it lives only within one
 /// block.

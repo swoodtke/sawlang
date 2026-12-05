@@ -228,6 +228,15 @@ public trait LendingIterator {
     func next(&var self) borrows -> &Item?
 }
 
+/// A collection a `for` loop walks: `for x in c` means `for x in c.iter()`.
+///
+/// `iter()` lends a borrowing iterator, so the loop holds the collection
+/// shared until it ends: the body may read it but not change it.
+public trait Iterable {
+    borrows type Iter: LendingIterator
+    func iter(&self) borrows -> Iter
+}
+
 /// The half-open range `current..end`.
 public struct Range {
     current: Int

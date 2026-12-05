@@ -10,7 +10,7 @@ import sawresolve.model.{ResDecl, ResDeclKind}
 import sawtypecheck.conform.{tc_extension_sets}
 import sawtypecheck.dump.{tc_vis_text}
 import sawtypecheck.members.{tc_build_members}
-import sawtypecheck.model.{TcDiag}
+import sawtypecheck.model.{TC_FLAG_BORROWS_TYPE, TcDiag}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 
@@ -126,6 +126,11 @@ func tc_lang_expected(role: ResLang) -> Vector<String> {
             try! out.push("trait")
             try! out.push("(assoc-type Item)")
             try! out.push("(requirement next (signature (receiver exclusive) (params) (effects borrows) (lend conditional-place shared) -> &Self.Item?))")
+        },
+        case IterableTrait -> {
+            try! out.push("trait")
+            try! out.push("(assoc-type Iter borrows (bounds LendingIterator))")
+            try! out.push("(requirement iter (signature (receiver shared) (params) (effects borrows) (lend borrowing-struct shared) -> Self.Iter))")
         },
         case RangeStruct -> {
             try! out.push("struct")
@@ -353,6 +358,10 @@ extension TcProgram {
             case AssocType -> {
                 try! out.append("assoc-type ")
                 try! out.append(self.name_text(info.name))
+                if (s.flags & TC_FLAG_BORROWS_TYPE) != 0 {
+                    try! out.append(" borrows")
+                }
+                self.append_traits(&var out, " (bounds", d)
             },
             case TypeAssign -> {
                 try! out.append("type-assign ")

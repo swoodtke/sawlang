@@ -2950,6 +2950,12 @@ trait LendingIterator {
     func next(&var self) borrows -> &Item?
 }
 
+// A collection that lends a borrowing iterator
+trait Iterable {
+    borrows type Iter: LendingIterator
+    func iter(&self) borrows -> Iter
+}
+
 // Trait refinement (supertraits)
 trait ExplicitCopy: Deinit {
     func copy(&self) -> Self
@@ -2968,6 +2974,15 @@ struct in a generic body: `let it = c.iter()`, a field of that type, a plain
 return and a type argument are each refused, as they are for the struct itself.
 The assignment in an extension (`type Iter = BagWalk`) repeats neither the
 marker nor the bounds.
+
+**`Iterable` is the prelude trait for a collection that lends an iterator.** Its
+`iter()` lends a `LendingIterator` from `&self`, so the iterator holds the
+collection shared. `Vector`, `Set`, `Map` and `FixedBuf` conform, at any copy
+tier of their elements, and a user type conforms by assigning `Iter` a
+borrowing struct. `String` and `Data` do not: their iterators hand out owned
+items, so they are `Iterator`s and have no stored element to lend. A trait with
+an associated type is not object-safe, so `any Iterable` is refused
+(`erasure.not-object-safe`).
 
 ```saw-fragment
 trait Walkable {
@@ -10134,7 +10149,8 @@ call it outside the closure
 The refusal does not depend on where the closure is written: a closure in an
 imported module's helper is refused exactly as one in the entry module.
 
-`iter` lends each element read-only and carries no copy bound:
+`iter` lends each element read-only and carries no copy bound, and is how
+`Vector` meets `Iterable`:
 `VectorIterator` conforms to `LendingIterator`, so `for x in v.iter()` binds the
 stored element itself, a move-only element type is walkable, and the loop
 retains and copies nothing. A value read of the element follows its copy tier,
@@ -10258,7 +10274,7 @@ a NoCopy / move-only-Deinit element is a compile error, which is also why a
   lent where it sits, and mutating the set inside its own `each` is a static
   Law-of-Exclusivity error), `iter()` (a `LendingIterator` lending each
   element read-only to a `for`, at any copy tier, with the set held shared for
-  the loop),
+  the loop; it is how `Set` meets `Iterable`),
   `to_vector() -> Result<Vector<T, A>, AllocError>` (`T: Copy`),
   `Set(from: Vector<T, A>) -> Result<Set<T, A>, AllocError>` (consumes/drains the
   vector; NoCopy-safe), `Set.of(v)` (single-element factory, same shape).
@@ -10279,7 +10295,8 @@ no exclusive map iterator; a per-entry write is `m[k]` or `find`. The map is
 held shared for the whole loop, so the body may read it and may not insert into
 it, remove from it or replace it. A map has three iteration forms:
 
-- **Entries**: `items()`, above. The order is unspecified.
+- **Entries**: `items()`, above. The order is unspecified. `iter()` returns the
+  same iterator, and is how `Map` meets `Iterable`.
 - **Visitors** (the zero-allocation primitive) — non-escaping closures, same
   borrow discipline as `Vector.sort_by`:
   `each(body: (&K, &V) -> Void)`, `each_key((&K) -> Void)`,
@@ -15195,6 +15212,9 @@ print(sizeof<FixedBuf<256>>())     // prints: 256
 The value is part of the type identity and part of the monomorphization key, so
 neither is assignable to the other and each gets its own specialized code.
 
+`FixedBuf<N>` conforms to `Iterable`: `iter()` lends each of its `N` bytes
+read-only, in order.
+
 Scope, deliberately narrow in this version:
 
 - **Value type**: any primitive integer type, `Int` and `UInt` or a fixed
@@ -17038,7 +17058,7 @@ Concurrency has no module of its own beyond those: it is colorless, with no
 `group.spawn(f(args))` and `Task.spawn(f(args))`, both `-> Task<T>`, are the
 cooperative one. See [§6 Concurrency](#6-concurrency) for the real API.
 
-`Iterator`, `LendingIterator`, `Equatable`, `Comparable`, `Hashable`,
+`Iterator`, `LendingIterator`, `Iterable`, `Equatable`, `Comparable`, `Hashable`,
 `Printable`, `Error`, `Send` and `Sync` are prelude traits declared in `std/prelude.saw`, not module
 contents. `Atomic<Int>` is likewise a builtin, not a module: prelude-bare,
 nothing to import, and so is [`Byte`](#byte) — every byte API in std names it,

@@ -814,6 +814,11 @@ extension Vector<T: Comparable, A: Allocator = GlobalAllocator> {
     }
 }
 
+// The requirement is met by `iter()` in the extension above.
+extension Vector<T, A: Allocator = GlobalAllocator>: Iterable {
+    type Iter = VectorIterator<T, A>
+}
+
 // Holds the vector itself, lent, and reads `length` and `buffer` through it on
 // every `next()`. Lend the root, never the buffer: a snapshot of the buffer
 // pointer is what the vector can invalidate (SL-321).

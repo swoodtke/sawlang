@@ -637,6 +637,7 @@ std.taskgroup.__bt_slot_live(g, slot)	sync	-	-
 std.taskgroup.__bt_state_of(tbl, index, addr)	sync	-	-
 std.taskgroup.__bt_state_rec(tbl, index, state)	sync	-	-
 std.taskgroup.__bt_u32(base, off)	sync	-	-
+std.taskgroup.__bt_write(ptr, len)	sync	-	-
 std.taskgroup.__exec_alloc_or_fault(r, what)	sync	-	-
 std.taskgroup.__park_deadline_expired(deadline, now)	sync	-	-
 std.taskgroup.__park_deadline_fold(best, deadline, now)	sync	-	-
@@ -656,6 +657,7 @@ std.taskgroup.__saw_exec_any_latched_io()	sync	-	-
 std.taskgroup.__saw_exec_any_ready()	sync	-	-
 std.taskgroup.__saw_exec_chan_wake()	sync	-	-
 std.taskgroup.__saw_exec_check_quiescent(self_parked)	sync	-	-
+std.taskgroup.__saw_exec_create_reactor()	sync	-	-
 std.taskgroup.__saw_exec_enter()	sync	-	-
 std.taskgroup.__saw_exec_finish_resume(g, idx, oc)	sync	-	-
 std.taskgroup.__saw_exec_flag_bound(deadline, flag)	sync	-	-
@@ -667,6 +669,7 @@ std.taskgroup.__saw_exec_park(wake, deadline)	sync	-	-
 std.taskgroup.__saw_exec_park_flag(wake)	sync	-	-
 std.taskgroup.__saw_exec_park_flag_loop(wake)	sync	-	-
 std.taskgroup.__saw_exec_park_io(deadline)	sync	-	-
+std.taskgroup.__saw_exec_poll_counted(r, timeout_ms)	sync	-	-
 std.taskgroup.__saw_exec_poll_ms(ns)	sync	-	-
 std.taskgroup.__saw_exec_quiescent_now(self_parked)	sync	-	-
 std.taskgroup.__saw_exec_reactor_wake()	sync	-	-

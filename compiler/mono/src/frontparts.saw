@@ -1794,22 +1794,22 @@ public struct FrontPart7 {
     v31: Int
     v32: Int
     v33: Int
-    v104: Int
     v105: Int
     v106: Int
     v107: Int
     v108: Int
-    v109: Bool
-    v110: Int
-    v113: Int
-    v114: Bool
+    v109: Int
+    v110: Bool
+    v111: Int
+    v114: Int
     v115: Bool
-    v120: Int
+    v116: Bool
     v121: Int
     v122: Int
     v123: Int
     v124: Int
     v125: Int
+    v126: Int
 }
 
 extension FrontPart7: NoCopy {}
@@ -1830,22 +1830,22 @@ public struct FrontSnap7 {
     v31: Int
     v32: Int
     v33: Int
-    v104: Int
     v105: Int
     v106: Int
     v107: Int
     v108: Int
-    v109: Bool
-    v110: Int
-    v113: Int
-    v114: Bool
+    v109: Int
+    v110: Bool
+    v111: Int
+    v114: Int
     v115: Bool
-    v120: Int
+    v116: Bool
     v121: Int
     v122: Int
     v123: Int
     v124: Int
     v125: Int
+    v126: Int
 }
 
 extension FrontSnap7: NoCopy {}
@@ -1861,22 +1861,22 @@ func front_snapshot_7(c: &FrontCut) -> FrontSnap7 {
                v31: c.drops.bc.mir.tc.place_wanted,
                v32: c.drops.bc.mir.tc.exclusive_head,
                v33: c.drops.bc.mir.tc.presence_chain,
-               v104: c.drops.bc.mir.tc.current,
-               v105: c.drops.bc.mir.tc.current_decl,
-               v106: c.drops.bc.mir.tc.current_trait,
-               v107: c.drops.bc.mir.tc.current_ext,
-               v108: c.drops.bc.mir.tc.current_self,
-               v109: c.drops.bc.mir.tc.current_test,
-               v110: c.drops.bc.mir.tc.error_type,
-               v113: c.drops.bc.mir.tc.body_result,
-               v114: c.drops.bc.mir.tc.result_open,
-               v115: c.drops.bc.mir.tc.body_lends,
-               v120: c.drops.bc.mir.tc.chosen_twin,
-               v121: c.drops.bc.mir.tc.unmet_member,
-               v122: c.drops.bc.mir.tc.unmet_owner,
-               v123: c.drops.bc.mir.tc.placement_value,
-               v124: c.drops.bc.mir.tc.current_root,
-               v125: c.drops.bc.mir.tc.borrow_head)
+               v105: c.drops.bc.mir.tc.current,
+               v106: c.drops.bc.mir.tc.current_decl,
+               v107: c.drops.bc.mir.tc.current_trait,
+               v108: c.drops.bc.mir.tc.current_ext,
+               v109: c.drops.bc.mir.tc.current_self,
+               v110: c.drops.bc.mir.tc.current_test,
+               v111: c.drops.bc.mir.tc.error_type,
+               v114: c.drops.bc.mir.tc.body_result,
+               v115: c.drops.bc.mir.tc.result_open,
+               v116: c.drops.bc.mir.tc.body_lends,
+               v121: c.drops.bc.mir.tc.chosen_twin,
+               v122: c.drops.bc.mir.tc.unmet_member,
+               v123: c.drops.bc.mir.tc.unmet_owner,
+               v124: c.drops.bc.mir.tc.placement_value,
+               v125: c.drops.bc.mir.tc.current_root,
+               v126: c.drops.bc.mir.tc.borrow_head)
 }
 
 func front_lengths_7(c: &FrontCut, out: &var Vector<Int>) {
@@ -1908,22 +1908,22 @@ func front_make_7(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
                v31: after.v31,
                v32: after.v32,
                v33: after.v33,
-               v104: after.v104,
                v105: after.v105,
                v106: after.v106,
                v107: after.v107,
                v108: after.v108,
                v109: after.v109,
                v110: after.v110,
-               v113: after.v113,
+               v111: after.v111,
                v114: after.v114,
                v115: after.v115,
-               v120: after.v120,
+               v116: after.v116,
                v121: after.v121,
                v122: after.v122,
                v123: after.v123,
                v124: after.v124,
-               v125: after.v125)
+               v125: after.v125,
+               v126: after.v126)
 }
 
 func front_shrunk_7(c: &FrontCut, hi: &Vector<Int>) -> String {
@@ -1965,39 +1965,39 @@ func front_apply_7(c: &var FrontCut, part: &FrontPart7) {
     c.drops.bc.mir.tc.place_wanted = part.v31
     c.drops.bc.mir.tc.exclusive_head = part.v32
     c.drops.bc.mir.tc.presence_chain = part.v33
-    c.drops.bc.mir.tc.current = part.v104
-    c.drops.bc.mir.tc.current_decl = part.v105
-    c.drops.bc.mir.tc.current_trait = part.v106
-    c.drops.bc.mir.tc.current_ext = part.v107
-    c.drops.bc.mir.tc.current_self = part.v108
-    c.drops.bc.mir.tc.current_test = part.v109
-    c.drops.bc.mir.tc.error_type = part.v110
-    c.drops.bc.mir.tc.body_result = part.v113
-    c.drops.bc.mir.tc.result_open = part.v114
-    c.drops.bc.mir.tc.body_lends = part.v115
-    c.drops.bc.mir.tc.chosen_twin = part.v120
-    c.drops.bc.mir.tc.unmet_member = part.v121
-    c.drops.bc.mir.tc.unmet_owner = part.v122
-    c.drops.bc.mir.tc.placement_value = part.v123
-    c.drops.bc.mir.tc.current_root = part.v124
-    c.drops.bc.mir.tc.borrow_head = part.v125
+    c.drops.bc.mir.tc.current = part.v105
+    c.drops.bc.mir.tc.current_decl = part.v106
+    c.drops.bc.mir.tc.current_trait = part.v107
+    c.drops.bc.mir.tc.current_ext = part.v108
+    c.drops.bc.mir.tc.current_self = part.v109
+    c.drops.bc.mir.tc.current_test = part.v110
+    c.drops.bc.mir.tc.error_type = part.v111
+    c.drops.bc.mir.tc.body_result = part.v114
+    c.drops.bc.mir.tc.result_open = part.v115
+    c.drops.bc.mir.tc.body_lends = part.v116
+    c.drops.bc.mir.tc.chosen_twin = part.v121
+    c.drops.bc.mir.tc.unmet_member = part.v122
+    c.drops.bc.mir.tc.unmet_owner = part.v123
+    c.drops.bc.mir.tc.placement_value = part.v124
+    c.drops.bc.mir.tc.current_root = part.v125
+    c.drops.bc.mir.tc.borrow_head = part.v126
 }
 
 // Piece 8 of the slicer, from `drops.bc.mir.tc` on.
 public struct FrontPart8 {
-    v126: Int
     v127: Int
     v128: Int
     v129: Int
     v130: Int
     v131: Int
-    v132: Bool
+    v132: Int
     v133: Bool
     v134: Bool
-    v135: Int
-    v136: Bool
+    v135: Bool
+    v136: Int
     v137: Bool
-    v139: Bool
+    v138: Bool
+    v140: Bool
     t94: FrontRewrite<Int>
     t95: Vector<Int>
     t96: Vector<Int>
@@ -2011,11 +2011,11 @@ public struct FrontPart8 {
     t117: FrontRewrite<Int>
     t118: FrontRewrite<Int>
     t119: FrontRewrite<Int>
-    v111: Int
+    v112: Int
     t120: FrontRewrite<Int>
     t121: FrontRewrite<Int>
     t122: FrontRewrite<Int>
-    v112: Int
+    v113: Int
 }
 
 extension FrontPart8: NoCopy {}
@@ -2026,57 +2026,57 @@ extension FrontPart8: Serialize {}
 extension FrontPart8: Deserialize {}
 
 public struct FrontSnap8 {
-    v126: Int
     v127: Int
     v128: Int
     v129: Int
     v130: Int
     v131: Int
-    v132: Bool
+    v132: Int
     v133: Bool
     v134: Bool
-    v135: Int
-    v136: Bool
+    v135: Bool
+    v136: Int
     v137: Bool
-    v139: Bool
+    v138: Bool
+    v140: Bool
     r94: Vector<Int>
     r99: Vector<Int>
     r117: Vector<Int>
     r118: Vector<Int>
     r119: Vector<Int>
-    v111: Int
+    v112: Int
     r120: Vector<Int>
     r121: Vector<Int>
     r122: Vector<Int>
-    v112: Int
+    v113: Int
 }
 
 extension FrontSnap8: NoCopy {}
 
 func front_snapshot_8(c: &FrontCut) -> FrontSnap8 {
-    FrontSnap8(v126: c.drops.bc.mir.tc.drive_decl,
-               v127: c.drops.bc.mir.tc.copy_depth,
-               v128: c.drops.bc.mir.tc.negated_literal,
-               v129: c.drops.bc.mir.tc.negation,
-               v130: c.drops.bc.mir.tc.generic_default,
-               v131: c.drops.bc.mir.tc.fold_written,
-               v132: c.drops.bc.mir.tc.closure_never,
-               v133: c.drops.bc.mir.tc.constants_final,
-               v134: c.drops.bc.mir.tc.constants_running,
-               v135: c.drops.bc.mir.tc.mapped_calls,
-               v136: c.drops.bc.mir.tc.members_built,
-               v137: c.drops.bc.mir.tc.tiers_ready,
-               v139: c.drops.bc.mir.tc.no_hidden_alloc,
+    FrontSnap8(v127: c.drops.bc.mir.tc.drive_decl,
+               v128: c.drops.bc.mir.tc.copy_depth,
+               v129: c.drops.bc.mir.tc.negated_literal,
+               v130: c.drops.bc.mir.tc.negation,
+               v131: c.drops.bc.mir.tc.generic_default,
+               v132: c.drops.bc.mir.tc.fold_written,
+               v133: c.drops.bc.mir.tc.closure_never,
+               v134: c.drops.bc.mir.tc.constants_final,
+               v135: c.drops.bc.mir.tc.constants_running,
+               v136: c.drops.bc.mir.tc.mapped_calls,
+               v137: c.drops.bc.mir.tc.members_built,
+               v138: c.drops.bc.mir.tc.tiers_ready,
+               v140: c.drops.bc.mir.tc.no_hidden_alloc,
                r94: front_copy(&c.drops.bc.mir.tc.param_owners.heads),
                r99: front_copy(&c.drops.bc.mir.tc.extensions_of.heads),
                r117: front_copy(&c.drops.bc.mir.tc.walks.keys_a),
                r118: front_copy(&c.drops.bc.mir.tc.walks.keys_b),
                r119: front_copy(&c.drops.bc.mir.tc.walks.values),
-               v111: c.drops.bc.mir.tc.walks.used,
+               v112: c.drops.bc.mir.tc.walks.used,
                r120: front_copy(&c.drops.bc.mir.tc.holds.keys_a),
                r121: front_copy(&c.drops.bc.mir.tc.holds.keys_b),
                r122: front_copy(&c.drops.bc.mir.tc.holds.values),
-               v112: c.drops.bc.mir.tc.holds.used)
+               v113: c.drops.bc.mir.tc.holds.used)
 }
 
 func front_lengths_8(c: &FrontCut, out: &var Vector<Int>) {
@@ -2100,8 +2100,7 @@ func front_lengths_8(c: &FrontCut, out: &var Vector<Int>) {
 
 func front_make_8(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
     before: &FrontSnap8, after: &FrontSnap8) -> FrontPart8 {
-    FrontPart8(v126: after.v126,
-               v127: after.v127,
+    FrontPart8(v127: after.v127,
                v128: after.v128,
                v129: after.v129,
                v130: after.v130,
@@ -2112,7 +2111,8 @@ func front_make_8(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
                v135: after.v135,
                v136: after.v136,
                v137: after.v137,
-               v139: after.v139,
+               v138: after.v138,
+               v140: after.v140,
                t94: front_rewrite_Int(&before.r94, &after.r94),
                t95: front_suffix(&c.drops.bc.mir.tc.param_owners.key_a, lo[95], hi[95]),
                t96: front_suffix(&c.drops.bc.mir.tc.param_owners.key_b, lo[96], hi[96]),
@@ -2126,11 +2126,11 @@ func front_make_8(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
                t117: front_rewrite_Int(&before.r117, &after.r117),
                t118: front_rewrite_Int(&before.r118, &after.r118),
                t119: front_rewrite_Int(&before.r119, &after.r119),
-               v111: after.v111,
+               v112: after.v112,
                t120: front_rewrite_Int(&before.r120, &after.r120),
                t121: front_rewrite_Int(&before.r121, &after.r121),
                t122: front_rewrite_Int(&before.r122, &after.r122),
-               v112: after.v112)
+               v113: after.v113)
 }
 
 func front_shrunk_8(c: &FrontCut, hi: &Vector<Int>) -> String {
@@ -2162,19 +2162,19 @@ func front_shrunk_8(c: &FrontCut, hi: &Vector<Int>) -> String {
 }
 
 func front_apply_8(c: &var FrontCut, part: &FrontPart8) {
-    c.drops.bc.mir.tc.drive_decl = part.v126
-    c.drops.bc.mir.tc.copy_depth = part.v127
-    c.drops.bc.mir.tc.negated_literal = part.v128
-    c.drops.bc.mir.tc.negation = part.v129
-    c.drops.bc.mir.tc.generic_default = part.v130
-    c.drops.bc.mir.tc.fold_written = part.v131
-    c.drops.bc.mir.tc.closure_never = part.v132
-    c.drops.bc.mir.tc.constants_final = part.v133
-    c.drops.bc.mir.tc.constants_running = part.v134
-    c.drops.bc.mir.tc.mapped_calls = part.v135
-    c.drops.bc.mir.tc.members_built = part.v136
-    c.drops.bc.mir.tc.tiers_ready = part.v137
-    c.drops.bc.mir.tc.no_hidden_alloc = part.v139
+    c.drops.bc.mir.tc.drive_decl = part.v127
+    c.drops.bc.mir.tc.copy_depth = part.v128
+    c.drops.bc.mir.tc.negated_literal = part.v129
+    c.drops.bc.mir.tc.negation = part.v130
+    c.drops.bc.mir.tc.generic_default = part.v131
+    c.drops.bc.mir.tc.fold_written = part.v132
+    c.drops.bc.mir.tc.closure_never = part.v133
+    c.drops.bc.mir.tc.constants_final = part.v134
+    c.drops.bc.mir.tc.constants_running = part.v135
+    c.drops.bc.mir.tc.mapped_calls = part.v136
+    c.drops.bc.mir.tc.members_built = part.v137
+    c.drops.bc.mir.tc.tiers_ready = part.v138
+    c.drops.bc.mir.tc.no_hidden_alloc = part.v140
     front_rewrite_apply(&var c.drops.bc.mir.tc.param_owners.heads, &part.t94)
     front_append(&var c.drops.bc.mir.tc.param_owners.key_a, &part.t95)
     front_append(&var c.drops.bc.mir.tc.param_owners.key_b, &part.t96)
@@ -2188,11 +2188,11 @@ func front_apply_8(c: &var FrontCut, part: &FrontPart8) {
     front_rewrite_apply(&var c.drops.bc.mir.tc.walks.keys_a, &part.t117)
     front_rewrite_apply(&var c.drops.bc.mir.tc.walks.keys_b, &part.t118)
     front_rewrite_apply(&var c.drops.bc.mir.tc.walks.values, &part.t119)
-    c.drops.bc.mir.tc.walks.used = part.v111
+    c.drops.bc.mir.tc.walks.used = part.v112
     front_rewrite_apply(&var c.drops.bc.mir.tc.holds.keys_a, &part.t120)
     front_rewrite_apply(&var c.drops.bc.mir.tc.holds.keys_b, &part.t121)
     front_rewrite_apply(&var c.drops.bc.mir.tc.holds.values, &part.t122)
-    c.drops.bc.mir.tc.holds.used = part.v112
+    c.drops.bc.mir.tc.holds.used = part.v113
 }
 
 // Piece 9 of the slicer, from `drops.bc.mir.tc.summary_deps` on.
@@ -2686,17 +2686,17 @@ public struct FrontPart11 {
     t311: Vector<Int>
     t312: Vector<T_MirAccessor>
     t313: Vector<Int>
-    v144: Int
     v145: Int
     v146: Int
     v147: Int
-    v148: Bool
-    v149: Int
+    v148: Int
+    v149: Bool
     v150: Int
-    v151: Bool
-    v152: Int
+    v151: Int
+    v152: Bool
     v153: Int
     v154: Int
+    v155: Int
     t281: FrontRewrite<Int>
     t282: Vector<Int>
     t283: Vector<Int>
@@ -2722,17 +2722,17 @@ public struct FrontSnap11 {
     r308: Vector<Int>
     r309: Vector<Int>
     r310: Vector<Int>
-    v144: Int
     v145: Int
     v146: Int
     v147: Int
-    v148: Bool
-    v149: Int
+    v148: Int
+    v149: Bool
     v150: Int
-    v151: Bool
-    v152: Int
+    v151: Int
+    v152: Bool
     v153: Int
     v154: Int
+    v155: Int
     r281: Vector<Int>
     r296: Vector<Int>
 }
@@ -2745,17 +2745,17 @@ func front_snapshot_11(c: &FrontCut) -> FrontSnap11 {
                 r308: front_copy(&c.drops.bc.mir.leftover_parts),
                 r309: front_copy(&c.drops.bc.mir.release_fields),
                 r310: front_copy(&c.drops.bc.mir.release_types),
-                v144: c.drops.bc.mir.cur,
-                v145: c.drops.bc.mir.local_base,
-                v146: c.drops.bc.mir.block_base,
-                v147: c.drops.bc.mir.current,
-                v148: c.drops.bc.mir.refused,
-                v149: c.drops.bc.mir.order_now,
-                v150: c.drops.bc.mir.at,
-                v151: c.drops.bc.mir.at_closing,
-                v152: c.drops.bc.mir.lend_top_open,
-                v153: c.drops.bc.mir.borrow_spine,
-                v154: c.drops.bc.mir.borrow_mark,
+                v145: c.drops.bc.mir.cur,
+                v146: c.drops.bc.mir.local_base,
+                v147: c.drops.bc.mir.block_base,
+                v148: c.drops.bc.mir.current,
+                v149: c.drops.bc.mir.refused,
+                v150: c.drops.bc.mir.order_now,
+                v151: c.drops.bc.mir.at,
+                v152: c.drops.bc.mir.at_closing,
+                v153: c.drops.bc.mir.lend_top_open,
+                v154: c.drops.bc.mir.borrow_spine,
+                v155: c.drops.bc.mir.borrow_mark,
                 r281: front_copy(&c.drops.bc.mir.func_of.heads),
                 r296: front_copy(&c.drops.bc.mir.closure_counts.heads))
 }
@@ -2793,7 +2793,6 @@ func front_make_11(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
                 t311: front_suffix(&c.drops.bc.mir.aux, lo[311], hi[311]),
                 t312: front_suffix(&c.drops.bc.mir.accessors, lo[312], hi[312]),
                 t313: front_suffix(&c.drops.bc.mir.accessor_of, lo[313], hi[313]),
-                v144: after.v144,
                 v145: after.v145,
                 v146: after.v146,
                 v147: after.v147,
@@ -2804,6 +2803,7 @@ func front_make_11(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
                 v152: after.v152,
                 v153: after.v153,
                 v154: after.v154,
+                v155: after.v155,
                 t281: front_rewrite_Int(&before.r281, &after.r281),
                 t282: front_suffix(&c.drops.bc.mir.func_of.key_a, lo[282], hi[282]),
                 t283: front_suffix(&c.drops.bc.mir.func_of.key_b, lo[283], hi[283]),
@@ -2866,17 +2866,17 @@ func front_apply_11(c: &var FrontCut, part: &FrontPart11) {
     front_append(&var c.drops.bc.mir.aux, &part.t311)
     front_append(&var c.drops.bc.mir.accessors, &part.t312)
     front_append(&var c.drops.bc.mir.accessor_of, &part.t313)
-    c.drops.bc.mir.cur = part.v144
-    c.drops.bc.mir.local_base = part.v145
-    c.drops.bc.mir.block_base = part.v146
-    c.drops.bc.mir.current = part.v147
-    c.drops.bc.mir.refused = part.v148
-    c.drops.bc.mir.order_now = part.v149
-    c.drops.bc.mir.at = part.v150
-    c.drops.bc.mir.at_closing = part.v151
-    c.drops.bc.mir.lend_top_open = part.v152
-    c.drops.bc.mir.borrow_spine = part.v153
-    c.drops.bc.mir.borrow_mark = part.v154
+    c.drops.bc.mir.cur = part.v145
+    c.drops.bc.mir.local_base = part.v146
+    c.drops.bc.mir.block_base = part.v147
+    c.drops.bc.mir.current = part.v148
+    c.drops.bc.mir.refused = part.v149
+    c.drops.bc.mir.order_now = part.v150
+    c.drops.bc.mir.at = part.v151
+    c.drops.bc.mir.at_closing = part.v152
+    c.drops.bc.mir.lend_top_open = part.v153
+    c.drops.bc.mir.borrow_spine = part.v154
+    c.drops.bc.mir.borrow_mark = part.v155
     front_rewrite_apply(&var c.drops.bc.mir.func_of.heads, &part.t281)
     front_append(&var c.drops.bc.mir.func_of.key_a, &part.t282)
     front_append(&var c.drops.bc.mir.func_of.key_b, &part.t283)
@@ -2916,13 +2916,13 @@ public struct FrontPart12 {
     t331: Vector<Int>
     t332: FrontRewrite<Int>
     t333: Vector<T_MirDiag>
-    v155: Int
-    v156: T_TcFault
+    v156: Int
+    v157: T_TcFault
     t334: Vector<T_FrontLayer>
-    v157: String
     v158: String
     v159: String
-    v160: Bool
+    v160: String
+    v161: Bool
 }
 
 extension FrontPart12: NoCopy {}
@@ -2935,12 +2935,12 @@ extension FrontPart12: Deserialize {}
 public struct FrontSnap12 {
     r301: Vector<Int>
     r332: Vector<Int>
-    v155: Int
-    v156: T_TcFault
-    v157: String
+    v156: Int
+    v157: T_TcFault
     v158: String
     v159: String
-    v160: Bool
+    v160: String
+    v161: Bool
 }
 
 extension FrontSnap12: NoCopy {}
@@ -2948,12 +2948,12 @@ extension FrontSnap12: NoCopy {}
 func front_snapshot_12(c: &FrontCut) -> FrontSnap12 {
     FrontSnap12(r301: front_copy(&c.drops.bc.mir.function_targets.heads),
                 r332: front_copy(&c.eval.stack),
-                v155: c.eval.steps,
-                v156: c.eval.last_fault,
-                v157: c.checked,
-                v158: c.verified,
-                v159: c.elaborated,
-                v160: c.blocked)
+                v156: c.eval.steps,
+                v157: c.eval.last_fault,
+                v158: c.checked,
+                v159: c.verified,
+                v160: c.elaborated,
+                v161: c.blocked)
 }
 
 func front_lengths_12(c: &FrontCut, out: &var Vector<Int>) {
@@ -3012,13 +3012,13 @@ func front_make_12(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
                 t331: front_suffix(&c.eval.constant_of, lo[331], hi[331]),
                 t332: front_rewrite_Int(&before.r332, &after.r332),
                 t333: front_suffix(&c.eval.diags, lo[333], hi[333]),
-                v155: after.v155,
                 v156: after.v156,
-                t334: front_suffix(&c.layers, lo[334], hi[334]),
                 v157: after.v157,
+                t334: front_suffix(&c.layers, lo[334], hi[334]),
                 v158: after.v158,
                 v159: after.v159,
-                v160: after.v160)
+                v160: after.v160,
+                v161: after.v161)
 }
 
 func front_shrunk_12(c: &FrontCut, hi: &Vector<Int>) -> String {
@@ -3123,13 +3123,13 @@ func front_apply_12(c: &var FrontCut, part: &FrontPart12) {
     front_append(&var c.eval.constant_of, &part.t331)
     front_rewrite_apply(&var c.eval.stack, &part.t332)
     front_append(&var c.eval.diags, &part.t333)
-    c.eval.steps = part.v155
-    c.eval.last_fault = part.v156
+    c.eval.steps = part.v156
+    c.eval.last_fault = part.v157
     front_append(&var c.layers, &part.t334)
-    c.checked = part.v157
-    c.verified = part.v158
-    c.elaborated = part.v159
-    c.blocked = part.v160
+    c.checked = part.v158
+    c.verified = part.v159
+    c.elaborated = part.v160
+    c.blocked = part.v161
 }
 
 // Piece 13 of the slicer, from `drops.bc.mir.tc.res.receiver` on.
@@ -3429,15 +3429,15 @@ func front_snapshot_14(c: &FrontCut) -> FrontSnap14 {
                 v76: c.drops.bc.mir.tc.known.range_full,
                 v77: c.drops.bc.mir.tc.known.iterator,
                 v78: c.drops.bc.mir.tc.known.lending_iterator,
-                v79: c.drops.bc.mir.tc.known.box,
-                v80: c.drops.bc.mir.tc.known.vector,
-                v81: c.drops.bc.mir.tc.known.map,
-                v82: c.drops.bc.mir.tc.known.set,
-                v83: c.drops.bc.mir.tc.known.data,
-                v84: c.drops.bc.mir.tc.known.slice_get,
-                v85: c.drops.bc.mir.tc.known.slice_sort,
-                v86: c.drops.bc.mir.tc.known.slice_fill,
-                v87: c.drops.bc.mir.tc.known.slice_copy)
+                v79: c.drops.bc.mir.tc.known.iterable,
+                v80: c.drops.bc.mir.tc.known.box,
+                v81: c.drops.bc.mir.tc.known.vector,
+                v82: c.drops.bc.mir.tc.known.map,
+                v83: c.drops.bc.mir.tc.known.set,
+                v84: c.drops.bc.mir.tc.known.data,
+                v85: c.drops.bc.mir.tc.known.slice_get,
+                v86: c.drops.bc.mir.tc.known.slice_sort,
+                v87: c.drops.bc.mir.tc.known.slice_fill)
 }
 
 func front_lengths_14(c: &FrontCut, out: &var Vector<Int>) {
@@ -3507,15 +3507,15 @@ func front_apply_14(c: &var FrontCut, part: &FrontPart14) {
     c.drops.bc.mir.tc.known.range_full = part.v76
     c.drops.bc.mir.tc.known.iterator = part.v77
     c.drops.bc.mir.tc.known.lending_iterator = part.v78
-    c.drops.bc.mir.tc.known.box = part.v79
-    c.drops.bc.mir.tc.known.vector = part.v80
-    c.drops.bc.mir.tc.known.map = part.v81
-    c.drops.bc.mir.tc.known.set = part.v82
-    c.drops.bc.mir.tc.known.data = part.v83
-    c.drops.bc.mir.tc.known.slice_get = part.v84
-    c.drops.bc.mir.tc.known.slice_sort = part.v85
-    c.drops.bc.mir.tc.known.slice_fill = part.v86
-    c.drops.bc.mir.tc.known.slice_copy = part.v87
+    c.drops.bc.mir.tc.known.iterable = part.v79
+    c.drops.bc.mir.tc.known.box = part.v80
+    c.drops.bc.mir.tc.known.vector = part.v81
+    c.drops.bc.mir.tc.known.map = part.v82
+    c.drops.bc.mir.tc.known.set = part.v83
+    c.drops.bc.mir.tc.known.data = part.v84
+    c.drops.bc.mir.tc.known.slice_get = part.v85
+    c.drops.bc.mir.tc.known.slice_sort = part.v86
+    c.drops.bc.mir.tc.known.slice_fill = part.v87
 }
 
 // Piece 15 of the slicer, from `drops.bc.mir.tc.known` on.
@@ -3536,15 +3536,16 @@ public struct FrontPart15 {
     v101: Int
     v102: Int
     v103: Int
-    v116: Int
+    v104: Int
     v117: Int
-    v118: Bool
+    v118: Int
     v119: Bool
-    v138: T_TcProfileKind
-    v140: String
-    v141: Int
-    v142: Bool
+    v120: Bool
+    v139: T_TcProfileKind
+    v141: String
+    v142: Int
     v143: Bool
+    v144: Bool
 }
 
 extension FrontPart15: NoCopy {}
@@ -3571,45 +3572,47 @@ public struct FrontSnap15 {
     v101: Int
     v102: Int
     v103: Int
-    v116: Int
+    v104: Int
     v117: Int
-    v118: Bool
+    v118: Int
     v119: Bool
-    v138: T_TcProfileKind
-    v140: String
-    v141: Int
-    v142: Bool
+    v120: Bool
+    v139: T_TcProfileKind
+    v141: String
+    v142: Int
     v143: Bool
+    v144: Bool
 }
 
 extension FrontSnap15: NoCopy {}
 
 func front_snapshot_15(c: &FrontCut) -> FrontSnap15 {
-    FrontSnap15(v88: c.drops.bc.mir.tc.known.arc,
-                v89: c.drops.bc.mir.tc.known.task_group,
-                v90: c.drops.bc.mir.tc.known.task,
-                v91: c.drops.bc.mir.tc.known.thread,
-                v92: c.drops.bc.mir.tc.known.system_error,
-                v93: c.drops.bc.mir.tc.known.func_pointer,
-                v94: c.drops.bc.mir.tc.known.ordering,
-                v95: c.drops.bc.mir.tc.known.hasher,
-                v96: c.drops.bc.mir.tc.known.panic_sink,
-                v97: c.drops.bc.mir.tc.known.zero_init,
-                v98: c.drops.bc.mir.tc.known.unsafe_memory,
-                v99: c.drops.bc.mir.tc.known.device,
-                v100: c.drops.bc.mir.tc.known.normal,
-                v101: c.drops.bc.mir.tc.known.read_only,
-                v102: c.drops.bc.mir.tc.known.write_only,
-                v103: c.drops.bc.mir.tc.known.allocator,
-                v116: c.drops.bc.mir.tc.branch_allow.optionals,
-                v117: c.drops.bc.mir.tc.branch_allow.results,
-                v118: c.drops.bc.mir.tc.branch_allow.erases,
-                v119: c.drops.bc.mir.tc.branch_allow.widens,
-                v138: c.drops.bc.mir.tc.profile.kind,
-                v140: c.drops.bc.mir.tc.target.triple,
-                v141: c.drops.bc.mir.tc.target.word_bits,
-                v142: c.drops.bc.mir.tc.target.atomics,
-                v143: c.drops.bc.mir.tc.target.float_unit)
+    FrontSnap15(v88: c.drops.bc.mir.tc.known.slice_copy,
+                v89: c.drops.bc.mir.tc.known.arc,
+                v90: c.drops.bc.mir.tc.known.task_group,
+                v91: c.drops.bc.mir.tc.known.task,
+                v92: c.drops.bc.mir.tc.known.thread,
+                v93: c.drops.bc.mir.tc.known.system_error,
+                v94: c.drops.bc.mir.tc.known.func_pointer,
+                v95: c.drops.bc.mir.tc.known.ordering,
+                v96: c.drops.bc.mir.tc.known.hasher,
+                v97: c.drops.bc.mir.tc.known.panic_sink,
+                v98: c.drops.bc.mir.tc.known.zero_init,
+                v99: c.drops.bc.mir.tc.known.unsafe_memory,
+                v100: c.drops.bc.mir.tc.known.device,
+                v101: c.drops.bc.mir.tc.known.normal,
+                v102: c.drops.bc.mir.tc.known.read_only,
+                v103: c.drops.bc.mir.tc.known.write_only,
+                v104: c.drops.bc.mir.tc.known.allocator,
+                v117: c.drops.bc.mir.tc.branch_allow.optionals,
+                v118: c.drops.bc.mir.tc.branch_allow.results,
+                v119: c.drops.bc.mir.tc.branch_allow.erases,
+                v120: c.drops.bc.mir.tc.branch_allow.widens,
+                v139: c.drops.bc.mir.tc.profile.kind,
+                v141: c.drops.bc.mir.tc.target.triple,
+                v142: c.drops.bc.mir.tc.target.word_bits,
+                v143: c.drops.bc.mir.tc.target.atomics,
+                v144: c.drops.bc.mir.tc.target.float_unit)
 }
 
 func front_lengths_15(c: &FrontCut, out: &var Vector<Int>) {
@@ -3633,15 +3636,16 @@ func front_make_15(c: &FrontCut, lo: &Vector<Int>, hi: &Vector<Int>,
                 v101: after.v101,
                 v102: after.v102,
                 v103: after.v103,
-                v116: after.v116,
+                v104: after.v104,
                 v117: after.v117,
                 v118: after.v118,
                 v119: after.v119,
-                v138: after.v138,
-                v140: after.v140,
+                v120: after.v120,
+                v139: after.v139,
                 v141: after.v141,
                 v142: after.v142,
-                v143: after.v143)
+                v143: after.v143,
+                v144: after.v144)
 }
 
 func front_shrunk_15(c: &FrontCut, hi: &Vector<Int>) -> String {
@@ -3649,31 +3653,32 @@ func front_shrunk_15(c: &FrontCut, hi: &Vector<Int>) -> String {
 }
 
 func front_apply_15(c: &var FrontCut, part: &FrontPart15) {
-    c.drops.bc.mir.tc.known.arc = part.v88
-    c.drops.bc.mir.tc.known.task_group = part.v89
-    c.drops.bc.mir.tc.known.task = part.v90
-    c.drops.bc.mir.tc.known.thread = part.v91
-    c.drops.bc.mir.tc.known.system_error = part.v92
-    c.drops.bc.mir.tc.known.func_pointer = part.v93
-    c.drops.bc.mir.tc.known.ordering = part.v94
-    c.drops.bc.mir.tc.known.hasher = part.v95
-    c.drops.bc.mir.tc.known.panic_sink = part.v96
-    c.drops.bc.mir.tc.known.zero_init = part.v97
-    c.drops.bc.mir.tc.known.unsafe_memory = part.v98
-    c.drops.bc.mir.tc.known.device = part.v99
-    c.drops.bc.mir.tc.known.normal = part.v100
-    c.drops.bc.mir.tc.known.read_only = part.v101
-    c.drops.bc.mir.tc.known.write_only = part.v102
-    c.drops.bc.mir.tc.known.allocator = part.v103
-    c.drops.bc.mir.tc.branch_allow.optionals = part.v116
-    c.drops.bc.mir.tc.branch_allow.results = part.v117
-    c.drops.bc.mir.tc.branch_allow.erases = part.v118
-    c.drops.bc.mir.tc.branch_allow.widens = part.v119
-    c.drops.bc.mir.tc.profile.kind = part.v138
-    c.drops.bc.mir.tc.target.triple = part.v140
-    c.drops.bc.mir.tc.target.word_bits = part.v141
-    c.drops.bc.mir.tc.target.atomics = part.v142
-    c.drops.bc.mir.tc.target.float_unit = part.v143
+    c.drops.bc.mir.tc.known.slice_copy = part.v88
+    c.drops.bc.mir.tc.known.arc = part.v89
+    c.drops.bc.mir.tc.known.task_group = part.v90
+    c.drops.bc.mir.tc.known.task = part.v91
+    c.drops.bc.mir.tc.known.thread = part.v92
+    c.drops.bc.mir.tc.known.system_error = part.v93
+    c.drops.bc.mir.tc.known.func_pointer = part.v94
+    c.drops.bc.mir.tc.known.ordering = part.v95
+    c.drops.bc.mir.tc.known.hasher = part.v96
+    c.drops.bc.mir.tc.known.panic_sink = part.v97
+    c.drops.bc.mir.tc.known.zero_init = part.v98
+    c.drops.bc.mir.tc.known.unsafe_memory = part.v99
+    c.drops.bc.mir.tc.known.device = part.v100
+    c.drops.bc.mir.tc.known.normal = part.v101
+    c.drops.bc.mir.tc.known.read_only = part.v102
+    c.drops.bc.mir.tc.known.write_only = part.v103
+    c.drops.bc.mir.tc.known.allocator = part.v104
+    c.drops.bc.mir.tc.branch_allow.optionals = part.v117
+    c.drops.bc.mir.tc.branch_allow.results = part.v118
+    c.drops.bc.mir.tc.branch_allow.erases = part.v119
+    c.drops.bc.mir.tc.branch_allow.widens = part.v120
+    c.drops.bc.mir.tc.profile.kind = part.v139
+    c.drops.bc.mir.tc.target.triple = part.v141
+    c.drops.bc.mir.tc.target.word_bits = part.v142
+    c.drops.bc.mir.tc.target.atomics = part.v143
+    c.drops.bc.mir.tc.target.float_unit = part.v144
 }
 
 // Each table's length, by table index, which the pieces do not follow: a

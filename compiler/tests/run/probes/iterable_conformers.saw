@@ -1,0 +1,93 @@
+// probe: stated
+// about: Vector, Set, Map and FixedBuf conform to Iterable, and so does a user type (SL-1214)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// leaks: none
+// Each collection's `iter()` is reached by name, since the `for x in c` sugar
+// is a later unit. Map's `iter()` is `items()`'s iterator.
+// prints: 6 4
+// prints: 3 2
+// prints: 3 30
+// prints: 4 1
+// prints: 7
+import std.fixedbuf.{FixedBuf}
+
+struct Bag { items: Vector<Int> }
+extension Bag: NoCopy {}
+
+borrows struct BagWalk {
+    bag: &Bag
+    index: Int
+}
+
+extension BagWalk: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag: Iterable {
+    type Iter = BagWalk
+    func iter(&self) borrows -> BagWalk {
+        BagWalk(bag: lends self, index: 0)
+    }
+}
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    var total = 0
+    var seen = 0
+    for x in v.iter() {
+        total = total + x
+        seen = seen + 1
+    }
+    let rows: Vector<Vector<Int>> = [[1, 2], [3, 4]]
+    var cells = 0
+    for row in rows.iter() {
+        cells = cells + row.len()
+    }
+    print("{total} {cells}")
+
+    let words: Set<String> = {"a", "b", "c"}
+    var letters = 0
+    for w in words.iter() {
+        letters = letters + w.len()
+    }
+    let counts: Map<String, Int> = {"x": 10, "y": 20}
+    var pairs = 0
+    for _ in counts.iter() {
+        pairs = pairs + 1
+    }
+    print("{words.len()} {pairs}")
+
+    var sum = 0
+    for e in counts.iter() {
+        sum = sum + e.value
+    }
+    print("{letters} {sum}")
+
+    var buf = FixedBuf<4>()
+    buf.set(1, 9)
+    var bytes = 0
+    var nines = 0
+    for b in buf.iter() {
+        bytes = bytes + 1
+        if b == 9 {
+            nines = nines + 1
+        }
+    }
+    print("{bytes} {nines}")
+
+    let bag = Bag(items: [3, 4])
+    var bagged = 0
+    for n in bag.iter() {
+        bagged = bagged + n
+    }
+    print(bagged)
+}

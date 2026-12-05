@@ -227,6 +227,17 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
         MapItems<K, V, A>(map: lends self, index: 0)
     }
 
+    // Its own body, not `self.items()`: a borrows function lending a borrowing
+    // struct builds it with `lends self` on every path.
+    /// Returns the iterator `items()` returns, so `for e in m` walks the
+    /// entries.
+    ///
+    /// Each entry is lent read-only as `(key: K, value: V)`, and the map is
+    /// held for the whole loop.
+    public func iter(&self) borrows -> MapItems<K, V, A> {
+        MapItems<K, V, A>(map: lends self, index: 0)
+    }
+
     // The first occupied slot at or after `from`, or -1.
     public(package) func occupied_from(&self, from: Int) unsafe -> Int {
         if self.capacity == 0 {
@@ -414,6 +425,10 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
 public borrows struct MapItems<K: Hashable + Equatable, V, A: Allocator = GlobalAllocator> {
     private map: &Map<K, V, A>
     private index: Int
+}
+
+extension Map<K, V, A: Allocator = GlobalAllocator>: Iterable {
+    type Iter = MapItems<K, V, A>
 }
 
 // The index advances in the prologue, before the `lend`, because the lend ends

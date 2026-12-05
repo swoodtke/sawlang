@@ -88,6 +88,11 @@ extension Set<T, A: Allocator = GlobalAllocator> {
     }
 }
 
+// The requirement is met by `iter()` in the extension above.
+extension Set<T, A: Allocator = GlobalAllocator>: Iterable {
+    type Iter = SetIterator<T, A>
+}
+
 // Same shape and visibility reason as `MapItems`: `public` because `iter()` is,
 // and only ever a `for` head or a `borrow` block's binding.
 /// The iterator `Set.iter()` returns; it lives only within one block.
