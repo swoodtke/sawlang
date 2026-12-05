@@ -1,0 +1,173 @@
+// probe: stated
+// about: a copy through generated glue (a tuple, `Optional`, fixed array, enum, `@synthesize`d struct, an argument, `o ?? a`, a capture, a spelled `.copy()`) over a part whose `copy()` suspends is itself a suspension, in a group task, a pool task and a `Task.spawn` task, conformance row K254 (SL-1203)
+// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook
+// speeds: -O0 -O2
+// prints: tuple 3
+// prints: struct 2
+// prints: argument 2
+// prints: array 5
+// prints: optional 2
+// prints: enum 3
+// prints: coalesce 2
+// prints: explicit 2
+// prints: capture 4
+// prints: deep 9
+// prints: hook runs 14
+// prints: pool 3
+// prints: background 3
+// Each `Heavy.copy` yields, bumps `RAN` and returns `n + 1`, so a value read
+// back from a copy says how many times the hook ran on it, and `RAN` counts
+// every run: one per copied `Heavy`, whatever it sits in. The enum's match
+// binding retains its payload, a second run. The last two lines run the
+// tuple case in the other engines.
+import std.task.*
+
+static RAN: Atomic<Int>
+
+struct Heavy { n: Int }
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        RAN.fetch_add(1)
+        Heavy(n: self.n + 1)
+    }
+}
+
+struct Pair { h: Heavy, k: Int }
+
+@synthesize
+extension Pair: Copy {}
+
+enum Slot { case Full(h: Heavy), case Empty }
+
+@synthesize
+extension Slot: Copy {}
+
+struct Ledger { n: Int }
+
+extension Ledger: ExplicitCopy {
+    func copy(&self) -> Ledger {
+        yield_now()
+        RAN.fetch_add(1)
+        Ledger(n: self.n + 1)
+    }
+}
+
+struct Book { l: Ledger }
+
+@synthesize
+extension Book: ExplicitCopy {}
+
+// Three levels of generated glue over two hooks.
+struct Deep { rows: [(Heavy, Int); 2], tail: Pair }
+
+@synthesize
+extension Deep: Copy {}
+
+func apply(f: () -> Int) -> Int { f() }
+
+func tuple_case() -> Int {
+    let t = (Heavy(n: 1), 2)
+    let u = t
+    u.0.n + t.0.n
+}
+
+func struct_case() -> Int {
+    let w = Pair(h: Heavy(n: 1), k: 2)
+    let v = w
+    v.h.n
+}
+
+func take(p: Pair) -> Int {
+    p.h.n
+}
+
+func by_ref(p: &Pair) -> Int {
+    take(p)
+}
+
+func argument_case() -> Int {
+    let p = Pair(h: Heavy(n: 1), k: 2)
+    by_ref(&p)
+}
+
+func array_case() -> Int {
+    let arr = [Heavy(n: 1), Heavy(n: 2)]
+    let b = arr
+    b[0].n + b[1].n
+}
+
+func optional_case() -> Int {
+    let o: Heavy? = Heavy(n: 1)
+    let p = o
+    p!.n
+}
+
+func enum_case() -> Int {
+    let s = Slot.Full(h: Heavy(n: 1))
+    let t = s
+    match t {
+        case Full(h) -> h.n,
+        case Empty -> 0
+    }
+}
+
+func pick(o: &Heavy?, a: Heavy) -> Int {
+    let b = o ?? a
+    b.n
+}
+
+func coalesce_case() -> Int {
+    let o: Heavy? = Heavy(n: 1)
+    pick(&o, Heavy(n: 9))
+}
+
+func explicit_case() -> Int {
+    let b = Book(l: Ledger(n: 1))
+    let c = b.copy()
+    c.l.n
+}
+
+func capture_case() -> Int {
+    let t = (Heavy(n: 1), 2)
+    apply({ [t] in t.0.n + t.1 })
+}
+
+func deep_case() -> Int {
+    let d = Deep(rows: [(Heavy(n: 1), 1), (Heavy(n: 2), 2)], tail: Pair(h: Heavy(n: 3), k: 3))
+    let e = d
+    e.rows[0].0.n + e.rows[1].0.n + e.tail.h.n
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(tuple_case())
+    print("tuple {}", t.join())
+    let s = group.spawn(struct_case())
+    print("struct {}", s.join())
+    let a = group.spawn(argument_case())
+    print("argument {}", a.join())
+    let r = group.spawn(array_case())
+    print("array {}", r.join())
+    let o = group.spawn(optional_case())
+    print("optional {}", o.join())
+    let e = group.spawn(enum_case())
+    print("enum {}", e.join())
+    let c = group.spawn(coalesce_case())
+    print("coalesce {}", c.join())
+    let x = group.spawn(explicit_case())
+    print("explicit {}", x.join())
+    let p = group.spawn(capture_case())
+    print("capture {}", p.join())
+    let d = group.spawn(deep_case())
+    print("deep {}", d.join())
+    print("hook runs {}", RAN.load())
+
+    var pool = try! TaskGroup(threads: 2)
+    let g = pool.spawn(tuple_case())
+    print("pool {}", g.join())
+
+    let b = Task.spawn(tuple_case())
+    print("background {}", b.join())
+}

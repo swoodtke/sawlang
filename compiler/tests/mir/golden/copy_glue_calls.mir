@@ -1,0 +1,250 @@
+module copy_glue_calls
+
+fn copy_glue_calls.Parks.copy() -> copy_glue_calls.Parks {
+    let _0: copy_glue_calls.Parks;  // return
+    let _1: &copy_glue_calls.Parks;  // self
+    let _2: Int;
+    let _3: copy_glue_calls.Parks;
+
+    bb0: {
+        _2 = call std.task.park_probe(n: Int) [copy (*_1).n] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _3 = copy_glue_calls.Parks { n: move _2 };
+        _0 = move _3;
+        return;
+    }
+}
+
+fn copy_glue_calls.Yields.copy() -> copy_glue_calls.Yields {
+    let _0: copy_glue_calls.Yields;  // return
+    let _1: &copy_glue_calls.Yields;  // self
+    let _2: copy_glue_calls.Yields;
+
+    bb0: {
+        call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        _2 = copy_glue_calls.Yields { n: copy (*_1).n };
+        _0 = move _2;
+        return;
+    }
+}
+
+fn copy_glue_calls.Quiet.copy() -> copy_glue_calls.Quiet {
+    let _0: copy_glue_calls.Quiet;  // return
+    let _1: &copy_glue_calls.Quiet;  // self
+    let _2: Int;
+    let _3: copy_glue_calls.Quiet;
+
+    bb0: {
+        _2 = Add(copy (*_1).n, const 1: Int);
+        _3 = copy_glue_calls.Quiet { n: move _2 };
+        _0 = move _3;
+        return;
+    }
+}
+
+fn copy_glue_calls.tuple_parks(t: &(copy_glue_calls.Parks, Int)) -> Int {
+    let _0: Int;  // return
+    let _1: &(copy_glue_calls.Parks, Int);  // param t
+    let _2: (copy_glue_calls.Parks, Int);  // u
+    let _3: &(copy_glue_calls.Parks, Int);
+    let _4: (copy_glue_calls.Parks, Int);
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = call Copy.copy() (owner (copy_glue_calls.Parks, Int)) [move _3] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _2 = move _4;
+        _0 = copy _2.1;
+        drop(_2);
+        return;
+    }
+}
+
+fn copy_glue_calls.tuple_suspends(t: &(copy_glue_calls.Yields, Int)) -> Int {
+    let _0: Int;  // return
+    let _1: &(copy_glue_calls.Yields, Int);  // param t
+    let _2: (copy_glue_calls.Yields, Int);  // u
+    let _3: &(copy_glue_calls.Yields, Int);
+    let _4: (copy_glue_calls.Yields, Int);
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = call Copy.copy() (owner (copy_glue_calls.Yields, Int)) [move _3] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        _2 = move _4;
+        _0 = copy _2.1;
+        drop(_2);
+        return;
+    }
+}
+
+fn copy_glue_calls.tuple_quiet(t: &(copy_glue_calls.Quiet, Int)) -> Int {
+    let _0: Int;  // return
+    let _1: &(copy_glue_calls.Quiet, Int);  // param t
+    let _2: (copy_glue_calls.Quiet, Int);  // u
+
+    bb0: {
+        _2 = copy (*_1);
+        _0 = copy _2.1;
+        drop(_2);
+        return;
+    }
+}
+
+fn copy_glue_calls.struct_parks(w: &copy_glue_calls.Wrap) -> Int {
+    let _0: Int;  // return
+    let _1: &copy_glue_calls.Wrap;  // param w
+    let _2: copy_glue_calls.Wrap;  // v
+    let _3: &copy_glue_calls.Wrap;
+    let _4: copy_glue_calls.Wrap;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = call Copy.copy() (owner copy_glue_calls.Wrap) [move _3] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _2 = move _4;
+        _0 = copy _2.k;
+        drop(_2);
+        return;
+    }
+}
+
+fn copy_glue_calls.array_parks(a: &[copy_glue_calls.Parks; 2]) -> Int {
+    let _0: Int;  // return
+    let _1: &[copy_glue_calls.Parks; 2];  // param a
+    let _2: [copy_glue_calls.Parks; 2];  // b
+    let _3: &[copy_glue_calls.Parks; 2];
+    let _4: [copy_glue_calls.Parks; 2];
+    let _5: Int;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _4 = call Copy.copy() (owner [copy_glue_calls.Parks; 2]) [move _3] -> [return: bb1] park site;
+    }
+
+    bb1: {
+        _2 = move _4;
+        _5 = const 0: Int;
+        _0 = copy _2[_5].n;
+        drop(_2);
+        return;
+    }
+}
+
+fn copy_glue_calls.call(f: () -> Int) -> Int {
+    let _0: Int;  // return
+    let _1: () -> Int;  // param f
+    let _2: Int;
+
+    bb0: {
+        _2 = call value copy _1 [] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _2;
+        drop(_1);
+        return;
+    }
+}
+
+fn copy_glue_calls.closure_parks(t: &(copy_glue_calls.Parks, Int)) -> Int {
+    let _0: Int;  // return
+    let _1: &(copy_glue_calls.Parks, Int);  // param t
+    let _2: &(copy_glue_calls.Parks, Int);
+    let _3: (&(copy_glue_calls.Parks, Int),);  // environment
+    let _4: &(&(copy_glue_calls.Parks, Int),);
+    let _5: () -> Int;
+    let _6: Int;
+
+    bb0: {
+        _2 = ref(shared, (*_1));
+        _3 = (move _2,);
+        _4 = ref(shared, _3);
+        _5 = closure#0 of copy_glue_calls.closure_parks(t: &(copy_glue_calls.Parks, Int)) [move _4];
+        _6 = call copy_glue_calls.call(f: () -> Int) [move _5] -> [return: bb1];
+    }
+
+    bb1: {
+        _0 = move _6;
+        return;
+    }
+}
+
+fn closure#0 of copy_glue_calls.closure_parks(t: &(copy_glue_calls.Parks, Int)) -> Int {
+    let _0: Int;  // return
+    let _1: &(&(copy_glue_calls.Parks, Int),);  // env
+    let _2: &(copy_glue_calls.Parks, Int);  // t
+    let _3: (copy_glue_calls.Parks, Int);  // u
+
+    bb0: {
+        _2 = copy (*_1).0;
+        _3 = copy (*_2);
+        _0 = copy _3.1;
+        drop(_3);
+        return;
+    }
+}
+
+fn prologue copy_glue_calls.Guarded.hold() -> &var Int {
+    let _0: &var Int;  // return
+    let _1: &var copy_glue_calls.Guarded;  // self
+    let _2: &var Int;
+
+    bb0: {
+        _2 = ref(exclusive, (*_1).n);
+        _0 = move _2;
+        return;
+    }
+}
+
+fn epilogue copy_glue_calls.Guarded.hold() -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        return;
+    }
+}
+
+fn copy_glue_calls.window_parks(g: &var copy_glue_calls.Guarded, t: &(copy_glue_calls.Parks, Int)) -> Int {
+    let _0: Int;  // return
+    let _1: &var copy_glue_calls.Guarded;  // param g
+    let _2: &(copy_glue_calls.Parks, Int);  // param t
+    let _3: &var Int;
+    let _4: &var copy_glue_calls.Guarded;
+    let _5: &var Int;  // ref n
+    let _6: (copy_glue_calls.Parks, Int);  // u
+    window w0: copy_glue_calls.Guarded.hold() exclusive sync;
+
+    bb0: {
+        _4 = ref(exclusive, (*_1));
+        _3 = window_open w0 prologue copy_glue_calls.Guarded.hold() (owner copy_glue_calls.Guarded) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        _5 = ref(exclusive, (*_3));
+        _6 = copy (*_2);
+        (*_5) = copy _6.1;
+        _0 = copy (*_5);
+        drop(_6);
+        window_close w0 epilogue copy_glue_calls.Guarded.hold() (owner copy_glue_calls.Guarded) -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+}

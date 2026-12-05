@@ -38,11 +38,11 @@ import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.model.{TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC,
+import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC,
                                TC_EFFECT_CONSUMES, TC_FLAG_BORROWS_STRUCT, TC_TIER_COPY, TcAdjust,
                                TcAdjustKind, TcCall, TcCapture, TcLend, TcParam, TcReceiver, TcRole, TcSig,
                                TcUse}
-import sawtypecheck.summaries.{tc_solve_summaries}
+import sawtypecheck.summaries.{TcAcc, tc_solve_summaries}
 import sawtypecheck.types.{TcKind, TcType}
 
 // Lowers every body of each of `layer`'s modules checked in full,
@@ -2181,15 +2181,78 @@ extension MirProgram {
         self.op_move(q)
     }
 
-    // A copy of named place `p`: through its type's declared `copy()` when
-    // it writes one, the retain hook every silent transfer runs.
+    // THE COPY FUNNEL: a copy of named place `p`, of type `t`, is
+    //   1. a call of `t`'s declared `copy()` when it writes one, the retain
+    //      hook every silent transfer runs;
+    //   2. an operand when the copy is its bits, or runs generated glue
+    //      whose hooks neither suspend nor park where the copy stands;
+    //   3. otherwise a call of the `Copy.copy` requirement on `t`, which
+    //      mono answers with `t`'s copy glue, so a hook the glue reaches that
+    //      suspends or parks does so at this copy, as a call of it would.
+    // A value whose type needs code is copied nowhere else: every other
+    // `op_copy` reads a scalar, a reference, a Bool, a tag, or a part glue
+    // builds, or sits on an error path (SL-1203).
+    //
+    // ENTRY POINTS:
+    //     transfer
+    //     load_owned_capture
+    //     capture_copy
+    //     borrow_place_val_of
+    //     copy_out
+    //     lent_optional_copy
+    //     copied_part
+    //     bind_one_at
+    //     rebind
     func copy_place(&var self, p: Int) -> Int {
         let t = self.place_type(p)
         let hook = self.copy_hook(t)
-        if hook < 0 {
-            return self.op_copy(p)
+        if hook >= 0 {
+            return self.call_copy(p, hook, t)
         }
-        self.call_copy(p, hook, t)
+        if self.copy_runs_hooks(t) {
+            let req = self.tc.copy_requirement(self.tc.known.copy)
+            if req >= 0 {
+                return self.call_copy(p, req, t)
+            }
+        }
+        self.op_copy(p)
+    }
+
+    // Whether a copy of `t` that writes no hook of its own is a call: its
+    // generated glue reaches a hook that suspends, one that reaches a pair or
+    // a `blocking` extern (a thread-context copy of it takes the twin), or one
+    // that parks at a position where a call may park. Any other copy stays an
+    // operand, whose glue runs the hooks plainly, so a hook that suspends
+    // where no call may is refused there by that position's own rule. A type
+    // naming an own parameter answers only for a hook its other parts reach
+    // for certain.
+    func copy_runs_hooks(&var self, t: Int) -> Bool {
+        if t < 0 {
+            return false
+        }
+        let kind = self.tc.kind_of(t)
+        if kind == TcKind.Ref || kind == TcKind.Slice || kind == TcKind.Func || kind == TcKind.Param ||
+            kind == TcKind.SelfType || self.tc.is_trivial(t) {
+            return false
+        }
+        var cost = -1
+        let concrete = not self.tc.mentions_param(t)
+        if concrete && t < self.copy_costs.len() {
+            cost = self.copy_costs[t]
+        }
+        if cost < 0 {
+            var acc = TcAcc(owner: self.funcs[self.cur].owner, unit: -1)
+            self.tc.eval_copy(t, -1, true, &var acc)
+            let paired = (acc.thread_causes & (TC_CAUSE_BLOCKING | TC_CAUSE_PAIRED)) != 0
+            cost = (if acc.suspends { 1 } else { 0 }) | (if acc.parks { 2 } else { 0 }) | (if paired { 4 } else { 0 })
+            if concrete {
+                while self.copy_costs.len() <= t {
+                    try! self.copy_costs.push(-1)
+                }
+                self.copy_costs[t] = cost
+            }
+        }
+        (cost & 5) != 0 || ((cost & 2) != 0 && self.park_site())
     }
 
     // A call of `copy()` declaration `hook` on place `p` of type `t`, its

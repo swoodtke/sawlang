@@ -1,0 +1,79 @@
+// probe: stated
+// about: `Mutex<T>.get` at a `T` whose `copy()` takes another lock a thread holds blocks inside `get` and never parks while it holds its own lock, conformance row K255 (SL-1203)
+// stage 0: not run; v0.18.0's `get` copies through generated glue, which cannot park
+// speeds: -O0 -O2
+// prints: holder release: nothing else ran
+// prints: waiter got 1
+// prints: sibling ran
+// prints: total 11
+// The group runs its tasks on one thread. The waiter's `get` takes `OUTER`'s
+// lock, then its snapshot's `copy()` waits on `INNER`, which a thread holds. A
+// park there would hand the thread to the sibling while `OUTER` is locked; the
+// snapshot is taken in a `sync` helper, so the wait blocks the thread and the
+// sibling runs only after `get` has returned. The holder lets go after the
+// sibling's flag or a bounded spin, whichever comes first, so a regression
+// shows as a different line, not a hang.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static INNER: Mutex<Int>
+static OUTER: Mutex<Locky>
+static HELD: Atomic<Int>
+static LOCKING: Atomic<Int>
+static SIBLING: Atomic<Int>
+
+struct Locky { n: Int }
+
+extension Locky: Copy {
+    func copy(&self) -> Locky {
+        LOCKING.store(1)
+        borrow var m = INNER.lock() { m = m + 1 }
+        Locky(n: self.n + 1)
+    }
+}
+
+func holder() sync {
+    borrow var m = INNER.lock() {
+        HELD.store(1)
+        var spins = 0
+        while SIBLING.load() == 0 && spins < 20_000_000 {
+            spins = spins + 1
+        }
+        if SIBLING.load() == 0 {
+            print("holder release: nothing else ran")
+        } else {
+            print("holder release: the sibling ran first")
+        }
+        m = m + 10
+    }
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    let v = OUTER.get()
+    print("waiter got {}", v.n)
+    0
+}
+
+func sibling() -> Int {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = TaskGroup()
+    let a = group.spawn(waiter())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+    thread.join()
+    print("total {}", INNER.get())
+}

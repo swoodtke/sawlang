@@ -1,0 +1,99 @@
+// flags: --std-overlay compiler/tests/typecheck/golden/park_std/std
+// A copy that runs generated glue over a part whose `copy()` parks or
+// suspends is a call of `Copy.copy` on the copied type where a call may park
+// (SL-1203): a plain function's tuple, `@synthesize`d struct and array copies
+// are calls, a suspending part's marked `suspends` too. At a position no call
+// may park at, a closure body and a `borrows(sync)` window, a parking part's
+// copy stays an operand, as does any copy whose parts neither suspend nor
+// park.
+import std.task.{park_probe, yield_now}
+
+struct Parks {
+    n: Int
+}
+
+extension Parks: Copy {
+    func copy(&self) -> Parks {
+        Parks(n: park_probe(self.n))
+    }
+}
+
+struct Yields {
+    n: Int
+}
+
+extension Yields: Copy {
+    func copy(&self) -> Yields {
+        yield_now()
+        Yields(n: self.n)
+    }
+}
+
+struct Quiet {
+    n: Int
+}
+
+extension Quiet: Copy {
+    func copy(&self) -> Quiet {
+        Quiet(n: self.n + 1)
+    }
+}
+
+struct Wrap {
+    p: Parks
+    k: Int
+}
+
+@synthesize
+extension Wrap: Copy {}
+
+func tuple_parks(t: &(Parks, Int)) -> Int {
+    let u = t
+    u.1
+}
+
+func tuple_suspends(t: &(Yields, Int)) -> Int {
+    let u = t
+    u.1
+}
+
+func tuple_quiet(t: &(Quiet, Int)) -> Int {
+    let u = t
+    u.1
+}
+
+func struct_parks(w: &Wrap) -> Int {
+    let v = w
+    v.k
+}
+
+func array_parks(a: &[Parks; 2]) -> Int {
+    let b = a
+    b[0].n
+}
+
+func call(f: () -> Int) -> Int {
+    f()
+}
+
+func closure_parks(t: &(Parks, Int)) -> Int {
+    call({ let u = t; u.1 })
+}
+
+struct Guarded {
+    n: Int
+}
+
+extension Guarded {
+    func hold(&var self) sync borrows(sync) -> &var Int {
+        lend self.n
+    }
+}
+
+func window_parks(g: &var Guarded, t: &(Parks, Int)) -> Int {
+    borrow var n = g.hold() {
+        let u = t
+        n = u.1
+        n
+    }
+}

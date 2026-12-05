@@ -933,7 +933,8 @@ extension MirProgram {
     //
     // ENTRY POINTS:
     //     mark_park
-    func park_site(&self) -> Bool {
+    //     copy_runs_hooks
+    public func park_site(&self) -> Bool {
         not self.sync_window_open() && self.funcs[self.cur].kind != MirFuncKind.Closure
     }
 
@@ -1261,8 +1262,9 @@ extension MirProgram {
     //   verify_copy_suspension
     public func copy_effect(&var self, hook: Int, t: Int, acc: &var TcAcc) {
         if self.tc.res.decls[hook].kind == ResDeclKind.Requirement {
-            // A bound's `copy()` runs its instantiation's glue, which cannot
-            // suspend; typecheck refuses the instantiation that would.
+            // The `copy()` requirement on `t` is answered by `t`'s copy glue,
+            // which costs what its parts' hooks do.
+            self.tc.eval_copy(t, -1, true, &var acc)
             return
         }
         self.tc.eval_hook(hook, t, -1, &var acc)

@@ -372,7 +372,6 @@ compiler/typecheck/src/spell.saw	refs.position	1	every nominal type by its ident
 compiler/typecheck/src/strings.saw	refs.position	1	The String positions (SL-456): every expression where the compiler makes or
 compiler/typecheck/src/summaries.saw	refs.count	1	type parameters its body needs on the Copy tier (design 219). A generic
 compiler/typecheck/src/summaries.saw	refs.position	1	Phase 2 of type checking (SL:architecture §3.4, "Order"): the summaries
-compiler/typecheck/src/summaries.saw	refs.position	1	suspend yet (SL-877): a hook there that suspends is no suspension but
 compiler/typecheck/src/summaries.saw	refs.position	1	type parameters its body needs on the Copy tier (design 219). A generic
 compiler/typecheck/src/tier.saw	refs.count	1	argument can be, primitives included (design 109).
 compiler/typecheck/src/tier.saw	refs.position	1	The declaration side of design 188: `NoMove` stands only beside a

@@ -1,0 +1,33 @@
+// probe: panics
+// about: a tuple copy inside a lock's window reaches the same lock through a part's `copy()` and meets it held by this thread, so it panics as the direct call does, conformance row K255 (SL-1203)
+// stage 0: its glue panics the same way
+// speeds: -O0 -O2
+// panics: Mutex.lock: this task or thread already holds the lock
+// A window is an N position: the acquire inside it cannot park, and the
+// holder is this very stack, so the hook neither waits nor parks.
+import std.mutex.{Mutex}
+
+static M: Mutex<Int>
+
+struct Locky { n: Int }
+
+extension Locky: Copy {
+    func copy(&self) -> Locky {
+        borrow var m = M.lock() { m = m + 1 }
+        Locky(n: self.n)
+    }
+}
+
+func copied() -> Int {
+    let a = (Locky(n: 1), 2)
+    let b = a
+    b.0.n
+}
+
+func main() blocking {
+    borrow var m = M.lock() {
+        print("copied {}", copied())
+        m = m + 100
+    }
+    print("total {}", M.get())
+}

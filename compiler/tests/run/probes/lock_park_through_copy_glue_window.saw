@@ -1,0 +1,50 @@
+// probe: stated
+// about: a task run by a window's teardown that copies a tuple whose element's `copy()` takes the window's lock parks until the window closes, then takes it, conformance row K255 (SL-1203)
+// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook, and its glue cannot park
+// speeds: -O0 -O2
+// prints: total 100
+// prints: locker copied 1
+// The direct copy of the element alone (`let b = a.0`) is the P control
+// (SL-1202, K232).
+import std.mutex.{Mutex}
+import std.task.*
+
+static M: Mutex<Int>
+
+struct Locky { n: Int }
+
+extension Locky: Copy {
+    func copy(&self) -> Locky {
+        borrow var m = M.lock() { m = m + 1 }
+        Locky(n: self.n)
+    }
+}
+
+// Wakes while the window's teardown waits, which runs it.
+func locker() -> Int {
+    sleep(Duration.ms(1))
+    let a = (Locky(n: 1), 2)
+    let b = a
+    print("locker copied {}", b.0.n)
+    0
+}
+
+func slow() -> Int {
+    sleep(Duration.ms(40))
+    0
+}
+
+func drop_live_group() sync {
+    let g = TaskGroup()
+    let h = g.spawn(slow())
+}
+
+func main() blocking {
+    let group = TaskGroup()
+    let l = group.spawn(locker())
+    borrow var m = M.lock() {
+        drop_live_group()
+        m = m + 100
+    }
+    print("total {}", M.get())
+}

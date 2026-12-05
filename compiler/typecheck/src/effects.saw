@@ -658,9 +658,9 @@ extension TcProgram {
     // THE COPY-SITE CHECK: a copy the source never writes as a call is
     // judged where it happens, as a call of its hook there would be: the
     // hook's own requirements and forbidden conditions at the copied type,
-    // a `sync` body's, a thread-context body's and a closure body's rules,
-    // and anywhere when the copy reaches a suspending hook through generated
-    // glue, which cannot suspend yet (SL-877).
+    // and a `sync` body's, a thread-context body's and a closure body's
+    // rules, whether the hook is the type's own or one its generated glue
+    // reaches.
     // ENTRY POINTS:
     //     check_unit_items
     func check_copy_site(&var self, item: &TcItem, unit: TcUnit, owner: Int) {
@@ -670,8 +670,8 @@ extension TcProgram {
         let spelled = item.kind == TC_ITEM_CAPTURE && site >= 0 && self.has_alt(site, Alt.Expr_Capture_Copy)
         let t = if item.kind == TC_ITEM_CAPTURE { self.captures[item.node].ty } else { self.copy_item_type(item.node) }
         self.check_reached_hooks(site, owner, &acc)
-        if acc.blocked_hook >= 0 {
-            self.refuse_glue_copy(site, t, acc.blocked_type, acc.blocked_hook)
+        if item.kind == TC_ITEM_COPY && self.has_alt(item.node, Alt.Expr_Repeat) && acc.suspends && acc.hooks.len() > 0 {
+            self.refuse_glue_copy(site, t, acc.hook_types[0], acc.hooks[0])
             return
         }
         if not acc.suspends && not acc.nonsync && (acc.causes & TC_CAUSE_BLOCKS_THREAD) == 0 {
@@ -756,8 +756,9 @@ extension TcProgram {
         out.build()
     }
 
-    // A copy at `site` of type `t` that runs generated glue reaching `hook`,
-    // the `copy()` of part type `part`, which suspends.
+    // A repeat literal at `site`, element type `t`, whose later elements the
+    // backend's loop copies by `hook`, the `copy()` of part type `part`,
+    // which suspends: the loop has no suspension point to make of it.
     func refuse_glue_copy(&var self, site: Int, t: Int, part: Int, hook: Int) {
         var msg = StringBuilder()
         try! msg.append("a copy of `")
@@ -1026,8 +1027,8 @@ extension TcProgram {
 
     // A spelled `.copy()` whose target is a copy policy's requirement on a
     // concrete type, a synthesized or composite copy: mono answers it with
-    // the type's copy glue, so a hook it reaches that suspends is refused at
-    // the call, as the copy-site check refuses a silent copy.
+    // the type's copy glue, so each hook it reaches meets the call's own
+    // requirements, as the copy-site check holds a silent copy to.
     func check_copy_call(&var self, e: Int, c: &TcCall, owner: Int) {
         if not self.is_copy_requirement(c.target) || c.owner < 0 {
             return
@@ -1040,14 +1041,6 @@ extension TcProgram {
         var acc = TcAcc(owner: owner, unit: -1)
         self.eval_copy(recv, e, true, &var acc)
         self.check_reached_hooks(e, owner, &acc)
-        if acc.blocked_hook >= 0 {
-            self.refuse_glue_copy(e, recv, acc.blocked_type, acc.blocked_hook)
-            return
-        }
-        let hook = self.direct_copy_hook(recv, true)
-        if hook >= 0 && acc.suspends {
-            self.refuse_glue_copy(e, recv, recv, hook)
-        }
     }
 
     // Summary `s`, of function `d` or one of its defaults, at call `c` at

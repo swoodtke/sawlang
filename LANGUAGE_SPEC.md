@@ -4654,18 +4654,53 @@ the type](#policy-conformances-declared-beside-the-type)).
          `Heavy.copy()` suspends
   ```
 
-  A copy that does not call the hook directly cannot suspend yet. That is a
-  copy that runs generated code over a value's parts (a tuple, an Optional,
-  a fixed array, an enum or a `@synthesize` conformance holding the type, and
-  the later elements of a repeat literal) and a generic body's copy of a type
-  parameter, `Vector.copy()` and a `for` over `v.enumerated()` among them (a `for` over `v.iter()` lends each element and copies none). Such a
-  copy is refused where it is written, or at the call that instantiates the
-  generic body, when the hook it reaches suspends:
+  A copy that runs generated code over a value's parts (a tuple, an
+  Optional, a fixed array, an enum or a `@synthesize` conformance holding the
+  type) calls each part's hook, so it suspends where a call of each hook
+  would, and runs each hook once per copied part:
+
+  ```saw
+  import std.task.*
+
+  struct Heavy {
+      n: Int
+  }
+
+  extension Heavy: Copy {
+      func copy(&self) -> Heavy {
+          yield_now()
+          Heavy(n: self.n + 1)
+      }
+  }
+
+  func run() -> Int {
+      let t = (Heavy(n: 1), 2)
+      let u = t              // calls `Heavy.copy()` once, and suspends
+      u.0.n + t.0.n
+  }
+
+  func main() {
+      var group = TaskGroup()
+      let h = group.spawn(run())
+      print(h.join())        // prints: 3
+  }
+  ```
+
+  Where nothing may suspend (a `sync` function, a `deinit`, a closure body, a
+  `Thread.spawn` body, a `blocking` function, a `borrows(sync)` window) such
+  a copy meets that position's own rule, as a call of the hook there does.
+
+  A generic body's copy of a type parameter, `Vector.copy()` and a `for` over
+  `v.enumerated()` among them (a `for` over `v.iter()` lends each element and
+  copies none), and the later elements of a repeat literal cannot suspend
+  yet. Such a copy is refused where it is written, or at the call that
+  instantiates the generic body, when the hook it reaches suspends:
 
   ```
-  error: a copy of `Pair` happens here, and it runs generated glue that
-         calls `Heavy.copy()`, the `copy()` of `Heavy`, which suspends: a copy
-         through generated glue or a generic `T` cannot suspend yet (SL-877)
+  error: this calls `dup` with `T` as `Heavy`, whose `Copy.copy` may suspend,
+         and its body copies a value at line 19 whose copy reaches it through
+         generated glue or a type parameter's copy: a copy through generated
+         glue or a generic `T` cannot suspend yet (SL-877)
   ```
 
   Every std hook (`Arc`, `Channel`, `Vector`) is suspension-free, and a hook
@@ -12354,7 +12389,9 @@ hash, takes the twin, and so does an implementation the program calls,
 directly or through a bound. Through a `sync` requirement or a `sync` generic
 function, and at a render site (`print("{x}")`), the default runs. So does a
 hook the compiler calls rather than the program, even in thread context: a
-`deinit`, a `copy()`, a render, and a dispatch through `any`.
+`deinit`, a render, and a dispatch through `any`. A copy the compiler makes,
+a `copy()` hook or glue over parts that write one, takes the twin there, as a
+written `p.copy()` does.
 
 The twin repeats the default's signature exactly: the name, the labels, the
 parameter and return types, the receiver, `static`, the generic parameters and
@@ -12423,7 +12460,8 @@ ordinary copy. A pair's effect at a call is the twin's, plus the park.
 | a closure body, a function value, a `FuncPointer` | the twin |
 | a default parameter value | the twin |
 | a `deinit`, drop glue, a render (a `Printable`'s `format` runs the twin wherever it is called, `to_string()` included), an `any Trait` dispatch, an `@export` body | the twin |
-| a copy through glue or a type parameter (`T.copy()`, which `Mutex.get` runs) | the twin |
+| a copy of a tuple, an `Optional`, a fixed array, an enum or a `@synthesize`d struct whose part's `copy()` locks | as a direct call of the part: the default where the copy is a call that parks, the twin elsewhere, thread context included |
+| a copy through a type parameter (`T.copy()`, which `Mutex.get` runs) | the twin |
 | a call after `lend` in a `borrows` accessor | the twin |
 | anything inside an open `borrows(sync)` window (a `Mutex`, a `SpinLock`, a static root), and everything it calls | the twin |
 | a `sync` function and everything it calls | the twin |

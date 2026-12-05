@@ -701,12 +701,14 @@ closure's `[a]`). Each of those calls the hook DIRECTLY, so a suspending hook
 makes the copy a suspension point of its function, and the copy is refused
 where a suspending call is: a `sync` function, a `deinit`, a closure body, a
 `Thread.spawn` body, a `blocking` function, a `borrows(sync)` window ("a copy
-of `T` happens here, and `T.copy()` suspends"). GOTCHA: a copy through
-generated glue cannot suspend yet (SL-877) and is refused at the copy
-(`effect.copy-through-glue`): a tuple/Optional/array/enum/`@synthesize` type
-holding the hooked type copied whole, `[a; 3]`, a generic body's silent copy of
-`T`, and std's `Vector.copy()`, `Vector.get` and `for e in v.enumerated()` at
-that type (`for x in v.iter()` lends each element and copies nothing). Keep hooks cheap and infallible anyway: one runs on every silent
+of `T` happens here, and `T.copy()` suspends"). A tuple/Optional/array/enum/
+`@synthesize` type holding the hooked type, copied whole (`o ?? a`, an
+argument and a `[t]` capture included), calls each part's hook the same way
+and suspends where written. GOTCHA: a copy through a type parameter cannot
+suspend yet (SL-877) and is refused at the instantiating call
+(`effect.copy-through-glue`): `[a; 3]`, a generic body's silent copy of `T`,
+and std's `Vector.copy()`, `Vector.get` and `for e in v.enumerated()` at that
+type (`for x in v.iter()` lends each element and copies nothing). Keep hooks cheap and infallible anyway: one runs on every silent
 transfer. std's own hooks (`Arc`, `Channel`, `Vector`) never suspend.
 **WRAPPERS CARRY THE TIER OF WHAT THEY WRAP** (design 139). Every type has
 exactly one transfer class, and a composite is never weaker than its parts: an
@@ -2897,7 +2899,8 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   twin is reached through generic helpers and through implementations the
   program calls, directly or by a bound; through a `sync` requirement or a
   `sync` generic, at a render, and in a hook the compiler calls (`deinit`,
-  `copy()`, `any` dispatch) the default runs. std's pairs are
+  `any` dispatch) the default runs; a copy the compiler makes takes the twin
+  like a written `copy()`. std's pairs are
   `Channel.receive`, `Thread.join()` and `Task.join()` (a task's join PARKS, a
   cancel does not end it; `Task.join`'s twin sweeps the thread's tasks). A
   `main` that joins a thread or a task therefore suspends and is a task root,

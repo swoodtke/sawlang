@@ -21,7 +21,7 @@ import sawmono.program.{MONO_CHAIN_LIMIT, MONO_DEPTH_LIMIT, MONO_KEY_CONSTANT_CH
                             MONO_KEY_DISPATCHED, MONO_KEY_DROP, MONO_KEY_EXTERN, MONO_KEY_FUNCTION,
                             MONO_KEY_INSTANCE_CHECKED, MONO_KEY_MEMBER, MONO_KEY_RELOCATIONS, MONO_KEY_RENDER,
                             MONO_KEY_RENDER_SLOT, MONO_KEY_ROOT_JUDGED, MONO_KEY_SIZE_CHECKED, MONO_KEY_TASK_ROOT, MONO_KEY_THREAD, MONO_KEY_TRY_ERROR,
-                            MONO_KEY_PARK, MONO_KEY_VTABLE, MonoItem, MONO_KEY_COPY_PARK, MONO_KEY_COPY_THREAD,
+                            MONO_KEY_PARK, MONO_KEY_PLAIN_COPY, MONO_KEY_VTABLE, MonoItem, MONO_KEY_COPY_PARK, MONO_KEY_COPY_THREAD,
                             MONO_KEY_MEMBER_PARK, MONO_KEY_MEMBER_THREAD,
                             MONO_KEY_STUCK_REPORTED, MonoItemKind, MonoProgram, MonoStuckMeeting, MonoThreadSpawn, MonoVtable}
 import sawtypecheck.arith.{TcFault, tc_arith_normalize, tc_arith_text}
@@ -979,7 +979,9 @@ extension MonoProgram {
                 if self.function_value_glue(k) {
                     return
                 }
+                let calls_first = self.dp.bc.mir.calls.len()
                 self.build_copy_glue(k)
+                self.rewrite_glue_parks(k, calls_first)
             },
             case MemberGlue -> {
                 let calls_first = self.dp.bc.mir.calls.len()
@@ -995,10 +997,10 @@ extension MonoProgram {
         }
     }
 
-    // Member glue item `k`'s body made the calls from `calls_first` on, each
-    // marked by THE GLUE CALL MARK; the ones that park in a PARK item become
-    // suspension points by THE PARK REWRITE, as a function's are in
-    // `copy_call`.
+    // Glue item `k`'s body made the calls from `calls_first` on, each marked
+    // by THE GLUE CALL MARK or THE GLUE COPY MARK; the ones that park in a
+    // PARK item become suspension points by THE PARK REWRITE, as a
+    // function's are in `copy_call`.
     // ENTRY POINTS:
     //     instantiate
     func rewrite_glue_parks(&var self, k: Int, calls_first: Int) {
@@ -1300,7 +1302,13 @@ extension MonoProgram {
         if info.kind != MirOperandKind.Copy || mono_copies_bitwise(&var self.dp.bc.mir.tc, info.ty) {
             return
         }
-        let _ = self.glue_of(info.ty, MONO_KEY_COPY, k, node)
+        let item = self.glue_of(info.ty, MONO_KEY_COPY, k, node)
+        if item >= 0 && self.by_key.first(item, MONO_KEY_PLAIN_COPY) < 0 {
+            self.by_key.add(item, MONO_KEY_PLAIN_COPY, 1)
+            try! self.plain_copies.push(item)
+            try! self.plain_copy_sources.push(k)
+            try! self.plain_copy_nodes.push(node)
+        }
     }
 
     // THE CODE-ADDRESS FUNNEL: the item a `FuncPointer`'s code or a named
@@ -1591,6 +1599,9 @@ extension MonoProgram {
     // there. A generic's summary before instantiation says only "when the
     // bound's method does", which no key may be chosen from (SL-776).
     func instance_effect(&var self, k: Int, info: &MirCall) -> TcAcc {
+        if info.copied >= 0 {
+            return self.copy_instance_effect(k, &info)
+        }
         let source = self.items[k].source
         if source < 0 {
             return self.glue_effect(&info)
@@ -1629,6 +1640,20 @@ extension MonoProgram {
         move acc
     }
 
+    // What copy call `info`, in item `k`, adds: the cost of copying the type
+    // it copies at `k`'s arguments, which THE COPY COST FUNNEL answers for the
+    // hook the call names or the glue its `copy()` requirement reaches. A copy
+    // call has no source node a summary is read at, and takes the key a call
+    // of the hook written there would.
+    func copy_instance_effect(&var self, k: Int, info: &MirCall) -> TcAcc {
+        var acc = TcAcc(owner: -1, unit: -1)
+        if info.target >= 0 {
+            let t = self.substituted(k, info.copied)
+            self.dp.bc.mir.copy_effect(info.target, t, &var acc)
+        }
+        move acc
+    }
+
     // What a part call `info` of a glue item adds: the requirement it calls
     // evaluated at its concrete owner, which is all the call has, since glue
     // has no source declaration to read a summary from.
@@ -1647,15 +1672,19 @@ extension MonoProgram {
         move acc
     }
 
-    // Whether member glue item `k`'s hook suspends at its type, which THE
-    // PARTS FUNNEL answers from its parts. Copy glue answers false until THE
-    // COPY COST FUNNEL joins its parts.
+    // Whether glue item `k`'s hook suspends at its type: a member glue's
+    // from THE PARTS FUNNEL, a copy glue's from THE COPY COST FUNNEL, each
+    // answered by its parts.
     func glue_suspends(&var self, k: Int) -> Bool {
         let it = self.items[k]
+        var acc = TcAcc(owner: -1, unit: -1)
+        if it.kind == MonoItemKind.CopyGlue {
+            self.dp.bc.mir.tc.eval_copy(it.glue_type, it.origin_node, true, &var acc)
+            return acc.suspends
+        }
         if it.kind != MonoItemKind.MemberGlue {
             return false
         }
-        var acc = TcAcc(owner: -1, unit: -1)
         self.dp.bc.mir.tc.eval_condition(it.glue_type, it.decl, it.origin_node, TcSide.Suspend, &var acc)
         acc.suspends
     }
@@ -2877,7 +2906,13 @@ extension MonoProgram {
         var item = -1
         let bitwise = mono_copies_bitwise(&var self.dp.bc.mir.tc, owner)
         if self.copy_hook(req) && self.copy_glue_builds(owner) && not bitwise {
-            item = self.glue_of(owner, MONO_KEY_COPY, k, node)
+            var copy_key = MONO_KEY_COPY
+            if key == MONO_KEY_PARK {
+                copy_key = MONO_KEY_COPY_PARK
+            } else if key == MONO_KEY_THREAD {
+                copy_key = MONO_KEY_COPY_THREAD
+            }
+            item = self.glue_of(owner, copy_key, k, node)
         } else {
             var context = MONO_KEY_FUNCTION
             if self.keyed_glue(req, owner) {

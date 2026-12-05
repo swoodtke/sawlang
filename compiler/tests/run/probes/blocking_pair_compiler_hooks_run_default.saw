@@ -1,9 +1,9 @@
 // probe: stated
-// about: from a `Thread.spawn` body, a hook the compiler calls runs a pair's default: a `deinit` and a `copy()` that call one, a render (an interpolation and a `{}` argument), and a dispatch through `any`; the call the program writes runs the twin, conformance row K181 (SL-782)
+// about: from a `Thread.spawn` body, a hook the compiler calls runs a pair's default: a `deinit` that calls one, a render (an interpolation and a `{}` argument), and a dispatch through `any`; the call the program writes and a copy the compiler makes (a `copy()` hook) run the twin, conformance row K181 (SL-782)
 // stage 0: cannot parse `blocking` in a declaration's effect slot ("Expected LBRACE, got IDENT")
 // speeds: -O0 -O2
 // prints: direct: twin
-// prints: copy: default
+// prints: copy: twin
 // prints: copied 2 and 2
 // prints: interpolated default
 // prints: argument default

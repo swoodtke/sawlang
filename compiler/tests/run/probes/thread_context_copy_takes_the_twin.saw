@@ -1,0 +1,120 @@
+// probe: stated
+// about: in thread context a copy takes a pair's twin whether the call is written (`p.copy()`) or the compiler makes it (a bare silent copy, a tuple's silent copy), as a generated comparison does; in a task each takes the default (SL-1203)
+// stage 0: not run; v0.18.0 has no sync pairs
+// speeds: -O0 -O2
+// prints: -- blocking function
+// prints: written copy
+// prints: copy: twin
+// prints: bare silent copy
+// prints: copy: twin
+// prints: tuple silent copy
+// prints: copy: twin
+// prints: tuple equals
+// prints: equals: twin
+// prints: -- thread body
+// prints: written copy
+// prints: copy: twin
+// prints: bare silent copy
+// prints: copy: twin
+// prints: tuple silent copy
+// prints: copy: twin
+// prints: tuple equals
+// prints: equals: twin
+// prints: -- task
+// prints: written copy
+// prints: copy: default
+// prints: bare silent copy
+// prints: copy: default
+// prints: tuple silent copy
+// prints: copy: default
+// prints: tuple equals
+// prints: equals: default
+// `Part`'s hooks each call the pair `note`, so the half that printed says
+// whether the context runs defaults or twins. The helpers are shared by the
+// three contexts, so each context reaches them through its own item.
+import std.task.*
+import std.thread.{Thread}
+
+extern "C" {
+    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+}
+
+func note(what: String) {
+    print("{what}: default")
+}
+
+func note(what: String) blocking {
+    let _ = __saw_rt_blocking_sleep(0)
+    print("{what}: twin")
+}
+
+struct Part { id: Int }
+
+extension Part: Copy {
+    func copy(&self) -> Part {
+        note("copy")
+        Part(id: self.id)
+    }
+}
+
+extension Part: Equatable {
+    func equals(&self, other: &Part) -> Bool {
+        note("equals")
+        self.id == other.id
+    }
+}
+
+func written_copy(p: &Part) -> Int {
+    print("written copy")
+    let q = p.copy()
+    q.id
+}
+
+func bare_silent_copy(p: &Part) -> Int {
+    print("bare silent copy")
+    let q = p
+    q.id
+}
+
+func tuple_silent_copy(t: &(Part, Int)) -> Int {
+    print("tuple silent copy")
+    let t2 = t
+    t2.1
+}
+
+func tuple_equals(t: &(Part, Int)) -> Bool {
+    print("tuple equals")
+    t == t
+}
+
+func all(t: &(Part, Int)) -> Int {
+    let a = written_copy(&t.0)
+    let b = bare_silent_copy(&t.0)
+    let c = tuple_silent_copy(&t)
+    let d = tuple_equals(&t)
+    a + b + c
+}
+
+func in_blocking(t: &(Part, Int)) blocking -> Int {
+    print("-- blocking function")
+    all(&t)
+}
+
+func in_task(t: &(Part, Int)) -> Int {
+    print("-- task")
+    all(&t)
+}
+
+func main() blocking {
+    let t = (Part(id: 1), 2)
+    let _ = in_blocking(&t)
+    var th = try! Thread.spawn {
+        print("-- thread body")
+        let u = (Part(id: 1), 2)
+        all(&u)
+    }
+    let _ = th.join()
+    var g = TaskGroup()
+    let h = g.spawn(in_task(&t))
+    let _ = h.join()
+}

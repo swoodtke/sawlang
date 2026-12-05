@@ -168,7 +168,8 @@ func main() {
 }
 
 // Row 12: a `copy()` written for a type parks where a copy of the type is
-// made, and not where a bound or generated glue reaches it.
+// made, generated glue over concrete parts included, and not where a bound
+// reaches it.
 struct Parked {
     n: Int
 }

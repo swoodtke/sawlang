@@ -17,7 +17,7 @@ import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirConstKind, MirFunc, 
 import sawmir.program.{MirProgram}
 import sawmono.program.{MONO_KEY_COPY, MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram}
 import sawresolve.model.{ResDeclKind}
-import sawtypecheck.model.{TcSide}
+import sawtypecheck.model.{TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TcSide}
 import sawtypecheck.summaries.{TcAcc}
 import sawresolve.program.{ResProgram}
 import sawtarget.layout.{target_enum_cases, target_member_type, target_struct_fields}
@@ -202,14 +202,15 @@ extension MonoProgram {
             return
         }
         if kind == ResDeclKind.Enum {
-            self.by_case(t, false)
+            self.by_case(-1, t, false)
         }
     }
 
     // A switch on `(*_1)`'s case, each arm either dropping the case's owning
     // payload fields in reverse order (`copying` false), or building `_0` as
-    // that case of copies of them, then joining.
-    func by_case(&var self, t: Int, copying: Bool) {
+    // that case of copies of them, then joining. Copy glue item `k` makes
+    // each part's copy (`part_copy`).
+    func by_case(&var self, k: Int, t: Int, copying: Bool) {
         let d = self.dp.bc.mir.tc.types.ty(t).decl
         let cases = target_enum_cases(&self.dp.bc.mir.tc, d)
         let join = self.dp.bc.mir.new_block()
@@ -239,7 +240,7 @@ extension MonoProgram {
                 while p < types.len() {
                     let base = self.glue_subject(t)
                     let part = self.dp.bc.mir.project(base, MirProjKind.Payload, case_decl, p, types[p])
-                    try! ops.push(self.dp.bc.mir.op_copy(part))
+                    try! ops.push(self.part_copy(k, part, types[p]))
                     p = p + 1
                 }
                 let rv = self.dp.bc.mir.rv_aggregate(MirAggregate.Case, case_decl, t, &ops)
@@ -284,9 +285,25 @@ extension MonoProgram {
     }
 
     // `_0` built from `(*_1)`, array type `t`, element by element in index
-    // order, each element's copy its own glue's.
-    func copy_elements(&var self, t: Int) {
+    // order, each element copied as copy glue item `k` copies a part
+    // (`part_copy`). Elements copied by calls are built in a local the frame
+    // holds across the calls' suspensions, and `_0` takes it whole: the
+    // return slot is written once, at the end.
+    func copy_elements(&var self, k: Int, t: Int) {
         let element = self.dp.bc.mir.tc.types.ty(t).b
+        let built = self.part_calls(k, element)
+        var result = self.dp.bc.mir.place_local(0)
+        var held = -1
+        if built {
+            held = self.dp.bc.mir.new_temp(t)
+            result = self.dp.bc.mir.place_local(held)
+            // The element writes below are no whole write, which is all the
+            // frame's liveness reads as a local initialised, so a unit
+            // constant (which stores nothing) states that the loop fills it.
+            let marker = self.dp.bc.mir.op_const(MirConstKind.Unit, "", t)
+            let filled = self.dp.bc.mir.rv_use(marker)
+            self.dp.bc.mir.assign_local(held, filled)
+        }
         let i = self.glue_counter(0)
         let exit = self.dp.bc.mir.new_block()
         // Stage 0 workaround (SL:hazards S4): canonical: let head = self.glue_loop(i, "<", mono_array_length(&self.dp.bc.mir.tc, t), exit)
@@ -294,14 +311,17 @@ extension MonoProgram {
         let head = self.glue_loop(i, "<", length, exit)
         let subject = self.glue_subject(t)
         let part = self.dp.bc.mir.project(subject, MirProjKind.Index, -1, i, element)
-        let result = self.dp.bc.mir.place_local(0)
         let slot = self.dp.bc.mir.project(result, MirProjKind.Index, -1, i, element)
-        let o = self.dp.bc.mir.op_copy(part)
+        let o = self.part_copy(k, part, element)
         let rv = self.dp.bc.mir.rv_use(o)
         self.dp.bc.mir.assign(slot, rv)
         self.glue_step(i, "&+")
         self.dp.bc.mir.goto(head)
         self.dp.bc.mir.enter(exit)
+        if built {
+            let whole = self.dp.bc.mir.rv_use(self.dp.bc.mir.move_local(held))
+            self.dp.bc.mir.assign(self.dp.bc.mir.place_local(0), whole)
+        }
     }
 
     // A fresh `Int` local of the glue being built, holding `start`.
@@ -386,6 +406,7 @@ extension MonoProgram {
             c.arg_first = self.dp.bc.mir.push_args(&args)
             c.arg_count = 1
             c.dest = self.dp.bc.mir.place_local(0)
+            self.mark_glue_copy_call(k, &var c, t)
             let _ = self.dp.bc.mir.call_and_continue(c)
         } else if info.kind == TcKind.Tuple {
             var ops = Vector<Int>()
@@ -394,7 +415,7 @@ extension MonoProgram {
                 let element = self.dp.bc.mir.tc.types.arg(t, j)
                 let subject = self.glue_subject(t)
                 let part = self.dp.bc.mir.project(subject, MirProjKind.Tuple, -1, j, element)
-                try! ops.push(self.dp.bc.mir.op_copy(part))
+                try! ops.push(self.part_copy(k, part, element))
                 j = j + 1
             }
             let rv = self.dp.bc.mir.rv_aggregate(MirAggregate.Tuple, -1, t, &ops)
@@ -409,16 +430,16 @@ extension MonoProgram {
                 let ft = target_member_type(&var self.dp.bc.mir.tc, t, written)
                 let subject = self.glue_subject(t)
                 let part = self.dp.bc.mir.project(subject, MirProjKind.Field, fields[j], -1, ft)
-                try! ops.push(self.dp.bc.mir.op_copy(part))
+                try! ops.push(self.part_copy(k, part, ft))
                 j = j + 1
             }
             let rv = self.dp.bc.mir.rv_aggregate(MirAggregate.Struct, info.decl, t, &ops)
             let result = self.dp.bc.mir.place_local(0)
             self.dp.bc.mir.assign(result, rv)
         } else if info.kind == TcKind.Nominal && self.dp.bc.mir.tc.res.decls[info.decl].kind == ResDeclKind.Enum {
-            self.by_case(t, true)
+            self.by_case(k, t, true)
         } else if info.kind == TcKind.Array {
-            self.copy_elements(t)
+            self.copy_elements(k, t)
         } else {
             var msg = StringBuilder()
             try! msg.append("a copy of `")
@@ -1795,6 +1816,71 @@ extension MonoProgram {
         c.drives = effect.drives
         c.park_site = true
         c.park = if parking.parks { MirSuspend.Always } else { MirSuspend.Never }
+        if effect.suspends && not self.dp.bc.mir.thread_plain_call(self.is_thread_item(k), &effect) {
+            c.suspend = MirSuspend.Always
+        }
+    }
+
+    // A copy of part place `part`, of type `pt`, made by copy glue item `k`:
+    // an operand when the copy is the bits or runs hooks that neither suspend
+    // nor park, else a call of the part's `copy()` requirement, marked by THE
+    // GLUE COPY MARK so the glue item suspends and parks as the part does.
+    // Returns the operand the part's copy is read from.
+    // ENTRY POINTS:
+    //     build_copy_glue
+    //     by_case
+    //     copy_elements
+    func part_copy(&var self, k: Int, part: Int, pt: Int) -> Int {
+        if not self.part_calls(k, pt) {
+            return self.dp.bc.mir.op_copy(part)
+        }
+        var policy = self.dp.bc.mir.tc.known.explicit_copy
+        if self.dp.bc.mir.tc.copies_silently(pt) {
+            policy = self.dp.bc.mir.tc.known.copy
+        }
+        let req = self.dp.bc.mir.tc.copy_requirement(policy)
+        var args = Vector<Int>()
+        try! args.push(self.borrow_of(part))
+        let answer = self.dp.bc.mir.new_temp(pt)
+        var c = self.dp.bc.mir.blank_call(MirCallKind.Function, self.items[k].origin_node)
+        c.target = req
+        c.owner = pt
+        c.arg_first = self.dp.bc.mir.push_args(&args)
+        c.arg_count = 1
+        c.dest = self.dp.bc.mir.place_local(answer)
+        self.mark_glue_copy_call(k, &var c, pt)
+        let _ = self.dp.bc.mir.call_and_continue(c)
+        self.dp.bc.mir.move_local(answer)
+    }
+
+    // Whether copy glue item `k` copies a part of type `pt` by a call: the
+    // copy is not the bits and its hooks suspend or park, or reach a pair or
+    // a `blocking` extern in a thread item, whose copy takes the twin.
+    func part_calls(&var self, k: Int, pt: Int) -> Bool {
+        if mono_copies_bitwise(&var self.dp.bc.mir.tc, pt) {
+            return false
+        }
+        var effect = TcAcc(owner: -1, unit: -1)
+        self.dp.bc.mir.tc.eval_copy(pt, self.items[k].origin_node, true, &var effect)
+        let paired = (effect.thread_causes & (TC_CAUSE_BLOCKING | TC_CAUSE_PAIRED)) != 0
+        effect.suspends || effect.parks || (paired && self.is_thread_item(k))
+    }
+
+    // THE GLUE COPY MARK: call `c` of copy glue item `k`, the copy of a part
+    // of type `pt`, marked as MIR marks a copy call from the part's concrete
+    // copy cost and the item's context: it parks and suspends as the part's
+    // hook does and is a park site; in a thread item a suspension that is
+    // only `blocking` or a pair is a plain call. A PARK item's parking parts
+    // become suspension points once the body is whole (`rewrite_glue_parks`).
+    // ENTRY POINTS:
+    //     build_copy_glue
+    //     part_copy
+    func mark_glue_copy_call(&var self, k: Int, c: &var MirCall, pt: Int) {
+        var effect = TcAcc(owner: -1, unit: -1)
+        self.dp.bc.mir.tc.eval_copy(pt, self.items[k].origin_node, true, &var effect)
+        c.copied = pt
+        c.park_site = true
+        c.park = if effect.parks { MirSuspend.Always } else { MirSuspend.Never }
         if effect.suspends && not self.dp.bc.mir.thread_plain_call(self.is_thread_item(k), &effect) {
             c.suspend = MirSuspend.Always
         }

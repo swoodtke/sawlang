@@ -64,10 +64,6 @@ public struct TcAcc {
     owner: Int
     // The unit being summarized, whose dependencies each summary read adds to.
     unit: Int
-    // A copy's hook that suspends where the copy runs generated glue
-    // (`eval_copy`), and the type whose copy reaches it; -1 for none.
-    blocked_hook: Int
-    blocked_type: Int
     // Each copy hook `eval_copy` reached and the type it ran at, whose own
     // Copy requirements and forbidden conditions the copy site meets.
     hooks: Vector<Int>
@@ -99,7 +95,7 @@ extension TcAcc {
     public init(owner: Int, unit: Int) -> TcAcc {
         TcAcc(suspends: false, drives: false, nonsync: false, parks: false, park_atoms: Vector<TcAtom>(), causes: 0, thread_causes: 0, suspend_atoms: Vector<TcAtom>(),
               nonsync_atoms: Vector<TcAtom>(), copies: Vector<TcAtom>(), forbids: Vector<TcAtom>(), owner: owner,
-              unit: unit, blocked_hook: -1, blocked_type: -1, hooks: Vector<Int>(), hook_types: Vector<Int>(),
+              unit: unit, hooks: Vector<Int>(), hook_types: Vector<Int>(),
               roots: Vector<Int>(), root_when: Vector<TcAtom>(), root_units: Vector<Int>(), root_opaque: false,
               closure_keys: Vector<Int>(), closure_edges: Vector<Int>(), closure_when: Vector<TcAtom>(),
               glue_depth: 0)
@@ -677,7 +673,9 @@ extension TcProgram {
     }
 
     // Repeat literal `e`'s copies of its element, of type `t`: each after
-    // the first is the element's copy glue, which the backend runs.
+    // the first is the element's copy glue, which the backend's loop runs, a
+    // loop that is no park site, and no suspension point: `check_copy_site`
+    // refuses an element whose copy suspends.
     func eval_repeat_copy(&var self, e: Int, t: Int, acc: &var TcAcc) {
         let arr = self.expr_types[e]
         if arr >= 0 && self.kind_of(arr) == TcKind.Array {
@@ -688,7 +686,9 @@ extension TcProgram {
             }
         }
         var seen = TcMemo.empty()
+        let parked = acc.parks
         self.eval_glue_copy(t, e, &var acc, &var seen)
+        acc.parks = parked
     }
 
     // A capture item for each by-value copy capture of closure `id`, in unit
@@ -1713,8 +1713,9 @@ extension TcProgram {
     //
     // THE PARK CONDITION FUNNEL: `eval_condition_in` at `Park` keeps an own
     // parameter's condition, resolves a concrete implementation through its
-    // summary's `parks`, and answers nothing where the callee is a vtable
-    // entry, glue or a foreign parameter, none of which is a frame.
+    // summary's `parks` and a concrete copy through THE COPY COST FUNNEL, and
+    // answers nothing where the callee is a vtable entry or a foreign
+    // parameter, neither of which is a frame.
     //
     // ENTRY POINTS:
     //     eval_summary
@@ -1776,12 +1777,9 @@ extension TcProgram {
             return
         }
         // Either policy's `copy()` is the type's one copy, which a Copy-tier
-        // type answers for `ExplicitCopy`'s too, however it is written. A
-        // copy reached through a bound or glue is never a park site.
+        // type answers for `ExplicitCopy`'s too, however it is written.
         if self.is_copy_requirement(req) {
-            if side != TcSide.Park {
-                self.eval_copy_condition(recv, e, side, &var acc)
-            }
+            self.eval_copy_condition(recv, e, side, &var acc)
             return
         }
         let impl = self.impl_of(recv, req)
@@ -2049,12 +2047,12 @@ extension TcProgram {
     // A type whose policy conformance writes its own `copy()`
     // copies by calling that hook directly, so the copy costs what a call of
     // the hook at `t` would: it may suspend, and its caller with it. Any
-    // other copy that is not the bits runs generated glue, and a copy of a
-    // type parameter runs its instantiation's copy, neither of which can
-    // suspend yet (SL-877): a hook there that suspends is no suspension but
-    // `acc.blocked_hook`, which the copy site refuses, and one that would
-    // suspend at an instantiation is a forbidden condition. `spelled` is a
-    // spelled `[copy x]`, which an ExplicitCopy hook answers too.
+    // other copy that is not the bits runs generated glue, which copies each
+    // part by that part's hook, so a concrete type costs the join of its
+    // parts' hooks as a call of each would. A copy of a type parameter runs
+    // its instantiation's copy, which is refused at the instantiating call
+    // when it suspends. `spelled` is a spelled `[copy x]`, which an
+    // ExplicitCopy hook answers too (SL-877).
     // ENTRY POINTS:
     //     eval_copy_item
     //     eval_copy_condition
@@ -2148,9 +2146,9 @@ extension TcProgram {
     }
 
     // The hooks a copy of `t` that runs glue reaches, part by part as the
-    // glue copies them: a hook that suspends is `acc.blocked_hook`, and one
-    // that suspends only at some instantiation of the owner's parameters, as
-    // a copy of one of those does, is a forbidden condition.
+    // glue copies them: each joins as a direct call of it would, and one that
+    // suspends only at some instantiation of the owner's parameters, as a
+    // copy of one of those does, is a forbidden condition.
     func eval_glue_copy(&var self, t: Int, e: Int, acc: &var TcAcc, seen: &var TcMemo) {
         // Each part once, however many paths reach it (SL-639).
         if t < 0 || seen.get(t, 0) >= 0 {
@@ -2185,12 +2183,17 @@ extension TcProgram {
         if hook >= 0 {
             var inner = TcAcc(owner: acc.owner, unit: acc.unit)
             self.eval_hook(hook, t, e, &var inner)
-            if inner.suspends && acc.blocked_hook < 0 {
-                acc.blocked_hook = hook
-                acc.blocked_type = t
-                acc.causes = acc.causes | inner.causes
-                acc.thread_causes = acc.thread_causes | inner.thread_causes
+            if inner.suspends {
+                acc.suspends = true
             }
+            if inner.nonsync {
+                acc.nonsync = true
+            }
+            if inner.parks {
+                acc.parks = true
+            }
+            acc.causes = acc.causes | inner.causes
+            acc.thread_causes = acc.thread_causes | inner.thread_causes
             var k = 0
             while k < inner.suspend_atoms.len() {
                 let a = inner.suspend_atoms[k]
@@ -2267,8 +2270,8 @@ extension TcProgram {
 
     // Requirement `req` through concrete type `t` when it is a copy policy's
     // `copy()`: the type's copy, as the glue that answers a requirement call
-    // makes it (`eval_copy`), with a hook it reaches through glue counted as
-    // the suspension the instantiation's forbidden condition refuses.
+    // makes it (`eval_copy`), a hook it reaches through glue counting as a
+    // direct call of it does, on the Suspend, NonSync and Park sides.
     func eval_copy_condition(&var self, t: Int, e: Int, side: TcSide, acc: &var TcAcc) {
         let depth = self.copy_depth
         var w = 0
@@ -2287,13 +2290,15 @@ extension TcProgram {
         var inner = TcAcc(owner: acc.owner, unit: acc.unit)
         self.eval_copy(t, e, true, &var inner)
         self.copy_depth = depth
-        let blocked = inner.blocked_hook >= 0
-        if side == TcSide.Suspend && (inner.suspends || blocked) {
+        if side == TcSide.Suspend && inner.suspends {
             acc.suspends = true
             acc.causes = acc.causes | inner.causes
             acc.thread_causes = acc.thread_causes | inner.thread_causes
         }
-        if side == TcSide.NonSync && (inner.nonsync || inner.suspends || blocked) {
+        if side == TcSide.Park && inner.parks {
+            acc.parks = true
+        }
+        if side == TcSide.NonSync && (inner.nonsync || inner.suspends) {
             acc.nonsync = true
             acc.causes = acc.causes | inner.causes
             acc.thread_causes = acc.thread_causes | inner.thread_causes

@@ -1,0 +1,71 @@
+// probe: stated
+// about: a lock in a tuple element's `copy()`, reached in a group task while a `Thread.spawn` thread holds it, parks the task so a sibling runs before the holder lets go, conformance row K255 (SL-1203)
+// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook, and its glue would block the executor's thread
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: waiter copied 1
+// prints: total 11
+// The group runs its tasks on one thread, and the sibling waits for `LOCKING`,
+// which `copy` stores just before `lock()`. So the sibling runs only once the
+// waiter has given the thread up inside the acquire, which only a park does:
+// a blocking acquire hangs here every time, since the holder lets go only
+// after the sibling's flag.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static LOCKING: Atomic<Int>
+static SIBLING: Atomic<Int>
+
+struct Locky { n: Int }
+
+extension Locky: Copy {
+    func copy(&self) -> Locky {
+        LOCKING.store(1)
+        borrow var m = M.lock() { m = m + 1 }
+        Locky(n: self.n)
+    }
+}
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        print("holder release")
+        m = m + 10
+    }
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    let a = (Locky(n: 1), 2)
+    let b = a
+    print("waiter copied {}", b.0.n)
+    0
+}
+
+func sibling() -> Int {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = TaskGroup()
+    let a = group.spawn(waiter())
+    let b = group.spawn(sibling())
+    let _ = a.join()
+    let _ = b.join()
+    thread.join()
+    print("total {}", M.get())
+}

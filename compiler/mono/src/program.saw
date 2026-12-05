@@ -229,6 +229,12 @@ public struct MonoProgram {
     // kept for the worklist's end (`report_stuck_meetings`), when every
     // position that produces a stuck value has been judged.
     stuck_meetings: Vector<MonoStuckMeeting>
+    // Each copy glue item an operand copy reaches, once (`need_operand`), the
+    // item whose body copies it and the node: an operand runs the glue as a
+    // plain call, so one that suspends there has no frame to suspend into.
+    plain_copies: Vector<Int>
+    plain_copy_sources: Vector<Int>
+    plain_copy_nodes: Vector<Int>
 }
 
 extension MonoProgram: NoCopy {}
@@ -289,6 +295,9 @@ public static MONO_KEY_MEMBER_PARK: Int = 20
 public static MONO_KEY_MEMBER_THREAD: Int = 21
 public static MONO_KEY_COPY_PARK: Int = 22
 public static MONO_KEY_COPY_THREAD: Int = 23
+// (copy glue item, 24) -> 1 once an operand copy was found to reach it
+// (`need_operand`).
+public static MONO_KEY_PLAIN_COPY: Int = 24
 
 // A stuck constant value met where no position writes it: `ty` the value's
 // type id, met in item `current` as the argument `index` of `owner`'s const
@@ -340,7 +349,8 @@ public func mono_program(dp: DropsProgram, blocked: Bool) -> MonoProgram {
                 literal_pushes: Vector<Int>(), vtables: Vector<MonoVtable>(), vtable_slots: Vector<Int>(),
                 erase_vtables: Vector<Int>(), erase_allocs: Vector<Int>(), dispatch_slots: Vector<Int>(), depth_call: -1, depth_glue: -1, depth_chain: -1, current: -1, blocked: blocked,
                 body_of: move bodies, defaults: ResIndex(), derived: ResIndex(), export_items: Vector<Int>(),
-                park_calls: Vector<Int>(), placed_items: Vector<Int>(), lowerings: 0, stuck_meetings: Vector<MonoStuckMeeting>())
+                park_calls: Vector<Int>(), placed_items: Vector<Int>(), lowerings: 0, stuck_meetings: Vector<MonoStuckMeeting>(),
+                plain_copies: Vector<Int>(), plain_copy_sources: Vector<Int>(), plain_copy_nodes: Vector<Int>())
 }
 
 extension MonoProgram {

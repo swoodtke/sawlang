@@ -539,22 +539,23 @@ func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Ve
     coro.refuse(start, node, "coro.suspending-cycle", msg.build())
 }
 
-// THE GLUE BACKSTOP: refuses each copy glue item whose body calls an item
-// that suspends, at the copy that first reached the glue. Glue
-// calls each part's hook as a plain call, so a hook that suspends there has
-// no frame to suspend into until glue is lowered as a coroutine (SL-877).
-// Typecheck refuses each such copy it can see, at the copy site; this
-// catches the instantiations it cannot, one reached through a bound's
-// implementation among them.
+// THE GLUE BACKSTOP: refuses each copy glue item that suspends and that an
+// operand copy reaches, at the copy that first reached it. An operand runs
+// its glue as a plain call, so the glue has no frame to suspend into there.
+// Typecheck and MIR make a copy whose hooks suspend a call wherever they can
+// see it; this catches the instantiations they cannot, one reached through a
+// bound's implementation among them (SL-877).
 // ENTRY POINTS:
 //   coro_solve_suspension
 func coro_refuse_suspending_glue(coro: &var CoroProgram) {
-    var k = 0
-    while k < coro.mono.items.len() {
-        let item = k
-        k = k + 1
+    var j = 0
+    while j < coro.mono.plain_copies.len() {
+        let item = coro.mono.plain_copies[j]
+        let source = coro.mono.plain_copy_sources[j]
+        let node = coro.mono.plain_copy_nodes[j]
+        j = j + 1
         let it = coro.mono.items[item]
-        if it.kind != MonoItemKind.CopyGlue || it.body < 0 {
+        if not coro_item_suspends(&coro, item) || it.body < 0 {
             continue
         }
         let info = coro.mono.dp.bc.mir.funcs[it.body]
@@ -562,7 +563,7 @@ func coro_refuse_suspending_glue(coro: &var CoroProgram) {
         while b < info.block_count {
             let block = coro.mono.dp.bc.mir.blocks[info.block_first + b]
             b = b + 1
-            if block.term != MirTermKind.Call || coro_call_suspends(&coro, block.call) {
+            if block.term != MirTermKind.Call {
                 continue
             }
             let callee = coro.mono.call_item(block.call)
@@ -575,24 +576,10 @@ func coro_refuse_suspending_glue(coro: &var CoroProgram) {
             try! msg.append("` happens here, and it runs generated glue that calls `")
             try! msg.append(coro.item_label(callee))
             try! msg.append("()`, which suspends: a copy through generated glue or a generic `T` cannot suspend yet (SL-877)")
-            let node = coro_glue_site(&coro, item)
-            coro.refuse(item, node, "coro.copy-through-glue", msg.build())
+            coro.refuse(source, node, "coro.copy-through-glue", msg.build())
             break
         }
     }
-}
-
-// The node of the first copy on the chain of items that reached item `k`.
-func coro_glue_site(coro: &CoroProgram, k: Int) -> Int {
-    var at = k
-    while at >= 0 {
-        let it = coro.mono.items[at]
-        if it.origin_node >= 0 {
-            return it.origin_node
-        }
-        at = it.origin
-    }
-    return -1
 }
 
 // THE SYNC-FORMAT CHECK, its per-instance half: refuses each item that is a

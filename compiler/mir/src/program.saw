@@ -121,6 +121,9 @@ public struct MirProgram {
     // (spelling of a `Function` constant, 0) -> the declaration it names
     // (`function_constant`); a `FuncPointer`'s address is that function's.
     function_targets: ResIndex
+    // By concrete type: what a copy of it costs where it is made, bit 1
+    // suspends and bit 2 parks, or -1 before it is asked (`copy_runs_hooks`).
+    copy_costs: Vector<Int>  // front: rewritten in place
     // Windows a statement-form `borrow` opened, closed when its statement
     // ends or its value is copied out.
     statement_windows: Vector<Int>
@@ -274,7 +277,7 @@ func mir_empty_program(tc: TcProgram) -> MirProgram {
                absent_chains: Vector<Int>(), leaf_local: Vector<Int>(),
                touched: Vector<Int>(), leaf_capture: Vector<Int>(), pending: Vector<Int>(),
                pending_parents: Vector<Int>(), closure_counts: ResIndex(), function_targets: ResIndex(),
-               statement_windows: Vector<Int>(), refused: false, moved_parts: Vector<Int>(),
+               copy_costs: Vector<Int>(), statement_windows: Vector<Int>(), refused: false, moved_parts: Vector<Int>(),
                leftover_parts: Vector<Int>(), release_fields: Vector<Int>(), release_types: Vector<Int>(),
                aux: Vector<Int>(), accessors: Vector<MirAccessor>(), accessor_of: Vector<Int>(),
                order_now: 0, at: -1, at_closing: false, lend_top_open: -1, borrow_spine: -1, borrow_mark: 0)
