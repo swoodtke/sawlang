@@ -81,3 +81,7 @@ public func probe_pointer_cas(at: UnsafePointer<UnsafePointer<Int>>, expected: U
     let (_, swapped) = __saw_atomic_compare_exchange(at, expected, desired, 4, 4)
     swapped
 }
+
+public func probe_acquire_load(at: UnsafePointer<Int32>) unsafe -> Int32 {
+    __saw_atomic_load(at, 1)
+}

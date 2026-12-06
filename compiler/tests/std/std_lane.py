@@ -34,7 +34,14 @@ profile, and the lang-item table.
   intrinsics (a user module cannot name one), checks clean through drop
   elaboration against a copy of std whose `prelude.saw` ends in
   `atomics/prelude_tail.saw`, and `atomics/refuse_tail.saw`'s calls are each
-  refused first by the rule its `// refuses:` line names, at its place;
+  refused first by the rule its `// refuses:` line names, at its place; each
+  `exec_` program builds against that copy at -O0 and -O2 and prints exactly
+  its `NAME.out`; each `object_` program builds `-c --freestanding` for
+  riscv32, aarch64 and Xtensa (`esp32s3`, `esp32`) at -O0 and -O2 (Xtensa also
+  at -Oz), and its object references no `__atomic_*` routine (`object_wide`
+  on aarch64 alone, its riscv32 object being the control that does), a
+  target whose tools are missing skipped by name; at -O2 on riscv32 an
+  acquire load is `lw` then `fence r, rw` with no branch;
 - each `exec/` program, which builds coroutine frames by hand with their
   descriptors and drives them through the executor's entries, builds with
   sawc against a copy of `std/` that exposes those `public(package)` entries
@@ -131,6 +138,19 @@ ATOMIC_TAIL = os.path.join(ATOMICS, "prelude_tail.saw")
 ATOMIC_REFUSE_TAIL = os.path.join(ATOMICS, "refuse_tail.saw")
 ATOMIC_STD = os.path.join(OUT, "atomic-std")
 ATOMIC_REFUSE_STD = os.path.join(OUT, "atomic-refuse-std")
+ATOMIC_OBJECTS = os.path.join(OUT, "atomic-objects")
+# The targets the atomic object probes are built for: the name a skip or a
+# failure carries, the triple, the CPU (or None), and the optimization levels.
+ATOMIC_TARGETS = (
+    ("riscv32", "riscv32-unknown-none-elf", None, ("-O0", "-O2")),
+    ("aarch64", "aarch64-unknown-none-elf", None, ("-O0", "-O2")),
+    ("esp32s3", "xtensa-esp-unknown-elf", "esp32s3", ("-O0", "-O2", "-Oz")),
+    ("esp32", "xtensa-esp-unknown-elf", "esp32", ("-O0", "-O2", "-Oz")),
+)
+# What the acquire-load probes must disassemble to on riscv32 at -O2 and the
+# instructions that would make them branch.
+ACQUIRE_PROBES = ("acquire_load_direct", "acquire_load_folded")
+_BRANCH = re.compile(r"^\s*[0-9a-f]+:\s+(b[a-z]+|j|jal|jalr|jr|tail|call)\b")
 # The OS-thread engine's programs and lang-item table (SL-965).
 THREAD = os.path.join(HERE, "thread")
 TIMEOUT = 300
@@ -590,6 +610,285 @@ def check_atomics(failures, counts):
         failures.append("std atomics: the refusals are %s, but refuse_tail.saw names %s" % (seen, expected))
     counts["std atomic programs"] = len(programs)
     counts["std atomic refusals"] = len(expected)
+    check_atomic_exec(failures, counts, ATOMIC_STD)
+    check_atomic_objects(failures, counts, ATOMIC_STD)
+
+
+def build_and_run_atomic(path, root, speed):
+    """None when sawc's build of atomics program `path` against `root` at
+    `speed` prints exactly its `NAME.out` and exits 0, else the failure."""
+    exe = os.path.join(OUT, "atomic-exec", "%s%s" % (module_name(path), speed))
+    os.makedirs(os.path.dirname(exe), exist_ok=True)
+    r = subprocess.run([build.SAWC, "build", speed, "--std-root", root, rel(path), "-o", exe],
+                       cwd=REPO, capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        return "std atomics %s (%s): sawc does not build it: %s" \
+            % (rel(path), speed, (r.stdout + r.stderr).strip().split("\n")[-1])
+    try:
+        ran = subprocess.run([exe], capture_output=True, text=True, timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return "std atomics %s (%s): timed out" % (rel(path), speed)
+    with open(os.path.splitext(path)[0] + ".out", encoding="utf-8") as fh:
+        want = fh.read()
+    if ran.returncode != 0 or ran.stdout != want:
+        return "std atomics %s (%s): exit %d, output differs from its .out (first line off: %s)" \
+            % (rel(path), speed, ran.returncode, first_difference(ran.stdout, want))
+    return None
+
+
+def first_difference(got, want):
+    for got_line, want_line in zip(got.split("\n"), want.split("\n")):
+        if got_line != want_line:
+            return "`%s` for `%s`" % (got_line, want_line)
+    return "one is a prefix of the other"
+
+
+def check_atomic_exec(failures, counts, root):
+    """Each `exec_` atomics program, built against the overlay `root` at -O0
+    and -O2 and run: the output is the same at both."""
+    programs = sorted(glob.glob(os.path.join(ATOMICS, "exec_*.saw")))
+    jobs = [(p, root, speed) for p in programs for speed in ("-O0", "-O2")]
+    for failure in gate_jobs.map_ordered(lambda job: build_and_run_atomic(*job), jobs, most=4):
+        if failure:
+            failures.append(failure)
+    counts["std atomic exec programs"] = len(programs)
+
+
+def atomic_tools(triple, cpu):
+    """(clang, nm, objdump, None) for the target, or (None, None, None, why)
+    when a tool is missing: `sawc tools` names the clang, and the LLVM `nm`
+    and `objdump` come from beside it, else the PATH, else the system's `nm`
+    (the objdump has no such fallback)."""
+    command = [build.SAWC, "tools", "--target", triple] + (["--target-cpu", cpu] if cpu else [])
+    r = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=TIMEOUT)
+    clang = None
+    for line in r.stdout.split("\n"):
+        if line.startswith("clang "):
+            clang = line[len("clang "):].strip()
+    if r.returncode != 0 or not clang or not os.path.exists(clang):
+        return None, None, None, "no clang for %s" % triple
+    beside = os.path.dirname(clang)
+
+    def tool(name, fallback):
+        found = os.path.join(beside, name)
+        if os.path.exists(found):
+            return found
+        return shutil.which(name) or fallback
+
+    return clang, tool("llvm-nm", shutil.which("nm")), tool("llvm-objdump", shutil.which("objdump")), None
+
+
+def atomic_object_problem(name, triple, cpu, speed, source, obj, nm, wanted):
+    """None when `source` builds `-c --freestanding` for the target at `speed`
+    and its object leaves an `__atomic_*` routine undefined exactly when
+    `wanted`, else why."""
+    command = [build.SAWC, "build", "-c", "--freestanding", "--target", triple, speed, "--std-root", ATOMIC_STD,
+               rel(source), "-o", obj] + (["--target-cpu", cpu] if cpu else [])
+    r = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=TIMEOUT)
+    where = "std atomics %s (%s, %s)" % (rel(source), name, speed)
+    if r.returncode != 0:
+        return "%s: sawc does not build it: %s" % (where, (r.stdout + r.stderr).strip().split("\n")[-1])
+    listed = subprocess.run([nm, "-u", obj], capture_output=True, text=True, timeout=TIMEOUT)
+    if listed.returncode != 0:
+        return "%s: nm cannot read the object: %s" % (where, listed.stderr.strip()[:200])
+    found = sorted({l.split()[-1] for l in listed.stdout.split("\n") if l.strip() and "__atomic_" in l})
+    if wanted and not found:
+        return "%s: the control object references no `__atomic_*` routine, so the check reads nothing" % where
+    if not wanted and found:
+        return "%s: the object references %s, a routine no native width calls" % (where, ", ".join(found))
+    return None
+
+
+def acquire_problem(obj, objdump):
+    """None when each acquire-load probe of riscv32 object `obj` is `lw` then
+    `fence r, rw` and no branch, else why."""
+    r = subprocess.run([objdump, "-d", "--no-show-raw-insn", obj], capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        return "llvm-objdump cannot read the object: %s" % r.stderr.strip()[:200]
+    for probe in ACQUIRE_PROBES:
+        body, on = [], False
+        for line in r.stdout.split("\n"):
+            if line.endswith("<%s>:" % probe):
+                on = True
+            elif on and not line.strip():
+                break
+            elif on:
+                body.append(line)
+        words = [re.sub(r"^\s*[0-9a-f]+:\s+", "", l).split() for l in body]
+        mnemonics = [w[0] for w in words if w]
+        branches = [l.strip() for l in body if _BRANCH.match(l)]
+        fence = [" ".join(w) for w in words if w and w[0] == "fence"]
+        if branches or mnemonics[:2] != ["lw", "fence"] or fence != ["fence r, rw"]:
+            return "`%s` is not `lw` then `fence r, rw` with no branch: %s" % (probe, " | ".join(
+                " ".join(w) for w in words if w))
+    return None
+
+
+# The instructions of a `shape_` probe that carry its memory ordering, per
+# architecture family: the fences and the barrier `memw`, the plain and the
+# acquire/release forms of loads and stores, and the exclusive or atomic
+# read-modify-write instructions. A `.n` (narrow encoding) is dropped.
+SHAPE_KEEP = {
+    "riscv32": re.compile(r"^(fence|lw|sw|amo\w+(\.\w+)*|lr\.w(\.\w+)?|sc\.w(\.\w+)?)$"),
+    "aarch64": re.compile(r"^(ldar|stlr|ldr|str|ldxr|ldaxr|stxr|stlxr|dmb|ldadd\w*|cas\w*|swp\w*|clrex)$"),
+    "xtensa": re.compile(r"^(memw|s32c1i|l32i|s32i)$"),
+}
+
+# The shapes, the instruction sequence each `shape_` probe lowers to at -O2,
+# one table per architecture family, and what each pins. A probe that
+# emitted a weaker ordering than its name states changes its sequence.
+#
+# riscv32 (`+m,+a,+c`): an acquire load is `lw` then `fence r, rw`, a
+# sequentially consistent load adds a leading `fence rw, rw`; a release store
+# is `fence rw, w` then `sw`, a sequentially consistent one adds a trailing
+# `fence rw, rw`; a read-modify-write carries its ordering as the `amo` suffix
+# (`.aq` acquire, `.rl` release, `.aqrl` acquire-release and sequentially
+# consistent); a compare-exchange is an `lr.w`/`sc.w` loop whose `lr` suffix
+# is `.aq` for acquire and acquire-release success or an acquire failure, and
+# `.aqrl` for sequentially consistent success or failure, and whose `sc` is
+# `.rl` for a release or stronger success.
+#
+# aarch64-unknown-none-elf (default features: `-neon,-fp-armv8`, no LSE): an
+# acquire load, and a sequentially consistent one, is `ldar`, a release or
+# sequentially consistent store `stlr`, and a read-modify-write or
+# compare-exchange an exclusive pair, `ldaxr` for an acquire or stronger
+# success (or an acquire failure), `stlxr` for a release or stronger success.
+#
+# Xtensa, `esp32s3` and `esp32` alike (call0): `memw` stands before the
+# access for a release, after it for an acquire, on both sides for a
+# sequentially consistent store and an acquire-release or sequentially
+# consistent read-modify-write or compare-exchange; a compare-exchange's
+# acquire failure, or a sequentially consistent one, adds the trailing `memw`.
+SHAPES = {
+    "riscv32": {
+        "load_acquire": ["lw", "fence r, rw"],
+        "load_seq_cst": ["fence rw, rw", "lw", "fence r, rw"],
+        "store_release": ["fence rw, w", "sw"],
+        "store_seq_cst": ["fence rw, w", "sw", "fence rw, rw"],
+        "add_relaxed": ["amoadd.w"],
+        "add_acquire": ["amoadd.w.aq"],
+        "add_release": ["amoadd.w.rl"],
+        "add_acq_rel": ["amoadd.w.aqrl"],
+        "add_seq_cst": ["amoadd.w.aqrl"],
+        "cas_relaxed": ["lr.w", "sc.w"],
+        "cas_acq_rel": ["lr.w.aq", "sc.w.rl"],
+        "cas_seq_cst": ["lr.w.aqrl", "sc.w.rl"],
+        "cas_relaxed_acquire": ["lr.w.aq", "sc.w"],
+        "cas_relaxed_seq_cst": ["lr.w.aqrl", "sc.w.rl"],
+    },
+    "aarch64": {
+        "load_acquire": ["ldar"],
+        "load_seq_cst": ["ldar"],
+        "store_release": ["stlr"],
+        "store_seq_cst": ["stlr"],
+        "add_relaxed": ["ldxr", "stxr"],
+        "add_acquire": ["ldaxr", "stxr"],
+        "add_release": ["ldxr", "stlxr"],
+        "add_acq_rel": ["ldaxr", "stlxr"],
+        "add_seq_cst": ["ldaxr", "stlxr"],
+        "cas_relaxed": ["ldxr", "stxr", "clrex"],
+        "cas_acq_rel": ["ldaxr", "stlxr", "clrex"],
+        "cas_seq_cst": ["ldaxr", "stlxr", "clrex"],
+        "cas_relaxed_acquire": ["ldaxr", "stxr", "clrex"],
+        "cas_relaxed_seq_cst": ["ldaxr", "stlxr", "clrex"],
+    },
+    "xtensa": {
+        "load_acquire": ["l32i", "memw"],
+        "load_seq_cst": ["l32i", "memw"],
+        "store_release": ["memw", "s32i"],
+        "store_seq_cst": ["memw", "s32i", "memw"],
+        "add_relaxed": ["l32i", "s32c1i"],
+        "add_acquire": ["l32i", "s32c1i", "memw"],
+        "add_release": ["memw", "l32i", "s32c1i"],
+        "add_acq_rel": ["memw", "l32i", "s32c1i", "memw"],
+        "add_seq_cst": ["memw", "l32i", "s32c1i", "memw"],
+        "cas_relaxed": ["s32c1i"],
+        "cas_acq_rel": ["memw", "s32c1i", "memw", "memw"],
+        "cas_seq_cst": ["memw", "s32c1i", "memw", "memw"],
+        "cas_relaxed_acquire": ["s32c1i", "memw", "memw"],
+        "cas_relaxed_seq_cst": ["memw", "s32c1i", "memw", "memw"],
+    },
+}
+
+
+def shape_sequences(obj, objdump, family):
+    """{probe: [instruction]} for each `shape_` function of `obj`: the
+    instructions `SHAPE_KEEP` names, in order, a fence with its operands."""
+    r = subprocess.run([objdump, "-d", "--no-show-raw-insn", obj], capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        raise RuntimeError("the disassembler cannot read the object: %s" % r.stderr.strip()[:200])
+    found, current = {}, None
+    for line in r.stdout.split("\n"):
+        m = re.match(r"^[0-9a-f]+ <shape_(\w+)>:", line)
+        if m:
+            current = found.setdefault(m.group(1), [])
+        elif not line.strip():
+            current = None
+        elif current is not None:
+            words = re.sub(r"^\s*[0-9a-f]+:\s+", "", line).split(None, 1)
+            if not words:
+                continue
+            op = words[0][:-2] if words[0].endswith(".n") else words[0]
+            if SHAPE_KEEP[family].match(op):
+                current.append(" ".join([op] + words[1:2]) if op == "fence" else op)
+    return found
+
+
+def shape_problem(name, obj, objdump):
+    """None when each `shape_` probe of `obj` lowers to the instruction
+    sequence `SHAPES` records for the target's family, else the first probe
+    that differs."""
+    family = "xtensa" if name.startswith("esp32") else name
+    try:
+        found = shape_sequences(obj, objdump, family)
+    except RuntimeError as err:
+        return str(err)
+    for probe, want in SHAPES[family].items():
+        if found.get(probe) != want:
+            return "`shape_%s` lowers to %s, not the ordering's %s" % (probe, found.get(probe), want)
+    return None
+
+
+def check_atomic_objects(failures, counts, root):
+    """The `object_` atomics programs, built as objects for each target of
+    `ATOMIC_TARGETS` that has its tools: no `__atomic_*` routine at a native
+    width, and an acquire load without a branch."""
+    shutil.rmtree(ATOMIC_OBJECTS, ignore_errors=True)
+    os.makedirs(ATOMIC_OBJECTS)
+    probes = os.path.join(ATOMICS, "object_probes.saw")
+    wide = os.path.join(ATOMICS, "object_wide.saw")
+    jobs = []
+    for name, triple, cpu, speeds in ATOMIC_TARGETS:
+        clang, nm, objdump, why = atomic_tools(triple, cpu)
+        if why or not nm:
+            counts["std atomic object target skipped: %s (%s)" % (name, why or "no nm")] = 1
+            continue
+        for speed in speeds:
+            stem = os.path.join(ATOMIC_OBJECTS, "%s%s" % (name, speed))
+            reads_code = speed == "-O2"
+            if reads_code and not objdump:
+                counts["std atomic instruction-shape check skipped: %s (no llvm-objdump)" % name] = 1
+            jobs.append((name, triple, cpu, speed, probes, stem + ".probes.o", nm, False,
+                         objdump if reads_code else None))
+            if name == "aarch64":
+                jobs.append((name, triple, cpu, speed, wide, stem + ".wide.o", nm, False, None))
+            if name == "riscv32":
+                jobs.append((name, triple, cpu, speed, wide, stem + ".wide.o", nm, True, None))
+    counts["std atomic object builds"] = len(jobs)
+
+    def run_job(job):
+        name, triple, cpu, speed, source, obj, nm, wanted, objdump = job
+        problem = atomic_object_problem(name, triple, cpu, speed, source, obj, nm, wanted)
+        if problem or not objdump:
+            return problem
+        problem = shape_problem(name, obj, objdump)
+        if not problem and name == "riscv32":
+            problem = acquire_problem(obj, objdump)
+        return "std atomics %s (%s, %s): %s" % (rel(source), name, speed, problem) if problem else None
+
+    for failure in gate_jobs.map_ordered(run_job, jobs, most=4):
+        if failure:
+            failures.append(failure)
 
 
 # ----------------------------------------------------------------- the cones

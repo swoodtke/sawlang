@@ -1,0 +1,164 @@
+// The generic atomic operations at 64 bits, native on aarch64 alone.
+// The std lane builds it for aarch64 and reads the
+// object's undefined symbols: none may be an `__atomic_*` routine.
+// The `_dyn` forms take the ordering as a parameter, which lowers to a switch;
+// the `_const` forms pass literal codes, each a different one the operation
+// accepts.
+
+import std.prelude.*
+
+@export("atomic_i64_load_dyn")
+func atomic_i64_load_dyn(at: UnsafePointer<Int64>, o: UInt8) unsafe -> Int64 { probe_load(at, o) }
+
+@export("atomic_i64_store_dyn")
+func atomic_i64_store_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe { probe_store(at, v, o) }
+
+@export("atomic_i64_swap_dyn")
+func atomic_i64_swap_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_swap(at, v, o) }
+
+@export("atomic_i64_add_dyn")
+func atomic_i64_add_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_add(at, v, o) }
+
+@export("atomic_i64_sub_dyn")
+func atomic_i64_sub_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_sub(at, v, o) }
+
+@export("atomic_i64_and_dyn")
+func atomic_i64_and_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_and(at, v, o) }
+
+@export("atomic_i64_or_dyn")
+func atomic_i64_or_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_or(at, v, o) }
+
+@export("atomic_i64_xor_dyn")
+func atomic_i64_xor_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_xor(at, v, o) }
+
+@export("atomic_i64_nand_dyn")
+func atomic_i64_nand_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_nand(at, v, o) }
+
+@export("atomic_i64_max_dyn")
+func atomic_i64_max_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_max(at, v, o) }
+
+@export("atomic_i64_min_dyn")
+func atomic_i64_min_dyn(at: UnsafePointer<Int64>, v: Int64, o: UInt8) unsafe -> Int64 { probe_min(at, v, o) }
+
+@export("atomic_i64_cas_dyn")
+func atomic_i64_cas_dyn(at: UnsafePointer<Int64>, e: Int64, d: Int64, s: UInt8, f: UInt8) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange(at, e, d, s, f); if ok { 1 } else { 0 } }
+
+@export("atomic_i64_cas_weak_dyn")
+func atomic_i64_cas_weak_dyn(at: UnsafePointer<Int64>, e: Int64, d: Int64, s: UInt8, f: UInt8) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange_weak(at, e, d, s, f); if ok { 1 } else { 0 } }
+
+@export("atomic_i64_load_const")
+func atomic_i64_load_const(at: UnsafePointer<Int64>) unsafe -> Int64 { probe_load(at, 1) }
+
+@export("atomic_i64_store_const")
+func atomic_i64_store_const(at: UnsafePointer<Int64>, v: Int64) unsafe { probe_store(at, v, 2) }
+
+@export("atomic_i64_swap_const")
+func atomic_i64_swap_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_swap(at, v, 0) }
+
+@export("atomic_i64_add_const")
+func atomic_i64_add_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_add(at, v, 1) }
+
+@export("atomic_i64_sub_const")
+func atomic_i64_sub_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_sub(at, v, 2) }
+
+@export("atomic_i64_and_const")
+func atomic_i64_and_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_and(at, v, 3) }
+
+@export("atomic_i64_or_const")
+func atomic_i64_or_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_or(at, v, 4) }
+
+@export("atomic_i64_xor_const")
+func atomic_i64_xor_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_xor(at, v, 0) }
+
+@export("atomic_i64_nand_const")
+func atomic_i64_nand_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_nand(at, v, 1) }
+
+@export("atomic_i64_max_const")
+func atomic_i64_max_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_max(at, v, 2) }
+
+@export("atomic_i64_min_const")
+func atomic_i64_min_const(at: UnsafePointer<Int64>, v: Int64) unsafe -> Int64 { probe_min(at, v, 3) }
+
+@export("atomic_i64_cas_const")
+func atomic_i64_cas_const(at: UnsafePointer<Int64>, e: Int64, d: Int64) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange(at, e, d, 4, 1); if ok { 1 } else { 0 } }
+
+@export("atomic_i64_cas_weak_const")
+func atomic_i64_cas_weak_const(at: UnsafePointer<Int64>, e: Int64, d: Int64) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange_weak(at, e, d, 4, 1); if ok { 1 } else { 0 } }
+
+@export("atomic_u64_load_dyn")
+func atomic_u64_load_dyn(at: UnsafePointer<UInt64>, o: UInt8) unsafe -> UInt64 { probe_load(at, o) }
+
+@export("atomic_u64_store_dyn")
+func atomic_u64_store_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe { probe_store(at, v, o) }
+
+@export("atomic_u64_swap_dyn")
+func atomic_u64_swap_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_swap(at, v, o) }
+
+@export("atomic_u64_add_dyn")
+func atomic_u64_add_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_add(at, v, o) }
+
+@export("atomic_u64_sub_dyn")
+func atomic_u64_sub_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_sub(at, v, o) }
+
+@export("atomic_u64_and_dyn")
+func atomic_u64_and_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_and(at, v, o) }
+
+@export("atomic_u64_or_dyn")
+func atomic_u64_or_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_or(at, v, o) }
+
+@export("atomic_u64_xor_dyn")
+func atomic_u64_xor_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_xor(at, v, o) }
+
+@export("atomic_u64_nand_dyn")
+func atomic_u64_nand_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_nand(at, v, o) }
+
+@export("atomic_u64_max_dyn")
+func atomic_u64_max_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_max(at, v, o) }
+
+@export("atomic_u64_min_dyn")
+func atomic_u64_min_dyn(at: UnsafePointer<UInt64>, v: UInt64, o: UInt8) unsafe -> UInt64 { probe_min(at, v, o) }
+
+@export("atomic_u64_cas_dyn")
+func atomic_u64_cas_dyn(at: UnsafePointer<UInt64>, e: UInt64, d: UInt64, s: UInt8, f: UInt8) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange(at, e, d, s, f); if ok { 1 } else { 0 } }
+
+@export("atomic_u64_cas_weak_dyn")
+func atomic_u64_cas_weak_dyn(at: UnsafePointer<UInt64>, e: UInt64, d: UInt64, s: UInt8, f: UInt8) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange_weak(at, e, d, s, f); if ok { 1 } else { 0 } }
+
+@export("atomic_u64_load_const")
+func atomic_u64_load_const(at: UnsafePointer<UInt64>) unsafe -> UInt64 { probe_load(at, 1) }
+
+@export("atomic_u64_store_const")
+func atomic_u64_store_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe { probe_store(at, v, 2) }
+
+@export("atomic_u64_swap_const")
+func atomic_u64_swap_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_swap(at, v, 0) }
+
+@export("atomic_u64_add_const")
+func atomic_u64_add_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_add(at, v, 1) }
+
+@export("atomic_u64_sub_const")
+func atomic_u64_sub_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_sub(at, v, 2) }
+
+@export("atomic_u64_and_const")
+func atomic_u64_and_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_and(at, v, 3) }
+
+@export("atomic_u64_or_const")
+func atomic_u64_or_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_or(at, v, 4) }
+
+@export("atomic_u64_xor_const")
+func atomic_u64_xor_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_xor(at, v, 0) }
+
+@export("atomic_u64_nand_const")
+func atomic_u64_nand_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_nand(at, v, 1) }
+
+@export("atomic_u64_max_const")
+func atomic_u64_max_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_max(at, v, 2) }
+
+@export("atomic_u64_min_const")
+func atomic_u64_min_const(at: UnsafePointer<UInt64>, v: UInt64) unsafe -> UInt64 { probe_min(at, v, 3) }
+
+@export("atomic_u64_cas_const")
+func atomic_u64_cas_const(at: UnsafePointer<UInt64>, e: UInt64, d: UInt64) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange(at, e, d, 4, 1); if ok { 1 } else { 0 } }
+
+@export("atomic_u64_cas_weak_const")
+func atomic_u64_cas_weak_const(at: UnsafePointer<UInt64>, e: UInt64, d: UInt64) unsafe -> UInt8 { let (_, ok) = probe_compare_exchange_weak(at, e, d, 4, 1); if ok { 1 } else { 0 } }

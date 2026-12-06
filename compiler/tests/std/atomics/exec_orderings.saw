@@ -1,0 +1,185 @@
+// Every generic atomic operation, run at every integer width, at the Bool and
+// the pointer, and at every ordering code, through the std lane's overlay
+// probes. The codes run 0 through 4 on every operation, so the arms an
+// operation accepts and the sequentially consistent default behind the rest
+// both execute. Built at -O0 and -O2 against the same `.out`: one thread, so
+// no ordering changes a result, and the optimizer folding a constant switch
+// must not either.
+
+import std.prelude.*
+
+func exercise<T: Printable + Copy>(name: String, at: UnsafePointer<T>, start: T, small: T, big: T) unsafe {
+    var o: UInt8 = 0
+    while o < 5 {
+        probe_store(at, start, 4)
+        print("{} load {} {}", name, o, probe_load(at, o))
+        probe_store(at, small, o)
+        print("{} store {} {}", name, o, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let swapped = probe_swap(at, small, o)
+        print("{} swap {} {} {}", name, o, swapped, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let added = probe_add(at, small, o)
+        print("{} add {} {} {}", name, o, added, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let subtracted = probe_sub(at, small, o)
+        print("{} sub {} {} {}", name, o, subtracted, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let masked = probe_and(at, big, o)
+        print("{} and {} {} {}", name, o, masked, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let joined = probe_or(at, big, o)
+        print("{} or {} {} {}", name, o, joined, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let flipped = probe_xor(at, big, o)
+        print("{} xor {} {} {}", name, o, flipped, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let negated = probe_nand(at, big, o)
+        print("{} nand {} {} {}", name, o, negated, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let largest = probe_max(at, small, o)
+        print("{} max {} {} {}", name, o, largest, probe_load(at, 4))
+        probe_store(at, start, 4)
+        let smallest = probe_min(at, big, o)
+        print("{} min {} {} {}", name, o, smallest, probe_load(at, 4))
+        var f: UInt8 = 0
+        while f < 5 {
+            probe_store(at, start, 4)
+            let (hit_found, hit) = probe_compare_exchange(at, start, small, o, f)
+            let after_hit = probe_load(at, 4)
+            let (miss_found, miss) = probe_compare_exchange(at, big, start, o, f)
+            print("{} cas {} {} {} {} {} {} {}", name, o, f, hit_found, hit, after_hit, miss_found, miss)
+            probe_store(at, start, 4)
+            var weak_hit = false
+            var weak_found = big
+            while not weak_hit {
+                let (seen, did) = probe_compare_exchange_weak(at, start, small, o, f)
+                weak_found = seen
+                weak_hit = did
+            }
+            let after_weak = probe_load(at, 4)
+            let (weak_miss_found, weak_miss) = probe_compare_exchange_weak(at, big, start, o, f)
+            print("{} cas_weak {} {} {} {} {} {}", name, o, f, weak_found, after_weak, weak_miss_found, weak_miss)
+            f = f + 1
+        }
+        o = o + 1
+    }
+}
+
+// The constant orderings, which lower to one instruction each, and a
+// constant beside a variable ordering in one compare-exchange.
+func constants<T: Printable + Copy>(name: String, at: UnsafePointer<T>, start: T, small: T, big: T,
+                                    order: UInt8) unsafe {
+    probe_store(at, start, 4)
+    print("{} const {} {}", name, probe_load(at, 1), probe_load(at, 0))
+    probe_store(at, small, 2)
+    print("{} const {} {}", name, probe_swap(at, big, 3), probe_add(at, small, 0))
+    probe_store(at, start, 4)
+    let (a, ok_a) = probe_compare_exchange(at, start, small, 4, 1)
+    let (b, ok_b) = probe_compare_exchange(at, small, start, order, 1)
+    let (c, ok_c) = probe_compare_exchange(at, start, big, 3, order)
+    let (d, ok_d) = probe_compare_exchange(at, start, big, 3, order)
+    print("{} const {} {} {} {} {} {} {} {} {}", name, a, ok_a, b, ok_b, c, ok_c, d, ok_d, probe_load(at, 4))
+}
+
+func exercise_bool(at: UnsafePointer<Bool>) unsafe {
+    var o: UInt8 = 0
+    while o < 5 {
+        probe_store(at, false, 4)
+        print("Bool load {} {}", o, probe_load(at, o))
+        probe_store(at, true, o)
+        print("Bool store {} {}", o, probe_load(at, 4))
+        probe_store(at, true, 4)
+        let swapped = probe_swap(at, false, o)
+        print("Bool swap {} {} {}", o, swapped, probe_load(at, 4))
+        probe_store(at, true, 4)
+        let masked = probe_and(at, false, o)
+        print("Bool and {} {} {}", o, masked, probe_load(at, 4))
+        probe_store(at, false, 4)
+        let joined = probe_or(at, true, o)
+        print("Bool or {} {} {}", o, joined, probe_load(at, 4))
+        probe_store(at, true, 4)
+        let flipped = probe_xor(at, true, o)
+        print("Bool xor {} {} {}", o, flipped, probe_load(at, 4))
+        var f: UInt8 = 0
+        while f < 5 {
+            probe_store(at, true, 4)
+            let (hit_found, hit) = probe_compare_exchange(at, true, false, o, f)
+            let (miss_found, miss) = probe_compare_exchange(at, true, true, o, f)
+            print("Bool cas {} {} {} {} {} {}", o, f, hit_found, hit, miss_found, miss)
+            f = f + 1
+        }
+        o = o + 1
+    }
+}
+
+func exercise_pointer(at: UnsafePointer<UnsafePointer<Int>>, first: UnsafePointer<Int>,
+                      second: UnsafePointer<Int>) unsafe {
+    var o: UInt8 = 0
+    while o < 5 {
+        probe_store(at, first, 4)
+        let loaded = probe_load(at, o)
+        print("pointer load {} {}", o, loaded == first)
+        probe_store(at, first, o)
+        print("pointer store {} {}", o, probe_load(at, 4) == first)
+        probe_store(at, first, 4)
+        let swapped = probe_swap(at, second, o)
+        print("pointer swap {} {} {}", o, swapped == first, probe_load(at, 4) == second)
+        var f: UInt8 = 0
+        while f < 5 {
+            probe_store(at, first, 4)
+            let (hit_found, hit) = probe_compare_exchange(at, first, second, o, f)
+            let (miss_found, miss) = probe_compare_exchange(at, first, first, o, f)
+            print("pointer cas {} {} {} {} {} {}", o, f, hit_found == first, hit, miss_found == second, miss)
+            f = f + 1
+        }
+        o = o + 1
+    }
+}
+
+func main() unsafe {
+    var int8: Int8 = 0
+    exercise<Int8>("Int8", (&int8) as UnsafePointer<Int8>, -5, 3, 100)
+    var uint8: UInt8 = 0
+    exercise<UInt8>("UInt8", (&uint8) as UnsafePointer<UInt8>, 200, 3, 100)
+    var int16: Int16 = 0
+    exercise<Int16>("Int16", (&int16) as UnsafePointer<Int16>, -300, 3, 1000)
+    var uint16: UInt16 = 0
+    exercise<UInt16>("UInt16", (&uint16) as UnsafePointer<UInt16>, 60_000, 3, 1000)
+    var int32: Int32 = 0
+    exercise<Int32>("Int32", (&int32) as UnsafePointer<Int32>, -70_000, 3, 100_000)
+    var uint32: UInt32 = 0
+    exercise<UInt32>("UInt32", (&uint32) as UnsafePointer<UInt32>, 4_000_000_000, 3, 100_000)
+    var int64: Int64 = 0
+    exercise<Int64>("Int64", (&int64) as UnsafePointer<Int64>, -5_000_000_000, 3, 100_000_000_000)
+    var uint64: UInt64 = 0
+    exercise<UInt64>("UInt64", (&uint64) as UnsafePointer<UInt64>, 10_000_000_000_000_000_000, 3, 100_000_000_000)
+    var word: Int = 0
+    exercise<Int>("Int", (&word) as UnsafePointer<Int>, -5, 3, 100)
+    var unsigned_word: UInt = 0
+    exercise<UInt>("UInt", (&unsigned_word) as UnsafePointer<UInt>, 200, 3, 100)
+    constants<Int8>("Int8", (&int8) as UnsafePointer<Int8>, -5, 3, 100, 4)
+    constants<UInt16>("UInt16", (&uint16) as UnsafePointer<UInt16>, 60_000, 3, 1000, 2)
+    constants<Int32>("Int32", (&int32) as UnsafePointer<Int32>, -70_000, 3, 100_000, 0)
+    constants<UInt64>("UInt64", (&uint64) as UnsafePointer<UInt64>, 7, 3, 100_000_000_000, 1)
+    var flag = false
+    exercise_bool((&flag) as UnsafePointer<Bool>)
+    var one: Int = 1
+    var two: Int = 2
+    var cell: UnsafePointer<Int> = (&one) as UnsafePointer<Int>
+    exercise_pointer((&cell) as UnsafePointer<UnsafePointer<Int>>, (&one) as UnsafePointer<Int>,
+                     (&two) as UnsafePointer<Int>)
+    var fence: UInt8 = 0
+    while fence < 5 {
+        probe_fence(fence)
+        probe_compiler_fence(fence)
+        fence = fence + 1
+    }
+    probe_fence(1)
+    probe_fence(2)
+    probe_fence(3)
+    probe_fence(4)
+    probe_compiler_fence(1)
+    probe_compiler_fence(4)
+    print("fences ok")
+}

@@ -1,0 +1,1158 @@
+Int8 load 0 -5
+Int8 store 0 3
+Int8 swap 0 -5 3
+Int8 add 0 -5 -2
+Int8 sub 0 -5 -8
+Int8 and 0 -5 96
+Int8 or 0 -5 -1
+Int8 xor 0 -5 -97
+Int8 nand 0 -5 -97
+Int8 max 0 -5 3
+Int8 min 0 -5 -5
+Int8 cas 0 0 -5 true 3 3 false
+Int8 cas_weak 0 0 -5 3 3 false
+Int8 cas 0 1 -5 true 3 3 false
+Int8 cas_weak 0 1 -5 3 3 false
+Int8 cas 0 2 -5 true 3 3 false
+Int8 cas_weak 0 2 -5 3 3 false
+Int8 cas 0 3 -5 true 3 3 false
+Int8 cas_weak 0 3 -5 3 3 false
+Int8 cas 0 4 -5 true 3 3 false
+Int8 cas_weak 0 4 -5 3 3 false
+Int8 load 1 -5
+Int8 store 1 3
+Int8 swap 1 -5 3
+Int8 add 1 -5 -2
+Int8 sub 1 -5 -8
+Int8 and 1 -5 96
+Int8 or 1 -5 -1
+Int8 xor 1 -5 -97
+Int8 nand 1 -5 -97
+Int8 max 1 -5 3
+Int8 min 1 -5 -5
+Int8 cas 1 0 -5 true 3 3 false
+Int8 cas_weak 1 0 -5 3 3 false
+Int8 cas 1 1 -5 true 3 3 false
+Int8 cas_weak 1 1 -5 3 3 false
+Int8 cas 1 2 -5 true 3 3 false
+Int8 cas_weak 1 2 -5 3 3 false
+Int8 cas 1 3 -5 true 3 3 false
+Int8 cas_weak 1 3 -5 3 3 false
+Int8 cas 1 4 -5 true 3 3 false
+Int8 cas_weak 1 4 -5 3 3 false
+Int8 load 2 -5
+Int8 store 2 3
+Int8 swap 2 -5 3
+Int8 add 2 -5 -2
+Int8 sub 2 -5 -8
+Int8 and 2 -5 96
+Int8 or 2 -5 -1
+Int8 xor 2 -5 -97
+Int8 nand 2 -5 -97
+Int8 max 2 -5 3
+Int8 min 2 -5 -5
+Int8 cas 2 0 -5 true 3 3 false
+Int8 cas_weak 2 0 -5 3 3 false
+Int8 cas 2 1 -5 true 3 3 false
+Int8 cas_weak 2 1 -5 3 3 false
+Int8 cas 2 2 -5 true 3 3 false
+Int8 cas_weak 2 2 -5 3 3 false
+Int8 cas 2 3 -5 true 3 3 false
+Int8 cas_weak 2 3 -5 3 3 false
+Int8 cas 2 4 -5 true 3 3 false
+Int8 cas_weak 2 4 -5 3 3 false
+Int8 load 3 -5
+Int8 store 3 3
+Int8 swap 3 -5 3
+Int8 add 3 -5 -2
+Int8 sub 3 -5 -8
+Int8 and 3 -5 96
+Int8 or 3 -5 -1
+Int8 xor 3 -5 -97
+Int8 nand 3 -5 -97
+Int8 max 3 -5 3
+Int8 min 3 -5 -5
+Int8 cas 3 0 -5 true 3 3 false
+Int8 cas_weak 3 0 -5 3 3 false
+Int8 cas 3 1 -5 true 3 3 false
+Int8 cas_weak 3 1 -5 3 3 false
+Int8 cas 3 2 -5 true 3 3 false
+Int8 cas_weak 3 2 -5 3 3 false
+Int8 cas 3 3 -5 true 3 3 false
+Int8 cas_weak 3 3 -5 3 3 false
+Int8 cas 3 4 -5 true 3 3 false
+Int8 cas_weak 3 4 -5 3 3 false
+Int8 load 4 -5
+Int8 store 4 3
+Int8 swap 4 -5 3
+Int8 add 4 -5 -2
+Int8 sub 4 -5 -8
+Int8 and 4 -5 96
+Int8 or 4 -5 -1
+Int8 xor 4 -5 -97
+Int8 nand 4 -5 -97
+Int8 max 4 -5 3
+Int8 min 4 -5 -5
+Int8 cas 4 0 -5 true 3 3 false
+Int8 cas_weak 4 0 -5 3 3 false
+Int8 cas 4 1 -5 true 3 3 false
+Int8 cas_weak 4 1 -5 3 3 false
+Int8 cas 4 2 -5 true 3 3 false
+Int8 cas_weak 4 2 -5 3 3 false
+Int8 cas 4 3 -5 true 3 3 false
+Int8 cas_weak 4 3 -5 3 3 false
+Int8 cas 4 4 -5 true 3 3 false
+Int8 cas_weak 4 4 -5 3 3 false
+UInt8 load 0 200
+UInt8 store 0 3
+UInt8 swap 0 200 3
+UInt8 add 0 200 203
+UInt8 sub 0 200 197
+UInt8 and 0 200 64
+UInt8 or 0 200 236
+UInt8 xor 0 200 172
+UInt8 nand 0 200 191
+UInt8 max 0 200 200
+UInt8 min 0 200 100
+UInt8 cas 0 0 200 true 3 3 false
+UInt8 cas_weak 0 0 200 3 3 false
+UInt8 cas 0 1 200 true 3 3 false
+UInt8 cas_weak 0 1 200 3 3 false
+UInt8 cas 0 2 200 true 3 3 false
+UInt8 cas_weak 0 2 200 3 3 false
+UInt8 cas 0 3 200 true 3 3 false
+UInt8 cas_weak 0 3 200 3 3 false
+UInt8 cas 0 4 200 true 3 3 false
+UInt8 cas_weak 0 4 200 3 3 false
+UInt8 load 1 200
+UInt8 store 1 3
+UInt8 swap 1 200 3
+UInt8 add 1 200 203
+UInt8 sub 1 200 197
+UInt8 and 1 200 64
+UInt8 or 1 200 236
+UInt8 xor 1 200 172
+UInt8 nand 1 200 191
+UInt8 max 1 200 200
+UInt8 min 1 200 100
+UInt8 cas 1 0 200 true 3 3 false
+UInt8 cas_weak 1 0 200 3 3 false
+UInt8 cas 1 1 200 true 3 3 false
+UInt8 cas_weak 1 1 200 3 3 false
+UInt8 cas 1 2 200 true 3 3 false
+UInt8 cas_weak 1 2 200 3 3 false
+UInt8 cas 1 3 200 true 3 3 false
+UInt8 cas_weak 1 3 200 3 3 false
+UInt8 cas 1 4 200 true 3 3 false
+UInt8 cas_weak 1 4 200 3 3 false
+UInt8 load 2 200
+UInt8 store 2 3
+UInt8 swap 2 200 3
+UInt8 add 2 200 203
+UInt8 sub 2 200 197
+UInt8 and 2 200 64
+UInt8 or 2 200 236
+UInt8 xor 2 200 172
+UInt8 nand 2 200 191
+UInt8 max 2 200 200
+UInt8 min 2 200 100
+UInt8 cas 2 0 200 true 3 3 false
+UInt8 cas_weak 2 0 200 3 3 false
+UInt8 cas 2 1 200 true 3 3 false
+UInt8 cas_weak 2 1 200 3 3 false
+UInt8 cas 2 2 200 true 3 3 false
+UInt8 cas_weak 2 2 200 3 3 false
+UInt8 cas 2 3 200 true 3 3 false
+UInt8 cas_weak 2 3 200 3 3 false
+UInt8 cas 2 4 200 true 3 3 false
+UInt8 cas_weak 2 4 200 3 3 false
+UInt8 load 3 200
+UInt8 store 3 3
+UInt8 swap 3 200 3
+UInt8 add 3 200 203
+UInt8 sub 3 200 197
+UInt8 and 3 200 64
+UInt8 or 3 200 236
+UInt8 xor 3 200 172
+UInt8 nand 3 200 191
+UInt8 max 3 200 200
+UInt8 min 3 200 100
+UInt8 cas 3 0 200 true 3 3 false
+UInt8 cas_weak 3 0 200 3 3 false
+UInt8 cas 3 1 200 true 3 3 false
+UInt8 cas_weak 3 1 200 3 3 false
+UInt8 cas 3 2 200 true 3 3 false
+UInt8 cas_weak 3 2 200 3 3 false
+UInt8 cas 3 3 200 true 3 3 false
+UInt8 cas_weak 3 3 200 3 3 false
+UInt8 cas 3 4 200 true 3 3 false
+UInt8 cas_weak 3 4 200 3 3 false
+UInt8 load 4 200
+UInt8 store 4 3
+UInt8 swap 4 200 3
+UInt8 add 4 200 203
+UInt8 sub 4 200 197
+UInt8 and 4 200 64
+UInt8 or 4 200 236
+UInt8 xor 4 200 172
+UInt8 nand 4 200 191
+UInt8 max 4 200 200
+UInt8 min 4 200 100
+UInt8 cas 4 0 200 true 3 3 false
+UInt8 cas_weak 4 0 200 3 3 false
+UInt8 cas 4 1 200 true 3 3 false
+UInt8 cas_weak 4 1 200 3 3 false
+UInt8 cas 4 2 200 true 3 3 false
+UInt8 cas_weak 4 2 200 3 3 false
+UInt8 cas 4 3 200 true 3 3 false
+UInt8 cas_weak 4 3 200 3 3 false
+UInt8 cas 4 4 200 true 3 3 false
+UInt8 cas_weak 4 4 200 3 3 false
+Int16 load 0 -300
+Int16 store 0 3
+Int16 swap 0 -300 3
+Int16 add 0 -300 -297
+Int16 sub 0 -300 -303
+Int16 and 0 -300 704
+Int16 or 0 -300 -4
+Int16 xor 0 -300 -708
+Int16 nand 0 -300 -705
+Int16 max 0 -300 3
+Int16 min 0 -300 -300
+Int16 cas 0 0 -300 true 3 3 false
+Int16 cas_weak 0 0 -300 3 3 false
+Int16 cas 0 1 -300 true 3 3 false
+Int16 cas_weak 0 1 -300 3 3 false
+Int16 cas 0 2 -300 true 3 3 false
+Int16 cas_weak 0 2 -300 3 3 false
+Int16 cas 0 3 -300 true 3 3 false
+Int16 cas_weak 0 3 -300 3 3 false
+Int16 cas 0 4 -300 true 3 3 false
+Int16 cas_weak 0 4 -300 3 3 false
+Int16 load 1 -300
+Int16 store 1 3
+Int16 swap 1 -300 3
+Int16 add 1 -300 -297
+Int16 sub 1 -300 -303
+Int16 and 1 -300 704
+Int16 or 1 -300 -4
+Int16 xor 1 -300 -708
+Int16 nand 1 -300 -705
+Int16 max 1 -300 3
+Int16 min 1 -300 -300
+Int16 cas 1 0 -300 true 3 3 false
+Int16 cas_weak 1 0 -300 3 3 false
+Int16 cas 1 1 -300 true 3 3 false
+Int16 cas_weak 1 1 -300 3 3 false
+Int16 cas 1 2 -300 true 3 3 false
+Int16 cas_weak 1 2 -300 3 3 false
+Int16 cas 1 3 -300 true 3 3 false
+Int16 cas_weak 1 3 -300 3 3 false
+Int16 cas 1 4 -300 true 3 3 false
+Int16 cas_weak 1 4 -300 3 3 false
+Int16 load 2 -300
+Int16 store 2 3
+Int16 swap 2 -300 3
+Int16 add 2 -300 -297
+Int16 sub 2 -300 -303
+Int16 and 2 -300 704
+Int16 or 2 -300 -4
+Int16 xor 2 -300 -708
+Int16 nand 2 -300 -705
+Int16 max 2 -300 3
+Int16 min 2 -300 -300
+Int16 cas 2 0 -300 true 3 3 false
+Int16 cas_weak 2 0 -300 3 3 false
+Int16 cas 2 1 -300 true 3 3 false
+Int16 cas_weak 2 1 -300 3 3 false
+Int16 cas 2 2 -300 true 3 3 false
+Int16 cas_weak 2 2 -300 3 3 false
+Int16 cas 2 3 -300 true 3 3 false
+Int16 cas_weak 2 3 -300 3 3 false
+Int16 cas 2 4 -300 true 3 3 false
+Int16 cas_weak 2 4 -300 3 3 false
+Int16 load 3 -300
+Int16 store 3 3
+Int16 swap 3 -300 3
+Int16 add 3 -300 -297
+Int16 sub 3 -300 -303
+Int16 and 3 -300 704
+Int16 or 3 -300 -4
+Int16 xor 3 -300 -708
+Int16 nand 3 -300 -705
+Int16 max 3 -300 3
+Int16 min 3 -300 -300
+Int16 cas 3 0 -300 true 3 3 false
+Int16 cas_weak 3 0 -300 3 3 false
+Int16 cas 3 1 -300 true 3 3 false
+Int16 cas_weak 3 1 -300 3 3 false
+Int16 cas 3 2 -300 true 3 3 false
+Int16 cas_weak 3 2 -300 3 3 false
+Int16 cas 3 3 -300 true 3 3 false
+Int16 cas_weak 3 3 -300 3 3 false
+Int16 cas 3 4 -300 true 3 3 false
+Int16 cas_weak 3 4 -300 3 3 false
+Int16 load 4 -300
+Int16 store 4 3
+Int16 swap 4 -300 3
+Int16 add 4 -300 -297
+Int16 sub 4 -300 -303
+Int16 and 4 -300 704
+Int16 or 4 -300 -4
+Int16 xor 4 -300 -708
+Int16 nand 4 -300 -705
+Int16 max 4 -300 3
+Int16 min 4 -300 -300
+Int16 cas 4 0 -300 true 3 3 false
+Int16 cas_weak 4 0 -300 3 3 false
+Int16 cas 4 1 -300 true 3 3 false
+Int16 cas_weak 4 1 -300 3 3 false
+Int16 cas 4 2 -300 true 3 3 false
+Int16 cas_weak 4 2 -300 3 3 false
+Int16 cas 4 3 -300 true 3 3 false
+Int16 cas_weak 4 3 -300 3 3 false
+Int16 cas 4 4 -300 true 3 3 false
+Int16 cas_weak 4 4 -300 3 3 false
+UInt16 load 0 60000
+UInt16 store 0 3
+UInt16 swap 0 60000 3
+UInt16 add 0 60000 60003
+UInt16 sub 0 60000 59997
+UInt16 and 0 60000 608
+UInt16 or 0 60000 60392
+UInt16 xor 0 60000 59784
+UInt16 nand 0 60000 64927
+UInt16 max 0 60000 60000
+UInt16 min 0 60000 1000
+UInt16 cas 0 0 60000 true 3 3 false
+UInt16 cas_weak 0 0 60000 3 3 false
+UInt16 cas 0 1 60000 true 3 3 false
+UInt16 cas_weak 0 1 60000 3 3 false
+UInt16 cas 0 2 60000 true 3 3 false
+UInt16 cas_weak 0 2 60000 3 3 false
+UInt16 cas 0 3 60000 true 3 3 false
+UInt16 cas_weak 0 3 60000 3 3 false
+UInt16 cas 0 4 60000 true 3 3 false
+UInt16 cas_weak 0 4 60000 3 3 false
+UInt16 load 1 60000
+UInt16 store 1 3
+UInt16 swap 1 60000 3
+UInt16 add 1 60000 60003
+UInt16 sub 1 60000 59997
+UInt16 and 1 60000 608
+UInt16 or 1 60000 60392
+UInt16 xor 1 60000 59784
+UInt16 nand 1 60000 64927
+UInt16 max 1 60000 60000
+UInt16 min 1 60000 1000
+UInt16 cas 1 0 60000 true 3 3 false
+UInt16 cas_weak 1 0 60000 3 3 false
+UInt16 cas 1 1 60000 true 3 3 false
+UInt16 cas_weak 1 1 60000 3 3 false
+UInt16 cas 1 2 60000 true 3 3 false
+UInt16 cas_weak 1 2 60000 3 3 false
+UInt16 cas 1 3 60000 true 3 3 false
+UInt16 cas_weak 1 3 60000 3 3 false
+UInt16 cas 1 4 60000 true 3 3 false
+UInt16 cas_weak 1 4 60000 3 3 false
+UInt16 load 2 60000
+UInt16 store 2 3
+UInt16 swap 2 60000 3
+UInt16 add 2 60000 60003
+UInt16 sub 2 60000 59997
+UInt16 and 2 60000 608
+UInt16 or 2 60000 60392
+UInt16 xor 2 60000 59784
+UInt16 nand 2 60000 64927
+UInt16 max 2 60000 60000
+UInt16 min 2 60000 1000
+UInt16 cas 2 0 60000 true 3 3 false
+UInt16 cas_weak 2 0 60000 3 3 false
+UInt16 cas 2 1 60000 true 3 3 false
+UInt16 cas_weak 2 1 60000 3 3 false
+UInt16 cas 2 2 60000 true 3 3 false
+UInt16 cas_weak 2 2 60000 3 3 false
+UInt16 cas 2 3 60000 true 3 3 false
+UInt16 cas_weak 2 3 60000 3 3 false
+UInt16 cas 2 4 60000 true 3 3 false
+UInt16 cas_weak 2 4 60000 3 3 false
+UInt16 load 3 60000
+UInt16 store 3 3
+UInt16 swap 3 60000 3
+UInt16 add 3 60000 60003
+UInt16 sub 3 60000 59997
+UInt16 and 3 60000 608
+UInt16 or 3 60000 60392
+UInt16 xor 3 60000 59784
+UInt16 nand 3 60000 64927
+UInt16 max 3 60000 60000
+UInt16 min 3 60000 1000
+UInt16 cas 3 0 60000 true 3 3 false
+UInt16 cas_weak 3 0 60000 3 3 false
+UInt16 cas 3 1 60000 true 3 3 false
+UInt16 cas_weak 3 1 60000 3 3 false
+UInt16 cas 3 2 60000 true 3 3 false
+UInt16 cas_weak 3 2 60000 3 3 false
+UInt16 cas 3 3 60000 true 3 3 false
+UInt16 cas_weak 3 3 60000 3 3 false
+UInt16 cas 3 4 60000 true 3 3 false
+UInt16 cas_weak 3 4 60000 3 3 false
+UInt16 load 4 60000
+UInt16 store 4 3
+UInt16 swap 4 60000 3
+UInt16 add 4 60000 60003
+UInt16 sub 4 60000 59997
+UInt16 and 4 60000 608
+UInt16 or 4 60000 60392
+UInt16 xor 4 60000 59784
+UInt16 nand 4 60000 64927
+UInt16 max 4 60000 60000
+UInt16 min 4 60000 1000
+UInt16 cas 4 0 60000 true 3 3 false
+UInt16 cas_weak 4 0 60000 3 3 false
+UInt16 cas 4 1 60000 true 3 3 false
+UInt16 cas_weak 4 1 60000 3 3 false
+UInt16 cas 4 2 60000 true 3 3 false
+UInt16 cas_weak 4 2 60000 3 3 false
+UInt16 cas 4 3 60000 true 3 3 false
+UInt16 cas_weak 4 3 60000 3 3 false
+UInt16 cas 4 4 60000 true 3 3 false
+UInt16 cas_weak 4 4 60000 3 3 false
+Int32 load 0 -70000
+Int32 store 0 3
+Int32 swap 0 -70000 3
+Int32 add 0 -70000 -69997
+Int32 sub 0 -70000 -70003
+Int32 and 0 -70000 34432
+Int32 or 0 -70000 -4432
+Int32 xor 0 -70000 -38864
+Int32 nand 0 -70000 -34433
+Int32 max 0 -70000 3
+Int32 min 0 -70000 -70000
+Int32 cas 0 0 -70000 true 3 3 false
+Int32 cas_weak 0 0 -70000 3 3 false
+Int32 cas 0 1 -70000 true 3 3 false
+Int32 cas_weak 0 1 -70000 3 3 false
+Int32 cas 0 2 -70000 true 3 3 false
+Int32 cas_weak 0 2 -70000 3 3 false
+Int32 cas 0 3 -70000 true 3 3 false
+Int32 cas_weak 0 3 -70000 3 3 false
+Int32 cas 0 4 -70000 true 3 3 false
+Int32 cas_weak 0 4 -70000 3 3 false
+Int32 load 1 -70000
+Int32 store 1 3
+Int32 swap 1 -70000 3
+Int32 add 1 -70000 -69997
+Int32 sub 1 -70000 -70003
+Int32 and 1 -70000 34432
+Int32 or 1 -70000 -4432
+Int32 xor 1 -70000 -38864
+Int32 nand 1 -70000 -34433
+Int32 max 1 -70000 3
+Int32 min 1 -70000 -70000
+Int32 cas 1 0 -70000 true 3 3 false
+Int32 cas_weak 1 0 -70000 3 3 false
+Int32 cas 1 1 -70000 true 3 3 false
+Int32 cas_weak 1 1 -70000 3 3 false
+Int32 cas 1 2 -70000 true 3 3 false
+Int32 cas_weak 1 2 -70000 3 3 false
+Int32 cas 1 3 -70000 true 3 3 false
+Int32 cas_weak 1 3 -70000 3 3 false
+Int32 cas 1 4 -70000 true 3 3 false
+Int32 cas_weak 1 4 -70000 3 3 false
+Int32 load 2 -70000
+Int32 store 2 3
+Int32 swap 2 -70000 3
+Int32 add 2 -70000 -69997
+Int32 sub 2 -70000 -70003
+Int32 and 2 -70000 34432
+Int32 or 2 -70000 -4432
+Int32 xor 2 -70000 -38864
+Int32 nand 2 -70000 -34433
+Int32 max 2 -70000 3
+Int32 min 2 -70000 -70000
+Int32 cas 2 0 -70000 true 3 3 false
+Int32 cas_weak 2 0 -70000 3 3 false
+Int32 cas 2 1 -70000 true 3 3 false
+Int32 cas_weak 2 1 -70000 3 3 false
+Int32 cas 2 2 -70000 true 3 3 false
+Int32 cas_weak 2 2 -70000 3 3 false
+Int32 cas 2 3 -70000 true 3 3 false
+Int32 cas_weak 2 3 -70000 3 3 false
+Int32 cas 2 4 -70000 true 3 3 false
+Int32 cas_weak 2 4 -70000 3 3 false
+Int32 load 3 -70000
+Int32 store 3 3
+Int32 swap 3 -70000 3
+Int32 add 3 -70000 -69997
+Int32 sub 3 -70000 -70003
+Int32 and 3 -70000 34432
+Int32 or 3 -70000 -4432
+Int32 xor 3 -70000 -38864
+Int32 nand 3 -70000 -34433
+Int32 max 3 -70000 3
+Int32 min 3 -70000 -70000
+Int32 cas 3 0 -70000 true 3 3 false
+Int32 cas_weak 3 0 -70000 3 3 false
+Int32 cas 3 1 -70000 true 3 3 false
+Int32 cas_weak 3 1 -70000 3 3 false
+Int32 cas 3 2 -70000 true 3 3 false
+Int32 cas_weak 3 2 -70000 3 3 false
+Int32 cas 3 3 -70000 true 3 3 false
+Int32 cas_weak 3 3 -70000 3 3 false
+Int32 cas 3 4 -70000 true 3 3 false
+Int32 cas_weak 3 4 -70000 3 3 false
+Int32 load 4 -70000
+Int32 store 4 3
+Int32 swap 4 -70000 3
+Int32 add 4 -70000 -69997
+Int32 sub 4 -70000 -70003
+Int32 and 4 -70000 34432
+Int32 or 4 -70000 -4432
+Int32 xor 4 -70000 -38864
+Int32 nand 4 -70000 -34433
+Int32 max 4 -70000 3
+Int32 min 4 -70000 -70000
+Int32 cas 4 0 -70000 true 3 3 false
+Int32 cas_weak 4 0 -70000 3 3 false
+Int32 cas 4 1 -70000 true 3 3 false
+Int32 cas_weak 4 1 -70000 3 3 false
+Int32 cas 4 2 -70000 true 3 3 false
+Int32 cas_weak 4 2 -70000 3 3 false
+Int32 cas 4 3 -70000 true 3 3 false
+Int32 cas_weak 4 3 -70000 3 3 false
+Int32 cas 4 4 -70000 true 3 3 false
+Int32 cas_weak 4 4 -70000 3 3 false
+UInt32 load 0 4000000000
+UInt32 store 0 3
+UInt32 swap 0 4000000000 3
+UInt32 add 0 4000000000 4000000003
+UInt32 sub 0 4000000000 3999999997
+UInt32 and 0 4000000000 65536
+UInt32 or 0 4000000000 4000034464
+UInt32 xor 0 4000000000 3999968928
+UInt32 nand 0 4000000000 4294901759
+UInt32 max 0 4000000000 4000000000
+UInt32 min 0 4000000000 100000
+UInt32 cas 0 0 4000000000 true 3 3 false
+UInt32 cas_weak 0 0 4000000000 3 3 false
+UInt32 cas 0 1 4000000000 true 3 3 false
+UInt32 cas_weak 0 1 4000000000 3 3 false
+UInt32 cas 0 2 4000000000 true 3 3 false
+UInt32 cas_weak 0 2 4000000000 3 3 false
+UInt32 cas 0 3 4000000000 true 3 3 false
+UInt32 cas_weak 0 3 4000000000 3 3 false
+UInt32 cas 0 4 4000000000 true 3 3 false
+UInt32 cas_weak 0 4 4000000000 3 3 false
+UInt32 load 1 4000000000
+UInt32 store 1 3
+UInt32 swap 1 4000000000 3
+UInt32 add 1 4000000000 4000000003
+UInt32 sub 1 4000000000 3999999997
+UInt32 and 1 4000000000 65536
+UInt32 or 1 4000000000 4000034464
+UInt32 xor 1 4000000000 3999968928
+UInt32 nand 1 4000000000 4294901759
+UInt32 max 1 4000000000 4000000000
+UInt32 min 1 4000000000 100000
+UInt32 cas 1 0 4000000000 true 3 3 false
+UInt32 cas_weak 1 0 4000000000 3 3 false
+UInt32 cas 1 1 4000000000 true 3 3 false
+UInt32 cas_weak 1 1 4000000000 3 3 false
+UInt32 cas 1 2 4000000000 true 3 3 false
+UInt32 cas_weak 1 2 4000000000 3 3 false
+UInt32 cas 1 3 4000000000 true 3 3 false
+UInt32 cas_weak 1 3 4000000000 3 3 false
+UInt32 cas 1 4 4000000000 true 3 3 false
+UInt32 cas_weak 1 4 4000000000 3 3 false
+UInt32 load 2 4000000000
+UInt32 store 2 3
+UInt32 swap 2 4000000000 3
+UInt32 add 2 4000000000 4000000003
+UInt32 sub 2 4000000000 3999999997
+UInt32 and 2 4000000000 65536
+UInt32 or 2 4000000000 4000034464
+UInt32 xor 2 4000000000 3999968928
+UInt32 nand 2 4000000000 4294901759
+UInt32 max 2 4000000000 4000000000
+UInt32 min 2 4000000000 100000
+UInt32 cas 2 0 4000000000 true 3 3 false
+UInt32 cas_weak 2 0 4000000000 3 3 false
+UInt32 cas 2 1 4000000000 true 3 3 false
+UInt32 cas_weak 2 1 4000000000 3 3 false
+UInt32 cas 2 2 4000000000 true 3 3 false
+UInt32 cas_weak 2 2 4000000000 3 3 false
+UInt32 cas 2 3 4000000000 true 3 3 false
+UInt32 cas_weak 2 3 4000000000 3 3 false
+UInt32 cas 2 4 4000000000 true 3 3 false
+UInt32 cas_weak 2 4 4000000000 3 3 false
+UInt32 load 3 4000000000
+UInt32 store 3 3
+UInt32 swap 3 4000000000 3
+UInt32 add 3 4000000000 4000000003
+UInt32 sub 3 4000000000 3999999997
+UInt32 and 3 4000000000 65536
+UInt32 or 3 4000000000 4000034464
+UInt32 xor 3 4000000000 3999968928
+UInt32 nand 3 4000000000 4294901759
+UInt32 max 3 4000000000 4000000000
+UInt32 min 3 4000000000 100000
+UInt32 cas 3 0 4000000000 true 3 3 false
+UInt32 cas_weak 3 0 4000000000 3 3 false
+UInt32 cas 3 1 4000000000 true 3 3 false
+UInt32 cas_weak 3 1 4000000000 3 3 false
+UInt32 cas 3 2 4000000000 true 3 3 false
+UInt32 cas_weak 3 2 4000000000 3 3 false
+UInt32 cas 3 3 4000000000 true 3 3 false
+UInt32 cas_weak 3 3 4000000000 3 3 false
+UInt32 cas 3 4 4000000000 true 3 3 false
+UInt32 cas_weak 3 4 4000000000 3 3 false
+UInt32 load 4 4000000000
+UInt32 store 4 3
+UInt32 swap 4 4000000000 3
+UInt32 add 4 4000000000 4000000003
+UInt32 sub 4 4000000000 3999999997
+UInt32 and 4 4000000000 65536
+UInt32 or 4 4000000000 4000034464
+UInt32 xor 4 4000000000 3999968928
+UInt32 nand 4 4000000000 4294901759
+UInt32 max 4 4000000000 4000000000
+UInt32 min 4 4000000000 100000
+UInt32 cas 4 0 4000000000 true 3 3 false
+UInt32 cas_weak 4 0 4000000000 3 3 false
+UInt32 cas 4 1 4000000000 true 3 3 false
+UInt32 cas_weak 4 1 4000000000 3 3 false
+UInt32 cas 4 2 4000000000 true 3 3 false
+UInt32 cas_weak 4 2 4000000000 3 3 false
+UInt32 cas 4 3 4000000000 true 3 3 false
+UInt32 cas_weak 4 3 4000000000 3 3 false
+UInt32 cas 4 4 4000000000 true 3 3 false
+UInt32 cas_weak 4 4 4000000000 3 3 false
+Int64 load 0 -5000000000
+Int64 store 0 3
+Int64 swap 0 -5000000000 3
+Int64 add 0 -5000000000 -4999999997
+Int64 sub 0 -5000000000 -5000000003
+Int64 and 0 -5000000000 95570495488
+Int64 or 0 -5000000000 -570495488
+Int64 xor 0 -5000000000 -96140990976
+Int64 nand 0 -5000000000 -95570495489
+Int64 max 0 -5000000000 3
+Int64 min 0 -5000000000 -5000000000
+Int64 cas 0 0 -5000000000 true 3 3 false
+Int64 cas_weak 0 0 -5000000000 3 3 false
+Int64 cas 0 1 -5000000000 true 3 3 false
+Int64 cas_weak 0 1 -5000000000 3 3 false
+Int64 cas 0 2 -5000000000 true 3 3 false
+Int64 cas_weak 0 2 -5000000000 3 3 false
+Int64 cas 0 3 -5000000000 true 3 3 false
+Int64 cas_weak 0 3 -5000000000 3 3 false
+Int64 cas 0 4 -5000000000 true 3 3 false
+Int64 cas_weak 0 4 -5000000000 3 3 false
+Int64 load 1 -5000000000
+Int64 store 1 3
+Int64 swap 1 -5000000000 3
+Int64 add 1 -5000000000 -4999999997
+Int64 sub 1 -5000000000 -5000000003
+Int64 and 1 -5000000000 95570495488
+Int64 or 1 -5000000000 -570495488
+Int64 xor 1 -5000000000 -96140990976
+Int64 nand 1 -5000000000 -95570495489
+Int64 max 1 -5000000000 3
+Int64 min 1 -5000000000 -5000000000
+Int64 cas 1 0 -5000000000 true 3 3 false
+Int64 cas_weak 1 0 -5000000000 3 3 false
+Int64 cas 1 1 -5000000000 true 3 3 false
+Int64 cas_weak 1 1 -5000000000 3 3 false
+Int64 cas 1 2 -5000000000 true 3 3 false
+Int64 cas_weak 1 2 -5000000000 3 3 false
+Int64 cas 1 3 -5000000000 true 3 3 false
+Int64 cas_weak 1 3 -5000000000 3 3 false
+Int64 cas 1 4 -5000000000 true 3 3 false
+Int64 cas_weak 1 4 -5000000000 3 3 false
+Int64 load 2 -5000000000
+Int64 store 2 3
+Int64 swap 2 -5000000000 3
+Int64 add 2 -5000000000 -4999999997
+Int64 sub 2 -5000000000 -5000000003
+Int64 and 2 -5000000000 95570495488
+Int64 or 2 -5000000000 -570495488
+Int64 xor 2 -5000000000 -96140990976
+Int64 nand 2 -5000000000 -95570495489
+Int64 max 2 -5000000000 3
+Int64 min 2 -5000000000 -5000000000
+Int64 cas 2 0 -5000000000 true 3 3 false
+Int64 cas_weak 2 0 -5000000000 3 3 false
+Int64 cas 2 1 -5000000000 true 3 3 false
+Int64 cas_weak 2 1 -5000000000 3 3 false
+Int64 cas 2 2 -5000000000 true 3 3 false
+Int64 cas_weak 2 2 -5000000000 3 3 false
+Int64 cas 2 3 -5000000000 true 3 3 false
+Int64 cas_weak 2 3 -5000000000 3 3 false
+Int64 cas 2 4 -5000000000 true 3 3 false
+Int64 cas_weak 2 4 -5000000000 3 3 false
+Int64 load 3 -5000000000
+Int64 store 3 3
+Int64 swap 3 -5000000000 3
+Int64 add 3 -5000000000 -4999999997
+Int64 sub 3 -5000000000 -5000000003
+Int64 and 3 -5000000000 95570495488
+Int64 or 3 -5000000000 -570495488
+Int64 xor 3 -5000000000 -96140990976
+Int64 nand 3 -5000000000 -95570495489
+Int64 max 3 -5000000000 3
+Int64 min 3 -5000000000 -5000000000
+Int64 cas 3 0 -5000000000 true 3 3 false
+Int64 cas_weak 3 0 -5000000000 3 3 false
+Int64 cas 3 1 -5000000000 true 3 3 false
+Int64 cas_weak 3 1 -5000000000 3 3 false
+Int64 cas 3 2 -5000000000 true 3 3 false
+Int64 cas_weak 3 2 -5000000000 3 3 false
+Int64 cas 3 3 -5000000000 true 3 3 false
+Int64 cas_weak 3 3 -5000000000 3 3 false
+Int64 cas 3 4 -5000000000 true 3 3 false
+Int64 cas_weak 3 4 -5000000000 3 3 false
+Int64 load 4 -5000000000
+Int64 store 4 3
+Int64 swap 4 -5000000000 3
+Int64 add 4 -5000000000 -4999999997
+Int64 sub 4 -5000000000 -5000000003
+Int64 and 4 -5000000000 95570495488
+Int64 or 4 -5000000000 -570495488
+Int64 xor 4 -5000000000 -96140990976
+Int64 nand 4 -5000000000 -95570495489
+Int64 max 4 -5000000000 3
+Int64 min 4 -5000000000 -5000000000
+Int64 cas 4 0 -5000000000 true 3 3 false
+Int64 cas_weak 4 0 -5000000000 3 3 false
+Int64 cas 4 1 -5000000000 true 3 3 false
+Int64 cas_weak 4 1 -5000000000 3 3 false
+Int64 cas 4 2 -5000000000 true 3 3 false
+Int64 cas_weak 4 2 -5000000000 3 3 false
+Int64 cas 4 3 -5000000000 true 3 3 false
+Int64 cas_weak 4 3 -5000000000 3 3 false
+Int64 cas 4 4 -5000000000 true 3 3 false
+Int64 cas_weak 4 4 -5000000000 3 3 false
+UInt64 load 0 10000000000000000000
+UInt64 store 0 3
+UInt64 swap 0 10000000000000000000 3
+UInt64 add 0 10000000000000000000 10000000000000000003
+UInt64 sub 0 10000000000000000000 9999999999999999997
+UInt64 and 0 10000000000000000000 17320378368
+UInt64 or 0 10000000000000000000 10000000082679621632
+UInt64 xor 0 10000000000000000000 10000000065359243264
+UInt64 nand 0 10000000000000000000 18446744056389173247
+UInt64 max 0 10000000000000000000 10000000000000000000
+UInt64 min 0 10000000000000000000 100000000000
+UInt64 cas 0 0 10000000000000000000 true 3 3 false
+UInt64 cas_weak 0 0 10000000000000000000 3 3 false
+UInt64 cas 0 1 10000000000000000000 true 3 3 false
+UInt64 cas_weak 0 1 10000000000000000000 3 3 false
+UInt64 cas 0 2 10000000000000000000 true 3 3 false
+UInt64 cas_weak 0 2 10000000000000000000 3 3 false
+UInt64 cas 0 3 10000000000000000000 true 3 3 false
+UInt64 cas_weak 0 3 10000000000000000000 3 3 false
+UInt64 cas 0 4 10000000000000000000 true 3 3 false
+UInt64 cas_weak 0 4 10000000000000000000 3 3 false
+UInt64 load 1 10000000000000000000
+UInt64 store 1 3
+UInt64 swap 1 10000000000000000000 3
+UInt64 add 1 10000000000000000000 10000000000000000003
+UInt64 sub 1 10000000000000000000 9999999999999999997
+UInt64 and 1 10000000000000000000 17320378368
+UInt64 or 1 10000000000000000000 10000000082679621632
+UInt64 xor 1 10000000000000000000 10000000065359243264
+UInt64 nand 1 10000000000000000000 18446744056389173247
+UInt64 max 1 10000000000000000000 10000000000000000000
+UInt64 min 1 10000000000000000000 100000000000
+UInt64 cas 1 0 10000000000000000000 true 3 3 false
+UInt64 cas_weak 1 0 10000000000000000000 3 3 false
+UInt64 cas 1 1 10000000000000000000 true 3 3 false
+UInt64 cas_weak 1 1 10000000000000000000 3 3 false
+UInt64 cas 1 2 10000000000000000000 true 3 3 false
+UInt64 cas_weak 1 2 10000000000000000000 3 3 false
+UInt64 cas 1 3 10000000000000000000 true 3 3 false
+UInt64 cas_weak 1 3 10000000000000000000 3 3 false
+UInt64 cas 1 4 10000000000000000000 true 3 3 false
+UInt64 cas_weak 1 4 10000000000000000000 3 3 false
+UInt64 load 2 10000000000000000000
+UInt64 store 2 3
+UInt64 swap 2 10000000000000000000 3
+UInt64 add 2 10000000000000000000 10000000000000000003
+UInt64 sub 2 10000000000000000000 9999999999999999997
+UInt64 and 2 10000000000000000000 17320378368
+UInt64 or 2 10000000000000000000 10000000082679621632
+UInt64 xor 2 10000000000000000000 10000000065359243264
+UInt64 nand 2 10000000000000000000 18446744056389173247
+UInt64 max 2 10000000000000000000 10000000000000000000
+UInt64 min 2 10000000000000000000 100000000000
+UInt64 cas 2 0 10000000000000000000 true 3 3 false
+UInt64 cas_weak 2 0 10000000000000000000 3 3 false
+UInt64 cas 2 1 10000000000000000000 true 3 3 false
+UInt64 cas_weak 2 1 10000000000000000000 3 3 false
+UInt64 cas 2 2 10000000000000000000 true 3 3 false
+UInt64 cas_weak 2 2 10000000000000000000 3 3 false
+UInt64 cas 2 3 10000000000000000000 true 3 3 false
+UInt64 cas_weak 2 3 10000000000000000000 3 3 false
+UInt64 cas 2 4 10000000000000000000 true 3 3 false
+UInt64 cas_weak 2 4 10000000000000000000 3 3 false
+UInt64 load 3 10000000000000000000
+UInt64 store 3 3
+UInt64 swap 3 10000000000000000000 3
+UInt64 add 3 10000000000000000000 10000000000000000003
+UInt64 sub 3 10000000000000000000 9999999999999999997
+UInt64 and 3 10000000000000000000 17320378368
+UInt64 or 3 10000000000000000000 10000000082679621632
+UInt64 xor 3 10000000000000000000 10000000065359243264
+UInt64 nand 3 10000000000000000000 18446744056389173247
+UInt64 max 3 10000000000000000000 10000000000000000000
+UInt64 min 3 10000000000000000000 100000000000
+UInt64 cas 3 0 10000000000000000000 true 3 3 false
+UInt64 cas_weak 3 0 10000000000000000000 3 3 false
+UInt64 cas 3 1 10000000000000000000 true 3 3 false
+UInt64 cas_weak 3 1 10000000000000000000 3 3 false
+UInt64 cas 3 2 10000000000000000000 true 3 3 false
+UInt64 cas_weak 3 2 10000000000000000000 3 3 false
+UInt64 cas 3 3 10000000000000000000 true 3 3 false
+UInt64 cas_weak 3 3 10000000000000000000 3 3 false
+UInt64 cas 3 4 10000000000000000000 true 3 3 false
+UInt64 cas_weak 3 4 10000000000000000000 3 3 false
+UInt64 load 4 10000000000000000000
+UInt64 store 4 3
+UInt64 swap 4 10000000000000000000 3
+UInt64 add 4 10000000000000000000 10000000000000000003
+UInt64 sub 4 10000000000000000000 9999999999999999997
+UInt64 and 4 10000000000000000000 17320378368
+UInt64 or 4 10000000000000000000 10000000082679621632
+UInt64 xor 4 10000000000000000000 10000000065359243264
+UInt64 nand 4 10000000000000000000 18446744056389173247
+UInt64 max 4 10000000000000000000 10000000000000000000
+UInt64 min 4 10000000000000000000 100000000000
+UInt64 cas 4 0 10000000000000000000 true 3 3 false
+UInt64 cas_weak 4 0 10000000000000000000 3 3 false
+UInt64 cas 4 1 10000000000000000000 true 3 3 false
+UInt64 cas_weak 4 1 10000000000000000000 3 3 false
+UInt64 cas 4 2 10000000000000000000 true 3 3 false
+UInt64 cas_weak 4 2 10000000000000000000 3 3 false
+UInt64 cas 4 3 10000000000000000000 true 3 3 false
+UInt64 cas_weak 4 3 10000000000000000000 3 3 false
+UInt64 cas 4 4 10000000000000000000 true 3 3 false
+UInt64 cas_weak 4 4 10000000000000000000 3 3 false
+Int load 0 -5
+Int store 0 3
+Int swap 0 -5 3
+Int add 0 -5 -2
+Int sub 0 -5 -8
+Int and 0 -5 96
+Int or 0 -5 -1
+Int xor 0 -5 -97
+Int nand 0 -5 -97
+Int max 0 -5 3
+Int min 0 -5 -5
+Int cas 0 0 -5 true 3 3 false
+Int cas_weak 0 0 -5 3 3 false
+Int cas 0 1 -5 true 3 3 false
+Int cas_weak 0 1 -5 3 3 false
+Int cas 0 2 -5 true 3 3 false
+Int cas_weak 0 2 -5 3 3 false
+Int cas 0 3 -5 true 3 3 false
+Int cas_weak 0 3 -5 3 3 false
+Int cas 0 4 -5 true 3 3 false
+Int cas_weak 0 4 -5 3 3 false
+Int load 1 -5
+Int store 1 3
+Int swap 1 -5 3
+Int add 1 -5 -2
+Int sub 1 -5 -8
+Int and 1 -5 96
+Int or 1 -5 -1
+Int xor 1 -5 -97
+Int nand 1 -5 -97
+Int max 1 -5 3
+Int min 1 -5 -5
+Int cas 1 0 -5 true 3 3 false
+Int cas_weak 1 0 -5 3 3 false
+Int cas 1 1 -5 true 3 3 false
+Int cas_weak 1 1 -5 3 3 false
+Int cas 1 2 -5 true 3 3 false
+Int cas_weak 1 2 -5 3 3 false
+Int cas 1 3 -5 true 3 3 false
+Int cas_weak 1 3 -5 3 3 false
+Int cas 1 4 -5 true 3 3 false
+Int cas_weak 1 4 -5 3 3 false
+Int load 2 -5
+Int store 2 3
+Int swap 2 -5 3
+Int add 2 -5 -2
+Int sub 2 -5 -8
+Int and 2 -5 96
+Int or 2 -5 -1
+Int xor 2 -5 -97
+Int nand 2 -5 -97
+Int max 2 -5 3
+Int min 2 -5 -5
+Int cas 2 0 -5 true 3 3 false
+Int cas_weak 2 0 -5 3 3 false
+Int cas 2 1 -5 true 3 3 false
+Int cas_weak 2 1 -5 3 3 false
+Int cas 2 2 -5 true 3 3 false
+Int cas_weak 2 2 -5 3 3 false
+Int cas 2 3 -5 true 3 3 false
+Int cas_weak 2 3 -5 3 3 false
+Int cas 2 4 -5 true 3 3 false
+Int cas_weak 2 4 -5 3 3 false
+Int load 3 -5
+Int store 3 3
+Int swap 3 -5 3
+Int add 3 -5 -2
+Int sub 3 -5 -8
+Int and 3 -5 96
+Int or 3 -5 -1
+Int xor 3 -5 -97
+Int nand 3 -5 -97
+Int max 3 -5 3
+Int min 3 -5 -5
+Int cas 3 0 -5 true 3 3 false
+Int cas_weak 3 0 -5 3 3 false
+Int cas 3 1 -5 true 3 3 false
+Int cas_weak 3 1 -5 3 3 false
+Int cas 3 2 -5 true 3 3 false
+Int cas_weak 3 2 -5 3 3 false
+Int cas 3 3 -5 true 3 3 false
+Int cas_weak 3 3 -5 3 3 false
+Int cas 3 4 -5 true 3 3 false
+Int cas_weak 3 4 -5 3 3 false
+Int load 4 -5
+Int store 4 3
+Int swap 4 -5 3
+Int add 4 -5 -2
+Int sub 4 -5 -8
+Int and 4 -5 96
+Int or 4 -5 -1
+Int xor 4 -5 -97
+Int nand 4 -5 -97
+Int max 4 -5 3
+Int min 4 -5 -5
+Int cas 4 0 -5 true 3 3 false
+Int cas_weak 4 0 -5 3 3 false
+Int cas 4 1 -5 true 3 3 false
+Int cas_weak 4 1 -5 3 3 false
+Int cas 4 2 -5 true 3 3 false
+Int cas_weak 4 2 -5 3 3 false
+Int cas 4 3 -5 true 3 3 false
+Int cas_weak 4 3 -5 3 3 false
+Int cas 4 4 -5 true 3 3 false
+Int cas_weak 4 4 -5 3 3 false
+UInt load 0 200
+UInt store 0 3
+UInt swap 0 200 3
+UInt add 0 200 203
+UInt sub 0 200 197
+UInt and 0 200 64
+UInt or 0 200 236
+UInt xor 0 200 172
+UInt nand 0 200 18446744073709551551
+UInt max 0 200 200
+UInt min 0 200 100
+UInt cas 0 0 200 true 3 3 false
+UInt cas_weak 0 0 200 3 3 false
+UInt cas 0 1 200 true 3 3 false
+UInt cas_weak 0 1 200 3 3 false
+UInt cas 0 2 200 true 3 3 false
+UInt cas_weak 0 2 200 3 3 false
+UInt cas 0 3 200 true 3 3 false
+UInt cas_weak 0 3 200 3 3 false
+UInt cas 0 4 200 true 3 3 false
+UInt cas_weak 0 4 200 3 3 false
+UInt load 1 200
+UInt store 1 3
+UInt swap 1 200 3
+UInt add 1 200 203
+UInt sub 1 200 197
+UInt and 1 200 64
+UInt or 1 200 236
+UInt xor 1 200 172
+UInt nand 1 200 18446744073709551551
+UInt max 1 200 200
+UInt min 1 200 100
+UInt cas 1 0 200 true 3 3 false
+UInt cas_weak 1 0 200 3 3 false
+UInt cas 1 1 200 true 3 3 false
+UInt cas_weak 1 1 200 3 3 false
+UInt cas 1 2 200 true 3 3 false
+UInt cas_weak 1 2 200 3 3 false
+UInt cas 1 3 200 true 3 3 false
+UInt cas_weak 1 3 200 3 3 false
+UInt cas 1 4 200 true 3 3 false
+UInt cas_weak 1 4 200 3 3 false
+UInt load 2 200
+UInt store 2 3
+UInt swap 2 200 3
+UInt add 2 200 203
+UInt sub 2 200 197
+UInt and 2 200 64
+UInt or 2 200 236
+UInt xor 2 200 172
+UInt nand 2 200 18446744073709551551
+UInt max 2 200 200
+UInt min 2 200 100
+UInt cas 2 0 200 true 3 3 false
+UInt cas_weak 2 0 200 3 3 false
+UInt cas 2 1 200 true 3 3 false
+UInt cas_weak 2 1 200 3 3 false
+UInt cas 2 2 200 true 3 3 false
+UInt cas_weak 2 2 200 3 3 false
+UInt cas 2 3 200 true 3 3 false
+UInt cas_weak 2 3 200 3 3 false
+UInt cas 2 4 200 true 3 3 false
+UInt cas_weak 2 4 200 3 3 false
+UInt load 3 200
+UInt store 3 3
+UInt swap 3 200 3
+UInt add 3 200 203
+UInt sub 3 200 197
+UInt and 3 200 64
+UInt or 3 200 236
+UInt xor 3 200 172
+UInt nand 3 200 18446744073709551551
+UInt max 3 200 200
+UInt min 3 200 100
+UInt cas 3 0 200 true 3 3 false
+UInt cas_weak 3 0 200 3 3 false
+UInt cas 3 1 200 true 3 3 false
+UInt cas_weak 3 1 200 3 3 false
+UInt cas 3 2 200 true 3 3 false
+UInt cas_weak 3 2 200 3 3 false
+UInt cas 3 3 200 true 3 3 false
+UInt cas_weak 3 3 200 3 3 false
+UInt cas 3 4 200 true 3 3 false
+UInt cas_weak 3 4 200 3 3 false
+UInt load 4 200
+UInt store 4 3
+UInt swap 4 200 3
+UInt add 4 200 203
+UInt sub 4 200 197
+UInt and 4 200 64
+UInt or 4 200 236
+UInt xor 4 200 172
+UInt nand 4 200 18446744073709551551
+UInt max 4 200 200
+UInt min 4 200 100
+UInt cas 4 0 200 true 3 3 false
+UInt cas_weak 4 0 200 3 3 false
+UInt cas 4 1 200 true 3 3 false
+UInt cas_weak 4 1 200 3 3 false
+UInt cas 4 2 200 true 3 3 false
+UInt cas_weak 4 2 200 3 3 false
+UInt cas 4 3 200 true 3 3 false
+UInt cas_weak 4 3 200 3 3 false
+UInt cas 4 4 200 true 3 3 false
+UInt cas_weak 4 4 200 3 3 false
+Int8 const -5 -5
+Int8 const 3 100
+Int8 const -5 true 3 true -5 true 100 false 100
+UInt16 const 60000 60000
+UInt16 const 3 1000
+UInt16 const 60000 true 3 true 60000 true 1000 false 1000
+Int32 const -70000 -70000
+Int32 const 3 100000
+Int32 const -70000 true 3 true -70000 true 100000 false 100000
+UInt64 const 7 7
+UInt64 const 3 100000000000
+UInt64 const 7 true 3 true 7 true 100000000000 false 100000000000
+Bool load 0 false
+Bool store 0 true
+Bool swap 0 true false
+Bool and 0 true false
+Bool or 0 false true
+Bool xor 0 true false
+Bool cas 0 0 true true false false
+Bool cas 0 1 true true false false
+Bool cas 0 2 true true false false
+Bool cas 0 3 true true false false
+Bool cas 0 4 true true false false
+Bool load 1 false
+Bool store 1 true
+Bool swap 1 true false
+Bool and 1 true false
+Bool or 1 false true
+Bool xor 1 true false
+Bool cas 1 0 true true false false
+Bool cas 1 1 true true false false
+Bool cas 1 2 true true false false
+Bool cas 1 3 true true false false
+Bool cas 1 4 true true false false
+Bool load 2 false
+Bool store 2 true
+Bool swap 2 true false
+Bool and 2 true false
+Bool or 2 false true
+Bool xor 2 true false
+Bool cas 2 0 true true false false
+Bool cas 2 1 true true false false
+Bool cas 2 2 true true false false
+Bool cas 2 3 true true false false
+Bool cas 2 4 true true false false
+Bool load 3 false
+Bool store 3 true
+Bool swap 3 true false
+Bool and 3 true false
+Bool or 3 false true
+Bool xor 3 true false
+Bool cas 3 0 true true false false
+Bool cas 3 1 true true false false
+Bool cas 3 2 true true false false
+Bool cas 3 3 true true false false
+Bool cas 3 4 true true false false
+Bool load 4 false
+Bool store 4 true
+Bool swap 4 true false
+Bool and 4 true false
+Bool or 4 false true
+Bool xor 4 true false
+Bool cas 4 0 true true false false
+Bool cas 4 1 true true false false
+Bool cas 4 2 true true false false
+Bool cas 4 3 true true false false
+Bool cas 4 4 true true false false
+pointer load 0 true
+pointer store 0 true
+pointer swap 0 true true
+pointer cas 0 0 true true true false
+pointer cas 0 1 true true true false
+pointer cas 0 2 true true true false
+pointer cas 0 3 true true true false
+pointer cas 0 4 true true true false
+pointer load 1 true
+pointer store 1 true
+pointer swap 1 true true
+pointer cas 1 0 true true true false
+pointer cas 1 1 true true true false
+pointer cas 1 2 true true true false
+pointer cas 1 3 true true true false
+pointer cas 1 4 true true true false
+pointer load 2 true
+pointer store 2 true
+pointer swap 2 true true
+pointer cas 2 0 true true true false
+pointer cas 2 1 true true true false
+pointer cas 2 2 true true true false
+pointer cas 2 3 true true true false
+pointer cas 2 4 true true true false
+pointer load 3 true
+pointer store 3 true
+pointer swap 3 true true
+pointer cas 3 0 true true true false
+pointer cas 3 1 true true true false
+pointer cas 3 2 true true true false
+pointer cas 3 3 true true true false
+pointer cas 3 4 true true true false
+pointer load 4 true
+pointer store 4 true
+pointer swap 4 true true
+pointer cas 4 0 true true true false
+pointer cas 4 1 true true true false
+pointer cas 4 2 true true true false
+pointer cas 4 3 true true true false
+pointer cas 4 4 true true true false
+fences ok

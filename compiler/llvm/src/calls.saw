@@ -17,7 +17,7 @@ import sawllvm.debug.{LL_DEBUG_FIRST}
 import sawllvm.ops.{ll_lossless, ll_pointer_cast}
 import sawllvm.places.{ll_local_slot}
 import sawllvm.render.{ll_spelled}
-import sawllvm.text.{LlPieces, ll_format_pieces, ll_string_bytes}
+import sawllvm.text.{LlPieces, ll_format_pieces, ll_integer_value, ll_string_bytes}
 import sawllvm.attributes.{ll_function_attributes}
 import sawcoro.program.{CoroPoint}
 import sawmono.dump.{mono_dump_layouts}
@@ -26,7 +26,8 @@ import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirOperand, M
 import sawmir.program.{MirProgram}
 import sawmono.program.{MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram, MonoThreadSpawn}
 import sawresolve.program.{ResProgram}
-import sawtarget.layout.{Target, TargetCClass, TargetCase, TargetKind, TargetLayout, TargetShape}
+import sawtarget.layout.{Target, TargetCClass, TargetCase, TargetKind, TargetLayout, TargetShape,
+                         target_atomic_minmax_loop}
 import sawtypecheck.model.{TC_FLAG_VARIADIC}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
@@ -1697,6 +1698,11 @@ extension LlEmitter {
     // names, a word, aligned to the word, whatever its name says.
     func atomic(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall, name: &String) {
         let node = info.node
+        let family = ll_atomic_family_op(&name)
+        if family.len() > 0 {
+            self.atomic_family(&var mono, &var target, &info, family)
+            return
+        }
         if name.equals("__saw_atomic_fence_acquire") {
             self.put("fence acquire")
             return
@@ -2408,4 +2414,476 @@ public func ll_block(b: Int) -> String {
     try! out.append("bb")
     try! out.append(b)
     out.build()
+}
+
+// The generic atomic intrinsics. A call names an operation, the pointee `T`
+// is read from its pointer operand, and each ordering is a `UInt8` code: 0
+// relaxed, 1 acquire, 2 release, 3 acquire-release, 4 sequentially
+// consistent. A constant code lowers to its LLVM ordering; any other lowers
+// to a switch over the codes the operation accepts, each arm holding one
+// instruction, with the sequentially consistent arm the default, so no
+// operand ever lowers weaker than it asked. (SL-1226)
+
+// Which orderings an operation accepts.
+enum LlAtomicRole {
+    case Load,
+    case Store,
+    case Modify,
+    case Fence
+}
+
+// What one generic atomic call lowers, fixed before its ordering switches.
+struct LlAtomicSite {
+    op: String
+    // The LLVM type of the pointee and its size in bytes.
+    ty: String
+    size: Int
+    signed: Bool
+    at: String
+    value: String
+    desired: String
+    // The label the arms of an ordering switch rejoin at, or "".
+    end: String
+}
+
+// The operation generic intrinsic `name` spells, or "" when it is not one.
+func ll_atomic_family_op(name: &String) -> String {
+    let prefix = "__saw_atomic_"
+    if not name.starts_with(prefix) {
+        return ""
+    }
+    let op = name.substring(prefix.len(), name.len())
+    let ops = ["load", "store", "swap", "add", "sub", "and", "or", "xor", "nand", "max", "min", "compare_exchange",
+               "compare_exchange_weak", "fence", "compiler_fence"]
+    var k = 0
+    while k < ops.len() {
+        if ops[k] == op {
+            return op
+        }
+        k = k + 1
+    }
+    ""
+}
+
+// The ordering codes `role` accepts, the sequentially consistent one last.
+func ll_atomic_codes(role: LlAtomicRole) -> Vector<Int> {
+    var out = Vector<Int>()
+    match role {
+        case Load -> {
+            try! out.push(0)
+            try! out.push(1)
+        },
+        case Store -> {
+            try! out.push(0)
+            try! out.push(2)
+        },
+        case Modify -> {
+            try! out.push(0)
+            try! out.push(1)
+            try! out.push(2)
+            try! out.push(3)
+        },
+        case Fence -> {
+            try! out.push(1)
+            try! out.push(2)
+            try! out.push(3)
+        }
+    }
+    try! out.push(4)
+    move out
+}
+
+// The LLVM spelling of ordering `code` for `role`; a code the role does not
+// accept is the sequentially consistent one, never a weaker one.
+func ll_atomic_order(role: LlAtomicRole, code: Int) -> String {
+    let codes = ll_atomic_codes(role)
+    var accepted = false
+    var k = 0
+    while k < codes.len() {
+        if codes[k] == code {
+            accepted = true
+        }
+        k = k + 1
+    }
+    if not accepted {
+        return "seq_cst"
+    }
+    if code == 0 {
+        return "monotonic"
+    }
+    if code == 1 {
+        return "acquire"
+    }
+    if code == 2 {
+        return "release"
+    }
+    if code == 3 {
+        return "acq_rel"
+    }
+    "seq_cst"
+}
+
+extension LlEmitter {
+    // The ordering code constant operand `o` holds, or -1 when it is not a
+    // constant.
+    func atomic_constant_code(&var self, mono: &var MonoProgram, o: Int) -> Int {
+        let op = mono.dp.bc.mir.operands[o]
+        if op.kind == MirOperandKind.Const && op.const_kind == MirConstKind.Int {
+            return ll_integer_value(mono.dp.bc.mir.tc.name_text(op.text))
+        }
+        -1
+    }
+
+    // The lowering of one generic atomic call of operation `op`.
+    func atomic_family(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall, op: String) {
+        let node = info.node
+        let first = info.arg_first
+        var site = LlAtomicSite(op: op, ty: "", size: 0, signed: false, at: "", value: "", desired: "", end: "")
+        if op.equals("fence") || op.equals("compiler_fence") {
+            self.atomic_orders(&var mono, &var target, &info, &var site, 0, -1, LlAtomicRole.Fence)
+            return
+        }
+        let p = mono.dp.bc.mir.lists[first]
+        let pointee = mono.dp.bc.mir.tc.types.arg(mono.dp.bc.mir.operands[p].ty, 0)
+        let l = self.lay_at(&var mono, &var target, pointee, node)
+        if not ll_is_scalar(&l) {
+            self.refuse_here(&var mono, node, "an atomic operation on a value that is no integer, Bool or pointer")
+            return
+        }
+        site.ty = ll_value_type(&l)
+        site.size = l.size
+        site.signed = self.signed_type(&mono, pointee)
+        site.at = self.operand_value(&var mono, &var target, p, node)
+        var role = LlAtomicRole.Modify
+        var order_at = 2
+        var failure_at = -1
+        if op.equals("load") {
+            role = LlAtomicRole.Load
+            order_at = 1
+        } else if op.equals("store") {
+            role = LlAtomicRole.Store
+            let v = mono.dp.bc.mir.lists[first + 1]
+            site.value = self.operand_value(&var mono, &var target, v, node)
+        } else if op.starts_with("compare_exchange") {
+            let v = mono.dp.bc.mir.lists[first + 1]
+            let d = mono.dp.bc.mir.lists[first + 2]
+            site.value = self.operand_value(&var mono, &var target, v, node)
+            site.desired = self.operand_value(&var mono, &var target, d, node)
+            order_at = 3
+            failure_at = 4
+        } else {
+            let v = mono.dp.bc.mir.lists[first + 1]
+            site.value = self.operand_value(&var mono, &var target, v, node)
+        }
+        self.atomic_orders(&var mono, &var target, &info, &var site, order_at, failure_at, role)
+    }
+
+    // The ordering operands at argument `first_at` and, when it is not -1,
+    // `failure_at`: one instruction per constant ordering, or a switch over
+    // each variable one.
+    func atomic_orders(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall, site: &var LlAtomicSite,
+                       first_at: Int, failure_at: Int, role: LlAtomicRole) {
+        let node = info.node
+        let first_operand = mono.dp.bc.mir.lists[info.arg_first + first_at]
+        let first_code = self.atomic_constant_code(&var mono, first_operand)
+        var failure_code = 0
+        var failure_operand = -1
+        if failure_at >= 0 {
+            failure_operand = mono.dp.bc.mir.lists[info.arg_first + failure_at]
+            failure_code = self.atomic_constant_code(&var mono, failure_operand)
+        }
+        var first_value = ""
+        if first_code < 0 {
+            first_value = self.operand_value(&var mono, &var target, first_operand, node)
+        }
+        var failure_value = ""
+        if failure_at >= 0 && failure_code < 0 {
+            failure_value = self.operand_value(&var mono, &var target, failure_operand, node)
+        }
+        let switching = first_code < 0 || failure_code < 0
+        if switching {
+            site.end = self.new_label("atomic_end")
+        }
+        if first_code >= 0 {
+            self.atomic_failures(&var mono, &var target, &info, &site, ll_atomic_order(role, first_code), failure_at,
+                                 failure_code, failure_value)
+        } else {
+            let codes = ll_atomic_codes(role)
+            let labels = self.atomic_switch(first_value, &codes)
+            var k = 0
+            while k < codes.len() {
+                self.put_label(labels[k])
+                self.atomic_failures(&var mono, &var target, &info, &site, ll_atomic_order(role, codes[k]), failure_at,
+                                     failure_code, failure_value)
+                k = k + 1
+            }
+        }
+        if switching {
+            self.put_label(site.end)
+        }
+    }
+
+    // The failure ordering of a compare-exchange whose success ordering is
+    // `order`, when there is one, and the instruction.
+    func atomic_failures(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall, site: &LlAtomicSite,
+                         order: String, failure_at: Int, failure_code: Int, failure_value: String) {
+        if failure_at < 0 {
+            self.atomic_emit(&var mono, &var target, &info, &site, order, "")
+        } else if failure_code >= 0 {
+            self.atomic_emit(&var mono, &var target, &info, &site, order,
+                             ll_atomic_order(LlAtomicRole.Load, failure_code))
+        } else {
+            let codes = ll_atomic_codes(LlAtomicRole.Load)
+            let labels = self.atomic_switch(failure_value, &codes)
+            var k = 0
+            while k < codes.len() {
+                self.put_label(labels[k])
+                self.atomic_emit(&var mono, &var target, &info, &site, order,
+                                 ll_atomic_order(LlAtomicRole.Load, codes[k]))
+                k = k + 1
+            }
+        }
+    }
+
+    // A switch on the `UInt8` ordering `value` over `codes`, the last of which
+    // is the default; returns each code's label, not yet placed.
+    func atomic_switch(&var self, value: String, codes: &Vector<Int>) -> Vector<String> {
+        var labels = Vector<String>()
+        var k = 0
+        while k < codes.len() {
+            try! labels.push(self.new_label("atomic"))
+            k = k + 1
+        }
+        var text = StringBuilder()
+        try! text.append("switch i8 ")
+        try! text.append(value)
+        try! text.append(", label %")
+        try! text.append(labels[codes.len() - 1])
+        try! text.append(" [")
+        k = 0
+        while k < codes.len() - 1 {
+            try! text.append(" i8 ")
+            try! text.append(codes[k])
+            try! text.append(", label %")
+            try! text.append(labels[k])
+            k = k + 1
+        }
+        try! text.append(" ]")
+        self.put(text.build())
+        move labels
+    }
+
+    // One instruction of the call at ordering `order` (and compare-exchange
+    // failure ordering `failure`), its result stored where the call puts it,
+    // then the jump out of an ordering switch's arm.
+    func atomic_emit(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall, site: &LlAtomicSite,
+                     order: String, failure: String) {
+        let op = site.op
+        var text = StringBuilder()
+        if op.equals("fence") || op.equals("compiler_fence") {
+            try! text.append("fence ")
+            if op.equals("compiler_fence") {
+                try! text.append("syncscope(\"singlethread\") ")
+            }
+            try! text.append(order)
+            self.put(text.build())
+        } else if op.equals("load") {
+            try! text.append("load atomic ")
+            try! text.append(site.ty)
+            try! text.append(", ptr ")
+            try! text.append(site.at)
+            try! text.append(" ")
+            try! text.append(order)
+            try! text.append(", align ")
+            try! text.append(site.size)
+            let v = self.assign(text.build())
+            self.atomic_result(site.ty, v, &var mono, &var target, &info)
+        } else if op.equals("store") {
+            try! text.append("store atomic ")
+            try! text.append(site.ty)
+            try! text.append(" ")
+            try! text.append(site.value)
+            try! text.append(", ptr ")
+            try! text.append(site.at)
+            try! text.append(" ")
+            try! text.append(order)
+            try! text.append(", align ")
+            try! text.append(site.size)
+            self.put(text.build())
+        } else if op.starts_with("compare_exchange") {
+            try! text.append("cmpxchg ")
+            if op.equals("compare_exchange_weak") {
+                try! text.append("weak ")
+            }
+            try! text.append("ptr ")
+            try! text.append(site.at)
+            try! text.append(", ")
+            try! text.append(site.ty)
+            try! text.append(" ")
+            try! text.append(site.value)
+            try! text.append(", ")
+            try! text.append(site.ty)
+            try! text.append(" ")
+            try! text.append(site.desired)
+            try! text.append(" ")
+            try! text.append(order)
+            try! text.append(" ")
+            try! text.append(failure)
+            let pair = self.assign(text.build())
+            self.atomic_exchange_result(pair, &var mono, &var target, &info, &site)
+        } else if (op.equals("max") || op.equals("min")) && target_atomic_minmax_loop(target.triple) {
+            let previous = self.atomic_extremum_loop(&site, order)
+            self.atomic_result(site.ty, previous, &var mono, &var target, &info)
+        } else {
+            try! text.append("atomicrmw ")
+            try! text.append(ll_atomic_rmw_word(op, site.signed))
+            try! text.append(" ptr ")
+            try! text.append(site.at)
+            try! text.append(", ")
+            try! text.append(site.ty)
+            try! text.append(" ")
+            try! text.append(site.value)
+            try! text.append(" ")
+            try! text.append(order)
+            let v = self.assign(text.build())
+            self.atomic_result(site.ty, v, &var mono, &var target, &info)
+        }
+        if site.end.len() > 0 {
+            self.jump(site.end)
+        }
+    }
+
+    // A compare-exchange's `{T, i1}` pair `pair`, stored as the `(T, Bool)`
+    // tuple the call returns.
+    func atomic_exchange_result(&var self, pair: String, mono: &var MonoProgram, target: &var Target, info: &MirCall,
+                                site: &LlAtomicSite) {
+        if info.dest < 0 {
+            return
+        }
+        let dest = self.place_addr(&var mono, &var target, info.dest, info.node)
+        let tuple = mono.dp.bc.mir.places[info.dest].ty
+        var found = StringBuilder()
+        try! found.append("extractvalue \{ ")
+        try! found.append(site.ty)
+        try! found.append(", i1 \} ")
+        try! found.append(pair)
+        try! found.append(", 0")
+        let previous = self.assign(found.build())
+        var swapped = StringBuilder()
+        try! swapped.append("extractvalue \{ ")
+        try! swapped.append(site.ty)
+        try! swapped.append(", i1 \} ")
+        try! swapped.append(pair)
+        try! swapped.append(", 1")
+        let bit = self.assign(swapped.build())
+        let flag = self.to_bool(bit)
+        let value_offset = target.member_offset(&var mono.dp.bc.mir.tc, tuple, 0)
+        let flag_offset = target.member_offset(&var mono.dp.bc.mir.tc, tuple, 1)
+        let value_at = self.offset_addr(dest, value_offset)
+        let flag_at = self.offset_addr(dest, flag_offset)
+        self.store(site.ty, previous, value_at)
+        self.store("i8", flag, flag_at)
+    }
+
+    // `max` or `min` as the compare-exchange loop a backend that cannot
+    // select the instruction takes: read, pick the extremum with a compare and
+    // a select, and try to install it until the exchange finds the value it
+    // read. The loop's value lives in a slot, so no block names its
+    // predecessor. Returns the value the successful exchange replaced.
+    func atomic_extremum_loop(&var self, site: &LlAtomicSite, order: String) -> String {
+        let ty = site.ty
+        let slot = self.slot(site.size, site.size)
+        var start = StringBuilder()
+        try! start.append("load atomic ")
+        try! start.append(ty)
+        try! start.append(", ptr ")
+        try! start.append(site.at)
+        try! start.append(" monotonic, align ")
+        try! start.append(site.size)
+        let initial = self.assign(start.build())
+        self.store(ty, initial, slot)
+        let again = self.new_label("atomic_loop")
+        let done = self.new_label("atomic_done")
+        self.jump(again)
+        self.put_label(again)
+        let current = self.load(ty, slot)
+        var compare = StringBuilder()
+        try! compare.append("icmp ")
+        try! compare.append(ll_atomic_compare_word(site.op, site.signed))
+        try! compare.append(" ")
+        try! compare.append(ty)
+        try! compare.append(" ")
+        try! compare.append(current)
+        try! compare.append(", ")
+        try! compare.append(site.value)
+        let keep = self.assign(compare.build())
+        var pick = StringBuilder()
+        try! pick.append("select i1 ")
+        try! pick.append(keep)
+        try! pick.append(", ")
+        try! pick.append(ty)
+        try! pick.append(" ")
+        try! pick.append(current)
+        try! pick.append(", ")
+        try! pick.append(ty)
+        try! pick.append(" ")
+        try! pick.append(site.value)
+        let chosen = self.assign(pick.build())
+        var swap = StringBuilder()
+        try! swap.append("cmpxchg weak ptr ")
+        try! swap.append(site.at)
+        try! swap.append(", ")
+        try! swap.append(ty)
+        try! swap.append(" ")
+        try! swap.append(current)
+        try! swap.append(", ")
+        try! swap.append(ty)
+        try! swap.append(" ")
+        try! swap.append(chosen)
+        try! swap.append(" ")
+        try! swap.append(order)
+        try! swap.append(" monotonic")
+        let pair = self.assign(swap.build())
+        var found = StringBuilder()
+        try! found.append("extractvalue \{ ")
+        try! found.append(ty)
+        try! found.append(", i1 \} ")
+        try! found.append(pair)
+        try! found.append(", 0")
+        let seen = self.assign(found.build())
+        self.store(ty, seen, slot)
+        var landed = StringBuilder()
+        try! landed.append("extractvalue \{ ")
+        try! landed.append(ty)
+        try! landed.append(", i1 \} ")
+        try! landed.append(pair)
+        try! landed.append(", 1")
+        let ok = self.assign(landed.build())
+        self.branch(ok, done, again)
+        self.put_label(done)
+        self.load(ty, slot)
+    }
+}
+
+// The `atomicrmw` operation word of generic atomic operation `op`.
+func ll_atomic_rmw_word(op: String, signed: Bool) -> String {
+    if op.equals("swap") {
+        return "xchg"
+    }
+    if op.equals("max") {
+        return if signed { "max" } else { "umax" }
+    }
+    if op.equals("min") {
+        return if signed { "min" } else { "umin" }
+    }
+    op
+}
+
+// The `icmp` predicate that keeps the value already there when `op` is `max`
+// or `min`.
+func ll_atomic_compare_word(op: String, signed: Bool) -> String {
+    if op.equals("max") {
+        return if signed { "sgt" } else { "ugt" }
+    }
+    if signed { "slt" } else { "ult" }
 }
