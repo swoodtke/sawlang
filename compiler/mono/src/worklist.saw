@@ -85,9 +85,9 @@ func mono_memory_accessor(name: String) -> Bool {
 }
 
 // Whether a construction of kind `agg` is a collection literal: a fixed
-// array, a repeat, or a `Vector`, `Map` or `Set` literal.
+// array, a repeat, or a `Vector` literal. A `Map` or `Set` literal is MIR calls.
 func mono_collection_literal(agg: MirAggregate) -> Bool {
-    agg == MirAggregate.Array || agg == MirAggregate.Repeat || agg == MirAggregate.Vector || agg == MirAggregate.Map || agg == MirAggregate.Set
+    agg == MirAggregate.Array || agg == MirAggregate.Repeat || agg == MirAggregate.Vector
 }
 
 // The test intrinsics that suspend, `__saw_suspend` and `__saw_test_suspend`.
@@ -1609,7 +1609,7 @@ extension MonoProgram {
         let owner = self.dp.bc.mir.funcs[source].owner
         var acc = TcAcc(owner: owner, unit: -1)
         let node = info.node
-        if node < 0 || self.dp.bc.mir.tc.call_at[node] < 0 {
+        if not self.dp.bc.mir.has_call_effect(node, &info) {
             return move acc
         }
         self.dp.bc.mir.call_effect(node, &info, &var acc)
@@ -3249,10 +3249,9 @@ extension MonoProgram {
     // `k` needs made for the backend's half, `collection_literal_into`. A
     // fixed array needs nothing past its operands; a repeat, its element's
     // copy glue (the copies after the first) and drop glue (a zero count's
-    // value). A `Vector`, `Map` or `Set` needs `init()` and its entry op,
-    // `push(value:)`, `insert(key:value:)` or `insert(value:)`, at the
-    // literal's type, the rendering of the op's error a refused insertion
-    // panics with, and for a `Map` the drop of a replaced value.
+    // value). A `Vector` needs `init()` and `push(value:)` at the literal's
+    // type and the rendering of the op's error a refused push panics with. A
+    // `Map` or `Set` literal is MIR calls, which need nothing here.
     // ENTRY POINTS:
     //     resolve_stmt
     func resolve_collection_literal(&var self, k: Int, r: Int, node: Int) {
@@ -3269,31 +3268,17 @@ extension MonoProgram {
             return
         }
         let d = self.dp.bc.mir.tc.nominal_decl(rv.ty)
-        let known = self.dp.bc.mir.tc.known
-        var labels = Vector<String>()
-        var op = "insert"
-        var expected = known.set
-        if rv.aggregate == MirAggregate.Vector {
-            op = "push"
-            expected = known.vector
-        } else if rv.aggregate == MirAggregate.Map {
-            try! labels.push("key")
-            expected = known.map
-        }
-        try! labels.push("value")
-        if d < 0 || d != expected {
+        if d < 0 || d != self.dp.bc.mir.tc.known.vector {
             self.refuse(node, "mono.not-yet", "a collection literal whose type is not its literal's collection")
             return
         }
+        var labels = Vector<String>()
+        try! labels.push("value")
         let none = Vector<String>()
         let made_decl = self.member_with(rv.ty, "init", &none)
-        let op_decl = self.member_with(rv.ty, op, &labels)
+        let op_decl = self.member_with(rv.ty, "push", &labels)
         if made_decl < 0 || op_decl < 0 {
-            var msg = StringBuilder()
-            try! msg.append("a collection literal whose type has no `init()` or `")
-            try! msg.append(op)
-            try! msg.append("` taking its entries")
-            self.refuse(node, "mono.not-yet", msg.build())
+            self.refuse(node, "mono.not-yet", "a collection literal whose type has no `init()` or `push` taking its entries")
             return
         }
         let made = self.member_item(k, made_decl, rv.ty, node)
@@ -3306,11 +3291,6 @@ extension MonoProgram {
         if self.dp.bc.mir.tc.is_result(result) {
             let error = self.dp.bc.mir.tc.types.arg(result, 1)
             let _ = self.need_fixed_render(k, error, node)
-        }
-        if rv.aggregate == MirAggregate.Map {
-            let value = self.dp.bc.mir.tc.arg_of(rv.ty, 1)
-            let replaced = self.dp.bc.mir.tc.mk_optional(value)
-            self.need_drop(k, replaced, node)
         }
     }
 

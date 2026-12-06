@@ -1,0 +1,34 @@
+// refuses: borrows.sync-window at 30:31
+// a `Map` literal inside a `SpinLock` window whose key's `hash` suspends: the literal's inserts are calls, so the window rule refuses it as it does a written `insert`
+// errors: 1
+// message: this call may suspend while a borrow from `SpinLock.lock` is open
+
+import std.spinlock.*
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        self.n == other.n
+    }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        yield_now()
+        h.write_int(self.n)
+    }
+}
+
+static LOCK: SpinLock<Int>
+
+func build() -> Int {
+    borrow var c = LOCK.lock() {
+        let m: Map<Pk, Int> = {Pk(n: 1): 7, Pk(n: 2): 8}
+        c = m.len()
+    }
+    0
+}

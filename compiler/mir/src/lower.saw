@@ -6169,9 +6169,92 @@ extension MirProgram {
             }
         }
         let ops = self.element_operands(&values)
+        self.inserted_literal(e, &ops, 2)
+    }
+
+    // THE LITERAL-CALLS FUNNEL: a `Map` or `Set` literal is sugar for the
+    // calls it spells, its container's `init()` and an `insert` per entry,
+    // each `per` operands (a key and a value, or an element), which are
+    // evaluated first, in written order, with the entries' calls after them.
+    // Each call is flagged as a written one is (`call_effect`), so it parks
+    // where a written `insert` does and runs its thread-context twin where
+    // one does. A refused insertion panics naming its error, as a literal
+    // has nowhere to report it.
+    // ENTRY POINTS:
+    //     map_literal
+    //     set_literal
+    func inserted_literal(&var self, e: Int, ops: &Vector<Int>, per: Int) -> Int {
         let t = self.tc.expr_types[e]
-        let rv = self.rv_aggregate(MirAggregate.Map, -1, t, &ops)
-        self.temp_operand(rv)
+        let made = self.tc.literal_init(t)
+        let insert = self.tc.literal_insert(t)
+        if made < 0 || insert < 0 {
+            self.missing(e, "a collection literal's type has no `init()` or entry `insert`")
+            return self.dead_operand(t)
+        }
+        let l = self.new_temp(t)
+        var build = self.blank_call(MirCallKind.Function, e)
+        build.target = made
+        build.owner = t
+        build.dest = self.place_local(l)
+        self.suspension(e, &var build)
+        let _ = self.call_and_continue(build)
+        var k = 0
+        while k + per <= ops.len() {
+            self.insert_entry(e, l, insert, &ops, k, per)
+            k = k + per
+        }
+        self.op_move(self.place_local(l))
+    }
+
+    // The `insert` call of the entry at operands `first` of a literal of
+    // container local `l`: its refusal panics, its replaced value drops at
+    // once, so the last of a repeated key wins.
+    func insert_entry(&var self, e: Int, l: Int, insert: Int, ops: &Vector<Int>, first: Int, per: Int) {
+        let t = self.local_type(l)
+        var args = Vector<Int>()
+        let r = self.rv_ref(true, self.place_local(l))
+        try! args.push(self.temp_operand(r))
+        var j = 0
+        while j < per {
+            try! args.push(ops[first + j])
+            j = j + 1
+        }
+        let result = self.tc.impl_subst(self.tc.sigs[insert].result, insert, t)
+        let status = self.new_temp(result)
+        var c = self.blank_call(MirCallKind.Function, e)
+        c.target = insert
+        c.owner = t
+        c.arg_first = self.push_args(&args)
+        c.arg_count = args.len()
+        c.dest = self.place_local(status)
+        self.suspension(e, &var c)
+        let _ = self.call_and_continue(c)
+        let ok = self.result_case("Ok")
+        let err = self.result_case("Err")
+        let good = self.new_block()
+        let bad = self.new_block()
+        var cases = Vector<Int>()
+        try! cases.push(ok)
+        try! cases.push(err)
+        var targets = Vector<Int>()
+        try! targets.push(good)
+        try! targets.push(bad)
+        self.switch_cases(self.place_local(status), &cases, &targets, -1)
+        self.enter(bad)
+        let error = self.project(self.place_local(status), MirProjKind.Payload, err, 0, self.tc.arg_of(result, 1))
+        let st = self.tc.string_type()
+        var message = Vector<Int>()
+        try! message.push(self.op_const(MirConstKind.Format, "\"collection literal: \{\}\"", st))
+        try! message.push(self.op_copy(error))
+        var refused = self.blank_call(MirCallKind.Builtin, e)
+        refused.spelling = self.tc.res.intern("panic")
+        refused.arg_first = self.push_args(&message)
+        refused.arg_count = message.len()
+        let _ = self.emit_call(refused)
+        self.enter(good)
+        if self.owns(result) {
+            self.emit_drop(self.place_local(status))
+        }
     }
 
     func set_literal(&var self, e: Int) -> Int {
@@ -6186,9 +6269,7 @@ extension MirProgram {
             k = k + 1
         }
         let ops = self.element_operands(&values)
-        let t = self.tc.expr_types[e]
-        let rv = self.rv_aggregate(MirAggregate.Set, -1, t, &ops)
-        self.temp_operand(rv)
+        self.inserted_literal(e, &ops, 1)
     }
 
     // A closure: its captures, each taken as typecheck's capture table says,

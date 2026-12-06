@@ -628,22 +628,6 @@ extension MirProgram {
                 try! out.append("]")
             },
             case Vector -> self.append_collection(&var out, "vector", &info),
-            case Set -> self.append_collection(&var out, "set", &info),
-            case Map -> {
-                try! out.append("map [")
-                var k = 0
-                while k + 1 < info.count {
-                    if k > 0 {
-                        try! out.append(", ")
-                    }
-                    self.append_listed(&var out, info.first + k)
-                    try! out.append(": ")
-                    self.append_listed(&var out, info.first + k + 1)
-                    k = k + 2
-                }
-                try! out.append("]: ")
-                self.append_type(&var out, info.ty)
-            },
             case Closure -> {
                 let at = self.func_of.first(info.decl, 0)
                 if at >= 0 {

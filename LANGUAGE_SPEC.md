@@ -12500,7 +12500,8 @@ ordinary copy. A pair's effect at a call is the twin's, plus the park.
 | a call before `lend` in a `borrows` accessor opened at a call that parks | the default |
 | a pool worker's task | the default |
 | a compiler-synthesized comparison or hash over a tuple, an `Optional`, a fixed array, or a `@synthesize`d struct or enum | as a direct call of the part: the default where it is written as a call that parks, the twin elsewhere |
-| a collection literal | the twin |
+| a `Map` or `Set` literal's `init()` and inserts | as a written call of each: the default where the literal is a call that parks, the twin elsewhere, thread context included |
+| a `Vector` literal | the twin |
 | a closure body, a function value, a `FuncPointer` | the twin |
 | a default parameter value | the twin |
 | a `deinit`, drop glue, a render (a `Printable`'s `format` runs the twin wherever it is called, `to_string()` included), an `any Trait` dispatch, an `@export` body | the twin |
@@ -18809,7 +18810,9 @@ panic there.
 **A collection literal.** `[a, b, c]` lowers to a container plus one synthesized
 `push` per element, and a synthesized call is the same case one level down. The
 literal forces the `Result` and panics naming the error:
-`collection literal: allocation of 64 bytes (align 8) failed`.
+`collection literal: allocation of 64 bytes (align 8) failed`. A `Map` or `Set`
+literal is the same, and its `insert` calls are the ones a written `insert`
+makes, so they park and suspend where a written one does.
 
 **`copy()`.** Its signature belongs to `ExplicitCopy` and the compiler emits
 calls to it, so it cannot return a `Result`. `Vector.copy()` panics naming the

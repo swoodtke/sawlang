@@ -1,0 +1,58 @@
+// probe: stated
+// about: a `Map` or `Set` literal in thread context runs its key's `hash` pair's blocking twin, as a written `insert` does (SL-1203)
+// stage 0: not run; v0.18.0 has no sync pairs
+// speeds: -O0 -O2
+// prints: blocking 1 2
+// prints: spawned 1 2
+// The key's `hash` receives from a channel, a pair whose default parks and
+// whose twin blocks. A `blocking` function and a `Thread.spawn` body are
+// thread context, where no executor runs to resume a park, so each literal's
+// inserts take the twin and read the messages already sent.
+import std.channel.{Channel}
+import std.thread.{Thread}
+
+struct Pk {
+    n: Int
+    ch: Arc<Channel<Int>>
+}
+
+extension Pk: NoCopy {}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Pk) -> Bool {
+        self.n == other.n
+    }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        let _ = try! self.ch.value().receive()
+        h.write_int(self.n)
+    }
+}
+
+func build(ch: &Arc<Channel<Int>>) blocking -> Int {
+    let m: Map<Pk, Int> = {Pk(n: 1, ch: ch.copy()): 5}
+    let s: Set<Pk> = {Pk(n: 2, ch: ch.copy()), Pk(n: 3, ch: ch.copy())}
+    m.len() * 10 + s.len()
+}
+
+func main() blocking {
+    let ch = try! Arc<Channel<Int>>(value: try! Channel<Int>())
+    var k = 0
+    while k < 16 {
+        try! ch.value().send(k)
+        k = k + 1
+    }
+    let here = build(&ch)
+    print("blocking {} {}", here / 10, here % 10)
+    let shared = ch.copy()
+    var thread = try! Thread.spawn { [move shared] in
+        let sent = shared.copy()
+        let m: Map<Pk, Int> = {Pk(n: 1, ch: sent.copy()): 5}
+        let s: Set<Pk> = {Pk(n: 2, ch: sent.copy()), Pk(n: 3, ch: sent.copy())}
+        m.len() * 10 + s.len()
+    }
+    let there = thread.join()
+    print("spawned {} {}", there / 10, there % 10)
+}

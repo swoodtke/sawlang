@@ -29,7 +29,7 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAI
                                TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_WRITTEN_RETURN,
                                TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_REPEAT, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide,
-                               TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_SUMMARY_BODY, TC_SUMMARY_TABLE, TC_SUMMARY_UNTABLED,
+                               TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_TABLE, TC_SUMMARY_UNTABLED,
                                TcAtom, TcCall, TcConformance, TcItem, TcRole, TcStatus, TcStatusKind,
                                TcSummary, TcUnit, TcUse}
 import sawtypecheck.program.{TcProgram, tc_background_close_symbol, tc_background_drive_symbol}
@@ -339,7 +339,7 @@ extension TcProgram {
                   hops: &var Vector<TcPathHop>, visited: &var Vector<Int>) -> Int {
         let ci = self.call_at[at]
         if ci < 0 {
-            return -1
+            return self.literal_hop(&var out, at, root, kind, &var hops, &var visited)
         }
         let c = self.calls[ci]
         if c.role == TcRole.Value {
@@ -363,6 +363,30 @@ extension TcProgram {
             hop = TcPathHop(decl: impl, call: -1, receiver: recv)
         }
         let name = if hop.receiver >= 0 { self.decl_text(d) } else { self.callee_text(at) }
+        return self.path_step(&var out, d, hop, name, root, kind, &var hops, &var visited)
+    }
+
+    // The hop of a `Map` or `Set` literal at `at`, which records no call: its
+    // entry `insert`, called on the literal's type. -1 where the node is no
+    // such literal, or has no entry.
+    func literal_hop(&var self, out: &var StringBuilder, at: Int, root: Int, kind: TcPathKind,
+                     hops: &var Vector<TcPathHop>, visited: &var Vector<Int>) -> Int {
+        if not self.is_inserting_literal(at) {
+            return -1
+        }
+        let t = self.expr_types[at]
+        let d = self.literal_insert(t)
+        if d < 0 {
+            return -1
+        }
+        let hop = TcPathHop(decl: d, call: -1, receiver: t)
+        self.path_step(&var out, d, hop, self.decl_text(d), root, kind, &var hops, &var visited)
+    }
+
+    // The rest of one hop, once it names function `d` as `name`: where its
+    // path ends, or the next call in `d`'s body.
+    func path_step(&var self, out: &var StringBuilder, d: Int, hop: TcPathHop, name: String, root: Int,
+                   kind: TcPathKind, hops: &var Vector<TcPathHop>, visited: &var Vector<Int>) -> Int {
         if self.is_park_point(d) {
             try! out.append(name)
             try! out.append(" (parks the task)")
@@ -465,11 +489,11 @@ extension TcProgram {
         while k < unit.item_end {
             let item = self.items[k]
             k = k + 1
-            if item.kind != TC_ITEM_CALL || item.unit != u {
+            if not self.is_call_item(&item) || item.unit != u {
                 continue
             }
             var acc = TcAcc(owner: d, unit: -1)
-            self.eval_call(item.node, &var acc)
+            self.eval_call_item(&item, &var acc)
             if self.path_takes(&acc, kind) {
                 return item.node
             }
@@ -651,8 +675,93 @@ extension TcProgram {
                 self.check_copy_site(&item, unit, owner)
             } else if item.kind == TC_ITEM_ERASE {
                 self.check_erasure(item.node, owner)
+            } else if item.kind == TC_ITEM_LITERAL {
+                self.check_literal_site(&item, unit, owner)
             }
         }
+    }
+
+    // THE LITERAL-SITE CHECK: a `Map` or `Set` literal is its container's
+    // `init()` and an `insert` per entry, ordinary calls, so each is judged
+    // where the literal stands as a written call of it would be: its
+    // requirements and forbidden conditions at the literal's type, and a
+    // `sync` body's, a thread-context body's and a closure body's rules.
+    // ENTRY POINTS:
+    //     check_unit_items
+    func check_literal_site(&var self, item: &TcItem, unit: TcUnit, owner: Int) {
+        let e = item.node
+        if not self.is_inserting_literal(e) {
+            return
+        }
+        let t = self.expr_types[e]
+        var acc = TcAcc(owner: owner, unit: -1)
+        self.eval_literal(t, e, &var acc)
+        self.check_reached_hooks(e, owner, &acc)
+        if not acc.suspends && not acc.nonsync && (acc.causes & TC_CAUSE_BLOCKS_THREAD) == 0 {
+            return
+        }
+        let call = self.literal_call_text(t, &acc)
+        if unit.sync && (acc.suspends || acc.nonsync) {
+            var msg = StringBuilder()
+            if unit.node >= 0 {
+                try! msg.append("this closure's type is `sync`, and ")
+            } else {
+                try! msg.append("`")
+                try! msg.append(self.res.decl_path(owner))
+                let info = self.res.decls[owner]
+                if self.name_text(info.name).equals("deinit") && not self.declares_sync(owner) {
+                    try! msg.append("` is a `deinit`, which runs where nothing may suspend, and ")
+                } else if (self.sigs[owner].effects & TC_EFFECT_SYNC) == 0 {
+                    try! msg.append("` is declared `constexpr`, which implies `sync`, and ")
+                } else {
+                    try! msg.append("` is declared `sync`, and ")
+                }
+            }
+            try! msg.append(call)
+            try! msg.append(if acc.suspends { " may suspend" } else { " is not sync-callable" })
+            self.refuse_at(e, "effect.sync", msg.build())
+        }
+        if unit.thread {
+            if tc_thread_struck(acc.thread_causes) == 0 {
+                return
+            }
+            var msg = StringBuilder()
+            if unit.node < 0 {
+                try! msg.append("cannot suspend in `")
+                try! msg.append(self.res.decl_path(owner))
+                try! msg.append("`, which is `blocking`: ")
+                try! msg.append(call)
+                try! msg.append(" may suspend: a `blocking` body is thread context, where no executor runs to resume a suspension")
+                self.refuse_at(e, "effect.blocking-body", msg.build())
+                return
+            }
+            try! msg.append("cannot suspend in a `Thread.spawn \{ ... \}` body: ")
+            try! msg.append(call)
+            try! msg.append(" may suspend: a spawned thread runs no executor, so there is nothing there to resume a suspension")
+            self.refuse_at(e, "effect.thread-body", msg.build())
+            return
+        }
+        if unit.node >= 0 && acc.suspends {
+            var msg = StringBuilder()
+            try! msg.append("a closure body cannot suspend, and ")
+            try! msg.append(call)
+            try! msg.append(" may suspend: build the collection outside the closure")
+            self.refuse_at(e, "effect.closure-suspends", msg.build())
+        }
+    }
+
+    // `` this `Map<K, V>` literal calls `Map.insert`, which ``: the call the
+    // literal's evaluation reached last, the entry op when it has entries.
+    func literal_call_text(&var self, t: Int, acc: &TcAcc) -> String {
+        var out = StringBuilder()
+        try! out.append("this `")
+        try! out.append(self.type_text(t))
+        try! out.append("` literal calls `")
+        if acc.hooks.len() > 0 {
+            try! out.append(self.res.decl_path(acc.hooks[acc.hooks.len() - 1]))
+        }
+        try! out.append("`, which")
+        out.build()
     }
 
     // THE COPY-SITE CHECK: a copy the source never writes as a call is
@@ -2866,11 +2975,11 @@ extension TcProgram {
         while k < top.item_end {
             let item = self.items[k]
             k = k + 1
-            if item.kind != TC_ITEM_CALL || item.unit != y {
+            if not self.is_call_item(&item) || item.unit != y {
                 continue
             }
             var acc = TcAcc(owner: top.decl, unit: -1)
-            self.eval_call(item.node, &var acc)
+            self.eval_call_item(&item, &var acc)
             if self.path_takes(&acc, TcPathKind.Roots) {
                 out = self.effect_path(item.node, top.decl, TcPathKind.Roots)
                 break

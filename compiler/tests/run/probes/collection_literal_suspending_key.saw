@@ -1,0 +1,37 @@
+// probe: stated
+// about: a `Map` or `Set` literal whose key's `hash` suspends suspends where a written `insert` does, in a group task (SL-1203)
+// stage 0: not run
+// speeds: -O0 -O2
+// prints: literal 22
+// The literal's inserts are ordinary calls, so a key whose `hash` yields makes
+// the task that builds the literal a frame, as `m.insert(key, value)` would.
+import std.task.*
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        self.n == other.n
+    }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        yield_now()
+        h.write_int(self.n)
+    }
+}
+
+func run() -> Int {
+    let m: Map<Pk, Int> = {Pk(n: 1): 7, Pk(n: 2): 8}
+    let s: Set<Pk> = {Pk(n: 3), Pk(n: 4)}
+    m.len() * 10 + s.len()
+}
+
+func main() {
+    var g = TaskGroup()
+    let h = g.spawn(run())
+    print("literal {}", h.join())
+}

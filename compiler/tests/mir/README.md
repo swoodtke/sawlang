@@ -136,7 +136,7 @@ array or an Optional of those alone. An **rvalue** is:
 | `TYPE { FIELD: A, ... }` | a struct's memberwise construction |
 | `TYPE::CASE(A, ...)` | an enum case; `Optional`'s and `Result`'s are the auto-wraps |
 | `(A, B)`, `[A, B]`, `[A; N]` | a tuple, a fixed array, a repeat literal |
-| `vector [...]: T`, `set [...]: T`, `map [K: V, ...]: T` | a collection literal |
+| `vector [...]: T` | a `Vector` literal; a `Map` or `Set` literal is calls of its `init()` and `insert`s |
 | `closure#K of PARENT [A, ...]` | a closure, its captures in its table's order, or one `ref` of the environment local it keeps (Closure environments, below) |
 | `interpolate [A, ...]` | an interpolated string's segments, placeholders and values, a `String` it allocates |
 | `take(_L, _F)` | a take capture's environment entry: exclusive references to the local `_L` the closure body takes and to its take flag `_F`, `(&var T, &var Bool)` |
@@ -676,7 +676,7 @@ nowhere, and checks, from the MIR alone:
   checked (SL-1124). No lowering builds one, so the unit program
   `compiler/mir/tests/verify_aggregates.saw` edits one operand of each kind
   of aggregate `inject/aggregates.saw` builds (a case, struct, tuple, array,
-  repeat, `Vector`, `Set` and `Map`) to the type of a `&String`, and a
+  repeat and `Vector`) to the type of a `&String`, and a
   struct's operand count, and requires the one report each;
 - every call names its target (a declaration, a builtin, a function value)
   and an instantiation as long as its target's generic list;

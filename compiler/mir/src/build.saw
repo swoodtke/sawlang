@@ -1161,6 +1161,11 @@ extension MirProgram {
     // its own part: a default's call its default's summary, the target's
     // call the target's alone.
     //
+    // A `Map` or `Set` literal's own calls, its `init()` and an entry's
+    // `insert`, carry the literal's node, which records no call: the owner
+    // type and the target name what they call, and `eval_hook` answers as it
+    // does for a call of the member there.
+    //
     // ENTRY POINTS:
     //   suspension
     //   verify_suspension
@@ -1169,14 +1174,31 @@ extension MirProgram {
             self.tc.eval_default(e, c.param, &var acc)
             return
         }
+        if self.literal_call(e, &c) {
+            self.tc.eval_hook(c.target, c.owner, e, &var acc)
+            return
+        }
         self.tc.eval_target(e, &var acc)
+    }
+
+    // Whether call `c` at source node `e` is a call of a `Map` or `Set`
+    // literal's own (`call_effect`).
+    public func literal_call(&self, e: Int, c: &MirCall) -> Bool {
+        e >= 0 && c.kind == MirCallKind.Function && c.target >= 0 && c.owner >= 0 && self.tc.call_at[e] < 0 &&
+            self.tc.is_inserting_literal(e)
+    }
+
+    // Whether call `c` at source node `e` has a summary to read: a call
+    // record at `e`, or a literal's own call.
+    public func has_call_effect(&self, e: Int, c: &MirCall) -> Bool {
+        e >= 0 && (self.tc.call_at[e] >= 0 || self.literal_call(e, &c))
     }
 
     // Whether the call at source node `e` is a suspension point, from
     // typecheck's summaries evaluated at its type arguments: never, always,
     // or when conditions over the function's own type parameters hold.
     public func suspension(&var self, e: Int, c: &var MirCall) {
-        if e < 0 || self.tc.call_at[e] < 0 {
+        if not self.has_call_effect(e, &c) {
             return
         }
         let owner = self.funcs[self.cur].owner
@@ -1204,7 +1226,7 @@ extension MirProgram {
             }
             self.copy_effect(c.target, c.copied, &var acc)
         } else {
-            if c.node < 0 || self.tc.call_at[c.node] < 0 {
+            if not self.has_call_effect(c.node, &c) {
                 return false
             }
             self.call_effect(c.node, &c, &var acc)
@@ -1229,7 +1251,7 @@ extension MirProgram {
     // for a window half that is no suspension point (`suspension` marks the
     // rest).
     public func mark_drives(&var self, e: Int, c: &var MirCall) {
-        if e < 0 || self.tc.call_at[e] < 0 {
+        if not self.has_call_effect(e, &c) {
             return
         }
         var acc = TcAcc(owner: self.funcs[self.cur].owner, unit: -1)

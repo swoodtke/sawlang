@@ -154,9 +154,6 @@ func main() {
     refuse_operand("array", MirAggregate.Array, 3, 2, "Int")
     refuse_operand("repeat", MirAggregate.Repeat, 2, 0, "Int")
     refuse_operand("vector", MirAggregate.Vector, 2, 1, "String")
-    refuse_operand("set", MirAggregate.Set, 2, 0, "Int")
-    // A map's value is its second operand and `Int`, not the key's `String`.
-    refuse_operand("map", MirAggregate.Map, 2, 1, "Int")
 
     var p = lowered()
     let m = module_index(&p, "aggregates")

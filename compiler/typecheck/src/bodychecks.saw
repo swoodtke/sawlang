@@ -1548,9 +1548,14 @@ extension TcProgram {
             if tc_contains(&self.skipped, id) || self.has_alt(id, Alt.Expr_Closure) {
                 continue
             }
-            if self.call_at[id] >= 0 {
+            let literal = self.call_at[id] < 0 && self.is_inserting_literal(id)
+            if self.call_at[id] >= 0 || literal {
                 var acc = TcAcc(owner: d, unit: -1)
-                self.eval_call(id, &var acc)
+                if literal {
+                    self.eval_literal(self.expr_types[id], id, &var acc)
+                } else {
+                    self.eval_call(id, &var acc)
+                }
                 // A drive is held out of a window on a static root only:
                 // another task's write there is invisible, where a lock's
                 // re-entry panics.

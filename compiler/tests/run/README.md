@@ -401,11 +401,14 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   `[v; N]` writes the value once as the first element and copies it into
   each later one through the element's copy glue (a loop), as Stage 0 does,
   fills an all-zero scalar with one `memset`, and drops the value when N is
-  0. A `Vector`, `Map` or `Set` literal is its type's `init()`, then a
-  `push(value:)`, `insert(key:value:)` or `insert(value:)` per entry in
-  order; a refused insertion panics with `collection literal: ` and its
-  error, rendered as a format argument is, and the value a repeated map key
-  replaces is dropped at once. A fixed array's drop glue releases its
+  0. A `Vector` literal is its type's `init()`, then a `push(value:)` per
+  entry in order; a refused push panics with `collection literal: ` and its
+  error, rendered as a format argument is. A `Map` or `Set` literal is MIR
+  calls (`inserted_literal` in `compiler/mir/src/lower.saw`): the entries'
+  operands in written order, then `init()` and an `insert` per entry, each
+  flagged as a written call is, a refused insertion panicking with the same
+  words, and the value a repeated map key replaces dropped at once. A
+  fixed array's drop glue releases its
   elements in reverse index order and its copy glue copies them in index
   order, each a loop. `fixed_array_literal`, `repeat_literal`,
   `fixed_array_glue`, `map_set_literal` and `map_literal_alloc_failure` pin

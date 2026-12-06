@@ -1,0 +1,73 @@
+// probe: stated
+// about: a `Map` or `Set` literal evaluates its keys and values left to right, then makes its inserts in order, so a repeated key's last value wins and the replaced value drops at once (SL-1203)
+// stage 0: not run; the order is the compiler's own pin
+// speeds: -O0 -O2
+// prints: key 1
+// prints: value 10
+// prints: key 2
+// prints: value 20
+// prints: key 1
+// prints: value 30
+// prints: hash 1
+// prints: hash 2
+// prints: hash 2
+// prints: hash 1
+// prints: map 2 replaced 1
+// prints: key 3
+// prints: key 4
+// prints: key 3
+// prints: hash 3
+// prints: hash 4
+// prints: hash 4
+// prints: hash 3
+// prints: set 2
+// The entries' operands all run before the first insert, in written order,
+// and the inserts hash their keys where the literal stands, as many times
+// as `Map.insert` and `Set.insert` do. `Val`'s deinit counts the values the
+// map drops, so the one the third entry replaces is counted before the
+// literal's statement ends.
+static DROPS: Atomic<Int>
+
+struct Tag {
+    n: Int
+}
+
+extension Tag: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        self.n == other.n
+    }
+}
+
+extension Tag: Hashable {
+    func hash(&self, h: &var Hasher) {
+        print("hash {}", self.n)
+        h.write_int(self.n)
+    }
+}
+
+struct Val {
+    n: Int
+}
+
+extension Val: NoCopy {
+    func deinit(&var self) {
+        DROPS.fetch_add(1)
+    }
+}
+
+func tag(n: Int) -> Tag {
+    print("key {}", n)
+    Tag(n: n)
+}
+
+func val(n: Int) -> Val {
+    print("value {}", n)
+    Val(n: n)
+}
+
+func main() {
+    let m: Map<Tag, Val> = {tag(1): val(10), tag(2): val(20), tag(1): val(30)}
+    print("map {} replaced {}", m.len(), DROPS.load())
+    let s: Set<Tag> = {tag(3), tag(4), tag(3)}
+    print("set {}", s.len())
+}

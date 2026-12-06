@@ -1,0 +1,28 @@
+// refuses: effect.sync at 26:27
+// a `Map` literal in a `sync` function whose key's `hash` suspends: the literal's inserts are calls, so the `sync` rule refuses it as it does a written `insert`
+// errors: 1
+// message: literal calls `Map.insert`, which may suspend
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        self.n == other.n
+    }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        yield_now()
+        h.write_int(self.n)
+    }
+}
+
+func build() sync -> Int {
+    let m: Map<Pk, Int> = {Pk(n: 1): 7, Pk(n: 2): 8}
+    m.len()
+}

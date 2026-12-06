@@ -209,9 +209,7 @@ extension LlEmitter {
             case Plain -> self.refuse_here(&var mono, node, "a construction of no kind reached the backend"),
             case Array -> self.collection_literal_into(&var mono, &var target, r, dest, node),
             case Repeat -> self.collection_literal_into(&var mono, &var target, r, dest, node),
-            case Vector -> self.collection_literal_into(&var mono, &var target, r, dest, node),
-            case Map -> self.collection_literal_into(&var mono, &var target, r, dest, node),
-            case Set -> self.collection_literal_into(&var mono, &var target, r, dest, node)
+            case Vector -> self.collection_literal_into(&var mono, &var target, r, dest, node)
         }
     }
 

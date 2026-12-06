@@ -1,8 +1,8 @@
 // Collection literals (spec, Composite Types): a fixed array's elements
 // written in place, a repeat's value written once and copied into the rest,
-// and a `Vector`, `Map` or `Set` built by its container's `init()` and one
-// insertion per entry, in written order. A literal has nowhere to report a
-// refused insertion, so it panics naming the error (design 234).
+// and a `Vector` built by its container's `init()` and one push per entry, in
+// written order; a `Map` or `Set` literal is MIR calls. A literal has nowhere
+// to report a refused push, so it panics naming the error (design 234).
 
 import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
@@ -146,11 +146,10 @@ extension LlEmitter {
         self.put_label(done)
     }
 
-    // A `Vector`, `Map` or `Set` literal: the container's `init()`, then its
-    // element op per entry in order, `push(value:)`, `insert(key:value:)` or
-    // `insert(value:)`, each entry's operands moved or copied in as
-    // arguments. A refused op panics naming its error; the value a repeated
-    // map key replaces is dropped at once, so the last entry wins.
+    // A `Vector` literal: the container's `init()`, then `push(value:)` per
+    // entry in order, each entry's operand moved or copied in as an argument.
+    // A refused push panics naming its error. A `Map` or `Set` literal is
+    // MIR calls, which `lower.saw` makes.
     func inserted_into(&var self, mono: &var MonoProgram, target: &var Target, r: Int, dest: String,
                        node: Int) {
         let rv = mono.dp.bc.mir.rvalues[r]
@@ -162,39 +161,24 @@ extension LlEmitter {
         }
         let none = Vector<String>()
         let _ = self.call_item_direct(&var mono, &var target, made, &none, dest, node)
-        var per = 1
-        if rv.aggregate == MirAggregate.Map {
-            per = 2
-        }
         let body = mono.items[inserts].body
         let first = mono.dp.bc.mir.funcs[body].local_first
         let status_type = mono.dp.bc.mir.locals[first].ty
         let sl = self.lay_at(&var mono, &var target, status_type, node)
-        let ok_decl = mono.dp.bc.mir.result_case("Ok")
         var k = 0
-        while k + per <= rv.count {
+        while k < rv.count {
             var args = Vector<String>()
             try! args.push(ll_spelled("ptr", dest))
-            var j = 0
-            while j < per {
-                let o = mono.dp.bc.mir.lists[rv.first + k + j]
-                let t = mono.dp.bc.mir.locals[first + 2 + j].ty
-                self.argument(&var mono, &var target, o, t, &var args, node)
-                j = j + 1
-            }
-            k = k + per
+            let o = mono.dp.bc.mir.lists[rv.first + k]
+            let t = mono.dp.bc.mir.locals[first + 2].ty
+            self.argument(&var mono, &var target, o, t, &var args, node)
+            k = k + 1
             let status = self.slot(sl.size, sl.align)
             let v = self.call_item_direct(&var mono, &var target, inserts, &args, status, node)
             if ll_is_scalar(&sl) {
                 self.store(ll_value_type(&sl), v, status)
             }
             self.force_ok(&var mono, &var target, status, status_type, "collection literal", node)
-            if rv.aggregate == MirAggregate.Map {
-                let replaced = mono.dp.bc.mir.tc.types.arg(status_type, 0)
-                let off = target.payload_offset(&var mono.dp.bc.mir.tc, status_type, ok_decl, 0)
-                let at = self.offset_addr(status, off)
-                self.drop_at(&var mono, replaced, at)
-            }
         }
     }
 

@@ -918,9 +918,7 @@ func coro_statement_targets(coro: &CoroProgram, f: Int, stmt: Int, out: &var Cor
         let element = coro.mono.dp.bc.mir.tc.types.ty(rv.ty).b
         out.add(coro.mono.glue_item(element, MONO_KEY_COPY), CoroReachWhy.Runs, -1)
         out.add(coro.mono.glue_item(element, MONO_KEY_DROP), CoroReachWhy.Runs, -1)
-    } else if rv.kind == MirRvalueKind.Aggregate &&
-              (rv.aggregate == MirAggregate.Vector || rv.aggregate == MirAggregate.Map ||
-               rv.aggregate == MirAggregate.Set) {
+    } else if rv.kind == MirRvalueKind.Aggregate && rv.aggregate == MirAggregate.Vector {
         coro_literal_targets(&coro, r, &var out)
     } else if rv.kind == MirRvalueKind.Erase {
         out.add(coro.mono.erase_alloc(r), CoroReachWhy.Runs, -1)
@@ -965,11 +963,10 @@ func coro_interpolation_targets(coro: &CoroProgram, rv: &MirRvalue, out: &var Co
     }
 }
 
-// A `Vector`, `Map` or `Set` literal's calls: its container's `init()` and
-// entry op, the rendering of the op's error a refused insertion panics with,
-// and a `Map`'s replaced value's drop.
+// A `Vector` literal's calls: its container's `init()` and entry op, and the
+// rendering of the op's error a refused insertion panics with. A `Map` or
+// `Set` literal's are MIR calls, reached as any call is.
 func coro_literal_targets(coro: &CoroProgram, r: Int, out: &var CoroReachSet) {
-    let rv = coro.mono.dp.bc.mir.rvalues[r]
     out.add(coro.mono.literal_init(r), CoroReachWhy.Runs, -1)
     let push = coro.mono.literal_push(r)
     out.add(push, CoroReachWhy.Runs, -1)
@@ -979,10 +976,6 @@ func coro_literal_targets(coro: &CoroProgram, r: Int, out: &var CoroReachSet) {
         if coro.mono.dp.bc.mir.tc.is_result(result) {
             coro_render_targets(&coro, coro.mono.dp.bc.mir.tc.types.arg(result, 1), &var out)
         }
-    }
-    if rv.aggregate == MirAggregate.Map {
-        let value = coro.mono.dp.bc.mir.tc.arg_of(rv.ty, 1)
-        out.add(coro.mono.glue_item(value, MONO_KEY_DROP), CoroReachWhy.Runs, -1)
     }
 }
 

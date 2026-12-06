@@ -171,10 +171,8 @@ public enum MirAggregate: UInt8 {
     case Array = 4,
     // `[v; N]`: the value, then the count.
     case Repeat = 5,
-    // A collection literal: its elements, or a map's keys and values in turn.
+    // A `Vector` literal: its elements. A `Map` or `Set` literal is calls.
     case Vector = 6,
-    case Map = 7,
-    case Set = 8,
     // A closure: `decl` the MIR function of its body, operands its captures.
     case Closure = 9
 }

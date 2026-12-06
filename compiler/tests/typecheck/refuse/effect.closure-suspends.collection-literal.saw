@@ -1,0 +1,31 @@
+// refuses: effect.closure-suspends at 27:26
+// a `Set` literal in a closure body whose element's `hash` suspends: the literal's inserts are calls, so the closure rule refuses it as it does a written `insert`
+// errors: 1
+// message: a closure body cannot suspend
+
+import std.task.{yield_now}
+
+struct Pk {
+    n: Int
+}
+
+extension Pk: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        self.n == other.n
+    }
+}
+
+extension Pk: Hashable {
+    func hash(&self, h: &var Hasher) {
+        yield_now()
+        h.write_int(self.n)
+    }
+}
+
+func build() -> Int {
+    let f: () -> Int = {
+        let s: Set<Pk> = {Pk(n: 1), Pk(n: 2)}
+        s.len()
+    }
+    f()
+}

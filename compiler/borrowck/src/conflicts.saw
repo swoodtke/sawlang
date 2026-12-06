@@ -645,9 +645,9 @@ extension BorrowckProgram {
                              &open, &var reported)
     }
 
-    // A collection literal at statement `s` of block `b`, an aggregate of a
-    // `Set`, `Map` or `Vector`, is its container's `init()` and an entry's
-    // `insert` or `push`, which mono makes: judged as a call of them is.
+    // A `Vector` literal at statement `s` of block `b` is its container's
+    // `init()` and an entry's `push`, which mono makes: judged as a call of
+    // them is. A `Map` or `Set` literal's calls are MIR's own.
     //
     // ENTRY POINTS:
     //     check_block
@@ -659,8 +659,7 @@ extension BorrowckProgram {
             return
         }
         let rv = self.mir.rvalues[stmt.rvalue]
-        if rv.kind != MirRvalueKind.Aggregate || (rv.aggregate != MirAggregate.Vector && rv.aggregate != MirAggregate.Map &&
-                rv.aggregate != MirAggregate.Set) {
+        if rv.kind != MirRvalueKind.Aggregate || rv.aggregate != MirAggregate.Vector {
             return
         }
         var keys = Vector<Int>()

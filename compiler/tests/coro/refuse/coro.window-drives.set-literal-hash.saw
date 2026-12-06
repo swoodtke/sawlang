@@ -1,5 +1,5 @@
 // refuses: coro.window-drives at 51:27
-// message: this collection literal reaches the executor's sweep
+// message: this call reaches the executor's sweep
 // message: `Key.hash` → `tear_down`
 // a `Set` literal whose element's `hash` tears a group down (K228)
 

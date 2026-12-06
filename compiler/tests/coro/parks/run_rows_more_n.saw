@@ -1,4 +1,3 @@
-// prints: row8 literal 2
 // prints: row13 13
 // prints: row14 14
 // prints: row15 15
@@ -9,25 +8,11 @@
 // prints: sib
 // Each call here runs a pair's twin, so the task never parks and the sibling
 // prints nothing until the task is done, and every value is `n`, not
-// `n + 1000`: a `Set` literal of an element whose `hash` parks (row 8), a
-// `deinit` (11, printed as the task's scope ends), a `format` (13),
-// an `any` dispatch (14), an `@export` body (15), a call inside a
+// `n + 1000`: a `deinit` (11, printed as the task's scope ends), a `format`
+// (13), an `any` dispatch (14), an `@export` body (15), a call inside a
 // `borrows(sync)` window (18) and a default parameter value (SL-1202).
 import std.mutex.{Mutex}
 import std.task.{park_probe, yield_now}
-
-struct Key { k: Int }
-
-extension Key: Equatable {
-    func equals(&self, other: &Self) -> Bool { self.k == other.k }
-}
-
-extension Key: Hashable {
-    func hash(&self, h: &var Hasher) {
-        let _ = park_probe(self.k)
-        h.write_int(self.k)
-    }
-}
 
 struct Res { id: Int }
 
@@ -67,8 +52,6 @@ func with_default(n: Int = park_probe(9)) -> Int {
 }
 
 func run() -> Int {
-    let s: Set<Key> = {Key(k: 1), Key(k: 2)}
-    print("row8 literal {}", s.len())
     let r = Res(id: 11)
     let _ = r.id
     let f = Fmt(n: 13)

@@ -460,7 +460,7 @@ extension TcProgram {
                 while j < self.items.len() {
                     let item = self.items[j]
                     j = j + 1
-                    if item.unit == owner && item.kind != TC_ITEM_ERASE && item.kind != TC_ITEM_LITERAL {
+                    if item.unit == owner && item.kind != TC_ITEM_ERASE && (item.kind != TC_ITEM_LITERAL || self.is_inserting_literal(item.node)) {
                         self.window_index.add(self.copy_item_site_of(&item), 0, window)
                     }
                 }
@@ -498,7 +498,7 @@ extension TcProgram {
     // The node an item's refusal sits at: a call's own, a copy or capture's
     // site.
     func copy_item_site_of(&self, item: &TcItem) -> Int {
-        if item.kind == TC_ITEM_CALL {
+        if item.kind == TC_ITEM_CALL || item.kind == TC_ITEM_LITERAL {
             return item.node
         }
         self.copy_item_site(&item)
@@ -547,8 +547,36 @@ extension TcProgram {
         }
     }
 
+    // Whether `item` is a call a path may run through: a call, or a `Map` or
+    // `Set` literal, whose `init()` and inserts are calls.
+    public func is_call_item(&self, item: &TcItem) -> Bool {
+        if item.kind == TC_ITEM_CALL {
+            return true
+        }
+        item.kind == TC_ITEM_LITERAL && self.is_inserting_literal(item.node)
+    }
+
+    // What call item `item` adds, evaluated into `acc` (`is_call_item`).
+    public func eval_call_item(&var self, item: &TcItem, acc: &var TcAcc) {
+        if item.kind == TC_ITEM_LITERAL {
+            self.eval_literal(self.expr_types[item.node], item.node, &var acc)
+            return
+        }
+        self.eval_call(item.node, &var acc)
+    }
+
+    // Whether node `id` is a `Map` or `Set` literal, whose `init()` and
+    // inserts are ordinary calls.
+    public func is_inserting_literal(&self, id: Int) -> Bool {
+        if not self.is_collection_literal(id) {
+            return false
+        }
+        let t = self.expr_types[id]
+        self.is_nominal_of(t, self.known.map) || self.is_nominal_of(t, self.known.set)
+    }
+
     // Whether node `id` is a `Set`, `Map` or `Vector` literal.
-    func is_collection_literal(&self, id: Int) -> Bool {
+    public func is_collection_literal(&self, id: Int) -> Bool {
         if not (self.has_alt(id, Alt.Expr_Set) || self.has_alt(id, Alt.Expr_Map_Entries) || self.has_alt(id, Alt.Expr_Map_Empty) || self.has_alt(id, Alt.Expr_Array)) {
             return false
         }
@@ -557,12 +585,14 @@ extension TcProgram {
     }
 
     // THE COLLECTION-LITERAL FUNNEL: a literal of type `t` at node `e` is its
-    // container's `init()` and an `insert` (`push` for a `Vector`) per entry,
-    // which mono makes (`resolve_collection_literal`); the roots they reach
-    // join `acc`, as a call of each does. A literal with no entry makes no
-    // insert.
+    // container's `init()` and an `insert` (`push` for a `Vector`) per entry.
+    // A `Map` or `Set` literal's are ordinary calls MIR lowers, so what each
+    // adds joins `acc` as a written call of it does; a `Vector`'s, which mono
+    // makes (`resolve_collection_literal`), add the roots they reach. A literal
+    // with no entry makes no insert.
     // ENTRY POINTS:
     //     gather_items
+    //     check_unit_items
     //     MirProgram.literal_roots
     public func eval_literal(&var self, t: Int, e: Int, acc: &var TcAcc) {
         if t < 0 || self.kind_of(t) != TcKind.Nominal {
@@ -577,6 +607,25 @@ extension TcProgram {
                 k = k - 1
             }
         }
+        let made = self.literal_init(t)
+        if made >= 0 {
+            self.literal_member_roots(made, t, e, &var acc)
+        }
+        let inserts = if entries { self.literal_insert(t) } else { -1 }
+        if inserts >= 0 {
+            self.literal_member_roots(inserts, t, e, &var acc)
+        }
+    }
+
+    // The `init()` a literal of type `t` builds its container with, or -1.
+    public func literal_init(&var self, t: Int) -> Int {
+        let none = Vector<String>()
+        self.literal_member(t, "init", &none)
+    }
+
+    // The entry op of a literal of type `t`: `push(value:)` for a `Vector`,
+    // `insert(key:value:)` for a `Map`, `insert(value:)` for a `Set`; or -1.
+    public func literal_insert(&var self, t: Int) -> Int {
         var labels = Vector<String>()
         var op = "insert"
         if self.is_nominal_of(t, self.known.vector) {
@@ -585,26 +634,23 @@ extension TcProgram {
             try! labels.push("key")
         }
         try! labels.push("value")
-        let none = Vector<String>()
-        let made = self.literal_member(t, "init", &none)
-        if made >= 0 {
-            self.literal_member_roots(made, t, e, &var acc)
-        }
-        let inserts = if entries { self.literal_member(t, op, &labels) } else { -1 }
-        if inserts >= 0 {
-            self.literal_member_roots(inserts, t, e, &var acc)
-        }
+        self.literal_member(t, op, &labels)
     }
 
-    // What member `m`, run on receiver type `t`, adds to `acc`.
+    // What member `m`, run on receiver type `t`, adds to `acc`: a `Map` or
+    // `Set` literal's, everything a call of `m` adds; a `Vector`'s, its roots.
     func literal_member_roots(&var self, m: Int, t: Int, e: Int, acc: &var TcAcc) {
+        if self.is_nominal_of(t, self.known.map) || self.is_nominal_of(t, self.known.set) {
+            self.eval_hook(m, t, e, &var acc)
+            return
+        }
         let s = self.summary_for(m, &acc)
         self.note_hook_roots(&s, m, t, e, &var acc)
     }
 
     // The member of `t`'s declaration that is named `name` and takes exactly
-    // `labels`, as mono finds a literal's `init` and insert, or -1.
-    func literal_member(&var self, t: Int, name: String, labels: &Vector<String>) -> Int {
+    // `labels`, as a literal finds its `init` and insert, or -1.
+    public func literal_member(&var self, t: Int, name: String, labels: &Vector<String>) -> Int {
         let d = self.nominal_decl(t)
         if d < 0 || d >= self.member_first.len() || self.member_first[d] < 0 {
             return -1
@@ -1088,9 +1134,28 @@ extension TcProgram {
             } else if item.kind == TC_ITEM_ERASE {
                 self.erase_conditions(item.node, &var acc)
             } else if item.kind == TC_ITEM_LITERAL {
-                var inner = TcAcc(owner: unit.decl, unit: reader)
-                self.eval_literal(self.expr_types[item.node], item.node, &var inner)
-                self.route_roots(&var acc, &inner, item.unit, u)
+                // The literal's inserts are calls, owed as a call's are.
+                let item_unit = self.units[item.unit]
+                let t = self.expr_types[item.node]
+                let window = self.window_of(item.node)
+                if own && not item_unit.sync && window < 0 {
+                    self.eval_literal(t, item.node, &var acc)
+                } else {
+                    var inner = TcAcc(owner: unit.decl, unit: reader)
+                    self.eval_literal(t, item.node, &var inner)
+                    if item_unit.sync {
+                        self.join_sync(&var acc, &var inner, item.node)
+                    }
+                    if window >= 0 {
+                        self.join_window(&var acc, &var inner, item.node)
+                    }
+                    if own {
+                        self.join_own(&var acc, &var inner)
+                    } else {
+                        self.join_closure(&var acc, &var inner, item.node)
+                    }
+                    self.route_roots(&var acc, &inner, item.unit, u)
+                }
             }
         }
         self.resolve_closure_roots(u, &var acc)
@@ -3527,15 +3592,15 @@ extension TcProgram {
             let item = self.items[k]
             k = k + 1
             let unit = self.units[item.unit]
-            if item.kind == TC_ITEM_CALL && unit.thread {
+            if self.is_call_item(&item) && unit.thread {
                 var acc = TcAcc(owner: top.decl, unit: -1)
-                self.eval_call(item.node, &var acc)
+                self.eval_call_item(&item, &var acc)
                 if tc_thread_struck(acc.thread_causes) != 0 {
                     try! out.push(self.node_problem(item.node, "a thread-context body's call may suspend by a cause thread context refuses, and nothing refused it"))
                 }
-            } else if item.kind == TC_ITEM_CALL && unit.node >= 0 {
+            } else if self.is_call_item(&item) && unit.node >= 0 {
                 var acc = TcAcc(owner: top.decl, unit: -1)
-                self.eval_call(item.node, &var acc)
+                self.eval_call_item(&item, &var acc)
                 if acc.suspends {
                     try! out.push(self.node_problem(item.node, "a closure body's call may suspend, and nothing refused it"))
                 }

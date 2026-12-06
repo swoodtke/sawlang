@@ -1,0 +1,44 @@
+// probe: stated
+// about: a pool task's `Map` and `Set` literals over a key whose `hash` locks a `Mutex` compile and run when the key is `Sync` (SL-1203)
+// stage 0: its std's `Mutex.lock` blocks the worker, and it checks no `Sync` across a lock wait
+// speeds: -O0 -O2
+// prints: sizes 3 2
+// prints: hashed true
+// The literals' inserts hold `&Cell` across the lock wait `hash` may make,
+// as `Map.insert` does, which needs `Cell: Sync`; a plain `Int` field makes
+// it so.
+import std.mutex.{Mutex}
+import std.task.*
+
+static HASHED: Mutex<Int>
+
+struct Cell {
+    id: Int
+}
+
+extension Cell: Equatable {
+    func equals(&self, other: &Cell) -> Bool {
+        self.id == other.id
+    }
+}
+
+extension Cell: Hashable {
+    func hash(&self, h: &var Hasher) {
+        borrow var n = HASHED.lock() { n = n + 1 }
+        h.write_int(self.id)
+    }
+}
+
+func fill() -> Int {
+    let m: Map<Cell, Int> = {Cell(id: 1): 1, Cell(id: 2): 2, Cell(id: 3): 3}
+    let s: Set<Cell> = {Cell(id: 4), Cell(id: 5)}
+    m.len() * 10 + s.len()
+}
+
+func main() {
+    let group = try! TaskGroup(threads: 2)
+    let h = group.spawn(fill())
+    let sizes = h.join()
+    print("sizes {} {}", sizes / 10, sizes % 10)
+    print("hashed {}", HASHED.get() >= 5)
+}

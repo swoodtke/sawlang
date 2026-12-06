@@ -1554,24 +1554,20 @@ extension MirProgram {
                 try! slots.push(-1)
                 true
             },
-            case Vector -> self.element_slots(t, rv.count, false, &var slots),
-            case Set -> self.element_slots(t, rv.count, false, &var slots),
-            case Map -> self.element_slots(t, rv.count, true, &var slots),
+            case Vector -> self.element_slots(t, rv.count, &var slots),
             case _ -> false
         }
     }
 
-    // A collection literal's slots: its element type for each operand, or a
-    // map's key and value types in turn.
-    func element_slots(&self, t: Int, count: Int, pairs: Bool, slots: &var Vector<Int>) -> Bool {
+    // A `Vector` literal's slots: its element type for each operand.
+    func element_slots(&self, t: Int, count: Int, slots: &var Vector<Int>) -> Bool {
         let info = self.tc.types.ty(t)
-        if info.kind != TcKind.Nominal || info.count < 1 || (pairs && info.count < 2) {
+        if info.kind != TcKind.Nominal || info.count < 1 {
             return false
         }
         var k = 0
         while k < count {
-            let at = if pairs { k % 2 } else { 0 }
-            try! slots.push(self.tc.types.arg(t, at))
+            try! slots.push(self.tc.types.arg(t, 0))
             k = k + 1
         }
         true
@@ -2105,7 +2101,7 @@ extension MirProgram {
             self.verify_copy_suspension(f, &c, &var out)
             return
         }
-        if c.node < 0 || self.tc.call_at[c.node] < 0 {
+        if not self.has_call_effect(c.node, &c) {
             if c.suspend != MirSuspend.Never {
                 self.problem(f, &var out, "a call no summary answers is marked a suspension point")
             }
