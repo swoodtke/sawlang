@@ -1,0 +1,16 @@
+// refuses: loan.window-root at 8:14
+// A `&var` operand is a SHARED reborrow for the loop (conformance row P51):
+// a `push` through the same parameter conflicts with the window of `iter`
+// the loop holds, however many names the exclusive reference has
+
+func grow(v: &var Vector<Int>) {
+    for x in v {
+        try! v.push(x)
+    }
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2]
+    grow(&var v)
+    print(v.len())
+}

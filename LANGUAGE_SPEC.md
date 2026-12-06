@@ -18890,7 +18890,7 @@ The classification below covers every allocation the compiler emits.
 | `&concrete` to `&any Trait` | passing to an existential reference | — | never allocates: a static vtable is attached |
 | Optional and `Result` auto-wrap | `return 42` from a `Result`-returning function | — | never allocates: an inline tagged value |
 | Place windows | `v[i].n += 1`, a `borrows` accessor's lend | — | never allocates |
-| Loop desugaring | `for i in 0..n`, `v.iter()` | — | never allocates |
+| Loop desugaring | `for i in 0..n`, `v.iter()`, `for x in v` over an `Iterable` | — | never allocates: the iterator is a local and its window a borrow |
 | String literals, statics, `#file`/`#line` | — | — | never allocates: immortal blocks with refcount `-1` |
 | Format arguments | `print("{}", x)`, `panic`, `assert` | — | never allocates |
 | Runtime-check panic messages | a bounds, overflow, shift or divide trap | — | never allocates: interned constants |

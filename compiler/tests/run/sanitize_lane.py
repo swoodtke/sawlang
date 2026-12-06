@@ -89,6 +89,7 @@ PROBE_PATTERNS = (
     "lock_park_*.saw",
     "structural_hook_*.saw",
     "lending_for_*.saw",
+    "iterable_for_*.saw",
 )
 INJECTOR = os.path.join(TESTS, "coro", "inject", "asan_inject.saw")
 BUILD_TIMEOUT = 600

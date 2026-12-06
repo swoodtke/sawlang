@@ -1,0 +1,198 @@
+// K248 (SL-1214 U4b): the window of a `for x in c` over an `Iterable` spans a
+// suspension, exactly as the explicit spelling's does (K244).
+//
+// The iterator is frame state, the loop head re-enters through `next()`, and
+// the lent element held across a `yield_now()` is a `&T`, which crosses to a
+// worker thread because each element type here is `Sync`. THE ORACLE IS THE
+// ENGINE: each walker runs driven (on `main`'s own frame), spawned
+// (`Task.spawn`) and in a `threads: 2` group, and the three answers agree.
+//
+// THE AXES this file walks:
+//
+//   CONFORMER Vector (a lent inner vector, then its elements), Set, Map,
+//             FixedBuf, and a user type whose own `iter()` SUSPENDS, so the
+//             loop's head is a suspension point.
+//   ENGINE    driven, spawned, `TaskGroup(threads: 2)`.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// vector driven 10
+// vector spawned 10
+// vector group 10
+// set driven 6
+// set spawned 6
+// set group 6
+// map driven 12
+// map spawned 12
+// map group 12
+// fixedbuf driven 6
+// fixedbuf spawned 6
+// fixedbuf group 6
+// head driven 10
+// head spawned 10
+// head group 10
+// head interleaving: a1
+// b
+// a2
+// b
+// sync twin 10
+
+import std.fixedbuf.{FixedBuf}
+import std.task.{yield_now}
+
+func sum_vector(rows: Vector<Vector<Int>>) -> Int {
+    var n = 0
+    for row in rows {
+        yield_now()
+        for x in row {
+            yield_now()
+            n += x
+        }
+    }
+    n
+}
+
+func sum_set(items: Set<Int>) -> Int {
+    var n = 0
+    for x in items {
+        yield_now()
+        n += x
+    }
+    n
+}
+
+func sum_map(entries: Map<String, Int>) -> Int {
+    var n = 0
+    for e in entries {
+        yield_now()
+        n += e.key.len() + e.value
+    }
+    n
+}
+
+func sum_buffer(buf: FixedBuf<4>) -> Int {
+    var n = 0
+    for byte in buf {
+        yield_now()
+        n += byte as Int
+    }
+    n
+}
+
+// ---- a conformer whose `iter()` suspends ----------------------------------------
+
+struct Gate { items: Vector<Int>, name: String }
+extension Gate: NoCopy {}
+
+borrows struct GateWalk {
+    private gate: &Gate
+    private index: Int
+}
+
+extension GateWalk: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.gate.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.gate.items[i]
+    }
+}
+
+extension Gate: Iterable {
+    type Iter = GateWalk
+
+    public func iter(&self) borrows -> GateWalk {
+        yield_now()
+        GateWalk(gate: lends self, index: 0)
+    }
+}
+
+func gate(name: String) -> Gate {
+    Gate(items: [1, 2, 3, 4], name: name)
+}
+
+func sum_gate(g: Gate) -> Int {
+    var n = 0
+    for x in g {
+        n += x
+    }
+    n
+}
+
+// A sibling that prints while the walker yields: the head's own suspension is
+// the first place the walker lets it run.
+func announce(label: String) {
+    print("{}", label)
+}
+
+func walk_labelled(g: Gate) -> Int {
+    announce("a1")
+    var n = 0
+    for x in g {
+        announce("a2")
+        n += x
+        break
+    }
+    n
+}
+
+func chatter() {
+    announce("b")
+    yield_now()
+    announce("b")
+}
+
+func sum_sync(rows: &Vector<Vector<Int>>) -> Int {
+    var n = 0
+    for row in rows {
+        for x in row {
+            n += x
+        }
+    }
+    n
+}
+
+func rows() -> Vector<Vector<Int>> {
+    [[1, 2], [3, 4]]
+}
+
+func main() {
+    let pool = try! TaskGroup(threads: 2)
+
+    print("vector driven {}", sum_vector(rows()))
+    print("vector spawned {}", Task.spawn(sum_vector(rows())).join())
+    print("vector group {}", pool.spawn(sum_vector(rows())).join())
+
+    let items: Set<Int> = {1, 2, 3}
+    print("set driven {}", sum_set(items.copy()))
+    print("set spawned {}", Task.spawn(sum_set(items.copy())).join())
+    print("set group {}", pool.spawn(sum_set(items.copy())).join())
+
+    let entries: Map<String, Int> = {"a": 1, "bb": 2, "ccc": 3}
+    print("map driven {}", sum_map(entries.copy()))
+    print("map spawned {}", Task.spawn(sum_map(entries.copy())).join())
+    print("map group {}", pool.spawn(sum_map(entries.copy())).join())
+
+    var buf = FixedBuf<4>()
+    buf.set(0, 1)
+    buf.set(1, 2)
+    buf.set(3, 3)
+    print("fixedbuf driven {}", sum_buffer(buf.copy()))
+    print("fixedbuf spawned {}", Task.spawn(sum_buffer(buf.copy())).join())
+    print("fixedbuf group {}", pool.spawn(sum_buffer(buf.copy())).join())
+
+    print("head driven {}", sum_gate(gate("d")))
+    print("head spawned {}", Task.spawn(sum_gate(gate("s"))).join())
+    print("head group {}", pool.spawn(sum_gate(gate("g"))).join())
+
+    print("head interleaving: ", terminator: "")
+    let one = Task.spawn(walk_labelled(gate("w")))
+    let two = Task.spawn(chatter())
+    let _ = one.join()
+    two.join()
+
+    print("sync twin {}", sum_sync(&rows()))
+}

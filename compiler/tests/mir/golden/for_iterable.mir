@@ -1,0 +1,506 @@
+module for_iterable
+
+fn for_iterable.vector_sugar(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // param v
+    let _2: Int;  // n
+    let _3: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;
+    let _4: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _5: &var Int;
+    let _6: &var std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;
+    let _7: &Int;  // ref x
+    window w0: std.vector.Vector.iter() shared;
+    window w1: std.vector.VectorIterator.next() exclusive conditional;
+
+    bb0: {
+        _2 = const 0: Int;
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        goto -> bb2;
+    }
+
+    bb2: {
+        _6 = ref(exclusive, _3);
+        _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        drop(_3);
+        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb4: {
+        _7 = ref(shared, (*_5));
+        budget(yield-capable);
+        goto -> bb6;
+    }
+
+    bb5: {
+        goto -> bb3;
+    }
+
+    bb6: {
+        _2 = Add(copy _2, copy (*_7));
+        window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb7];
+    }
+
+    bb7: {
+        goto -> bb2;
+    }
+
+    bb8: {
+        _0 = copy _2;
+        return;
+    }
+}
+
+fn for_iterable.vector_explicit(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // param v
+    let _2: Int;  // n
+    let _3: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;
+    let _4: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _5: &var Int;
+    let _6: &var std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;
+    let _7: &Int;  // ref x
+    window w0: std.vector.Vector.iter() shared;
+    window w1: std.vector.VectorIterator.next() exclusive conditional;
+
+    bb0: {
+        _2 = const 0: Int;
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        goto -> bb2;
+    }
+
+    bb2: {
+        _6 = ref(exclusive, _3);
+        _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        drop(_3);
+        window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb4: {
+        _7 = ref(shared, (*_5));
+        budget(yield-capable);
+        goto -> bb6;
+    }
+
+    bb5: {
+        goto -> bb3;
+    }
+
+    bb6: {
+        _2 = Add(copy _2, copy (*_7));
+        window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb7];
+    }
+
+    bb7: {
+        goto -> bb2;
+    }
+
+    bb8: {
+        _0 = copy _2;
+        return;
+    }
+}
+
+fn for_iterable.map_sugar(m: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // param m
+    let _2: Int;  // n
+    let _3: std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _4: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _5: &var (key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>);
+    let _6: &var std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _7: &(key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>);  // ref e
+    let _8: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _9: Int;
+    window w0: std.map.Map.iter() shared;
+    window w1: std.map.MapItems.next() exclusive conditional;
+
+    bb0: {
+        _2 = const 0: Int;
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.map.Map.iter() (owner std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        goto -> bb2;
+    }
+
+    bb2: {
+        _6 = ref(exclusive, _3);
+        _5 = window_open w1 prologue std.map.MapItems.next() (owner std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        drop(_3);
+        window_close w0 epilogue std.map.Map.iter() (owner std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb4: {
+        _7 = ref(shared, (*_5));
+        budget(yield-capable);
+        goto -> bb6;
+    }
+
+    bb5: {
+        goto -> bb3;
+    }
+
+    bb6: {
+        _8 = ref(shared, (*_7).1);
+        _9 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _8] -> [return: bb7];
+    }
+
+    bb7: {
+        _2 = Add(copy _2, move _9);
+        window_close w1 epilogue std.map.MapItems.next() (owner std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        goto -> bb2;
+    }
+
+    bb9: {
+        _0 = copy _2;
+        return;
+    }
+}
+
+fn for_iterable.map_explicit(m: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // param m
+    let _2: Int;  // n
+    let _3: std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _4: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _5: &var (key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>);
+    let _6: &var std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _7: &(key: String, value: std.vector.Vector<Int, std.alloc.GlobalAllocator>);  // ref e
+    let _8: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _9: Int;
+    window w0: std.map.Map.iter() shared;
+    window w1: std.map.MapItems.next() exclusive conditional;
+
+    bb0: {
+        _2 = const 0: Int;
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.map.Map.iter() (owner std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        goto -> bb2;
+    }
+
+    bb2: {
+        _6 = ref(exclusive, _3);
+        _5 = window_open w1 prologue std.map.MapItems.next() (owner std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        drop(_3);
+        window_close w0 epilogue std.map.Map.iter() (owner std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb4: {
+        _7 = ref(shared, (*_5));
+        budget(yield-capable);
+        goto -> bb6;
+    }
+
+    bb5: {
+        goto -> bb3;
+    }
+
+    bb6: {
+        _8 = ref(shared, (*_7).1);
+        _9 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _8] -> [return: bb7];
+    }
+
+    bb7: {
+        _2 = Add(copy _2, move _9);
+        window_close w1 epilogue std.map.MapItems.next() (owner std.map.MapItems<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        goto -> bb2;
+    }
+
+    bb9: {
+        _0 = copy _2;
+        return;
+    }
+}
+
+fn for_iterable.set_sugar(s: &std.set.Set<String, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.set.Set<String, std.alloc.GlobalAllocator>;  // param s
+    let _2: Int;  // n
+    let _3: std.set.SetIterator<String, std.alloc.GlobalAllocator>;
+    let _4: &std.set.Set<String, std.alloc.GlobalAllocator>;
+    let _5: &var String;
+    let _6: &var std.set.SetIterator<String, std.alloc.GlobalAllocator>;
+    let _7: &String;  // ref x
+    let _8: &String;
+    let _9: Int;
+    window w0: std.set.Set.iter() shared;
+    window w1: std.set.SetIterator.next() exclusive conditional;
+
+    bb0: {
+        _2 = const 0: Int;
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.set.Set.iter() (owner std.set.Set<String, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        goto -> bb2;
+    }
+
+    bb2: {
+        _6 = ref(exclusive, _3);
+        _5 = window_open w1 prologue std.set.SetIterator.next() (owner std.set.SetIterator<String, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        drop(_3);
+        window_close w0 epilogue std.set.Set.iter() (owner std.set.Set<String, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb4: {
+        _7 = ref(shared, (*_5));
+        budget(yield-capable);
+        goto -> bb6;
+    }
+
+    bb5: {
+        goto -> bb3;
+    }
+
+    bb6: {
+        _8 = ref(shared, (*_7));
+        _9 = call std.string.String.len() (owner String) [move _8] -> [return: bb7];
+    }
+
+    bb7: {
+        _2 = Add(copy _2, move _9);
+        window_close w1 epilogue std.set.SetIterator.next() (owner std.set.SetIterator<String, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        goto -> bb2;
+    }
+
+    bb9: {
+        _0 = copy _2;
+        return;
+    }
+}
+
+fn for_iterable.set_explicit(s: &std.set.Set<String, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.set.Set<String, std.alloc.GlobalAllocator>;  // param s
+    let _2: Int;  // n
+    let _3: std.set.SetIterator<String, std.alloc.GlobalAllocator>;
+    let _4: &std.set.Set<String, std.alloc.GlobalAllocator>;
+    let _5: &var String;
+    let _6: &var std.set.SetIterator<String, std.alloc.GlobalAllocator>;
+    let _7: &String;  // ref x
+    let _8: &String;
+    let _9: Int;
+    window w0: std.set.Set.iter() shared;
+    window w1: std.set.SetIterator.next() exclusive conditional;
+
+    bb0: {
+        _2 = const 0: Int;
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.set.Set.iter() (owner std.set.Set<String, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        goto -> bb2;
+    }
+
+    bb2: {
+        _6 = ref(exclusive, _3);
+        _5 = window_open w1 prologue std.set.SetIterator.next() (owner std.set.SetIterator<String, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        drop(_3);
+        window_close w0 epilogue std.set.Set.iter() (owner std.set.Set<String, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb4: {
+        _7 = ref(shared, (*_5));
+        budget(yield-capable);
+        goto -> bb6;
+    }
+
+    bb5: {
+        goto -> bb3;
+    }
+
+    bb6: {
+        _8 = ref(shared, (*_7));
+        _9 = call std.string.String.len() (owner String) [move _8] -> [return: bb7];
+    }
+
+    bb7: {
+        _2 = Add(copy _2, move _9);
+        window_close w1 epilogue std.set.SetIterator.next() (owner std.set.SetIterator<String, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        goto -> bb2;
+    }
+
+    bb9: {
+        _0 = copy _2;
+        return;
+    }
+}
+
+fn for_iterable.main() -> Void {
+    let _0: Void;  // return
+    let _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    let _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _3: std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // m
+    let _4: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _5: std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _6: &var std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _7: Result<std.vector.Vector<Int, std.alloc.GlobalAllocator>?, std.alloc.AllocError>;
+    let _8: std.set.Set<String, std.alloc.GlobalAllocator>;  // s
+    let _9: std.set.Set<String, std.alloc.GlobalAllocator>;
+    let _10: &var std.set.Set<String, std.alloc.GlobalAllocator>;
+    let _11: Result<Bool, std.alloc.AllocError>;
+    let _12: &var std.set.Set<String, std.alloc.GlobalAllocator>;
+    let _13: Result<Bool, std.alloc.AllocError>;
+    let _14: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _15: Int;
+    let _16: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+    let _17: Int;
+    let _18: Int;
+    let _19: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _20: Int;
+    let _21: Int;
+    let _22: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+    let _23: Int;
+    let _24: Int;
+    let _25: &std.set.Set<String, std.alloc.GlobalAllocator>;
+    let _26: Int;
+    let _27: Int;
+    let _28: &std.set.Set<String, std.alloc.GlobalAllocator>;
+    let _29: Int;
+    let _30: Int;
+
+    bb0: {
+        _2 = vector [const 1: Int, const 2: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        _1 = move _2;
+        _4 = vector [const 1: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        _5 = call std.map.Map.init() (owner std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [] -> [return: bb1];
+    }
+
+    bb1: {
+        _6 = ref(exclusive, _5);
+        _7 = call std.map.Map.insert(key: K, value: V) (owner std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _6, const "a": String, move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        switch discriminant(_7) -> [Ok: bb3, Err: bb4];
+    }
+
+    bb3: {
+        drop(_7);
+        _3 = move _5;
+        _9 = call std.set.Set.init() (owner std.set.Set<String, std.alloc.GlobalAllocator>) [] -> [return: bb5];
+    }
+
+    bb4: {
+        call builtin panic [format "collection literal: {}", copy (_7 as Err).0] -> !;
+    }
+
+    bb5: {
+        _10 = ref(exclusive, _9);
+        _11 = call std.set.Set.insert(value: T) (owner std.set.Set<String, std.alloc.GlobalAllocator>) [move _10, const "a": String] -> [return: bb6];
+    }
+
+    bb6: {
+        switch discriminant(_11) -> [Ok: bb7, Err: bb8];
+    }
+
+    bb7: {
+        drop(_11);
+        _12 = ref(exclusive, _9);
+        _13 = call std.set.Set.insert(value: T) (owner std.set.Set<String, std.alloc.GlobalAllocator>) [move _12, const "b": String] -> [return: bb9];
+    }
+
+    bb8: {
+        call builtin panic [format "collection literal: {}", copy (_11 as Err).0] -> !;
+    }
+
+    bb9: {
+        switch discriminant(_13) -> [Ok: bb10, Err: bb11];
+    }
+
+    bb10: {
+        drop(_13);
+        _8 = move _9;
+        _14 = ref(shared, _1);
+        _15 = call for_iterable.vector_sugar(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _14] -> [return: bb12];
+    }
+
+    bb11: {
+        call builtin panic [format "collection literal: {}", copy (_13 as Err).0] -> !;
+    }
+
+    bb12: {
+        _16 = ref(shared, _1);
+        _17 = call for_iterable.vector_explicit(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _16] -> [return: bb13];
+    }
+
+    bb13: {
+        _18 = Add(move _15, move _17);
+        _19 = ref(shared, _3);
+        _20 = call for_iterable.map_sugar(m: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _19] -> [return: bb14];
+    }
+
+    bb14: {
+        _21 = Add(move _18, move _20);
+        _22 = ref(shared, _3);
+        _23 = call for_iterable.map_explicit(m: &std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _22] -> [return: bb15];
+    }
+
+    bb15: {
+        _24 = Add(move _21, move _23);
+        _25 = ref(shared, _8);
+        _26 = call for_iterable.set_sugar(s: &std.set.Set<String, std.alloc.GlobalAllocator>) [move _25] -> [return: bb16];
+    }
+
+    bb16: {
+        _27 = Add(move _24, move _26);
+        _28 = ref(shared, _8);
+        _29 = call for_iterable.set_explicit(s: &std.set.Set<String, std.alloc.GlobalAllocator>) [move _28] -> [return: bb17];
+    }
+
+    bb17: {
+        _30 = Add(move _27, move _29);
+        call builtin print [move _30] -> [return: bb18];
+    }
+
+    bb18: {
+        drop(_8);
+        drop(_3);
+        drop(_1);
+        return;
+    }
+}

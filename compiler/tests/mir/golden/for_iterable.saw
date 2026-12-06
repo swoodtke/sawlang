@@ -1,0 +1,58 @@
+// `for x in c` over an `Iterable` is `for x in c.iter()`: each `_sugar` body
+// and its `_explicit` twin differ in the loop's head and nothing else, so the
+// two dumps read the same line for line, local numbering aside (SL-1214, P51).
+
+func vector_sugar(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        n += x
+    }
+    n
+}
+
+func vector_explicit(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v.iter() {
+        n += x
+    }
+    n
+}
+
+func map_sugar(m: &Map<String, Vector<Int>>) -> Int {
+    var n = 0
+    for e in m {
+        n += e.value.len()
+    }
+    n
+}
+
+func map_explicit(m: &Map<String, Vector<Int>>) -> Int {
+    var n = 0
+    for e in m.iter() {
+        n += e.value.len()
+    }
+    n
+}
+
+func set_sugar(s: &Set<String>) -> Int {
+    var n = 0
+    for x in s {
+        n += x.len()
+    }
+    n
+}
+
+func set_explicit(s: &Set<String>) -> Int {
+    var n = 0
+    for x in s.iter() {
+        n += x.len()
+    }
+    n
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2]
+    let m: Map<String, Vector<Int>> = {"a": [1]}
+    let s: Set<String> = {"a", "b"}
+    print(vector_sugar(&v) + vector_explicit(&v) + map_sugar(&m) + map_explicit(&m) + set_sugar(&s) + set_explicit(&s))
+}

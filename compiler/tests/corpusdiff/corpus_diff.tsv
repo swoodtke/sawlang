@@ -345,6 +345,7 @@ conformance/K204_mt_group_stays_live_across_spawns.saw	pass	judged by its own di
 conformance/K20_spawn_ref_param_move_root.saw	pass	-	loan.move-while-borrowed: cannot `move` `buf` while a spawned task borrows it: the task spawned at 33:30 holds `&var buf` until `h.join()` releases it; join the task first — `h.join()` ends the borrow
 conformance/K21_cross_module_embed_private_sibling.saw	pass	-	-
 conformance/K22_cross_module_generic_embed_private_sibling.saw	pass	-	-
+conformance/K248_iterable_for_spans_a_suspension.saw	pass	judged by its own directives (no oracle)	-
 conformance/K24_frame_slot_payload_binding_not_a_copy.saw	pass	-	-
 conformance/K25_cross_module_embed_private_static_const_position.saw	pass	-	-
 conformance/K26_closure_capture_of_frame_local_not_a_user_copy.saw	pass	-	-
@@ -466,6 +467,8 @@ conformance/P32_old_prefix_transition.saw	pass	judged by its own directives (no 
 conformance/P46_collections_lend_and_hold_their_source.saw	pass	judged by its own directives (no oracle)	-
 conformance/P48_pattern_over_a_lent_place.saw	pass	judged by its own directives (no oracle)	-
 conformance/P49_refutable_element_in_a_binding_head.saw	pass	judged by its own directives (no oracle)	-
+conformance/P51_iterable_for_holds_the_iter_window.saw	pass	judged by its own directives (no oracle)	-
+conformance/P52_iterable_for_composes.saw	pass	judged by its own directives (no oracle)	-
 conformance/R07_return_optional_ref.saw	pass	-	type.mismatch: expected `&Int?`, the type of the function's result, which the body's last expression is, and found `&Int`
 conformance/R08_return_vector_of_ref.saw	pass	-	type.reference-position: a return type may not name a reference: `std.vector.Vector<&Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and references are parameters only: a reference b
 conformance/R16_array_literal_of_refs.saw	pass	-	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
@@ -1210,6 +1213,7 @@ errors/interp_error_position.saw	pass	-	format.argument: `interp_error_position.
 errors/interp_error_position_after_escape.saw	pass	-	format.argument: `interp_error_position_after_escape.Blob` is formatted here, and it is neither `Printable` nor a primitive
 errors/interp_error_position_multiline.saw	pass	-	format.argument: `interp_error_position_multiline.Blob` is formatted here, and it is neither `Printable` nor a primitive
 errors/interp_error_position_second.saw	pass	-	format.argument: `interp_error_position_second.Blob` is formatted here, and it is neither `Printable` nor a primitive
+errors/iterable_for_body_mutates_the_collection.saw	pass	judged by its own directives (no oracle)	loan.window-root: `p` is borrowed exclusively here while the window of `iter` opened at 26:14 holds `p` shared until the window closes; a window charges its whole root until it closes, so the root is
 errors/labeled_arg_backward.saw	pass	-	call.label: the label `b` names a parameter before one an earlier argument binds; arguments bind in order in f(a: Int, b: Int, c: Int) [labeled_arg_backward]
 errors/labeled_arg_closure.saw	pass	-	call.label: a function value's parameters have no labels; pass this argument by position
 errors/labeled_arg_duplicate.saw	pass	-	call.label: the label `a` names a parameter before one an earlier argument binds; arguments bind in order in sub(a: Int, b: Int) [labeled_arg_duplicate]

@@ -1,0 +1,112 @@
+// Conformance row P52 — a `for x in c` over an `Iterable` holds `c.iter()`'s
+// window, shared, and nothing else of `c`: reads and a nested `for` over the
+// same source are legal inside it, a `&var` operand is a shared reborrow
+// (written again right after the loop), a temporary and a `move` operand die
+// after it, a lent place nests its window, and every route out of the loop
+// (exhaustion, `break`, `continue`, `return`) closes the element window, then
+// the iterator, then the source's window.
+
+struct Rows { items: Vector<Vector<Int>> }
+extension Rows: NoCopy {}
+
+func make() -> Vector<Int> {
+    [4, 5]
+}
+
+func reads(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        n += x + v.len() + v[0]
+    }
+    n
+}
+
+func nested(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        for y in v {
+            n += x * y
+        }
+    }
+    n
+}
+
+func reborrow(v: &var Vector<Int>) {
+    for x in v {
+        print(x)
+    }
+    try! v.push(1)
+}
+
+func local() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var n = 0
+    for x in v {
+        n += x
+    }
+    try! v.push(n)
+    v.len()
+}
+
+func temporary() -> Int {
+    var n = 0
+    for x in make() {
+        n += x
+    }
+    n
+}
+
+func moved() -> Int {
+    let v = make()
+    var n = 0
+    for x in move v {
+        n += x
+    }
+    n
+}
+
+func lent(rows: &Rows) -> Int {
+    var n = 0
+    for x in rows.items[0] {
+        n += x
+    }
+    n
+}
+
+func element(rows: &Rows) -> Int {
+    var n = 0
+    for row in rows.items {
+        for x in row {
+            n += x
+        }
+    }
+    n
+}
+
+func stops(v: &Vector<Int>) -> Int {
+    for x in v {
+        if x == 2 {
+            break
+        }
+    }
+    for x in v {
+        if x == 3 {
+            continue
+        }
+        print(x)
+    }
+    for x in v {
+        if x == 1 {
+            return x
+        }
+    }
+    0
+}
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let rows = Rows(items: [[1, 2], [3]])
+    print(reads(&v) + nested(&v) + stops(&v) + local() + temporary() + moved() + lent(&rows) + element(&rows))
+    var w: Vector<Int> = [1]
+    reborrow(&var w)
+}

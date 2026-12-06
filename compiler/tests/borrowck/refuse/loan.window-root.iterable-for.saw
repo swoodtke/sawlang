@@ -1,0 +1,16 @@
+// refuses: loan.window-root at 12:14
+// `for x in v` over an `Iterable` is `for x in v.iter()`: the loop holds the
+// window of `iter`, shared on `v`, for the whole loop, so a `push` in the
+// body, which could reallocate the buffer the walker reads, conflicts with
+// it. A `var` operand is not advanced or charged exclusively by the loop
+// (conformance row P51)
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var sum = 0
+    for x in v {
+        try! v.push(x)
+        sum = sum + x
+    }
+    print(sum)
+}

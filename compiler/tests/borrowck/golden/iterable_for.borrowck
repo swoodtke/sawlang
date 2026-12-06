@@ -1,0 +1,888 @@
+module iterable_for
+
+fn iterable_for.make() {
+    place _0: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _0
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _1
+
+    bb0: {
+        [U U] _1 = vector [const 4: Int, const 5: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W] _0 = move _1;
+        [W M] return;
+    }
+}
+
+fn iterable_for.reads(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    place _3: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _3
+    loan L0: shared (*_1);  // ref at 18:14
+    loan L1: shared (*_1);  // window w0 at 18:14
+    loan L2: exclusive _3;  // ref at 18:5
+    loan L3: exclusive _3;  // window w1 at 18:5
+    loan L4: shared (*_5);  // ref at 18:9
+    loan L5: shared (*_1);  // argument at 19:18
+    loan L6: shared (*_1);  // ref at 19:28
+    loan L7: shared (*_1);  // window w2 at 19:28
+
+    bb0: {
+        [U] {} _2 = const 0: Int;
+        [U] {} _4 = ref(shared, (*_1));
+        [U] {L0} _3 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [W] {L0 L1} goto -> bb2;
+    }
+
+    bb2: {
+        [W] {L0 L1} _6 = ref(exclusive, _3);
+        [W] {L0 L1 L2} _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        [W] {L0 L1} drop(_3);  // static
+        [D] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb11];
+    }
+
+    bb4: {
+        [W] {L0 L1 L2 L3} _7 = ref(shared, (*_5));
+        [W] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [W] {L0 L1 L2 L3 L4} goto -> bb6;
+    }
+
+    bb5: {
+        [W] {L0 L1} goto -> bb3;
+    }
+
+    bb6: {
+        [W] {L0 L1 L2 L3 L4} _8 = copy (*_7);
+        [W] {L0 L1 L2 L3} _9 = ref(shared, (*_1));
+        [W] {L0 L1 L2 L3 L5} _10 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _9] -> [return: bb7];
+    }
+
+    bb7: {
+        [W] {L0 L1 L2 L3} _11 = Add(move _8, move _10);
+        [W] {L0 L1 L2 L3} _14 = ref(shared, (*_1));
+        [W] {L0 L1 L2 L3 L6} _13 = window_open w2 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _14, const 0: Int] -> [present: bb8];
+    }
+
+    bb8: {
+        [W] {L0 L1 L2 L3 L6 L7} _12 = copy (*_13);
+        [W] {L0 L1 L2 L3 L6 L7} window_close w2 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb9: {
+        [W] {L0 L1 L2 L3} _15 = Add(move _11, move _12);
+        [W] {L0 L1 L2 L3} _2 = Add(copy _2, move _15);
+        [W] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb10];
+    }
+
+    bb10: {
+        [W] {L0 L1} goto -> bb2;
+    }
+
+    bb11: {
+        [D] {} _0 = copy _2;
+        [D] {} return;
+    }
+}
+
+fn iterable_for.nested(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    place _3: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _3
+    place _8: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _8
+    loan L0: shared (*_1);  // ref at 26:14
+    loan L1: shared (*_1);  // window w0 at 26:14
+    loan L2: exclusive _3;  // ref at 26:5
+    loan L3: exclusive _3;  // window w1 at 26:5
+    loan L4: shared (*_5);  // ref at 26:9
+    loan L5: shared (*_1);  // ref at 27:18
+    loan L6: shared (*_1);  // window w2 at 27:18
+    loan L7: exclusive _8;  // ref at 27:9
+    loan L8: exclusive _8;  // window w3 at 27:9
+    loan L9: shared (*_10);  // ref at 27:13
+
+    bb0: {
+        [U U] {} _2 = const 0: Int;
+        [U U] {} _4 = ref(shared, (*_1));
+        [U U] {L0} _3 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [W U] {L0 L1} goto -> bb2;
+    }
+
+    bb2: {
+        [W UD] {L0 L1} _6 = ref(exclusive, _3);
+        [W UD] {L0 L1 L2} _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        [W UD] {L0 L1} drop(_3);  // static
+        [D UD] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb16];
+    }
+
+    bb4: {
+        [W UD] {L0 L1 L2 L3} _7 = ref(shared, (*_5));
+        [W UD] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [W UD] {L0 L1 L2 L3 L4} goto -> bb6;
+    }
+
+    bb5: {
+        [W UD] {L0 L1} goto -> bb3;
+    }
+
+    bb6: {
+        [W UD] {L0 L1 L2 L3 L4} _9 = ref(shared, (*_1));
+        [W UD] {L0 L1 L2 L3 L4 L5} _8 = window_open w2 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _9] -> [present: bb7];
+    }
+
+    bb7: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} goto -> bb8;
+    }
+
+    bb8: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} _11 = ref(exclusive, _8);
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7} _10 = window_open w3 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _11] -> [present: bb10, absent: bb11];
+    }
+
+    bb9: {
+        [W W] {L0 L1 L2 L3 L5 L6} drop(_8);  // static
+        [W D] {L0 L1 L2 L3 L5 L6} window_close w2 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb14];
+    }
+
+    bb10: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8} _12 = ref(shared, (*_10));
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8 L9} budget(yield-capable);
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8 L9} goto -> bb12;
+    }
+
+    bb11: {
+        [W W] {L0 L1 L2 L3 L5 L6} goto -> bb9;
+    }
+
+    bb12: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8 L9} _13 = Mul(copy (*_7), copy (*_12));
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8} _2 = Add(copy _2, move _13);
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8} window_close w3 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb13];
+    }
+
+    bb13: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} goto -> bb8;
+    }
+
+    bb14: {
+        [W D] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb15];
+    }
+
+    bb15: {
+        [W D] {L0 L1} goto -> bb2;
+    }
+
+    bb16: {
+        [D UD] {} _0 = copy _2;
+        [D UD] {} return;
+    }
+}
+
+fn iterable_for.reborrow(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    place _2: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _2
+    place _8: Result<Void, std.alloc.AllocError>;  // _8
+    loan L0: shared (*_1);  // ref at 35:14
+    loan L1: shared (*_1);  // window w0 at 35:14
+    loan L2: exclusive _2;  // ref at 35:5
+    loan L3: exclusive _2;  // window w1 at 35:5
+    loan L4: shared (*_4);  // ref at 35:9
+    loan L5: exclusive (*_1);  // argument at 38:10
+
+    bb0: {
+        [U U] {} _3 = ref(shared, (*_1));
+        [U U] {L0} _2 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [W U] {L0 L1} goto -> bb2;
+    }
+
+    bb2: {
+        [W U] {L0 L1} _5 = ref(exclusive, _2);
+        [W U] {L0 L1 L2} _4 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _5] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        [W U] {L0 L1} drop(_2);  // static
+        [D U] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb4: {
+        [W U] {L0 L1 L2 L3} _6 = ref(shared, (*_4));
+        [W U] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [W U] {L0 L1 L2 L3 L4} goto -> bb6;
+    }
+
+    bb5: {
+        [W U] {L0 L1} goto -> bb3;
+    }
+
+    bb6: {
+        [W U] {L0 L1 L2 L3 L4} call builtin print [copy (*_6)] -> [return: bb7];
+    }
+
+    bb7: {
+        [W U] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        [W U] {L0 L1} goto -> bb2;
+    }
+
+    bb9: {
+        [D U] {} _7 = ref(exclusive, (*_1));
+        [D U] {L5} _8 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _7, const 1: Int] -> [return: bb10];
+    }
+
+    bb10: {
+        [D W] {} _9 = copy (_8 as Ok!).0;
+        [D W] {} drop(_8);  // static
+        [D D] {} return;
+    }
+}
+
+fn iterable_for.local() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _4: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _4
+    place _11: Result<Void, std.alloc.AllocError>;  // _11
+    loan L0: shared _1;  // ref at 44:14
+    loan L1: shared _1;  // window w0 at 44:14
+    loan L2: exclusive _4;  // ref at 44:5
+    loan L3: exclusive _4;  // window w1 at 44:5
+    loan L4: shared (*_6);  // ref at 44:9
+    loan L5: exclusive _1;  // argument at 47:10
+    loan L6: shared _1;  // argument at 48:5
+
+    bb0: {
+        [U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U] {} _1 = move _2;
+        [W M U U] {} _3 = const 0: Int;
+        [W M U U] {} _5 = ref(shared, _1);
+        [W M U U] {L0} _4 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _5] -> [present: bb1];
+    }
+
+    bb1: {
+        [W M W U] {L0 L1} goto -> bb2;
+    }
+
+    bb2: {
+        [W M W U] {L0 L1} _7 = ref(exclusive, _4);
+        [W M W U] {L0 L1 L2} _6 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _7] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        [W M W U] {L0 L1} drop(_4);  // static
+        [W M D U] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb4: {
+        [W M W U] {L0 L1 L2 L3} _8 = ref(shared, (*_6));
+        [W M W U] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [W M W U] {L0 L1 L2 L3 L4} goto -> bb6;
+    }
+
+    bb5: {
+        [W M W U] {L0 L1} goto -> bb3;
+    }
+
+    bb6: {
+        [W M W U] {L0 L1 L2 L3 L4} _3 = Add(copy _3, copy (*_8));
+        [W M W U] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb7];
+    }
+
+    bb7: {
+        [W M W U] {L0 L1} goto -> bb2;
+    }
+
+    bb8: {
+        [W M D U] {} _9 = copy _3;
+        [W M D U] {} _10 = ref(exclusive, _1);
+        [W M D U] {L5} _11 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _10, move _9] -> [return: bb9];
+    }
+
+    bb9: {
+        [W M D W] {} _12 = copy (_11 as Ok!).0;
+        [W M D W] {} drop(_11);  // static
+        [W M D D] {} _13 = ref(shared, _1);
+        [W M D D] {L6} _14 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _13] -> [return: bb10];
+    }
+
+    bb10: {
+        [W M D D] {} _0 = move _14;
+        [W M D D] {} drop(_1);  // static
+        [D M D D] {} return;
+    }
+}
+
+fn iterable_for.temporary() {
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _3
+    loan L0: shared _2;  // ref at 53:14
+    loan L1: shared _2;  // window w0 at 53:14
+    loan L2: exclusive _3;  // ref at 53:5
+    loan L3: exclusive _3;  // window w1 at 53:5
+    loan L4: shared (*_5);  // ref at 53:9
+
+    bb0: {
+        [U U] {} _1 = const 0: Int;
+        [U U] {} _2 = call iterable_for.make() [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W U] {} _4 = ref(shared, _2);
+        [W U] {L0} _3 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _4] -> [present: bb2];
+    }
+
+    bb2: {
+        [W W] {L0 L1} goto -> bb3;
+    }
+
+    bb3: {
+        [W W] {L0 L1} _6 = ref(exclusive, _3);
+        [W W] {L0 L1 L2} _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb5, absent: bb6];
+    }
+
+    bb4: {
+        [W W] {L0 L1} drop(_3);  // static
+        [W D] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb5: {
+        [W W] {L0 L1 L2 L3} _7 = ref(shared, (*_5));
+        [W W] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [W W] {L0 L1 L2 L3 L4} goto -> bb7;
+    }
+
+    bb6: {
+        [W W] {L0 L1} goto -> bb4;
+    }
+
+    bb7: {
+        [W W] {L0 L1 L2 L3 L4} _1 = Add(copy _1, copy (*_7));
+        [W W] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        [W W] {L0 L1} goto -> bb3;
+    }
+
+    bb9: {
+        [W D] {} drop(_2);  // static
+        [D D] {} _0 = copy _1;
+        [D D] {} return;
+    }
+}
+
+fn iterable_for.moved() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _4: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _4
+    place _5: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _5
+    loan L0: shared _4;  // ref at 62:14
+    loan L1: shared _4;  // window w0 at 62:14
+    loan L2: exclusive _5;  // ref at 62:5
+    loan L3: exclusive _5;  // window w1 at 62:5
+    loan L4: shared (*_7);  // ref at 62:9
+
+    bb0: {
+        [U U U U] {} _2 = call iterable_for.make() [] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U] {} _1 = move _2;
+        [W M U U] {} _3 = const 0: Int;
+        [W M U U] {} _4 = move _1;
+        [M M W U] {} _6 = ref(shared, _4);
+        [M M W U] {L0} _5 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb2];
+    }
+
+    bb2: {
+        [M M W W] {L0 L1} goto -> bb3;
+    }
+
+    bb3: {
+        [M M W W] {L0 L1} _8 = ref(exclusive, _5);
+        [M M W W] {L0 L1 L2} _7 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _8] -> [present: bb5, absent: bb6];
+    }
+
+    bb4: {
+        [M M W W] {L0 L1} drop(_5);  // static
+        [M M W D] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb5: {
+        [M M W W] {L0 L1 L2 L3} _9 = ref(shared, (*_7));
+        [M M W W] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [M M W W] {L0 L1 L2 L3 L4} goto -> bb7;
+    }
+
+    bb6: {
+        [M M W W] {L0 L1} goto -> bb4;
+    }
+
+    bb7: {
+        [M M W W] {L0 L1 L2 L3 L4} _3 = Add(copy _3, copy (*_9));
+        [M M W W] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        [M M W W] {L0 L1} goto -> bb3;
+    }
+
+    bb9: {
+        [M M W D] {} drop(_4);  // static
+        [M M D D] {} _0 = copy _3;
+        [M M D D] {} drop(_1);  // elided
+        [D M D D] {} return;
+    }
+}
+
+fn iterable_for.lent(rows: &iterable_for.Rows) {
+    place _5: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _5
+    loan L0: shared (*_1).items;  // ref at 70:14
+    loan L1: shared (*_1).items;  // window w0 at 70:14
+    loan L2: shared (*_3);  // ref at 70:14
+    loan L3: shared (*_3);  // window w1 at 70:14
+    loan L4: exclusive _5;  // ref at 70:5
+    loan L5: exclusive _5;  // window w2 at 70:5
+    loan L6: shared (*_7);  // ref at 70:9
+
+    bb0: {
+        [U] {} _2 = const 0: Int;
+        [U] {} _4 = ref(shared, (*_1).items);
+        [U] {L0} _3 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _4, const 0: Int] -> [present: bb1];
+    }
+
+    bb1: {
+        [U] {L0 L1} _6 = ref(shared, (*_3));
+        [U] {L0 L1 L2} _5 = window_open w1 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6] -> [present: bb2];
+    }
+
+    bb2: {
+        [W] {L0 L1 L2 L3} goto -> bb3;
+    }
+
+    bb3: {
+        [W] {L0 L1 L2 L3} _8 = ref(exclusive, _5);
+        [W] {L0 L1 L2 L3 L4} _7 = window_open w2 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _8] -> [present: bb5, absent: bb6];
+    }
+
+    bb4: {
+        [W] {L0 L1 L2 L3} drop(_5);  // static
+        [D] {L0 L1 L2 L3} window_close w1 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb5: {
+        [W] {L0 L1 L2 L3 L4 L5} _9 = ref(shared, (*_7));
+        [W] {L0 L1 L2 L3 L4 L5 L6} budget(yield-capable);
+        [W] {L0 L1 L2 L3 L4 L5 L6} goto -> bb7;
+    }
+
+    bb6: {
+        [W] {L0 L1 L2 L3} goto -> bb4;
+    }
+
+    bb7: {
+        [W] {L0 L1 L2 L3 L4 L5 L6} _2 = Add(copy _2, copy (*_9));
+        [W] {L0 L1 L2 L3 L4 L5} window_close w2 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        [W] {L0 L1 L2 L3} goto -> bb3;
+    }
+
+    bb9: {
+        [D] {L0 L1} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb10];
+    }
+
+    bb10: {
+        [D] {} _0 = copy _2;
+        [D] {} return;
+    }
+}
+
+fn iterable_for.element(rows: &iterable_for.Rows) {
+    place _3: std.vector.VectorIterator<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // _3
+    place _8: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _8
+    loan L0: shared (*_1).items;  // ref at 78:16
+    loan L1: shared (*_1).items;  // window w0 at 78:16
+    loan L2: exclusive _3;  // ref at 78:5
+    loan L3: exclusive _3;  // window w1 at 78:5
+    loan L4: shared (*_5);  // ref at 78:9
+    loan L5: shared (*_7);  // ref at 79:18
+    loan L6: shared (*_7);  // window w2 at 79:18
+    loan L7: exclusive _8;  // ref at 79:9
+    loan L8: exclusive _8;  // window w3 at 79:9
+    loan L9: shared (*_10);  // ref at 79:13
+
+    bb0: {
+        [U U] {} _2 = const 0: Int;
+        [U U] {} _4 = ref(shared, (*_1).items);
+        [U U] {L0} _3 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _4] -> [present: bb1];
+    }
+
+    bb1: {
+        [W U] {L0 L1} goto -> bb2;
+    }
+
+    bb2: {
+        [W UD] {L0 L1} _6 = ref(exclusive, _3);
+        [W UD] {L0 L1 L2} _5 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _6] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        [W UD] {L0 L1} drop(_3);  // static
+        [D UD] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb16];
+    }
+
+    bb4: {
+        [W UD] {L0 L1 L2 L3} _7 = ref(shared, (*_5));
+        [W UD] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [W UD] {L0 L1 L2 L3 L4} goto -> bb6;
+    }
+
+    bb5: {
+        [W UD] {L0 L1} goto -> bb3;
+    }
+
+    bb6: {
+        [W UD] {L0 L1 L2 L3 L4} _9 = ref(shared, (*_7));
+        [W UD] {L0 L1 L2 L3 L4 L5} _8 = window_open w2 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _9] -> [present: bb7];
+    }
+
+    bb7: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} goto -> bb8;
+    }
+
+    bb8: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} _11 = ref(exclusive, _8);
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7} _10 = window_open w3 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _11] -> [present: bb10, absent: bb11];
+    }
+
+    bb9: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} drop(_8);  // static
+        [W D] {L0 L1 L2 L3 L4 L5 L6} window_close w2 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb14];
+    }
+
+    bb10: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8} _12 = ref(shared, (*_10));
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8 L9} budget(yield-capable);
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8 L9} goto -> bb12;
+    }
+
+    bb11: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} goto -> bb9;
+    }
+
+    bb12: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8 L9} _2 = Add(copy _2, copy (*_12));
+        [W W] {L0 L1 L2 L3 L4 L5 L6 L7 L8} window_close w3 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb13];
+    }
+
+    bb13: {
+        [W W] {L0 L1 L2 L3 L4 L5 L6} goto -> bb8;
+    }
+
+    bb14: {
+        [W D] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb15];
+    }
+
+    bb15: {
+        [W D] {L0 L1} goto -> bb2;
+    }
+
+    bb16: {
+        [D UD] {} _0 = copy _2;
+        [D UD] {} return;
+    }
+}
+
+fn iterable_for.stops(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    place _2: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _2
+    place _8: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _8
+    place _14: std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>;  // _14
+    loan L0: shared (*_1);  // ref at 87:14
+    loan L1: shared (*_1);  // window w0 at 87:14
+    loan L2: exclusive _2;  // ref at 87:5
+    loan L3: exclusive _2;  // window w1 at 87:5
+    loan L4: shared (*_4);  // ref at 87:9
+    loan L5: shared (*_1);  // ref at 92:14
+    loan L6: shared (*_1);  // window w2 at 92:14
+    loan L7: exclusive _8;  // ref at 92:5
+    loan L8: exclusive _8;  // window w3 at 92:5
+    loan L9: shared (*_10);  // ref at 92:9
+    loan L10: shared (*_1);  // ref at 98:14
+    loan L11: shared (*_1);  // window w4 at 98:14
+    loan L12: exclusive _14;  // ref at 98:5
+    loan L13: exclusive _14;  // window w5 at 98:5
+    loan L14: shared (*_16);  // ref at 98:9
+
+    bb0: {
+        [U U U] {} _3 = ref(shared, (*_1));
+        [U U U] {L0} _2 = window_open w0 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [W U U] {L0 L1} goto -> bb2;
+    }
+
+    bb2: {
+        [W U U] {L0 L1} _5 = ref(exclusive, _2);
+        [W U U] {L0 L1 L2} _4 = window_open w1 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _5] -> [present: bb4, absent: bb5];
+    }
+
+    bb3: {
+        [W U U] {L0 L1} drop(_2);  // static
+        [D U U] {L0 L1} window_close w0 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb12];
+    }
+
+    bb4: {
+        [W U U] {L0 L1 L2 L3} _6 = ref(shared, (*_4));
+        [W U U] {L0 L1 L2 L3 L4} budget(yield-capable);
+        [W U U] {L0 L1 L2 L3 L4} goto -> bb6;
+    }
+
+    bb5: {
+        [W U U] {L0 L1} goto -> bb3;
+    }
+
+    bb6: {
+        [W U U] {L0 L1 L2 L3 L4} _7 = Eq(copy (*_6), const 2: Int);
+        [W U U] {L0 L1 L2 L3} switch move _7 -> [true: bb8, false: bb9];
+    }
+
+    bb7: {
+        [W U U] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb11];
+    }
+
+    bb8: {
+        [W U U] {L0 L1 L2 L3} window_close w1 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb10];
+    }
+
+    bb9: {
+        [W U U] {L0 L1 L2 L3} goto -> bb7;
+    }
+
+    bb10: {
+        [W U U] {L0 L1} goto -> bb3;
+    }
+
+    bb11: {
+        [W U U] {L0 L1} goto -> bb2;
+    }
+
+    bb12: {
+        [D U U] {} _9 = ref(shared, (*_1));
+        [D U U] {L5} _8 = window_open w2 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _9] -> [present: bb13];
+    }
+
+    bb13: {
+        [D W U] {L5 L6} goto -> bb14;
+    }
+
+    bb14: {
+        [D W U] {L5 L6} _11 = ref(exclusive, _8);
+        [D W U] {L5 L6 L7} _10 = window_open w3 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _11] -> [present: bb16, absent: bb17];
+    }
+
+    bb15: {
+        [D W U] {L5 L6} drop(_8);  // static
+        [D D U] {L5 L6} window_close w2 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb25];
+    }
+
+    bb16: {
+        [D W U] {L5 L6 L7 L8} _12 = ref(shared, (*_10));
+        [D W U] {L5 L6 L7 L8 L9} budget(yield-capable);
+        [D W U] {L5 L6 L7 L8 L9} goto -> bb18;
+    }
+
+    bb17: {
+        [D W U] {L5 L6} goto -> bb15;
+    }
+
+    bb18: {
+        [D W U] {L5 L6 L7 L8 L9} _13 = Eq(copy (*_12), const 3: Int);
+        [D W U] {L5 L6 L7 L8 L9} switch move _13 -> [true: bb20, false: bb21];
+    }
+
+    bb19: {
+        [D W U] {L5 L6 L7 L8 L9} call builtin print [copy (*_12)] -> [return: bb23];
+    }
+
+    bb20: {
+        [D W U] {L5 L6 L7 L8} window_close w3 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb22];
+    }
+
+    bb21: {
+        [D W U] {L5 L6 L7 L8 L9} goto -> bb19;
+    }
+
+    bb22: {
+        [D W U] {L5 L6} goto -> bb14;
+    }
+
+    bb23: {
+        [D W U] {L5 L6 L7 L8} window_close w3 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb24];
+    }
+
+    bb24: {
+        [D W U] {L5 L6} goto -> bb14;
+    }
+
+    bb25: {
+        [D D U] {} _15 = ref(shared, (*_1));
+        [D D U] {L10} _14 = window_open w4 prologue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _15] -> [present: bb26];
+    }
+
+    bb26: {
+        [D D W] {L10 L11} goto -> bb27;
+    }
+
+    bb27: {
+        [D D W] {L10 L11} _17 = ref(exclusive, _14);
+        [D D W] {L10 L11 L12} _16 = window_open w5 prologue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) [move _17] -> [present: bb29, absent: bb30];
+    }
+
+    bb28: {
+        [D D W] {L10 L11} drop(_14);  // static
+        [D D D] {L10 L11} window_close w4 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb38];
+    }
+
+    bb29: {
+        [D D W] {L10 L11 L12 L13} _18 = ref(shared, (*_16));
+        [D D W] {L10 L11 L12 L13 L14} budget(yield-capable);
+        [D D W] {L10 L11 L12 L13 L14} goto -> bb31;
+    }
+
+    bb30: {
+        [D D W] {L10 L11} goto -> bb28;
+    }
+
+    bb31: {
+        [D D W] {L10 L11 L12 L13 L14} _19 = Eq(copy (*_18), const 1: Int);
+        [D D W] {L10 L11 L12 L13 L14} switch move _19 -> [true: bb33, false: bb34];
+    }
+
+    bb32: {
+        [D D W] {L10 L11 L12 L13} window_close w5 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb37];
+    }
+
+    bb33: {
+        [D D W] {L10 L11 L12 L13 L14} _0 = copy (*_18);
+        [D D W] {L10 L11 L12 L13} window_close w5 epilogue std.vector.VectorIterator.next() (owner std.vector.VectorIterator<Int, std.alloc.GlobalAllocator>) -> [return: bb35];
+    }
+
+    bb34: {
+        [D D W] {L10 L11 L12 L13} goto -> bb32;
+    }
+
+    bb35: {
+        [D D W] {L10 L11} drop(_14);  // static
+        [D D D] {L10 L11} window_close w4 epilogue std.vector.Vector.iter() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb36];
+    }
+
+    bb36: {
+        [D D D] {} return;
+    }
+
+    bb37: {
+        [D D W] {L10 L11} goto -> bb27;
+    }
+
+    bb38: {
+        [D D D] {} _0 = const 0: Int;
+        [D D D] {} return;
+    }
+}
+
+fn iterable_for.main() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: iterable_for.Rows;  // rows
+    place _4: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _4
+    place _5: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _5
+    place _6: std.vector.Vector<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // _6
+    place _7: iterable_for.Rows;  // _7
+    place _28: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // w
+    place _29: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _29
+    loan L0: shared _1;  // argument at 109:17
+    loan L1: shared _1;  // argument at 109:30
+    loan L2: shared _1;  // argument at 109:42
+    loan L3: shared _3;  // argument at 109:87
+    loan L4: shared _3;  // argument at 109:104
+    loan L5: exclusive _28;  // argument at 111:14
+
+    bb0: {
+        [U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U] {} _4 = vector [const 1: Int, const 2: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [W M U W U U U U U] {} _5 = vector [const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [W M U W W U U U U] {} _6 = vector [move _4, move _5]: std.vector.Vector<std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+        [W M U M M W U U U] {} _7 = iterable_for.Rows { items: move _6 };
+        [W M U M M M W U U] {} _3 = move _7;
+        [W M W M M M M U U] {} _8 = ref(shared, _1);
+        [W M W M M M M U U] {L0} _9 = call iterable_for.reads(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _8] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M W M M M M U U] {} _10 = ref(shared, _1);
+        [W M W M M M M U U] {L1} _11 = call iterable_for.nested(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _10] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M M M M U U] {} _12 = Add(move _9, move _11);
+        [W M W M M M M U U] {} _13 = ref(shared, _1);
+        [W M W M M M M U U] {L2} _14 = call iterable_for.stops(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _13] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M W M M M M U U] {} _15 = Add(move _12, move _14);
+        [W M W M M M M U U] {} _16 = call iterable_for.local() [] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M W M M M M U U] {} _17 = Add(move _15, move _16);
+        [W M W M M M M U U] {} _18 = call iterable_for.temporary() [] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M W M M M M U U] {} _19 = Add(move _17, move _18);
+        [W M W M M M M U U] {} _20 = call iterable_for.moved() [] -> [return: bb6];
+    }
+
+    bb6: {
+        [W M W M M M M U U] {} _21 = Add(move _19, move _20);
+        [W M W M M M M U U] {} _22 = ref(shared, _3);
+        [W M W M M M M U U] {L3} _23 = call iterable_for.lent(rows: &iterable_for.Rows) [move _22] -> [return: bb7];
+    }
+
+    bb7: {
+        [W M W M M M M U U] {} _24 = Add(move _21, move _23);
+        [W M W M M M M U U] {} _25 = ref(shared, _3);
+        [W M W M M M M U U] {L4} _26 = call iterable_for.element(rows: &iterable_for.Rows) [move _25] -> [return: bb8];
+    }
+
+    bb8: {
+        [W M W M M M M U U] {} _27 = Add(move _24, move _26);
+        [W M W M M M M U U] {} call builtin print [move _27] -> [return: bb9];
+    }
+
+    bb9: {
+        [W M W M M M M U U] {} _29 = vector [const 1: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [W M W M M M M U W] {} _28 = move _29;
+        [W M W M M M M W M] {} _30 = ref(exclusive, _28);
+        [W M W M M M M W M] {L5} call iterable_for.reborrow(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _30] -> [return: bb10];
+    }
+
+    bb10: {
+        [W M W M M M M W M] {} drop(_28);  // static
+        [W M W M M M M D M] {} drop(_3);  // static
+        [W M D M M M M D M] {} drop(_1);  // static
+        [D M D M M M M D M] {} return;
+    }
+}

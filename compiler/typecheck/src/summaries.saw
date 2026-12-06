@@ -1516,6 +1516,16 @@ extension TcProgram {
         self.eval_filled_defaults(e, &var acc)
         // A `for` over an `Iterable` calls its operand's `iter()` as well as
         // the iterator's `next`.
+        self.eval_for_iter(e, &var acc)
+    }
+
+    // What the `iter()` a `for` over an `Iterable` operand synthesizes at
+    // node `e` adds to `acc`; nothing for any other node.
+    //
+    // ENTRY POINTS:
+    //   eval_call
+    //   MirProgram.call_effect
+    public func eval_for_iter(&var self, e: Int, acc: &var TcAcc) {
         let iter = self.for_iter_call(e)
         if iter >= 0 {
             self.eval_made_record(iter, e, &var acc)

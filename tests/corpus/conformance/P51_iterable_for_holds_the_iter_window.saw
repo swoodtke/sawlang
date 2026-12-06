@@ -1,0 +1,328 @@
+// P51 (SL-1214 U4b): `for x in c` over an `Iterable` means `for x in c.iter()`
+// and holds exactly that window, shared, wherever the operand sits.
+//
+// THE ORACLE IS THE EXPLICIT SPELLING: every cell runs the loop both ways and
+// the two answers print side by side, so a cell that differs is a cell where
+// the sugar is not `c.iter()`.
+//
+// THE AXES this file walks:
+//
+//   OPERAND   a `let`, a `var`, a field, a `&` parameter, a `&var` parameter
+//             (a SHARED reborrow, the vector writable right after), a
+//             by-value parameter, a temporary, a `move v`, a lent place, a
+//             `borrow let` binding, a lending `for` element, a module static.
+//   CONFORMER Vector, Set, Map, FixedBuf and a user type with its own
+//             `borrows struct` iterator.
+//   SPELLING  `for x in v`, `for borrow let x in v` and `for x in v.iter()`.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// let 6 6
+// var 10 10
+// field 7 7
+// shared 6 6
+// exclusive 6 6 then 4
+// by value 3 3
+// temporary 9 9
+// move 5 5
+// lent place 7 7
+// borrow binding 15 15
+// lending element 10 10
+// static 6 6
+// borrow let 6 6
+// set 3 3
+// map 10 10
+// map after removals 30 30
+// empty map 0 0
+// fixedbuf 3 3
+// user 14 14
+// nested over one root 116 116
+
+import std.fixedbuf.{FixedBuf}
+
+func make() -> Vector<Int> {
+    var v = Vector<Int>()
+    try! v.push(4)
+    try! v.push(5)
+    move v
+}
+
+struct Holder { items: Vector<Int> }
+extension Holder: NoCopy {}
+
+// ---- a user conformer over its own storage -----------------------------------
+
+struct Bag { items: Vector<Int> }
+extension Bag: NoCopy {}
+
+borrows struct BagWalk {
+    private bag: &Bag
+    private index: Int
+}
+
+extension BagWalk: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.bag.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.bag.items[i]
+    }
+}
+
+extension Bag: Iterable {
+    type Iter = BagWalk
+
+    public func iter(&self) borrows -> BagWalk {
+        BagWalk(bag: lends self, index: 0)
+    }
+}
+
+// ---- a user conformer in a module static -------------------------------------
+
+struct Trio { cells: [Int; 3] }
+
+borrows struct TrioWalk {
+    private trio: &Trio
+    private index: Int
+}
+
+extension TrioWalk: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= 3 {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.trio.cells[i]
+    }
+}
+
+extension Trio: Iterable {
+    type Iter = TrioWalk
+
+    public func iter(&self) borrows -> TrioWalk {
+        TrioWalk(trio: lends self, index: 0)
+    }
+}
+
+static COUNTS: Trio = Trio(cells: [1, 2, 3])
+
+// ---- the operand positions ---------------------------------------------------
+
+func sum_sugar(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        n += x
+    }
+    n
+}
+
+func sum_explicit(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v.iter() {
+        n += x
+    }
+    n
+}
+
+func by_value_sugar(v: Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        n += x
+    }
+    n
+}
+
+func by_value_explicit(v: Vector<Int>) -> Int {
+    var n = 0
+    for x in v.iter() {
+        n += x
+    }
+    n
+}
+
+func exclusive_sugar(v: &var Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        n += x
+    }
+    try! v.push(n)
+    n
+}
+
+func exclusive_explicit(v: &var Vector<Int>) -> Int {
+    var n = 0
+    for x in v.iter() {
+        n += x
+    }
+    try! v.push(n)
+    n
+}
+
+func nested_sugar(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v {
+        for y in v {
+            n += x * y
+        }
+        n += v.len()
+    }
+    n
+}
+
+func nested_explicit(v: &Vector<Int>) -> Int {
+    var n = 0
+    for x in v.iter() {
+        for y in v.iter() {
+            n += x * y
+        }
+        n += v.len()
+    }
+    n
+}
+
+func main() {
+    let a: Vector<Int> = [1, 2, 3]
+    var sugar = 0
+    var explicit = 0
+    for x in a { sugar += x }
+    for x in a.iter() { explicit += x }
+    print("let {} {}", sugar, explicit)
+
+    var b: Vector<Int> = [1, 2, 3]
+    try! b.push(4)
+    sugar = 0
+    explicit = 0
+    for x in b { sugar += x }
+    for x in b.iter() { explicit += x }
+    print("var {} {}", sugar, explicit)
+
+    let h = Holder(items: [3, 4])
+    sugar = 0
+    explicit = 0
+    for x in h.items { sugar += x }
+    for x in h.items.iter() { explicit += x }
+    print("field {} {}", sugar, explicit)
+
+    print("shared {} {}", sum_sugar(&a), sum_explicit(&a))
+
+    var c: Vector<Int> = [1, 2, 3]
+    var d: Vector<Int> = [1, 2, 3]
+    let first = exclusive_sugar(&var c)
+    let second = exclusive_explicit(&var d)
+    print("exclusive {} {} then {}", first, second, c.len())
+
+    print("by value {} {}", by_value_sugar([1, 2]), by_value_explicit([1, 2]))
+
+    sugar = 0
+    explicit = 0
+    for x in make() { sugar += x }
+    for x in make().iter() { explicit += x }
+    print("temporary {} {}", sugar, explicit)
+
+    var e: Vector<Int> = [2, 3]
+    var f: Vector<Int> = [2, 3]
+    sugar = 0
+    explicit = 0
+    for x in move e { sugar += x }
+    for x in (move f).iter() { explicit += x }
+    print("move {} {}", sugar, explicit)
+
+    let vv: Vector<Vector<Int>> = [[3, 4], [1]]
+    sugar = 0
+    explicit = 0
+    for x in vv[0] { sugar += x }
+    for x in vv[0].iter() { explicit += x }
+    print("lent place {} {}", sugar, explicit)
+
+    sugar = 0
+    explicit = 0
+    borrow let row = vv[0] {
+        for x in row { sugar += x + 1 }
+        for x in row.iter() { explicit += x + 1 }
+    }
+    let rows: Vector<Vector<Int>> = [[2, 3], [1, 5]]
+    borrow let first_row = rows[1] {
+        for x in first_row { sugar += x }
+        for x in first_row.iter() { explicit += x }
+    }
+    print("borrow binding {} {}", sugar, explicit)
+
+    sugar = 0
+    explicit = 0
+    let grid: Vector<Vector<Int>> = [[1, 2], [3, 4]]
+    for r in grid {
+        for x in r { sugar += x }
+    }
+    for r in grid.iter() {
+        for x in r.iter() { explicit += x }
+    }
+    print("lending element {} {}", sugar, explicit)
+
+    sugar = 0
+    explicit = 0
+    for x in COUNTS { sugar += x }
+    for x in COUNTS.iter() { explicit += x }
+    print("static {} {}", sugar, explicit)
+
+    sugar = 0
+    explicit = 0
+    for borrow let x in a { sugar += x }
+    for borrow let x in a.iter() { explicit += x }
+    print("borrow let {} {}", sugar, explicit)
+
+    let s: Set<Int> = {1, 2}
+    sugar = 0
+    explicit = 0
+    for x in s { sugar += x }
+    for x in s.iter() { explicit += x }
+    print("set {} {}", sugar, explicit)
+
+    let m: Map<String, Vector<Int>> = {"a": [1, 2], "b": [4]}
+    sugar = 0
+    explicit = 0
+    for entry in m { sugar += entry.key.len() + entry.value.len() + entry.value[0] }
+    for entry in m.items() { explicit += entry.key.len() + entry.value.len() + entry.value[0] }
+    print("map {} {}", sugar, explicit)
+
+    var holes: Map<Int, Int> = Map()
+    for k in 0..6 { let _ = try! holes.insert(k, k * 2) }
+    let _ = holes.remove(1)
+    let _ = holes.remove(4)
+    sugar = 0
+    explicit = 0
+    for entry in holes { sugar += entry.key + entry.value }
+    for entry in holes.items() { explicit += entry.key + entry.value }
+    print("map after removals {} {}", sugar, explicit)
+
+    let none: Map<Int, Int> = {:}
+    sugar = 0
+    explicit = 0
+    for entry in none { sugar += entry.key }
+    for entry in none.items() { explicit += entry.key }
+    print("empty map {} {}", sugar, explicit)
+
+    var buf = FixedBuf<4>()
+    buf.set(0, 1)
+    buf.set(2, 2)
+    sugar = 0
+    explicit = 0
+    for byte in buf { sugar += byte as Int }
+    for byte in buf.iter() { explicit += byte as Int }
+    print("fixedbuf {} {}", sugar, explicit)
+
+    let bag = Bag(items: [5, 9])
+    sugar = 0
+    explicit = 0
+    for x in bag { sugar += x }
+    for x in bag.iter() { explicit += x }
+    print("user {} {}", sugar, explicit)
+
+    let pair: Vector<Int> = [1, 2, 3, 4]
+    print("nested over one root {} {}", nested_sugar(&pair), nested_explicit(&pair))
+}

@@ -1,0 +1,61 @@
+// P51 / K132 (SL-1214 U4b): `for x in c` over an `Iterable` holds exactly
+// `c.iter()`'s window, so a body that changes `c` is the exclusivity error the
+// explicit `c.iter()` gets, at every conformer and at every operand that can
+// be written: a `var` local, a `&var` parameter (a shared reborrow for the
+// loop, not an exclusive one), a field, a lent place's root, and a `move` of
+// the collection.
+//
+// The refusal is the whole guarantee: a `push` that reallocated the buffer
+// would leave the rest of the loop reading freed memory in safe code.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `v` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `s` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `m` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `b` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `h.items` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `p` is borrowed exclusively here while the window of `iter` opened at
+// EXPECT-ERROR-CONTAINS: `grid` is borrowed exclusively here while the window of `[]` opened at
+// EXPECT-ERROR-CONTAINS: `moved` is moved here while the window of `iter` opened at
+
+import std.fixedbuf.{FixedBuf}
+
+struct Holder { items: Vector<Int> }
+extension Holder: NoCopy {}
+
+func through_var_param(p: &var Vector<Int>) {
+    for x in p {
+        try! p.push(x)
+    }
+}
+
+func main() {
+    var v: Vector<Int> = [1]
+    for x in v {
+        try! v.push(x)
+    }
+    var s: Set<Int> = {1, 2}
+    for x in s {
+        try! s.insert(x + 1)
+    }
+    var m: Map<String, Int> = {"a": 1}
+    for e in m {
+        m["b"] = e.value
+    }
+    var b = FixedBuf<4>()
+    for byte in b {
+        b.set(0, byte)
+    }
+    var h = Holder(items: [1])
+    for x in h.items {
+        try! h.items.push(x)
+    }
+    var grid: Vector<Vector<Int>> = [[1], [2]]
+    for x in grid[0] {
+        try! grid.push([x])
+    }
+    var moved: Vector<Int> = [1]
+    for x in moved {
+        let taken = move moved
+        print(taken.len() + x)
+    }
+}

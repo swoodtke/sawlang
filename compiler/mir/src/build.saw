@@ -13,6 +13,7 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.model.{ResDeclKind}
 import sawresolve.program.{ResProgram}
+import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{TcSubst}
@@ -1174,11 +1175,33 @@ extension MirProgram {
             self.tc.eval_default(e, c.param, &var acc)
             return
         }
+        // A `for` over an `Iterable` makes two calls at its node: the
+        // iterator's `next` and the operand's synthesized `iter()`.
+        if self.is_for_iter_call(e, c.target) {
+            self.tc.eval_for_iter(e, &var acc)
+            return
+        }
         if self.literal_call(e, &c) {
             self.tc.eval_hook(c.target, c.owner, e, &var acc)
             return
         }
         self.tc.eval_target(e, &var acc)
+    }
+
+    // Whether `target` is the `iter()` that the `for` at node `e` synthesizes
+    // over an `Iterable` operand.
+    public func is_for_iter_call(&self, e: Int, target: Int) -> Bool {
+        let at = self.tc.for_iter_call(e)
+        at >= 0 && target >= 0 && self.tc.calls[at].target == target
+    }
+
+    // The call record the MIR call at node `e` aimed at `target` was made
+    // from: the loop's synthesized `iter()` or what `call_at[e]` names.
+    public func call_record_of(&self, e: Int, target: Int) -> Int {
+        if self.is_for_iter_call(e, target) {
+            return self.tc.for_iter_call(e)
+        }
+        self.tc.call_at[e]
     }
 
     // Whether call `c` at source node `e` is a call of a `Map` or `Set`
@@ -1440,7 +1463,7 @@ extension MirProgram {
         var c = self.blank_call(MirCallKind.WindowClose, info.node)
         c.target = info.accessor
         c.window = w
-        let at = self.tc.call_at[info.node]
+        let at = self.call_record_of(info.node, info.accessor)
         if at >= 0 {
             let record = self.tc.calls[at]
             c.owner = record.owner

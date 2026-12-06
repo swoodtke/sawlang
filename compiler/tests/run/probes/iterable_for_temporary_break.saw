@@ -1,0 +1,99 @@
+// probe: stated
+// about: a `for x in c` over an `Iterable` temporary, left by `break` and by a `return` while a suspending body holds the lent element, with the iterator and the temporary each destroyed once (SL-1214)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// The operand is a temporary, so the loop owns it: the iterator's window and the
+// temporary's storage live in the coroutine frame across each `yield_now`, and
+// a `break` or a `return` closes the element window, the iterator, then the
+// temporary, in that order, under AddressSanitizer.
+// prints: iterator closed
+// prints: source dropped
+// prints: stopped at 2
+// prints: iterator closed
+// prints: source dropped
+// prints: returned 3
+// prints: iterator closed
+// prints: source dropped
+// prints: total 6
+import std.task.{yield_now}
+
+struct Source { items: Vector<Int> }
+
+extension Source: NoCopy {
+    func deinit(&var self) {
+        print("source dropped")
+    }
+}
+
+borrows struct SourceWalk {
+    private source: &Source
+    private index: Int
+}
+
+extension SourceWalk: NoCopy {
+    func deinit(&var self) {
+        print("iterator closed")
+    }
+}
+
+extension SourceWalk: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.source.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.source.items[i]
+    }
+}
+
+extension Source: Iterable {
+    type Iter = SourceWalk
+
+    public func iter(&self) borrows -> SourceWalk {
+        SourceWalk(source: lends self, index: 0)
+    }
+}
+
+func source() -> Source {
+    Source(items: [1, 2, 3])
+}
+
+func stop_at_two() -> Int {
+    var last = 0
+    for x in source() {
+        yield_now()
+        last = x
+        if x == 2 {
+            break
+        }
+    }
+    last
+}
+
+func return_three() -> Int {
+    for x in source() {
+        yield_now()
+        if x == 3 {
+            return x
+        }
+    }
+    0
+}
+
+func total() -> Int {
+    var n = 0
+    for x in source() {
+        yield_now()
+        n += x
+    }
+    n
+}
+
+func main() {
+    print("stopped at {}", stop_at_two())
+    print("returned {}", return_three())
+    print("total {}", total())
+}

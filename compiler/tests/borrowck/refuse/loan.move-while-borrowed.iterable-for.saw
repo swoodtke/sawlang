@@ -1,0 +1,15 @@
+// refuses: loan.move-while-borrowed at 10:21
+// `for x in v` holds `v` shared until the loop ends, so moving `v` out in the
+// body is refused: the window of `iter` cannot outlive the value it borrows
+// (conformance row P51)
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var kept = 0
+    for x in v {
+        let taken = move v
+        kept = kept + taken.len() + x
+        break
+    }
+    print(kept)
+}

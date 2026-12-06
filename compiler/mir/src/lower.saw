@@ -7334,10 +7334,20 @@ extension MirProgram {
 
     // The place a `for` loop's iterator lives in for the whole loop: the
     // value a `borrows` head lends in its window, or the head's value.
+    //
+    // An `Iterable` operand opens the window of its synthesized `iter()`
+    // through the funnel the explicit `seq.iter()` reaches, so the two
+    // spellings lower to one program (SL-1214).
     func iterator_of(&var self, e: Int, seq: Int) -> Int {
-        if self.tc.for_iter_call(e) >= 0 {
-            self.not_yet(seq, "a for over an Iterable operand (U4b)")
-            return -1
+        let synthesized = self.tc.for_iter_call(e)
+        if synthesized >= 0 {
+            let c = self.tc.calls[synthesized]
+            if self.tc.sigs[c.target].lending != TcLend.BorrowingStruct {
+                self.not_yet(seq, "a `for` over an Iterable whose `iter()` lends a place")
+                return -1
+            }
+            let t = self.tc.call_subst(self.tc.sigs[c.target].result, c.target, &c)
+            return self.open_lent_struct_from(e, seq, &c, false, t)
         }
         let at = self.tc.call_at[seq]
         if at >= 0 && self.tc.is_call_alt(seq) {
@@ -7377,11 +7387,19 @@ extension MirProgram {
     // scope; the struct is that scope's, destroyed before the window ends.
     // Returns the struct's place.
     // ENTRY POINTS:
-    //     iterator_of (a `for` head)
+    //     iterator_of (a `for` head spelled `seq.iter()`, and the synthesized
+    //         `iter()` of a `for` over an `Iterable`, through `open_lent_struct_from`)
     //     lower_borrow_block (a `borrow let`/`var` head)
     func open_lent_struct(&var self, seq: Int, c: &TcCall) -> Int {
-        let base = self.tc.call_receiver(seq)
-        let saved = self.source_at(seq)
+        self.open_lent_struct_from(seq, self.tc.call_receiver(seq), &c, true, self.tc.expr_types[seq])
+    }
+
+    // `open_lent_struct` for call record `c` at `node`, lending a struct of
+    // type `t` out of `base`. A written call (`written`) takes its arguments
+    // from `node`; a `for` loop's synthesized `iter()` has none, and `node`
+    // is the loop, whose operand `base` is the receiver.
+    func open_lent_struct_from(&var self, node: Int, base: Int, c: &TcCall, written: Bool, t: Int) -> Int {
+        let saved = self.source_at(if written { node } else { base })
         let mark = self.scope.len()
         var steps = Vector<MirStep>()
         self.prepare_base(base, &var steps)
@@ -7390,12 +7408,15 @@ extension MirProgram {
         if self.crosses_fresh_value(&steps) {
             self.close_windows_since(mark)
         }
-        let args = self.call_arguments(seq, &c, true)
+        var args = Vector<Int>()
+        if written {
+            args = self.call_arguments(node, &c, true)
+        }
         let p = self.realize_all(&steps)
         let first = self.push_args(&args)
         let exclusive = self.borrows_exclusively(base)
         let count = args.len()
-        let opened = self.lent_struct_window(seq, p, exclusive, first, count)
+        let opened = self.lent_struct_window(node, &c, t, p, exclusive, first, count)
         self.source_restore(saved)
         self.scope_window(opened.window)
         // Registered after its window, so it is destroyed first: a `deinit`
@@ -7406,12 +7427,11 @@ extension MirProgram {
 
     // The window of an accessor that lends a borrowing struct by value: its
     // lent value is the struct itself.
-    func lent_struct_window(&var self, e: Int, receiver: Int, exclusive: Bool, first: Int, count: Int) -> MirOpen {
-        let c = self.tc.calls[self.tc.call_at[e]]
+    func lent_struct_window(&var self, e: Int, c: &TcCall, t: Int, receiver: Int, exclusive: Bool, first: Int,
+                            count: Int) -> MirOpen {
         let s = self.tc.sigs[c.target]
         let sync = (s.effects & TC_EFFECT_BORROWS_SYNC) != 0
         let w = self.new_window(c.target, exclusive, sync, false, e)
-        let t = self.tc.expr_types[e]
         let d = self.new_temp(t)
         let rv = self.rv_ref(exclusive, receiver)
         let rl = self.temp_of(rv)

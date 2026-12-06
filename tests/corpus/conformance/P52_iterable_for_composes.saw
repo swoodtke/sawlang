@@ -1,0 +1,405 @@
+// P52 (SL-1214 U4b): what composes beside the shared `iter()` window of a
+// `for x in c` over an `Iterable`.
+//
+// THE ORACLE IS THE EXPLICIT SPELLING: each route out of the loop runs once as
+// `for x in c` and once as `for x in c.iter()`, and the two traces are the
+// same lines. The source and its iterator both print when they are destroyed,
+// so the trace shows the order the window closes in: the element window
+// first, then the iterator, then the source's own window, after which the
+// source is writable.
+//
+// THE AXES this file walks:
+//
+//   ROUTE     exhaustion, `break`, `continue`, `return`, and `try` leaving the
+//             loop with an error.
+//   OPERAND   a local, a temporary and a `move` (each dies after the loop),
+//             a lent place nesting its window, a nested `for` over one source.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// exhaustion sugar
+// iterator over A closed
+// 6 then writable
+// exhaustion explicit
+// iterator over A closed
+// 6 then writable
+// break sugar
+// iterator over A closed
+// 3 then writable
+// break explicit
+// iterator over A closed
+// 3 then writable
+// continue sugar
+// iterator over A closed
+// 4 then writable
+// continue explicit
+// iterator over A closed
+// 4 then writable
+// return sugar
+// iterator over A closed
+// 2
+// return explicit
+// iterator over A closed
+// 2
+// try sugar
+// iterator over A closed
+// failed at 2
+// try explicit
+// iterator over A closed
+// failed at 2
+// temporary sugar
+// iterator over T closed
+// source T dropped
+// 6
+// temporary explicit
+// iterator over T closed
+// source T dropped
+// 6
+// move sugar
+// iterator over M closed
+// source M dropped
+// 6
+// move explicit
+// iterator over M closed
+// source M dropped
+// 6
+// lent place sugar
+// iterator over N closed
+// 6 then writable
+// lent place explicit
+// iterator over N closed
+// 6 then writable
+// nested sugar
+// iterator over A closed
+// iterator over A closed
+// iterator over A closed
+// iterator over A closed
+// 21
+// nested explicit
+// iterator over A closed
+// iterator over A closed
+// iterator over A closed
+// iterator over A closed
+// 21
+// source N dropped
+// source N2 dropped
+// source N3 dropped
+// source A dropped
+
+struct Traced {
+    name: String
+    items: Vector<Int>
+}
+
+extension Traced: NoCopy {
+    func deinit(&var self) {
+        print("source {} dropped", self.name)
+    }
+}
+
+borrows struct TracedWalk {
+    private source: &Traced
+    private index: Int
+}
+
+extension TracedWalk: NoCopy {
+    func deinit(&var self) {
+        print("iterator over {} closed", self.source.name)
+    }
+}
+
+extension TracedWalk: LendingIterator {
+    type Item = Int
+
+    public func next(&var self) borrows -> &Int? {
+        if self.index >= self.source.items.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.source.items[i]
+    }
+}
+
+extension Traced: Iterable {
+    type Iter = TracedWalk
+
+    public func iter(&self) borrows -> TracedWalk {
+        TracedWalk(source: lends self, index: 0)
+    }
+}
+
+func traced(name: String) -> Traced {
+    Traced(name: name, items: [1, 2, 3])
+}
+
+// ---- the five routes, each spelled twice ---------------------------------------
+
+func exhaust_sugar(t: &Traced) -> Int {
+    var n = 0
+    for x in t {
+        n += x
+    }
+    n
+}
+
+func exhaust_explicit(t: &Traced) -> Int {
+    var n = 0
+    for x in t.iter() {
+        n += x
+    }
+    n
+}
+
+func break_sugar(t: &Traced) -> Int {
+    var n = 0
+    for x in t {
+        n += x
+        if x == 2 {
+            break
+        }
+    }
+    n
+}
+
+func break_explicit(t: &Traced) -> Int {
+    var n = 0
+    for x in t.iter() {
+        n += x
+        if x == 2 {
+            break
+        }
+    }
+    n
+}
+
+func continue_sugar(t: &Traced) -> Int {
+    var n = 0
+    for x in t {
+        if x == 2 {
+            continue
+        }
+        n += x
+    }
+    n
+}
+
+func continue_explicit(t: &Traced) -> Int {
+    var n = 0
+    for x in t.iter() {
+        if x == 2 {
+            continue
+        }
+        n += x
+    }
+    n
+}
+
+func return_sugar(t: &Traced) -> Int {
+    for x in t {
+        if x == 2 {
+            return x
+        }
+    }
+    0
+}
+
+func return_explicit(t: &Traced) -> Int {
+    for x in t.iter() {
+        if x == 2 {
+            return x
+        }
+    }
+    0
+}
+
+struct Refused { at: Int }
+extension Refused: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append("failed at ")
+        try! into.append(self.at)
+    }
+}
+extension Refused: Error {}
+
+func check(x: Int) -> Result<Int, Refused> {
+    if x == 2 {
+        return Refused(at: x)
+    }
+    return x
+}
+
+func try_sugar(t: &Traced) -> Result<Int, Refused> {
+    var n = 0
+    for x in t {
+        n += try check(x)
+    }
+    return n
+}
+
+func try_explicit(t: &Traced) -> Result<Int, Refused> {
+    var n = 0
+    for x in t.iter() {
+        n += try check(x)
+    }
+    return n
+}
+
+func report(r: Result<Int, Refused>) {
+    match r {
+        case Ok(n) -> print("{}", n),
+        case Err(e) -> print("{}", e)
+    }
+}
+
+// ---- the operands that die or nest ---------------------------------------------
+
+func temporary_sugar() -> Int {
+    var n = 0
+    for x in traced("T") {
+        n += x
+    }
+    n
+}
+
+func temporary_explicit() -> Int {
+    var n = 0
+    for x in traced("T").iter() {
+        n += x
+    }
+    n
+}
+
+func move_sugar() -> Int {
+    let t = traced("M")
+    var n = 0
+    for x in move t {
+        n += x
+    }
+    n
+}
+
+func move_explicit() -> Int {
+    let t = traced("M")
+    var n = 0
+    for x in (move t).iter() {
+        n += x
+    }
+    n
+}
+
+func lent_sugar(all: &Vector<Traced>) -> Int {
+    var n = 0
+    for x in all[0] {
+        n += x
+    }
+    n
+}
+
+func lent_explicit(all: &Vector<Traced>) -> Int {
+    var n = 0
+    for x in all[0].iter() {
+        n += x
+    }
+    n
+}
+
+func nested_sugar(t: &Traced) -> Int {
+    var n = 0
+    for x in t {
+        for y in t {
+            if y == 2 {
+                n += x
+            }
+        }
+        n += t.items.len()
+        n += x
+    }
+    n
+}
+
+func nested_explicit(t: &Traced) -> Int {
+    var n = 0
+    for x in t.iter() {
+        for y in t.iter() {
+            if y == 2 {
+                n += x
+            }
+        }
+        n += t.items.len()
+        n += x
+    }
+    n
+}
+
+// A write to the source: legal only once the loop's window has closed.
+func touch(t: &var Traced) {
+    try! t.items.push(0)
+    let _ = t.items.pop()
+}
+
+func main() {
+    var a = traced("A")
+
+    print("exhaustion sugar")
+    var r = exhaust_sugar(&a)
+    touch(&var a)
+    print("{} then writable", r)
+    print("exhaustion explicit")
+    r = exhaust_explicit(&a)
+    touch(&var a)
+    print("{} then writable", r)
+
+    print("break sugar")
+    r = break_sugar(&a)
+    touch(&var a)
+    print("{} then writable", r)
+    print("break explicit")
+    r = break_explicit(&a)
+    touch(&var a)
+    print("{} then writable", r)
+
+    print("continue sugar")
+    r = continue_sugar(&a)
+    touch(&var a)
+    print("{} then writable", r)
+    print("continue explicit")
+    r = continue_explicit(&a)
+    touch(&var a)
+    print("{} then writable", r)
+
+    print("return sugar")
+    print("{}", return_sugar(&a))
+    print("return explicit")
+    print("{}", return_explicit(&a))
+
+    print("try sugar")
+    report(try_sugar(&a))
+    print("try explicit")
+    report(try_explicit(&a))
+
+    print("temporary sugar")
+    print("{}", temporary_sugar())
+    print("temporary explicit")
+    print("{}", temporary_explicit())
+
+    print("move sugar")
+    print("{}", move_sugar())
+    print("move explicit")
+    print("{}", move_explicit())
+
+    var all: Vector<Traced> = Vector()
+    try! all.push(traced("N"))
+    print("lent place sugar")
+    r = lent_sugar(&all)
+    try! all.push(traced("N2"))
+    print("{} then writable", r)
+    print("lent place explicit")
+    r = lent_explicit(&all)
+    try! all.push(traced("N3"))
+    print("{} then writable", r)
+
+    print("nested sugar")
+    print("{}", nested_sugar(&a))
+    print("nested explicit")
+    print("{}", nested_explicit(&a))
+}
