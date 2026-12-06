@@ -6144,8 +6144,77 @@ extension MirProgram {
         self.temp_operand(rv)
     }
 
+    // The constant length of `[v; N]`'s array type `t` when each later
+    // element's copy is a call that may suspend or park, else -1: the
+    // backend's splat and the zero store answer every other repeat.
+    func repeat_loop_length(&var self, t: Int) -> Int {
+        if t < 0 || self.tc.kind_of(t) != TcKind.Array {
+            return -1
+        }
+        let li = self.tc.types.ty(self.tc.types.arg(t, 0))
+        if li.kind != TcKind.ConstInt || li.b != 0 || li.a < 2 {
+            return -1
+        }
+        if self.copy_runs_hooks(self.tc.types.ty(t).b) {
+            return li.a
+        }
+        -1
+    }
+
+    // `[v; N]` whose later elements are copy calls: the value moves into
+    // element 0, then a counter walks the rest, each a copy of element 0, so
+    // the copy is a suspension or park point where a call would be (SL-1203).
+    func repeat_loop(&var self, e: Int, t: Int, length: Int) -> Int {
+        let element = self.tc.types.ty(t).b
+        let value = self.operand(self.tc.res.first_node_child(e))
+        let int_type = self.tc.int_type()
+        let bool_type = self.tc.bool_type()
+        let whole = self.new_temp(t)
+        // The element writes below are no whole write, which is all the
+        // frame's liveness reads as a local initialised, so a unit constant
+        // (which stores nothing) states that the loop fills it.
+        let marker = self.op_const(MirConstKind.Unit, "", t)
+        self.assign_local(whole, self.rv_use(marker))
+        let first = self.new_temp(int_type)
+        self.assign_local(first, self.rv_use(self.op_const(MirConstKind.Int, "0", int_type)))
+        let home = self.project(self.place_local(whole), MirProjKind.Index, -1, first, element)
+        self.assign(home, self.rv_use(value))
+        let i = self.new_temp(int_type)
+        self.assign_local(i, self.rv_use(self.op_const(MirConstKind.Int, "1", int_type)))
+        let head = self.new_block()
+        let body = self.new_block()
+        let exit = self.new_block()
+        self.goto(head)
+        self.enter(head)
+        var bounds = Vector<Int>()
+        try! bounds.push(self.op_copy(self.place_local(i)))
+        var text = StringBuilder()
+        try! text.append(length)
+        try! bounds.push(self.op_const(MirConstKind.Int, text.build(), int_type))
+        let test = self.temp_of(self.rv_over(MirRvalueKind.Binary, bool_type, "<", &bounds))
+        self.switch_bool(self.move_local(test), body, exit)
+        self.enter(body)
+        let yields = self.budget_class()
+        self.loop_budget(e, yields)
+        let source = self.project(self.place_local(whole), MirProjKind.Index, -1, first, element)
+        let copied = self.copy_place(source)
+        let slot = self.project(self.place_local(whole), MirProjKind.Index, -1, i, element)
+        self.assign(slot, self.rv_use(copied))
+        var step = Vector<Int>()
+        try! step.push(self.op_copy(self.place_local(i)))
+        try! step.push(self.op_const(MirConstKind.Int, "1", int_type))
+        self.assign_local(i, self.rv_over(MirRvalueKind.Binary, int_type, "&+", &step))
+        self.goto(head)
+        self.enter(exit)
+        self.op_move(self.place_local(whole))
+    }
+
     // `[v; N]`.
     func repeat(&var self, e: Int) -> Int {
+        let length = self.repeat_loop_length(self.tc.expr_types[e])
+        if length >= 2 {
+            return self.repeat_loop(e, self.tc.expr_types[e], length)
+        }
         var values = Vector<Int>()
         try! values.push(self.tc.res.first_node_child(e))
         try! values.push(self.tc.res.last_node_child(e))

@@ -718,16 +718,32 @@ extension TcProgram {
         self.eval_copy(t, item.node, false, &var acc)
     }
 
+    // Whether repeat literal `e`'s length is a constant of its own, which
+    // MIR lowers a copy that may suspend or park into a loop of calls over.
+    public func repeat_length_known(&self, e: Int) -> Bool {
+        let arr = self.expr_types[e]
+        if arr < 0 || self.kind_of(arr) != TcKind.Array {
+            return false
+        }
+        let li = self.types.ty(self.types.arg(arr, 0))
+        li.kind == TcKind.ConstInt && li.b == 0
+    }
+
     // Repeat literal `e`'s copies of its element, of type `t`: each after
-    // the first is the element's copy glue, which the backend's loop runs, a
-    // loop that is no park site, and no suspension point: `check_copy_site`
-    // refuses an element whose copy suspends.
+    // the first is a copy of the element, a call where MIR lowers the literal
+    // as a loop (a constant length), so it suspends and parks as one. A length
+    // that names a const generic parameter keeps the backend's loop, which is
+    // no park site and no suspension point: `check_copy_site` refuses an
+    // element whose copy suspends (SL-1203).
     func eval_repeat_copy(&var self, e: Int, t: Int, acc: &var TcAcc) {
         let arr = self.expr_types[e]
         if arr >= 0 && self.kind_of(arr) == TcKind.Array {
             let length = self.types.arg(arr, 0)
             let li = self.types.ty(length)
-            if li.kind == TcKind.ConstInt && li.b == 0 && li.a <= 1 {
+            if li.kind == TcKind.ConstInt && li.b == 0 {
+                if li.a > 1 {
+                    self.eval_copy(t, e, false, &var acc)
+                }
                 return
             }
         }

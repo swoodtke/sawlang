@@ -708,9 +708,12 @@ and suspends where written. So does a generic body's silent copy of `T` at a
 type whose hook suspends, std's `Vector.copy()`, `Vector.get` and `for e in
 v.enumerated()` among them (`for x in v.iter()` lends each element and copies
 nothing); at a `sync` generic, a closure body or a `borrows(sync)` window the
-instantiating call is refused instead. GOTCHA: the later elements of a repeat
-literal `[a; 3]` are copied by a loop with no suspension point, so one whose
-hook suspends is refused (`effect.repeat-copy-suspends`). Keep hooks cheap and
+instantiating call is refused instead. The later elements of a repeat
+literal `[a; 3]` are copy calls too when the length is a constant, so it runs
+the hook per later element, suspending or parking as a written copy would;
+GOTCHA: a length naming a const generic parameter (`[a; N]`) is unknown when
+the loop is built, so a hook that may suspend or park is refused there
+(`effect.repeat-copy-suspends`). Keep hooks cheap and
 infallible anyway: one runs on every silent transfer. std's own hooks (`Arc`, `Channel`, `Vector`) never suspend.
 **WRAPPERS CARRY THE TIER OF WHAT THEY WRAP** (design 139). Every type has
 exactly one transfer class, and a composite is never weaker than its parts: an

@@ -4735,15 +4735,21 @@ the type](#policy-conformances-declared-beside-the-type)).
          sync-callable, and its body calls it in a `sync` context at line 19
   ```
 
-  The later elements of a repeat literal are the one copy that cannot
-  suspend yet: a loop that has no suspension point makes them. A repeat
-  literal whose element's hook suspends is refused where it is written, or at
-  the call that instantiates the generic body that holds it:
+  The later elements of a repeat literal `[v; N]` are copies of the first, so
+  a hook that suspends suspends where the literal is written, once per later
+  element: `[Heavy(n: 1); 3]` in a task runs the hook twice, suspending or
+  parking as a written copy would. That holds when the length is a constant.
+  A length that names a const generic parameter is unknown when the loop is
+  built, so its loop has no suspension point: a hook that may suspend or park
+  is refused there, where the literal is written or at the call that
+  instantiates the generic body that holds it:
 
   ```
   error: a copy of `Heavy` happens here, and a repeat literal copies each
-         element after the first in a loop that has no suspension point, where
-         `Heavy.copy()`, the `copy()` of `Heavy`, suspends
+         element after the first in a loop that has no suspension point,
+         because its length is a const generic parameter, unknown when the
+         loop is built, where `Heavy.copy()`, the `copy()` of `Heavy`,
+         suspends
   ```
 
   Every std hook (`Arc`, `Channel`, `Vector`) is suspension-free, and a hook

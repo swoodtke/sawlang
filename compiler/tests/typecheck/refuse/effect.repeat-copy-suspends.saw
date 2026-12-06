@@ -1,6 +1,6 @@
 // refuses: effect.repeat-copy-suspends at 19:15
-// a repeat literal copies its element after the first in the backend's loop, which has no suspension point for a `copy()` that suspends
-// message: a copy of `effect.repeat-copy-suspends.Heavy` happens here, and a repeat literal copies each element after the first in a loop that has no suspension point
+// a repeat literal whose length names a const generic parameter keeps the backend's loop, which has no suspension point for a `copy()` that suspends
+// message: a copy of `effect.repeat-copy-suspends.Heavy` happens here, and a repeat literal copies each element after the first in a loop that has no suspension point, because its length is a const generic parameter, unknown when the loop is built
 
 import std.task.*
 
@@ -15,12 +15,12 @@ extension Heavy: Copy {
     }
 }
 
-func f(a: &Heavy) -> Int {
-    let arr = [a; 3]
-    arr[2].n
+func f<const N: Int>(a: &Heavy) -> Int {
+    let arr = [a; N]
+    arr[1].n
 }
 
 func main() {
     let a = Heavy(n: 1)
-    print(f(&a))
+    print(f<3>(&a))
 }
