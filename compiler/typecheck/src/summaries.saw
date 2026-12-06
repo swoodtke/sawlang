@@ -26,7 +26,7 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_EFFECT_BORROWS_SYNC, TC_CAUSE_BLO
                                TC_CAUSE_COOPERATIVE, TC_CAUSE_DISPATCH, TC_CAUSE_PAIRED, TC_CAUSE_TEST_SUSPEND,
                                TC_CAUSE_UNCLASSIFIED, TcSide,
                                TC_COPY_COVERED, TC_EFFECT_CONSTEXPR, TC_EFFECT_ESCAPING, TC_EFFECT_SYNC,TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY,
-                               TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_REPEAT, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
+                               TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW,
                                TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY,
                                TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_DECLARED, TC_SUMMARY_NONE, TC_SUMMARY_TABLE,
@@ -718,59 +718,20 @@ extension TcProgram {
         self.eval_copy(t, item.node, false, &var acc)
     }
 
-    // Whether repeat literal `e`'s length is a constant of its own, which
-    // MIR lowers a copy that may suspend or park into a loop of calls over.
-    public func repeat_length_known(&self, e: Int) -> Bool {
-        let arr = self.expr_types[e]
-        if arr < 0 || self.kind_of(arr) != TcKind.Array {
-            return false
-        }
-        let li = self.types.ty(self.types.arg(arr, 0))
-        li.kind == TcKind.ConstInt && li.b == 0
-    }
-
     // Repeat literal `e`'s copies of its element, of type `t`: each after
     // the first is a copy of the element, a call where MIR lowers the literal
-    // as a loop (a constant length), so it suspends and parks as one. A length
-    // that names a const generic parameter keeps the backend's loop, which is
-    // no park site and no suspension point: `check_copy_site` refuses an
-    // element whose copy suspends (SL-1203).
+    // as a loop, so it suspends and parks as one. A known length of one or
+    // none copies nothing; a length that names a const generic parameter is
+    // judged by what its instances copy (SL-1203).
     func eval_repeat_copy(&var self, e: Int, t: Int, acc: &var TcAcc) {
         let arr = self.expr_types[e]
         if arr >= 0 && self.kind_of(arr) == TcKind.Array {
-            let length = self.types.arg(arr, 0)
-            let li = self.types.ty(length)
-            if li.kind == TcKind.ConstInt && li.b == 0 {
-                if li.a > 1 {
-                    self.eval_copy(t, e, false, &var acc)
-                }
+            let li = self.types.ty(self.types.arg(arr, 0))
+            if li.kind == TcKind.ConstInt && li.b == 0 && li.a <= 1 {
                 return
             }
         }
-        var seen = TcMemo.empty()
-        let parked = acc.parks
-        let suspend_from = acc.suspend_atoms.len()
-        let nonsync_from = acc.nonsync_atoms.len()
-        let park_from = acc.park_atoms.len()
-        self.eval_glue_copy(t, e, &var acc, &var seen)
-        acc.parks = parked
-        // What would suspend at an instantiation is refused there, since the
-        // loop is the backend's and no call of the body can carry it.
-        var k = suspend_from
-        while k < acc.suspend_atoms.len() {
-            let a = acc.suspend_atoms[k]
-            try! acc.forbids.push(TcAtom(ty: a.ty, req: a.req, site: e, origin: e, kind: TC_FORBID_REPEAT))
-            k = k + 1
-        }
-        while acc.suspend_atoms.len() > suspend_from {
-            let _ = acc.suspend_atoms.pop()
-        }
-        while acc.nonsync_atoms.len() > nonsync_from {
-            let _ = acc.nonsync_atoms.pop()
-        }
-        while acc.park_atoms.len() > park_from {
-            let _ = acc.park_atoms.pop()
-        }
+        self.eval_copy(t, e, false, &var acc)
     }
 
     // A capture item for each by-value copy capture of closure `id`, in unit
@@ -3441,8 +3402,6 @@ extension TcProgram {
                 try! one.append("(sync ")
             } else if a.kind == TC_FORBID_THREAD {
                 try! one.append("(thread ")
-            } else if a.kind == TC_FORBID_REPEAT {
-                try! one.append("(repeat ")
             } else if a.kind == TC_FORBID_ROOT_VALUE {
                 try! one.append("(root-value ")
             } else if a.kind == TC_FORBID_ROOT_ERASED {

@@ -1,0 +1,104 @@
+// probe: stated
+// about: the later elements of a repeat literal `[v; N]` whose length names a const generic parameter are copy calls too, run N - 1 times over a `copy()` that suspends, for N of 0, 1 and 3, directly and through a type parameter, in a group task, a pool task and a `Task.spawn` task, conformance row K29 (SL-1203)
+// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook
+// speeds: -O0 -O2
+// prints: zero [] runs 0 drops 1
+// prints: one [1] runs 0 drops 2
+// prints: three [1 2 2] runs 2 drops 5
+// prints: generic [1 2 2] runs 4 drops 8
+// prints: expression [1 2 2 2] runs 7 drops 12
+// prints: pool [1 2 2] runs 9 drops 15
+// prints: background [1 2 2] runs 11 drops 18
+// Each `Heavy.copy` yields, bumps `RAN` and returns `n + 1`, and each drop
+// bumps `DROPPED`, so the elements read back say how often the hook ran: the
+// value moves into element 0 and each later element is one run on it. At
+// N = 0 the value is dropped without a copy and at N = 1 it is the only
+// element. The `expression` case is a length computed from the parameter
+// (`N + 1`); the last two lines run `three` in the other engines.
+import std.task.*
+
+static RAN: Atomic<Int>
+static DROPPED: Atomic<Int>
+
+struct Heavy { n: Int }
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        RAN.fetch_add(1)
+        Heavy(n: self.n + 1)
+    }
+
+    func deinit(&var self) {
+        DROPPED.fetch_add(1)
+    }
+}
+
+func make<const N: Int>(h: Heavy) -> [Heavy; N] {
+    [move h; N]
+}
+
+func fill<T: Copy, const N: Int>(v: T) -> [T; N] {
+    [move v; N]
+}
+
+func grow<const N: Int>(h: Heavy) -> [Heavy; N + 1] {
+    [move h; N + 1]
+}
+
+func describe<const N: Int>(a: &[Heavy; N]) -> String {
+    var out = StringBuilder()
+    for i in 0..N {
+        if i > 0 {
+            try! out.append(" ")
+        }
+        try! out.append(a[i].n)
+    }
+    "[{out.build()}]"
+}
+
+func zero() -> String {
+    let a = make<0>(Heavy(n: 1))
+    describe<0>(&a)
+}
+
+func one() -> String {
+    let a = make<1>(Heavy(n: 1))
+    describe<1>(&a)
+}
+
+func three() -> String {
+    let a = make<3>(Heavy(n: 1))
+    describe<3>(&a)
+}
+
+func generic() -> String {
+    let a = fill<Heavy, 3>(Heavy(n: 1))
+    describe<3>(&a)
+}
+
+func expression() -> String {
+    let a = grow<3>(Heavy(n: 1))
+    describe<4>(&a)
+}
+
+func main() {
+    var group = TaskGroup()
+    let z = group.spawn(zero())
+    print("zero {} runs {} drops {}", z.join(), RAN.load(), DROPPED.load())
+    let o = group.spawn(one())
+    print("one {} runs {} drops {}", o.join(), RAN.load(), DROPPED.load())
+    let t = group.spawn(three())
+    print("three {} runs {} drops {}", t.join(), RAN.load(), DROPPED.load())
+    let g = group.spawn(generic())
+    print("generic {} runs {} drops {}", g.join(), RAN.load(), DROPPED.load())
+    let x = group.spawn(expression())
+    print("expression {} runs {} drops {}", x.join(), RAN.load(), DROPPED.load())
+
+    var pool = try! TaskGroup(threads: 2)
+    let p = pool.spawn(three())
+    print("pool {} runs {} drops {}", p.join(), RAN.load(), DROPPED.load())
+
+    let b = Task.spawn(three())
+    print("background {} runs {} drops {}", b.join(), RAN.load(), DROPPED.load())
+}
