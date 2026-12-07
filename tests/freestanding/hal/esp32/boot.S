@@ -182,6 +182,11 @@ vec_fatal:
  * cause is named for the ones a bare program meets; the numbers are the
  * ISA's. */
     .section .text.fault, "ax"
+    /* esp-clang's default external assembler writes a literal's offset from
+     * a local label into the literal's bytes with a RELA addend of 0, which
+     * ld.lld uses, so the literal would resolve to its section's start. The
+     * runner assembles this file with -fintegrated-as (xtensa_cc_args), whose
+     * relocations carry the offset. (SL-1228) */
     .literal .Lfault_intro, .Lintro
     .literal .Lfault_cause, .Lcause_label
     .literal .Lfault_epc, .Lepc_label

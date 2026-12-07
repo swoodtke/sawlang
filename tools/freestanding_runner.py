@@ -111,7 +111,9 @@ def xtensa_cc_args(windowed, extra=(), cpu="esp32s3"):
     """The C half's flags for an Xtensa row: `-mcpu=CPU`, `XTENSA_FEATURES`
     with `-windowed` turned to `+windowed` for the windowed ABI, then `extra`.
     `-fintegrated-as` is for boot.S: the external assembler writes compressed
-    debug sections the linker refuses."""
+    debug sections the linker refuses, and it writes a literal's offset from a
+    local label into the literal's bytes with a RELA addend of 0, so every
+    fault string would resolve to its section's start."""
     features = ["+windowed" if windowed and f == "-windowed" else f for f in XTENSA_FEATURES]
     return ["-mcpu=" + cpu] + xtensa_features(features + list(extra)) + ["-fintegrated-as"]
 
