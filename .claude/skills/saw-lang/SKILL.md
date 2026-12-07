@@ -555,8 +555,10 @@ print("Name: ", terminator: "")  // no newline; `terminator:` goes last, after f
   stays the "already defined" error. No-initializer shadows are flat errors: a
   `match`/`if let`/`guard let` PATTERN binding (`case Move(x, y)` under outer `x`
   — patterns BIND, not compare), a fn param vs a module `static`, a closure param
-  vs an enclosing local. (A `for` loop binds a single name — no tuple pattern in
-  the header.) Prelude/std names are not bindings for this rule.
+  vs an enclosing local. (A `for` head binds a name or a tuple pattern, and each
+  name follows the for-variable rule: `for (k, v) in k.items()` is legal,
+  `for (a, b) in ys` under an outer `a` is an error.) Prelude/std names are not
+  bindings for this rule.
 
 ## Ownership (the part that bites)
 THREE WORDS, one job each (design 219). **`Copy`** is THE silently-copyable
@@ -1190,8 +1192,9 @@ var u = w.copy()       // explicit duplicate
   self` at the initializer is the body's proof. THE VALUE LIVES ONLY IN ITS
   WINDOW: the DIRECT head of a `for` (a temporary receiver is kept alive for
   the loop, so `for x in make_vector().iter()` works) or a `borrow` block's
-  binding (below). A `for` operand must CONFORM to `Iterator` (ranges do) or
-  `LendingIterator`: a type with a `next` and neither is `for.not-iterator`.
+  binding (below). A `for` operand must CONFORM to `Iterator` (ranges do),
+  `LendingIterator` or `Iterable` (below): a type with a `next` and none of
+  them is `for.not-iterator`.
   `for x in it` over a `<I: Iterator>` parameter `it: &var I` advances the
   caller's iterator in place.
   `let it = v.iter()` is
@@ -1235,8 +1238,70 @@ var u = w.copy()       // explicit duplicate
   loop; the storable twins are `OwnedScalars(of: s)` (prelude, for
   `scalars()`) and `OwnedBytes(of: d)` (`import std.data.{OwnedBytes}`, for
   `Data.iter()`), which hold a retain and fit a field or a return. `bytes()`
-  has no twin. `for (k, v) in m` and `Iterable` are not built
-  (SL-1214): write `for e in m.items() { e.key … e.value }`.
+  has no twin.
+  **`Iterable` (prelude): `for x in c` means `for x in c.iter()`.** The
+  trait requires `borrows type Iter: LendingIterator` and `func iter(&self)
+  borrows -> Iter`. A type CONFORMS with `type Iter = MyWalk` (a `borrows
+  struct` that is a `LendingIterator`) and an `iter()` that builds it with
+  `lends self`, as `std/fixedbuf.saw` does (below); `Vector`, `Set`, `Map` and
+  `FixedBuf` conform, `String`, `Data`, arrays and slices do not. The operand
+  is classified in order:
+  `Iterator`, `LendingIterator`, `Iterable`, else `for.not-iterator`. An
+  `Iterable` operand is borrowed shared for the loop, `let` or `var`, and is
+  never advanced or copied, so the body may read it and not change it. A
+  type conforming to `Iterable` and to an iterator trait is refused at the
+  second conformance (`conformance.two-iterators`). `for var x in c` stays
+  `for.var-needs-exclusive-lend`. A generic `for x in c` over `C: Iterable`
+  typechecks but is `mono.not-yet` at instantiation until SL-1024.
+  **THE TUPLE HEAD**: `for (k, v) in m`, any arity, nested, `_` per part, and
+  the one-element `(p,)`; a named tuple binds by position. Over a LENT item
+  (`Map`, a `Vector` of tuples, any `Iterable`) each name is the component's
+  read-only PLACE: nothing is copied or moved, `_` binds nothing, and
+  `v.push(1)` through a `Map` value name is `mutability.immutable`. Over an
+  OWNED item (`v.enumerated()`) each name takes its part, and a part the
+  pattern discards dies after the body, each iteration, on every way out.
+  A refutable pattern (`for (0, x) in …`) is `pattern.refutable`;
+  `for var (k, v) in m` is `for.var-needs-exclusive-lend`, so a key is never
+  writable; the bare `for k, v in m` is refused
+  (`syntax.expr.refused-for-names`) and the fixit writes the parentheses.
+  `compiler/` and `std/` may not write a tuple head until a seed bump.
+  ```saw-body
+  var ages: Map<String, Int> = {:}
+  try! ages.insert("ada", 36)
+  for (name, age) in ages { print("{name}: {age}") }   // prints: ada: 36
+  for e in ages.items() { print(e.key) }               // prints: ada
+  ```
+  A user collection's conformance:
+  ```saw
+  struct Bag { items: [Int; 3] }
+
+  borrows struct BagWalk {
+      bag: &Bag
+      index: Int
+  }
+
+  extension BagWalk: LendingIterator {
+      type Item = Int
+      func next(&var self) borrows -> &Int? {
+          if self.index >= 3 { return None }
+          let i = self.index
+          self.index = i + 1
+          lend self.bag.items[i]
+      }
+  }
+
+  extension Bag: Iterable {
+      type Iter = BagWalk
+      func iter(&self) borrows -> BagWalk { BagWalk(bag: lends self, index: 0) }
+  }
+
+  func main() {
+      let bag = Bag(items: [1, 2, 3])
+      var sum = 0
+      for x in bag { sum = sum + x }
+      print(sum)   // prints: 6
+  }
+  ```
   Fences: any borrow may span a suspend unless the accessor is
   `borrows(sync)`; function types carry `borrows`/`borrows(sync)` (legal to
   spell, but no expression makes such a value: no method references, and a closure
@@ -1324,10 +1389,11 @@ var scratch: [Int8; 256] = [0; 256] // REPEAT literal: N copies of one value
   Values unrestricted. Iteration order
   unspecified — sort `keys()` for determinism.
 - Iterate: `m.each { k, v in ... }`, `each_key`, `keys()/values()`
-  snapshots (Copy elements); `for e in m.items() { e.key … e.value }` lends
-  each entry read-only as `(key:, value:)` at any copy tier (the `for` head
-  takes one name, so `for (k, v) in m` is not a form); `v.iter()` (lends, no
-  bound), `v.enumerated()` (owned pairs, `T: Copy`),
+  snapshots (Copy elements); `for (k, v) in m` (or `for e in m.items()` with
+  `e.key`, `e.value`; `m.iter()` is the same iterator) lends each entry
+  read-only as `(key:, value:)` at any copy tier; `for x in v` is
+  `for x in v.iter()` (lends, no bound), `v.enumerated()` (owned pairs,
+  `T: Copy`; `for (i, x) in v.enumerated()`),
   `each`/`map<U>`/`fold<A>`/`each_indexed` closures; Set algebra:
   union/intersection/difference/is_subset (elements `T: Copy`).
 - **EVERY std VISITOR LENDS (design 264)** — visiting is observation, so no
@@ -3985,7 +4051,7 @@ public import wire.{Header}  // RE-EXPORT: `Header` joins THIS module's surface
   defined multiple times``.
 - **Prelude (design 82) — what's bare vs what needs `import std.X`.** Bare
   (prelude): primitives, `Vector`/`Map`/`Set`, `Optional`/`Result`/`Box`/`Arc`/
-  `Allocator`/`GlobalAllocator`, the Copy family + `Deinit`/`Iterator`/
+  `Allocator`/`GlobalAllocator`, the Copy family + `Deinit`/`Iterator`/`LendingIterator`/`Iterable`/
   `Equatable`/`Comparable`/`Hashable`/`Printable`/`Error`/`Send`/`Sync`,
   `Serialize`/`Deserialize` (std.serialize — design 169; `Encoder`, `Decoder`
   and the four error types need `import std.serialize`),
@@ -5209,8 +5275,8 @@ construct in the owner and lend `&driver` down.
 - **ITERATION, RANGES AND READS.**
   `iter()` on `Vector`/`Set`/`FixedBuf` and `Map.items()` LEND each element
   read-only through `LendingIterator` and carry NO `T: Copy` bound, so a
-  NoCopy element walks with a plain `for x in v.iter()` (a Copy element is
-  read as `x` like any place). `enumerated()` keeps owned `(Int, T)` pairs and
+  NoCopy element walks with a plain `for x in v` (or `v.iter()`; a Copy
+  element is read as `x` like any place). `enumerated()` keeps owned `(Int, T)` pairs and
   its `T: Copy` bound. `String.scalars()`/`bytes()` and `Data.iter()` borrow
   their source too; `OwnedScalars` (for `scalars()`) and `OwnedBytes` (for
   `Data.iter()`) are the storable twins.

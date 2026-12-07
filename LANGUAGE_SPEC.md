@@ -6387,7 +6387,7 @@ taking the element out, and `let it = v.iter()` names `for x in v.iter()` and
 | `borrow let` / `borrow var` block | `borrow var slot = v[i] { slot.count += 1 }` | the block |
 | `if let` / `if var` over a conditional lend | `if var e = m.find(&k) { e.count += 1 } else { … }` | the then-block; a miss opens none |
 | `while let` / `while var` | `while var e = it.find(&k) { e.count += 1 }` | each iteration's body |
-| `for x in` / `for var x in` | `for x in v.iter() { … }` | each iteration's body; the iterator's own window is the whole loop |
+| `for x in` / `for var x in` | `for x in v { … }`, or `v.iter()` spelled out | each iteration's body; the iterator's own window is the whole loop |
 | a `match` arm binding a lent payload | `case Occupied(_, var v) -> { lend v }` | the arm |
 | several bindings | `borrow var row = grid[r], var cell = row[c] { … }` | the block; they close in reverse |
 

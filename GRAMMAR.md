@@ -2268,9 +2268,8 @@ earlier, or are refused by construction, and no production accepts them:
   `struct P { x: Int y: Int }`. A field or case list is separated by a comma or
   a line break (syntax.decl.list-sep), so the second field is a syntax error.
 - Or-patterns and struct destructuring patterns. Qualified variant patterns
-  (`case Color.Red`), dotted variant patterns (`case .North`), named tuple
-  patterns and tuple destructuring in a `for` head are refused with a
-  diagnostic (§10).
+  (`case Color.Red`), dotted variant patterns (`case .North`) and named tuple
+  patterns are refused with a diagnostic (§10).
 - Parameter labels distinct from parameter names, and labels in function types.
 - Declarations inside a function body, and bare block statements.
 - Character literals, exponent floats, and block comments.
