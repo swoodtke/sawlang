@@ -1,0 +1,26 @@
+// SL-322: the positive twin of `errors/coro_mutual_suspending_recursion.saw`:
+// a suspending mutual recursion in a `Task.spawn`ed root runs. The cut takes
+// the call `pong` makes of `ping` as its heap edge, so one block is allocated
+// per pair of levels.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 4
+
+import std.task.{yield_now}
+
+func ping(n: Int) -> Int {
+    yield_now()
+    if n <= 0 { return 0 }
+    return pong(n - 1) + 1
+}
+
+func pong(n: Int) -> Int {
+    yield_now()
+    return ping(n - 1) + 1
+}
+
+func main() {
+    let t = Task.spawn(ping(3))
+    print("{}", t.join())
+}

@@ -1,8 +1,8 @@
 // A suspending self-recursion reached from a spawned task. The call `walk`
 // makes of itself is the cut's one heap edge: the task root embeds `walk`'s
 // frame, and `walk`'s own slot for the call is two words, the heap block and
-// its descriptor, where an embedded child's frame would be. The heap drive is
-// not lowered yet, so the frames that need it are refused `coro.not-yet`.
+// its descriptor, where an embedded child's frame would be. The heap drive
+// allocates the block, writes the argument into it and frees it at the take.
 import std.task.{yield_now}
 
 func walk(n: Int) -> Int {

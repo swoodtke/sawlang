@@ -1,6 +1,3 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:23:17	`main` suspends (main -> pong -> Walker.ping -> pong (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:19:40	`pong` suspends (pong -> Walker.ping -> pong (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:15:9	`Walker.ping` calls `pong`, which runs in a heap frame at this call, and the heap drive is not lowered yet (SL-322)
 frame #0: heap_edge_mutual.main()  (size 80 align 8, lower bound 80)
     suspend 1: bb0 call pong
     (*frame).[0: Int]  size 8 align 8  state

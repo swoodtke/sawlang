@@ -128,6 +128,12 @@ public func coro_lower_for(coro: &var CoroProgram, target: &var Target) {
     // rooted for every program that is lowered, after the decisions the
     // dumps print and before the lowering that emits its calls.
     let _ = coro.mono.root_print_failure()
+    // A heap frame's drive calls std's allocation and release of its block
+    // and the renderer of a refused allocation's cause, rooted for a program
+    // that has one.
+    if coro.heap_calls.len() > 0 {
+        coro.mono.root_heap_frames()
+    }
     stagetime_begin(StageTime.CoroLower)
     coro_lay_out_frames(&var coro, &var target)
     coro_check_task_frames(&var coro)

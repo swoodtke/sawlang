@@ -400,6 +400,33 @@ def check_bt_ir(failures, counts):
             counts["coro backtrace tables in the IR"] = counts.get("coro backtrace tables in the IR", 0) + 1
 
 
+_ROOT_DESCRIPTOR = re.compile(r'^@"saw frame ([^"]+) task root" = private unnamed_addr constant \{.*\} \{.* i64 (\d+) \}$')
+# By task root of `golden/heap_edge_thread_bound.saw`, whether its descriptor says
+# its frame is thread-bound.
+THREAD_BOUND = {"heap_edge_thread_bound.bound_walk(n: Int)": 1, "heap_edge_thread_bound.free_walk(n: Int)": 0}
+
+
+def check_thread_bound(failures, counts):
+    """The root of a recursion whose heap frame holds a `TaskGroup` across the
+    call is thread-bound, which its frame descriptor's last word says, and a
+    root whose recursion holds nothing bound is not (K290)."""
+    src = os.path.join(GOLDEN, "heap_edge_thread_bound.saw")
+    where = "coro thread bound %s" % rel(src)
+    r = subprocess.run([build.SAWC, "build", "--std-root", "std", "--emit-ll", rel(src)], cwd=REPO,
+                       capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        failures.append("%s: does not build: %s" % (where, first_line(r.stdout)))
+        return
+    found = {}
+    for line in r.stdout.split("\n"):
+        m = _ROOT_DESCRIPTOR.match(line)
+        if m:
+            found[m.group(1)] = int(m.group(2))
+    if found != THREAD_BOUND:
+        failures.append("%s: the task roots' descriptors say %s, wanted %s" % (where, found, THREAD_BOUND))
+    counts["coro thread-bound descriptors"] = counts.get("coro thread-bound descriptors", 0) + 1
+
+
 HEADER_RULE = fixture_headers.Rule(
     [fixture_headers.Header("refuses", _HEADER.pattern, "// refuses: RULE at ROW:COL", rows=(1,)),
      fixture_headers.Header("accepts", _ACCEPTS.pattern, "// accepts: TEXT", rows=(1,)),
@@ -529,10 +556,6 @@ def check_layout_refusals(failures, counts, park_root):
         code, out = sawc(["--layouts", "--std-root", root] + args + [rel(path)])
         record = borrowck_lane.records(out).get(rel(path), "")
         found = errors(record)
-        if header is None or header.group(1) != "coro.not-yet":
-            # A heap drive that is not lowered is refused `coro.not-yet` ahead
-            # of the layout, whose refusal is what the fixture holds (SL-322).
-            found = [f for f in found if f[0] != "coro.not-yet"]
         if accepts is not None:
             if found or accepts.group(1) not in record:
                 failures.append("coro layout refusal %s: expected a record holding %r and no refusal, got %s"
@@ -710,6 +733,7 @@ def run(write=False):
                   ".bttable", park_root, prefix=BT_PREFIX)
     build.guarded(failures, "coro bt stage0", check_bt_stage0, failures, counts)
     build.guarded(failures, "coro bt ir", check_bt_ir, failures, counts)
+    build.guarded(failures, "coro thread bound", check_thread_bound, failures, counts)
     build.guarded(failures, "coro refusal", check_refusals, failures, counts, rules, park_root)
     build.guarded(failures, "coro acceptance", check_acceptances, failures, counts, rules, park_root)
     build.guarded(failures, "coro layout refusal", check_layout_refusals, failures, counts, park_root)

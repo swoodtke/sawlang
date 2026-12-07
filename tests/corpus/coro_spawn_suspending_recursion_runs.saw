@@ -1,0 +1,20 @@
+// SL-322: the positive twin of `errors/coro_spawn_suspending_recursion.saw`: a
+// suspending recursion in a `Task.spawn`ed root runs, each level's call of
+// itself a heap frame.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 3
+
+import std.task.{yield_now}
+
+func recurse(n: Int) -> Int {
+    yield_now()
+    if n <= 0 { return 0 }
+    return recurse(n - 1) + 1
+}
+
+func main() {
+    let t = Task.spawn(recurse(3))
+    print("{}", t.join())
+}

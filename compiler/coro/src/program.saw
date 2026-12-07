@@ -249,17 +249,31 @@ public enum CoroPointKind {
     case OffloadStart,
     // The offload's take: joins the job's thread and narrows the extern's
     // result into the call's destination. Nothing suspends here either.
-    case OffloadTake
+    case OffloadTake,
+    // Drives a child whose frame is a heap block, from the two-word slot the
+    // call's block filled: writes the child's descriptor beside the block it
+    // holds, then resumes the block as a drive resumes an embedded child.
+    // The call's own block has already allocated the block and written the
+    // child's parameters into it, and the return edge moves the result out and
+    // frees the block (THE HEAP DRIVE, `coro_lower_heap_drive`).
+    case HeapDrive,
+    // The branch of a heap drive whose allocation was refused: panics at the
+    // call, naming the frame (`fail_frame`). Nothing returns from it.
+    case HeapFail
 }
 
 // One point of a lowered frame: the state the frame records when it pends
-// there, or -1 for an offload's start and take, which never pend; the block
+// there, or -1 for an offload's start and take and a heap drive's failure,
+// which never pend; the block
 // whose call terminator the point replaces (for an op-budget point, the
-// block lowering added for its yield); for a drive the child item, its
+// block lowering added for its yield; for a heap drive's failure, the block
+// that fails); for a drive the child item, its
 // slot's offset in the frame, and the place the call wrote its result to
 // and the block that moves it there from the child's result slot, each -1
 // for a call with no destination; for an offload's start and take the
-// extern, as `child`, and its storage's offset, as `slot`.
+// extern, as `child`, and its storage's offset, as `slot`; for a heap drive
+// the child item, its heap slot's offset and the destination, and for its
+// failure the child item and the call.
 public struct CoroPoint {
     kind: CoroPointKind
     state: Int

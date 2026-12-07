@@ -1,6 +1,176 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:23:17	`main` suspends (main -> pong -> Walker.ping -> pong (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:19:40	`pong` suspends (pong -> Walker.ping -> pong (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:15:9	`Walker.ping` calls `pong`, which runs in a heap frame at this call, and the heap drive is not lowered yet (SL-322)
+resume #0: heap_edge_mutual.main()  (frame size 80 align 8, pointer _5)
+    state 0: bb0
+    state 1: bb0 drive #5 heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int) at (*frame).[8]
+fn heap_edge_mutual.main() -> Void {
+    let _0: Void;  // return
+    let _1: heap_edge_mutual.Walker;  // w
+    let _2: heap_edge_mutual.Walker;
+    let _3: &heap_edge_mutual.Walker;
+    let _4: Int;
+    let _5: &var Int;
+
+    bb0: {
+        _2 = heap_edge_mutual.Walker { step: const 1: Int };
+        (*_5).[72: heap_edge_mutual.Walker] = move _2;
+        _3 = ref(shared, (*_5).[72: heap_edge_mutual.Walker]);
+        (*_5).[56: &heap_edge_mutual.Walker] = move _3;
+        (*_5).[64: Int] = const 4: Int;
+        (*_5).[0: Int] = const 1: Int;
+        call heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int) [] -> [return: bb4] suspends;
+    }
+
+    bb1: {
+        call builtin print [format "{}", copy _4] -> [return: bb2];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        _4 = move (*_5).[16: Int];
+        goto -> bb1;
+    }
+
+    bb4: {
+        (*_5).[0: Int] = const -3: Int;
+        goto -> bb3;
+    }
+}
+resume #5: heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int)  (frame size 64 align 8, pointer _6)
+    state 0: bb0
+    state 1: bb0 drive #10 heap_edge_mutual.Walker.ping(n: Int) at (*frame).[8]
+fn heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: &heap_edge_mutual.Walker;  // param w
+    let _2: Int;  // param n
+    let _3: Int;
+    let _4: &heap_edge_mutual.Walker;
+    let _5: Int;
+    let _6: &var Int;
+
+    bb0: {
+        _3 = copy (*_6).[56: Int];
+        _4 = ref(shared, (*(*_6).[48: &heap_edge_mutual.Walker]));
+        (*_6).[32: &heap_edge_mutual.Walker] = move _4;
+        (*_6).[40: Int] = move _3;
+        (*_6).[0: Int] = const 1: Int;
+        call heap_edge_mutual.Walker.ping(n: Int) (owner heap_edge_mutual.Walker) [] -> [return: bb3] suspends;
+    }
+
+    bb1: {
+        (*_6).[8: Int] = move _5;
+        return;
+    }
+
+    bb2: {
+        _5 = move (*_6).[16: Int];
+        goto -> bb1;
+    }
+
+    bb3: {
+        (*_6).[0: Int] = const -3: Int;
+        goto -> bb2;
+    }
+}
+resume #10: heap_edge_mutual.Walker.ping(n: Int)  (frame size 40 align 8, pointer _8)
+    state 0: bb0
+    state 1: bb1 drive #13 std.task.yield_now() at (*frame).[8]
+    state 2: bb9 heap drive #5 heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int) at (*frame).[8]
+    heap fail bb7 of #5 heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int)
+fn heap_edge_mutual.Walker.ping(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: &heap_edge_mutual.Walker;  // self
+    let _2: Int;  // param n
+    let _3: Bool;
+    let _4: &heap_edge_mutual.Walker;
+    let _5: Int;
+    let _6: Int;
+    let _7: Int;
+    let _8: &var Int;
+    let _9: UnsafePointer<UInt8>?;
+    let _10: UnsafePointer<UInt8>;
+    let _11: &var Int;
+    let _12: Int;
+    let _13: Int;
+    let _14: &var Int;
+    let _15: UnsafePointer<UInt8>;
+
+    bb0: {
+        _3 = Le(copy (*_8).[32: Int], const 0: Int);
+        switch move _3 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        (*_8).[0: Int] = const 1: Int;
+        call std.task.yield_now() [] -> [return: bb6] suspends;
+    }
+
+    bb2: {
+        (*_8).[8: Int] = const 0: Int;
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _4 = ref(shared, (*(*_8).[24: &heap_edge_mutual.Walker]));
+        _5 = Sub(copy (*_8).[32: Int], copy (*(*_8).[24: &heap_edge_mutual.Walker]).step);
+        _9 = call std.taskgroup.__saw_exec_frame_alloc(size: Int, align: Int) [const 64: Int, const 8: Int] -> [return: bb8];
+    }
+
+    bb5: {
+        _7 = Add(move _6, const 1: Int);
+        (*_8).[8: Int] = move _7;
+        return;
+    }
+
+    bb6: {
+        (*_8).[0: Int] = const -3: Int;
+        goto -> bb4;
+    }
+
+    bb7: {
+        unreachable;
+    }
+
+    bb8: {
+        switch discriminant(_9) -> [Some: bb9, None: bb7];
+    }
+
+    bb9: {
+        _10 = move (_9 as Some).0;
+        _11 = cast(copy _10 as &var Int);
+        _12 = cast(copy _10 as Int);
+        (*_8).[8: Int] = copy _12;
+        (*_11).[0: Int] = const 0: Int;
+        (*_11).[48: &heap_edge_mutual.Walker] = move _4;
+        (*_11).[56: Int] = move _5;
+        (*_8).[0: Int] = const 2: Int;
+        call heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int) [] -> [return: bb12] suspends;
+    }
+
+    bb10: {
+        (*_8).[8: Int] = const 0: Int;
+        (*_8).[16: Int] = const 0: Int;
+        goto -> bb5;
+    }
+
+    bb11: {
+        _13 = copy (*_8).[8: Int];
+        _14 = cast(copy _13 as &var Int);
+        _6 = move (*_14).[8: Int];
+        _15 = cast(copy _13 as UnsafePointer<UInt8>);
+        call std.taskgroup.__saw_exec_frame_free(frame: UnsafePointer<UInt8>, size: Int, align: Int) [copy _15, const 64: Int, const 8: Int] -> [return: bb10];
+    }
+
+    bb12: {
+        (*_8).[0: Int] = const -4: Int;
+        goto -> bb11;
+    }
+}
 resume #13: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
     state 0: bb0
     state 1: bb0 park ready

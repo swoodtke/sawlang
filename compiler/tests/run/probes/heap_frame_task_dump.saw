@@ -1,0 +1,36 @@
+// probe: stated
+// about: `dump_tasks()` names a recursion's heap frames, one `in walk` line per live level, innermost first, each at the line its level is parked on (SL-322)
+// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// prints: saw tasks: 2 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 ready
+// prints:     at heap_frame_task_dump.saw:19 in walk
+// prints:     at heap_frame_task_dump.saw:20 in walk
+// prints:     at heap_frame_task_dump.saw:20 in walk
+// prints:   task group 1 slot 1 gen 1 running
+// prints:     at heap_frame_task_dump.saw:26 in looker
+// prints: walk 3
+import std.task.{dump_tasks, yield_now}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    yield_now()
+    walk(n - 1) + 1
+}
+
+// Looks at the tasks once the recursion has parked three levels down.
+func looker() {
+    yield_now()
+    yield_now()
+    dump_tasks()
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(walk(3))
+    let b = group.spawn(looker())
+    b.join()
+    print("walk {}", a.join())
+}

@@ -1,5 +1,3 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_self.saw:13:5	`walk` suspends (walk -> walk -> walk (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_self.saw:13:5	`walk` calls `walk`, which runs in a heap frame at this call, and the heap drive is not lowered yet (SL-322)
 frame #0: heap_edge_self.main()  (size 328 align 8, lower bound 328)
     suspend 1: bb2 call Task.join
     suspend 2: bb8 call __saw_park_thread

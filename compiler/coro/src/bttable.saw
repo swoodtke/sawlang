@@ -15,7 +15,9 @@
 //     frame (24 bytes, all u32): symbol, name, file (string table offsets),
 //         first state, state count, the state word's offset in the frame
 //     state (12 bytes, all u32): line (0 unknown), the child's frame index
-//         plus one (0: this state parks the frame itself), the child's offset
+//         plus one (0: this state parks the frame itself; 0xFFFFFFFF: the
+//         child is a heap frame, whose slot is at the offset), the child's
+//         offset
 //     string table: NUL-terminated, each string once, offset 0 the empty one
 // The runtime descriptor, which tells a debugger where the live tasks are, is
 // absent until the new std's executor layout has one (SL-577).
@@ -33,6 +35,10 @@ static CORO_BT_HEADER: Int = 32
 static CORO_BT_WORD_AT: Int = 6
 static CORO_BT_FRAME: Int = 24
 static CORO_BT_STATE: Int = 12
+// The child field of a state that drives a heap frame, which no frame index
+// reaches: the state's offset locates a two-word slot holding the block and
+// its descriptor (std's `BT_CHILD_HEAP`).
+static CORO_BT_CHILD_HEAP: Int = 0xFFFF_FFFF
 static CORO_BT_COLON: Int = 58
 static CORO_BT_ZERO: Int = 48
 
@@ -68,7 +74,7 @@ func coro_bt_parks_only(coro: &CoroProgram, r: Int) -> Bool {
     while p < resume.point_count {
         let point = coro.points[resume.point_first + p]
         p = p + 1
-        if point.kind == CoroPointKind.Drive || point.kind == CoroPointKind.ParkOffload {
+        if point.kind == CoroPointKind.Drive || point.kind == CoroPointKind.HeapDrive || point.kind == CoroPointKind.ParkOffload {
             return false
         }
     }
@@ -199,6 +205,12 @@ func coro_bt_states(coro: &CoroProgram, folds: &Vector<Bool>, index: &Vector<Int
         }
         if point.kind == CoroPointKind.Drive && not (folds.get(point.child) ?? true) {
             children[at] = (index.get(point.child) ?? -1) + 1
+            offsets[at] = point.slot
+        }
+        // A heap child is found through its slot, whose second word is the
+        // child's descriptor, so the record names no frame index.
+        if point.kind == CoroPointKind.HeapDrive {
+            children[at] = CORO_BT_CHILD_HEAP
             offsets[at] = point.slot
         }
     }
@@ -375,11 +387,13 @@ public func coro_bt_render(bytes: &Vector<Int>, out: &var StringBuilder) -> Bool
             try! out.append(if s == 0 { "\t" } else { " " })
             try! out.append(coro_bt_read32(&bytes, st))
             let child = coro_bt_read32(&bytes, st + 4)
-            if child > count {
+            if child == CORO_BT_CHILD_HEAP {
+                try! out.append(">heap@")
+                try! out.append(coro_bt_read32(&bytes, st + 8))
+            } else if child > count {
                 try! out.append("\na state names a frame the table does not hold")
                 return false
-            }
-            if child > 0 {
+            } else if child > 0 {
                 try! out.append(">")
                 try! out.append(child - 1)
                 try! out.append("@")

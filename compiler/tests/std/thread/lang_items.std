@@ -53,4 +53,5 @@
     (RangeFull std.prelude.RangeFull)
     (__saw_park_lock std.task.__saw_park_lock)
     (LendingIterator std.prelude.LendingIterator)
-    (Iterable std.prelude.Iterable)))
+    (Iterable std.prelude.Iterable)
+    (frame_alloc_failure std.taskgroup.frame_alloc_failure)))

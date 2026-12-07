@@ -1,0 +1,19 @@
+// probe: stated
+// about: a suspending recursion runs from a drive site in a `main` that never suspends: the site's root stays on the stack and its recursive calls are heap blocks (SL-322)
+// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// leaks: none
+// prints: driven 5
+import std.task.{yield_now}
+
+func descend(n: Int) -> Int {
+    if n <= 0 {
+        return 0
+    }
+    yield_now()
+    descend(n - 1) + 1
+}
+
+func main() {
+    print("driven {}", __saw_drive(descend(5)))
+}

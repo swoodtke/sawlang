@@ -1,9 +1,8 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_self.saw:13:5	`walk` suspends (walk -> walk -> walk (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_self.saw:13:5	`walk` calls `walk`, which runs in a heap frame at this call, and the heap drive is not lowered yet (SL-322)
-resume #0: heap_edge_self.main()  (frame size 328 align 8, pointer _11, context _12)
+resume #0: heap_edge_self.main()  (frame size 328 align 8, pointer _15, context _16)
     state 0: bb0
     state 1: bb2 drive #11 std.taskgroup.Task.join() args Int at (*frame).[216]
     state 2: bb8 park thread
+    spawn bb1 task root #6 heap_edge_self.walk(n: Int) task root, descriptor _11, box _12
 fn heap_edge_self.main() -> Void {
     let _0: Void;  // return
     let _1: std.taskgroup.TaskGroup;  // group
@@ -16,43 +15,47 @@ fn heap_edge_self.main() -> Void {
     let _8: &std.taskgroup.TaskGroup;
     let _9: Int;
     let _10: Bool;
-    let _11: &var Int;
-    let _12: &var std.taskgroup.TaskContext;
+    let _11: UnsafePointer<std.taskgroup.FrameDescriptor>;
+    let _12: UnsafePointer<UInt8>;
+    let _13: UnsafePointer<std.taskgroup.TaskGroup>;
+    let _14: std.taskgroup.TaskProvenance;
+    let _15: &var Int;
+    let _16: &var std.taskgroup.TaskContext;
 
     bb0: {
         _2 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
     }
 
     bb1: {
-        (*_11).[8: std.taskgroup.TaskGroup] = move _2;
-        _4 = ref(shared, (*_11).[8: std.taskgroup.TaskGroup]);
-        _5 = spawn group heap_edge_self.walk(n: Int) [move _4, const 5: Int] -> [return: bb2];
+        (*_15).[8: std.taskgroup.TaskGroup] = move _2;
+        _4 = ref(shared, (*_15).[8: std.taskgroup.TaskGroup]);
+        _11 = spawn group heap_edge_self.walk(n: Int) [] -> [return: bb9];
     }
 
     bb2: {
-        (*_11).[280: std.taskgroup.Task<Int>] = move _5;
-        _6 = ref(shared, (*_11).[280: std.taskgroup.Task<Int>]);
-        (*_11).[240: &std.taskgroup.Task<Int>] = move _6;
-        (*_11).[0: Int] = const 1: Int;
-        call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb10] suspends;
+        (*_15).[280: std.taskgroup.Task<Int>] = move _5;
+        _6 = ref(shared, (*_15).[280: std.taskgroup.Task<Int>]);
+        (*_15).[240: &std.taskgroup.Task<Int>] = move _6;
+        (*_15).[0: Int] = const 1: Int;
+        call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb12] suspends;
     }
 
     bb3: {
-        call builtin print [format "{}", copy (*_11).[320: Int]] -> [return: bb4];
+        call builtin print [format "{}", copy (*_15).[320: Int]] -> [return: bb4];
     }
 
     bb4: {
-        drop((*_11).[280: std.taskgroup.Task<Int>]);
+        drop((*_15).[280: std.taskgroup.Task<Int>]);
         goto -> bb6;
     }
 
     bb5: {
-        drop((*_11).[8: std.taskgroup.TaskGroup]);
+        drop((*_15).[8: std.taskgroup.TaskGroup]);
         return;
     }
 
     bb6: {
-        _8 = ref(shared, (*_11).[8: std.taskgroup.TaskGroup]);
+        _8 = ref(shared, (*_15).[8: std.taskgroup.TaskGroup]);
         _9 = call std.taskgroup.__saw_exec_teardown_park(group: &std.taskgroup.TaskGroup) [move _8] -> [return: bb7];
     }
 
@@ -62,18 +65,90 @@ fn heap_edge_self.main() -> Void {
     }
 
     bb8: {
-        (*(*_12).park) = move _9;
+        (*(*_16).park) = move _9;
         call std.thread.__saw_park_thread(word: Int) [] -> [return: bb6] suspends;
     }
 
     bb9: {
-        (*_11).[320: Int] = move (*_11).[232: Int];
-        goto -> bb3;
+        _12 = call std.taskgroup.__saw_exec_task_box(descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>) [copy _11] -> [return: bb10];
     }
 
     bb10: {
-        (*_11).[0: Int] = const -3: Int;
-        goto -> bb9;
+        (*_12).[0: Int] = const 0: Int;
+        (*_12).[40: Int] = const 5: Int;
+        _13 = cast(move _4 as UnsafePointer<std.taskgroup.TaskGroup>);
+        _14 = std.taskgroup.TaskProvenance::Group;
+        _5 = call std.taskgroup.Task.__saw_spawn(group: UnsafePointer<std.taskgroup.TaskGroup>, descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>, provenance: std.taskgroup.TaskProvenance) (owner std.taskgroup.Task<Int>) [copy _13, copy _11, copy _12, move _14] -> [return: bb2];
+    }
+
+    bb11: {
+        (*_15).[320: Int] = move (*_15).[232: Int];
+        goto -> bb3;
+    }
+
+    bb12: {
+        (*_15).[0: Int] = const -3: Int;
+        goto -> bb11;
+    }
+}
+resume #6: heap_edge_self.walk(n: Int) task root  (frame size 48 align 8, pointer _6)
+    state 0: bb0
+    state 1: bb1 drive #21 std.task.yield_now() at (*frame).[8]
+    state 2: bb4 drive #22 heap_edge_self.walk(n: Int) at (*frame).[8]
+fn heap_edge_self.walk(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Bool;
+    let _3: Int;
+    let _4: Int;
+    let _5: Int;
+    let _6: &var Int;
+
+    bb0: {
+        _2 = Eq(copy (*_6).[40: Int], const 0: Int);
+        switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        (*_6).[0: Int] = const 1: Int;
+        call std.task.yield_now() [] -> [return: bb6] suspends;
+    }
+
+    bb2: {
+        (*_6).[8: Int] = const 0: Int;
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _3 = Sub(copy (*_6).[40: Int], const 1: Int);
+        (*_6).[32: Int] = move _3;
+        (*_6).[0: Int] = const 2: Int;
+        call heap_edge_self.walk(n: Int) [] -> [return: bb8] suspends;
+    }
+
+    bb5: {
+        _5 = Add(move _4, const 1: Int);
+        (*_6).[8: Int] = move _5;
+        return;
+    }
+
+    bb6: {
+        (*_6).[0: Int] = const -3: Int;
+        goto -> bb4;
+    }
+
+    bb7: {
+        _4 = move (*_6).[16: Int];
+        goto -> bb5;
+    }
+
+    bb8: {
+        (*_6).[0: Int] = const -4: Int;
+        goto -> bb7;
     }
 }
 resume #11: std.taskgroup.Task.join() args Int  (frame size 64 align 8, pointer _24, context _25)
@@ -262,5 +337,99 @@ fn std.task.yield_now() -> Void {
 
     bb1: {
         return;
+    }
+}
+resume #22: heap_edge_self.walk(n: Int)  (frame size 32 align 8, pointer _6)
+    state 0: bb0
+    state 1: bb1 drive #21 std.task.yield_now() at (*frame).[8]
+    state 2: bb9 heap drive #22 heap_edge_self.walk(n: Int) at (*frame).[8]
+    heap fail bb7 of #22 heap_edge_self.walk(n: Int)
+fn heap_edge_self.walk(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Bool;
+    let _3: Int;
+    let _4: Int;
+    let _5: Int;
+    let _6: &var Int;
+    let _7: UnsafePointer<UInt8>?;
+    let _8: UnsafePointer<UInt8>;
+    let _9: &var Int;
+    let _10: Int;
+    let _11: Int;
+    let _12: &var Int;
+    let _13: UnsafePointer<UInt8>;
+
+    bb0: {
+        _2 = Eq(copy (*_6).[24: Int], const 0: Int);
+        switch move _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        (*_6).[0: Int] = const 1: Int;
+        call std.task.yield_now() [] -> [return: bb6] suspends;
+    }
+
+    bb2: {
+        (*_6).[8: Int] = const 0: Int;
+        return;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+
+    bb4: {
+        _3 = Sub(copy (*_6).[24: Int], const 1: Int);
+        _7 = call std.taskgroup.__saw_exec_frame_alloc(size: Int, align: Int) [const 32: Int, const 8: Int] -> [return: bb8];
+    }
+
+    bb5: {
+        _5 = Add(move _4, const 1: Int);
+        (*_6).[8: Int] = move _5;
+        return;
+    }
+
+    bb6: {
+        (*_6).[0: Int] = const -3: Int;
+        goto -> bb4;
+    }
+
+    bb7: {
+        unreachable;
+    }
+
+    bb8: {
+        switch discriminant(_7) -> [Some: bb9, None: bb7];
+    }
+
+    bb9: {
+        _8 = move (_7 as Some).0;
+        _9 = cast(copy _8 as &var Int);
+        _10 = cast(copy _8 as Int);
+        (*_6).[8: Int] = copy _10;
+        (*_9).[0: Int] = const 0: Int;
+        (*_9).[24: Int] = move _3;
+        (*_6).[0: Int] = const 2: Int;
+        call heap_edge_self.walk(n: Int) [] -> [return: bb12] suspends;
+    }
+
+    bb10: {
+        (*_6).[8: Int] = const 0: Int;
+        (*_6).[16: Int] = const 0: Int;
+        goto -> bb5;
+    }
+
+    bb11: {
+        _11 = copy (*_6).[8: Int];
+        _12 = cast(copy _11 as &var Int);
+        _4 = move (*_12).[8: Int];
+        _13 = cast(copy _11 as UnsafePointer<UInt8>);
+        call std.taskgroup.__saw_exec_frame_free(frame: UnsafePointer<UInt8>, size: Int, align: Int) [copy _13, const 32: Int, const 8: Int] -> [return: bb10];
+    }
+
+    bb12: {
+        (*_6).[0: Int] = const -4: Int;
+        goto -> bb11;
     }
 }

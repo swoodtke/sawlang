@@ -1,0 +1,21 @@
+// SL-322: the positive twin of `errors/coro_suspending_recursion.saw`, which
+// builds under `--no-hidden-alloc` and is refused there. Without the flag a
+// suspending recursion compiles: the call `loop` makes of itself is a heap
+// frame, allocated at each level and freed as the level returns, and the
+// recursion ends at a bound where the refusal's twin never does.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 3
+
+func loop(n: Int) -> Int {
+    __saw_suspend()
+    if n >= 3 {
+        return n
+    }
+    loop(n + 1)
+}
+
+func main() {
+    print(__saw_drive(loop(0)))
+}

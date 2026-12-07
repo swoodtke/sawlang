@@ -26,7 +26,7 @@
 //   coro_verify_lowering
 
 import sawborrowck.program.{BorrowckProgram}
-import sawcoro.frames.{coro_driven_child, coro_frame_of, coro_offloaded_extern}
+import sawcoro.frames.{coro_driven_child, coro_frame_of, coro_heap_child, coro_offloaded_extern}
 import sawcoro.lifetimes.{CoroSpans, coro_windows_open}
 import sawcoro.lower.{CORO_PARK_FD, CORO_PARK_READY, CORO_PARK_TIMER, CoroContext, coro_call_decl, coro_cancel_read,
                       coro_child_offset, coro_context_shape, coro_frame_lowered, coro_offload_done_item,
@@ -788,6 +788,8 @@ struct CoroVerifyIndex {
     // in its order.
     children: Vector<Int>
     offloads: Vector<Int>
+    // The frame's heap slots, as indices of its values, in its order.
+    heaps: Vector<Int>
     // By call of one of the record's suspension points: how many drives come
     // before the first point it makes; `drives`, all of them, for any other.
     drive_nth: Map<Int, Int>
@@ -816,7 +818,7 @@ func coro_verify_index(coro: &CoroProgram, b: &CoroBeforeBody, frame: Int) -> Co
                               use_stmt: Map<Int, Int>(), named: Map<Int, Int>(), pre_call: Map<Int, Int>(),
                               drop_at: Map<Int, Int>(), call_state: Map<Int, Int>(), stmt_state: Map<Int, Int>(),
                               local_offset: Vector<Int>(), children: Vector<Int>(), offloads: Vector<Int>(),
-                              drive_nth: Map<Int, Int>(), drives: 0, offload_park: Map<Int, Int>(),
+                              heaps: Vector<Int>(), drive_nth: Map<Int, Int>(), drives: 0, offload_park: Map<Int, Int>(),
                               index_slots: Vector<Int>(), stmt_at: Vector<Int>(), stmt_block: Vector<Int>(),
                               assigned: Vector<Int>(), reads: Vector<Int>(), stmt_home: Map<Int, Int>())
     let f = b.body
@@ -969,6 +971,8 @@ func coro_verify_index(coro: &CoroProgram, b: &CoroBeforeBody, frame: Int) -> Co
                 try! idx.children.push(at)
             } else if v.kind == CoroValueKind.Offload {
                 try! idx.offloads.push(at)
+            } else if v.kind == CoroValueKind.HeapChild {
+                try! idx.heaps.push(at)
             }
             let holds = v.kind != CoroValueKind.Child && v.kind != CoroValueKind.State
             if holds && v.local >= 0 && v.local < b.local_count && not laid[v.local] {
@@ -2002,6 +2006,11 @@ func coro_verify_transfers(coro: &var CoroProgram, target: &var Target, cx: &Cor
             coro_verify_offload(&var coro, &cx, &b, &idx, c, &pre, offloaded)
             continue
         }
+        let heap = if b.framed { coro_heap_child(&coro, c) } else { -1 }
+        if heap >= 0 {
+            coro_verify_heap_drive(&var coro, &b, &idx, c, &pre, frame, heap, &var allowed)
+            continue
+        }
         let child = if b.framed { coro_driven_child(&coro, c) } else { -1 }
         let drive = child >= 0 && coro_call_suspends(&coro, c)
         let park = coro_verify_park(&coro, c) != CoroVerifyPark.NotAPark
@@ -2355,6 +2364,170 @@ func coro_verify_child_slot(coro: &CoroProgram, b: &CoroBeforeBody, idx: &CoroVe
         return -1
     }
     coro.values[coro.frames[fr].value_first + idx.children[nth]].offset
+}
+
+// The index among lowered frame `b`'s values of the heap slot heap call `c`
+// runs its child through: the frame's heap slots are in the order of its heap
+// drives. -1 when the frame holds none for it.
+func coro_verify_heap_slot(coro: &CoroProgram, b: &CoroBeforeBody, idx: &CoroVerifyIndex, c: Int) -> Int {
+    var nth = 0
+    var k = 0
+    while k < b.point_count {
+        let point = coro.before.points[b.point_first + k]
+        k = k + 1
+        if point.call == c {
+            break
+        }
+        if point.call >= 0 && coro_heap_child(&coro, point.call) >= 0 {
+            nth = nth + 1
+        }
+    }
+    if nth >= idx.heaps.len() {
+        return -1
+    }
+    idx.heaps[nth]
+}
+
+// Rule 2 over a heap drive: heap call `c` of lowered frame `b`, as `pre` was
+// before lowering, runs `child` in a block. The call keeps no argument and
+// no destination; each argument is written once, into its parameter's slot of
+// the block, in the drive's own block; the destination, when the call had
+// one, is written once, from the block's result slot, on the return edge
+// before the release of the block; and every access to the heap slot in the
+// frame is one of the drive's blocks, which no ownership operation of the body
+// is (`allowed`).
+func coro_verify_heap_drive(coro: &var CoroProgram, b: &CoroBeforeBody, idx: &CoroVerifyIndex, c: Int, pre: &MirCall,
+                            frame: Int, child: Int, allowed: &var Vector<Int>) {
+    let post = coro.mono.dp.bc.mir.calls[c]
+    if post.arg_count != 0 || post.dest >= 0 {
+        var what = StringBuilder()
+        try! what.append("the heap drive of ")
+        coro_verify_append_callee(&coro, &var what, c)
+        try! what.append(" still passes arguments or writes a destination, which its child's block holds until the take")
+        coro_verify_problem(&var coro, 2, b.item, what.build())
+    }
+    let rf = coro_frame_of(&coro, child)
+    let held = coro_verify_heap_slot(&coro, &b, &idx, c)
+    let fr = coro_frame_of(&coro, b.item)
+    if rf < 0 || held < 0 || fr < 0 || frame < 0 {
+        var what = StringBuilder()
+        try! what.append("the heap drive of ")
+        coro_verify_append_callee(&coro, &var what, c)
+        try! what.append(" has no heap slot or no child frame in the layout")
+        coro_verify_problem(&var coro, 2, b.item, what.build())
+        return
+    }
+    let rframe = coro.frames[rf]
+    let slot = coro.values[coro.frames[fr].value_first + held]
+    let home = coro_verify_block_of_call(&idx, c)
+    var j = 0
+    while j < pre.arg_count {
+        let o = coro.mono.dp.bc.mir.lists[pre.arg_first + j]
+        j = j + 1
+        let at = coro_verify_single_use(&var coro, &b, &idx, o, c)
+        if at < 0 {
+            continue
+        }
+        let want = coro_child_offset(&coro, &rframe, CoroValueKind.Param, j)
+        let stmt = coro.mono.dp.bc.mir.stmts[at]
+        let into = coro_verify_slot_offset(&coro, stmt.place, -1)
+        let through = if stmt.place >= 0 { coro.mono.dp.bc.mir.places[stmt.place].local } else { -1 }
+        let placed = stmt.kind == MirStmtKind.Assign && into == want && through >= 0 && through != frame && home >= 0 && (idx.stmt_home.get(at) ?? -1) == home
+        if not placed {
+            var what = StringBuilder()
+            try! what.append("argument ")
+            try! what.append(j)
+            try! what.append(" of ")
+            coro_verify_append_callee(&coro, &var what, c)
+            try! what.append(" is not written into its parameter's slot, (*block).[")
+            try! what.append(want)
+            try! what.append("], in the heap drive's own block")
+            coro_verify_problem(&var coro, 2, b.item, what.build())
+        }
+    }
+    // The blocks that reach the slot: the drive's own, and the return edge's
+    // three, which write the state past the drive, take the block and release
+    // it, and null the slot.
+    var reaching = Vector<Int>()
+    if home >= 0 {
+        try! reaching.push(home)
+    }
+    let info = coro.mono.dp.bc.mir.funcs[b.body]
+    var taking = -1
+    if pre.next >= 0 && post.next >= 0 && post.next < info.block_count {
+        try! reaching.push(post.next)
+        let past = coro.mono.dp.bc.mir.blocks[info.block_first + post.next]
+        taking = past.target
+        if past.term == MirTermKind.Goto && taking >= 0 && taking < info.block_count {
+            try! reaching.push(taking)
+            let take = coro.mono.dp.bc.mir.blocks[info.block_first + taking]
+            if take.term == MirTermKind.Call {
+                let released = coro.mono.dp.bc.mir.calls[take.call].next
+                if released >= 0 && released < info.block_count {
+                    try! reaching.push(released)
+                }
+            }
+        }
+    }
+    var k = 0
+    while k < reaching.len() {
+        let block = coro.mono.dp.bc.mir.blocks[info.block_first + reaching[k]]
+        k = k + 1
+        var s = block.first
+        while s >= 0 {
+            let stmt = coro.mono.dp.bc.mir.stmts[s]
+            s = stmt.next
+            var named = Vector<Int>()
+            try! named.push(stmt.place)
+            if stmt.rvalue >= 0 {
+                let rv = coro.mono.dp.bc.mir.rvalues[stmt.rvalue]
+                var a = 0
+                while a < rv.count {
+                    let o = coro.mono.dp.bc.mir.lists[rv.first + a]
+                    a = a + 1
+                    if o >= 0 {
+                        try! named.push(coro.mono.dp.bc.mir.operands[o].place)
+                    }
+                }
+            }
+            var n = 0
+            while n < named.len() {
+                let p = named[n]
+                n = n + 1
+                if coro_verify_added_slot(&coro, &idx, frame, p, slot.offset, slot.offset + slot.size) {
+                    try! allowed.push(p)
+                }
+            }
+        }
+    }
+    if pre.dest >= 0 && pre.next >= 0 {
+        let written = coro_verify_writes_of(&idx, pre.dest)
+        var moved = false
+        if taking >= 0 && taking < info.block_count {
+            let take = coro.mono.dp.bc.mir.blocks[info.block_first + taking]
+            var s = take.first
+            while s >= 0 {
+                let stmt = coro.mono.dp.bc.mir.stmts[s]
+                s = stmt.next
+                if stmt.kind == MirStmtKind.Assign && stmt.place == pre.dest && stmt.rvalue >= 0 {
+                    let rv = coro.mono.dp.bc.mir.rvalues[stmt.rvalue]
+                    let o = if rv.count == 1 { coro.mono.dp.bc.mir.lists[rv.first] } else { -1 }
+                    let result = coro_child_offset(&coro, &rframe, CoroValueKind.Result, 0)
+                    let from = if o >= 0 { coro.mono.dp.bc.mir.operands[o].place } else { -1 }
+                    moved = o >= 0 && coro.mono.dp.bc.mir.operands[o].kind == MirOperandKind.Move && coro_verify_slot_offset(&coro, from, -1) == result
+                }
+            }
+        }
+        if written != 1 || not moved {
+            var what = StringBuilder()
+            try! what.append("the heap drive of ")
+            coro_verify_append_callee(&coro, &var what, c)
+            try! what.append(" does not move its child's result, (*block).[")
+            try! what.append(coro_child_offset(&coro, &rframe, CoroValueKind.Result, 0))
+            try! what.append("], into its destination, once, before the block is released")
+            coro_verify_problem(&var coro, 2, b.item, what.build())
+        }
+    }
 }
 
 // A drive's result: the call has no destination after lowering; when it had
@@ -4133,12 +4306,19 @@ func coro_verify_call_lifetimes(coro: &CoroProgram, b: &CoroBeforeBody, idx: &Co
     }
     var children = 0
     var storages = 0
+    var heaps = 0
     var k = 0
     while k < b.point_count {
         let point = coro.before.points[b.point_first + k]
         k = k + 1
         let c = point.call
         if c < 0 {
+            continue
+        }
+        if coro_heap_child(&coro, c) >= 0 {
+            let held = if heaps < idx.heaps.len() { idx.heaps[heaps] } else { -1 }
+            heaps = heaps + 1
+            coro_verify_heap_lifetime(&coro, &b, &idx, &fv, frame, &pts, c, held, &var spans)
             continue
         }
         let ext = coro_offloaded_extern(&coro, c)
@@ -4202,6 +4382,59 @@ func coro_verify_call_lifetimes(coro: &CoroProgram, b: &CoroBeforeBody, idx: &Co
             spans.mark(j, p, p + 1)
             p = p + 1
             taken = coro_verify_reads_added(&coro, &idx, frame, stmt.rvalue, v.offset, v.offset + v.size)
+        }
+    }
+}
+
+// Marks the lifetime of the heap slot, frame value `held`, of heap drive `c`:
+// from the statement in the drive's block that writes the slot's first word,
+// through the block's terminator, its state and its resume, then every point
+// of the return edge's three blocks, which write the state past the drive, take
+// the block and release it, and null the slot, where it ends.
+func coro_verify_heap_lifetime(coro: &CoroProgram, b: &CoroBeforeBody, idx: &CoroVerifyIndex, fv: &CoroFrame,
+                               frame: Int, pts: &CoroVerifyPoints, c: Int, held: Int, spans: &var CoroSpans) {
+    let at_block = coro_verify_block_of_call(&idx, c)
+    if held < 0 || at_block < 0 {
+        return
+    }
+    let info = coro.mono.dp.bc.mir.funcs[b.body]
+    let v = coro.values[fv.value_first + held]
+    let block = coro.mono.dp.bc.mir.blocks[info.block_first + at_block]
+    var started = false
+    var p = pts.first[at_block]
+    var s = block.first
+    while s >= 0 {
+        let stmt = coro.mono.dp.bc.mir.stmts[s]
+        s = stmt.next
+        if not started && stmt.kind == MirStmtKind.Assign {
+            started = coro_verify_added_slot(&coro, &idx, frame, stmt.place, v.offset, v.offset + v.size)
+            if started {
+                spans.mark(held, p, pts.term[at_block])
+            }
+        }
+        p = p + 1
+    }
+    spans.mark(held, pts.term[at_block], pts.term[at_block] + 1)
+    if pts.state[at_block] >= 0 {
+        spans.mark(held, pts.state[at_block], pts.state[at_block] + 1)
+    }
+    let next = coro.mono.dp.bc.mir.calls[c].next
+    if next < 0 || pts.resume[at_block] < 0 {
+        return
+    }
+    spans.mark(held, pts.resume[at_block], pts.resume[at_block] + 1)
+    var edge = next
+    var left = 3
+    while left > 0 && edge >= 0 && edge < info.block_count {
+        spans.mark(held, pts.first[edge], pts.term[edge] + 1)
+        let here = coro.mono.dp.bc.mir.blocks[info.block_first + edge]
+        left = left - 1
+        if here.term == MirTermKind.Goto {
+            edge = here.target
+        } else if here.term == MirTermKind.Call {
+            edge = coro.mono.dp.bc.mir.calls[here.call].next
+        } else {
+            edge = -1
         }
     }
 }

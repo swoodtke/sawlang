@@ -106,7 +106,7 @@ func llvm_build_planned(out: &var StringBuilder, ir: &var StringBuilder, exports
     }
     try! ir.append(text)
     if split {
-        plan = ll_unit_plan(&coro.mono)
+        plan = ll_unit_plan(&coro.mono, &coro.points)
     }
     var k = 0
     while k < coro.mono.export_items.len() {

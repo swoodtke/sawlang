@@ -1,0 +1,76 @@
+// probe: stated
+// about: every shape of suspending recursion runs, per instance: a mutual recursion with a method on its cycle reached from a suspending `main`, a generic one whose `Slow` instance is heap-framed and whose `Fast` instance is a plain recursion in the same program, and one declared in another module (SL-322)
+// stage 0: refuses each recursion at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// leaks: none
+// prints: mutual 4
+// prints: generic 33
+// prints: module 3
+import std.task.{yield_now}
+import heap_frame_module.{descend}
+
+struct Walker {
+    step: Int
+}
+
+extension Walker {
+    func ping(&self, n: Int) -> Int {
+        if n <= 0 {
+            return 0
+        }
+        yield_now()
+        pong(&self, n - self.step) + 1
+    }
+}
+
+func pong(w: &Walker, n: Int) -> Int {
+    w.ping(n)
+}
+
+trait Step {
+    func step(&self) -> Int
+}
+
+struct Slow {
+    k: Int
+}
+
+struct Fast {
+    k: Int
+}
+
+extension Slow: Step {
+    func step(&self) -> Int {
+        yield_now()
+        self.k
+    }
+}
+
+extension Fast: Step {
+    func step(&self) -> Int {
+        self.k
+    }
+}
+
+func walk<T: Step>(t: &T, n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    t.step() + walk(&t, n - 1)
+}
+
+func both() -> Int {
+    let a = Fast(k: 1)
+    let b = Slow(k: 10)
+    walk(&a, 3) + walk(&b, 3)
+}
+
+func main() {
+    let w = Walker(step: 1)
+    print("mutual {}", pong(&w, 4))
+    var group = TaskGroup()
+    let g = group.spawn(both())
+    print("generic {}", g.join())
+    let m = group.spawn(descend(3))
+    print("module {}", m.join())
+}

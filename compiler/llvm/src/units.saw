@@ -10,9 +10,10 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
-import sawllvm.module.{ll_closure_release_symbol, ll_code_thunk_symbol, ll_descriptor_symbol, ll_offload_thunk_symbol,
-                       ll_resume_symbol, ll_static_symbol, ll_symbol, ll_thread_trampoline_symbol,
-                       ll_value_thunk_symbol}
+import sawcoro.program.{CoroPoint}
+import sawllvm.module.{ll_closure_release_symbol, ll_code_thunk_symbol, ll_descriptor_symbol, ll_heap_called,
+                       ll_offload_thunk_symbol, ll_resume_symbol, ll_static_symbol, ll_symbol,
+                       ll_thread_trampoline_symbol, ll_value_thunk_symbol}
 import sawllvm.prims.{ll_try_failure_symbol}
 import sawmir.program.{MirProgram}
 import sawmono.program.{MonoItemKind, MonoProgram}
@@ -50,16 +51,17 @@ extension LlUnitPlan {
 // which for an instance is its template's, and so are its resume function,
 // its closure release and its thread trampoline, which only its own body's
 // module makes. A static is in its declaring module's unit, and a task
-// root's frame descriptor, which carries the root's backtrace index, in the
-// shared unit. Every other definition the backend makes for a use, which
+// root's frame descriptor, which carries the root's backtrace index, and a
+// heap-called item's, in the shared unit. Every other definition the backend makes for a use, which
 // another module's edit could add or remove, is `LL_UNIT_COPY`: glue of any
 // type, the code-address and function-value thunks taken of an item, an
 // offload thunk, and a `try!`'s failure helper.
 //
 // ENTRY POINTS:
 //   llvm_build_planned
-public func ll_unit_plan(mono: &MonoProgram) -> LlUnitPlan {
+public func ll_unit_plan(mono: &MonoProgram, points: &Vector<CoroPoint>) -> LlUnitPlan {
     var plan = LlUnitPlan()
+    let heap_called = ll_heap_called(&points)
     try! plan.names.push("-program")
     var by_module = Vector<Int>()
     var m = 0
@@ -94,7 +96,7 @@ public func ll_unit_plan(mono: &MonoProgram) -> LlUnitPlan {
         let _ = try! plan.owners.insert(ll_value_thunk_symbol(&mono, item), LL_UNIT_COPY)
         let _ = try! plan.owners.insert(ll_closure_release_symbol(&mono, item), u)
         let _ = try! plan.owners.insert(ll_thread_trampoline_symbol(&mono, item), u)
-        if mono.is_task_root(item) || item == mono.main_item {
+        if mono.is_task_root(item) || item == mono.main_item || heap_called.contains(item) {
             let _ = try! plan.owners.insert(ll_descriptor_symbol(&mono, item), plan.shared)
         }
     }

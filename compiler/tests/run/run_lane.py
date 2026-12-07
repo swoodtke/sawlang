@@ -3986,7 +3986,7 @@ def ll_problems(where, ll, header):
     return problems
 
 
-_DUMP_HEADER = re.compile(r"saw tasks: \d+ live \(as-of panic, unsynchronized\)$")
+_DUMP_HEADER = re.compile(r"saw tasks: \d+ live \(as-of panic, unsynchronized(; counted apart from the lines)?\)$")
 _DUMP_TASK = re.compile(r"  task group \d+ slot \d+ gen \d+ [a-z-]+( \(held by a (task|thread)\))?$")
 _DUMP_FRAME = re.compile(r"    at (\S+ in .+|<unknown frame>)$")
 

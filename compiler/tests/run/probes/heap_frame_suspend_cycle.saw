@@ -1,8 +1,11 @@
-// due: a heap frame's drive is not lowered yet (SL-322)
-// refuses: coro.not-yet at 48:17
-// A suspending cycle, cut at its back edge, which is a heap frame, so `main`
-// is refused where it calls `ping`. Which instantiations of `run` need a
-// frame is pinned by
+// probe: stated
+// about: a suspending cycle through a `blocking` extern runs from a suspending `main`: the cycle is cut at its back edge, which is a heap frame, and a call of an instance that does not suspend beside it makes no frame (SL-322)
+// stage 0: refuses the cycle at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// leaks: none
+// prints: 2 6
+// prints: 3
+// Which instantiations of `run` need a frame is pinned by
 // compiler/tests/coro/golden/effects.coro: `run<Fast>` does not.
 extern "C" {
     blocking func usleep(us: UInt32) -> Int32

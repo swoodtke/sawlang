@@ -1,5 +1,3 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_generic.saw:22:19	`root` suspends (root -> walk -> walk (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_generic.saw:16:16	`walk` calls `walk`, which runs in a heap frame at this call, and the heap drive is not lowered yet (SL-322) (in the instantiation `walk<heap_edge_generic.Slow>`)
 item #0: heap_edge_generic.main()  (frame yes (via main -> Task.join -> __saw_park_thread))
 item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)  (frame no)
 item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)  (frame no)
@@ -295,6 +293,8 @@ item #291: std.taskgroup.bt_known_frame(table: UnsafePointer<UInt8>, index: Int)
 item #292: std.taskgroup.bt_frame_record(table: UnsafePointer<UInt8>, index: Int)  (frame no)
 item #293: std.taskgroup.bt_state_record(table: UnsafePointer<UInt8>, at: std.taskgroup.BtFrameAt)  (frame no)
 item #294: std.taskgroup.bt_write_name(sink: &var std.taskgroup.DumpSink, table: UnsafePointer<UInt8>, offset: Int)  (frame no)
+item #295: std.task.__saw_exec_run_main(descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>)  (frame no)
+item #296: std.taskgroup.__saw_exec_drive_main(descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>)  (frame no)
 lifetimes #0: heap_edge_generic.main()
     state: every point
     _0 result: none

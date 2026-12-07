@@ -1,0 +1,33 @@
+// probe: panics
+// about: a heap frame whose block the allocator refuses panics at the recursive call that needed it, naming the frame, the size and the alignment, with no allocation of its own (SL-322)
+// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// prints: before
+// panics: frame of `walk`: allocation of 32 bytes (align 8) failed
+import std.task.{yield_now}
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    yield_now()
+    walk(n - 1) + 1
+}
+
+// The task's own frame and box are allocated before it runs, so the refusal
+// starts here and the first block it meets is the first recursive call's.
+func refused(n: Int) -> Int {
+    print("before")
+    __saw_rt_alloc_deny_after(0)
+    walk(n)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(refused(3))
+    print("never {}", t.join())
+}

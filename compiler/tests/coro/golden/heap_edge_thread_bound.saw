@@ -1,0 +1,30 @@
+// A thread-bound handle held across a heap edge. Each level of `bound_walk`
+// holds a `TaskGroup` while it calls itself, so the root's frame is
+// thread-bound, which its descriptor says; `free_walk` holds nothing bound,
+// and its descriptor says it is not (`check_thread_bound`).
+import std.task.{yield_now}
+
+func bound_walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    var inner = TaskGroup()
+    yield_now()
+    let below = bound_walk(n - 1)
+    below + 1
+}
+
+func free_walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    yield_now()
+    free_walk(n - 1) + 1
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(bound_walk(2))
+    let b = group.spawn(free_walk(2))
+    print("{} {}", a.join(), b.join())
+}

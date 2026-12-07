@@ -169,10 +169,13 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
         try! e.defs.append(ll_drop_nothing())
     }
     // A lowered spawn site names its task root's frame descriptor, which the
-    // executor reaches the task's frame through.
+    // executor reaches the task's frame through, and a heap drive writes its
+    // child's beside the child's block, which the task dump and the failure of
+    // the block's allocation read.
+    let heap_called = e.heap_called()
     k = 0
     while k < mono.items.len() {
-        if mono.is_task_root(k) && e.resume_of(k) >= 0 {
+        if (mono.is_task_root(k) || heap_called.contains(k)) && e.resume_of(k) >= 0 {
             let descriptor = e.descriptor(&var mono, &var target, k)
             let defined = e.debug_artificial(&mono, descriptor)
             try! e.defs.append(defined)

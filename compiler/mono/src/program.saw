@@ -128,6 +128,13 @@ public struct MonoProgram {
     // that prints (`root_print_failure`); -1 until then.
     prints: Bool
     print_failure_item: Int
+    // What a heap frame's drive calls, rooted after the worklist for a
+    // program that has a heap frame (`root_heap_frames`): std's allocation,
+    // its release, and the renderer of a refused allocation's cause; -1 until
+    // then.
+    frame_alloc_item: Int
+    frame_free_item: Int
+    frame_failure_item: Int
     // What a spawn site's lowering calls (SL:coroutines A7a), made at the
     // first spawn site; -1 until then: std's task box, the background group,
     // and its close, which the C entry runs at a plain `main`'s return; and
@@ -327,6 +334,7 @@ public func mono_program(dp: DropsProgram, blocked: Bool) -> MonoProgram {
                 diags: Vector<MirDiag>(), problems: Vector<String>(), static_values: move values,
                 static_parts: Vector<EvalValue>(), main_item: -1, panic_item: -1, literal_item: -1, bytes_item: -1,
                 length_item: -1, exec_item: -1, prints: false, print_failure_item: -1,
+                frame_alloc_item: -1, frame_free_item: -1, frame_failure_item: -1,
                 spawn_box_item: -1, spawn_background_item: -1,
                 spawn_close_item: -1, spawn_drive_item: -1, spawn_runtime_close_item: -1,
                 runtime_owner_item: -1, spawn_singleton: -1,

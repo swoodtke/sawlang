@@ -1,0 +1,55 @@
+// probe: stated
+// about: a suspending self-recursion runs in one heap frame per level: a sibling task runs at each level's park and each level's guard drops as its block is freed, last level first (SL-322)
+// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// leaks: none
+// prints: tick 0
+// prints: tick 1
+// prints: tick 2
+// prints: drop 1
+// prints: drop 2
+// prints: drop 3
+// prints: tick 3
+// prints: walk 6
+// prints: tick 4
+import std.task.{yield_now}
+
+// A guard whose drop is visible: each level of `walk` holds one across its
+// recursive call, so the drops show the levels' blocks dying in LIFO order.
+struct Mark {
+    level: Int
+}
+
+extension Mark: NoCopy {
+    func deinit(&var self) {
+        print("drop {}", self.level)
+    }
+}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    let mark = Mark(level: n)
+    yield_now()
+    let below = walk(n - 1)
+    below + mark.level
+}
+
+// A sibling that runs at each park of the recursion.
+func ticker(rounds: Int) {
+    var round = 0
+    while round < rounds {
+        print("tick {}", round)
+        round = round + 1
+        yield_now()
+    }
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(walk(3))
+    let b = group.spawn(ticker(5))
+    print("walk {}", a.join())
+    b.join()
+}

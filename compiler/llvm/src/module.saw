@@ -7,7 +7,7 @@
 
 import sawcoro.bttable.{coro_bt_frame_index, coro_bt_table, coro_bt_with_word_bits}
 import sawllvm.attributes.{ll_function_attributes}
-import sawcoro.program.{CoroDriveSite, CoroPoint, CoroPoison, CoroProgram, CoroResume}
+import sawcoro.program.{CoroDriveSite, CoroPoint, CoroPointKind, CoroPoison, CoroProgram, CoroResume}
 import sawllvm.text.{ll_c_string, ll_quoted}
 import sawmir.model.{MirDiag, MirFuncKind}
 import sawmono.dump.{mono_dump_layouts}
@@ -281,10 +281,29 @@ extension LlEmitter {
     }
 }
 
+// The items some heap drive of `points` runs the frame of, each a heap
+// block's frame, whose descriptor the drive writes into its slot.
+public func ll_heap_called(points: &Vector<CoroPoint>) -> Set<Int> {
+    var out = Set<Int>()
+    var k = 0
+    while k < points.len() {
+        if points[k].kind == CoroPointKind.HeapDrive {
+            let _ = try! out.insert(points[k].child)
+        }
+        k = k + 1
+    }
+    move out
+}
+
 extension LlEmitter {
     // Item `k`'s frame's index in the backtrace table, or -1.
     public func bt_index_of(&self, k: Int) -> Int {
         self.lowering.bt_index.get(k) ?? -1
+    }
+
+    // The items whose frames a heap drive runs (`ll_heap_called`).
+    public func heap_called(&self) -> Set<Int> {
+        ll_heap_called(&self.lowering.points)
     }
 
     // The backtrace table as the read-only global `__saw_bt_table`, with the

@@ -597,6 +597,66 @@ extension LlEmitter {
                     self.jump(next)
                 }
             },
+            case HeapDrive -> {
+                // The block was allocated, written and recorded in the slot's
+                // first word by the call's own block; the first entry adds the
+                // child's descriptor beside it, and every entry resumes the
+                // block the slot holds.
+                let drive = ll_state_label("coro.drive", point.state)
+                let pend = ll_state_label("coro.pend", point.state)
+                let beside = self.offset_addr("%frame", point.slot + self.word_bits / 8)
+                self.store("ptr", ll_descriptor_symbol(&mono, point.child), beside)
+                self.jump(drive)
+                self.put_label(drive)
+                let block = self.load("ptr", self.offset_addr("%frame", point.slot))
+                var call = StringBuilder()
+                try! call.append("call i32 ")
+                try! call.append(ll_resume_symbol(&mono, point.child))
+                try! call.append("(ptr ")
+                try! call.append(block)
+                try! call.append(", ptr %cx)")
+                let poll = self.assign(call.build())
+                var test = StringBuilder()
+                try! test.append("icmp eq i32 ")
+                try! test.append(poll)
+                try! test.append(", ")
+                try! test.append(CORO_POLL_PENDING)
+                let pending = self.assign(test.build())
+                let stepped = next.len() > 0 && self.poisons_ahead(point.block, CoroPoisonAt.Resume)
+                let ready = if stepped { ll_state_label("coro.ready", point.state) } else { next }
+                if next.len() == 0 {
+                    next = self.new_label("coro.never")
+                    self.branch(pending, pend, next)
+                    self.put_label(next)
+                    self.put("unreachable")
+                } else {
+                    self.branch(pending, pend, ready)
+                }
+                self.put_label(pend)
+                self.put_poisons(point.block, CoroPoisonAt.State, 0)
+                self.put_state(point.state)
+                self.put_poll(CORO_POLL_PENDING)
+                self.put_label(state)
+                self.jump(drive)
+                if stepped {
+                    self.put_label(ready)
+                    self.put_poisons(point.block, CoroPoisonAt.Resume, 0)
+                    self.jump(next)
+                }
+            },
+            case HeapFail -> {
+                // The allocation was refused: the panic names the frame and
+                // the refused size, at the call that needed the block.
+                let r = self.resume_of(point.child)
+                let child = self.lowering.resumes[r]
+                var size = StringBuilder()
+                try! size.append(child.size)
+                var align = StringBuilder()
+                try! align.append(child.align)
+                let renderer = mono.frame_failure_item
+                let desc = ll_descriptor_symbol(&mono, point.child)
+                self.fail_frame(&var mono, info.node, desc, size.build(), align.build(), renderer)
+            },
             case OffloadStart -> {
                 self.offload_start(&var mono, &var target, &point, &info)
                 self.continue_to(next)

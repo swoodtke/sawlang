@@ -67,10 +67,12 @@ public static CORO_BUDGET: Int = 128
 // an offloaded `blocking` extern call,
 // an op-budget point, an effect-only suspension or the drive of a lowered
 // child (a window's open or close among them, driving the accessor half that
-// suspends). A call that is a heap edge is not lowered: it keeps its frame
-// from lowering and is refused as `coro.not-yet`, so no suspension is built
-// that does not suspend. Children are decided before their callers; once
-// frames are found the graph of embedded children is acyclic.
+// suspends). A call that is a heap edge is lowered when it is a plain call of
+// a framed item, whose callee need not be decided first: the caller reads
+// only the callee's layout. A heap edge of another kind keeps its frame from
+// lowering and is refused as `coro.not-yet`, so no suspension is built that
+// does not suspend. Children are decided before their callers; once frames
+// are found the graph of embedded children is acyclic.
 public func coro_decide_lowering(coro: &var CoroProgram) {
     coro.lowered = Vector<Bool>()
     coro.unlowered = Vector<CoroUnlowered>()
@@ -158,7 +160,13 @@ func coro_call_unlowered(coro: &CoroProgram, c: Int) -> CoroUnloweredKind {
     if coro_effect_only(&coro, c) || coro_offloaded_extern(&coro, c) >= 0 {
         return CoroUnloweredKind.Lowered
     }
-    if coro_heap_child(&coro, c) >= 0 {
+    let heap = coro_heap_child(&coro, c)
+    if heap >= 0 {
+        // A heap frame is allocated at a plain call of a framed item, which
+        // is the one shape a recursion's cut edge takes.
+        if coro.mono.dp.bc.mir.calls[c].kind == MirCallKind.Function && coro_frame_of(&coro, heap) >= 0 {
+            return CoroUnloweredKind.Lowered
+        }
         return CoroUnloweredKind.HeapChild
     }
     let child = coro_driven_child(&coro, c)
@@ -667,7 +675,7 @@ func coro_refuse_item(coro: &var CoroProgram, item: Int) {
         try! msg.append(coro.item_label(item))
         try! msg.append("` calls `")
         try! msg.append(coro.item_label(coro_heap_child(&coro, call)))
-        try! msg.append("`, which runs in a heap frame at this call, and the heap drive is not lowered yet (SL-322)")
+        try! msg.append("`, which runs in a heap frame at this call, and a heap frame is allocated only at a plain call, not at a window's open or close (SL-322)")
         coro.refuse(item, coro.mono.dp.bc.mir.calls[call].node, "coro.not-yet", msg.build())
         return
     }
@@ -830,6 +838,7 @@ func coro_lower_frame(coro: &var CoroProgram, context: &CoroContext, f: Int) {
     // drive them, one each, and its offload storages in the order of the
     // calls they serve.
     var slot_at = 0
+    var heap_at = 0
     var storage_at = 0
     var s = 0
     while s < frame.suspend_count {
@@ -863,6 +872,14 @@ func coro_lower_frame(coro: &var CoroProgram, context: &CoroContext, f: Int) {
             let at = coro_lower_park(&var coro, &context, frame.body, context_local, block, kind)
             try! coro.points.push(CoroPoint(kind: kind, state: s, block: at, call: point.call, child: -1, slot: -1,
                                             dest: -1, result_block: -1))
+        } else if coro_heap_child(&coro, point.call) >= 0 {
+            let child = coro_heap_child(&coro, point.call)
+            heap_at = coro_next_value(&coro, &frame, heap_at, CoroValueKind.HeapChild)
+            let held = coro.values[frame.value_first + heap_at]
+            heap_at = heap_at + 1
+            let state_at = coro_child_offset(&coro, &frame, CoroValueKind.State, -1)
+            coro_lower_heap_drive(&var coro, frame.body, frame_local, block, child, held.offset, held.size / 2, s,
+                                  state_at)
         } else {
             let child = coro_driven_child(&coro, point.call)
             slot_at = coro_next_value(&coro, &frame, slot_at, CoroValueKind.Child)
@@ -1109,6 +1126,14 @@ func coro_lower_park(coro: &var CoroProgram, cx: &CoroContext, f: Int, ctx: Int,
         },
         case OffloadTake -> {
             try! coro.problems.push("an offload's take reached the park lowering")
+            b
+        },
+        case HeapDrive -> {
+            try! coro.problems.push("a heap drive reached the park lowering")
+            b
+        },
+        case HeapFail -> {
+            try! coro.problems.push("a heap drive's failure reached the park lowering")
             b
         }
     }
@@ -1487,6 +1512,191 @@ func coro_lower_drive(coro: &var CoroProgram, f: Int, frame_local: Int, b: Int, 
     call.dest = -1
     coro.mono.dp.bc.mir.calls[c] = call
     out
+}
+
+// THE HEAP DRIVE: lowers the call `c` ending block `b` of function `f`, an edge
+// the cycle cut chose, into a drive of `child` whose frame is a block the
+// caller allocates, not a slot of its own frame. The caller's
+// frame `_F` (local `frame_local`) holds a two-word slot at offset `slot`, the
+// block and its descriptor, `word` bytes a word. `dest = g(args)` becomes
+//
+//   bbB    _o = __saw_exec_frame_alloc(const SIZE, const ALIGN) -> bbT
+//   bbT    switch discriminant(_o) -> [Some: bbD, None: bbF]
+//   bbF    unreachable                         (HeapFail: the panic at the call)
+//   bbD    _p = move (_o as Some).0; _h = copy _p as &var Int; _i = copy _p as Int
+//          (*_F).[slot: Int] = copy _i
+//          (*_h).[STATE: Int] = const 0; (*_h).[P: T] = arg, per parameter
+//          (*_F).[STATE: Int] = const N
+//          call -> bbX                         (HeapDrive: stores the descriptor
+//                                               beside the block, resumes it)
+//   bbX    (*_F).[STATE: Int] = const PAST(N); goto -> bbY
+//   bbY    _j = copy (*_F).[slot: Int]; _g = copy _j as &var Int
+//          dest = move (*_g).[R: T]; _a = copy _j as UnsafePointer<UInt8>
+//          __saw_exec_frame_free(copy _a, const SIZE, const ALIGN) -> bbZ
+//   bbZ    (*_F).[slot: Int] = const 0; (*_F).[slot + W: Int] = const 0
+//          goto -> where the call returned
+//
+// The block's address is the frame's pointer to its child, so the child's
+// parameters and result are written and read through `_h` and `_g`, locals of
+// the resume function's stack, reloaded from the slot after every park. The
+// slot holds the block from its first word's write to its nulling, so the
+// task backtrace follows a live child only (`bt_child`). (design 322)
+//
+// ENTRY POINTS of the heap drive:
+//   coro_lower_heap_drive
+//   coro_check_heap_drive
+func coro_lower_heap_drive(coro: &var CoroProgram, f: Int, frame_local: Int, b: Int, child: Int, slot: Int,
+                           word_bytes: Int, state: Int, state_at: Int) {
+    let c = coro.mono.dp.bc.mir.blocks[coro.mono.dp.bc.mir.funcs[f].block_first + b].call
+    var call = coro.mono.dp.bc.mir.calls[c]
+    let node = call.node
+    let cf = coro.frames[coro_frame_of(&coro, child)]
+    let child_info = coro.mono.dp.bc.mir.funcs[cf.body]
+    let alloc = coro.mono.frame_alloc_item
+    let free = coro.mono.frame_free_item
+    if alloc < 0 || free < 0 || call.arg_count != child_info.param_count {
+        try! coro.problems.push("a heap drive reached lowering without std's frame allocation and release, or passes another number of arguments than its child has parameters")
+        return
+    }
+    let word = coro.mono.dp.bc.mir.tc.int_type()
+    let held_ty = coro.mono.dp.bc.mir.tc.sigs[coro.mono.items[alloc].decl].result
+    let ptr_ty = coro.mono.dp.bc.mir.tc.arg_of(held_ty, 0)
+    let ref_ty = coro.mono.dp.bc.mir.tc.mk_ref(true, word)
+    let free_ty = coro_first_param_type(&coro, free)
+    let held = coro_add_local(&var coro, f, held_ty)
+    let p = coro_add_local(&var coro, f, ptr_ty)
+    let h = coro_add_local(&var coro, f, ref_ty)
+    let hi = coro_add_local(&var coro, f, word)
+    let reloaded = coro_add_local(&var coro, f, word)
+    let g = coro_add_local(&var coro, f, ref_ty)
+    let released = coro_add_local(&var coro, f, free_ty)
+    let orig_dest = call.dest
+    // The failing branch, and the test that reaches it.
+    let fail = coro_add_block(&var coro, f, MirBlock(first: -1, last: -1, term: MirTermKind.Unreachable, target: -1,
+                                                       switch_kind: MirSwitchKind.Bool, operand: -1, place: -1,
+                                                       arm_first: 0, arm_count: 0, otherwise: -1, call: -1,
+                                                       term_node: node, term_closing: false))
+    let test = coro_add_goto_block(&var coro, f, -1, node)
+    let drive = coro_move_call(&var coro, f, b, c)
+    // The return edge, built from its end.
+    var result_block = -1
+    if call.next >= 0 {
+        let nulled = coro_add_goto_block(&var coro, f, call.next, node)
+        let block_word = coro_frame_place(&var coro, frame_local, slot, word)
+        coro_assign_int(&var coro, f, nulled, block_word, word, 0, node)
+        let descriptor_word = coro_frame_place(&var coro, frame_local, slot + word_bytes, word)
+        coro_assign_int(&var coro, f, nulled, descriptor_word, word, 0, node)
+        var release = coro_exec_call(&var coro, free, node)
+        let release_block = coro_whole_operand(&var coro, released, free_ty, false)
+        coro_push_arg(&var coro, &var release, release_block)
+        let release_size = coro_int_operand(&var coro, word, cf.size)
+        coro_push_arg(&var coro, &var release, release_size)
+        let release_align = coro_int_operand(&var coro, word, cf.align)
+        coro_push_arg(&var coro, &var release, release_align)
+        release.next = nulled
+        let taking = coro_add_exec_block(&var coro, f, release, free, node)
+        let reload = coro_slot_operand(&var coro, frame_local, slot, word)
+        let reloaded_place = coro_whole_place(&var coro, reloaded, word)
+        coro_assign_operand(&var coro, f, taking, reloaded_place, word, reload, node)
+        let reloaded_copy = coro_whole_operand(&var coro, reloaded, word, false)
+        coro_append_cast(&var coro, f, taking, g, ref_ty, reloaded_copy, node)
+        if orig_dest >= 0 {
+            let result_off = coro_child_offset(&coro, &cf, CoroValueKind.Result, 0)
+            let result_ty = coro.mono.dp.bc.mir.locals[child_info.local_first].ty
+            let from = coro_frame_place(&var coro, g, result_off, result_ty)
+            let o = coro.mono.dp.bc.mir.operands.len()
+            try! coro.mono.dp.bc.mir.operands.push(MirOperand(kind: MirOperandKind.Move, place: from, ty: result_ty,
+                                                              const_kind: MirConstKind.Unit, text: -1, param: -1))
+            coro_assign_operand(&var coro, f, taking, orig_dest, result_ty, o, node)
+        }
+        let reloaded_again = coro_whole_operand(&var coro, reloaded, word, false)
+        coro_append_cast(&var coro, f, taking, released, free_ty, reloaded_again, node)
+        result_block = taking
+        let past = coro_add_goto_block(&var coro, f, taking, node)
+        coro_write_state(&var coro, f, past, frame_local, state_at, coro_state_past(state), node)
+        call.next = past
+    }
+    // The allocation, and the test of its answer.
+    var made = coro_exec_call(&var coro, alloc, node)
+    let made_size = coro_int_operand(&var coro, word, cf.size)
+    coro_push_arg(&var coro, &var made, made_size)
+    let made_align = coro_int_operand(&var coro, word, cf.align)
+    coro_push_arg(&var coro, &var made, made_align)
+    made.dest = coro_whole_place(&var coro, held, held_ty)
+    made.next = test
+    coro_end_in_call(&var coro, f, b, made, alloc)
+    let some = coro.mono.dp.bc.mir.optional_case("Some")
+    let none = coro.mono.dp.bc.mir.optional_case("None")
+    let arm_first = coro.mono.dp.bc.mir.arms.len()
+    try! coro.mono.dp.bc.mir.arms.push(MirArm(value: some, target: drive))
+    try! coro.mono.dp.bc.mir.arms.push(MirArm(value: none, target: fail))
+    let switched = coro_whole_place(&var coro, held, held_ty)
+    let test_at = coro.mono.dp.bc.mir.funcs[f].block_first + test
+    var ends = coro.mono.dp.bc.mir.blocks[test_at]
+    ends.term = MirTermKind.Switch
+    ends.target = -1
+    ends.switch_kind = MirSwitchKind.Discriminant
+    ends.operand = -1
+    ends.place = switched
+    ends.arm_first = arm_first
+    ends.arm_count = 2
+    ends.otherwise = -1
+    coro.mono.dp.bc.mir.blocks[test_at] = ends
+    // The drive's block: the block, then the child's state and arguments in it.
+    let first = coro.mono.dp.bc.mir.projs.len()
+    try! coro.mono.dp.bc.mir.projs.push(MirProj(kind: MirProjKind.Payload, decl: some, index: 0, ty: ptr_ty))
+    let payload = coro.mono.dp.bc.mir.places.len()
+    try! coro.mono.dp.bc.mir.places.push(MirPlace(local: held, static_decl: -1, first: first, count: 1, ty: ptr_ty))
+    let taken = coro.mono.dp.bc.mir.operands.len()
+    try! coro.mono.dp.bc.mir.operands.push(MirOperand(kind: MirOperandKind.Move, place: payload, ty: ptr_ty,
+                                                      const_kind: MirConstKind.Unit, text: -1, param: -1))
+    let held_ptr = coro_whole_place(&var coro, p, ptr_ty)
+    coro_assign_operand(&var coro, f, drive, held_ptr, ptr_ty, taken, node)
+    let p_as_ref = coro_whole_operand(&var coro, p, ptr_ty, false)
+    coro_append_cast(&var coro, f, drive, h, ref_ty, p_as_ref, node)
+    let p_as_word = coro_whole_operand(&var coro, p, ptr_ty, false)
+    coro_append_cast(&var coro, f, drive, hi, word, p_as_word, node)
+    let block_slot = coro_frame_place(&var coro, frame_local, slot, word)
+    let block_word = coro_whole_operand(&var coro, hi, word, false)
+    coro_assign_operand(&var coro, f, drive, block_slot, word, block_word, node)
+    let child_state = coro_child_offset(&coro, &cf, CoroValueKind.State, -1)
+    let child_state_place = coro_frame_place(&var coro, h, child_state, word)
+    coro_assign_int(&var coro, f, drive, child_state_place, word, CORO_STATE_START, node)
+    var j = 0
+    while j < call.arg_count {
+        let o = coro.mono.dp.bc.mir.lists[call.arg_first + j]
+        j = j + 1
+        let off = coro_child_offset(&coro, &cf, CoroValueKind.Param, j)
+        let ty = coro.mono.dp.bc.mir.locals[child_info.local_first + j].ty
+        let place = coro_frame_place(&var coro, h, off, ty)
+        let at = coro.mono.dp.bc.mir.lists.len()
+        try! coro.mono.dp.bc.mir.lists.push(o)
+        let arg_ty = coro.mono.dp.bc.mir.operands[o].ty
+        let rv = coro_use_rvalue(&var coro, arg_ty, at)
+        coro_append_stmt(&var coro, f, drive, place, rv, node)
+    }
+    coro_write_state(&var coro, f, drive, frame_local, state_at, state, node)
+    call.arg_count = 0
+    call.dest = -1
+    coro.mono.dp.bc.mir.calls[c] = call
+    try! coro.points.push(CoroPoint(kind: CoroPointKind.HeapDrive, state: state, block: drive, call: c, child: child,
+                                    slot: slot, dest: orig_dest, result_block: result_block))
+    try! coro.points.push(CoroPoint(kind: CoroPointKind.HeapFail, state: -1, block: fail, call: c, child: child,
+                                    slot: -1, dest: -1, result_block: -1))
+}
+
+// Appends `place = operand` to block `b` of function `f`, `operand` of type
+// `ty`.
+func coro_assign_operand(coro: &var CoroProgram, f: Int, b: Int, place: Int, ty: Int, operand: Int, node: Int) {
+    let rv = coro_operand_rvalue(&var coro, ty, operand)
+    coro_append_stmt(&var coro, f, b, place, rv, node)
+}
+
+// Appends `place = const value` to block `b` of function `f`, an integer of
+// type `ty`.
+func coro_assign_int(coro: &var CoroProgram, f: Int, b: Int, place: Int, ty: Int, value: Int, node: Int) {
+    let o = coro_int_operand(&var coro, ty, value)
+    coro_assign_operand(&var coro, f, b, place, ty, o, node)
 }
 
 // The move-out of a driven conditional open, one with an absent edge, as
@@ -2158,6 +2368,8 @@ public func coro_check_drives(coro: &var CoroProgram) {
             j = j + 1
             if point.kind == CoroPointKind.Drive {
                 coro_check_drive(&var coro, frame.item, frame.body, resume.frame_local, state_at, &point)
+            } else if point.kind == CoroPointKind.HeapDrive {
+                coro_check_heap_drive(&var coro, frame.item, frame.body, resume.frame_local, state_at, &point)
             }
         }
     }
@@ -2221,6 +2433,155 @@ func coro_check_drive(coro: &var CoroProgram, item: Int, f: Int, frame_local: In
     if not moves {
         coro_drive_problem(&var coro, item, &point, "the block its call returns to does not move the child's result out into the call's destination")
     }
+}
+
+// The structural invariant of every lowered heap drive (`coro_lower_heap_drive`):
+// its call carries no arguments and no destination; its block writes the
+// slot's block word once, each of the child's parameters once through the
+// block, and ends writing the drive's state; its allocation's answer is
+// tested, with an edge that fails; and its return edge writes the state past
+// the drive first, then moves the result out of the block into the
+// destination, frees the block, and nulls both words of the slot before it
+// goes on.
+func coro_check_heap_drive(coro: &var CoroProgram, item: Int, f: Int, frame_local: Int, state_at: Int,
+                           point: &CoroPoint) {
+    let info = coro.mono.dp.bc.mir.funcs[f]
+    let block = coro.mono.dp.bc.mir.blocks[info.block_first + point.block]
+    let call = coro.mono.dp.bc.mir.calls[point.call]
+    let cf = coro.frames[coro_frame_of(&coro, point.child)]
+    let child_info = coro.mono.dp.bc.mir.funcs[cf.body]
+    let word = coro.mono.dp.bc.mir.tc.int_type()
+    if call.arg_count != 0 || call.dest >= 0 {
+        coro_drive_problem(&var coro, item, &point, "its call still carries arguments or a destination")
+    }
+    var l = 1
+    while l <= child_info.param_count {
+        let off = coro_child_offset(&coro, &cf, CoroValueKind.Param, l)
+        let ty = coro.mono.dp.bc.mir.locals[child_info.local_first + l].ty
+        var writes = 0
+        var owed = 0
+        var k = 0
+        while k < cf.value_count {
+            let v = coro.values[cf.value_first + k]
+            k = k + 1
+            if v.kind == CoroValueKind.Param && v.offset == off && v.ty == ty {
+                owed = owed + 1
+            }
+        }
+        var s = block.first
+        while s >= 0 {
+            let stmt = coro.mono.dp.bc.mir.stmts[s]
+            s = stmt.next
+            if stmt.kind == MirStmtKind.Assign && coro_is_block_slot(&coro, stmt.place, frame_local, off, ty) {
+                writes = writes + 1
+            }
+        }
+        if writes != owed {
+            var what = StringBuilder()
+            try! what.append("parameter _")
+            try! what.append(l)
+            try! what.append("'s slot (*block).[")
+            try! what.append(off)
+            try! what.append("] is written ")
+            try! what.append(writes)
+            try! what.append(" times in bb")
+            try! what.append(point.block)
+            coro_append_owed(&var what, owed)
+            coro_drive_problem(&var coro, item, &point, what.build())
+        }
+        l = l + 1
+    }
+    var held = 0
+    var s = block.first
+    while s >= 0 {
+        let stmt = coro.mono.dp.bc.mir.stmts[s]
+        s = stmt.next
+        if stmt.kind == MirStmtKind.Assign && coro_is_frame_slot(&coro, stmt.place, frame_local, point.slot, word) {
+            held = held + 1
+        }
+    }
+    if held != 1 {
+        coro_drive_problem(&var coro, item, &point, "its block does not write the slot's block word exactly once")
+    }
+    if not coro_writes_state(&var coro, block.last, frame_local, state_at, point.state) {
+        coro_drive_problem(&var coro, item, &point, "its block does not end writing the drive's state into the state word")
+    }
+    var tested = false
+    var b = 0
+    while b < info.block_count {
+        let test = coro.mono.dp.bc.mir.blocks[info.block_first + b]
+        b = b + 1
+        if test.term == MirTermKind.Switch && test.switch_kind == MirSwitchKind.Discriminant && test.arm_count == 2 {
+            let some = coro.mono.dp.bc.mir.arms[test.arm_first]
+            let none = coro.mono.dp.bc.mir.arms[test.arm_first + 1]
+            let fails = coro.mono.dp.bc.mir.blocks[info.block_first + none.target].term == MirTermKind.Unreachable
+            if some.target == point.block && fails {
+                tested = true
+            }
+        }
+    }
+    if not tested {
+        coro_drive_problem(&var coro, item, &point, "its allocation's answer is not tested, with an edge that fails when the block was refused")
+    }
+    if call.next < 0 {
+        return
+    }
+    let past = coro.mono.dp.bc.mir.blocks[info.block_first + call.next]
+    if not coro_writes_state(&var coro, past.first, frame_local, state_at, coro_state_past(point.state)) || past.term != MirTermKind.Goto || past.target != point.result_block {
+        coro_drive_problem(&var coro, item, &point, "its return edge does not write the state past the drive first, then take the block")
+        return
+    }
+    let taking = coro.mono.dp.bc.mir.blocks[info.block_first + point.result_block]
+    if taking.term != MirTermKind.Call || coro.mono.call_item(taking.call) != coro.mono.frame_free_item {
+        coro_drive_problem(&var coro, item, &point, "the block its call returns to does not end in the release of the child's block")
+        return
+    }
+    let out = coro.mono.dp.bc.mir.calls[taking.call]
+    let nulled = coro.mono.dp.bc.mir.blocks[info.block_first + out.next]
+    let width = coro.mono.dp.bc.mir.tc.int_type()
+    var cleared = 0
+    s = nulled.first
+    while s >= 0 {
+        let stmt = coro.mono.dp.bc.mir.stmts[s]
+        s = stmt.next
+        if stmt.kind == MirStmtKind.Assign && coro_is_frame_slot(&coro, stmt.place, frame_local, point.slot, width) {
+            cleared = cleared + 1
+        } else if stmt.kind == MirStmtKind.Assign && stmt.place >= 0 && coro.mono.dp.bc.mir.places[stmt.place].local == frame_local {
+            cleared = cleared + 1
+        }
+    }
+    if nulled.term != MirTermKind.Goto || cleared != 2 {
+        coro_drive_problem(&var coro, item, &point, "its slot is not nulled, both words, after the block is released")
+    }
+    if point.dest >= 0 {
+        var moved = 0
+        s = taking.first
+        while s >= 0 {
+            let stmt = coro.mono.dp.bc.mir.stmts[s]
+            s = stmt.next
+            if stmt.kind == MirStmtKind.Assign && stmt.place == point.dest {
+                moved = moved + 1
+            }
+        }
+        if moved != 1 {
+            coro_drive_problem(&var coro, item, &point, "the block its call returns to does not move the child's result into the call's destination exactly once")
+        }
+    }
+}
+
+// Whether place `p` is a slot of a heap block, `(*_H).[offset: ty]` through
+// a local other than the frame pointer `frame_local`.
+func coro_is_block_slot(coro: &CoroProgram, p: Int, frame_local: Int, offset: Int, ty: Int) -> Bool {
+    if p < 0 {
+        return false
+    }
+    let place = coro.mono.dp.bc.mir.places[p]
+    if place.local == frame_local || place.count != 2 {
+        return false
+    }
+    let deref = coro.mono.dp.bc.mir.projs[place.first]
+    let step = coro.mono.dp.bc.mir.projs[place.first + 1]
+    deref.kind == MirProjKind.Deref && step.kind == MirProjKind.FrameSlot && step.index == offset && step.ty == ty
 }
 
 // Whether statement `s` writes the constant `state` into the state word, at

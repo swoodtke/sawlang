@@ -1,0 +1,20 @@
+// SL-322: the positive twin of `errors/coro_reject_anchored.saw`: the same
+// self-recursion, which `--no-hidden-alloc` refuses at the function, builds
+// and runs without the flag, each level's call of itself a heap frame.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 3
+
+func slow(n: Int) -> Int {
+    __saw_suspend()
+    if n <= 0 {
+        return 0
+    }
+    let r = slow(n - 1)
+    return r + 1
+}
+
+func main() {
+    print(__saw_drive(slow(3)))
+}

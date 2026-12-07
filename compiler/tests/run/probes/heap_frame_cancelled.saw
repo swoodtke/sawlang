@@ -1,0 +1,48 @@
+// probe: stated
+// about: a cancelled recursion's heap frames each run to an exit: every level's guard drops exactly once, last level first, and every block is freed (SL-322)
+// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// leaks: none
+// prints: cancelled
+// prints: drop 4
+// prints: drop 5
+// prints: drop 6
+// prints: joined
+import std.task.{yield_now}
+
+struct Mark {
+    level: Int
+}
+
+extension Mark: NoCopy {
+    func deinit(&var self) {
+        print("drop {}", self.level)
+    }
+}
+
+// Each level holds a guard across its recursive call and, once the task is
+// cancelled, stops descending: the levels already entered are resumed to
+// their ends, which no cancel skips.
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    let mark = Mark(level: n)
+    yield_now()
+    if cancelled() {
+        return 0
+    }
+    walk(n - 1) + 1
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(walk(6))
+    yield_now()
+    yield_now()
+    yield_now()
+    a.cancel()
+    print("cancelled")
+    let _ = a.join()
+    print("joined")
+}

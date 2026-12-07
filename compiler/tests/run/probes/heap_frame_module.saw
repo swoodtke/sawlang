@@ -1,0 +1,11 @@
+// probe: module
+// about: a suspending recursion declared in a module another probe imports and runs (SL-322)
+import std.task.{yield_now}
+
+public func descend(n: Int) -> Int {
+    if n <= 0 {
+        return 0
+    }
+    yield_now()
+    descend(n - 1) + 1
+}

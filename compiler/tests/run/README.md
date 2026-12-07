@@ -616,8 +616,10 @@ sleep in a suspending `main`, `drive_timer_park` in a driven frame,
 too, `task_sleep_ordering` wakes two sleeping tasks in deadline order, and
 `task_cancel_idle_sleep` cancels a sleeping task once the executor has
 idled until `main`'s earlier deadline, and `instant_after_sleep` measures a
-sleep with `std.time`'s `Instant`. The due program `suspend_cycle` pins
-the refusal of a cycle at a build. The offload (SL:coroutines A14a, A14b):
+sleep with `std.time`'s `Instant`. The probes `heap_frame_*` run the
+suspending recursions a heap frame serves (SL-322): `heap_frame_suspend_cycle`
+a cycle through a `blocking` extern, and the others a self-recursion, every
+shape, a drive site, a cancel, the task dump and a refused allocation. The offload (SL:coroutines A14a, A14b):
 `suspend_blocking_main` offloads a `blocking` extern from a suspending
 `main`, and `offload_cancel_waits_for_the_call` cancels a task while its
 offloaded call is in flight: the task waits for the call, which writes into

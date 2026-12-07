@@ -161,8 +161,9 @@ every frame is finite again, and the choice depends on item order and block
 order alone, so the same program is cut the same way each time. It is per
 instance: `walk<Fast>` has no frame and no cut, `walk<Slow>` is cut. A heap
 edge's callee is a frame of its own, `coro_heap_child` (a driven child's is
-`coro_driven_child`, which answers -1 for a heap edge). A heap drive is not
-lowered yet, so each frame that holds one is refused `coro.not-yet`, naming
+`coro_driven_child`, which answers -1 for a heap edge). A heap drive is
+lowered at a plain call (THE HEAP DRIVE, `coro_lower_heap_drive`); a heap edge
+of another kind, a window's open or close, is refused `coro.not-yet`, naming
 the edge, and a build never makes a suspension that does not suspend.
 `--no-hidden-alloc` keeps the refusal of every cycle, with today's text.
 A parking cycle is refused either way until it is cut the same.
@@ -561,7 +562,28 @@ suspension point, in place of its call:
   directly; while the child returns `Pending`, the frame records its state
   and returns `Pending` too, since the child's park wrote the root's word;
   once it is `Ready`, the call's return block follows, the move-out for a
-  call with a destination. Re-entered, it resumes the child again.
+  call with a destination. Re-entered, it resumes the child again;
+- **a heap drive** (THE HEAP DRIVE, `coro_lower_heap_drive`) runs a child whose
+  frame is a block, at the call a recursion's cut made a heap edge. The
+  caller's frame holds a two-word slot, the block and the child's
+  descriptor, where an embedded child's frame would be. The call's block
+  becomes `_o = __saw_exec_frame_alloc(SIZE, ALIGN)`, a switch on its
+  answer whose `None` edge is a `HeapFail` point (`__saw_fail_frame`: the
+  panic at the call, `frame of `walk`: allocation of N bytes (align A)
+  failed`), and the drive's block: the block's address into the slot's first
+  word, the child's state word and each argument written through the block
+  (`(*_h).[OFFSET: T]`, `_h` a local of the resume function's stack), then
+  the caller's state. The `HeapDrive` point stores the child's descriptor
+  beside the block on its first entry and resumes the block the slot holds,
+  as a drive resumes an embedded child, on every entry. The return edge
+  writes the state past the drive, moves the result out of the block into
+  the destination, calls `__saw_exec_frame_free`, and nulls both words of
+  the slot. `coro_check_heap_drive` holds that shape, and the verifier's
+  `coro_verify_heap_drive` holds the same facts again from the MIR (rule 2)
+  and the slot's lifetime (rule 5). A heap edge at a window's open or close is
+  not lowered and is refused `coro.not-yet`. The std items are rooted late
+  (`MonoProgram.root_heap_frames`), only for a program with a heap edge, so no
+  other program's `.ll` changes.
 
 A suspending `main`'s frame is driven by std's entry executor,
 `__saw_exec_run_main(descriptor, frame)`, which the stage roots (mono's one
@@ -685,7 +707,9 @@ header, a 24-byte record per frame (its symbol, the dump name of its item;
 its name, the declaration's path in its module, as a cause chain names it;
 its file's base name; its first state, its state count and its state word's
 offset), a 12-byte record per state (its line, the child's frame index plus
-one or 0, the child's offset) and the string table. The runtime descriptor,
+one or 0, the child's offset; a state that drives a heap frame holds
+0xFFFFFFFF there and the offset locates the two-word slot, which std's walker
+reads, `bt_child`) and the string table. The runtime descriptor,
 which tells a debugger where the live tasks are, is absent (offset 0) until
 the new std's executor has a layout to describe (SL-577).
 
@@ -719,7 +743,8 @@ btframe	SYMBOL	NAME	FILE	STATE_WORD	STATES
 ```
 
 one `btframe` line per frame, its STATES space-separated in state order, each
-its line, or `LINE>CHILD@OFFSET` for one that drives frame CHILD at OFFSET.
+its line, `LINE>CHILD@OFFSET` for one that drives frame CHILD at OFFSET, or
+`LINE>heap@OFFSET` for one that drives a heap frame whose slot is at OFFSET.
 Stage 0 numbers more states than sawc: every block of its state machine is
 one, so the block after a drive is a state with no line and no child, which
 never parks and has no counterpart here.
@@ -894,7 +919,7 @@ their lowering is verified with every build.
 | `coro.drive-in-suspending` | a drive site (`__saw_drive` or `__saw_drive_steps`) in an item that has a frame: one that suspends, as Stage 0 refuses it (DF-218n), or a task root, which runs inside an executor too; at the site, with Stage 0's message naming the root to call directly, where it embeds | `coro.drive-in-suspending`, from `tests/corpus/drive_site_in_suspending_body`; `function`, from `drive_site_in_suspending_function`; and `task-root`, a spawned body that never suspends |
 | `coro.suspending-cycle` | under `--no-hidden-alloc` (a fixture's `// flags:` line), a cycle of items that suspend, which has no finite frame since a callee's frame is embedded in its caller's by value (without the flag the cycle is cut into heap edges, The cycle cut, above); once per strongly connected component, naming the shortest cycle through its first item in item order, at that item's declaration, with the note that the refusal is pending SL-322's heap frames | `coro.suspending-cycle` and its variants, one from each of the eight recursion tests of `tests/corpus/errors/`, and `generic`, a cycle that suspends at one instantiation only |
 | `coro.parking-cycle` | a cycle of items whose every edge is a park call, a recursion that waits for a lock at each level: refused per instance, once per component, at the first item's declaration, naming the cycle, THE LOCK-WAIT CLAUSE (`coro_lock_wait_text`) and the `sync` out, with the note that the refusal is pending SL-322's heap frames. THE LOCK-WAIT CLAUSE (`coro_lock_wait_clause`, `compiler/coro/src/send.saw`) also ends a `coro.spawn-not-send`, `coro.align-frame-resident` and `task.frame-size` refusal about a value held across a park call | `coro.parking-cycle` and `generic`, a recursion at an instance whose `hash` parks, with `accept/coro.parking-cycle.other-instance` at one whose `hash` does not; `coro.spawn-not-send.lock-wait` (and `accept/` `lock-wait-after`), `coro.align-frame-resident.lock-wait` and `refuse_layout/task.frame-size.lock-wait` |
-| `coro.not-yet` | an item that needs a frame this compiler does not lower (Lowering, above), at its first suspending call that is not lowered, the chain through it in the message: each child it drives that is not lowered, then the source that ends it (a heap edge, which `golden/heap_edge_*` hold, is one: the call is named and the heap drive is not lowered yet), so a frame holding a lowered park beside one that is not names the one that is not; failing a call, at the call its suspension was found through; only when no cycle is refused, and only the program's own items when any of them is refused, every std item that suspends being reached from one. Apart from a heap edge no source program reaches it: each other suspension typecheck admits is a shape this compiler lowers, so it is a backstop | no fixture: the unit program `compiler/coro/tests/refuse_not_yet.saw` leaves a decided `inject/not_yet.saw`'s drive reaching no item, beside a ready park, and decides again (the lane's `INJECTED_RULES`) |
+| `coro.not-yet` | an item that needs a frame this compiler does not lower (Lowering, above), at its first suspending call that is not lowered, the chain through it in the message: each child it drives that is not lowered, then the source that ends it (a heap edge at a window's open or close is one: the call is named and a heap frame is allocated only at a plain call), so a frame holding a lowered park beside one that is not names the one that is not; failing a call, at the call its suspension was found through; only when no cycle is refused, and only the program's own items when any of them is refused, every std item that suspends being reached from one. Apart from a heap edge no source program reaches it: each other suspension typecheck admits is a shape this compiler lowers, so it is a backstop | no fixture: the unit program `compiler/coro/tests/refuse_not_yet.saw` leaves a decided `inject/not_yet.saw`'s drive reaching no item, beside a ready park, and decides again (the lane's `INJECTED_RULES`) |
 | `coro.spawn-not-send` | the Send-on-frames gate (spec, Multi-threaded execution): a task root that a `group.spawn` site, into any group, or a `Task.spawn` site spawns, whose frame carries a value that is not `Send`. A reference is judged by Rust's rule at every depth, `&T` by `T: Sync` and `&var T` by `T: Send`, so a borrowing struct crosses when each reference it holds does. A function-typed parameter is judged by the closure its call passes, the spawn site's for a root's and the embedding call's for a child's, where the argument is a closure written there or the caller's own parameter so judged; any other function value keeps its written type. Refused once per root and site passing a closure, naming the first of its parameters, then its resident locals, then each embedded child's parameters and resident locals, then its result, at the declaration holding the value, or at the closure for a closure's capture, in sawc's spelling with Stage 0's sentence | `coro.spawn-not-send`, a `&TaskGroup` parameter into `TaskGroup()`; `local`, a resident local (K02); `callee`, a child's resident local; `result`, the root's result; `group`, a group held across a suspension; `closure-capture`, the closure a root's parameter holds; `closure-chain`, the closure a child's parameter holds, written at the root's call of it; `closure-field`, a function value held in a field; `generic-instances`, a generic root spawned at two instances; and `join-inversion`, a spawned joiner holding its group across the suspension a join inversion needs, which makes the inversion unreachable from a spawned task (K196, K200). The unit program `compiler/coro/tests/send_matrix.saw` judges the position matrix over `inject/send_matrix.saw` in every spawn form (K196) |
 | `coro.format-suspends` | a written `Printable.format` (an `Error` conformance's included) that suspends at its instantiation, at its declaration's name, naming the instance and the path (`` `Wrapper<Yielder>`'s does: `Wrapper.format` → `Yielder.name` → `yield_now` (parks the task) ``): a render calls `format` into stack scratch where nothing may suspend, so `format` is `sync` (spec, Printable). Typecheck refuses one that suspends at every instantiation (`effect.format-suspends`); this is the instantiation's half, decided per item, so it reaches an explicit `format(into:)` or `to_string()` as it does a render | `coro.format-suspends`, an interpolation in a task beside the `Wrapper<Plain>` it does not refuse; and one variant per render-site row: `print-argument`, `panic`, `assert`, `print-single`, `to-string`, `explicit`, `closure`, `thread`, `sync` and `main`; the run lane's `format_generic_sync_instance` is the program built at `Plain` (SL-781) |
 

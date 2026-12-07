@@ -486,6 +486,16 @@ func coro_dump_resumes(coro: &CoroProgram, out: &var StringBuilder) {
                 try! out.append("]\n")
                 continue
             }
+            if point.kind == CoroPointKind.HeapFail {
+                try! out.append("    heap fail bb")
+                try! out.append(point.block)
+                try! out.append(" of #")
+                try! out.append(point.child)
+                try! out.append(" ")
+                try! out.append(coro.mono.item_name(point.child))
+                try! out.append("\n")
+                continue
+            }
             try! out.append("    state ")
             try! out.append(point.state)
             try! out.append(": bb")
@@ -507,6 +517,16 @@ func coro_dump_resumes(coro: &CoroProgram, out: &var StringBuilder) {
                     try! out.append(point.slot)
                     try! out.append("]\n")
                 },
+                case HeapDrive -> {
+                    try! out.append(" heap drive #")
+                    try! out.append(point.child)
+                    try! out.append(" ")
+                    try! out.append(coro.mono.item_name(point.child))
+                    try! out.append(" at (*frame).[")
+                    try! out.append(point.slot)
+                    try! out.append("]\n")
+                },
+                case HeapFail -> {},
                 case OffloadStart -> {},
                 case OffloadTake -> {}
             }

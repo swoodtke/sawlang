@@ -1,0 +1,16 @@
+// SL-322: the positive twin of `errors/coro_cross_module_suspending_recursion.saw`:
+// a suspending recursion declared in another module runs when imported, each
+// level's call of itself a heap frame.
+//
+// EXPECT: success
+// COMPILE-FLAGS: --module-path recursion227={TESTDIR}/modules/recursion227
+// EXPECT-OUTPUT:
+// depth 3
+
+import std.task.{yield_now}
+import recursion227.{descend}
+
+func main() {
+    yield_now()
+    print("depth {}", descend(3))
+}

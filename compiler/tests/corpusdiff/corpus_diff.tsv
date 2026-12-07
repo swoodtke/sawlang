@@ -717,6 +717,7 @@ coro_cross_module_free_call_positions.saw	pass	-	-
 coro_cross_module_generic.saw	pass	-	-
 coro_cross_module_generic_callee.saw	pass	-	-
 coro_cross_module_io_wake.saw	stage0-wrong	annotated SL-768	sawc meets its directives
+coro_cross_module_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_deinit_across_suspend.saw	pass	-	-
 coro_destructure_across_suspend.saw	pass	-	-
 coro_destructure_nocopy_into_frame.saw	pass	-	-
@@ -748,6 +749,7 @@ coro_generic_mono_type_subst.saw	pass	-	-
 coro_generic_spawn_root_nested_suspending_call.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_generic_struct_and_method.saw	pass	-	-
 coro_generic_struct_method.saw	pass	-	-
+coro_group_spawn_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_guardlet_over_suspending.saw	pass	-	-
 coro_head_move_relinquishes_before_early_exit.saw	pass	-	-
 coro_head_move_with_early_exit_drops_once.saw	pass	-	-
@@ -771,6 +773,7 @@ coro_inline_catch_loop_exit_in_child_positions.saw	pass	-	-
 coro_json_encode_in_task.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_labeled_call_positions.saw	pass	-	-
 coro_locals_across_suspend.saw	pass	-	-
+coro_main_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_match_arm_binding_early_exit.saw	pass	-	-
 coro_match_arm_binding_loop_shapes.saw	pass	-	-
 coro_match_arm_binding_patterns.saw	pass	-	-
@@ -780,6 +783,7 @@ coro_match_binds_scrutinee.saw	pass	-	-
 coro_match_move_out_releases_once_in_loop_try_and_task.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_match_moved_payload_survives_return.saw	pass	-	-
 coro_method_root_and_embedded.saw	pass	-	-
+coro_method_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_mixed_match_payload_released_at_extraction.saw	stage0-wrong	annotated SL-513	sawc meets its directives
 coro_module_json_encode_in_task.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_module_tagged_free_callee_discovery.saw	pass	-	-
@@ -790,6 +794,7 @@ coro_move_in_split_try_body.saw	pass	-	-
 coro_move_in_split_while_head.saw	pass	-	-
 coro_move_scrutinee_span.saw	pass	-	-
 coro_moved_arc_param_deinit_once.saw	pass	-	-
+coro_mutual_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_nested_generic_call.saw	pass	-	-
 coro_nested_generic_call_parks.saw	pass	-	-
 coro_nested_generic_deep.saw	pass	-	-
@@ -815,6 +820,7 @@ coro_ref_param_deinit_once.saw	pass	-	-
 coro_ref_param_mut.saw	pass	-	-
 coro_ref_param_read.saw	pass	-	-
 coro_ref_self_method.saw	pass	-	-
+coro_reject_anchored_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_result_array_and_closure.saw	pass	-	-
 coro_return_autowrap_result_suspending.saw	pass	-	-
 coro_return_in_expression_block.saw	pass	-	-
@@ -825,6 +831,7 @@ coro_spawn_and_embed_generic.saw	pass	-	-
 coro_spawn_and_embed_mt.saw	pass	-	-
 coro_spawn_and_embed_owning.saw	pass	-	-
 coro_spawn_nested_ref.saw	pass	-	-
+coro_spawn_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_spliced_helper_keeps_its_own_module.saw	pass	-	-
 coro_static_method_suspends.saw	pass	-	-
 coro_string_across_suspend.saw	pass	-	-
@@ -837,6 +844,7 @@ coro_suspending_call_in_inline_catch.saw	pass	-	-
 coro_suspending_ctor_arg_in_match_scrutinee.saw	pass	-	-
 coro_suspending_default_omitted.saw	stage0-wrong	annotated SL-656	sawc builds it, and its run exits 0
 coro_suspending_default_omitted_cross_module.saw	stage0-wrong	annotated SL-656	sawc builds it, and its run exits 0
+coro_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_tail_if_let_value.saw	pass	-	-
 coro_tail_method_call_result.saw	pass	-	-
 coro_tail_move_local.saw	pass	-	-

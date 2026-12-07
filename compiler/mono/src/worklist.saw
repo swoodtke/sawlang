@@ -311,6 +311,37 @@ extension MonoProgram {
         self.print_failure_item
     }
 
+    // The items a heap frame's drive calls, rooted after the worklist ran and
+    // run to their end like any root, for a program coroutine lowering found a
+    // heap frame in: std's allocation and release of a frame's block, and the
+    // renderer of a refused allocation's cause. Rooted late, as the entry
+    // executor is, so a program with no heap frame reaches none of them.
+    public func root_heap_frames(&var self) {
+        if self.frame_alloc_item >= 0 || self.blocked {
+            return
+        }
+        let none = Vector<Int>()
+        let m = self.dp.bc.mir.tc.module_named("std.taskgroup")
+        let alloc = if m >= 0 { self.dp.bc.mir.tc.top_decl(m, "__saw_exec_frame_alloc") } else { -1 }
+        let free = if m >= 0 { self.dp.bc.mir.tc.top_decl(m, "__saw_exec_frame_free") } else { -1 }
+        let failure = self.dp.bc.mir.tc.res.lang_item(ResLang.FrameAllocFailureFunction)
+        let reported = self.depth_call >= 0 || self.depth_glue >= 0 || self.depth_chain >= 0
+        var k = self.items.len()
+        self.frame_alloc_item = self.root_item(alloc, &none)
+        self.frame_free_item = self.root_item(free, &none)
+        self.frame_failure_item = self.root_item(failure, &none)
+        while k < self.items.len() {
+            self.current = k
+            self.instantiate(k)
+            k = k + 1
+        }
+        self.current = -1
+        if not reported {
+            self.report_depth()
+        }
+        self.drop_size_refusals()
+    }
+
     // The module of the file the program was named by.
     public func entry_module(&self) -> Int {
         var m = 0
