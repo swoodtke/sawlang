@@ -340,7 +340,37 @@ extension LlEmitter {
 //   fail_value
 //   fail_parts
 //   fail_print
+//   fail_frame
 extension LlEmitter {
+    // A heap frame whose block the allocator refused: the cause std's
+    // `frame_alloc_failure` (the item `renderer`) renders from the frame's
+    // descriptor `desc` and the refused `size` and `align`, after the site.
+    // The first call makes the module define `__saw_fail_frame`.
+    public func fail_frame(&var self, mono: &var MonoProgram, node: Int, desc: String, size: String,
+                           align: String, renderer: Int) {
+        if renderer < 0 {
+            self.refuse_here(&var mono, node, "a heap frame with no frame-failure renderer bound")
+            return
+        }
+        self.frame_failure = renderer
+        let site = self.fail_site(&mono, node)
+        var call = StringBuilder()
+        try! call.append("call void @__saw_fail_frame(")
+        try! call.append(site)
+        try! call.append(", ptr ")
+        try! call.append(desc)
+        try! call.append(", ")
+        try! call.append(self.word)
+        try! call.append(" ")
+        try! call.append(size)
+        try! call.append(", ")
+        try! call.append(self.word)
+        try! call.append(" ")
+        try! call.append(align)
+        try! call.append(")")
+        self.fail_call(&var mono, node, call.build())
+    }
+
     // A `print` whose line could not be written: the cause std's
     // `print_failure` renders from the write's `status`, after the site.
     public func fail_print(&var self, mono: &var MonoProgram, node: Int, status: String) {

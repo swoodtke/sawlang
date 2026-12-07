@@ -1,0 +1,167 @@
+// The executor's heap-frame entries over a hand-built backtrace table: the
+// walk follows a state's heap slot to the callee's block and stops where the
+// slot holds no live child, the block entries pair, and a refused allocation
+// is reported in the caller's scratch with the frame's name.
+
+import std.taskgroup.{FrameDescriptor, Poll, TaskContext}
+import std.taskgroup.{__saw_exec_frame_alloc, __saw_exec_frame_free, bt_child, BtFrameAt, frame_failure_text}
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+static TABLE_BYTES: Int = 160
+static MAGIC: Int = 0x4257_4153
+static HEAP_CHILD: Int = 0xFFFF_FFFF
+static SLOT_OFFSET: Int = 16
+
+// Frame 0 `outer` has two states, the second driving a heap child through the
+// slot SLOT_OFFSET bytes into its storage; frame 1 `inner` parks.
+//
+//   header 0..24, frames 24..72, states 72..108, strings 108..
+static FRAMES_AT: Int = 24
+static STATES_AT: Int = 72
+static STRINGS_AT: Int = 108
+
+func put(table: &var [UInt8], at: Int, value: Int) {
+    var k = 0
+    while k < 4 {
+        table[at + k] = UInt8.from(truncating: value >> (8 * k))
+        k = k + 1
+    }
+}
+
+func put_name(table: &var [UInt8], at: Int, name: String) {
+    var k = 0
+    while k < name.len() {
+        table[at + k] = name.byte_at(k)
+        k = k + 1
+    }
+}
+
+func build_table(table: &var [UInt8]) {
+    put(&var table, 0, MAGIC)
+    put(&var table, 8, 2)
+    put(&var table, 12, FRAMES_AT)
+    put(&var table, 16, STATES_AT)
+    put(&var table, 20, STRINGS_AT)
+    // outer: name at 1, file at 13, states 0..2, state word at byte 0.
+    put(&var table, FRAMES_AT + 4, 1)
+    put(&var table, FRAMES_AT + 8, 13)
+    put(&var table, FRAMES_AT + 12, 0)
+    put(&var table, FRAMES_AT + 16, 2)
+    // inner: name at 7, state 2, one state.
+    put(&var table, FRAMES_AT + 24 + 4, 7)
+    put(&var table, FRAMES_AT + 24 + 8, 13)
+    put(&var table, FRAMES_AT + 24 + 12, 2)
+    put(&var table, FRAMES_AT + 24 + 16, 1)
+    // State 0 parks, state 1 drives the heap child, state 2 parks.
+    put(&var table, STATES_AT, 10)
+    put(&var table, STATES_AT + 12, 11)
+    put(&var table, STATES_AT + 12 + 4, HEAP_CHILD)
+    put(&var table, STATES_AT + 12 + 8, SLOT_OFFSET)
+    put(&var table, STATES_AT + 24, 20)
+    put_name(&var table, STRINGS_AT + 1, "outer")
+    put_name(&var table, STRINGS_AT + 7, "inner")
+    put_name(&var table, STRINGS_AT + 13, "t.saw")
+}
+
+func null_resume(frame: UnsafePointer<UInt8>, cx: UnsafePointer<TaskContext>) unsafe -> Poll {
+    Poll.Ready
+}
+
+func drop_nothing(at: UnsafePointer<UInt8>) unsafe {
+}
+
+// The stack the walk reads from `outer`, printed as frame indexes.
+func walk(label: String, table: UnsafePointer<UInt8>, outer: Int) unsafe {
+    var at = BtFrameAt(index: 0, addr: outer)
+    var frames: Vector<Int> = []
+    var going = true
+    while going {
+        try! frames.push(at.index)
+        let next = bt_child(table, at)
+        if next.index == at.index && next.addr == at.addr {
+            going = false
+        } else {
+            at = next
+        }
+    }
+    print("{}: {} frames", label, frames.len())
+    for index in frames {
+        print("  frame {}", index)
+    }
+}
+
+func matches(buf: UnsafePointer<Int8>, length: Int, expected: String) unsafe -> Bool {
+    if length != expected.len() {
+        return false
+    }
+    var k = 0
+    while k < length {
+        if (buf as UnsafePointer<UInt8>)[k] != expected.byte_at(k) {
+            return false
+        }
+        k = k + 1
+    }
+    true
+}
+
+func run() unsafe {
+    var table: [UInt8; TABLE_BYTES] = [0; TABLE_BYTES]
+    build_table(&var table)
+    let t = (&table) as UnsafePointer<UInt8>
+
+    let callee = FrameDescriptor(resume: { f, c in null_resume(f, c) },
+                                 size: 16, align: 8, result_offset: 0, result_size: 0, result_align: 1,
+                                 drop_result: { p in drop_nothing(p) }, backtrace: 1, thread_bound: 0)
+    var inner: [Int; 2] = [0; 2]
+    var outer: [Int; 4] = [1; 4]
+    let slot = SLOT_OFFSET / sizeof<Int>()
+    let words = (&outer) as UnsafePointer<Int>
+    words[slot] = ((&inner) as UnsafePointer<Int>) as Int
+    words[slot + 1] = ((&callee) as UnsafePointer<FrameDescriptor>) as Int
+    let at = words as Int
+
+    walk("live heap child", t, at)
+
+    // The callee's own state names no child, so the walk ends in it; the
+    // slot's descriptor, or its block, being null names no child at all.
+    let block = words[slot]
+    let descriptor = words[slot + 1]
+    words[slot + 1] = 0
+    walk("null descriptor", t, at)
+    words[slot + 1] = descriptor
+    words[slot] = 0
+    walk("null block", t, at)
+    words[slot] = block
+    words[0] = 0
+    walk("parked state", t, at)
+
+    // The block entries pair: a granted block is writable and freed, and a
+    // refused allocation answers None.
+    if let granted = __saw_exec_frame_alloc(96, 8) {
+        granted[0] = 7
+        print("block {}", granted[0])
+        __saw_exec_frame_free(granted, 96, 8)
+    }
+    var scratch: [Int8; 160] = [0; 160]
+    let buf = (&scratch) as UnsafePointer<Int8>
+    __saw_rt_alloc_deny_after(0)
+    let refused = __saw_exec_frame_alloc(96, 8)
+    let length = frame_failure_text(t, 1, 96, 8, buf, 160)
+    let unknown = frame_failure_text(t, 9, 32, 16, buf, 160)
+    let unknown_text = matches(buf, unknown, "frame of `?`: allocation of 32 bytes (align 16) failed")
+    let cut = frame_failure_text(t, 1, 96, 8, buf, 24)
+    __saw_rt_alloc_deny_after(-1)
+    print("refused none {}", refused.is_none())
+    let known = frame_failure_text(t, 1, 96, 8, buf, 160)
+    print("named {}", matches(buf, known, "frame of `inner`: allocation of 96 bytes (align 8) failed"))
+    print("first length {}", length == known)
+    print("unnamed {}", unknown_text)
+    print("cut {}", cut <= 24)
+}
+
+func main() {
+    run()
+}

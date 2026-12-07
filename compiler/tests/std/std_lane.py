@@ -129,7 +129,13 @@ EXEC_ENTRIES = ("__saw_exec_offload_park", "__saw_exec_record_count", "__saw_exe
                 "__saw_exec_timer_deadline", "__saw_exec_io_register", "__saw_exec_offload_pipe",
                 "__saw_exec_offload_done", "__saw_exec_background", "__saw_exec_close_background",
                 "__saw_exec_drive_main", "__saw_exec_drive", "__saw_exec_drive_steps",
-                "__saw_exec_task_identity", "__saw_exec_holder_above", "__saw_spawn")
+                "__saw_exec_task_identity", "__saw_exec_holder_above", "__saw_spawn",
+                "__saw_exec_frame_alloc", "__saw_exec_frame_free")
+# The private functions of `std/taskgroup.saw` an executor program calls, each
+# declared `public` in the same copy.
+EXEC_PRIVATE = ("frame_failure_text", "bt_child")
+# The private struct their signatures name, declared `public` there too.
+EXEC_PRIVATE_TYPES = ("BtFrameAt",)
 # The generic atomic intrinsics are std-only, so the `atomics/` programs check
 # against copies of std whose `prelude.saw` ends in probes over them: the
 # good ones, and those with the refusals' text after them (SL-1226).
@@ -1195,6 +1201,16 @@ def make_exec_std(root, tail=False):
         if text.count(marker) != 1:
             missing.append(name)
         text = text.replace(marker, marker.replace("public(package)", "public", 1))
+    for name in EXEC_PRIVATE:
+        marker = "\nfunc %s(" % name
+        if text.count(marker) != 1:
+            missing.append(name)
+        text = text.replace(marker, "\npublic func %s(" % name)
+    for name in EXEC_PRIVATE_TYPES:
+        marker = "\nstruct %s {" % name
+        if text.count(marker) != 1:
+            missing.append(name)
+        text = text.replace(marker, "\npublic struct %s {" % name)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     if tail:

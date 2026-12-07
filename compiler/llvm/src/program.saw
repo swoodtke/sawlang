@@ -273,6 +273,11 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
             let printing = e.debug_artificial(&mono, ll_print_failure_helper(renderer_symbol, e.word))
             try! out.append(printing)
         }
+        if e.frame_failure >= 0 {
+            let frame_renderer = e.plain_symbol(&var mono, e.frame_failure)
+            let framing = e.debug_artificial(&mono, ll_frame_failure_helper(frame_renderer, e.word))
+            try! out.append(framing)
+        }
     }
     try! out.append("\n\n")
     try! out.append(ll_function_attribute_group(&target, cpu, e.lowering.sanitize, speed, features,
@@ -1042,6 +1047,36 @@ func ll_print_failure_helper(renderer: String, word: String) -> String {
     try! out.append("(")
     try! out.append(word)
     try! out.append(" %status, ptr %cause, ")
+    try! out.append(word)
+    try! out.append(" ")
+    try! out.append(LL_MESSAGE_LIMIT + 4)
+    try! out.append(")\n")
+    try! out.append(ll_spell("  call void @__saw_fail(ptr %file, $W %file_len, $W %line, ptr %cause, $W %n)\n", word, word, ""))
+    try! out.append("  unreachable\n\}")
+    out.build()
+}
+
+// The failure funnel's helper for a heap frame whose block was refused
+// (prims.saw's `fail_frame`): std's `frame_alloc_failure`, the function
+// `renderer` names, writes the cause from the frame's descriptor and the
+// refused size and alignment into this frame's scratch, and `__saw_fail`
+// panics with it at the site, cut and marked as every message is.
+func ll_frame_failure_helper(renderer: String, word: String) -> String {
+    var out = StringBuilder()
+    try! out.append(ll_spell("\n\ndefine internal void @__saw_fail_frame(ptr %file, $W %file_len, $W %line, ptr %desc, ", word, word, ""))
+    try! out.append(ll_spell("$W %size, $W %align)", word, word, ""))
+    try! out.append(ll_function_attributes("noinline noreturn"))
+    try! out.append(" \{\nentry:\n  %cause = alloca [")
+    try! out.append(LL_MESSAGE_LIMIT + 4)
+    try! out.append(" x i8], align 1\n  %n = call ")
+    try! out.append(word)
+    try! out.append(" ")
+    try! out.append(renderer)
+    try! out.append("(ptr %desc, ")
+    try! out.append(word)
+    try! out.append(" %size, ")
+    try! out.append(word)
+    try! out.append(" %align, ptr %cause, ")
     try! out.append(word)
     try! out.append(" ")
     try! out.append(LL_MESSAGE_LIMIT + 4)

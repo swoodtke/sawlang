@@ -1,0 +1,15 @@
+live heap child: 2 frames
+  frame 0
+  frame 1
+null descriptor: 1 frames
+  frame 0
+null block: 1 frames
+  frame 0
+parked state: 1 frames
+  frame 0
+block 7
+refused none true
+named true
+first length true
+unnamed true
+cut true

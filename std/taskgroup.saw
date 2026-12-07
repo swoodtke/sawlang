@@ -1478,6 +1478,55 @@ public(package) func __saw_exec_task_box(descriptor: UnsafePointer<FrameDescript
     exec_alloc(descriptor[0].size, descriptor[0].align, "Task.spawn") as UnsafePointer<UInt8>
 }
 
+/// Allocates the block of a heap frame of `size` bytes at `align`, or answers
+/// `None` when the allocation is refused.
+///
+/// A refusal is the caller's to report: the compiler's lowering panics at the
+/// call that needed the frame, with the cause `frame_alloc_failure` writes.
+public(package) func __saw_exec_frame_alloc(size: Int, align: Int) unsafe -> UnsafePointer<UInt8>? {
+    if let raw = GlobalAllocator().alloc(size, align) {
+        return raw as UnsafePointer<UInt8>
+    }
+    return None
+}
+
+/// Releases a block `__saw_exec_frame_alloc` returned for the same `size` and
+/// `align`.
+public(package) func __saw_exec_frame_free(frame: UnsafePointer<UInt8>, size: Int, align: Int) unsafe {
+    GlobalAllocator().dealloc(frame as UnsafePointer<Int8>, size, align)
+}
+
+// The cause of a refused heap-frame allocation, written into the `capacity`
+// bytes at `buf` and measured in bytes: `frame of `NAME`: allocation of N
+// bytes (align A) failed`, NAME the frame `desc` describes. Everything is
+// written in the caller's scratch, so the report survives the allocator that
+// just refused.
+func frame_alloc_failure(desc: UnsafePointer<FrameDescriptor>, size: Int, align: Int,
+                         buf: UnsafePointer<Int8>, capacity: Int) unsafe -> Int {
+    frame_failure_text(__saw_bt_table_address(), desc[0].backtrace, size, align, buf, capacity)
+}
+
+// `frame_alloc_failure`'s text for frame `index` of `table`; a frame the table
+// does not describe is named `?`.
+func frame_failure_text(table: UnsafePointer<UInt8>, index: Int, size: Int, align: Int,
+                        buf: UnsafePointer<Int8>, capacity: Int) unsafe -> Int {
+    var text = StringBuilder(bytes: buf, capacity: capacity)
+    try! text.append("frame of `")
+    let name = bt_name_at(table, bt_frame_name_offset(table, index))
+    if name.start == 0 {
+        try! text.append("?")
+    } else {
+        var n = 0
+        while n < name.length {
+            try! text.append(Byte(((name.start + n) as UnsafePointer<UInt8>)[0]))
+            n = n + 1
+        }
+    }
+    try! text.append("`: ")
+    AllocError(size: size, align: align).format(&var text)
+    text.len()
+}
+
 // A fresh cell for a task of `descriptor`, ready to run, spawned at its
 // owning thread's drive count `turn`.
 func new_cell(descriptor: UnsafePointer<FrameDescriptor>, turn: UInt64) unsafe -> UnsafePointer<TaskCell> {
@@ -4795,6 +4844,11 @@ static BT_STATE_CHILD_OFF: Int = 8
 // A state word at or below this names a state, as this minus the word, whose
 // drive has returned while the frame runs on (`bt_state_record`).
 static BT_STATE_PAST: Int = -2
+// The child field of a state that drives a heap frame: the state's child
+// offset locates a two-word slot in the frame, holding the callee's block and
+// its `FrameDescriptor`, both 0 while no child is live. Read as a u32, since
+// the value does not fit a 32-bit `Int`.
+static BT_CHILD_HEAP: UInt32 = 0xFFFF_FFFF
 
 // A logical stack deeper than this, or a walk over more groups and records
 // than this, is a corrupt structure rather than a program: the dump may run
@@ -5250,19 +5304,29 @@ func bt_state_record(table: UnsafePointer<UInt8>, at: BtFrameAt) unsafe -> BtFra
 }
 
 // The child frame `at`'s state drives, or `at` itself when the state parks
-// the frame, its drive has returned, or it names nothing.
+// the frame, its drive has returned, or it names nothing. A heap child is
+// found through its slot, and a slot with no live child names nothing: the
+// frame sits between the allocation and the drive, or past it.
 func bt_child(table: UnsafePointer<UInt8>, at: BtFrameAt) unsafe -> BtFrameAt {
     let state = bt_state_record(table, at)
     let rec = state.record
     if rec < 0 || state.past {
         return at
     }
+    let slot = at.addr + bt_u32(table, rec + BT_STATE_CHILD_OFF)
+    if ((table as Int + rec + BT_STATE_CHILD) as UnsafePointer<UInt32>)[0] == BT_CHILD_HEAP {
+        let words = slot as UnsafePointer<Int>
+        if words[0] == 0 || words[1] == 0 {
+            return at
+        }
+        return BtFrameAt(index: (words[1] as UnsafePointer<FrameDescriptor>)[0].backtrace, addr: words[0])
+    }
     // Biased by one in the encoding: 0 is "parks itself", not "frame 0".
     let child = bt_u32(table, rec + BT_STATE_CHILD)
     if child == 0 {
         return at
     }
-    BtFrameAt(index: child - 1, addr: at.addr + bt_u32(table, rec + BT_STATE_CHILD_OFF))
+    BtFrameAt(index: child - 1, addr: slot)
 }
 
 // How many logical frames the stack rooted at `root` has, the root included.
@@ -5318,6 +5382,35 @@ func bt_write_frame(sink: &var DumpSink, table: UnsafePointer<UInt8>, at: BtFram
     dump_text(&var sink, " in ")
     bt_write_name(&var sink, table, bt_u32(table, rec + BT_FRAME_NAME))
     dump_text(&var sink, "\n")
+}
+
+// A name in the string table: the address of its first byte and its length,
+// or address 0 for the empty name.
+struct BtName {
+    start: Int
+    length: Int
+}
+
+// The NUL-terminated name at offset `offset` of the string table.
+func bt_name_at(table: UnsafePointer<UInt8>, offset: Int) unsafe -> BtName {
+    if offset == 0 {
+        return BtName(start: 0, length: 0)
+    }
+    let base = table as Int + bt_u32(table, BT_HDR_STRTAB) + offset
+    var n = 0
+    while n < BT_MAX_NAME && ((base + n) as UnsafePointer<UInt8>)[0] != 0 {
+        n = n + 1
+    }
+    BtName(start: base, length: n)
+}
+
+// The string-table offset of frame `index`'s name, or 0 when the table is not
+// one or does not describe the frame.
+func bt_frame_name_offset(table: UnsafePointer<UInt8>, index: Int) unsafe -> Int {
+    if bt_u32(table, 0) != BT_MAGIC || not bt_known_frame(table, index) {
+        return 0
+    }
+    bt_u32(table, bt_frame_record(table, index) + BT_FRAME_NAME)
 }
 
 // Writes the NUL-terminated name at offset `offset` of the string table; the

@@ -1716,6 +1716,8 @@ machine-checked.
 | disarm io | `__saw_exec_io_unregister(fd: Int, dir: Int)` | the `io_unwait` lowering, including a frame's synthesized `release` |
 | thread-engine count | `__saw_exec_thread_task_started()` | `Thread.spawn` codegen |
 | panic sink | `__saw_bt_panic(message, length)` | the panic path of a program that links the executor |
+| heap-frame block | `__saw_exec_frame_alloc(size: Int, align: Int) -> UnsafePointer<UInt8>?` | a heap drive's start; answers `None` when the allocator refuses, which the drive reports with `__saw_fail_frame` |
+| heap-frame release | `__saw_exec_frame_free(frame: UnsafePointer<UInt8>, size: Int, align: Int)` | a heap drive's take, after the result is moved out |
 
 In the other direction, the compiler emits the `__saw_bt_table()` blob that the
 executor's task dump reads. Every program object `sawc build` writes defines
@@ -1786,6 +1788,22 @@ on one side alone.
   `backtrace` is the root frame's index in `__saw_bt_table`, and `thread_bound` is
   1 when the frame holds a `Task` or a `TaskGroup` it made across a suspension,
   which a pool resumes only on the worker that first ran it.
+- **The heap slot**: where a frame would hold a child by value, a frame that
+  drives a callee in a heap block holds two words, the block's address and the
+  callee's frame descriptor, both 0 while no child is live. The caller
+  allocates the block with `__saw_exec_frame_alloc`, drives it through the
+  descriptor's `resume` as it drives an embedded child, moves the result out,
+  frees the block with `__saw_exec_frame_free` and zeroes the slot. A refused
+  allocation panics at the call, through the compiler's `__saw_fail_frame`,
+  with `frame of `NAME`: allocation of N bytes (align A) failed`; `NAME` is the
+  frame the descriptor's `backtrace` indexes in `__saw_bt_table`.
+- **The heap state record**: a backtrace-table state that drives a heap child
+  writes the reserved child value `0xFFFFFFFF` in its child field (a biased
+  frame index never takes it) and the slot's byte offset in the frame in its
+  child-offset field. The task dump reads the slot there: a null descriptor or
+  block means no child is live and the frame is the stack's innermost;
+  otherwise the child is the frame the descriptor's `backtrace` names, at the
+  block's address. The table's version is unchanged.
 - **The context record** `cx`, which the executor owns: three words, the
   address of the task's park word (the root token), the address of its
   cancel word, and the task's identity, as std's `TaskContext`. A park
