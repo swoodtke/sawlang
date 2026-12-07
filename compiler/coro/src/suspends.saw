@@ -1,7 +1,7 @@
 // Which items definitely suspend, decided over mono's items once every
 // statically dispatched call has its concrete target (SL:architecture §3.9);
-// the cycles among them, which have no finite frame; and the refusals the
-// two decisions owe. Typecheck's flag on a call says whether it may suspend,
+// the cycles among them, which have no finite frame unless cut at their back
+// edges into heap edges; and the refusals the two decisions owe. Typecheck's flag on a call says whether it may suspend,
 // as a condition over the caller's type parameters when the target is
 // reached through a bound; here the item the call reaches answers it.
 //
@@ -247,8 +247,10 @@ func coro_edges(coro: &CoroProgram) -> CoroEdges {
 // Every strongly connected component of the items that suspend, over the
 // edges between two of them, that holds a cycle is refused once, naming the
 // shortest cycle through its first item in item order at that item's
-// declaration. Returns how many were refused. Tarjan's algorithm with an
-// explicit stack, since a call graph is not bounded by source nesting.
+// declaration, or cut into heap edges (`coro_cut_cycle`) when the build
+// allows hidden allocation and the cycle is not a parking one. Returns how
+// many were refused. Tarjan's algorithm with an explicit stack, since a call
+// graph is not bounded by source nesting.
 func coro_refuse_cycles(coro: &var CoroProgram, edges: &CoroEdges) -> Int {
     let count = coro.mono.items.len()
     var index = Vector<Int>()
@@ -351,13 +353,84 @@ func coro_refuse_cycles(coro: &var CoroProgram, edges: &CoroEdges) -> Int {
         }
     }
     coro_sort_ints(&var starts)
+    // Without `--no-hidden-alloc` a cycle is cut at its back edges, which
+    // each become a heap frame, unless it is held together by park calls
+    // alone, which stays refused until it is cut the same way.
+    let cut = not coro.mono.dp.bc.mir.tc.no_hidden_alloc
+    var refused = 0
+    var cuts = Vector<Int>()
     var s = 0
     while s < starts.len() {
         let start = starts[s]
         s = s + 1
-        coro_refuse_cycle(&var coro, &edges, &component, start)
+        if coro_refuse_cycle(&var coro, &edges, &component, start, cut) {
+            refused = refused + 1
+        } else {
+            try! cuts.push(start)
+        }
     }
-    starts.len()
+    s = 0
+    while s < cuts.len() {
+        let start = cuts[s]
+        s = s + 1
+        coro_cut_cycle(&var coro, &edges, &component, start)
+    }
+    coro_sort_ints(&var coro.heap_calls)
+    refused
+}
+
+// THE CYCLE CUT: the back edges of one depth-first walk of the component
+// that holds `start`, its first item in item order, following each item's
+// edges in block order; every edge into an item on the walk's path is a heap
+// edge, appended to `coro.heap_calls`. The edges left are acyclic, so every
+// frame is finite, and the walk's order is fixed by item and block order, so
+// the same program is cut the same way each time. An explicit stack, since
+// a call graph is not bounded by source nesting.
+func coro_cut_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Vector<Int>, start: Int) {
+    let count = coro.mono.items.len()
+    let home = component[start]
+    var visited = Vector<Bool>()
+    var on_path = Vector<Bool>()
+    var walk = Vector<Int>()
+    var cursor = Vector<Int>()
+    var k = 0
+    while k < count {
+        try! visited.push(false)
+        try! on_path.push(false)
+        try! walk.push(-1)
+        try! cursor.push(0)
+        k = k + 1
+    }
+    var depth = 1
+    walk[0] = start
+    visited[start] = true
+    on_path[start] = true
+    while depth > 0 {
+        let top = depth - 1
+        let v = walk[top]
+        let j = cursor[top]
+        if j >= edges.out_count[v] {
+            on_path[v] = false
+            depth = top
+            continue
+        }
+        cursor[top] = j + 1
+        let e = edges.out_first[v] + j
+        let w = edges.callee[e]
+        if w < 0 || component[w] != home || not coro.suspending[w] {
+            continue
+        }
+        if on_path[w] {
+            let call = edges.call[e]
+            try! coro.heap_calls.push(call)
+        } else if not visited[w] {
+            visited[w] = true
+            on_path[w] = true
+            walk[depth] = w
+            cursor[depth] = 0
+            depth = depth + 1
+        }
+    }
 }
 
 // Whether item `v` has an edge to itself.
@@ -463,8 +536,11 @@ public func coro_lock_wait_text(coro: &CoroProgram, item: Int, call: Int) -> Str
 }
 
 // Refuses the cycle through `start`: the shortest path from it back to
-// itself inside its component, found breadth first.
-func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Vector<Int>, start: Int) {
+// itself inside its component, found breadth first. With `cut`, a cycle that
+// is not a parking one is left for `coro_cut_cycle`; returns whether it
+// refused.
+func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Vector<Int>, start: Int,
+                       cut: Bool) -> Bool {
     let count = coro.mono.items.len()
     var parent = Vector<Int>()
     var k = 0
@@ -523,7 +599,10 @@ func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Ve
         try! text.append(coro.item_label(start))
         try! text.append("` `sync`, so its lock blocks the thread, or break the cycle")
         coro.refuse(start, coro.item_node(start), "coro.parking-cycle", text.build())
-        return
+        return true
+    }
+    if cut {
+        return false
     }
     var msg = StringBuilder()
     try! msg.append("suspending recursion is not allowed: the suspending-call cycle `")
@@ -535,6 +614,7 @@ func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Ve
     try! msg.append("two land together and neither alone.")
     let node = coro.item_node(start)
     coro.refuse(start, node, "coro.suspending-cycle", msg.build())
+    true
 }
 
 // THE SYNC-FORMAT CHECK, its per-instance half: refuses each item that is a

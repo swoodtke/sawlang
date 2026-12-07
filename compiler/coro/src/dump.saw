@@ -74,6 +74,9 @@ func coro_dump_lifetimes(coro: &CoroProgram, out: &var StringBuilder, k: Int) {
         } else if v.kind == CoroValueKind.Child {
             try! out.append("child ")
             try! out.append(coro.mono.item_name(v.child))
+        } else if v.kind == CoroValueKind.HeapChild {
+            try! out.append("heap child ")
+            try! out.append(coro.mono.item_name(v.child))
         } else if v.kind == CoroValueKind.Offload {
             try! out.append("offload ")
             try! out.append(coro.item_label(v.child))
@@ -205,6 +208,9 @@ func coro_dump_frame(coro: &CoroProgram, out: &var StringBuilder, k: Int) {
         try! out.append(frame.align)
         try! out.append(", lower bound ")
         try! out.append(coro_lower_bound(&coro, k))
+        if coro.is_heap_called(frame.item) {
+            try! out.append(", heap")
+        }
         try! out.append(")\n")
     }
     var s = 0
@@ -260,7 +266,7 @@ func coro_dump_frame(coro: &CoroProgram, out: &var StringBuilder, k: Int) {
 // across list naming each suspension state the value's lifetime contains.
 func coro_dump_value(coro: &CoroProgram, out: &var StringBuilder, frame: &CoroFrame, v: &CoroValue) {
     try! out.append("    ")
-    if v.offset >= 0 && v.kind != CoroValueKind.Child {
+    if v.offset >= 0 && v.kind != CoroValueKind.Child && v.kind != CoroValueKind.HeapChild {
         coro.mono.dp.bc.mir.append_frame_slot(&var out, "(*frame)", v.offset, v.ty)
     } else {
         try! out.append("(*frame).[")
@@ -288,6 +294,8 @@ func coro_dump_value(coro: &CoroProgram, out: &var StringBuilder, frame: &CoroFr
     }
     if v.kind == CoroValueKind.Child {
         try! out.append("child")
+    } else if v.kind == CoroValueKind.HeapChild {
+        try! out.append("heap child")
     } else if v.kind == CoroValueKind.Offload {
         try! out.append("offload ")
         try! out.append(coro.item_label(v.child))
@@ -320,6 +328,11 @@ func coro_dump_value(coro: &CoroProgram, out: &var StringBuilder, frame: &CoroFr
 func coro_append_value_type(coro: &CoroProgram, out: &var StringBuilder, v: &CoroValue) {
     if v.kind == CoroValueKind.Child {
         try! out.append("frame ")
+        try! out.append(coro.mono.item_name(v.child))
+        return
+    }
+    if v.kind == CoroValueKind.HeapChild {
+        try! out.append("heap frame ")
         try! out.append(coro.mono.item_name(v.child))
         return
     }

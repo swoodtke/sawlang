@@ -1,8 +1,8 @@
 // The p21 probe of SL:coroutines §2.5: a suspending cycle, and a call whose
-// suspension is a condition over a bound. `run` at `Fast` does not suspend,
-// since `Fast.step` does not, so it needs no frame; at `Slow` it does. The
-// cycle `ping -> pong -> ping` is refused, and every other item that
-// suspends is shown with the chain it suspends through.
+// flags: --no-hidden-alloc
+// suspension is a condition over a bound: `run` at `Fast` needs no frame, since `Fast.step` does not suspend, at `Slow` it does.
+// The cycle `ping -> pong -> ping` is refused (the flag), and every other item that suspends is shown
+// with the chain it suspends through.
 extern "C" {
     blocking func usleep(us: UInt32) -> Int32
 }

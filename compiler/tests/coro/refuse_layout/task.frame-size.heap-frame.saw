@@ -1,0 +1,25 @@
+// refuses: task.frame-size at 13:1
+// flags: --max-task-frame=64KiB
+// message: the heap frame of `descend`, allocated at each recursive call, takes
+// message: over the 65536 a task's frame may take here
+// message: Largest: `a` (`[UInt8; 70000]`) 70000 bytes
+// A recursion's level frame is a heap block of its own and meets the limit
+// alone, whoever reaches it: `main`'s frame is on the entry's stack and is
+// not limited, so the one refusal is the block `descend` allocates at each
+// recursive call, at its declaration. The limit bounds a block, never the
+// depth. Never built; `coro --layouts` only.
+import std.task.*
+
+func descend(n: Int) -> Int {
+    var a = [0u8; 70_000]
+    yield_now()
+    a[0] = 1
+    if n == 0 {
+        return 0
+    }
+    descend(n - 1) + 1
+}
+
+func main() {
+    print("{}", descend(3))
+}

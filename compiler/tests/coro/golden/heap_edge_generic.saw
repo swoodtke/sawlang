@@ -1,0 +1,29 @@
+// A generic recursion that suspends at one instance only. The cut is decided
+// per instance: `walk<Slow>` suspends and its self-call is a heap edge, while
+// `walk<Fast>` is an ordinary recursion with no frame.
+import std.task.{yield_now}
+
+trait Step { func step(&self) -> Int }
+struct Slow { k: Int }
+struct Fast { k: Int }
+extension Slow: Step { func step(&self) -> Int { yield_now(); self.k } }
+extension Fast: Step { func step(&self) -> Int { self.k } }
+
+func walk<T: Step>(t: &T, n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    t.step() + walk(&t, n - 1)
+}
+
+func root() -> Int {
+    let a = Fast(k: 1)
+    let b = Slow(k: 10)
+    walk(&a, 3) + walk(&b, 3)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(root())
+    print("{}", t.join())
+}

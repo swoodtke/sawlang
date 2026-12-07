@@ -1,0 +1,40 @@
+ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:23:17	`main` suspends (main -> pong -> Walker.ping -> pong (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:19:40	`pong` suspends (pong -> Walker.ping -> pong (a heap frame)), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/heap_edge_mutual.saw:15:9	`Walker.ping` calls `pong`, which runs in a heap frame at this call, and the heap drive is not lowered yet (SL-322)
+item #0: heap_edge_mutual.main()  (frame yes (via main -> pong -> Walker.ping -> yield_now -> __saw_park_ready))
+item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)  (frame no)
+item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)  (frame no)
+item #3: std.string.string_bytes(text: &String)  (frame no)
+item #4: std.string.string_length(text: &String)  (frame no)
+item #5: heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int)  (frame yes (via pong -> Walker.ping -> yield_now -> __saw_park_ready))
+item #6: Atomic.load() args Int  (frame no)
+item #7: extern __saw_rt_panic  (frame no)
+item #8: Atomic.compare_exchange(expected: Int, desired: Int) args Int  (frame no)
+item #9: std.string.String.len()  (frame no)
+item #10: heap_edge_mutual.Walker.ping(n: Int)  (frame yes (via Walker.ping -> yield_now -> __saw_park_ready))
+item #11: atomic_load_word(a: &Atomic<T>) inst Int  (frame no)
+item #12: atomic_exchange_word(a: &Atomic<T>, expected: Int, desired: Int) inst Int  (frame no)
+item #13: std.task.yield_now()  (frame yes (via yield_now -> __saw_park_ready))
+item #14: UnsafeMutableInterior.ptr() args Int  (frame no)
+item #15: std.task.__saw_park_ready()  (frame no)
+lifetimes #0: heap_edge_mutual.main()
+    state: every point
+    _0 result: none
+    _1 w: bb0.1-t s1 r1 bb1.t bb2.t
+    child heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int): bb0.t s1 r1
+lifetimes #5: heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int)
+    state: every point
+    _0 result: bb1.0-t
+    _1 param w: every point
+    _2 param n: every point
+    child heap_edge_mutual.Walker.ping(n: Int): bb0.t s1 r1
+lifetimes #10: heap_edge_mutual.Walker.ping(n: Int)
+    state: every point
+    _0 result: bb2.0-t bb5.1-t
+    _1 self: every point
+    _2 param n: every point
+    child std.task.yield_now(): bb1.t s1
+    heap child heap_edge_mutual.pong(w: &heap_edge_mutual.Walker, n: Int): bb4.t s2 r2
+lifetimes #13: std.task.yield_now()
+    state: every point
+    _0 result: none

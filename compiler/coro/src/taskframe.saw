@@ -87,18 +87,72 @@ public func coro_check_task_frames(coro: &var CoroProgram) {
             coro_refuse_task_frame(&var coro, item, root, site.node, at, limit)
         }
     }
+    // A heap block below a root meets the limit alone; the root's frame holds
+    // only its slot.
+    coro_check_heap_frames(&var coro)
 }
 
 // The refusal of root `root`, whose frame is `at`, spawned from `item` at
 // `node`: its size, the limit, and the largest slots to shrink.
 func coro_refuse_task_frame(coro: &var CoroProgram, item: Int, root: Int, node: Int, at: Int, limit: Int) {
-    let frame = coro.frames[at]
     var msg = StringBuilder()
     try! msg.append("the frame of the task `")
     try! msg.append(coro.item_label(root))
     try! msg.append("` takes ")
-    try! msg.append(frame.size)
+    try! msg.append(coro.frames[at].size)
     try! msg.append(" bytes, over the ")
+    coro_append_limit(&coro, &var msg, limit)
+    coro_append_blame(&coro, &var msg, at)
+    coro.refuse_within(item, root, node, "task.frame-size", msg.build())
+}
+
+// THE HEAP BLOCK CHECK: refuses, as `task.frame-size`, each item that is the
+// callee of a heap edge whose laid-out frame is over the limit, once, at its
+// declaration. Each heap block meets the limit alone, wherever the edge is
+// reached from, so the limit bounds the largest block and never the depth of
+// a recursion. A frame with no size is already refused.
+func coro_check_heap_frames(coro: &var CoroProgram) {
+    let limit = coro_task_frame_limit(&coro)
+    var seen = Vector<Bool>()
+    var k = 0
+    while k < coro.mono.items.len() {
+        try! seen.push(false)
+        k = k + 1
+    }
+    var j = 0
+    while j < coro.heap_calls.len() {
+        let callee = coro.mono.call_item(coro.heap_calls[j])
+        j = j + 1
+        if callee < 0 || seen[callee] {
+            continue
+        }
+        seen[callee] = true
+    }
+    k = 0
+    while k < seen.len() {
+        let item = k
+        k = k + 1
+        if not seen[item] {
+            continue
+        }
+        let at = coro_frame_of(&coro, item)
+        if at < 0 || coro.frames[at].unsupported >= 0 || coro.frames[at].size <= limit {
+            continue
+        }
+        var msg = StringBuilder()
+        try! msg.append("the heap frame of `")
+        try! msg.append(coro.item_label(item))
+        try! msg.append("`, allocated at each recursive call, takes ")
+        try! msg.append(coro.frames[at].size)
+        try! msg.append(" bytes, over the ")
+        coro_append_limit(&coro, &var msg, limit)
+        coro_append_blame(&coro, &var msg, at)
+        coro.refuse(item, coro.item_node(item), "task.frame-size", msg.build())
+    }
+}
+
+// `LIMIT a task's frame may take WHERE`, which says where the limit comes from.
+func coro_append_limit(coro: &CoroProgram, msg: &var StringBuilder, limit: Int) {
     try! msg.append(limit)
     if coro.max_task_frame > 0 {
         try! msg.append(" a task's frame may take here")
@@ -107,6 +161,12 @@ func coro_refuse_task_frame(coro: &var CoroProgram, item: Int, root: Int, node: 
     } else {
         try! msg.append(" a task's frame may take in a freestanding build")
     }
+}
+
+// What a `task.frame-size` refusal of frame `at` adds: how to get under the
+// limit, the largest slots to shrink and the lock-wait clause for the first.
+func coro_append_blame(coro: &CoroProgram, msg: &var StringBuilder, at: Int) {
+    let frame = coro.frames[at]
     try! msg.append(": shrink what is held across a suspension, or raise the limit with `--max-task-frame=SIZE`. Largest: ")
     var taken = Vector<Bool>()
     var j = 0
@@ -142,7 +202,6 @@ func coro_refuse_task_frame(coro: &var CoroProgram, item: Int, root: Int, node: 
         try! msg.append(".")
         try! msg.append(waits)
     }
-    coro.refuse_within(item, root, node, "task.frame-size", msg.build())
 }
 
 // THE LOCK-WAIT CLAUSE for the slot a refusal names first: the largest local
@@ -182,10 +241,15 @@ func coro_blame_lock_wait(coro: &CoroProgram, at: Int) -> String {
     ""
 }
 
-// `NAME (TYPE) N bytes`, or for a child's slot `the frame of NAME N bytes`.
+// `NAME (TYPE) N bytes`, or for a child's slot `the frame of NAME N bytes`
+// and for a heap child's `the heap slot of NAME N bytes`.
 func coro_append_slot(coro: &CoroProgram, out: &var StringBuilder, frame: &CoroFrame, v: &CoroValue) {
     if v.kind == CoroValueKind.Child {
         try! out.append("the frame of `")
+        try! out.append(coro.item_label(v.child))
+        try! out.append("`")
+    } else if v.kind == CoroValueKind.HeapChild {
+        try! out.append("the heap slot of `")
         try! out.append(coro.item_label(v.child))
         try! out.append("`")
     } else if v.kind == CoroValueKind.Offload {

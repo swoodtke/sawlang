@@ -1,8 +1,8 @@
-// due: a suspending cycle has no finite frame (SL-322)
-// refuses: coro.suspending-cycle at 35:1
-// A suspending cycle, and a call whose suspension is a condition over a
-// bound. The cycle `ping -> pong -> ping` is refused at `ping`, the member
-// reached first. Which instantiations of `run` need a frame is pinned by
+// due: a heap frame's drive is not lowered yet (SL-322)
+// refuses: coro.not-yet at 48:17
+// A suspending cycle, cut at its back edge, which is a heap frame, so `main`
+// is refused where it calls `ping`. Which instantiations of `run` need a
+// frame is pinned by
 // compiler/tests/coro/golden/effects.coro: `run<Fast>` does not.
 extern "C" {
     blocking func usleep(us: UInt32) -> Int32

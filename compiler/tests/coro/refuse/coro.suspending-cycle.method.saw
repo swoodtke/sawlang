@@ -1,4 +1,5 @@
-// refuses: coro.suspending-cycle at 17:5
+// refuses: coro.suspending-cycle at 18:5
+// flags: --no-hidden-alloc
 // message: suspending recursion is not allowed
 // message: `Walker.walk -> Walker.walk`
 // From errors/coro_method_suspending_recursion: a recursive method is named

@@ -1,7 +1,7 @@
 // design 44 item 3: suspending recursion is a compile error. The flat-frame
 // model embeds callee frames BY VALUE, so a cycle in the suspending-call graph
 // has no compile-time frame size. The diagnostic names the cycle.
-//
+// COMPILE-FLAGS: --no-hidden-alloc
 // TWO THINGS DESIGN 275 §3 RULING 2 (user, Sep 18) added, both asserted below.
 // The refusal is PENDING, not permanent: a heap-allocated frame with an
 // indirect resume is what this needs, and an existential dispatch of a

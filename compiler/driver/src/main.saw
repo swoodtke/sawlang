@@ -143,7 +143,7 @@ func driver_usage() -> Int {
     print("                 [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
     print("                 [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc coro (--dump | --layouts | --lowered | --bt-table | --check) [--notes] [--freestanding]")
-    print("                 [--max-task-frame=SIZE] [--std-root DIR] [--target TRIPLE] [--target-features FEATURES]")
+    print("                 [--no-hidden-alloc] [--max-task-frame=SIZE] [--std-root DIR] [--target TRIPLE] [--target-features FEATURES]")
     print("                 [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR] [--target TRIPLE]")
     print("                  [--target-features FEATURES] [--target-cpu NAME] [--sanitize address] [--freestanding]")
@@ -4858,6 +4858,7 @@ func driver_coro(args: &Vector<String>) -> Int {
     var notes = false
     var no_front = false
     var freestanding = false
+    var hidden = false
     var task_frame = 0
     var std_root = ""
     var triple = driver_check_triple()
@@ -4873,6 +4874,8 @@ func driver_coro(args: &Vector<String>) -> Int {
             dump = true
         } else if arg.equals("--no-front-cache") {
             no_front = true
+        } else if arg.equals("--no-hidden-alloc") {
+            hidden = true
         } else if arg.equals("--layouts") {
             layouts = true
         } else if arg.equals("--lowered") {
@@ -4940,7 +4943,7 @@ func driver_coro(args: &Vector<String>) -> Int {
     }
     var front = driver_front(std_root, checked_for, false, freestanding, false, front_on == 1, false)
     let options = CoroOptions(std_root: std_root, target: checked_for, dump: dump, layouts: layouts, lowered: lowered,
-                              notes: notes, max_task_frame: task_frame)
+                              notes: notes, max_task_frame: task_frame, no_hidden_alloc: hidden)
     var status = 0
     var k = 0
     while k < inputs.len() {
@@ -4953,7 +4956,7 @@ func driver_coro(args: &Vector<String>) -> Int {
             let plan = driver_plan(&front, input.path, &names, &dirs)
             let entry_names = driver_entry_names(&plan)
             let entry_dirs = driver_entry_dirs(&plan)
-            let cut = driver_front_chain(&var front, &plan, false, false)
+            let cut = driver_front_chain(&var front, &plan, false, hidden)
             if bt_table {
                 result = coro_bt_record(out: &var out, front: move cut, path: input.path, options: &options,
                                         names: &entry_names, dirs: &entry_dirs)

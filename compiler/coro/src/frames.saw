@@ -2,7 +2,8 @@
 // when the body has an op-budget point, the result `_0`, every parameter,
 // which the caller writes into the frame before the first resume, every
 // other local whose storage lifetime contains a suspension point, the
-// embedded frame of each child it drives, and the storage of each `blocking`
+// embedded frame of each child it drives, the two-word slot of each child
+// that is a heap frame, and the storage of each `blocking`
 // extern call it offloads. A local whose lifetime holds none stays on the
 // resume function's stack. The frame has no drop glue: every drop stays
 // where drop elaboration placed it. Each value's lifetime is the lifetimes
@@ -12,6 +13,7 @@
 //   coro_find_frames
 //   coro_frame_of
 //   coro_driven_child
+//   coro_heap_child
 //   coro_offloaded_extern
 
 import sawborrowck.program.{BorrowckProgram}
@@ -93,8 +95,8 @@ func coro_find_frame(coro: &var CoroProgram, item: Int) {
         }
         l = l + 1
     }
-    // A child slot and an offload's storage each serve one suspending call,
-    // in the order of the calls.
+    // A child slot, a heap slot and an offload's storage each serve one
+    // suspending call, in the order of the calls.
     j = 0
     while j < lt.suspends.len() {
         let call = lt.suspends[j].call
@@ -102,8 +104,12 @@ func coro_find_frame(coro: &var CoroProgram, item: Int) {
         j = j + 1
         let child = coro_driven_child(&coro, call)
         let offloaded = coro_offloaded_extern(&coro, call)
+        let heap = coro_heap_child(&coro, call)
         if child >= 0 {
             coro_add_value(&var coro, &lt, CoroValueKind.Child, -1, child, -1, s)
+        } else if heap >= 0 {
+            let slot = coro_heap_slot_type(&var coro)
+            coro_add_value(&var coro, &lt, CoroValueKind.HeapChild, -1, heap, slot, s)
         } else if offloaded >= 0 {
             let ty = coro_offload_storage_type(&var coro, call)
             coro_add_value(&var coro, &lt, CoroValueKind.Offload, -1, offloaded, ty, s)
@@ -131,7 +137,7 @@ func coro_add_value(coro: &var CoroProgram, lt: &CoroLifetimes, kind: CoroValueK
 // The item a suspending call `c` drives as an embedded child, or -1: the
 // call's target needs a frame of its own. A source has none to drive.
 public func coro_driven_child(coro: &CoroProgram, c: Int) -> Int {
-    if c < 0 {
+    if c < 0 || coro.is_heap_call(c) {
         return -1
     }
     let t = coro.mono.call_item(c)
@@ -139,6 +145,25 @@ public func coro_driven_child(coro: &CoroProgram, c: Int) -> Int {
         return -1
     }
     t
+}
+
+// The item a suspending call `c` runs in a heap frame, or -1: the call is a
+// heap edge, which the cycle cut chose, so the callee's frame is a block the
+// caller allocates and its slot holds two words, the block and its
+// descriptor, where an embedded child's frame would be.
+public func coro_heap_child(coro: &CoroProgram, c: Int) -> Int {
+    if c < 0 || not coro.is_heap_call(c) {
+        return -1
+    }
+    coro.mono.call_item(c)
+}
+
+// The type of a heap slot, `[Int; 2]`: the callee's block, then its
+// frame descriptor.
+func coro_heap_slot_type(coro: &var CoroProgram) -> Int {
+    let word = coro.mono.dp.bc.mir.tc.int_type()
+    let length = coro.mono.dp.bc.mir.tc.mk_const(2)
+    coro.mono.dp.bc.mir.tc.mk_array(word, length)
 }
 
 // The extern a suspending call `c` offloads, or -1: a call of a `blocking`

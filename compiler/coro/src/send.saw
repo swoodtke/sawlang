@@ -3,7 +3,8 @@
 // the spawned task's frame to be `Send`, so a frame's verdict never depends on
 // which engine runs it. The frame is the root's parameters, its resident
 // locals, the by-value parameters and resident locals of every child it
-// embeds, and the root's result, which `join()` takes on the spawner's
+// embeds or reaches through a heap edge, and the root's result, which `join()`
+// takes on the spawner's
 // thread. A reference crosses by Rust's rule at any depth, `&T` when `T` is
 // `Sync` and `&var T` when `T` is `Send`, so a borrowing struct crosses when
 // each reference it holds does; the spawn-borrow rules keep the referent
@@ -21,7 +22,7 @@
 import sawborrowck.loans.{borrowck_forwards_value}
 import sawborrowck.program.{BorrowckProgram}
 import sawresolve.collect.{res_is_top_level}
-import sawcoro.frames.{coro_driven_child, coro_frame_of}
+import sawcoro.frames.{coro_driven_child, coro_frame_of, coro_heap_child}
 import sawcoro.lifetimes.{coro_lifetime_across}
 import sawcoro.lower.{coro_is_teardown_park}
 import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
@@ -295,7 +296,10 @@ func coro_check_frame_values(coro: &var CoroProgram, root: Int, item: Int, rf: I
     while j < frame.suspend_count {
         let call = coro.suspends[frame.suspend_first + j].call
         j = j + 1
-        let child = coro_driven_child(&coro, call)
+        // A heap child's frame is its task's too: the caller owns the block
+        // through its slot, so the block moves with the task. An item already
+        // on the walk is not entered again, which is what ends a recursion.
+        let child = if coro_heap_child(&coro, call) >= 0 { coro_heap_child(&coro, call) } else { coro_driven_child(&coro, call) }
         if child < 0 {
             continue
         }

@@ -1,0 +1,20 @@
+// accepts: (size 70040 align 8, lower bound 70040, heap)
+// flags: --max-task-frame=128KiB
+// The recursion of `task.frame-size.heap-frame.saw`, whose heap block is over
+// the 64 KiB limit there, accepted once the image raises it. Never built;
+// `coro --layouts` only.
+import std.task.*
+
+func descend(n: Int) -> Int {
+    var a = [0u8; 70_000]
+    yield_now()
+    a[0] = 1
+    if n == 0 {
+        return 0
+    }
+    descend(n - 1) + 1
+}
+
+func main() {
+    print("{}", descend(3))
+}

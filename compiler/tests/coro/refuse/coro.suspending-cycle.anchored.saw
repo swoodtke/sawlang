@@ -1,4 +1,5 @@
-// refuses: coro.suspending-cycle at 10:1
+// refuses: coro.suspending-cycle at 11:1
+// flags: --no-hidden-alloc
 // message: suspending recursion is not allowed
 // message: `slow -> slow`
 // From errors/coro_reject_anchored: the refusal is anchored in the program's

@@ -1,4 +1,5 @@
-// refuses: coro.suspending-cycle at 30:1
+// refuses: coro.suspending-cycle at 31:1
+// flags: --no-hidden-alloc
 // message: `descend -> descend`
 // A cycle is decided per instantiation: `descend` recurses at both types, but
 // only its instantiation at `Slow` suspends, so only that one is refused; at

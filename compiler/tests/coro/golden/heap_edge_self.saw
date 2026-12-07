@@ -1,0 +1,20 @@
+// A suspending self-recursion reached from a spawned task. The call `walk`
+// makes of itself is the cut's one heap edge: the task root embeds `walk`'s
+// frame, and `walk`'s own slot for the call is two words, the heap block and
+// its descriptor, where an embedded child's frame would be. The heap drive is
+// not lowered yet, so the frames that need it are refused `coro.not-yet`.
+import std.task.{yield_now}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    yield_now()
+    walk(n - 1) + 1
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(walk(5))
+    print("{}", t.join())
+}

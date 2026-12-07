@@ -53,7 +53,8 @@ extension CoroInterference {
 // Lays out every frame found for `target`: each value's size, alignment and
 // offset, and the frame's size and alignment. A child's slot is its frame's
 // bytes, so frames are laid out callees first; the suspending call graph is
-// acyclic once frames are found, so each pass lays out at least one. A frame
+// acyclic once frames are found, so each pass lays out at least one. A heap
+// child's slot is two words whatever its frame, so it orders nothing. A frame
 // holding a value the target cannot lay out, a child's frame among them,
 // gets no offsets, and names that value.
 public func coro_lay_out_frames(coro: &var CoroProgram, target: &var Target) {

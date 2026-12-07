@@ -1,0 +1,34 @@
+// refuses: coro.spawn-not-send at 15:1
+// message: cannot spawn `run`: local `jobs` of type `std.vector.Vector<() sync -> Int, std.alloc.GlobalAllocator>` in `ping` is held across a suspension but is not `Send`
+// A non-`Send` local held across a suspension in a frame the root reaches
+// only through a heap edge. `main` calls `ping` itself, so `ping` is the
+// first item of the cycle and the cut takes the call `pong` makes of it as
+// the heap edge; `run` embeds `pong`, and `ping`'s frame is a block `pong`
+// allocates, which travels with the task like an embedded frame.
+// The refusal is at the callee's declaration.
+import std.task.*
+
+func pong(n: Int) -> Int {
+    ping(n)
+}
+
+func ping(n: Int) -> Int {
+    var jobs = Vector<() sync -> Int>()
+    try! jobs.push({ 1 })
+    yield_now()
+    if n <= 0 {
+        return jobs.len()
+    }
+    pong(n - 1) + jobs.len()
+}
+
+func run(n: Int) -> Int {
+    pong(n)
+}
+
+func main() {
+    var group = try! TaskGroup(threads: 2)
+    let h = group.spawn(run(2))
+    print("{}", ping(1))
+    print("{}", h.join())
+}

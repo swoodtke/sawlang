@@ -1,7 +1,7 @@
 // SL-227, the `group.spawn` row of the root-seeding matrix: a spawn into an
 // explicit TaskGroup takes the same cycle rejection `Task.spawn` and
 // `__saw_drive` take.
-//
+// COMPILE-FLAGS: --no-hidden-alloc
 // The two spawn spellings share one root set (`_spawn_roots`) and differ only in
 // where the group comes from, so this is the row that proves the check is on the
 // ROOT and not on the spelling. It crashed with a `RecursionError` before the
@@ -21,5 +21,5 @@ func recurse(n: Int) -> Int {
 func main() {
     var group = TaskGroup()
     let h = group.spawn(recurse(3))
-    print("{h.join()}")
+    print("{}", h.join())
 }

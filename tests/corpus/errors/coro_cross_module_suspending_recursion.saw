@@ -19,7 +19,7 @@
 // the `freestanding` and `bootstrap` lanes.
 // (`{TESTDIR}` is this file's own directory, so the module dir — which lives
 // beside the success tests — is reached with `..`.)
-// COMPILE-FLAGS: --module-path recursion227={TESTDIR}/../modules/recursion227
+// COMPILE-FLAGS: --module-path recursion227={TESTDIR}/../modules/recursion227 --no-hidden-alloc
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
 // EXPECT-ERROR-CONTAINS: descend -> descend
@@ -29,5 +29,5 @@ import recursion227.{descend}
 
 func main() {
     yield_now()
-    print("depth {descend(3)}")
+    print("depth {}", descend(3))
 }

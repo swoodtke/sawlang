@@ -29,6 +29,11 @@ public struct CoroProgram {
     // Whether a cycle among the items that suspend was refused, so no frame
     // is finite.
     cyclic: Bool
+    // The MIR calls that are heap edges, ascending: a cycle's back edges, cut
+    // so every other edge stays embedded and each frame is finite
+    // (`coro_solve_suspension`). Empty under `--no-hidden-alloc`, which
+    // refuses the cycle instead (design SL-322).
+    heap_calls: Vector<Int>
     // By item: its frame in `frames`, or -1 (`coro_find_frames`).
     frame_of: Vector<Int>
     frames: Vector<CoroFrame>
@@ -81,7 +86,7 @@ extension CoroProgram: NoCopy {}
 public func coro_program(mono: MonoProgram) -> CoroProgram {
     let blocked = mono.blocked || mono.diags.len() > 0 || mono.problems.len() > 0
     CoroProgram(mono: move mono, blocked: blocked, suspending: Vector<Bool>(), cause_call: Vector<Int>(),
-                cause_item: Vector<Int>(), cyclic: false, frame_of: Vector<Int>(), frames: Vector<CoroFrame>(),
+                cause_item: Vector<Int>(), cyclic: false, heap_calls: Vector<Int>(), frame_of: Vector<Int>(), frames: Vector<CoroFrame>(),
                 values: Vector<CoroValue>(), suspends: Vector<CoroSuspend>(), live: Vector<Int>(),
                 lowered: Vector<Bool>(), unlowered: Vector<CoroUnlowered>(), resume_of: Vector<Int>(),
                 resumes: Vector<CoroResume>(), points: Vector<CoroPoint>(), resident: Vector<Bool>(),
@@ -159,8 +164,9 @@ public struct CoroBeforePoint {
 // the op-budget counter its loops charge, the result the caller moves out
 // after `Ready`, a parameter the caller writes before the first resume, a
 // local resident across a suspension, the embedded frame of a child the
-// item drives, or an offloaded `blocking` extern call's storage: its job
-// word, then one word per argument, which the job's thread reads.
+// item drives, an offloaded `blocking` extern call's storage: its job
+// word, then one word per argument, which the job's thread reads, or the
+// two-word slot of a child whose frame is a heap block, `{frame, descriptor}`.
 public enum CoroValueKind {
     case State,
     case Budget,
@@ -168,14 +174,15 @@ public enum CoroValueKind {
     case Param,
     case Local,
     case Child,
-    case Offload
+    case Offload,
+    case HeapChild
 }
 
 // One value of a frame. `local` is the item body's local, or -1 for the
 // state word, the op-budget counter, a child and an offload's storage;
 // `child` is the item a child slot's frame is, or the extern an offload's
-// storage serves, else -1; `ty` is -1 for a child, whose bytes are its
-// frame's. `live_first`
+// storage serves, or the item whose heap frame a heap slot holds, else -1;
+// `ty` is -1 for a child, whose bytes are its frame's. `live_first`
 // starts its lifetime's run of `live`. The offset, size and alignment are
 // the layout's, -1 until it runs.
 public struct CoroValue {
@@ -204,7 +211,9 @@ public enum CoroUnloweredKind {
     // `blocking` extern.
     case Source,
     // A call driving a child whose frame is not lowered.
-    case Child
+    case Child,
+    // A call whose callee's frame is a heap block, which is not lowered yet.
+    case HeapChild
 }
 
 // What a resume function does at a suspension point (SL:coroutines §3.1).
@@ -383,6 +392,35 @@ extension CoroProgram {
             return false
         }
         self.suspending[k] || self.mono.is_task_root(k)
+    }
+
+    // Whether MIR call `c` is a heap edge: its callee's frame is a block the
+    // caller allocates, not a slot of the caller's frame.
+    public func is_heap_call(&self, c: Int) -> Bool {
+        var lo = 0
+        var hi = self.heap_calls.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if self.heap_calls[mid] < c {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        lo < self.heap_calls.len() && self.heap_calls[lo] == c
+    }
+
+    // Whether item `k` is the callee of a heap edge, so its frame is a heap
+    // block at that edge.
+    public func is_heap_called(&self, k: Int) -> Bool {
+        var j = 0
+        while j < self.heap_calls.len() {
+            if self.mono.call_item(self.heap_calls[j]) == k {
+                return true
+            }
+            j = j + 1
+        }
+        false
     }
 
     // The declaration whose body item `k` runs, or -1: a function item's

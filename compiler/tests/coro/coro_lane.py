@@ -144,15 +144,34 @@ def wants_park_std(path):
     return any(_STD_PARK.match(line) for line in leading_comment(path))
 
 
+def fixture_flags(path):
+    """The flags a fixture's second line gives, `// flags: FLAGS`, as a tuple;
+    empty when it has none. A suspending recursion is cut into heap frames
+    unless a fixture asks for `--no-hidden-alloc`, which refuses it."""
+    lines = read_text(path).split("\n")
+    m = _FLAGS.match(lines[1]) if len(lines) > 1 else None
+    return tuple(m.group(1).split()) if m else ()
+
+
+def by_flags(cases):
+    """`cases` grouped by `fixture_flags`, in the order the groups first
+    appear."""
+    groups = {}
+    for path in cases:
+        groups.setdefault(fixture_flags(path), []).append(path)
+    return list(groups.items())
+
+
 def records_for(args, cases, park_root):
     """`sawc coro ARGS` over `cases`, each under std, or under the park std
-    when it says so, as one record per program."""
+    when it says so, and with the flags its second line gives, as one record
+    per program."""
     parks = [p for p in cases if wants_park_std(p)]
     plain = [p for p in cases if p not in parks]
     got = {}
     for root, group in (("std", plain), (park_root, parks)):
-        if group:
-            code, out = sawc(args + ["--std-root", root] + module_args() + [rel(p) for p in group])
+        for flags, members in by_flags(group):
+            code, out = sawc(args + list(flags) + ["--std-root", root] + module_args() + [rel(p) for p in members])
             got.update(borrowck_lane.records(out))
     return got
 
@@ -238,10 +257,11 @@ def check_golden(failures, counts, write, rules, mode, suffix, park_root, prefix
     cases = sorted(glob.glob(os.path.join(GOLDEN, prefix + "*.saw")))
     parks = [s for s in cases if os.path.basename(s).startswith("park_")]
     plain = [s for s in cases if s not in parks]
-    code, out = sawc([mode, "--std-root", "std"] + module_args() + [rel(s) for s in plain])
-    got = borrowck_lane.records(out)
-    code, out = sawc([mode, "--std-root", park_root] + module_args() + [rel(s) for s in parks])
-    got.update(borrowck_lane.records(out))
+    got = {}
+    for root, group in (("std", plain), (park_root, parks)):
+        for flags, members in by_flags(group):
+            code, out = sawc([mode] + list(flags) + ["--std-root", root] + module_args() + [rel(s) for s in members])
+            got.update(borrowck_lane.records(out))
     for src in cases:
         exp = os.path.splitext(src)[0] + suffix
         record = got.get(rel(src))
@@ -509,6 +529,10 @@ def check_layout_refusals(failures, counts, park_root):
         code, out = sawc(["--layouts", "--std-root", root] + args + [rel(path)])
         record = borrowck_lane.records(out).get(rel(path), "")
         found = errors(record)
+        if header is None or header.group(1) != "coro.not-yet":
+            # A heap drive that is not lowered is refused `coro.not-yet` ahead
+            # of the layout, whose refusal is what the fixture holds (SL-322).
+            found = [f for f in found if f[0] != "coro.not-yet"]
         if accepts is not None:
             if found or accepts.group(1) not in record:
                 failures.append("coro layout refusal %s: expected a record holding %r and no refusal, got %s"

@@ -1,4 +1,5 @@
-// refuses: coro.suspending-cycle at 9:1
+// refuses: coro.suspending-cycle at 10:1
+// flags: --no-hidden-alloc
 // message: suspending recursion is not allowed
 // message: `recurse -> recurse`
 // From errors/coro_spawn_suspending_recursion: a task root whose function

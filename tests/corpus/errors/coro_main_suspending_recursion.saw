@@ -1,7 +1,7 @@
 // SL-227, the SUSPENDING-`main` row: a suspending `main` is a root with no
 // spelling at all — nothing in the source says `drive` or `spawn` — and it owes
 // the same cycle check as the roots that are written down.
-//
+// COMPILE-FLAGS: --no-hidden-alloc
 // It seeds the graph (`seed_names` appends "main"), so before the fix it carried
 // a cycle into frame building exactly as a spawn root did, and crashed the
 // compiler with a `RecursionError`.
@@ -19,5 +19,5 @@ func recurse(n: Int) -> Int {
 
 func main() {
     yield_now()
-    print("{recurse(3)}")
+    print("{}", recurse(3))
 }

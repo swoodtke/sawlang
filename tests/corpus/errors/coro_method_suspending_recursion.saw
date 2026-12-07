@@ -1,6 +1,6 @@
 // SL-227, the METHOD-root row: a driven suspending METHOD that recurses gets the
 // cycle diagnostic, naming the method.
-//
+// COMPILE-FLAGS: --no-hidden-alloc
 // This row failed DIFFERENTLY from the spawn rows and is why the check takes a
 // graph KEY rather than a function name: a method root is reached by node id
 // (a free function by its `("fn", name)` tuple), so asking about it means
@@ -32,5 +32,5 @@ extension Walker {
 
 func main() {
     let w = Walker(depth: 0)
-    print("{__saw_drive(w.walk(3))}")
+    print("{}", __saw_drive(w.walk(3)))
 }

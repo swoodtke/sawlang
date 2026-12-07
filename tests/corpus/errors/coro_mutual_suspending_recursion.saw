@@ -1,6 +1,6 @@
 // SL-227, the MUTUAL-recursion row: the cycle a spawn root reaches need not be a
 // self-call, and the diagnostic names the whole loop rather than one function.
-//
+// COMPILE-FLAGS: --no-hidden-alloc
 // This is the row that shows the check is a graph search and not a "does this
 // function call itself" test — `ping` and `pong` each call only the other.
 // `RecursionError` before the fix.
@@ -23,5 +23,5 @@ func pong(n: Int) -> Int {
 
 func main() {
     let t = Task.spawn(ping(3))
-    print("{t.join()}")
+    print("{}", t.join())
 }

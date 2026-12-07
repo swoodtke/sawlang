@@ -42,6 +42,8 @@ public struct CoroOptions {
     // `--max-task-frame`: the most bytes a task's frame may take, or 0 for
     // the profile's default (`coro_task_frame_limit`).
     max_task_frame: Int
+    // `--no-hidden-alloc`: a heap frame is refused, not allocated.
+    no_hidden_alloc: Bool
 }
 
 // The program whose entry file is `path`, brought through mono, then
@@ -157,7 +159,7 @@ public func coro_lower_for(coro: &var CoroProgram, target: &var Target) {
 public func coro_record(out: &var StringBuilder, front: FrontCut, path: String, options: &CoroOptions,
                         names: &Vector<String>, dirs: &Vector<String>) -> Int {
     var coro = coro_lower_cut(out: &var out, front: move front, path: path, notes: options.notes, names: &names,
-                              dirs: &dirs)
+                              dirs: &dirs, no_hidden_alloc: options.no_hidden_alloc)
     coro.max_task_frame = options.max_task_frame
     coro_append_findings(out: &var out, coro: &coro)
     var status = 0

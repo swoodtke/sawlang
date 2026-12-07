@@ -4310,9 +4310,12 @@ func coro_verify_append_value(coro: &CoroProgram, out: &var StringBuilder, fv: &
         try! out.append("the op-budget counter")
         return
     }
-    if v.kind == CoroValueKind.Child || v.kind == CoroValueKind.Offload {
+    if v.kind == CoroValueKind.Child || v.kind == CoroValueKind.Offload || v.kind == CoroValueKind.HeapChild {
         if v.kind == CoroValueKind.Child {
             try! out.append("child `")
+            try! out.append(coro.mono.item_name(v.child))
+        } else if v.kind == CoroValueKind.HeapChild {
+            try! out.append("heap child `")
             try! out.append(coro.mono.item_name(v.child))
         } else {
             try! out.append("offload `")

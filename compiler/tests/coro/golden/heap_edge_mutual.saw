@@ -1,0 +1,24 @@
+// A suspending mutual recursion, a method on one side, reached from `main`.
+// The walk of the component starts at `pong`, its first item, embeds `ping`
+// in it and takes the call `ping` makes of `pong` as the heap edge, so
+// `pong` is the one frame that is a heap block.
+import std.task.{yield_now}
+
+struct Walker { step: Int }
+
+extension Walker {
+    func ping(&self, n: Int) -> Int {
+        if n <= 0 {
+            return 0
+        }
+        yield_now()
+        pong(&self, n - self.step) + 1
+    }
+}
+
+func pong(w: &Walker, n: Int) -> Int { w.ping(n) }
+
+func main() {
+    let w = Walker(step: 1)
+    print("{}", pong(&w, 4))
+}

@@ -1,4 +1,5 @@
-// refuses: coro.suspending-cycle at 11:1
+// refuses: coro.suspending-cycle at 12:1
+// flags: --no-hidden-alloc
 // message: suspending recursion is not allowed
 // message: `recurse -> recurse`
 // From errors/coro_main_suspending_recursion: a suspending `main` is a root

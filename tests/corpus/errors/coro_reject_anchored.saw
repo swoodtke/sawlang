@@ -4,9 +4,10 @@
 // this test used to assert (that shape now compiles via the ANF hoist), so the
 // anchoring is now exercised on suspending RECURSION — a shape the flat-frame
 // model still cannot size, and so still rejects, anchored at the function.
+// COMPILE-FLAGS: --no-hidden-alloc
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
-// EXPECT-ERROR-CONTAINS: coro_reject_anchored.saw:11:1
+// EXPECT-ERROR-CONTAINS: coro_reject_anchored.saw:12:1
 
 func slow(n: Int) -> Int {
     __saw_suspend()

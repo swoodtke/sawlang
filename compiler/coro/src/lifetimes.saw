@@ -494,11 +494,13 @@ public func coro_lifetimes_of(coro: &CoroProgram, f: Int) -> CoroLifetimes {
 // Appends to `coro.live` the lifetime of one value of `lt`'s frame, and
 // returns where it starts: its span count, then each span's first point and
 // the point past its last. The lifetime is every point for the state word
-// and the op-budget counter, `lt`'s set for local `l`, and for the child slot
-// or offload storage of suspension point `s` (an index of `lt.suspends`), its
-// call's terminator, which writes the parameter slots or starts the job, its
-// suspension point, and its return edge, where the take reads the job word
-// or a child's result is moved out, which only a call with a destination has.
+// and the op-budget counter, `lt`'s set for local `l`, and for the child slot,
+// heap slot or offload storage of suspension point `s` (an index of
+// `lt.suspends`), its call's terminator, which writes the parameter slots or
+// starts the job, its suspension point, and its return edge, where the take
+// reads the job word or a child's result is moved out, which only a call with
+// a destination has; a heap slot's take frees the block whatever the
+// destination, so its lifetime reaches the return edge always.
 public func coro_lifetime_append(coro: &var CoroProgram, lt: &CoroLifetimes, kind: CoroValueKind, l: Int,
                                  s: Int) -> Int {
     let live_first = coro.live.len()
@@ -512,7 +514,7 @@ public func coro_lifetime_append(coro: &var CoroProgram, lt: &CoroLifetimes, kin
         }
         return live_first
     }
-    if kind == CoroValueKind.Child || kind == CoroValueKind.Offload {
+    if kind == CoroValueKind.Child || kind == CoroValueKind.Offload || kind == CoroValueKind.HeapChild {
         let point = lt.suspends[s]
         var through = lt.returns[s]
         if kind == CoroValueKind.Child && coro.mono.dp.bc.mir.calls[point.call].dest < 0 {
