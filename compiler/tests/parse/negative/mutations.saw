@@ -1907,29 +1907,29 @@ func a() { var () = b
 // case: syntax.stmt.binding-name/alt/dup:8
 func a() { let b = = c }
 
-// case: syntax.stmt.binding-target.name/alt/drop:10
-func a() { while let b =   { } }
+// case: syntax.stmt.binding-target.name/alt/drop:11
+func a() { for b in c {   }
 
-// case: syntax.stmt.binding-target.name/alt/dup:1
-func func a() { while let b = c { } }
+// case: syntax.stmt.binding-target.name/alt/dup:4
+func a() ) { for b in c { } }
 
-// case: syntax.stmt.binding-target.name/alt/swap:5
-func a()  while   {  let b = c { } }
+// case: syntax.stmt.binding-target.name/alt/swap:4
+func a( {   )  for b in c { } }
 
-// case: syntax.stmt.binding-target.name/alt/close:13
-func a() { while let b = c { }
+// case: syntax.stmt.binding-target.name/alt/close:12
+func a() { for b in c { }
 
 // case: syntax.stmt.binding-target.tuple/alt/drop:12
-func a() { while let () = b   } }
+func a() { for () in b {   }
 
-// case: syntax.stmt.binding-target.tuple/alt/dup:1
-func func a() { while let () = b { } }
+// case: syntax.stmt.binding-target.tuple/alt/dup:6
+func a() { for for () in b { } }
 
 // case: syntax.stmt.binding-target.tuple/alt/swap:5
-func a()  while   {  let () = b { } }
+func a()  for   {  () in b { } }
 
 // case: syntax.stmt.binding-target.tuple/alt/close:4
-func a(  { while let () = b { } }
+func a(  { for () in b { } }
 
 // case: syntax.stmt.attributed-local/alt/drop:1
   a() { @align (b) let c = d }
@@ -3464,6 +3464,9 @@ func a() { while while let b = c { } }
 // case: syntax.expr.primary.while-let/alt/swap:3
 func a )  (  { while let b = c { } }
 
+// case: syntax.expr.primary.while-let/alt/close:13
+func a() { while let b = c { }
+
 // case: syntax.expr.primary.for/alt/drop:4
 func a(  { for b in c { } }
 
@@ -3472,9 +3475,6 @@ func a() { for b b in c { } }
 
 // case: syntax.expr.primary.for/alt/swap:5
 func a()  for   {  b in c { } }
-
-// case: syntax.expr.primary.for/alt/close:11
-func a() { for b in c {   }
 
 // case: syntax.expr.primary.try-block/alt/drop:3
 func a ) { try { } catch { } }
@@ -4395,14 +4395,14 @@ func a() { match b { case - 1 ..  ->   1  c } }
 // case: syntax.pat.int.negative/alt/close:4
 func a(  { match b { case - 1 .. 1 -> c } }
 
-// case: syntax.pat.tuple.positional/alt/dup:11
-func a() { while let () = b b { } }
+// case: syntax.pat.tuple.positional/alt/dup:4
+func a() ) { for () in b { } }
 
 // case: syntax.pat.tuple.positional/alt/swap:9
-func a() { while let ( =   )  b { } }
+func a() { for ()  b   in  { } }
 
-// case: syntax.pat.tuple.positional/alt/close:14
-func a() { while let () = b { }
+// case: syntax.pat.tuple.positional/alt/close:13
+func a() { for () in b { }
 
 // case: syntax.pat.variant/alt/drop:5
 func a()   match b { case c() -> d } }

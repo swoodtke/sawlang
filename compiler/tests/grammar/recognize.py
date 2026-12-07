@@ -2229,7 +2229,7 @@ DEPTH_CHARGES = {
     # A `for borrow` loop is its own row, so the `for` alternative that holds
     # it takes nothing more.
     "syntax.expr.for": (("syntax.expr.for", ("syntax.expr.for.plain",
-                                             "syntax.expr.for.refused-tuple"), None),),
+                                             "syntax.expr.for.refused-names"), None),),
     "syntax.borrow.for": (),
     "syntax.expr.try-block": (),
     "syntax.borrow.block": (),

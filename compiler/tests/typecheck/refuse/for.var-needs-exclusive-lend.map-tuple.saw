@@ -1,0 +1,10 @@
+// refuses: for.var-needs-exclusive-lend at 7:23
+// message: lends each element read-only
+
+func main() {
+    var m = Map<String, Int>()
+    let _ = try! m.insert("a", 1)
+    for var (k, v) in m {
+        v = v + 1
+    }
+}

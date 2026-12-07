@@ -375,8 +375,9 @@ if branch {
   (the iterable) as the initializer analog: `for x in x.lines()` / `for i in 0..i`
   is a legal refinement, `for x in ys` under an outer `x` is a rename error. An
   enclosing loop variable is itself an enclosing binding, so a nested inner loop
-  reusing the name non-derived is an error. (A `for` loop binds a single name;
-  tuple destructuring in the header is not a supported form.)
+  reusing the name non-derived is an error. Each name of a tuple head
+  (`for (k, v) in m`) follows the same rule, so `for (k, v) in k.items()` is
+  legal and `for (a, b) in pairs.enumerated()` under an outer `a` is not.
 - Prelude/std names (`print`, `Vector`, …) are not bindings for this rule; a
   local named after one is governed by the existing rules, not design 100.
 - The diagnostic names the shadowed binding's exact declaration site
@@ -966,6 +967,13 @@ func process(input: String?) {
 The operand of a `for` loop is classified once, in this order. A type that conforms to `Iterator` or `LendingIterator` (see "Two iterator traits") is the loop's iterator; this includes a range and a type parameter bounded by `Iterator`. A type that conforms to `Iterable` is a collection, and `for x in c` means `for x in c.iter()`: the operand is borrowed shared for the loop, whatever its binding's mutability, and is never advanced or copied. Anything else is refused (`for.not-iterator`), with one error: a `next` method without a conformance does not make an iterator, and the message names the way out for `String`, `Data`, a fixed array and a slice. The loop variable's type is the iterator's `Item`. `for var x in c` over an `Iterable` is refused (`for.var-needs-exclusive-lend`), because `iter()` lends each element read-only.
 
 A `for` over a named iterator advances it where it stands. A `var` local or a `&var` reference is advanced in place and keeps its position after the loop or a `break`. A `let` local or a `&` reference whose type is `Copy` is copied, and the copy is advanced; one that is not `Copy` is refused (`transfer.implicit-copy`), naming `var`, `&var` and `move it`. `move it` and a temporary are consumed by the loop.
+
+A `for` head takes a name or a tuple pattern, `for (key, value) in m`, and binds what `let (a, b) = item` binds: any arity, nested tuples, `_` for a part it does not want, and a one-element tuple written `(p,)`. A named tuple, such as `Map`'s `(key: K, value: V)`, binds by position. Over an iterator that lends its items, each name is the component's place, read-only, and nothing is copied or moved; over one that hands out owned items, each name takes its part, and a part the pattern discards dies after the body, each iteration, on every way out of it. `for var (a, b)` makes each name writable under the rules `for var x` has: over an owned item, or a `next` that lends `&var`. A `Map` has no such `next`, so a key is never writable through any `for`. A pattern that can fail, such as `for (0, x) in …`, is refused (`pattern.refutable`), since a `for` binding cannot fail: bind the item and test it in the body with `if let` or `match`. Names listed without parentheses, `for key, value in m`, are refused (`syntax.expr.refused-for-names`).
+
+```saw-fragment
+for (key, value) in m { print("{key}: {value.len()}") }
+for (i, name) in names.enumerated() { print("{i} {name}") }
+```
 
 An arm that exactly duplicates an earlier one is a compile error:
 

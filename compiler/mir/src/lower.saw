@@ -7228,6 +7228,14 @@ extension MirProgram {
         let exit = self.new_block()
         self.goto(head)
         self.enter(head)
+        // A tuple target holds what it leaves of the item until the body
+        // completes, in a scope of the iteration that owns `next()`'s result;
+        // a name takes the whole item and dissolves the rest (SL-513).
+        let tuple = self.tc.has_alt(target, Alt.Pat_Tuple_Positional)
+        var held = -1
+        if tuple {
+            held = self.open_scope()
+        }
         let next_decl = c.target
         let next_result = self.tc.sigs[next_decl].result
         let item_opt = self.tc.call_subst(next_result, next_decl, &c)
@@ -7246,19 +7254,29 @@ extension MirProgram {
         self.suspension(e, &var call)
         let _ = self.call_and_continue(call)
         let np = self.place_local(n_local)
+        if tuple {
+            self.own_temp(np)
+        }
         let some = self.optional_case("Some")
         let none = self.optional_case("None")
         let present = self.new_block()
+        let absent = if tuple { self.new_block() } else { exit }
         var cases = Vector<Int>()
         try! cases.push(some)
         try! cases.push(none)
         var targets = Vector<Int>()
         try! targets.push(present)
-        try! targets.push(exit)
+        try! targets.push(absent)
         self.switch_cases(np, &cases, &targets, -1)
+        var absent_edge = -1
+        if tuple {
+            self.enter(absent)
+            self.unwind_to(held)
+            absent_edge = self.current
+        }
         self.enter(present)
         let yields = self.budget_class()
-        let loop_depth = self.scope_marks.len()
+        let loop_depth = if tuple { held } else { self.scope_marks.len() }
         try! self.loops.push(MirLoop(head: head, exit: exit, depth: loop_depth, yields: yields, node: e))
         let _ = self.open_scope()
         let item = self.tc.arg_of(item_opt, 0)
@@ -7266,18 +7284,30 @@ extension MirProgram {
         var bound = Vector<Int>()
         self.begin_taking()
         self.bind_pattern(target, payload, false, &var bound)
-        // `next()`'s Optional is no scope's: the item's parts the pattern
-        // does not take drop here.
         let taken = self.taken_parts()
-        self.dissolve(np, &taken, target)
+        if not tuple {
+            // `next()`'s Optional is no scope's: the item's parts the pattern
+            // does not take drop here.
+            self.dissolve(np, &taken, target)
+        } else if self.pattern_moves_owned(target) {
+            self.hold_parts(np, &taken, target, held)
+        }
         self.scope_all(&bound)
         self.loop_budget(e, yields)
         self.lower_block(body, -1)
         let saved = self.source_closing(body)
         self.close_scope()
+        if tuple {
+            self.unwind_to(held)
+            self.discard_scope()
+        }
         self.source_restore(saved)
         self.goto(head)
         self.pop_loop()
+        if tuple {
+            self.enter(absent_edge)
+            self.goto(exit)
+        }
         self.enter(exit)
         self.close_scope()
         let _ = outer
@@ -7707,8 +7737,8 @@ extension MirProgram {
         false
     }
 
-    // A construct that completes after its body, `match`, `if let` or `while
-    // let`, holds what its pattern left over of `whole` until then: the entry
+    // A construct that completes after its body, `match`, `if let`, `while
+    // let` or a `for` with a tuple head, holds what its pattern left over of `whole` until then: the entry
     // of its own scope `depth` that holds the temporary `whole` becomes the
     // implicit binding of those parts, so every exit of the body drops them
     // after the bindings it made (spec, Match consumes an owned enum).
@@ -7716,6 +7746,7 @@ extension MirProgram {
     // ENTRY POINTS (hold_parts):
     //     lower_match
     //     bind_test
+    //     lower_for (a tuple target over an owning iterator)
     func hold_parts(&var self, whole: Int, taken: &Vector<Int>, node: Int, depth: Int) {
         let parts = self.leftovers(whole, &taken, node)
         let l = self.bare_local(whole)

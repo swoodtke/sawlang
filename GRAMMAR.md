@@ -1591,8 +1591,10 @@ A `{` right after `while` begins that loop's body, so a condition never starts
 with a brace (§13, syntax.rule.infinite-loop). `while let` repeats while its
 subject is present and has no `else`. Over a conditional lend,
 `while var e = it.find(&k) { … }` loops while the place is present, lending it
-afresh for each iteration (SL:borrowing §12.2). `for` binds one name per
-element, and `for var` binds it writable.
+afresh for each iteration (SL:borrowing §12.2). `for` binds a name or a tuple
+pattern per element, `for (key, value) in m` among them, and `for var` binds
+it writable. A list of names without parentheses, `for key, value in m`, is
+refused (syntax.expr.refused-for-names).
 
 ```ebnf
 # syntax.expr.while  status=current  spec="Control Flow"  node=While
@@ -1607,10 +1609,10 @@ while-let-expr ::= "while" "let" binding-target "=" head-expr NEWLINE* block  @s
     | refused-while-let-else  @syntax.expr.while-let.refused-else
 
 # syntax.expr.for  status=current  spec="Control Flow"  node=For
-for-expr ::= "for" binding-name "in" head-expr NEWLINE* block  @syntax.expr.for.plain
-    | "for" "var" binding-name "in" head-expr NEWLINE* block  @syntax.expr.for.var
+for-expr ::= "for" binding-target "in" head-expr NEWLINE* block  @syntax.expr.for.plain
+    | "for" "var" binding-target "in" head-expr NEWLINE* block  @syntax.expr.for.var
     | for-borrow  @syntax.expr.for.borrow
-    | refused-for-tuple  @syntax.expr.for.refused-tuple
+    | refused-for-names  @syntax.expr.for.refused-names
 ```
 
 ## 8. Patterns
@@ -1844,8 +1846,8 @@ refused-while-let-else ::= "while" "let" binding-target "=" head-expr NEWLINE* b
 # syntax.expr.refused-brace-condition  status=removed  spec="Control Flow"  node=Error  ref="SL-440"
 refused-brace-condition ::= "while" head-expr NEWLINE* block
 
-# syntax.expr.refused-for-tuple  status=removed  spec="Variables and Mutability"  node=Error
-refused-for-tuple ::= "for" tuple-pattern "in" head-expr NEWLINE* block
+# syntax.expr.refused-for-names  status=removed  spec="Control Flow"  node=Error
+refused-for-names ::= "for" "var"? binding-name ( "," binding-name )+ ","? "in" head-expr NEWLINE* block
 
 # syntax.stmt.refused-var-discard  status=removed  spec="Variables and Mutability"  node=Error
 refused-var-discard ::= "var" '_' type-annotation? "=" expr
@@ -1921,7 +1923,7 @@ Each refused form, why it is refused, and what its diagnostic suggests:
 | syntax.expr.refused-partial-named-tuple | A named tuple labels every element or none. | label every element, or none |
 | syntax.expr.refused-while-let-else | The loop ends when the binding fails, so an `else` has nothing to mean. | `if let … else` |
 | syntax.expr.refused-brace-condition | A `{` right after `while` begins the infinite loop's body (syntax.rule.infinite-loop), so the condition never starts with a closure, map or set literal. | `while ({ check() }()) { step() }` |
-| syntax.expr.refused-for-tuple | A `for` head binds one name. | `for p in v { let (a, b) = p }` |
+| syntax.expr.refused-for-names | A `for` head destructures its item with a tuple pattern. | `for (key, value) in m` |
 | syntax.stmt.refused-var-discard | `_` binds nothing, so there is nothing to mutate. The statement is the one position whose refusal is this production's; syntax.rule.discard-binding refuses `var _` at every other. | `let _ = e` |
 | syntax.stmt.refused-uninitialized | Every binding is initialized where it is declared. | `var x: T = …` |
 | syntax.stmt.refused-local-type-alias | An alias is declared at module level, or as an associated type. | a module-level `type` |
@@ -2323,6 +2325,7 @@ refuse the same form, no row is needed. The kinds are:
 |---|---|---|---|---|
 | syntax.borrow.block, syntax.borrow.place, syntax.borrow.unwrap, syntax.borrow.for, syntax.pat.borrow-binding | parses every `borrow` form | refuses them | ruled | SL:borrowing §2 |
 | syntax.expr.for, syntax.pat.var-binding | parses `for var x in` and a `var x` payload pattern | refuses both | ruled | SL:borrowing §12.2 |
+| syntax.expr.for | parses a tuple pattern as the head's target, `for (k, v) in m` | refuses it | ruled | SL-1214 |
 | syntax.stmt.call-target | parses an assignment to an accessor call, `c.slot(i) = v`, as a lend | parses it, and refuses it as a write to a call result | ruled | SL:borrowing §12.1 |
 | syntax.borrow.place, syntax.rule.borrow-form | takes `borrow` as a keyword, so it names nothing, and `borrow(x)` and `borrow.f()` are shared borrows of `(x)` and `.f()` | `sawc/lexer.py` lexes `borrow` as an identifier and the parser reads it as a name, so `let borrow = 1` declares a local and `borrow(x)` calls a function | ruled | SL:borrowing §2.2; SL-423 |
 | syntax.type.slice, syntax.expr.range-from, syntax.rule.prefix-type-suffix | parses `&[T]`, `&var [T]`, the optional slice `&[T]?`, and `buf[4..]` | refuses them | ruled | SL:borrowing §6 |

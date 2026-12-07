@@ -210,6 +210,9 @@ extension PatternHead {
         if self == PatternHead.Let || self == PatternHead.Var {
             return "write `guard let`, `if let` or `match` to test the value"
         }
+        if self == PatternHead.For {
+            return "bind the item and test it in the body with `if let` or `match`"
+        }
         "write `if let` or `match` to test the value"
     }
 
@@ -225,6 +228,9 @@ extension PatternHead {
         }
         if self == PatternHead.BorrowVar {
             return "`borrow var`"
+        }
+        if self == PatternHead.For {
+            return "`for`"
         }
         "head"
     }
@@ -8862,7 +8868,8 @@ extension TcProgram {
     //
     // ENTRY POINTS:
     //     check_destructure (`let (a, b) = e`, `var (a, b) = e`)
-    //     bind_place_pattern (`borrow let` and `borrow var`)
+    //     bind_place_pattern (`borrow let`, `borrow var` and a `for` over a lending iterator)
+    //     for_expr (a `for` over an owning iterator)
     func require_irrefutable(&var self, target: Int, head: PatternHead) {
         let e = self.refutable_element(target)
         if e < 0 {
@@ -9156,6 +9163,7 @@ extension TcProgram {
             }
             self.bind_place_pattern(target, item, exclusive, PatternHead.For)
         } else {
+            self.require_irrefutable(target, PatternHead.For)
             self.bind_target(target, item, TcOrigin.Temporary)
         }
         try! self.loop_breaks.push(0)

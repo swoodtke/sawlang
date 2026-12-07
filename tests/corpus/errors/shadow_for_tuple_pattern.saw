@@ -1,11 +1,11 @@
-// Design 107 item 2: a for-loop binds a single name — a tuple-pattern loop
-// binding (`for (a, b) in pairs`) is not a supported form and is rejected at
-// parse time, so it can never silently BIND fresh names that shadow an outer
-// binding (the pattern-shadow footgun design 100 guards for match/if-let). The
-// only way to destructure a yielded tuple in a loop is a single binding plus
-// `.0`/`.1` (or `.enumerated()`), which goes through the normal mentions-rule.
+// S10 (SL-1214 U5): each name of a tuple `for` head follows the `for`-variable
+// rule (design 107). `for (a, b) in pairs.enumerated()` under an outer `a`
+// binds a fresh `a` the sequence never mentions, so it is the same rename
+// error a single-name `for` gets, and the pattern-shadow footgun design 100
+// guards for match and if-let stays shut.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Expected variable name after 'for'
+// EXPECT-ERROR-CONTAINS: `a` shadows the binding declared at shadow_for_tuple_pattern.saw:11:9
+// EXPECT-ERROR-CONTAINS: without deriving from it
 
 func main() {
     let a = 1

@@ -1,0 +1,10 @@
+// refuses: mutability.immutable at 8:14
+// message: `v` is a `borrow let` binding, which lends its place shared
+
+func main() {
+    var m = Map<String, Vector<Int>>()
+    let _ = try! m.insert("a", Vector<Int>())
+    for (k, v) in m {
+        try! v.push(1)
+    }
+}

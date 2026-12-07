@@ -112,8 +112,8 @@ func a() {
 // case: syntax.expr.while-let.refused-else
 func a() { while let b = c { } else { } }
 
-// case: syntax.expr.for.refused-tuple
-func a() { for () in b { } }
+// case: syntax.expr.for.refused-names
+func a() { for b, c in d { } }
 
 // case: syntax.pat.pattern.refused-qualified-variant
 func a() { match b { case c.d -> e } }
@@ -122,10 +122,10 @@ func a() { match b { case c.d -> e } }
 func a() { match b { case.c -> d } }
 
 // case: syntax.pat.tuple.refused-named
-func a() { while let (b: c) = d { } }
+func a() { for (b: c) in d { } }
 
 // case: syntax.pat.tuple.refused-paren
-func a() { while let (b) = c { } }
+func a() { for (b) in c { } }
 
 // case: syntax.borrow.place.refused-let
 func a() { borrow let b }
@@ -267,8 +267,8 @@ func a() {
     while {:}.b { }
 }
 
-// case: syntax.expr.refused-for-tuple
-func a() { for () in b { } }
+// case: syntax.expr.refused-for-names
+func a() { for b, c in d { } }
 
 // case: syntax.stmt.refused-var-discard
 func a() { var _ = b }
@@ -298,10 +298,10 @@ func a() { guard borrow let b = c else { } }
 func a() { guard borrow var b = c else { } }
 
 // case: syntax.pat.refused-named-tuple
-func a() { while let (b: c) = d { } }
+func a() { for (b: c) in d { } }
 
 // case: syntax.pat.refused-paren
-func a() { while let (b) = c { } }
+func a() { for (b) in c { } }
 
 // case: syntax.pat.refused-qualified-variant
 func a() { match b { case c.d -> e } }

@@ -265,7 +265,7 @@
     (Func a
       (Block
         (ExprStmt
-          (WhileLet.let (BindingName b) (Name c) (Block)))))))
+          (For.plain (BindingName b) (Name c) (Block)))))))
 
 // case: syntax.stmt.binding-target.tuple/alt
 (File
@@ -273,7 +273,7 @@
     (Func a
       (Block
         (ExprStmt
-          (WhileLet.let (TuplePat.positional) (Name b) (Block)))))))
+          (For.plain (TuplePat.positional) (Name b) (Block)))))))
 
 // case: syntax.stmt.attributed-local/alt
 (File

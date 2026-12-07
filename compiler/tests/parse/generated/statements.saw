@@ -122,10 +122,10 @@ func a() { var () = b }
 func a() { let b = c }
 
 // case: syntax.stmt.binding-target.name/alt
-func a() { while let b = c { } }
+func a() { for b in c { } }
 
 // case: syntax.stmt.binding-target.tuple/alt
-func a() { while let () = b { } }
+func a() { for () in b { } }
 
 // case: syntax.stmt.attributed-local/alt
 func a() { @align (b) let c = d }

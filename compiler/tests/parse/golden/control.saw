@@ -135,3 +135,15 @@ func f() {
         case Empty() -> 4
     }
 }
+
+// case: syntax.expr.for/tuple-pattern-in-a-for-head
+func f() {
+    for (a, b) in pairs {
+    }
+    for var (a, _) in pairs {
+    }
+    for (a, (b, c)) in pairs {
+    }
+    for (p,) in pairs {
+    }
+}

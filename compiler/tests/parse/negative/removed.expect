@@ -109,8 +109,8 @@ refuses syntax.expr.refused-brace-condition
 // case: syntax.expr.while-let.refused-else
 refuses syntax.expr.refused-while-let-else
 
-// case: syntax.expr.for.refused-tuple
-refuses syntax.expr.refused-for-tuple
+// case: syntax.expr.for.refused-names
+refuses syntax.expr.refused-for-names
 
 // case: syntax.pat.pattern.refused-qualified-variant
 refuses syntax.pat.refused-qualified-variant
@@ -262,8 +262,8 @@ refuses syntax.expr.refused-while-let-else
 // case: syntax.expr.refused-brace-condition
 refuses syntax.expr.refused-brace-condition
 
-// case: syntax.expr.refused-for-tuple
-refuses syntax.expr.refused-for-tuple
+// case: syntax.expr.refused-for-names
+refuses syntax.expr.refused-for-names
 
 // case: syntax.stmt.refused-var-discard
 refuses syntax.stmt.refused-var-discard

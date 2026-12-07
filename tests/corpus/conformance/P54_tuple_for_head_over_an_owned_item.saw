@@ -1,0 +1,83 @@
+// P54 (SL-1214 U5): a tuple `for` head over an owning iterator moves each
+// named part into its name, and a part the pattern discards dies AFTER the
+// body and its bindings, each iteration, on `continue` and `break` and
+// `return` too (SL-513). `for var (a, b)` binds each name mutably.
+//
+// THE ORACLE IS THE DROP ORDER the printing `deinit` writes.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// body 1
+// drop 1
+// drop 2
+// continue 3
+// drop 3
+// drop 4
+// break 5
+// drop 5
+// drop 6
+// drop 8
+// drop 7
+// return 9
+// drop 9
+// drop 10
+// returned 9
+// var 3 x
+
+struct Noisy { n: Int }
+extension Noisy: NoCopy {
+    func deinit(&var self) {
+        print("drop {}", self.n)
+    }
+}
+
+struct Pairs { items: Vector<(Noisy, Noisy)> }
+extension Pairs: NoCopy {}
+
+extension Pairs: Iterator {
+    type Item = (Noisy, Noisy)
+
+    func next(&var self) -> (Noisy, Noisy)? {
+        self.items.pop()
+    }
+}
+
+func pairs(first: Int, count: Int) -> Pairs {
+    var items = Vector<(Noisy, Noisy)>()
+    var k = count
+    while k > 0 {
+        let at = first + (k - 1) * 2
+        try! items.push((Noisy(n: at), Noisy(n: at + 1)))
+        k = k - 1
+    }
+    Pairs(items: move items)
+}
+
+func early() -> Int {
+    for (a, _) in pairs(9, 1) {
+        print("return {}", a.n)
+        return a.n
+    }
+    -1
+}
+
+func main() {
+    for (a, _) in pairs(1, 1) {
+        print("body {}", a.n)
+    }
+    for (a, _) in pairs(3, 1) {
+        print("continue {}", a.n)
+        continue
+    }
+    for (a, _) in pairs(5, 2) {
+        print("break {}", a.n)
+        break
+    }
+    print("returned {}", early())
+
+    var words = Vector<String>()
+    try! words.push("x")
+    for var (i, w) in words.enumerated() {
+        i += 3
+        print("var {} {}", i, w)
+    }
+}

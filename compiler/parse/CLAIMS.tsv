@@ -349,8 +349,8 @@ syntax.expr.while-let.var	U4d
 syntax.expr.while-let.refused-else	U4d
 syntax.expr.refused-while-let-else	U4d
 syntax.expr.for.plain	U4d
-syntax.expr.for.refused-tuple	U4d
-syntax.expr.refused-for-tuple	U4d
+syntax.expr.for.refused-names	U4d
+syntax.expr.refused-for-names	U4d
 syntax.expr.try.catch	U4d
 syntax.expr.catch	U4d
 syntax.expr.try-block	U4d

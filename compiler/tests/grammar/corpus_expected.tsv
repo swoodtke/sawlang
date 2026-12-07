@@ -130,7 +130,6 @@ tests/corpus/errors/semicolon_before_closing_brace.saw	FAIL	a-error: 12:21 refus
 tests/corpus/errors/semicolon_before_newline.saw	FAIL	a-error: 11:15 refused by syntax.rule.statement-separator
 tests/corpus/errors/semicolon_between_declarations.saw	FAIL	a-error: 11:24 refused by syntax.rule.declaration-separator
 tests/corpus/errors/semicolon_doubled.saw	FAIL	a-error: 11:15 refused by syntax.rule.statement-separator
-tests/corpus/errors/shadow_for_tuple_pattern.saw	FAIL	a-removed: syntax.expr.refused-for-tuple
 tests/corpus/errors/statement_juxtaposition_in_closure_and_module_scope.saw	FAIL	a-error: 20:26 refused by syntax.rule.juxtaposition
 tests/corpus/errors/statement_juxtaposition_in_control_flow_bodies.saw	FAIL	a-error: 20:28 refused by syntax.rule.juxtaposition
 tests/corpus/errors/statement_juxtaposition_in_declaration_lists.saw	FAIL	a-error: 32:50 refused by syntax.rule.declaration-separator

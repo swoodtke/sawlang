@@ -1,0 +1,87 @@
+// probe: stated
+// about: a tuple `for` head over an owning iterator moves each named part into its name, and a part the pattern discards dies after the body and its bindings, each iteration, on `continue`, `break` and `return` too (SL-1214)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// leaks: none
+// `Noisy` prints when it dies. The pattern `(a, _)` names the first part and
+// discards the second, so each iteration prints the body, then `a`'s drop,
+// then the discarded part's. The items the loop never reached die with the
+// iterator, last first.
+// prints: body 1
+// prints: drop 1
+// prints: drop 2
+// prints: continue 3
+// prints: drop 3
+// prints: drop 4
+// prints: break 5
+// prints: drop 5
+// prints: drop 6
+// prints: drop 8
+// prints: drop 7
+// prints: after break
+// prints: return 7
+// prints: drop 7
+// prints: drop 8
+// prints: drop 10
+// prints: drop 9
+// prints: returned 7
+// prints: none named
+// prints: drop 10
+// prints: drop 9
+// prints: both done
+struct Noisy { n: Int }
+extension Noisy: NoCopy {
+    func deinit(&var self) {
+        print("drop {}", self.n)
+    }
+}
+
+struct Pairs { items: Vector<(Noisy, Noisy)> }
+extension Pairs: NoCopy {}
+
+extension Pairs: Iterator {
+    type Item = (Noisy, Noisy)
+
+    func next(&var self) -> (Noisy, Noisy)? {
+        self.items.pop()
+    }
+}
+
+func pairs(first: Int, count: Int) -> Pairs {
+    var items = Vector<(Noisy, Noisy)>()
+    var k = count
+    while k > 0 {
+        let at = first + (k - 1) * 2
+        try! items.push((Noisy(n: at), Noisy(n: at + 1)))
+        k = k - 1
+    }
+    Pairs(items: move items)
+}
+
+func early() -> Int {
+    for (a, _) in pairs(7, 2) {
+        print("return {}", a.n)
+        return a.n
+    }
+    -1
+}
+
+func main() {
+    for (a, _) in pairs(1, 1) {
+        print("body {}", a.n)
+    }
+    for (a, _) in pairs(3, 1) {
+        print("continue {}", a.n)
+        continue
+    }
+    for (a, _) in pairs(5, 2) {
+        print("break {}", a.n)
+        break
+    }
+    print("after break")
+    print("returned {}", early())
+    for (_, _) in pairs(9, 1) {
+        print("none named")
+    }
+    print("both done")
+}

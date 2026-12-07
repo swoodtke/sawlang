@@ -1,0 +1,36 @@
+// P53 (SL-1214 U5): a Map's key is never writable through any `for`. The
+// iterator lends `&(key: K, value: V)` read-only, Map has no `&var` producer
+// of entries, and `for var` needs a `next` that lends `&var`: `for var (k, v)
+// in m`, `for var (k, v) in m.items()` and `for var e in m` are each refused,
+// and a plain `for (k, v) in m` binds read-only places, so `v.push(1)` is too.
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: lends each element read-only
+// EXPECT-ERROR-CONTAINS: `for var` needs a `next` that lends
+// EXPECT-ERROR-CONTAINS: `v` is a `borrow let` binding, which lends its place shared
+
+func var_tuple(m: Map<String, Vector<Int>>) {
+    for var (k, v) in m {
+        print(k)
+    }
+}
+
+func var_items(m: Map<String, Vector<Int>>) {
+    for var (k, v) in m.items() {
+        print(k)
+    }
+}
+
+func var_entry(m: Map<String, Vector<Int>>) {
+    for var e in m {
+        print(e.key)
+    }
+}
+
+func plain_write(m: &var Map<String, Vector<Int>>) {
+    for (k, v) in m {
+        try! v.push(1)
+    }
+}
+
+func main() {
+}

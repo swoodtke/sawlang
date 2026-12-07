@@ -1,0 +1,9 @@
+// refuses: pattern.refutable at 6:10
+// message: a `for` binding can't fail, so `0` can't be tested here
+
+func main() {
+    var pairs = Vector<(Int, Vector<Int>)>()
+    for (0, xs) in pairs {
+        print(xs.len())
+    }
+}

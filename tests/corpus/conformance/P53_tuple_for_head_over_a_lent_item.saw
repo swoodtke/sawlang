@@ -1,0 +1,91 @@
+// P53 (SL-1214 U5): a tuple `for` head over a lending item binds each
+// component's PLACE read-only: nothing is copied or moved (the `Vector<Int>`
+// component is ExplicitCopy, so a copying read would be refused), `_` binds
+// nothing, a nested tuple recurses, and `for var (a, b)` writes a component in
+// place only through a `next` that lends `&var`.
+//
+// THE AXES: item from a Vector of tuples, from `Map.items()` and from the
+// `Iterable` sugar over a Map; plain, nested, `_` and one-element heads; a
+// user exclusive lender under `for var`.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// pair 1 2
+// pair 3 0
+// nested 1 2 3
+// one 7
+// entry k 2
+// sugar k 2
+// key k
+// written 100 300
+
+struct Grid { pairs: Vector<(Int, Vector<Int>)> }
+extension Grid: NoCopy {}
+
+borrows struct Walk {
+    private grid: &var Grid
+    private index: Int
+}
+
+extension Walk: LendingIterator {
+    type Item = (Int, Vector<Int>)
+
+    public func next(&var self) borrows -> &var (Int, Vector<Int>)? {
+        if self.index >= self.grid.pairs.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.pairs[i]
+    }
+}
+
+extension Grid {
+    func walk(&var self) borrows -> Walk {
+        Walk(grid: lends self, index: 0)
+    }
+}
+
+func main() {
+    var pairs = Vector<(Int, Vector<Int>)>()
+    var two = Vector<Int>()
+    try! two.push(5)
+    try! two.push(6)
+    try! pairs.push((1, move two))
+    try! pairs.push((3, Vector<Int>()))
+    for (n, xs) in pairs {
+        print("pair {} {}", n, xs.len())
+    }
+
+    var nested = Vector<(Int, (Int, Int))>()
+    try! nested.push((1, (2, 3)))
+    for (a, (b, c)) in nested {
+        print("nested {} {} {}", a, b, c)
+    }
+
+    var singles = Vector<(Int,)>()
+    try! singles.push((7,))
+    for (p,) in singles {
+        print("one {}", p)
+    }
+
+    var m = Map<String, Vector<Int>>()
+    var xs = Vector<Int>()
+    try! xs.push(1)
+    try! xs.push(2)
+    let _ = try! m.insert("k", move xs)
+    for (k, vals) in m.items() {
+        print("entry {} {}", k, vals.len())
+    }
+    for (k, vals) in m {
+        print("sugar {} {}", k, vals.len())
+    }
+    for (k, _) in m {
+        print("key {}", k)
+    }
+
+    var grid = Grid(pairs: move pairs)
+    for var (n, _) in grid.walk() {
+        n = n * 100
+    }
+    print("written {} {}", grid.pairs[0].0, grid.pairs[1].0)
+}

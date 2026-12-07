@@ -1,0 +1,9 @@
+// refuses: pattern.refutable at 6:10
+// message: a `for` binding can't fail, so `0` can't be tested here: bind the item and test it in the body with `if let` or `match`
+
+func main() {
+    var names = Vector<String>()
+    for (0, name) in names.enumerated() {
+        print(name)
+    }
+}

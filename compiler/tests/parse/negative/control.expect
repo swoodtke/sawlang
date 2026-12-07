@@ -103,5 +103,5 @@ refuses syntax.expr.refused-try-route
 // case: syntax.expr.refused-while-let-else/else-after-a-while-let
 refuses syntax.expr.refused-while-let-else
 
-// case: syntax.expr.refused-for-tuple/tuple-pattern-in-a-for-head
-refuses syntax.expr.refused-for-tuple
+// case: syntax.expr.refused-for-names/comma-names-in-a-for-head
+refuses syntax.expr.refused-for-names

@@ -98,7 +98,7 @@ alternative syntax.file.list 1
 alternative syntax.file.source 1
 alternative syntax.stmt.binding-name 4
 alternative syntax.stmt.binding-subject.value 1
-alternative syntax.stmt.binding-target.name 1
+alternative syntax.stmt.binding-target.name 2
 alternative syntax.stmt.block 3
 alternative syntax.stmt.body 3
 alternative syntax.stmt.compound-assign 1

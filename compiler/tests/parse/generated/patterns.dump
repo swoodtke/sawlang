@@ -174,7 +174,7 @@
     (Func a
       (Block
         (ExprStmt
-          (WhileLet.let (TuplePat.positional) (Name b) (Block)))))))
+          (For.plain (TuplePat.positional) (Name b) (Block)))))))
 
 // case: syntax.pat.tuple.positional/opt:1:(pattern "," (pattern ("," pattern)* ","?)?)?=absent
 (File
@@ -182,7 +182,7 @@
     (Func a
       (Block
         (ExprStmt
-          (WhileLet.let (TuplePat.positional) (Name b) (Block)))))))
+          (For.plain (TuplePat.positional) (Name b) (Block)))))))
 
 // case: syntax.pat.tuple.positional/opt:1:(pattern "," (pattern ("," pattern)* ","?)?)?=present
 (File
@@ -190,7 +190,7 @@
     (Func a
       (Block
         (ExprStmt
-          (WhileLet.let
+          (For.plain
             (TuplePat.positional (NamePat b))
             (Name c)
             (Block)))))))

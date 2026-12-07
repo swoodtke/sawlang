@@ -5358,10 +5358,10 @@ extension Parser {
         goes
     }
 
-    // `for-expr ::= "for" "var"? binding-name "in" head-expr NEWLINE* block`,
-    // one level held to the end of the body. A `for` head binds one name, so a
-    // tuple pattern there is refused once it has parsed
-    // (syntax.expr.refused-for-tuple).
+    // `for-expr ::= "for" "var"? binding-target "in" head-expr NEWLINE* block`,
+    // one level held to the end of the body. Names listed with commas where
+    // the head takes one target are refused once they have parsed
+    // (syntax.expr.refused-for-names).
     func parse_for(&var self) -> Bool {
         let open = self.pos
         if not self.enter_level(open) {
@@ -5370,15 +5370,6 @@ extension Parser {
         let start = self.here()
         let mark = self.builder.mark()
         self.advance()
-        if self.kind() == TokenKind.LParen {
-            let at = self.pos
-            if not self.parse_tuple_pattern() {
-                return false
-            }
-            return self.refuse(Rule.Expr_RefusedForTuple, at,
-                               "a `for` head binds one name",
-                               "bind the element and destructure it in the body: `for p in v \{ let (a, b) = p \}`")
-        }
         if self.kind() == TokenKind.Borrow {
             return self.parse_for_borrow(mark, start)
         }
@@ -5391,8 +5382,12 @@ extension Parser {
             self.advance()
         }
         self.see(alt)
-        if not self.binding_name() {
+        let at = self.pos
+        if not self.parse_binding_target() {
             return false
+        }
+        if self.kind() == TokenKind.Comma {
+            return self.refuse_for_names(at)
         }
         if self.kind() != TokenKind.In {
             return self.error("expected `in` and what to iterate")
@@ -5407,6 +5402,23 @@ extension Parser {
         self.close(mark, alt, start)
         self.leave_level()
         true
+    }
+
+    // A `for` head that lists names with commas, read through to its `in`
+    // (syntax.expr.refused-for-names).
+    func refuse_for_names(&var self, at: Int) -> Bool {
+        while self.kind() == TokenKind.Comma {
+            self.advance()
+            if self.kind() == TokenKind.In {
+                break
+            }
+            if not self.binding_name() {
+                return false
+            }
+        }
+        self.refuse(Rule.Expr_RefusedForNames, at,
+                    "a `for` head destructures its item with a tuple pattern",
+                    "write `for (key, value) in m`, the names in parentheses")
     }
 
     // `for-borrow ::= "for" "borrow" ("let" | "var") binding-name "in" head-expr
@@ -8351,6 +8363,7 @@ extension Parser {
     //     parse_borrow_block
     // COMMA LEDGER:
     //     parse_match: an arm separator is a comma, a line break or nothing (syntax.expr.arm-sep), and separates arms, which no bracket closes
+    //     refuse_for_names: the names of a `for` head listed with commas are read to their `in` and refused, never an element list (syntax.expr.refused-for-names)
     func parse_comma_list(&var self, shape: ListShape, open: Int, first_done: Bool,
                           count: &var ListCount) -> Bool {
         var elements = 0

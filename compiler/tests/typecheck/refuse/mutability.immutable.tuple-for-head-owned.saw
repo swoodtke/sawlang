@@ -1,0 +1,10 @@
+// refuses: mutability.immutable at 7:9
+// message: `a` is a `for` loop's binding
+
+func main() {
+    var names = Vector<String>()
+    for (a, b) in names.enumerated() {
+        a += 1
+        print(b)
+    }
+}

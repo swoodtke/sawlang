@@ -1900,23 +1900,23 @@ refuses syntax.lex.unclosed-bracket at 1:10
 // case: syntax.stmt.binding-name/alt/dup:8
 refuses parse-error at 1:20
 
-// case: syntax.stmt.binding-target.name/alt/drop:10
-refuses parse-error at 1:32
+// case: syntax.stmt.binding-target.name/alt/drop:11
+refuses syntax.lex.unclosed-bracket at 1:10
 
-// case: syntax.stmt.binding-target.name/alt/dup:1
-refuses parse-error at 1:6
+// case: syntax.stmt.binding-target.name/alt/dup:4
+refuses parse-error at 1:10
 
-// case: syntax.stmt.binding-target.name/alt/swap:5
-refuses parse-error at 1:11
+// case: syntax.stmt.binding-target.name/alt/swap:4
+refuses syntax.lex.unclosed-bracket at 1:9
 
-// case: syntax.stmt.binding-target.name/alt/close:13
+// case: syntax.stmt.binding-target.name/alt/close:12
 refuses syntax.lex.unclosed-bracket at 1:10
 
 // case: syntax.stmt.binding-target.tuple/alt/drop:12
-refuses parse-error at 1:31
+refuses syntax.lex.unclosed-bracket at 1:10
 
-// case: syntax.stmt.binding-target.tuple/alt/dup:1
-refuses parse-error at 1:6
+// case: syntax.stmt.binding-target.tuple/alt/dup:6
+refuses parse-error at 1:16
 
 // case: syntax.stmt.binding-target.tuple/alt/swap:5
 refuses parse-error at 1:11
@@ -3457,6 +3457,9 @@ refuses parse-error at 1:38
 // case: syntax.expr.primary.while-let/alt/swap:3
 refuses syntax.lex.unclosed-bracket at 1:11
 
+// case: syntax.expr.primary.while-let/alt/close:13
+refuses syntax.lex.unclosed-bracket at 1:10
+
 // case: syntax.expr.primary.for/alt/drop:4
 refuses syntax.lex.unclosed-bracket at 1:7
 
@@ -3465,9 +3468,6 @@ refuses parse-error at 1:18
 
 // case: syntax.expr.primary.for/alt/swap:5
 refuses parse-error at 1:11
-
-// case: syntax.expr.primary.for/alt/close:11
-refuses syntax.lex.unclosed-bracket at 1:10
 
 // case: syntax.expr.primary.try-block/alt/drop:3
 refuses parse-error at 1:8
@@ -4378,13 +4378,13 @@ refuses parse-error at 1:35
 // case: syntax.pat.int.negative/alt/close:4
 refuses syntax.lex.unclosed-bracket at 1:7
 
-// case: syntax.pat.tuple.positional/alt/dup:11
-refuses parse-error at 1:29
+// case: syntax.pat.tuple.positional/alt/dup:4
+refuses parse-error at 1:10
 
 // case: syntax.pat.tuple.positional/alt/swap:9
-refuses parse-error at 1:24
+refuses parse-error at 1:20
 
-// case: syntax.pat.tuple.positional/alt/close:14
+// case: syntax.pat.tuple.positional/alt/close:13
 refuses syntax.lex.unclosed-bracket at 1:10
 
 // case: syntax.pat.variant/alt/drop:5

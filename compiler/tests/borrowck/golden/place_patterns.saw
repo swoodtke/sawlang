@@ -1,6 +1,7 @@
-// Conformance row P48 — a tuple pattern over a lent place binds the
+// Conformance rows P48 and P53 — a tuple pattern over a lent place binds the
 // components' places at every binding head: `match`, `borrow let` and
-// `borrow var`, `if let` and `while let` over a conditional lend. Nothing is
+// `borrow var`, `if let` and `while let` over a conditional lend, and a
+// tuple `for` head over a lending iterator. Nothing is
 // copied or moved (the `Vector<Int>` part is ExplicitCopy and stays in the
 // table), `_` binds nothing, a nested tuple recurses, and `var` binds the
 // parts writable through a `&var` lend (SL-871). The part places are shared
@@ -74,6 +75,11 @@ func main() {
     if var (_, vals) = t.entry_if_mut() {
         try! vals.push(3)
         print("if var {}", vals.len())
+    }
+    var rows = Vector<(key: String, value: Vector<Int>)>()
+    try! rows.push((key: "r", value: Vector<Int>()))
+    for (k, val) in rows {
+        print("for {} {}", k, val.len())
     }
     print("table {}", t.entry.value.len())
 }

@@ -289,3 +289,31 @@
               (VariantPat Pair (WildcardPat) (NamePat z))
               (IntLit 3))
             (MatchArm (VariantPat Empty) (IntLit 4))))))))
+
+// case: syntax.expr.for/tuple-pattern-in-a-for-head
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (For.plain
+            (TuplePat.positional (NamePat a) (NamePat b))
+            (Name pairs)
+            (Block)))
+        (ExprStmt
+          (For.var
+            (TuplePat.positional (NamePat a) (WildcardPat))
+            (Name pairs)
+            (Block)))
+        (ExprStmt
+          (For.plain
+            (TuplePat.positional
+              (NamePat a)
+              (TuplePat.positional (NamePat b) (NamePat c)))
+            (Name pairs)
+            (Block)))
+        (ExprStmt
+          (For.plain
+            (TuplePat.positional (NamePat p))
+            (Name pairs)
+            (Block)))))))

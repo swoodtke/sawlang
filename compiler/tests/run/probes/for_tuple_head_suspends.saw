@@ -1,0 +1,57 @@
+// probe: stated
+// about: a tuple `for` head's names are frame fields across a suspension: driven, in a spawned task and in a `threads: 2` group task, over an owned `enumerated()` item, a Vector of tuples and a Map (SL-1214)
+// stage 0: not paired with a Stage 0 run
+// speeds: -O0 -O2
+// leaks: none
+// Each walker yields inside the body and after the head, so the bound names
+// (owned parts, and lent places that are `&T` in the frame) live across it.
+// prints: driven 6 12 5
+// prints: spawned 6 12 5
+// prints: group 6 12 5
+import std.task.{yield_now}
+
+func walk() -> (Int, Int, Int) {
+    var names = Vector<String>()
+    try! names.push("ab")
+    try! names.push("cde")
+    var total = 0
+    for (i, s) in names.enumerated() {
+        yield_now()
+        total = total + i + s.len()
+        yield_now()
+    }
+    var rows = Vector<(Int, Vector<Int>)>()
+    var a = Vector<Int>()
+    try! a.push(1)
+    try! a.push(2)
+    try! rows.push((10, move a))
+    var lent = 0
+    for (n, xs) in rows {
+        yield_now()
+        lent = lent + n + xs.len()
+        yield_now()
+    }
+    var m = Map<String, Vector<Int>>()
+    var b = Vector<Int>()
+    try! b.push(3)
+    try! m.insert("key", move b)
+    var mapped = 0
+    for (k, vs) in m {
+        yield_now()
+        mapped = mapped + k.len() + vs.len() + 1
+        yield_now()
+    }
+    (total, lent, mapped)
+}
+
+func main() {
+    let (x, y, z) = walk()
+    print("driven {} {} {}", x, y, z)
+    let t = Task.spawn(walk())
+    let (x2, y2, z2) = t.join()
+    print("spawned {} {} {}", x2, y2, z2)
+    let pool = try! TaskGroup(threads: 2)
+    let h = pool.spawn(walk())
+    let (x3, y3, z3) = h.join()
+    print("group {} {} {}", x3, y3, z3)
+}

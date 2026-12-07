@@ -227,8 +227,8 @@ func f() {
     }
 }
 
-// case: syntax.expr.refused-for-tuple/tuple-pattern-in-a-for-head
+// case: syntax.expr.refused-for-names/comma-names-in-a-for-head
 func f() {
-    for (a, b) in pairs {
+    for a, b in pairs {
     }
 }

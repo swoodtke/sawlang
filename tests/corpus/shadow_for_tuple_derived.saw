@@ -1,0 +1,14 @@
+// S10 (SL-1214 U5): a name of a tuple `for` head that the sequence mentions is
+// a derived shadow, legal exactly as `for x in x.iter()` is: the `k` of
+// `for (k, v) in k.items()` is read by the sequence it shadows.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// a 1
+
+func main() {
+    var k = Map<String, Int>()
+    let _ = try! k.insert("a", 1)
+    for (k, v) in k.items() {
+        print("{} {}", k, v)
+    }
+}

@@ -469,6 +469,8 @@ conformance/P48_pattern_over_a_lent_place.saw	pass	judged by its own directives 
 conformance/P49_refutable_element_in_a_binding_head.saw	pass	judged by its own directives (no oracle)	-
 conformance/P51_iterable_for_holds_the_iter_window.saw	pass	judged by its own directives (no oracle)	-
 conformance/P52_iterable_for_composes.saw	pass	judged by its own directives (no oracle)	-
+conformance/P53_tuple_for_head_over_a_lent_item.saw	pass	judged by its own directives (no oracle)	-
+conformance/P54_tuple_for_head_over_an_owned_item.saw	pass	judged by its own directives (no oracle)	-
 conformance/R07_return_optional_ref.saw	pass	-	type.mismatch: expected `&Int?`, the type of the function's result, which the body's last expression is, and found `&Int`
 conformance/R08_return_vector_of_ref.saw	pass	-	type.reference-position: a return type may not name a reference: `std.vector.Vector<&Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and references are parameters only: a reference b
 conformance/R16_array_literal_of_refs.saw	pass	-	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
@@ -1335,7 +1337,7 @@ errors/serde169_underivable_field.saw	pass	-	synthesize.member: cannot derive `s
 errors/shadow_closure_param.saw	pass	-	name.shadowing: `total` shadows the binding declared at tests/corpus/errors/shadow_closure_param.saw:12:9, which a pattern, a parameter or a closure parameter may not do; pick another name
 errors/shadow_for_nested_loop.saw	pass	-	name.shadowing: `x` shadows the binding declared at tests/corpus/errors/shadow_for_nested_loop.saw:9:9 without deriving from it; pick another name, or mention `x` in the initializer
 errors/shadow_for_nonderived.saw	pass	-	name.shadowing: `x` shadows the binding declared at tests/corpus/errors/shadow_for_nonderived.saw:10:9 without deriving from it; pick another name, or mention `x` in the initializer
-errors/shadow_for_tuple_pattern.saw	pass	-	resolve.parse-refused: a `for` head binds one name (syntax.expr.refused-for-tuple): bind the element and destructure it in the body: `for p in v { let (a, b) = p }`; the parser refuses `tests/corpus/e
+errors/shadow_for_tuple_pattern.saw	pass	judged by its own directives (edited since its oracle)	name.shadowing: `a` shadows the binding declared at tests/corpus/errors/shadow_for_tuple_pattern.saw:11:9 without deriving from it; pick another name, or mention `a` in the initializer
 errors/shadow_inner_let.saw	pass	-	name.shadowing: `x` shadows the binding declared at tests/corpus/errors/shadow_inner_let.saw:12:9 without deriving from it; pick another name, or mention `x` in the initializer
 errors/shadow_match_pattern.saw	pass	-	name.shadowing: `x` shadows the binding declared at tests/corpus/errors/shadow_match_pattern.saw:12:9, which a pattern, a parameter or a closure parameter may not do; pick another name
 errors/shadow_param.saw	pass	-	name.shadowing: `count` shadows the binding declared at tests/corpus/errors/shadow_param.saw:9:8, which a pattern, a parameter or a closure parameter may not do; pick another name
@@ -1412,6 +1414,7 @@ errors/taskgroup_threads_nonsend_reject.saw	pass	-	coro.spawn-not-send: cannot s
 errors/thread_body_reports_both_violations.saw	pass	judged by its own directives (edited since its oracle)	effect.thread-body: cannot suspend in a `Thread.spawn { ... }` body: closure calls `boundary` → `yield_now` (parks the task): a spawned thread runs no executor, so there is nothing there to resume a s
 errors/trailing_dot_float.saw	pass	-	resolve.parse-refused: a float needs a digit after its point (syntax.lex.float-point): write `7.0`; the parser refuses `tests/corpus/errors/trailing_dot_float.saw`, so its declarations are not availab
 errors/trait_inheritance_missing_method.saw	pass	-	conformance.incomplete: `Number` conforms to `Child`, but nothing meets its requirement `Base.getValue`: no member of that name is written, and the trait gives no default
+errors/tuple_for_head_map_key_unwritable.saw	pass	judged by its own directives (no oracle)	for.var-needs-exclusive-lend: `std.map.Map<String, std.vector.Vector<Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>` is walked through its `iter()`, which lends each element read-only (`f
 errors/two_exclusive_only_windows_conflict.saw	pass	judged by its own directives (edited since its oracle)	loan.window-root: `b` is borrowed exclusively here while the window of `tally` opened at 42:18 holds `b` exclusively until the window closes; a window charges its whole root until it closes, so the ro
 errors/type_mismatch.saw	pass	-	type.mismatch: expected `Int`, the type of the parameter, and found `String`
 errors/typealias_ref_construction.saw	pass	-	type.reference-position: a binding may not name a reference: `typealias_ref_construction.R` is one, and references are parameters only: a reference borrows storage for the duration of one call and may
@@ -2349,6 +2352,7 @@ shadow255_selective_import.saw	pass	judged by its own directives (edited since i
 shadow255_two_imports_ambiguous_error.saw	pass	-	name.ambiguous: ambiguous `Widget`: two imports bind it to different declarations; qualify the use, or import it from a single module
 shadow_derived.saw	pass	-	-
 shadow_for_derived.saw	pass	-	-
+shadow_for_tuple_derived.saw	pass	judged by its own directives (no oracle)	-
 shadow_owning_lifetime.saw	pass	-	-
 shadow_redef_nested_owning.saw	pass	-	-
 shadow_redef_same_scope.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
