@@ -12439,8 +12439,8 @@ directly or through a bound. Through a `sync` requirement or a `sync` generic
 function, and at a render site (`print("{x}")`), the default runs. So does a
 hook the compiler calls rather than the program, even in thread context: a
 `deinit`, a render, and a dispatch through `any`. A copy the compiler makes,
-a `copy()` hook or glue over parts that write one, takes the twin there, as a
-written `p.copy()` does.
+of a type with a written `copy()` hook or of a composite over parts that write
+one, takes the twin there, as a written `p.copy()` does.
 
 The twin repeats the default's signature exactly: the name, the labels, the
 parameter and return types, the receiver, `static`, the generic parameters and
@@ -12463,8 +12463,8 @@ with the path, as a task root would refuse it.
 ##### Sync twins
 
 **Status: implemented (SL-1202): the declaration rules and their refusals, the
-park effect, the structural-glue refusal, the compiler's choice between a
-pair's two bodies, and std's pairs (`Mutex.lock` and `Mutex.get`).** A
+park effect, comparisons and copies the compiler writes as calls of their
+parts, the compiler's choice between a pair's two bodies, and std's pairs (`Mutex.lock` and `Mutex.get`).** A
 `Mutex` wait parks its task without making its caller suspend. It is declared
 as a pair whose twin is `sync` instead of `blocking`: the DEFAULT parks the
 task, and the SYNC TWIN blocks the thread.

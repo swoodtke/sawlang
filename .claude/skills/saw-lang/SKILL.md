@@ -1358,8 +1358,10 @@ var scratch: [Int8; 256] = [0; 256] // REPEAT literal: N copies of one value
   anything else splat-loops. Elements must copy for FREE — trivial or
   Copy — since there is nowhere to write the `.copy()` an ExplicitCopy
   value needs (`[v; 3]` on a `Vector<Int>` is a clean error naming the policy),
-  and a generic `[t; N]` is refused for the same reason (no bound yet says
-  "copies for free"). Statics take one: `static BUF: [Int8; 4096] = [0; 4096]`
+  and a generic `[t; N]` compiles but its call needs a `Copy` `T`
+  (`copy.requirement` at the call, naming the body's copy). A `Copy` element
+  whose hook suspends makes the later elements suspending copies (see "A
+  HAND-WRITTEN `copy()` IS THE RETAIN HOOK" in Ownership). Statics take one: `static BUF: [Int8; 4096] = [0; 4096]`
   lands in .bss. LENGTH IS PART OF THE TYPE — `[Int; 3]` is not a `[Int; 5]`.
 - No bare block statement (design 122): a closure literal alone in statement
   position is a compile error ("never called") — call it `{ ... }()` or bind it.
