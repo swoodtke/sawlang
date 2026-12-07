@@ -1,0 +1,37 @@
+// probe: stated
+// about: `std.atomic` imports from a user program: each ordering case reads back its code, both fences run, and `Result.is_ok`/`is_err` read the case alone (SL-1226)
+// stage 0: std.atomic and Result's predicates exist only in the new std; this pins them
+// speeds: -O0 -O2
+// prints: 0 1 4
+// prints: 0 2 4
+// prints: 0 1 2 3 4
+// prints: 1 2 3 4
+// prints: fences ran
+// prints: true false false true
+import std.atomic.*
+
+func parse(n: Int) -> Result<Int, String> {
+    if n < 0 {
+        return "negative"
+    }
+    return n
+}
+
+func main() {
+    print("{} {} {}", LoadOrder.Relaxed as UInt8, LoadOrder.Acquire as UInt8, LoadOrder.SequentiallyConsistent as UInt8)
+    print("{} {} {}", StoreOrder.Relaxed as UInt8, StoreOrder.Release as UInt8, StoreOrder.SequentiallyConsistent as UInt8)
+    print("{} {} {} {} {}", MemoryOrder.Relaxed as UInt8, MemoryOrder.Acquire as UInt8, MemoryOrder.Release as UInt8,
+          MemoryOrder.AcquireRelease as UInt8, MemoryOrder.SequentiallyConsistent as UInt8)
+    print("{} {} {} {}", FenceOrder.Acquire as UInt8, FenceOrder.Release as UInt8, FenceOrder.AcquireRelease as UInt8,
+          FenceOrder.SequentiallyConsistent as UInt8)
+    fence()
+    fence(order: .Acquire)
+    fence(order: .Release)
+    fence(order: FenceOrder.AcquireRelease)
+    compiler_fence()
+    compiler_fence(order: .SequentiallyConsistent)
+    print("fences ran")
+    let good = parse(3)
+    let bad = parse(-1)
+    print("{} {} {} {}", good.is_ok(), good.is_err(), bad.is_ok(), bad.is_err())
+}

@@ -65,6 +65,24 @@ public enum Result<T, E> {
     case Err(error: E)
 }
 
+extension Result<T, E> {
+    /// Returns whether this is `Ok`, reading the case alone.
+    public func is_ok(&self) -> Bool {
+        match self {
+            case Ok(_) -> true,
+            case _ -> false
+        }
+    }
+
+    /// Returns whether this is `Err`, reading the case alone.
+    public func is_err(&self) -> Bool {
+        match self {
+            case Ok(_) -> false,
+            case _ -> true
+        }
+    }
+}
+
 /// The three-way answer of `Comparable.compare`.
 ///
 /// The cases are declared in the order `Less`, `Equal`, `Greater`, which the

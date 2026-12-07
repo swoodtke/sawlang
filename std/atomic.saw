@@ -1,0 +1,153 @@
+//! Memory orderings, the atomic value traits and fences.
+//!
+//! `Atomic<T>` is in the prelude, so a call site needs no import: the
+//! ordering of a call is spelled with an implicit member that resolves through
+//! the parameter's type, as in `HITS.load(order: .Acquire)`. Import this module
+//! to name one of these types (a wrapper's signature, a generic bound) or to
+//! call a fence.
+//!
+//! ```saw-fragment
+//! import std.atomic.{fence, FenceOrder}
+//!
+//! static READY: Atomic<Int> = Atomic(0)
+//!
+//! func publish() {
+//!     READY.store(1, order: .Release)      // pairs with the reader's acquire
+//! }
+//!
+//! func wait() {
+//!     while READY.load(order: .Acquire) == 0 { }
+//!     fence(order: .SequentiallyConsistent)
+//! }
+//! ```
+//!
+//! Every ordering parameter defaults to `SequentiallyConsistent`, the
+//! strongest one, so a weaker ordering appears only where a call writes it.
+//! The four ordering enums have only the cases their operation can take, so an
+//! ordering the hardware model forbids (a load that releases, a store that
+//! acquires) has no spelling.
+
+/// How a load orders the memory accesses around it.
+///
+/// A load can acquire but not release, so `Release` is not a case.
+public enum LoadOrder: UInt8 {
+    /// No ordering: the load is atomic and nothing more.
+    case Relaxed = 0,
+    /// Accesses after the load do not move before it, and it sees every write
+    /// that a release store of the same value made visible.
+    case Acquire = 1,
+    /// `Acquire`, and one order of all sequentially consistent operations that
+    /// every thread agrees on.
+    case SequentiallyConsistent = 4
+}
+
+/// How a store orders the memory accesses around it.
+///
+/// A store can release but not acquire, so `Acquire` is not a case.
+public enum StoreOrder: UInt8 {
+    /// No ordering: the store is atomic and nothing more.
+    case Relaxed = 0,
+    /// Accesses before the store do not move after it, and a load that
+    /// acquires the stored value sees them.
+    case Release = 2,
+    /// `Release`, and one order of all sequentially consistent operations that
+    /// every thread agrees on.
+    case SequentiallyConsistent = 4
+}
+
+/// How a read-modify-write, or a compare-exchange that succeeds, orders the
+/// memory accesses around it.
+public enum MemoryOrder: UInt8 {
+    /// No ordering: the operation is atomic and nothing more.
+    case Relaxed = 0,
+    /// The read half acquires: accesses after the operation do not move
+    /// before it.
+    case Acquire = 1,
+    /// The write half releases: accesses before the operation do not move
+    /// after it.
+    case Release = 2,
+    /// Both `Acquire` and `Release`.
+    case AcquireRelease = 3,
+    /// `AcquireRelease`, and one order of all sequentially consistent
+    /// operations that every thread agrees on.
+    case SequentiallyConsistent = 4
+}
+
+/// How a fence orders the memory accesses around it.
+///
+/// A fence that orders nothing is no fence, so `Relaxed` is not a case.
+public enum FenceOrder: UInt8 {
+    /// Loads before the fence do not move after later accesses.
+    case Acquire = 1,
+    /// Accesses before the fence do not move after later stores.
+    case Release = 2,
+    /// Both `Acquire` and `Release`.
+    case AcquireRelease = 3,
+    /// `AcquireRelease`, and one order of all sequentially consistent
+    /// operations that every thread agrees on.
+    case SequentiallyConsistent = 4
+}
+
+// The intrinsics take the ordering as one code space across the four enums.
+static_assert((LoadOrder.Relaxed as UInt8) == 0, "ordering code space")
+static_assert((LoadOrder.Acquire as UInt8) == 1, "ordering code space")
+static_assert((LoadOrder.SequentiallyConsistent as UInt8) == 4, "ordering code space")
+static_assert((StoreOrder.Relaxed as UInt8) == 0, "ordering code space")
+static_assert((StoreOrder.Release as UInt8) == 2, "ordering code space")
+static_assert((StoreOrder.SequentiallyConsistent as UInt8) == 4, "ordering code space")
+static_assert((MemoryOrder.Relaxed as UInt8) == 0, "ordering code space")
+static_assert((MemoryOrder.Acquire as UInt8) == 1, "ordering code space")
+static_assert((MemoryOrder.Release as UInt8) == 2, "ordering code space")
+static_assert((MemoryOrder.AcquireRelease as UInt8) == 3, "ordering code space")
+static_assert((MemoryOrder.SequentiallyConsistent as UInt8) == 4, "ordering code space")
+static_assert((FenceOrder.Acquire as UInt8) == 1, "ordering code space")
+static_assert((FenceOrder.Release as UInt8) == 2, "ordering code space")
+static_assert((FenceOrder.AcquireRelease as UInt8) == 3, "ordering code space")
+static_assert((FenceOrder.SequentiallyConsistent as UInt8) == 4, "ordering code space")
+
+/// A type the hardware reads and writes whole: `Atomic<T>` exists at it.
+///
+/// `Bool`, the integers and the raw pointers conform.
+public trait AtomicValue {
+}
+
+/// An atomic value with the bitwise read-modify-writes: `Bool` and the
+/// integers.
+public trait AtomicBitwise: AtomicValue {
+}
+
+/// An atomic integer, which also has the arithmetic read-modify-writes.
+public trait AtomicInteger: AtomicBitwise {
+}
+
+extension Bool: AtomicBitwise {}
+extension Int8: AtomicInteger {}
+extension Int16: AtomicInteger {}
+extension Int32: AtomicInteger {}
+extension Int64: AtomicInteger {}
+extension Int: AtomicInteger {}
+extension UInt8: AtomicInteger {}
+extension UInt16: AtomicInteger {}
+extension UInt32: AtomicInteger {}
+extension UInt64: AtomicInteger {}
+extension UInt: AtomicInteger {}
+extension UnsafePointer<U>: AtomicValue {}
+extension UnsafeConstPointer<U>: AtomicValue {}
+
+/// Orders memory accesses across this point for every thread.
+///
+/// A fence orders the accesses around it with no memory location of its own.
+/// It pairs with an atomic operation on the other side that observes a value
+/// written after the fence.
+public func fence(order: FenceOrder = .SequentiallyConsistent) {
+    __saw_atomic_fence(order as UInt8)
+}
+
+/// Orders memory accesses across this point for this thread only.
+///
+/// It stops the compiler from reordering accesses across the point, against
+/// an interrupt or signal handler that runs on the same thread, and emits no
+/// instruction.
+public func compiler_fence(order: FenceOrder = .SequentiallyConsistent) {
+    __saw_atomic_compiler_fence(order as UInt8)
+}
