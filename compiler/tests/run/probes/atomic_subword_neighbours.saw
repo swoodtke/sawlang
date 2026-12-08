@@ -1,0 +1,187 @@
+// probe: stated
+// about: sub-word atomics that share one word keep independent totals while a pool thread hammers each, all eight running together behind a start barrier, four `UInt8`, two `UInt16` and two `Bool` neighbours, conformance row K275 (SL-1226)
+// stage 0: `Atomic` holds only `Int` in Stage 0's std
+// speeds: -O0 -O2
+// prints: overlap 8
+// prints: bytes true true true true
+// prints: halves true true
+// prints: flags true true
+// prints: byte values 32 224 0 224
+// prints: half values 28192 0
+// prints: flag values false true
+//
+// A sub-word read-modify-write is a masked loop over its neighbours' word on
+// riscv32 and Xtensa, so a lost update would show as a drifted count in
+// another field. Each neighbour gets its own operation and its own thread, and
+// a start barrier holds all eight tasks until every one has begun, so the
+// neighbours' operations run together on the pool's eight threads. `overlap`
+// is the most tasks seen live at once. The expected value is a single-threaded
+// wrapping model of that operation, so no line depends on an interleaving.
+
+import std.task.*
+import std.time.{Instant}
+
+static ROUNDS: Int = 20000
+static TASKS: Int = 8
+static BARRIER_MS: UInt64 = 10000
+
+// Tasks that have begun, tasks live now, and the most live at once.
+static ARRIVED: Atomic<Int>
+static LIVE: Atomic<Int>
+static PEAK: Atomic<Int>
+
+struct Bytes {
+    a: Atomic<UInt8>
+    b: Atomic<UInt8>
+    c: Atomic<UInt8>
+    d: Atomic<UInt8>
+}
+
+extension Bytes: NoCopy {}
+
+struct Halves {
+    a: Atomic<UInt16>
+    b: Atomic<UInt16>
+}
+
+extension Halves: NoCopy {}
+
+struct Flags {
+    a: Atomic<Bool>
+    b: Atomic<Bool>
+}
+
+extension Flags: NoCopy {}
+
+static BYTES: Bytes
+static HALVES: Halves
+static FLAGS: Flags
+
+// Holds a task until all `TASKS` have started. The deadline turns a pool that
+// cannot run them together into a failure instead of a hang.
+func gather() {
+    let live = LIVE.fetch_add(1) + 1
+    PEAK.fetch_max(live)
+    ARRIVED.fetch_add(1)
+    let start = Instant.now()
+    while ARRIVED.load() < TASKS {
+        if start.elapsed().as_millis() >= BARRIER_MS {
+            panic("barrier: {} of {} tasks arrived", ARRIVED.load(), TASKS)
+        }
+        yield_now()
+    }
+}
+
+func leave() {
+    LIVE.fetch_sub(1)
+}
+
+func hammer_byte_a() {
+    gather()
+    for _ in 0..ROUNDS {
+        BYTES.a.fetch_add(1)
+    }
+    leave()
+}
+
+func hammer_byte_b() {
+    gather()
+    for _ in 0..ROUNDS {
+        BYTES.b.fetch_sub(1)
+    }
+    leave()
+}
+
+func hammer_byte_c() {
+    gather()
+    for _ in 0..ROUNDS {
+        BYTES.c.fetch_xor(0xFF)
+    }
+    leave()
+}
+
+func hammer_byte_d() {
+    gather()
+    for _ in 0..ROUNDS {
+        BYTES.d.fetch_add(7)
+    }
+    leave()
+}
+
+func hammer_half_a() {
+    gather()
+    for _ in 0..ROUNDS {
+        HALVES.a.fetch_add(0x0101)
+    }
+    leave()
+}
+
+func hammer_half_b() {
+    gather()
+    for _ in 0..ROUNDS {
+        HALVES.b.fetch_xor(0xFFFF)
+    }
+    leave()
+}
+
+func hammer_flag_a() {
+    gather()
+    for _ in 0..ROUNDS {
+        FLAGS.a.fetch_xor(true)
+    }
+    leave()
+}
+
+func hammer_flag_b() {
+    gather()
+    for _ in 0..ROUNDS + 1 {
+        FLAGS.b.fetch_xor(true)
+    }
+    leave()
+}
+
+func main() {
+    var pool = try! TaskGroup(threads: 8)
+    var handles = Vector<Task<Void>>()
+    try! handles.push(pool.spawn(hammer_byte_a()))
+    try! handles.push(pool.spawn(hammer_byte_b()))
+    try! handles.push(pool.spawn(hammer_byte_c()))
+    try! handles.push(pool.spawn(hammer_byte_d()))
+    try! handles.push(pool.spawn(hammer_half_a()))
+    try! handles.push(pool.spawn(hammer_half_b()))
+    try! handles.push(pool.spawn(hammer_flag_a()))
+    try! handles.push(pool.spawn(hammer_flag_b()))
+    while handles.len() > 0 {
+        if let ht = handles.pop() {
+            var h = move ht
+            h.join()
+        }
+    }
+
+    var a: UInt8 = 0
+    var b: UInt8 = 0
+    var c: UInt8 = 0
+    var d: UInt8 = 0
+    var ha: UInt16 = 0
+    var hb: UInt16 = 0
+    var fa = false
+    var fb = false
+    for _ in 0..ROUNDS {
+        a = a &+ 1
+        b = b &- 1
+        c = c ^ 0xFF
+        d = d &+ 7
+        ha = ha &+ 0x0101
+        hb = hb ^ 0xFFFF
+        fa = not fa
+        fb = not fb
+    }
+    fb = not fb
+    print("overlap {}", PEAK.load())
+    print("bytes {} {} {} {}", BYTES.a.load() == a, BYTES.b.load() == b, BYTES.c.load() == c, BYTES.d.load() == d)
+    print("halves {} {}", HALVES.a.load() == ha, HALVES.b.load() == hb)
+    print("flags {} {}", FLAGS.a.load() == fa, FLAGS.b.load() == fb)
+    print("byte values {} {} {} {}", BYTES.a.load(), BYTES.b.load(), BYTES.c.load(), BYTES.d.load())
+    print("half values {} {}", HALVES.a.load(), HALVES.b.load())
+    print("flag values {} {}", FLAGS.a.load(), FLAGS.b.load())
+}

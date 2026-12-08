@@ -1,0 +1,13 @@
+// Below the word on the part without atomics: its atomics are the
+// environment's routines at the 4-byte word, so only a word-sized `Atomic` is
+// legal, and `Atomic<UInt8>` is refused where the type is formed (K272).
+
+import fscore.*
+
+static BYTE: Atomic<UInt8>
+
+@export("fs_main")
+func fs_main() unsafe {
+    BYTE.store(1)
+    finish("atomics_width_refused_no_atomics")
+}

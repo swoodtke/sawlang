@@ -1,0 +1,205 @@
+// The 64-bit widths, RUN where the hardware has them: arm64. The operations of
+// `atomics_widths` at `Int64` and `UInt64`, at the default ordering and at
+// spelled weaker ones. riscv32 and Xtensa stop at their 4-byte word and refuse
+// these types (`atomics_width_refused`), so this case names no other row.
+
+import fscore.*
+
+
+// A conformance probe's `observed` reads a compare-exchange's result: the
+// variant and the value it carries.
+func observed<T: Equatable>(r: Result<T, T>, want: T, ok: Bool) -> Bool {
+    match r {
+        case Ok(v) -> ok && v == want,
+        case Err(e) -> (not ok) && e == want
+    }
+}
+
+static CELL_I64: Atomic<Int64>
+
+static CELL_U64: Atomic<UInt64>
+
+func widths_i64_seq() unsafe {
+    CELL_I64.store(100)
+    check("i64_seq_load", CELL_I64.load() == 100)
+    let swapped = CELL_I64.swap(7)
+    check("i64_seq_swap", swapped == 100 && CELL_I64.load() == 7)
+    let won = CELL_I64.compare_exchange(7, 9)
+    check("i64_seq_cas_ok", observed(won, 7, true) && CELL_I64.load() == 9)
+    let lost = CELL_I64.compare_exchange(7, 1)
+    check("i64_seq_cas_err", observed(lost, 9, false) && CELL_I64.load() == 9)
+    var seen: Int64 = 9
+    var done = false
+    while not done {
+        match CELL_I64.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i64_seq_cas_weak", CELL_I64.load() == 11)
+    let added = CELL_I64.fetch_add(5)
+    check("i64_seq_add", added == 11 && CELL_I64.load() == 16)
+    let subbed = CELL_I64.fetch_sub(6)
+    check("i64_seq_sub", subbed == 16 && CELL_I64.load() == 10)
+    let anded = CELL_I64.fetch_and(12)
+    check("i64_seq_and", anded == 10 && CELL_I64.load() == 8)
+    let ored = CELL_I64.fetch_or(3)
+    check("i64_seq_or", ored == 8 && CELL_I64.load() == 11)
+    let xored = CELL_I64.fetch_xor(15)
+    check("i64_seq_xor", xored == 11 && CELL_I64.load() == 4)
+    let nand_want: Int64 = ~(4 & 6)
+    let nanded = CELL_I64.fetch_nand(6)
+    check("i64_seq_nand", nanded == 4 && CELL_I64.load() == nand_want)
+    CELL_I64.store(-3)
+    let maxed = CELL_I64.fetch_max(2)
+    check("i64_seq_max", maxed == -3 && CELL_I64.load() == 2)
+    let minned = CELL_I64.fetch_min(-9)
+    check("i64_seq_min", minned == 2 && CELL_I64.load() == -9)
+    CELL_I64.store(Int64.max)
+    let up = CELL_I64.fetch_add(1)
+    check("i64_seq_add_wraps", up == Int64.max && CELL_I64.load() == Int64.min)
+    CELL_I64.store(Int64.min)
+    let down = CELL_I64.fetch_sub(1)
+    check("i64_seq_sub_wraps", down == Int64.min && CELL_I64.load() == Int64.max)
+}
+
+func widths_u64_seq() unsafe {
+    CELL_U64.store(100)
+    check("u64_seq_load", CELL_U64.load() == 100)
+    let swapped = CELL_U64.swap(7)
+    check("u64_seq_swap", swapped == 100 && CELL_U64.load() == 7)
+    let won = CELL_U64.compare_exchange(7, 9)
+    check("u64_seq_cas_ok", observed(won, 7, true) && CELL_U64.load() == 9)
+    let lost = CELL_U64.compare_exchange(7, 1)
+    check("u64_seq_cas_err", observed(lost, 9, false) && CELL_U64.load() == 9)
+    var seen: UInt64 = 9
+    var done = false
+    while not done {
+        match CELL_U64.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u64_seq_cas_weak", CELL_U64.load() == 11)
+    let added = CELL_U64.fetch_add(5)
+    check("u64_seq_add", added == 11 && CELL_U64.load() == 16)
+    let subbed = CELL_U64.fetch_sub(6)
+    check("u64_seq_sub", subbed == 16 && CELL_U64.load() == 10)
+    let anded = CELL_U64.fetch_and(12)
+    check("u64_seq_and", anded == 10 && CELL_U64.load() == 8)
+    let ored = CELL_U64.fetch_or(3)
+    check("u64_seq_or", ored == 8 && CELL_U64.load() == 11)
+    let xored = CELL_U64.fetch_xor(15)
+    check("u64_seq_xor", xored == 11 && CELL_U64.load() == 4)
+    let nand_want: UInt64 = ~(4 & 6)
+    let nanded = CELL_U64.fetch_nand(6)
+    check("u64_seq_nand", nanded == 4 && CELL_U64.load() == nand_want)
+    CELL_U64.store(0xF000_0000_0000_0000)
+    let maxed = CELL_U64.fetch_max(100)
+    check("u64_seq_max", maxed == 0xF000_0000_0000_0000 && CELL_U64.load() == 0xF000_0000_0000_0000)
+    let minned = CELL_U64.fetch_min(100)
+    check("u64_seq_min", minned == 0xF000_0000_0000_0000 && CELL_U64.load() == 100)
+    CELL_U64.store(UInt64.max)
+    let up = CELL_U64.fetch_add(1)
+    check("u64_seq_add_wraps", up == UInt64.max && CELL_U64.load() == UInt64.min)
+    CELL_U64.store(UInt64.min)
+    let down = CELL_U64.fetch_sub(1)
+    check("u64_seq_sub_wraps", down == UInt64.min && CELL_U64.load() == UInt64.max)
+}
+
+func widths_i64_ord() unsafe {
+    CELL_I64.store(100, order: .Release)
+    check("i64_ord_load", CELL_I64.load(order: .Acquire) == 100)
+    let swapped = CELL_I64.swap(7, order: .AcquireRelease)
+    check("i64_ord_swap", swapped == 100 && CELL_I64.load() == 7)
+    let won = CELL_I64.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("i64_ord_cas_ok", observed(won, 7, true) && CELL_I64.load() == 9)
+    let lost = CELL_I64.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("i64_ord_cas_err", observed(lost, 9, false) && CELL_I64.load() == 9)
+    var seen: Int64 = 9
+    var done = false
+    while not done {
+        match CELL_I64.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i64_ord_cas_weak", CELL_I64.load() == 11)
+    let added = CELL_I64.fetch_add(5, order: .AcquireRelease)
+    check("i64_ord_add", added == 11 && CELL_I64.load() == 16)
+    let subbed = CELL_I64.fetch_sub(6, order: .Release)
+    check("i64_ord_sub", subbed == 16 && CELL_I64.load() == 10)
+    let anded = CELL_I64.fetch_and(12, order: .Relaxed)
+    check("i64_ord_and", anded == 10 && CELL_I64.load() == 8)
+    let ored = CELL_I64.fetch_or(3, order: .Acquire)
+    check("i64_ord_or", ored == 8 && CELL_I64.load() == 11)
+    let xored = CELL_I64.fetch_xor(15, order: .Relaxed)
+    check("i64_ord_xor", xored == 11 && CELL_I64.load() == 4)
+    let nand_want: Int64 = ~(4 & 6)
+    let nanded = CELL_I64.fetch_nand(6, order: .Relaxed)
+    check("i64_ord_nand", nanded == 4 && CELL_I64.load() == nand_want)
+    CELL_I64.store(-3)
+    let maxed = CELL_I64.fetch_max(2, order: .Acquire)
+    check("i64_ord_max", maxed == -3 && CELL_I64.load() == 2)
+    let minned = CELL_I64.fetch_min(-9, order: .Release)
+    check("i64_ord_min", minned == 2 && CELL_I64.load() == -9)
+    CELL_I64.store(Int64.max)
+    let up = CELL_I64.fetch_add(1)
+    check("i64_ord_add_wraps", up == Int64.max && CELL_I64.load() == Int64.min)
+    CELL_I64.store(Int64.min)
+    let down = CELL_I64.fetch_sub(1)
+    check("i64_ord_sub_wraps", down == Int64.min && CELL_I64.load() == Int64.max)
+}
+
+func widths_u64_ord() unsafe {
+    CELL_U64.store(100, order: .Release)
+    check("u64_ord_load", CELL_U64.load(order: .Acquire) == 100)
+    let swapped = CELL_U64.swap(7, order: .AcquireRelease)
+    check("u64_ord_swap", swapped == 100 && CELL_U64.load() == 7)
+    let won = CELL_U64.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("u64_ord_cas_ok", observed(won, 7, true) && CELL_U64.load() == 9)
+    let lost = CELL_U64.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("u64_ord_cas_err", observed(lost, 9, false) && CELL_U64.load() == 9)
+    var seen: UInt64 = 9
+    var done = false
+    while not done {
+        match CELL_U64.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u64_ord_cas_weak", CELL_U64.load() == 11)
+    let added = CELL_U64.fetch_add(5, order: .AcquireRelease)
+    check("u64_ord_add", added == 11 && CELL_U64.load() == 16)
+    let subbed = CELL_U64.fetch_sub(6, order: .Release)
+    check("u64_ord_sub", subbed == 16 && CELL_U64.load() == 10)
+    let anded = CELL_U64.fetch_and(12, order: .Relaxed)
+    check("u64_ord_and", anded == 10 && CELL_U64.load() == 8)
+    let ored = CELL_U64.fetch_or(3, order: .Acquire)
+    check("u64_ord_or", ored == 8 && CELL_U64.load() == 11)
+    let xored = CELL_U64.fetch_xor(15, order: .Relaxed)
+    check("u64_ord_xor", xored == 11 && CELL_U64.load() == 4)
+    let nand_want: UInt64 = ~(4 & 6)
+    let nanded = CELL_U64.fetch_nand(6, order: .Relaxed)
+    check("u64_ord_nand", nanded == 4 && CELL_U64.load() == nand_want)
+    CELL_U64.store(0xF000_0000_0000_0000)
+    let maxed = CELL_U64.fetch_max(100, order: .Acquire)
+    check("u64_ord_max", maxed == 0xF000_0000_0000_0000 && CELL_U64.load() == 0xF000_0000_0000_0000)
+    let minned = CELL_U64.fetch_min(100, order: .Release)
+    check("u64_ord_min", minned == 0xF000_0000_0000_0000 && CELL_U64.load() == 100)
+    CELL_U64.store(UInt64.max)
+    let up = CELL_U64.fetch_add(1)
+    check("u64_ord_add_wraps", up == UInt64.max && CELL_U64.load() == UInt64.min)
+    CELL_U64.store(UInt64.min)
+    let down = CELL_U64.fetch_sub(1)
+    check("u64_ord_sub_wraps", down == UInt64.min && CELL_U64.load() == UInt64.max)
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    widths_i64_seq()
+    widths_u64_seq()
+    widths_i64_ord()
+    widths_u64_ord()
+    finish("atomics_widths_64")
+}

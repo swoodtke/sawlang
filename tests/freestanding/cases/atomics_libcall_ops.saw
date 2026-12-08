@@ -1,0 +1,45 @@
+// The word's other atomics on a target WITHOUT them: riscv32 built with
+// `+m,+c`, or Xtensa with `-s32c1i`. `swap`, `fetch_and`, `fetch_or`,
+// `fetch_xor`, `fetch_nand`, the extremes and a weak compare-exchange join
+// `atomics_libcall`'s operations, so the object references the profile's ten word routines
+// (spec, Profiles): load, store, exchange, compare_exchange, fetch_add,
+// fetch_sub, fetch_and, fetch_or, fetch_xor and
+// fetch_nand. `fetch_max` and `fetch_min` are a loop over `load` and `compare_exchange`, so they add no routine.
+// `hal/<arch>/atomics.c` supplies them.
+
+import fscore.*
+
+static COUNTER: Atomic<Int> = Atomic(0)
+
+@export("fs_main")
+func fs_main() unsafe {
+    COUNTER.store(40)
+    check_value("swap_returns_before", COUNTER.swap(7), 40)
+    check_value("swap_applied", COUNTER.load(), 7)
+    check_value("fetch_add_returns_before", COUNTER.fetch_add(5), 7)
+    check_value("fetch_sub_returns_before", COUNTER.fetch_sub(2), 12)
+    check_value("fetch_and_returns_before", COUNTER.fetch_and(0x0C), 10)
+    check_value("fetch_and_applied", COUNTER.load(), 8)
+    check_value("fetch_or_returns_before", COUNTER.fetch_or(0x03), 8)
+    check_value("fetch_or_applied", COUNTER.load(), 11)
+    check_value("fetch_xor_returns_before", COUNTER.fetch_xor(0x0F), 11)
+    check_value("fetch_xor_applied", COUNTER.load(), 4)
+    check_value("fetch_nand_returns_before", COUNTER.fetch_nand(6), 4)
+    check_value("fetch_nand_applied", COUNTER.load(), ~(4 & 6))
+    COUNTER.store(4)
+    check_value("fetch_max_returns_before", COUNTER.fetch_max(9), 4)
+    check_value("fetch_max_applied", COUNTER.load(), 9)
+    check_value("fetch_min_returns_before", COUNTER.fetch_min(3), 9)
+    check_value("fetch_min_applied", COUNTER.load(), 3)
+    var seen = 3
+    var done = false
+    while not done {
+        match COUNTER.compare_exchange_weak(seen, 21) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check_value("compare_exchange_weak_stored", COUNTER.load(), 21)
+    check("compare_exchange_mismatch_refused", COUNTER.compare_exchange(3, 1).is_err())
+    finish("atomics_libcall_ops")
+}

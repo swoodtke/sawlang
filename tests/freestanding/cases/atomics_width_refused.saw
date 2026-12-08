@@ -1,0 +1,13 @@
+// A 64-bit atomic where the hardware stops at the 4-byte word: riscv32 `+a`
+// and both Xtensa CPUs have no 8-byte atomic instruction, so `Atomic<Int64>`
+// is refused where the type is formed, naming the target (K271).
+
+import fscore.*
+
+static WIDE: Atomic<Int64>
+
+@export("fs_main")
+func fs_main() unsafe {
+    WIDE.store(1)
+    finish("atomics_width_refused")
+}

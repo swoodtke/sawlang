@@ -1,5 +1,5 @@
 // The atomic routines a riscv32 build WITHOUT the `A` extension references,
-// and nothing else: exactly the five the spec lists (Profiles), at the 4-byte
+// and nothing else: the ten the spec lists (Profiles), at the 4-byte
 // word, linked only into the cases the runner builds without `+a`.
 //
 // A single hart runs every case, so an operation is atomic when nothing can
@@ -72,4 +72,49 @@ _Bool __atomic_compare_exchange_4(volatile void *ptr, void *expected, u32 desire
     }
     interrupts_restore(saved);
     return matched;
+}
+
+u32 __atomic_exchange_4(volatile void *ptr, u32 value, int order) {
+    (void)order;
+    u32 saved = interrupts_off();
+    u32 before = *(volatile u32 *)ptr;
+    *(volatile u32 *)ptr = value;
+    interrupts_restore(saved);
+    return before;
+}
+
+u32 __atomic_fetch_and_4(volatile void *ptr, u32 value, int order) {
+    (void)order;
+    u32 saved = interrupts_off();
+    u32 before = *(volatile u32 *)ptr;
+    *(volatile u32 *)ptr = before & value;
+    interrupts_restore(saved);
+    return before;
+}
+
+u32 __atomic_fetch_or_4(volatile void *ptr, u32 value, int order) {
+    (void)order;
+    u32 saved = interrupts_off();
+    u32 before = *(volatile u32 *)ptr;
+    *(volatile u32 *)ptr = before | value;
+    interrupts_restore(saved);
+    return before;
+}
+
+u32 __atomic_fetch_xor_4(volatile void *ptr, u32 value, int order) {
+    (void)order;
+    u32 saved = interrupts_off();
+    u32 before = *(volatile u32 *)ptr;
+    *(volatile u32 *)ptr = before ^ value;
+    interrupts_restore(saved);
+    return before;
+}
+
+u32 __atomic_fetch_nand_4(volatile void *ptr, u32 value, int order) {
+    (void)order;
+    u32 saved = interrupts_off();
+    u32 before = *(volatile u32 *)ptr;
+    *(volatile u32 *)ptr = ~(before & value);
+    interrupts_restore(saved);
+    return before;
 }

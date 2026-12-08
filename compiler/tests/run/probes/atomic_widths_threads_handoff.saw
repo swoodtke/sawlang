@@ -1,0 +1,341 @@
+// probe: stated
+// about: four pool threads released together by a start barrier count with a `compare_exchange_weak` loop exactly at every native width, and take a lock built on `swap` one at a time at every width and on `Bool`, conformance row K274 (SL-1226)
+// stage 0: `Atomic` holds only `Int` in Stage 0's std
+// speeds: -O0 -O2
+// prints: cas u8 128
+// prints: cas u16 14464
+// prints: cas u32 80000
+// prints: cas u64 80000
+// prints: cas int 80000
+// prints: lock u8 violations 0 entered 20000
+// prints: lock u16 violations 0 entered 20000
+// prints: lock u32 violations 0 entered 20000
+// prints: lock u64 violations 0 entered 20000
+// prints: lock int violations 0 entered 20000
+// prints: lock bool violations 0 entered 20000
+//
+// One kind at a time: its four tasks start, wait at a barrier until all four
+// have begun, and only then race, so the operations overlap on one cell.
+//
+// The count is a sum, modulo the width. The lock check does not look at the
+// order the tasks ran in: a task that wins the lock bumps a shared `INSIDE`
+// count and notes any other task already inside, so a `swap` that handed the
+// lock to two tasks at once shows as a violation. A load followed by a store
+// in place of either operation fails these checks: the count drifts, and two
+// tasks enter together.
+
+import std.task.*
+import std.time.{Instant}
+
+static TASKS: Int = 4
+static ROUNDS: Int = 20000
+static LOCK_ROUNDS: Int = 5000
+static BARRIER_MS: UInt64 = 10000
+
+// Tasks of the running kind that have begun.
+static ARRIVED: Atomic<Int>
+// Tasks inside the critical section now, how many times one found another
+// there, and how many entries there were.
+static INSIDE: Atomic<Int>
+static VIOLATIONS: Atomic<Int>
+static ENTERED: Atomic<Int>
+
+static C8: Atomic<UInt8>
+static C16: Atomic<UInt16>
+static C32: Atomic<UInt32>
+static C64: Atomic<UInt64>
+static CWORD: Atomic<Int>
+static L8: Atomic<UInt8>
+static L16: Atomic<UInt16>
+static L32: Atomic<UInt32>
+static L64: Atomic<UInt64>
+static LWORD: Atomic<Int>
+// Bare, because a literal `Atomic(false)` in a static is SL-1239.
+static LBOOL: Atomic<Bool>
+
+// Holds a task until all `TASKS` have started. The deadline (here and in the
+// lock waits) turns a pool that cannot run them together into a failure
+// instead of a hang.
+func gather() {
+    ARRIVED.fetch_add(1)
+    let start = Instant.now()
+    while ARRIVED.load() < TASKS {
+        if start.elapsed().as_millis() >= BARRIER_MS {
+            panic("barrier: {} of {} tasks arrived", ARRIVED.load(), TASKS)
+        }
+        yield_now()
+    }
+}
+
+// The critical section: counts who is inside, and keeps the holder there for a
+// few loads so a second holder has time to arrive.
+func critical() {
+    let inside = INSIDE.fetch_add(1)
+    if inside != 0 {
+        VIOLATIONS.fetch_add(1)
+    }
+    ENTERED.fetch_add(1)
+    for _ in 0..8 {
+        INSIDE.load()
+    }
+    INSIDE.fetch_sub(1)
+}
+
+func count_u8() {
+    gather()
+    for _ in 0..ROUNDS {
+        var seen = C8.load()
+        while true {
+            match C8.compare_exchange_weak(seen, seen &+ 1) {
+                case Ok(_) -> break,
+                case Err(found) -> seen = found
+            }
+        }
+    }
+}
+
+func count_u16() {
+    gather()
+    for _ in 0..ROUNDS {
+        var seen = C16.load()
+        while true {
+            match C16.compare_exchange_weak(seen, seen &+ 1) {
+                case Ok(_) -> break,
+                case Err(found) -> seen = found
+            }
+        }
+    }
+}
+
+func count_u32() {
+    gather()
+    for _ in 0..ROUNDS {
+        var seen = C32.load()
+        while true {
+            match C32.compare_exchange_weak(seen, seen &+ 1) {
+                case Ok(_) -> break,
+                case Err(found) -> seen = found
+            }
+        }
+    }
+}
+
+func count_u64() {
+    gather()
+    for _ in 0..ROUNDS {
+        var seen = C64.load()
+        while true {
+            match C64.compare_exchange_weak(seen, seen &+ 1) {
+                case Ok(_) -> break,
+                case Err(found) -> seen = found
+            }
+        }
+    }
+}
+
+func count_int() {
+    gather()
+    for _ in 0..ROUNDS {
+        var seen = CWORD.load()
+        while true {
+            match CWORD.compare_exchange_weak(seen, seen &+ 1) {
+                case Ok(_) -> break,
+                case Err(found) -> seen = found
+            }
+        }
+    }
+}
+
+func lock_u8() {
+    gather()
+    let started = Instant.now()
+    for _ in 0..LOCK_ROUNDS {
+        while L8.swap(1) != 0 {
+            if started.elapsed().as_millis() >= BARRIER_MS {
+                panic("lock: a task is still waiting after {} ms", BARRIER_MS)
+            }
+            yield_now()
+        }
+        critical()
+        L8.store(0)
+    }
+}
+
+func lock_u16() {
+    gather()
+    let started = Instant.now()
+    for _ in 0..LOCK_ROUNDS {
+        while L16.swap(1) != 0 {
+            if started.elapsed().as_millis() >= BARRIER_MS {
+                panic("lock: a task is still waiting after {} ms", BARRIER_MS)
+            }
+            yield_now()
+        }
+        critical()
+        L16.store(0)
+    }
+}
+
+func lock_u32() {
+    gather()
+    let started = Instant.now()
+    for _ in 0..LOCK_ROUNDS {
+        while L32.swap(1) != 0 {
+            if started.elapsed().as_millis() >= BARRIER_MS {
+                panic("lock: a task is still waiting after {} ms", BARRIER_MS)
+            }
+            yield_now()
+        }
+        critical()
+        L32.store(0)
+    }
+}
+
+func lock_u64() {
+    gather()
+    let started = Instant.now()
+    for _ in 0..LOCK_ROUNDS {
+        while L64.swap(1) != 0 {
+            if started.elapsed().as_millis() >= BARRIER_MS {
+                panic("lock: a task is still waiting after {} ms", BARRIER_MS)
+            }
+            yield_now()
+        }
+        critical()
+        L64.store(0)
+    }
+}
+
+func lock_int() {
+    gather()
+    let started = Instant.now()
+    for _ in 0..LOCK_ROUNDS {
+        while LWORD.swap(1) != 0 {
+            if started.elapsed().as_millis() >= BARRIER_MS {
+                panic("lock: a task is still waiting after {} ms", BARRIER_MS)
+            }
+            yield_now()
+        }
+        critical()
+        LWORD.store(0)
+    }
+}
+
+func lock_bool() {
+    gather()
+    let started = Instant.now()
+    for _ in 0..LOCK_ROUNDS {
+        while LBOOL.swap(true) {
+            if started.elapsed().as_millis() >= BARRIER_MS {
+                panic("lock: a task is still waiting after {} ms", BARRIER_MS)
+            }
+            yield_now()
+        }
+        critical()
+        LBOOL.store(false)
+    }
+}
+
+func join_all(handles: &var Vector<Task<Void>>) {
+    while handles.len() > 0 {
+        if let ht = handles.pop() {
+            var h = move ht
+            h.join()
+        }
+    }
+}
+
+func main() {
+    var pool = try! TaskGroup(threads: 4)
+    var handles = Vector<Task<Void>>()
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(count_u8()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("cas u8 {}", C8.load())
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(count_u16()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("cas u16 {}", C16.load())
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(count_u32()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("cas u32 {}", C32.load())
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(count_u64()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("cas u64 {}", C64.load())
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(count_int()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("cas int {}", CWORD.load())
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(lock_u8()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("lock u8 violations {} entered {}", VIOLATIONS.load(), ENTERED.load())
+    VIOLATIONS.store(0)
+    ENTERED.store(0)
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(lock_u16()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("lock u16 violations {} entered {}", VIOLATIONS.load(), ENTERED.load())
+    VIOLATIONS.store(0)
+    ENTERED.store(0)
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(lock_u32()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("lock u32 violations {} entered {}", VIOLATIONS.load(), ENTERED.load())
+    VIOLATIONS.store(0)
+    ENTERED.store(0)
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(lock_u64()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("lock u64 violations {} entered {}", VIOLATIONS.load(), ENTERED.load())
+    VIOLATIONS.store(0)
+    ENTERED.store(0)
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(lock_int()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("lock int violations {} entered {}", VIOLATIONS.load(), ENTERED.load())
+    VIOLATIONS.store(0)
+    ENTERED.store(0)
+
+    for _ in 0..TASKS {
+        try! handles.push(pool.spawn(lock_bool()))
+    }
+    join_all(&var handles)
+    ARRIVED.store(0)
+    print("lock bool violations {} entered {}", VIOLATIONS.load(), ENTERED.load())
+    VIOLATIONS.store(0)
+    ENTERED.store(0)
+
+}

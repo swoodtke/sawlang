@@ -317,14 +317,22 @@ SOFT_FLOAT_SHAPE = re.compile(r"^__(?:[a-z]+%s[0-9]|fix(?:uns)?%s(?:si|di|ti)|fl
                               % (FLOAT_MODE, FLOAT_MODE, FLOAT_MODE))
 
 
+NO_ATOMICS_DEFAULT_OPS = ("load", "store", "fetch_add", "fetch_sub", "compare_exchange")
+NO_ATOMICS_OPS = NO_ATOMICS_DEFAULT_OPS + ("exchange", "fetch_and", "fetch_or", "fetch_xor", "fetch_nand")
+
+
 def atomic_routines(case, arch):
     """The `__atomic_*` routines a RUN case's object must reference: built
-    without native atomics, exactly the five the spec lists at the word's
-    width (Profiles); else none, since the target's instructions answer."""
+    without native atomics, the case's `atomic_ops` (the five its operations
+    call by default) at the word's width, all among the ten the spec lists
+    (Profiles); else none, since the target's instructions answer."""
     if not case.get("no_atomics"):
         return set()
-    return {"__atomic_%s_%d" % (op, arch["word_bytes"])
-            for op in ("load", "store", "fetch_add", "fetch_sub", "compare_exchange")}
+    ops = set(case.get("atomic_ops", NO_ATOMICS_DEFAULT_OPS))
+    if arch["triple"].startswith("xtensa"):
+        # sawc lowers `nand` through its own compare-exchange loop there.
+        ops -= {"fetch_nand"}
+    return {"__atomic_%s_%d" % (op, arch["word_bytes"]) for op in ops}
 
 
 # =============================================================================
@@ -447,6 +455,34 @@ INT64_OPERATOR_CHECKS = ["fs check %s_operator_rows=1" % kind for kind in ("sign
 
 # The checks `soft_float_vectors` prints at each level, in order.
 SOFT_FLOAT_VECTOR_CHECKS = ["fs check %s_vectors=1" % routine[2:] for routine in SOFT_FLOAT_ROUTINES]
+
+ATOMIC_ORDERINGS = ("seq", "ord")
+ATOMIC_INTEGER_CHECKS = ("load", "swap", "cas_ok", "cas_err", "cas_weak", "add", "sub", "and", "or", "xor", "nand",
+                         "max", "min", "add_wraps", "sub_wraps")
+
+
+def atomic_width_checks(rows, closing, extra=()):
+    """The checks `atomics_widths` (and its 64-bit twin) print, in order: each
+    ordering set runs every integer row, then `extra` rows' names. Every
+    name is `ROW_ORDERING_OP`."""
+    lines = []
+    for ordering in ATOMIC_ORDERINGS:
+        for row in rows:
+            lines += ["fs check %s_%s_%s=1" % (row, ordering, op) for op in ATOMIC_INTEGER_CHECKS]
+        for row, ops in extra:
+            lines += ["fs check %s_%s_%s=1" % (row, ordering, op) for op in ops]
+    return lines + ["fs done %s ok" % closing]
+
+
+ATOMIC_WORD_ROWS = ("i8", "u8", "i16", "u16", "i32", "u32", "int", "uint")
+ATOMIC_WIDTH_CHECKS = atomic_width_checks(
+    ATOMIC_WORD_ROWS, "atomics_widths",
+    extra=(("bool", ("load", "swap", "cas_ok", "cas_err", "cas_weak", "or", "and", "xor")),
+           ("pointer", ("load", "swap", "cas_ok", "cas_err", "cas_weak", "mutable_swap"))))
+ATOMIC_WIDTH_CHECKS[-1:-1] = ["fs check neighbours_%s=1" % claim for claim in (
+    "bytes_add_carry", "bytes_sub_borrow", "bytes_xor", "bytes_swap", "bytes_max", "bytes_cas",
+    "halves_add_carry", "halves_sub_borrow", "halves_cas", "flags_xor", "flags_and", "flags_swap")]
+ATOMIC_WIDTH_64_CHECKS = atomic_width_checks(("i64", "u64"), "atomics_widths_64")
 
 TEST_CASES = [
     {
@@ -1586,6 +1622,23 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # Every native width up to the word: the integers, `Bool` and both
+        # pointer types, each operation at the default ordering and at spelled
+        # ones, and sub-word neighbours in one word. The object references no
+        # `__atomic_*` routine (K271, K274, K275).
+        "name": "atomics_widths",
+        "arches": ["riscv32", "arm64", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
+        "expect_out": ATOMIC_WIDTH_CHECKS,
+        "expect_clean_exit": True,
+    },
+    {
+        # The 64-bit widths, native on arm64 alone.
+        "name": "atomics_widths_64",
+        "arches": ["arm64"],
+        "expect_out": ATOMIC_WIDTH_64_CHECKS,
+        "expect_clean_exit": True,
+    },
+    {
         # The same atomics on the part without them: the object references
         # exactly the spec's five routines, which `hal/riscv32/atomics.c`
         # supplies (the user's ruling: the environment provides them).
@@ -1604,6 +1657,35 @@ TEST_CASES = [
                        "fs check string_copy_shares=1",
                        "fs check string_copy_length=1",
                        "fs done atomics_libcall ok"],
+        "expect_clean_exit": True,
+    },
+    {
+        # `swap` and the bitwise operations on the part without atomics: the
+        # object references the ten word routines the spec lists, which the
+        # HAL's `atomics.c` supplies.
+        "name": "atomics_libcall_ops",
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
+        "no_atomics": True,
+        "atomic_ops": NO_ATOMICS_OPS,
+        "expect_out": ["fs check swap_returns_before=1",
+                       "fs check swap_applied=1",
+                       "fs check fetch_add_returns_before=1",
+                       "fs check fetch_sub_returns_before=1",
+                       "fs check fetch_and_returns_before=1",
+                       "fs check fetch_and_applied=1",
+                       "fs check fetch_or_returns_before=1",
+                       "fs check fetch_or_applied=1",
+                       "fs check fetch_xor_returns_before=1",
+                       "fs check fetch_xor_applied=1",
+                       "fs check fetch_nand_returns_before=1",
+                       "fs check fetch_nand_applied=1",
+                       "fs check fetch_max_returns_before=1",
+                       "fs check fetch_max_applied=1",
+                       "fs check fetch_min_returns_before=1",
+                       "fs check fetch_min_applied=1",
+                       "fs check compare_exchange_weak_stored=1",
+                       "fs check compare_exchange_mismatch_refused=1",
+                       "fs done atomics_libcall_ops ok"],
         "expect_clean_exit": True,
     },
     {
@@ -1651,6 +1733,37 @@ TEST_CASES = [
                                  "`SpinLock` needs target atomics, and `riscv32-unknown-none-elf` has none",
                                  "a `SpinLock` spins on a hardware read-modify-write, so it needs native atomics",
                                  "add `+a` to the `--target-features` list"],
+    },
+    {
+        # A 64-bit atomic where the instructions stop at the 4-byte word.
+        "name": "atomics_width_refused",
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
+        "expect_compile_error": ["atomic.width", "atomics_width_refused.saw:7:",
+                                 "`Atomic<Int64>` needs 8-byte atomic instructions",
+                                 "has them up to 4 bytes, its word",
+                                 "keep the value in a 4-byte type, or guard it with a `SpinLock`"],
+    },
+    {
+        # Below the word on the part without atomics: only the word is legal.
+        "name": "atomics_width_refused_no_atomics",
+        "arches": ["riscv32"],
+        "no_atomics": True,
+        "expect_compile_error": ["atomic.width", "atomics_width_refused_no_atomics.saw:7:",
+                                 "`Atomic<UInt8>` needs 1-byte atomics",
+                                 "without `+a` has no atomic instructions",
+                                 "so only a word-sized `Atomic` is legal here",
+                                 "add `+a`, or widen the value"],
+    },
+    {
+        "name": "atomics_width_refused_no_atomics_xtensa",
+        "source": "atomics_width_refused_no_atomics",
+        "arches": ["xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
+        "no_atomics": True,
+        "expect_compile_error": ["atomic.width", "atomics_width_refused_no_atomics.saw:7:",
+                                 "`Atomic<UInt8>` needs 1-byte atomics",
+                                 "with `-s32c1i` has no atomic instructions",
+                                 "so only a word-sized `Atomic` is legal here",
+                                 "drop `-s32c1i`, or widen the value"],
     },
     {
         # The non-host build path reached through a manifest, on every arch.

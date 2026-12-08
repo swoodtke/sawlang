@@ -1,0 +1,979 @@
+// Every native atomic width up to the word, RUN: each integer width's
+// operations at the default ordering and again at spelled weaker ones, `Bool`,
+// both pointer types, and sub-word neighbours that share a word. Each width
+// loads, stores, swaps, compare-exchanges (strong and weak, matching and not),
+// adds, subtracts, ANDs, ORs, XORs, NANDs, takes the maximum and the minimum,
+// and wraps at its bounds. The runner reads the object too: with native
+// atomics it references no `__atomic_*` routine, at any width.
+//
+// The source names no width above the word, so it builds for every target;
+// `atomics_widths_64` holds the 64-bit widths, which only arm64 has natively.
+// Every value sits inside `Int8` where a bound is not the point, so one
+// literal serves every width.
+
+import fscore.*
+
+
+// A conformance probe's `observed` reads a compare-exchange's result: the
+// variant and the value it carries.
+func observed<T: Equatable>(r: Result<T, T>, want: T, ok: Bool) -> Bool {
+    match r {
+        case Ok(v) -> ok && v == want,
+        case Err(e) -> (not ok) && e == want
+    }
+}
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_I8: Atomic<Int8>
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_U8: Atomic<UInt8>
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_I16: Atomic<Int16>
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_U16: Atomic<UInt16>
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_I32: Atomic<Int32>
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_U32: Atomic<UInt32>
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_INT: Atomic<Int>
+
+// Bare statics: zero is a valid cell at every width.
+static CELL_UINT: Atomic<UInt>
+
+// Bare, because a literal `Atomic(false)` in a static is SL-1239.
+static CELL_BOOL: Atomic<Bool>
+
+struct Bytes {
+    a: Atomic<UInt8>
+    b: Atomic<UInt8>
+    c: Atomic<UInt8>
+    d: Atomic<UInt8>
+}
+
+extension Bytes: NoCopy {}
+
+struct Halves {
+    a: Atomic<UInt16>
+    b: Atomic<UInt16>
+}
+
+extension Halves: NoCopy {}
+
+struct Flags {
+    a: Atomic<Bool>
+    b: Atomic<Bool>
+}
+
+extension Flags: NoCopy {}
+
+static BYTES: Bytes
+static HALVES: Halves
+static FLAGS: Flags
+
+static TAG_A: Int = 1
+static TAG_B: Int = 2
+static CELL_POINTER: Atomic<UnsafeConstPointer<Int>>
+static CELL_MUTABLE_POINTER: Atomic<UnsafePointer<UInt8>>
+unsafe static var BYTE_BUFFER: [UInt8; 4] = [0; 4]
+
+func widths_i8_seq() unsafe {
+    CELL_I8.store(100)
+    check("i8_seq_load", CELL_I8.load() == 100)
+    let swapped = CELL_I8.swap(7)
+    check("i8_seq_swap", swapped == 100 && CELL_I8.load() == 7)
+    let won = CELL_I8.compare_exchange(7, 9)
+    check("i8_seq_cas_ok", observed(won, 7, true) && CELL_I8.load() == 9)
+    let lost = CELL_I8.compare_exchange(7, 1)
+    check("i8_seq_cas_err", observed(lost, 9, false) && CELL_I8.load() == 9)
+    var seen: Int8 = 9
+    var done = false
+    while not done {
+        match CELL_I8.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i8_seq_cas_weak", CELL_I8.load() == 11)
+    let added = CELL_I8.fetch_add(5)
+    check("i8_seq_add", added == 11 && CELL_I8.load() == 16)
+    let subbed = CELL_I8.fetch_sub(6)
+    check("i8_seq_sub", subbed == 16 && CELL_I8.load() == 10)
+    let anded = CELL_I8.fetch_and(12)
+    check("i8_seq_and", anded == 10 && CELL_I8.load() == 8)
+    let ored = CELL_I8.fetch_or(3)
+    check("i8_seq_or", ored == 8 && CELL_I8.load() == 11)
+    let xored = CELL_I8.fetch_xor(15)
+    check("i8_seq_xor", xored == 11 && CELL_I8.load() == 4)
+    let nand_want: Int8 = ~(4 & 6)
+    let nanded = CELL_I8.fetch_nand(6)
+    check("i8_seq_nand", nanded == 4 && CELL_I8.load() == nand_want)
+    CELL_I8.store(-3)
+    let maxed = CELL_I8.fetch_max(2)
+    check("i8_seq_max", maxed == -3 && CELL_I8.load() == 2)
+    let minned = CELL_I8.fetch_min(-9)
+    check("i8_seq_min", minned == 2 && CELL_I8.load() == -9)
+    CELL_I8.store(Int8.max)
+    let up = CELL_I8.fetch_add(1)
+    check("i8_seq_add_wraps", up == Int8.max && CELL_I8.load() == Int8.min)
+    CELL_I8.store(Int8.min)
+    let down = CELL_I8.fetch_sub(1)
+    check("i8_seq_sub_wraps", down == Int8.min && CELL_I8.load() == Int8.max)
+}
+
+func widths_u8_seq() unsafe {
+    CELL_U8.store(100)
+    check("u8_seq_load", CELL_U8.load() == 100)
+    let swapped = CELL_U8.swap(7)
+    check("u8_seq_swap", swapped == 100 && CELL_U8.load() == 7)
+    let won = CELL_U8.compare_exchange(7, 9)
+    check("u8_seq_cas_ok", observed(won, 7, true) && CELL_U8.load() == 9)
+    let lost = CELL_U8.compare_exchange(7, 1)
+    check("u8_seq_cas_err", observed(lost, 9, false) && CELL_U8.load() == 9)
+    var seen: UInt8 = 9
+    var done = false
+    while not done {
+        match CELL_U8.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u8_seq_cas_weak", CELL_U8.load() == 11)
+    let added = CELL_U8.fetch_add(5)
+    check("u8_seq_add", added == 11 && CELL_U8.load() == 16)
+    let subbed = CELL_U8.fetch_sub(6)
+    check("u8_seq_sub", subbed == 16 && CELL_U8.load() == 10)
+    let anded = CELL_U8.fetch_and(12)
+    check("u8_seq_and", anded == 10 && CELL_U8.load() == 8)
+    let ored = CELL_U8.fetch_or(3)
+    check("u8_seq_or", ored == 8 && CELL_U8.load() == 11)
+    let xored = CELL_U8.fetch_xor(15)
+    check("u8_seq_xor", xored == 11 && CELL_U8.load() == 4)
+    let nand_want: UInt8 = ~(4 & 6)
+    let nanded = CELL_U8.fetch_nand(6)
+    check("u8_seq_nand", nanded == 4 && CELL_U8.load() == nand_want)
+    CELL_U8.store(200)
+    let maxed = CELL_U8.fetch_max(100)
+    check("u8_seq_max", maxed == 200 && CELL_U8.load() == 200)
+    let minned = CELL_U8.fetch_min(100)
+    check("u8_seq_min", minned == 200 && CELL_U8.load() == 100)
+    CELL_U8.store(UInt8.max)
+    let up = CELL_U8.fetch_add(1)
+    check("u8_seq_add_wraps", up == UInt8.max && CELL_U8.load() == UInt8.min)
+    CELL_U8.store(UInt8.min)
+    let down = CELL_U8.fetch_sub(1)
+    check("u8_seq_sub_wraps", down == UInt8.min && CELL_U8.load() == UInt8.max)
+}
+
+func widths_i16_seq() unsafe {
+    CELL_I16.store(100)
+    check("i16_seq_load", CELL_I16.load() == 100)
+    let swapped = CELL_I16.swap(7)
+    check("i16_seq_swap", swapped == 100 && CELL_I16.load() == 7)
+    let won = CELL_I16.compare_exchange(7, 9)
+    check("i16_seq_cas_ok", observed(won, 7, true) && CELL_I16.load() == 9)
+    let lost = CELL_I16.compare_exchange(7, 1)
+    check("i16_seq_cas_err", observed(lost, 9, false) && CELL_I16.load() == 9)
+    var seen: Int16 = 9
+    var done = false
+    while not done {
+        match CELL_I16.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i16_seq_cas_weak", CELL_I16.load() == 11)
+    let added = CELL_I16.fetch_add(5)
+    check("i16_seq_add", added == 11 && CELL_I16.load() == 16)
+    let subbed = CELL_I16.fetch_sub(6)
+    check("i16_seq_sub", subbed == 16 && CELL_I16.load() == 10)
+    let anded = CELL_I16.fetch_and(12)
+    check("i16_seq_and", anded == 10 && CELL_I16.load() == 8)
+    let ored = CELL_I16.fetch_or(3)
+    check("i16_seq_or", ored == 8 && CELL_I16.load() == 11)
+    let xored = CELL_I16.fetch_xor(15)
+    check("i16_seq_xor", xored == 11 && CELL_I16.load() == 4)
+    let nand_want: Int16 = ~(4 & 6)
+    let nanded = CELL_I16.fetch_nand(6)
+    check("i16_seq_nand", nanded == 4 && CELL_I16.load() == nand_want)
+    CELL_I16.store(-3)
+    let maxed = CELL_I16.fetch_max(2)
+    check("i16_seq_max", maxed == -3 && CELL_I16.load() == 2)
+    let minned = CELL_I16.fetch_min(-9)
+    check("i16_seq_min", minned == 2 && CELL_I16.load() == -9)
+    CELL_I16.store(Int16.max)
+    let up = CELL_I16.fetch_add(1)
+    check("i16_seq_add_wraps", up == Int16.max && CELL_I16.load() == Int16.min)
+    CELL_I16.store(Int16.min)
+    let down = CELL_I16.fetch_sub(1)
+    check("i16_seq_sub_wraps", down == Int16.min && CELL_I16.load() == Int16.max)
+}
+
+func widths_u16_seq() unsafe {
+    CELL_U16.store(100)
+    check("u16_seq_load", CELL_U16.load() == 100)
+    let swapped = CELL_U16.swap(7)
+    check("u16_seq_swap", swapped == 100 && CELL_U16.load() == 7)
+    let won = CELL_U16.compare_exchange(7, 9)
+    check("u16_seq_cas_ok", observed(won, 7, true) && CELL_U16.load() == 9)
+    let lost = CELL_U16.compare_exchange(7, 1)
+    check("u16_seq_cas_err", observed(lost, 9, false) && CELL_U16.load() == 9)
+    var seen: UInt16 = 9
+    var done = false
+    while not done {
+        match CELL_U16.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u16_seq_cas_weak", CELL_U16.load() == 11)
+    let added = CELL_U16.fetch_add(5)
+    check("u16_seq_add", added == 11 && CELL_U16.load() == 16)
+    let subbed = CELL_U16.fetch_sub(6)
+    check("u16_seq_sub", subbed == 16 && CELL_U16.load() == 10)
+    let anded = CELL_U16.fetch_and(12)
+    check("u16_seq_and", anded == 10 && CELL_U16.load() == 8)
+    let ored = CELL_U16.fetch_or(3)
+    check("u16_seq_or", ored == 8 && CELL_U16.load() == 11)
+    let xored = CELL_U16.fetch_xor(15)
+    check("u16_seq_xor", xored == 11 && CELL_U16.load() == 4)
+    let nand_want: UInt16 = ~(4 & 6)
+    let nanded = CELL_U16.fetch_nand(6)
+    check("u16_seq_nand", nanded == 4 && CELL_U16.load() == nand_want)
+    CELL_U16.store(50_000)
+    let maxed = CELL_U16.fetch_max(100)
+    check("u16_seq_max", maxed == 50_000 && CELL_U16.load() == 50_000)
+    let minned = CELL_U16.fetch_min(100)
+    check("u16_seq_min", minned == 50_000 && CELL_U16.load() == 100)
+    CELL_U16.store(UInt16.max)
+    let up = CELL_U16.fetch_add(1)
+    check("u16_seq_add_wraps", up == UInt16.max && CELL_U16.load() == UInt16.min)
+    CELL_U16.store(UInt16.min)
+    let down = CELL_U16.fetch_sub(1)
+    check("u16_seq_sub_wraps", down == UInt16.min && CELL_U16.load() == UInt16.max)
+}
+
+func widths_i32_seq() unsafe {
+    CELL_I32.store(100)
+    check("i32_seq_load", CELL_I32.load() == 100)
+    let swapped = CELL_I32.swap(7)
+    check("i32_seq_swap", swapped == 100 && CELL_I32.load() == 7)
+    let won = CELL_I32.compare_exchange(7, 9)
+    check("i32_seq_cas_ok", observed(won, 7, true) && CELL_I32.load() == 9)
+    let lost = CELL_I32.compare_exchange(7, 1)
+    check("i32_seq_cas_err", observed(lost, 9, false) && CELL_I32.load() == 9)
+    var seen: Int32 = 9
+    var done = false
+    while not done {
+        match CELL_I32.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i32_seq_cas_weak", CELL_I32.load() == 11)
+    let added = CELL_I32.fetch_add(5)
+    check("i32_seq_add", added == 11 && CELL_I32.load() == 16)
+    let subbed = CELL_I32.fetch_sub(6)
+    check("i32_seq_sub", subbed == 16 && CELL_I32.load() == 10)
+    let anded = CELL_I32.fetch_and(12)
+    check("i32_seq_and", anded == 10 && CELL_I32.load() == 8)
+    let ored = CELL_I32.fetch_or(3)
+    check("i32_seq_or", ored == 8 && CELL_I32.load() == 11)
+    let xored = CELL_I32.fetch_xor(15)
+    check("i32_seq_xor", xored == 11 && CELL_I32.load() == 4)
+    let nand_want: Int32 = ~(4 & 6)
+    let nanded = CELL_I32.fetch_nand(6)
+    check("i32_seq_nand", nanded == 4 && CELL_I32.load() == nand_want)
+    CELL_I32.store(-3)
+    let maxed = CELL_I32.fetch_max(2)
+    check("i32_seq_max", maxed == -3 && CELL_I32.load() == 2)
+    let minned = CELL_I32.fetch_min(-9)
+    check("i32_seq_min", minned == 2 && CELL_I32.load() == -9)
+    CELL_I32.store(Int32.max)
+    let up = CELL_I32.fetch_add(1)
+    check("i32_seq_add_wraps", up == Int32.max && CELL_I32.load() == Int32.min)
+    CELL_I32.store(Int32.min)
+    let down = CELL_I32.fetch_sub(1)
+    check("i32_seq_sub_wraps", down == Int32.min && CELL_I32.load() == Int32.max)
+}
+
+func widths_u32_seq() unsafe {
+    CELL_U32.store(100)
+    check("u32_seq_load", CELL_U32.load() == 100)
+    let swapped = CELL_U32.swap(7)
+    check("u32_seq_swap", swapped == 100 && CELL_U32.load() == 7)
+    let won = CELL_U32.compare_exchange(7, 9)
+    check("u32_seq_cas_ok", observed(won, 7, true) && CELL_U32.load() == 9)
+    let lost = CELL_U32.compare_exchange(7, 1)
+    check("u32_seq_cas_err", observed(lost, 9, false) && CELL_U32.load() == 9)
+    var seen: UInt32 = 9
+    var done = false
+    while not done {
+        match CELL_U32.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u32_seq_cas_weak", CELL_U32.load() == 11)
+    let added = CELL_U32.fetch_add(5)
+    check("u32_seq_add", added == 11 && CELL_U32.load() == 16)
+    let subbed = CELL_U32.fetch_sub(6)
+    check("u32_seq_sub", subbed == 16 && CELL_U32.load() == 10)
+    let anded = CELL_U32.fetch_and(12)
+    check("u32_seq_and", anded == 10 && CELL_U32.load() == 8)
+    let ored = CELL_U32.fetch_or(3)
+    check("u32_seq_or", ored == 8 && CELL_U32.load() == 11)
+    let xored = CELL_U32.fetch_xor(15)
+    check("u32_seq_xor", xored == 11 && CELL_U32.load() == 4)
+    let nand_want: UInt32 = ~(4 & 6)
+    let nanded = CELL_U32.fetch_nand(6)
+    check("u32_seq_nand", nanded == 4 && CELL_U32.load() == nand_want)
+    CELL_U32.store(0xF000_0000)
+    let maxed = CELL_U32.fetch_max(100)
+    check("u32_seq_max", maxed == 0xF000_0000 && CELL_U32.load() == 0xF000_0000)
+    let minned = CELL_U32.fetch_min(100)
+    check("u32_seq_min", minned == 0xF000_0000 && CELL_U32.load() == 100)
+    CELL_U32.store(UInt32.max)
+    let up = CELL_U32.fetch_add(1)
+    check("u32_seq_add_wraps", up == UInt32.max && CELL_U32.load() == UInt32.min)
+    CELL_U32.store(UInt32.min)
+    let down = CELL_U32.fetch_sub(1)
+    check("u32_seq_sub_wraps", down == UInt32.min && CELL_U32.load() == UInt32.max)
+}
+
+func widths_int_seq() unsafe {
+    CELL_INT.store(100)
+    check("int_seq_load", CELL_INT.load() == 100)
+    let swapped = CELL_INT.swap(7)
+    check("int_seq_swap", swapped == 100 && CELL_INT.load() == 7)
+    let won = CELL_INT.compare_exchange(7, 9)
+    check("int_seq_cas_ok", observed(won, 7, true) && CELL_INT.load() == 9)
+    let lost = CELL_INT.compare_exchange(7, 1)
+    check("int_seq_cas_err", observed(lost, 9, false) && CELL_INT.load() == 9)
+    var seen: Int = 9
+    var done = false
+    while not done {
+        match CELL_INT.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("int_seq_cas_weak", CELL_INT.load() == 11)
+    let added = CELL_INT.fetch_add(5)
+    check("int_seq_add", added == 11 && CELL_INT.load() == 16)
+    let subbed = CELL_INT.fetch_sub(6)
+    check("int_seq_sub", subbed == 16 && CELL_INT.load() == 10)
+    let anded = CELL_INT.fetch_and(12)
+    check("int_seq_and", anded == 10 && CELL_INT.load() == 8)
+    let ored = CELL_INT.fetch_or(3)
+    check("int_seq_or", ored == 8 && CELL_INT.load() == 11)
+    let xored = CELL_INT.fetch_xor(15)
+    check("int_seq_xor", xored == 11 && CELL_INT.load() == 4)
+    let nand_want: Int = ~(4 & 6)
+    let nanded = CELL_INT.fetch_nand(6)
+    check("int_seq_nand", nanded == 4 && CELL_INT.load() == nand_want)
+    CELL_INT.store(-3)
+    let maxed = CELL_INT.fetch_max(2)
+    check("int_seq_max", maxed == -3 && CELL_INT.load() == 2)
+    let minned = CELL_INT.fetch_min(-9)
+    check("int_seq_min", minned == 2 && CELL_INT.load() == -9)
+    CELL_INT.store(Int.max)
+    let up = CELL_INT.fetch_add(1)
+    check("int_seq_add_wraps", up == Int.max && CELL_INT.load() == Int.min)
+    CELL_INT.store(Int.min)
+    let down = CELL_INT.fetch_sub(1)
+    check("int_seq_sub_wraps", down == Int.min && CELL_INT.load() == Int.max)
+}
+
+func widths_uint_seq() unsafe {
+    CELL_UINT.store(100)
+    check("uint_seq_load", CELL_UINT.load() == 100)
+    let swapped = CELL_UINT.swap(7)
+    check("uint_seq_swap", swapped == 100 && CELL_UINT.load() == 7)
+    let won = CELL_UINT.compare_exchange(7, 9)
+    check("uint_seq_cas_ok", observed(won, 7, true) && CELL_UINT.load() == 9)
+    let lost = CELL_UINT.compare_exchange(7, 1)
+    check("uint_seq_cas_err", observed(lost, 9, false) && CELL_UINT.load() == 9)
+    var seen: UInt = 9
+    var done = false
+    while not done {
+        match CELL_UINT.compare_exchange_weak(seen, 11) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("uint_seq_cas_weak", CELL_UINT.load() == 11)
+    let added = CELL_UINT.fetch_add(5)
+    check("uint_seq_add", added == 11 && CELL_UINT.load() == 16)
+    let subbed = CELL_UINT.fetch_sub(6)
+    check("uint_seq_sub", subbed == 16 && CELL_UINT.load() == 10)
+    let anded = CELL_UINT.fetch_and(12)
+    check("uint_seq_and", anded == 10 && CELL_UINT.load() == 8)
+    let ored = CELL_UINT.fetch_or(3)
+    check("uint_seq_or", ored == 8 && CELL_UINT.load() == 11)
+    let xored = CELL_UINT.fetch_xor(15)
+    check("uint_seq_xor", xored == 11 && CELL_UINT.load() == 4)
+    let nand_want: UInt = ~(4 & 6)
+    let nanded = CELL_UINT.fetch_nand(6)
+    check("uint_seq_nand", nanded == 4 && CELL_UINT.load() == nand_want)
+    CELL_UINT.store(0xF000_0000)
+    let maxed = CELL_UINT.fetch_max(100)
+    check("uint_seq_max", maxed == 0xF000_0000 && CELL_UINT.load() == 0xF000_0000)
+    let minned = CELL_UINT.fetch_min(100)
+    check("uint_seq_min", minned == 0xF000_0000 && CELL_UINT.load() == 100)
+    CELL_UINT.store(UInt.max)
+    let up = CELL_UINT.fetch_add(1)
+    check("uint_seq_add_wraps", up == UInt.max && CELL_UINT.load() == UInt.min)
+    CELL_UINT.store(UInt.min)
+    let down = CELL_UINT.fetch_sub(1)
+    check("uint_seq_sub_wraps", down == UInt.min && CELL_UINT.load() == UInt.max)
+}
+
+func widths_i8_ord() unsafe {
+    CELL_I8.store(100, order: .Release)
+    check("i8_ord_load", CELL_I8.load(order: .Acquire) == 100)
+    let swapped = CELL_I8.swap(7, order: .AcquireRelease)
+    check("i8_ord_swap", swapped == 100 && CELL_I8.load() == 7)
+    let won = CELL_I8.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("i8_ord_cas_ok", observed(won, 7, true) && CELL_I8.load() == 9)
+    let lost = CELL_I8.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("i8_ord_cas_err", observed(lost, 9, false) && CELL_I8.load() == 9)
+    var seen: Int8 = 9
+    var done = false
+    while not done {
+        match CELL_I8.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i8_ord_cas_weak", CELL_I8.load() == 11)
+    let added = CELL_I8.fetch_add(5, order: .AcquireRelease)
+    check("i8_ord_add", added == 11 && CELL_I8.load() == 16)
+    let subbed = CELL_I8.fetch_sub(6, order: .Release)
+    check("i8_ord_sub", subbed == 16 && CELL_I8.load() == 10)
+    let anded = CELL_I8.fetch_and(12, order: .Relaxed)
+    check("i8_ord_and", anded == 10 && CELL_I8.load() == 8)
+    let ored = CELL_I8.fetch_or(3, order: .Acquire)
+    check("i8_ord_or", ored == 8 && CELL_I8.load() == 11)
+    let xored = CELL_I8.fetch_xor(15, order: .Relaxed)
+    check("i8_ord_xor", xored == 11 && CELL_I8.load() == 4)
+    let nand_want: Int8 = ~(4 & 6)
+    let nanded = CELL_I8.fetch_nand(6, order: .Relaxed)
+    check("i8_ord_nand", nanded == 4 && CELL_I8.load() == nand_want)
+    CELL_I8.store(-3)
+    let maxed = CELL_I8.fetch_max(2, order: .Acquire)
+    check("i8_ord_max", maxed == -3 && CELL_I8.load() == 2)
+    let minned = CELL_I8.fetch_min(-9, order: .Release)
+    check("i8_ord_min", minned == 2 && CELL_I8.load() == -9)
+    CELL_I8.store(Int8.max)
+    let up = CELL_I8.fetch_add(1)
+    check("i8_ord_add_wraps", up == Int8.max && CELL_I8.load() == Int8.min)
+    CELL_I8.store(Int8.min)
+    let down = CELL_I8.fetch_sub(1)
+    check("i8_ord_sub_wraps", down == Int8.min && CELL_I8.load() == Int8.max)
+}
+
+func widths_u8_ord() unsafe {
+    CELL_U8.store(100, order: .Release)
+    check("u8_ord_load", CELL_U8.load(order: .Acquire) == 100)
+    let swapped = CELL_U8.swap(7, order: .AcquireRelease)
+    check("u8_ord_swap", swapped == 100 && CELL_U8.load() == 7)
+    let won = CELL_U8.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("u8_ord_cas_ok", observed(won, 7, true) && CELL_U8.load() == 9)
+    let lost = CELL_U8.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("u8_ord_cas_err", observed(lost, 9, false) && CELL_U8.load() == 9)
+    var seen: UInt8 = 9
+    var done = false
+    while not done {
+        match CELL_U8.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u8_ord_cas_weak", CELL_U8.load() == 11)
+    let added = CELL_U8.fetch_add(5, order: .AcquireRelease)
+    check("u8_ord_add", added == 11 && CELL_U8.load() == 16)
+    let subbed = CELL_U8.fetch_sub(6, order: .Release)
+    check("u8_ord_sub", subbed == 16 && CELL_U8.load() == 10)
+    let anded = CELL_U8.fetch_and(12, order: .Relaxed)
+    check("u8_ord_and", anded == 10 && CELL_U8.load() == 8)
+    let ored = CELL_U8.fetch_or(3, order: .Acquire)
+    check("u8_ord_or", ored == 8 && CELL_U8.load() == 11)
+    let xored = CELL_U8.fetch_xor(15, order: .Relaxed)
+    check("u8_ord_xor", xored == 11 && CELL_U8.load() == 4)
+    let nand_want: UInt8 = ~(4 & 6)
+    let nanded = CELL_U8.fetch_nand(6, order: .Relaxed)
+    check("u8_ord_nand", nanded == 4 && CELL_U8.load() == nand_want)
+    CELL_U8.store(200)
+    let maxed = CELL_U8.fetch_max(100, order: .Acquire)
+    check("u8_ord_max", maxed == 200 && CELL_U8.load() == 200)
+    let minned = CELL_U8.fetch_min(100, order: .Release)
+    check("u8_ord_min", minned == 200 && CELL_U8.load() == 100)
+    CELL_U8.store(UInt8.max)
+    let up = CELL_U8.fetch_add(1)
+    check("u8_ord_add_wraps", up == UInt8.max && CELL_U8.load() == UInt8.min)
+    CELL_U8.store(UInt8.min)
+    let down = CELL_U8.fetch_sub(1)
+    check("u8_ord_sub_wraps", down == UInt8.min && CELL_U8.load() == UInt8.max)
+}
+
+func widths_i16_ord() unsafe {
+    CELL_I16.store(100, order: .Release)
+    check("i16_ord_load", CELL_I16.load(order: .Acquire) == 100)
+    let swapped = CELL_I16.swap(7, order: .AcquireRelease)
+    check("i16_ord_swap", swapped == 100 && CELL_I16.load() == 7)
+    let won = CELL_I16.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("i16_ord_cas_ok", observed(won, 7, true) && CELL_I16.load() == 9)
+    let lost = CELL_I16.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("i16_ord_cas_err", observed(lost, 9, false) && CELL_I16.load() == 9)
+    var seen: Int16 = 9
+    var done = false
+    while not done {
+        match CELL_I16.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i16_ord_cas_weak", CELL_I16.load() == 11)
+    let added = CELL_I16.fetch_add(5, order: .AcquireRelease)
+    check("i16_ord_add", added == 11 && CELL_I16.load() == 16)
+    let subbed = CELL_I16.fetch_sub(6, order: .Release)
+    check("i16_ord_sub", subbed == 16 && CELL_I16.load() == 10)
+    let anded = CELL_I16.fetch_and(12, order: .Relaxed)
+    check("i16_ord_and", anded == 10 && CELL_I16.load() == 8)
+    let ored = CELL_I16.fetch_or(3, order: .Acquire)
+    check("i16_ord_or", ored == 8 && CELL_I16.load() == 11)
+    let xored = CELL_I16.fetch_xor(15, order: .Relaxed)
+    check("i16_ord_xor", xored == 11 && CELL_I16.load() == 4)
+    let nand_want: Int16 = ~(4 & 6)
+    let nanded = CELL_I16.fetch_nand(6, order: .Relaxed)
+    check("i16_ord_nand", nanded == 4 && CELL_I16.load() == nand_want)
+    CELL_I16.store(-3)
+    let maxed = CELL_I16.fetch_max(2, order: .Acquire)
+    check("i16_ord_max", maxed == -3 && CELL_I16.load() == 2)
+    let minned = CELL_I16.fetch_min(-9, order: .Release)
+    check("i16_ord_min", minned == 2 && CELL_I16.load() == -9)
+    CELL_I16.store(Int16.max)
+    let up = CELL_I16.fetch_add(1)
+    check("i16_ord_add_wraps", up == Int16.max && CELL_I16.load() == Int16.min)
+    CELL_I16.store(Int16.min)
+    let down = CELL_I16.fetch_sub(1)
+    check("i16_ord_sub_wraps", down == Int16.min && CELL_I16.load() == Int16.max)
+}
+
+func widths_u16_ord() unsafe {
+    CELL_U16.store(100, order: .Release)
+    check("u16_ord_load", CELL_U16.load(order: .Acquire) == 100)
+    let swapped = CELL_U16.swap(7, order: .AcquireRelease)
+    check("u16_ord_swap", swapped == 100 && CELL_U16.load() == 7)
+    let won = CELL_U16.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("u16_ord_cas_ok", observed(won, 7, true) && CELL_U16.load() == 9)
+    let lost = CELL_U16.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("u16_ord_cas_err", observed(lost, 9, false) && CELL_U16.load() == 9)
+    var seen: UInt16 = 9
+    var done = false
+    while not done {
+        match CELL_U16.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u16_ord_cas_weak", CELL_U16.load() == 11)
+    let added = CELL_U16.fetch_add(5, order: .AcquireRelease)
+    check("u16_ord_add", added == 11 && CELL_U16.load() == 16)
+    let subbed = CELL_U16.fetch_sub(6, order: .Release)
+    check("u16_ord_sub", subbed == 16 && CELL_U16.load() == 10)
+    let anded = CELL_U16.fetch_and(12, order: .Relaxed)
+    check("u16_ord_and", anded == 10 && CELL_U16.load() == 8)
+    let ored = CELL_U16.fetch_or(3, order: .Acquire)
+    check("u16_ord_or", ored == 8 && CELL_U16.load() == 11)
+    let xored = CELL_U16.fetch_xor(15, order: .Relaxed)
+    check("u16_ord_xor", xored == 11 && CELL_U16.load() == 4)
+    let nand_want: UInt16 = ~(4 & 6)
+    let nanded = CELL_U16.fetch_nand(6, order: .Relaxed)
+    check("u16_ord_nand", nanded == 4 && CELL_U16.load() == nand_want)
+    CELL_U16.store(50_000)
+    let maxed = CELL_U16.fetch_max(100, order: .Acquire)
+    check("u16_ord_max", maxed == 50_000 && CELL_U16.load() == 50_000)
+    let minned = CELL_U16.fetch_min(100, order: .Release)
+    check("u16_ord_min", minned == 50_000 && CELL_U16.load() == 100)
+    CELL_U16.store(UInt16.max)
+    let up = CELL_U16.fetch_add(1)
+    check("u16_ord_add_wraps", up == UInt16.max && CELL_U16.load() == UInt16.min)
+    CELL_U16.store(UInt16.min)
+    let down = CELL_U16.fetch_sub(1)
+    check("u16_ord_sub_wraps", down == UInt16.min && CELL_U16.load() == UInt16.max)
+}
+
+func widths_i32_ord() unsafe {
+    CELL_I32.store(100, order: .Release)
+    check("i32_ord_load", CELL_I32.load(order: .Acquire) == 100)
+    let swapped = CELL_I32.swap(7, order: .AcquireRelease)
+    check("i32_ord_swap", swapped == 100 && CELL_I32.load() == 7)
+    let won = CELL_I32.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("i32_ord_cas_ok", observed(won, 7, true) && CELL_I32.load() == 9)
+    let lost = CELL_I32.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("i32_ord_cas_err", observed(lost, 9, false) && CELL_I32.load() == 9)
+    var seen: Int32 = 9
+    var done = false
+    while not done {
+        match CELL_I32.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("i32_ord_cas_weak", CELL_I32.load() == 11)
+    let added = CELL_I32.fetch_add(5, order: .AcquireRelease)
+    check("i32_ord_add", added == 11 && CELL_I32.load() == 16)
+    let subbed = CELL_I32.fetch_sub(6, order: .Release)
+    check("i32_ord_sub", subbed == 16 && CELL_I32.load() == 10)
+    let anded = CELL_I32.fetch_and(12, order: .Relaxed)
+    check("i32_ord_and", anded == 10 && CELL_I32.load() == 8)
+    let ored = CELL_I32.fetch_or(3, order: .Acquire)
+    check("i32_ord_or", ored == 8 && CELL_I32.load() == 11)
+    let xored = CELL_I32.fetch_xor(15, order: .Relaxed)
+    check("i32_ord_xor", xored == 11 && CELL_I32.load() == 4)
+    let nand_want: Int32 = ~(4 & 6)
+    let nanded = CELL_I32.fetch_nand(6, order: .Relaxed)
+    check("i32_ord_nand", nanded == 4 && CELL_I32.load() == nand_want)
+    CELL_I32.store(-3)
+    let maxed = CELL_I32.fetch_max(2, order: .Acquire)
+    check("i32_ord_max", maxed == -3 && CELL_I32.load() == 2)
+    let minned = CELL_I32.fetch_min(-9, order: .Release)
+    check("i32_ord_min", minned == 2 && CELL_I32.load() == -9)
+    CELL_I32.store(Int32.max)
+    let up = CELL_I32.fetch_add(1)
+    check("i32_ord_add_wraps", up == Int32.max && CELL_I32.load() == Int32.min)
+    CELL_I32.store(Int32.min)
+    let down = CELL_I32.fetch_sub(1)
+    check("i32_ord_sub_wraps", down == Int32.min && CELL_I32.load() == Int32.max)
+}
+
+func widths_u32_ord() unsafe {
+    CELL_U32.store(100, order: .Release)
+    check("u32_ord_load", CELL_U32.load(order: .Acquire) == 100)
+    let swapped = CELL_U32.swap(7, order: .AcquireRelease)
+    check("u32_ord_swap", swapped == 100 && CELL_U32.load() == 7)
+    let won = CELL_U32.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("u32_ord_cas_ok", observed(won, 7, true) && CELL_U32.load() == 9)
+    let lost = CELL_U32.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("u32_ord_cas_err", observed(lost, 9, false) && CELL_U32.load() == 9)
+    var seen: UInt32 = 9
+    var done = false
+    while not done {
+        match CELL_U32.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("u32_ord_cas_weak", CELL_U32.load() == 11)
+    let added = CELL_U32.fetch_add(5, order: .AcquireRelease)
+    check("u32_ord_add", added == 11 && CELL_U32.load() == 16)
+    let subbed = CELL_U32.fetch_sub(6, order: .Release)
+    check("u32_ord_sub", subbed == 16 && CELL_U32.load() == 10)
+    let anded = CELL_U32.fetch_and(12, order: .Relaxed)
+    check("u32_ord_and", anded == 10 && CELL_U32.load() == 8)
+    let ored = CELL_U32.fetch_or(3, order: .Acquire)
+    check("u32_ord_or", ored == 8 && CELL_U32.load() == 11)
+    let xored = CELL_U32.fetch_xor(15, order: .Relaxed)
+    check("u32_ord_xor", xored == 11 && CELL_U32.load() == 4)
+    let nand_want: UInt32 = ~(4 & 6)
+    let nanded = CELL_U32.fetch_nand(6, order: .Relaxed)
+    check("u32_ord_nand", nanded == 4 && CELL_U32.load() == nand_want)
+    CELL_U32.store(0xF000_0000)
+    let maxed = CELL_U32.fetch_max(100, order: .Acquire)
+    check("u32_ord_max", maxed == 0xF000_0000 && CELL_U32.load() == 0xF000_0000)
+    let minned = CELL_U32.fetch_min(100, order: .Release)
+    check("u32_ord_min", minned == 0xF000_0000 && CELL_U32.load() == 100)
+    CELL_U32.store(UInt32.max)
+    let up = CELL_U32.fetch_add(1)
+    check("u32_ord_add_wraps", up == UInt32.max && CELL_U32.load() == UInt32.min)
+    CELL_U32.store(UInt32.min)
+    let down = CELL_U32.fetch_sub(1)
+    check("u32_ord_sub_wraps", down == UInt32.min && CELL_U32.load() == UInt32.max)
+}
+
+func widths_int_ord() unsafe {
+    CELL_INT.store(100, order: .Release)
+    check("int_ord_load", CELL_INT.load(order: .Acquire) == 100)
+    let swapped = CELL_INT.swap(7, order: .AcquireRelease)
+    check("int_ord_swap", swapped == 100 && CELL_INT.load() == 7)
+    let won = CELL_INT.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("int_ord_cas_ok", observed(won, 7, true) && CELL_INT.load() == 9)
+    let lost = CELL_INT.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("int_ord_cas_err", observed(lost, 9, false) && CELL_INT.load() == 9)
+    var seen: Int = 9
+    var done = false
+    while not done {
+        match CELL_INT.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("int_ord_cas_weak", CELL_INT.load() == 11)
+    let added = CELL_INT.fetch_add(5, order: .AcquireRelease)
+    check("int_ord_add", added == 11 && CELL_INT.load() == 16)
+    let subbed = CELL_INT.fetch_sub(6, order: .Release)
+    check("int_ord_sub", subbed == 16 && CELL_INT.load() == 10)
+    let anded = CELL_INT.fetch_and(12, order: .Relaxed)
+    check("int_ord_and", anded == 10 && CELL_INT.load() == 8)
+    let ored = CELL_INT.fetch_or(3, order: .Acquire)
+    check("int_ord_or", ored == 8 && CELL_INT.load() == 11)
+    let xored = CELL_INT.fetch_xor(15, order: .Relaxed)
+    check("int_ord_xor", xored == 11 && CELL_INT.load() == 4)
+    let nand_want: Int = ~(4 & 6)
+    let nanded = CELL_INT.fetch_nand(6, order: .Relaxed)
+    check("int_ord_nand", nanded == 4 && CELL_INT.load() == nand_want)
+    CELL_INT.store(-3)
+    let maxed = CELL_INT.fetch_max(2, order: .Acquire)
+    check("int_ord_max", maxed == -3 && CELL_INT.load() == 2)
+    let minned = CELL_INT.fetch_min(-9, order: .Release)
+    check("int_ord_min", minned == 2 && CELL_INT.load() == -9)
+    CELL_INT.store(Int.max)
+    let up = CELL_INT.fetch_add(1)
+    check("int_ord_add_wraps", up == Int.max && CELL_INT.load() == Int.min)
+    CELL_INT.store(Int.min)
+    let down = CELL_INT.fetch_sub(1)
+    check("int_ord_sub_wraps", down == Int.min && CELL_INT.load() == Int.max)
+}
+
+func widths_uint_ord() unsafe {
+    CELL_UINT.store(100, order: .Release)
+    check("uint_ord_load", CELL_UINT.load(order: .Acquire) == 100)
+    let swapped = CELL_UINT.swap(7, order: .AcquireRelease)
+    check("uint_ord_swap", swapped == 100 && CELL_UINT.load() == 7)
+    let won = CELL_UINT.compare_exchange(7, 9, success: .AcquireRelease, failure: .Acquire)
+    check("uint_ord_cas_ok", observed(won, 7, true) && CELL_UINT.load() == 9)
+    let lost = CELL_UINT.compare_exchange(7, 1, success: .AcquireRelease, failure: .Acquire)
+    check("uint_ord_cas_err", observed(lost, 9, false) && CELL_UINT.load() == 9)
+    var seen: UInt = 9
+    var done = false
+    while not done {
+        match CELL_UINT.compare_exchange_weak(seen, 11, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("uint_ord_cas_weak", CELL_UINT.load() == 11)
+    let added = CELL_UINT.fetch_add(5, order: .AcquireRelease)
+    check("uint_ord_add", added == 11 && CELL_UINT.load() == 16)
+    let subbed = CELL_UINT.fetch_sub(6, order: .Release)
+    check("uint_ord_sub", subbed == 16 && CELL_UINT.load() == 10)
+    let anded = CELL_UINT.fetch_and(12, order: .Relaxed)
+    check("uint_ord_and", anded == 10 && CELL_UINT.load() == 8)
+    let ored = CELL_UINT.fetch_or(3, order: .Acquire)
+    check("uint_ord_or", ored == 8 && CELL_UINT.load() == 11)
+    let xored = CELL_UINT.fetch_xor(15, order: .Relaxed)
+    check("uint_ord_xor", xored == 11 && CELL_UINT.load() == 4)
+    let nand_want: UInt = ~(4 & 6)
+    let nanded = CELL_UINT.fetch_nand(6, order: .Relaxed)
+    check("uint_ord_nand", nanded == 4 && CELL_UINT.load() == nand_want)
+    CELL_UINT.store(0xF000_0000)
+    let maxed = CELL_UINT.fetch_max(100, order: .Acquire)
+    check("uint_ord_max", maxed == 0xF000_0000 && CELL_UINT.load() == 0xF000_0000)
+    let minned = CELL_UINT.fetch_min(100, order: .Release)
+    check("uint_ord_min", minned == 0xF000_0000 && CELL_UINT.load() == 100)
+    CELL_UINT.store(UInt.max)
+    let up = CELL_UINT.fetch_add(1)
+    check("uint_ord_add_wraps", up == UInt.max && CELL_UINT.load() == UInt.min)
+    CELL_UINT.store(UInt.min)
+    let down = CELL_UINT.fetch_sub(1)
+    check("uint_ord_sub_wraps", down == UInt.min && CELL_UINT.load() == UInt.max)
+}
+
+func widths_bool_seq() unsafe {
+    CELL_BOOL.store(true)
+    check("bool_seq_load", CELL_BOOL.load())
+    let swapped = CELL_BOOL.swap(false)
+    check("bool_seq_swap", swapped && not CELL_BOOL.load())
+    let won = CELL_BOOL.compare_exchange(false, true)
+    check("bool_seq_cas_ok", observed(won, false, true) && CELL_BOOL.load())
+    let lost = CELL_BOOL.compare_exchange(false, false)
+    check("bool_seq_cas_err", observed(lost, true, false) && CELL_BOOL.load())
+    var seen = true
+    var done = false
+    while not done {
+        match CELL_BOOL.compare_exchange_weak(seen, false) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("bool_seq_cas_weak", not CELL_BOOL.load())
+    let ored = CELL_BOOL.fetch_or(true)
+    check("bool_seq_or", (not ored) && CELL_BOOL.load())
+    let anded = CELL_BOOL.fetch_and(false)
+    check("bool_seq_and", anded && not CELL_BOOL.load())
+    CELL_BOOL.store(true)
+    let xored = CELL_BOOL.fetch_xor(true)
+    check("bool_seq_xor", xored && not CELL_BOOL.load())
+}
+
+func widths_bool_ord() unsafe {
+    CELL_BOOL.store(true, order: .Release)
+    check("bool_ord_load", CELL_BOOL.load(order: .Acquire))
+    let swapped = CELL_BOOL.swap(false, order: .AcquireRelease)
+    check("bool_ord_swap", swapped && not CELL_BOOL.load())
+    let won = CELL_BOOL.compare_exchange(false, true, success: .AcquireRelease, failure: .Acquire)
+    check("bool_ord_cas_ok", observed(won, false, true) && CELL_BOOL.load())
+    let lost = CELL_BOOL.compare_exchange(false, false, success: .AcquireRelease, failure: .Acquire)
+    check("bool_ord_cas_err", observed(lost, true, false) && CELL_BOOL.load())
+    var seen = true
+    var done = false
+    while not done {
+        match CELL_BOOL.compare_exchange_weak(seen, false, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("bool_ord_cas_weak", not CELL_BOOL.load())
+    let ored = CELL_BOOL.fetch_or(true, order: .Acquire)
+    check("bool_ord_or", (not ored) && CELL_BOOL.load())
+    let anded = CELL_BOOL.fetch_and(false, order: .Relaxed)
+    check("bool_ord_and", anded && not CELL_BOOL.load())
+    CELL_BOOL.store(true)
+    let xored = CELL_BOOL.fetch_xor(true, order: .Relaxed)
+    check("bool_ord_xor", xored && not CELL_BOOL.load())
+}
+
+func widths_pointer_seq() unsafe {
+    let a = (&TAG_A) as UnsafeConstPointer<Int>
+    let b = (&TAG_B) as UnsafeConstPointer<Int>
+    CELL_POINTER.store(a)
+    let loaded = CELL_POINTER.load()
+    check("pointer_seq_load", loaded == a && loaded[0] == 1)
+    let swapped = CELL_POINTER.swap(b)
+    check("pointer_seq_swap", swapped == a && CELL_POINTER.load() == b)
+    let won = CELL_POINTER.compare_exchange(b, a)
+    check("pointer_seq_cas_ok", observed_pointer(won, b, true) && CELL_POINTER.load() == a)
+    let lost = CELL_POINTER.compare_exchange(b, b)
+    check("pointer_seq_cas_err", observed_pointer(lost, a, false) && CELL_POINTER.load() == a)
+    var seen = a
+    var done = false
+    while not done {
+        match CELL_POINTER.compare_exchange_weak(seen, b) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("pointer_seq_cas_weak", CELL_POINTER.load() == b && CELL_POINTER.load()[0] == 2)
+    let first = (&var BYTE_BUFFER) as UnsafePointer<UInt8>
+    CELL_MUTABLE_POINTER.store(first)
+    let taken = CELL_MUTABLE_POINTER.swap(first + 2)
+    check("pointer_seq_mutable_swap", taken == first && CELL_MUTABLE_POINTER.load() == first + 2)
+}
+
+func widths_pointer_ord() unsafe {
+    let a = (&TAG_A) as UnsafeConstPointer<Int>
+    let b = (&TAG_B) as UnsafeConstPointer<Int>
+    CELL_POINTER.store(a, order: .Release)
+    let loaded = CELL_POINTER.load(order: .Acquire)
+    check("pointer_ord_load", loaded == a && loaded[0] == 1)
+    let swapped = CELL_POINTER.swap(b, order: .AcquireRelease)
+    check("pointer_ord_swap", swapped == a && CELL_POINTER.load() == b)
+    let won = CELL_POINTER.compare_exchange(b, a, success: .AcquireRelease, failure: .Acquire)
+    check("pointer_ord_cas_ok", observed_pointer(won, b, true) && CELL_POINTER.load() == a)
+    let lost = CELL_POINTER.compare_exchange(b, b, success: .AcquireRelease, failure: .Acquire)
+    check("pointer_ord_cas_err", observed_pointer(lost, a, false) && CELL_POINTER.load() == a)
+    var seen = a
+    var done = false
+    while not done {
+        match CELL_POINTER.compare_exchange_weak(seen, b, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> done = true,
+            case Err(found) -> seen = found
+        }
+    }
+    check("pointer_ord_cas_weak", CELL_POINTER.load() == b && CELL_POINTER.load()[0] == 2)
+    let first = (&var BYTE_BUFFER) as UnsafePointer<UInt8>
+    CELL_MUTABLE_POINTER.store(first, order: .Release)
+    let taken = CELL_MUTABLE_POINTER.swap(first + 2, order: .AcquireRelease)
+    check("pointer_ord_mutable_swap", taken == first && CELL_MUTABLE_POINTER.load() == first + 2)
+}
+
+func observed_pointer(r: Result<UnsafeConstPointer<Int>, UnsafeConstPointer<Int>>, want: UnsafeConstPointer<Int>, ok: Bool) unsafe -> Bool {
+    match r {
+        case Ok(v) -> ok && v == want,
+        case Err(e) -> (not ok) && e == want
+    }
+}
+
+// Sub-word neighbours: a carry or a borrow out of one field would land in the
+// next, so each is driven across its bound with its neighbours full, then
+// empty, and every field is read back.
+func widths_neighbours() unsafe {
+    BYTES.a.store(0xFF)
+    BYTES.b.store(0xFF)
+    BYTES.c.store(0xFF)
+    BYTES.d.store(0xFF)
+    let a_wrapped = BYTES.a.fetch_add(1)
+    check("neighbours_bytes_add_carry", a_wrapped == 0xFF && BYTES.a.load() == 0 && BYTES.b.load() == 0xFF
+          && BYTES.c.load() == 0xFF && BYTES.d.load() == 0xFF)
+    BYTES.b.store(0)
+    let b_wrapped = BYTES.b.fetch_sub(1)
+    check("neighbours_bytes_sub_borrow", b_wrapped == 0 && BYTES.b.load() == 0xFF && BYTES.a.load() == 0
+          && BYTES.c.load() == 0xFF && BYTES.d.load() == 0xFF)
+    let c_before = BYTES.c.fetch_xor(0xFF)
+    check("neighbours_bytes_xor", c_before == 0xFF && BYTES.c.load() == 0 && BYTES.a.load() == 0
+          && BYTES.b.load() == 0xFF && BYTES.d.load() == 0xFF)
+    let d_swapped = BYTES.d.swap(0x5A)
+    check("neighbours_bytes_swap", d_swapped == 0xFF && BYTES.d.load() == 0x5A && BYTES.c.load() == 0
+          && BYTES.b.load() == 0xFF && BYTES.a.load() == 0)
+    let d_before = BYTES.d.fetch_max(0x80)
+    check("neighbours_bytes_max", d_before == 0x5A && BYTES.d.load() == 0x80 && BYTES.c.load() == 0
+          && BYTES.b.load() == 0xFF && BYTES.a.load() == 0)
+    let c_won = BYTES.c.compare_exchange(0, 0x33)
+    check("neighbours_bytes_cas", observed(c_won, 0, true) && BYTES.c.load() == 0x33 && BYTES.d.load() == 0x80
+          && BYTES.b.load() == 0xFF && BYTES.a.load() == 0)
+
+    HALVES.a.store(0xFFFF)
+    HALVES.b.store(0xFFFF)
+    let h_wrapped = HALVES.a.fetch_add(1)
+    check("neighbours_halves_add_carry", h_wrapped == 0xFFFF && HALVES.a.load() == 0 && HALVES.b.load() == 0xFFFF)
+    HALVES.b.store(0)
+    let h_borrowed = HALVES.b.fetch_sub(1)
+    check("neighbours_halves_sub_borrow", h_borrowed == 0 && HALVES.b.load() == 0xFFFF && HALVES.a.load() == 0)
+    let h_won = HALVES.a.compare_exchange(0, 0x1234)
+    check("neighbours_halves_cas", observed(h_won, 0, true) && HALVES.a.load() == 0x1234 && HALVES.b.load() == 0xFFFF)
+
+    FLAGS.a.store(true)
+    FLAGS.b.store(true)
+    let a_flipped = FLAGS.a.fetch_xor(true)
+    check("neighbours_flags_xor", a_flipped && not FLAGS.a.load() && FLAGS.b.load())
+    let b_cleared = FLAGS.b.fetch_and(false)
+    check("neighbours_flags_and", b_cleared && not FLAGS.b.load() && not FLAGS.a.load())
+    let a_set = FLAGS.a.swap(true)
+    check("neighbours_flags_swap", (not a_set) && FLAGS.a.load() && not FLAGS.b.load())
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+
+    widths_i8_seq()
+    widths_u8_seq()
+    widths_i16_seq()
+    widths_u16_seq()
+    widths_i32_seq()
+    widths_u32_seq()
+    widths_int_seq()
+    widths_uint_seq()
+    widths_bool_seq()
+    widths_pointer_seq()
+    widths_i8_ord()
+    widths_u8_ord()
+    widths_i16_ord()
+    widths_u16_ord()
+    widths_i32_ord()
+    widths_u32_ord()
+    widths_int_ord()
+    widths_uint_ord()
+    widths_bool_ord()
+    widths_pointer_ord()
+    widths_neighbours()
+
+    finish("atomics_widths")
+}

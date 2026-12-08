@@ -111,8 +111,10 @@ Blade's manifest can name the CPU.
 
 The cases marked `no_atomics` build for a part without native atomics (riscv32
 without the `A` extension, xtensa without `s32c1i`), where sawc's atomics are
-`__atomic_*` libcalls: the object must reference exactly the five routines the
-spec lists, and `hal/<arch>/atomics.c` supplies them, linked into those cases
+`__atomic_*` libcalls: the object must reference exactly the word routines the
+case's operations call (five by default, the spec's ten for
+`atomics_libcall_ops`, nine on Xtensa, where `nand` is a compare-exchange loop; named by the case's `atomic_ops`), and `hal/<arch>/atomics.c`
+supplies them, linked into those cases
 alone. A case blocked by a sawc gap is marked `due` in the runner, citing the issue that
 owns the gap, and must fail with that gap's diagnostic until the gap closes;
 a gap on one architecture marks that row alone (`due_on`).
