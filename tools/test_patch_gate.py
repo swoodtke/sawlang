@@ -212,6 +212,23 @@ def check_wrong_refusal():
           "an annotated refusal test's run: %s" % (got,))
 
 
+def check_directive_refusals():
+    """A directive-judged refusal (no Stage 0 record) passes only when every
+    EXPECT-ERROR-CONTAINS text is in sawc's output; a twin-judged one keeps
+    the rule route."""
+    import types
+    d = types.SimpleNamespace(expect="error", error_contains=["first text", "second text"], flags=[])
+    found = [("borrowck.x", "f.saw:1:1", "first text here")]
+    log = "ERROR\tborrowck.x\tf.saw:1:1\tfirst text here\n"
+    got = corpusdiff.build_verdict("f.saw", d, None, 1, found, log)
+    check(got[:2] == ("wrong", "refusal lacks its expected text"), "a missing second text passes: %s" % (got,))
+    log2 = log + "ERROR\tborrowck.x\tf.saw:2:1\tsecond text here\n"
+    got = corpusdiff.build_verdict("f.saw", d, None, 1, found, log2)
+    check(got[0] == "pass", "every text present does not pass: %s" % (got,))
+    got = corpusdiff.build_verdict("f.saw", d, types.SimpleNamespace(expect="error", build_error=""), 1, found, log)
+    check(got[0] == "pass", "a twin-judged refusal is held to the directives: %s" % (got,))
+
+
 def check_driver_refusals():
     """A target sawc has no layout for is a driver refusal, not a crash; a
     usage refusal names only the flags sawc does not take, as `sawc build`
@@ -312,6 +329,7 @@ def main():
     check_gate_cache()
     check_regressions()
     check_wrong_refusal()
+    check_directive_refusals()
     check_driver_refusals()
     check_stage_table_threads()
     for f in failures:

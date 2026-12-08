@@ -31,9 +31,9 @@
 //
 // COMPILE-FLAGS: --no-hidden-alloc
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: dispatch through `any Greeter`
-// EXPECT-ERROR-CONTAINS: DF-223b
-// EXPECT-ERROR-CONTAINS: SL-322
+// EXPECT-ERROR-CONTAINS: its implementation of `Greeter.greet`, `Person.greet`, may suspend
+// EXPECT-ERROR-CONTAINS: a call through `any` to a suspending implementation allocates that implementation's frame on the heap
+// EXPECT-ERROR-CONTAINS: `--no-hidden-alloc` forbids allocations the source does not name
 
 import std.task.*
 

@@ -4,7 +4,7 @@
 // error a single-name `for` gets, and the pattern-shadow footgun design 100
 // guards for match and if-let stays shut.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `a` shadows the binding declared at shadow_for_tuple_pattern.saw:11:9
+// EXPECT-ERROR-CONTAINS: `a` shadows the binding declared at tests/corpus/errors/shadow_for_tuple_pattern.saw:11:9
 // EXPECT-ERROR-CONTAINS: without deriving from it
 
 func main() {

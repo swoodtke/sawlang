@@ -12,8 +12,8 @@
 // path component for the same reason `?.` adds none: the root and its
 // projections are what decide overlap. One clause in the one walk.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation: the place `b.opt(…)` borrows `b` for the whole window, and `b` is accessed by reference a second time in the same call
-// EXPECT-ERROR-CONTAINS: a place borrow charges its ROOT
+// EXPECT-ERROR-CONTAINS: `b` is borrowed exclusively here while the window of `opt` opened at 35:13 holds `b` exclusively until the window closes
+// EXPECT-ERROR-CONTAINS: `b` is borrowed exclusively here while the window of `opt` opened at 36:13 holds `b` exclusively until the window closes
 
 struct Cell { n: Int }
 struct Bag { rows: [Cell; 2] }

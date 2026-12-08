@@ -550,6 +550,13 @@ def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
     if d.expect == "error" and not wrong_refusal:
         stage0_error = (rec.build_error or "") if rec is not None and rec.expect == "error" else ""
         outcome, detail = oracle.judge_refusal(stage0_error, code, found)
+        if outcome == "pass" and rec is None:
+            # A detached or native program has no Stage 0 error to name the
+            # rule, so its own directives decide: every text must appear in
+            # sawc's whole output (SL-1235).
+            verdict = oracle.refusal_meets_expect(d, code, log)
+            if verdict != "yes":
+                return "wrong", "refusal lacks its expected text", one_line(verdict)
         if outcome == "pass":
             message = next(m for r, _, m in found if r == detail)
             return "pass", "-", one_line("%s: %s" % (detail, message))

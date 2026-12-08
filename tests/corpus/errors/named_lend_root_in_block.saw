@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: now holds `v.find(i)`'s place for this block, so `v` is borrowed until the `}`
+// EXPECT-ERROR-CONTAINS: `v` is borrowed exclusively here while the window of `find` opened
+// EXPECT-ERROR-CONTAINS: holds `v` exclusively until the window closes
 //
 // Conformance row P27's refusal half (SL:borrowing §12.2): a `while var` over
 // a conditional lend holds the root for each iteration's body, so the body

@@ -1,7 +1,7 @@
 // Test that underlying type cannot implicitly convert to type alias
 // Int -> MyInt should NOT work (type safety)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: expects `MyInt` but got `Int`
+// EXPECT-ERROR-CONTAINS: expected `type_alias_no_implicit_from_underlying.MyInt`, the type of the parameter, and found `Int`; an alias is entered by its construction, not by a conversion: write `MyInt(x)`
 
 type MyInt = Int
 

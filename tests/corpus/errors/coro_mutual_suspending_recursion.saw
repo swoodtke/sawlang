@@ -6,7 +6,7 @@
 // `RecursionError` before the fix.
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
-// EXPECT-ERROR-CONTAINS: ping -> pong -> ping
+// EXPECT-ERROR-CONTAINS: pong -> ping -> pong
 
 import std.task.{yield_now}
 

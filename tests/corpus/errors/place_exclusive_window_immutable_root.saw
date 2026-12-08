@@ -1,5 +1,5 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot open an exclusive place window on immutable variable `v`
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `v[0]` would let it be written, and `v` is a `let` binding, which is never written
 //
 // Design 141 decision 3: the USE SITE picks the window's flavor. Calling a
 // `&var self` method through a place is a write, so it opens an EXCLUSIVE

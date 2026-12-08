@@ -3,7 +3,7 @@
 // EXPECT-ERROR-CONTAINS: `rows[0]` is lent, and a `let` would keep the lend past this statement. Copy it out with `rows[0].copy()`, or name the place for a block: `borrow let r = rows[0] { … }`
 // EXPECT-ERROR-CONTAINS: `v.iter()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in v.iter() { … }`, or name it with `borrow var it = v.iter() { … }`
 // EXPECT-ERROR-CONTAINS: `m.find(&"a")` lends a place, and a `guard` would keep it to the end of the scope. Use `if let e = m.find(&"a") { … } else { … }`
-// EXPECT-ERROR-CONTAINS: `v[0]` always lends a place, so there is nothing for `if let` to test. Use `borrow let x = v[0] { … }`
+// EXPECT-ERROR-CONTAINS: `sessions[0]` always lends a place, so there is nothing for `if let` to test. Use `borrow let x = sessions[0] { … }`
 //
 // Conformance row P28's refusals (SL:borrowing §12.5): a `let` of a NoCopy
 // or ExplicitCopy value out of a lend, and of a borrowing struct, names the

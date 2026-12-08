@@ -1,5 +1,5 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot open an exclusive place window on immutable variable `m`
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `m["a"].n`, and `m` is a `let` binding, which is never written
 //
 // The map's subscript is a place, so writing through it opens an EXCLUSIVE
 // window — and an exclusive window borrows its root mutably, which a `let`

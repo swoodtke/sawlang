@@ -8,7 +8,7 @@
 // Nothing caught it — the write landed and looked right. What it cost was the
 // exclusivity accounting: a `let` root accepted a mutation.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot open an exclusive place window on immutable variable `frozen`
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `frozen[0]` would let it be written, and `frozen` is a `let` binding, which is never written
 
 enum Light { case Red, case Green }
 

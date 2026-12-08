@@ -1,6 +1,6 @@
 // Test that type definitions create distinct types
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: expects `MyInt` but got `Int`
+// EXPECT-ERROR-CONTAINS: expected `type_def_distinct_error.MyInt`, the type of the parameter, and found `Int`; an alias is entered by its construction, not by a conversion: write `MyInt(x)`
 
 type MyInt = Int
 

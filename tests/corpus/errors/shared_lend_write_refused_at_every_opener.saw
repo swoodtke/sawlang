@@ -18,10 +18,12 @@
 //                          `forwarded_lend_cannot_upgrade_an_inner_shared_lend.saw`)
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot write through `v[…]`: `View.[]` is declared `borrows -> &Int`, which lends the place READ-ONLY
-// EXPECT-ERROR-CONTAINS: cannot write through `v.at(…)`: `View.at` is declared `borrows -> &Cell`
-// EXPECT-ERROR-CONTAINS: cannot write through `v.pair(…)`: `View.pair` is declared `borrows -> &Cell?`
-// EXPECT-ERROR-CONTAINS: declare the accessor `borrows -> &var Int` to let a use site write through the place it lends
+// EXPECT-ERROR-CONTAINS: this subscript is used as a setitem: it declares no `[]=`, and its `[]` lends no writable place
+// EXPECT-ERROR-CONTAINS: this subscript is used as a writable place: its `[]` lends read-only
+// EXPECT-ERROR-CONTAINS: this assignment writes `v.at(0).n`, and `v.at(0)` lends a read-only place (`-> &T`)
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `v.at(1).n`, and `v.at(1)` lends a read-only place (`-> &T`)
+// EXPECT-ERROR-CONTAINS: this assignment writes `v.pair(0)?.n`, and `v.pair(0)` lends a read-only place (`-> &T`)
+// EXPECT-ERROR-CONTAINS: this assignment writes `v.pair(1)!.n`, and `v.pair(1)` lends a read-only place (`-> &T`)
 
 struct Cell { n: Int }
 
