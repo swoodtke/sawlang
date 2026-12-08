@@ -1,4 +1,5 @@
-// refuses: effect.any-suspends at 30:11
+// refuses: effect.any-suspends at 31:11
+// flags: --no-hidden-alloc
 // a generic body making its `T` an `any Trait`: refused at the call whose type
 // argument implements the requirement with a suspending body
 

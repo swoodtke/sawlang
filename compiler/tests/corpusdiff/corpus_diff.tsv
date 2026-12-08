@@ -365,7 +365,7 @@ conformance/K33_suspending_enum_method_embedded.saw	pass	-	-
 conformance/K34_suspending_generic_struct_method_embedded.saw	pass	-	-
 conformance/K35_suspending_generic_method_embedded.saw	pass	-	-
 conformance/K36_suspending_conformance_method_embedded.saw	pass	-	-
-conformance/K37_existential_dispatch_suspending_impl_refused.saw	pass	-	effect.any-suspends: `K37_existential_dispatch_suspending_impl_refused.Person` becomes `any K37_existential_dispatch_suspending_impl_refused.Greeter` here, and its implementation of `Greeter.greet`, `
+conformance/K37_existential_dispatch_suspending_impl_refused.saw	pass	judged by its own directives (edited since its oracle)	effect.any-suspends: `K37_existential_dispatch_suspending_impl_refused.Person` becomes `any K37_existential_dispatch_suspending_impl_refused.Greeter` here, and its implementation of `Greeter.greet`, `
 conformance/K38_std_name_collision_no_frame_on_sync_method.saw	pass	-	-
 conformance/K39_cross_module_suspending_method_shapes_embed.saw	pass	-	-
 conformance/K40_suspending_match_scrutinee_head.saw	pass	-	-

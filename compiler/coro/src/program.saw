@@ -26,6 +26,14 @@ public struct CoroProgram {
     // the item that call reaches, or -1 when the call is itself the source.
     cause_call: Vector<Int>
     cause_item: Vector<Int>
+    // By item: whether it suspends through a call via `any`, one of its own or
+    // an item it calls that does, which typecheck's summaries do not say, so a
+    // call of it that typecheck does not flag suspends all the same
+    // (`coro_solve_suspension`).
+    dynamic: Vector<Bool>
+    // By item: whether `coro.dynamic-suspends` refused it, so the lowering
+    // does not refuse the same call again (`coro_check_dynamic_suspends`).
+    dynamic_refused: Vector<Bool>
     // Whether a cycle among the items that suspend was refused, so no frame
     // is finite.
     cyclic: Bool
@@ -86,7 +94,7 @@ extension CoroProgram: NoCopy {}
 public func coro_program(mono: MonoProgram) -> CoroProgram {
     let blocked = mono.blocked || mono.diags.len() > 0 || mono.problems.len() > 0
     CoroProgram(mono: move mono, blocked: blocked, suspending: Vector<Bool>(), cause_call: Vector<Int>(),
-                cause_item: Vector<Int>(), cyclic: false, heap_calls: Vector<Int>(), frame_of: Vector<Int>(), frames: Vector<CoroFrame>(),
+                cause_item: Vector<Int>(), dynamic: Vector<Bool>(), dynamic_refused: Vector<Bool>(), cyclic: false, heap_calls: Vector<Int>(), frame_of: Vector<Int>(), frames: Vector<CoroFrame>(),
                 values: Vector<CoroValue>(), suspends: Vector<CoroSuspend>(), live: Vector<Int>(),
                 lowered: Vector<Bool>(), unlowered: Vector<CoroUnlowered>(), resume_of: Vector<Int>(),
                 resumes: Vector<CoroResume>(), points: Vector<CoroPoint>(), resident: Vector<Bool>(),
@@ -213,7 +221,10 @@ public enum CoroUnloweredKind {
     // A call driving a child whose frame is not lowered.
     case Child,
     // A call whose callee's frame is a heap block, which is not lowered yet.
-    case HeapChild
+    case HeapChild,
+    // A call through `any` to an implementation that suspends, whose frame is
+    // a heap block of the implementation's, which is not lowered yet.
+    case Dispatch
 }
 
 // What a resume function does at a suspension point (SL:coroutines §3.1).

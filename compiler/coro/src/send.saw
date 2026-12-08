@@ -299,16 +299,45 @@ func coro_check_frame_values(coro: &var CoroProgram, root: Int, item: Int, rf: I
         // A heap child's frame is its task's too: the caller owns the block
         // through its slot, so the block moves with the task. An item already
         // on the walk is not entered again, which is what ends a recursion.
-        let child = if coro_heap_child(&coro, call) >= 0 { coro_heap_child(&coro, call) } else { coro_driven_child(&coro, call) }
-        if child < 0 {
-            continue
+        var children = Vector<Int>()
+        if coro_heap_child(&coro, call) >= 0 {
+            try! children.push(coro_heap_child(&coro, call))
+        } else if coro_driven_child(&coro, call) >= 0 {
+            try! children.push(coro_driven_child(&coro, call))
+        } else {
+            // A dispatch's frame is whichever implementation's the vtable
+            // names, so every one that suspends is judged.
+            coro_dispatch_children(&coro, call, &var children)
         }
-        let passed = coro_call_closures(&coro, frame.body, call, &closures)
-        if coro_check_frame(&var coro, root, child, viewer, &passed, &var seen) {
-            return true
+        var c = 0
+        while c < children.len() {
+            let child = children[c]
+            c = c + 1
+            let passed = coro_call_closures(&coro, frame.body, call, &closures)
+            if coro_check_frame(&var coro, root, child, viewer, &passed, &var seen) {
+                return true
+            }
         }
     }
     false
+}
+
+// Appends to `out` each implementation dispatch `call` may run that has a
+// frame, in vtable order: the frames the call may allocate.
+// ENTRY POINTS:
+//     coro_check_frame_values
+func coro_dispatch_children(coro: &CoroProgram, call: Int, out: &var Vector<Int>) {
+    if call < 0 || coro.mono.dispatch_slot(call) < 0 {
+        return
+    }
+    let members = coro.mono.dispatch_members(call)
+    var m = 0
+    while m < members.len() {
+        if coro_frame_of(&coro, members[m]) >= 0 {
+            try! out.push(members[m])
+        }
+        m = m + 1
+    }
 }
 
 // Whether frame value `v` is live across no suspension point of `frame` but

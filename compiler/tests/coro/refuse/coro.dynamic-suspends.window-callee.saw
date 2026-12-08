@@ -1,0 +1,27 @@
+// refuses: coro.dynamic-suspends at 19:17
+// message: this calls `greet_twice`, which reaches `Greeter.greet` through `any coro.dynamic-suspends.window-callee.Greeter`
+// message: inside `SpinLock.lock`'s window, which is `borrows(sync)`
+// A call typecheck does not flag, in a `borrows(sync)` window, whose callee dispatches through
+// `any` to an implementation that suspends: the suspension reaches the caller through it.
+import std.spinlock.{SpinLock}
+import std.task.{yield_now}
+
+trait Greeter { func greet(&self) -> Int }
+struct Slow { n: Int }
+extension Slow: Greeter { func greet(&self) -> Int { yield_now(); self.n } }
+
+static LOCK: SpinLock<Int>
+
+func greet_twice(g: &any Greeter) -> Int { g.greet() + g.greet() }
+
+func in_window(g: &any Greeter) -> Int {
+    borrow var c = LOCK.lock() {
+        c = c + greet_twice(&g)
+        c
+    }
+}
+
+func main() {
+    let slow = Slow(n: 1)
+    print("{}", in_window(&slow))
+}

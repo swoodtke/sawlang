@@ -1,4 +1,5 @@
-// refuses: effect.any-suspends at 44:11
+// refuses: effect.any-suspends at 45:11
+// flags: --no-hidden-alloc
 // a generic body's copy of `Erased<T>` carries the hook's condition to the call that instantiates it
 // message: this calls `generic` with `T` as `effect.any-suspends.copy-hook-generic.Slow`
 

@@ -1,4 +1,5 @@
-// refuses: effect.any-suspends at 38:13
+// refuses: effect.any-suspends at 39:13
+// flags: --no-hidden-alloc
 // an inserted copy runs a hook that makes its `T` `any Worker`, at a `T` whose `step` suspends
 // message: this calls `Erased.copy` with `T` as `effect.any-suspends.copy-hook.Slow`
 

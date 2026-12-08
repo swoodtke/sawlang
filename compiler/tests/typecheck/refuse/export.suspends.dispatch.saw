@@ -1,0 +1,21 @@
+// refuses: export.suspends at 14:6
+// an exported function that dispatches through `any` is refused whatever the implementations do:
+// a call through `any` is not sync-callable, so an export reaching one has no executor-free reading,
+// and coroutine lowering's `coro.dynamic-suspends` is never asked about an export
+// message: may suspend
+
+trait Greeter { func greet(&self) -> Int }
+struct Quick { n: Int }
+extension Quick: Greeter { func greet(&self) -> Int { self.n } }
+
+func greet_it(g: &any Greeter) -> Int { g.greet() }
+
+@export("greet_entry")
+func entry(n: Int) -> Int {
+    let quick = Quick(n: n)
+    greet_it(&quick)
+}
+
+func main() {
+    print(entry(1))
+}

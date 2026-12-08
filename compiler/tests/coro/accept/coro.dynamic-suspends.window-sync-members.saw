@@ -1,0 +1,34 @@
+// accepts: coro.dynamic-suspends
+// The control of `refuse/coro.dynamic-suspends.window.saw`: a dispatch through `any` inside a
+// `borrows(sync)` window, where every implementation of the requirement is sync. The dispatch
+// suspends nothing, so no frame is built for it and the window is as it is without `any`.
+// A call through a function value stands in the window too, which this rule does not judge.
+import std.spinlock.{SpinLock}
+import std.task.{yield_now}
+
+trait Greeter { func greet(&self) -> Int }
+struct A { n: Int }
+extension A: Greeter { func greet(&self) -> Int { self.n } }
+
+static LOCK: SpinLock<Int>
+
+func in_window(f: () -> Int, g: &any Greeter) -> Int {
+    borrow var c = LOCK.lock() {
+        c = c + f() + g.greet()
+        c
+    }
+}
+
+func root(k: Int) -> Int {
+    let a = A(n: k)
+    yield_now()
+    in_window({ 10 }, &a)
+}
+
+func main() {
+    let a = A(n: 1)
+    print("{}", in_window({ 10 }, &a))
+    var group = TaskGroup()
+    let t = group.spawn(root(5))
+    print("{}", t.join())
+}

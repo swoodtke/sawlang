@@ -1,4 +1,5 @@
-// refuses: effect.any-suspends at 32:19
+// refuses: effect.any-suspends at 33:19
+// flags: --no-hidden-alloc
 // a trait method whose implementation joins a task, called through `&any
 // Trait`
 func writer() -> Int {

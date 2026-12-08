@@ -1,0 +1,47 @@
+(Module any_suspending_impl
+  (declarations
+    (trait Greeter 6:7 private)
+    (requirement Greeter.greet 7:10 (signature (receiver shared) (params) -> Int))
+    (struct Person 10:8 private)
+    (field Person.n 11:5 private Int)
+    (extension 14:1 (target any_suspending_impl.Person) (conforms any_suspending_impl.Greeter))
+    (method Person.greet 15:10 private (signature (receiver shared) (params) -> Int) (summary body (suspends yes) (sync-callable no)))
+    (func shout 21:6 private (signature (params (g &any any_suspending_impl.Greeter shared)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func erase 23:6 private (signature (generics (T (bounds any_suspending_impl.Greeter))) (params (x T owned)) -> Int) (summary body (suspends no) (sync-callable yes) (refuses-when (any T.Greeter.greet) (root-any T.Greeter.greet))))
+    (func main 27:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (any_suspending_impl.Person
+      (field n Int private declared)
+      (method greet private (extension any_suspending_impl))))
+  (views
+    (any_suspending_impl.Person n greet))
+  (conformances
+    (any_suspending_impl.Person any_suspending_impl.Greeter 14:19 (greet written)))
+  (copy-tier
+    (any_suspending_impl.Person Copy))
+  (bodies
+    (Person.greet 15:10
+      (16:9-16:20 Call.paren Void value temp (call std.task.yield_now()))
+      (17:9-17:15 Member Int place copy)
+      (17:9-17:13 SelfExpr any_suspending_impl.Person place project))
+    (shout 21:6
+      (21:38-21:39 IntLit Int value temp))
+    (erase 23:6
+      (24:5-24:14 Call.paren Int value temp (call any_suspending_impl.shout(g: &any any_suspending_impl.Greeter)))
+      (24:11-24:13 Ref.shared &T (erase &any any_suspending_impl.Greeter) value temp)
+      (24:12-24:13 Name T place borrow))
+    (main 27:6
+      (28:9-28:10 BindingName any_suspending_impl.Person place temp)
+      (28:13-28:25 Call.paren any_suspending_impl.Person value temp (memberwise any_suspending_impl.Person (owner any_suspending_impl.Person)))
+      (28:23-28:24 IntLit Int value temp)
+      (29:5-29:21 Call.paren Void value temp (builtin print))
+      (29:11-29:20 Call.paren Int value borrow (call any_suspending_impl.shout(g: &any any_suspending_impl.Greeter)))
+      (29:17-29:19 Ref.shared &any_suspending_impl.Person (erase &any any_suspending_impl.Greeter) value temp)
+      (29:18-29:19 Name any_suspending_impl.Person place borrow)
+      (30:9-30:14 BindingName std.box.Box<any any_suspending_impl.Greeter, std.alloc.GlobalAllocator> place temp)
+      (30:17-30:41 Call.paren std.box.Box<any any_suspending_impl.Greeter, std.alloc.GlobalAllocator> value temp (conversion std.box.Box erase (owner std.box.Box<any any_suspending_impl.Greeter, std.alloc.GlobalAllocator>)))
+      (30:39-30:40 Name any_suspending_impl.Person (erase std.box.Box<any any_suspending_impl.Greeter, std.alloc.GlobalAllocator>) place copy)
+      (31:5-31:31 Call.paren Void value temp (builtin print))
+      (31:11-31:30 Call.paren Int value borrow (call any_suspending_impl.erase(x: T) (inst any_suspending_impl.Person)))
+      (31:17-31:29 Call.paren any_suspending_impl.Person value temp (memberwise any_suspending_impl.Person (owner any_suspending_impl.Person)))
+      (31:27-31:28 IntLit Int value temp))))

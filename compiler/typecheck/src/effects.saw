@@ -1214,15 +1214,22 @@ extension TcProgram {
             if acc.suspends && tc_thread_struck(acc.thread_causes) != 0 {
                 self.refuse_forbidden(e, d, &a, recv)
             }
+        } else if a.kind == TC_FORBID_ERASE {
+            // A suspending implementation behind `any` is a heap frame; only
+            // `--no-hidden-alloc` refuses it (coro decides the rest).
+            if acc.suspends && self.no_hidden_alloc {
+                self.refuse_forbidden(e, d, &a, recv)
+            }
         } else if (sync_kind && acc.nonsync) || (not sync_kind && acc.suspends) {
             self.refuse_forbidden(e, d, &a, recv)
         }
     }
 
-    // A coercion of a concrete value into `any Trait` at `id`: refused when
-    // the implementation of a requirement the dispatch reaches, not declared
-    // `sync`, may suspend (spec: suspension, "a dispatch to a suspending
-    // implementation is refused").
+    // A coercion of a concrete value into `any Trait` at `id`: under
+    // `--no-hidden-alloc`, refused when the implementation of a requirement
+    // the dispatch reaches, not declared `sync`, may suspend, since a call to
+    // it allocates a heap frame. Otherwise coro decides, over the program's
+    // whole implementation set (SL-322).
     func check_erasure(&var self, id: Int, owner: Int) {
         let tr = self.erased_trait(id)
         let before = self.erased_from(id)
@@ -1237,7 +1244,7 @@ extension TcProgram {
             k = k + 1
             var acc = TcAcc(owner: owner, unit: -1)
             self.eval_condition(from, req, id, TcSide.Suspend, &var acc)
-            if acc.suspends {
+            if acc.suspends && self.no_hidden_alloc {
                 self.refuse_suspending_dispatch(id, from, tr, req)
                 return
             }
@@ -2593,7 +2600,7 @@ extension TcProgram {
             try! msg.append(self.res.module_file(m))
             try! msg.append(":")
             try! msg.append(self.res.node_position(m, a.origin))
-            try! msg.append(": a dispatch through `any` to a suspending implementation is refused")
+            try! msg.append(": a call through `any` to a suspending implementation allocates that implementation's frame on the heap \u{2014} `--no-hidden-alloc` forbids allocations the source does not name")
             self.refuse_at(e, "effect.any-suspends", msg.build())
             return
         }
@@ -2620,7 +2627,7 @@ extension TcProgram {
             try! msg.append(self.res.decl_path(impl))
             try! msg.append("`,")
         }
-        try! msg.append(" may suspend: a dispatch through `any` to a suspending implementation is refused, so call it on the concrete type, or take it as a generic parameter bounded by the trait")
+        try! msg.append(" may suspend: a call through `any` to a suspending implementation allocates that implementation's frame on the heap \u{2014} `--no-hidden-alloc` forbids allocations the source does not name; call it on the concrete type, or take it as a generic parameter bounded by the trait")
         self.refuse_at(id, "effect.any-suspends", msg.build())
     }
 }

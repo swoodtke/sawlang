@@ -15,6 +15,8 @@ import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.send.{coro_lock_wait_clause}
 import sawmir.dump.{mir_dump_module}
 import sawmir.model.{MirCallKind, MirLocalKind, MirTermKind}
+// For `type_text`, an extension of that module's.
+import sawtypecheck.spell.{tc_effects_text}
 
 // How many of a frame's slots a refusal names, the largest first.
 static CORO_TASK_FRAME_BLAME: Int = 4
@@ -107,16 +109,21 @@ func coro_refuse_task_frame(coro: &var CoroProgram, item: Int, root: Int, node: 
 }
 
 // THE HEAP BLOCK CHECK: refuses, as `task.frame-size`, each item that is the
-// callee of a heap edge whose laid-out frame is over the limit, once, at its
-// declaration. Each heap block meets the limit alone, wherever the edge is
-// reached from, so the limit bounds the largest block and never the depth of
-// a recursion. A frame with no size is already refused.
+// callee of a heap edge, or an implementation of a dispatch that suspends,
+// whose laid-out frame is over the limit, once, at its declaration. Each heap
+// block meets the limit alone, wherever the edge is reached from, so the
+// limit bounds the largest block and never the depth of a recursion. A frame
+// with no size is already refused.
 func coro_check_heap_frames(coro: &var CoroProgram) {
     let limit = coro_task_frame_limit(&coro)
     var seen = Vector<Bool>()
+    // By item: the dispatch call its block is allocated at, or -1 for a
+    // recursion's edge.
+    var through = Vector<Int>()
     var k = 0
     while k < coro.mono.items.len() {
         try! seen.push(false)
+        try! through.push(-1)
         k = k + 1
     }
     var j = 0
@@ -127,6 +134,25 @@ func coro_check_heap_frames(coro: &var CoroProgram) {
             continue
         }
         seen[callee] = true
+    }
+    // A dispatch allocates the frame of whichever implementation its vtable
+    // names, so each implementation that has a frame is a heap block.
+    j = 0
+    while j < coro.suspends.len() {
+        let call = coro.suspends[j].call
+        j = j + 1
+        if call < 0 || coro.mono.dispatch_slot(call) < 0 {
+            continue
+        }
+        let members = coro.mono.dispatch_members(call)
+        var m = 0
+        while m < members.len() {
+            if coro_frame_of(&coro, members[m]) >= 0 && not seen[members[m]] {
+                seen[members[m]] = true
+                through[members[m]] = call
+            }
+            m = m + 1
+        }
     }
     k = 0
     while k < seen.len() {
@@ -142,7 +168,13 @@ func coro_check_heap_frames(coro: &var CoroProgram) {
         var msg = StringBuilder()
         try! msg.append("the heap frame of `")
         try! msg.append(coro.item_label(item))
-        try! msg.append("`, allocated at each recursive call, takes ")
+        if through[item] >= 0 {
+            try! msg.append("`, allocated at each call through `")
+            try! msg.append(coro.mono.dp.bc.mir.tc.type_text(coro.mono.dp.bc.mir.calls[through[item]].owner))
+            try! msg.append("`, takes ")
+        } else {
+            try! msg.append("`, allocated at each recursive call, takes ")
+        }
         try! msg.append(coro.frames[at].size)
         try! msg.append(" bytes, over the ")
         coro_append_limit(&coro, &var msg, limit)

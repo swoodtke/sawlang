@@ -1,4 +1,5 @@
-// refuses: effect.any-suspends at 53:25
+// refuses: effect.any-suspends at 54:25
+// flags: --no-hidden-alloc
 // a trait method whose implementation joins a task, called through `&any
 // Trait` inside the window of an exclusive static root (SL-1156)
 

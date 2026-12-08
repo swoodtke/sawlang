@@ -9,6 +9,8 @@
 //   coro_solve_suspension
 //   coro_call_is_source
 //   coro_call_suspends
+//   coro_call_dispatch_suspends
+//   coro_first_suspending_member
 //   coro_item_suspends
 
 import sawborrowck.program.{BorrowckProgram}
@@ -38,6 +40,7 @@ public func coro_rules() -> Vector<String> {
     try! out.push("coro.blocking-drop-position")
     try! out.push("coro.closure-drop-blocks")
     try! out.push("coro.drive-in-suspending")
+    try! out.push("coro.dynamic-suspends")
     try! out.push("coro.format-suspends")
     try! out.push("coro.not-yet")
     try! out.push("coro.parking-cycle")
@@ -49,13 +52,21 @@ public func coro_rules() -> Vector<String> {
 }
 
 // The suspending-call graph's edges: a call typecheck says may suspend, from
-// the item whose body holds it to the item with a body it reaches. An item's
-// outgoing edges are one run, in block order; `into` lists every edge by its
-// callee, in caller order.
+// the item whose body holds it to the item with a body it reaches, and two
+// kinds typecheck does not flag: a dispatch through `any`, an edge to each
+// implementation its requirement has in the program, and a call typecheck
+// says never suspends, which suspends all the same when its callee reaches a
+// dispatch that does (`CoroEdgeKind`). An item's outgoing edges are one run,
+// in block order; `into` lists every edge by its callee, in caller order.
+// `live` says which edges the cycle rules follow, decided once the fixpoint
+// has: a dispatch's edge never is, since its callee's frame is a heap block
+// at the call.
 struct CoroEdges {
     caller: Vector<Int>
     callee: Vector<Int>
     call: Vector<Int>
+    kind: Vector<CoroEdgeKind>
+    live: Vector<Bool>
     out_first: Vector<Int>
     out_count: Vector<Int>
     into_first: Vector<Int>
@@ -65,21 +76,35 @@ struct CoroEdges {
 
 extension CoroEdges: NoCopy {}
 
+// What an edge of the graph is: a call typecheck flags as suspending, a
+// dispatch's edge to one implementation, or a call typecheck does not flag.
+enum CoroEdgeKind {
+    case Flagged,
+    case Dispatch,
+    case Unflagged
+}
+
 // Marks every item that definitely suspends: one whose body holds a call to
-// a suspension source, or a call to an item that suspends. The least
-// fixpoint, solved breadth first from the sources over the edges reversed,
-// so each item is marked once, a cycle suspends only when a call in it
-// reaches a source, and each item's cause chain is a shortest one. Then
-// refuses each cycle among the items that suspend, each copy glue that calls
-// one, and each `Printable.format` that suspends at its instantiation.
+// a suspension source, or a call to an item that suspends, or a dispatch
+// through `any` to an implementation that does. The least fixpoint, solved
+// breadth first from the sources over the edges reversed, so each item is
+// marked once, a cycle suspends only when a call in it reaches a source, and
+// each item's cause chain is a shortest one. A second mark rides along,
+// `dynamic`: the item suspends through a dispatch, which typecheck's flags
+// never say, so a call typecheck does not flag carries a suspension only
+// from a callee marked so. Then refuses each cycle among the items that
+// suspend, each copy glue that calls one, and each `Printable.format` that
+// suspends at its instantiation.
 public func coro_solve_suspension(coro: &var CoroProgram) {
     let count = coro.mono.items.len()
     coro.suspending = Vector<Bool>()
+    coro.dynamic = Vector<Bool>()
     coro.cause_call = Vector<Int>()
     coro.cause_item = Vector<Int>()
     var k = 0
     while k < count {
         try! coro.suspending.push(false)
+        try! coro.dynamic.push(false)
         try! coro.cause_call.push(-1)
         try! coro.cause_item.push(-1)
         k = k + 1
@@ -115,14 +140,26 @@ public func coro_solve_suspension(coro: &var CoroProgram) {
             let e = edges.into[edges.into_first[t] + j]
             j = j + 1
             let caller = edges.caller[e]
-            if not coro.suspending[caller] {
+            let kind = edges.kind[e]
+            let carries = coro.suspending[t] && (kind != CoroEdgeKind.Unflagged || coro.dynamic[t])
+            let marks_dynamic = carries && (kind == CoroEdgeKind.Dispatch || coro.dynamic[t])
+            var changed = false
+            if carries && not coro.suspending[caller] {
                 coro.suspending[caller] = true
                 coro.cause_call[caller] = edges.call[e]
                 coro.cause_item[caller] = t
+                changed = true
+            }
+            if marks_dynamic && not coro.dynamic[caller] {
+                coro.dynamic[caller] = true
+                changed = true
+            }
+            if changed {
                 try! work.push(caller)
             }
         }
     }
+    coro_set_live_edges(&coro, &var edges)
     coro_check_summaries(&var coro)
     let cycles = coro_refuse_cycles(&var coro, &edges)
     coro.cyclic = cycles > 0
@@ -160,24 +197,63 @@ public func coro_call_is_source(coro: &CoroProgram, c: Int) -> Bool {
 }
 
 // Whether concrete call `c` definitely suspends: it is a source, or typecheck
-// says it may and the item it reaches suspends.
+// says it may and the item it reaches suspends, or typecheck says it never
+// does and it suspends through a dispatch (`coro_call_dispatch_suspends`).
 public func coro_call_suspends(coro: &CoroProgram, c: Int) -> Bool {
     if coro_call_is_source(&coro, c) {
         return true
     }
     if coro.mono.dp.bc.mir.calls[c].suspend == MirSuspend.Never {
-        return false
+        return coro_call_dispatch_suspends(&coro, c)
     }
     // Stage 0 workaround (SL:hazards S4): canonical: coro_item_suspends(&coro, coro.mono.call_item(c))
     let t = coro.mono.call_item(c)
     coro_item_suspends(&coro, t)
 }
 
-// The graph's edges, each a call that may suspend, is not a source, and
-// reaches an item with a body.
+// Whether concrete call `c`, which typecheck says never suspends, does:
+// a dispatch through `any` to an implementation that suspends, or a call of
+// an item that suspends through one. A dispatch is a suspension point only
+// when a member of its requirement's set in the program suspends, so a
+// program whose members are all sync builds no frame for it (SL-322).
+// ENTRY POINTS:
+//     coro_call_suspends
+//     coro_edges
+public func coro_call_dispatch_suspends(coro: &CoroProgram, c: Int) -> Bool {
+    if coro.mono.dispatch_slot(c) >= 0 {
+        return coro_first_suspending_member(&coro, c) >= 0
+    }
+    let kind = coro.mono.dp.bc.mir.calls[c].kind
+    if kind != MirCallKind.Function && kind != MirCallKind.Default {
+        return false
+    }
+    let t = coro.mono.call_item(c)
+    t >= 0 && t < coro.dynamic.len() && coro.dynamic[t]
+}
+
+// The first item, in vtable order, that dispatch `c` may run and that
+// suspends, or -1.
+public func coro_first_suspending_member(coro: &CoroProgram, c: Int) -> Int {
+    let members = coro.mono.dispatch_members(c)
+    var m = 0
+    while m < members.len() {
+        if coro_item_suspends(&coro, members[m]) {
+            return members[m]
+        }
+        m = m + 1
+    }
+    -1
+}
+
+// The graph's edges: each call that may suspend, is not a source, and
+// reaches an item with a body; each implementation a dispatch may run, which
+// typecheck does not flag; and each call typecheck does not flag that
+// reaches an item with a body, which carries a suspension only when the item
+// suspends through a dispatch.
 func coro_edges(coro: &CoroProgram) -> CoroEdges {
     let count = coro.mono.items.len()
     var edges = CoroEdges(caller: Vector<Int>(), callee: Vector<Int>(), call: Vector<Int>(),
+                          kind: Vector<CoroEdgeKind>(), live: Vector<Bool>(),
                           out_first: Vector<Int>(), out_count: Vector<Int>(), into_first: Vector<Int>(),
                           into_count: Vector<Int>(), into: Vector<Int>())
     var k = 0
@@ -202,13 +278,29 @@ func coro_edges(coro: &CoroProgram) -> CoroEdges {
                 continue
             }
             let c = block.call
-            if coro.mono.dp.bc.mir.calls[c].suspend == MirSuspend.Never || coro_call_is_source(&coro, c) {
+            let site = coro.mono.dp.bc.mir.calls[c]
+            if site.suspend == MirSuspend.Never {
+                if coro.mono.dispatch_slot(c) >= 0 {
+                    let members = coro.mono.dispatch_members(c)
+                    var m = 0
+                    while m < members.len() {
+                        if coro.mono.items[members[m]].body >= 0 {
+                            coro_push_edge(&var edges, item, members[m], c, CoroEdgeKind.Dispatch)
+                        }
+                        m = m + 1
+                    }
+                } else if site.kind == MirCallKind.Function || site.kind == MirCallKind.Default {
+                    let t = coro.mono.call_item(c)
+                    if t >= 0 && coro.mono.items[t].body >= 0 {
+                        coro_push_edge(&var edges, item, t, c, CoroEdgeKind.Unflagged)
+                    }
+                }
                 continue
             }
-            let t = coro.mono.call_item(c)
-            try! edges.caller.push(item)
-            try! edges.callee.push(t)
-            try! edges.call.push(c)
+            if coro_call_is_source(&coro, c) {
+                continue
+            }
+            coro_push_edge(&var edges, item, coro.mono.call_item(c), c, CoroEdgeKind.Flagged)
         }
         // Stage 0 workaround (SL:hazards S4): canonical: try! edges.out_count.push(edges.caller.len() - edges.out_first[item])
         let made = edges.caller.len() - first
@@ -242,6 +334,27 @@ func coro_edges(coro: &CoroProgram) -> CoroEdges {
         e = e + 1
     }
     move edges
+}
+
+func coro_push_edge(edges: &var CoroEdges, caller: Int, callee: Int, call: Int, kind: CoroEdgeKind) {
+    try! edges.caller.push(caller)
+    try! edges.callee.push(callee)
+    try! edges.call.push(call)
+    try! edges.kind.push(kind)
+    try! edges.live.push(false)
+}
+
+// Decides which edges the cycle rules follow, once every item's mark is
+// known: a flagged edge, and an unflagged one whose callee suspends through a
+// dispatch. A dispatch's edge is never one, since its callee's frame is a
+// heap block of its own.
+func coro_set_live_edges(coro: &CoroProgram, edges: &var CoroEdges) {
+    var e = 0
+    while e < edges.callee.len() {
+        let kind = edges.kind[e]
+        edges.live[e] = kind == CoroEdgeKind.Flagged || (kind == CoroEdgeKind.Unflagged && coro.dynamic[edges.callee[e]])
+        e = e + 1
+    }
 }
 
 // Every strongly connected component of the items that suspend, over the
@@ -302,7 +415,7 @@ func coro_refuse_cycles(coro: &var CoroProgram, edges: &CoroEdges) -> Int {
             if j < edges.out_count[v] {
                 cursor[top] = j + 1
                 let w = edges.callee[edges.out_first[v] + j]
-                if not coro.suspending[w] {
+                if not coro.suspending[w] || not edges.live[edges.out_first[v] + j] {
                     continue
                 }
                 if index[w] < 0 {
@@ -417,7 +530,7 @@ func coro_cut_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Vecto
         cursor[top] = j + 1
         let e = edges.out_first[v] + j
         let w = edges.callee[e]
-        if w < 0 || component[w] != home || not coro.suspending[w] {
+        if w < 0 || component[w] != home || not coro.suspending[w] || not edges.live[e] {
             continue
         }
         if on_path[w] {
@@ -437,7 +550,7 @@ func coro_cut_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Vecto
 func coro_calls_itself(edges: &CoroEdges, v: Int) -> Bool {
     var j = 0
     while j < edges.out_count[v] {
-        if edges.callee[edges.out_first[v] + j] == v {
+        if edges.callee[edges.out_first[v] + j] == v && edges.live[edges.out_first[v] + j] {
             return true
         }
         j = j + 1
@@ -487,7 +600,7 @@ func coro_edges_only_park(coro: &CoroProgram, edges: &CoroEdges, from: Int, to: 
     while j < edges.out_count[from] {
         let e = edges.out_first[from] + j
         j = j + 1
-        if edges.callee[e] != to {
+        if edges.callee[e] != to || not edges.live[e] {
             continue
         }
         if not coro.mono.is_park_call(edges.call[e]) {
@@ -560,8 +673,9 @@ func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Ve
         var j = 0
         while j < edges.out_count[v] && last < 0 {
             let w = edges.callee[edges.out_first[v] + j]
+            let live = edges.live[edges.out_first[v] + j]
             j = j + 1
-            if component[w] != home || not coro.suspending[w] {
+            if component[w] != home || not coro.suspending[w] || not live {
                 continue
             }
             if w == start {
@@ -760,7 +874,8 @@ public func coro_source_label(coro: &CoroProgram, c: Int) -> String {
 // The decision agrees with typecheck's summary wherever that summary is
 // unconditional: a body that typecheck says suspends at every
 // instantiation suspends at each, one it says never suspends suspends at
-// none, and a closure never suspends. A disagreement is a broken invariant.
+// none, and a closure never suspends, except where it suspends through a
+// dispatch, which no summary says. A disagreement is a broken invariant.
 func coro_check_summaries(coro: &var CoroProgram) {
     var k = 0
     while k < coro.mono.items.len() {
@@ -773,7 +888,9 @@ func coro_check_summaries(coro: &var CoroProgram) {
         let info = coro.mono.dp.bc.mir.funcs[it.source]
         let mine = coro.suspending[item]
         if info.kind == MirFuncKind.Closure {
-            if mine {
+            // A closure that suspends through a dispatch is refused by
+            // `coro_refuse_dynamic_plain`; any other suspension is a bug.
+            if mine && not coro.dynamic[item] {
                 coro_disagree(&var coro, item, "a closure body cannot suspend")
             }
             continue
@@ -792,7 +909,7 @@ func coro_check_summaries(coro: &var CoroProgram) {
         }
         if s.suspends && not mine {
             coro_disagree(&var coro, item, "typecheck's summary says it suspends")
-        } else if not s.suspends && s.suspend_count == 0 && mine && not coro_parks_only(&coro, item) {
+        } else if not s.suspends && s.suspend_count == 0 && mine && not coro.dynamic[item] && not coro_parks_only(&coro, item) {
             coro_disagree(&var coro, item, "typecheck's summary says it never suspends")
         }
     }

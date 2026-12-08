@@ -1,4 +1,5 @@
-// refuses: effect.any-suspends at 26:14
+// refuses: effect.any-suspends at 27:14
+// flags: --no-hidden-alloc
 // a tuple whose element's `hash` suspends, made `any Hashable`: the coercion is refused as the direct erasure of the part is
 // message: becomes `any Hashable` here, and its implementation of `Hashable.hash` may suspend
 

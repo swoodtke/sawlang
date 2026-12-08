@@ -1,6 +1,8 @@
-// refuses: effect.any-suspends at 30:5
+// refuses: effect.any-suspends at 32:5
+// flags: --no-hidden-alloc
 // a generic body making its `T` an `any Hashable`, instantiated at a tuple whose element's `hash` suspends
 // message: and its body makes it `any` at
+// message: allocates that implementation's frame on the heap
 
 import std.task.{yield_now}
 

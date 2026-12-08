@@ -1,0 +1,32 @@
+// A suspending implementation behind `any` checks without `--no-hidden-alloc`: typecheck cannot know
+// which implementations a dispatch reaches, so coro decides, over the whole program. The same three
+// erasures are refused under the flag by `refuse/effect.any-suspends*`.
+import std.task.{yield_now}
+
+trait Greeter {
+    func greet(&self) -> Int
+}
+
+struct Person {
+    n: Int
+}
+
+extension Person: Greeter {
+    func greet(&self) -> Int {
+        yield_now()
+        self.n
+    }
+}
+
+func shout(g: &any Greeter) -> Int { 1 }
+
+func erase<T: Greeter>(x: T) -> Int {
+    shout(&x)
+}
+
+func main() {
+    let p = Person(n: 3)
+    print(shout(&p))
+    let boxed = Box<any Greeter>.make(p)
+    print(erase(Person(n: 4)))
+}

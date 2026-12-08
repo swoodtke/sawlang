@@ -1,0 +1,54 @@
+ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:29:17	`main` suspends (main -> via -> shout -> Greeter.greet (through `any`)), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:21:36	`via` suspends (via -> shout -> Greeter.greet (through `any`)), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:19:38	`shout` calls `Greeter.greet` through `any dispatch_suspends.Greeter`, and its implementation `Slow.greet`, made `any dispatch_suspends.Greeter` at compiler/tests/coro/golden/dispatch_suspends.saw:29:21, suspends: a call through `any` to a suspending implementation runs it in a heap frame, which is not lowered yet (SL-322)
+item #0: dispatch_suspends.main()  (frame yes (via main -> via -> shout -> Slow.greet -> yield_now -> __saw_park_ready))
+item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)  (frame no)
+item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)  (frame no)
+item #3: std.string.string_bytes(text: &String)  (frame no)
+item #4: std.string.string_length(text: &String)  (frame no)
+item #5: dispatch_suspends.via(g: &any dispatch_suspends.Greeter)  (frame yes (via via -> shout -> Slow.greet -> yield_now -> __saw_park_ready))
+item #6: dispatch_suspends.plain(s: &any dispatch_suspends.Speaker)  (frame no)
+item #7: default Atomic.load(order: std.atomic.LoadOrder).order args Int  (frame no)
+item #8: Atomic.load(order: std.atomic.LoadOrder) args Int  (frame no)
+item #9: extern __saw_rt_panic  (frame no)
+item #10: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success args Int  (frame no)
+item #11: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure args Int  (frame no)
+item #12: Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int  (frame no)
+item #13: Result.is_ok() args Int Int  (frame no)
+item #14: drop glue Result<Int, Int>  (frame no)
+item #15: std.string.String.len()  (frame no)
+item #16: dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)  (frame yes (via shout -> Slow.greet -> yield_now -> __saw_park_ready))
+item #17: dispatch_suspends.Mouse.speak()  (frame no)
+item #18: atomic_load(a: &Atomic<T>, order: UInt8) inst Int  (frame no)
+item #19: atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int  (frame no)
+item #20: dispatch_suspends.Slow.greet()  (frame yes (via Slow.greet -> yield_now -> __saw_park_ready))
+item #21: dispatch_suspends.Fast.greet()  (frame no)
+item #22: UnsafeMutableInterior.ptr() args Int  (frame no)
+item #23: std.task.yield_now()  (frame yes (via yield_now -> __saw_park_ready))
+item #24: std.task.__saw_park_ready()  (frame no)
+lifetimes #0: dispatch_suspends.main()
+    state: every point
+    _0 result: none
+    _1 slow: bb0.1-t s1 r1 bb1.0-t s2 r2 bb2.0-t bb3.0-t bb4.t
+    _3 fast: bb0.3-t s1 r1 bb1.0-t s2 r2 bb2.0-t bb3.0-t bb4.t
+    _5 mouse: bb0.5-t s1 r1 bb1.0-t s2 r2 bb2.0-t bb3.0-t bb4.t
+    _9: r1 bb1.0-t s2 r2 bb2.0
+    child dispatch_suspends.via(g: &any dispatch_suspends.Greeter): bb0.t s1 r1
+    child dispatch_suspends.via(g: &any dispatch_suspends.Greeter): bb1.t s2 r2
+lifetimes #5: dispatch_suspends.via(g: &any dispatch_suspends.Greeter)
+    state: every point
+    _0 result: bb1.0-t
+    _1 param g: every point
+    child dispatch_suspends.shout(g: &any dispatch_suspends.Greeter): bb0.t s1 r1
+lifetimes #16: dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)
+    state: every point
+    _0 result: bb1.1-t
+    _1 param g: every point
+lifetimes #20: dispatch_suspends.Slow.greet()
+    state: every point
+    _0 result: bb1.0-t
+    _1 self: every point
+    child std.task.yield_now(): bb0.t s1
+lifetimes #23: std.task.yield_now()
+    state: every point
+    _0 result: none

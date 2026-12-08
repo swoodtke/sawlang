@@ -83,6 +83,9 @@ public struct MonoVtable {
     slot_first: Int
     slot_count: Int
     drop: Int
+    // The source node of the erasure that first made the table, which a
+    // refusal names as where the type became `any`.
+    site: Int
 }
 
 public struct MonoProgram {
@@ -480,6 +483,35 @@ extension MonoProgram {
             return -1
         }
         self.dispatch_slots[c]
+    }
+
+    // THE DYNAMIC SET: the items a dispatch through `any Trait` at concrete
+    // call `c` may run, its requirement's slot in every vtable of the trait,
+    // in vtable order. Empty for a call that is no dispatch. The set is
+    // complete once mono's worklist is, since a vtable made later fills each
+    // slot a dispatch already calls.
+    // ENTRY POINTS:
+    //     dispatch_members
+    public func dispatch_members(&self, c: Int) -> Vector<Int> {
+        var out = Vector<Int>()
+        let slot = self.dispatch_slot(c)
+        if slot < 0 {
+            return move out
+        }
+        let trait_decl = self.dp.bc.mir.tc.types.ty(self.dp.bc.mir.calls[c].owner).decl
+        var v = 0
+        while v < self.vtables.len() {
+            let table = self.vtables[v]
+            v = v + 1
+            if table.trait_decl != trait_decl || slot >= table.slot_count {
+                continue
+            }
+            let target = self.vtable_slots[table.slot_first + slot]
+            if target >= 0 {
+                try! out.push(target)
+            }
+        }
+        move out
     }
 
     public func set_dispatch_slot(&var self, c: Int, slot: Int) {

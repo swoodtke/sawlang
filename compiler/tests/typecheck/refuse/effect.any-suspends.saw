@@ -1,6 +1,10 @@
-// refuses: effect.any-suspends at 26:17
+// refuses: effect.any-suspends at 30:17
+// flags: --no-hidden-alloc
 // a coercion to `any Trait` whose implementation of a requirement not declared
-// `sync` may suspend, refused at the coercion
+// `sync` may suspend, refused at the coercion under `--no-hidden-alloc`, where
+// the call would allocate the implementation's frame on the heap
+// message: allocates that implementation's frame on the heap
+// message: `--no-hidden-alloc` forbids allocations the source does not name
 
 import std.task.{yield_now}
 

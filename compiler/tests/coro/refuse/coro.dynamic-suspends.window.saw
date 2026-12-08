@@ -1,0 +1,33 @@
+// refuses: coro.dynamic-suspends at 24:17
+// message: this calls `Greeter.greet` through `any coro.dynamic-suspends.window.Greeter`
+// message: inside `SpinLock.lock`'s window, which is `borrows(sync)`
+// message: its implementation `Slow.greet`
+// A dispatch through `any` inside a `borrows(sync)` window, in a program where one
+// implementation of the requirement suspends: the call is a suspension point, and the
+// window's borrow cannot be held across one. Typecheck cannot refuse it, since which
+// implementations a dispatch reaches is a fact about the whole program. The accepted
+// control, `accept/coro.dynamic-suspends.window-sync-members.saw`, is this program with
+// every implementation sync.
+import std.spinlock.{SpinLock}
+import std.task.{yield_now}
+
+trait Greeter { func greet(&self) -> Int }
+struct Slow { n: Int }
+extension Slow: Greeter { func greet(&self) -> Int { yield_now(); self.n } }
+struct Fast { n: Int }
+extension Fast: Greeter { func greet(&self) -> Int { self.n } }
+
+static LOCK: SpinLock<Int>
+
+func in_window(g: &any Greeter) -> Int {
+    borrow var c = LOCK.lock() {
+        c = c + g.greet()
+        c
+    }
+}
+
+func main() {
+    let slow = Slow(n: 1)
+    let fast = Fast(n: 2)
+    print("{}", in_window(&slow) + in_window(&fast))
+}

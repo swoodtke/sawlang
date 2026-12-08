@@ -1,0 +1,30 @@
+// A dispatch through `any` is a suspension point exactly when an implementation of its requirement,
+// anywhere in the program, suspends (SL-322). `shout` dispatches `Greeter.greet`, which `Slow`
+// suspends in, so it has a frame, as does everything that calls it. `plain` dispatches `Speaker.speak`,
+// every implementation of which is sync, so it has none. `via` calls a function typecheck does not
+// flag, which suspends through its dispatch: its call is a suspension point too. The heap frame of
+// the implementation is not lowered yet, so the frames are refused as `coro.not-yet`, naming the call.
+import std.task.{yield_now}
+
+trait Greeter { func greet(&self) -> Int }
+struct Slow { n: Int }
+struct Fast { n: Int }
+extension Slow: Greeter { func greet(&self) -> Int { yield_now(); self.n } }
+extension Fast: Greeter { func greet(&self) -> Int { self.n } }
+
+trait Speaker { func speak(&self) -> Int }
+struct Mouse { n: Int }
+extension Mouse: Speaker { func speak(&self) -> Int { self.n } }
+
+func shout(g: &any Greeter) -> Int { g.greet() + 1 }
+
+func via(g: &any Greeter) -> Int { shout(&g) }
+
+func plain(s: &any Speaker) -> Int { s.speak() + 1 }
+
+func main() {
+    let slow = Slow(n: 1)
+    let fast = Fast(n: 2)
+    let mouse = Mouse(n: 3)
+    print("{}", via(&slow) + via(&fast) + plain(&mouse))
+}

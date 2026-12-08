@@ -1,0 +1,187 @@
+// THE DYNAMIC-SUSPENSION FENCE: a call through `any` whose implementation
+// suspends is a suspension point, which a `borrows(sync)` window cannot hold:
+// its borrow cannot be held across a suspension. Typecheck cannot refuse it,
+// since which implementations a dispatch may reach is a fact about the whole
+// program, so this check does, once mono has them all. A call typecheck does
+// not flag is judged too when its callee suspends through a dispatch, since
+// the suspension reaches the caller through it. Thread context, a `sync` body
+// and an `@export` function never get here: a dispatch is not sync-callable,
+// which typecheck refuses in each of them whatever the implementations do.
+//
+// ENTRY POINTS:
+//   coro_check_dynamic_suspends
+//   coro_dispatch_target_text
+//   coro_dispatch_member_text
+
+import sawcoro.lifetimes.{coro_windows_open}
+import sawcoro.program.{CoroProgram}
+import sawcoro.suspends.{coro_call_dispatch_suspends, coro_first_suspending_member}
+import sawmir.model.{MirTermKind}
+// For `decl_path`, an extension of that module's.
+import sawresolve.dump.{res_sort_strings}
+// For `node_module`, an extension of that module's.
+import sawtypecheck.checks.{tc_check_unsafe}
+// For `type_text`, an extension of that module's.
+import sawtypecheck.spell.{tc_effects_text}
+
+// Refuses, as `coro.dynamic-suspends`, each item's first call that suspends
+// only through a dispatch and stands inside a `borrows(sync)` window.
+public func coro_check_dynamic_suspends(coro: &var CoroProgram) {
+    coro.dynamic_refused = Vector<Bool>()
+    var k = 0
+    while k < coro.mono.items.len() {
+        try! coro.dynamic_refused.push(false)
+        k = k + 1
+    }
+    k = 0
+    while k < coro.mono.items.len() {
+        let item = k
+        k = k + 1
+        let f = coro.mono.items[item].body
+        if f >= 0 && coro.dynamic[item] {
+            coro_check_dynamic_item(&var coro, item, f)
+        }
+    }
+}
+
+// Item `item`'s body `f`: refuses its first call that suspends only through a
+// dispatch and stands in a `borrows(sync)` window. One refusal per item.
+func coro_check_dynamic_item(coro: &var CoroProgram, item: Int, f: Int) {
+    let info = coro.mono.dp.bc.mir.funcs[f]
+    let width = info.window_count
+    let open = coro_windows_open(&coro, f)
+    var b = 0
+    while b < info.block_count {
+        let here = b
+        b = b + 1
+        let block = coro.mono.dp.bc.mir.blocks[info.block_first + here]
+        if block.term != MirTermKind.Call || not coro_call_dispatch_suspends(&coro, block.call) {
+            continue
+        }
+        let call = coro.mono.dp.bc.mir.calls[block.call]
+        var window = -1
+        var w = 0
+        while w < width && window < 0 {
+            let candidate = info.window_first + w
+            if open[here * width + w] && coro.mono.dp.bc.mir.windows[candidate].sync {
+                window = candidate
+            }
+            w = w + 1
+        }
+        if window < 0 && not call.sync_window {
+            continue
+        }
+        var msg = StringBuilder()
+        try! msg.append("this calls ")
+        try! msg.append(coro_dispatch_target_text(&coro, block.call))
+        try! msg.append(" inside ")
+        if window >= 0 && coro.mono.dp.bc.mir.windows[window].accessor >= 0 {
+            try! msg.append("`")
+            try! msg.append(coro.mono.dp.bc.mir.tc.res.decl_path(coro.mono.dp.bc.mir.windows[window].accessor))
+            try! msg.append("`'s window")
+        } else {
+            try! msg.append("a window")
+        }
+        try! msg.append(", which is `borrows(sync)`, and ")
+        try! msg.append(coro_dispatch_member_text(&coro, block.call))
+        try! msg.append(" suspends: a call through `any` to it suspends here, and that borrow cannot be held across a suspension")
+        coro.refuse(item, call.node, "coro.dynamic-suspends", msg.build())
+        coro.dynamic_refused[item] = true
+        // One refusal per item: its other calls are the same mistake.
+        return
+    }
+}
+
+// How a refusal names the target of dynamic call `c`: a dispatch's requirement
+// and its existential, `` `Greeter.greet` through `any Greeter` ``; a call of
+// an item that suspends through one names the item first,
+// `` `helper`, which reaches `Greeter.greet` through `any Greeter` ``.
+public func coro_dispatch_target_text(coro: &CoroProgram, c: Int) -> String {
+    var out = StringBuilder()
+    var dispatch = c
+    if coro.mono.dispatch_slot(c) < 0 {
+        try! out.append("`")
+        try! out.append(coro.item_label(coro.mono.call_item(c)))
+        try! out.append("`, which reaches ")
+        dispatch = coro_dispatch_cause(&coro, coro.mono.call_item(c))
+    }
+    if dispatch < 0 {
+        try! out.append("a call through `any`")
+        return out.build()
+    }
+    let call = coro.mono.dp.bc.mir.calls[dispatch]
+    try! out.append("`")
+    try! out.append(coro.mono.dp.bc.mir.tc.res.decl_path(call.target))
+    try! out.append("` through `")
+    try! out.append(coro.mono.dp.bc.mir.tc.type_text(call.owner))
+    try! out.append("`")
+    out.build()
+}
+
+// How a refusal names the implementation that makes dynamic call `c`
+// suspend, with where its type became `any`: `` its implementation
+// `Person.greet`, made `any Greeter` at FILE:LINE:COL, ``.
+public func coro_dispatch_member_text(coro: &CoroProgram, c: Int) -> String {
+    var out = StringBuilder()
+    var dispatch = c
+    if coro.mono.dispatch_slot(c) < 0 {
+        dispatch = coro_dispatch_cause(&coro, coro.mono.call_item(c))
+    }
+    let member = if dispatch >= 0 { coro_first_suspending_member(&coro, dispatch) } else { -1 }
+    if member < 0 {
+        try! out.append("the implementation it reaches")
+        return out.build()
+    }
+    try! out.append("its implementation `")
+    try! out.append(coro.item_label(member))
+    try! out.append("`")
+    coro_append_made_any(&coro, &var out, dispatch, member)
+    out.build()
+}
+
+// The first dispatch on item `item`'s cause chain whose implementation
+// suspends, or -1.
+func coro_dispatch_cause(coro: &CoroProgram, item: Int) -> Int {
+    var at = item
+    var steps = 0
+    while at >= 0 && steps <= coro.mono.items.len() {
+        steps = steps + 1
+        let c = coro.cause_call[at]
+        if c >= 0 && coro.mono.dispatch_slot(c) >= 0 {
+            return c
+        }
+        at = coro.cause_item[at]
+    }
+    -1
+}
+
+// Appends `, made `any Trait` at FILE:L:C,` for the erasure that first made
+// the table holding `member` for dispatch `c`, when it has one.
+func coro_append_made_any(coro: &CoroProgram, out: &var StringBuilder, c: Int, member: Int) {
+    let call = coro.mono.dp.bc.mir.calls[c]
+    let trait_decl = coro.mono.dp.bc.mir.tc.types.ty(call.owner).decl
+    let slot = coro.mono.dispatch_slot(c)
+    var v = 0
+    while v < coro.mono.vtables.len() {
+        let table = coro.mono.vtables[v]
+        v = v + 1
+        if table.trait_decl != trait_decl || slot >= table.slot_count || table.site < 0 {
+            continue
+        }
+        if coro.mono.vtable_slots[table.slot_first + slot] != member {
+            continue
+        }
+        let m = coro.mono.dp.bc.mir.tc.node_module(table.site)
+        if m < 0 {
+            return
+        }
+        try! out.append(", made `")
+        try! out.append(coro.mono.dp.bc.mir.tc.type_text(call.owner))
+        try! out.append("` at ")
+        try! out.append(coro.mono.dp.bc.mir.tc.res.module_file(m))
+        try! out.append(":")
+        try! out.append(coro.mono.dp.bc.mir.tc.res.node_position(m, table.site))
+        try! out.append(",")
+        return
+    }
+}

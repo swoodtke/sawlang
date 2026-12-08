@@ -1,4 +1,5 @@
-// refuses: effect.any-suspends at 30:17
+// refuses: effect.any-suspends at 31:17
+// flags: --no-hidden-alloc
 // errors: 1
 // `try` boxes the error it propagates into the `Box<any Error>` its function returns, and a dispatch through `any` to a suspending implementation is refused there as it is at a `return` (SL-1156)
 // message: may suspend

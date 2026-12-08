@@ -25,6 +25,11 @@
 // is the row both messages render their pending note from, so the table, the
 // message and this file cannot say three different things.
 //
+// Under SL-322 the refusal holds only with `--no-hidden-alloc` (a call through `any` to a suspending
+// implementation allocates that implementation's frame on the heap); without the flag the dispatch
+// is a heap frame, which K283 pins once it is lowered.
+//
+// COMPILE-FLAGS: --no-hidden-alloc
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: dispatch through `any Greeter`
 // EXPECT-ERROR-CONTAINS: DF-223b
@@ -52,5 +57,5 @@ func shout(g: &any Greeter) -> String {
 func main() {
     let p = Person(n: "ada")
     let s = shout(&p)
-    print("{s}")
+    print("{}", s)
 }

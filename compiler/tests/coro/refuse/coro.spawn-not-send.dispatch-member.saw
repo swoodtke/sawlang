@@ -1,0 +1,35 @@
+// refuses: coro.spawn-not-send at 16:5
+// message: cannot spawn `run`: local `jobs` of type `std.vector.Vector<() sync -> Int, std.alloc.GlobalAllocator>` in `Worker.step` is held across a suspension but is not `Send`
+// A non-`Send` local held across a suspension in an implementation that a dispatch reaches. The
+// implementation's frame is a heap block the dispatch allocates, which travels with the task like
+// an embedded frame, so a `threads: 2` task refuses it as it refuses a callee's. The trait is
+// `Send` and `Sync` so that the `&any` parameter crosses and the local is the first value refused.
+import std.task.*
+
+trait Stepper: Send, Sync {
+    func step(&self) -> Int
+}
+
+struct Worker { n: Int }
+
+extension Worker: Stepper {
+    func step(&self) -> Int {
+        var jobs = Vector<() sync -> Int>()
+        try! jobs.push({ 1 })
+        yield_now()
+        jobs.len() + self.n
+    }
+}
+
+func step_it(s: &any Stepper) -> Int { s.step() }
+
+func run(n: Int) -> Int {
+    let worker = Worker(n: n)
+    step_it(&worker)
+}
+
+func main() {
+    var group = try! TaskGroup(threads: 2)
+    let h = group.spawn(run(2))
+    print("{}", h.join())
+}

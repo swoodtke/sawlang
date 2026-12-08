@@ -11084,16 +11084,16 @@ Observable rules:
   (`any Trait`) dispatch takes its effect from the **declared** trait method
   signature (a `sync` trait method stays sync-callable through `any`), not from
   a per-instantiation re-inference — erasure has no concrete `T` to re-infer.
-  **A suspending conformance body may not be reached through `any Trait`.** A
-  suspending call embeds the callee's frame by value, so the caller must know at
-  compile time which body it is embedding, and an erased receiver carries a
-  vtable word instead. A type whose implementation of a trait method suspends
-  cannot be converted to `any Trait`: the conversion is refused where it
-  happens, with `effect.any-suspends`, not at the dispatch:
+  **Under `--no-hidden-alloc`, a suspending conformance body may not be reached
+  through `any Trait`.** A suspending call embeds the callee's frame by value,
+  so the caller must know at compile time which body it is embedding, and an
+  erased receiver carries a vtable word instead. Without the flag the dispatch
+  runs the body in a heap frame the compiler allocates (pending, SL-322). Under
+  it, a type whose implementation of a trait method suspends cannot be
+  converted to `any Trait`: the conversion is refused where it happens, with
+  `effect.any-suspends`, not at the dispatch:
 
-  ```saw-error
-  // error-rule: effect.any-suspends
-  // error-contains: a dispatch through `any` to a suspending implementation
+  ```saw-pending SL-322
   import std.task.{yield_now}
   struct Person { n: String }
   trait Greeter { func greet(&self) -> String }
@@ -11107,11 +11107,9 @@ Observable rules:
   func main() {
       let p = Person(n: "hi")
       print(shout(&p))
-      // error: `Person` becomes `any Greeter` here, and its implementation
-      //   of `Greeter.greet`, `Person.greet`, may suspend: a dispatch
-      //   through `any` to a suspending implementation is refused, so call
-      //   it on the concrete type, or take it as a generic parameter
-      //   bounded by the trait
+      // under --no-hidden-alloc: `Person` becomes `any Greeter` here, and
+      //   its implementation of `Greeter.greet`, `Person.greet`, may
+      //   suspend, which needs a heap frame the flag forbids
   }
   ```
 

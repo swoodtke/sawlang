@@ -214,20 +214,12 @@ public func coro_instruction_targets(coro: &CoroProgram, stmt: Int, call: Int, t
     if kind == MirCallKind.Spawn || kind == MirCallKind.Drive || kind == MirCallKind.Builtin || kind == MirCallKind.Value {
         return
     }
-    let slot = coro.mono.dispatch_slot(call)
-    if slot >= 0 {
-        let trait_decl = coro.mono.dp.bc.mir.tc.types.ty(c.owner).decl
-        var v = 0
-        while v < coro.mono.vtables.len() {
-            let table = coro.mono.vtables[v]
-            v = v + 1
-            if table.trait_decl != trait_decl || slot >= table.slot_count {
-                continue
-            }
-            let target = coro.mono.vtable_slots[table.slot_first + slot]
-            if target >= 0 {
-                try! out.push(target)
-            }
+    if coro.mono.dispatch_slot(call) >= 0 {
+        let members = coro.mono.dispatch_members(call)
+        var m = 0
+        while m < members.len() {
+            try! out.push(members[m])
+            m = m + 1
         }
         return
     }

@@ -22,6 +22,7 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawcoro.frames.{coro_driven_child, coro_frame_of, coro_heap_child, coro_offloaded_extern}
+import sawcoro.dynamic.{coro_dispatch_member_text, coro_dispatch_target_text}
 import sawcoro.lifetimes.{coro_windows_open}
 import sawcoro.program.{CoroFrame, CoroPoint, CoroPointKind, CoroProgram, CoroResume, CoroSuspend, CoroUnlowered,
                         CoroUnloweredKind, CoroValue, CoroValueKind}
@@ -71,8 +72,9 @@ public static CORO_BUDGET: Int = 128
 // a framed item, whose callee need not be decided first: the caller reads
 // only the callee's layout. A heap edge of another kind keeps its frame from
 // lowering and is refused as `coro.not-yet`, so no suspension is built that
-// does not suspend. Children are decided before their callers; once frames
-// are found the graph of embedded children is acyclic.
+// does not suspend. A call through `any`, whose implementation's frame is a
+// heap block too, is refused the same way. Children are decided before their
+// callers; once frames are found the graph of embedded children is acyclic.
 public func coro_decide_lowering(coro: &var CoroProgram) {
     coro.lowered = Vector<Bool>()
     coro.unlowered = Vector<CoroUnlowered>()
@@ -168,6 +170,11 @@ func coro_call_unlowered(coro: &CoroProgram, c: Int) -> CoroUnloweredKind {
             return CoroUnloweredKind.Lowered
         }
         return CoroUnloweredKind.HeapChild
+    }
+    if coro.mono.dispatch_slot(c) >= 0 {
+        // A dispatch's implementation is known only at run time, so its
+        // frame is a heap block read from the vtable.
+        return CoroUnloweredKind.Dispatch
     }
     let child = coro_driven_child(&coro, c)
     if child < 0 {
@@ -655,6 +662,9 @@ public func coro_refuse_unlowered(coro: &var CoroProgram) {
         if not coro.needs_frame(item) || coro.lowered[item] || (own && coro.std_item(item)) {
             continue
         }
+        if item < coro.dynamic_refused.len() && coro.dynamic_refused[item] {
+            continue
+        }
         coro_refuse_item(&var coro, item)
     }
 }
@@ -676,6 +686,17 @@ func coro_refuse_item(coro: &var CoroProgram, item: Int) {
         try! msg.append("` calls `")
         try! msg.append(coro.item_label(coro_heap_child(&coro, call)))
         try! msg.append("`, which runs in a heap frame at this call, and a heap frame is allocated only at a plain call, not at a window's open or close (SL-322)")
+        coro.refuse(item, coro.mono.dp.bc.mir.calls[call].node, "coro.not-yet", msg.build())
+        return
+    }
+    if why.what == CoroUnloweredKind.Dispatch && call >= 0 {
+        try! msg.append("`")
+        try! msg.append(coro.item_label(item))
+        try! msg.append("` calls ")
+        try! msg.append(coro_dispatch_target_text(&coro, call))
+        try! msg.append(", and ")
+        try! msg.append(coro_dispatch_member_text(&coro, call))
+        try! msg.append(" suspends: a call through `any` to a suspending implementation runs it in a heap frame, which is not lowered yet (SL-322)")
         coro.refuse(item, coro.mono.dp.bc.mir.calls[call].node, "coro.not-yet", msg.build())
         return
     }
@@ -717,6 +738,11 @@ func coro_unlowered_chain(coro: &CoroProgram, item: Int) -> String {
         if why.what == CoroUnloweredKind.HeapChild {
             try! out.append(coro.item_label(coro_heap_child(&coro, c)))
             try! out.append(" (a heap frame)")
+            return out.build()
+        }
+        if why.what == CoroUnloweredKind.Dispatch {
+            try! out.append(coro_source_label(&coro, c))
+            try! out.append(" (through `any`)")
             return out.build()
         }
         let child = coro_driven_child(&coro, c)

@@ -3568,8 +3568,8 @@ extension TcProgram {
         }
     }
 
-    // No call in a closure body of top unit `u`, and no coercion in its
-    // bodies, may suspend.
+    // No call in a closure body of top unit `u`, and, under
+    // `--no-hidden-alloc`, no coercion in its bodies, may suspend.
     func verify_unit_suspensions(&var self, u: Int, out: &var Vector<String>) {
         let top = self.units[u]
         var k = top.item_first
@@ -3600,7 +3600,7 @@ extension TcProgram {
                         var acc = TcAcc(owner: top.decl, unit: -1)
                         let req = reqs[j]
                         self.eval_condition(from, req, item.node, TcSide.Suspend, &var acc)
-                        if acc.suspends {
+                        if acc.suspends && self.no_hidden_alloc {
                             try! out.push(self.node_problem(item.node, "a coercion to `any` dispatches to an implementation that may suspend, and nothing refused it"))
                         }
                         j = j + 1

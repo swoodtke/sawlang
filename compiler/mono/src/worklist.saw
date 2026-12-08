@@ -3563,7 +3563,7 @@ extension MonoProgram {
         }
         let v = self.vtables.len()
         try! self.vtables.push(MonoVtable(concrete: concrete, trait_decl: trait_decl, slot_first: first,
-                                          slot_count: slots.len(), drop: drop))
+                                          slot_count: slots.len(), drop: drop, site: node))
         self.by_key.add(concrete, MONO_KEY_VTABLE, v)
         j = 0
         while j < slots.len() {

@@ -1,0 +1,43 @@
+ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:29:17	`main` suspends (main -> via -> shout -> Greeter.greet (through `any`)), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:21:36	`via` suspends (via -> shout -> Greeter.greet (through `any`)), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:19:38	`shout` calls `Greeter.greet` through `any dispatch_suspends.Greeter`, and its implementation `Slow.greet`, made `any dispatch_suspends.Greeter` at compiler/tests/coro/golden/dispatch_suspends.saw:29:21, suspends: a call through `any` to a suspending implementation runs it in a heap frame, which is not lowered yet (SL-322)
+resume #20: dispatch_suspends.Slow.greet()  (frame size 24 align 8, pointer _2)
+    state 0: bb0
+    state 1: bb0 drive #23 std.task.yield_now() at (*frame).[8]
+fn dispatch_suspends.Slow.greet() -> Int {
+    let _0: Int;  // return
+    let _1: &dispatch_suspends.Slow;  // self
+    let _2: &var Int;
+
+    bb0: {
+        (*_2).[0: Int] = const 1: Int;
+        call std.task.yield_now() [] -> [return: bb2] suspends;
+    }
+
+    bb1: {
+        (*_2).[8: Int] = copy (*(*_2).[16: &dispatch_suspends.Slow]).n;
+        return;
+    }
+
+    bb2: {
+        (*_2).[0: Int] = const -3: Int;
+        goto -> bb1;
+    }
+}
+resume #23: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+    state 0: bb0
+    state 1: bb0 park ready
+fn std.task.yield_now() -> Void {
+    let _0: Void;  // return
+    let _1: &var Int;
+    let _2: &var std.taskgroup.TaskContext;
+
+    bb0: {
+        (*(*_2).park) = const 0: Int;
+        call std.task.__saw_park_ready() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        return;
+    }
+}

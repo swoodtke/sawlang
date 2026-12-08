@@ -4,6 +4,7 @@
 import sawcoro.align.{coro_check_frame_alignment}
 import sawcoro.dump.{coro_dump_items, coro_dump_layouts, coro_dump_lowered}
 import sawcoro.drive.{coro_check_drive_sites, coro_lower_drive_sites, coro_refuse_drive_sites}
+import sawcoro.dynamic.{coro_check_dynamic_suspends}
 import sawcoro.frames.{coro_find_frames}
 import sawcoro.layout.{coro_lay_out_frames}
 import sawcoro.lower.{coro_decide_lowering, coro_frame_lowered, coro_insert_teardown_parks, coro_lower_frames,
@@ -87,6 +88,7 @@ func coro_decide(mono: MonoProgram) -> CoroProgram {
     var coro = coro_program(move mono)
     if not coro.blocked {
         coro_solve_suspension(&var coro)
+        coro_check_dynamic_suspends(&var coro)
         coro_refuse_drive_sites(&var coro)
         coro_check_window_drives(&var coro)
         coro_insert_teardown_parks(&var coro)
