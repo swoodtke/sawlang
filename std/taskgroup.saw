@@ -3525,8 +3525,8 @@ func observe_threads() unsafe {
 // A worker is a `Thread.spawn` body but no user thread: whatever it runs is a
 // frame in this group, which the deadlock walk reads directly. So it is taken
 // back out of `RUNNING_THREADS` once started, where the count would keep every
-// program with a pool from reporting a deadlock; `shutdown_crew` puts it back
-// ahead of the join, whose thread exit takes it out again.
+// program with a pool from reporting a deadlock; `exec_worker` puts it back as
+// it leaves, ahead of the thread exit that takes it out again.
 //
 // The group has no error channel at a spawn, so a thread the operating
 // system refuses panics, naming the error.
@@ -3688,8 +3688,9 @@ func drive_until_set(word: UnsafePointer<Int>) unsafe {
     sweep(0, -1, 0, (&context) as UnsafePointer<TaskContext> as Int, 0)
 }
 
-// Joins each of a stopping pool's workers, putting each back in
-// `RUNNING_THREADS` first, since its thread's exit takes it out again.
+// Joins each of a stopping pool's workers. A worker puts itself back in
+// `RUNNING_THREADS` as it leaves its loop (`exec_worker`), since its thread's
+// exit takes it out again.
 //
 // This is the group's `Deinit` barrier, which cannot park, so the reap is a
 // plain call rather than `Thread.join`. A worker's exit closes its own
@@ -3701,7 +3702,6 @@ func join_crew(crew: &var Vector<PoolThread>) unsafe {
     let record = this_executor()
     while let worker = crew.pop() {
         var held = move worker
-        let _ = RUNNING_THREADS.fetch_add(1)
         if waits_drive(record) {
             drive_on_exit(held.exit_word())
         }
@@ -3855,6 +3855,11 @@ func exec_worker(addr: Int) unsafe {
     lock_queue(at)
     while worker_turn(at, record) {}
     unlock_queue(at)
+    // Counted again before it leaves the executor, so the walk reads the
+    // thread as running through its exit, which lowers the count. Counted only
+    // at the owner's join instead, a worker that exited first left the count
+    // one short while a user thread still ran, and the walk read zero.
+    let _ = RUNNING_THREADS.fetch_add(1)
     leave_executor(record)
     record[0].worker = 0
 }
