@@ -270,7 +270,16 @@ public enum CoroPointKind {
     case HeapDrive,
     // The branch of a heap drive whose allocation was refused: panics at the
     // call, naming the frame (`fail_frame`). Nothing returns from it.
-    case HeapFail
+    case HeapFail,
+    // THE DYNAMIC CALL: a dispatch through `any` whose requirement's set holds
+    // a member that suspends. The call keeps its arguments and its
+    // destination; the backend reads the member's dynamic frame record from
+    // the receiver's vtable, runs a member that does not suspend in place, and
+    // for one that does allocates its frame, writes the arguments at the
+    // offsets the record gives, records the block and the record in the heap
+    // slot at `slot`, resumes the block, and on `Ready` moves the result out
+    // and frees the block. `child` is -1: no item is known here.
+    case DynamicDrive
 }
 
 // One point of a lowered frame: the state the frame records when it pends

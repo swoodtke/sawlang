@@ -252,7 +252,7 @@ extension LlEmitter {
     // `result` and taking `params`, after `leading` arguments already
     // spelled: the call's operands as the parameters' layouts pass them, its
     // result into `into` when that is not empty, else into its destination.
-    func call_with(&var self, mono: &var MonoProgram, target: &var Target, callee: String, result: Int,
+    public func call_with(&var self, mono: &var MonoProgram, target: &var Target, callee: String, result: Int,
                    params: &Vector<Int>, leading: &Vector<String>, info: &MirCall, into: String) {
         self.call_convention(&var mono, &var target, callee, result, &params, &leading, &info, into, false)
     }
@@ -737,11 +737,32 @@ extension LlEmitter {
         try! self.defs.append(defined)
     }
 
+    // Whether dispatch `c`'s requirement has dynamic frame records in its
+    // vtables: its slot is no code address, and only a dynamic call
+    // (`dynamic_drive`) can read it.
+    func dispatch_holds_record(&self, mono: &MonoProgram, c: Int) -> Bool {
+        let trait_decl = mono.dp.bc.mir.tc.types.ty(mono.dp.bc.mir.calls[c].owner).decl
+        let slot = mono.dispatch_slot(c)
+        var v = 0
+        while v < mono.vtables.len() {
+            let table = mono.vtables[v]
+            v = v + 1
+            if table.trait_decl == trait_decl && slot < table.slot_count && self.dfr_slot(table.slot_first + slot) {
+                return true
+            }
+        }
+        false
+    }
+
     // A dispatch through `any Trait`: the function in the receiver's vtable
     // slot, called with the erased value's address as its receiver and the
     // call's other operands as the requirement's parameters pass them.
     func dispatch_call(&var self, mono: &var MonoProgram, target: &var Target, c: Int, info: &MirCall) {
         let node = info.node
+        if self.dispatch_holds_record(&mono, c) {
+            try! mono.problems.push("a dispatch whose vtable slot holds a dynamic frame record reached the plain call lowering")
+            return
+        }
         let receiver = mono.dp.bc.mir.lists[info.arg_first]
         let rt = mono.dp.bc.mir.operands[receiver].ty
         let pointer = self.operand_addr(&var mono, &var target, receiver, rt, node)

@@ -15,7 +15,7 @@ import sawllvm.prims.{LL_FAIL_KINDS, LL_FAIL_PART_SIZE, LL_MESSAGE_LIMIT, LL_PAR
                           LL_PART_SIGNED_WIDE, LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, ll_fail_reason,
                           ll_fail_symbol}
 import sawcoro.lower.{CORO_STATE_START}
-import sawllvm.module.{LlEmitter, LlLowering, ll_bt_table_address, ll_descriptor_symbol, ll_export_symbol, ll_is_scalar,
+import sawllvm.module.{LlEmitter, LlLowering, ll_bt_table_address, ll_descriptor_symbol, ll_dfr_symbol, ll_export_symbol, ll_is_scalar,
                        ll_reaches_extern, ll_resume_symbol, ll_static_symbol, ll_symbol, ll_used_global,
                        ll_value_type}
 // For the extension writing `static_global`.
@@ -181,6 +181,24 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
             try! e.defs.append(defined)
         }
         k = k + 1
+    }
+    // A requirement whose implementations suspend has each implementation's
+    // dynamic frame record in its vtables. The record carries the
+    // implementation's frame descriptor, whose two functions are defined here
+    // unless a task root's or a heap drive's descriptor has defined them.
+    let members = e.dfr_members(&mono)
+    var d = 0
+    while d < members.len() {
+        let m = members[d]
+        d = d + 1
+        if e.resume_of(m) >= 0 && not (mono.is_task_root(m) || heap_called.contains(m)) {
+            let thunks = e.descriptor_thunks(&var mono, &var target, m)
+            let defined = e.debug_artificial(&mono, thunks)
+            try! e.defs.append(defined)
+        }
+        let record = e.dfr_record(&var mono, &var target, m)
+        let recorded = e.debug_artificial(&mono, record)
+        try! e.defs.append(recorded)
     }
     // Every placed definition, exported or not, is kept through the optimizer
     // and the link, whether or not anything reaches it: functions, then
@@ -564,10 +582,22 @@ extension LlEmitter {
     // resume's calls the resume function, and the drop's runs the result
     // type's drop glue, or nothing for a type that has none.
     func descriptor(&var self, mono: &var MonoProgram, target: &var Target, k: Int) -> String {
-        let resume = self.lowering.resumes[self.resume_of(k)]
+        var out = StringBuilder()
+        try! out.append(self.descriptor_thunks(&var mono, &var target, k))
+        try! out.append(ll_descriptor_symbol(&mono, k))
+        try! out.append(" = private unnamed_addr constant ")
+        try! out.append(self.descriptor_type())
+        try! out.append(" ")
+        try! out.append(self.descriptor_value(&var mono, &var target, k))
+        try! out.append("\n\n")
+        out.build()
+    }
+
+    // The two functions item `k`'s frame descriptor holds as function values:
+    // its resume and the drop of its result in place.
+    func descriptor_thunks(&var self, mono: &var MonoProgram, target: &var Target, k: Int) -> String {
         let f = mono.dp.bc.mir.funcs[mono.items[k].body]
         let result = mono.dp.bc.mir.locals[f.local_first].ty
-        let l = self.lay(&var mono, &var target, result)
         let glue = mono.glue_item(result, MONO_KEY_DROP)
         var out = StringBuilder()
         // A `Poll` is a memory value, so the function value returns it
@@ -590,9 +620,15 @@ extension LlEmitter {
             try! out.append("(ptr %result)\n")
         }
         try! out.append("  ret void\n\}\n\n")
-        try! out.append(ll_descriptor_symbol(&mono, k))
+        out.build()
+    }
+
+    // The type of a frame descriptor: std's `FrameDescriptor`, whose fields
+    // are the three words of each of two function values and eight words.
+    func descriptor_type(&self) -> String {
         let w = self.word
-        try! out.append(" = private unnamed_addr constant \{ ptr, ptr, ptr, ")
+        var out = StringBuilder()
+        try! out.append("\{ ptr, ptr, ptr, ")
         try! out.append(w)
         try! out.append(", ")
         try! out.append(w)
@@ -606,7 +642,19 @@ extension LlEmitter {
         try! out.append(w)
         try! out.append(", ")
         try! out.append(w)
-        try! out.append(" \} \{ ptr ")
+        try! out.append(" \}")
+        out.build()
+    }
+
+    // Item `k`'s frame descriptor as a constant of `descriptor_type`.
+    func descriptor_value(&var self, mono: &var MonoProgram, target: &var Target, k: Int) -> String {
+        let resume = self.lowering.resumes[self.resume_of(k)]
+        let f = mono.dp.bc.mir.funcs[mono.items[k].body]
+        let result = mono.dp.bc.mir.locals[f.local_first].ty
+        let l = self.lay(&var mono, &var target, result)
+        let w = self.word
+        var out = StringBuilder()
+        try! out.append("\{ ptr ")
         try! out.append(ll_resume_value_symbol(&mono, k))
         try! out.append(", ptr null, ptr null, ")
         try! out.append(w)
@@ -637,6 +685,59 @@ extension LlEmitter {
         try! out.append(", ")
         try! out.append(w)
         try! out.append(if resume.thread_bound { " 1" } else { " 0" })
+        try! out.append(" \}")
+        out.build()
+    }
+
+    // The dynamic frame record of item `k`, an implementation a vtable slot
+    // holds the record of (THE DYNAMIC CALL, `dynamic_drive`): the frame
+    // descriptor of its frame, or zeros for one that does not suspend; the
+    // address of its plain code, or null for one that does; and each parameter's
+    // offset in its frame, which the caller writes its arguments at.
+    func dfr_record(&var self, mono: &var MonoProgram, target: &var Target, k: Int) -> String {
+        let w = self.word
+        let r = self.resume_of(k)
+        var out = StringBuilder()
+        try! out.append(ll_dfr_symbol(&mono, k))
+        try! out.append(" = private unnamed_addr constant \{ ")
+        try! out.append(self.descriptor_type())
+        try! out.append(", ptr, [")
+        var count = 0
+        if r >= 0 {
+            count = mono.dp.bc.mir.funcs[mono.items[k].body].param_count
+        }
+        try! out.append(count)
+        try! out.append(" x ")
+        try! out.append(w)
+        try! out.append("] \} \{ ")
+        if r >= 0 {
+            try! out.append(self.descriptor_type())
+            try! out.append(" ")
+            try! out.append(self.descriptor_value(&var mono, &var target, k))
+            try! out.append(", ptr null, [")
+            try! out.append(count)
+            try! out.append(" x ")
+            try! out.append(w)
+            try! out.append("] [")
+            var j = 0
+            while j < count {
+                if j > 0 {
+                    try! out.append(", ")
+                }
+                try! out.append(w)
+                try! out.append(" ")
+                try! out.append(self.lowering.param_offsets[self.lowering.param_first[r] + j])
+                j = j + 1
+            }
+            try! out.append("]")
+        } else {
+            try! out.append(self.descriptor_type())
+            try! out.append(" zeroinitializer, ptr ")
+            try! out.append(self.plain_symbol(&var mono, k))
+            try! out.append(", [0 x ")
+            try! out.append(w)
+            try! out.append("] zeroinitializer")
+        }
         try! out.append(" \}\n\n")
         out.build()
     }

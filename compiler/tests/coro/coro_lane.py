@@ -401,30 +401,37 @@ def check_bt_ir(failures, counts):
 
 
 _ROOT_DESCRIPTOR = re.compile(r'^@"saw frame ([^"]+) task root" = private unnamed_addr constant \{.*\} \{.* i64 (\d+) \}$')
-# By task root of `golden/heap_edge_thread_bound.saw`, whether its descriptor says
-# its frame is thread-bound.
-THREAD_BOUND = {"heap_edge_thread_bound.bound_walk(n: Int)": 1, "heap_edge_thread_bound.free_walk(n: Int)": 0}
+# By golden program, then by task root, whether its descriptor says its frame
+# is thread-bound.
+THREAD_BOUND = {
+    "heap_edge_thread_bound.saw": {"heap_edge_thread_bound.bound_walk(n: Int)": 1,
+                                   "heap_edge_thread_bound.free_walk(n: Int)": 0},
+    "heap_dispatch_thread_bound.saw": {"heap_dispatch_thread_bound.bound_root()": 1,
+                                       "heap_dispatch_thread_bound.free_root()": 0},
+}
 
 
 def check_thread_bound(failures, counts):
     """The root of a recursion whose heap frame holds a `TaskGroup` across the
-    call is thread-bound, which its frame descriptor's last word says, and a
-    root whose recursion holds nothing bound is not (K290)."""
-    src = os.path.join(GOLDEN, "heap_edge_thread_bound.saw")
-    where = "coro thread bound %s" % rel(src)
-    r = subprocess.run([build.SAWC, "build", "--std-root", "std", "--emit-ll", rel(src)], cwd=REPO,
-                       capture_output=True, text=True, timeout=TIMEOUT)
-    if r.returncode != 0:
-        failures.append("%s: does not build: %s" % (where, first_line(r.stdout)))
-        return
-    found = {}
-    for line in r.stdout.split("\n"):
-        m = _ROOT_DESCRIPTOR.match(line)
-        if m:
-            found[m.group(1)] = int(m.group(2))
-    if found != THREAD_BOUND:
-        failures.append("%s: the task roots' descriptors say %s, wanted %s" % (where, found, THREAD_BOUND))
-    counts["coro thread-bound descriptors"] = counts.get("coro thread-bound descriptors", 0) + 1
+    call, and the root of a dispatch whose implementation does, are
+    thread-bound, which the frame descriptor's last word says, and a root that
+    holds nothing bound is not (K290)."""
+    for name, wanted in sorted(THREAD_BOUND.items()):
+        src = os.path.join(GOLDEN, name)
+        where = "coro thread bound %s" % rel(src)
+        r = subprocess.run([build.SAWC, "build", "--std-root", "std", "--emit-ll", rel(src)], cwd=REPO,
+                           capture_output=True, text=True, timeout=TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s: does not build: %s" % (where, first_line(r.stdout)))
+            continue
+        found = {}
+        for line in r.stdout.split("\n"):
+            m = _ROOT_DESCRIPTOR.match(line)
+            if m:
+                found[m.group(1)] = int(m.group(2))
+        if found != wanted:
+            failures.append("%s: the task roots' descriptors say %s, wanted %s" % (where, found, wanted))
+        counts["coro thread-bound descriptors"] = counts.get("coro thread-bound descriptors", 0) + 1
 
 
 HEADER_RULE = fixture_headers.Rule(

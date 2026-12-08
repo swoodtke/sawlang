@@ -14,11 +14,12 @@ import sawllvm.calls.{ll_block}
 import sawllvm.debug.{LL_DEBUG_FIRST}
 import sawcoro.lower.{CORO_POLL_PENDING, CORO_POLL_READY, CORO_STATE_DONE, CORO_STATE_START}
 import sawcoro.program.{CoroPoint, CoroPointKind, CoroPoisonAt, CoroResume}
-import sawllvm.module.{LlEmitter, ll_bare_code, ll_descriptor_symbol, ll_export_symbol, ll_is_scalar, ll_resume_symbol, ll_symbol,
-                           ll_value_type}
+import sawllvm.module.{LL_DFR_ALIGN, LL_DFR_PARAMS, LL_DFR_PLAIN, LL_DFR_RESULT, LL_DFR_SIZE, LlEmitter, ll_bare_code,
+                       ll_descriptor_symbol, ll_export_symbol, ll_is_scalar, ll_resume_symbol, ll_symbol, ll_value_type}
+import sawllvm.render.{ll_spelled}
 import sawllvm.ops.{ll_lossless}
 import sawllvm.places.{ll_local_slot}
-import sawmir.model.{MirBlock, MirCallKind, MirFuncKind, MirStmt, MirStmtKind, MirTermKind}
+import sawmir.model.{MirBlock, MirCall, MirCallKind, MirFuncKind, MirStmt, MirStmtKind, MirTermKind}
 import sawmir.program.{MirProgram}
 import sawmono.program.{MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
@@ -26,6 +27,8 @@ import sawtarget.layout.{Target, TargetFloatMethod, TargetKind, TargetLayout, ta
 import sawtypecheck.program.{TcProgram}
 // For `TcProgram.ext_head_decl`, which names the type a Float method extends.
 import sawtypecheck.signatures.{TcContext}
+// For `TcProgram.prim`, which types a dynamic call's `Void` result.
+import sawtypecheck.typeops.{TcClient}
 
 // Label `word.STATE` of a resume function's state `state`.
 func ll_state_label(word: String, state: Int) -> String {
@@ -644,6 +647,7 @@ extension LlEmitter {
                     self.jump(next)
                 }
             },
+            case DynamicDrive -> self.dynamic_drive(&var mono, &var target, &point, &info, next),
             case HeapFail -> {
                 // The allocation was refused: the panic names the frame and
                 // the refused size, at the call that needed the block.
@@ -674,6 +678,206 @@ extension LlEmitter {
                 self.continue_to(next)
             }
         }
+    }
+
+    // THE DYNAMIC CALL: a dispatch through `any` whose requirement some
+    // implementation suspends in. The receiver's vtable slot holds the
+    // implementation's dynamic frame record (`dfr_record`). An implementation
+    // that does not suspend has plain code there and runs in place, as a
+    // dispatch always did. One that does is run in a frame the call allocates
+    // from the record's size and alignment: the receiver and each argument are
+    // written at the offsets the record gives, the block and the record are
+    // kept in the heap slot at `point.slot`, and the block is resumed through
+    // the record's descriptor, as a heap drive resumes its child. On `Ready`
+    // the result moves out, the block is freed and the slot is nulled. A
+    // refused allocation panics at the call, naming the implementation's frame.
+    // ENTRY POINTS:
+    //     point_term
+    func dynamic_drive(&var self, mono: &var MonoProgram, target: &var Target, point: &CoroPoint, info: &MirCall,
+                       next: String) {
+        let node = info.node
+        let w = target.word
+        let word = self.word
+        let n = point.state
+        let state = ll_state_label("coro.state", n)
+        let drive = ll_state_label("coro.drive", n)
+        let pend = ll_state_label("coro.pend", n)
+        let ready = ll_state_label("coro.ready", n)
+        let in_place = ll_state_label("coro.plain", n)
+        let framed = ll_state_label("coro.heap", n)
+        let take = ll_state_label("coro.take", n)
+        let made = ll_state_label("coro.made", n)
+        let refused = ll_state_label("coro.refused", n)
+        let alloc = mono.frame_alloc_item
+        let free = mono.frame_free_item
+        if alloc < 0 || free < 0 || mono.frame_failure_item < 0 {
+            try! mono.problems.push("a dynamic call reached the backend without std's frame allocation, release and failure renderer")
+            return
+        }
+        let receiver = mono.dp.bc.mir.lists[info.arg_first]
+        let rt = mono.dp.bc.mir.operands[receiver].ty
+        let pointer = self.operand_addr(&var mono, &var target, receiver, rt, node)
+        let data = self.load("ptr", pointer)
+        let record = self.dispatch_code(&var target, pointer, mono.dispatch_slot(point.call))
+        let plain = self.load("ptr", self.offset_addr(record, LL_DFR_PLAIN * w))
+        var test = StringBuilder()
+        try! test.append("icmp ne ptr ")
+        try! test.append(plain)
+        try! test.append(", null")
+        let runs_in_place = self.assign(test.build())
+        self.branch(runs_in_place, in_place, framed)
+        let s = mono.dp.bc.mir.tc.sigs[info.target]
+        var params = Vector<Int>()
+        var k = 0
+        while k < s.param_count {
+            try! params.push(mono.dp.bc.mir.tc.params[s.param_first + k].ty)
+            k = k + 1
+        }
+        var result = s.result
+        if result < 0 {
+            let void_decl = mono.dp.bc.mir.tc.known.void_type
+            result = mono.dp.bc.mir.tc.prim(void_decl)
+        }
+        let ret = self.lay_at(&var mono, &var target, result, node)
+        let stepped = next.len() > 0 && self.poisons_ahead(point.block, CoroPoisonAt.Resume)
+        // In place: the plain call dispatch makes.
+        self.put_label(in_place)
+        var rest = info
+        rest.arg_first = info.arg_first + 1
+        rest.arg_count = info.arg_count - 1
+        var leading = Vector<String>()
+        try! leading.push(ll_spelled("ptr", data))
+        self.call_with(&var mono, &var target, plain, result, &params, &leading, &rest, "")
+        if next.len() == 0 {
+            self.put("unreachable")
+        } else {
+            self.jump(ready)
+        }
+        // In a frame: the block, then the receiver and the arguments in it.
+        self.put_label(framed)
+        let size = self.load(word, self.offset_addr(record, LL_DFR_SIZE * w))
+        let align = self.load(word, self.offset_addr(record, LL_DFR_ALIGN * w))
+        let optional = self.item_result(&mono, alloc)
+        let ol = self.lay_at(&var mono, &var target, optional, node)
+        let answer = self.slot(ol.size, ol.align)
+        var made_args = Vector<String>()
+        try! made_args.push(ll_spelled(word, size))
+        try! made_args.push(ll_spelled(word, align))
+        let _ = self.call_item_direct(&var mono, &var target, alloc, &made_args, answer, node)
+        let some = target.present_case(&var mono.dp.bc.mir.tc, optional)
+        let tag = self.tag_of(&var mono, &var target, answer, optional, node)
+        var present_test = StringBuilder()
+        try! present_test.append("icmp eq i64 ")
+        try! present_test.append(tag)
+        try! present_test.append(", ")
+        try! present_test.append(some.tag)
+        let present = self.assign(present_test.build())
+        self.branch(present, made, refused)
+        self.put_label(refused)
+        let renderer = mono.frame_failure_item
+        self.fail_frame(&var mono, node, record, size, align, renderer)
+        self.put_label(made)
+        let payload = self.offset_addr(answer, target.payload_offset(&var mono.dp.bc.mir.tc, optional, some.decl, 0))
+        let block = self.load("ptr", payload)
+        var start = StringBuilder()
+        try! start.append(CORO_STATE_START)
+        self.store(word, start.build(), block)
+        let receiver_at = self.load(word, self.offset_addr(record, LL_DFR_PARAMS * w))
+        self.store("ptr", data, self.offset_by(block, receiver_at))
+        k = 0
+        while k < rest.arg_count && k < params.len() {
+            let o = mono.dp.bc.mir.lists[rest.arg_first + k]
+            let pt = params[k]
+            k = k + 1
+            let pl = self.lay_at(&var mono, &var target, pt, node)
+            if pl.kind == TargetKind.Zero {
+                continue
+            }
+            let at = self.load(word, self.offset_addr(record, (LL_DFR_PARAMS + k) * w))
+            self.operand_into(&var mono, &var target, o, self.offset_by(block, at), pt, node)
+        }
+        let kept_at = self.offset_addr("%frame", point.slot)
+        self.store("ptr", record, self.offset_addr(kept_at, w))
+        self.store("ptr", block, kept_at)
+        self.jump(drive)
+        // Resumed: the block and its record, read from the slot each entry.
+        self.put_label(drive)
+        let slot_at = self.offset_addr("%frame", point.slot)
+        let live = self.load("ptr", slot_at)
+        let described = self.load("ptr", self.offset_addr(slot_at, w))
+        let code = self.load("ptr", described)
+        let poll_at = self.slot(4, 4)
+        var call = StringBuilder()
+        try! call.append("call void ")
+        try! call.append(code)
+        try! call.append("(ptr ")
+        try! call.append(poll_at)
+        try! call.append(", ptr null, ptr ")
+        try! call.append(live)
+        try! call.append(", ptr %cx)")
+        self.put(call.build())
+        let poll = self.load("i32", poll_at)
+        var pending_test = StringBuilder()
+        try! pending_test.append("icmp eq i32 ")
+        try! pending_test.append(poll)
+        try! pending_test.append(", ")
+        try! pending_test.append(CORO_POLL_PENDING)
+        let pending = self.assign(pending_test.build())
+        self.branch(pending, pend, take)
+        // Ready: the result moves out, the block is freed, the slot is nulled.
+        self.put_label(take)
+        if next.len() == 0 {
+            self.put("unreachable")
+        } else {
+            let done_at = self.offset_addr("%frame", point.slot)
+            let taken = self.load("ptr", done_at)
+            let finished = self.load("ptr", self.offset_addr(done_at, w))
+            if info.dest >= 0 && ret.kind != TargetKind.Zero {
+                let from = self.offset_by(taken, self.load(word, self.offset_addr(finished, LL_DFR_RESULT * w)))
+                let dest = self.place_addr(&var mono, &var target, info.dest, node)
+                self.copy_bits(&ret, dest, from)
+            }
+            let held = self.load(word, self.offset_addr(finished, LL_DFR_SIZE * w))
+            let aligned = self.load(word, self.offset_addr(finished, LL_DFR_ALIGN * w))
+            var released = Vector<String>()
+            try! released.push(ll_spelled("ptr", taken))
+            try! released.push(ll_spelled(word, held))
+            try! released.push(ll_spelled(word, aligned))
+            let _ = self.call_item_direct(&var mono, &var target, free, &released, "", node)
+            self.store("ptr", "null", done_at)
+            self.store("ptr", "null", self.offset_addr(done_at, w))
+            self.jump(ready)
+        }
+        self.put_label(pend)
+        self.put_poisons(point.block, CoroPoisonAt.State, 0)
+        self.put_state(point.state)
+        self.put_poll(CORO_POLL_PENDING)
+        self.put_label(state)
+        self.jump(drive)
+        self.put_label(ready)
+        if next.len() == 0 {
+            self.put("unreachable")
+        } else {
+            if stepped {
+                self.put_poisons(point.block, CoroPoisonAt.Resume, 0)
+            }
+            self.jump(next)
+        }
+    }
+
+    // Address `base` moved on by the `offset` bytes the value `offset` names.
+    func offset_by(&var self, base: String, offset: String) -> String {
+        let name = self.fresh()
+        var line = StringBuilder()
+        try! line.append(name)
+        try! line.append(" = getelementptr i8, ptr ")
+        try! line.append(base)
+        try! line.append(", ")
+        try! line.append(self.word)
+        try! line.append(" ")
+        try! line.append(offset)
+        self.put(line.build())
+        name
     }
 
     // Whether the next step of the resume function's poison list runs at

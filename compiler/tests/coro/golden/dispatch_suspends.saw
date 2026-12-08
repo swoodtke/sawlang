@@ -2,8 +2,8 @@
 // anywhere in the program, suspends (SL-322). `shout` dispatches `Greeter.greet`, which `Slow`
 // suspends in, so it has a frame, as does everything that calls it. `plain` dispatches `Speaker.speak`,
 // every implementation of which is sync, so it has none. `via` calls a function typecheck does not
-// flag, which suspends through its dispatch: its call is a suspension point too. The heap frame of
-// the implementation is not lowered yet, so the frames are refused as `coro.not-yet`, naming the call.
+// flag, which suspends through its dispatch: its call is a suspension point too. Each such call is a
+// dynamic drive: it runs the implementation from its vtable's frame record, in place or in a heap frame.
 import std.task.{yield_now}
 
 trait Greeter { func greet(&self) -> Int }

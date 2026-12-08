@@ -7,7 +7,9 @@
 
 import sawcoro.bttable.{coro_bt_frame_index, coro_bt_table, coro_bt_with_word_bits}
 import sawllvm.attributes.{ll_function_attributes}
-import sawcoro.program.{CoroDriveSite, CoroPoint, CoroPointKind, CoroPoison, CoroProgram, CoroResume}
+import sawcoro.dynamic.{coro_dfr_slots}
+import sawcoro.lower.{coro_child_offset}
+import sawcoro.program.{CoroDriveSite, CoroPoint, CoroPointKind, CoroPoison, CoroProgram, CoroResume, CoroValueKind}
 import sawllvm.text.{ll_c_string, ll_quoted}
 import sawmir.model.{MirDiag, MirFuncKind}
 import sawmono.dump.{mono_dump_layouts}
@@ -143,6 +145,14 @@ public struct LlLowering {
     poisons: Vector<CoroPoison>
     bt_table: Vector<Int>
     bt_index: Vector<Int>
+    // By index of `mono.vtable_slots`, whether the slot holds the
+    // implementation's dynamic frame record (`coro_dfr_slots`).
+    dfr: Vector<Bool>
+    // By resume function, where its parameters' offsets start in
+    // `param_offsets`: each parameter's offset in its frame, in order, which
+    // a dynamic record carries for a caller that does not know the frame.
+    param_first: Vector<Int>
+    param_offsets: Vector<Int>
 }
 
 extension LlLowering: NoCopy {}
@@ -151,7 +161,8 @@ extension LlLowering: NoCopy {}
 public func ll_lowering(coro: &CoroProgram) -> LlLowering {
     var out = LlLowering(resume_of: Vector<Int>(), resumes: Vector<CoroResume>(), points: Vector<CoroPoint>(),
                          resident: Vector<Bool>(), drives: Vector<CoroDriveSite>(), sanitize: coro.sanitize,
-                         poisons: Vector<CoroPoison>(), bt_table: Vector<Int>(), bt_index: Vector<Int>())
+                         poisons: Vector<CoroPoison>(), bt_table: Vector<Int>(), bt_index: Vector<Int>(),
+                         dfr: coro_dfr_slots(&coro), param_first: Vector<Int>(), param_offsets: Vector<Int>())
     if coro.mono.dp.bc.mir.tc.profile.backtrace_table() {
         out.bt_table = coro_bt_table(&coro, 0)
         out.bt_index = coro_bt_frame_index(&coro)
@@ -169,6 +180,13 @@ public func ll_lowering(coro: &CoroProgram) -> LlLowering {
     k = 0
     while k < coro.resumes.len() {
         try! out.resumes.push(coro.resumes[k])
+        let frame = coro.frames[coro.resumes[k].frame]
+        try! out.param_first.push(out.param_offsets.len())
+        var l = 1
+        while l <= coro.mono.dp.bc.mir.funcs[frame.body].param_count {
+            try! out.param_offsets.push(coro_child_offset(&coro, &frame, CoroValueKind.Param, l))
+            l = l + 1
+        }
         k = k + 1
     }
     k = 0
@@ -306,6 +324,35 @@ extension LlEmitter {
         ll_heap_called(&self.lowering.points)
     }
 
+    // Whether the vtable slot at index `i` of `vtable_slots` holds its
+    // implementation's dynamic frame record, not its code address.
+    public func dfr_slot(&self, i: Int) -> Bool {
+        i >= 0 && i < self.lowering.dfr.len() && self.lowering.dfr[i]
+    }
+
+    // The items some record-holding vtable slot names, ascending, each once:
+    // the implementations whose dynamic frame records the program defines.
+    public func dfr_members(&self, mono: &MonoProgram) -> Vector<Int> {
+        var all = Vector<Int>()
+        var i = 0
+        while i < mono.vtable_slots.len() {
+            if self.dfr_slot(i) && mono.vtable_slots[i] >= 0 {
+                try! all.push(mono.vtable_slots[i])
+            }
+            i = i + 1
+        }
+        all.sort()
+        var out = Vector<Int>()
+        var j = 0
+        while j < all.len() {
+            if j == 0 || all[j] != all[j - 1] {
+                try! out.push(all[j])
+            }
+            j = j + 1
+        }
+        move out
+    }
+
     // The backtrace table as the read-only global `__saw_bt_table`, with the
     // target's word width in its header, or "" for a runtime. It is external
     // and kept by `@llvm.used`, since nothing in the program names it and a
@@ -394,6 +441,27 @@ public func ll_descriptor_symbol(mono: &MonoProgram, k: Int) -> String {
     try! out.append("\"")
     out.build()
 }
+
+// The symbol of the dynamic frame record of item `k`, a requirement's
+// implementation a vtable slot holds the record of.
+public func ll_dfr_symbol(mono: &MonoProgram, k: Int) -> String {
+    var out = StringBuilder()
+    try! out.append("@\"saw dfr ")
+    try! out.append(ll_quoted(mono.item_name(k)))
+    try! out.append("\"")
+    out.build()
+}
+
+// A dynamic frame record's layout, in words: the frame descriptor the record
+// begins with (`LlEmitter.descriptor`), where its size, alignment and result
+// offset sit and the one that is the backtrace index, then the address of the
+// implementation's plain code, or null for one that suspends, then each
+// parameter's offset in the implementation's frame.
+public static LL_DFR_SIZE: Int = 3
+public static LL_DFR_ALIGN: Int = 4
+public static LL_DFR_RESULT: Int = 5
+public static LL_DFR_PLAIN: Int = 13
+public static LL_DFR_PARAMS: Int = 14
 
 // Every rule the backend refuses by.
 public func ll_rules() -> Vector<String> {

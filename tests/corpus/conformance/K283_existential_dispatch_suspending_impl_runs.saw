@@ -1,0 +1,64 @@
+// Conformance row K283 — dispatching to a SUSPENDING conformance body through
+// `any Trait` RUNS: the implementation executes in a frame the call allocates
+// on the heap
+//
+// K37 pinned the refusal: a frame was a compile-time identity embedded by
+// value, an erased receiver carries a vtable word instead, and the suspension
+// in the body was silently dropped. SL-322 gives the call the identity it
+// lacked at run time. A requirement some implementation of which suspends
+// keeps, in every vtable of its trait, that implementation's dynamic frame
+// record: its code when it does not suspend, and its frame's size, alignment,
+// resume function and parameter offsets when it does. The call reads the
+// record, runs a plain implementation in place, and allocates a suspending
+// one's block, writes the receiver and arguments into it, resumes it through
+// the descriptor and frees it once it returns.
+//
+// This is K37's own program without `--no-hidden-alloc` (K37 keeps the flag,
+// where the dispatch is refused because it allocates a frame the source does
+// not name, K285). The conformance body parks for real now: the sibling task
+// runs at that park, and `Robot`'s implementation of the same requirement runs
+// in place. A dispatch whose set is all sync builds no frame (SL-323).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// sibling
+// ada
+// ada
+
+import std.task.*
+
+trait Greeter {
+    func greet(&self) -> String
+}
+
+struct Person { n: String }
+struct Robot { n: String }
+
+extension Person: Greeter {
+    func greet(&self) -> String {
+        yield_now()
+        self.n
+    }
+}
+
+extension Robot: Greeter {
+    func greet(&self) -> String { self.n }
+}
+
+func shout(g: &any Greeter) -> String {
+    g.greet()
+}
+
+func sibling() {
+    print("sibling")
+}
+
+func main() {
+    var group = TaskGroup()
+    let p = Person(n: "ada")
+    let r = Robot(n: "ada")
+    let other = group.spawn(sibling())
+    print("{}", shout(&p))
+    other.join()
+    print("{}", shout(&r))
+}

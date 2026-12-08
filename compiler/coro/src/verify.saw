@@ -33,7 +33,7 @@ import sawcoro.lower.{CORO_PARK_FD, CORO_PARK_READY, CORO_PARK_TIMER, CoroContex
                       coro_offload_park_item, coro_past_target}
 import sawcoro.program.{CoroBefore, CoroBeforeBody, CoroBeforePoint, CoroFrame, CoroPoison, CoroPoisonAt,
                         CoroProgram, CoroValue, CoroValueKind}
-import sawcoro.suspends.{coro_call_suspends}
+import sawcoro.suspends.{coro_call_suspends, coro_dynamic_drive}
 import sawdrops.program.{DropsProgram}
 import sawmir.dump.{mir_dump_module}
 import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_MOVED, MIR_INIT_PARTIAL, MIR_INIT_UNASSIGNED,
@@ -4321,6 +4321,12 @@ func coro_verify_call_lifetimes(coro: &CoroProgram, b: &CoroBeforeBody, idx: &Co
             coro_verify_heap_lifetime(&coro, &b, &idx, &fv, frame, &pts, c, held, &var spans)
             continue
         }
+        if coro_dynamic_drive(&coro, c) {
+            let held = if heaps < idx.heaps.len() { idx.heaps[heaps] } else { -1 }
+            heaps = heaps + 1
+            coro_verify_dynamic_lifetime(&coro, &idx, &pts, c, held, &var spans)
+            continue
+        }
         let ext = coro_offloaded_extern(&coro, c)
         var j = -1
         if ext >= 0 {
@@ -4439,6 +4445,24 @@ func coro_verify_heap_lifetime(coro: &CoroProgram, b: &CoroBeforeBody, idx: &Cor
     }
 }
 
+// Marks the lifetime of the heap slot, frame value `held`, of dynamic drive
+// `c`: the backend writes and nulls it inside the call's own point, so it is
+// live at the terminator, the state and the resume, and dead on the edge out.
+func coro_verify_dynamic_lifetime(coro: &CoroProgram, idx: &CoroVerifyIndex, pts: &CoroVerifyPoints, c: Int,
+                                  held: Int, spans: &var CoroSpans) {
+    let at_block = coro_verify_block_of_call(&idx, c)
+    if held < 0 || at_block < 0 {
+        return
+    }
+    spans.mark(held, pts.term[at_block], pts.term[at_block] + 1)
+    if pts.state[at_block] >= 0 {
+        spans.mark(held, pts.state[at_block], pts.state[at_block] + 1)
+    }
+    if pts.resume[at_block] >= 0 {
+        spans.mark(held, pts.resume[at_block], pts.resume[at_block] + 1)
+    }
+}
+
 // Marks, for frame value `value`, an offload's storage from the start `c` of
 // its job for `blocking` extern item `ext`, through every point of every
 // block its continuation reaches before its take, a call of the same
@@ -4549,7 +4573,7 @@ func coro_verify_append_value(coro: &CoroProgram, out: &var StringBuilder, fv: &
             try! out.append(coro.mono.item_name(v.child))
         } else if v.kind == CoroValueKind.HeapChild {
             try! out.append("heap child `")
-            try! out.append(coro.mono.item_name(v.child))
+            try! out.append(if v.child >= 0 { coro.mono.item_name(v.child) } else { "a dispatch" })
         } else {
             try! out.append("offload `")
             try! out.append(coro.item_label(v.child))

@@ -5,7 +5,7 @@ import sawcoro.align.{coro_check_frame_alignment}
 import sawcoro.dump.{coro_dump_items, coro_dump_layouts, coro_dump_lowered}
 import sawcoro.drive.{coro_check_drive_sites, coro_lower_drive_sites, coro_refuse_drive_sites}
 import sawcoro.dynamic.{coro_check_dynamic_suspends}
-import sawcoro.frames.{coro_find_frames}
+import sawcoro.frames.{coro_find_frames, coro_has_dynamic_drive}
 import sawcoro.layout.{coro_lay_out_frames}
 import sawcoro.lower.{coro_decide_lowering, coro_frame_lowered, coro_insert_teardown_parks, coro_lower_frames,
                       coro_refuse_unlowered}
@@ -133,7 +133,7 @@ public func coro_lower_for(coro: &var CoroProgram, target: &var Target) {
     // A heap frame's drive calls std's allocation and release of its block
     // and the renderer of a refused allocation's cause, rooted for a program
     // that has one.
-    if coro.heap_calls.len() > 0 {
+    if coro.heap_calls.len() > 0 || coro_has_dynamic_drive(&coro) {
         coro.mono.root_heap_frames()
     }
     stagetime_begin(StageTime.CoroLower)

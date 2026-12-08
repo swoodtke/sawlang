@@ -11084,16 +11084,16 @@ Observable rules:
   (`any Trait`) dispatch takes its effect from the **declared** trait method
   signature (a `sync` trait method stays sync-callable through `any`), not from
   a per-instantiation re-inference — erasure has no concrete `T` to re-infer.
-  **Under `--no-hidden-alloc`, a suspending conformance body may not be reached
-  through `any Trait`.** A suspending call embeds the callee's frame by value,
-  so the caller must know at compile time which body it is embedding, and an
-  erased receiver carries a vtable word instead. Without the flag the dispatch
-  runs the body in a heap frame the compiler allocates (pending, SL-322). Under
-  it, a type whose implementation of a trait method suspends cannot be
-  converted to `any Trait`: the conversion is refused where it happens, with
-  `effect.any-suspends`, not at the dispatch:
+  **A suspending conformance body reached through `any Trait` runs in a heap
+  frame.** An erased receiver carries a vtable word where a caller embedding the
+  callee's frame by value would need the body, so the call allocates the frame
+  of whichever implementation the vtable holds. Without `--no-hidden-alloc`
+  the dispatch below runs the body in a heap frame the compiler allocates.
+  Under the flag, a type whose implementation of a trait method suspends
+  cannot be converted to `any Trait`: the conversion is refused where it
+  happens, with `effect.any-suspends`, not at the dispatch:
 
-  ```saw-pending SL-322
+  ```saw
   import std.task.{yield_now}
   struct Person { n: String }
   trait Greeter { func greet(&self) -> String }
@@ -11106,19 +11106,19 @@ Observable rules:
 
   func main() {
       let p = Person(n: "hi")
-      print(shout(&p))
-      // under --no-hidden-alloc: `Person` becomes `any Greeter` here, and
-      //   its implementation of `Greeter.greet`, `Person.greet`, may
-      //   suspend, which needs a heap frame the flag forbids
+      print(shout(&p))   // prints: hi
   }
   ```
 
-  The two ways to write it: call the method on the concrete type, or take the
-  receiver as a generic `<T: Greeter>`, which monomorphizes and keeps the frame
-  identity. Treat this as refused now and SUSPECT in older builds, where it
-  compiled, ran, printed the right answer and never suspended — no frame was
-  built anywhere in the program, so the `yield_now()` inside the conformance
-  body ran outside a frame, where it is a no-op.
+  Under `--no-hidden-alloc`, `Person` becomes `any Greeter` at `shout(&p)`,
+  and its implementation `Person.greet` may suspend, which needs the heap
+  frame the flag forbids. The two ways to write it there: call the method on
+  the concrete type, or take the receiver as a generic `<T: Greeter>`, which
+  monomorphizes and keeps the frame identity. Treat the dispatch as running
+  now and SUSPECT older builds, where it compiled, printed the right answer
+  and never suspended: no frame was built anywhere in the program, so the
+  `yield_now()` inside the conformance body ran outside a frame, where it is a
+  no-op.
 
   The refusal is **pending, not permanent**, and it says so: what it needs is a
   heap-allocated frame with an indirect resume. Suspending RECURSION — a cycle

@@ -10,12 +10,13 @@
 //
 // ENTRY POINTS:
 //   coro_check_dynamic_suspends
+//   coro_dfr_slots
 //   coro_dispatch_target_text
 //   coro_dispatch_member_text
 
 import sawcoro.lifetimes.{coro_windows_open}
 import sawcoro.program.{CoroProgram}
-import sawcoro.suspends.{coro_call_dispatch_suspends, coro_first_suspending_member}
+import sawcoro.suspends.{coro_call_dispatch_suspends, coro_first_suspending_member, coro_item_suspends}
 import sawmir.model.{MirTermKind}
 // For `decl_path`, an extension of that module's.
 import sawresolve.dump.{res_sort_strings}
@@ -90,6 +91,74 @@ func coro_check_dynamic_item(coro: &var CoroProgram, item: Int, f: Int) {
         // One refusal per item: its other calls are the same mistake.
         return
     }
+}
+
+// THE DYNAMIC FRAME RECORD SLOTS: by index of `mono.vtable_slots`, whether the
+// slot holds the implementation's dynamic frame record rather than its code
+// address. That is a slot of a requirement whose implementations, across every
+// vtable of the trait, include one that suspends (the owner's OQ-1 ruling A),
+// so `coro_dynamic_drive` and the vtable agree on which dispatches frame
+// something. The backend writes the vtable from it.
+public func coro_dfr_slots(coro: &CoroProgram) -> Vector<Bool> {
+    var out = Vector<Bool>()
+    var i = 0
+    while i < coro.mono.vtable_slots.len() {
+        try! out.push(false)
+        i = i + 1
+    }
+    var v = 0
+    while v < coro.mono.vtables.len() {
+        let table = coro.mono.vtables[v]
+        v = v + 1
+        var s = 0
+        while s < table.slot_count {
+            let slot = s
+            s = s + 1
+            if coro.mono.vtable_slots[table.slot_first + slot] >= 0 &&
+               coro_slot_suspends(&coro, table.trait_decl, slot) {
+                out[table.slot_first + slot] = true
+            }
+        }
+    }
+    move out
+}
+
+// Whether requirement slot `slot` of trait `trait_decl` has an implementation,
+// in some vtable, that suspends.
+func coro_slot_suspends(coro: &CoroProgram, trait_decl: Int, slot: Int) -> Bool {
+    var v = 0
+    while v < coro.mono.vtables.len() {
+        let table = coro.mono.vtables[v]
+        v = v + 1
+        if table.trait_decl != trait_decl || slot >= table.slot_count {
+            continue
+        }
+        let member = coro.mono.vtable_slots[table.slot_first + slot]
+        if member >= 0 && coro_item_suspends(&coro, member) {
+            return true
+        }
+    }
+    false
+}
+
+// By item, whether it is an implementation held in a dynamic frame record: a
+// member of a slot `coro_dfr_slots` marks.
+public func coro_dfr_members(coro: &CoroProgram) -> Vector<Bool> {
+    var out = Vector<Bool>()
+    var k = 0
+    while k < coro.mono.items.len() {
+        try! out.push(false)
+        k = k + 1
+    }
+    let slots = coro_dfr_slots(&coro)
+    var s = 0
+    while s < slots.len() {
+        if slots[s] && coro.mono.vtable_slots[s] >= 0 {
+            out[coro.mono.vtable_slots[s]] = true
+        }
+        s = s + 1
+    }
+    move out
 }
 
 // How a refusal names the target of dynamic call `c`: a dispatch's requirement

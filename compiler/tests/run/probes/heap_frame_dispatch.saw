@@ -1,0 +1,76 @@
+// probe: stated
+// about: a call through `any` to a suspending implementation runs it in a heap frame the call allocates, while an implementation of the same requirement that does not suspend runs in place: a `&any` and a `Box<any>` erasure, arguments and a result that cross the frame, a sibling that runs at the park, and the frame's locals dropped once (SL-322)
+// stage 0: refuses the erasure of the suspending implementation, `effect.any-suspends` (SL-322)
+// speeds: -O0 -O2
+// prints: sibling
+// prints: drop person 41
+// prints: ada x2 from person 41
+// prints: ada x2 from robot 5
+// prints: drop person 7
+// prints: boxed x3 from person 7
+// prints: boxed x3 from robot 9
+import std.task.{yield_now}
+
+trait Greeter: Send, Sync {
+    func greet(&self, times: Int, name: String) -> String
+    func plain(&self) -> Int
+}
+
+struct Person { n: Int }
+struct Robot { n: Int }
+
+struct Mark { whose: Int }
+
+extension Mark: NoCopy {
+    func deinit(&var self) {
+        print("drop person {}", self.whose)
+    }
+}
+
+extension Person: Greeter {
+    func greet(&self, times: Int, name: String) -> String {
+        let mark = Mark(whose: self.n)
+        yield_now()
+        "{name} x{times} from person {self.n}"
+    }
+
+    func plain(&self) -> Int { self.n }
+}
+
+extension Robot: Greeter {
+    func greet(&self, times: Int, name: String) -> String { "{name} x{times} from robot {self.n}" }
+    func plain(&self) -> Int { self.n * 2 }
+}
+
+func shout(g: &any Greeter) -> String { g.greet(2, "ada") }
+
+func sibling() {
+    print("sibling")
+}
+
+func through_ref() -> String {
+    let p = Person(n: 41)
+    let r = Robot(n: 5)
+    let first = shout(&p)
+    print(first)
+    shout(&r)
+}
+
+func through_box() -> String {
+    let b = Box<any Greeter>.make(Person(n: 7))
+    let c = Box<any Greeter>.make(Robot(n: 9))
+    let first = b.greet(3, "boxed")
+    print(first)
+    c.greet(3, "boxed")
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(through_ref())
+    let b = group.spawn(sibling())
+    print(a.join())
+    b.join()
+    var other = TaskGroup()
+    let c = other.spawn(through_box())
+    print(c.join())
+}

@@ -23,6 +23,7 @@
 // absent until the new std's executor layout has one (SL-577).
 
 import sawcoro.api.{CoroOptions, coro_append_findings, coro_lower_cut, coro_lower_for}
+import sawcoro.dynamic.{coro_dfr_members}
 import sawcoro.program.{CoroPointKind, CoroProgram, CoroValueKind}
 import sawmono.dump.{mono_dump_layouts}
 import sawmono.frontimage.{FrontCut}
@@ -58,10 +59,14 @@ static CORO_BT_ZERO: Int = 48
 //     coro_bt_table
 public func coro_bt_folds(coro: &CoroProgram) -> Vector<Bool> {
     var folds = Vector<Bool>()
+    let members = coro_dfr_members(&coro)
     var k = 0
     while k < coro.mono.items.len() {
         let r = coro.resume_of.get(k) ?? -1
-        try! folds.push(r >= 0 && not coro.mono.is_task_root(k) && coro.std_item(k) && coro_bt_parks_only(&coro, r))
+        // A dispatch's member is reached through its record's descriptor,
+        // whose backtrace index names the frame, so it keeps an entry.
+        try! folds.push(r >= 0 && not coro.mono.is_task_root(k) && coro.std_item(k) && coro_bt_parks_only(&coro, r) &&
+                        not members[k])
         k = k + 1
     }
     move folds
@@ -74,7 +79,8 @@ func coro_bt_parks_only(coro: &CoroProgram, r: Int) -> Bool {
     while p < resume.point_count {
         let point = coro.points[resume.point_first + p]
         p = p + 1
-        if point.kind == CoroPointKind.Drive || point.kind == CoroPointKind.HeapDrive || point.kind == CoroPointKind.ParkOffload {
+        if point.kind == CoroPointKind.Drive || point.kind == CoroPointKind.HeapDrive ||
+           point.kind == CoroPointKind.DynamicDrive || point.kind == CoroPointKind.ParkOffload {
             return false
         }
     }
@@ -209,7 +215,7 @@ func coro_bt_states(coro: &CoroProgram, folds: &Vector<Bool>, index: &Vector<Int
         }
         // A heap child is found through its slot, whose second word is the
         // child's descriptor, so the record names no frame index.
-        if point.kind == CoroPointKind.HeapDrive {
+        if point.kind == CoroPointKind.HeapDrive || point.kind == CoroPointKind.DynamicDrive {
             children[at] = CORO_BT_CHILD_HEAP
             offsets[at] = point.slot
         }

@@ -14,11 +14,13 @@
 //   coro_frame_of
 //   coro_driven_child
 //   coro_heap_child
+//   coro_has_dynamic_drive
 //   coro_offloaded_extern
 
 import sawborrowck.program.{BorrowckProgram}
 import sawcoro.lifetimes.{CoroLifetimes, coro_lifetime_append, coro_lifetime_resident, coro_lifetimes_of}
 import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
+import sawcoro.suspends.{coro_dynamic_drive}
 import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirCallKind}
 import sawmir.program.{MirProgram}
@@ -110,6 +112,10 @@ func coro_find_frame(coro: &var CoroProgram, item: Int) {
         } else if heap >= 0 {
             let slot = coro_heap_slot_type(&var coro)
             coro_add_value(&var coro, &lt, CoroValueKind.HeapChild, -1, heap, slot, s)
+        } else if coro_dynamic_drive(&coro, call) {
+            // A dispatch's member is known at run time: the slot names no item.
+            let slot = coro_heap_slot_type(&var coro)
+            coro_add_value(&var coro, &lt, CoroValueKind.HeapChild, -1, -1, slot, s)
         } else if offloaded >= 0 {
             let ty = coro_offload_storage_type(&var coro, call)
             coro_add_value(&var coro, &lt, CoroValueKind.Offload, -1, offloaded, ty, s)
@@ -195,4 +201,17 @@ func coro_offload_storage_type(coro: &var CoroProgram, c: Int) -> Int {
     let count = coro.mono.dp.bc.mir.tc.sigs[d].param_count + 1
     let length = coro.mono.dp.bc.mir.tc.mk_const(count)
     coro.mono.dp.bc.mir.tc.mk_array(word, length)
+}
+
+// Whether any frame's suspension point is a dynamic drive: the program has a
+// dispatch whose member suspends, which allocates a heap frame at run time.
+public func coro_has_dynamic_drive(coro: &CoroProgram) -> Bool {
+    var j = 0
+    while j < coro.suspends.len() {
+        if coro_dynamic_drive(&coro, coro.suspends[j].call) {
+            return true
+        }
+        j = j + 1
+    }
+    false
 }

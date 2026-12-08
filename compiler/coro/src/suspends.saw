@@ -10,6 +10,7 @@
 //   coro_call_is_source
 //   coro_call_suspends
 //   coro_call_dispatch_suspends
+//   coro_dynamic_drive
 //   coro_first_suspending_member
 //   coro_item_suspends
 
@@ -229,6 +230,15 @@ public func coro_call_dispatch_suspends(coro: &CoroProgram, c: Int) -> Bool {
     }
     let t = coro.mono.call_item(c)
     t >= 0 && t < coro.dynamic.len() && coro.dynamic[t]
+}
+
+// Whether call `c` is a dynamic drive: a dispatch through `any` whose
+// requirement's set holds a member that suspends, so its slot holds a dynamic
+// frame record and the call allocates the member's frame (THE DYNAMIC CALL,
+// `dynamic_drive` in the backend). A dispatch whose set is all sync is a plain call.
+public func coro_dynamic_drive(coro: &CoroProgram, c: Int) -> Bool {
+    c >= 0 && coro.mono.dispatch_slot(c) >= 0 && coro.mono.dp.bc.mir.calls[c].kind == MirCallKind.Function &&
+        coro_first_suspending_member(&coro, c) >= 0
 }
 
 // The first item, in vtable order, that dispatch `c` may run and that

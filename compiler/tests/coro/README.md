@@ -582,8 +582,24 @@ suspension point, in place of its call:
   `coro_verify_heap_drive` holds the same facts again from the MIR (rule 2)
   and the slot's lifetime (rule 5). A heap edge at a window's open or close is
   not lowered and is refused `coro.not-yet`. The std items are rooted late
-  (`MonoProgram.root_heap_frames`), only for a program with a heap edge, so no
-  other program's `.ll` changes.
+  (`MonoProgram.root_heap_frames`), only for a program with a heap edge or a
+  dynamic drive, so no other program's `.ll` changes;
+- **a dynamic drive** (THE DYNAMIC CALL, `coro_dynamic_drive`, `dynamic_drive`
+  in the backend) runs a dispatch through `any` whose requirement some
+  implementation suspends in. The call keeps its arguments and destination,
+  and the frame holds the same two-word heap slot. Every vtable of the trait
+  holds, for that requirement, the implementation's dynamic frame record
+  (`coro_dfr_slots`): its frame descriptor, or zeros for one that does not
+  suspend; its plain code, or null for one that does; and each parameter's
+  offset in its frame. The `DynamicDrive` point reads the record from the
+  receiver's vtable. An implementation with plain code runs in place. For one
+  without, it allocates a block of the descriptor's size and alignment (a
+  refusal panics at the call, naming the implementation's frame), writes the
+  receiver and each argument at the record's offsets, keeps the block and the
+  record in the slot, resumes the block through the descriptor on every entry,
+  and on `Ready` moves the result out, frees the block and nulls the slot. A
+  requirement whose implementations are all sync keeps code addresses in its
+  vtables and a plain call.
 
 A suspending `main`'s frame is driven by std's entry executor,
 `__saw_exec_run_main(descriptor, frame)`, which the stage roots (mono's one

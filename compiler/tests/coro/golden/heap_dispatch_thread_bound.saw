@@ -1,0 +1,52 @@
+// A thread-bound handle held across a dispatch's heap frame. `Holder.run`
+// holds a `TaskGroup` while it parks, and the root calls it through `any
+// Bound`, so the root's frame is thread-bound, which its descriptor says;
+// `Plain.run` holds nothing bound, and its root's descriptor says it is not
+// (`check_thread_bound`).
+import std.task.{yield_now}
+
+trait Bound: Send, Sync {
+    func run(&self) -> Int
+}
+
+trait Free: Send, Sync {
+    func run(&self) -> Int
+}
+
+struct Holder { n: Int }
+struct Plain { n: Int }
+
+extension Holder: Bound {
+    func run(&self) -> Int {
+        var inner = TaskGroup()
+        yield_now()
+        self.n
+    }
+}
+
+extension Plain: Free {
+    func run(&self) -> Int {
+        yield_now()
+        self.n
+    }
+}
+
+func through_bound(g: &any Bound) -> Int { g.run() }
+func through_free(g: &any Free) -> Int { g.run() }
+
+func bound_root() -> Int {
+    let h = Holder(n: 1)
+    through_bound(&h)
+}
+
+func free_root() -> Int {
+    let p = Plain(n: 2)
+    through_free(&p)
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(bound_root())
+    let b = group.spawn(free_root())
+    print("{} {}", a.join(), b.join())
+}

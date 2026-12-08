@@ -1,0 +1,50 @@
+// probe: panics
+// about: a call through `any` whose implementation suspends panics at the call when the allocator refuses the implementation's block, naming the implementation's frame, the size and the alignment, with no allocation of its own (SL-322)
+// stage 0: refuses the erasure of the suspending implementation, `effect.any-suspends` (SL-322)
+// speeds: -O0 -O2
+// prints: before
+// prints: robot 2
+// panics: frame of `Person.greet`: allocation of 24 bytes (align 8) failed
+import std.task.{yield_now}
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+trait Greeter: Send, Sync {
+    func greet(&self) -> Int
+}
+
+struct Person { n: Int }
+struct Robot { n: Int }
+
+extension Person: Greeter {
+    func greet(&self) -> Int {
+        yield_now()
+        self.n
+    }
+}
+
+extension Robot: Greeter {
+    func greet(&self) -> Int { self.n }
+}
+
+func call(g: &any Greeter) -> Int { g.greet() }
+
+// The task's own frame and box are allocated before it runs, so the refusal
+// starts here, and an implementation that does not suspend needs no block.
+func refused() -> Int {
+    let r = Robot(n: 2)
+    let p = Person(n: 1)
+    print("before")
+    __saw_rt_alloc_deny_after(0)
+    let quiet = call(&r)
+    print("robot {}", quiet)
+    call(&p)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(refused())
+    print("never {}", t.join())
+}

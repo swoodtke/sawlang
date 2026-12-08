@@ -26,7 +26,7 @@ import sawcoro.dynamic.{coro_dispatch_member_text, coro_dispatch_target_text}
 import sawcoro.lifetimes.{coro_windows_open}
 import sawcoro.program.{CoroFrame, CoroPoint, CoroPointKind, CoroProgram, CoroResume, CoroSuspend, CoroUnlowered,
                         CoroUnloweredKind, CoroValue, CoroValueKind}
-import sawcoro.suspends.{coro_cause_chain, coro_source_label}
+import sawcoro.suspends.{coro_cause_chain, coro_dynamic_drive, coro_source_label}
 import sawdrops.program.{DropsProgram}
 import sawmir.build.{mir_func_local}
 import sawmir.initialisation.{MirInit}
@@ -173,7 +173,11 @@ func coro_call_unlowered(coro: &CoroProgram, c: Int) -> CoroUnloweredKind {
     }
     if coro.mono.dispatch_slot(c) >= 0 {
         // A dispatch's implementation is known only at run time, so its
-        // frame is a heap block read from the vtable.
+        // frame is a heap block sized by the dynamic frame record the vtable
+        // holds. A set that suspends nowhere has no frame to build.
+        if coro_dynamic_drive(&coro, c) {
+            return CoroUnloweredKind.Lowered
+        }
         return CoroUnloweredKind.Dispatch
     }
     let child = coro_driven_child(&coro, c)
@@ -906,6 +910,15 @@ func coro_lower_frame(coro: &var CoroProgram, context: &CoroContext, f: Int) {
             let state_at = coro_child_offset(&coro, &frame, CoroValueKind.State, -1)
             coro_lower_heap_drive(&var coro, frame.body, frame_local, block, child, held.offset, held.size / 2, s,
                                   state_at)
+        } else if coro_dynamic_drive(&coro, point.call) {
+            // THE DYNAMIC CALL: the call keeps its arguments and its
+            // destination, and the backend runs it from the vtable's record.
+            heap_at = coro_next_value(&coro, &frame, heap_at, CoroValueKind.HeapChild)
+            let held = coro.values[frame.value_first + heap_at]
+            heap_at = heap_at + 1
+            try! coro.points.push(CoroPoint(kind: CoroPointKind.DynamicDrive, state: s, block: block,
+                                            call: point.call, child: -1, slot: held.offset, dest: -1,
+                                            result_block: -1))
         } else {
             let child = coro_driven_child(&coro, point.call)
             slot_at = coro_next_value(&coro, &frame, slot_at, CoroValueKind.Child)
@@ -1160,6 +1173,10 @@ func coro_lower_park(coro: &var CoroProgram, cx: &CoroContext, f: Int, ctx: Int,
         },
         case HeapFail -> {
             try! coro.problems.push("a heap drive's failure reached the park lowering")
+            b
+        },
+        case DynamicDrive -> {
+            try! coro.problems.push("a dynamic drive reached the park lowering")
             b
         }
     }

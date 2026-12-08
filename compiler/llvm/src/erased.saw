@@ -6,14 +6,19 @@
 // (`dispatch_requirements`), each the address of the concrete type's
 // implementation: a requirement never names `Self` past its receiver, so the
 // implementation's signature is the dispatch's, the receiver being the
-// value's address. A slot no dispatch in the program calls is null.
+// value's address. A slot no dispatch in the program calls is null. A
+// requirement some implementation of which suspends has, in every vtable of
+// its trait, the address of the implementation's dynamic frame record in place
+// of its code (`coro_dfr_slots`), which a call reads to run it in place or in
+// a heap frame (`dynamic_drive`); a program with no such implementation has
+// the vtables it always had.
 
 import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
 import sawllvm.attributes.{ll_function_attributes}
 // For the extension writing `debug_artificial`.
 import sawllvm.debug.{LL_DEBUG_FIRST}
-import sawllvm.module.{LlEmitter, ll_is_scalar, ll_symbol, ll_value_type}
+import sawllvm.module.{LlEmitter, ll_dfr_symbol, ll_is_scalar, ll_symbol, ll_value_type}
 import sawllvm.places.{ll_tag_type}
 import sawllvm.prims.{LL_MESSAGE_LIMIT}
 import sawllvm.render.{ll_spelled}
@@ -192,9 +197,8 @@ extension LlEmitter {
     // that does nothing, its size, alignment and type id, then each slot's
     // implementation or null. The type id is the concrete type's interned
     // identity, one per type in a program. An implementation with a lowered
-    // frame has no plain function to point at: typecheck refuses the erasure
-    // of a type whose dispatched implementation may suspend, so one here is
-    // a broken invariant.
+    // frame has no plain function to point at: its slot holds its dynamic
+    // frame record, so a plain symbol named for one is a broken invariant.
     public func vtable(&var self, mono: &var MonoProgram, target: &var Target, v: Int) -> String {
         let vt = mono.vtables[v]
         let l = target.layout(&var mono.dp.bc.mir.tc, vt.concrete)
@@ -246,7 +250,11 @@ extension LlEmitter {
                 continue
             }
             try! out.append("ptr ")
-            try! out.append(self.plain_symbol(&var mono, item))
+            if self.dfr_slot(vt.slot_first + j - 1) {
+                try! out.append(ll_dfr_symbol(&mono, item))
+            } else {
+                try! out.append(self.plain_symbol(&var mono, item))
+            }
         }
         try! out.append("] \}\n")
         out.build()

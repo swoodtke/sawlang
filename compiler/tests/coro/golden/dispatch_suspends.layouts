@@ -1,30 +1,28 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:29:17	`main` suspends (main -> via -> shout -> Greeter.greet (through `any`)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:21:36	`via` suspends (via -> shout -> Greeter.greet (through `any`)), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/dispatch_suspends.saw:19:38	`shout` calls `Greeter.greet` through `any dispatch_suspends.Greeter`, and its implementation `Slow.greet`, made `any dispatch_suspends.Greeter` at compiler/tests/coro/golden/dispatch_suspends.saw:29:21, suspends: a call through `any` to a suspending implementation runs it in a heap frame, which is not lowered yet (SL-322)
-frame #0: dispatch_suspends.main()  (size 96 align 8, lower bound 96)
+frame #0: dispatch_suspends.main()  (size 104 align 8, lower bound 104)
     suspend 1: bb0 call via
     suspend 2: bb1 call via
     (*frame).[0: Int]  size 8 align 8  state
-    (*frame).[96: Void]  size 0 align 1  _0 result
-    (*frame).[64: dispatch_suspends.Slow]  size 8 align 8  _1 slow  (across 1 2)
-    (*frame).[72: dispatch_suspends.Fast]  size 8 align 8  _3 fast  (across 1 2)
-    (*frame).[80: dispatch_suspends.Mouse]  size 8 align 8  _5 mouse  (across 1 2)
-    (*frame).[88: Int]  size 8 align 8  _9  (across 2)
-    (*frame).[8: frame dispatch_suspends.via(g: &any dispatch_suspends.Greeter)]  size 56 align 8  child  (across 1)
-    (*frame).[8: frame dispatch_suspends.via(g: &any dispatch_suspends.Greeter)]  size 56 align 8  child  (across 2)
+    (*frame).[104: Void]  size 0 align 1  _0 result
+    (*frame).[72: dispatch_suspends.Slow]  size 8 align 8  _1 slow  (across 1 2)
+    (*frame).[80: dispatch_suspends.Fast]  size 8 align 8  _3 fast  (across 1 2)
+    (*frame).[88: dispatch_suspends.Mouse]  size 8 align 8  _5 mouse  (across 1 2)
+    (*frame).[96: Int]  size 8 align 8  _9  (across 2)
+    (*frame).[8: frame dispatch_suspends.via(g: &any dispatch_suspends.Greeter)]  size 64 align 8  child  (across 1)
+    (*frame).[8: frame dispatch_suspends.via(g: &any dispatch_suspends.Greeter)]  size 64 align 8  child  (across 2)
     stack: _2 _4 _6 _7 _8 _10 _11 _12 _13 _14 _15 _16 _17
-frame #5: dispatch_suspends.via(g: &any dispatch_suspends.Greeter)  (size 56 align 8, lower bound 56)
+frame #5: dispatch_suspends.via(g: &any dispatch_suspends.Greeter)  (size 64 align 8, lower bound 64)
     suspend 1: bb0 call shout
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
-    (*frame).[40: &any dispatch_suspends.Greeter]  size 16 align 8  _1 param g  (across 1)
-    (*frame).[8: frame dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)]  size 32 align 8  child  (across 1)
+    (*frame).[48: &any dispatch_suspends.Greeter]  size 16 align 8  _1 param g  (across 1)
+    (*frame).[8: frame dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)]  size 40 align 8  child  (across 1)
     stack: _2 _3
-frame #16: dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)  (size 32 align 8, lower bound 32)
+frame #16: dispatch_suspends.shout(g: &any dispatch_suspends.Greeter)  (size 40 align 8, lower bound 40)
     suspend 1: bb0 call Greeter.greet
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[24: Int]  size 8 align 8  _0 result
     (*frame).[8: &any dispatch_suspends.Greeter]  size 16 align 8  _1 param g  (across 1)
+    (*frame).[24: heap frame of a dispatch]  size 16 align 8  heap child  (across 1)
     stack: _2 _3 _4
 frame #20: dispatch_suspends.Slow.greet()  (size 24 align 8, lower bound 24)
     suspend 1: bb0 call yield_now

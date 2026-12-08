@@ -1,0 +1,48 @@
+// probe: stated
+// about: `dump_tasks()` names a dispatch's heap frame, one `in Person.greet` line between the caller's and the implementation's own, at the line the implementation is parked on (SL-322)
+// stage 0: refuses the erasure of the suspending implementation, `effect.any-suspends` (SL-322)
+// speeds: -O0 -O2
+// prints: saw tasks: 2 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 ready
+// prints:     at heap_frame_dispatch_task_dump.saw:24 in Person.greet
+// prints:     at heap_frame_dispatch_task_dump.saw:29 in via
+// prints:     at heap_frame_dispatch_task_dump.saw:33 in root
+// prints:   task group 1 slot 1 gen 1 running
+// prints:     at heap_frame_dispatch_task_dump.saw:38 in looker
+// prints: greeted 5
+import std.task.{dump_tasks, yield_now}
+
+trait Greeter: Send, Sync {
+    func greet(&self) -> Int
+}
+
+struct Person { n: Int }
+
+extension Person: Greeter {
+    func greet(&self) -> Int {
+        yield_now()
+        yield_now()
+        self.n
+    }
+}
+
+func via(g: &any Greeter) -> Int { g.greet() }
+
+func root() -> Int {
+    let p = Person(n: 5)
+    via(&p)
+}
+
+// Looks at the tasks once the implementation has parked.
+func looker() {
+    yield_now()
+    dump_tasks()
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(root())
+    let b = group.spawn(looker())
+    b.join()
+    print("greeted {}", a.join())
+}
