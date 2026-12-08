@@ -1,7 +1,3 @@
-// XFAIL: SL-1226 — `Atomic.load` takes no ordering today: it is always
-// sequentially consistent, so a call that spells `order: .Acquire` is refused.
-// The ordering parameters arrive with std's `Atomic<T>` in unit U4.
-//
 // Conformance row K273 — the default is sequentially consistent and a weaker
 // order is written at the call
 //

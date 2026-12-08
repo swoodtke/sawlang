@@ -1384,7 +1384,7 @@ func claim_record() unsafe -> UnsafePointer<ExecutorRecord> {
     while not linked {
         let head = EXEC_RECORDS.load()
         fresh[0].next = head
-        linked = EXEC_RECORDS.compare_exchange(head, raw as Int)
+        linked = EXEC_RECORDS.compare_exchange(head, raw as Int).is_ok()
     }
     fresh
 }
@@ -3293,7 +3293,7 @@ func check_quiescent(waiter: Int, walker: UnsafePointer<ExecutorRecord>) unsafe 
     if not quiescent_now(waiter, walker) {
         return
     }
-    if not DEADLOCK_REPORTED.compare_exchange(0, 1) {
+    if DEADLOCK_REPORTED.compare_exchange(0, 1).is_err() {
         return
     }
     if LOCK_WAIT_SEEN.load() != 0 {
@@ -3364,7 +3364,7 @@ func host_reactor() unsafe -> Int {
     if __saw_rt_reactor_create((&fresh) as UnsafePointer<Int>) != 0 {
         panic("reactor: creating the reactor failed (errno {})", __saw_rt_last_raw_code())
     }
-    if REACTOR.compare_exchange(0, fresh) {
+    if REACTOR.compare_exchange(0, fresh).is_ok() {
         return fresh
     }
     __saw_rt_reactor_destroy(fresh)

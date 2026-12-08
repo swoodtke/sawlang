@@ -1,18 +1,23 @@
 # The cone of compiler/tests/std/cone/optional_result.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 11 declarations in 2 modules
+# 14 declarations in 3 modules
+
+std.atomic: 2
+  enum LoadOrder
+  enum MemoryOrder
 
 std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
-std.prelude: 9
+std.prelude: 10
   enum Optional
   enum Result
-  func atomic_exchange_word
-  func atomic_load_word
+  func atomic_compare_exchange
+  func atomic_load
   method Atomic.compare_exchange
   method Atomic.load
+  method Result.is_ok
   method UnsafeMutableInterior.ptr
   struct Atomic
   struct UnsafeMutableInterior

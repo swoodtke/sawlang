@@ -941,7 +941,11 @@ omits` lines, and at most one `c helper` line. A probe states one kind, and a li
 its kind does not take fails it, as does a missing one, so no header claims
 what the lane does not check. A custom probe needs an entry in
 `CUSTOM_PROBES`, and every entry there needs its custom probe; the entry
-says why the check cannot be header lines. There are twenty-eight.
+says why the check cannot be header lines. There are twenty-nine.
+`atomic_order_ir.saw` exports one function per `Atomic<Int>` operation, each
+called without an ordering or with a spelled one: after the host clang's -O2
+each holds its one atomic instruction with exactly the ordering the call
+names, `seq_cst` for a call that names none, and no `switch` (SL-1226).
 `atomic_fence_seq_cst.saw` is a `Mutex` shared by a task and a thread: the
 `.ll` of its -O0 and -O2 builds names `fence seq_cst`, and it prints
 `fence 11`. `lock_dump_names_a_thread_holder.saw` and

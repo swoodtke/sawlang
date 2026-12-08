@@ -1,0 +1,7 @@
+// refuses: type.mismatch at 6:19
+// a load has no release ordering: `LoadOrder` has no such case, so the call is
+// refused where the ordering is written (SL-1226)
+
+func read(a: &Atomic<Int>) -> Int {
+    a.load(order: .Release)
+}

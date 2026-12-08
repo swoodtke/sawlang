@@ -66,63 +66,86 @@ fn -> Never {
     let _1: UnsafePointer<Int8>;  // param message
     let _2: Int;  // param length
     let _3: Int;  // at
-    let _4: &Atomic<Int>;
-    let _5: Int;
-    let _6: Bool;
+    let _4: std.atomic.LoadOrder;
+    let _5: &Atomic<Int>;
+    let _6: Int;
     let _7: Bool;
-    let _8: &Atomic<Int>;
-    let _9: Bool;
-    let _10: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;  // report
-    let _11: UnsafePointer<UInt8>;
-    let _12: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;
+    let _8: Bool;
+    let _9: std.atomic.MemoryOrder;
+    let _10: std.atomic.LoadOrder;
+    let _11: &Atomic<Int>;
+    let _12: Result<Int, Int>;
+    let _13: &Result<Int, Int>;
+    let _14: Bool;
+    let _15: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;  // report
+    let _16: UnsafePointer<UInt8>;
+    let _17: FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>;
 
     bb0: {
-        _4 = ref(shared, static std.panic.PANIC_REPORT);
-        _5 = call Atomic.load() (owner Atomic<Int>) [move _4] -> [return: bb1]; => #10
+        _4 = call default Atomic.load(order: std.atomic.LoadOrder).order (owner Atomic<Int>) [] -> [return: bb1]; => #10
     }
 
     bb1: {
-        _3 = move _5;
-        _7 = Ne(copy _3, const 0: Int);
-        switch move _7 -> [true: bb4, false: bb5];
+        _5 = ref(shared, static std.panic.PANIC_REPORT);
+        _6 = call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int>) [move _5, move _4] -> [return: bb2]; => #11
     }
 
     bb2: {
-        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, copy _2] -> !; => #11
+        _3 = move _6;
+        _8 = Ne(copy _3, const 0: Int);
+        switch move _8 -> [true: bb5, false: bb6];
     }
 
     bb3: {
-        switch move _6 -> [true: bb7, false: bb8];
+        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, copy _2] -> !; => #12
     }
 
     bb4: {
-        _8 = ref(shared, static std.panic.PANIC_REPORTING);
-        _9 = call Atomic.compare_exchange(expected: Int, desired: Int) (owner Atomic<Int>) [move _8, const 0: Int, const 1: Int] -> [return: bb6]; => #12
+        switch move _7 -> [true: bb11, false: bb12];
     }
 
     bb5: {
-        _6 = const false: Bool;
-        goto -> bb3;
+        _9 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success (owner Atomic<Int>) [] -> [return: bb7]; => #13
     }
 
     bb6: {
-        _6 = move _9;
-        goto -> bb3;
+        _7 = const false: Bool;
+        goto -> bb4;
     }
 
     bb7: {
-        _11 = cast(copy _3 as UnsafePointer<UInt8>);
-        _12 = from_raw(move _11 as FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>);
-        _10 = move _12;
-        call value copy _10 [copy _1, copy _2] -> [return: bb9];
+        _10 = call default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure (owner Atomic<Int>) [] -> [return: bb8]; => #14
     }
 
     bb8: {
-        goto -> bb2;
+        _11 = ref(shared, static std.panic.PANIC_REPORTING);
+        _12 = call Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) (owner Atomic<Int>) [move _11, const 0: Int, const 1: Int, move _9, move _10] -> [return: bb9]; => #15
     }
 
     bb9: {
-        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, const 0: Int] -> !; => #11
+        _13 = ref(shared, _12);
+        _14 = call Result.is_ok() (owner Result<Int, Int>) [move _13] -> [return: bb10]; => #16
+    }
+
+    bb10: {
+        _7 = move _14;
+        drop(_12);
+        goto -> bb4;
+    }
+
+    bb11: {
+        _16 = cast(copy _3 as UnsafePointer<UInt8>);
+        _17 = from_raw(move _16 as FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>);
+        _15 = move _17;
+        call value copy _15 [copy _1, copy _2] -> [return: bb13];
+    }
+
+    bb12: {
+        goto -> bb3;
+    }
+
+    bb13: {
+        call std.panic.__saw_rt_panic(ptr: UnsafePointer<Int8>, len: Int) [copy _1, const 0: Int] -> !; => #12
     }
 }
 
@@ -159,7 +182,7 @@ fn -> Int {
 
     bb0: {
         _2 = ref(shared, (*_1));
-        _3 = call std.string.String.len() (owner String) [move _2] -> [return: bb1]; => #13
+        _3 = call std.string.String.len() (owner String) [move _2] -> [return: bb1]; => #18
     }
 
     bb1: {
@@ -177,18 +200,18 @@ fn -> Int {
     let _4: &var Int;  // ref s
 
     bb0: {
-        call std.task.yield_now() [] -> [return: bb1] suspends; => #14
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #19
     }
 
     bb1: {
         _3 = ref(exclusive, (*_1));
-        _2 = window_open w0 prologue park_key.Cell.at() (owner park_key.Cell) [move _3] -> [present: bb2] suspends park site; => #15
+        _2 = window_open w0 prologue park_key.Cell.at() (owner park_key.Cell) [move _3] -> [present: bb2] suspends park site; => #20
     }
 
     bb2: {
         _4 = ref(exclusive, (*_2));
         (*_4) = const 1: Int;
-        window_close w0 epilogue park_key.Cell.at() (owner park_key.Cell) -> [return: bb3] park site; => #16
+        window_close w0 epilogue park_key.Cell.at() (owner park_key.Cell) -> [return: bb3] park site; => #21
     }
 
     bb3: {
@@ -207,13 +230,13 @@ fn -> Int {
 
     bb0: {
         _3 = ref(exclusive, (*_1));
-        _2 = window_open w0 prologue park_key.Cell.at() (owner park_key.Cell) [move _3] -> [present: bb1] suspends park site; => #15
+        _2 = window_open w0 prologue park_key.Cell.at() (owner park_key.Cell) [move _3] -> [present: bb1] suspends park site; => #20
     }
 
     bb1: {
         _4 = ref(exclusive, (*_2));
         (*_4) = const 2: Int;
-        window_close w0 epilogue park_key.Cell.at() (owner park_key.Cell) -> [return: bb2] park site; => #16
+        window_close w0 epilogue park_key.Cell.at() (owner park_key.Cell) -> [return: bb2] park site; => #21
     }
 
     bb2: {
@@ -233,17 +256,17 @@ fn -> Int {
 
     bb0: {
         _3 = ref(exclusive, (*_1));
-        _2 = window_open w0 prologue park_key.Cell.at() (owner park_key.Cell) [move _3] -> [present: bb1] park site; => #17
+        _2 = window_open w0 prologue park_key.Cell.at() (owner park_key.Cell) [move _3] -> [present: bb1] park site; => #22
     }
 
     bb1: {
         _4 = ref(exclusive, (*_2));
         (*_4) = const 3: Int;
-        window_close w0 epilogue park_key.Cell.at() (owner park_key.Cell) -> [return: bb2] park site; => #18
+        window_close w0 epilogue park_key.Cell.at() (owner park_key.Cell) -> [return: bb2] park site; => #23
     }
 
     bb2: {
-        _5 = call park_key.helper(n: Int) [const 4: Int] -> [return: bb3] park site; => #19
+        _5 = call park_key.helper(n: Int) [const 4: Int] -> [return: bb3] park site; => #24
     }
 
     bb3: {
@@ -259,11 +282,11 @@ fn -> Int {
     let _2: Int;
 
     bb0: {
-        call std.task.yield_now() [] -> [return: bb1] suspends; => #14
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #19
     }
 
     bb1: {
-        _2 = call park_key.helper(n: Int) [copy _1] -> [return: bb2] suspends park site; => #20
+        _2 = call park_key.helper(n: Int) [copy _1] -> [return: bb2] suspends park site; => #25
     }
 
     bb2: {
@@ -279,7 +302,7 @@ fn -> Int {
     let _2: Int;
 
     bb0: {
-        _2 = call park_key.helper(n: Int) [copy _1] -> [return: bb1] suspends park site; => #20
+        _2 = call park_key.helper(n: Int) [copy _1] -> [return: bb1] suspends park site; => #25
     }
 
     bb1: {
@@ -288,38 +311,31 @@ fn -> Int {
     }
 }
 
-item #10: Atomic.load() args Int  (from #1)
-fn -> Int {
-    let _0: Int;  // return
-    let _1: &Atomic<Int>;  // self
-    let _2: &Atomic<Int>;
-    let _3: Int;
+item #10: default Atomic.load(order: std.atomic.LoadOrder).order args Int  (from #1)
+fn -> std.atomic.LoadOrder {
+    let _0: std.atomic.LoadOrder;  // return
+    let _1: std.atomic.LoadOrder;
 
     bb0: {
-        _2 = ref(shared, (*_1));
-        _3 = call atomic_load_word(a: &Atomic<T>) (inst Int) [move _2] -> [return: bb1]; => #21
-    }
-
-    bb1: {
-        _0 = move _3;
+        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
+        _0 = move _1;
         return;
     }
 }
 
-item #11: extern __saw_rt_panic  (from #1)
-
-item #12: Atomic.compare_exchange(expected: Int, desired: Int) args Int  (from #1)
-fn -> Bool {
-    let _0: Bool;  // return
+item #11: Atomic.load(order: std.atomic.LoadOrder) args Int  (from #1)
+fn -> Int {
+    let _0: Int;  // return
     let _1: &Atomic<Int>;  // self
-    let _2: Int;  // param expected
-    let _3: Int;  // param desired
-    let _4: &Atomic<Int>;
-    let _5: Bool;
+    let _2: std.atomic.LoadOrder;  // param order
+    let _3: &Atomic<Int>;
+    let _4: UInt8;
+    let _5: Int;
 
     bb0: {
-        _4 = ref(shared, (*_1));
-        _5 = call atomic_exchange_word(a: &Atomic<T>, expected: Int, desired: Int) (inst Int) [move _4, copy _2, copy _3] -> [return: bb1]; => #22
+        _3 = ref(shared, (*_1));
+        _4 = cast(copy _2 as UInt8);
+        _5 = call atomic_load(a: &Atomic<T>, order: UInt8) (inst Int) [move _3, move _4] -> [return: bb1]; => #26
     }
 
     bb1: {
@@ -328,7 +344,117 @@ fn -> Bool {
     }
 }
 
-item #13: std.string.String.len()  (from #4)
+item #12: extern __saw_rt_panic  (from #1)
+
+item #13: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success args Int  (from #1)
+fn -> std.atomic.MemoryOrder {
+    let _0: std.atomic.MemoryOrder;  // return
+    let _1: std.atomic.MemoryOrder;
+
+    bb0: {
+        _1 = std.atomic.MemoryOrder::SequentiallyConsistent;
+        _0 = move _1;
+        return;
+    }
+}
+
+item #14: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure args Int  (from #1)
+fn -> std.atomic.LoadOrder {
+    let _0: std.atomic.LoadOrder;  // return
+    let _1: std.atomic.LoadOrder;
+
+    bb0: {
+        _1 = std.atomic.LoadOrder::SequentiallyConsistent;
+        _0 = move _1;
+        return;
+    }
+}
+
+item #15: Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int  (from #1)
+fn -> Result<Int, Int> {
+    let _0: Result<Int, Int>;  // return
+    let _1: &Atomic<Int>;  // self
+    let _2: Int;  // param expected
+    let _3: Int;  // param desired
+    let _4: std.atomic.MemoryOrder;  // param success
+    let _5: std.atomic.LoadOrder;  // param failure
+    let _6: &Atomic<Int>;
+    let _7: Int;
+    let _8: Int;
+    let _9: UInt8;
+    let _10: UInt8;
+    let _11: Result<Int, Int>;
+
+    bb0: {
+        _6 = ref(shared, (*_1));
+        _7 = move _2;
+        _8 = move _3;
+        _9 = cast(copy _4 as UInt8);
+        _10 = cast(copy _5 as UInt8);
+        _11 = call atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) (inst Int) [move _6, move _7, move _8, move _9, move _10] -> [return: bb1]; => #27
+    }
+
+    bb1: {
+        _0 = move _11;
+        return;
+    }
+}
+
+item #16: Result.is_ok() args Int Int  (from #1)
+fn -> Bool {
+    let _0: Bool;  // return
+    let _1: &Result<Int, Int>;  // self
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, otherwise: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb4;
+    }
+
+    bb3: {
+        goto -> bb5;
+    }
+
+    bb4: {
+        _0 = const true: Bool;
+        goto -> bb1;
+    }
+
+    bb5: {
+        _0 = const false: Bool;
+        goto -> bb1;
+    }
+}
+
+item #17: drop glue Result<Int, Int>  (from #1)
+fn -> Void {
+    let _0: Void;  // return
+    let _1: &var Result<Int, Int>;  // param
+
+    bb0: {
+        switch discriminant((*_1)) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        goto -> bb1;
+    }
+
+    bb3: {
+        goto -> bb1;
+    }
+}
+
+item #18: std.string.String.len()  (from #4)
 fn -> Int {
     let _0: Int;  // return
     let _1: &String;  // self
@@ -345,12 +471,12 @@ fn -> Int {
     }
 }
 
-item #14: std.task.yield_now()  (from #5)
+item #19: std.task.yield_now()  (from #5)
 fn -> Void {
     let _0: Void;  // return
 
     bb0: {
-        call std.task.__saw_park_ready() [] -> [return: bb1] suspends; => #23
+        call std.task.__saw_park_ready() [] -> [return: bb1] suspends; => #28
     }
 
     bb1: {
@@ -358,7 +484,7 @@ fn -> Void {
     }
 }
 
-item #15: prologue park_key.Cell.at() receiver exclusive park  (from #5)
+item #20: prologue park_key.Cell.at() receiver exclusive park  (from #5)
 fn -> &var Int {
     let _0: &var Int;  // return
     let _1: &var park_key.Cell;  // self
@@ -366,7 +492,7 @@ fn -> &var Int {
     let _3: &var Int;
 
     bb0: {
-        _2 = call std.task.park_probe(n: Int) [const 1: Int] -> [return: bb1] suspends park site; => #24
+        _2 = call std.task.park_probe(n: Int) [const 1: Int] -> [return: bb1] suspends park site; => #29
     }
 
     bb1: {
@@ -376,7 +502,7 @@ fn -> &var Int {
     }
 }
 
-item #16: epilogue park_key.Cell.at() receiver exclusive park  (from #5)
+item #21: epilogue park_key.Cell.at() receiver exclusive park  (from #5)
 fn -> Void {
     let _0: Void;  // return
     let _1: Int;
@@ -386,7 +512,7 @@ fn -> Void {
     }
 
     bb1: {
-        _1 = call std.task.park_probe(n: Int) [const 2: Int] -> [return: bb2] park; => #25
+        _1 = call std.task.park_probe(n: Int) [const 2: Int] -> [return: bb2] park; => #30
     }
 
     bb2: {
@@ -394,7 +520,7 @@ fn -> Void {
     }
 }
 
-item #17: prologue park_key.Cell.at() receiver exclusive  (from #7)
+item #22: prologue park_key.Cell.at() receiver exclusive  (from #7)
 fn -> &var Int {
     let _0: &var Int;  // return
     let _1: &var park_key.Cell;  // self
@@ -402,7 +528,7 @@ fn -> &var Int {
     let _3: &var Int;
 
     bb0: {
-        _2 = call std.task.park_probe(n: Int) [const 1: Int] -> [return: bb1] park site; => #25
+        _2 = call std.task.park_probe(n: Int) [const 1: Int] -> [return: bb1] park site; => #30
     }
 
     bb1: {
@@ -412,7 +538,7 @@ fn -> &var Int {
     }
 }
 
-item #18: epilogue park_key.Cell.at() receiver exclusive  (from #7)
+item #23: epilogue park_key.Cell.at() receiver exclusive  (from #7)
 fn -> Void {
     let _0: Void;  // return
     let _1: Int;
@@ -422,7 +548,7 @@ fn -> Void {
     }
 
     bb1: {
-        _1 = call std.task.park_probe(n: Int) [const 2: Int] -> [return: bb2] park; => #25
+        _1 = call std.task.park_probe(n: Int) [const 2: Int] -> [return: bb2] park; => #30
     }
 
     bb2: {
@@ -430,14 +556,14 @@ fn -> Void {
     }
 }
 
-item #19: park_key.helper(n: Int)  (from #7)
+item #24: park_key.helper(n: Int)  (from #7)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
     let _2: Int;
 
     bb0: {
-        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] park site; => #25
+        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] park site; => #30
     }
 
     bb1: {
@@ -446,14 +572,14 @@ fn -> Int {
     }
 }
 
-item #20: park_key.helper(n: Int) park  (from #8)
+item #25: park_key.helper(n: Int) park  (from #8)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
     let _2: Int;
 
     bb0: {
-        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] suspends park site; => #24
+        _2 = call std.task.park_probe(n: Int) [copy _1] -> [return: bb1] suspends park site; => #29
     }
 
     bb1: {
@@ -462,23 +588,22 @@ fn -> Int {
     }
 }
 
-item #21: atomic_load_word(a: &Atomic<T>) inst Int  (from #10)
+item #26: atomic_load(a: &Atomic<T>, order: UInt8) inst Int  (from #11)
 fn -> Int {
     let _0: Int;  // return
     let _1: &Atomic<Int>;  // param a
-    let _2: &UnsafeMutableInterior<Int>;
-    let _3: UnsafePointer<Int>;
+    let _2: UInt8;  // param order
+    let _3: &UnsafeMutableInterior<Int>;
     let _4: UnsafePointer<Int>;
     let _5: Int;
 
     bb0: {
-        _2 = ref(shared, (*_1).value);
-        _3 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _2] -> [return: bb1]; => #26
+        _3 = ref(shared, (*_1).value);
+        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb1]; => #31
     }
 
     bb1: {
-        _4 = cast(move _3 as UnsafePointer<Int>);
-        _5 = call builtin __saw_atomic_load_i64_seq_cst [move _4] -> [return: bb2];
+        _5 = call builtin __saw_atomic_load [move _4, copy _2] -> [return: bb2];
     }
 
     bb2: {
@@ -487,34 +612,55 @@ fn -> Int {
     }
 }
 
-item #22: atomic_exchange_word(a: &Atomic<T>, expected: Int, desired: Int) inst Int  (from #12)
-fn -> Bool {
-    let _0: Bool;  // return
+item #27: atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int  (from #15)
+fn -> Result<Int, Int> {
+    let _0: Result<Int, Int>;  // return
     let _1: &Atomic<Int>;  // param a
     let _2: Int;  // param expected
     let _3: Int;  // param desired
-    let _4: &UnsafeMutableInterior<Int>;
-    let _5: UnsafePointer<Int>;
-    let _6: UnsafePointer<Int>;
-    let _7: Bool;
+    let _4: UInt8;  // param success
+    let _5: UInt8;  // param failure
+    let _6: &UnsafeMutableInterior<Int>;
+    let _7: UnsafePointer<Int>;
+    let _8: (Int, Bool);
+    let _9: Int;  // found
+    let _10: Bool;  // wrote
+    let _11: Result<Int, Int>;
+    let _12: Result<Int, Int>;
 
     bb0: {
-        _4 = ref(shared, (*_1).value);
-        _5 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _4] -> [return: bb1]; => #26
+        _6 = ref(shared, (*_1).value);
+        _7 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _6] -> [return: bb1]; => #31
     }
 
     bb1: {
-        _6 = cast(move _5 as UnsafePointer<Int>);
-        _7 = call builtin __saw_atomic_cmpxchg_i64_seq_cst [move _6, copy _2, copy _3] -> [return: bb2];
+        _8 = call builtin __saw_atomic_compare_exchange [move _7, move _2, move _3, copy _4, copy _5] -> [return: bb2];
     }
 
     bb2: {
-        _0 = move _7;
+        _9 = move _8.0;
+        _10 = copy _8.1;
+        switch copy _10 -> [true: bb4, false: bb5];
+    }
+
+    bb3: {
         return;
+    }
+
+    bb4: {
+        _11 = Result<Int, Int>::Ok(move _9);
+        _0 = move _11;
+        goto -> bb3;
+    }
+
+    bb5: {
+        _12 = Result<Int, Int>::Err(move _9);
+        _0 = move _12;
+        goto -> bb3;
     }
 }
 
-item #23: std.task.__saw_park_ready()  (from #14)
+item #28: std.task.__saw_park_ready()  (from #19)
 fn -> Void {
     let _0: Void;  // return
 
@@ -523,14 +669,14 @@ fn -> Void {
     }
 }
 
-item #24: std.task.park_probe(n: Int) park  (from #15)
+item #29: std.task.park_probe(n: Int) park  (from #20)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
     let _2: Int;
 
     bb0: {
-        call std.task.yield_now() [] -> [return: bb1] suspends; => #14
+        call std.task.yield_now() [] -> [return: bb1] suspends; => #19
     }
 
     bb1: {
@@ -540,7 +686,7 @@ fn -> Int {
     }
 }
 
-item #25: std.task.park_probe(n: Int) sync twin  (from #16)
+item #30: std.task.park_probe(n: Int) sync twin  (from #21)
 fn -> Int {
     let _0: Int;  // return
     let _1: Int;  // param n
@@ -551,7 +697,7 @@ fn -> Int {
     }
 }
 
-item #26: UnsafeMutableInterior.ptr() args Int  (from #21)
+item #31: UnsafeMutableInterior.ptr() args Int  (from #26)
 fn -> UnsafePointer<Int> {
     let _0: UnsafePointer<Int>;  // return
     let _1: &UnsafeMutableInterior<Int>;  // self

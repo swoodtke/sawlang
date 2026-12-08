@@ -1,10 +1,10 @@
 // Conformance row K279 — a fixed-width atomic wraps as `&+` does
 //
-// `fetch_add` (and `fetch_sub`, once `Atomic<T>` has it) is the atomic's
-// wrapping arithmetic: at the type's bound it wraps and never panics, where `+`
-// does. A checked atomic add would be a compare-exchange loop, not the one
-// instruction. This control holds at `Int` today, in both directions; the other
-// widths and `fetch_sub` follow with `Atomic<T>` (SL-1226, unit U4).
+// `fetch_add` and `fetch_sub` are the atomic's wrapping arithmetic: at the
+// type's bound they wrap and never panic, where `+` does. A checked atomic add
+// would be a compare-exchange loop, not the one instruction. This holds at
+// `Int`, in both directions; `probes/atomic_fetch_wraps.saw` states `fetch_sub`
+// too, and the other widths follow with unit U5 (SL-1226).
 //
 // EXPECT: success
 // EXPECT-OUTPUT: true true true true

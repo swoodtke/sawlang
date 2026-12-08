@@ -1,0 +1,28 @@
+// probe: stated
+// about: `fetch_add` and `fetch_sub` wrap at the type's bounds as `&+` and `&-` do, where `+` panics, in both directions (SL-1226)
+// stage 0: `Atomic` has no `fetch_sub` in Stage 0's std
+// speeds: -O0 -O2
+// prints: add up true true
+// prints: add down true true
+// prints: sub down true true
+// prints: sub up true true
+
+static COUNTER: Atomic<Int> = Atomic(0)
+
+func main() {
+    COUNTER.store(Int.max)
+    let add_up = COUNTER.fetch_add(1)
+    print("add up {} {}", add_up == Int.max, COUNTER.load() == Int.min)
+
+    COUNTER.store(Int.min)
+    let add_down = COUNTER.fetch_add(-1)
+    print("add down {} {}", add_down == Int.min, COUNTER.load() == Int.max)
+
+    COUNTER.store(Int.min)
+    let sub_down = COUNTER.fetch_sub(1)
+    print("sub down {} {}", sub_down == Int.min, COUNTER.load() == Int.max)
+
+    COUNTER.store(Int.max)
+    let sub_up = COUNTER.fetch_sub(-1)
+    print("sub up {} {}", sub_up == Int.max, COUNTER.load() == Int.min)
+}

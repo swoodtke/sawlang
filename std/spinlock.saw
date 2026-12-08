@@ -116,7 +116,7 @@ extension SpinLock<T> {
         if self.owner.load() == caller {
             panic("SpinLock.try_lock: this thread already holds the lock — a lock is not reentrant, and it was reached again through another name or by a task run inside its window")
         }
-        if not self.state.compare_exchange(LockState.Unlocked as Int, LockState.Held as Int) {
+        if self.state.compare_exchange(LockState.Unlocked as Int, LockState.Held as Int).is_err() {
             return None
         }
         self.owner.store(caller)
@@ -137,7 +137,7 @@ extension SpinLock<T> {
     // so that the panic path allocates nothing.
     func acquire(&self) sync {
         var spins = 0
-        while not self.state.compare_exchange(LockState.Unlocked as Int, LockState.Held as Int) {
+        while self.state.compare_exchange(LockState.Unlocked as Int, LockState.Held as Int).is_err() {
             spins = spins + 1
             if spins == SPINS_BEFORE_YIELD {
                 // A holder that lost its processor cannot release while this

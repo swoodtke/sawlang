@@ -1,0 +1,87 @@
+// probe: stated
+// about: every `Atomic<Int>` operation at the default ordering and at each ordering it takes, the value a failed compare-exchange reports, and a weak exchange in a loop (SL-1226)
+// stage 0: the orderings, `swap`, the bitwise and extremum operations and `Result` compare-exchanges exist only in the new std
+// speeds: -O0 -O2
+// prints: load 7 7 7
+// prints: store 1 2 3
+// prints: swap 3 4 5
+// prints: exchange hit Ok(5) 6 miss Err(6) 6
+// prints: exchange orders Ok(6) Err(8) 9
+// prints: weak 10 true
+// prints: bitwise 12 8 12 4
+// prints: arithmetic 5 6 4 4 9
+// prints: nand 10 -9
+// prints: extrema 3 3 3 3 8
+
+static CELL: Atomic<Int> = Atomic(7)
+
+func show(r: Result<Int, Int>) -> String {
+    match r {
+        case Ok(value) -> "Ok({value})",
+        case Err(error) -> "Err({error})"
+    }
+}
+
+func main() {
+    let a = CELL.load()
+    let b = CELL.load(order: .Acquire)
+    let c = CELL.load(order: .Relaxed)
+    print("load {} {} {}", a, b, c)
+
+    CELL.store(1)
+    let s1 = CELL.load()
+    CELL.store(2, order: .Release)
+    let s2 = CELL.load()
+    CELL.store(3, order: .Relaxed)
+    let s3 = CELL.load()
+    print("store {} {} {}", s1, s2, s3)
+
+    let w1 = CELL.swap(4)
+    let w2 = CELL.swap(5, order: .AcquireRelease)
+    print("swap {} {} {}", w1, w2, CELL.load())
+
+    let hit = CELL.compare_exchange(5, 6)
+    let miss = CELL.compare_exchange(5, 7)
+    print("exchange hit {} {} miss {} {}", show(hit), CELL.load(), show(miss), CELL.load())
+
+    let first = CELL.compare_exchange(6, 8, success: .Acquire, failure: .Relaxed)
+    let second = CELL.compare_exchange(6, 9, success: .AcquireRelease, failure: .Acquire)
+    CELL.store(9)
+    print("exchange orders {} {} {}", show(first), show(second), CELL.load())
+
+    var observed = CELL.load()
+    var tries = 0
+    var landed = false
+    while not landed {
+        tries = tries + 1
+        match CELL.compare_exchange_weak(observed, observed + 1, success: .Release, failure: .Relaxed) {
+            case Ok(_) -> landed = true,
+            case Err(found) -> observed = found
+        }
+    }
+    print("weak {} {}", CELL.load(), tries >= 1)
+
+    CELL.store(12)
+    let and_before = CELL.fetch_and(10)
+    let or_before = CELL.fetch_or(4, order: .Relaxed)
+    let xor_before = CELL.fetch_xor(8, order: .Release)
+    print("bitwise {} {} {} {}", and_before, or_before, xor_before, CELL.load())
+
+    CELL.store(5)
+    let add_before = CELL.fetch_add(1)
+    let sub_before = CELL.fetch_sub(2, order: .Acquire)
+    let sub_value = CELL.load()
+    let add_ordered = CELL.fetch_add(5, order: .SequentiallyConsistent)
+    print("arithmetic {} {} {} {} {}", add_before, sub_before, sub_value, add_ordered, CELL.load())
+
+    CELL.store(10)
+    let nand_before = CELL.fetch_nand(9)
+    print("nand {} {}", nand_before, CELL.load())
+
+    CELL.store(3)
+    let max_low = CELL.fetch_max(1)
+    let min_high = CELL.fetch_min(5)
+    let max_after = CELL.load()
+    let max_raised = CELL.fetch_max(8, order: .Relaxed)
+    print("extrema {} {} {} {} {}", max_low, min_high, max_after, max_raised, CELL.load())
+}

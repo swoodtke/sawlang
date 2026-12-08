@@ -1,7 +1,3 @@
-// XFAIL: SL-1226 — `Atomic.compare_exchange` answers a `Bool` today, so a
-// failed exchange cannot hand back the value it found and the `match` on
-// `Ok`/`Err` is refused. Unit U4 returns `Result<T, T>`.
-//
 // Conformance row K278 — `compare_exchange` reports what it saw
 //
 // `Ok` carries the previous value (equal to `expected`) and `Err` the value the

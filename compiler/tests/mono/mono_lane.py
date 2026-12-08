@@ -384,9 +384,10 @@ def read_exceptions():
 
 def stage0_spelling(text):
     """The source spelling Stage 0 reads `text` (a sawc type) as, or None
-    for a type no probe can name: a reference, a function type, and the two
-    zero-sized ones (Stage 0's `alignof<Void>()` is an internal error)."""
-    if "&" in text or "->" in text or text in ("Never", "Void"):
+    for a type no probe can name: a reference, a function type, the two
+    zero-sized ones (Stage 0's `alignof<Void>()` is an internal error) and a
+    type of `std.atomic`, which Stage 0's std does not have."""
+    if "&" in text or "->" in text or text in ("Never", "Void") or "std.atomic." in text:
         return None
     return _MODULE_PATH.sub("", text)
 

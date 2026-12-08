@@ -1,11 +1,15 @@
 # The cone of compiler/tests/std/cone/thread_detach.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 26 declarations in 7 modules
+# 29 declarations in 8 modules
 
 std.alloc: 3
   extern __saw_rt_dealloc
   method GlobalAllocator.dealloc
   struct GlobalAllocator
+
+std.atomic: 2
+  enum LoadOrder
+  enum MemoryOrder
 
 std.mem: 1
   func drop_in_place
@@ -14,12 +18,13 @@ std.panic: 2
   extern __saw_rt_panic
   func panic_sink
 
-std.prelude: 8
+std.prelude: 9
   enum Result
-  func atomic_exchange_word
-  func atomic_load_word
+  func atomic_compare_exchange
+  func atomic_load
   method Atomic.compare_exchange
   method Atomic.load
+  method Result.is_ok
   method UnsafeMutableInterior.ptr
   struct Atomic
   struct UnsafeMutableInterior

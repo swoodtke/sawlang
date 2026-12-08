@@ -27,14 +27,14 @@ frame #16: std.task.yield_now()  (size 8 align 8, lower bound 8)
     (*frame).[8: Void]  size 0 align 1  _0 result
     stack: none
 frame #17: std.taskgroup.Task.join() args Int  (size 64 align 8, lower bound 57)
-    suspend 1: bb19 budget
-    suspend 2: bb21 call __saw_park_thread
+    suspend 1: bb20 budget
+    suspend 2: bb22 call __saw_park_thread
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  op budget
     (*frame).[16: Int]  size 8 align 8  _0 result
     (*frame).[24: &std.taskgroup.Task<Int>]  size 8 align 8  _1 self  (across 1 2)
     (*frame).[56: Bool]  size 1 align 1  _5 pooled  (across 1 2)
-    (*frame).[32: Int]  size 8 align 8  _9  (across 1 2)
-    (*frame).[40: Int]  size 8 align 8  _10 word  (across 1 2)
-    (*frame).[48: Int]  size 8 align 8  _15  (across 1 2)
-    stack: _2 _3 _4 _6 _7 _8 _11 _12 _13 _14 _16 _17 _18 _19 _20 _21 _22 _23
+    (*frame).[32: Int]  size 8 align 8  _10  (across 1 2)
+    (*frame).[40: Int]  size 8 align 8  _11 word  (across 1 2)
+    (*frame).[48: Int]  size 8 align 8  _16  (across 1 2)
+    stack: _2 _3 _4 _6 _7 _8 _9 _12 _13 _14 _15 _17 _18 _19 _20 _21 _22 _23 _24 _25

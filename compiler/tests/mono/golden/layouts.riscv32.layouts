@@ -1,5 +1,6 @@
 &Atomic<Int>: size 4 align 4 pointer
 &Int: size 4 align 4 pointer
+&Result<Int, Int>: size 4 align 4 pointer
 &String: size 4 align 4 pointer
 &UnsafeMutableInterior<Int>: size 4 align 4 pointer
 &std.alloc.AllocError: size 4 align 4 pointer
@@ -47,5 +48,7 @@ layouts.Shape?: size 16 align 4 optional tag 1, Some=1 @4, None=0
 layouts.Tagged: size 4 align 2 record offsets 0 2
 std.alloc.AllocError: size 8 align 4 record offsets 0 4
 std.alloc.GlobalAllocator: size 0 align 1 record offsets
+std.atomic.LoadOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, SequentiallyConsistent=4
+std.atomic.MemoryOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, Release=2, AcquireRelease=3, SequentiallyConsistent=4
 std.stringbuilder.StringBuilder: size 20 align 4 record offsets 0 8 12 16 17
 std.vector.Vector<Int, std.alloc.GlobalAllocator>: size 16 align 4 record offsets 0 8 12

@@ -5710,6 +5710,76 @@ def check_fence_seq_cst(failures, counts):
         counts["run fence probes"] = counts.get("run fence probes", 0) + 1
 
 
+ORDER_IR_PROBE = "atomic_order_ir.saw"
+
+# Each exported function of the probe, the instruction it must hold after -O2
+# (an `i\d+` standing for the word) and the orderings that instruction must
+# end in; any other ordering word in the function fails it.
+ORDER_IR_EXPECT = {
+    "probe_load_default": (r"load atomic i\d+, ptr [^\n]* seq_cst", ("seq_cst",)),
+    "probe_load_acquire": (r"load atomic i\d+, ptr [^\n]* acquire", ("acquire",)),
+    "probe_load_relaxed": (r"load atomic i\d+, ptr [^\n]* monotonic", ("monotonic",)),
+    "probe_store_default": (r"store atomic i\d+ [^\n]* seq_cst", ("seq_cst",)),
+    "probe_store_release": (r"store atomic i\d+ [^\n]* release", ("release",)),
+    "probe_store_relaxed": (r"store atomic i\d+ [^\n]* monotonic", ("monotonic",)),
+    "probe_add_default": (r"atomicrmw add ptr [^\n]* seq_cst", ("seq_cst",)),
+    "probe_add_acquire_release": (r"atomicrmw add ptr [^\n]* acq_rel", ("acq_rel",)),
+    "probe_add_relaxed": (r"atomicrmw add ptr [^\n]* monotonic", ("monotonic",)),
+    "probe_swap_release": (r"atomicrmw xchg ptr [^\n]* release", ("release",)),
+    "probe_exchange_default": (r"cmpxchg ptr [^\n]* seq_cst seq_cst", ("seq_cst",)),
+    "probe_exchange_spelled": (r"cmpxchg ptr [^\n]* acq_rel acquire", ("acq_rel", "acquire")),
+    "probe_exchange_relaxed": (r"cmpxchg ptr [^\n]* monotonic monotonic", ("monotonic",)),
+    "probe_exchange_weak_default": (r"cmpxchg weak ptr [^\n]* seq_cst seq_cst", ("seq_cst",)),
+}
+
+
+def check_atomic_order_ir(failures, counts):
+    """`probes/atomic_order_ir.saw`: after the host clang's -O2 inlines std's
+    methods, each exported function holds the one atomic instruction of its
+    operation with the ordering its call spells, `seq_cst` where the call
+    spells none, and no `switch` over an ordering code (conformance row
+    K273)."""
+    probe = os.path.join(PROBES, ORDER_IR_PROBE)
+    triple = TARGET or build.host_triple()
+    where = "run %s" % rel(probe)
+    r = subprocess.run([build.SAWC, "build", "-g0", "--emit-ll", "--std-root", "std", rel(probe)], cwd=REPO,
+                       capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    if r.returncode != 0:
+        failures.append("%s: sawc wrote no .ll: %s" % (where, (r.stdout + r.stderr).strip()[:300]))
+        return
+    clang = manifest_clang(triple)
+    if clang is None:
+        failures.append("%s: %s names no clang" % (where, build.runtime_manifest(triple)))
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        written = os.path.join(tmp, "probe.ll")
+        with open(written, "w") as fh:
+            fh.write(r.stdout)
+        o = subprocess.run([clang, "-target", build.clang_triple(triple), "-O2", "-S", "-emit-llvm", "-x", "ir",
+                            written, "-o", "-"], capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    if o.returncode != 0:
+        failures.append("%s: clang -O2 refused the .ll: %s" % (where, o.stderr.strip()[:300]))
+        return
+    words = ("seq_cst", "acq_rel", "acquire", "release", "monotonic")
+    for name, (instruction, ends) in ORDER_IR_EXPECT.items():
+        found = re.search(r"define [^\n]*@\"?%s\"?\([^\n]*\{\n(.*?)\n\}" % re.escape(name), o.stdout, re.S)
+        if found is None:
+            failures.append("%s: the -O2 .ll defines no `%s`" % (where, name))
+            continue
+        body = found.group(1)
+        if re.search(instruction, body) is None:
+            failures.append("%s: `%s` holds no `%s`:\n%s" % (where, name, instruction, body[:600]))
+            continue
+        if "switch" in body:
+            failures.append("%s: `%s` still switches over an ordering code" % (where, name))
+            continue
+        spelled = {w for w in words if re.search(r"\b%s\b" % w, body)}
+        if spelled != set(ends):
+            failures.append("%s: `%s` names the orderings %s, not %s" % (where, name, sorted(spelled), sorted(ends)))
+            continue
+        counts["run atomic orderings pinned"] = counts.get("run atomic orderings pinned", 0) + 1
+
+
 def check_lock_dump_holder(probe_name, holder):
     """The check of a `lock_dump_*` probe: its run prints `seen` and a task
     dump holding `lock-parked (held by HOLDER)`, the holder kind the executor
@@ -6031,6 +6101,7 @@ CUSTOM_PROBES = {
     LINK_FRAMEWORK_PROBE: check_link_framework,
     "export_link_collection.saw": check_export_link_collection,
     FENCE_PROBE: check_fence_seq_cst,
+    ORDER_IR_PROBE: check_atomic_order_ir,
     "lock_dump_names_a_thread_holder.saw": check_lock_dump_holder("lock_dump_names_a_thread_holder.saw", "a thread"),
     "lock_dump_names_a_task_holder.saw": check_lock_dump_holder("lock_dump_names_a_task_holder.saw", "a task"),
     "dump_names_a_structural_hook_frame.saw": check_hook_frame_dump,

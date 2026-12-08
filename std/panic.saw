@@ -27,7 +27,7 @@ static PANIC_REPORTING: Atomic<Int> = Atomic(0)
 /// message is followed by the task dump, both on standard error.
 public func panic_sink(message: UnsafePointer<Int8>, length: Int) unsafe -> Never {
     let at = PANIC_REPORT.load()
-    if at != 0 && PANIC_REPORTING.compare_exchange(0, 1) {
+    if at != 0 && PANIC_REPORTING.compare_exchange(0, 1).is_ok() {
         // The report has written the message, so the seam is handed none.
         let report = FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>.from_raw(at as UnsafePointer<UInt8>)
         report(message, length)

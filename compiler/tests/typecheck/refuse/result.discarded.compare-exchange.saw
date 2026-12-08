@@ -1,0 +1,8 @@
+// refuses: result.discarded at 7:5
+// a compare-exchange answers a `Result` that a bare statement discards; `let _ =`
+// is the explicit best-effort form (SL-1226)
+
+func claim(a: &Atomic<Int>) {
+    let _ = a.compare_exchange(0, 1)
+    a.compare_exchange(1, 2)
+}

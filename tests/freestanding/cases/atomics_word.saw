@@ -23,9 +23,9 @@ func fs_main() unsafe {
     check_value("fetch_add_applied", COUNTER.load(), 45)
     check_value("fetch_add_negative_returns_before", COUNTER.fetch_add(-3), 45)
     check_value("fetch_add_negative_applied", COUNTER.load(), 42)
-    check("compare_exchange_matches", COUNTER.compare_exchange(42, 7))
+    check("compare_exchange_matches", COUNTER.compare_exchange(42, 7).is_ok())
     check_value("compare_exchange_stored", COUNTER.load(), 7)
-    check("compare_exchange_mismatch_refused", not COUNTER.compare_exchange(42, 9))
+    check("compare_exchange_mismatch_refused", COUNTER.compare_exchange(42, 9).is_err())
     check_value("compare_exchange_mismatch_kept", COUNTER.load(), 7)
 
     let text = "shared text"

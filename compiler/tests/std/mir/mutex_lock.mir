@@ -10,64 +10,74 @@
 fn std.mutex.Mutex.release() -> Void {
     let _0: Void;  // return
     let _1: &std.mutex.Mutex<T>;  // self
-    let _2: &Atomic<Int>;
-    let _3: &UnsafeMutableInterior<Int>;
-    let _4: UnsafePointer<Int>;
-    let _5: &Atomic<Int>;
-    let _6: Int;
-    let _7: Bool;
-    let _8: &UnsafeMutableInterior<Int>;
-    let _9: UnsafePointer<Int>;
-    let _10: Int;
+    let _2: std.atomic.StoreOrder;
+    let _3: &Atomic<Int>;
+    let _4: &UnsafeMutableInterior<Int>;
+    let _5: UnsafePointer<Int>;
+    let _6: std.atomic.LoadOrder;
+    let _7: &Atomic<Int>;
+    let _8: Int;
+    let _9: Bool;
+    let _10: &UnsafeMutableInterior<Int>;
+    let _11: UnsafePointer<Int>;
+    let _12: Int;
 
     bb0: {
-        _2 = ref(shared, (*_1).owner);
-        call Atomic.store(v: Int) (owner Atomic<Int>) [move _2, const 0: Int] -> [return: bb1];
+        _2 = call default Atomic.store(value: T, order: std.atomic.StoreOrder).order (owner Atomic<Int>) [] -> [return: bb1];
     }
 
     bb1: {
-        _3 = ref(shared, (*_1).state);
-        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb2];
+        _3 = ref(shared, (*_1).owner);
+        call Atomic.store(value: T, order: std.atomic.StoreOrder) (owner Atomic<Int>) [move _3, const 0: Int, move _2] -> [return: bb2];
     }
 
     bb2: {
-        call std.mutex.__saw_rt_lock_release(state: UnsafePointer<Int>) [move _4] -> [return: bb3];
+        _4 = ref(shared, (*_1).state);
+        _5 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _4] -> [return: bb3];
     }
 
     bb3: {
-        call builtin __saw_atomic_fence_seq_cst [] -> [return: bb4];
+        call std.mutex.__saw_rt_lock_release(state: UnsafePointer<Int>) [move _5] -> [return: bb4];
     }
 
     bb4: {
-        _5 = ref(shared, static std.mutex.LOCK_PARKED);
-        _6 = call Atomic.load() (owner Atomic<Int>) [move _5] -> [return: bb6];
+        call builtin __saw_atomic_fence_seq_cst [] -> [return: bb5];
     }
 
     bb5: {
-        return;
+        _6 = call default Atomic.load(order: std.atomic.LoadOrder).order (owner Atomic<Int>) [] -> [return: bb7];
     }
 
     bb6: {
-        _7 = Ne(copy _6, const 0: Int);
-        switch move _7 -> [true: bb7, false: bb8];
+        return;
     }
 
     bb7: {
-        _8 = ref(shared, (*_1).state);
-        _9 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _8] -> [return: bb9];
+        _7 = ref(shared, static std.mutex.LOCK_PARKED);
+        _8 = call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int>) [move _7, move _6] -> [return: bb8];
     }
 
     bb8: {
-        goto -> bb5;
+        _9 = Ne(copy _8, const 0: Int);
+        switch move _9 -> [true: bb9, false: bb10];
     }
 
     bb9: {
-        _10 = cast(move _9 as Int);
-        call std.mutex.lock_wake_one(key: Int) [move _10] -> [return: bb10];
+        _10 = ref(shared, (*_1).state);
+        _11 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _10] -> [return: bb11];
     }
 
     bb10: {
-        goto -> bb5;
+        goto -> bb6;
+    }
+
+    bb11: {
+        _12 = cast(move _11 as Int);
+        call std.mutex.lock_wake_one(key: Int) [move _12] -> [return: bb12];
+    }
+
+    bb12: {
+        goto -> bb6;
     }
 }
 

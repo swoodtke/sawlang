@@ -20,6 +20,6 @@ func main() {
     print("prev {COUNTER.fetch_add(5)}")
     print("now {COUNTER.load()}")
     print("lent {read(&COUNTER)}")
-    let ok = COUNTER.compare_exchange(5, 7)
+    let ok = COUNTER.compare_exchange(5, 7).is_ok()
     print("swapped {ok} {COUNTER.load()}")
 }

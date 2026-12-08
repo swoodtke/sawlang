@@ -1,13 +1,20 @@
 &Atomic<Int>: size 4 align 4 pointer
 &Int: size 4 align 4 pointer
+&Result<Int, Int>: size 4 align 4 pointer
 &String: size 4 align 4 pointer
 &UnsafeMutableInterior<Int>: size 4 align 4 pointer
+&var Result<Int, Int>: size 4 align 4 pointer
+(Int, Bool): size 8 align 4 record offsets 0 4
 Bool: size 1 align 1 int
 FuncPointer<(UnsafePointer<Int8>, Int) unsafe sync -> Void>: size 4 align 4 pointer
 Int: size 4 align 4 int
 Never: size 0 align 1 zero
+Result<Int, Int>: size 8 align 4 enum tag 4, Ok=0 @4, Err=1 @4
 String: size 4 align 4 record offsets 0
+UInt8: size 1 align 1 int
 UnsafePointer<Int8>: size 4 align 4 pointer
 UnsafePointer<Int>: size 4 align 4 pointer
 UnsafePointer<UInt8>: size 4 align 4 pointer
 Void: size 0 align 1 zero
+std.atomic.LoadOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, SequentiallyConsistent=4
+std.atomic.MemoryOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, Release=2, AcquireRelease=3, SequentiallyConsistent=4

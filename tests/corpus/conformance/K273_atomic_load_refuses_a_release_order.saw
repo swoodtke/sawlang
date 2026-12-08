@@ -1,8 +1,3 @@
-// XFAIL: SL-1226 — `Atomic.load` takes no ordering today, so the refusal that
-// a load has no release case cannot be stated: the call is refused for its
-// label, not for the ordering. `LoadOrder` has no `Release` case once unit U4
-// lands, and the error then names it.
-//
 // Conformance row K273 — an ordering an operation cannot take is a compile
 // error at the call
 //
@@ -10,7 +5,7 @@
 // the other combinations unrepresentable, so there is no case to write.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: no case `Release`
+// EXPECT-ERROR-CONTAINS: `.Release` is no case of the expected `std.atomic.LoadOrder`
 
 static VALUE: Atomic<Int> = Atomic(7)
 

@@ -1,0 +1,8 @@
+// refuses: type.bound at 7:7
+// `fetch_add` is declared where `T: AtomicInteger`, so an `Atomic<T>` known only
+// as an `AtomicValue` has no such member (SL-1226)
+import std.atomic.{AtomicValue}
+
+func bump<T: AtomicValue>(a: &Atomic<T>, v: T) {
+    a.fetch_add(v)
+}

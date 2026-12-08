@@ -9,7 +9,7 @@ static COUNTER: Atomic<Int> = Atomic(0)
 func probe_atomics(n: Int) -> Int {
     COUNTER.store(n)
     let before = COUNTER.fetch_add(2)
-    let swapped = COUNTER.compare_exchange(n + 2, n + 5)
+    let swapped = COUNTER.compare_exchange(n + 2, n + 5).is_ok()
     let text = "shared"
     let copied = text
     print("{} {}", copied, text)

@@ -1,0 +1,57 @@
+// probe: custom
+// about: an `Atomic<Int>` call without an ordering emits `seq_cst` and a call that spells one emits exactly that ordering, as sawc writes it and after the host clang's -O2 (SL-1226)
+static CELL: Atomic<Int> = Atomic(0)
+
+@export("probe_load_default")
+func probe_load_default() -> Int { CELL.load() }
+
+@export("probe_load_acquire")
+func probe_load_acquire() -> Int { CELL.load(order: .Acquire) }
+
+@export("probe_load_relaxed")
+func probe_load_relaxed() -> Int { CELL.load(order: .Relaxed) }
+
+@export("probe_store_default")
+func probe_store_default(v: Int) { CELL.store(v) }
+
+@export("probe_store_release")
+func probe_store_release(v: Int) { CELL.store(v, order: .Release) }
+
+@export("probe_store_relaxed")
+func probe_store_relaxed(v: Int) { CELL.store(v, order: .Relaxed) }
+
+@export("probe_add_default")
+func probe_add_default(v: Int) -> Int { CELL.fetch_add(v) }
+
+@export("probe_add_acquire_release")
+func probe_add_acquire_release(v: Int) -> Int { CELL.fetch_add(v, order: .AcquireRelease) }
+
+@export("probe_add_relaxed")
+func probe_add_relaxed(v: Int) -> Int { CELL.fetch_add(v, order: .Relaxed) }
+
+@export("probe_swap_release")
+func probe_swap_release(v: Int) -> Int { CELL.swap(v, order: .Release) }
+
+@export("probe_exchange_default")
+func probe_exchange_default(e: Int, d: Int) -> Int {
+    if CELL.compare_exchange(e, d).is_ok() { 1 } else { 0 }
+}
+
+@export("probe_exchange_spelled")
+func probe_exchange_spelled(e: Int, d: Int) -> Int {
+    if CELL.compare_exchange(e, d, success: .AcquireRelease, failure: .Acquire).is_ok() { 1 } else { 0 }
+}
+
+@export("probe_exchange_relaxed")
+func probe_exchange_relaxed(e: Int, d: Int) -> Int {
+    if CELL.compare_exchange(e, d, success: .Relaxed, failure: .Relaxed).is_ok() { 1 } else { 0 }
+}
+
+@export("probe_exchange_weak_default")
+func probe_exchange_weak_default(e: Int, d: Int) -> Int {
+    if CELL.compare_exchange_weak(e, d).is_ok() { 1 } else { 0 }
+}
+
+func main() {
+    print("ir {}", CELL.load())
+}

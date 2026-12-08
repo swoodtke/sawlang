@@ -1,7 +1,3 @@
-// XFAIL: SL-1226 — `Atomic.compare_exchange` answers a `Bool` today, which an
-// expression statement discards without a word. Unit U4 returns a `Result`, so
-// the discard is design 151's error.
-//
 // Conformance row K278 — a discarded compare-exchange outcome is the
 // discarded-`Result` error
 //

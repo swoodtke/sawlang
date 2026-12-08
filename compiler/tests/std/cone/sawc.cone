@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 401 declarations in 25 modules
+# 406 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -12,6 +12,11 @@ std.alloc: 9
   requirement Allocator.dealloc
   struct AllocError
   struct GlobalAllocator
+
+std.atomic: 3
+  enum LoadOrder
+  enum MemoryOrder
+  enum StoreOrder
 
 std.cbor: 41
   enum CborMajor
@@ -220,13 +225,13 @@ std.path: 13
   method Path.realpath_text
   struct Path
 
-std.prelude: 22
+std.prelude: 24
   enum Optional
   enum Ordering
   enum Result
-  func atomic_exchange_word
-  func atomic_load_word
-  func atomic_store_word
+  func atomic_compare_exchange
+  func atomic_load
+  func atomic_store
   init Hasher.init
   method Atomic.compare_exchange
   method Atomic.load
@@ -234,6 +239,8 @@ std.prelude: 22
   method Hasher.finish
   method Optional.is_none
   method Optional.is_some
+  method Result.is_err
+  method Result.is_ok
   method UnsafeMutableInterior.ptr
   requirement ExplicitCopy.copy
   requirement Hashable.hash

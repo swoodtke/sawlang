@@ -68,7 +68,7 @@ extension Once<T> {
     /// setting it at this instant: racing setters resolve through one
     /// compare-and-swap, and every loser panics.
     public func set(&self, value: T) unsafe {
-        if not self.state.compare_exchange(State.Unset as Int, State.Setting as Int) {
+        if self.state.compare_exchange(State.Unset as Int, State.Setting as Int).is_err() {
             panic("Once.set: already initialized (a Once is written once)")
         }
         self.value.ptr()[0] = move value

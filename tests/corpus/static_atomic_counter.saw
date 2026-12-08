@@ -30,7 +30,7 @@ func main() {
     print(COUNTER.load())            // 5
     COUNTER.store(99)
     print(COUNTER.load())            // 99
-    let ok = COUNTER.compare_exchange(99, 7)
+    let ok = COUNTER.compare_exchange(99, 7).is_ok()
     print(ok)                        // true
     print(COUNTER.load())            // 7
 

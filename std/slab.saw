@@ -45,7 +45,7 @@ public func slab_alloc(region: UnsafePointer<Int8>, chunk_count: Int, chunk_size
         let chunk = f as UnsafePointer<Int8>
         let link = chunk as UnsafePointer<Int>
         let next = link[0]
-        if head.free.compare_exchange(f, next) {
+        if head.free.compare_exchange(f, next).is_ok() {
             return chunk
         }
     }
@@ -54,7 +54,7 @@ public func slab_alloc(region: UnsafePointer<Int8>, chunk_count: Int, chunk_size
         if b >= chunk_count {
             return None
         }
-        if head.bump.compare_exchange(b, b + 1) {
+        if head.bump.compare_exchange(b, b + 1).is_ok() {
             return region + b * chunk_size
         }
     }
@@ -72,7 +72,7 @@ public func slab_dealloc(ptr: UnsafePointer<Int8>, head: &SlabHead) unsafe {
     while true {
         let f = head.free.load()
         link[0] = f
-        if head.free.compare_exchange(f, addr) {
+        if head.free.compare_exchange(f, addr).is_ok() {
             return
         }
     }

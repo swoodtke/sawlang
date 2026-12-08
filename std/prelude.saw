@@ -7,6 +7,7 @@
 //! defines. Nothing here allocates or reaches the runtime.
 
 import std.stringbuilder.{StringBuilder}
+import std.atomic.{AtomicValue, AtomicBitwise, AtomicInteger, LoadOrder, StoreOrder, MemoryOrder}
 
 /// A byte value: a distinct alias of `UInt8`.
 ///
@@ -345,55 +346,188 @@ extension UnsafeMutableInterior<T> {
 
 extension UnsafeMutableInterior<T>: NoCopy {}
 
-/// A word updated atomically: `static HITS: Atomic<Int> = Atomic(0)`, then
-/// `HITS.fetch_add(1)`.
+/// A value the hardware updates atomically: `static HITS: Atomic<Int> =
+/// Atomic(0)`, then `HITS.fetch_add(1)`.
 ///
-/// Every operation is sequentially consistent and takes `&self`, since the
-/// mutation is interior. v1 atomics are `Atomic<Int>` only: another width is
-/// refused wherever its type is formed.
+/// Every operation takes `&self`, since the mutation is interior. Each takes
+/// an ordering, labelled and defaulted to `.SequentiallyConsistent`, the
+/// strongest, so a weaker ordering appears only where a call writes it:
+/// `HITS.load(order: .Relaxed)`. The orderings are the enums of `std.atomic`,
+/// which a call site needs no import for.
+///
+/// `T` is `Bool`, an integer or a raw pointer. The operations are the ones that
+/// mean something at `T`: `load`, `store`, `swap` and the two compare-exchanges
+/// at every `T`; `fetch_and`, `fetch_or` and `fetch_xor` on `Bool` and the
+/// integers; `fetch_add`, `fetch_sub`, `fetch_max`, `fetch_min` and
+/// `fetch_nand` on the integers only. An operation at a `T` that lacks it is
+/// refused at the call.
 public struct Atomic<T> {
     private value: UnsafeMutableInterior<T>
 }
 
-extension Atomic<T> {
+extension Atomic<T: AtomicValue> {
     /// Returns the current value.
-    public func load(&self) -> Int {
-        atomic_load_word(&self)
+    public func load(&self, order: LoadOrder = .SequentiallyConsistent) -> T {
+        atomic_load(&self, order as UInt8)
     }
 
-    /// Replaces the value with `v`.
-    public func store(&self, v: Int) {
-        atomic_store_word(&self, v)
+    /// Replaces the value with `value`.
+    public func store(&self, value: T, order: StoreOrder = .SequentiallyConsistent) {
+        atomic_store(&self, value, order as UInt8)
     }
 
-    /// Adds `v` to the value, and returns the value before the add.
-    public func fetch_add(&self, v: Int) -> Int {
-        atomic_add_word(&self, v)
+    /// Replaces the value with `value`, and returns the value before.
+    public func swap(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_swap(&self, value, order as UInt8)
     }
 
-    /// Replaces the value with `desired` when it is `expected`, and returns
-    /// whether it did.
-    public func compare_exchange(&self, expected: Int, desired: Int) -> Bool {
-        atomic_exchange_word(&self, expected, desired)
+    /// Replaces the value with `desired` when it is `expected`.
+    ///
+    /// Returns `Ok` with the previous value, which equals `expected`, when it
+    /// replaced the value, and `Err` with the value it found when it did not,
+    /// so a retry loop needs no second load. `success` orders the exchange
+    /// that happened. `failure` orders the load of an exchange that did not,
+    /// and is not derived from `success`. Test the outcome with `is_ok()`.
+    public func compare_exchange(&self, expected: T, desired: T,
+                                 success: MemoryOrder = .SequentiallyConsistent,
+                                 failure: LoadOrder = .SequentiallyConsistent) -> Result<T, T> {
+        atomic_compare_exchange(&self, expected, desired, success as UInt8, failure as UInt8)
+    }
+
+    /// Replaces the value with `desired` when it is `expected`, and may fail
+    /// when it is.
+    ///
+    /// The result and the orderings are `compare_exchange`'s. A weak exchange
+    /// can return `Err` although the value equalled `expected`, as a lost
+    /// reservation does on a load-linked, store-conditional machine, so it
+    /// belongs in a loop. Where the hardware has no such failure it is the
+    /// strong exchange.
+    public func compare_exchange_weak(&self, expected: T, desired: T,
+                                      success: MemoryOrder = .SequentiallyConsistent,
+                                      failure: LoadOrder = .SequentiallyConsistent) -> Result<T, T> {
+        atomic_compare_exchange_weak(&self, expected, desired, success as UInt8, failure as UInt8)
     }
 }
 
-// Each operation is the word's intrinsic of its name; the width rule keeps
-// the cell an `Int`, so the word is all of it.
-func atomic_load_word<T>(a: &Atomic<T>) unsafe -> Int {
-    __saw_atomic_load_i64_seq_cst(a.value.ptr() as UnsafePointer<Int>)
+extension Atomic<T: AtomicBitwise> {
+    /// Sets the value to its bitwise `and` with `value`, and returns the value
+    /// before.
+    public func fetch_and(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_and(&self, value, order as UInt8)
+    }
+
+    /// Sets the value to its bitwise `or` with `value`, and returns the value
+    /// before.
+    public func fetch_or(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_or(&self, value, order as UInt8)
+    }
+
+    /// Sets the value to its bitwise `xor` with `value`, and returns the value
+    /// before.
+    public func fetch_xor(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_xor(&self, value, order as UInt8)
+    }
 }
 
-func atomic_store_word<T>(a: &Atomic<T>, v: Int) unsafe {
-    __saw_atomic_store_i64_seq_cst(a.value.ptr() as UnsafePointer<Int>, v)
+extension Atomic<T: AtomicInteger> {
+    /// Adds `value` to the value, and returns the value before.
+    ///
+    /// The sum wraps at the type's bounds as `&+` does, and never panics.
+    public func fetch_add(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_add(&self, value, order as UInt8)
+    }
+
+    /// Subtracts `value` from the value, and returns the value before.
+    ///
+    /// The difference wraps at the type's bounds as `&-` does, and never
+    /// panics.
+    public func fetch_sub(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_sub(&self, value, order as UInt8)
+    }
+
+    /// Sets the value to the larger of it and `value`, and returns the value
+    /// before.
+    ///
+    /// The comparison is signed for a signed `T` and unsigned for an unsigned
+    /// one.
+    public func fetch_max(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_max(&self, value, order as UInt8)
+    }
+
+    /// Sets the value to the smaller of it and `value`, and returns the value
+    /// before.
+    ///
+    /// The comparison is signed for a signed `T` and unsigned for an unsigned
+    /// one.
+    public func fetch_min(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_min(&self, value, order as UInt8)
+    }
+
+    /// Sets the value to the bitwise `not` of its `and` with `value`, and
+    /// returns the value before.
+    public func fetch_nand(&self, value: T, order: MemoryOrder = .SequentiallyConsistent) -> T {
+        atomic_nand(&self, value, order as UInt8)
+    }
 }
 
-func atomic_add_word<T>(a: &Atomic<T>, v: Int) unsafe -> Int {
-    __saw_atomic_add_i64_seq_cst(a.value.ptr() as UnsafePointer<Int>, v)
+// Each operation is the generic intrinsic of its name over the cell's address;
+// the ordering is the code `std.atomic` pins.
+func atomic_load<T>(a: &Atomic<T>, order: UInt8) unsafe -> T {
+    __saw_atomic_load(a.value.ptr(), order)
 }
 
-func atomic_exchange_word<T>(a: &Atomic<T>, expected: Int, desired: Int) unsafe -> Bool {
-    __saw_atomic_cmpxchg_i64_seq_cst(a.value.ptr() as UnsafePointer<Int>, expected, desired)
+func atomic_store<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe {
+    __saw_atomic_store(a.value.ptr(), value, order)
+}
+
+func atomic_swap<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_swap(a.value.ptr(), value, order)
+}
+
+func atomic_and<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_and(a.value.ptr(), value, order)
+}
+
+func atomic_or<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_or(a.value.ptr(), value, order)
+}
+
+func atomic_xor<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_xor(a.value.ptr(), value, order)
+}
+
+func atomic_add<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_add(a.value.ptr(), value, order)
+}
+
+func atomic_sub<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_sub(a.value.ptr(), value, order)
+}
+
+func atomic_max<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_max(a.value.ptr(), value, order)
+}
+
+func atomic_min<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_min(a.value.ptr(), value, order)
+}
+
+func atomic_nand<T>(a: &Atomic<T>, value: T, order: UInt8) unsafe -> T {
+    __saw_atomic_nand(a.value.ptr(), value, order)
+}
+
+// The intrinsics answer the value they found and whether they wrote; the
+// `Result` carries that value on both sides.
+func atomic_compare_exchange<T>(a: &Atomic<T>, expected: T, desired: T,
+                                success: UInt8, failure: UInt8) unsafe -> Result<T, T> {
+    let (found, wrote) = __saw_atomic_compare_exchange(a.value.ptr(), expected, desired, success, failure)
+    if wrote { Result<T, T>.Ok(value: found) } else { Result<T, T>.Err(error: found) }
+}
+
+func atomic_compare_exchange_weak<T>(a: &Atomic<T>, expected: T, desired: T,
+                                     success: UInt8, failure: UInt8) unsafe -> Result<T, T> {
+    let (found, wrote) = __saw_atomic_compare_exchange_weak(a.value.ptr(), expected, desired, success, failure)
+    if wrote { Result<T, T>.Ok(value: found) } else { Result<T, T>.Err(error: found) }
 }
 
 // Every operation is a sequentially consistent instruction, which no field

@@ -53,7 +53,7 @@ func op_budget_key() unsafe -> Int {
     if pthread_key_create((&fresh) as UnsafePointer<Int8>, 0 as UnsafePointer<Int8>) != (0 as Int32) {
         return -1
     }
-    if OP_BUDGET_KEY.compare_exchange(0, fresh + 1) {
+    if OP_BUDGET_KEY.compare_exchange(0, fresh + 1).is_ok() {
         return fresh
     }
     pthread_key_delete(fresh)
