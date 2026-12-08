@@ -12,7 +12,7 @@
 // 64-bit value is a register pair, and the shifts, the widening and the compare
 // are all code the 64-bit host never emits for itself. 64-bit DIVISION is here
 // too, because on a 32-bit target it reaches libcalls, which the object
-// defines itself (`std/builtins/integer.saw`). What is deliberately NOT
+// defines itself (`std/builtins/divide.saw`, `integer.saw`). What is deliberately NOT
 // exercised is 64-bit CHECKED MULTIPLICATION, whose overflow intrinsic can
 // reach a compiler-rt entry that file does not carry — a row for whoever wants
 // it, with the libcall to write first.

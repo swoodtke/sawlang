@@ -3122,6 +3122,7 @@ func driver_front_key(front: &DriverFront) unsafe -> String? {
     try! head.append(front.target.word_bits)
     try! head.append(if front.target.atomics { " atomics" } else { " no-atomics" })
     try! head.append(if front.target.float_unit { " float-unit" } else { " no-float-unit" })
+    try! head.append(if front.target.hardware_divide { " hardware-divide" } else { " no-hardware-divide" })
     try! head.append("\nprofile")
     try! head.append(if front.runtime { " runtime" } else { " no-runtime" })
     try! head.append(if front.freestanding { " freestanding" } else { " hosted" })

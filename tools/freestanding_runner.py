@@ -409,7 +409,9 @@ def arch_free_problems():
 # every RUN case's object is read with `nm` first and must reference exactly
 # `atomic_routines`, and nothing else but runtime seams and the HAL's symbols
 # (`references_problem`). `no_hidden_alloc: False` withholds `--no-hidden-alloc`
-# from a case that is about an allocation the flag refuses.
+# from a case that is about an allocation the flag refuses. `std_division`
+# links the C floor built without its 64-bit division libcalls, whose strong
+# definitions would otherwise win over std's weak ones.
 # A LINK-REFUSAL case carries `expect_link_error` and `second_object`, the
 # source of another sawc object compiled with no runtime and no suite module:
 # the two objects and the HAL's must fail to link, the error holding those
@@ -434,6 +436,11 @@ FLOAT_METHOD_CHECKS = ["fs check %s=1" % claim for claim in (
 # The checks `integer_helpers` prints at each level, in order.
 INTEGER_HELPER_CHECKS = ["fs check %s_vectors=1" % helper for helper in (
     "udivdi3", "umoddi3", "divdi3", "moddi3", "ashldi3", "lshrdi3", "ashrdi3")]
+
+# The checks `integer_division_paths` prints at each level, in order.
+INTEGER_DIVISION_CHECKS = ["fs check division_%s=1" % claim for claim in (
+    "zero_divisor_pairs", "word_pairs", "digit_pairs", "word_by_two_word_pairs", "two_word_divisor_pairs",
+    "sweep_ran", "oracle_misses")]
 
 # The checks `int64_operators` prints at each level, in order.
 INT64_OPERATOR_CHECKS = ["fs check %s_operator_rows=1" % kind for kind in ("signed", "unsigned", "shift")]
@@ -1402,6 +1409,7 @@ TEST_CASES = [
         # host-computed rows, at -O0 and, below, at -O2 (SL-948).
         "name": "integer_helpers",
         "extra_flags": ["-O0"],
+        "std_division": True,
         "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": INTEGER_HELPER_CHECKS + ["fs done integer_helpers ok"],
         "expect_clean_exit": True,
@@ -1410,8 +1418,29 @@ TEST_CASES = [
         "name": "integer_helpers_optimized",
         "source": "integer_helpers",
         "extra_flags": ["-O2"],
+        "std_division": True,
         "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
         "expect_out": INTEGER_HELPER_CHECKS + ["fs done integer_helpers ok"],
+        "expect_clean_exit": True,
+    },
+    {
+        # std's 64-bit division helpers on every route of the divide-based
+        # module, each against a bit-serial oracle, at -O0 and, below, at -O2
+        # (SL-1232).
+        "name": "integer_division_paths",
+        "extra_flags": ["-O0"],
+        "std_division": True,
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
+        "expect_out": INTEGER_DIVISION_CHECKS + ["fs done integer_division_paths ok"],
+        "expect_clean_exit": True,
+    },
+    {
+        "name": "integer_division_paths_optimized",
+        "source": "integer_division_paths",
+        "extra_flags": ["-O2"],
+        "std_division": True,
+        "arches": ["riscv32", "xtensa", "xtensa-windowed", "esp32", "esp32-windowed"],
+        "expect_out": INTEGER_DIVISION_CHECKS + ["fs done integer_division_paths ok"],
         "expect_clean_exit": True,
     },
     {
@@ -1795,7 +1824,11 @@ def build_shared(arch, clang):
     # its byte loop into a call to itself.
     floor = ["-ffreestanding", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-nostdlib", "-O2", "-c"]
     checked([clang, target] + arch["cc_args"] + floor + [SUPPORT_C, "-o", support_o])
-    shared = {"all": [boot_o, support_o], "no_atomics": None}
+    # The floor without its 64-bit division libcalls, for the cases that run
+    # std's own (`std_division`).
+    support_std_o = os.path.join(out, "support_std_division.o")
+    checked([clang, target] + arch["cc_args"] + floor + ["-DFS_STD_DIVISION", SUPPORT_C, "-o", support_std_o])
+    shared = {"all": [boot_o, support_o], "std_division": [boot_o, support_std_o], "no_atomics": None}
     if arch["no_atomics"]:
         atomics_o = os.path.join(out, "atomics.o")
         checked([clang, target] + arch["no_atomics"]["cc_args"] + floor + [arch["no_atomics"]["support"],
@@ -2156,7 +2189,7 @@ def check_run(case, arch, shared, tools):
     for stale in (obj, elf):
         if os.path.exists(stale):
             os.remove(stale)
-    objects = list(shared["all"])
+    objects = list(shared["std_division" if case.get("std_division") else "all"])
     if case.get("no_atomics"):
         objects.append(shared["no_atomics"])
     try:

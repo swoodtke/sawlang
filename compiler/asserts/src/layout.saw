@@ -54,7 +54,7 @@ public func asserts_program_layer(p: &var TcProgram, path: String, names: &Vecto
 // the target description depends on typecheck.
 public func asserts_inputs(path: String, names: &Vector<String>, dirs: &Vector<String>, target: TcTarget,
                            freestanding: Bool) -> FrontInputs {
-    let builtins = target_builtins_modules(target.triple, freestanding, target.float_unit)
+    let builtins = target_builtins_modules(target.triple, freestanding, target.float_unit, target.hardware_divide)
     front_inputs(path, &names, &dirs, move builtins)
 }
 

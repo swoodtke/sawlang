@@ -1,0 +1,296 @@
+//! The 64-bit division helpers LLVM calls on a 32-bit word: `__divdi3`,
+//! `__moddi3`, `__udivdi3` and `__umoddi3`, for a target with an instruction
+//! that divides a word. A freestanding compile for such a target loads this
+//! module in place of `builtins.integer`, which defines the same four one bit
+//! at a time, and no program can import it. Each helper is defined weak, so an
+//! environment's own definition wins at the link.
+
+// A helper never uses the operation it defines, since LLVM would compile that
+// operation into a call of the helper itself: the division is built over
+// `__saw_udiv32` and `__saw_urem32`, the word's own instructions, which test no
+// divisor, so the two functions that call them test it first. A word's
+// variable shift is written as a constant shift per bit of the count, so it has
+// no range check, and a 64-bit value is only ever shifted by a constant. All
+// arithmetic wraps, so no path reaches the panic helpers, which call `memcpy`.
+// A function here calls no function of another module: the run lane's builtin
+// check reads every relocation in the object to hold that.
+//
+// Sawc checks every `/` and `%` for a zero divisor, and every signed one for
+// `Int64.min / -1`, and panics before the helper is reached. Called directly, a
+// zero divisor gives an all-ones unsigned quotient and a zero remainder, the
+// freestanding convention an environment's own helpers follow too, so
+// `__divdi3(x, 0)` is -1 for a non-negative `x` and 1 for a negative one; and
+// `__divdi3(Int64.min, -1)` wraps to `Int64.min`.
+//
+// The quotient comes from the cheapest of four routes. Both operands in a word
+// take one divide. A divisor of at most 16 bits is long division in 16-bit
+// digits, each step a word divide, since a digit and the remainder before it
+// fit a word. A divisor of one word over a dividend of two takes two word
+// steps, the second a two-word-by-one-word division in 16-bit halves. A
+// divisor of two words has a quotient of one word, which a shortened dividend
+// estimates and one correction settles.
+
+func high_word(v: UInt64) -> UInt32 {
+    UInt32.from(truncating: v >> 32)
+}
+
+func low_word(v: UInt64) -> UInt32 {
+    UInt32.from(truncating: v)
+}
+
+func joined(high: UInt32, low: UInt32) -> UInt64 {
+    ((high as UInt64) << 32) | (low as UInt64)
+}
+
+// `v << n` for `n` in 0...31.
+func shifted_left(v: UInt32, n: Int32) -> UInt32 {
+    var out = v
+    if (n & 16) != 0 { out = out << 16 }
+    if (n & 8) != 0 { out = out << 8 }
+    if (n & 4) != 0 { out = out << 4 }
+    if (n & 2) != 0 { out = out << 2 }
+    if (n & 1) != 0 { out = out << 1 }
+    out
+}
+
+// `v >> n` for `n` in 0...31, zero-filling.
+func shifted_right(v: UInt32, n: Int32) -> UInt32 {
+    var out = v
+    if (n & 16) != 0 { out = out >> 16 }
+    if (n & 8) != 0 { out = out >> 8 }
+    if (n & 4) != 0 { out = out >> 4 }
+    if (n & 2) != 0 { out = out >> 2 }
+    if (n & 1) != 0 { out = out >> 1 }
+    out
+}
+
+// The quotient of two words, all ones for a zero divisor.
+func word_quotient(n: UInt32, d: UInt32) -> UInt32 {
+    if d == 0 {
+        return UInt32.max
+    }
+    __saw_udiv32(n, d)
+}
+
+// The remainder of two words, zero for a zero divisor.
+func word_remainder(n: UInt32, d: UInt32) -> UInt32 {
+    if d == 0 {
+        return 0
+    }
+    __saw_urem32(n, d)
+}
+
+// The number of leading zero bits of a nonzero word.
+func leading_zeros(v: UInt32) -> Int32 {
+    var count: Int32 = 0
+    var rest = v
+    if rest <= 0xFFFF {
+        count = count &+ 16
+        rest = rest << 16
+    }
+    if rest <= 0xFF_FFFF {
+        count = count &+ 8
+        rest = rest << 8
+    }
+    if rest <= 0x0FFF_FFFF {
+        count = count &+ 4
+        rest = rest << 4
+    }
+    if rest <= 0x3FFF_FFFF {
+        count = count &+ 2
+        rest = rest << 2
+    }
+    if rest <= 0x7FFF_FFFF {
+        count = count &+ 1
+    }
+    count
+}
+
+// The full product of two words.
+func product(a: UInt32, b: UInt32) -> UInt64 {
+    let a0 = a & 0xFFFF
+    let a1 = a >> 16
+    let b0 = b & 0xFFFF
+    let b1 = b >> 16
+    let p00 = a0 &* b0
+    let p01 = a0 &* b1
+    let p10 = a1 &* b0
+    let p11 = a1 &* b1
+    let middle = (p00 >> 16) &+ (p01 & 0xFFFF) &+ (p10 & 0xFFFF)
+    let low = (p00 & 0xFFFF) | (middle << 16)
+    let high = p11 &+ (p01 >> 16) &+ (p10 >> 16) &+ (middle >> 16)
+    joined(high, low)
+}
+
+// One long-division step in 16-bit digits: the quotient digit of `rest` followed
+// by `digit` over `d`, and the new `rest`. With `rest` below `d` and `d` at most
+// 16 bits, the pair fits a word.
+func digit_step(rest: &var UInt32, digit: UInt32, d: UInt32) -> UInt32 {
+    let pair = (rest << 16) | digit
+    rest = word_remainder(pair, d)
+    word_quotient(pair, d)
+}
+
+// `n` over a divisor `d` of at most 16 bits, nonzero: the quotient, or the
+// `remainder`.
+func divided_by_digit(n: UInt64, d: UInt32, remainder: Bool) -> UInt64 {
+    let high = high_word(n)
+    let low = low_word(n)
+    var rest: UInt32 = 0
+    let q3 = digit_step(&var rest, high >> 16, d)
+    let q2 = digit_step(&var rest, high & 0xFFFF, d)
+    let q1 = digit_step(&var rest, low >> 16, d)
+    let q0 = digit_step(&var rest, low & 0xFFFF, d)
+    if remainder {
+        return rest as UInt64
+    }
+    joined((q3 << 16) | q2, (q1 << 16) | q0)
+}
+
+// The two-word dividend `(high, low)` over the word `v`, with `high` below `v`
+// and `v` nonzero, so the quotient is a word: the quotient in the high half of
+// the answer and the remainder in the low. The divisor is shifted until its top
+// bit is set, then each 16-bit half of the quotient is estimated from the top
+// half of the divisor and corrected at most twice (Knuth, algorithm D).
+func two_word_step(high: UInt32, low: UInt32, v: UInt32) -> UInt64 {
+    if v == 0 {
+        return joined(UInt32.max, 0)
+    }
+    let s = leading_zeros(v)
+    let vn = shifted_left(v, s)
+    var un32 = high
+    if s != 0 {
+        un32 = shifted_left(high, s) | shifted_right(low, 32 &- s)
+    }
+    let un10 = shifted_left(low, s)
+    let vn1 = vn >> 16
+    let vn0 = vn & 0xFFFF
+    let un1 = un10 >> 16
+    let un0 = un10 & 0xFFFF
+
+    var q1 = word_quotient(un32, vn1)
+    var rhat = un32 &- (q1 &* vn1)
+    while q1 >= 0x1_0000 || (q1 &* vn0) > ((rhat << 16) | un1) {
+        q1 = q1 &- 1
+        rhat = rhat &+ vn1
+        if rhat >= 0x1_0000 {
+            break
+        }
+    }
+    let un21 = (un32 << 16) &+ un1 &- (q1 &* vn)
+
+    var q0 = word_quotient(un21, vn1)
+    rhat = un21 &- (q0 &* vn1)
+    while q0 >= 0x1_0000 || (q0 &* vn0) > ((rhat << 16) | un0) {
+        q0 = q0 &- 1
+        rhat = rhat &+ vn1
+        if rhat >= 0x1_0000 {
+            break
+        }
+    }
+    let rest = ((un21 << 16) &+ un0) &- (q0 &* vn)
+    joined((q1 << 16) &+ q0, shifted_right(rest, s))
+}
+
+// `n` over a divisor of two words, `d` with a nonzero high word, so the
+// quotient is a word. The quotient of the dividend halved over the divisor's top
+// word, shifted until its top bit is set, is at most one above the answer once
+// the shifts are undone; it is lowered by one, and raised again when the
+// remainder shows it one short.
+func divided_by_pair(n: UInt64, d: UInt64, remainder: Bool) -> UInt64 {
+    if n < d {
+        return if remainder { n } else { 0 }
+    }
+    let dh = high_word(d)
+    let dl = low_word(d)
+    let s = leading_zeros(dh)
+    var top = dh
+    if s != 0 {
+        top = shifted_left(dh, s) | shifted_right(dl, 32 &- s)
+    }
+    let half = n >> 1
+    let estimate = high_word(two_word_step(high_word(half), low_word(half), top))
+    // `estimate << s >> 31`, a word, since the shifted value is below 2^(32 + s).
+    var carried: UInt32 = 0
+    if s != 0 {
+        carried = shifted_right(estimate, 32 &- s)
+    }
+    var q = (carried << 1) | (shifted_left(estimate, s) >> 31)
+    if q != 0 {
+        q = q &- 1
+    }
+    var taken = product(q, dl) &+ (((q &* dh) as UInt64) << 32)
+    if n &- taken >= d {
+        q = q &+ 1
+        taken = taken &+ d
+    }
+    if remainder {
+        return n &- taken
+    }
+    q as UInt64
+}
+
+// The quotient of `n` by `d`, or the `remainder`.
+func divided(n: UInt64, d: UInt64, remainder: Bool) -> UInt64 {
+    if d == 0 {
+        return if remainder { 0 } else { UInt64.max }
+    }
+    let dh = high_word(d)
+    let dl = low_word(d)
+    if dh != 0 {
+        return divided_by_pair(n, d, remainder)
+    }
+    let nh = high_word(n)
+    let nl = low_word(n)
+    if nh == 0 {
+        if remainder {
+            return word_remainder(nl, dl) as UInt64
+        }
+        return word_quotient(nl, dl) as UInt64
+    }
+    if dl <= 0xFFFF {
+        return divided_by_digit(n, dl, remainder)
+    }
+    let first = word_quotient(nh, dl)
+    let carry = word_remainder(nh, dl)
+    let second = two_word_step(carry, nl, dl)
+    if remainder {
+        return low_word(second) as UInt64
+    }
+    joined(first, high_word(second))
+}
+
+// The magnitude of `v`, which for `Int64.min` is 2^63.
+func magnitude(v: Int64) -> UInt64 {
+    let bits = UInt64.from(truncating: v)
+    if v < 0 { 0 &- bits } else { bits }
+}
+
+@weak
+@export("__udivdi3")
+func __udivdi3(n: UInt64, d: UInt64) -> UInt64 {
+    divided(n, d, false)
+}
+
+@weak
+@export("__umoddi3")
+func __umoddi3(n: UInt64, d: UInt64) -> UInt64 {
+    divided(n, d, true)
+}
+
+// The quotient truncates toward zero, as C's does.
+@weak
+@export("__divdi3")
+func __divdi3(n: Int64, d: Int64) -> Int64 {
+    let q = divided(magnitude(n), magnitude(d), false)
+    let negative = (n < 0) != (d < 0)
+    Int64.from(truncating: if negative { 0 &- q } else { q })
+}
+
+// The remainder takes the dividend's sign, as C's does.
+@weak
+@export("__moddi3")
+func __moddi3(n: Int64, d: Int64) -> Int64 {
+    let r = divided(magnitude(n), magnitude(d), true)
+    Int64.from(truncating: if n < 0 { 0 &- r } else { r })
+}

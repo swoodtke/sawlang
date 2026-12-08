@@ -240,7 +240,7 @@ public struct ToolchainDefaults {
 /// in the same order, since `-windowed` is the calling convention. The lane
 /// holds this equal to the `"target-features"` sawc writes for the triple.
 func xtensa_native_features() -> String {
-    "-windowed,-fp,-loop,-mac16,-bool"
+    "-windowed,-fp,-loop,-mac16,-bool,+div32"
 }
 
 public func toolchain_defaults(target: String) -> ToolchainDefaults {

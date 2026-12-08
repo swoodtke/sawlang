@@ -30,10 +30,12 @@ SCHEMA_VERSION = 5
 
 # Modules a std documentation run leaves out, each with its reason.
 STD_EXCLUDED: tuple[tuple[str, str], ...] = (
+    ("std.builtins.divide", "builtin declarations every program sees; not importable"),
     ("std.builtins.float", "builtin declarations every program sees; not importable"),
     ("std.builtins.integer", "builtin declarations every program sees; not importable"),
     ("std.builtins.memory", "builtin declarations every program sees; not importable"),
     ("std.builtins.seams", "builtin declarations every program sees; not importable"),
+    ("std.builtins.shift", "builtin declarations every program sees; not importable"),
 )
 
 # Seconds a PDF render may take.

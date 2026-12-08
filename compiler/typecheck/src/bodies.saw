@@ -22,7 +22,7 @@ import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
 import sawresolve.kinds.{res_is_statement_alt, res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.prelude.{res_is_test_driver, res_is_test_intrinsic}
+import sawresolve.prelude.{res_is_test_driver, res_is_test_intrinsic, res_is_word_division}
 import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResDecl, ResDeclKind,
                              ResImportForm, ResModule, ResModuleKind}
 import sawtypecheck.adjust.{TC_FIT_AMBIGUOUS, TC_FIT_CONVERTED, TC_FIT_EXACT, TC_FIT_NONE,
@@ -15412,6 +15412,9 @@ extension TcProgram {
         if name.equals("__saw_deinit_in_place") {
             return self.deinit_in_place(e, d, name, &args)
         }
+        if res_is_word_division(name) {
+            return self.word_division(e, d, name, &args)
+        }
         if res_is_test_intrinsic(name) {
             if args.values.len() > 0 {
                 var msg = StringBuilder()
@@ -15710,6 +15713,26 @@ extension TcProgram {
             return self.set_type(e, t, false)
         }
         self.set_type(e, pointee, false)
+    }
+
+    // The new std's unchecked word division: two `UInt32`s, the dividend and
+    // the divisor, answering the quotient or the remainder. The lowering tests
+    // no divisor, so the caller owes the zero test. (SL-1232)
+    func word_division(&var self, e: Int, d: Int, name: String, args: &TcArgs) -> Int {
+        let word = self.prim(self.known.uint32)
+        if args.values.len() != 2 {
+            var msg = StringBuilder()
+            try! msg.append("`")
+            try! msg.append(name)
+            try! msg.append("` takes the dividend and the divisor")
+            self.refuse(e, "call.arity", msg.build())
+            self.type_args_alone(&args)
+        } else {
+            self.check_argument(args.values[0], word)
+            self.check_argument(args.values[1], word)
+        }
+        self.record_builtin(e, d, TcRole.Builtin, name)
+        self.set_type(e, word, false)
     }
 
     // The new std's in-place drop (SL-662): one `UnsafePointer<T>`, whose

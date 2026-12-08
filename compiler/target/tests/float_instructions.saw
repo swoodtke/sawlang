@@ -107,17 +107,17 @@ func main() {
            "the refusal for a triple with no CPUs")
     // The feature funnel's rules. One list serves both Xtensa CPUs, and the
     // front end's answers do not depend on which one.
-    let default_list = "-windowed,-fp,-loop,-mac16,-bool"
+    let default_list = "-windowed,-fp,-loop,-mac16,-bool,+div32"
     let s3 = "esp32s3"
     let lx6 = "esp32"
     assert(target_effective_features(xt, s3, "", true).equals(default_list), "freestanding default")
     assert(target_effective_features(xt, s3, "", false).equals(default_list), "the default applies to every build")
     assert(target_effective_features(xt, lx6, "", true).equals(default_list), "the ESP32 has the same default")
-    assert(target_effective_features(xt, lx6, "+fp", true).equals("-windowed,-fp,-loop,-mac16,-bool,+fp"),
+    assert(target_effective_features(xt, lx6, "+fp", true).equals("-windowed,-fp,-loop,-mac16,-bool,+div32,+fp"),
            "an operand adds to the ESP32's default too")
-    assert(target_effective_features(xt, s3, "+fp", true).equals("-windowed,-fp,-loop,-mac16,-bool,+fp"),
+    assert(target_effective_features(xt, s3, "+fp", true).equals("-windowed,-fp,-loop,-mac16,-bool,+div32,+fp"),
            "an operand adds to the default")
-    assert(target_effective_features(xt, s3, "+windowed", false).equals("-windowed,-fp,-loop,-mac16,-bool,+windowed"),
+    assert(target_effective_features(xt, s3, "+windowed", false).equals("-windowed,-fp,-loop,-mac16,-bool,+div32,+windowed"),
            "windowed code is an explicit +windowed")
     let operands = ["", "+fp", "-s32c1i", "+windowed", "+fp,+loop,+mac16,+bool"]
     var o = 0
@@ -128,6 +128,9 @@ func main() {
         let front_lx6 = target_front_end(xt, list_lx6)
         assert(front_s3.atomics == front_lx6.atomics, "the CPUs agree on atomics for [{}]", operands[o])
         assert(front_s3.float_unit == front_lx6.float_unit, "the CPUs agree on the FP unit for [{}]", operands[o])
+        assert(front_s3.hardware_divide == front_lx6.hardware_divide, "the CPUs agree on the divide for [{}]",
+               operands[o])
+        assert(front_s3.hardware_divide, "both CPUs have the Div32 option for [{}]", operands[o])
         o = o + 1
     }
     assert(target_native_atomics(xt, target_effective_features(xt, lx6, "", true)), "the ESP32 has s32c1i")

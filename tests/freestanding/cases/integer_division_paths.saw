@@ -1,0 +1,219 @@
+// std's 64-bit division helpers on a 32-bit word, each route of the divide-based
+// module run against a bit-serial oracle (SL-1232). The oracle is the loop the
+// module for a target with no divide instruction runs, copied here, so the
+// helper's answer is checked against code that uses no division at all.
+//
+// A pair takes one of five routes, by the same tests the helper makes: a zero
+// divisor, both operands in a word, a divisor of at most 16 bits, a divisor of
+// one word over a dividend of two, and a divisor of two words. The edge rows
+// pair each divisor with the dividends around it and around the word and
+// sign boundaries; the sweep adds pairs from a xorshift stream, the divisor
+// narrowed to every width. Each route's pair count is checked above zero, so
+// no route passes unrun.
+
+import fscore.*
+
+extern "C" {
+    func __udivdi3(n: UInt64, d: UInt64) -> UInt64
+    func __umoddi3(n: UInt64, d: UInt64) -> UInt64
+    func __divdi3(n: Int64, d: Int64) -> Int64
+    func __moddi3(n: Int64, d: Int64) -> Int64
+}
+
+// The quotient of `n` by `d`, or the `remainder`, one bit at a time, with the
+// helpers' zero-divisor answer.
+func oracle(n: UInt64, d: UInt64, remainder: Bool) -> UInt64 {
+    if d == 0 {
+        return if remainder { 0 } else { UInt64.max }
+    }
+    var rest = n
+    var quotient: UInt64 = 0
+    var partial: UInt64 = 0
+    var i = 0
+    while i < 64 {
+        let carry = partial >> 63
+        partial = (partial << 1) | (rest >> 63)
+        rest = rest << 1
+        quotient = quotient << 1
+        if carry != 0 || partial >= d {
+            partial = partial &- d
+            quotient = quotient | 1
+        }
+        i = i &+ 1
+    }
+    if remainder { partial } else { quotient }
+}
+
+func magnitude(v: Int64) -> UInt64 {
+    let bits = UInt64.from(truncating: v)
+    if v < 0 { 0 &- bits } else { bits }
+}
+
+// The route a pair takes: 0 a zero divisor, 1 both in a word, 2 a divisor of at
+// most 16 bits, 3 a one-word divisor over a two-word dividend, 4 a two-word
+// divisor.
+func route(n: UInt64, d: UInt64) -> Int {
+    if d == 0 {
+        return 0
+    }
+    if (d >> 32) != 0 {
+        return 4
+    }
+    if (n >> 32) == 0 {
+        return 1
+    }
+    if d <= 0xFFFF {
+        return 2
+    }
+    3
+}
+
+struct Tally {
+    pairs: [Int; 5]
+    misses: Int
+}
+
+// One pair through the four helpers, each against the oracle, the signed ones
+// on the same bits read as signed.
+func try_pair(tally: &var Tally, n: UInt64, d: UInt64) {
+    let r = route(n, d)
+    tally.pairs[r] = tally.pairs[r] + 1
+    let q = oracle(n, d, false)
+    let m = oracle(n, d, true)
+    let sn = Int64.from(truncating: n)
+    let sd = Int64.from(truncating: d)
+    let sq = oracle(magnitude(sn), magnitude(sd), false)
+    let sm = oracle(magnitude(sn), magnitude(sd), true)
+    let negative = (sn < 0) != (sd < 0)
+    let want_sq = Int64.from(truncating: if negative { 0 &- sq } else { sq })
+    let want_sm = Int64.from(truncating: if sn < 0 { 0 &- sm } else { sm })
+    var bad = 0
+    if __udivdi3(n, d) != q {
+        bad = bad + 1
+    }
+    if __umoddi3(n, d) != m {
+        bad = bad + 1
+    }
+    if __divdi3(sn, sd) != want_sq {
+        bad = bad + 1
+    }
+    if __moddi3(sn, sd) != want_sm {
+        bad = bad + 1
+    }
+    if bad != 0 {
+        print("fs miss division n_high {} n_low {} d_high {} d_low {} route {}", n >> 32, n & 0xFFFF_FFFF, d >> 32,
+              d & 0xFFFF_FFFF, r)
+        tally.misses = tally.misses + 1
+    }
+}
+
+// Each divisor beside the dividends that sit on its edges and the word and sign
+// boundaries.
+static DIVISORS_COUNT: Int = 31
+static DIVISORS: [UInt64; DIVISORS_COUNT] = [
+    0,
+    1,
+    2,
+    3,
+    7,
+    50,
+    125,
+    0xFFFF,
+    0x1_0000,
+    0x1_0001,
+    0x7FFF_FFFF,
+    0x8000_0000,
+    0x8000_0001,
+    0xFFFF_FFFE,
+    0xFFFF_FFFF,
+    0x1_0000_0000,
+    0x1_0000_0001,
+    0x1_8000_0000,
+    0x1_FFFF_FFFF,
+    0x2_0000_0000,
+    0x1234_5678_9ABC,
+    0xFFFF_0000_0000,
+    0x7FFF_FFFF_FFFF_FFFF,
+    0x8000_0000_0000_0000,
+    0x8000_0000_0000_0001,
+    0xFFFF_FFFF_0000_0000,
+    0xFFFF_FFFF_0000_0001,
+    0xFFFF_FFFF_FFFF_FFFE,
+    0xFFFF_FFFF_FFFF_FFFF,
+    0xDEAD_BEEF,
+    0xDEAD_BEEF_CAFE_F00D,
+]
+
+static DIVIDENDS_COUNT: Int = 17
+static DIVIDENDS: [UInt64; DIVIDENDS_COUNT] = [
+    0,
+    1,
+    2,
+    0xFFFF,
+    0x1_0000,
+    0xFFFF_FFFE,
+    0xFFFF_FFFF,
+    0x1_0000_0000,
+    0x1_0000_0001,
+    0x1_FFFF_FFFF,
+    0x2_0000_0000,
+    0x7FFF_FFFF_FFFF_FFFF,
+    0x8000_0000_0000_0000,
+    0x8000_0000_0000_0001,
+    0xFFFF_FFFF_FFFF_FFFE,
+    0xFFFF_FFFF_FFFF_FFFF,
+    0xDEAD_BEEF_CAFE_F00D,
+]
+
+func edge_rows(tally: &var Tally) {
+    var i = 0
+    while i < DIVISORS_COUNT {
+        let d = DIVISORS[i]
+        try_pair(&var tally, 0, d)
+        try_pair(&var tally, d &- 1, d)
+        try_pair(&var tally, d, d)
+        try_pair(&var tally, d &+ 1, d)
+        try_pair(&var tally, d &+ d, d)
+        var j = 0
+        while j < DIVIDENDS_COUNT {
+            try_pair(&var tally, DIVIDENDS[j], d)
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
+// Pairs from a xorshift stream, the divisor shifted right by a count that
+// cycles through every width.
+func sweep_rows(tally: &var Tally, count: Int) {
+    var x: UInt64 = 0x9E37_79B9_7F4A_7C15
+    var i = 0
+    while i < count {
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        let n = x
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        let width = Int32.from(truncating: (i * 5) % 64)
+        try_pair(&var tally, n, x >> width)
+        i = i + 1
+    }
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    var tally = Tally(pairs: [0; 5], misses: 0)
+    edge_rows(&var tally)
+    let edge_pairs = tally.pairs[0] + tally.pairs[1] + tally.pairs[2] + tally.pairs[3] + tally.pairs[4]
+    sweep_rows(&var tally, 700)
+    check("division_zero_divisor_pairs", tally.pairs[0] > 0)
+    check("division_word_pairs", tally.pairs[1] > 0)
+    check("division_digit_pairs", tally.pairs[2] > 0)
+    check("division_word_by_two_word_pairs", tally.pairs[3] > 0)
+    check("division_two_word_divisor_pairs", tally.pairs[4] > 0)
+    check("division_sweep_ran", tally.pairs[0] + tally.pairs[1] + tally.pairs[2] + tally.pairs[3] + tally.pairs[4] > edge_pairs)
+    check_value("division_oracle_misses", tally.misses, 0)
+    finish("integer_division_paths")
+}

@@ -66,6 +66,10 @@ void *memmove(void *dst, const void *src, usize n) {
 // intermediate — and, the part that matters, no `/` or `%` on a 64-bit value,
 // which would be a call back into this function.
 
+// A build with FS_STD_DIVISION defined leaves both out, so the object's own
+// weak definitions of std's helpers are the ones the link keeps: the cases that
+// test those (`integer_division_paths`) link that build.
+#ifndef FS_STD_DIVISION
 static u64 udivmod64(u64 n, u64 d, u64 *rem) {
     // Division by zero is undefined, and the freestanding convention is
     // all-ones rather than a trap: Saw's own divide-by-zero check is what a
@@ -89,6 +93,7 @@ static u64 udivmod64(u64 n, u64 d, u64 *rem) {
 u64 __udivdi3(u64 n, u64 d) { return udivmod64(n, d, 0); }
 
 u64 __umoddi3(u64 n, u64 d) { u64 r; udivmod64(n, d, &r); return r; }
+#endif
 
 // ---- the `saw_table` section's bounds ---------------------------------------
 //

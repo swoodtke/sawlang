@@ -1120,6 +1120,9 @@ func coro_builtin_runs_nothing(name: String) -> Bool {
     if name.equals("alignof") || name.equals("func_pointer_address") {
         return true
     }
+    if name.equals("__saw_udiv32") || name.equals("__saw_urem32") {
+        return true
+    }
     name.starts_with("__saw_atomic_") || name.starts_with("memory_")
 }
 

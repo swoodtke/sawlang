@@ -5229,7 +5229,7 @@ XTENSA_PROBE = "xtensa_object.saw"
 XTENSA_TARGET = "xtensa-esp-unknown-elf"
 XTENSA_EXPORT = "probe_xtensa_answer"
 ELF_XTENSA = 94
-XTENSA_GROUP = '"target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool"'
+XTENSA_GROUP = '"target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool,+div32"'
 XTENSA_SKIPPED = "run xtensa object skipped: no Espressif clang"
 
 
@@ -5286,7 +5286,7 @@ def check_xtensa_object(failures, counts):
     counts["run xtensa objects"] = 1
 
 
-XTENSA_CPU_ESP32 = '"target-cpu"="esp32" "target-features"="-windowed,-fp,-loop,-mac16,-bool"'
+XTENSA_CPU_ESP32 = '"target-cpu"="esp32" "target-features"="-windowed,-fp,-loop,-mac16,-bool,+div32"'
 CPU_REFUSAL_UNKNOWN = ("%s: --target-cpu names `esp99`, which is not a CPU of " + XTENSA_TARGET
                        + ": it takes `esp32s3` (the default) or `esp32`")
 CPU_REFUSAL_NONE = "%s: --target-cpu names `%s`, and %s takes no CPU: sawc compiles it for the triple and its --target-features"

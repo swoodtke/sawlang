@@ -1,0 +1,26 @@
+// The unchecked `UInt32` division and remainder, run through the std lane's
+// overlay probes: the quotient and the remainder of each pair, at the edges of
+// the width, where a bare `udiv` and `urem` give the answer a checked `/` and
+// `%` give. Built at -O0 and -O2 against the same `.out`.
+
+import std.prelude.*
+
+func show(n: UInt32, d: UInt32) {
+    print("{} {} {} {}", n, d, probe_udiv32(n, d), probe_urem32(n, d))
+}
+
+func main() {
+    show(0, 1)
+    show(1, 1)
+    show(7, 2)
+    show(50, 50)
+    show(49, 50)
+    show(51, 50)
+    show(0xFFFF, 0x10000)
+    show(0x10000, 0xFFFF)
+    show(0xFFFF_FFFF, 1)
+    show(0xFFFF_FFFF, 0xFFFF_FFFF)
+    show(0xFFFF_FFFF, 0x8000_0000)
+    show(0x8000_0000, 0xFFFF_FFFF)
+    show(1_000_000_007, 125)
+}

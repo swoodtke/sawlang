@@ -96,6 +96,10 @@ public func res_declare_synthetic_builtins(p: &var ResProgram) {
         // which no Saw source can spell without first moving the value
         // (SL-662).
         p.builtin_function("__saw_deinit_in_place")
+        // The word division with no zero test, for the builtins modules of a
+        // target with a divide instruction (SL-1232).
+        p.builtin_function("__saw_udiv32")
+        p.builtin_function("__saw_urem32")
     }
 }
 
@@ -122,9 +126,17 @@ public func res_atomic_family() -> Vector<String> {
 }
 
 // Whether `text` names an intrinsic of the new std's builtin module that only
-// a std module sees: the atomics and the in-place drop.
+// a std module sees: the atomics, the in-place drop and the unchecked word
+// division.
 public func res_is_std_intrinsic(text: String) -> Bool {
-    text.starts_with("__saw_atomic_") || text.equals("__saw_deinit_in_place")
+    text.starts_with("__saw_atomic_") || text.equals("__saw_deinit_in_place") || res_is_word_division(text)
+}
+
+// The unchecked `UInt32` division and remainder: each takes the dividend and
+// the divisor, tests neither, and lowers to the bare instruction, so a caller
+// guards `d == 0` itself.
+public func res_is_word_division(text: String) -> Bool {
+    text.equals("__saw_udiv32") || text.equals("__saw_urem32")
 }
 
 // The test intrinsics Stage 0's corpus calls with no import and no

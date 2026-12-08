@@ -265,7 +265,8 @@ public func tc_background_close_symbol() -> String {
 // What the front end knows of the target a program is compiled for: its
 // triple, the width of its word (`Int`, `UInt` and a pointer), whether it
 // lowers a word's compare-and-swap to an instruction, and whether it has a
-// floating-point unit for `Float` (`target_float_unit`). Only the target
+// floating-point unit for `Float` (`target_float_unit`), and whether it has a
+// 32-bit divide instruction (`target_hardware_divide`). Only the target
 // description builds one (`target_front_end`), and every stage entry takes it
 // with no default, so no stage can type a program for one word and lay it out
 // for another. Typecheck reads it here, and every later stage reads it
@@ -275,6 +276,7 @@ public struct TcTarget {
     word_bits: Int
     atomics: Bool
     float_unit: Bool
+    hardware_divide: Bool
 }
 
 // THE ATOMIC WIDTH FUNNEL: how wide an `Atomic<T>` the target lowers to an

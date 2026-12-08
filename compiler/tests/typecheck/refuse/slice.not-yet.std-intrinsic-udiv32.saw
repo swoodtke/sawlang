@@ -1,0 +1,9 @@
+// refuses: slice.not-yet at 7:16
+// message: the compiler intrinsic `__saw_udiv32` is not in the bootstrap slice yet
+
+// A user module never sees the unchecked word division (SL-1232).
+func main() {
+    let n: UInt32 = 7
+    let seen = __saw_udiv32(n, 2)
+    print(seen)
+}

@@ -1479,6 +1479,23 @@ extension LlEmitter {
                 let dest = self.place_addr(&var mono, &var target, info.dest, node)
                 self.store(word, address, dest)
             }
+        } else if name.equals("__saw_udiv32") || name.equals("__saw_urem32") {
+            // The word division with no zero test: the bare instruction, so a
+            // caller that has tested the divisor reaches no panic helper.
+            let o = mono.dp.bc.mir.lists[info.arg_first]
+            let x = self.operand_value(&var mono, &var target, o, node)
+            let p = mono.dp.bc.mir.lists[info.arg_first + 1]
+            let y = self.operand_value(&var mono, &var target, p, node)
+            var text = StringBuilder()
+            try! text.append(if name.equals("__saw_udiv32") { "udiv i32 " } else { "urem i32 " })
+            try! text.append(x)
+            try! text.append(", ")
+            try! text.append(y)
+            let result = self.assign(text.build())
+            if info.dest >= 0 {
+                let dest = self.place_addr(&var mono, &var target, info.dest, node)
+                self.store("i32", result, dest)
+            }
         } else if name.equals("__saw_suspend") || name.equals("__saw_test_suspend") {
             // Coroutine lowering replaces every call of either in a lowered
             // frame, and refuses the frames it does not lower.

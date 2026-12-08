@@ -2,16 +2,18 @@
 // builtins modules a compile loads, read through the feature funnel and the
 // front end's target as the driver reads them. The memory routines load on
 // every freestanding target, the 64-bit integer helpers where the word is 32
-// bits, the soft-float routines where the target has no FP unit, the seams'
-// weak defaults on every freestanding target, and none hosted (SL-948).
+// bits (the division in `builtins.divide` where the target has a divide
+// instruction, else in `builtins.integer`, and the shifts in `builtins.shift`),
+// the soft-float routines where the target has no FP unit, the seams' weak
+// defaults on every freestanding target, and none hosted (SL-948).
 import sawtarget.layout.{target_builtins_modules, target_cpu, target_effective_features, target_float_unit,
-                         target_front_end}
+                         target_front_end, target_hardware_divide}
 
 func row(triple: String, explicit: String, freestanding: Bool, want: String) {
     let cpu = target_cpu(triple, "") ?? ""
     let features = target_effective_features(triple, cpu, explicit, freestanding)
     let target = target_front_end(triple, features)
-    let modules = target_builtins_modules(triple, freestanding, target.float_unit)
+    let modules = target_builtins_modules(triple, freestanding, target.float_unit, target.hardware_divide)
     var got = StringBuilder()
     var k = 0
     while k < modules.len() {
@@ -32,6 +34,16 @@ func unit(triple: String, features: String, want: Bool) {
     assert(got == want, "{} [{}]: float unit {} where the funnel owes {}", triple, features, got, want)
 }
 
+// Whether `triple` with `features` has a divide instruction, by the divide
+// funnel, and whether the front end's target carries the same answer.
+func divide(triple: String, features: String, want: Bool) {
+    let got = target_hardware_divide(triple, features)
+    assert(got == want, "{} [{}]: hardware divide {} where the funnel owes {}", triple, features, got, want)
+    let front = target_front_end(triple, features)
+    assert(front.hardware_divide == want, "{} [{}]: the front end's divide {} where the funnel owes {}", triple,
+           features, front.hardware_divide, want)
+}
+
 func main() {
     // Hosted: nothing, whatever the target's FP unit.
     row("arm64-apple-darwin", "", false, "")
@@ -46,16 +58,29 @@ func main() {
     row("aarch64-unknown-linux-gnu", "", true, "builtins.memory builtins.seams builtins.float")
     row("aarch64-unknown-none-elf", "+neon,+fp-armv8", true, "builtins.memory builtins.seams")
     // riscv32: `D` is the FP unit for `Float`, and a `-f` after it turns it
-    // off.
-    row("riscv32-unknown-none-elf", "", true, "builtins.memory builtins.seams builtins.integer builtins.float")
-    row("riscv32-unknown-none-elf", "+m,+a,+c", true, "builtins.memory builtins.seams builtins.integer builtins.float")
-    row("riscv32-unknown-none-elf", "+m,+a,+c,+f,+d", true, "builtins.memory builtins.seams builtins.integer")
-    row("riscv32-unknown-none-elf", "+m,+a,+c,+d,-f", true, "builtins.memory builtins.seams builtins.integer builtins.float")
-    row("riscv32-unknown-none-elf", "+m,+a,+c,+f", true, "builtins.memory builtins.seams builtins.integer builtins.float")
-    // xtensa: a 32-bit word, and no FP unit for `Float` whatever the features
-    // (every double operation is a libcall), so all three load.
-    row("xtensa-esp-unknown-elf", "", true, "builtins.memory builtins.seams builtins.integer builtins.float")
-    row("xtensa-esp-unknown-elf", "+fp", true, "builtins.memory builtins.seams builtins.integer builtins.float")
+    // off; `M` is the divide, so a list without it takes the bit-serial module.
+    row("riscv32-unknown-none-elf", "", true,
+        "builtins.memory builtins.seams builtins.divide builtins.shift builtins.float")
+    row("riscv32-unknown-none-elf", "+m,+a,+c", true,
+        "builtins.memory builtins.seams builtins.divide builtins.shift builtins.float")
+    row("riscv32-unknown-none-elf", "+m,+a,+c,+f,+d", true, "builtins.memory builtins.seams builtins.divide builtins.shift")
+    row("riscv32-unknown-none-elf", "+m,+a,+c,+d,-f", true,
+        "builtins.memory builtins.seams builtins.divide builtins.shift builtins.float")
+    row("riscv32-unknown-none-elf", "+m,+a,+c,+f", true,
+        "builtins.memory builtins.seams builtins.divide builtins.shift builtins.float")
+    row("riscv32-unknown-none-elf", "+a,+c", true,
+        "builtins.memory builtins.seams builtins.integer builtins.shift builtins.float")
+    row("riscv32-unknown-none-elf", "+m,-m", true,
+        "builtins.memory builtins.seams builtins.integer builtins.shift builtins.float")
+    // xtensa: a 32-bit word with the Div32 option, and no FP unit for `Float`
+    // whatever the features (every double operation is a libcall), so the
+    // divide, the shifts and the float routines load.
+    row("xtensa-esp-unknown-elf", "", true,
+        "builtins.memory builtins.seams builtins.divide builtins.shift builtins.float")
+    row("xtensa-esp-unknown-elf", "+fp", true,
+        "builtins.memory builtins.seams builtins.divide builtins.shift builtins.float")
+    row("xtensa-esp-unknown-elf", "-div32", true,
+        "builtins.memory builtins.seams builtins.integer builtins.shift builtins.float")
     // The FPU funnel itself, beside the front end's copy of its answer.
     unit("arm64-apple-darwin", "", true)
     unit("x86_64-unknown-linux-gnu", "", true)
@@ -66,5 +91,22 @@ func main() {
     unit("riscv32-unknown-none-elf", "+m", false)
     unit("xtensa-esp-unknown-elf", "-windowed,-fp,-loop,-mac16,-bool", false)
     unit("xtensa-esp-unknown-elf", "-windowed,-fp,-loop,-mac16,-bool,+fp", false)
-    print("builtins modules: 16 rows, 9 float-unit rows")
+    // The divide funnel: M on riscv32 by the list or the ISA string, Div32 on
+    // xtensa by the list, and no other triple.
+    divide("riscv32-unknown-none-elf", "+m,+a,+c", true)
+    divide("riscv32-unknown-none-elf", "+a,+c", false)
+    divide("riscv32-unknown-none-elf", "+m,-m", false)
+    divide("riscv32-unknown-none-elf", "-m,+m", true)
+    divide("riscv32-unknown-none-elf", "", false)
+    divide("riscv32imac-unknown-none-elf", "", true)
+    divide("riscv32gc-unknown-none-elf", "", true)
+    divide("riscv32ic-unknown-none-elf", "", false)
+    divide("riscv32imac-unknown-none-elf", "-m", false)
+    divide("xtensa-esp-unknown-elf", "-windowed,-fp,-loop,-mac16,-bool,+div32", true)
+    divide("xtensa-esp-unknown-elf", "-windowed,-fp,-loop,-mac16,-bool,+div32,-div32", false)
+    divide("xtensa-esp-unknown-elf", "-windowed,-fp,-loop,-mac16,-bool", false)
+    divide("aarch64-unknown-none-elf", "", false)
+    divide("arm64-apple-darwin", "", false)
+    divide("x86_64-unknown-linux-gnu", "", false)
+    print("builtins modules: 20 rows, 9 float-unit rows, 15 divide rows")
 }

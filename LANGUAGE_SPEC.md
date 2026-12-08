@@ -17256,7 +17256,10 @@ target, and on a 32-bit word the 64-bit integer helpers `__divdi3`,
 `__ashldi3`, `__ashrdi3` and `__lshrdi3` (64-bit shifts by a variable count,
 which LLVM calls at `-Oz`). std writes them in Saw, and only a freestanding
 compile includes them, so a hosted program takes them from the C library as
-before; no program can import them. Each is declared `@weak`, so an
+before; no program can import them. The division helpers divide in steps of a
+word where the target has an instruction that divides one (riscv32 with `M`,
+Xtensa with the Div32 option) and one bit at a time where it has none. Each is
+declared `@weak`, so an
 environment that links its own definition of one of these names wins, and a
 program that `@export`s one of the names itself replaces std's in its object.
 Such a routine, and every function of its module it calls, is compiled so
@@ -17383,11 +17386,13 @@ every context switch has to save and restore them.
 `xtensa-esp-unknown-elf` is the ESP32-S3 by default, and `--target-cpu esp32`
 makes it the original ESP32 (an LX6 core). Every function is compiled for the
 CPU, `esp32s3` unless named, in the call0 convention, with no floating-point,
-zero-overhead loop, MAC16 or boolean-register instruction
-(`-windowed,-fp,-loop,-mac16,-bool`), whether the build is freestanding or not,
-since two objects of one image must agree on the calling convention. The list
-is the same for both CPUs: it states what sawc's output relies on, and both
-CPUs have the compare-and-swap word atomics need. Word atomics are inline
+zero-overhead loop, MAC16 or boolean-register instruction, and with the 32-bit
+divide (`-windowed,-fp,-loop,-mac16,-bool,+div32`), whether the build is
+freestanding or not, since two objects of one image must agree on the calling
+convention. The list is the same for both CPUs: it states what sawc's output
+relies on, and both CPUs have the compare-and-swap word atomics need and the
+divide instruction. A `-div32` operand takes the divide away, and the 64-bit
+division helpers then divide one bit at a time. Word atomics are inline
 (`s32c1i`); with `-s32c1i` in `--target-features` they are calls of the five
 `__atomic_*_4` routines above, which the environment then supplies.
 `--target-features` ADDS to that default rather than replacing it, and a later
@@ -17398,9 +17403,9 @@ In `--emit-ll` output each function's attribute group
 carries the CPU and the default list, and the operand follows it:
 
 ```text
-"target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool"
-"target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool,+fp"
-"target-cpu"="esp32" "target-features"="-windowed,-fp,-loop,-mac16,-bool"
+"target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool,+div32"
+"target-cpu"="esp32s3" "target-features"="-windowed,-fp,-loop,-mac16,-bool,+div32,+fp"
+"target-cpu"="esp32" "target-features"="-windowed,-fp,-loop,-mac16,-bool,+div32"
 ```
 
 The first is the default, the second is `--target-features +fp`, and the third

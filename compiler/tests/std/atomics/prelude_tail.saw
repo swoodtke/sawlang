@@ -85,3 +85,11 @@ public func probe_pointer_cas(at: UnsafePointer<UnsafePointer<Int>>, expected: U
 public func probe_acquire_load(at: UnsafePointer<Int32>) unsafe -> Int32 {
     __saw_atomic_load(at, 1)
 }
+
+public func probe_udiv32(n: UInt32, d: UInt32) -> UInt32 {
+    __saw_udiv32(n, d)
+}
+
+public func probe_urem32(n: UInt32, d: UInt32) -> UInt32 {
+    __saw_urem32(n, d)
+}

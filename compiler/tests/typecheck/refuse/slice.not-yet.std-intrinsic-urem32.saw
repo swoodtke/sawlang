@@ -1,0 +1,9 @@
+// refuses: slice.not-yet at 7:16
+// message: the compiler intrinsic `__saw_urem32` is not in the bootstrap slice yet
+
+// Nor the unchecked word remainder (SL-1232).
+func main() {
+    let n: UInt32 = 7
+    let seen = __saw_urem32(n, 2)
+    print(seen)
+}

@@ -122,9 +122,13 @@ Each case object defines `memcpy`, `memset`, `memmove`, on riscv32 the
 an FP unit here, the soft-float routines itself, weakly (the spec's Profiles), so
 the object leaves none of them undefined and the link carries no C library for
 them. `hal/support.c` still defines the memory routines, `__udivdi3` and
-`__umoddi3`, and its strong definitions win at the link. `integer_helpers`
+`__umoddi3`, and its strong definitions win at the link, except in the cases
+marked `std_division`, which link the floor built without the two so that
+std's are the ones that run. `integer_helpers`
 runs each helper on the rows of `cases/integer_vectors.saw`, which
-`tools/test_freestanding_runner.py` recomputes on the host; `int64_operators`
+`tools/test_freestanding_runner.py` recomputes on the host;
+`integer_division_paths` runs the division helpers on each route of the
+divide-instruction module against a bit-serial oracle; `int64_operators`
 reaches them through Saw's operators at the suite's level and at `-Oz`.
 `soft_float_vectors` runs each soft-float routine on the operands of
 `compiler/tests/run/softfloat/vectors.txt`, compiler-rt's answers, and

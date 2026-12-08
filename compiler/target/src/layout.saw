@@ -309,6 +309,36 @@ public func target_float_unit(triple: String, features: String) -> Bool {
     triple.starts_with("x86_64")
 }
 
+// THE DIVIDE FUNNEL: whether `triple`, compiled with the effective subtarget
+// features `features`, has an instruction that divides a 32-bit word, so a
+// 64-bit division helper may be written over it. riscv32's is the M extension
+// (`+m`, or `m` or `g` in the arch field's ISA string, the last mention in the
+// list winning as for atomics); Xtensa's is the Div32 option, which both
+// ESP32 CPUs have and the default list names. Every other triple is read as
+// having none, since which extensions a part has is a fact about the part.
+// ENTRY POINTS:
+//     target_front_end
+public func target_hardware_divide(triple: String, features: String) -> Bool {
+    if triple.starts_with("xtensa") {
+        return target_feature_state(features, "div32") == TargetFeatureState.On
+    }
+    if not triple.starts_with("riscv") {
+        return false
+    }
+    match target_feature_state(features, "m") {
+        case On -> { return true },
+        case Off -> { return false },
+        case Unnamed -> {}
+    }
+    let dash = triple.index_of(45) ?? triple.len()
+    let arch = triple.substring(0, dash)
+    var isa = arch.substring(5, arch.len())
+    if isa.starts_with("32") || isa.starts_with("64") {
+        isa = isa.substring(2, isa.len())
+    }
+    isa.contains("m") || isa.contains("g")
+}
+
 // THE BUILTINS FUNNEL: the std builtins modules a compile for `triple` loads,
 // each named by its path under the std root (`builtins.memory` is
 // `std/builtins/memory.saw`). They hold the routines LLVM emits calls to on its
@@ -316,11 +346,16 @@ public func target_float_unit(triple: String, features: String) -> Bool {
 // `freestanding` compile loads any: the memory routines on every target, the
 // 64-bit integer helpers where the word is 32 bits, the one place LLVM calls
 // them, and the soft-float routines where the target has no `float_unit`
-// (`target_float_unit`). `builtins.seams` holds std's weak defaults of the
-// runtime seams runtime/ABI.md marks defaulted (SL-948).
+// (`target_float_unit`). The 64-bit division helpers come in two modules, each
+// the whole set, so a module calls nothing of another: `builtins.divide`
+// where the target has a `hardware_divide` (`target_hardware_divide`) and
+// `builtins.integer`, the bit-serial one, where it has none. The shifts are
+// `builtins.shift` on every 32-bit word. `builtins.seams` holds std's weak
+// defaults of the runtime seams runtime/ABI.md marks defaulted (SL-948).
 // ENTRY POINTS:
 //     asserts_typecheck_program
-public func target_builtins_modules(triple: String, freestanding: Bool, float_unit: Bool) -> Vector<String> {
+public func target_builtins_modules(triple: String, freestanding: Bool, float_unit: Bool,
+                                    hardware_divide: Bool) -> Vector<String> {
     var out = Vector<String>()
     if not freestanding {
         return move out
@@ -328,7 +363,8 @@ public func target_builtins_modules(triple: String, freestanding: Bool, float_un
     try! out.push("builtins.memory")
     try! out.push("builtins.seams")
     if target_word_bytes(triple) == 4 {
-        try! out.push("builtins.integer")
+        try! out.push(if hardware_divide { "builtins.divide" } else { "builtins.integer" })
+        try! out.push("builtins.shift")
     }
     if not float_unit {
         try! out.push("builtins.float")
@@ -339,8 +375,9 @@ public func target_builtins_modules(triple: String, freestanding: Bool, float_un
 // THE FRONT END'S TARGET: the record typecheck and every stage after it read
 // (`TcTarget`) for `triple` compiled with the effective subtarget features
 // `features`, its word from `target_word_bytes`, its atomics from
-// `target_native_atomics` and its FP unit from `target_float_unit`. The one
-// constructor of the record.
+// `target_native_atomics`, its FP unit from `target_float_unit` and its divide
+// instruction from `target_hardware_divide`. The one constructor of the
+// record.
 // ENTRY POINTS:
 //     driver_build
 //     driver_resolve
@@ -350,7 +387,8 @@ public func target_builtins_modules(triple: String, freestanding: Bool, float_un
 //     llvm_build_exporting
 public func target_front_end(triple: String, features: String) -> TcTarget {
     TcTarget(triple: triple, word_bits: target_word_bytes(triple) * 8,
-             atomics: target_native_atomics(triple, features), float_unit: target_float_unit(triple, features))
+             atomics: target_native_atomics(triple, features), float_unit: target_float_unit(triple, features),
+             hardware_divide: target_hardware_divide(triple, features))
 }
 
 // Whether `triple`'s objects are Mach-O, whose section names carry a segment.
@@ -399,7 +437,8 @@ public func target_object_machine(triple: String) -> Int {
 // default is call0, no FPU, and no loop, MAC16 or boolean-register option, so
 // the special registers generated code touches are SAR and SCOMPARE1 by
 // construction; it is one list for `esp32s3` and `esp32`, since those are
-// facts about sawc's output and both CPUs have `s32c1i`. Every other triple
+// facts about sawc's output and both CPUs have `s32c1i`. It names `div32`, which
+// both CPUs have too, for `target_hardware_divide` to read. Every other triple
 // gets none, since which extensions a part has is a fact about the part.
 // A CPU reaches the front end (`target_front_end`) only through this list, so
 // each CPU's default names every feature the front end asks about: `TcTarget`
@@ -410,7 +449,7 @@ public func target_object_machine(triple: String) -> Int {
 public func target_effective_features(triple: String, cpu: String, explicit: String, freestanding: Bool) -> String {
     if triple.starts_with("xtensa") {
         var list = StringBuilder()
-        try! list.append("-windowed,-fp,-loop,-mac16,-bool")
+        try! list.append("-windowed,-fp,-loop,-mac16,-bool,+div32")
         if explicit.len() > 0 {
             try! list.append(",")
             try! list.append(explicit)

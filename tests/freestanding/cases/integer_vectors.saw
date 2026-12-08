@@ -3,7 +3,7 @@
 // runs the helper itself rather than an operator LLVM may fold. Each row's
 // answer was computed on the host with C's semantics, and
 // `tools/test_freestanding_runner.py` computes each again; the zero-divisor
-// rows hold the answers `std/builtins/integer.saw` states, and
+// rows hold the answers `std/builtins/integer.saw` and `divide.saw` state, and
 // `Int64.min / -1` wraps (SL-948).
 
 extern "C" {

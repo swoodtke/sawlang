@@ -34,3 +34,13 @@ public func refused_fence() {
 public func refused_exchange(at: UnsafePointer<Int>) unsafe -> (Int, Bool) {
     __saw_atomic_compare_exchange(at, 1, 2, 4)
 }
+
+// refuses: call.arity at 40:5
+public func refused_divide_arity(n: UInt32) -> UInt32 {
+    __saw_udiv32(n)
+}
+
+// refuses: type.mismatch at 45:18
+public func refused_divide_type(n: UInt64, d: UInt32) -> UInt32 {
+    __saw_urem32(n, d)
+}

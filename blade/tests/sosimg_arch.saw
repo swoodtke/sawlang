@@ -17,7 +17,7 @@ func xtensa_triple() -> String {
 }
 
 func xtensa_features() -> String {
-    "-windowed,-fp,-loop,-mac16,-bool"
+    "-windowed,-fp,-loop,-mac16,-bool,+div32"
 }
 
 func common() -> String {
@@ -25,7 +25,7 @@ func common() -> String {
 }
 
 func feature_flags() -> String {
-    "-Xclang -target-feature -Xclang -windowed -Xclang -target-feature -Xclang -fp -Xclang -target-feature -Xclang -loop -Xclang -target-feature -Xclang -mac16 -Xclang -target-feature -Xclang -bool"
+    "-Xclang -target-feature -Xclang -windowed -Xclang -target-feature -Xclang -fp -Xclang -target-feature -Xclang -loop -Xclang -target-feature -Xclang -mac16 -Xclang -target-feature -Xclang -bool -Xclang -target-feature -Xclang +div32"
 }
 
 func joined(args: &Vector<String>) -> String {
@@ -177,7 +177,7 @@ func check_native_arguments() {
     let over = load("tests/fixtures/sosxtensa_override", xtensa_triple())
     let over_args = native_compile_arguments(&over, "xt.c", "out.o")
     assert(joined(&over_args).contains(
-        "-Xclang -target-feature -Xclang -bool -Xclang -target-feature -Xclang +fp -ffreestanding"),
+        "-Xclang -target-feature -Xclang +div32 -Xclang -target-feature -Xclang +fp -ffreestanding"),
         "manifest features come after the native list")
     assert(joined(&over_args).contains("-mcpu=esp32s3"), "the triple's cpu")
 
