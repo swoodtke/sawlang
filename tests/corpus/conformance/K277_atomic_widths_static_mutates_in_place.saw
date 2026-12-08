@@ -2,8 +2,7 @@
 //
 // Row V29's control at `UInt8`, `Int16`, `UInt64` and `Bool`: the static is
 // the storage, every operation takes `&self`, and a `&` parameter lends it.
-// The `Bool` static is zero-initialized, which is `false`: a static
-// initialized with `Atomic(false)` is not in the backend slice yet (SL-1239).
+// The `Bool` static is initialized with `Atomic(false)` like the others.
 //
 // EXPECT: success
 // EXPECT-OUTPUT: byte 0 1
@@ -15,7 +14,7 @@
 static BYTE: Atomic<UInt8> = Atomic(0)
 static HALF: Atomic<Int16> = Atomic(7)
 static WIDE: Atomic<UInt64> = Atomic(1)
-static FLAG: Atomic<Bool>
+static FLAG: Atomic<Bool> = Atomic(false)
 
 func read(a: &Atomic<UInt8>) -> UInt8 {
     a.load()

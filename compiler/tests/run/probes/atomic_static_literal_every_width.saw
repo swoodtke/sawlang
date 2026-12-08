@@ -1,0 +1,50 @@
+// probe: stated
+// about: a `static` `Atomic<T>` initialised with a literal reads it back at every width, `Bool` `true` and `false` included, the signed widths at their minimum and maximum, and an initializer naming another static (SL-1239)
+// stage 0: the new std's `Atomic<Bool>` is outside what Stage 0 builds
+// speeds: -O0 -O2
+// prints: flags true false
+// prints: bytes -128 127 255
+// prints: halves -32768 32767 65535
+// prints: words -2147483648 2147483647 4294967295
+// prints: longs -9223372036854775808 9223372036854775807 18446744073709551615
+// prints: platform -5 9223372036854775807 18446744073709551615
+// prints: named 41 200 true
+// prints: swapped true false
+
+static ON: Atomic<Bool> = Atomic(true)
+static OFF: Atomic<Bool> = Atomic(false)
+static I8_MIN: Atomic<Int8> = Atomic(-128)
+static I8_MAX: Atomic<Int8> = Atomic(127)
+static U8_MAX: Atomic<UInt8> = Atomic(255)
+static I16_MIN: Atomic<Int16> = Atomic(-32768)
+static I16_MAX: Atomic<Int16> = Atomic(32767)
+static U16_MAX: Atomic<UInt16> = Atomic(65535)
+static I32_MIN: Atomic<Int32> = Atomic(-2147483648)
+static I32_MAX: Atomic<Int32> = Atomic(2147483647)
+static U32_MAX: Atomic<UInt32> = Atomic(4294967295)
+static I64_MIN: Atomic<Int64> = Atomic(-9223372036854775808)
+static I64_MAX: Atomic<Int64> = Atomic(9223372036854775807)
+static U64_MAX: Atomic<UInt64> = Atomic(18446744073709551615)
+static INT_NEG: Atomic<Int> = Atomic(-5)
+static INT_MAX: Atomic<Int> = Atomic(Int.max)
+static UINT_MAX: Atomic<UInt> = Atomic(UInt.max)
+
+static COUNT: Int = 41
+static LEVEL: UInt8 = 200
+static ARMED: Bool = true
+static NAMED_COUNT: Atomic<Int> = Atomic(COUNT)
+static NAMED_LEVEL: Atomic<UInt8> = Atomic(LEVEL)
+static NAMED_ARMED: Atomic<Bool> = Atomic(ARMED)
+
+static SWAP: Atomic<Bool> = Atomic(true)
+
+func main() {
+    print("flags {ON.load()} {OFF.load()}")
+    print("bytes {I8_MIN.load()} {I8_MAX.load()} {U8_MAX.load()}")
+    print("halves {I16_MIN.load()} {I16_MAX.load()} {U16_MAX.load()}")
+    print("words {I32_MIN.load()} {I32_MAX.load()} {U32_MAX.load()}")
+    print("longs {I64_MIN.load()} {I64_MAX.load()} {U64_MAX.load()}")
+    print("platform {INT_NEG.load()} {INT_MAX.load()} {UINT_MAX.load()}")
+    print("named {NAMED_COUNT.load()} {NAMED_LEVEL.load()} {NAMED_ARMED.load()}")
+    print("swapped {SWAP.swap(false)} {SWAP.load()}")
+}
