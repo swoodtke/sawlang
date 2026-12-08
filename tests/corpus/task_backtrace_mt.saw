@@ -21,29 +21,64 @@
 //   3. the watcher waits for the worker's own arrival report and bounds the
 //      wait with a deadline generous enough that only real breakage reaches it.
 //
+// The arrival report is sent BEFORE the park, so by itself it proves only that
+// the worker reached `mt_leaf`: a worker preempted between its send and its
+// park dumps `running`, with no frames. The pool has two threads, so the test
+// takes one away. `mt_holder` starts first, announces itself, and keeps its
+// thread inside a sync helper until the dump is done; the worker and the
+// watcher then share the other thread, which runs them one at a time, so the
+// watcher cannot run until the worker has parked.
+//
 // The `yield_now()` ahead of the dump is a pin, not a wait: a running task's row
 // names its LAST suspension point, and a poll loop that may turn once or a
 // thousand times does not have one to name (it reports line 0). The yield gives
 // the watcher's own row a line this file can assert.
 // EXPECT: success
-// EXPECT-OUTPUT-CONTAINS: saw tasks: 2 live (unsynchronized snapshot)
-// EXPECT-OUTPUT-CONTAINS:   task group 1 slot 0 gen 1 channel-parked
-// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:50 in mt_leaf
-// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:55 in mt_middle
-// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:60 in mt_worker
-// EXPECT-OUTPUT-CONTAINS:   task group 1 slot 1 gen 1 running
-// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:78 in mt_watcher
+// EXPECT-OUTPUT-CONTAINS: saw tasks: 3 live (unsynchronized snapshot)
+// EXPECT-OUTPUT-CONTAINS:   task group 1 slot 0 gen 1 running
+// EXPECT-OUTPUT-CONTAINS:   task group 1 slot 1 gen 1 channel-parked
+// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:85 in mt_leaf
+// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:90 in mt_middle
+// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:95 in mt_worker
+// EXPECT-OUTPUT-CONTAINS:   task group 1 slot 2 gen 1 running
+// EXPECT-OUTPUT-CONTAINS:     at task_backtrace_mt.saw:114 in mt_watcher
 // EXPECT-OUTPUT-CONTAINS: watcher 0
 // EXPECT-OUTPUT-CONTAINS: worker 13
+// EXPECT-OUTPUT-CONTAINS: holder 0
 
 import std.task.{dump_tasks, yield_now}
 import std.channel.{Channel}
+
+extern "C" {
+    func __saw_rt_sleep_ns(ns: UInt64)
+}
 
 // The poll's pacing and its bound. The tick paces and decides nothing; the
 // deadline is ~10s, well inside the runner's own 30s runtime limit, so it fires
 // only when the worker genuinely never arrives.
 static POLL_TICK_MS: UInt64 = 1
 static POLL_DEADLINE_TICKS: Int = 10000
+static HOLDER_STARTED: Atomic<Int> = Atomic(0)
+static DUMPED: Atomic<Int> = Atomic(0)
+
+// Keeps the calling thread until the watcher has dumped. `sync`, so the loop
+// is not charged against the task's op budget and the task never cedes.
+func hold_thread() sync {
+    var ticks = 0
+    while DUMPED.load() == 0 {
+        if ticks > POLL_DEADLINE_TICKS {
+            panic("mt_holder: the watcher never dumped")
+        }
+        __saw_rt_sleep_ns(1_000_000)
+        ticks = ticks + 1
+    }
+}
+
+func mt_holder() -> Int {
+    HOLDER_STARTED.store(1)
+    hold_thread()
+    0
+}
 
 func mt_leaf(n: Int, gate: Channel<Int>, ready: Channel<Int>) -> Int {
     try! ready.send(1)
@@ -80,6 +115,7 @@ func mt_watcher(gate: Channel<Int>, ready: Channel<Int>) -> Int {
     dump_tasks()
     // Only now may the worker move again — which is what makes the state the
     // dump just read a state that could not have changed under it.
+    DUMPED.store(1)
     let _ = gate.close()
     0
 }
@@ -88,8 +124,20 @@ func main() {
     var g = try! TaskGroup(threads: 2)
     let gate = try! Channel<Int>()
     let ready = try! Channel<Int>()
+    let h = g.spawn(mt_holder())
+    // The worker and the watcher are spawned only once the holder has a
+    // thread, so neither can be placed behind it.
+    var ticks = 0
+    while HOLDER_STARTED.load() == 0 {
+        sleep(Duration.ms(POLL_TICK_MS))
+        ticks = ticks + 1
+        if ticks > POLL_DEADLINE_TICKS {
+            panic("main: the holder never started")
+        }
+    }
     let a = g.spawn(mt_worker(6, gate.copy(), ready.copy()))
     let b = g.spawn(mt_watcher(gate.copy(), ready.copy()))
     print("watcher {}", b.join())
     print("worker {}", a.join())
+    print("holder {}", h.join())
 }

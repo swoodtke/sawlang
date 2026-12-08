@@ -2488,7 +2488,7 @@ synthesize_across_coro_reentry.saw	pass	-	-
 synthesize_auto_conformance_unmarked.saw	pass	-	-
 synthesize_explicit_copy_holder.saw	pass	-	-
 task_backtrace_churn.saw	pass	-	-
-task_backtrace_mt.saw	wrong	fails its own directives (edited since its oracle)	the output does not contain '    at task_backtrace_mt.saw:78 in mt_watcher'
+task_backtrace_mt.saw	pass	judged by its own directives (edited since its oracle)	-
 task_backtrace_nest.saw	pass	-	-
 task_backtrace_panic.saw	pass	-	-
 task_dump_streams_on_panic.saw	pass	-	-
