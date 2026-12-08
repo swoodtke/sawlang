@@ -1,0 +1,20 @@
+// A closure whose body suspends, called through its value: the call runs the closure in a heap
+// frame the caller allocates, which is not lowered yet, so the program is refused (`coro.not-yet`)
+// rather than built with a suspension that does not suspend. `run` is refused at the call through
+// the value, naming the closure, and `root`, which calls it, with it.
+import std.task.{yield_now}
+
+func run(body: (Int) -> Int) -> Int { body(1) + body(2) }
+
+func root() -> Int {
+    run({ x in
+        yield_now()
+        x * 10
+    })
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(root())
+    print("{}", t.join())
+}

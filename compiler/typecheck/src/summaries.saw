@@ -3586,7 +3586,7 @@ extension TcProgram {
             } else if self.is_call_item(&item) && unit.node >= 0 {
                 var acc = TcAcc(owner: top.decl, unit: -1)
                 self.eval_call_item(&item, &var acc)
-                if acc.suspends {
+                if acc.suspends && self.no_hidden_alloc {
                     try! out.push(self.node_problem(item.node, "a closure body's call may suspend, and nothing refused it"))
                 }
             } else if item.kind == TC_ITEM_ERASE {

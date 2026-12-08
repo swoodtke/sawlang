@@ -1,0 +1,45 @@
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:20:17	`main` suspends (main -> twice -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:10:29	`twice` suspends (twice -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:13:5	`slow` suspends (slow -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:8:46	`apply` calls a function value of type `(Int) -> Int`, and the function value `slow` suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)
+resume #18: closure#0 of value_suspends_class.slow(n: Int)  (frame size 32 align 8, pointer _3)
+    state 0: bb0
+    state 1: bb0 drive #23 std.task.yield_now() at (*frame).[8]
+fn closure#0 of value_suspends_class.slow(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: &();  // env
+    let _2: Int;  // param x
+    let _3: &var Int;
+
+    bb0: {
+        (*_3).[0: Int] = const 1: Int;
+        call std.task.yield_now() [] -> [return: bb2] suspends;
+    }
+
+    bb1: {
+        (*_3).[8: Int] = copy (*_3).[24: Int];
+        return;
+    }
+
+    bb2: {
+        (*_3).[0: Int] = const -3: Int;
+        goto -> bb1;
+    }
+}
+resume #23: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+    state 0: bb0
+    state 1: bb0 park ready
+fn std.task.yield_now() -> Void {
+    let _0: Void;  // return
+    let _1: &var Int;
+    let _2: &var std.taskgroup.TaskContext;
+
+    bb0: {
+        (*(*_2).park) = const 0: Int;
+        call std.task.__saw_park_ready() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        return;
+    }
+}

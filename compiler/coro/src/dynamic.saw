@@ -1,8 +1,9 @@
 // THE DYNAMIC-SUSPENSION FENCE: a call through `any` whose implementation
-// suspends is a suspension point, which a `borrows(sync)` window cannot hold:
+// suspends, or through a function value whose class has a member that
+// suspends, is a suspension point, which a `borrows(sync)` window cannot hold:
 // its borrow cannot be held across a suspension. Typecheck cannot refuse it,
-// since which implementations a dispatch may reach is a fact about the whole
-// program, so this check does, once mono has them all. A call typecheck does
+// since which implementations a dispatch or which values a call may reach is
+// a fact about the whole program, so this check does, once mono has them all. A call typecheck does
 // not flag is judged too when its callee suspends through a dispatch, since
 // the suspension reaches the caller through it. Thread context, a `sync` body
 // and an `@export` function never get here: a dispatch is not sync-callable,
@@ -13,6 +14,7 @@
 //   coro_dfr_slots
 //   coro_dispatch_target_text
 //   coro_dispatch_member_text
+//   coro_dynamic_through_text
 
 import sawcoro.lifetimes.{coro_windows_open}
 import sawcoro.program.{CoroProgram}
@@ -85,7 +87,9 @@ func coro_check_dynamic_item(coro: &var CoroProgram, item: Int, f: Int) {
         }
         try! msg.append(", which is `borrows(sync)`, and ")
         try! msg.append(coro_dispatch_member_text(&coro, block.call))
-        try! msg.append(" suspends: a call through `any` to it suspends here, and that borrow cannot be held across a suspension")
+        try! msg.append(" suspends: ")
+        try! msg.append(coro_dynamic_through_text(&coro, block.call))
+        try! msg.append(" suspends here, and that borrow cannot be held across a suspension")
         coro.refuse(item, call.node, "coro.dynamic-suspends", msg.build())
         coro.dynamic_refused[item] = true
         // One refusal per item: its other calls are the same mistake.
@@ -168,17 +172,23 @@ public func coro_dfr_members(coro: &CoroProgram) -> Vector<Bool> {
 public func coro_dispatch_target_text(coro: &CoroProgram, c: Int) -> String {
     var out = StringBuilder()
     var dispatch = c
-    if coro.mono.dispatch_slot(c) < 0 {
+    if not coro.mono.is_dynamic_call(c) {
         try! out.append("`")
         try! out.append(coro.item_label(coro.mono.call_item(c)))
         try! out.append("`, which reaches ")
         dispatch = coro_dispatch_cause(&coro, coro.mono.call_item(c))
     }
     if dispatch < 0 {
-        try! out.append("a call through `any`")
+        try! out.append("a call through `any` or a function value")
         return out.build()
     }
     let call = coro.mono.dp.bc.mir.calls[dispatch]
+    if coro.mono.is_value_call(dispatch) {
+        try! out.append("a function value of type `")
+        try! out.append(coro.mono.dp.bc.mir.tc.type_text(coro.mono.dp.bc.mir.operands[call.callee].ty))
+        try! out.append("`")
+        return out.build()
+    }
     try! out.append("`")
     try! out.append(coro.mono.dp.bc.mir.tc.res.decl_path(call.target))
     try! out.append("` through `")
@@ -193,12 +203,18 @@ public func coro_dispatch_target_text(coro: &CoroProgram, c: Int) -> String {
 public func coro_dispatch_member_text(coro: &CoroProgram, c: Int) -> String {
     var out = StringBuilder()
     var dispatch = c
-    if coro.mono.dispatch_slot(c) < 0 {
+    if not coro.mono.is_dynamic_call(c) {
         dispatch = coro_dispatch_cause(&coro, coro.mono.call_item(c))
     }
     let member = if dispatch >= 0 { coro_first_suspending_member(&coro, dispatch) } else { -1 }
     if member < 0 {
         try! out.append("the implementation it reaches")
+        return out.build()
+    }
+    if coro.mono.is_value_call(dispatch) {
+        try! out.append("the function value `")
+        try! out.append(coro.item_label(member))
+        try! out.append("`")
         return out.build()
     }
     try! out.append("its implementation `")
@@ -208,7 +224,21 @@ public func coro_dispatch_member_text(coro: &CoroProgram, c: Int) -> String {
     out.build()
 }
 
-// The first dispatch on item `item`'s cause chain whose implementation
+// How a refusal says the dynamic call reaching `c` runs its member:
+// `` a call through `any` to it `` or `` a call through a function value
+// to it ``.
+public func coro_dynamic_through_text(coro: &CoroProgram, c: Int) -> String {
+    var dispatch = c
+    if not coro.mono.is_dynamic_call(c) {
+        dispatch = coro_dispatch_cause(&coro, coro.mono.call_item(c))
+    }
+    if dispatch >= 0 && coro.mono.is_value_call(dispatch) {
+        return "a call through a function value to it"
+    }
+    "a call through `any` to it"
+}
+
+// The first dynamic call on item `item`'s cause chain whose member
 // suspends, or -1.
 func coro_dispatch_cause(coro: &CoroProgram, item: Int) -> Int {
     var at = item
@@ -216,7 +246,7 @@ func coro_dispatch_cause(coro: &CoroProgram, item: Int) -> Int {
     while at >= 0 && steps <= coro.mono.items.len() {
         steps = steps + 1
         let c = coro.cause_call[at]
-        if c >= 0 && coro.mono.dispatch_slot(c) >= 0 {
+        if c >= 0 && coro.mono.is_dynamic_call(c) {
             return c
         }
         at = coro.cause_item[at]

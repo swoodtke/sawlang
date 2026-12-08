@@ -1,0 +1,47 @@
+ERROR	call.arity	compiler/tests/typecheck/golden/function_value_suspending.saw:15:25	missing an argument for `h` of Hashable.hash(h: &var Hasher) [std.prelude]
+(Module function_value_suspending
+  (declarations
+    (func slow 7:6 private (signature (params (n Int owned)) -> Int) (summary body (suspends yes) (sync-callable no)))
+    (func apply 12:6 private (signature (params (f (Int) -> Int owned) (n Int owned)) -> Int) (summary body (suspends no) (sync-callable no)))
+    (func generic 14:6 private (signature (generics (T (bounds Hashable))) (params (x T owned)) -> Int) (summary body (suspends when T.Copy.copy) (sync-callable no) (park-when T.Copy.copy) (copy T) (refuses-when (closure T.Copy.copy))))
+    (func main 19:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable no))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (slow 7:6
+      (8:5-8:16 Call.paren Void value temp (call std.task.yield_now()))
+      (9:5-9:10 Binary Int value temp (op *))
+      (9:5-9:6 Name Int place copy)
+      (9:9-9:10 IntLit Int value temp))
+    (apply 12:6
+      (12:46-12:50 Call.paren Int value temp (value (owner (Int) -> Int)))
+      (12:46-12:47 Name (Int) -> Int place borrow)
+      (12:48-12:49 Name Int place copy))
+    (generic 14:6
+      (15:9-15:10 BindingName (Int) -> Int place temp)
+      (15:13-15:46 Closure (Int) -> Int value temp (captures (x copy)))
+      (15:25-15:44 Binary Int value temp (op +))
+      (15:25-15:40 Cast Int value temp)
+      (15:25-15:33 Call.paren (error) value temp)
+      (15:25-15:26 Name T place borrow)
+      (15:43-15:44 Name Int place copy)
+      (16:5-16:9 Call.paren Int value temp (value (owner (Int) -> Int)))
+      (16:5-16:6 Name (Int) -> Int place borrow)
+      (16:7-16:8 IntLit Int value temp))
+    (main 19:6
+      (20:9-20:10 BindingName Int place temp)
+      (20:13-20:14 IntLit Int value temp)
+      (21:5-24:11 Call.paren Void value temp (builtin print))
+      (21:11-24:10 Call.paren Int value borrow (call function_value_suspending.apply(f: (Int) -> Int, n: Int)))
+      (21:17-24:6 Closure (Int) -> Int value temp (captures (k copy)))
+      (22:9-22:20 Call.paren Void value temp (call std.task.yield_now()))
+      (23:9-23:14 Binary Int value temp (op +))
+      (23:9-23:10 Name Int place copy)
+      (23:13-23:14 Name Int place copy)
+      (24:8-24:9 IntLit Int value temp)
+      (25:5-25:26 Call.paren Void value temp (builtin print))
+      (25:11-25:25 Call.paren Int value borrow (call function_value_suspending.apply(f: (Int) -> Int, n: Int)))
+      (25:17-25:21 Name (Int) -> Int value temp (value function_value_suspending.slow(n: Int)))
+      (25:23-25:24 IntLit Int value temp))))

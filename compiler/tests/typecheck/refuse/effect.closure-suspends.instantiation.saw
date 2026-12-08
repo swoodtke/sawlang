@@ -1,4 +1,5 @@
-// refuses: effect.closure-suspends at 32:11
+// refuses: effect.closure-suspends at 33:11
+// flags: --no-hidden-alloc
 // a closure whose call through a bound suspends only at the instantiation that
 // makes it: refused at the call that instantiates it
 

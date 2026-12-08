@@ -1,4 +1,5 @@
-// refuses: effect.closure-suspends at 8:9
+// refuses: effect.closure-suspends at 9:9
+// flags: --no-hidden-alloc
 // a suspending call inside a closure body
 
 import std.task.{yield_now}

@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 13:13
+// refuses: effect.suspending-value at 14:13
+// flags: --no-hidden-alloc
 // a function that joins a task taken as a value: a suspending function is not
 // a value (conformance row K226)
 func writer() -> Int {

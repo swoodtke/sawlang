@@ -11,8 +11,9 @@
 // reads its body. The refusal is the same one, at the same line, before and after.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: appears inside a CLOSURE BODY in driven `drain`
-// EXPECT-ERROR-CONTAINS: coro_io_park_in_closure_body_beside_a_conservative_call.saw:24:32
+// COMPILE-FLAGS: --no-hidden-alloc
+// EXPECT-ERROR-CONTAINS: a closure body that suspends allocates its frame on the heap
+// EXPECT-ERROR-CONTAINS: coro_io_park_in_closure_body_beside_a_conservative_call.saw:25:26
 
 import std.net.{TcpStream, IoError}
 

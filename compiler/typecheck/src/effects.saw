@@ -131,11 +131,10 @@ extension TcProgram {
 
     // Each named function taken as a function value (`function_value`), once
     // the summaries say what its body does. A call through a function value
-    // is never a suspension point (`join_closure`'s premise) and has no frame
-    // to park one in, so a function whose body may suspend is never a value
-    // until Saw has heap-allocated frames; and one that blocks its thread by
-    // inference is refused as a declared `blocking` one is, since the call is
-    // made wherever the value goes, a task included.
+    // to a function that may suspend runs it in a heap frame, which only
+    // `--no-hidden-alloc` refuses (coro decides the rest); one that blocks its
+    // thread by inference is refused as a declared `blocking` one is, since
+    // the call is made wherever the value goes, a task included.
     func check_function_values(&var self, layer: &FrontLayer) {
         var k = layer.function_value_first
         while k < self.function_values.len() {
@@ -178,7 +177,7 @@ extension TcProgram {
                 self.refuse_in(m, e, "effect.blocking-value", msg.build())
                 continue
             }
-            if self.summaries[d].suspends {
+            if self.summaries[d].suspends && self.no_hidden_alloc {
                 var msg = StringBuilder()
                 try! msg.append("`")
                 try! msg.append(name)
@@ -188,7 +187,7 @@ extension TcProgram {
                 } else {
                     try! msg.append(self.suspend_chain(d))
                 }
-                try! msg.append("), and a function that may suspend is never a value until Saw has heap-allocated frames: a call through a function value has no frame to park a suspension in, as a closure body has none. Call it by name, or call it first and pass its result")
+                try! msg.append("), and a call through a function value allocates a suspending function's frame on the heap \u{2014} `--no-hidden-alloc` forbids allocations the source does not name; call it by name, or call it first and pass its result")
                 self.refuse_in(m, e, "effect.suspending-value", msg.build())
             }
         }
@@ -740,11 +739,11 @@ extension TcProgram {
             self.refuse_at(e, "effect.thread-body", msg.build())
             return
         }
-        if unit.node >= 0 && acc.suspends {
+        if unit.node >= 0 && acc.suspends && self.no_hidden_alloc {
             var msg = StringBuilder()
-            try! msg.append("a closure body cannot suspend, and ")
+            try! msg.append("a closure body that suspends allocates its frame on the heap at each call through its value, and ")
             try! msg.append(call)
-            try! msg.append(" may suspend: build the collection outside the closure")
+            try! msg.append(" may suspend \u{2014} `--no-hidden-alloc` forbids allocations the source does not name; build the collection outside the closure")
             self.refuse_at(e, "effect.closure-suspends", msg.build())
         }
     }
@@ -821,11 +820,11 @@ extension TcProgram {
             self.refuse_at(site, "effect.thread-body", msg.build())
             return
         }
-        if unit.node >= 0 && acc.suspends {
+        if unit.node >= 0 && acc.suspends && self.no_hidden_alloc {
             var msg = StringBuilder()
-            try! msg.append("a closure body cannot suspend, and ")
+            try! msg.append("a closure body that suspends allocates its frame on the heap at each call through its value, and ")
             try! msg.append(self.copy_text(t, hook, true))
-            try! msg.append(": copy it outside the closure")
+            try! msg.append(" \u{2014} `--no-hidden-alloc` forbids allocations the source does not name; copy it outside the closure")
             self.refuse_at(site, "effect.closure-suspends", msg.build())
         }
     }
@@ -954,8 +953,9 @@ extension TcProgram {
         }
     }
 
-    // A call inside a closure body must not suspend (spec: suspension, "a
-    // closure body cannot suspend"); one that suspends only at some
+    // A call inside a closure body that may suspend makes the body a heap
+    // frame at each call through its value, which only `--no-hidden-alloc`
+    // refuses (coro decides the rest); one that suspends only at some
     // instantiation is refused at the call that makes it.
     func check_closure_call(&var self, e: Int, owner: Int) {
         var acc = TcAcc(owner: owner, unit: -1)
@@ -966,10 +966,13 @@ extension TcProgram {
             }
             return
         }
+        if not self.no_hidden_alloc {
+            return
+        }
         var msg = StringBuilder()
-        try! msg.append("a closure body cannot suspend, and this calls ")
+        try! msg.append("a closure body that suspends allocates its frame on the heap at each call through its value, and this calls ")
         try! msg.append(self.blamed_call_text(e, owner, true))
-        try! msg.append(": call it outside the closure")
+        try! msg.append(" \u{2014} `--no-hidden-alloc` forbids allocations the source does not name; call it outside the closure")
         self.refuse_at(e, "effect.closure-suspends", msg.build())
     }
 
@@ -1216,6 +1219,12 @@ extension TcProgram {
             }
         } else if a.kind == TC_FORBID_ERASE {
             // A suspending implementation behind `any` is a heap frame; only
+            // `--no-hidden-alloc` refuses it (coro decides the rest).
+            if acc.suspends && self.no_hidden_alloc {
+                self.refuse_forbidden(e, d, &a, recv)
+            }
+        } else if a.kind == TC_FORBID_CLOSURE {
+            // A closure body that suspends is a heap frame; only
             // `--no-hidden-alloc` refuses it (coro decides the rest).
             if acc.suspends && self.no_hidden_alloc {
                 self.refuse_forbidden(e, d, &a, recv)
@@ -2608,7 +2617,7 @@ extension TcProgram {
         try! msg.append(self.res.module_file(m))
         try! msg.append(":")
         try! msg.append(self.res.node_position(m, a.origin))
-        try! msg.append(": a closure body cannot suspend")
+        try! msg.append(": a closure body that suspends allocates its frame on the heap at each call through its value \u{2014} `--no-hidden-alloc` forbids allocations the source does not name")
         self.refuse_at(e, "effect.closure-suspends", msg.build())
     }
 

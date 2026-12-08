@@ -224,7 +224,10 @@ public enum CoroUnloweredKind {
     case HeapChild,
     // A call through `any` to an implementation that suspends, whose frame is
     // a heap block of the implementation's, which is not lowered yet.
-    case Dispatch
+    case Dispatch,
+    // A call through a function value whose class has a member that suspends,
+    // whose frame is a heap block of the member's, which is not lowered yet.
+    case Value
 }
 
 // What a resume function does at a suspension point (SL:coroutines §3.1).

@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 14:22
+// refuses: effect.suspending-value at 15:22
+// flags: --no-hidden-alloc
 // a suspending function as a struct field's initializer (SL-950)
 
 import std.task.*

@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 17:27
+// refuses: effect.suspending-value at 18:27
+// flags: --no-hidden-alloc
 // a type's `static` method whose body may suspend, named on the type as a value (SL-950)
 // message: `slow` may suspend (`Math.slow` → `yield_now` (parks the task))
 

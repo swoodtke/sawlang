@@ -322,15 +322,16 @@ func coro_check_frame_values(coro: &var CoroProgram, root: Int, item: Int, rf: I
     false
 }
 
-// Appends to `out` each implementation dispatch `call` may run that has a
-// frame, in vtable order: the frames the call may allocate.
+// Appends to `out` each member dynamic call `call` (a dispatch or a call
+// through a function value) may run that has a frame: the frames the call may
+// allocate.
 // ENTRY POINTS:
 //     coro_check_frame_values
 func coro_dispatch_children(coro: &CoroProgram, call: Int, out: &var Vector<Int>) {
-    if call < 0 || coro.mono.dispatch_slot(call) < 0 {
+    if call < 0 || not coro.mono.is_dynamic_call(call) {
         return
     }
-    let members = coro.mono.dispatch_members(call)
+    let members = coro.mono.dynamic_members(call)
     var m = 0
     while m < members.len() {
         if coro_frame_of(&coro, members[m]) >= 0 {

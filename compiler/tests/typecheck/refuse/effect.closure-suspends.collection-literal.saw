@@ -1,7 +1,8 @@
-// refuses: effect.closure-suspends at 27:26
+// refuses: effect.closure-suspends at 28:26
+// flags: --no-hidden-alloc
 // a `Set` literal in a closure body whose element's `hash` suspends: the literal's inserts are calls, so the closure rule refuses it as it does a written `insert`
 // errors: 1
-// message: a closure body cannot suspend
+// message: a closure body that suspends allocates its frame on the heap
 
 import std.task.{yield_now}
 

@@ -21,8 +21,9 @@
 // `vector_closures_over_nocopy_elements.saw`.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: appears inside a CLOSURE BODY in driven `traverse`
-// EXPECT-ERROR-CONTAINS: vector_closure_suspending_transform.saw:41:42
+// COMPILE-FLAGS: --no-hidden-alloc
+// EXPECT-ERROR-CONTAINS: a closure body that suspends allocates its frame on the heap
+// EXPECT-ERROR-CONTAINS: vector_closure_suspending_transform.saw:42:42
 
 import std.task.*
 

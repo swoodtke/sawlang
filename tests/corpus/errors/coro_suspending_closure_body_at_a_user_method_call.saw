@@ -5,8 +5,8 @@
 // not its to raise.
 //
 // EXPECT: error
-// COMPILE-FLAGS: --module-path sl306mod={TESTDIR}/../modules/sl306mod
-// EXPECT-ERROR-CONTAINS: appears inside a CLOSURE BODY in driven `worker`
+// COMPILE-FLAGS: --module-path sl306mod={TESTDIR}/../modules/sl306mod --no-hidden-alloc
+// EXPECT-ERROR-CONTAINS: a closure body that suspends allocates its frame on the heap
 // EXPECT-ERROR-CONTAINS: coro_suspending_closure_body_at_a_user_method_call.saw:17:9
 
 import std.task.{yield_now}

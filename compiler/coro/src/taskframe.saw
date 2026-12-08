@@ -109,8 +109,8 @@ func coro_refuse_task_frame(coro: &var CoroProgram, item: Int, root: Int, node: 
 }
 
 // THE HEAP BLOCK CHECK: refuses, as `task.frame-size`, each item that is the
-// callee of a heap edge, or an implementation of a dispatch that suspends,
-// whose laid-out frame is over the limit, once, at its declaration. Each heap
+// callee of a heap edge, or an implementation of a dispatch or a function
+// value of a class that suspends, whose laid-out frame is over the limit, once, at its declaration. Each heap
 // block meets the limit alone, wherever the edge is reached from, so the
 // limit bounds the largest block and never the depth of a recursion. A frame
 // with no size is already refused.
@@ -141,10 +141,10 @@ func coro_check_heap_frames(coro: &var CoroProgram) {
     while j < coro.suspends.len() {
         let call = coro.suspends[j].call
         j = j + 1
-        if call < 0 || coro.mono.dispatch_slot(call) < 0 {
+        if call < 0 || not coro.mono.is_dynamic_call(call) {
             continue
         }
-        let members = coro.mono.dispatch_members(call)
+        let members = coro.mono.dynamic_members(call)
         var m = 0
         while m < members.len() {
             if coro_frame_of(&coro, members[m]) >= 0 && not seen[members[m]] {
@@ -168,7 +168,12 @@ func coro_check_heap_frames(coro: &var CoroProgram) {
         var msg = StringBuilder()
         try! msg.append("the heap frame of `")
         try! msg.append(coro.item_label(item))
-        if through[item] >= 0 {
+        if through[item] >= 0 && coro.mono.is_value_call(through[item]) {
+            let call = coro.mono.dp.bc.mir.calls[through[item]]
+            try! msg.append("`, allocated at each call through a function value of type `")
+            try! msg.append(coro.mono.dp.bc.mir.tc.type_text(coro.mono.dp.bc.mir.operands[call.callee].ty))
+            try! msg.append("`, takes ")
+        } else if through[item] >= 0 {
             try! msg.append("`, allocated at each call through `")
             try! msg.append(coro.mono.dp.bc.mir.tc.type_text(coro.mono.dp.bc.mir.calls[through[item]].owner))
             try! msg.append("`, takes ")

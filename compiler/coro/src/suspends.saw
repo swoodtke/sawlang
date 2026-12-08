@@ -221,7 +221,7 @@ public func coro_call_suspends(coro: &CoroProgram, c: Int) -> Bool {
 //     coro_call_suspends
 //     coro_edges
 public func coro_call_dispatch_suspends(coro: &CoroProgram, c: Int) -> Bool {
-    if coro.mono.dispatch_slot(c) >= 0 {
+    if coro.mono.is_dynamic_call(c) {
         return coro_first_suspending_member(&coro, c) >= 0
     }
     let kind = coro.mono.dp.bc.mir.calls[c].kind
@@ -241,10 +241,11 @@ public func coro_dynamic_drive(coro: &CoroProgram, c: Int) -> Bool {
         coro_first_suspending_member(&coro, c) >= 0
 }
 
-// The first item, in vtable order, that dispatch `c` may run and that
-// suspends, or -1.
+// The first item that dynamic call `c` may run and that suspends, or -1: in
+// vtable order for a dispatch, in the order mono met the values for a call
+// through a function value.
 public func coro_first_suspending_member(coro: &CoroProgram, c: Int) -> Int {
-    let members = coro.mono.dispatch_members(c)
+    let members = coro.mono.dynamic_members(c)
     var m = 0
     while m < members.len() {
         if coro_item_suspends(&coro, members[m]) {
@@ -256,7 +257,8 @@ public func coro_first_suspending_member(coro: &CoroProgram, c: Int) -> Int {
 }
 
 // The graph's edges: each call that may suspend, is not a source, and
-// reaches an item with a body; each implementation a dispatch may run, which
+// reaches an item with a body; each implementation a dispatch may run and
+// each function value a call through a function value's class may run, which
 // typecheck does not flag; and each call typecheck does not flag that
 // reaches an item with a body, which carries a suspension only when the item
 // suspends through a dispatch.
@@ -290,8 +292,8 @@ func coro_edges(coro: &CoroProgram) -> CoroEdges {
             let c = block.call
             let site = coro.mono.dp.bc.mir.calls[c]
             if site.suspend == MirSuspend.Never {
-                if coro.mono.dispatch_slot(c) >= 0 {
-                    let members = coro.mono.dispatch_members(c)
+                if coro.mono.is_dynamic_call(c) {
+                    let members = coro.mono.dynamic_members(c)
                     var m = 0
                     while m < members.len() {
                         if coro.mono.items[members[m]].body >= 0 {
@@ -871,6 +873,9 @@ public func coro_source_label(coro: &CoroProgram, c: Int) -> String {
         return coro.item_label(t)
     }
     let info = coro.mono.dp.bc.mir.calls[c]
+    if coro.mono.is_value_call(c) {
+        return "a function value"
+    }
     if info.kind == MirCallKind.Builtin && info.spelling >= 0 {
         return coro.mono.dp.bc.mir.tc.name_text(info.spelling)
     }
@@ -884,8 +889,8 @@ public func coro_source_label(coro: &CoroProgram, c: Int) -> String {
 // The decision agrees with typecheck's summary wherever that summary is
 // unconditional: a body that typecheck says suspends at every
 // instantiation suspends at each, one it says never suspends suspends at
-// none, and a closure never suspends, except where it suspends through a
-// dispatch, which no summary says. A disagreement is a broken invariant.
+// none; a closure body, which has no summary, is not compared. A
+// disagreement is a broken invariant.
 func coro_check_summaries(coro: &var CoroProgram) {
     var k = 0
     while k < coro.mono.items.len() {
@@ -897,12 +902,9 @@ func coro_check_summaries(coro: &var CoroProgram) {
         }
         let info = coro.mono.dp.bc.mir.funcs[it.source]
         let mine = coro.suspending[item]
+        // A closure body has no summary of its own: whether it suspends is
+        // what its calls say.
         if info.kind == MirFuncKind.Closure {
-            // A closure that suspends through a dispatch is refused by
-            // `coro_refuse_dynamic_plain`; any other suspension is a bug.
-            if mine && not coro.dynamic[item] {
-                coro_disagree(&var coro, item, "a closure body cannot suspend")
-            }
             continue
         }
         if info.kind != MirFuncKind.Body || info.decl < 0 || info.decl >= coro.mono.dp.bc.mir.tc.summaries.len() {

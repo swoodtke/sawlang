@@ -1,4 +1,5 @@
-// refuses: effect.closure-suspends at 36:13
+// refuses: effect.closure-suspends at 38:13
+// flags: --no-hidden-alloc
 // an inserted copy runs a hook whose closure calls its `T`'s `step`, at a `T` whose `step` suspends
 // message: this calls `Closing.copy` with `T` as `effect.closure-suspends.copy-hook.Slow`
 
@@ -27,10 +28,11 @@ struct Closing<T: Worker> {
 extension Closing<T: Worker>: Copy {
     func copy(&self) -> Closing<T> {
         let w = self.w
-        let f = { [w] in w.step() }
-        Closing(n: self.n + f(), w: self.w)
+        Closing(n: self.n + run({ [w] in w.step() }), w: self.w)
     }
 }
+
+func run(body: () -> Int) -> Int { body() }
 
 func inserted(c: &Closing<Slow>) -> Int {
     let d = c

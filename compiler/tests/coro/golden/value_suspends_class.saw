@@ -1,0 +1,22 @@
+// The twin of `value_sync_class` with one suspending closure of the same class, `(Int) -> Int`. Every
+// call through a value of that class may run it, so `apply` suspends, and so does `twice`, which
+// passes it only a sync literal: a callee is one item per instance, not one per argument, so the
+// literal's caller is a frame too (a call through a function value is a dynamic drive of every
+// member of the class, SL-322).
+import std.task.{yield_now}
+
+func apply(f: (Int) -> Int, n: Int) -> Int { f(n) + 1 }
+
+func twice(n: Int) -> Int { apply({ x in x * 2 }, n) }
+
+func slow(n: Int) -> Int {
+    apply({ x in
+        yield_now()
+        x
+    }, n)
+}
+
+func main() {
+    print("{}", twice(20))
+    print("{}", slow(1))
+}

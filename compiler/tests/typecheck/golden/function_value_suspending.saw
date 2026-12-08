@@ -1,0 +1,26 @@
+// A closure body that suspends, and a function that suspends taken as a value, check without
+// `--no-hidden-alloc`: typecheck cannot know which values a call through a function value reaches,
+// so coro decides, over the whole program. The same four positions are refused under the flag by
+// `refuse/effect.closure-suspends*` and `refuse/effect.suspending-value*`.
+import std.task.{yield_now}
+
+func slow(n: Int) -> Int {
+    yield_now()
+    n * 2
+}
+
+func apply(f: (Int) -> Int, n: Int) -> Int { f(n) }
+
+func generic<T: Hashable>(x: T) -> Int {
+    let f = { n: Int in x.hash() as Int + n }
+    f(1)
+}
+
+func main() {
+    let k = 3
+    print(apply({ n in
+        yield_now()
+        n + k
+    }, 1))
+    print(apply(slow, 2))
+}

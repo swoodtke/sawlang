@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 8:25
+// refuses: effect.suspending-value at 9:25
+// flags: --no-hidden-alloc
 // a std function that parks, named through its module's qualifier (SL-950)
 // message: `yield_now` may suspend (`yield_now` (parks the task))
 

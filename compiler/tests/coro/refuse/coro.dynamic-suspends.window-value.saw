@@ -1,0 +1,30 @@
+// refuses: coro.dynamic-suspends at 23:17
+// message: this calls a function value of type `() -> Int` inside `SpinLock.lock`'s window
+// message: which is `borrows(sync)`
+// message: the function value `slow`
+// message: a call through a function value to it suspends here
+// A call through a function value inside a `borrows(sync)` window, in a program where a
+// function value of that type suspends: the call is a suspension point, and the window's
+// borrow cannot be held across one. Typecheck cannot refuse it, since which values a call
+// reaches is a fact about the whole program. The accepted control,
+// `accept/coro.dynamic-suspends.window-sync-values.saw`, is this program with every value sync.
+import std.spinlock.{SpinLock}
+import std.task.{yield_now}
+
+static LOCK: SpinLock<Int>
+
+func slow() -> Int {
+    yield_now()
+    3
+}
+
+func in_window(f: () -> Int) -> Int {
+    borrow var c = LOCK.lock() {
+        c = c + f()
+        c
+    }
+}
+
+func main() {
+    print("{}", in_window(slow) + in_window({ 10 }))
+}

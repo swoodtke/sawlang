@@ -1,0 +1,16 @@
+// A named function that suspends, taken as a function value and called through it: the same
+// edge as a closure's, with no environment, refused (`coro.not-yet`) at the call through the value
+// in `apply`, naming the function, and in `root`, which calls it.
+import std.task.{yield_now}
+
+func slow(n: Int) -> Int { yield_now(); n * 2 }
+
+func apply(f: (Int) sendable -> Int, n: Int) -> Int { f(n) }
+
+func root() -> Int { apply(slow, 21) }
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(root())
+    print("{}", t.join())
+}

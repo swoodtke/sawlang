@@ -23,8 +23,9 @@
 // row and is raised through the same `_FrameBuilder._error`, so it asks the
 // same question of the same funnel.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a closure body is not driven
-// EXPECT-ERROR-CONTAINS: sl224_anchor.saw:16:12
+// COMPILE-FLAGS: --no-hidden-alloc
+// EXPECT-ERROR-CONTAINS: `--no-hidden-alloc` forbids allocations the source does not name
+// EXPECT-ERROR-CONTAINS: sl224_anchor.saw:17:9
 
 import modules.sl224_anchor
 

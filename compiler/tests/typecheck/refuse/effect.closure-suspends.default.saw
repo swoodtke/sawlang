@@ -1,4 +1,5 @@
-// refuses: effect.closure-suspends at 17:9
+// refuses: effect.closure-suspends at 18:9
+// flags: --no-hidden-alloc
 // a closure body that leaves out a suspending default: the closure body
 // evaluates the default, so it would suspend
 import std.task.{yield_now}

@@ -855,7 +855,7 @@ coro_tail_method_call_result.saw	pass	-	-
 coro_tail_move_local.saw	pass	-	-
 coro_tail_nested_suspend.saw	pass	-	-
 coro_tail_suspend_void.saw	pass	-	-
-coro_transform_error_anchors_in_defining_module.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `yield_now`, which may suspend: call it outside the closure
+coro_transform_error_anchors_in_defining_module.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 coro_try_block_positions.saw	pass	-	-
 coro_try_block_suspending.saw	pass	-	-
 coro_try_block_two_error_types.saw	refused	typecheck slice.not-yet	a `try` block whose `try`s propagate more than one error type (`coro_try_block_two_error_types.Flaky`, `coro_try_block_two_error_types.Other`), which its `error` holds as their union, is not in the bo
@@ -1145,21 +1145,21 @@ errors/copy_bound_missing.saw	pass	-	type.bound: `T` has no `copy()`: no bound m
 errors/copy_policy_hook_suspends_in_sync_fn.saw	pass	-	effect.sync: `silent` is declared `sync`, and a copy of `copy_policy_hook_suspends_in_sync_fn.Heavy` happens here, and `Heavy.copy()` suspends
 errors/coro_assign_rhs_move_beside_early_exit.saw	stage0-wrong	annotated SL-234	sawc meets its directives
 errors/coro_buried_early_exit_beside_a_move.saw	stage0-wrong	annotated SL-234	sawc meets its directives
-errors/coro_closure_body_suspends_with_no_driven_root.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `yield_now`, which may suspend: call it outside the closure
+errors/coro_closure_body_suspends_with_no_driven_root.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 errors/coro_cross_module_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `descend -> descend` — `--no-hidden-alloc` forbids allocations the source does not name; break the cy
 errors/coro_group_spawn_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `recurse -> recurse` — `--no-hidden-alloc` forbids allocations the source does not name; break the cy
 errors/coro_guarded_arm_owning_payload.saw	stage0-wrong	annotated SL-283	sawc builds it, and its run exits 0
-errors/coro_imported_closure_body_suspends.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `yield_now`, which may suspend: call it outside the closure
-errors/coro_imported_closure_body_suspends_with_no_driven_root.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `yield_now`, which may suspend: call it outside the closure
-errors/coro_io_park_in_closure_body_beside_a_conservative_call.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `TcpStream.read`, which may suspend (`TcpStream.read` → `park` → `io_wait` (parks the task)): call it outside the closure
+errors/coro_imported_closure_body_suspends.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
+errors/coro_imported_closure_body_suspends_with_no_driven_root.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
+errors/coro_io_park_in_closure_body_beside_a_conservative_call.saw	pass	judged by its own directives (edited since its oracle)	alloc.hidden: string interpolation allocates a String — `--no-hidden-alloc` forbids allocations the source does not name; pass the values as format arguments instead — `print("x = {}", x)`, `panic("ou
 errors/coro_let_init_move_beside_early_exit.saw	stage0-wrong	annotated SL-234	sawc meets its directives
 errors/coro_main_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `recurse -> recurse` — `--no-hidden-alloc` forbids allocations the source does not name; break the cy
 errors/coro_method_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `Walker.walk -> Walker.walk` — `--no-hidden-alloc` forbids allocations the source does not name; brea
 errors/coro_mutual_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `pong -> ping -> pong` — `--no-hidden-alloc` forbids allocations the source does not name; break the
 errors/coro_reject_anchored.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `slow -> slow` — `--no-hidden-alloc` forbids allocations the source does not name; break the cycle (a
 errors/coro_spawn_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `recurse -> recurse` — `--no-hidden-alloc` forbids allocations the source does not name; break the cy
-errors/coro_suspending_closure_body_at_a_user_method_call.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `yield_now`, which may suspend: call it outside the closure
-errors/coro_suspending_closure_body_in_a_visitor.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `yield_now`, which may suspend: call it outside the closure
+errors/coro_suspending_closure_body_at_a_user_method_call.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
+errors/coro_suspending_closure_body_in_a_visitor.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 errors/coro_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `loop -> loop` — `--no-hidden-alloc` forbids allocations the source does not name; break the cycle (a
 errors/coro_value_while_suspending_condition.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
 errors/default_type_param_bound.saw	pass	-	type.bound: `Int` does not satisfy `Marker`, the bound on `A` of `Crate`
@@ -2646,7 +2646,7 @@ value_if_optional_destination_context.saw	pass	-	-
 var_struct_field_assign_ok.saw	pass	-	-
 variables.saw	pass	-	-
 vector_capacity_reports_oom.saw	pass	-	-
-vector_closure_suspending_transform.saw	pass	-	effect.closure-suspends: a closure body cannot suspend, and this calls `slow_double`, which may suspend (`slow_double` → `yield_now` (parks the task)): call it outside the closure
+vector_closure_suspending_transform.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `slow_double`, which may suspend (`slow_double` → `yield_now` (park
 vector_closures_over_nocopy_elements.saw	pass	-	-
 vector_copy.saw	pass	-	-
 vector_custom_alloc_grow_pairs.saw	pass	-	-

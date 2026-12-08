@@ -1,0 +1,301 @@
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_named_not_yet.saw:10:22	`root` suspends (root -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_named_not_yet.saw:8:55	`apply` calls a function value of type `(Int) sendable -> Int`, and the function value `slow` suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)
+resume #0: value_named_not_yet.main()  (frame size 328 align 8, pointer _11, context _12)
+    state 0: bb0
+    state 1: bb2 drive #11 std.taskgroup.Task.join() args Int at (*frame).[216]
+    state 2: bb8 park thread
+fn value_named_not_yet.main() -> Void {
+    let _0: Void;  // return
+    let _1: std.taskgroup.TaskGroup;  // group
+    let _2: std.taskgroup.TaskGroup;
+    let _3: std.taskgroup.Task<Int>;  // t
+    let _4: &std.taskgroup.TaskGroup;
+    let _5: std.taskgroup.Task<Int>;
+    let _6: &std.taskgroup.Task<Int>;
+    let _7: Int;
+    let _8: &std.taskgroup.TaskGroup;
+    let _9: Int;
+    let _10: Bool;
+    let _11: &var Int;
+    let _12: &var std.taskgroup.TaskContext;
+
+    bb0: {
+        _2 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        (*_11).[8: std.taskgroup.TaskGroup] = move _2;
+        _4 = ref(shared, (*_11).[8: std.taskgroup.TaskGroup]);
+        _5 = spawn group value_named_not_yet.root() [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        (*_11).[280: std.taskgroup.Task<Int>] = move _5;
+        _6 = ref(shared, (*_11).[280: std.taskgroup.Task<Int>]);
+        (*_11).[240: &std.taskgroup.Task<Int>] = move _6;
+        (*_11).[0: Int] = const 1: Int;
+        call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb10] suspends;
+    }
+
+    bb3: {
+        call builtin print [format "{}", copy (*_11).[320: Int]] -> [return: bb4];
+    }
+
+    bb4: {
+        drop((*_11).[280: std.taskgroup.Task<Int>]);
+        goto -> bb6;
+    }
+
+    bb5: {
+        drop((*_11).[8: std.taskgroup.TaskGroup]);
+        return;
+    }
+
+    bb6: {
+        _8 = ref(shared, (*_11).[8: std.taskgroup.TaskGroup]);
+        _9 = call std.taskgroup.__saw_exec_teardown_park(group: &std.taskgroup.TaskGroup) [move _8] -> [return: bb7];
+    }
+
+    bb7: {
+        _10 = Eq(copy _9, const 0: Int);
+        switch move _10 -> [true: bb5, false: bb8];
+    }
+
+    bb8: {
+        (*(*_12).park) = move _9;
+        call std.thread.__saw_park_thread(word: Int) [] -> [return: bb6] suspends;
+    }
+
+    bb9: {
+        (*_11).[320: Int] = move (*_11).[232: Int];
+        goto -> bb3;
+    }
+
+    bb10: {
+        (*_11).[0: Int] = const -3: Int;
+        goto -> bb9;
+    }
+}
+resume #11: std.taskgroup.Task.join() args Int  (frame size 64 align 8, pointer _26, context _27)
+    state 0: bb0
+    state 1: bb30 park ready
+    state 2: bb22 park thread
+fn std.taskgroup.Task.join() -> Int {
+    let _0: Int;  // return
+    let _1: &std.taskgroup.Task<Int>;  // self
+    let _2: &std.taskgroup.Task<Int>;
+    let _3: Bool;
+    let _4: &std.taskgroup.Task<Int>;
+    let _5: Bool;  // pooled
+    let _6: &std.taskgroup.Task<Int>;
+    let _7: Bool;
+    let _8: std.atomic.MemoryOrder;
+    let _9: &Atomic<Int>;
+    let _10: Int;
+    let _11: Int;  // word
+    let _12: Int;
+    let _13: Bool;
+    let _14: Bool;
+    let _15: UnsafePointer<Int>;
+    let _16: Int;
+    let _17: Bool;
+    let _18: UnsafePointer<Int>;
+    let _19: Int;
+    let _20: Int;
+    let _21: std.atomic.MemoryOrder;
+    let _22: &Atomic<Int>;
+    let _23: Int;
+    let _24: &std.taskgroup.Task<Int>;
+    let _25: Int;
+    let _26: &var Int;
+    let _27: &var std.taskgroup.TaskContext;
+    let _28: Bool;
+
+    bb0: {
+        (*_26).[8: Int] = const 128: Int;
+        _2 = ref(shared, (*(*_26).[24: &std.taskgroup.Task<Int>]));
+        call std.taskgroup.Task.__join_check() (owner std.taskgroup.Task<Int>) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = call std.taskgroup.on_pool_worker() [] -> [return: bb3];
+    }
+
+    bb2: {
+        _24 = ref(shared, (*(*_26).[24: &std.taskgroup.Task<Int>]));
+        _25 = call std.taskgroup.Task.__join_take() (owner std.taskgroup.Task<Int>) [move _24] -> [return: bb29];
+    }
+
+    bb3: {
+        switch move _3 -> [true: bb4, false: bb5];
+    }
+
+    bb4: {
+        _4 = ref(shared, (*(*_26).[24: &std.taskgroup.Task<Int>]));
+        call std.taskgroup.Task.__join_wait() (owner std.taskgroup.Task<Int>) [move _4] -> [return: bb6];
+    }
+
+    bb5: {
+        _6 = ref(shared, (*(*_26).[24: &std.taskgroup.Task<Int>]));
+        _7 = call std.taskgroup.Task.__join_pooled() (owner std.taskgroup.Task<Int>) [move _6] -> [return: bb7];
+    }
+
+    bb6: {
+        goto -> bb2;
+    }
+
+    bb7: {
+        (*_26).[56: Bool] = move _7;
+        switch copy (*_26).[56: Bool] -> [true: bb9, false: bb10];
+    }
+
+    bb8: {
+        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.TaskGroup>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
+    }
+
+    bb9: {
+        _8 = call default Atomic.fetch_add(value: T, order: std.atomic.MemoryOrder).order (owner Atomic<Int>) [] -> [return: bb11];
+    }
+
+    bb10: {
+        goto -> bb8;
+    }
+
+    bb11: {
+        _9 = ref(shared, static std.taskgroup.POOL_DRIVES);
+        (*_26).[32: Int] = call Atomic.fetch_add(value: T, order: std.atomic.MemoryOrder) (owner Atomic<Int>) [move _9, const 1: Int, move _8] -> [return: bb12];
+    }
+
+    bb12: {
+        goto -> bb8;
+    }
+
+    bb13: {
+        (*_26).[40: Int] = move _12;
+        goto -> bb14;
+    }
+
+    bb14: {
+        _14 = Ne(copy (*_26).[40: Int], const 0: Int);
+        switch move _14 -> [true: bb17, false: bb18];
+    }
+
+    bb15: {
+        switch copy (*_26).[56: Bool] -> [true: bb25, false: bb26];
+    }
+
+    bb16: {
+        switch move _13 -> [true: bb20, false: bb15];
+    }
+
+    bb17: {
+        _15 = cast(copy (*_26).[40: Int] as UnsafePointer<Int>);
+        (*_26).[48: Int] = call builtin __saw_atomic_load_i64_seq_cst [move _15] -> [return: bb19];
+    }
+
+    bb18: {
+        _13 = const false: Bool;
+        goto -> bb16;
+    }
+
+    bb19: {
+        _17 = Ge(copy (*_26).[48: Int], const 0: Int);
+        _13 = move _17;
+        goto -> bb16;
+    }
+
+    bb20: {
+        (*_26).[8: Int] = SubWrapping(copy (*_26).[8: Int], const 1: Int);
+        _28 = Le(copy (*_26).[8: Int], const 0: Int);
+        switch move _28 -> [true: bb30, false: bb21];
+    }
+
+    bb21: {
+        _18 = cast(copy (*_26).[40: Int] as UnsafePointer<Int>);
+        _19 = call std.thread.thread_join_park(word: UnsafePointer<Int>) [move _18] -> [return: bb22];
+    }
+
+    bb22: {
+        (*(*_27).park) = move _19;
+        call std.thread.__saw_park_thread(word: Int) [] -> [return: bb23] suspends;
+    }
+
+    bb23: {
+        goto -> bb14;
+    }
+
+    bb24: {
+        goto -> bb2;
+    }
+
+    bb25: {
+        _20 = Neg(const 1: Int);
+        _21 = call default Atomic.fetch_add(value: T, order: std.atomic.MemoryOrder).order (owner Atomic<Int>) [] -> [return: bb27];
+    }
+
+    bb26: {
+        goto -> bb24;
+    }
+
+    bb27: {
+        _22 = ref(shared, static std.taskgroup.POOL_DRIVES);
+        _23 = call Atomic.fetch_add(value: T, order: std.atomic.MemoryOrder) (owner Atomic<Int>) [move _22, move _20, move _21] -> [return: bb28];
+    }
+
+    bb28: {
+        goto -> bb24;
+    }
+
+    bb29: {
+        (*_26).[16: Int] = move _25;
+        return;
+    }
+
+    bb30: {
+        (*_26).[8: Int] = const 128: Int;
+        (*(*_27).park) = const 0: Int;
+        call std.task.__saw_park_ready() [] -> [return: bb21] suspends;
+    }
+}
+resume #26: value_named_not_yet.slow(n: Int)  (frame size 24 align 8, pointer _3)
+    state 0: bb0
+    state 1: bb0 drive #61 std.task.yield_now() at (*frame).[8]
+fn value_named_not_yet.slow(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: Int;
+    let _3: &var Int;
+
+    bb0: {
+        (*_3).[0: Int] = const 1: Int;
+        call std.task.yield_now() [] -> [return: bb2] suspends;
+    }
+
+    bb1: {
+        _2 = Mul(copy (*_3).[16: Int], const 2: Int);
+        (*_3).[8: Int] = move _2;
+        return;
+    }
+
+    bb2: {
+        (*_3).[0: Int] = const -3: Int;
+        goto -> bb1;
+    }
+}
+resume #61: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+    state 0: bb0
+    state 1: bb0 park ready
+fn std.task.yield_now() -> Void {
+    let _0: Void;  // return
+    let _1: &var Int;
+    let _2: &var std.taskgroup.TaskContext;
+
+    bb0: {
+        (*(*_2).park) = const 0: Int;
+        call std.task.__saw_park_ready() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        return;
+    }
+}

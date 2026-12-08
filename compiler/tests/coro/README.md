@@ -137,7 +137,8 @@ edge of the graph, and a task root suspends exactly when its function does.
 **Agreement with typecheck.** Where typecheck's summary of a body is
 unconditional, the decision must agree with it at every instantiation: a
 body typecheck says suspends suspends here, one it says never suspends does
-not, and a closure body never suspends. A disagreement is an `INVARIANT`
+not, and a closure body, which has no summary, is not compared: it suspends
+where its calls do. A disagreement is an `INVARIANT`
 line, not a refusal: one of the two stages is wrong.
 
 A **park** is a suspension the summary does not count: mono rewrites a call

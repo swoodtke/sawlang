@@ -23,7 +23,8 @@ import sawmono.program.{MONO_CHAIN_LIMIT, MONO_DEPTH_LIMIT, MONO_KEY_CONSTANT_CH
                             MONO_KEY_RENDER_SLOT, MONO_KEY_ROOT_JUDGED, MONO_KEY_SIZE_CHECKED, MONO_KEY_TASK_ROOT, MONO_KEY_THREAD, MONO_KEY_TRY_ERROR,
                             MONO_KEY_PARK, MONO_KEY_VTABLE, MonoItem, MONO_KEY_COPY_PARK, MONO_KEY_COPY_THREAD,
                             MONO_KEY_MEMBER_PARK, MONO_KEY_MEMBER_THREAD,
-                            MONO_KEY_STUCK_REPORTED, MonoItemKind, MonoProgram, MonoStuckMeeting, MonoThreadSpawn, MonoVtable}
+                            MONO_KEY_STUCK_REPORTED, MonoFunctionValue, MonoItemKind, MonoProgram, MonoStuckMeeting,
+                            MonoThreadSpawn, MonoVtable}
 import sawtypecheck.arith.{TcFault, tc_arith_normalize, tc_arith_text}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.fold.{TcFold}
@@ -39,7 +40,7 @@ import sawresolve.program.{ResProgram}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.effects
 import sawtypecheck.erasure.{tc_check_object_safety}
-import sawtypecheck.model.{TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY, TC_FORBID_ROOT_ERASED,
+import sawtypecheck.model.{TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY, TC_FORBID_ROOT_ERASED,
                                TC_FORBID_ROOT_VALUE, TC_SUMMARY_BODY, TcConstPosition, TcSide, TcStatus, TcStatusKind, TcUnmetBound}
 import sawtypecheck.summaries.{TcAcc, tc_thread_struck}
 import sawtypecheck.program.{TcProgram}
@@ -1337,7 +1338,8 @@ extension MonoProgram {
         if info.kind == MirOperandKind.Const && info.const_kind == MirConstKind.Function {
             let d = self.dp.bc.mir.function_target(info.text)
             if d >= 0 {
-                let _ = self.need_address(k, d, -1, node)
+                let item = self.need_address(k, d, -1, node)
+                self.note_function_value(info.ty, item)
             }
             return
         }
@@ -2042,6 +2044,45 @@ extension MonoProgram {
         }
         let item = self.closure_body_item(k, body, node)
         self.set_closure_item(r, item)
+        self.note_function_value(rv.ty, item)
+    }
+
+    // THE FUNCTION-VALUE LEDGER: function value of concrete type `t`, whose
+    // code is item `item`, is a member of its type's class, which every call
+    // through a value of that class may run. A type that is no function type
+    // names no class.
+    // ENTRY POINTS:
+    //     resolve_closure
+    //     need_operand
+    func note_function_value(&var self, t: Int, item: Int) {
+        if item < 0 || t < 0 {
+            return
+        }
+        let rep = self.dp.bc.mir.tc.representation(t)
+        if self.dp.bc.mir.tc.kind_of(rep) != TcKind.Func {
+            return
+        }
+        let class = self.dp.bc.mir.tc.types.function_class(rep)
+        try! self.function_values.push(MonoFunctionValue(class: class, item: item))
+    }
+
+    // Concrete call `c` goes through function value operand `callee`: unless
+    // the value's type says `sync`, whose members never suspend, it is a call
+    // through its class.
+    // ENTRY POINTS:
+    //     resolve_call
+    func note_value_call(&var self, c: Int, callee: Int) {
+        if callee < 0 {
+            return
+        }
+        let t = self.dp.bc.mir.tc.representation(self.dp.bc.mir.operands[callee].ty)
+        if self.dp.bc.mir.tc.kind_of(t) != TcKind.Func || (self.dp.bc.mir.tc.types.ty(t).a & TC_EFFECT_SYNC) != 0 {
+            return
+        }
+        while self.value_call_classes.len() <= c {
+            try! self.value_call_classes.push(-1)
+        }
+        self.value_call_classes[c] = self.dp.bc.mir.tc.types.function_class(t)
     }
 
     // The item of closure body `body`, written in item `k`'s function, under
@@ -2096,7 +2137,10 @@ extension MonoProgram {
                 }
                 self.check_format_arguments(k, c, &name)
             },
-            case Value -> self.need_operand(k, info.callee, info.node),
+            case Value -> {
+                self.need_operand(k, info.callee, info.node)
+                self.note_value_call(c, info.callee)
+            },
             case Lend -> try! self.problems.push("a lend outside an accessor's split reached mono"),
             case Function -> {
                 let decl = self.dp.bc.mir.tc.res.decls[info.target]

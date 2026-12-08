@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 14:17
+// refuses: effect.suspending-value at 15:17
+// flags: --no-hidden-alloc
 // a suspending function passed where a parameter of function type is expected (SL-950)
 
 import std.task.*

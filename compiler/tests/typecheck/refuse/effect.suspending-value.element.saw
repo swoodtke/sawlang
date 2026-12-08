@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 15:43
+// refuses: effect.suspending-value at 16:43
+// flags: --no-hidden-alloc
 // a suspending function as a collection literal's element, beside a sync one (SL-950)
 
 import std.task.*

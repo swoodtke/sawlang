@@ -1,7 +1,8 @@
-// refuses: effect.closure-suspends at 23:12
+// refuses: effect.closure-suspends at 24:12
+// flags: --no-hidden-alloc
 // a closure body's tuple `==` over a suspending `equals`: the closure rule refuses, as it does a direct call of the part
 // errors: 1
-// message: a closure body cannot suspend
+// message: a closure body that suspends allocates its frame on the heap
 
 import std.task.{yield_now}
 
@@ -19,8 +20,9 @@ extension Pk: Equatable {
 func closure_arm(x: Int) -> Int {
     let a = Pk(n: 1)
     let b = Pk(n: 1)
-    let f = { y: Int in
+    return run({ y in
         if (a, 1) == (b, 1) { y } else { 0 }
-    }
-    f(x)
+    }, x)
 }
+
+func run(body: (Int) -> Int, x: Int) -> Int { body(x) }

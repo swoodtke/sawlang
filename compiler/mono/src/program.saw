@@ -203,6 +203,12 @@ public struct MonoProgram {
     erase_vtables: Vector<Int>
     erase_allocs: Vector<Int>
     dispatch_slots: Vector<Int>
+    // Every function value the program makes, a closure construction or a
+    // named function taken as a value, with the class of its type, and by
+    // concrete call the class a call through a non-`sync` function value
+    // runs, or -1 (`function_class`).
+    function_values: Vector<MonoFunctionValue>
+    value_call_classes: Vector<Int>
     // Where the depth limit was first met: at a call, and at a drop or copy;
     // -1 for neither. The worklist's end refuses once, at the call when there
     // is one.
@@ -252,6 +258,14 @@ public struct MonoThreadSpawn {
     block: Int
     started: Int
     exit: Int
+}
+
+// One function value the program makes: the item whose code it runs, and the
+// class of its type (`function_class`), which names every call that may run
+// it.
+public struct MonoFunctionValue {
+    class: Int
+    item: Int
 }
 
 // The key kinds of `by_key`. Beside those the comment on `by_key` names:
@@ -349,7 +363,8 @@ public func mono_program(dp: DropsProgram, blocked: Bool) -> MonoProgram {
                 equals_item: -1, compare_item: -1, builder_new_item: -1, builder_fixed_item: -1,
                 builder_build_item: -1, builder_len_item: -1, literal_inits: Vector<Int>(),
                 literal_pushes: Vector<Int>(), vtables: Vector<MonoVtable>(), vtable_slots: Vector<Int>(),
-                erase_vtables: Vector<Int>(), erase_allocs: Vector<Int>(), dispatch_slots: Vector<Int>(), depth_call: -1, depth_glue: -1, depth_chain: -1, current: -1, blocked: blocked,
+                erase_vtables: Vector<Int>(), erase_allocs: Vector<Int>(), dispatch_slots: Vector<Int>(),
+                function_values: Vector<MonoFunctionValue>(), value_call_classes: Vector<Int>(), depth_call: -1, depth_glue: -1, depth_chain: -1, current: -1, blocked: blocked,
                 body_of: move bodies, defaults: ResIndex(), derived: ResIndex(), export_items: Vector<Int>(),
                 park_calls: Vector<Int>(), placed_items: Vector<Int>(), lowerings: 0, stuck_meetings: Vector<MonoStuckMeeting>())
 }
@@ -483,6 +498,62 @@ extension MonoProgram {
             return -1
         }
         self.dispatch_slots[c]
+    }
+
+    // THE FUNCTION-VALUE SET: the items a call through a non-`sync` function
+    // value at concrete call `c` may run, every function value the program
+    // makes of the callee type's class, in the order mono met them, each item
+    // once. Empty for a call that is no such call. Complete once mono's
+    // worklist is.
+    // ENTRY POINTS:
+    //     value_members
+    public func value_members(&self, c: Int) -> Vector<Int> {
+        var out = Vector<Int>()
+        if c < 0 || c >= self.value_call_classes.len() || self.value_call_classes[c] < 0 {
+            return move out
+        }
+        let class = self.value_call_classes[c]
+        var j = 0
+        while j < self.function_values.len() {
+            let v = self.function_values[j]
+            j = j + 1
+            if v.class != class || v.item < 0 {
+                continue
+            }
+            var seen = false
+            var m = 0
+            while m < out.len() && not seen {
+                seen = out[m] == v.item
+                m = m + 1
+            }
+            if not seen {
+                try! out.push(v.item)
+            }
+        }
+        move out
+    }
+
+    // Whether concrete call `c` is a call through a non-`sync` function value.
+    public func is_value_call(&self, c: Int) -> Bool {
+        c >= 0 && c < self.value_call_classes.len() && self.value_call_classes[c] >= 0
+    }
+
+    // THE DYNAMIC MEMBERS: the items concrete call `c` may run when its code
+    // is known only at run time, a dispatch through `any Trait`'s
+    // implementations or a call through a function value's class; empty for
+    // every other call.
+    // ENTRY POINTS:
+    //     dynamic_members
+    public func dynamic_members(&self, c: Int) -> Vector<Int> {
+        if self.dispatch_slot(c) >= 0 {
+            return self.dispatch_members(c)
+        }
+        self.value_members(c)
+    }
+
+    // Whether concrete call `c` runs code known only at run time.
+    public func is_dynamic_call(&self, c: Int) -> Bool {
+        self.dispatch_slot(c) >= 0 || self.is_value_call(c)
     }
 
     // THE DYNAMIC SET: the items a dispatch through `any Trait` at concrete

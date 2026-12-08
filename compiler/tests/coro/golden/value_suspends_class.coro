@@ -1,0 +1,60 @@
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:20:17	`main` suspends (main -> twice -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:10:29	`twice` suspends (twice -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:13:5	`slow` suspends (slow -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
+ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:8:46	`apply` calls a function value of type `(Int) -> Int`, and the function value `slow` suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)
+item #0: value_suspends_class.main()  (frame yes (via main -> twice -> apply -> slow -> yield_now -> __saw_park_ready))
+item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)  (frame no)
+item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)  (frame no)
+item #3: std.string.string_bytes(text: &String)  (frame no)
+item #4: std.string.string_length(text: &String)  (frame no)
+item #5: value_suspends_class.twice(n: Int)  (frame yes (via twice -> apply -> slow -> yield_now -> __saw_park_ready))
+item #6: value_suspends_class.slow(n: Int)  (frame yes (via slow -> apply -> slow -> yield_now -> __saw_park_ready))
+item #7: default Atomic.load(order: std.atomic.LoadOrder).order args Int  (frame no)
+item #8: Atomic.load(order: std.atomic.LoadOrder) args Int  (frame no)
+item #9: extern __saw_rt_panic  (frame no)
+item #10: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).success args Int  (frame no)
+item #11: default Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder).failure args Int  (frame no)
+item #12: Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int  (frame no)
+item #13: Result.is_ok() args Int Int  (frame no)
+item #14: drop glue Result<Int, Int>  (frame no)
+item #15: std.string.String.len()  (frame no)
+item #16: closure#0 of value_suspends_class.twice(n: Int)  (frame no)
+item #17: value_suspends_class.apply(f: (Int) -> Int, n: Int)  (frame yes (via apply -> slow -> yield_now -> __saw_park_ready))
+item #18: closure#0 of value_suspends_class.slow(n: Int)  (frame yes (via slow -> yield_now -> __saw_park_ready))
+item #19: atomic_load(a: &Atomic<T>, order: UInt8) inst Int  (frame no)
+item #20: atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int  (frame no)
+item #21: copy glue (Int) -> Int  (frame no)
+item #22: drop glue (Int) -> Int  (frame no)
+item #23: std.task.yield_now()  (frame yes (via yield_now -> __saw_park_ready))
+item #24: UnsafeMutableInterior.ptr() args Int  (frame no)
+item #25: std.task.__saw_park_ready()  (frame no)
+lifetimes #0: value_suspends_class.main()
+    state: every point
+    _0 result: none
+    _1: r1 bb1.t bb2.t s2 r2 bb3.t bb4.t
+    child value_suspends_class.twice(n: Int): bb0.t s1 r1
+    child value_suspends_class.slow(n: Int): bb2.t s2 r2
+lifetimes #5: value_suspends_class.twice(n: Int)
+    state: every point
+    _0 result: bb1.0-t
+    _1 param n: every point
+    child value_suspends_class.apply(f: (Int) -> Int, n: Int): bb0.t s1 r1
+lifetimes #6: value_suspends_class.slow(n: Int)
+    state: every point
+    _0 result: bb1.0-t
+    _1 param n: every point
+    child value_suspends_class.apply(f: (Int) -> Int, n: Int): bb0.t s1 r1
+lifetimes #17: value_suspends_class.apply(f: (Int) -> Int, n: Int)
+    state: every point
+    _0 result: bb1.1-t
+    _1 param f: bb0.t s1 r1 bb1.0-2
+    _2 param n: every point
+lifetimes #18: closure#0 of value_suspends_class.slow(n: Int)
+    state: every point
+    _0 result: bb1.0-t
+    _1 env: every point
+    _2 param x: every point
+    child std.task.yield_now(): bb0.t s1
+lifetimes #23: std.task.yield_now()
+    state: every point
+    _0 result: none

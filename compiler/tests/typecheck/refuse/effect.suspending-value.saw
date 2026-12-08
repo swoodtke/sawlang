@@ -1,6 +1,7 @@
-// refuses: effect.suspending-value at 15:27
+// refuses: effect.suspending-value at 16:27
+// flags: --no-hidden-alloc
 // a function whose body may suspend, transitively, taken as a value in an annotated `let`: a call through the value has no frame to park in (SL-950)
-// message: `middle` may suspend (`middle` → `leaf` → `yield_now` (parks the task)), and a function that may suspend is never a value until Saw has heap-allocated frames: a call through a function value has no frame to park a suspension in, as a closure body has none. Call it by name, or call it first and pass its result
+// message: `middle` may suspend (`middle` → `leaf` → `yield_now` (parks the task)), and a call through a function value allocates a suspending function's frame on the heap — `--no-hidden-alloc` forbids allocations the source does not name; call it by name, or call it first and pass its result
 
 import std.task.*
 

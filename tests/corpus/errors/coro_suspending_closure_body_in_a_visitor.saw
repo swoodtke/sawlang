@@ -10,9 +10,10 @@
 // class, and it is what this row exists to keep out.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: appears inside a CLOSURE BODY in driven `worker`
-// EXPECT-ERROR-CONTAINS: a closure body is not driven
-// EXPECT-ERROR-CONTAINS: coro_suspending_closure_body_in_a_visitor.saw:22:9
+// COMPILE-FLAGS: --no-hidden-alloc
+// EXPECT-ERROR-CONTAINS: a closure body that suspends allocates its frame on the heap
+// EXPECT-ERROR-CONTAINS: `--no-hidden-alloc` forbids allocations the source does not name
+// EXPECT-ERROR-CONTAINS: coro_suspending_closure_body_in_a_visitor.saw:23:9
 
 import std.task.{yield_now}
 import std.channel.{Channel}

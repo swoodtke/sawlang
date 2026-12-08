@@ -2,7 +2,8 @@
 // The control of `refuse/coro.dynamic-suspends.window.saw`: a dispatch through `any` inside a
 // `borrows(sync)` window, where every implementation of the requirement is sync. The dispatch
 // suspends nothing, so no frame is built for it and the window is as it is without `any`.
-// A call through a function value stands in the window too, which this rule does not judge.
+// A call through a function value is judged the same way (`window-sync-values`), and stands in the
+// window here with no suspending value of its type.
 import std.spinlock.{SpinLock}
 import std.task.{yield_now}
 

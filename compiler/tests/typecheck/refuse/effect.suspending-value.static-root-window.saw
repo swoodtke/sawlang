@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 32:13
+// refuses: effect.suspending-value at 33:13
+// flags: --no-hidden-alloc
 // a function that joins a task, taken as a value and called inside the window
 // of an exclusive static root (SL-1156)
 

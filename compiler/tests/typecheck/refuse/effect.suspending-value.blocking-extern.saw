@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 10:32
+// refuses: effect.suspending-value at 11:32
+// flags: --no-hidden-alloc
 // a `blocking` extern, which a task offloads while it parks, taken as a value (SL-950)
 // message: `usleep` may suspend (a `blocking` extern, which a task runs on a worker thread while it parks)
 

@@ -11,9 +11,10 @@
 // boundary and both sides of the has-a-root line (codex, SL-318.p6 r1).
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: this closure body suspends
-// EXPECT-ERROR-CONTAINS: a closure body is not driven
-// EXPECT-ERROR-CONTAINS: each_yield
+// COMPILE-FLAGS: --no-hidden-alloc
+// EXPECT-ERROR-CONTAINS: a closure body that suspends allocates its frame on the heap
+// EXPECT-ERROR-CONTAINS: `--no-hidden-alloc` forbids allocations the source does not name
+// EXPECT-ERROR-CONTAINS: coro_closure_body_suspends_with_no_driven_root.saw:23:9
 
 import std.task.*
 

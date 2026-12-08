@@ -5,7 +5,7 @@
 // in the order the signatures are built, which is source order; nothing prints
 // an id, so no output depends on that order.
 
-import sawtypecheck.model.{TC_EFFECT_SENDABLE}
+import sawtypecheck.model.{TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC}
 
 static TC_TYPE_BUCKETS: Int = 16384
 static TC_TYPE_BASIS: Int = 2166136261
@@ -399,6 +399,30 @@ extension TcTypes {
         }
         let none = Vector<Int>()
         self.intern_keyed(TcKind.Func, -1, info.a & ~TC_EFFECT_SENDABLE, info.b, info.alias, &params, &none)
+    }
+
+    // THE FUNCTION-TYPE CLASS: function type `t` without `sync`, `sendable`
+    // and `escaping`, the only words a conversion adds or drops, so a value
+    // never changes class and the class names every value a call through `t`
+    // may run. Any other type as it is. Mono keys its function-value ledger
+    // and its value calls by it.
+    public func function_class(&var self, t: Int) -> Int {
+        if t < 0 {
+            return t
+        }
+        let info = self.types[t]
+        let words = TC_EFFECT_SYNC | TC_EFFECT_SENDABLE | TC_EFFECT_ESCAPING
+        if info.kind != TcKind.Func || (info.a & words) == 0 {
+            return t
+        }
+        var params = Vector<Int>()
+        var k = 0
+        while k < info.count {
+            try! params.push(self.args[info.first + k])
+            k = k + 1
+        }
+        let none = Vector<Int>()
+        self.intern_keyed(TcKind.Func, -1, info.a & ~words, info.b, info.alias, &params, &none)
     }
 
     func same_key(&self, at: Int, h: Int, kind: TcKind, decl: Int, a: Int, b: Int, alias: Int,

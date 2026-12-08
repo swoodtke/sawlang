@@ -1,4 +1,5 @@
-// refuses: effect.closure-suspends at 12:9
+// refuses: effect.closure-suspends at 13:9
+// flags: --no-hidden-alloc
 // a task's join inside a closure body: the join parks, and a closure runs
 // wherever its value is called, so it may not suspend (conformance row K226)
 

@@ -180,6 +180,11 @@ func coro_call_unlowered(coro: &CoroProgram, c: Int) -> CoroUnloweredKind {
         }
         return CoroUnloweredKind.Dispatch
     }
+    if coro.mono.is_value_call(c) {
+        // The value's code is known only at run time, so a member's frame is
+        // a heap block, which the call through a value does not allocate yet.
+        return CoroUnloweredKind.Value
+    }
     let child = coro_driven_child(&coro, c)
     if child < 0 {
         return CoroUnloweredKind.Source
@@ -704,6 +709,17 @@ func coro_refuse_item(coro: &var CoroProgram, item: Int) {
         coro.refuse(item, coro.mono.dp.bc.mir.calls[call].node, "coro.not-yet", msg.build())
         return
     }
+    if why.what == CoroUnloweredKind.Value && call >= 0 {
+        try! msg.append("`")
+        try! msg.append(coro.item_label(item))
+        try! msg.append("` calls ")
+        try! msg.append(coro_dispatch_target_text(&coro, call))
+        try! msg.append(", and ")
+        try! msg.append(coro_dispatch_member_text(&coro, call))
+        try! msg.append(" suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)")
+        coro.refuse(item, coro.mono.dp.bc.mir.calls[call].node, "coro.not-yet", msg.build())
+        return
+    }
     try! msg.append("`")
     try! msg.append(coro.item_label(item))
     try! msg.append("` suspends (")
@@ -747,6 +763,10 @@ func coro_unlowered_chain(coro: &CoroProgram, item: Int) -> String {
         if why.what == CoroUnloweredKind.Dispatch {
             try! out.append(coro_source_label(&coro, c))
             try! out.append(" (through `any`)")
+            return out.build()
+        }
+        if why.what == CoroUnloweredKind.Value {
+            try! out.append(coro_source_label(&coro, c))
             return out.build()
         }
         let child = coro_driven_child(&coro, c)

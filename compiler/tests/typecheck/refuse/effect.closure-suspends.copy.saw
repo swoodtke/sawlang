@@ -1,6 +1,7 @@
-// refuses: effect.closure-suspends at 20:17
+// refuses: effect.closure-suspends at 23:17
+// flags: --no-hidden-alloc
 // a copy in a closure body, which cannot suspend
-// message: a closure body cannot suspend, and a copy of `effect.closure-suspends.copy.Heavy` happens here, and `Heavy.copy()` suspends
+// message: a closure body that suspends allocates its frame on the heap at each call through its value, and a copy of `effect.closure-suspends.copy.Heavy` happens here, and `Heavy.copy()` suspends
 
 import std.task.*
 
@@ -15,12 +16,13 @@ extension Heavy: Copy {
     }
 }
 
+func run(body: () -> Int) -> Int { body() }
+
 func f(a: Heavy) -> Int {
-    let g = { [a] in
+    run({ [a] in
         let b = a
         b.n
-    }
-    g()
+    })
 }
 
 func main() {

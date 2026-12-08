@@ -1,0 +1,20 @@
+// accepts: coro.dynamic-suspends
+// The control of `refuse/coro.dynamic-suspends.window-value.saw`: a call through a function value
+// inside a `borrows(sync)` window, where every function value of that type is sync. The call
+// suspends nothing, so no frame is built for it and the window is as it is without the value.
+import std.spinlock.{SpinLock}
+
+static LOCK: SpinLock<Int>
+
+func fast() -> Int { 3 }
+
+func in_window(f: () -> Int) -> Int {
+    borrow var c = LOCK.lock() {
+        c = c + f()
+        c
+    }
+}
+
+func main() {
+    print("{}", in_window(fast) + in_window({ 10 }))
+}

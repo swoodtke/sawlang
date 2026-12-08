@@ -1,0 +1,11 @@
+// A call through a function value is a suspension point exactly when a function value of its type's
+// class, anywhere in the program, suspends (SL-322). Here every value of `(Int) -> Int` is sync, so
+// `apply` and its callers have no frame: a sync literal passed to it is a plain call. The twin,
+// `value_suspends_class`, adds one suspending closure of the same class.
+func apply(f: (Int) -> Int, n: Int) -> Int { f(n) + 1 }
+
+func twice(n: Int) -> Int { apply({ x in x * 2 }, n) }
+
+func main() {
+    print("{}", twice(20))
+}

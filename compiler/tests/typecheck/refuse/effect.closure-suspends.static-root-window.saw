@@ -1,4 +1,5 @@
-// refuses: effect.closure-suspends at 33:15
+// refuses: effect.closure-suspends at 34:15
+// flags: --no-hidden-alloc
 // a closure that joins a task, called inside the window of an exclusive static
 // root: the join parks, so the closure body is refused before the window can
 // see the root opened under it (SL-1156)

@@ -1,4 +1,5 @@
-// refuses: effect.closure-suspends at 17:18
+// refuses: effect.closure-suspends at 18:18
+// flags: --no-hidden-alloc
 // a closure that joins a task, passed to a parameter and called there: the
 // closure body may not suspend (conformance row K226)
 func writer() -> Int {

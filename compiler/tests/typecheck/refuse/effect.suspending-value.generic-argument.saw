@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 14:19
+// refuses: effect.suspending-value at 15:19
+// flags: --no-hidden-alloc
 // a suspending function as a generic argument, its type parameter inferred as the function type (SL-950)
 
 import std.task.*

@@ -1,4 +1,5 @@
-// refuses: effect.suspending-value at 15:27
+// refuses: effect.suspending-value at 16:27
+// flags: --no-hidden-alloc
 // a function whose body calls a `blocking` extern, taken as a value (SL-950)
 // message: `naps` may suspend (`naps` → blocking extern `usleep`)
 
