@@ -189,14 +189,24 @@ public func target_native_atomics(triple: String, features: String) -> Bool {
     isa.contains("a") || isa.contains("g")
 }
 
-// Whether `triple`'s backend cannot lower `atomicrmw max|min|umax|umin` and so
-// takes a compare-exchange loop that sawc writes itself: Espressif's Xtensa
-// backend fails on the instruction from -O1 up, and compiles the loop to
-// `max`/`maxu` around `s32c1i`.
+// Whether `triple`'s backend cannot be trusted with generic atomic operation
+// `op` at `bytes` bytes, so that sawc writes the compare-exchange loop itself.
+// Espressif's Xtensa backend fails on `atomicrmw max|min|umax|umin` from -O1
+// up, schedules `atomicrmw nand`'s `xor -1` ahead of the `and` it consumes at
+// every width, and ends a sub-word `atomicrmw xchg` in `sext`, which loses the
+// zero-extension of its result. Its compilation of the loop over `s32c1i` is
+// correct for each. Every other operation and width, and every other
+// architecture, takes the instruction.
 // ENTRY POINTS:
-//     (none until the LLVM atomic lowering)
-public func target_atomic_minmax_loop(triple: String) -> Bool {
-    triple.starts_with("xtensa")
+//     LlEmitter.atomic_emit
+public func target_atomic_rmw_loop(triple: String, op: String, bytes: Int) -> Bool {
+    if not triple.starts_with("xtensa") {
+        return false
+    }
+    if op.equals("max") || op.equals("min") || op.equals("nand") {
+        return true
+    }
+    op.equals("swap") && bytes < 4
 }
 
 // What a subtarget feature list says about one feature.

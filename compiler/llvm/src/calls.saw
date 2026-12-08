@@ -27,7 +27,7 @@ import sawmir.program.{MirProgram}
 import sawmono.program.{MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram, MonoThreadSpawn}
 import sawresolve.program.{ResProgram}
 import sawtarget.layout.{Target, TargetCClass, TargetCase, TargetKind, TargetLayout, TargetShape,
-                         target_atomic_minmax_loop}
+                         target_atomic_rmw_loop}
 import sawtypecheck.model.{TC_FLAG_VARIADIC}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
@@ -2769,8 +2769,8 @@ extension LlEmitter {
             try! text.append(failure)
             let pair = self.assign(text.build())
             self.atomic_exchange_result(pair, &var mono, &var target, &info, &site)
-        } else if (op.equals("max") || op.equals("min")) && target_atomic_minmax_loop(target.triple) {
-            let previous = self.atomic_extremum_loop(&site, order)
+        } else if target_atomic_rmw_loop(target.triple, op, site.size) {
+            let previous = self.atomic_rmw_loop(&site, order)
             self.atomic_result(site.ty, previous, &var mono, &var target, &info)
         } else {
             try! text.append("atomicrmw ")
@@ -2823,28 +2823,30 @@ extension LlEmitter {
         self.store("i8", flag, flag_at)
     }
 
-    // `max` or `min` as the compare-exchange loop a backend that cannot
-    // select the instruction takes: read, pick the extremum with a compare and
-    // a select, and try to install it until the exchange finds the value it
-    // read. The loop's value lives in a slot, so no block names its
-    // predecessor. Returns the value the successful exchange replaced.
-    func atomic_extremum_loop(&var self, site: &LlAtomicSite, order: String) -> String {
+    // The value `max`, `min`, `nand` or `swap` installs over `current`: the
+    // extremum by a compare and a select, `~(current & value)`, or `value`.
+    func atomic_rmw_next(&var self, site: &LlAtomicSite, current: String) -> String {
         let ty = site.ty
-        let slot = self.slot(site.size, site.size)
-        var start = StringBuilder()
-        try! start.append("load atomic ")
-        try! start.append(ty)
-        try! start.append(", ptr ")
-        try! start.append(site.at)
-        try! start.append(" monotonic, align ")
-        try! start.append(site.size)
-        let initial = self.assign(start.build())
-        self.store(ty, initial, slot)
-        let again = self.new_label("atomic_loop")
-        let done = self.new_label("atomic_done")
-        self.jump(again)
-        self.put_label(again)
-        let current = self.load(ty, slot)
+        if site.op.equals("swap") {
+            return site.value
+        }
+        if site.op.equals("nand") {
+            var both = StringBuilder()
+            try! both.append("and ")
+            try! both.append(ty)
+            try! both.append(" ")
+            try! both.append(current)
+            try! both.append(", ")
+            try! both.append(site.value)
+            let masked = self.assign(both.build())
+            var flip = StringBuilder()
+            try! flip.append("xor ")
+            try! flip.append(ty)
+            try! flip.append(" ")
+            try! flip.append(masked)
+            try! flip.append(", -1")
+            return self.assign(flip.build())
+        }
         var compare = StringBuilder()
         try! compare.append("icmp ")
         try! compare.append(ll_atomic_compare_word(site.op, site.signed))
@@ -2866,7 +2868,32 @@ extension LlEmitter {
         try! pick.append(ty)
         try! pick.append(" ")
         try! pick.append(site.value)
-        let chosen = self.assign(pick.build())
+        self.assign(pick.build())
+    }
+
+    // A read-modify-write as the compare-exchange loop a backend that cannot
+    // be trusted with the instruction takes: read, compute the new value, and
+    // try to install it until the exchange finds the value it read. The
+    // loop's value lives in a slot, so no block names its predecessor.
+    // Returns the value the successful exchange replaced.
+    func atomic_rmw_loop(&var self, site: &LlAtomicSite, order: String) -> String {
+        let ty = site.ty
+        let slot = self.slot(site.size, site.size)
+        var start = StringBuilder()
+        try! start.append("load atomic ")
+        try! start.append(ty)
+        try! start.append(", ptr ")
+        try! start.append(site.at)
+        try! start.append(" monotonic, align ")
+        try! start.append(site.size)
+        let initial = self.assign(start.build())
+        self.store(ty, initial, slot)
+        let again = self.new_label("atomic_loop")
+        let done = self.new_label("atomic_done")
+        self.jump(again)
+        self.put_label(again)
+        let current = self.load(ty, slot)
+        let chosen = self.atomic_rmw_next(&site, current)
         var swap = StringBuilder()
         try! swap.append("cmpxchg weak ptr ")
         try! swap.append(site.at)

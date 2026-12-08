@@ -1,0 +1,104 @@
+// The two operations Espressif's Xtensa backend miscompiles when it lowers
+// them itself, which sawc writes as its own compare-exchange loop there: a
+// `nand` at every width (the backend reads a register its `xor -1` has not
+// written), and a sub-word `swap` (the backend ends it in a sign-extension, so
+// a returned 0xFF reads as -1). Every row runs the case: the other targets
+// take the instruction and must give the same answers.
+
+import fscore.*
+
+struct Bytes {
+    a: Atomic<UInt8>
+    b: Atomic<UInt8>
+    c: Atomic<UInt8>
+    d: Atomic<UInt8>
+}
+
+extension Bytes: NoCopy {}
+
+struct Halves {
+    a: Atomic<UInt16>
+    b: Atomic<UInt16>
+}
+
+extension Halves: NoCopy {}
+
+static BYTES: Bytes
+static HALVES: Halves
+static SIGNED8: Atomic<Int8>
+static SIGNED16: Atomic<Int16>
+static SIGNED32: Atomic<Int32>
+static UNSIGNED8: Atomic<UInt8>
+static UNSIGNED16: Atomic<UInt16>
+static WORD: Atomic<Int>
+
+@export("fs_main")
+func fs_main() unsafe {
+    // `nand` of 6 and -5: 6 & -5 is 2, and its complement is -3. Both operand
+    // orders, so the value read and the value given each take the `and`.
+    SIGNED8.store(6)
+    check_value("nand_int8_returned", SIGNED8.fetch_nand(-5) as Int, 6)
+    check_value("nand_int8_value", SIGNED8.load() as Int, -3)
+    SIGNED8.store(-5)
+    check_value("nand_int8_swapped_returned", SIGNED8.fetch_nand(6) as Int, -5)
+    check_value("nand_int8_swapped_value", SIGNED8.load() as Int, -3)
+
+    SIGNED16.store(6)
+    check_value("nand_int16_returned", SIGNED16.fetch_nand(-5) as Int, 6)
+    check_value("nand_int16_value", SIGNED16.load() as Int, -3)
+    SIGNED16.store(-5)
+    check_value("nand_int16_swapped_returned", SIGNED16.fetch_nand(6) as Int, -5)
+    check_value("nand_int16_swapped_value", SIGNED16.load() as Int, -3)
+
+    SIGNED32.store(6)
+    check_value("nand_int32_returned", SIGNED32.fetch_nand(-5) as Int, 6)
+    check_value("nand_int32_value", SIGNED32.load() as Int, -3)
+    SIGNED32.store(-5)
+    check_value("nand_int32_swapped_returned", SIGNED32.fetch_nand(6) as Int, -5)
+    check_value("nand_int32_swapped_value", SIGNED32.load() as Int, -3)
+
+    WORD.store(6)
+    check_value("nand_word_returned", WORD.fetch_nand(-5), 6)
+    check_value("nand_word_value", WORD.load(), -3)
+    WORD.store(4)
+    check_value("nand_word_four_returned", WORD.fetch_nand(6), 4)
+    check_value("nand_word_four_value", WORD.load(), -5)
+
+    // The unsigned complement keeps its width: ~(6 & 0xFB) is 0xFD.
+    UNSIGNED8.store(6)
+    check_value("nand_uint8_returned", UNSIGNED8.fetch_nand(0xFB) as Int, 6)
+    check_value("nand_uint8_value", UNSIGNED8.load() as Int, 0xFD)
+    UNSIGNED16.store(6)
+    check_value("nand_uint16_returned", UNSIGNED16.fetch_nand(0xFFFB) as Int, 6)
+    check_value("nand_uint16_value", UNSIGNED16.load() as Int, 0xFFFD)
+
+    // A sub-word `swap` returns the old value zero-extended, and writes its
+    // own byte alone.
+    BYTES.a.store(0)
+    BYTES.b.store(0xFF)
+    BYTES.c.store(0)
+    BYTES.d.store(0xFF)
+    check_value("swap_uint8_returned", BYTES.d.swap(0x5A) as Int, 255)
+    check_value("swap_uint8_a", BYTES.a.load() as Int, 0)
+    check_value("swap_uint8_b", BYTES.b.load() as Int, 0xFF)
+    check_value("swap_uint8_c", BYTES.c.load() as Int, 0)
+    check_value("swap_uint8_d", BYTES.d.load() as Int, 0x5A)
+    check_value("swap_uint8_b_returned", BYTES.b.swap(0x11) as Int, 255)
+    check_value("swap_uint8_b_value", BYTES.b.load() as Int, 0x11)
+
+    HALVES.a.store(0)
+    HALVES.b.store(0xFFFF)
+    check_value("swap_uint16_returned", HALVES.b.swap(0x1234) as Int, 65535)
+    check_value("swap_uint16_a", HALVES.a.load() as Int, 0)
+    check_value("swap_uint16_b", HALVES.b.load() as Int, 0x1234)
+
+    // A signed sub-word `swap` keeps its sign.
+    SIGNED8.store(-2)
+    check_value("swap_int8_returned", SIGNED8.swap(5) as Int, -2)
+    check_value("swap_int8_value", SIGNED8.load() as Int, 5)
+    SIGNED16.store(-2)
+    check_value("swap_int16_returned", SIGNED16.swap(5) as Int, -2)
+    check_value("swap_int16_value", SIGNED16.load() as Int, 5)
+
+    finish("atomics_xtensa_backend")
+}

@@ -1543,6 +1543,49 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # `nand` at every width and a sub-word `swap`, the two operations
+        # Espressif's Xtensa backend miscompiles and sawc lowers through its
+        # own compare-exchange loop there. Every row runs it, so the targets
+        # that take the instruction prove they stay right.
+        "name": "atomics_xtensa_backend",
+        "expect_out": ["fs check nand_int8_returned=1",
+                       "fs check nand_int8_value=1",
+                       "fs check nand_int8_swapped_returned=1",
+                       "fs check nand_int8_swapped_value=1",
+                       "fs check nand_int16_returned=1",
+                       "fs check nand_int16_value=1",
+                       "fs check nand_int16_swapped_returned=1",
+                       "fs check nand_int16_swapped_value=1",
+                       "fs check nand_int32_returned=1",
+                       "fs check nand_int32_value=1",
+                       "fs check nand_int32_swapped_returned=1",
+                       "fs check nand_int32_swapped_value=1",
+                       "fs check nand_word_returned=1",
+                       "fs check nand_word_value=1",
+                       "fs check nand_word_four_returned=1",
+                       "fs check nand_word_four_value=1",
+                       "fs check nand_uint8_returned=1",
+                       "fs check nand_uint8_value=1",
+                       "fs check nand_uint16_returned=1",
+                       "fs check nand_uint16_value=1",
+                       "fs check swap_uint8_returned=1",
+                       "fs check swap_uint8_a=1",
+                       "fs check swap_uint8_b=1",
+                       "fs check swap_uint8_c=1",
+                       "fs check swap_uint8_d=1",
+                       "fs check swap_uint8_b_returned=1",
+                       "fs check swap_uint8_b_value=1",
+                       "fs check swap_uint16_returned=1",
+                       "fs check swap_uint16_a=1",
+                       "fs check swap_uint16_b=1",
+                       "fs check swap_int8_returned=1",
+                       "fs check swap_int8_value=1",
+                       "fs check swap_int16_returned=1",
+                       "fs check swap_int16_value=1",
+                       "fs done atomics_xtensa_backend ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # The same atomics on the part without them: the object references
         # exactly the spec's five routines, which `hal/riscv32/atomics.c`
         # supplies (the user's ruling: the environment provides them).

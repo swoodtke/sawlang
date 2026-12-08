@@ -5,7 +5,7 @@
 // the target has atomic instructions, so the rows are the capability matrix's
 // word column; a target without atomic instructions admits the word alone, the
 // environment's routines there being the declared contract (SL-1226).
-import sawtarget.layout.{target_atomic_minmax_loop, target_cpu, target_effective_features, target_front_end}
+import sawtarget.layout.{target_atomic_rmw_loop, target_cpu, target_effective_features, target_front_end}
 
 // `want` is the native byte width; `one`..`eight` say whether an atomic of that
 // many bytes is admitted.
@@ -23,10 +23,33 @@ func row(triple: String, cpu_name: String, explicit: String, freestanding: Bool,
     assert(target.atomic_bytes_native(8) == eight, "{} [{}]: 8-byte answer", triple, explicit)
 }
 
-// Whether the backend's `atomicrmw max|min` is replaced by sawc's own loop.
-func minmax(triple: String, want: Bool) {
-    let got = target_atomic_minmax_loop(triple)
-    assert(got == want, "{}: min/max loop {} where the matrix owes {}", triple, got, want)
+// Whether `op` at `bytes` bytes is sawc's own compare-exchange loop.
+func loops(triple: String, op: String, bytes: Int, want: Bool) {
+    let got = target_atomic_rmw_loop(triple, op, bytes)
+    assert(got == want, "{}: {} at {} bytes loop {} where the matrix owes {}", triple, op, bytes, got, want)
+}
+
+// Every operation at each width: only Xtensa loops, and only `max`, `min`,
+// `nand` and a sub-word `swap`.
+func loop_row(triple: String, xtensa: Bool) {
+    let widths = [1, 2, 4]
+    var k = 0
+    while k < widths.len() {
+        let bytes = widths[k]
+        loops(triple, "max", bytes, xtensa)
+        loops(triple, "min", bytes, xtensa)
+        loops(triple, "nand", bytes, xtensa)
+        loops(triple, "swap", bytes, xtensa && bytes < 4)
+        loops(triple, "add", bytes, false)
+        loops(triple, "sub", bytes, false)
+        loops(triple, "and", bytes, false)
+        loops(triple, "or", bytes, false)
+        loops(triple, "xor", bytes, false)
+        loops(triple, "load", bytes, false)
+        loops(triple, "store", bytes, false)
+        loops(triple, "compare_exchange", bytes, false)
+        k = k + 1
+    }
 }
 
 func main() {
@@ -51,12 +74,11 @@ func main() {
     row("xtensa-esp-unknown-elf", "esp32s3", "+windowed", true, 4, true, true, true, false)
     row("xtensa-esp-unknown-elf", "esp32", "-s32c1i", true, 0, false, false, true, false)
     row("xtensa-esp-unknown-elf", "esp32s3", "-s32c1i", true, 0, false, false, true, false)
-    // Only the Xtensa backend cannot lower `atomicrmw max|min`.
-    minmax("arm64-apple-darwin", false)
-    minmax("x86_64-unknown-linux-gnu", false)
-    minmax("aarch64-unknown-linux-gnu", false)
-    minmax("aarch64-unknown-none-elf", false)
-    minmax("riscv32-unknown-none-elf", false)
-    minmax("xtensa-esp-unknown-elf", true)
-    print("atomic widths: 15 rows, 6 min/max rows")
+    loop_row("arm64-apple-darwin", false)
+    loop_row("x86_64-unknown-linux-gnu", false)
+    loop_row("aarch64-unknown-linux-gnu", false)
+    loop_row("aarch64-unknown-none-elf", false)
+    loop_row("riscv32-unknown-none-elf", false)
+    loop_row("xtensa-esp-unknown-elf", true)
+    print("atomic widths: 15 rows, 6 loop rows")
 }
