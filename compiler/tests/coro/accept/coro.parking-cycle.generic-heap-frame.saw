@@ -1,0 +1,30 @@
+// accepts: coro.parking-cycle
+// std-root: park
+// The refuse/coro.parking-cycle.generic.saw program without the flag: the
+// instance whose `hash` parks is cut into a heap frame per level (SL-322).
+import std.task.{park_probe}
+
+struct Key { k: Int }
+
+extension Key: Hashable {
+    func hash(&self, h: &var Hasher) {
+        let _ = park_probe(self.k)
+        h.write_int(self.k)
+    }
+}
+
+func walk<T: Hashable>(n: Int, t: &T) -> Int {
+    var h = Hasher()
+    t.hash(&var h)
+    if n == 0 {
+        return 0
+    }
+    return walk(n - 1, &t) + 1
+}
+
+func main() {
+    let k = Key(k: 1)
+    var group = TaskGroup()
+    let t = group.spawn(walk(3, &k))
+    print("{}", t.join())
+}

@@ -1,6 +1,6 @@
 // refuses: coro.suspending-cycle at 7:8
 // flags: --no-hidden-alloc
-// message: suspending recursion is not allowed
+// message: suspending recursion allocates a frame on the heap
 // message: `descend -> descend`
 // From errors/coro_cross_module_suspending_recursion: a recursive function in
 // an imported module is refused like one in the entry module. The position

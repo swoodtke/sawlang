@@ -14,7 +14,7 @@
 // root-seeding path is asked now; `_analyze_nesting`'s docstring is the
 // enumeration, and the sibling files here are its rows.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
+// EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
 // EXPECT-ERROR-CONTAINS: recurse -> recurse
 
 import std.task.{yield_now}

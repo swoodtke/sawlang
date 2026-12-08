@@ -1,0 +1,18 @@
+// accepts: coro.parking-cycle
+// std-root: park
+// The refuse/coro.parking-cycle.saw program without the flag: the cycle of
+// park calls is cut at its back edge into a heap frame per level (SL-322).
+import std.task.{park_probe}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return park_probe(0)
+    }
+    return walk(n - 1) + park_probe(n)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(walk(3))
+    print("{}", t.join())
+}

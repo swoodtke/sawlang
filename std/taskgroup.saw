@@ -4850,10 +4850,14 @@ static BT_STATE_PAST: Int = -2
 // the value does not fit a 32-bit `Int`.
 static BT_CHILD_HEAP: UInt32 = 0xFFFF_FFFF
 
-// A logical stack deeper than this, or a walk over more groups and records
-// than this, is a corrupt structure rather than a program: the dump may run
-// once something has already gone wrong, so every walk here is bounded.
+// The dump writes at most BT_MAX_DEPTH frames of one stack, the outermost
+// ones, and says how many it left out, counted up to BT_MAX_COUNT since a
+// recursion's heap frames can be that many and more. A walk over more groups
+// and records than BT_MAX_GROUPS is a corrupt structure rather than a program:
+// the dump may run once something has already gone wrong, so every walk here
+// is bounded.
 static BT_MAX_DEPTH: Int = 64
+static BT_MAX_COUNT: Int = 1 << 24
 static BT_MAX_GROUPS: Int = 1024
 // How far a name's terminating NUL is looked for: a bound on a bad table.
 static BT_MAX_NAME: Int = 256
@@ -5329,7 +5333,8 @@ func bt_child(table: UnsafePointer<UInt8>, at: BtFrameAt) unsafe -> BtFrameAt {
     BtFrameAt(index: child - 1, addr: slot)
 }
 
-// How many logical frames the stack rooted at `root` has, the root included.
+// How many logical frames the stack rooted at `root` has, the root included,
+// up to BT_MAX_DEPTH.
 func bt_depth(table: UnsafePointer<UInt8>, root: BtFrameAt) unsafe -> Int {
     var at = root
     var depth = 1
@@ -5346,13 +5351,38 @@ func bt_depth(table: UnsafePointer<UInt8>, root: BtFrameAt) unsafe -> Int {
 
 // Writes the stack rooted at frame `index` of the table, at `addr`, innermost
 // frame first. Re-walking from the root per level is quadratic in a depth
-// bounded at BT_MAX_DEPTH, and buys a walk with no storage at all.
+// bounded at BT_MAX_DEPTH, and buys a walk with no storage at all. A deeper
+// stack writes its outermost BT_MAX_DEPTH frames, after a line naming how many
+// inner frames it left out.
 func bt_write_stack(sink: &var DumpSink, table: UnsafePointer<UInt8>, index: Int, addr: Int) unsafe {
     if bt_u32(table, 0) != BT_MAGIC {
         return
     }
     let root = BtFrameAt(index: index, addr: addr)
-    var level = bt_depth(table, root) - 1
+    let shown = bt_depth(table, root)
+    if shown == BT_MAX_DEPTH {
+        // Counted past what is shown, up to BT_MAX_COUNT: the frames inside
+        // the shown ones that the dump leaves out.
+        var at = root
+        var total = 1
+        while total < BT_MAX_COUNT {
+            let next = bt_child(table, at)
+            if next.index == at.index && next.addr == at.addr {
+                break
+            }
+            at = next
+            total = total + 1
+        }
+        if total > shown {
+            dump_text(&var sink, "    ... ")
+            if total == BT_MAX_COUNT {
+                dump_text(&var sink, "at least ")
+            }
+            dump_int(&var sink, total - shown)
+            dump_text(&var sink, " inner frames not shown\n")
+        }
+    }
+    var level = shown - 1
     while level >= 0 {
         var at = root
         var step = 0

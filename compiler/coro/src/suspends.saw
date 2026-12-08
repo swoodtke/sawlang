@@ -248,7 +248,7 @@ func coro_edges(coro: &CoroProgram) -> CoroEdges {
 // edges between two of them, that holds a cycle is refused once, naming the
 // shortest cycle through its first item in item order at that item's
 // declaration, or cut into heap edges (`coro_cut_cycle`) when the build
-// allows hidden allocation and the cycle is not a parking one. Returns how
+// allows hidden allocation. Returns how
 // many were refused. Tarjan's algorithm with an explicit stack, since a call
 // graph is not bounded by source nesting.
 func coro_refuse_cycles(coro: &var CoroProgram, edges: &CoroEdges) -> Int {
@@ -354,8 +354,8 @@ func coro_refuse_cycles(coro: &var CoroProgram, edges: &CoroEdges) -> Int {
     }
     coro_sort_ints(&var starts)
     // Without `--no-hidden-alloc` a cycle is cut at its back edges, which
-    // each become a heap frame, unless it is held together by park calls
-    // alone, which stays refused until it is cut the same way.
+    // each become a heap frame; a cycle held together by park calls alone is
+    // cut the same way (SL-322).
     let cut = not coro.mono.dp.bc.mir.tc.no_hidden_alloc
     var refused = 0
     var cuts = Vector<Int>()
@@ -536,8 +536,8 @@ public func coro_lock_wait_text(coro: &CoroProgram, item: Int, call: Int) -> Str
 }
 
 // Refuses the cycle through `start`: the shortest path from it back to
-// itself inside its component, found breadth first. With `cut`, a cycle that
-// is not a parking one is left for `coro_cut_cycle`; returns whether it
+// itself inside its component, found breadth first. With `cut`, every cycle,
+// a parking one included, is left for `coro_cut_cycle`; returns whether it
 // refused.
 func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Vector<Int>, start: Int,
                        cut: Bool) -> Bool {
@@ -588,30 +588,26 @@ func coro_refuse_cycle(coro: &var CoroProgram, edges: &CoroEdges, component: &Ve
     }
     try! chain.append(" -> ")
     try! chain.append(coro.item_label(start))
+    if cut {
+        return false
+    }
     if coro_cycle_only_parks(&coro, &edges, start, last, &parent) {
         var text = StringBuilder()
-        try! text.append("a parking recursion is not allowed: the cycle `")
+        try! text.append("a parking recursion allocates a frame on the heap at each level: the cycle `")
         try! text.append(chain.build())
         try! text.append("` ")
         try! text.append(coro_lock_wait_text(&coro, start, coro.cause_call[start]))
-        try! text.append("; a lock wait parks the task, and a recursive parking cycle has no compile-time frame size until ")
-        try! text.append("heap-allocated task frames (SL-322). Declare `")
+        try! text.append(" \u{2014} `--no-hidden-alloc` forbids allocations the source does not name; declare `")
         try! text.append(coro.item_label(start))
         try! text.append("` `sync`, so its lock blocks the thread, or break the cycle")
         coro.refuse(start, coro.item_node(start), "coro.parking-cycle", text.build())
         return true
     }
-    if cut {
-        return false
-    }
     var msg = StringBuilder()
-    try! msg.append("suspending recursion is not allowed: the suspending-call cycle `")
+    try! msg.append("suspending recursion allocates a frame on the heap at each level: the cycle `")
     try! msg.append(chain.build())
-    try! msg.append("` has no compile-time frame size, since a callee's frame is embedded in its caller's by value. ")
-    try! msg.append("Break the cycle or drive the inner call separately. ")
-    try! msg.append("This refusal is PENDING SL-322, the heap-allocated-frame design: an existential dispatch of a ")
-    try! msg.append("suspending body and suspending recursion both need a heap frame with an indirect resume, so the ")
-    try! msg.append("two land together and neither alone.")
+    try! msg.append("` \u{2014} `--no-hidden-alloc` forbids allocations the source does not name; ")
+    try! msg.append("break the cycle (a loop over an explicit work list), or call the inner level from a separate task")
     let node = coro.item_node(start)
     coro.refuse(start, node, "coro.suspending-cycle", msg.build())
     true

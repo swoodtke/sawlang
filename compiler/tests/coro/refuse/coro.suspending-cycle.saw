@@ -1,8 +1,8 @@
 // refuses: coro.suspending-cycle at 13:1
 // flags: --no-hidden-alloc
-// message: suspending recursion is not allowed
+// message: suspending recursion allocates a frame on the heap
 // message: `loop -> loop`
-// message: SL-322
+// message: `--no-hidden-alloc` forbids allocations the source does not name
 // From errors/coro_suspending_recursion: a self-recursive function that
 // suspends has no finite frame. The refusal is at the recursive function's
 // declaration, not at the root that reaches it.

@@ -1,0 +1,71 @@
+// probe: stated
+// about: a recursion that waits for a `Mutex` at each level runs, and a level that meets a lock a thread holds parks, so a sibling runs before the holder releases, conformance row K282 (SL-322)
+// stage 0: refuses the recursion at its declaration, `coro.parking-cycle` (SL-322)
+// speeds: -O0 -O2
+// prints: sibling ran
+// prints: holder release
+// prints: level 3 locked
+// prints: level 2 locked
+// prints: level 1 locked
+// prints: walk 36
+// prints: total 13
+// The group runs its tasks on one thread, and the sibling waits for `LOCKING`,
+// which the waiter stores just before its first lock wait. So the sibling runs
+// only once the waiter has given the thread up inside the acquire, which only a
+// park does; the holder lets go after the sibling's flag. Each level is a heap
+// frame, so the park happens in the outermost one with two more to come.
+import std.mutex.{Mutex}
+import std.task.*
+import std.thread.{Thread}
+
+static M: Mutex<Int>
+static HELD: Atomic<Int>
+static LOCKING: Atomic<Int>
+static SIBLING: Atomic<Int>
+
+func holder() sync {
+    borrow var m = M.lock() {
+        HELD.store(1)
+        while SIBLING.load() == 0 {
+        }
+        print("holder release")
+        m = m + 10
+    }
+}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        return 0
+    }
+    let seen = borrow var m = M.lock() { m = m + 1; m }
+    print("level {} locked", n)
+    walk(n - 1) + seen
+}
+
+func waiter() -> Int {
+    while HELD.load() == 0 {
+        yield_now()
+    }
+    LOCKING.store(1)
+    walk(3)
+}
+
+func sibling() -> Int {
+    while LOCKING.load() == 0 {
+        yield_now()
+    }
+    print("sibling ran")
+    SIBLING.store(1)
+    0
+}
+
+func main() {
+    var thread = try! Thread.spawn { holder() }
+    var group = TaskGroup()
+    let a = group.spawn(waiter())
+    let b = group.spawn(sibling())
+    print("walk {}", a.join())
+    let _ = b.join()
+    thread.join()
+    print("total {}", M.get())
+}

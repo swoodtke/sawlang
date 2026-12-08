@@ -6,7 +6,7 @@
 // a cycle into frame building exactly as a spawn root did, and crashed the
 // compiler with a `RecursionError`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
+// EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
 // EXPECT-ERROR-CONTAINS: recurse -> recurse
 
 import std.task.{yield_now}

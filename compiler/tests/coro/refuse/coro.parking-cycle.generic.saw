@@ -1,6 +1,7 @@
-// refuses: coro.parking-cycle at 19:1
+// refuses: coro.parking-cycle at 20:1
+// flags: --no-hidden-alloc
 // std-root: park
-// message: a parking recursion is not allowed: the cycle `walk -> walk`
+// message: a parking recursion allocates a frame on the heap at each level: the cycle `walk -> walk`
 // message: waits for a lock at `Key.hash()` (`walk` → `Key.hash` → `park_probe`)
 // A generic recursion at an instance whose `hash` parks: that instance is a
 // cycle of park calls, where the same function at `Plain` is not

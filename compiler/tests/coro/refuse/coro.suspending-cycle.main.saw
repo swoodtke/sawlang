@@ -1,6 +1,6 @@
 // refuses: coro.suspending-cycle at 12:1
 // flags: --no-hidden-alloc
-// message: suspending recursion is not allowed
+// message: suspending recursion allocates a frame on the heap
 // message: `recurse -> recurse`
 // From errors/coro_main_suspending_recursion: a suspending `main` is a root
 // no spelling names, and it owes the same check. Here every item mono

@@ -7,7 +7,7 @@
 // ROOT and not on the spelling. It crashed with a `RecursionError` before the
 // fix, like its `Task.spawn` sibling, so no XFAIL preceded it either.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
+// EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
 // EXPECT-ERROR-CONTAINS: recurse -> recurse
 
 import std.task.{yield_now}

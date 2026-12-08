@@ -1,6 +1,6 @@
 // refuses: coro.suspending-cycle at 11:1
 // flags: --no-hidden-alloc
-// message: suspending recursion is not allowed
+// message: suspending recursion allocates a frame on the heap
 // message: `slow -> slow`
 // From errors/coro_reject_anchored: the refusal is anchored in the program's
 // own source, at the function to break.

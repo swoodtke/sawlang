@@ -1,6 +1,6 @@
 // refuses: coro.suspending-cycle at 10:1
 // flags: --no-hidden-alloc
-// message: suspending recursion is not allowed
+// message: suspending recursion allocates a frame on the heap
 // message: `recurse -> recurse`
 // From errors/coro_group_spawn_suspending_recursion: a task root spawned into
 // a group whose function is a cycle of its own. The root is a separate item

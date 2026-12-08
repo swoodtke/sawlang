@@ -1,9 +1,10 @@
-// refuses: coro.parking-cycle at 11:1
+// refuses: coro.parking-cycle at 12:1
+// flags: --no-hidden-alloc
 // std-root: park
-// message: a parking recursion is not allowed: the cycle `walk -> walk`
+// message: a parking recursion allocates a frame on the heap at each level: the cycle `walk -> walk`
 // message: waits for a lock at `park_probe()` (`walk` → `park_probe`)
-// message: heap-allocated task frames (SL-322)
-// message: Declare `walk` `sync`
+// message: `--no-hidden-alloc` forbids allocations the source does not name
+// message: declare `walk` `sync`
 // A helper that calls itself and parks, spawned: the PARK item of `walk` calls
 // itself at a park site, a cycle of park calls, refused per instance (SL-1202).
 import std.task.{park_probe}

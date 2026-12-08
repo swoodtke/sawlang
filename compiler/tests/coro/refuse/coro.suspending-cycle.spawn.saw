@@ -1,6 +1,6 @@
 // refuses: coro.suspending-cycle at 10:1
 // flags: --no-hidden-alloc
-// message: suspending recursion is not allowed
+// message: suspending recursion allocates a frame on the heap
 // message: `recurse -> recurse`
 // From errors/coro_spawn_suspending_recursion: a task root whose function
 // is a cycle of its own. The root is a separate item that calls the

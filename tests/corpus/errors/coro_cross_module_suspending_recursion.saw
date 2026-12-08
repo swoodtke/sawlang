@@ -21,7 +21,7 @@
 // beside the success tests — is reached with `..`.)
 // COMPILE-FLAGS: --module-path recursion227={TESTDIR}/../modules/recursion227 --no-hidden-alloc
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
+// EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
 // EXPECT-ERROR-CONTAINS: descend -> descend
 
 import std.task.{yield_now}

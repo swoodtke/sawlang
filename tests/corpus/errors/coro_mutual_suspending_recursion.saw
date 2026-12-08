@@ -5,7 +5,7 @@
 // function call itself" test — `ping` and `pong` each call only the other.
 // `RecursionError` before the fix.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
+// EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
 // EXPECT-ERROR-CONTAINS: ping -> pong -> ping
 
 import std.task.{yield_now}

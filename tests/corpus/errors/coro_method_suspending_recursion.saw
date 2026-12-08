@@ -15,7 +15,7 @@
 // call to a free function"), and a `Thread.spawn` body is `sync`, so a
 // suspending callee there is refused with the no-executor diagnostic.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
+// EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
 // EXPECT-ERROR-CONTAINS: Walker.walk -> Walker.walk
 
 import std.task.{yield_now}

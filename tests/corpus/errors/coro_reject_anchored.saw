@@ -6,7 +6,7 @@
 // model still cannot size, and so still rejects, anchored at the function.
 // COMPILE-FLAGS: --no-hidden-alloc
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: suspending recursion is not allowed
+// EXPECT-ERROR-CONTAINS: suspending recursion allocates a frame on the heap
 // EXPECT-ERROR-CONTAINS: coro_reject_anchored.saw:12:1
 
 func slow(n: Int) -> Int {
