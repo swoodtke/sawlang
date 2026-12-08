@@ -1,0 +1,53 @@
+// probe: stated
+// about: a user function value whose type is `FrameDescriptor.resume`'s or `drop_result`'s but for `sync`, and that suspends, makes that class one that holds records; the executor's own call through the descriptor's compiler-written `resume` and `drop_result` values still runs, beside a plain spawned task (SL-322)
+// stage 0: refuses the suspending function used as a value, `effect.suspending-value` (SL-322)
+// speeds: -O0 -O2
+// prints: resume-like 1
+// prints: drop-like 2
+// prints: task 7
+// prints: done
+import std.task.{yield_now}
+import std.taskgroup.{Poll, TaskContext}
+
+func resume_like(frame: UnsafePointer<UInt8>, cx: UnsafePointer<TaskContext>) unsafe -> Poll {
+    yield_now()
+    Poll.Ready
+}
+
+func drop_like(at: UnsafePointer<UInt8>) unsafe {
+    yield_now()
+}
+
+func call_resume(f: (UnsafePointer<UInt8>, UnsafePointer<TaskContext>) unsafe -> Poll,
+                 frame: UnsafePointer<UInt8>, cx: UnsafePointer<TaskContext>) unsafe -> Int {
+    match f(frame, cx) {
+        case Ready -> 1,
+        case Pending -> 0
+    }
+}
+
+func call_drop(f: (UnsafePointer<UInt8>) unsafe -> Void, at: UnsafePointer<UInt8>) unsafe -> Int {
+    f(at)
+    2
+}
+
+func work() -> Int {
+    yield_now()
+    7
+}
+
+func user() unsafe -> Int {
+    var buf: [UInt8; 8] = [0; 8]
+    let at = (&buf) as UnsafePointer<UInt8>
+    let cx = (&buf) as UnsafePointer<TaskContext>
+    print("resume-like {}", call_resume(resume_like, at, cx))
+    print("drop-like {}", call_drop(drop_like, at))
+    return 0
+}
+
+func main() {
+    let task = Task.spawn(work())
+    let _ = user()
+    print("task {}", task.join())
+    print("done")
+}

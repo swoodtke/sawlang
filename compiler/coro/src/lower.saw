@@ -171,18 +171,18 @@ func coro_call_unlowered(coro: &CoroProgram, c: Int) -> CoroUnloweredKind {
         }
         return CoroUnloweredKind.HeapChild
     }
+    if coro_dynamic_drive(&coro, c) {
+        // A dispatch's implementation or a function value's member is known
+        // only at run time, so its frame is a heap block sized by the dynamic
+        // frame record the vtable slot or the value's code word holds.
+        return CoroUnloweredKind.Lowered
+    }
+    // A set that suspends nowhere has no frame to build; a call of one that
+    // reaches here is a shape this compiler does not lower.
     if coro.mono.dispatch_slot(c) >= 0 {
-        // A dispatch's implementation is known only at run time, so its
-        // frame is a heap block sized by the dynamic frame record the vtable
-        // holds. A set that suspends nowhere has no frame to build.
-        if coro_dynamic_drive(&coro, c) {
-            return CoroUnloweredKind.Lowered
-        }
         return CoroUnloweredKind.Dispatch
     }
     if coro.mono.is_value_call(c) {
-        // The value's code is known only at run time, so a member's frame is
-        // a heap block, which the call through a value does not allocate yet.
         return CoroUnloweredKind.Value
     }
     let child = coro_driven_child(&coro, c)

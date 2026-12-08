@@ -31,8 +31,8 @@ import sawcoro.lifetimes.{CoroSpans, coro_windows_open}
 import sawcoro.lower.{CORO_PARK_FD, CORO_PARK_READY, CORO_PARK_TIMER, CoroContext, coro_call_decl, coro_cancel_read,
                       coro_child_offset, coro_context_shape, coro_frame_lowered, coro_offload_done_item,
                       coro_offload_park_item, coro_past_target}
-import sawcoro.program.{CoroBefore, CoroBeforeBody, CoroBeforePoint, CoroFrame, CoroPoison, CoroPoisonAt,
-                        CoroProgram, CoroValue, CoroValueKind}
+import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroBefore, CoroBeforeBody, CoroBeforePoint, CoroFrame, CoroPoison,
+                        CoroPoisonAt, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.suspends.{coro_call_suspends, coro_dynamic_drive}
 import sawdrops.program.{DropsProgram}
 import sawmir.dump.{mir_dump_module}
@@ -4573,7 +4573,13 @@ func coro_verify_append_value(coro: &CoroProgram, out: &var StringBuilder, fv: &
             try! out.append(coro.mono.item_name(v.child))
         } else if v.kind == CoroValueKind.HeapChild {
             try! out.append("heap child `")
-            try! out.append(if v.child >= 0 { coro.mono.item_name(v.child) } else { "a dispatch" })
+            try! out.append(if v.child >= 0 {
+                coro.mono.item_name(v.child)
+            } else if v.child == CORO_VALUE_CALL_SLOT {
+                "a function value"
+            } else {
+                "a dispatch"
+            })
         } else {
             try! out.append("offload `")
             try! out.append(coro.item_label(v.child))

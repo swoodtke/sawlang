@@ -1,12 +1,10 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_named_not_yet.saw:10:22	`root` suspends (root -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_named_not_yet.saw:8:55	`apply` calls a function value of type `(Int) sendable -> Int`, and the function value `slow` suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)
-item #0: value_named_not_yet.main()  (frame yes (via main -> Task.join -> __saw_park_thread))
+item #0: value_closure_runs.main()  (frame yes (via main -> Task.join -> __saw_park_thread))
 item #1: std.panic.panic_sink(message: UnsafePointer<Int8>, length: Int)  (frame no)
 item #2: std.string.string_literal(bytes: UnsafePointer<Int8>)  (frame no)
 item #3: std.string.string_bytes(text: &String)  (frame no)
 item #4: std.string.string_length(text: &String)  (frame no)
 item #5: std.taskgroup.TaskGroup.init()  (frame no)
-item #6: value_named_not_yet.root() task root  (frame yes (task root, via root -> apply -> slow -> yield_now -> __saw_park_ready))
+item #6: value_closure_runs.root() task root  (frame yes (task root, via root -> run -> root -> yield_now -> __saw_park_ready))
 item #7: std.taskgroup.__saw_exec_task_box(descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>)  (frame no)
 item #8: std.taskgroup.__saw_exec_background()  (frame no)
 item #9: std.taskgroup.__saw_exec_close_background()  (frame no)
@@ -26,8 +24,8 @@ item #22: drop glue Result<Int, Int>  (frame no)
 item #23: std.string.String.len()  (frame no)
 item #24: std.taskgroup.charge_thread_bound()  (frame no)
 item #25: std.taskgroup.TaskGroup.unmade(maker: Int)  (frame no)
-item #26: value_named_not_yet.slow(n: Int)  (frame yes (via slow -> yield_now -> __saw_park_ready))
-item #27: value_named_not_yet.apply(f: (Int) sendable -> Int, n: Int)  (frame yes (via apply -> slow -> yield_now -> __saw_park_ready))
+item #26: closure#0 of value_closure_runs.root()  (frame yes (via root -> yield_now -> __saw_park_ready))
+item #27: value_closure_runs.run(body: (Int) -> Int)  (frame yes (via run -> root -> yield_now -> __saw_park_ready))
 item #28: std.taskgroup.exec_alloc(size: Int, align: Int, what: String)  (frame no)
 item #29: std.taskgroup.this_executor()  (frame no)
 item #30: extern __saw_rt_thread_executor  (frame no)
@@ -62,8 +60,8 @@ item #58: std.vector.Vector.init() args std.taskgroup.TaskSlot std.alloc.GlobalA
 item #59: std.vector.Vector.init() args Int std.alloc.GlobalAllocator  (frame no)
 item #60: std.vector.Vector.init() args std.taskgroup.PoolThread std.alloc.GlobalAllocator  (frame no)
 item #61: std.task.yield_now()  (frame yes (via yield_now -> __saw_park_ready))
-item #62: copy glue (Int) sendable -> Int  (frame no)
-item #63: drop glue (Int) sendable -> Int  (frame no)
+item #62: copy glue (Int) -> Int  (frame no)
+item #63: drop glue (Int) -> Int  (frame no)
 item #64: std.alloc.GlobalAllocator.alloc(size: Int, align: Int)  (frame no)
 item #65: std.string.String.copy()  (frame no)
 item #66: drop glue String  (frame no)
@@ -303,17 +301,19 @@ item #299: std.taskgroup.bt_state_record(table: UnsafePointer<UInt8>, at: std.ta
 item #300: std.taskgroup.bt_known_frame(table: UnsafePointer<UInt8>, index: Int)  (frame no)
 item #301: std.taskgroup.bt_frame_record(table: UnsafePointer<UInt8>, index: Int)  (frame no)
 item #302: std.taskgroup.bt_write_name(sink: &var std.taskgroup.DumpSink, table: UnsafePointer<UInt8>, offset: Int)  (frame no)
-lifetimes #0: value_named_not_yet.main()
+item #303: std.task.__saw_exec_run_main(descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>)  (frame no)
+item #304: std.taskgroup.__saw_exec_drive_main(descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>)  (frame no)
+lifetimes #0: value_closure_runs.main()
     state: every point
     _0 result: none
     _1 group: bb1.0-t bb2.0-t s1 r1 bb3.t bb4.0-t bb5.0 bb6.0-t bb7.0-t bb8.t s2 r2
     _3 t: bb2.0-t s1 r1 bb3.t bb4.0
     _7: r1 bb3.t bb4.0-t bb5.0-t bb6.0-t bb7.0-t bb8.t s2 r2
     child std.taskgroup.Task.join() args Int: bb2.t s1 r1
-lifetimes #6: value_named_not_yet.root() task root
+lifetimes #6: value_closure_runs.root() task root
     state: every point
     _0 result: bb1.0-t
-    child value_named_not_yet.apply(f: (Int) sendable -> Int, n: Int): bb0.t s1 r1
+    child value_closure_runs.run(body: (Int) -> Int): bb0.t s1 r1
 lifetimes #11: std.taskgroup.Task.join() args Int
     state: every point
     op budget: every point
@@ -323,16 +323,19 @@ lifetimes #11: std.taskgroup.Task.join() args Int
     _10: bb2.0-t bb8.t bb11.t bb12.t bb13.0-t bb14.0-t bb15.t bb16.t bb17.0-t bb18.0-t bb19.0-t s1 bb20.t bb21.0-t bb22.t s2 r2 bb23.t bb24.t bb25.0-t bb26.t bb27.0-t bb28.t bb29.0-t
     _11 word: bb2.0-t bb13.0-t bb14.0-t bb15.t bb16.t bb17.0-t bb18.0-t bb19.0-t s1 bb20.t bb21.0-t bb22.t s2 r2 bb23.t bb24.t bb25.0-t bb26.t bb27.0-t bb28.t bb29.0-t
     _16: bb2.0-t bb14.0-t bb15.t bb16.t bb17.0-t bb18.0-t bb19.0-t s1 bb20.t bb21.0-t bb22.t s2 r2 bb23.t bb24.t bb25.0-t bb26.t bb27.0-t bb28.t bb29.0-t
-lifetimes #26: value_named_not_yet.slow(n: Int)
+lifetimes #26: closure#0 of value_closure_runs.root()
     state: every point
     _0 result: bb1.1-t
-    _1 param n: every point
+    _1 env: every point
+    _2 param x: every point
     child std.task.yield_now(): bb0.t s1
-lifetimes #27: value_named_not_yet.apply(f: (Int) sendable -> Int, n: Int)
+lifetimes #27: value_closure_runs.run(body: (Int) -> Int)
     state: every point
-    _0 result: bb1.0-t
-    _1 param f: bb0.t s1 r1 bb1.0-1
-    _2 param n: every point
+    _0 result: bb2.1-t
+    _1 param body: bb0.t s1 r1 bb1.t s2 r2 bb2.0-2
+    _2: r1 bb1.t s2 r2 bb2.0
+    heap child function value: bb0.t s1 r1
+    heap child function value: bb1.t s2 r2
 lifetimes #61: std.task.yield_now()
     state: every point
     _0 result: none

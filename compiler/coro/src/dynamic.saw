@@ -12,6 +12,8 @@
 // ENTRY POINTS:
 //   coro_check_dynamic_suspends
 //   coro_dfr_slots
+//   coro_dfr_classes
+//   coro_dfv_members
 //   coro_dispatch_target_text
 //   coro_dispatch_member_text
 //   coro_dynamic_through_text
@@ -145,15 +147,71 @@ func coro_slot_suspends(coro: &CoroProgram, trait_decl: Int, slot: Int) -> Bool 
     false
 }
 
-// By item, whether it is an implementation held in a dynamic frame record: a
-// member of a slot `coro_dfr_slots` marks.
-public func coro_dfr_members(coro: &CoroProgram) -> Vector<Bool> {
+// THE VALUE RECORD CLASSES: the function-type classes with a member that
+// suspends (the owner's OQ-1 ruling A), each once, ascending. Every function
+// value of such a class carries its member's dynamic frame record in its code
+// word, whether its type says `sync` or not, so a call through one of any
+// type of the class reads the record. A class with no such member keeps the
+// code address it always held. The backend writes and reads values by it.
+public func coro_dfr_classes(coro: &CoroProgram) -> Vector<Int> {
+    var out = Vector<Int>()
+    var j = 0
+    while j < coro.mono.function_values.len() {
+        let v = coro.mono.function_values[j]
+        j = j + 1
+        if v.item < 0 || not coro_item_suspends(&coro, v.item) {
+            continue
+        }
+        var seen = false
+        var c = 0
+        while c < out.len() && not seen {
+            seen = out[c] == v.class
+            c = c + 1
+        }
+        if not seen {
+            try! out.push(v.class)
+        }
+    }
+    out.sort()
+    move out
+}
+
+// By item, whether it is a function value of a class `coro_dfr_classes`
+// holds: a closure body or a named function whose value carries its dynamic
+// frame record.
+public func coro_dfv_members(coro: &CoroProgram) -> Vector<Bool> {
     var out = Vector<Bool>()
     var k = 0
     while k < coro.mono.items.len() {
         try! out.push(false)
         k = k + 1
     }
+    let classes = coro_dfr_classes(&coro)
+    var j = 0
+    while j < coro.mono.function_values.len() {
+        let v = coro.mono.function_values[j]
+        j = j + 1
+        if v.item < 0 {
+            continue
+        }
+        var held = false
+        var c = 0
+        while c < classes.len() && not held {
+            held = classes[c] == v.class
+            c = c + 1
+        }
+        if held {
+            out[v.item] = true
+        }
+    }
+    move out
+}
+
+// By item, whether it is an implementation or a function value held in a
+// dynamic frame record: a member of a slot `coro_dfr_slots` marks, or of a
+// class `coro_dfr_classes` holds.
+public func coro_dfr_members(coro: &CoroProgram) -> Vector<Bool> {
+    var out = coro_dfv_members(&coro)
     let slots = coro_dfr_slots(&coro)
     var s = 0
     while s < slots.len() {

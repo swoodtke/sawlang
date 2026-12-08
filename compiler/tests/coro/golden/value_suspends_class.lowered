@@ -1,7 +1,145 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:20:17	`main` suspends (main -> twice -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:10:29	`twice` suspends (twice -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:13:5	`slow` suspends (slow -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_suspends_class.saw:8:46	`apply` calls a function value of type `(Int) -> Int`, and the function value `slow` suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)
+resume #0: value_suspends_class.main()  (frame size 88 align 8, pointer _3)
+    state 0: bb0
+    state 1: bb0 drive #5 value_suspends_class.twice(n: Int) at (*frame).[8]
+    state 2: bb2 drive #6 value_suspends_class.slow(n: Int) at (*frame).[8]
+fn value_suspends_class.main() -> Void {
+    let _0: Void;  // return
+    let _1: Int;
+    let _2: Int;
+    let _3: &var Int;
+
+    bb0: {
+        (*_3).[72: Int] = const 20: Int;
+        (*_3).[0: Int] = const 1: Int;
+        call value_suspends_class.twice(n: Int) [] -> [return: bb6];
+    }
+
+    bb1: {
+        call builtin print [format "{}", copy (*_3).[80: Int]] -> [return: bb2];
+    }
+
+    bb2: {
+        (*_3).[72: Int] = const 1: Int;
+        (*_3).[0: Int] = const 2: Int;
+        call value_suspends_class.slow(n: Int) [] -> [return: bb8];
+    }
+
+    bb3: {
+        call builtin print [format "{}", copy _2] -> [return: bb4];
+    }
+
+    bb4: {
+        return;
+    }
+
+    bb5: {
+        (*_3).[80: Int] = move (*_3).[16: Int];
+        goto -> bb1;
+    }
+
+    bb6: {
+        (*_3).[0: Int] = const -3: Int;
+        goto -> bb5;
+    }
+
+    bb7: {
+        _2 = move (*_3).[16: Int];
+        goto -> bb3;
+    }
+
+    bb8: {
+        (*_3).[0: Int] = const -4: Int;
+        goto -> bb7;
+    }
+}
+resume #5: value_suspends_class.twice(n: Int)  (frame size 72 align 8, pointer _4)
+    state 0: bb0
+    state 1: bb0 drive #17 value_suspends_class.apply(f: (Int) -> Int, n: Int) at (*frame).[8]
+fn value_suspends_class.twice(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: (Int) -> Int;
+    let _3: Int;
+    let _4: &var Int;
+
+    bb0: {
+        _2 = closure#0 of value_suspends_class.twice(n: Int) [];
+        (*_4).[16: (Int) -> Int] = move _2;
+        (*_4).[56: Int] = copy (*_4).[64: Int];
+        (*_4).[0: Int] = const 1: Int;
+        call value_suspends_class.apply(f: (Int) -> Int, n: Int) [] -> [return: bb3];
+    }
+
+    bb1: {
+        (*_4).[8: Int] = move _3;
+        return;
+    }
+
+    bb2: {
+        _3 = move (*_4).[40: Int];
+        goto -> bb1;
+    }
+
+    bb3: {
+        (*_4).[0: Int] = const -3: Int;
+        goto -> bb2;
+    }
+}
+resume #6: value_suspends_class.slow(n: Int)  (frame size 72 align 8, pointer _4)
+    state 0: bb0
+    state 1: bb0 drive #17 value_suspends_class.apply(f: (Int) -> Int, n: Int) at (*frame).[8]
+fn value_suspends_class.slow(n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: Int;  // param n
+    let _2: (Int) -> Int;
+    let _3: Int;
+    let _4: &var Int;
+
+    bb0: {
+        _2 = closure#0 of value_suspends_class.slow(n: Int) [];
+        (*_4).[16: (Int) -> Int] = move _2;
+        (*_4).[56: Int] = copy (*_4).[64: Int];
+        (*_4).[0: Int] = const 1: Int;
+        call value_suspends_class.apply(f: (Int) -> Int, n: Int) [] -> [return: bb3];
+    }
+
+    bb1: {
+        (*_4).[8: Int] = move _3;
+        return;
+    }
+
+    bb2: {
+        _3 = move (*_4).[40: Int];
+        goto -> bb1;
+    }
+
+    bb3: {
+        (*_4).[0: Int] = const -3: Int;
+        goto -> bb2;
+    }
+}
+resume #17: value_suspends_class.apply(f: (Int) -> Int, n: Int)  (frame size 56 align 8, pointer _5)
+    state 0: bb0
+    state 1: bb0 dynamic drive of a function value at (*frame).[32]
+fn value_suspends_class.apply(f: (Int) -> Int, n: Int) -> Int {
+    let _0: Int;  // return
+    let _1: (Int) -> Int;  // param f
+    let _2: Int;  // param n
+    let _3: Int;
+    let _4: Int;
+    let _5: &var Int;
+
+    bb0: {
+        _3 = call value copy (*_5).[8: (Int) -> Int] [copy (*_5).[48: Int]] -> [return: bb1];
+    }
+
+    bb1: {
+        _4 = Add(move _3, const 1: Int);
+        (*_5).[32: Int] = move _4;
+        drop((*_5).[8: (Int) -> Int]);
+        return;
+    }
+}
 resume #18: closure#0 of value_suspends_class.slow(n: Int)  (frame size 32 align 8, pointer _3)
     state 0: bb0
     state 1: bb0 drive #23 std.task.yield_now() at (*frame).[8]

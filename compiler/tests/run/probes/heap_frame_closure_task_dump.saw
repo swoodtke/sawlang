@@ -1,0 +1,37 @@
+// probe: stated
+// about: `dump_tasks()` names a closure's heap frame, one line for the closure between the caller's and the closure's own, at the line it is parked on (SL-322)
+// stage 0: refuses the closure body that suspends, `effect.closure-suspends` (SL-322)
+// speeds: -O0 -O2
+// prints: saw tasks: 2 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 ready
+// prints:     at heap_frame_closure_task_dump.saw:20 in root
+// prints:     at heap_frame_closure_task_dump.saw:15 in via
+// prints:     at heap_frame_closure_task_dump.saw:18 in root
+// prints:   task group 1 slot 1 gen 1 running
+// prints:     at heap_frame_closure_task_dump.saw:27 in looker
+// prints: greeted 5
+import std.task.{dump_tasks, yield_now}
+
+func via(body: (Int) -> Int) -> Int { body(5) }
+
+func root() -> Int {
+    via({ n in
+        yield_now()
+        yield_now()
+        n
+    })
+}
+
+// Looks at the tasks once the closure has parked.
+func looker() {
+    yield_now()
+    dump_tasks()
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(root())
+    let b = group.spawn(looker())
+    b.join()
+    print("greeted {}", a.join())
+}

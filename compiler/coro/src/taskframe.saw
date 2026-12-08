@@ -11,7 +11,7 @@
 //   coro_check_task_frames
 
 import sawcoro.frames.{coro_frame_of}
-import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
+import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroFrame, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.send.{coro_lock_wait_clause}
 import sawmir.dump.{mir_dump_module}
 import sawmir.model.{MirCallKind, MirLocalKind, MirTermKind}
@@ -287,7 +287,13 @@ func coro_append_slot(coro: &CoroProgram, out: &var StringBuilder, frame: &CoroF
         try! out.append("`")
     } else if v.kind == CoroValueKind.HeapChild {
         try! out.append("the heap slot of `")
-        try! out.append(if v.child >= 0 { coro.item_label(v.child) } else { "a call through `any`" })
+        try! out.append(if v.child >= 0 {
+            coro.item_label(v.child)
+        } else if v.child == CORO_VALUE_CALL_SLOT {
+            "a call through a function value"
+        } else {
+            "a call through `any`"
+        })
         try! out.append("`")
     } else if v.kind == CoroValueKind.Offload {
         try! out.append("the offloaded call `")

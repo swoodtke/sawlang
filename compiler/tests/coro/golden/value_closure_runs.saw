@@ -1,7 +1,6 @@
 // A closure whose body suspends, called through its value: the call runs the closure in a heap
-// frame the caller allocates, which is not lowered yet, so the program is refused (`coro.not-yet`)
-// rather than built with a suspension that does not suspend. `run` is refused at the call through
-// the value, naming the closure, and `root`, which calls it, with it.
+// frame the caller allocates. `run` is a frame whose two calls through `body` are dynamic drives,
+// and `root`, which calls it, is a frame with the closure's environment in it.
 import std.task.{yield_now}
 
 func run(body: (Int) -> Int) -> Int { body(1) + body(2) }

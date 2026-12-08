@@ -186,10 +186,15 @@ public enum CoroValueKind {
     case HeapChild
 }
 
+// The `child` of a heap slot a call through a function value drives: no item
+// is known, as for a dispatch's slot (-1), and the slot says whose it is.
+public static CORO_VALUE_CALL_SLOT: Int = -2
+
 // One value of a frame. `local` is the item body's local, or -1 for the
 // state word, the op-budget counter, a child and an offload's storage;
 // `child` is the item a child slot's frame is, or the extern an offload's
-// storage serves, or the item whose heap frame a heap slot holds, else -1;
+// storage serves, or the item whose heap frame a heap slot holds, else -1
+// (`CORO_VALUE_CALL_SLOT` for a function value's);
 // `ty` is -1 for a child, whose bytes are its frame's. `live_first`
 // starts its lifetime's run of `live`. The offset, size and alignment are
 // the layout's, -1 until it runs.
@@ -225,8 +230,9 @@ public enum CoroUnloweredKind {
     // A call through `any` to an implementation that suspends, whose frame is
     // a heap block of the implementation's, which is not lowered yet.
     case Dispatch,
-    // A call through a function value whose class has a member that suspends,
-    // whose frame is a heap block of the member's, which is not lowered yet.
+    // A call through a function value that suspends and is not a dynamic
+    // drive, a shape no program makes: a value call suspends only when its
+    // class has a member that suspends.
     case Value
 }
 

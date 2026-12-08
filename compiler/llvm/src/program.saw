@@ -15,9 +15,9 @@ import sawllvm.prims.{LL_FAIL_KINDS, LL_FAIL_PART_SIZE, LL_MESSAGE_LIMIT, LL_PAR
                           LL_PART_SIGNED_WIDE, LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, ll_fail_reason,
                           ll_fail_symbol}
 import sawcoro.lower.{CORO_STATE_START}
-import sawllvm.module.{LlEmitter, LlLowering, ll_bt_table_address, ll_descriptor_symbol, ll_dfr_symbol, ll_export_symbol, ll_is_scalar,
-                       ll_reaches_extern, ll_resume_symbol, ll_static_symbol, ll_symbol, ll_used_global,
-                       ll_value_type}
+import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, LlLowering, ll_bt_table_address, ll_descriptor_symbol, ll_dfr_symbol, ll_dfv_symbol,
+                       ll_export_symbol, ll_is_scalar, ll_reaches_extern, ll_resume_symbol, ll_static_symbol,
+                       ll_symbol, ll_used_global, ll_value_thunk_symbol, ll_value_type}
 // For the extension writing `static_global`.
 import sawllvm.places.{ll_local_slot}
 import sawllvm.render.{ll_spelled}
@@ -26,6 +26,7 @@ import sawparse.grammar.{Alt}
 // For the extension walking an attribute's carrier.
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.model.{ResDeclKind}
+import sawmir.model.{MirFuncKind}
 import sawmir.program.{MirProgram}
 import sawmono.dump.{mono_dump_layouts}
 import sawmono.program.{MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram}
@@ -196,7 +197,31 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
             let defined = e.debug_artificial(&mono, thunks)
             try! e.defs.append(defined)
         }
-        let record = e.dfr_record(&var mono, &var target, m)
+        let record = e.dfr_record(&var mono, &var target, m, false)
+        let recorded = e.debug_artificial(&mono, record)
+        try! e.defs.append(recorded)
+    }
+    // A class of function values with a member that suspends has each of its
+    // members' records in the values' code words, a closure body's or a named
+    // function's, whether the member itself suspends or not. A member that is
+    // also an implementation above has its descriptor's functions already.
+    let values = e.dfv_members()
+    d = 0
+    while d < values.len() {
+        let m = values[d]
+        d = d + 1
+        var defined_above = false
+        var o = 0
+        while o < members.len() && not defined_above {
+            defined_above = members[o] == m
+            o = o + 1
+        }
+        if e.resume_of(m) >= 0 && not (mono.is_task_root(m) || heap_called.contains(m) || defined_above) {
+            let thunks = e.descriptor_thunks(&var mono, &var target, m)
+            let defined = e.debug_artificial(&mono, thunks)
+            try! e.defs.append(defined)
+        }
+        let record = e.dfr_record(&var mono, &var target, m, true)
         let recorded = e.debug_artificial(&mono, record)
         try! e.defs.append(recorded)
     }
@@ -388,7 +413,8 @@ extension LlEmitter {
         let r = self.resume_of(main_item)
         if r >= 0 {
             try! out.append(self.descriptor(&var mono, &var target, main_item))
-            try! out.append(ll_frame_resume_helper(target.closure_env_offset(), self.word))
+            let plain = if self.descriptor_field_record(&var mono, "resume") { LL_DFR_PLAIN * target.word } else { -1 }
+            try! out.append(ll_frame_resume_helper(target.closure_env_offset(), self.word, plain))
         }
         try! out.append(if c_entry { "define internal i32 @" } else { "define i32 @" })
         try! out.append(ll_saw_entry())
@@ -620,6 +646,34 @@ extension LlEmitter {
             try! out.append("(ptr %result)\n")
         }
         try! out.append("  ret void\n\}\n\n")
+        // A class whose values hold records holds these two as records, whose
+        // plain code is the thunk (`function_value_code`).
+        if self.descriptor_field_record(&var mono, "resume") {
+            try! out.append(self.plain_record(ll_resume_record_symbol(&mono, k), ll_resume_value_symbol(&mono, k)))
+        }
+        if self.descriptor_field_record(&var mono, "drop_result") {
+            try! out.append(self.plain_record(ll_result_drop_record_symbol(&mono, k), ll_result_drop_symbol(&mono, k)))
+        }
+        out.build()
+    }
+
+    // A dynamic frame record of code that does not suspend: a zero frame
+    // descriptor, `code` as the plain code, and no parameter offsets.
+    func plain_record(&self, symbol: String, code: String) -> String {
+        let w = self.word
+        var out = StringBuilder()
+        try! out.append(symbol)
+        try! out.append(" = private unnamed_addr constant \{ ")
+        try! out.append(self.descriptor_type())
+        try! out.append(", ptr, [0 x ")
+        try! out.append(w)
+        try! out.append("] \} \{ ")
+        try! out.append(self.descriptor_type())
+        try! out.append(" zeroinitializer, ptr ")
+        try! out.append(code)
+        try! out.append(", [0 x ")
+        try! out.append(w)
+        try! out.append("] zeroinitializer \}\n\n")
         out.build()
     }
 
@@ -655,7 +709,9 @@ extension LlEmitter {
         let w = self.word
         var out = StringBuilder()
         try! out.append("\{ ptr ")
-        try! out.append(ll_resume_value_symbol(&mono, k))
+        let resume_record = self.descriptor_field_record(&var mono, "resume")
+        try! out.append(self.function_value_code(resume_record, ll_resume_value_symbol(&mono, k),
+                                                 ll_resume_record_symbol(&mono, k)))
         try! out.append(", ptr null, ptr null, ")
         try! out.append(w)
         try! out.append(" ")
@@ -677,7 +733,9 @@ extension LlEmitter {
         try! out.append(" ")
         try! out.append(if l.align > 0 { l.align } else { 1 })
         try! out.append(", ptr ")
-        try! out.append(ll_result_drop_symbol(&mono, k))
+        let drop_record = self.descriptor_field_record(&var mono, "drop_result")
+        try! out.append(self.function_value_code(drop_record, ll_result_drop_symbol(&mono, k),
+                                                 ll_result_drop_record_symbol(&mono, k)))
         try! out.append(", ptr null, ptr null, ")
         try! out.append(w)
         try! out.append(" ")
@@ -693,18 +751,26 @@ extension LlEmitter {
     // holds the record of (THE DYNAMIC CALL, `dynamic_drive`): the frame
     // descriptor of its frame, or zeros for one that does not suspend; the
     // address of its plain code, or null for one that does; and each parameter's
-    // offset in its frame, which the caller writes its arguments at.
-    func dfr_record(&var self, mono: &var MonoProgram, target: &var Target, k: Int) -> String {
+    // offset in its frame, which the caller writes its arguments at. A function
+    // value's record (`value`) is the same shape, the code a call runs in place
+    // being the value's own: a closure body's, whose first parameter is its
+    // environment, or the thunk a named function's value calls it through. A
+    // named function's frame has no environment parameter, so its first offset
+    // is -1, which the call skips.
+    func dfr_record(&var self, mono: &var MonoProgram, target: &var Target, k: Int, value: Bool) -> String {
         let w = self.word
         let r = self.resume_of(k)
+        let body = mono.items[k].body
+        let closure = body >= 0 && mono.dp.bc.mir.funcs[body].kind == MirFuncKind.Closure
+        let leading = if value && not closure { 1 } else { 0 }
         var out = StringBuilder()
-        try! out.append(ll_dfr_symbol(&mono, k))
+        try! out.append(if value { ll_dfv_symbol(&mono, k) } else { ll_dfr_symbol(&mono, k) })
         try! out.append(" = private unnamed_addr constant \{ ")
         try! out.append(self.descriptor_type())
         try! out.append(", ptr, [")
         var count = 0
         if r >= 0 {
-            count = mono.dp.bc.mir.funcs[mono.items[k].body].param_count
+            count = mono.dp.bc.mir.funcs[body].param_count + leading
         }
         try! out.append(count)
         try! out.append(" x ")
@@ -726,14 +792,23 @@ extension LlEmitter {
                 }
                 try! out.append(w)
                 try! out.append(" ")
-                try! out.append(self.lowering.param_offsets[self.lowering.param_first[r] + j])
+                if j < leading {
+                    try! out.append("-1")
+                } else {
+                    try! out.append(self.lowering.param_offsets[self.lowering.param_first[r] + j - leading])
+                }
                 j = j + 1
             }
             try! out.append("]")
         } else {
             try! out.append(self.descriptor_type())
             try! out.append(" zeroinitializer, ptr ")
-            try! out.append(self.plain_symbol(&var mono, k))
+            if value && not closure {
+                self.need_value_thunk(k)
+                try! out.append(ll_value_thunk_symbol(&mono, k))
+            } else {
+                try! out.append(self.plain_symbol(&var mono, k))
+            }
             try! out.append(", [0 x ")
             try! out.append(w)
             try! out.append("] zeroinitializer")
@@ -971,6 +1046,25 @@ func ll_resume_value_symbol(mono: &MonoProgram, k: Int) -> String {
     out.build()
 }
 
+// The symbol of the record that holds item `k`'s descriptor's resume, for a
+// class whose values hold records.
+func ll_resume_record_symbol(mono: &MonoProgram, k: Int) -> String {
+    var out = StringBuilder()
+    try! out.append("@\"saw dfv resume value ")
+    try! out.append(ll_quoted(mono.item_name(k)))
+    try! out.append("\"")
+    out.build()
+}
+
+// The symbol of the record that holds item `k`'s descriptor's result drop.
+func ll_result_drop_record_symbol(mono: &MonoProgram, k: Int) -> String {
+    var out = StringBuilder()
+    try! out.append("@\"saw dfv drop result ")
+    try! out.append(ll_quoted(mono.item_name(k)))
+    try! out.append("\"")
+    out.build()
+}
+
 // The symbol of item `k`'s descriptor's result drop.
 func ll_result_drop_symbol(mono: &MonoProgram, k: Int) -> String {
     var out = StringBuilder()
@@ -985,11 +1079,22 @@ func ll_result_drop_symbol(mono: &MonoProgram, k: Int) -> String {
 // value returning a `Poll` is (`sret`, then the environment), with the
 // `Poll`'s tag as its result (runtime/ABI.md, "The compiler → executor
 // boundary").
-func ll_frame_resume_helper(env_offset: Int, word: String) -> String {
+func ll_frame_resume_helper(env_offset: Int, word: String, plain: Int) -> String {
     var out = StringBuilder()
     try! out.append("define internal i32 @__saw_frame_resume(ptr %descriptor, ptr %frame, ptr %cx)")
     try! out.append(ll_function_attributes(""))
-    try! out.append(" \{\nentry:\n  %poll.at = alloca i32, align 4\n  %resume = load ptr, ptr %descriptor\n")
+    try! out.append(" \{\nentry:\n  %poll.at = alloca i32, align 4\n")
+    if plain >= 0 {
+        // The value holds its record (`function_value_code`), whose plain
+        // code is the resume thunk, `plain` bytes in.
+        try! out.append("  %held = load ptr, ptr %descriptor\n  %plain.at = getelementptr i8, ptr %held, ")
+        try! out.append(word)
+        try! out.append(" ")
+        try! out.append(plain)
+        try! out.append("\n  %resume = load ptr, ptr %plain.at\n")
+    } else {
+        try! out.append("  %resume = load ptr, ptr %descriptor\n")
+    }
     try! out.append("  %env.at = getelementptr i8, ptr %descriptor, ")
     try! out.append(word)
     try! out.append(" ")

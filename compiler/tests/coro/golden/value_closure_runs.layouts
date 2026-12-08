@@ -1,6 +1,4 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_closure_not_yet.saw:10:5	`root` suspends (root -> run -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_closure_not_yet.saw:7:39	`run` calls a function value of type `(Int) -> Int`, and the function value `root` suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)
-frame #0: value_closure_not_yet.main()  (size 328 align 8, lower bound 328)
+frame #0: value_closure_runs.main()  (size 328 align 8, lower bound 328)
     suspend 1: bb2 call Task.join
     suspend 2: bb8 call __saw_park_thread
     (*frame).[0: Int]  size 8 align 8  state
@@ -10,11 +8,11 @@ frame #0: value_closure_not_yet.main()  (size 328 align 8, lower bound 328)
     (*frame).[320: Int]  size 8 align 8  _7  (across 2)
     (*frame).[216: frame std.taskgroup.Task.join() args Int]  size 64 align 8  child  (across 1)
     stack: _2 _4 _5 _6 _8 _9 _10
-frame #6: value_closure_not_yet.root() task root  (size 48 align 8, lower bound 48)
+frame #6: value_closure_runs.root() task root  (size 64 align 8, lower bound 64)
     suspend 1: bb0 call run
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
-    (*frame).[8: frame value_closure_not_yet.run(body: (Int) -> Int)]  size 40 align 8  child  (across 1)
+    (*frame).[8: frame value_closure_runs.run(body: (Int) -> Int)]  size 56 align 8  child  (across 1)
     stack: _1 _2
 frame #11: std.taskgroup.Task.join() args Int  (size 64 align 8, lower bound 57)
     suspend 1: bb20 budget
@@ -28,7 +26,7 @@ frame #11: std.taskgroup.Task.join() args Int  (size 64 align 8, lower bound 57)
     (*frame).[40: Int]  size 8 align 8  _11 word  (across 1 2)
     (*frame).[48: Int]  size 8 align 8  _16  (across 1 2)
     stack: _2 _3 _4 _6 _7 _8 _9 _12 _13 _14 _15 _17 _18 _19 _20 _21 _22 _23 _24 _25
-frame #26: closure#0 of value_closure_not_yet.root()  (size 32 align 8, lower bound 32)
+frame #26: closure#0 of value_closure_runs.root()  (size 32 align 8, lower bound 32)
     suspend 1: bb0 call yield_now
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
@@ -36,13 +34,15 @@ frame #26: closure#0 of value_closure_not_yet.root()  (size 32 align 8, lower bo
     (*frame).[24: Int]  size 8 align 8  _2 param x  (across 1)
     (*frame).[8: frame std.task.yield_now()]  size 8 align 8  child  (across 1)
     stack: _3
-frame #27: value_closure_not_yet.run(body: (Int) -> Int)  (size 40 align 8, lower bound 40)
+frame #27: value_closure_runs.run(body: (Int) -> Int)  (size 56 align 8, lower bound 56)
     suspend 1: bb0 call a function value
     suspend 2: bb1 call a function value
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[32: Int]  size 8 align 8  _0 result
     (*frame).[8: (Int) -> Int]  size 24 align 8  _1 param body  (across 1 2)
-    (*frame).[32: Int]  size 8 align 8  _2  (across 2)
+    (*frame).[48: Int]  size 8 align 8  _2  (across 2)
+    (*frame).[32: heap frame of a function value]  size 16 align 8  heap child  (across 1)
+    (*frame).[32: heap frame of a function value]  size 16 align 8  heap child  (across 2)
     stack: _3 _4
 frame #61: std.task.yield_now()  (size 8 align 8, lower bound 8)
     suspend 1: bb0 call __saw_park_ready

@@ -15,7 +15,7 @@ import sawdrops.program.{DropsProgram}
 import sawllvm.attributes.{ll_function_attributes}
 // For the extension writing `debug_artificial`.
 import sawllvm.debug.{LL_DEBUG_FIRST}
-import sawllvm.module.{LlEmitter, ll_closure_release_symbol, ll_symbol}
+import sawllvm.module.{LlEmitter, ll_closure_release_symbol, ll_dfv_symbol, ll_symbol}
 import sawllvm.places.{ll_local_slot}
 import sawllvm.prims.{LL_MESSAGE_LIMIT}
 import sawllvm.render.{ll_spelled}
@@ -54,7 +54,14 @@ extension LlEmitter {
             self.store("ptr", address, dest)
             return
         }
-        let code = self.plain_symbol(&var mono, item)
+        let record = self.dfr_value_type(&var mono, rv.ty)
+        // A member that suspends has no plain symbol to name, so the raw
+        // code is asked for only when the value holds it.
+        var raw = ""
+        if not record {
+            raw = self.plain_symbol(&var mono, item)
+        }
+        let code = self.function_value_code(record, raw, ll_dfv_symbol(&mono, item))
         var env = "null"
         var release = "null"
         let body = mono.items[item].body

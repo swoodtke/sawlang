@@ -1,0 +1,70 @@
+// probe: stated
+// about: a call through a function value whose class has a member that suspends runs the member in a heap frame the call allocates: a non-escaping closure, an escaping closure with a capture, std's Vector.map, a named suspending function as a value, a `&var` capture written through after a park, and a sync caller of the same callee with a sync literal (SL-322)
+// stage 0: refuses the closure body that suspends, `effect.closure-suspends` (SL-322)
+// speeds: -O0 -O2
+// prints: sibling
+// prints: non-escaping 30
+// prints: escaping 203
+// prints: map 12
+// prints: map sync 9
+// prints: named 42
+// prints: written 3
+// prints: sync 5
+import std.task.{yield_now}
+
+func slow(n: Int) -> Int {
+    yield_now()
+    n * 2
+}
+
+func run(body: (Int) -> Int) -> Int { body(1) + body(2) }
+
+func apply(f: (Int) -> Int, n: Int) -> Int { f(n) }
+
+func quick(body: (Int) sync -> Int) sync -> Int { body(2) + body(3) }
+
+func escaping(k: Int) -> Int {
+    let f = { x: Int in
+        yield_now()
+        x + k
+    }
+    f(1) + f(2)
+}
+
+func bump(count: &var Int) -> Int {
+    var n = 0
+    let r = run({ [&var n] x in
+        yield_now()
+        n = n + x
+        n
+    })
+    count = n
+    r
+}
+
+func sibling() {
+    print("sibling")
+}
+
+func main() {
+    var group = TaskGroup()
+    let other = group.spawn(sibling())
+    print("non-escaping {}", run({ x in
+        yield_now()
+        x * 10
+    }))
+    other.join()
+    print("escaping {}", escaping(100))
+    let v: Vector<Int> = [1, 2, 3]
+    let w = try! v.map({ n in slow(n) })
+    print("map {}", w[0] + w[1] + w[2])
+    // The same `map`, at a sync literal of the class the suspending closure
+    // above belongs to: `map` is a frame, and the literal runs in place.
+    let z = try! v.map({ n in n + 1 })
+    print("map sync {}", z[0] + z[1] + z[2])
+    print("named {}", apply(slow, 21))
+    var total = 0
+    let _ = bump(&var total)
+    print("written {}", total)
+    print("sync {}", quick({ x in x }))
+}

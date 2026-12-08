@@ -6,8 +6,8 @@ import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
 import sawllvm.prims.{LL_FAIL_TRY, LL_FAIL_UNWRAP, LL_MESSAGE_LIMIT, LL_PART_RUN, LL_PART_SIGNED, LlParts,
                          ll_parts_push}
-import sawllvm.module.{LlEmitter, ll_bare_code, ll_code_thunk_symbol, ll_export_symbol, ll_is_scalar, ll_static_symbol,
-                          ll_symbol, ll_value_thunk_symbol, ll_value_type}
+import sawllvm.module.{LlEmitter, ll_bare_code, ll_code_thunk_symbol, ll_dfv_symbol, ll_export_symbol, ll_is_scalar,
+                          ll_static_symbol, ll_symbol, ll_value_thunk_symbol, ll_value_type}
 import sawllvm.text.{ll_double_constant, ll_fit_signed, ll_integer_value, ll_quoted, ll_string_bytes}
 import sawmir.build.{mir_func_local}
 import sawmir.model.{MirConstKind, MirOperand, MirOperandKind, MirProjKind, MirRvalue}
@@ -793,6 +793,37 @@ extension LlEmitter {
         self.function_address(&var mono, &var target, item, node)
     }
 
+    // THE FUNCTION-VALUE CODE FUNNEL: the word a function value holds where
+    // its code would be. Every value of a class with a member that suspends
+    // holds that member's dynamic frame record, whoever writes it, so a call
+    // through any value of the class reads `plain` from it (`value_call`,
+    // `dynamic_drive`); a value of any other class holds the raw code. `raw`
+    // is the code's symbol, `record` the symbol of a record whose plain code is
+    // `raw`; `holds_record` is the type's answer (`dfr_value_type`, or
+    // `descriptor_field_record` for a frame descriptor's two function values).
+    // ENTRY POINTS:
+    //     closure_into
+    //     named_value_into
+    //     descriptor_value
+    public func function_value_code(&self, holds_record: Bool, raw: String, record: String) -> String {
+        if holds_record {
+            return record
+        }
+        raw
+    }
+
+    // Item `k`'s value thunk is owed (`emit_value_thunks`), once.
+    public func need_value_thunk(&var self, k: Int) {
+        var j = 0
+        while j < self.value_thunks.len() {
+            if self.value_thunks[j] == k {
+                return
+            }
+            j = j + 1
+        }
+        try! self.value_thunks.push(k)
+    }
+
     // A named function's value of a function type written into `dest`: a
     // closure value whose code is the thunk through which it calls the
     // function under the closure convention (`emit_value_thunks`), with no
@@ -805,18 +836,12 @@ extension LlEmitter {
             try! mono.problems.push("a named function's value names code mono did not reach")
             return
         }
-        var seen = false
-        var j = 0
-        while j < self.value_thunks.len() {
-            if self.value_thunks[j] == item {
-                seen = true
-            }
-            j = j + 1
+        let record = self.dfr_value_type(&var mono, op.ty)
+        if not record {
+            self.need_value_thunk(item)
         }
-        if not seen {
-            try! self.value_thunks.push(item)
-        }
-        self.store("ptr", ll_value_thunk_symbol(&mono, item), dest)
+        let code = self.function_value_code(record, ll_value_thunk_symbol(&mono, item), ll_dfv_symbol(&mono, item))
+        self.store("ptr", code, dest)
         let env_at = self.offset_addr(dest, target.closure_env_offset())
         self.store("ptr", "null", env_at)
         let release_at = self.offset_addr(dest, target.closure_release_offset())

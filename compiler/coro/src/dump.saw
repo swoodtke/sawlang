@@ -5,7 +5,8 @@
 
 import sawcoro.layout.{coro_lower_bound}
 import sawcoro.lifetimes.{CoroPointLabel, CoroPointRole, coro_lifetime_across, coro_lifetime_at, coro_point_labels}
-import sawcoro.program.{CoroFrame, CoroPoint, CoroPointKind, CoroProgram, CoroResume, CoroValue, CoroValueKind}
+import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroFrame, CoroPoint, CoroPointKind, CoroProgram, CoroResume, CoroValue,
+                        CoroValueKind}
 import sawcoro.suspends.{coro_cause_chain, coro_source_label}
 // For `decl_path`, an extension of that module's.
 import sawresolve.dump.{res_sort_strings}
@@ -78,7 +79,13 @@ func coro_dump_lifetimes(coro: &CoroProgram, out: &var StringBuilder, k: Int) {
             try! out.append(coro.mono.item_name(v.child))
         } else if v.kind == CoroValueKind.HeapChild {
             try! out.append("heap child ")
-            try! out.append(if v.child >= 0 { coro.mono.item_name(v.child) } else { "dispatch" })
+            try! out.append(if v.child >= 0 {
+                coro.mono.item_name(v.child)
+            } else if v.child == CORO_VALUE_CALL_SLOT {
+                "function value"
+            } else {
+                "dispatch"
+            })
         } else if v.kind == CoroValueKind.Offload {
             try! out.append("offload ")
             try! out.append(coro.item_label(v.child))
@@ -335,7 +342,13 @@ func coro_append_value_type(coro: &CoroProgram, out: &var StringBuilder, v: &Cor
     }
     if v.kind == CoroValueKind.HeapChild {
         try! out.append("heap frame ")
-        try! out.append(if v.child >= 0 { coro.mono.item_name(v.child) } else { "of a dispatch" })
+        try! out.append(if v.child >= 0 {
+            coro.mono.item_name(v.child)
+        } else if v.child == CORO_VALUE_CALL_SLOT {
+            "of a function value"
+        } else {
+            "of a dispatch"
+        })
         return
     }
     coro.mono.dp.bc.mir.append_type(&var out, v.ty)
@@ -531,7 +544,11 @@ func coro_dump_resumes(coro: &CoroProgram, out: &var StringBuilder) {
                 case HeapFail -> {},
                 case DynamicDrive -> {
                     try! out.append(" dynamic drive of ")
-                    try! out.append(coro.mono.dp.bc.mir.tc.res.decl_path(coro.mono.dp.bc.mir.calls[point.call].target))
+                    if coro.mono.is_value_call(point.call) {
+                        try! out.append("a function value")
+                    } else {
+                        try! out.append(coro.mono.dp.bc.mir.tc.res.decl_path(coro.mono.dp.bc.mir.calls[point.call].target))
+                    }
                     try! out.append(" at (*frame).[")
                     try! out.append(point.slot)
                     try! out.append("]\n")

@@ -9,7 +9,7 @@ import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
 import sawllvm.prims.{LL_MESSAGE_LIMIT, LL_PART_BOOL, LL_PART_RUN, LL_PART_SIGNED, LL_PART_SIGNED_WIDE,
                       LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, LlParts, ll_part_wide, ll_parts_push}
-import sawllvm.module.{LlEmitter, ll_code_thunk_symbol, ll_is_scalar, ll_offload_thunk_symbol, ll_symbol,
+import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, ll_code_thunk_symbol, ll_is_scalar, ll_offload_thunk_symbol, ll_symbol,
                        ll_thread_trampoline_symbol, ll_value_thunk_symbol, ll_value_type}
 import sawllvm.closures.{ll_dealloc_declaration}
 // For the extension writing `debug_artificial`.
@@ -146,7 +146,7 @@ extension LlEmitter {
         let node = info.node
         match info.kind {
             case Builtin -> self.builtin(&var mono, &var target, c, &info),
-            case Value -> self.value_call(&var mono, &var target, &info),
+            case Value -> self.value_call(&var mono, &var target, c, &info),
             case Lend -> self.refuse_here(&var mono, node, "a lend outside an accessor's split"),
             case _ -> {
                 if mono.dispatch_slot(c) >= 0 {
@@ -346,8 +346,12 @@ extension LlEmitter {
 
     // A call of a function value: its code pointer, called with its
     // environment first. The callee is read where it lives, never copied:
-    // a copy would retain an environment nothing then releases.
-    func value_call(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall) {
+    // a copy would retain an environment nothing then releases. A value of a
+    // class whose members suspend holds its member's dynamic frame record
+    // where the code would be, so a `sync` call, which only a member that
+    // does not suspend can answer, runs the record's plain code; a call that
+    // is not `sync` is a dynamic drive (`dynamic_drive`), never this.
+    func value_call(&var self, mono: &var MonoProgram, target: &var Target, c: Int, info: &MirCall) {
         let node = info.node
         let callee = mono.dp.bc.mir.operands[info.callee]
         let fty = callee.ty
@@ -361,7 +365,14 @@ extension LlEmitter {
         } else {
             addr = self.place_addr(&var mono, &var target, callee.place, node)
         }
-        let code = self.load("ptr", addr)
+        var code = self.load("ptr", addr)
+        if self.dfr_value_type(&var mono, fty) {
+            if mono.is_value_call(c) {
+                try! mono.problems.push("a call through a function value whose class holds dynamic frame records reached the plain call lowering")
+                return
+            }
+            code = self.load("ptr", self.offset_addr(code, LL_DFR_PLAIN * target.word))
+        }
         let env_at = self.offset_addr(addr, target.closure_env_offset())
         let env = self.load("ptr", env_at)
         let shape = mono.dp.bc.mir.tc.types.ty(fty)

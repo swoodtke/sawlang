@@ -1,6 +1,6 @@
 // A named function that suspends, taken as a function value and called through it: the same
-// edge as a closure's, with no environment, refused (`coro.not-yet`) at the call through the value
-// in `apply`, naming the function, and in `root`, which calls it.
+// edge as a closure's, with no environment. The call through the value in `apply` is a dynamic
+// drive of the function's heap frame, and `root`, which calls `apply`, is a frame too.
 import std.task.{yield_now}
 
 func slow(n: Int) -> Int { yield_now(); n * 2 }

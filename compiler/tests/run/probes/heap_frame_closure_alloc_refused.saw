@@ -1,0 +1,33 @@
+// probe: panics
+// about: a call through a function value whose member suspends panics at the call when the allocator refuses the member's block, naming the closure's frame, the size and the alignment, with no allocation of its own; a member of the class that does not suspend needs no block (SL-322)
+// stage 0: refuses the closure body that suspends, `effect.closure-suspends` (SL-322)
+// speeds: -O0 -O2
+// prints: before
+// prints: quiet 2
+// panics: frame of `refused`: allocation of 32 bytes (align 8) failed
+import std.task.{yield_now}
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+func call(body: (Int) -> Int, n: Int) -> Int { body(n) }
+
+// The task's own frame and box are allocated before it runs, so the refusal
+// starts here, and a member that does not suspend needs no block.
+func refused() -> Int {
+    print("before")
+    __saw_rt_alloc_deny_after(0)
+    let quiet = call({ x in x * 2 }, 1)
+    print("quiet {}", quiet)
+    return call({ x in
+        yield_now()
+        x
+    }, 5)
+}
+
+func main() {
+    var group = TaskGroup()
+    let t = group.spawn(refused())
+    print("never {}", t.join())
+}

@@ -1,0 +1,18 @@
+// probe: stated
+// about: the control of `heap_frame_value_descriptor_class`: the same spawned task with no user function value of the descriptor's classes runs through the descriptor's raw code (SL-322)
+// stage 0: runs as sawc does (SL-322)
+// speeds: -O0 -O2
+// prints: task 7
+// prints: done
+import std.task.{yield_now}
+
+func work() -> Int {
+    yield_now()
+    7
+}
+
+func main() {
+    let task = Task.spawn(work())
+    print("task {}", task.join())
+    print("done")
+}

@@ -7,7 +7,7 @@
 
 import sawcoro.bttable.{coro_bt_frame_index, coro_bt_table, coro_bt_with_word_bits}
 import sawllvm.attributes.{ll_function_attributes}
-import sawcoro.dynamic.{coro_dfr_slots}
+import sawcoro.dynamic.{coro_dfr_classes, coro_dfr_slots, coro_dfv_members}
 import sawcoro.lower.{coro_child_offset}
 import sawcoro.program.{CoroDriveSite, CoroPoint, CoroPointKind, CoroPoison, CoroProgram, CoroResume, CoroValueKind}
 import sawllvm.text.{ll_c_string, ll_quoted}
@@ -19,6 +19,7 @@ import sawresolve.dump.{res_sort_strings}
 import sawtarget.layout.{Target, TargetKind, TargetLayout}
 // For the extension answering `is_func_pointer`.
 import sawtypecheck.typeops.{TcClient}
+import sawtypecheck.types.{TcKind}
 
 // The output being assembled, and the state of the function being written.
 public struct LlEmitter {
@@ -153,6 +154,11 @@ public struct LlLowering {
     // a dynamic record carries for a caller that does not know the frame.
     param_first: Vector<Int>
     param_offsets: Vector<Int>
+    // The function-type classes whose values carry a dynamic frame record in
+    // their code word (`coro_dfr_classes`), and by item whether it is a value
+    // of one (`coro_dfv_members`).
+    dfr_classes: Vector<Int>
+    dfv: Vector<Bool>
 }
 
 extension LlLowering: NoCopy {}
@@ -162,7 +168,8 @@ public func ll_lowering(coro: &CoroProgram) -> LlLowering {
     var out = LlLowering(resume_of: Vector<Int>(), resumes: Vector<CoroResume>(), points: Vector<CoroPoint>(),
                          resident: Vector<Bool>(), drives: Vector<CoroDriveSite>(), sanitize: coro.sanitize,
                          poisons: Vector<CoroPoison>(), bt_table: Vector<Int>(), bt_index: Vector<Int>(),
-                         dfr: coro_dfr_slots(&coro), param_first: Vector<Int>(), param_offsets: Vector<Int>())
+                         dfr: coro_dfr_slots(&coro), param_first: Vector<Int>(), param_offsets: Vector<Int>(),
+                         dfr_classes: coro_dfr_classes(&coro), dfv: coro_dfv_members(&coro))
     if coro.mono.dp.bc.mir.tc.profile.backtrace_table() {
         out.bt_table = coro_bt_table(&coro, 0)
         out.bt_index = coro_bt_frame_index(&coro)
@@ -353,6 +360,64 @@ extension LlEmitter {
         move out
     }
 
+    // Whether function type `t`'s values carry a dynamic frame record in their
+    // code word: its class has a member that suspends (`coro_dfr_classes`). A
+    // type that is no function type, and a `FuncPointer`, are bare code.
+    public func dfr_value_type(&self, mono: &var MonoProgram, t: Int) -> Bool {
+        if self.lowering.dfr_classes.len() == 0 || t < 0 {
+            return false
+        }
+        let rep = mono.dp.bc.mir.tc.representation(t)
+        if mono.dp.bc.mir.tc.kind_of(rep) != TcKind.Func {
+            return false
+        }
+        let class = mono.dp.bc.mir.tc.types.function_class(rep)
+        var c = 0
+        while c < self.lowering.dfr_classes.len() {
+            if self.lowering.dfr_classes[c] == class {
+                return true
+            }
+            c = c + 1
+        }
+        false
+    }
+
+    // Whether the function value the compiler writes into field `name` of a
+    // frame descriptor (`resume`, `drop_result`) holds a dynamic frame
+    // record: the field's function type is of a class `coro_dfr_classes`
+    // holds, as a user value of that class is. Std's `FrameDescriptor` is the
+    // layout (`descriptor_type`); a program that does not reach it has none.
+    public func descriptor_field_record(&self, mono: &var MonoProgram, name: String) -> Bool {
+        if self.lowering.dfr_classes.len() == 0 {
+            return false
+        }
+        let m = mono.dp.bc.mir.tc.module_named("std.taskgroup")
+        let d = if m >= 0 { mono.dp.bc.mir.tc.top_decl(m, "FrameDescriptor") } else { -1 }
+        if d < 0 {
+            return false
+        }
+        let field = mono.dp.bc.mir.tc.field_named(d, mono.dp.bc.mir.tc.res.intern(name))
+        if field < 0 {
+            return false
+        }
+        let held = mono.dp.bc.mir.tc.sigs[field].result
+        self.dfr_value_type(&var mono, held)
+    }
+
+    // The items whose values carry a dynamic frame record, ascending: the
+    // records `dfv_record` defines.
+    public func dfv_members(&self) -> Vector<Int> {
+        var out = Vector<Int>()
+        var i = 0
+        while i < self.lowering.dfv.len() {
+            if self.lowering.dfv[i] {
+                try! out.push(i)
+            }
+            i = i + 1
+        }
+        move out
+    }
+
     // The backtrace table as the read-only global `__saw_bt_table`, with the
     // target's word width in its header, or "" for a runtime. It is external
     // and kept by `@llvm.used`, since nothing in the program names it and a
@@ -447,6 +512,19 @@ public func ll_descriptor_symbol(mono: &MonoProgram, k: Int) -> String {
 public func ll_dfr_symbol(mono: &MonoProgram, k: Int) -> String {
     var out = StringBuilder()
     try! out.append("@\"saw dfr ")
+    try! out.append(ll_quoted(mono.item_name(k)))
+    try! out.append("\"")
+    out.build()
+}
+
+// The symbol of the dynamic frame record of item `k` as a function value, the
+// record the code word of a value of a suspending class holds
+// (`dfv_record`). An item that is also a requirement's implementation has a
+// second record, `ll_dfr_symbol`'s, since a value calls with its environment
+// first and a dispatch with its receiver.
+public func ll_dfv_symbol(mono: &MonoProgram, k: Int) -> String {
+    var out = StringBuilder()
+    try! out.append("@\"saw dfv ")
     try! out.append(ll_quoted(mono.item_name(k)))
     try! out.append("\"")
     out.build()

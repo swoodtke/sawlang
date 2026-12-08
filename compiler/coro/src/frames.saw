@@ -19,7 +19,7 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawcoro.lifetimes.{CoroLifetimes, coro_lifetime_append, coro_lifetime_resident, coro_lifetimes_of}
-import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
+import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroFrame, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.suspends.{coro_dynamic_drive}
 import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirCallKind}
@@ -113,9 +113,11 @@ func coro_find_frame(coro: &var CoroProgram, item: Int) {
             let slot = coro_heap_slot_type(&var coro)
             coro_add_value(&var coro, &lt, CoroValueKind.HeapChild, -1, heap, slot, s)
         } else if coro_dynamic_drive(&coro, call) {
-            // A dispatch's member is known at run time: the slot names no item.
+            // A dispatch's or a function value's member is known at run time:
+            // the slot names no item, and -2 says it is a value's.
             let slot = coro_heap_slot_type(&var coro)
-            coro_add_value(&var coro, &lt, CoroValueKind.HeapChild, -1, -1, slot, s)
+            let named = if coro.mono.is_value_call(call) { CORO_VALUE_CALL_SLOT } else { -1 }
+            coro_add_value(&var coro, &lt, CoroValueKind.HeapChild, -1, named, slot, s)
         } else if offloaded >= 0 {
             let ty = coro_offload_storage_type(&var coro, call)
             coro_add_value(&var coro, &lt, CoroValueKind.Offload, -1, offloaded, ty, s)

@@ -1,10 +1,9 @@
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_named_not_yet.saw:10:22	`root` suspends (root -> apply -> a function value), so it needs a coroutine frame, which is not lowered yet (SL-545)
-ERROR	coro.not-yet	compiler/tests/coro/golden/value_named_not_yet.saw:8:55	`apply` calls a function value of type `(Int) sendable -> Int`, and the function value `slow` suspends: a call through a function value to a suspending member runs it in a heap frame, which is not lowered yet (SL-322)
-resume #0: value_named_not_yet.main()  (frame size 328 align 8, pointer _11, context _12)
+resume #0: value_closure_runs.main()  (frame size 328 align 8, pointer _15, context _16)
     state 0: bb0
     state 1: bb2 drive #11 std.taskgroup.Task.join() args Int at (*frame).[216]
     state 2: bb8 park thread
-fn value_named_not_yet.main() -> Void {
+    spawn bb1 task root #6 value_closure_runs.root() task root, descriptor _11, box _12
+fn value_closure_runs.main() -> Void {
     let _0: Void;  // return
     let _1: std.taskgroup.TaskGroup;  // group
     let _2: std.taskgroup.TaskGroup;
@@ -16,43 +15,47 @@ fn value_named_not_yet.main() -> Void {
     let _8: &std.taskgroup.TaskGroup;
     let _9: Int;
     let _10: Bool;
-    let _11: &var Int;
-    let _12: &var std.taskgroup.TaskContext;
+    let _11: UnsafePointer<std.taskgroup.FrameDescriptor>;
+    let _12: UnsafePointer<UInt8>;
+    let _13: UnsafePointer<std.taskgroup.TaskGroup>;
+    let _14: std.taskgroup.TaskProvenance;
+    let _15: &var Int;
+    let _16: &var std.taskgroup.TaskContext;
 
     bb0: {
         _2 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
     }
 
     bb1: {
-        (*_11).[8: std.taskgroup.TaskGroup] = move _2;
-        _4 = ref(shared, (*_11).[8: std.taskgroup.TaskGroup]);
-        _5 = spawn group value_named_not_yet.root() [move _4] -> [return: bb2];
+        (*_15).[8: std.taskgroup.TaskGroup] = move _2;
+        _4 = ref(shared, (*_15).[8: std.taskgroup.TaskGroup]);
+        _11 = spawn group value_closure_runs.root() [] -> [return: bb9];
     }
 
     bb2: {
-        (*_11).[280: std.taskgroup.Task<Int>] = move _5;
-        _6 = ref(shared, (*_11).[280: std.taskgroup.Task<Int>]);
-        (*_11).[240: &std.taskgroup.Task<Int>] = move _6;
-        (*_11).[0: Int] = const 1: Int;
-        call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb10] suspends;
+        (*_15).[280: std.taskgroup.Task<Int>] = move _5;
+        _6 = ref(shared, (*_15).[280: std.taskgroup.Task<Int>]);
+        (*_15).[240: &std.taskgroup.Task<Int>] = move _6;
+        (*_15).[0: Int] = const 1: Int;
+        call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb12] suspends;
     }
 
     bb3: {
-        call builtin print [format "{}", copy (*_11).[320: Int]] -> [return: bb4];
+        call builtin print [format "{}", copy (*_15).[320: Int]] -> [return: bb4];
     }
 
     bb4: {
-        drop((*_11).[280: std.taskgroup.Task<Int>]);
+        drop((*_15).[280: std.taskgroup.Task<Int>]);
         goto -> bb6;
     }
 
     bb5: {
-        drop((*_11).[8: std.taskgroup.TaskGroup]);
+        drop((*_15).[8: std.taskgroup.TaskGroup]);
         return;
     }
 
     bb6: {
-        _8 = ref(shared, (*_11).[8: std.taskgroup.TaskGroup]);
+        _8 = ref(shared, (*_15).[8: std.taskgroup.TaskGroup]);
         _9 = call std.taskgroup.__saw_exec_teardown_park(group: &std.taskgroup.TaskGroup) [move _8] -> [return: bb7];
     }
 
@@ -62,18 +65,60 @@ fn value_named_not_yet.main() -> Void {
     }
 
     bb8: {
-        (*(*_12).park) = move _9;
+        (*(*_16).park) = move _9;
         call std.thread.__saw_park_thread(word: Int) [] -> [return: bb6] suspends;
     }
 
     bb9: {
-        (*_11).[320: Int] = move (*_11).[232: Int];
-        goto -> bb3;
+        _12 = call std.taskgroup.__saw_exec_task_box(descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>) [copy _11] -> [return: bb10];
     }
 
     bb10: {
-        (*_11).[0: Int] = const -3: Int;
-        goto -> bb9;
+        (*_12).[0: Int] = const 0: Int;
+        _13 = cast(move _4 as UnsafePointer<std.taskgroup.TaskGroup>);
+        _14 = std.taskgroup.TaskProvenance::Group;
+        _5 = call std.taskgroup.Task.__saw_spawn(group: UnsafePointer<std.taskgroup.TaskGroup>, descriptor: UnsafePointer<std.taskgroup.FrameDescriptor>, frame: UnsafePointer<UInt8>, provenance: std.taskgroup.TaskProvenance) (owner std.taskgroup.Task<Int>) [copy _13, copy _11, copy _12, move _14] -> [return: bb2];
+    }
+
+    bb11: {
+        (*_15).[320: Int] = move (*_15).[232: Int];
+        goto -> bb3;
+    }
+
+    bb12: {
+        (*_15).[0: Int] = const -3: Int;
+        goto -> bb11;
+    }
+}
+resume #6: value_closure_runs.root() task root  (frame size 64 align 8, pointer _3)
+    state 0: bb0
+    state 1: bb0 drive #27 value_closure_runs.run(body: (Int) -> Int) at (*frame).[8]
+fn value_closure_runs.root() -> Int {
+    let _0: Int;  // return
+    let _1: (Int) -> Int;
+    let _2: Int;
+    let _3: &var Int;
+
+    bb0: {
+        _1 = closure#0 of value_closure_runs.root() [];
+        (*_3).[16: (Int) -> Int] = move _1;
+        (*_3).[0: Int] = const 1: Int;
+        call value_closure_runs.run(body: (Int) -> Int) [] -> [return: bb3];
+    }
+
+    bb1: {
+        (*_3).[8: Int] = move _2;
+        return;
+    }
+
+    bb2: {
+        _2 = move (*_3).[40: Int];
+        goto -> bb1;
+    }
+
+    bb3: {
+        (*_3).[0: Int] = const -3: Int;
+        goto -> bb2;
     }
 }
 resume #11: std.taskgroup.Task.join() args Int  (frame size 64 align 8, pointer _26, context _27)
@@ -257,29 +302,57 @@ fn std.taskgroup.Task.join() -> Int {
         call std.task.__saw_park_ready() [] -> [return: bb21] suspends;
     }
 }
-resume #26: value_named_not_yet.slow(n: Int)  (frame size 24 align 8, pointer _3)
+resume #26: closure#0 of value_closure_runs.root()  (frame size 32 align 8, pointer _4)
     state 0: bb0
     state 1: bb0 drive #61 std.task.yield_now() at (*frame).[8]
-fn value_named_not_yet.slow(n: Int) -> Int {
+fn closure#0 of value_closure_runs.root() -> Int {
     let _0: Int;  // return
-    let _1: Int;  // param n
-    let _2: Int;
-    let _3: &var Int;
+    let _1: &();  // env
+    let _2: Int;  // param x
+    let _3: Int;
+    let _4: &var Int;
 
     bb0: {
-        (*_3).[0: Int] = const 1: Int;
+        (*_4).[0: Int] = const 1: Int;
         call std.task.yield_now() [] -> [return: bb2] suspends;
     }
 
     bb1: {
-        _2 = Mul(copy (*_3).[16: Int], const 2: Int);
-        (*_3).[8: Int] = move _2;
+        _3 = Mul(copy (*_4).[24: Int], const 10: Int);
+        (*_4).[8: Int] = move _3;
         return;
     }
 
     bb2: {
-        (*_3).[0: Int] = const -3: Int;
+        (*_4).[0: Int] = const -3: Int;
         goto -> bb1;
+    }
+}
+resume #27: value_closure_runs.run(body: (Int) -> Int)  (frame size 56 align 8, pointer _5)
+    state 0: bb0
+    state 1: bb0 dynamic drive of a function value at (*frame).[32]
+    state 2: bb1 dynamic drive of a function value at (*frame).[32]
+fn value_closure_runs.run(body: (Int) -> Int) -> Int {
+    let _0: Int;  // return
+    let _1: (Int) -> Int;  // param body
+    let _2: Int;
+    let _3: Int;
+    let _4: Int;
+    let _5: &var Int;
+
+    bb0: {
+        (*_5).[48: Int] = call value copy (*_5).[8: (Int) -> Int] [const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = call value copy (*_5).[8: (Int) -> Int] [const 2: Int] -> [return: bb2];
+    }
+
+    bb2: {
+        _4 = Add(move (*_5).[48: Int], move _3);
+        (*_5).[32: Int] = move _4;
+        drop((*_5).[8: (Int) -> Int]);
+        return;
     }
 }
 resume #61: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
