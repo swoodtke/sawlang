@@ -6,9 +6,9 @@
 // prints: saw tasks: 3 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_parks_on_a_pool.saw:68 in watcher
+// prints:     at teardown_parks_on_a_pool.saw:72 in watcher
 // prints:   task group 2 slot 1 gen 1 joining
-// prints:     at teardown_parks_on_a_pool.saw:82 in owner
+// prints:     at teardown_parks_on_a_pool.saw:86 in owner
 // prints: most wakes were prompt
 // prints: owner returns 7
 // prints: watcher returns 0
@@ -24,6 +24,7 @@ extern "C" {
 }
 
 static ENDING: Atomic<Int> = Atomic(0)
+static STARTED: Atomic<Int> = Atomic(0)
 static DUMPED: Atomic<Int> = Atomic(0)
 static WATCHED: Atomic<Int> = Atomic(0)
 static DONE_AT: Atomic<Int> = Atomic(0)
@@ -37,8 +38,11 @@ func now_ns() -> Int {
 }
 
 // Phase A's pool task: holds its worker on a raw sleep until the watcher has
-// dumped, so nothing but the worker's completion can end the owner's wait.
+// dumped, so nothing but the worker's completion can end the owner's wait. It
+// announces its start first: until a worker has taken the task the dump reads
+// it `ready`, and the watcher dumps only once it is provably running.
 func held_on_pool() -> Int {
+    STARTED.store(1)
     var ticks = 0
     while DUMPED.load() == 0 {
         if ticks >= POLL_DEADLINE_TICKS {
@@ -61,7 +65,7 @@ func timed_on_pool(delay_us: Int) -> Int {
 
 func watcher() -> Int {
     var ticks = 0
-    while ENDING.load() == 0 {
+    while ENDING.load() == 0 || STARTED.load() == 0 {
         if ticks >= POLL_DEADLINE_TICKS {
             panic("watcher: the owner never reached its group's end")
         }
