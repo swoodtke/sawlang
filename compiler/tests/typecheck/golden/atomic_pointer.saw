@@ -1,0 +1,12 @@
+// A raw pointer is an atomic value, and every function naming one is `unsafe`
+// (refuse/unsafe.undeclared.atomic-pointer.saw is the function that is not).
+
+static HEAD: Atomic<UnsafePointer<Int8>>
+
+func swap_head(next: UnsafePointer<Int8>) unsafe -> UnsafePointer<Int8> {
+    HEAD.swap(next)
+}
+
+func main() {
+    print(0)
+}

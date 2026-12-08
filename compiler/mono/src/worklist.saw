@@ -568,7 +568,7 @@ extension MonoProgram {
     // Type `t` with item `k`'s concrete arguments in place of its parameters.
     public func concrete_type(&var self, k: Int, t: Int) -> Int {
         let out = self.substituted(k, t)
-        self.refuse_narrow_atomics(k, out)
+        self.refuse_atomic_instances(k, out)
         self.refuse_memory_views(k, out)
         self.refuse_oversize(k, out)
         self.check_nominal_instances(out)
@@ -1248,22 +1248,21 @@ extension MonoProgram {
         false
     }
 
-    // The atomic role's width rule at an instantiation (SL:open-questions
-    // D38): an `Atomic<X>` at an `X` other than `Int` that item `k`'s
-    // arguments put in concrete type `t`, and that no position typecheck saw
-    // carried, is refused once, where the item was reached.
-    func refuse_narrow_atomics(&var self, k: Int, t: Int) {
+    // The atomic role's rules at an instantiation: an `Atomic<X>` the atomic
+    // type funnel refuses that item `k`'s arguments put in concrete type `t`,
+    // and that no position typecheck saw carried, is refused once, where the
+    // item was reached. The sealed atomic traits leave a generic no `X` but
+    // an atomic value type, so the rule here is `atomic.width`.
+    func refuse_atomic_instances(&var self, k: Int, t: Int) {
         var j = 0
         while j < self.dp.bc.mir.tc.narrow_atomics.len() {
             let narrow = self.dp.bc.mir.tc.narrow_atomics[j]
             if not self.dp.bc.mir.tc.narrow_reported[j] && self.dp.bc.mir.tc.type_holds(t, narrow) {
                 self.dp.bc.mir.tc.narrow_reported[j] = true
-                var msg = StringBuilder()
-                try! msg.append("`")
-                try! msg.append(self.dp.bc.mir.tc.type_text(narrow))
-                try! msg.append("` is not an atomic this compiler lowers: v1 atomics are `Atomic<Int>` only")
+                let rule = self.dp.bc.mir.tc.atomic_argument_rule(self.dp.bc.mir.tc.types.arg(narrow, 0))
+                let msg = self.dp.bc.mir.tc.atomic_message(narrow, rule)
                 let site = self.items[k].origin_node
-                self.refuse(site, "atomic.width", msg.build())
+                self.refuse(site, rule, msg)
             }
             j = j + 1
         }

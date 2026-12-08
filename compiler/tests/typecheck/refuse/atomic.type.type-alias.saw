@@ -1,0 +1,8 @@
+// refuses: atomic.type at 4:14
+// An `Atomic` of a type the hardware does not move whole, written as a type alias's target
+
+type Level = Atomic<Float>
+
+func main() {
+    print(0)
+}

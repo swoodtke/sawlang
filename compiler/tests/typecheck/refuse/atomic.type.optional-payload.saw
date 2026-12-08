@@ -1,0 +1,10 @@
+// refuses: atomic.type at 4:15
+// An `Atomic` of a type the hardware does not move whole, written as an Optional's payload type
+
+func read(a: &Atomic<Float>?) -> Int {
+    0
+}
+
+func main() {
+    print(0)
+}

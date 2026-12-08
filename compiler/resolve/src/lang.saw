@@ -60,7 +60,7 @@ public enum ResLang {
     // The interior-mutability cell (design 186), constructed positionally.
     case InteriorStruct,
     // The atomic word over a cell: constructed positionally, a constant in a
-    // static's initializer, and `Atomic<Int>` only (SL:open-questions D38).
+    // static's initializer (SL-1226).
     case AtomicStruct,
     // The park points `std.task` cedes at, one per reason a task parks: each
     // call suspends, and the coroutine lowering replaces it with its park

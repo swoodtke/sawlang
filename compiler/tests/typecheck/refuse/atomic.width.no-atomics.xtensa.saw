@@ -1,0 +1,9 @@
+// refuses: atomic.width at 5:15
+// flags: --target xtensa-esp-unknown-elf --target-features -s32c1i
+// Without atomic instructions the word is the one width left: the environment's routines are its contract, written as a `static`'s type, at `Bool`
+
+static READY: Atomic<Bool>
+
+func main() {
+    print(0)
+}

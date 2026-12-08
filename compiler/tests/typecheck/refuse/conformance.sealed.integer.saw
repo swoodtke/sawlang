@@ -1,0 +1,15 @@
+// refuses: conformance.sealed at 11:18
+// message: `Count` conforms to `AtomicInteger`, which only std conforms types to
+// The integer atomic trait is sealed too: it admits a type to the arithmetic
+// read-modify-writes, which the compiler lowers for the integers.
+import std.atomic.{AtomicInteger}
+
+struct Count {
+    n: Int
+}
+
+extension Count: AtomicInteger {}
+
+func main() {
+    print(0)
+}

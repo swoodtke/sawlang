@@ -1,0 +1,12 @@
+// refuses: atomic.width at 10:19
+// flags: --target riscv32-unknown-none-elf
+// An `Atomic` wider than the target's native atomics, written as a generic argument
+
+func first<T>(v: &T) -> Int {
+    0
+}
+
+func main() {
+    let n = first<Atomic<UInt64>>(&Atomic(value: 5u64))
+    print(n)
+}

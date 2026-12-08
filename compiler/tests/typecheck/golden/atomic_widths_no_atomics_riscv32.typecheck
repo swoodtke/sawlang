@@ -1,0 +1,16 @@
+(Module atomic_widths_no_atomics_riscv32
+  (declarations
+    (static COUNT 6:8 private Atomic<Int>)
+    (static TOTAL 7:8 private Atomic<UInt>)
+    (static SIGNED 8:8 private Atomic<Int32>)
+    (static UNSIGNED 9:8 private Atomic<UInt32>)
+    (func main 11:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (main 11:6
+      (12:5-12:24 Call.paren Void value temp (builtin print))
+      (12:11-12:23 Call.paren Int value borrow (call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int>) (bind order=default)))
+      (12:11-12:16 Name Atomic<Int> (borrow &Atomic<Int>) place borrow))))

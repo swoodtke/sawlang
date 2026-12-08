@@ -1,0 +1,17 @@
+// Conformance row K277 — a holder of an `Atomic<Bool>` declares a policy
+//
+// Row V27's containment cascade at `Bool`: the atomic field makes its
+// container move-only, so the container states that itself, and the
+// diagnostic names the field.
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `Holder` holds `Holder.ready` of type `Atomic<Bool>`, which is NoCopy
+
+struct Holder {
+    ready: Atomic<Bool>
+}
+
+func main() {
+    let h = Holder(ready: Atomic(false))
+    print(h.ready.load())
+}

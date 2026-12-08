@@ -1,0 +1,55 @@
+(Module atomic_widths
+  (declarations
+    (static BYTES 7:8 private Atomic<UInt8>)
+    (static WORDS 8:8 private Atomic<UInt16>)
+    (static READY 9:8 private Atomic<Bool>)
+    (struct Counters 11:8 private)
+    (field Counters.wide 12:5 private Atomic<UInt64>)
+    (field Counters.narrow 13:5 private Atomic<Int8>)
+    (extension 16:1 (target atomic_widths.Counters) (conforms NoCopy))
+    (func first 18:6 private (signature (generics (T)) (params (v &T shared)) -> Int) (summary body (suspends no) (sync-callable yes)))
+    (func read 22:6 private (signature (params (a &Atomic<Int32> shared)) -> Int32) (summary body (suspends no) (sync-callable yes)))
+    (func main 26:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members
+    (atomic_widths.Counters
+      (field wide Atomic<UInt64> private declared)
+      (field narrow Atomic<Int8> private declared)
+      (method deinit public (synthesized Deinit))))
+  (views
+    (atomic_widths.Counters wide narrow deinit))
+  (conformances
+    (atomic_widths.Counters NoCopy 16:21 (deinit implicit)))
+  (copy-tier
+    (atomic_widths.Counters NoCopy declared))
+  (bodies
+    (first 18:6
+      (19:5-19:6 IntLit Int value temp))
+    (read 22:6
+      (23:5-23:13 Call.paren Int32 value temp (call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int32>) (bind order=default)))
+      (23:5-23:6 Name &Atomic<Int32> (deref Atomic<Int32>) (borrow &Atomic<Int32>) place borrow))
+    (main 26:6
+      (27:9-27:10 BindingName Atomic<Int8> place temp)
+      (27:27-27:43 Call.paren Atomic<Int8> value temp (conversion Atomic atomic (owner Atomic<Int8>)))
+      (27:41-27:42 IntLit Int (adopt Int8) value temp)
+      (28:9-28:10 BindingName Atomic<Int16> place temp)
+      (28:13-28:32 Call.paren Atomic<Int16> value temp (conversion Atomic atomic (owner Atomic<Int16>)))
+      (28:27-28:31 IntLit Int16 value temp)
+      (29:9-29:10 BindingName Atomic<Bool> place temp)
+      (29:13-29:32 Call.paren Atomic<Bool> value temp (conversion Atomic atomic (owner Atomic<Bool>)))
+      (29:27-29:31 BoolLit.true Bool value temp)
+      (30:9-30:10 BindingName Int place temp)
+      (30:13-30:55 Call.paren Int value temp (call atomic_widths.first(v: &T) (inst Atomic<Bool>)))
+      (30:33-30:54 Ref.shared &Atomic<Bool> value temp)
+      (30:34-30:54 Call.paren Atomic<Bool> value borrow (conversion Atomic atomic (owner Atomic<Bool>)))
+      (30:48-30:53 BoolLit.false Bool value temp)
+      (31:5-31:20 Call.paren Void value temp (builtin print))
+      (31:11-31:19 Call.paren Int8 value borrow (call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int8>) (bind order=default)))
+      (31:11-31:12 Name Atomic<Int8> (borrow &Atomic<Int8>) place borrow)
+      (32:5-32:20 Call.paren Void value temp (builtin print))
+      (32:11-32:19 Call.paren Int16 value borrow (call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Int16>) (bind order=default)))
+      (32:11-32:12 Name Atomic<Int16> (borrow &Atomic<Int16>) place borrow)
+      (33:5-33:20 Call.paren Void value temp (builtin print))
+      (33:11-33:19 Call.paren Bool value borrow (call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<Bool>) (bind order=default)))
+      (33:11-33:12 Name Atomic<Bool> (borrow &Atomic<Bool>) place borrow)
+      (34:5-34:13 Call.paren Void value temp (builtin print))
+      (34:11-34:12 Name Int place borrow))))

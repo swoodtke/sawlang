@@ -1,0 +1,12 @@
+// refuses: atomic.type at 10:12
+// An `Atomic` of a type the hardware does not move whole, written as a local's type, at an enum
+
+enum Mode {
+    case Idle,
+    case Busy
+}
+
+func main() {
+    let m: Atomic<Mode> = Atomic(value: Mode.Idle)
+    print(0)
+}

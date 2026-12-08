@@ -1,0 +1,9 @@
+// refuses: type.bound at 4:7
+// `fetch_add` is declared where `T: AtomicInteger`, and a raw pointer is an `AtomicValue` only
+func bump(a: &Atomic<UnsafePointer<Int8>>) unsafe {
+    a.fetch_add(1)
+}
+
+func main() {
+    print(0)
+}

@@ -352,6 +352,10 @@ conformance/K26_closure_capture_of_frame_local_not_a_user_copy.saw	pass	-	-
 conformance/K273_atomic_load_refuses_a_release_order.saw	pass	judged by its own directives (no oracle)	type.mismatch: `.Release` is no case of the expected `std.atomic.LoadOrder`
 conformance/K273_atomic_load_takes_a_spelled_order.saw	pass	judged by its own directives (no oracle)	-
 conformance/K276_atomic_bool_has_no_fetch_add.saw	pass	judged by its own directives (no oracle)	type.bound: `Atomic<Bool>` has no member `fetch_add`: it is declared where `T: AtomicInteger`, and `Bool` does not satisfy `AtomicInteger`
+conformance/K277_atomic_bool_field_no_policy.saw	pass	judged by its own directives (no oracle)	copy.undeclared-policy: `Holder` holds `Holder.ready` of type `Atomic<Bool>`, which is NoCopy, so it declares its own policy: `extension Holder: NoCopy {}`, or `@synthesize` an ExplicitCopy
+conformance/K277_atomic_pointer_names_are_unsafe.saw	pass	judged by its own directives (no oracle)	unsafe.undeclared: `peek` is not declared `unsafe`, but its body names a value of unsafe type (`UnsafePointer<Int8>`) at 13:9: write `unsafe` after its parameter list, where every caller can see it
+conformance/K277_atomic_uint8_copy_is_refused.saw	pass	judged by its own directives (no oracle)	transfer.implicit-copy: this reads a place of type `Atomic<UInt8>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
+conformance/K277_atomic_widths_static_mutates_in_place.saw	pass	judged by its own directives (no oracle)	-
 conformance/K278_atomic_compare_exchange_outcome_is_not_discardable.saw	pass	judged by its own directives (no oracle)	result.discarded: the result of `compare_exchange` is `Result<Int, Int>` and is silently discarded: handle it (`match` it, `try` or `try!` it, or return it), or write `let _ = ...` to discard it expli
 conformance/K278_atomic_compare_exchange_reports_the_value_it_found.saw	pass	judged by its own directives (no oracle)	-
 conformance/K279_atomic_fetch_add_wraps_at_the_bound.saw	pass	judged by its own directives (no oracle)	-

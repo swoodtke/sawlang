@@ -1,0 +1,10 @@
+// flags: --target xtensa-esp-unknown-elf --target-features -s32c1i
+// With `-s32c1i` the word-sized atomics are the ones legal: `Int`, `UInt`,
+// `Int32`, `UInt32` (refuse/atomic.width.no-atomics.xtensa.saw is a narrower one).
+
+static COUNT: Atomic<Int>
+static UNSIGNED: Atomic<UInt32>
+
+func main() {
+    print(COUNT.load())
+}

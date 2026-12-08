@@ -1,0 +1,35 @@
+// Every atomic value type is accepted on a target with native atomics:
+// `Bool`, each integer width and a raw pointer, at every position the funnel
+// judges (a local, a static, a field, a parameter, a generic argument, an
+// inferred type). refuse/atomic.width.*.saw and refuse/atomic.type*.saw are the
+// refusals.
+
+static BYTES: Atomic<UInt8>
+static WORDS: Atomic<UInt16>
+static READY: Atomic<Bool>
+
+struct Counters {
+    wide: Atomic<UInt64>
+    narrow: Atomic<Int8>
+}
+
+extension Counters: NoCopy {}
+
+func first<T>(v: &T) -> Int {
+    0
+}
+
+func read(a: &Atomic<Int32>) -> Int32 {
+    a.load()
+}
+
+func main() {
+    let a: Atomic<Int8> = Atomic(value: 5)
+    let b = Atomic(value: 7i16)
+    let c = Atomic(value: true)
+    let n = first<Atomic<Bool>>(&Atomic(value: false))
+    print(a.load())
+    print(b.load())
+    print(c.load())
+    print(n)
+}

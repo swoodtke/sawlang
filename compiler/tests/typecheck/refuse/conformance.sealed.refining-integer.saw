@@ -1,0 +1,17 @@
+// refuses: conformance.sealed at 13:18
+// message: `Count` conforms to `MineInt`, which refines `AtomicInteger`, which only std conforms types to
+// The same through the integer trait, which would give `Count` the arithmetic
+// read-modify-writes.
+import std.atomic.{AtomicInteger}
+
+trait MineInt: AtomicInteger {}
+
+struct Count {
+    n: Int
+}
+
+extension Count: MineInt {}
+
+func main() {
+    print(0)
+}

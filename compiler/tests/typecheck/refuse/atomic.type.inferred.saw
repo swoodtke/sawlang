@@ -1,0 +1,7 @@
+// refuses: atomic.type at 5:9
+// An `Atomic` of a type the hardware does not move whole, written as a type no position writes: inferred from the value it is built from
+
+func main() {
+    let a = Atomic(value: 1.5)
+    print(0)
+}

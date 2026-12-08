@@ -1,8 +1,10 @@
-// refuses: atomic.width at 19:11
+// refuses: atomic.width at 21:11
+// flags: --target riscv32-unknown-none-elf
+// message: `Atomic<Int64>` needs 8-byte atomic instructions
 // An `Atomic` whose width only an instantiation decides: no type the program
-// writes or typecheck infers is an `Atomic<Int8>`, so mono refuses it where
-// `count` is instantiated at `Int8`. A body never instantiated at another
-// width is never refused.
+// writes or typecheck infers is an `Atomic<Int64>`, so mono refuses it where
+// `count` is instantiated at `Int64`, which riscv32's 4-byte atomics do not
+// cover. A body never instantiated at another width is never refused.
 import std.atomic.{AtomicValue}
 
 func make<T: AtomicValue>(v: T) -> Atomic<T> {
@@ -16,5 +18,5 @@ func count<T: AtomicValue>(v: T) -> Int {
 }
 
 func main() {
-    print(count(5i8))
+    print(count(5i64))
 }

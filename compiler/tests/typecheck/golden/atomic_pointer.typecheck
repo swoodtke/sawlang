@@ -1,0 +1,17 @@
+(Module atomic_pointer
+  (declarations
+    (static HEAD 4:8 private Atomic<UnsafePointer<Int8>>)
+    (func swap_head 6:6 private (signature (params (next UnsafePointer<Int8> owned)) (effects unsafe) -> UnsafePointer<Int8>) (summary body (suspends no) (sync-callable yes)))
+    (func main 10:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (swap_head 6:6
+      (7:5-7:20 Call.paren UnsafePointer<Int8> value temp (call Atomic.swap(value: T, order: std.atomic.MemoryOrder) (owner Atomic<UnsafePointer<Int8>>) (bind value=0 order=default)))
+      (7:5-7:9 Name Atomic<UnsafePointer<Int8>> (borrow &Atomic<UnsafePointer<Int8>>) place borrow)
+      (7:15-7:19 Name UnsafePointer<Int8> place copy))
+    (main 10:6
+      (11:5-11:13 Call.paren Void value temp (builtin print))
+      (11:11-11:12 IntLit Int value borrow))))

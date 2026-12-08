@@ -1,0 +1,15 @@
+// refuses: conformance.sealed at 11:18
+// message: `Level` conforms to `AtomicValue`, which only std conforms types to
+// `AtomicValue` names the types an atomic can hold, so a conformance outside
+// std is refused at the conformance, before any `Atomic<Level>` can be formed.
+import std.atomic.{AtomicValue}
+
+struct Level {
+    n: Int
+}
+
+extension Level: AtomicValue {}
+
+func main() {
+    print(0)
+}

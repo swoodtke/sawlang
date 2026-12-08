@@ -1,0 +1,11 @@
+// refuses: atomic.type at 9:19
+// An `Atomic` of a type the hardware does not move whole, written as a generic argument
+
+func first<T>(v: &T) -> Int {
+    0
+}
+
+func main() {
+    let n = first<Atomic<Float>>(&Atomic(value: 1.5))
+    print(n)
+}

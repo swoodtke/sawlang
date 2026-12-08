@@ -1,0 +1,18 @@
+// refuses: conformance.sealed at 14:14
+// message: `X` conforms to `B`, which refines `A`, which refines `AtomicValue`, which only std conforms types to
+// A two-level chain: the refinement is followed to the sealed trait however
+// many user traits lie between.
+import std.atomic.{AtomicValue}
+
+trait A: AtomicValue {}
+trait B: A {}
+
+struct X {
+    n: Int
+}
+
+extension X: B {}
+
+func main() {
+    print(0)
+}

@@ -1,0 +1,30 @@
+// Conformance row K277 — a `static` atomic mutates in place at every width
+//
+// Row V29's control at `UInt8`, `Int16`, `UInt64` and `Bool`: the static is
+// the storage, every operation takes `&self`, and a `&` parameter lends it.
+// The `Bool` static is zero-initialized, which is `false`: a static
+// initialized with `Atomic(false)` is not in the backend slice yet (SL-1239).
+//
+// EXPECT: success
+// EXPECT-OUTPUT: byte 0 1
+// EXPECT-OUTPUT: half 7 -3
+// EXPECT-OUTPUT: wide 1 9
+// EXPECT-OUTPUT: flag false true
+// EXPECT-OUTPUT: lent 1
+
+static BYTE: Atomic<UInt8> = Atomic(0)
+static HALF: Atomic<Int16> = Atomic(7)
+static WIDE: Atomic<UInt64> = Atomic(1)
+static FLAG: Atomic<Bool>
+
+func read(a: &Atomic<UInt8>) -> UInt8 {
+    a.load()
+}
+
+func main() {
+    print("byte {BYTE.fetch_add(1)} {BYTE.load()}")
+    print("half {HALF.fetch_sub(10)} {HALF.load()}")
+    print("wide {WIDE.fetch_add(8)} {WIDE.load()}")
+    print("flag {FLAG.swap(true)} {FLAG.load()}")
+    print("lent {read(&BYTE)}")
+}

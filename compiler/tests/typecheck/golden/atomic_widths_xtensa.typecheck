@@ -1,0 +1,16 @@
+(Module atomic_widths_xtensa
+  (declarations
+    (static BYTES 6:8 private Atomic<UInt8>)
+    (static HALVES 7:8 private Atomic<Int16>)
+    (static WORDS 8:8 private Atomic<UInt32>)
+    (static READY 9:8 private Atomic<Bool>)
+    (func main 11:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (main 11:6
+      (12:5-12:24 Call.paren Void value temp (builtin print))
+      (12:11-12:23 Call.paren UInt8 value borrow (call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<UInt8>) (bind order=default)))
+      (12:11-12:16 Name Atomic<UInt8> (borrow &Atomic<UInt8>) place borrow))))

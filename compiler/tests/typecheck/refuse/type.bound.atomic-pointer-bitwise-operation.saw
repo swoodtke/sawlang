@@ -1,0 +1,9 @@
+// refuses: type.bound at 4:7
+// `fetch_and` is declared where `T: AtomicBitwise`, which a raw pointer is not
+func mask(a: &Atomic<UnsafePointer<Int8>>) unsafe {
+    a.fetch_and(1)
+}
+
+func main() {
+    print(0)
+}

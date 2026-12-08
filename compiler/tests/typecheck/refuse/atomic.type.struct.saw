@@ -1,0 +1,12 @@
+// refuses: atomic.type at 10:12
+// An `Atomic` of a type the hardware does not move whole, written as a local's type, at a struct
+
+struct Pair {
+    a: Int
+    b: Int
+}
+
+func main() {
+    let p: Atomic<Pair> = Atomic(value: Pair(a: 1, b: 2))
+    print(0)
+}

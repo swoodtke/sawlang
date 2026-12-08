@@ -1,0 +1,19 @@
+(Module atomic_refining_bound
+  (declarations
+    (trait Counted 5:7 private (parents std.atomic.AtomicInteger))
+    (func read 7:6 private (signature (generics (T (bounds atomic_refining_bound.Counted))) (params (a &Atomic<T> shared)) -> T) (summary body (suspends no) (sync-callable yes)))
+    (func main 11:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (read 7:6
+      (8:5-8:13 Call.paren T value temp (call Atomic.load(order: std.atomic.LoadOrder) (owner Atomic<T>) (bind order=default)))
+      (8:5-8:6 Name &Atomic<T> (deref Atomic<T>) (borrow &Atomic<T>) place borrow))
+    (main 11:6
+      (12:9-12:10 BindingName Atomic<Int> place temp)
+      (12:26-12:35 Call.paren Atomic<Int> value temp (conversion Atomic atomic (owner Atomic<Int>)))
+      (12:33-12:34 IntLit Int value temp)
+      (13:5-13:13 Call.paren Void value temp (builtin print))
+      (13:11-13:12 IntLit Int value borrow))))

@@ -1,0 +1,19 @@
+// Conformance row K277 — a pointer atomic makes every function naming it `unsafe`
+//
+// An `Atomic<UnsafePointer<U>>` names an unsafe type, so the ordinary trigger
+// rule applies: a function that binds a value loaded from one is declared
+// `unsafe`.
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `peek` is not declared `unsafe`
+
+static HEAD: Atomic<UnsafePointer<Int8>>
+
+func peek() -> Int {
+    let p = HEAD.load()
+    return 0
+}
+
+func main() {
+    print(peek())
+}

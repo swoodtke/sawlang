@@ -56,6 +56,11 @@ public func tc_check_policy_placement(p: &var TcProgram, layer: &FrontLayer) {
     p.check_policy_placement(&layer)
 }
 
+// The rule that a sealed trait is conformed to by std alone.
+public func tc_check_sealed_conformances(p: &var TcProgram, layer: &FrontLayer) {
+    p.check_sealed_conformances(&layer)
+}
+
 // What an `init` returns, and where `Deinit`'s body, or a consuming body in
 // its place, may be written.
 public func tc_check_inits(p: &var TcProgram, layer: &FrontLayer) {
@@ -968,6 +973,95 @@ extension TcProgram {
     }
 }
 
+// THE SEALED-TRAIT FUNNEL: a trait declared in `std.atomic`
+// (`AtomicValue`, `AtomicBitwise`, `AtomicInteger`) names the types an atomic
+// can hold, so a conformance written outside std to one, or to a trait that
+// refines one at any depth, is refused at the conformance, once however many
+// paths reach the sealed trait. Declaring a trait that refines a sealed one is
+// legal: it serves as a bound. The funnel reads every written conformance: a
+// plain or conditional head, an `@synthesize` one, a test-only extension and a
+// test group's.
+// ENTRY POINTS:
+//     tc_check_sealed_conformances
+extension TcProgram {
+    public func check_sealed_conformances(&var self, layer: &FrontLayer) {
+        var k = layer.tc_conformance_first
+        while k < self.conformances.len() {
+            let c = self.conformances[k]
+            k = k + 1
+            if self.res.module(c.module).kind == ResModuleKind.Std {
+                continue
+            }
+            let path = self.sealed_path(c.trait_decl)
+            if path.len() == 0 {
+                continue
+            }
+            var msg = StringBuilder()
+            try! msg.append("`")
+            try! msg.append(self.res.decl_path(c.type_decl))
+            try! msg.append("` conforms to `")
+            try! msg.append(self.res.decl_path(c.trait_decl))
+            var j = 1
+            while j < path.len() {
+                try! msg.append("`, which refines `")
+                try! msg.append(self.res.decl_path(path[j]))
+                j = j + 1
+            }
+            try! msg.append("`, which only std conforms types to: the compiler lowers an `Atomic`, and each of its operations, at `Bool`, the integers and the raw pointers alone")
+            self.refuse_in(c.module, c.node, "conformance.sealed", msg.build())
+        }
+    }
+
+    // The shortest chain of refinement from trait `tr` to a sealed trait, `tr`
+    // first and the sealed trait last, or an empty chain when `tr` reaches
+    // none.
+    func sealed_path(&self, tr: Int) -> Vector<Int> {
+        var order = Vector<Int>()
+        var via = Vector<Int>()
+        try! order.push(tr)
+        try! via.push(-1)
+        var head = 0
+        while head < order.len() {
+            let at = order[head]
+            if self.res.module_name(self.res.decls[at].module).equals("std.atomic") {
+                var path = Vector<Int>()
+                var n = head
+                while n >= 0 {
+                    try! path.push(order[n])
+                    n = via[n]
+                }
+                var out = Vector<Int>()
+                var j = path.len()
+                while j > 0 {
+                    j = j - 1
+                    try! out.push(path[j])
+                }
+                return move out
+            }
+            let sig = self.sigs[at]
+            var i = 0
+            while i < sig.trait_count {
+                let parent = self.traits[sig.trait_first + i]
+                var seen = false
+                var j = 0
+                while j < order.len() {
+                    if order[j] == parent {
+                        seen = true
+                    }
+                    j = j + 1
+                }
+                if not seen {
+                    try! order.push(parent)
+                    try! via.push(head)
+                }
+                i = i + 1
+            }
+            head = head + 1
+        }
+        Vector<Int>()
+    }
+}
+
 // Where a type's policies are declared.
 extension TcProgram {
     // A policy conformance, `Copy`, `ExplicitCopy`, `NoCopy`, `NoMove`,
@@ -1737,11 +1831,11 @@ extension TcProgram {
     }
 }
 
-// The atomic role's width rule (SL:open-questions D38): v1 atomics are
-// `Atomic<Int>` only, since their operations are the `i64` intrinsics. Each
-// `Atomic<X>` formed at another `X` (`narrow_atomics`) is refused once, where
-// a position first carries exactly it, or else where one first carries a type
-// holding it. One formed only by monomorphization is mono's to refuse.
+// The atomic role's rules, `atomic.type` and `atomic.width`, as the atomic
+// type funnel answers them (`atomic_argument_rule`). Each `Atomic<X>` it
+// refuses (`narrow_atomics`) is reported once, where a position first carries
+// exactly it, or else where one first carries a type holding it. One formed
+// only by monomorphization is mono's to refuse.
 // A type an earlier layer formed and no position of it carried may be
 // carried by `layer`'s, so every unreported entry is judged; a position of an
 // earlier layer carries only what that layer formed.
@@ -1790,12 +1884,63 @@ func tc_first_carrier(p: &var TcProgram, expressions: Bool, t: Int, exact: Bool,
 
 extension TcProgram {
     public func refuse_narrow_atomic(&var self, at: Int, t: Int) {
+        let rule = self.atomic_argument_rule(self.types.arg(t, 0))
+        let m = self.node_module(at)
+        self.refuse_in(m, at, rule, self.atomic_message(t, rule))
+    }
+
+    // The text of `rule`'s refusal of `Atomic` type `t`.
+    public func atomic_message(&var self, t: Int, rule: String) -> String {
+        let a = self.types.arg(t, 0)
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.type_text(t))
-        try! msg.append("` is not an atomic this compiler lowers: v1 atomics are `Atomic<Int>` only")
-        let m = self.node_module(at)
-        self.refuse_in(m, at, "atomic.width", msg.build())
+        if rule.equals("atomic.type") {
+            if self.is_alias(a) {
+                let parent = self.alias_parent(a)
+                try! msg.append("` holds a `")
+                try! msg.append(self.type_text(a))
+                try! msg.append("`, a distinct alias of `")
+                try! msg.append(self.type_text(parent))
+                try! msg.append("`: write `Atomic<")
+                try! msg.append(self.type_text(parent))
+                try! msg.append(">` and convert where the value is read")
+                return msg.build()
+            }
+            try! msg.append("` holds a `")
+            try! msg.append(self.type_text(a))
+            try! msg.append("`, and an atomic holds a value the hardware reads and writes whole: `Bool`, an integer (`Int8` to `UInt64`, `Int`, `UInt`) or a raw pointer (`UnsafePointer<U>`, `UnsafeConstPointer<U>`)")
+            return msg.build()
+        }
+        let bytes = self.atomic_argument_bytes(a)
+        let word = self.target.word_bits / 8
+        let xtensa = self.target.triple.starts_with("xtensa")
+        try! msg.append("` needs ")
+        try! msg.append(bytes)
+        try! msg.append("-byte atomic")
+        if self.target.atomic_native_bytes() == 0 {
+            try! msg.append("s, and `")
+            try! msg.append(self.target.triple)
+            try! msg.append(if xtensa { "` with `-s32c1i` has" } else { "` without `+a` has" })
+            try! msg.append(" no atomic instructions: its atomics are the environment's routines at the ")
+            try! msg.append(word)
+            try! msg.append("-byte word (`__atomic_*_")
+            try! msg.append(word)
+            try! msg.append("`), so only a word-sized `Atomic` is legal here (`Int`, `UInt`, a pointer, or the integer of the word's width); ")
+            try! msg.append(if xtensa { "drop `-s32c1i`" } else { "add `+a`" })
+            try! msg.append(", or widen the value")
+            return msg.build()
+        }
+        try! msg.append(" instructions, and `")
+        try! msg.append(self.target.triple)
+        try! msg.append("` has them up to ")
+        try! msg.append(self.target.atomic_native_bytes())
+        try! msg.append(" bytes, its word: LLVM would call the `__atomic_*_")
+        try! msg.append(bytes)
+        try! msg.append("` routines, which no freestanding image supplies and which take a lock where they exist; keep the value in a ")
+        try! msg.append(self.target.atomic_native_bytes())
+        try! msg.append("-byte type, or guard it with a `SpinLock`")
+        msg.build()
     }
 }
 

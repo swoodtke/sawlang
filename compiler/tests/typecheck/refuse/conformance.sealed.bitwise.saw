@@ -1,0 +1,15 @@
+// refuses: conformance.sealed at 11:17
+// message: `Mask` conforms to `AtomicBitwise`, which only std conforms types to
+// The bitwise atomic trait is sealed too: it admits a type to the bitwise
+// read-modify-writes, which the compiler lowers for `Bool` and the integers.
+import std.atomic.{AtomicBitwise}
+
+struct Mask {
+    bits: Int
+}
+
+extension Mask: AtomicBitwise {}
+
+func main() {
+    print(0)
+}

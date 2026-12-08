@@ -1,0 +1,7 @@
+// refuses: atomic.type at 5:12
+// An `Atomic` of a type the hardware does not move whole, written as a type argument that is a tuple
+
+func main() {
+    let t: Atomic<(Int, Int)> = Atomic(value: (1, 2))
+    print(0)
+}

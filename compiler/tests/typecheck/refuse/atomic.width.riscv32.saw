@@ -1,0 +1,8 @@
+// refuses: atomic.width at 6:12
+// flags: --target riscv32-unknown-none-elf
+// An `Atomic` wider than the target's native atomics, written as a local's type
+
+func main() {
+    let a: Atomic<Int64> = Atomic(value: 5)
+    print(a.load())
+}

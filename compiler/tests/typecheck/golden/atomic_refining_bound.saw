@@ -1,0 +1,14 @@
+// A user trait may refine a sealed atomic trait and serve as a bound: only a
+// conformance to it is refused (refuse/conformance.sealed.refining.saw).
+import std.atomic.{AtomicInteger}
+
+trait Counted: AtomicInteger {}
+
+func read<T: Counted>(a: &Atomic<T>) -> T {
+    a.load()
+}
+
+func main() {
+    let a: Atomic<Int> = Atomic(5)
+    print(0)
+}

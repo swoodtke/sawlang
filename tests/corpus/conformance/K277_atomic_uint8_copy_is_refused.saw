@@ -1,0 +1,15 @@
+// Conformance row K277 — an atomic is move-only at every width: a copy of `Atomic<UInt8>`
+//
+// Row V26's guarantee at a narrower width. A copied atomic is a second byte
+// with its own storage, so an update through one is invisible through the
+// other; the refusal is the ordinary NoCopy transfer error.
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: of type `Atomic<UInt8>`, which is NoCopy
+
+func main() {
+    let a: Atomic<UInt8> = Atomic(0)
+    let b = a
+    let _old = a.fetch_add(1)
+    print("{a.load()} {b.load()}")
+}

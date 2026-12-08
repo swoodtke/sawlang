@@ -1,0 +1,10 @@
+// refuses: atomic.type at 4:17
+// An `Atomic` of a type the hardware does not move whole, written as a function type's parameter
+
+func apply(f: (&Atomic<Float>) -> Int) -> Int {
+    0
+}
+
+func main() {
+    print(0)
+}

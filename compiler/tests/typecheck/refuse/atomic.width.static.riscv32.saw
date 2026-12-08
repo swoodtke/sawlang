@@ -1,0 +1,9 @@
+// refuses: atomic.width at 5:14
+// flags: --target riscv32-unknown-none-elf
+// An `Atomic` wider than the target's native atomics, written as a `static`'s type
+
+static WIDE: Atomic<UInt64>
+
+func main() {
+    print(0)
+}

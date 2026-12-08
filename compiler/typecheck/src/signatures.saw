@@ -479,9 +479,9 @@ extension TcProgram {
 // Type constructors: each interns its key.
 extension TcProgram {
     // THE NOMINAL-TYPE FUNNEL: every nominal type is formed here, written,
-    // inferred or substituted, so an `Atomic<X>` at an `X` other than `Int`
-    // is noted here for the atomic role's refusal (SL:open-questions D38),
-    // every `UnsafeMemory<T, Use>` for the view rules, and every
+    // inferred or substituted, so an `Atomic<X>` the atomic type funnel
+    // refuses (`atomic_argument_rule`) is noted here for the atomic role's
+    // refusal, every `UnsafeMemory<T, Use>` for the view rules, and every
     // `FuncPointer<F>` for its signature rule.
     // ENTRY POINTS:
     //     void_type
@@ -503,7 +503,7 @@ extension TcProgram {
     public func mk_nominal(&var self, d: Int, args: &Vector<Int>) -> Int {
         let none = Vector<Int>()
         let t = self.types.intern(TcKind.Nominal, d, 0, 0, &args, &none)
-        if d >= 0 && d == self.known.atomic && args.len() == 1 && self.narrow_atomic_arg(args[0]) {
+        if d >= 0 && d == self.known.atomic && args.len() == 1 && self.atomic_argument_rule(args[0]).len() > 0 {
             var k = 0
             var seen = false
             while k < self.narrow_atomics.len() {
@@ -610,15 +610,57 @@ extension TcProgram {
         deepest
     }
 
-    // Whether `a`, an `Atomic`'s argument, is a type the v1 atomic is not:
-    // anything concrete but `Int`. A type parameter, `Self`, a projection or
-    // an error decides nothing until it is known.
-    func narrow_atomic_arg(&self, a: Int) -> Bool {
+    // THE ATOMIC TYPE FUNNEL: the rule that refuses `Atomic<a>`, or "" when
+    // it may exist. `atomic.type` names a type the hardware does not move
+    // whole (anything but `Bool`, an integer or a raw pointer, a distinct
+    // alias included); `atomic.width` a legal type wider than the target's
+    // native atomics (`atomic_bytes_native`). A type parameter, `Self`, a
+    // projection or an error decides nothing until it is known. It is judged
+    // where the type is formed, never per call.
+    // ENTRY POINTS:
+    //     mk_nominal
+    //     refuse_atomic_instances (mono)
+    public func atomic_argument_rule(&self, a: Int) -> String {
         let info = self.types.ty(a)
         if info.kind == TcKind.Param || info.kind == TcKind.SelfType || info.kind == TcKind.Projection || info.kind == TcKind.Error {
-            return false
+            return ""
         }
-        not (info.kind == TcKind.Nominal && info.decl == self.known.int)
+        let bytes = self.atomic_argument_bytes(a)
+        if bytes == 0 {
+            return "atomic.type"
+        }
+        if self.target.atomic_bytes_native(bytes) {
+            return ""
+        }
+        "atomic.width"
+    }
+
+    // The bytes an atomic of `a` occupies: an integer's width, 1 for `Bool`,
+    // the word for a raw pointer; 0 for any other type, a distinct alias
+    // included.
+    public func atomic_argument_bytes(&self, a: Int) -> Int {
+        let info = self.types.ty(a)
+        if info.kind != TcKind.Nominal || info.alias >= 0 {
+            return 0
+        }
+        let d = info.decl
+        let k = self.known
+        if d == k.int8 || d == k.uint8 || d == k.bool_type {
+            return 1
+        }
+        if d == k.int16 || d == k.uint16 {
+            return 2
+        }
+        if d == k.int32 || d == k.uint32 {
+            return 4
+        }
+        if d == k.int64 || d == k.uint64 {
+            return 8
+        }
+        if d == k.int || d == k.uint || d == k.unsafe_pointer || d == k.unsafe_const_pointer {
+            return self.target.word_bits / 8
+        }
+        0
     }
 
     public func mk_param(&var self, owner: Int, index: Int) -> Int {

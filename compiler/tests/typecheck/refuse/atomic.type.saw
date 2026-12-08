@@ -1,0 +1,7 @@
+// refuses: atomic.type at 5:12
+// An `Atomic` of a type the hardware does not move whole, written as a local's type, at a `String`
+
+func main() {
+    let a: Atomic<String> = Atomic(value: "x")
+    print(0)
+}

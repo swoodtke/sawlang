@@ -1,0 +1,13 @@
+// refuses: atomic.width at 6:10
+// flags: --target riscv32-unknown-none-elf
+// An `Atomic` wider than the target's native atomics, written as a field's type
+
+struct Ticks {
+    now: Atomic<Int64>
+}
+
+extension Ticks: NoCopy {}
+
+func main() {
+    print(0)
+}

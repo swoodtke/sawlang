@@ -1,0 +1,13 @@
+// flags: --target riscv32-unknown-none-elf
+// riscv32 with `+a` has atomic instructions up to the 4-byte word: every
+// atomic value type at or below it is accepted
+// (refuse/atomic.width.riscv32.saw is the 8-byte refusal).
+
+static BYTES: Atomic<UInt8>
+static HALVES: Atomic<Int16>
+static WORDS: Atomic<UInt32>
+static READY: Atomic<Bool>
+
+func main() {
+    print(BYTES.load())
+}

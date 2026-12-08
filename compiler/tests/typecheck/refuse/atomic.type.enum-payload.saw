@@ -1,0 +1,13 @@
+// refuses: atomic.type at 5:18
+// An `Atomic` of a type the hardware does not move whole, written as an enum case's payload type
+
+enum Slot {
+    case Held(a: Atomic<Float>),
+    case Free
+}
+
+extension Slot: NoCopy {}
+
+func main() {
+    print(0)
+}

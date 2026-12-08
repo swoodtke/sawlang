@@ -16,7 +16,7 @@ import sawtypecheck.checks.{tc_check_atomic_widths, tc_check_derivations, tc_che
                                 tc_check_entry_point,
                                 tc_check_finite_size, tc_check_func_pointer_types, tc_check_inits,
                                 tc_check_memory_views,
-                                tc_check_policy_placement,
+                                tc_check_policy_placement, tc_check_sealed_conformances,
                                 tc_check_required_conformances, tc_check_target_atomics,
                                 tc_check_one_iterator, tc_check_test_only_overlaps, tc_check_unsafe}
 import sawtypecheck.conform.{tc_check_copy_policies, tc_check_test_only_copies,
@@ -111,6 +111,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_collect_conformances(&var p, &layer)
     tc_check_derived_conformances(&var p, &layer)
     tc_check_policy_placement(&var p, &layer)
+    tc_check_sealed_conformances(&var p, &layer)
     // The sets grow with each layer, the earlier modules' rows kept, and the
     // body phase reads the same ones (`ensure_body_tables`).
     let visible = tc_extension_sets_from(&p, &p.ext_visible)

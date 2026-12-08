@@ -1,0 +1,8 @@
+// refuses: atomic.type at 4:15
+// An `Atomic` of a type the hardware does not move whole, written as a `static`'s type, at the distinct alias `Byte`
+
+static FLAGS: Atomic<Byte>
+
+func main() {
+    print(0)
+}

@@ -289,7 +289,7 @@ public struct TcTarget {
 // nothing otherwise. A target whose atomics pass its word would need a column
 // of its own; no target here is one. (SL-1226)
 // ENTRY POINTS:
-//     (none until the atomic type funnel and mono's instance refusal)
+//     atomic_argument_rule
 extension TcTarget {
     // The widest atomic, in bytes, the target's instructions cover: the word,
     // or 0 where the target has none.
@@ -613,9 +613,9 @@ public struct TcProgram {
     // silent by-value capture, `[x]` or implicit, at creation (`add_capture`),
     // and a repeat literal's copies of its element (`check_repeat_element`).
     implied_copies: Vector<Int>
-    // Every `Atomic<X>` type formed at an `X` other than `Int`, whether
-    // written, inferred or substituted (`mk_nominal`), which the atomic role
-    // refuses where a position carries one (SL:open-questions D38).
+    // Every `Atomic<X>` type formed at an `X` the atomic type funnel refuses,
+    // whether written, inferred or substituted (`mk_nominal`), which the atomic
+    // role refuses where a position carries one (`tc_check_atomic_widths`).
     narrow_atomics: Vector<Int>
     // By entry of `narrow_atomics`: whether its refusal is reported.
     narrow_reported: Vector<Bool>  // front: rewritten in place

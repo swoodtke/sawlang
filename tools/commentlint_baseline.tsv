@@ -164,7 +164,6 @@ compiler/mono/src/program.saw	refs.position	1	What a drive site's lowering calls
 compiler/mono/src/program.saw	refs.position	1	What a spawn site's lowering calls (SL:coroutines A7a), made at the
 compiler/mono/src/worklist.saw	refs.count	1	reaches what its lowering calls (SL:coroutines A7a): std's task box,
 compiler/mono/src/worklist.saw	refs.position	1	A `Thread.spawn` site (SL-765) reaches what its lowering calls: its
-compiler/mono/src/worklist.saw	refs.position	1	The atomic role's width rule at an instantiation (SL:open-questions
 compiler/mono/src/worklist.saw	refs.position	1	The worklist (SL:architecture §3.8): items reached from the roots, each
 compiler/mono/src/worklist.saw	refs.position	1	`NoMove` at an instantiation (SL-662): the first move out of a place
 compiler/mono/src/worklist.saw	refs.position	1	calls besides the park (SL:coroutines A3c): a timer park the deadline it
@@ -323,7 +322,6 @@ compiler/typecheck/src/candidates.saw	refs.position	1	shape that overrides the m
 compiler/typecheck/src/captures.saw	refs.position	1	(SL-469). A closure that does not escape keeps its transfer-when-run rule.
 compiler/typecheck/src/captures.saw	refs.position	1	list and the body runs once (design 242), so it may consume what it
 compiler/typecheck/src/checks.saw	refs.position	1	(SL:testing): no call through the trait ever runs it, and test code's
-compiler/typecheck/src/checks.saw	refs.position	1	The atomic role's width rule (SL:open-questions D38): v1 atomics are
 compiler/typecheck/src/checks.saw	refs.position	1	The view rules (SL-914): each `UnsafeMemory<T, Use>` the program forms
 compiler/typecheck/src/checks.saw	refs.position	1	movability, zero value or thread behaviour (SL-659). It reads every
 compiler/typecheck/src/checks.saw	refs.position	1	production code is refused (SL:testing): a production generic has one

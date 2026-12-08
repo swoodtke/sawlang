@@ -1,0 +1,8 @@
+// refuses: atomic.width at 6:12
+// flags: --target riscv32-unknown-none-elf --target-features +m,+c
+// Without atomic instructions the word is the one width left: the environment's routines are its contract, written as a local's type, at `Int16`
+
+func main() {
+    let a: Atomic<Int16> = Atomic(value: 5)
+    print(a.load())
+}

@@ -1,0 +1,13 @@
+// flags: --target xtensa-esp-unknown-elf
+// xtensa has `s32c1i` by default: every atomic value type at or below the
+// 4-byte word is accepted (refuse/atomic.width.xtensa.saw is the 8-byte
+// refusal).
+
+static BYTES: Atomic<UInt8>
+static HALVES: Atomic<Int16>
+static WORDS: Atomic<UInt32>
+static READY: Atomic<Bool>
+
+func main() {
+    print(BYTES.load())
+}

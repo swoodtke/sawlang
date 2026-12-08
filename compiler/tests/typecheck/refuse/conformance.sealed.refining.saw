@@ -1,0 +1,18 @@
+// refuses: conformance.sealed at 14:18
+// message: `Level` conforms to `Mine`, which refines `AtomicValue`, which only std conforms types to
+// A user trait that refines a sealed one is declared in the user's module, so
+// the trait is not what is checked: a conformance to it would make `Level`
+// meet an `AtomicValue` bound, and is refused where it is written.
+import std.atomic.{AtomicValue}
+
+trait Mine: AtomicValue {}
+
+struct Level {
+    n: Int
+}
+
+extension Level: Mine {}
+
+func main() {
+    print(0)
+}
