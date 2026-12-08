@@ -13896,7 +13896,10 @@ extension TcProgram {
                       explicit: &Vector<Int>, receiver: Int, want: Int) -> Int {
         self.chosen_twin = -1
         self.chosen_pair = -1
+        self.unfit_handed = false
         let chosen = self.filter_candidates(e, &cands, &args)
+        let handed = self.unfit_handed
+        self.unfit_handed = false
         let twin = self.chosen_twin
         let pair = self.chosen_pair
         if chosen < 0 {
@@ -13917,9 +13920,15 @@ extension TcProgram {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
+        let refused_before = self.diags.len()
         let bind = self.bind_args(c, &args)
         let solve = self.check_candidate(e, c, &args, &bind, &explicit, want)
         let t = self.finish_call(e, c, &solve, receiver)
+        if handed && self.diags.len() == refused_before {
+            // The ranking refused every candidate, so the argument check must
+            // say why; when it does not, the listing keeps the call refused.
+            let _ = self.refuse_no_match(e, &cands, &args, false)
+        }
         let at = self.call_at[e]
         if at >= 0 {
             self.record_binding(at, c, &bind)
@@ -14089,7 +14098,7 @@ extension TcProgram {
             return -1
         }
         if survivors.len() == 0 {
-            self.refuse_no_match(e, &cands, &args)
+            let _ = self.refuse_no_match(e, &cands, &args, false)
             return -1
         }
         if survivors.len() == 1 {
@@ -14144,8 +14153,7 @@ extension TcProgram {
             k = k + 1
         }
         if fitting.len() == 0 {
-            self.refuse_no_match(e, &cands, &args)
-            return -1
+            return self.refuse_no_match(e, &cands, &args, true)
         }
         let width = args.values.len()
         var best = Vector<Int>()
@@ -19273,18 +19281,197 @@ extension TcProgram {
         self.refuse(e, rule, msg.build())
     }
 
-    func refuse_no_match(&var self, e: Int, cands: &Vector<TcCand>, args: &TcArgs) {
-        var msg = StringBuilder()
-        try! msg.append("no candidate takes these arguments; the candidates are ")
+    // The funnel for a call no candidate takes. A shared/exclusive twin or a
+    // plain/`borrows` pair of one signature is one candidate here. With
+    // `may_hand` and one candidate left, it is returned unrefused and the
+    // ordinary argument check words the `type.mismatch`; otherwise the call
+    // is refused with each candidate listed at its receiver's instance beside
+    // its own reason, and -1 comes back (SL-1240).
+    // ENTRY POINTS:
+    //   filter_candidates: no candidate binds the arguments, none that binds fits
+    //   resolve_call: a handed-on candidate whose argument check refused nothing
+    func refuse_no_match(&var self, e: Int, cands: &Vector<TcCand>, args: &TcArgs, may_hand: Bool) -> Int {
+        var pool = Vector<Int>()
         var k = 0
         while k < cands.len() {
+            let bind = self.bind_args(cands[k], &args)
+            if bind.status == TC_BIND_OK {
+                try! pool.push(k)
+            }
+            k = k + 1
+        }
+        let bound = pool.len() > 0
+        if not bound {
+            k = 0
+            while k < cands.len() {
+                try! pool.push(k)
+                k = k + 1
+            }
+        }
+        var distinct = Vector<Int>()
+        k = 0
+        while k < pool.len() {
+            var seen = false
+            var j = 0
+            while j < distinct.len() {
+                if self.same_signature(cands[distinct[j]], cands[pool[k]]) {
+                    seen = true
+                }
+                j = j + 1
+            }
+            if not seen {
+                try! distinct.push(pool[k])
+            }
+            k = k + 1
+        }
+        if may_hand && bound && distinct.len() == 1 {
+            self.unfit_handed = true
+            if pool.len() == 2 {
+                let shared = self.shared_twin(e, &cands, &pool)
+                if shared >= 0 {
+                    return shared
+                }
+                let paired = self.lend_pair(e, &cands, &pool)
+                if paired >= 0 {
+                    return paired
+                }
+            }
+            return pool[0]
+        }
+        var msg = StringBuilder()
+        try! msg.append("no candidate takes these arguments: ")
+        k = 0
+        while k < distinct.len() {
             if k > 0 {
                 try! msg.append("; ")
             }
-            try! msg.append(self.cand_text(cands[k]))
+            let c = cands[distinct[k]]
+            try! msg.append("`")
+            try! msg.append(self.cand_instance_text(c))
+            try! msg.append("` ")
+            if bound {
+                try! msg.append(self.fit_reason(c, &args))
+            } else {
+                let bind = self.bind_args(c, &args)
+                try! msg.append(self.bind_reason(c, &args, bind.status, bind.detail))
+            }
             k = k + 1
         }
         self.refuse(e, "call.no-match", msg.build())
+        -1
+    }
+
+    // Whether candidates `a` and `b` are one function to a caller: one name,
+    // receiver type and parameter list, which a shared twin and its
+    // exclusive declaration are.
+    func same_signature(&self, a: TcCand, b: TcCand) -> Bool {
+        if a.kind != TcCandKind.Function || b.kind != TcCandKind.Function || a.owner != b.owner {
+            return false
+        }
+        if self.res.decls[a.decl].name != self.res.decls[b.decl].name {
+            return false
+        }
+        let sa = self.sigs[a.decl]
+        let sb = self.sigs[b.decl]
+        if sa.param_count != sb.param_count {
+            return false
+        }
+        var k = 0
+        while k < sa.param_count {
+            let pa = self.params[sa.param_first + k]
+            let pb = self.params[sb.param_first + k]
+            if pa.ty != pb.ty || pa.name != pb.name {
+                return false
+            }
+            k = k + 1
+        }
+        true
+    }
+
+    // A candidate's signature for a message at the receiver's instance: a
+    // method of `Map<K, V>` called on a `Map<Scalar, Int>` reads
+    // `Map<std.scalar.Scalar, Int>.[](key: std.scalar.Scalar)`. A candidate
+    // with no receiver type keeps `cand_text`'s spelling.
+    func cand_instance_text(&var self, c: TcCand) -> String {
+        if c.owner < 0 {
+            return self.cand_text(c)
+        }
+        let sub = self.cand_subst(c)
+        var out = StringBuilder()
+        try! out.append(self.type_text(c.owner))
+        try! out.append(".")
+        try! out.append(self.name_text(self.res.decls[c.decl].name))
+        try! out.append("(")
+        let count = self.cand_param_count(c)
+        var k = 0
+        while k < count {
+            if k > 0 {
+                try! out.append(", ")
+            }
+            try! out.append(self.name_text(self.cand_param_name(c, k)))
+            try! out.append(": ")
+            let raw = self.cand_param_type(c, k)
+            try! out.append(self.type_text(self.subst(raw, &sub)))
+            k = k + 1
+        }
+        try! out.append(")")
+        out.build()
+    }
+
+    // Why the arguments, which bind candidate `c`'s parameters, fit one of
+    // them in no way: that parameter and the argument's type.
+    func fit_reason(&var self, c: TcCand, args: &TcArgs) -> String {
+        let bind = self.bind_args(c, &args)
+        let sub = self.cand_subst(c)
+        let owner = self.cand_generic_owner(c)
+        var j = 0
+        while j < args.values.len() {
+            let p = bind.arg_param[j]
+            if p >= 0 {
+                let v = args.values[j]
+                let raw = self.cand_param_type(c, p)
+                let pt = self.subst(raw, &sub)
+                if self.arg_rank(v, pt, owner) <= 0 {
+                    var out = StringBuilder()
+                    try! out.append("expects `")
+                    try! out.append(self.type_text(pt))
+                    try! out.append("` for `")
+                    try! out.append(self.name_text(self.cand_param_name(c, p)))
+                    try! out.append("`")
+                    if self.is_typed(v) {
+                        try! out.append(" and was given `")
+                        try! out.append(self.type_text(self.final_type(v)))
+                        try! out.append("`")
+                    } else {
+                        try! out.append(", which the argument does not fit")
+                    }
+                    return out.build()
+                }
+            }
+            j = j + 1
+        }
+        "takes other arguments"
+    }
+
+    // Why the arguments bind to no parameter list of candidate `c`.
+    func bind_reason(&var self, c: TcCand, args: &TcArgs, status: Int, detail: Int) -> String {
+        var out = StringBuilder()
+        if status == TC_BIND_TOO_MANY {
+            try! out.append("has fewer parameters than the call has arguments")
+        } else if status == TC_BIND_MISSING {
+            try! out.append("needs an argument for `")
+            try! out.append(self.name_text(self.cand_param_name(c, detail)))
+            try! out.append("`")
+        } else if status == TC_BIND_UNKNOWN_LABEL {
+            try! out.append("has no parameter labeled `")
+            try! out.append(self.name_text(args.labels[detail]))
+            try! out.append("`")
+        } else {
+            try! out.append("takes the label `")
+            try! out.append(self.name_text(args.labels[detail]))
+            try! out.append("` once and in parameter order")
+        }
+        out.build()
     }
 
     func refuse_ambiguous(&var self, e: Int, cands: &Vector<TcCand>, best: &Vector<Int>) {

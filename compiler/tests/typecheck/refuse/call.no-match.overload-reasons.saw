@@ -1,0 +1,15 @@
+// refuses: call.no-match at 14:13
+// errors: 1
+// message: `describe(n: Int) [call.no-match.overload-reasons]` expects `Int` for `n` and was given `Bool`; `describe(s: String) [call.no-match.overload-reasons]` expects `String` for `s` and was given `Bool`
+// overloads that all refuse an argument are each listed with the parameter they expected and the type found
+
+func describe(n: Int) -> Int {
+    n
+}
+func describe(s: String) -> Int {
+    s.len()
+}
+func main() {
+    let flag = true
+    let _ = describe(flag)
+}

@@ -1,0 +1,10 @@
+// refuses: call.no-match at 8:13
+// errors: 1
+// message: `std.vector.Vector<Int, std.alloc.GlobalAllocator>.[](index: Int)` expects `Int` for `index` and was given `String`
+// a Vector subscript has an index and range overloads, each listed at the receiver's instance with its own reason and the shared twin listed once
+
+func main() {
+    let v: Vector<Int> = [1, 2]
+    let n = v["x"]
+    print(n)
+}

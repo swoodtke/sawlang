@@ -1,0 +1,16 @@
+// refuses: type.mismatch at 8:22
+// errors: 2
+// message: expected `std.scalar.Scalar`, the type of the parameter, and found `Result<std.scalar.Scalar, std.scalar.CharacterError>`
+// an ordinary call and a subscript with the same wrong key are both type.mismatch, not a bare call.no-match
+
+func make() -> Map<Scalar, Int> {
+    var m = Map<Scalar, Int>()
+    let _ = m.insert(Scalar(character: "a"), 1)
+    move m
+}
+func main() {
+    let q = Scalar(character: "a")
+    let counts = make()
+    let a = counts[q]
+    print("a {a}")
+}

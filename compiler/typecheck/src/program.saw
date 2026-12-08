@@ -374,6 +374,10 @@ public struct TcProgram {
     // The other member of a plain/`borrows` pair the overload filter set
     // aside, which the call's record keeps as its `pair` (SL-684).
     chosen_pair: Int
+    // Whether the overload filter handed a refused call's one distinct
+    // candidate on, so the ordinary argument check words the refusal
+    // (`refuse_no_match`).
+    unfit_handed: Bool
     // The subject of the `if` or `while` binding head being checked, and the
     // assignment target being checked: positions that take a pair's
     // `borrows` member (SL:borrowing §12.4); -1 outside them.
@@ -833,7 +837,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       obligations: Vector<TcObligation>(), obligations_checked: 0, obligations_open: false,
                       func_nodes: Vector<Int>(), keep_escaping: false,
                       diags: Vector<TcDiag>(), warnings: Vector<TcWarning>(), lend_tops: Vector<Int>(),
-                      lend_heads: Vector<Bool>(), chosen_pair: -1, lend_head: -1, place_wanted: -1, exclusive_head: -1, presence_chain: -1, known: known, current: -1, current_decl: -1,
+                      lend_heads: Vector<Bool>(), chosen_pair: -1, unfit_handed: false, lend_head: -1, place_wanted: -1, exclusive_head: -1, presence_chain: -1, known: known, current: -1, current_decl: -1,
                       current_trait: -1, current_ext: -1, current_self: -1, current_test: false,
                       error_type: -1,
                       walks: tc_memo(), holds: tc_memo(), skipped: Vector<Int>(), string_positions: Vector<Int>(),

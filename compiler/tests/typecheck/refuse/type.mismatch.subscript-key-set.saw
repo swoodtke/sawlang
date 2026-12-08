@@ -1,0 +1,9 @@
+// refuses: type.mismatch at 8:12
+// errors: 1
+// message: expected `std.scalar.Scalar`, the type of the parameter, and found `Result<std.scalar.Scalar, std.scalar.CharacterError>`
+// a subscript assignment with a wrong-typed key says what the key was expected to be
+
+func main() {
+    var counts = Map<Scalar, Int>()
+    counts[Scalar(character: "a")] = 1
+}
