@@ -634,6 +634,80 @@ public func with_target_cpu(cfg: &SosConfig, cpu: String) -> SosConfig {
     )
 }
 
+/// `cfg` with `features` as the manifest's part of the feature list, for
+/// `blade build --target-features`: the flag replaces the section's
+/// `target-features` outright, and an empty `features` leaves `cfg` as loaded.
+/// The triple's own defaults (`native_features`, sawc's Xtensa list) are not
+/// the manifest's part and stay first in both halves.
+public func with_target_features(cfg: &SosConfig, features: String) -> SosConfig {
+    if features.is_empty() {
+        return cfg
+    }
+    SosConfig(
+        target: cfg.target,
+        march: cfg.march,
+        mabi: cfg.mabi,
+        target_features: features,
+        mcpu: cfg.mcpu,
+        target_cpu: cfg.target_cpu,
+        target_cpu_stated: cfg.target_cpu_stated,
+        target_cpu_from_flag: cfg.target_cpu_from_flag,
+        section: cfg.section,
+        native_features: cfg.native_features,
+        linker_script: cfg.linker_script,
+        native: cfg.native,
+        prio_map: cfg.prio_map,
+        rt_map: cfg.rt_map,
+        device_base: cfg.device_base,
+        device_len: cfg.device_len,
+    )
+}
+
+/// `blade build`'s refusal of a malformed `--target-features` list, or `None`
+/// for a well-formed one (an empty `features` is the flag not given). A list is
+/// comma-separated entries, each `+NAME` or `-NAME`, with NAME made of letters,
+/// digits and `._-` (sawc's own character rule). Which names a target has is
+/// sawc's and clang's to say at the build.
+public func target_features_flag_refusal(features: String) -> String? {
+    if features.is_empty() {
+        return None
+    }
+    let entries = try! features.split(",")
+    var i = 0
+    while i < entries.len() {
+        let entry = entries.get(i) ?? ""
+        var reason = ""
+        if entry.is_empty() {
+            reason = "entry {i + 1} is empty"
+        } else if not (entry.starts_with("+") || entry.starts_with("-")) {
+            reason = "entry `{entry}` does not start with `+` or `-`"
+        } else if entry.len() == 1 {
+            reason = "entry `{entry}` names no feature"
+        } else if (entry.byte_at(1) as Int) == 43 || (entry.byte_at(1) as Int) == 45 {
+            // A word such as `--force` taken for the list: its name starts with a sign.
+            reason = "entry `{entry}` is not `+NAME` or `-NAME`"
+        } else {
+            var k = 1
+            while k < entry.len() {
+                let b = entry.byte_at(k) as Int
+                let letter = (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+                let digit = b >= 48 && b <= 57
+                let mark = b == 45 || b == 46 || b == 95
+                if not (letter || digit || mark) {
+                    reason = "entry `{entry}` holds a character outside letters, digits and `-._`"
+                    break
+                }
+                k = k + 1
+            }
+        }
+        if not reason.is_empty() {
+            return "blade build: `--target-features {features}`, which is not a feature list: {reason}; write comma-separated `+NAME` or `-NAME`, such as `+m,+a,+c`"
+        }
+        i = i + 1
+    }
+    None
+}
+
 /// `blade build`'s refusal of a `--target-cpu` sawc does not take, read out of
 /// what `sawc tools --target T --target-cpu C` printed, or `None` when `recorded`
 /// holds no such refusal. It carries sawc's table as the manifest form does.
@@ -838,6 +912,22 @@ public func sos_tools_wanted() -> Bool {
     let clang_set = Env.contains("SOS_CLANG")
     let ld_set = Env.contains("SOS_LD")
     not (clang_set && ld_set)
+}
+
+/// The arguments that name the machine to `sawc` for an image's Saw half, after
+/// the source and `--target`: `--target-cpu` when `cfg` states a CPU and
+/// `--target-features` when its feature list is not empty, in that order.
+public func saw_machine_arguments(cfg: &SosConfig) -> Vector<String> {
+    var args = Vector<String>()
+    if not cfg.target_cpu.is_empty() {
+        try! args.push("--target-cpu")
+        try! args.push(cfg.target_cpu)
+    }
+    if not cfg.target_features.is_empty() {
+        try! args.push("--target-features")
+        try! args.push(cfg.target_features)
+    }
+    move args
 }
 
 /// The argument list (without the program) for compiling one native

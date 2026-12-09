@@ -16822,12 +16822,12 @@ image tag for; the error names it.
 | `linker-script` | string | machine | Required. The path passed to `ld.lld -T`. |
 | `native` | string | machine | The C and assembly sources compiled beside the Saw object, separated by spaces. Default: none. |
 | `march`, `mabi` | string | machine | Passed to the C compiler as `-march=` and `-mabi=`. Default: `rv32imac_zicsr` and `ilp32` for a `riscv32` triple, none otherwise. |
-| `target-features` | string | machine | The list handed to `sawc --target-features`. Default: `+m,+a,+c` for a `riscv32` triple, none otherwise. On an `xtensa` triple it adds to sawc's default list, as `--target-features` does. |
+| `target-features` | string | machine | The list handed to `sawc --target-features`. Default: `+m,+a,+c` for a `riscv32` triple, none otherwise. On an `xtensa` triple it adds to sawc's default list, as `--target-features` does. `blade build --target-features LIST` replaces it for one build. |
 | `target-cpu` | string | machine | The CPU both halves of the image are compiled for: passed to `sawc --target-cpu` and to the C compiler as `-mcpu=`. Default: the triple's (`esp32s3` for `xtensa-esp-unknown-elf`, none otherwise), and then `sawc` is given no `--target-cpu`. `sawc`'s table decides what a triple accepts. `blade build --target-cpu NAME` overrides it for one build. |
 | `device-window` | integer, or string | machine | The base address of a memory-mapped window the image records. An integer, or a string in decimal or `0x`-prefixed hexadecimal. Default: no window. |
 | `device-window-size` | integer, or string | machine | The window's length in bytes, in the same forms. Default: 4096. |
 
-`blade build` takes four flags beside `--target` and `--force`. `--linker-script
+`blade build` takes five flags beside `--target` and `--force`. `--linker-script
 <file>` replaces the selected machine's `linker-script` for that build; it is an
 error on a package with no `[sos]` table for the target, and when the file does
 not exist or is a directory. The script's content is part of what makes a build up to date, whether
@@ -16838,7 +16838,19 @@ without editing its manifest. The value is checked as the key is, by `sawc tools
 --target TRIPLE --target-cpu NAME` before anything compiles, and a refusal names
 the flag; it is an error on a package with no `[sos]` table for the target.
 The CPU both halves compile for is part of the up-to-date check, so a build for
-a second CPU recompiles and relinks. `--out-dir
+a second CPU recompiles and relinks. `--target-features
+LIST` replaces the selected machine's `target-features` for that build, as
+`--target-cpu` does its key: sawc gets `--target-features LIST` and the C half
+gets the same list as `-Xclang -target-feature` flags, after the triple's own
+defaults (on `xtensa-esp-unknown-elf`, the call0 list), which the flag does not
+replace. The list is comma-separated `+NAME` or `-NAME` entries, and one with an
+empty entry, an entry without a sign or a character outside letters, digits and
+`-._` is refused, naming the flag, before anything compiles; which names a
+target has is sawc's and clang's to say. The word after the flag is its value
+even when it starts with `-` (`--target-features -dfpaccel`), and
+`--target-features=LIST` is the same; a flag written there is read as the list
+and refused as one. No flag clears the manifest's list. The flag is an error on a package with no `[sos]`
+table for the target, and the effective list is part of the up-to-date check. `--out-dir
 <dir>` makes `<dir>` the build directory in place of `.build/<triple>`: the image,
 the ELF, the objects and the up-to-date stamp are written there and nothing under
 `.build`. The target is part of the up-to-date check, so a build for a second
@@ -16880,6 +16892,7 @@ follows the heading, here for each case:
 | `mcpu` in `[sos.xtensa-esp-unknown-elf]` | `` [sos.xtensa-esp-unknown-elf] mcpu: `mcpu` is not a manifest key: the CPU is `target-cpu`'s (`esp32s3` for `xtensa-esp-unknown-elf` when it is absent), and both halves of an image are compiled for it `` |
 | `target-cpu = "esp99"` in `[sos.xtensa-esp-unknown-elf]` | `` [sos.xtensa-esp-unknown-elf] target-cpu: `esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32` `` |
 | `--target-cpu esp99` for `xtensa-esp-unknown-elf` | `` blade build: `--target-cpu esp99`, which is not a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32` `` (headed `blade build:`, not `Saw.toml [sos]:`) |
+| `--target-features +m,,+c` | `` blade build: `--target-features +m,,+c`, which is not a feature list: entry 2 is empty; write comma-separated `+NAME` or `-NAME`, such as `+m,+a,+c` `` (headed `blade build:`) |
 | `target-cpu = ""` in `[sos.xtensa-esp-unknown-elf]` | `` [sos.xtensa-esp-unknown-elf] target-cpu is empty: name a CPU of xtensa-esp-unknown-elf: it takes `esp32s3` (the default) or `esp32` `` |
 | `target-cpu` in `[sos.riscv32-unknown-none-elf]` | `` [sos.riscv32-unknown-none-elf] target-cpu: `cortex-m4`, and riscv32-unknown-none-elf takes no CPU: sawc compiles it for the triple and its --target-features `` |
 | `mcpu` in a flat `[sos]` for `riscv32-unknown-none-elf` | `` [sos] mcpu: `mcpu` is not a manifest key, and `riscv32-unknown-none-elf` names no CPU `` |

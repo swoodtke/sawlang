@@ -8,7 +8,8 @@
 
 import blade.sosimg.{
     SosConfig, load_sos_config, toolchain_defaults, native_compile_arguments,
-    with_target_cpu, target_cpu_flag_refusal_text, target_cpu_refusal_text, empty_target_cpu_probe, empty_target_cpu_refusal_text,
+    with_target_cpu, with_target_features, saw_machine_arguments, target_features_flag_refusal,
+    target_cpu_flag_refusal_text, target_cpu_refusal_text, empty_target_cpu_probe, empty_target_cpu_refusal_text,
 }
 import std.path.{Path}
 
@@ -227,7 +228,75 @@ func check_flag_override() {
     assert(target_cpu_flag_refusal_text("clang /usr/bin/clang\n", "esp32").is_none(), "tool lines are no refusal")
 }
 
+// `blade build --target-features` replaces the manifest's feature list for both
+// halves; the triple's own defaults stay first in the C half.
+func check_features_override() {
+    // No flag: the config is exactly as loaded.
+    let manifest = load("tests/fixtures/sosxtensa_override", xtensa_triple())
+    assert(manifest.target_features.equals("+fp"), "the manifest states +fp")
+    let same = with_target_features(&manifest, "")
+    assert(same.target_features.equals("+fp"), "no flag changes nothing")
+
+    // The Saw half: the flag's list is handed to sawc in place of the manifest's.
+    let flagged = with_target_features(&manifest, "-dfpaccel")
+    assert(flagged.target_features.equals("-dfpaccel"), "the flag replaces the key")
+    let saw = saw_machine_arguments(&flagged)
+    assert(joined(&saw).equals("--target-features -dfpaccel"), "sawc is handed the flag's list, and not +fp")
+    assert(not joined(&saw).contains("+fp"), "the manifest's list is gone, not appended")
+    let manifest_saw = saw_machine_arguments(&manifest)
+    assert(joined(&manifest_saw).equals("--target-features +fp"), "without the flag sawc gets the manifest's")
+
+    // Over an unset key the flag adds the feature list, and the CPU is untouched.
+    let plain = xt_unstated()
+    assert(saw_machine_arguments(&plain).len() == 0, "no key, no flag: sawc is handed neither")
+    let only = with_target_features(&plain, "-dfpaccel")
+    assert(joined(&saw_machine_arguments(&only)).equals("--target-features -dfpaccel"), "the flag over no key")
+
+    // The flag beside --target-cpu: both reach sawc, the CPU first.
+    let both = with_target_features(&with_target_cpu(&plain, "esp32"), "-dfpaccel")
+    assert(joined(&saw_machine_arguments(&both)).equals("--target-cpu esp32 --target-features -dfpaccel"),
+           "the CPU, then the features")
+
+    // The C half: the native list stays first, then the flag's list, not the manifest's.
+    let c_args = native_compile_arguments(&flagged, "xt.c", "out.o")
+    let c_want = "--target=xtensa-esp-unknown-elf -mcpu=esp32s3 {feature_flags()} -Xclang -target-feature -Xclang -dfpaccel {common()} xt.c -o out.o"
+    assert(joined(&c_args).equals(c_want),
+           "the C half is native features, then the flag's list")
+    assert(not joined(&c_args).contains("+fp"), "and none of the manifest's")
+    let c_two = native_compile_arguments(&both, "xt.c", "out.o")
+    assert(joined(&c_two).contains("-mcpu=esp32 {feature_flags()} -Xclang -target-feature -Xclang -dfpaccel -ffreestanding"),
+           "with the CPU override too")
+}
+
+func check_features_refusal() {
+    assert(target_features_flag_refusal("").is_none(), "empty is not given")
+    assert(target_features_flag_refusal("-dfpaccel").is_none(), "one entry")
+    assert(target_features_flag_refusal("+m,+a,+c").is_none(), "a list")
+    assert(target_features_flag_refusal("-windowed,+fp,-dfpaccel").is_none(), "a mixed list")
+    let want_tail = "write comma-separated `+NAME` or `-NAME`, such as `+m,+a,+c`"
+    let empty = target_features_flag_refusal("+m,,+c") ?? "none"
+    assert(empty.equals("blade build: `--target-features +m,,+c`, which is not a feature list: entry 2 is empty; {want_tail}"),
+           "an empty entry")
+    let trailing = target_features_flag_refusal("+m,") ?? "none"
+    assert(trailing.contains("entry 2 is empty"), "a trailing comma")
+    let bare = target_features_flag_refusal("fp") ?? "none"
+    assert(bare.equals("blade build: `--target-features fp`, which is not a feature list: entry `fp` does not start with `+` or `-`; {want_tail}"),
+           "an entry with no sign")
+    let sign = target_features_flag_refusal("+m,-") ?? "none"
+    assert(sign.contains("entry `-` names no feature"), "a sign alone")
+    // A flag taken for the value (`--target-features --force`) is refused as a list.
+    let flag_word = target_features_flag_refusal("--force") ?? "none"
+    assert(flag_word.equals("blade build: `--target-features --force`, which is not a feature list: entry `--force` is not `+NAME` or `-NAME`; {want_tail}"),
+           "a flag taken for the value")
+    let odd =target_features_flag_refusal("+f p") ?? "none"
+    assert(odd.contains("entry `+f p` holds a character outside letters, digits and `-._`"), "a space")
+    let quote = target_features_flag_refusal("+a\"b") ?? "none"
+    assert(quote.contains("holds a character outside"), "a quote")
+}
+
 func main() {
+    check_features_override()
+    check_features_refusal()
     check_flag_override()
     check_defaults()
     check_config()

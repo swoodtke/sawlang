@@ -189,7 +189,12 @@ image gets C built for the windowed ABI; a manifest `target-cpu` names the CPU
 of both halves, `-mcpu=` for the C and `--target-cpu` for sawc, checked against
 `sawc tools --target-cpu` before anything compiles; `blade build --target-cpu NAME`
 overrides the key for one build, is checked the same way, and is part of the
-up-to-date check, so one package builds for `esp32s3` and `esp32`), then `ld.lld` links
+up-to-date check, so one package builds for `esp32s3` and `esp32`;
+`blade build --target-features LIST` likewise replaces the manifest's
+`target-features` for both halves, the triple's own defaults staying first in
+the C half; `--target-features -dfpaccel` and `--target-features=-dfpaccel` are
+the same, and the word after the flag is its value even when it starts with `-`.
+No flag clears the manifest's list), then `ld.lld` links
 `SAW.o`, the `[sos]` native units, each package's files in plan order, `-L`
 and `-l`. A `[native]` source for a bare-metal triple with no `[sos]` table is an
 error. An image links no framework. For aarch64 both halves are compiled without

@@ -15,7 +15,8 @@ public struct ModulePath {
 }
 
 /// What `blade build` was asked for beyond the package itself. An empty string
-/// is "not given" for the three paths, for `target` and for `target_cpu`: no triple, no
+/// is "not given" for the three paths, for `target`, `target_cpu` and
+/// `target_features`: no triple, no
 /// directory and no file name is the empty string, so it cannot be mistaken for
 /// one. `target` is a sawc target triple; empty is the default hosted build
 /// (design 143).
@@ -25,6 +26,7 @@ public struct BuildOptions {
     out_dir: String
     linker_script: String
     target_cpu: String
+    target_features: String
     module_paths: Vector<ModulePath>
 }
 
@@ -75,6 +77,8 @@ public struct FlagSpec {
     name: String
     takes_value: Bool
     repeats: Bool
+    /// Whether the next word is the value even when it starts with `-`.
+    dash_value: Bool
 }
 
 /// Everything one subcommand accepts after its name: its flags, and how many
@@ -93,7 +97,15 @@ extension CommandSpec {
     }
 
     func flag(&var self, name: String, takes_value: Bool, repeats: Bool) {
-        try! self.flags.push(FlagSpec(name: name, takes_value: takes_value, repeats: repeats))
+        try! self.flags.push(FlagSpec(name: name, takes_value: takes_value, repeats: repeats,
+                                      dash_value: false))
+    }
+
+    // A value flag whose next word is its value even when it starts with `-`,
+    // because the values it takes do (a feature list such as `-dfpaccel`).
+    func dash_flag(&var self, name: String) {
+        try! self.flags.push(FlagSpec(name: name, takes_value: true, repeats: false,
+                                      dash_value: true))
     }
 
     func find(&self, name: String) -> FlagSpec? {
@@ -126,6 +138,7 @@ public func command_spec(command: String) -> CommandSpec? {
         spec.flag("--out-dir", true, false)
         spec.flag("--linker-script", true, false)
         spec.flag("--target-cpu", true, false)
+        spec.dash_flag("--target-features")
         spec.flag("--module-path", true, true)
         return move spec
     }
@@ -207,7 +220,9 @@ extension ScanResult {
 /// or whose next word is another flag, a flag given twice that does not repeat,
 /// a value given to a flag that takes none, and a bare word beyond what the
 /// subcommand takes. A value flag also reads as `--name=value`, which is how a
-/// value that begins with `-` is passed. `--help` and `-h` end the scan.
+/// value that begins with `-` is passed, except for a flag declared with
+/// `dash_flag` (`--target-features`), which takes the next word whatever it
+/// starts with. `--help` and `-h` end the scan.
 /// Each refusal names the subcommand and the word.
 public func scan_args(spec: &CommandSpec, args: &Vector<String>, start: Int) -> Result<ScanResult, ParseError> {
     var names = Vector<String>()
@@ -248,7 +263,7 @@ public func scan_args(spec: &CommandSpec, args: &Vector<String>, start: Int) -> 
                 value = given
             } else {
                 value = args.get(i) ?? ""
-                if i >= args.len() || value.starts_with("-") {
+                if i >= args.len() || (value.starts_with("-") && not flag.dash_value) {
                     return ParseError(msg: "{spec.label()}: `{name}` requires a value")
                 }
                 i = i + 1
@@ -325,6 +340,7 @@ func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
                                out_dir: scanned.value("--out-dir") ?? "",
                                linker_script: scanned.value("--linker-script") ?? "",
                                target_cpu: scanned.value("--target-cpu") ?? "",
+                               target_features: scanned.value("--target-features") ?? "",
                                module_paths: move module_paths)
     return Cli(command: BladeCommand.Build(options: move options))
 }

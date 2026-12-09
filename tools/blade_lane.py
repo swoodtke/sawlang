@@ -580,6 +580,34 @@ def check_blade_target_cpu_flag(binary=None):
                       "blade build: `--target-cpu cortex-m4`, and %s takes no CPU" % other)
 
 
+def check_blade_target_features_flag(binary=None):
+    """`--target-features` replaces the manifest's list for one build and is part of the
+    freshness: a build with the flag rebuilds once and is then up to date, and one without
+    it rebuilds back. A malformed list is refused, naming the flag, before anything compiles."""
+    binary = binary or SELF_BUILT
+    triple = XTENSA_TRIPLE
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: --target-features is not checked" % triple, flush=True)
+        return
+    package, root = image_package()
+    out_dir = os.path.join(root, "features_out")
+    flags = ["build", "--target", triple, "--out-dir", out_dir, "--target-cpu", "esp32"]
+    print("blade: blade build --target %s --target-cpu esp32, then --target-features -dfpaccel, then back" % triple,
+          flush=True)
+    blade_ok(binary, flags, package, "Compiling")
+    blade_ok(binary, flags, package, "(up to date)")
+    blade_ok(binary, flags + ["--target-features", "-dfpaccel"], package, "Compiling")
+    blade_ok(binary, flags + ["--target-features", "-dfpaccel"], package, "(up to date)")
+    blade_ok(binary, flags + ["--target-features=-dfpaccel"], package, "(up to date)")
+    blade_ok(binary, flags, package, "Compiling")
+    blade_refused(binary, flags + ["--target-features", "+a,,+c"], package,
+                  "blade build: `--target-features +a,,+c`, which is not a feature list: entry 2 is empty")
+    blade_refused(binary, flags + ["--target-features", "fp"], package,
+                  "blade build: `--target-features fp`, which is not a feature list: entry `fp` does not start with")
+    blade_refused(binary, flags + ["--target-features", "--force"], package,
+                  "blade build: `--target-features --force`, which is not a feature list: entry `--force` is not `+NAME` or `-NAME`")
+
+
 def check_blade_sawc_flags(binary=None):
     """`SAWC`'s words before its first flag are the program and the rest are build flags:
     `sawc tools`, `--version` and `--build-id` run the program words alone. So a `[native.<triple>]`
@@ -1491,6 +1519,7 @@ def lane():
         check_blade_out_dir_and_linker_script()
         check_blade_target_cpu_flag()
         check_blade_sawc_flags()
+        check_blade_target_features_flag()
         check_blade_out_dir_names_target()
         check_blade_image_module_path()
         check_blade_freshness_hosted()

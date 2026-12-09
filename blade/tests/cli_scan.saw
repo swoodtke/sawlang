@@ -55,7 +55,22 @@ func main() {
     expect_refused("build --target-cpu --force", "blade build: `--target-cpu` requires a value")
     expect_refused("build --target-cpu=", "blade build: `--target-cpu` requires a value")
     expect_refused("build --target-cpu a --target-cpu=b", "blade build: `--target-cpu` was given twice")
-    expect_refused("clean --target-cpu esp32", "blade clean: unknown flag `--target-cpu`")
+    expect_accepted("build --target xtensa-esp-unknown-elf --target-features +fp")
+    expect_accepted("build --target-features=-dfpaccel")
+    expect_accepted("build --target-cpu esp32 --target-features=-dfpaccel,+fp")
+    expect_refused("build --target-features", "blade build: `--target-features` requires a value")
+    expect_accepted("build --target-features -dfpaccel")
+    expect_accepted("build --target-cpu esp32 --target-features -dfpaccel,+fp --force")
+    // The next word is the value whatever it starts with: a flag here is taken
+    // for the list, and the build refuses it as one.
+    expect_accepted("build --target-features --force")
+    expect_refused("build --force --target-features", "blade build: `--target-features` requires a value")
+    expect_refused("build --target-cpu --force", "blade build: `--target-cpu` requires a value")
+    expect_refused("build --target-features=", "blade build: `--target-features` requires a value")
+    expect_refused("build --target-features +a --target-features=+b", "blade build: `--target-features` was given twice")
+    expect_refused("clean --target-features +fp", "blade clean: unknown flag `--target-features`")
+    expect_refused("test --target-features +fp", "blade test: unknown flag `--target-features`")
+    expect_refused("clean --target-cpu esp32","blade clean: unknown flag `--target-cpu`")
     expect_refused("test --target-cpu esp32", "blade test: unknown flag `--target-cpu`")
     expect_refused("build --x", "blade build: unknown flag `--x`")
     expect_refused("build --targt x", "blade build: unknown flag `--targt`")
@@ -99,8 +114,36 @@ func main() {
         },
         case _ -> panic("build --target-cpu did not parse as Build")
     }
+    match parsed("build --target-features=-dfpaccel") {
+        case Build(options) -> {
+            assert(options.target_features.equals("-dfpaccel"), "--target-features")
+            assert(options.target_cpu.is_empty(), "and no --target-cpu")
+        },
+        case _ -> panic("build --target-features did not parse as Build")
+    }
+    match parsed("build --target-features -dfpaccel --force") {
+        case Build(options) -> {
+            assert(options.target_features.equals("-dfpaccel"), "--target-features -dfpaccel, spaced")
+            assert(options.force, "and --force after it is a flag")
+        },
+        case _ -> panic("build --target-features -dfpaccel did not parse as Build")
+    }
+    match parsed("build --target-features --force") {
+        case Build(options) -> {
+            assert(options.target_features.equals("--force"), "the next word is the value")
+            assert(not options.force, "and it is no flag")
+        },
+        case _ -> panic("build --target-features --force did not parse as Build")
+    }
+    match parsed("build --target-features +fp") {
+        case Build(options) -> {
+            assert(options.target_features.equals("+fp"), "--target-features, spaced")
+        },
+        case _ -> panic("build --target-features did not parse as Build")
+    }
     match parsed("build") {
         case Build(options) -> {
+            assert(options.target_features.is_empty(), "no --target-features")
             assert(options.target_cpu.is_empty(), "no --target-cpu")
             assert(not options.force, "no --force")
             assert(options.target.is_empty(), "no --target")
