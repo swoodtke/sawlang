@@ -41,6 +41,13 @@ public struct LlEmitter {
     // The error types a failing `try!` renders, each owed its helper
     // (`fail_try`), in first-use order.
     try_errors: Vector<Int>
+    // The shapes of the panic messages that format out of line, each owed a
+    // helper (`fail_parts`), in first-use order: the shape's key, its part
+    // kinds, and the type of each rendered part.
+    parts_shapes: Vector<String>
+    parts_names: Vector<String>
+    shape_kinds: Vector<Vector<Int>>
+    shape_types: Vector<Vector<Int>>
     // The function being written: its MIR function, its blocks' text and
     // entry allocas, the counters its SSA names and labels take, whether it
     // returns through `sret`, and whether the backend refused it. Refusals
@@ -218,7 +225,8 @@ extension LlEmitter {
     public init(lowering: LlLowering) -> LlEmitter {
         LlEmitter(globals: StringBuilder(), decls: StringBuilder(), defs: StringBuilder(), declared: Vector<String>(),
                   externs: Vector<String>(), pool_texts: Vector<String>(), pool_blocks: Vector<Bool>(), statics: Vector<Int>(),
-                  try_errors: Vector<Int>(), current: -1,
+                  try_errors: Vector<Int>(), parts_shapes: Vector<String>(), parts_names: Vector<String>(), shape_kinds: Vector<Vector<Int>>(),
+                  shape_types: Vector<Vector<Int>>(), current: -1,
                   body: StringBuilder(), allocas: StringBuilder(), temps: 0, labels: 0, sret: false, refused: false,
                   lowering: move lowering, resume: -1, poison_next: 0, poison_end: 0,
                   word: "", word_bits: 0, wide_render: false, frame_failure: -1, debug: false, dbg_optimized: false, dbg_meta: StringBuilder(),

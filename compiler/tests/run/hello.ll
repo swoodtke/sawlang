@@ -101,7 +101,9 @@ target triple = "arm64-apple-macosx11.0.0"
 @.bytes.51 = private unnamed_addr constant [13 x i8] c"try! failed: "
 
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)
 declare i64 @__saw_rt_write_line(ptr, i64)
+declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)
 declare void @__saw_rt_panic(ptr, i64)
 declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)
 declare i64 @__saw_rt_last_raw_code()
@@ -116,6 +118,7 @@ entry:
   %t0 = alloca [16 x i8], align 8
   br label %bb0
 bb0:
+  call void @llvm.lifetime.start.p0(i64 16, ptr %t0)
   store ptr @.bytes.0, ptr %t0
   %t1 = getelementptr i8, ptr %t0, i64 8
   store i64 12, ptr %t1
@@ -126,6 +129,7 @@ print.failed.0:
   call void @__saw_fail_print(ptr @.bytes.1, i64 9, i64 3, i64 %t2)
   unreachable
 print.written.1:
+  call void @llvm.lifetime.end.p0(i64 16, ptr %t0)
   br label %bb1
 bb1:
   ret void
@@ -3731,7 +3735,6 @@ entry:
   %l12 = alloca i64, align 8
   %l13 = alloca i8, align 1
   %l14 = alloca i8, align 1
-  %t32 = alloca [120 x i8], align 8
   store ptr %p1, ptr %l1
   store i64 %p2, ptr %l2
   br label %bb0
@@ -3798,32 +3801,7 @@ bb7:
 bb8:
   %t30 = load i64, ptr %l9
   %t31 = load i64, ptr %l11
-  store i64 0, ptr %t32
-  %t33 = getelementptr i8, ptr %t32, i64 8
-  store ptr @.bytes.46, ptr %t33
-  %t34 = getelementptr i8, ptr %t32, i64 16
-  store i64 36, ptr %t34
-  %t35 = getelementptr i8, ptr %t32, i64 24
-  store i64 1, ptr %t35
-  %t36 = getelementptr i8, ptr %t32, i64 32
-  store i64 %t30, ptr %t36
-  %t37 = getelementptr i8, ptr %t32, i64 48
-  store i64 0, ptr %t37
-  %t38 = getelementptr i8, ptr %t32, i64 56
-  store ptr @.bytes.47, ptr %t38
-  %t39 = getelementptr i8, ptr %t32, i64 64
-  store i64 6, ptr %t39
-  %t40 = getelementptr i8, ptr %t32, i64 72
-  store i64 1, ptr %t40
-  %t41 = getelementptr i8, ptr %t32, i64 80
-  store i64 %t31, ptr %t41
-  %t42 = getelementptr i8, ptr %t32, i64 96
-  store i64 0, ptr %t42
-  %t43 = getelementptr i8, ptr %t32, i64 104
-  store ptr @.bytes.48, ptr %t43
-  %t44 = getelementptr i8, ptr %t32, i64 112
-  store i64 1, ptr %t44
-  call void @__saw_fail_parts(ptr @.bytes.44, i64 10, i64 234, ptr @.bytes.49, i64 0, ptr %t32, i64 5)
+  notail call void @"saw fail site 0,1,0,1,0,"(ptr @.bytes.44, i64 10, i64 234, ptr @.bytes.49, i64 0, ptr @.bytes.46, i64 36, i64 %t30, ptr @.bytes.47, i64 6, i64 %t31, ptr @.bytes.48, i64 1)
   unreachable
   unreachable
 }
@@ -4373,6 +4351,38 @@ entry:
   %t5 = getelementptr i8, ptr %t3, i64 16
   store i64 %t2, ptr %t5
   call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr @.bytes.51, i64 13, ptr %t3, i64 1)
+  unreachable
+}
+
+define internal void @"saw fail site 0,1,0,1,0,"(ptr %file, i64 %file_len, i64 %line, ptr %lead, i64 %lead_len, ptr %p0a, i64 %p0b, i64 %p1a, ptr %p2a, i64 %p2b, i64 %p3a, ptr %p4a, i64 %p4b) noinline noreturn #0 {
+entry:
+  %t0 = alloca [120 x i8], align 8
+  store i64 0, ptr %t0
+  %t1 = getelementptr i8, ptr %t0, i64 8
+  store ptr %p0a, ptr %t1
+  %t2 = getelementptr i8, ptr %t0, i64 16
+  store i64 %p0b, ptr %t2
+  %t3 = getelementptr i8, ptr %t0, i64 24
+  store i64 1, ptr %t3
+  %t4 = getelementptr i8, ptr %t0, i64 32
+  store i64 %p1a, ptr %t4
+  %t5 = getelementptr i8, ptr %t0, i64 48
+  store i64 0, ptr %t5
+  %t6 = getelementptr i8, ptr %t0, i64 56
+  store ptr %p2a, ptr %t6
+  %t7 = getelementptr i8, ptr %t0, i64 64
+  store i64 %p2b, ptr %t7
+  %t8 = getelementptr i8, ptr %t0, i64 72
+  store i64 1, ptr %t8
+  %t9 = getelementptr i8, ptr %t0, i64 80
+  store i64 %p3a, ptr %t9
+  %t10 = getelementptr i8, ptr %t0, i64 96
+  store i64 0, ptr %t10
+  %t11 = getelementptr i8, ptr %t0, i64 104
+  store ptr %p4a, ptr %t11
+  %t12 = getelementptr i8, ptr %t0, i64 112
+  store i64 %p4b, ptr %t12
+  call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr %lead, i64 %lead_len, ptr %t0, i64 5)
   unreachable
 }
 

@@ -739,21 +739,24 @@ DEBUG_CORO = os.path.join(DEBUG, "coro_lines.saw")
 DEBUG_TRY = os.path.join(DEBUG, "try_lines.saw")
 DEBUG_PINNED = os.path.join(DEBUG, "debug_info.ll")
 # The function whose `!dbg` shape debug_info.ll pins, and the funnel helpers
-# whose call sites the symbolization pins look up: the parts helper, and each
-# error type's `try!` helper, which calls it.
+# whose call sites the symbolization pins look up: each shape's parts helper,
+# and each error type's `try!` helper.
 DEBUG_FUNCTION = '@"saw panic_lines.crash(n: Int)"'
-DEBUG_FAIL = "__saw_fail_parts"
+DEBUG_FAIL = "saw fail site "
 DEBUG_TRY_FAIL = "saw try failure "
 # The failure funnel's own helpers, written by the compiler with an artificial
 # subprogram at line 0: a call from inside one is no source site.
-_FUNNEL_HELPER = re.compile(r"^_*(?:saw_fail|" + DEBUG_TRY_FAIL + r")")
+_FUNNEL_HELPER = re.compile(r"^_*(?:saw_fail|" + DEBUG_FAIL + "|" + DEBUG_TRY_FAIL + r")")
 _METADATA_NODE = re.compile(r"^!(\d+) = (.*)$")
 _METADATA_REFERENCE = re.compile(r"!(\d+)\b")
 _PANIC_SITE = re.compile(r"^panic at ([^:\n]+):(\d+): ", re.M)
 _DISASSEMBLED_FUNCTION = re.compile(r"^[0-9a-f]+ <(.+)>:$")
 _DISASSEMBLED_CALL = re.compile(r"^\s*([0-9a-f]+):\s+(?:bl|call|callq)\s.*<_*(?:" + DEBUG_FAIL + "|"
-                                + DEBUG_TRY_FAIL + r"[^>]*)>")
-_ATOS_SITE = re.compile(r"\(([^()]+):(\d+)\)$")
+                                + DEBUG_TRY_FAIL + r")[^>]*>")
+_OUTLINED_NAME = re.compile(r"^_*OUTLINED_FUNCTION_\d+$")
+_DISASSEMBLED_JUMP = re.compile(r"^\s*[0-9a-f]+:\s+(?:b|jmp)\s.*<_*(?:" + DEBUG_FAIL + "|" + DEBUG_TRY_FAIL + r")[^>]*>")
+_DISASSEMBLED_OUTLINED_CALL = re.compile(r"^\s*([0-9a-f]+):\s+(?:bl|call|callq)\s.*<(_*OUTLINED_FUNCTION_\d+)>")
+_ATOS_SITE =re.compile(r"\(([^()]+):(\d+)\)$")
 _SYMBOLIZER_SITE = re.compile(r"^(.+):(\d+):\d+$")
 
 
@@ -849,14 +852,31 @@ def fail_calls(disassembler, binary):
     `disassembler` reads `binary`, outside the funnel's own helpers."""
     r = subprocess.run([disassembler, "--disassemble", "--no-show-raw-insn", binary], capture_output=True,
                        text=True, timeout=BUILD_TIMEOUT)
+    lines = r.stdout.splitlines()
+    # The machine outliner moves a site's argument setup and its branch to the
+    # helper into a shared function the site calls; a call of one that ends in
+    # such a branch is the site's call.
+    outlined = set()
+    current = ""
+    for line in lines:
+        m = _DISASSEMBLED_FUNCTION.match(line)
+        if m:
+            current = m.group(1)
+            continue
+        if _OUTLINED_NAME.match(current) and _DISASSEMBLED_JUMP.match(line):
+            outlined.add(current)
     calls = []
     current = ""
-    for line in r.stdout.splitlines():
+    for line in lines:
         m = _DISASSEMBLED_FUNCTION.match(line)
         if m:
             current = m.group(1)
             continue
         m = _DISASSEMBLED_CALL.match(line)
+        if m is None:
+            m = _DISASSEMBLED_OUTLINED_CALL.match(line)
+            if m is not None and m.group(2) not in outlined:
+                m = None
         if m and not _FUNNEL_HELPER.match(current):
             calls.append(int(m.group(1), 16))
     return calls
@@ -5542,6 +5562,87 @@ def check_xtensa_windowed(failures, counts):
     counts["run xtensa windowed objects"] = 1
 
 
+FRAME_SIZE_PROBE = "format_site_frame_size.saw"
+# The targets whose objects the frame check reads, each with the flags that
+# build one; riscv32's default features are the ones its objects are built with.
+FRAME_SIZE_TARGETS = (
+    "riscv32-unknown-none-elf",
+    XTENSA_TARGET,
+)
+# The frame-size pairs of the probe: the function with one format site and the
+# function with eight.
+FRAME_SIZE_PAIRS = (
+    ("probe_frame_panic_one", "probe_frame_panic_eight"),
+    ("probe_frame_render_one", "probe_frame_render_eight"),
+    ("probe_frame_print_one", "probe_frame_print_eight"),
+    ("probe_frame_print_render_one", "probe_frame_print_render_eight"),
+)
+# What eight sites may cost over one, in bytes: a few spilled words, never a
+# site's table or scratch (a rendered site's is over 500 bytes).
+FRAME_SIZE_MARGIN = 64
+
+
+def stack_frame(dis, symbol):
+    """The bytes `symbol`'s prologue takes off the stack pointer in `dis`, a
+    `llvm-objdump -d --no-show-raw-insn` listing, or 0 when its first
+    instructions adjust none. Reads riscv32's `addi sp, sp, -N` and Xtensa's
+    `addi a1, a1, -N`, `addi aK, a1, -N`, `addmi a1, a1, -N` and a `movi aK, -N`
+    that the next instruction adds to a1."""
+    for mnemonic, ops in xtensa_instructions(dis, symbol)[:6]:
+        if mnemonic in ("addi", "addi.n", "addmi") and len(ops) == 3 and ops[2].startswith("-"):
+            if ops[1] in ("sp", "a1"):
+                return -int(ops[2], 0)
+        if mnemonic in ("movi", "movi.n") and len(ops) == 2 and ops[1].startswith("-"):
+            return -int(ops[1], 0)
+    return 0
+
+
+def check_format_site_frames(failures, counts):
+    """`format_site_frame_size.saw` built `-Oz -c --freestanding
+    --no-hidden-alloc` for riscv32 and Xtensa: in each pair of `FRAME_SIZE_PAIRS`
+    the function with eight format sites has a frame within `FRAME_SIZE_MARGIN`
+    bytes of the one with a single site. A panic site's table, scratch and
+    builder live in its shared out-of-line helper, and a print site's slots end
+    where its line is written, so neither adds to the frame it sits in. A
+    target whose clang or runtime manifest is absent is skipped."""
+    probe = os.path.join(PROBES, FRAME_SIZE_PROBE)
+    where = "run %s" % rel(probe)
+    for triple in FRAME_SIZE_TARGETS:
+        if not os.path.exists(build.runtime_manifest(triple)):
+            counts["run format-site frames skipped: no manifest for " + triple] = 1
+            continue
+        clang = manifest_clang(triple)
+        if not clang:
+            counts["run format-site frames skipped: no clang for " + triple] = 1
+            continue
+        obj = os.path.join(OUT, "format_site_frames_%s.o" % triple.split("-")[0])
+        if os.path.exists(obj):
+            os.remove(obj)
+        r = subprocess.run([build.SAWC, "build", "-Oz", "-g0", "-c", "--freestanding", "--no-hidden-alloc",
+                            "--std-root", "std", "--target", triple, rel(probe), "-o", obj],
+                           cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        if r.returncode != 0 or said or not os.path.exists(obj):
+            failures.append("%s: sawc build -c for %s exits %d: %s" % (where, triple, r.returncode, said[:300]))
+            continue
+        r = subprocess.run([clang_tool(clang, "llvm-objdump"), "-d", "--no-show-raw-insn", obj],
+                           capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s: llvm-objdump exits %d: %s" % (where, r.returncode, r.stderr.strip()[:300]))
+            continue
+        for one, eight in FRAME_SIZE_PAIRS:
+            if not xtensa_instructions(r.stdout, one) or not xtensa_instructions(r.stdout, eight):
+                failures.append("%s: %s has no code for `%s` or `%s`" % (where, triple, one, eight))
+                continue
+            small = stack_frame(r.stdout, one)
+            large = stack_frame(r.stdout, eight)
+            if large > small + FRAME_SIZE_MARGIN:
+                failures.append("%s: on %s `%s` has a %d-byte frame and `%s` a %d-byte one, more than %d bytes over"
+                                % (where, triple, eight, large, one, small, FRAME_SIZE_MARGIN))
+                continue
+            counts["run format-site frames"] = counts.get("run format-site frames", 0) + 1
+
+
 # The attribute group `probes/attribute_group_levels.saw`'s `.ll` ends with,
 # for each set of flags: the frame pointer policy always, then the feature
 # string, then the size level's attributes.
@@ -6084,6 +6185,7 @@ CUSTOM_PROBES = {
     BARE_METAL_PROBE: check_bare_metal_object,
     XTENSA_PROBE: check_xtensa_object,
     XTENSA_WINDOWED_PROBE: check_xtensa_windowed,
+    FRAME_SIZE_PROBE: check_format_site_frames,
     FREESTANDING_PROBE: check_freestanding_object,
     ENTRY_PROBE: check_freestanding_entry,
     BACKGROUND_PROBE: check_freestanding_background(False),

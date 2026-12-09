@@ -7,8 +7,9 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
-import sawllvm.prims.{LL_MESSAGE_LIMIT, LL_PART_BOOL, LL_PART_RUN, LL_PART_SIGNED, LL_PART_SIGNED_WIDE,
-                      LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, LlParts, ll_part_wide, ll_parts_push}
+import sawllvm.prims.{LL_MESSAGE_LIMIT, LL_PART_BOOL, LL_PART_RENDER, LL_PART_RUN, LL_PART_SIGNED,
+                      LL_PART_SIGNED_WIDE, LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, LlParts, ll_part_wide,
+                      ll_parts_keep, ll_parts_push, ll_parts_push_render}
 import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, ll_code_thunk_symbol, ll_is_scalar, ll_offload_thunk_symbol, ll_symbol,
                        ll_thread_trampoline_symbol, ll_value_thunk_symbol, ll_value_type}
 import sawllvm.closures.{ll_dealloc_declaration}
@@ -1899,17 +1900,20 @@ extension LlEmitter {
         if info.terminated {
             limit = limit - 1
         }
-        self.message_parts(&var mono, &var target, &info, 0, limit, &var parts)
+        self.message_parts(&var mono, &var target, &info, 0, limit, false, &var parts)
         if info.terminated {
             let last = mono.dp.bc.mir.lists[info.arg_first + limit]
-            self.prepare(&var mono, &var target, last, node, &var parts)
+            self.prepare(&var mono, &var target, last, node, false, &var parts)
         }
         let count = parts.kinds.len()
         // A part record is a pointer and a word-wide length (runtime/ABI.md).
+        // The table and the integer scratches end with the line, so two print
+        // sites overlap in the frame (SL-1243).
         let record = 2 * target.word
         var table = "null"
         if count > 0 && not info.terminated {
-            table = self.slot(count * record, target.word)
+            table = self.marked_slot(count * record, target.word)
+            ll_parts_keep(&var parts, table, count * record)
         }
         var runs = Vector<String>()
         var lengths = Vector<String>()
@@ -1924,7 +1928,8 @@ extension LlEmitter {
                 run = self.part_run(kind, first, second)
                 length = self.part_run_length(kind, first, second)
             } else {
-                run = self.slot(24, 1)
+                run = self.marked_slot(24, 1)
+                ll_parts_keep(&var parts, run, 24)
                 length = self.render_integer(run, first, kind)
             }
             if info.terminated {
@@ -1958,6 +1963,11 @@ extension LlEmitter {
         self.put_label(fail)
         self.fail_print(&var mono, node, status)
         self.put_label(written)
+        k = 0
+        while k < parts.live.len() {
+            self.slot_end(parts.live[k], parts.live_sizes[k])
+            k = k + 1
+        }
         k = 0
         while k < info.arg_count {
             let o = mono.dp.bc.mir.lists[info.arg_first + k]
@@ -2026,7 +2036,7 @@ extension LlEmitter {
             return
         }
         var parts = LlParts()
-        self.message_parts(&var mono, &var target, &info, from, info.arg_count, &var parts)
+        self.message_parts(&var mono, &var target, &info, from, info.arg_count, true, &var parts)
         self.fail_parts(&var mono, node, lead, &parts)
     }
 
@@ -2035,7 +2045,7 @@ extension LlEmitter {
     // Every argument is read here, in order, before any part is written. The
     // message ends before operand `limit`.
     func message_parts(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall, from: Int,
-                       limit: Int, parts: &var LlParts) {
+                       limit: Int, outline: Bool, parts: &var LlParts) {
         if from >= limit {
             return
         }
@@ -2043,14 +2053,19 @@ extension LlEmitter {
         let first = mono.dp.bc.mir.lists[info.arg_first + from]
         let op = mono.dp.bc.mir.operands[first]
         if not (op.kind == MirOperandKind.Const && op.const_kind == MirConstKind.Format) {
-            self.prepare(&var mono, &var target, first, node, &var parts)
+            self.prepare(&var mono, &var target, first, node, outline, &var parts)
             return
         }
         var values = LlParts()
         var k = from + 1
         while k < limit {
             let arg = mono.dp.bc.mir.lists[info.arg_first + k]
-            self.prepare(&var mono, &var target, arg, node, &var values)
+            self.prepare(&var mono, &var target, arg, node, outline, &var values)
+            k = k + 1
+        }
+        k = 0
+        while k < values.live.len() {
+            ll_parts_keep(&var parts, values.live[k], values.live_sizes[k])
             k = k + 1
         }
         let pieces = ll_format_pieces(mono.dp.bc.mir.tc.name_text(op.text))
@@ -2073,7 +2088,11 @@ extension LlEmitter {
             }
             if k < values.kinds.len() {
                 let kind = values.kinds[k]
-                ll_parts_push(&var parts, kind, values.firsts.get(k) ?? "", values.seconds.get(k) ?? "")
+                if kind == LL_PART_RENDER {
+                    ll_parts_push_render(&var parts, values.firsts.get(k) ?? "", values.types[k])
+                } else {
+                    ll_parts_push(&var parts, kind, values.firsts.get(k) ?? "", values.seconds.get(k) ?? "")
+                }
             }
             k = k + 1
         }
@@ -2083,7 +2102,8 @@ extension LlEmitter {
     // through the String roles in place (a `&String` through its
     // reference); an integer widened to the word, or one wider than the word
     // widened to i64; a Bool's byte.
-    func prepare(&var self, mono: &var MonoProgram, target: &var Target, o: Int, node: Int, parts: &var LlParts) {
+    func prepare(&var self, mono: &var MonoProgram, target: &var Target, o: Int, node: Int, outline: Bool,
+                 parts: &var LlParts) {
         let op = mono.dp.bc.mir.operands[o]
         if op.kind == MirOperandKind.Const && op.const_kind == MirConstKind.String {
             let bytes = ll_string_bytes(mono.dp.bc.mir.tc.name_text(op.text))
@@ -2108,7 +2128,11 @@ extension LlEmitter {
         }
         if not mono.dp.bc.mir.tc.is_integer(t) && not mono.dp.bc.mir.tc.is_bool(t) {
             let at = self.value_ref(&var mono, &var target, o, node)
-            self.render_fixed(&var mono, &var target, at, t, node, &var parts)
+            if outline {
+                self.render_part(&var mono, at, t, node, &var parts)
+            } else {
+                self.render_fixed(&var mono, &var target, at, t, node, &var parts, marked: true)
+            }
             return
         }
         if referent >= 0 {

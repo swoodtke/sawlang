@@ -1014,7 +1014,7 @@ extension LlEmitter {
         let at = self.slot(8, 8)
         self.store("double", x, at)
         var parts = LlParts()
-        self.render_fixed(&var mono, &var target, at, from, node, &var parts)
+        self.render_part(&var mono, at, from, node, &var parts)
         self.fail_parts(&var mono, node, reason.build(), &parts)
         self.put_label(pass)
         let v = self.float_truncate(x, tl.bits, ts)

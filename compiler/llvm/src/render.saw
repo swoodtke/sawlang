@@ -8,8 +8,9 @@ import sawdrops.program.{DropsProgram}
 import sawllvm.module.{LlEmitter, ll_is_scalar, ll_symbol, ll_value_type}
 import sawllvm.places.{ll_local_slot}
 import sawllvm.attributes.{ll_function_attributes}
-import sawllvm.prims.{LL_FAIL_TRY, LL_MESSAGE_LIMIT, LL_PART_RUN, LL_PART_SIGNED, LlParts, ll_fail_reason,
-                          ll_parts_push, ll_try_failure_symbol}
+import sawllvm.prims.{LL_FAIL_TRY, LL_MESSAGE_LIMIT, LL_PART_BOOL, LL_PART_RENDER, LL_PART_RUN, LL_PART_SIGNED,
+                          LlParts, ll_fail_reason, ll_part_wide, ll_parts_helper_symbol, ll_parts_keep,
+                          ll_parts_push, ll_parts_push_render, ll_try_failure_symbol}
 import sawmir.build.{mir_func_local}
 import sawmir.model.{MirOperandKind, MirRvalue}
 import sawmir.program.{MirProgram}
@@ -104,20 +105,30 @@ extension LlEmitter {
     // into a fixed builder over stack scratch, as Stage 0 renders a format
     // argument: text past the scratch is cut and marked `…`. The rendered
     // bytes become one run part.
+    // With `marked`, the slots' lifetimes are marked so a print site's slots
+    // overlap another's: the builder's ends here and the scratch's, which a
+    // run part points into, is kept in `parts.live` for the site to end (SL-1243).
     public func render_fixed(&var self, mono: &var MonoProgram, target: &var Target, at: String, t: Int, node: Int,
-                             parts: &var LlParts) {
+                             parts: &var LlParts, marked: Bool = false) {
+        if not self.render_resolved(&mono, t) {
+            self.refuse_here(&var mono, node, "a rendering mono did not resolve")
+            return
+        }
         let item = mono.render_item(t)
         let slot = mono.render_slot(t)
         let fixed = mono.builder_fixed_item
         let length = mono.builder_len_item
-        if (item < 0 && slot < 0) || fixed < 0 || length < 0 {
-            self.refuse_here(&var mono, node, "a rendering mono did not resolve")
-            return
-        }
         let builder = self.item_result(&mono, fixed)
         let bl = self.lay_at(&var mono, &var target, builder, node)
-        let scratch = self.slot(LL_RENDER_SCRATCH, 1)
-        let sb = self.slot(bl.size, bl.align)
+        var scratch = ""
+        var sb = ""
+        if marked {
+            scratch = self.marked_slot(LL_RENDER_SCRATCH, 1)
+            sb = self.marked_slot(bl.size, bl.align)
+        } else {
+            scratch = self.slot(LL_RENDER_SCRATCH, 1)
+            sb = self.slot(bl.size, bl.align)
+        }
         var made = Vector<String>()
         try! made.push(ll_spelled("ptr", scratch))
         var capacity = StringBuilder()
@@ -129,7 +140,121 @@ extension LlEmitter {
         try! asked.push(ll_spelled("ptr", sb))
         let len = self.call_item_direct(&var mono, &var target, length, &asked, "", node)
         self.drop_at(&var mono, builder, sb)
+        if marked {
+            self.slot_end(sb, bl.size)
+            ll_parts_keep(&var parts, scratch, LL_RENDER_SCRATCH)
+        }
         ll_parts_push(&var parts, LL_PART_RUN, scratch, len)
+    }
+
+    // Whether a value of type `t` can be rendered as a format argument: its
+    // render and the fixed builder's roles are bound.
+    public func render_resolved(&self, mono: &MonoProgram, t: Int) -> Bool {
+        let item = mono.render_item(t)
+        let slot = mono.render_slot(t)
+        not ((item < 0 && slot < 0) || mono.builder_fixed_item < 0 || mono.builder_len_item < 0)
+    }
+
+    // The value of type `t` at `at` as a part a parts helper renders in its
+    // own frame, so no scratch is taken here.
+    public func render_part(&var self, mono: &var MonoProgram, at: String, t: Int, node: Int, parts: &var LlParts) {
+        if not self.render_resolved(&mono, t) {
+            self.refuse_here(&var mono, node, "a rendering mono did not resolve")
+            return
+        }
+        ll_parts_push_render(&var parts, at, t)
+    }
+
+    // The helper for parts shape `h` (`fail_parts`): defined once per shape,
+    // never inlined and never returning, so the part table, the render
+    // scratch and the builders live in its frame alone. Its arguments are the
+    // site, the lead's run, then each part's values in order, as the site
+    // passes them. It is not `cold`, as no funnel helper is: `cold` makes clang
+    // split each failing block into a `.cold.N` function with no line table,
+    // which the panic's backtrace then names (SL-528).
+    public func parts_helper_define(&var self, mono: &var MonoProgram, target: &var Target, h: Int) -> String {
+        self.current = -1
+        self.body = StringBuilder()
+        self.allocas = StringBuilder()
+        self.temps = 0
+        self.labels = 0
+        self.sret = false
+        self.refused = false
+        self.resume = -1
+        self.dbg_suffix = ""
+        let word = self.word
+        var header = StringBuilder()
+        try! header.append("define internal void ")
+        try! header.append(ll_parts_helper_symbol(self.parts_names[h]))
+        try! header.append("(ptr %file, ")
+        try! header.append(word)
+        try! header.append(" %file_len, ")
+        try! header.append(word)
+        try! header.append(" %line, ptr %lead, ")
+        try! header.append(word)
+        try! header.append(" %lead_len")
+        var parts = LlParts()
+        let kinds = self.shape_kinds[h].copy()
+        let types = self.shape_types[h].copy()
+        var k = 0
+        while k < kinds.len() {
+            let kind = kinds[k]
+            let first = ll_part_argument(k, "a")
+            let second = ll_part_argument(k, "b")
+            try! header.append(", ")
+            if kind == LL_PART_RUN {
+                try! header.append("ptr ")
+                try! header.append(first)
+                try! header.append(", ")
+                try! header.append(word)
+                try! header.append(" ")
+                try! header.append(second)
+                ll_parts_push(&var parts, kind, first, second)
+            } else if kind == LL_PART_BOOL {
+                try! header.append("i8 ")
+                try! header.append(first)
+                ll_parts_push(&var parts, kind, first, "")
+            } else if kind == LL_PART_RENDER {
+                try! header.append("ptr ")
+                try! header.append(first)
+                self.render_fixed(&var mono, &var target, first, types[k], -1, &var parts)
+            } else if ll_part_wide(kind) {
+                try! header.append("i64 ")
+                try! header.append(first)
+                ll_parts_push(&var parts, kind, first, "")
+            } else {
+                try! header.append(word)
+                try! header.append(" ")
+                try! header.append(first)
+                ll_parts_push(&var parts, kind, first, "")
+            }
+            k = k + 1
+        }
+        var site = StringBuilder()
+        try! site.append("ptr %file, ")
+        try! site.append(word)
+        try! site.append(" %file_len, ")
+        try! site.append(word)
+        try! site.append(" %line")
+        var lead = StringBuilder()
+        try! lead.append("ptr %lead, ")
+        try! lead.append(word)
+        try! lead.append(" %lead_len")
+        let call = self.parts_call_spelled(site.build(), lead.build(), &parts)
+        self.put(call)
+        self.put("unreachable")
+        if self.refused {
+            return ""
+        }
+        try! header.append(")")
+        var out = StringBuilder()
+        try! out.append(header.build())
+        try! out.append(ll_function_attributes("noinline noreturn"))
+        try! out.append(" \{\nentry:\n")
+        try! out.append(self.allocas.build())
+        try! out.append(self.body.build())
+        try! out.append("\}\n\n")
+        out.build()
     }
 
     // The bytes and the length of the String at `text`, read through the
@@ -258,7 +383,7 @@ extension LlEmitter {
         let off = target.payload_offset(&var mono.dp.bc.mir.tc, t, err_decl, 0)
         let payload = self.offset_addr(at, off)
         var parts = LlParts()
-        self.render_fixed(&var mono, &var target, payload, error, node, &var parts)
+        self.render_part(&var mono, payload, error, node, &var parts)
         var lead = StringBuilder()
         try! lead.append(what)
         try! lead.append(": ")
@@ -510,6 +635,15 @@ extension LlEmitter {
 // How many bytes of stack scratch a rendered format argument is given, as
 // Stage 0 gives its fixed builder (design 137).
 static LL_RENDER_SCRATCH: Int = 512
+
+// The name of a parts helper's argument `suffix` of part `k`.
+func ll_part_argument(k: Int, suffix: String) -> String {
+    var out = StringBuilder()
+    try! out.append("%p")
+    try! out.append(k)
+    try! out.append(suffix)
+    out.build()
+}
 
 // `TYPE VALUE`, an argument as a call spells it.
 public func ll_spelled(ty: String, value: String) -> String {

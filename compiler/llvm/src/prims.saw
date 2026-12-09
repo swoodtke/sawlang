@@ -69,6 +69,41 @@ extension LlEmitter {
         name
     }
 
+    // A slot whose lifetime starts here, so the optimizer's stack coloring may
+    // overlap it with another site's: the caller ends it with `slot_end` once
+    // its last use is past (SL-1243).
+    public func marked_slot(&var self, size: Int, align: Int) -> String {
+        let name = self.slot(size, align)
+        self.lifetime("start", name, size)
+        name
+    }
+
+    public func slot_end(&var self, name: String, size: Int) {
+        self.lifetime("end", name, size)
+    }
+
+    func lifetime(&var self, edge: String, name: String, size: Int) {
+        var symbol = StringBuilder()
+        try! symbol.append("llvm.lifetime.")
+        try! symbol.append(edge)
+        try! symbol.append(".p0")
+        let callee = symbol.build()
+        var declaration = StringBuilder()
+        try! declaration.append("declare void @")
+        try! declaration.append(callee)
+        try! declaration.append("(i64 immarg, ptr nocapture)")
+        self.declare(callee, declaration.build())
+        var call = StringBuilder()
+        try! call.append("call void @")
+        try! call.append(callee)
+        try! call.append("(i64 ")
+        try! call.append(size)
+        try! call.append(", ptr ")
+        try! call.append(name)
+        try! call.append(")")
+        self.put(call.build())
+    }
+
     // Refuses what the function reaches that the backend slice does not
     // lower; the function is not emitted.
     public func refuse_here(&var self, mono: &var MonoProgram, node: Int, message: String) {
@@ -472,21 +507,133 @@ extension LlEmitter {
         self.fail_call(&var mono, node, call.build())
     }
 
-    // `lead`, then each of `parts` rendered in order. The parts cross as a
-    // table in this frame, `LL_FAIL_PART_SIZE` bytes each: the part's kind,
-    // then a run's address and length, an integer, or a Bool's byte.
+    // `lead`, then each of `parts` rendered in order, by a never-inlined
+    // helper shared by every site of the same shape (`parts_helper`). The
+    // site passes only values: a run's address and length, an integer, a
+    // Bool's byte, or the address of a value the helper renders. The helper's
+    // frame owns the part table, the render scratch and the builders, so a
+    // function's frame does not grow with its panic sites (SL-1243).
     public func fail_parts(&var self, mono: &var MonoProgram, node: Int, lead: String, parts: &LlParts) {
+        if mono.panic_item < 0 {
+            self.refuse_here(&var mono, node, "a panic with no panic sink bound")
+            return
+        }
         let site = self.fail_site(&mono, node)
-        let call = self.parts_call(site, lead, &parts)
-        self.fail_call(&var mono, node, call)
+        let lead_bytes = self.text_bytes(lead)
+        let text = self.fail_bytes(&lead_bytes)
+        let helper = self.parts_helper(&mono, &parts)
+        // `notail`: the helper takes no address of this frame, so a tail call
+        // would drop the function from the backtrace of the panic.
+        var call = StringBuilder()
+        try! call.append("notail call void ")
+        try! call.append(ll_parts_helper_symbol(self.parts_names[helper]))
+        try! call.append("(")
+        try! call.append(site)
+        try! call.append(", ")
+        try! call.append(text)
+        var k = 0
+        while k < parts.kinds.len() {
+            let kind = parts.kinds[k]
+            let first = parts.firsts.get(k) ?? ""
+            let second = parts.seconds.get(k) ?? ""
+            try! call.append(", ")
+            if kind == LL_PART_RUN {
+                try! call.append("ptr ")
+                try! call.append(first)
+                try! call.append(", ")
+                try! call.append(self.word)
+                try! call.append(" ")
+                try! call.append(second)
+            } else if kind == LL_PART_BOOL {
+                try! call.append("i8 ")
+                try! call.append(first)
+            } else if kind == LL_PART_RENDER {
+                try! call.append("ptr ")
+                try! call.append(first)
+            } else if ll_part_wide(kind) {
+                try! call.append("i64 ")
+                try! call.append(first)
+            } else {
+                try! call.append(self.word)
+                try! call.append(" ")
+                try! call.append(first)
+            }
+            k = k + 1
+        }
+        try! call.append(")")
+        self.fail_call(&var mono, node, call.build())
+    }
+
+    // The index of the helper for the shape of `parts`: the kinds in order,
+    // and for a rendered part its type, so two sites passing the same
+    // argument types share one helper whatever their text.
+    func parts_helper(&var self, mono: &MonoProgram, parts: &LlParts) -> Int {
+        var key = StringBuilder()
+        var spelled = StringBuilder()
+        var k = 0
+        while k < parts.kinds.len() {
+            try! key.append(parts.kinds[k])
+            try! spelled.append(parts.kinds[k])
+            if parts.kinds[k] == LL_PART_RENDER {
+                try! key.append(":")
+                try! key.append(parts.types[k])
+                try! spelled.append(":")
+                try! spelled.append(mono.dp.bc.mir.tc.type_text(parts.types[k]))
+            }
+            try! key.append(",")
+            try! spelled.append(",")
+            k = k + 1
+        }
+        let shape = key.build()
+        var name = spelled.build()
+        var h = 0
+        while h < self.parts_shapes.len() {
+            if self.parts_shapes[h].equals(shape) {
+                return h
+            }
+            h = h + 1
+        }
+        // Two types that read alike keep their helpers apart.
+        var n = 0
+        while n < self.parts_names.len() {
+            if self.parts_names[n].equals(name) {
+                var apart = StringBuilder()
+                try! apart.append(name)
+                try! apart.append("#")
+                try! apart.append(self.parts_shapes.len())
+                name = apart.build()
+                break
+            }
+            n = n + 1
+        }
+        try! self.parts_names.push(name)
+        try! self.parts_shapes.push(shape)
+        var kinds = Vector<Int>()
+        var types = Vector<Int>()
+        k = 0
+        while k < parts.kinds.len() {
+            try! kinds.push(parts.kinds[k])
+            try! types.push(parts.types[k])
+            k = k + 1
+        }
+        try! self.shape_kinds.push(move kinds)
+        try! self.shape_types.push(move types)
+        self.parts_shapes.len() - 1
     }
 
     // The `__saw_fail_parts` call that panics at `site`, spelled as the
     // helpers' leading arguments, with `lead` then `parts`, its table written
-    // into this frame.
+    // into this frame. Only a function that is itself out of line calls it.
     public func parts_call(&var self, site: String, lead: String, parts: &LlParts) -> String {
         let lead_bytes = self.text_bytes(lead)
         let text = self.fail_bytes(&lead_bytes)
+        self.parts_call_spelled(site, text, &parts)
+    }
+
+    // `parts_call` with the lead already spelled as `ptr ADDRESS, WORD LENGTH`.
+    // The table holds `LL_FAIL_PART_SIZE` bytes a part: its kind, then a run's
+    // address and length, an integer, or a Bool's byte.
+    public func parts_call_spelled(&var self, site: String, text: String, parts: &LlParts) -> String {
         let count = parts.kinds.len()
         let table = self.slot(count * LL_FAIL_PART_SIZE, 8)
         var k = 0
@@ -664,13 +811,35 @@ public func ll_fail_reason(kind: Int) -> String {
 // What a message part is: a run of bytes (`first` its address, `second` its
 // length, a word), an integer widened to the word (`first`), signed or not,
 // an integer wider than the word widened to i64 (`first`), signed or not, or
-// a Bool's byte (`first`). `__saw_fail_parts` reads the same codes.
+// a Bool's byte (`first`). `__saw_fail_parts` reads the same codes. A render
+// part (`first` the address of a value of the part's type) exists only on its
+// way to a parts helper, which renders it into its own frame.
 public static LL_PART_RUN: Int = 0
 public static LL_PART_SIGNED: Int = 1
 public static LL_PART_UNSIGNED: Int = 2
 public static LL_PART_BOOL: Int = 3
 public static LL_PART_SIGNED_WIDE: Int = 4
 public static LL_PART_UNSIGNED_WIDE: Int = 5
+public static LL_PART_RENDER: Int = 6
+
+// What the symbol of every parts helper starts with: the unit split copies
+// them into each unit that calls one (`ll_split_owners`).
+public func ll_parts_helper_prefix() -> String {
+    "@\"saw fail site "
+}
+
+// The symbol of the parts helper named `name`, a function of its shape alone
+// so that an edit elsewhere renames no call (`LlEmitter.fail_parts`).
+public func ll_parts_helper_symbol(name: String) -> String {
+    var quoted = StringBuilder()
+    try! quoted.append("saw fail site ")
+    try! quoted.append(name)
+    var out = StringBuilder()
+    try! out.append("@\"")
+    try! out.append(ll_quoted(quoted.build()))
+    try! out.append("\"")
+    out.build()
+}
 
 // `llvm.memcpy` at length type `word`, and its declaration.
 public func ll_memcpy_name(word: String) -> String {
@@ -695,18 +864,24 @@ public func ll_part_wide(kind: Int) -> Bool {
     kind == LL_PART_SIGNED_WIDE || kind == LL_PART_UNSIGNED_WIDE
 }
 
-// A message's parts, in order.
+// A message's parts, in order. `types` is a render part's type, else -1.
+// `live` are the slots whose lifetime ends where the message's last use does
+// (print sites), each with its size in `live_sizes`.
 public struct LlParts {
     kinds: Vector<Int>
     firsts: Vector<String>
     seconds: Vector<String>
+    types: Vector<Int>
+    live: Vector<String>
+    live_sizes: Vector<Int>
 }
 
 extension LlParts: NoCopy {}
 
 extension LlParts {
     public init() -> LlParts {
-        LlParts(kinds: Vector<Int>(), firsts: Vector<String>(), seconds: Vector<String>())
+        LlParts(kinds: Vector<Int>(), firsts: Vector<String>(), seconds: Vector<String>(), types: Vector<Int>(),
+                live: Vector<String>(), live_sizes: Vector<Int>())
     }
 }
 
@@ -714,4 +889,19 @@ public func ll_parts_push(parts: &var LlParts, kind: Int, first: String, second:
     try! parts.kinds.push(kind)
     try! parts.firsts.push(first)
     try! parts.seconds.push(second)
+    try! parts.types.push(-1)
+}
+
+// A value of type `t` at `at` that the parts helper renders.
+public func ll_parts_push_render(parts: &var LlParts, at: String, t: Int) {
+    try! parts.kinds.push(LL_PART_RENDER)
+    try! parts.firsts.push(at)
+    try! parts.seconds.push("")
+    try! parts.types.push(t)
+}
+
+// Slot `name` of `size` bytes ends its life with the message.
+public func ll_parts_keep(parts: &var LlParts, name: String, size: Int) {
+    try! parts.live.push(name)
+    try! parts.live_sizes.push(size)
 }

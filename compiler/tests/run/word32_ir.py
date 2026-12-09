@@ -127,6 +127,8 @@ _TAG_WIDEN = re.compile(r"^\s*(%[\w.]+) = zext i(?:8|16|32) %[\w.]+ to i64$")
 _TAG_SWITCH = re.compile(r"^\s*switch i64 (%[\w.]+), label %[\w.]+ \[(?:\s*i64 -?\d+, label %[\w.]+)*\s*\]$")
 _TAG_COMPARE = re.compile(r"^\s*%[\w.]+ = icmp (?:eq|ne) i64 (%[\w.]+), (-?\d+|%[\w.]+)$")
 _I64 = re.compile(r"\bi64\b")
+# `llvm.lifetime.start` and `.end` take their size as an `i64` at every word.
+_LIFETIME = re.compile(r"@llvm\.lifetime\.(?:start|end)\.p0\(")
 _ATTACHMENT = re.compile(r"(?:, ![\w.]+ ![\w.]+)+$")
 _DEFINE = re.compile(r"^define ")
 _DIVISION = re.compile(r"^__(?:u?div|u?mod)di3$")
@@ -137,6 +139,7 @@ ALLOWLIST = (
     ("a tag widened from its stored width", "compiler/llvm/src/places.saw:145 (tag_of)"),
     ("a switch on a widened tag", "compiler/llvm/src/calls.saw:120 (switch_term)"),
     ("a compare of a widened tag", "compiler/llvm/src/calls.saw:231 (and the tag compares beside it)"),
+    ("a lifetime marker's size, which the intrinsic types i64", "compiler/llvm/src/prims.saw (lifetime)"),
 )
 
 
@@ -169,7 +172,7 @@ def i64_problems(target, where, ll):
         if _DEFINE.match(line):
             function = line.split("@", 1)[1].split("(", 1)[0] if "@" in line else line
             tags = set()
-        if not _I64.search(line) or std_builtin(target, function):
+        if not _I64.search(line) or std_builtin(target, function) or _LIFETIME.search(line):
             continue
         found = _GLOBAL.match(line)
         if found and std_builtin(target, found.group(1)):

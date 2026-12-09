@@ -1,0 +1,48 @@
+// probe: panics
+// about: a panic site rendering a String, a user `Printable` and a `Printable` whose format renders another one writes each in the helper's own scratch (SL-1243)
+// stage 0: not run; the probe pins the message of the shared parts helper for rendered arguments
+// speeds: -O0 -O2
+// prints: start
+// panics: wrapped (beta, alpha) for ada after 3
+
+enum Tone { case Alpha, case Beta }
+
+extension Tone: Printable {
+    func format(&self, into: &var StringBuilder) {
+        match self {
+            case Alpha -> { try! into.append("alpha") },
+            case Beta -> { try! into.append("beta") }
+        }
+    }
+}
+
+struct Pair { left: Tone, right: Tone }
+
+extension Pair: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append("(")
+        self.left.format(&var into)
+        try! into.append(", ")
+        self.right.format(&var into)
+        try! into.append(")")
+    }
+}
+
+func fail(which: Int, name: String, pair: Pair, count: Int) {
+    if which == 1 {
+        panic("tone {} for {}", pair.left, name)
+    }
+    if which == 2 {
+        panic("count {} then {}", count, pair.right)
+    }
+    if which == 3 {
+        panic("wrapped {} for {} after {}", pair, name, count)
+    }
+}
+
+func main() {
+    print("start")
+    fail(0, "bob", Pair(left: Tone.Alpha, right: Tone.Beta), 1)
+    fail(3, "ada", Pair(left: Tone.Beta, right: Tone.Alpha), 3)
+    print("never")
+}

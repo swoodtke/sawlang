@@ -6,7 +6,6 @@ entry:
   %l3 = alloca i64, align 8
   %l4 = alloca i64, align 8
   %l5 = alloca i64, align 8
-  %t12 = alloca [48 x i8], align 8
   store i64 %p1, ptr %l1, !dbg !1
   br label %bb0, !dbg !1
 bb0:
@@ -34,35 +33,26 @@ checked.1:
   br label %bb4, !dbg !5
 bb2:
   %t11 = load i64, ptr %l1, !dbg !6
-  store i64 0, ptr %t12, !dbg !6
-  %t13 = getelementptr i8, ptr %t12, i64 8, !dbg !6
-  store ptr @.bytes.1, ptr %t13, !dbg !6
-  %t14 = getelementptr i8, ptr %t12, i64 16, !dbg !6
-  store i64 15, ptr %t14, !dbg !6
-  %t15 = getelementptr i8, ptr %t12, i64 24, !dbg !6
-  store i64 1, ptr %t15, !dbg !6
-  %t16 = getelementptr i8, ptr %t12, i64 32, !dbg !6
-  store i64 %t11, ptr %t16, !dbg !6
-  call void @__saw_fail_parts(ptr @.bytes.0, i64 15, i64 6, ptr @.bytes.2, i64 0, ptr %t12, i64 2), !dbg !6
+  notail call void @"saw fail site 0,1,"(ptr @.bytes.0, i64 15, i64 6, ptr @.bytes.2, i64 0, ptr @.bytes.1, i64 15, i64 %t11), !dbg !6
   unreachable, !dbg !6
   unreachable, !dbg !6
 bb3:
   br label %bb1, !dbg !3
 bb4:
-  %t17 = load i64, ptr %l4, !dbg !5
-  %t18 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t17, i64 1), !dbg !5
-  %t19 = extractvalue { i64, i1 } %t18, 0, !dbg !5
-  %t20 = extractvalue { i64, i1 } %t18, 1, !dbg !5
-  br i1 %t20, label %check.2, label %checked.3, !dbg !5
+  %t12 = load i64, ptr %l4, !dbg !5
+  %t13 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t12, i64 1), !dbg !5
+  %t14 = extractvalue { i64, i1 } %t13, 0, !dbg !5
+  %t15 = extractvalue { i64, i1 } %t13, 1, !dbg !5
+  br i1 %t15, label %check.2, label %checked.3, !dbg !5
 check.2:
   call void @__saw_fail_overflow(ptr @.bytes.0, i64 15, i64 7), !dbg !5
   unreachable, !dbg !5
 checked.3:
-  store i64 %t19, ptr %l5, !dbg !5
-  %t21 = load i64, ptr %l5, !dbg !5
-  store i64 %t21, ptr %l0, !dbg !5
-  %t22 = load i64, ptr %l0, !dbg !7
-  ret i64 %t22, !dbg !7
+  store i64 %t14, ptr %l5, !dbg !5
+  %t16 = load i64, ptr %l5, !dbg !5
+  store i64 %t16, ptr %l0, !dbg !5
+  %t17 = load i64, ptr %l0, !dbg !7
+  ret i64 %t17, !dbg !7
 }
 
 !0 = distinct !DISubprogram(name: "panic_lines.crash(n: Int)", linkageName: "saw panic_lines.crash(n: Int)", scope: !8, file: !8, line: 5, type: !9, scopeLine: 5, spFlags: DISPFlagDefinition, unit: !10)

@@ -28,6 +28,7 @@
 // as ThinLTO's identifiers of local symbols such as `@.bytes.N` need.
 
 import sawllvm.debug.{LL_DEBUG_FIRST}
+import sawllvm.prims.{ll_parts_helper_prefix}
 import sawllvm.units.{LlUnitPlan}
 
 // One unit: its name, and its module's text.
@@ -476,6 +477,10 @@ func ll_split_owners(s: &var LlSplit, text: &String, plan: &LlUnitPlan) -> Int {
             if let planned = plan.owners.get(entity.symbol) {
                 u = if planned < 0 { LL_COPY } else { planned }
             } else if entity.kind == LlEntityKind.Global && ll_split_at(&text, at, " = private unnamed_addr constant ") {
+                u = LL_COPY
+            } else if entity.kind == LlEntityKind.Define && entity.symbol.starts_with(ll_parts_helper_prefix()) {
+                // A panic message's out-of-line formatter is named by its
+                // shape, which the plan cannot list, and no module owns it.
                 u = LL_COPY
             } else {
                 u = plan.shared

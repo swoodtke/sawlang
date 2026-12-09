@@ -1,0 +1,33 @@
+// probe: panics
+// about: a panic site passing integers, a Bool and a wide integer to the out-of-line formatter reports each value, its text and its own line (SL-1243)
+// stage 0: not run; the probe pins the message of the shared parts helper
+// speeds: -O0 -O2
+// prints: before
+// prints: 1
+// panics: third 5 -9 true 18446744073709551615 ok
+
+func pick(which: Int, a: Int, b: Int) -> Int {
+    if which == 1 {
+        panic("first {} and {}", a, b)
+    }
+    if which == 2 {
+        panic("second {}", a + b)
+    }
+    if which == 3 {
+        let flag = a > b
+        let huge: UInt64 = UInt64.max
+        panic("third {} {} {} {} ok", a, b, flag, huge)
+    }
+    if which == 4 {
+        panic("fourth {} {}", b, a)
+    }
+    a
+}
+
+func main() {
+    print("before")
+    let n = pick(0, 1, 2)
+    print("{}", n)
+    let m = pick(3, 5, -9)
+    print("never {}", m)
+}

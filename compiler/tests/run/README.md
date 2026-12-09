@@ -1039,6 +1039,15 @@ the flag every group says `non-leaf`. Where Espressif's clang is configured,
 the probe built with `-O1 -c` must hold no `movsp` in any code section, and
 its eight-word function must read a7 before any instruction writes it; a
 machine without one skips that half, counting the skip.
+`format_site_frame_size.saw`, built with `-Oz -c --freestanding
+--no-hidden-alloc` for riscv32 and Xtensa, exports a function with one format
+site and one with eight, for a panic over integers, a panic over a user
+`Printable`, a print over integers and a print over a user `Printable`: each
+eight-site function's frame, read from its prologue, stays within 64 bytes of
+its one-site twin's. A panic site's table, scratch and builder live in the
+out-of-line helper its shape shares, and a print site's slots end with its
+line, so the sites overlap; a target with no manifest or clang is skipped,
+counting the skip (SL-1243).
 `export_link_collection.saw` exports three functions and three statics (one
 nothing references, one the entry references, one `@section` places), built
 with `-c` at -O0 and -O1 on a mach-O host: `nm` reads all six in the object and

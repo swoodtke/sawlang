@@ -1,0 +1,105 @@
+// probe: custom
+// about: a function's frame does not grow with its format sites: eight panic sites and eight print sites cost what one does, for integers and for a user `Printable` (SL-1243)
+// Built `-Oz -c --freestanding --no-hidden-alloc` for riscv32 and Xtensa, where
+// the lane reads each export's prologue. Each `*_eight` function repeats the
+// shape of its `*_one` twin, and every site passes the same locals so no
+// temporary of its own adds to the frame.
+
+extern "C" {
+    func probe_frame_check(x: Int) -> Int
+}
+
+enum Frame { case Open, case Shut }
+
+extension Frame: Printable {
+    func format(&self, into: &var StringBuilder) {
+        match self {
+            case Open -> { try! into.append("open") },
+            case Shut -> { try! into.append("shut") }
+        }
+    }
+}
+
+func frame_of(x: Int) -> Frame {
+    if probe_frame_check(x) > 0 { Frame.Open } else { Frame.Shut }
+}
+
+@export("probe_frame_panic_one")
+public func probe_frame_panic_one(x: Int, y: Int) unsafe -> Int {
+    if probe_frame_check(x) != 0 { panic("one {} and {}", x, y) }
+    x
+}
+
+@export("probe_frame_panic_eight")
+public func probe_frame_panic_eight(x: Int, y: Int) unsafe -> Int {
+    if probe_frame_check(x + 0) != 0 { panic("zero {} and {}", x, y) }
+    if probe_frame_check(x + 1) != 0 { panic("one {} and {}", x, y) }
+    if probe_frame_check(x + 2) != 0 { panic("two {} and {}", x, y) }
+    if probe_frame_check(x + 3) != 0 { panic("three {} and {}", x, y) }
+    if probe_frame_check(x + 4) != 0 { panic("four {} and {}", x, y) }
+    if probe_frame_check(x + 5) != 0 { panic("five {} and {}", x, y) }
+    if probe_frame_check(x + 6) != 0 { panic("six {} and {}", x, y) }
+    if probe_frame_check(x + 7) != 0 { panic("seven {} and {}", x, y) }
+    x
+}
+
+@export("probe_frame_render_one")
+public func probe_frame_render_one(x: Int) unsafe -> Int {
+    let state = frame_of(x)
+    if probe_frame_check(x) != 0 { panic("one {}", state) }
+    x
+}
+
+@export("probe_frame_render_eight")
+public func probe_frame_render_eight(x: Int) unsafe -> Int {
+    let state = frame_of(x)
+    if probe_frame_check(x + 0) != 0 { panic("zero {}", state) }
+    if probe_frame_check(x + 1) != 0 { panic("one {}", state) }
+    if probe_frame_check(x + 2) != 0 { panic("two {}", state) }
+    if probe_frame_check(x + 3) != 0 { panic("three {}", state) }
+    if probe_frame_check(x + 4) != 0 { panic("four {}", state) }
+    if probe_frame_check(x + 5) != 0 { panic("five {}", state) }
+    if probe_frame_check(x + 6) != 0 { panic("six {}", state) }
+    if probe_frame_check(x + 7) != 0 { panic("seven {}", state) }
+    x
+}
+
+@export("probe_frame_print_one")
+public func probe_frame_print_one(x: Int, y: Int) unsafe -> Int {
+    if probe_frame_check(x) != 0 { print("one {} and {}", x, y) }
+    x
+}
+
+@export("probe_frame_print_eight")
+public func probe_frame_print_eight(x: Int, y: Int) unsafe -> Int {
+    if probe_frame_check(x + 0) != 0 { print("zero {} and {}", x, y) }
+    if probe_frame_check(x + 1) != 0 { print("one {} and {}", x, y) }
+    if probe_frame_check(x + 2) != 0 { print("two {} and {}", x, y) }
+    if probe_frame_check(x + 3) != 0 { print("three {} and {}", x, y) }
+    if probe_frame_check(x + 4) != 0 { print("four {} and {}", x, y) }
+    if probe_frame_check(x + 5) != 0 { print("five {} and {}", x, y) }
+    if probe_frame_check(x + 6) != 0 { print("six {} and {}", x, y) }
+    if probe_frame_check(x + 7) != 0 { print("seven {} and {}", x, y) }
+    x
+}
+
+@export("probe_frame_print_render_one")
+public func probe_frame_print_render_one(x: Int) unsafe -> Int {
+    let state = frame_of(x)
+    if probe_frame_check(x) != 0 { print("one {}", state) }
+    x
+}
+
+@export("probe_frame_print_render_eight")
+public func probe_frame_print_render_eight(x: Int) unsafe -> Int {
+    let state = frame_of(x)
+    if probe_frame_check(x + 0) != 0 { print("zero {}", state) }
+    if probe_frame_check(x + 1) != 0 { print("one {}", state) }
+    if probe_frame_check(x + 2) != 0 { print("two {}", state) }
+    if probe_frame_check(x + 3) != 0 { print("three {}", state) }
+    if probe_frame_check(x + 4) != 0 { print("four {}", state) }
+    if probe_frame_check(x + 5) != 0 { print("five {}", state) }
+    if probe_frame_check(x + 6) != 0 { print("six {}", state) }
+    if probe_frame_check(x + 7) != 0 { print("seven {}", state) }
+    x
+}

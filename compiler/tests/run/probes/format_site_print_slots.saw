@@ -1,0 +1,46 @@
+// probe: stated
+// about: print sites with integer, Bool, String and user `Printable` arguments write the same lines when their slots' lifetimes are marked (SL-1243)
+// stage 0: not run; the probe pins the output of the lifetime-marked print lowering, which a use-after-scope under the sanitizer lane would corrupt
+// speeds: -O0 -O2
+// prints: ints 7 -3 and 4000000000
+// prints: flags true false
+// prints: name ada says alpha
+// prints: again 8 beta
+// prints: loop 0 gamma
+// prints: loop 1 alpha
+// prints: loop 2 beta
+// prints: tail 9 done
+
+enum Tone { case Alpha, case Beta, case Gamma }
+
+extension Tone: Printable {
+    func format(&self, into: &var StringBuilder) {
+        match self {
+            case Alpha -> { try! into.append("alpha") },
+            case Beta -> { try! into.append("beta") },
+            case Gamma -> { try! into.append("gamma") }
+        }
+    }
+}
+
+func tone_of(i: Int) -> Tone {
+    if i % 3 == 0 { Tone.Alpha } else if i % 3 == 1 { Tone.Beta } else { Tone.Gamma }
+}
+
+func main() {
+    let a = 7
+    let b = -3
+    let big: UInt64 = 4_000_000_000
+    print("ints {} {} and {}", a, b, big)
+    let yes = a > b
+    print("flags {} {}", yes, not yes)
+    let who = "ada"
+    print("name {} says {}", who, tone_of(0))
+    print("again {} {}", a + 1, tone_of(1))
+    var i = 0
+    while i < 3 {
+        print("loop {} {}", i, tone_of(i + 2))
+        i = i + 1
+    }
+    print("tail {} {}", 9, "done")
+}

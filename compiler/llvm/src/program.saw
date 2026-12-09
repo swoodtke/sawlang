@@ -272,6 +272,15 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
         try! e.defs.append(defined)
         h = h + 1
     }
+    // The same holds for each shape of panic message that formats out of
+    // line (`fail_parts`).
+    h = 0
+    while h < e.parts_shapes.len() {
+        let helper = e.parts_helper_define(&var mono, &var target, h)
+        let defined = e.debug_artificial(&mono, helper)
+        try! e.defs.append(defined)
+        h = h + 1
+    }
     // Once every function and static is written, so are the function
     // pointers that need a thunk under C's convention, and the named
     // functions' values, each called through a thunk under the closure one.
