@@ -17646,7 +17646,7 @@ extension TcProgram {
         try! msg.append("` of type `")
         try! msg.append(self.type_text(cap.ty))
         try! msg.append("` is not `Send`")
-        try! msg.append(self.sendable_hint(cap.ty))
+        try! msg.append(self.thread_safety_note(cap.ty, send, viewer))
         try! msg.append(". Only Send values may cross to another thread; share through `Arc` (and `Mutex` for mutation)")
         let m = self.node_module(brace)
         self.refuse_in(m, cap.site, "spawn.send", msg.build())

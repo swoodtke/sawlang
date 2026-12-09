@@ -115,7 +115,7 @@ extension TcProgram {
                 let t = self.sigs[decl].result
                 let found = self.borrowing_named(t)
                 if found >= 0 {
-                    self.refuse_containment(info.module, site, found, "stored in a field")
+                    self.refuse_containment(info.module, site, found, "stored in a field", self.member_subject("field", decl), t)
                 }
             } else if info.kind == ResDeclKind.Case {
                 let s = self.sigs[decl]
@@ -124,7 +124,7 @@ extension TcProgram {
                     let p = self.params[s.param_first + k]
                     let found = self.borrowing_named(p.ty)
                     if found >= 0 {
-                        self.refuse_containment(info.module, site, found, "stored in a payload")
+                        self.refuse_containment(info.module, site, found, "stored in a payload", self.member_subject("case", decl), p.ty)
                     }
                     k = k + 1
                 }
@@ -719,7 +719,7 @@ extension TcProgram {
             }
             let found = self.borrowing_named(p.ty)
             if found >= 0 {
-                self.refuse_containment(info.module, site, found, "taken as a parameter by value")
+                self.refuse_containment(info.module, site, found, "taken as a parameter by value", self.parameter_subject(p, d), p.ty)
             }
         }
         if s.result < 0 {
@@ -731,7 +731,7 @@ extension TcProgram {
         }
         let found = self.borrowing_named(s.result)
         if found >= 0 {
-            self.refuse_containment(info.module, site, found, "returned plainly, by a function that does not lend it with `borrows`")
+            self.refuse_containment(info.module, site, found, "returned plainly, by a function that does not lend it with `borrows`", self.return_subject(d), s.result)
         }
     }
 
@@ -1267,14 +1267,58 @@ extension TcProgram {
         }
     }
 
-    func refuse_containment(&var self, m: Int, at: Int, t: Int, how: String) {
+    // THE CONTAINMENT REFUSAL: borrowing struct `t` is `how`. A signature
+    // position names itself and the type it declares, `subject` and
+    // `declared`, since that type may reach `t` through an alias or a
+    // composition (`Optional<Hidden>`); the other positions pass none.
+    func refuse_containment(&var self, m: Int, at: Int, t: Int, how: String, subject: String = "", declared: Int = -1) {
         var msg = StringBuilder()
         try! msg.append("the borrowing struct `")
         try! msg.append(self.type_text(t))
         try! msg.append("` is ")
         try! msg.append(how)
         try! msg.append(": it carries a loan, and lives only where a `borrows` function lends it, the head of a `borrow` or a `for`")
+        if subject.len() > 0 && declared >= 0 {
+            try! msg.append(" (")
+            try! msg.append(subject)
+            try! msg.append(" has type `")
+            try! msg.append(self.type_text(declared))
+            try! msg.append("`)")
+        }
         self.refuse_in(m, at, "borrowing.containment", msg.build())
+    }
+
+    // `field `value` of `Holder``, or `case `Held` of `Slot``: member `d`
+    // named with its owner.
+    func member_subject(&self, kind: String, d: Int) -> String {
+        var out = StringBuilder()
+        try! out.append(kind)
+        try! out.append(" `")
+        try! out.append(self.name_text(self.res.decls[d].name))
+        try! out.append("` of `")
+        try! out.append(self.name_text(self.res.decls[self.res.decls[d].parent].name))
+        try! out.append("`")
+        out.build()
+    }
+
+    // `parameter `value` of `accept``: parameter `p` of function `d`.
+    func parameter_subject(&self, p: TcParam, d: Int) -> String {
+        var out = StringBuilder()
+        try! out.append("parameter `")
+        try! out.append(self.name_text(p.name))
+        try! out.append("` of `")
+        try! out.append(self.name_text(self.res.decls[d].name))
+        try! out.append("`")
+        out.build()
+    }
+
+    // `the return of `give``: function `d`'s result.
+    func return_subject(&self, d: Int) -> String {
+        var out = StringBuilder()
+        try! out.append("the return of `")
+        try! out.append(self.name_text(self.res.decls[d].name))
+        try! out.append("`")
+        out.build()
     }
 }
 

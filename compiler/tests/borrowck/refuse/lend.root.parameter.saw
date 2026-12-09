@@ -1,4 +1,5 @@
-// refuses: lend.root at 11:9
+// refuses: lend.root at 12:9
+// message: `fallback` dies when the accessor resumes
 // a `lend` of a by-value parameter, which lives in the accessor's frame
 // (conformance P16)
 

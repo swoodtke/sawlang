@@ -1,4 +1,5 @@
-// refuses: lend.root at 12:9
+// refuses: lend.root at 13:9
+// message: `tmp` dies when the accessor resumes, so a read through the window sees a dead value and a WRITE would silently go nowhere
 // a `lend` of the accessor's own local, which dies when the accessor pauses
 // (conformance P05, P14, P15)
 

@@ -1,4 +1,5 @@
-// refuses: borrowing.containment at 6:6
+// refuses: borrowing.containment at 7:6
+// message: (the return of `leak` has type `
 // a borrowing struct returned plainly, by a function that does not lend it
 
 import std.vector.{VectorIterator}

@@ -364,7 +364,7 @@ conformance/K283_existential_dispatch_suspending_impl_runs.saw	pass	judged by it
 conformance/K28_slot_payload_released_exactly_once.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`
 conformance/K29_copy_policy_hook_must_be_sync.saw	stage0-wrong	annotated SL-859	sawc builds it, and its run exits 0
 conformance/K30_generic_container_of_pinned_is_pinned.saw	pass	judged by its own directives (edited since its oracle)	transfer.no-move: cannot `move` `w`: `K30_generic_container_of_pinned_is_pinned.Wrap<std.taskgroup.TaskGroup>` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&
-conformance/K31_generic_arc_share_at_non_sync_refused.saw	wrong	refusal lacks its expected text	no: no error contains '`Arc` is `Send` only when its payload is `Sync`, and `Cell` is not'
+conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own directives (edited since its oracle)	coro.spawn-not-send: cannot spawn `bump_many`: parameter `a` of type `std.arc.Arc<K31_generic_arc_share_at_non_sync_refused.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K33_suspending_enum_method_embedded.saw	pass	-	-
 conformance/K34_suspending_generic_struct_method_embedded.saw	pass	-	-
@@ -481,7 +481,7 @@ conformance/R08_return_vector_of_ref.saw	pass	-	type.reference-position: a retur
 conformance/R16_array_literal_of_refs.saw	pass	-	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
 conformance/R17_tuple_literal_holds_ref.saw	pass	-	type.reference-position: `&` here is not a call argument, and references are parameters only: a reference borrows storage for the duration of one call and may not be stored, returned or bound; pass it
 conformance/R18_map_value_ref.saw	pass	-	type.reference-position: a binding's annotation may not name a reference: `std.map.Map<Int, &Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and references are parameters only: a ref
-conformance/R21_alias_launders_ref_return.saw	wrong	refusal lacks its expected text	no: no error contains 'the return type of `f` may not be a reference'
+conformance/R21_alias_launders_ref_return.saw	pass	judged by its own directives (edited since its oracle)	type.reference-position: a return type may not name a reference: `R21_alias_launders_ref_return.R` is one, and references are parameters only: a reference borrows storage for the duration of one call
 conformance/R23_returned_closure_borrow_capture.saw	pass	-	capture.escaping-borrow: an escaping closure cannot capture `x` by borrow, and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or call
 conformance/R26_optional_written_name_ref.saw	pass	-	type.reference-position: a parameter's type may not name a reference: `(&Int)?` holds `&Int` as an optional's payload, and references are parameters only: a reference borrows storage for the duration
 conformance/R27_nested_generic_ref.saw	pass	-	type.reference-position: a parameter's type may not name a reference: `std.box.Box<std.vector.Vector<&Int, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and
@@ -646,7 +646,7 @@ conformance/X43_nested_ref_disjoint_from_every_sibling.saw	pass	-	-
 conformance/X44_nested_call_ref_overlaps_receiver.saw	pass	-	loan.nested-call: `p` is borrowed by a nested call in this argument list while `p` is also the receiver of the call at 31:11, which borrows it for the whole call; bind the nested call's result in a st
 conformance/X45_two_nested_calls_one_root.saw	pass	-	loan.nested-call: `n` is borrowed by a nested call in this argument list while `n` is also accessed by reference in the same call, at 28:24; a call's references are checked together over the whole cal
 conformance/X54_nested_call_ref_overlaps_sibling.saw	pass	-	loan.nested-call: `p` is borrowed by a nested call in this argument list while `p.a` is also accessed by reference in the same call, at 31:10; a call's references are checked together over the whole c
-conformance/Z03_replace_container_during_window.saw	wrong	refusal lacks its expected text	no: no error contains 'exclusive access violation: the place `v[0]` borrows `v` for the whole window'
+conformance/Z03_replace_container_during_window.saw	pass	judged by its own directives (edited since its oracle)	loan.nested-call: `v` is borrowed by a nested call in this argument list while `v` is also accessed by reference in the same call, at 19:10; a call's references are checked together over the whole cal
 conformance/Z05_escaping_closure_env_deinit_once.saw	pass	-	-
 conformance/k74_refused_at_the_call.saw	pass	-	type.bound: `k74_refused_at_the_call.Cell` does not satisfy `Sync`, the bound on `T` of `fan_arc`
 conformance/k74_refused_unbounded.saw	pass	-	spawn.send: cannot `Thread.spawn`: captured `v` of type `T` is not `Send`. Only Send values may cross to another thread; share through `Arc` (and `Mutex` for mutation)
@@ -1087,7 +1087,7 @@ errors/borrowing_producer_alias_return.saw	pass	-	lends.path: every returning pa
 errors/borrowing_producer_composite_return.saw	pass	judged by its own directives (edited since its oracle)	borrows.result: `Owner.opt_sugar` is declared `borrows`, and lends `It?`: a `borrows` declaration names the LENT REFERENCE and its mode, not a returned value; write `borrows -> &It?` if a use site may
 errors/borrowing_producer_stores_no_borrow.saw	pass	-	borrowing.containment: `other.iter()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in other.iter() { … }`, or name it with `borrow var held = other.iter() {
 errors/borrowing_string_producer_positions.saw	pass	judged by its own directives (no oracle)	borrowing.containment: `text.scalars()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in text.scalars() { … }`, or name it with `borrow var it = text.scalars(
-errors/borrowing_struct_alias_compositions.saw	wrong	refusal lacks its expected text	no: no error contains 'field `value` of `Holder` may not name a borrowing struct: `Hidden` names a `borrows struct` (`It`)'
+errors/borrowing_struct_alias_compositions.saw	pass	judged by its own directives (edited since its oracle)	borrowing.containment: the borrowing struct `borrowing_struct_alias_compositions.It` is stored in a field: it carries a loan, and lives only where a `borrows` function lends it, the head of a `borrow`
 errors/borrowing_struct_exclusive_field.saw	pass	judged by its own directives (edited since its oracle)	type.reference-position: a borrowing struct's field holds `&T` or `&var T`, which `lends self` fills, and `&[Int]` is a slice, which no `lends self` makes: hold a reference to the collection and read
 errors/borrowing_struct_origin.saw	pass	-	lends.origin: `lends self.items` lends a projection of the receiver, and `lends self` is the only spelling: the window a `borrows` call opens charges its receiver's root, and a projection (`lends self
 errors/borrowing_struct_type_positions.saw	pass	-	conformance.signature: `CallableChain.next` does not meet `Iterator.next`, as `CallableChain` conforms to `Iterator` needs: its result type differs
@@ -1104,7 +1104,7 @@ errors/borrows_lends_twice.saw	pass	-	lend.twice: this path lends twice: a `borr
 errors/borrows_return_none_needs_optional.saw	pass	-	type.mismatch: expected `Int`, the type of the function's result, and found `Int?`
 errors/borrows_returns_value.saw	pass	-	lend.missing: this path through the `borrows` body of `at` ends without lending; an accessor whose lend is not conditional lends on every path, and returns no value
 errors/borrows_trait_requirement_rejected.saw	wrong	accepts a refusal test	Parse error at 10:40: `borrows` may not appear on a trait requirement (design 141 v1): a place is not a value, so it cannot be yielded through an erased `any Trait` receiver. Declare the borrows metho
-errors/borrows_var_lend_needs_var_self.saw	wrong	refusal lacks its expected text	no: no error contains '`borrows -> &var Cell` lends a place a use site may WRITE through'
+errors/borrows_var_lend_needs_var_self.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this exclusive borrow of `self.cells[i]` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor storage re
 errors/box_forward_var_rejected.saw	pass	-	member.through-pointer: `bump` is a method of the payload, `box_forward_var_rejected.Counter`, not of the `Box`; reach it with `b.value().bump(…)` on a `var` box
 errors/box_value_move_only_read.saw	pass	-	borrows.let-lend: `b.value()` is lent, and a `let` would keep the lend past this statement. Name the place for a block, `borrow let taken = b.value() { … }`
 errors/builtin_redefinition_rejected.saw	pass	-	name.reserved: `assert` is a prelude name, so it is reserved and cannot be declared again
@@ -1237,7 +1237,7 @@ errors/labeled_arg_unknown.saw	pass	-	call.label: no parameter is labeled `z` in
 errors/labeled_overload_effects_sync_error.saw	pass	-	effect.sync: `caller` is declared `sync`, and it calls `work`, which may suspend (`work` → `__saw_test_suspend`)
 errors/labeled_overload_positional_ambiguous.saw	pass	-	call.ambiguous: ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: f(a: Int, b: Int) [labeled_overload_positional_ambiguous]; f(kind: In
 errors/labeled_overload_same_name_decl_error.saw	pass	-	overload.indistinguishable: `f(a: Int, b: Int)` is already declared at 6:6 as `f(a: Int, b: Int)`, and no call could tell the two apart: overloads must differ in a parameter's label or type, or in how
-errors/lend_accessor_param.saw	wrong	refusal lacks its expected text	no: no error contains '`lend fallback` is not rooted in the receiver'
+errors/lend_accessor_param.saw	pass	judged by its own directives (edited since its oracle)	lend.root: `lend` hands out `fallback`, which is not rooted in the receiver: it is the accessor's own local or parameter, storage a parameter refers to, or a static. An accessor lends storage its rece
 errors/lend_outside_borrows_body.saw	pass	-	type.mismatch: this body produces no value, and its function returns `Int`: end it with an expression of that type, or return one
 errors/lend_payload_not_receiver_storage.saw	pass	-	lend.root: `lend` hands out `n`, which is not rooted in the receiver: it is the accessor's own local or parameter, storage a parameter refers to, or a static. An accessor lends storage its receiver al
 errors/lend_var_write_needs_var_root.saw	pass	-	mutability.immutable: this assignment writes `frozen[0]`, and `frozen` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
@@ -1297,7 +1297,7 @@ errors/place_force_target_not_a_place.saw	wrong	accepts a refusal test	`!` is an
 errors/place_nested_window_let_root.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this compound assignment writes `frozen[0][1].count`, and `frozen` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var`
 errors/place_target_not_a_place.saw	pass	-	result.discarded: the result of `push` is `Result<Void, std.alloc.AllocError>` and is silently discarded: handle it (`match` it, `try` or `try!` it, or return it), or write `let _ = ...` to discard it
 errors/place_window_beside_var_root.saw	pass	judged by its own directives (edited since its oracle)	loan.nested-call: `p` is borrowed by a nested call in this argument list while `p` is also accessed by reference in the same call, at 45:10; a call's references are checked together over the whole cal
-errors/place_window_data_corruption.saw	wrong	refusal lacks its expected text	no: no error contains 'exclusive access violation'
+errors/place_window_data_corruption.saw	pass	judged by its own directives (edited since its oracle)	loan.window-root: `d` is borrowed exclusively here while the window of `[]` opened at 31:11 holds `d` exclusively until the window closes; a window charges its whole root until it closes, so the root
 errors/place_window_enum_method_let_root.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this exclusive borrow of `frozen[0]` would let it be written, and `frozen` is a `let` binding, which is never written: every binding is initialized where it is declared, so only
 errors/place_window_root_read_teaches_the_asymmetry.saw	pass	judged by its own directives (edited since its oracle)	loan.window-root: `v` is borrowed here while the window of `[]` opened at 32:5 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root is reached on
 errors/place_window_through_a_forced_lend_charges_its_root.saw	pass	judged by its own directives (edited since its oracle)	loan.window-root: `b` is borrowed exclusively here while the window of `opt` opened at 35:13 holds `b` exclusively until the window closes; a window charges its whole root until it closes, so the root
@@ -1838,7 +1838,7 @@ labeled_overload_generic.saw	pass	-	-
 labeled_overload_label_then_type.saw	pass	-	-
 labeled_overload_method_static.saw	pass	-	-
 labeled_overload_same_type_diff_label.saw	pass	-	-
-lend_accessor_local.saw	wrong	refusal lacks its expected text	no: no error contains '`lend tmp` is not rooted in the receiver'
+lend_accessor_local.saw	pass	judged by its own directives (edited since its oracle)	lend.root: `lend` hands out `tmp`, which is not rooted in the receiver: it is the accessor's own local or parameter, storage a parameter refers to, or a static. An accessor lends storage its receiver
 lend_rooted_in_receiver.saw	pass	judged by its own directives (edited since its oracle)	-
 lend_var_both_branches.saw	pass	-	-
 lend_var_conditional_lend.saw	pass	judged by its own directives (edited since its oracle)	-

@@ -121,6 +121,8 @@ _PATH = re.compile(r"`(compiler/tests/[^`]+)`")
 _HEADER = re.compile(r"^// refuses: (\S+)(?: at (\d+:\d+))?$")
 _DUE = re.compile(r"^// due: (\S+) when (.+)$")
 _FLAGS = re.compile(r"^// flags: (.*)$")
+_MESSAGE = re.compile(r"^// message: (.+)$")
+_NO_MESSAGE = re.compile(r"^// no-message: (.+)$")
 _RULE = re.compile(r'try! out\.push\("([^"]+)"\)')
 _EXPECT = re.compile(r"//\s*EXPECT-ERROR-CONTAINS:\s*(.*)")
 # An expected diagnostic that names a move: the programs the differential
@@ -130,7 +132,8 @@ _MOVE_ERROR = re.compile(r"moved|move out|partial move|cannot move|consumed", re
 # the loan differential holds the loan half to. A window on an immutable root
 # is a mutability error, typecheck's.
 _LOAN_ERROR = re.compile(r"exclusiv|while also being accessed|window opened on it|for the whole window|"
-                         r"cannot be held across a suspension|not rooted in the receiver|lends twice|"
+                         r"borrowed by a nested call|cannot be held across a suspension|"
+                         r"not rooted in the receiver|lends twice|"
                          r"returns no value|while a spawned task borrows|cannot be accessed by reference", re.I)
 _NOT_LOAN_ERROR = re.compile(r"immutable", re.I)
 
@@ -139,7 +142,10 @@ _NOT_LOAN_ERROR = re.compile(r"immutable", re.I)
 HEADER_RULE = fixture_headers.Rule(
     [fixture_headers.Header("due", _DUE.pattern, "// due: RULE when REASON", rows=(1,)),
      fixture_headers.Header("refuses", _HEADER.pattern, "// refuses: RULE at ROW:COL", rows=(1, 2)),
-     fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS", rows=(2, 3))])
+     fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS", rows=(2, 3)),
+     fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True),
+     fixture_headers.Header("no-message", _NO_MESSAGE.pattern, "// no-message: TEXT", repeat=True)],
+    misspelt={"messages": "message"})
 
 
 def header_files():
@@ -405,6 +411,29 @@ def first_error(record):
     return errors[0] if errors else None
 
 
+def first_message(record):
+    """The message of the first `ERROR` line of `record`, or "" when none."""
+    for line in record.split("\n"):
+        if line.startswith("ERROR\t"):
+            return line.split("\t", 3)[3]
+    return ""
+
+
+def leading_messages(path, pattern=None):
+    """The `// message: TEXT` lines of fixture `path`'s leading comment, or
+    its `// no-message: TEXT` lines when `pattern` is `_NO_MESSAGE`."""
+    pattern = pattern or _MESSAGE
+    out = []
+    with open(path) as fh:
+        for line in fh.read().split("\n"):
+            if not line.startswith("//"):
+                break
+            m = pattern.match(line)
+            if m:
+                out.append(m.group(1))
+    return out
+
+
 def repeated_rules(record):
     """One sentence per rule `record` refuses by on more than one `ERROR`
     line, naming each position: a refusal fixture is one conflict per rule,
@@ -493,6 +522,14 @@ def check_refusals(failures, counts, fill):
                                 % (rel(path), rule, at, found[0], found[1]))
         elif not due:
             covered.add(rule)
+            for text in leading_messages(path):
+                if text not in first_message(record):
+                    failures.append("borrowck refusal %s: the message does not hold %r: %s"
+                                    % (rel(path), text, first_message(record)))
+            for text in leading_messages(path, _NO_MESSAGE):
+                if text in first_message(record):
+                    failures.append("borrowck refusal %s: the message holds %r, which its `// no-message:` header rules out"
+                                    % (rel(path), text))
         if not due:
             for repeat in repeated_rules(record):
                 failures.append("borrowck refusal %s: %s" % (rel(path), repeat))

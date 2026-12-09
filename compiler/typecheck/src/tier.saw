@@ -824,7 +824,7 @@ extension TcProgram {
         if o.note.len() > 0 {
             try! msg.append(o.note)
         } else if o.trait_decl == self.known.send || o.trait_decl == self.known.sync {
-            try! msg.append(self.sendable_hint(o.arg))
+            try! msg.append(self.thread_safety_note(o.arg, o.trait_decl, o.module))
         }
         self.refuse_in(o.module, o.node, "type.bound", msg.build())
     }
@@ -1408,6 +1408,95 @@ extension TcProgram {
             return sync
         }
         return -1
+    }
+
+    // THE THREAD-SAFETY NOTE: why `t` is not `tr`, `Send` or `Sync`, as a
+    // clause to append to a refusal, judged as module `viewer`: the function
+    // type without `sendable` that holds it, else the bound of a conditional
+    // declaration its arguments miss; "" when neither is the reason.
+    // ENTRY POINTS:
+    //     refuse_bound
+    //     coro_refuse_value (coro/src/send.saw)
+    //     the `Thread.spawn` capture refusal (bodies.saw)
+    public func thread_safety_note(&var self, t: Int, tr: Int, viewer: Int) -> String {
+        let hint = self.sendable_hint(t)
+        if hint.len() > 0 {
+            return hint
+        }
+        let bound = self.unmet_bound_note(t, tr, viewer, 0)
+        if bound.len() == 0 {
+            return ""
+        }
+        var out = StringBuilder()
+        try! out.append("; ")
+        try! out.append(bound)
+        out.build()
+    }
+
+    // For nominal `t` whose declaration of `tr` holds only where an argument
+    // meets a bound (`extension Arc<T: Send + Sync>: UnsafeSend`), the bound
+    // the first failing argument misses, followed down into that argument;
+    // "" when `t` declares none or none fails.
+    func unmet_bound_note(&var self, t: Int, tr: Int, viewer: Int, depth: Int) -> String {
+        if t < 0 || depth > TC_INSTANTIATION_DEPTH {
+            return ""
+        }
+        let info = self.types.ty(t)
+        if info.kind != TcKind.Nominal {
+            return ""
+        }
+        var c = 0
+        while c < self.conformances.len() {
+            let one = self.conformances[c]
+            c = c + 1
+            if one.type_decl != info.decl || not self.conformance_grants(one.trait_decl, tr) {
+                continue
+            }
+            if not self.conformance_visible(c - 1, viewer, false) {
+                continue
+            }
+            self.ensure_generics(one.ext)
+            let s = self.sigs[one.ext]
+            var k = 0
+            while k < s.generic_count && k < info.count {
+                let g = self.generics[s.generic_first + k]
+                let arg = self.types.arg(t, k)
+                var j = 0
+                while j < g.bound_count {
+                    let bound = self.traits[g.bound_first + j]
+                    j = j + 1
+                    if self.satisfies(arg, bound, -1, -1, viewer, false) {
+                        continue
+                    }
+                    var out = StringBuilder()
+                    try! out.append("`")
+                    try! out.append(self.nominal_name(info.decl))
+                    try! out.append("` is `")
+                    try! out.append(self.name_text(self.res.decls[tr].name))
+                    try! out.append("` only when its ")
+                    if s.generic_count == 1 {
+                        try! out.append("payload")
+                    } else {
+                        try! out.append("type argument `")
+                        try! out.append(self.name_text(g.name))
+                        try! out.append("`")
+                    }
+                    try! out.append(" is `")
+                    try! out.append(self.name_text(self.res.decls[bound].name))
+                    try! out.append("`, and `")
+                    try! out.append(self.type_text(arg))
+                    try! out.append("` is not")
+                    let deeper = self.unmet_bound_note(arg, bound, viewer, depth + 1)
+                    if deeper.len() > 0 {
+                        try! out.append("; ")
+                        try! out.append(deeper)
+                    }
+                    return out.build()
+                }
+                k = k + 1
+            }
+        }
+        ""
     }
 
     // Why `t` falls short of `Send` or `Sync` when a function type without

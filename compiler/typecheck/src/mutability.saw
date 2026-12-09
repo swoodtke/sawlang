@@ -148,7 +148,8 @@ extension TcProgram {
                 verdict = self.place_verdict(place, &var tables)
             }
             if not verdict.ok {
-                self.refuse_write(at, u, verdict)
+                let parent = tables.parents[at]
+                self.refuse_write(at, u, verdict, parent >= 0 && self.has_alt(parent, Alt.Stmt_Lend))
             }
         }
         k = layer.capture_first
@@ -175,7 +176,7 @@ extension TcProgram {
                 verdict = self.binding_verdict(cap.binding, cap.closure, &var tables)
             }
             if not verdict.ok {
-                self.refuse_write(cap.site, TcUse.BorrowVar, verdict)
+                self.refuse_write(cap.site, TcUse.BorrowVar, verdict, false)
             }
         }
         self.check_exclusive_windows(&skipped, &var tables, &layer)
@@ -567,7 +568,9 @@ extension TcProgram {
         TcBinder.Let
     }
 
-    func refuse_write(&var self, e: Int, u: TcUse, verdict: TcWriteVerdict) {
+    // `lends` says `e` is the operand of a `lend`, whose `-> &var T` promises
+    // a place a use site may write through (spec, Lends and their windows).
+    func refuse_write(&var self, e: Int, u: TcUse, verdict: TcWriteVerdict, lends: Bool) {
         let m = self.node_module(e)
         var msg = StringBuilder()
         if u == TcUse.Write {
@@ -584,6 +587,9 @@ extension TcProgram {
             try! msg.append("`")
         }
         self.append_write_reason(&var msg, verdict)
+        if lends && verdict.reason == TcWriteRefusal.SharedReceiver {
+            try! msg.append(". `borrows -> &var T` lends a place a use site may WRITE through, which a shared receiver cannot give; a `&self` accessor may still lend read-only: `borrows -> &T`")
+        }
         self.refuse_in(m, e, "mutability.immutable", msg.build())
     }
 

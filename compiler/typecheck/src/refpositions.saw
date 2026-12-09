@@ -474,6 +474,21 @@ extension TcProgram {
             try! msg.append(tc_ref_within_text(hit.within))
         }
         try! msg.append(", and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor")
+        // The check reads what an alias names, so a hit that only an alias
+        // kept out of sight says so (spec, Reference Types).
+        var twin = -1
+        if self.types.ty(hit.ty).alias >= 0 {
+            twin = hit.ty
+        } else if self.types.ty(t).alias >= 0 {
+            twin = t
+        }
+        if twin >= 0 {
+            try! msg.append(". A `type` alias is not a way past that rule: `")
+            try! msg.append(self.type_text(twin))
+            try! msg.append("` stands for `")
+            try! msg.append(self.type_text(self.types.unaliased(twin)))
+            try! msg.append("`, and the check reads the type an alias names")
+        }
         self.refuse_in(m, at, "type.reference-position", msg.build())
     }
 }

@@ -368,7 +368,7 @@ INDEX.md, or when an owner is not one of the words below.
 | P13 | mir | epilogues run at close, last opened first: `compiler/tests/mir/golden/windows.saw` |
 | P14 | U6d2 | `lend.root`, which refuses the lend whatever the window does with it: `compiler/tests/borrowck/refuse/lend.root.saw` |
 | P15 | U6d2 | `lend.root`, a read included: `compiler/tests/borrowck/refuse/lend.root.saw` |
-| P16 | U6d2 | `lend.root`: a by-value parameter, `compiler/tests/borrowck/refuse/lend.root.parameter.saw`, and a place an `&var` parameter refers to, `compiler/tests/borrowck/refuse/lend.root.reference-parameter.saw`; the migrated file is refused first by `type.mismatch` for its `&var` parameter |
+| P16 | U6d2 | `lend.root`: a by-value parameter, `compiler/tests/borrowck/refuse/lend.root.parameter.saw`, and a place an `&var` parameter refers to, `compiler/tests/borrowck/refuse/lend.root.reference-parameter.saw`; the corpus program `tests/corpus/errors/lend_accessor_param.saw` is refused by `lend.root` for both |
 | P17 | U6d2 | accepted: a window body reaches an enclosing local, `compiler/tests/borrowck/golden/windows.saw` |
 | P18 | U6d2 | `loan.window-root`: `compiler/tests/borrowck/refuse/loan.window-root.saw` |
 | P21 | slice.not-yet | `syntax.stmt.optional-assign.borrow-plain` (then U6d2) |

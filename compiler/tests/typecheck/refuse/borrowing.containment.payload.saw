@@ -1,4 +1,5 @@
-// refuses: borrowing.containment at 7:10
+// refuses: borrowing.containment at 8:10
+// message: (case `Going` of `Walk` has type `
 // a borrowing struct stored in an enum payload
 
 import std.vector.{VectorIterator}

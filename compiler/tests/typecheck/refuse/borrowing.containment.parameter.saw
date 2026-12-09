@@ -1,4 +1,5 @@
-// refuses: borrowing.containment at 6:6
+// refuses: borrowing.containment at 7:6
+// message: (parameter `it` of `consume` has type `
 // a borrowing struct taken as a parameter by value
 
 import std.vector.{VectorIterator}

@@ -1,13 +1,16 @@
 // A `borrows` accessor must lend storage reached THROUGH THE RECEIVER —
 // a lend of the accessor's own local (or parameter) hands out storage that
 // dies when the accessor resumes, so a read is sound but a write through
-// the window silently vanishes (this program prints n=1 today). The
+// the window silently vanishes (this program would print n=1). The
 // match-arm rule already refuses a payload of "a value the body just
 // built"; the same rule applies to a plain lend. RULED (user, Aug 9): the
 // NARROW receiver-rooted rule — widening to outlives-based later stays
 // backward-compatible.
+//
+// The accessor is `&var self ... -> &var Int`, so the write at the call site
+// is legal and the unrooted lend is the program's only fault.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `lend tmp` is not rooted in the receiver
+// EXPECT-ERROR-CONTAINS: `lend` hands out `tmp`, which is not rooted in the receiver
 // EXPECT-ERROR-CONTAINS: a WRITE would silently go nowhere
 
 struct Counter {
@@ -15,7 +18,7 @@ struct Counter {
 }
 
 extension Counter {
-    func slot(&self) borrows -> &Int {
+    func slot(&var self) borrows -> &var Int {
         var tmp = self.n + 1
         lend tmp
     }

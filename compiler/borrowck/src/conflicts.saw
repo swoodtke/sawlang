@@ -998,7 +998,11 @@ extension BorrowckProgram {
                 return
             }
             rule = "loan.window-root"
-            tail = "a window charges its whole root until it closes, so the root is reached only through the window's binding"
+            if self.opens_window_at(f, a.node) {
+                tail = "a window charges its whole root until it closes, so the root is reached only through the window's binding; two windows onto one root cannot both be open, so open them in separate statements, or reach for the method that does both at once (`v.swap(i, j)` for two elements)"
+            } else {
+                tail = "a window charges its whole root until it closes, so the root is reached only through the window's binding"
+            }
         } else if loan.kind == BorrowckLoanKind.Capture || loan.captured {
             rule = "loan.closure-carrier"
             tail = "the closure carries the borrow from its creation to its last call"
@@ -1023,6 +1027,20 @@ extension BorrowckProgram {
         try! msg.append("; ")
         try! msg.append(tail)
         self.report_loan(f, a.node, rule, msg.build(), &var reported)
+    }
+
+    // Whether `node` is the call of a window function `f` opens, which is
+    // what an access reported at a window's own open is.
+    func opens_window_at(&self, f: Int, node: Int) -> Bool {
+        let info = self.mir.funcs[f]
+        var w = 0
+        while w < info.window_count {
+            if self.mir.windows[info.window_first + w].node == node {
+                return true
+            }
+            w = w + 1
+        }
+        false
     }
 
     // The `if let`, `if var`, `while let` or `while var` head whose subject
@@ -1781,6 +1799,11 @@ extension BorrowckProgram {
                         } else {
                             try! msg.append("`, which is not rooted in the receiver: it is the accessor's own local or parameter, storage a parameter refers to, or a static. An accessor lends storage its receiver already owns: `self`'s fields, a receiver-rooted `match` payload, an indirection read out of the receiver, or a window opened on one of those; a function with no receiver lends a static through `borrows(ROOT)`")
                         }
+                        if self.dies_at_resume(f, &root) {
+                            try! msg.append(". `")
+                            try! msg.append(self.borrowck_path_text(f, &root, &facts))
+                            try! msg.append("` dies when the accessor resumes, so a read through the window sees a dead value and a WRITE would silently go nowhere")
+                        }
                         self.report_loan(f, loan.node, "lend.root", msg.build(), &var reported)
                     }
                 }
@@ -1851,6 +1874,18 @@ extension BorrowckProgram {
             base = step.ty
         }
         false
+    }
+
+    // Whether the refused lend's root is storage that dies when the accessor
+    // resumes: its own local or by-value parameter. A place a reference
+    // parameter refers to, or a static, outlives the window, so a write
+    // through it lands elsewhere and nothing is lost.
+    func dies_at_resume(&self, f: Int, p: &BorrowckPath) -> Bool {
+        if p.local < 0 {
+            return false
+        }
+        let kind = self.mir.tc.kind_of(mir_func_local(&self.mir, f, p.local).ty)
+        kind != TcKind.Ref && kind != TcKind.Slice
     }
 
     // The root function `decl` declares, `BOOT.system`.

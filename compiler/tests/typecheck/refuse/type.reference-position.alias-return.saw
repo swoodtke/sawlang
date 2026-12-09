@@ -1,4 +1,5 @@
-// refuses: type.reference-position at 6:20
+// refuses: type.reference-position at 7:20
+// message: A `type` alias is not a way past that rule: `type.reference-position.alias-return.R` stands for `&Int`
 // a type alias laundering a reference into a return type (conformance row R21)
 
 type R = &Int

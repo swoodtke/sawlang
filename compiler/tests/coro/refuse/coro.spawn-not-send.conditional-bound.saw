@@ -1,0 +1,31 @@
+// refuses: coro.spawn-not-send at 21:1
+// message: parameter `a` of type `std.arc.Arc<coro.spawn-not-send.conditional-bound.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync`
+// message: and `coro.spawn-not-send.conditional-bound.Cell` is not, so the task frame cannot cross to a worker thread
+// An `Arc` of a payload that is `Send` and not `Sync` is not `Send`, since an
+// `Arc` shares its payload between handles: the note names the bound the
+// payload misses, as the declaration states it.
+import std.task.*
+
+struct Cell {
+    cell: UnsafeMutableInterior<Int>
+}
+
+extension Cell {
+    public init(start: Int) unsafe -> Cell {
+        Cell(cell: UnsafeMutableInterior(start))
+    }
+    func _at(&self) unsafe -> UnsafePointer<Int> { self.cell.ptr() }
+    public func bump(&self, by: Int) unsafe { self._at()[0] = self._at()[0] + by }
+}
+
+func bump_many(a: Arc<Cell>) unsafe -> Int {
+    a.value().bump(by: 1)
+    0
+}
+
+func main() unsafe {
+    let c = try! Arc<Cell>(value: Cell(start: 0))
+    var g = try! TaskGroup(threads: 2)
+    let h = g.spawn(bump_many(c.copy()))
+    h.join()
+}

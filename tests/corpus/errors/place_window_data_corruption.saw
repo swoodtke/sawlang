@@ -1,6 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
-// EXPECT-ERROR-CONTAINS: borrows `d` for the whole window
+// EXPECT-ERROR-CONTAINS: `d` is borrowed exclusively here while the window of `[]` opened at
+// EXPECT-ERROR-CONTAINS: a window charges its whole root until it closes
+// EXPECT-ERROR-CONTAINS: open them in separate statements
 // EXPECT-ERROR-CONTAINS: `v.swap(i, j)`
 //
 // DF-188f reached through a std type (audit row X40) — the reason the finding

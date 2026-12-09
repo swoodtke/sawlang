@@ -1,4 +1,6 @@
-// refuses: lend.root at 13:9
+// refuses: lend.root at 15:9
+// message: which is not rooted in the receiver
+// no-message: WRITE would silently go nowhere
 // a `lend` of a place an `&var` parameter refers to: an accessor lends only
 // storage its receiver owns, and a parameter is refused on the same terms as
 // a local, even though its referent outlives the window (spec, The lent

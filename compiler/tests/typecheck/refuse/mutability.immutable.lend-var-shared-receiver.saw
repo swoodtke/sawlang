@@ -1,0 +1,15 @@
+// refuses: mutability.immutable at 13:14
+// message: declare the receiver `&var self`
+// message: a `&self` accessor may still lend read-only: `borrows -> &T`
+// A `-> &var T` lend out of a `&self` receiver: the use site may write through
+// it, which a shared receiver cannot give, and the refusal names the read-only
+// lend that a `&self` accessor may declare instead.
+
+struct Cell { n: Int }
+struct Grid { cells: [Cell; 4] }
+
+extension Grid {
+    public func at(&self, i: Int) borrows -> &var Cell {
+        lend self.cells[i]
+    }
+}

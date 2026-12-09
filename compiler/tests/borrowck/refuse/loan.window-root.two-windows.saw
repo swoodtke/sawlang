@@ -1,4 +1,6 @@
-// refuses: loan.window-root at 23:33
+// refuses: loan.window-root at 25:33
+// message: two windows onto one root cannot both be open, so open them in separate statements
+// message: `v.swap(i, j)` for two elements
 // two exclusive windows on one root in one call (conformance X16, X20, X30)
 
 struct Pair { a: Int, b: Int }

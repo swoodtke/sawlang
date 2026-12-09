@@ -38,6 +38,7 @@ SAMPLES = {
     "flags": "// flags: --runtime",
     "errors": "// errors: 1",
     "message": "// message: some text",
+    "no-message": "// no-message: some text",
     "warns": "// warns: 1",
     "stage 0": "// stage 0: cannot parse it",
     "stage0": "// stage0: name.saw",

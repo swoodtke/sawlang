@@ -1290,6 +1290,7 @@ shared twin, SL-470), and a `[&var x]` capture. Under
 | a write through `&T`: compound, replacement, a `&var self` method | refused | mutability.immutable.shared-reference, mutability.immutable.shared-reference-replace, mutability.immutable.shared-reference-receiver |
 | a write through a closure's `&T` parameter | refused | mutability.immutable.shared-closure-parameter |
 | a write through a named accessor lending read-only, `-> &T` | refused | mutability.immutable.read-only-lend |
+| a `-> &var T` lend out of a `&self` receiver, whose message names the read-only lend a `&self` accessor may declare | refused | mutability.immutable.lend-var-shared-receiver |
 | a `borrow var` statement writing through a read-only lend: a field, compound, the whole place, on a `let` root (SL-487) | refused | mutability.immutable.read-only-lend-statement, -compound, -whole, -let |
 | a `borrow var` statement writing through std's `Arc.value`, whose hint names `Arc<Mutex<T>>` and `unique()` rather than a writable accessor (SL-712) | refused | mutability.immutable.arc-value |
 | a bare `borrow` statement written through: a field, compound, a `&var self` method, the whole place, on a `let` root, through a `&T` parameter (SL:borrowing §2.2, SL-487) | refused | mutability.immutable.shared-borrow, -compound, -method, -whole, -let, -parameter |
@@ -1356,7 +1357,7 @@ function type, whose own nodes answer. Under `type.reference-position`:
 | a slice field of a borrowing struct | refused | type.reference-position.borrowing-field |
 | a type argument, in a parameter's type too: `Vector`, `Map`'s value, `Optional<&T>` written, `Box`, nested | refused | type.reference-position.type-argument, type.reference-position.map-value, type.reference-position.optional-written, type.reference-position.box, type.reference-position.nested-generic |
 | a type argument written at a call, `idn<&Int>(&x)` | refused | type.reference-position.explicit-instantiation |
-| an alias used as a field's or a return's type | refused | type.reference-position.alias-field, type.reference-position.alias-return |
+| an alias used as a field's or a return's type, the refusal saying an alias is no way past the rule | refused | type.reference-position.alias-field, type.reference-position.alias-return |
 | an associated-type assignment, a generic parameter's default | refused | type.reference-position.associated-type, type.reference-position.generic-default |
 | a `let` annotation | refused | type.reference-position.local-annotation |
 | a reference inside a `borrows` lend, `&(Int, &Int)` | refused | type.reference-position.lend-nested |

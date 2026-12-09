@@ -3,8 +3,10 @@
 // The dangling-place shape: replacing the WHOLE container while a window on
 // one of its elements is open. The window holds a pointer into the buffer the
 // replacement frees, so the root is charged for the window's whole extent.
+// The nested `&var v` joins the access set of the call that holds the window,
+// so the refusal is `loan.nested-call` (spec, Law of Exclusivity).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation: the place `v[0]` borrows `v` for the whole window
+// EXPECT-ERROR-CONTAINS: `v` is borrowed by a nested call in this argument list while `v` is also accessed by reference in the same call
 
 func clobber(v: &var Vector<Int>) -> Int {
     var fresh: Vector<Int> = [7, 7, 7, 7, 7, 7, 7, 7]

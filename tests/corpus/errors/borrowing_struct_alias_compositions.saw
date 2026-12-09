@@ -14,12 +14,12 @@
 // argument (`Box<Hidden>`), as a plain return inside a composition
 // (`Optional<Hidden>`), and the nine-deep bare nesting.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: field `value` of `Holder` may not name a borrowing struct: `Hidden` names a `borrows struct` (`It`)
-// EXPECT-ERROR-CONTAINS: field `value` of `Deep` may not name a borrowing struct
-// EXPECT-ERROR-CONTAINS: field `value` of `Twin` may not name a borrowing struct: `Optional<Hidden>` names a `borrows struct` (`It`)
-// EXPECT-ERROR-CONTAINS: parameter `value` of `accept` may not name a borrowing struct: `Hidden` names a `borrows struct` (`It`)
-// EXPECT-ERROR-CONTAINS: parameter `value` of `boxed` may not name a borrowing struct: `Box<Hidden>` names a `borrows struct` (`It`)
-// EXPECT-ERROR-CONTAINS: the return type of `give` may not name a borrowing struct: `Optional<Hidden>` names a `borrows struct` (`It`)
+// EXPECT-ERROR-CONTAINS: is stored in a field: it carries a loan, and lives only where a `borrows` function lends it, the head of a `borrow` or a `for` (field `value` of `Holder` has type `borrowing_struct_alias_compositions.Hidden`)
+// EXPECT-ERROR-CONTAINS: (field `value` of `Deep` has type `std.vector.Vector<std.vector.Vector<std.vector.Vector<std.vector.Vector<std.vector.Vector<std.vector.Vector<std.vector.Vector<std.vector.Vector<std.vector.Vector<borrowing_struct_alias_compositions.It, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>`)
+// EXPECT-ERROR-CONTAINS: (field `value` of `Twin` has type `borrowing_struct_alias_compositions.Hidden?`)
+// EXPECT-ERROR-CONTAINS: is taken as a parameter by value: it carries a loan, and lives only where a `borrows` function lends it, the head of a `borrow` or a `for` (parameter `value` of `accept` has type `borrowing_struct_alias_compositions.Hidden`)
+// EXPECT-ERROR-CONTAINS: (parameter `value` of `boxed` has type `std.box.Box<borrowing_struct_alias_compositions.Hidden, std.alloc.GlobalAllocator>`)
+// EXPECT-ERROR-CONTAINS: (the return of `give` has type `borrowing_struct_alias_compositions.Hidden?`)
 
 struct Owner { value: Int }
 borrows struct It { source: &Owner, done: Bool }

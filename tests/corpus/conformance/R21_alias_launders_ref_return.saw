@@ -4,8 +4,8 @@
 // so the reference-position walk is the only refusal, and it resolves the
 // alias to the reference it names.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: the return type of `f` may not be a reference
-// EXPECT-ERROR-CONTAINS: A `type` alias is not a way past that rule
+// EXPECT-ERROR-CONTAINS: a return type may not name a reference: `R21_alias_launders_ref_return.R` is one
+// EXPECT-ERROR-CONTAINS: A `type` alias is not a way past that rule: `R21_alias_launders_ref_return.R` stands for `&Int`
 
 type R = &Int
 func f(x: &Int) -> R { R(&x) }

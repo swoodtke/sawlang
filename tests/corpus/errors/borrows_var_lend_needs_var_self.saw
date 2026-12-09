@@ -8,9 +8,10 @@
 // `&var self ... borrows -> &T` is an accessor that keeps its own bookkeeping
 // and still lends read-only.)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `borrows -> &var Cell` lends a place a use site may WRITE through
-// EXPECT-ERROR-CONTAINS: declare the accessor `&var self`
-// EXPECT-ERROR-CONTAINS: A `&self` accessor may still lend read-only: `borrows -> &Cell`
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self.cells[i]` would let it be written
+// EXPECT-ERROR-CONTAINS: declare the receiver `&var self`
+// EXPECT-ERROR-CONTAINS: `borrows -> &var T` lends a place a use site may WRITE through
+// EXPECT-ERROR-CONTAINS: a `&self` accessor may still lend read-only: `borrows -> &T`
 
 struct Cell { n: Int }
 struct Grid { cells: [Cell; 4] }

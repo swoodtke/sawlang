@@ -217,7 +217,7 @@ func coro_check_root(coro: &var CoroProgram, root: Int, viewer: Int, closures: &
     try! msg.append("its result type `")
     try! msg.append(coro.mono.dp.bc.mir.tc.type_text(result))
     try! msg.append("` is not `Send`")
-    try! msg.append(coro.mono.dp.bc.mir.tc.sendable_hint(result))
+    try! msg.append(coro.mono.dp.bc.mir.tc.thread_safety_note(result, coro.mono.dp.bc.mir.tc.known.send, viewer))
     try! msg.append(", so the value cannot travel back from the worker thread to `join()`.")
     let node = coro.item_node(root)
     coro.refuse(root, node, "coro.spawn-not-send", msg.build())
@@ -285,7 +285,7 @@ func coro_check_frame_values(coro: &var CoroProgram, root: Int, item: Int, rf: I
                 continue
             }
             let local = coro.mono.dp.bc.mir.locals[info.local_first + value.local]
-            coro_refuse_value(&var coro, root, item, pass == 0, local.name, value.ty, &frame, &value)
+            coro_refuse_value(&var coro, root, item, pass == 0, local.name, value.ty, viewer, &frame, &value)
             return true
         }
         pass = pass + 1
@@ -390,7 +390,7 @@ public func coro_lock_wait_clause(coro: &CoroProgram, item: Int, frame: &CoroFra
     ""
 }
 
-func coro_refuse_value(coro: &var CoroProgram, root: Int, item: Int, param: Bool, name: Int, ty: Int,
+func coro_refuse_value(coro: &var CoroProgram, root: Int, item: Int, param: Bool, name: Int, ty: Int, viewer: Int,
                        frame: &CoroFrame, value: &CoroValue) {
     var msg = coro_send_lead(&coro, root)
     if param {
@@ -412,7 +412,7 @@ func coro_refuse_value(coro: &var CoroProgram, root: Int, item: Int, param: Bool
         try! msg.append(coro.item_label(item))
         try! msg.append("`")
     }
-    let hint = coro.mono.dp.bc.mir.tc.sendable_hint(ty)
+    let hint = coro.mono.dp.bc.mir.tc.thread_safety_note(ty, coro.mono.dp.bc.mir.tc.known.send, viewer)
     if param {
         try! msg.append(" is not `Send`")
         try! msg.append(hint)

@@ -1,4 +1,5 @@
-// refuses: borrowing.containment at 7:5
+// refuses: borrowing.containment at 8:5
+// message: (field `inner` of `Cursor` has type `
 // a borrowing struct stored in a field
 
 import std.vector.{VectorIterator}

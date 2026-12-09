@@ -20,8 +20,7 @@
 // Two independent refusals, no laundering — which is why this row asserts the
 // concrete message and documents the generic one rather than the reverse.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is not `Send`, so the task frame cannot cross to a worker thread
-// EXPECT-ERROR-CONTAINS: `Arc` is `Send` only when its payload is `Sync`, and `Cell` is not
+// EXPECT-ERROR-CONTAINS: is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync`, and `K31_generic_arc_share_at_non_sync_refused.Cell` is not, so the task frame cannot cross to a worker thread
 
 import std.task.*
 
