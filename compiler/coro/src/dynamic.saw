@@ -21,7 +21,9 @@
 import sawcoro.lifetimes.{coro_windows_open}
 import sawcoro.program.{CoroProgram}
 import sawcoro.suspends.{coro_call_dispatch_suspends, coro_first_suspending_member, coro_item_suspends}
-import sawmir.model.{MirTermKind}
+import sawmir.model.{MirFuncKind, MirTermKind}
+// For `first_node_child`, an extension of that module's.
+import sawresolve.collect.{res_is_top_level}
 // For `decl_path`, an extension of that module's.
 import sawresolve.dump.{res_sort_strings}
 // For `node_module`, an extension of that module's.
@@ -242,7 +244,14 @@ public func coro_dispatch_target_text(coro: &CoroProgram, c: Int) -> String {
     }
     let call = coro.mono.dp.bc.mir.calls[dispatch]
     if coro.mono.is_value_call(dispatch) {
-        try! out.append("a function value of type `")
+        let callee = coro_value_callee_text(&coro, dispatch)
+        if callee.len() > 0 {
+            try! out.append("the function value `")
+            try! out.append(callee)
+            try! out.append("` of type `")
+        } else {
+            try! out.append("a function value of type `")
+        }
         try! out.append(coro.mono.dp.bc.mir.tc.type_text(coro.mono.dp.bc.mir.operands[call.callee].ty))
         try! out.append("`")
         return out.build()
@@ -270,9 +279,14 @@ public func coro_dispatch_member_text(coro: &CoroProgram, c: Int) -> String {
         return out.build()
     }
     if coro.mono.is_value_call(dispatch) {
-        try! out.append("the function value `")
+        let source = coro.mono.items[member].source
+        if source >= 0 && coro.mono.dp.bc.mir.funcs[source].kind == MirFuncKind.Closure {
+            try! out.append("the closure in `")
+        } else {
+            try! out.append("the function `")
+        }
         try! out.append(coro.item_label(member))
-        try! out.append("`")
+        try! out.append("`, a value of that type,")
         return out.build()
     }
     try! out.append("its implementation `")
@@ -280,6 +294,24 @@ public func coro_dispatch_member_text(coro: &CoroProgram, c: Int) -> String {
     try! out.append("`")
     coro_append_made_any(&coro, &var out, dispatch, member)
     out.build()
+}
+
+// The source spelling of the value that function-value call `c` calls (`f`,
+// `self.handler`), or nothing when it is not one short line.
+func coro_value_callee_text(coro: &CoroProgram, c: Int) -> String {
+    let node = coro.mono.dp.bc.mir.calls[c].node
+    if node < 0 {
+        return ""
+    }
+    let callee = coro.mono.dp.bc.mir.tc.res.first_node_child(node)
+    if callee < 0 {
+        return ""
+    }
+    let text = coro.mono.dp.bc.mir.tc.text(coro.mono.dp.bc.mir.tc.node_module(callee), callee)
+    if text.len() > 40 || text.contains("\n") {
+        return ""
+    }
+    text
 }
 
 // How a refusal says the dynamic call reaching `c` runs its member:

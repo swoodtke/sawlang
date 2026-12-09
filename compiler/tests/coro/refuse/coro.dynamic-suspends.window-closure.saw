@@ -1,0 +1,33 @@
+// refuses: coro.dynamic-suspends at 21:21
+// message: this calls the function value `self.handler` of type `() -> Int` inside `SpinLock.lock`'s window
+// message: which is `borrows(sync)`
+// message: the closure in `main`, a value of that type, suspends
+// A call through a function value held in a field, inside a `borrows(sync)` window, where
+// the value is a closure that suspends. The message names the value the source calls and
+// the closure that makes the call suspend, not the function the closure is written in as
+// if it were the value. `window-value` is the named-function face.
+import std.spinlock.{SpinLock}
+import std.task.{yield_now}
+
+static LOCK: SpinLock<Int>
+
+struct Hook {
+    handler: () -> Int
+}
+
+extension Hook {
+    func run(&self) -> Int {
+        borrow var c = LOCK.lock() {
+            c = c + self.handler()
+            c
+        }
+    }
+}
+
+func main() {
+    let hook = Hook(handler: {
+        yield_now()
+        3
+    })
+    print("{}", hook.run())
+}

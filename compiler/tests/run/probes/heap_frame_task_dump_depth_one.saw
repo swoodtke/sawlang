@@ -1,0 +1,109 @@
+// probe: stated
+// about: a stack one frame past the dump's bound names the single frame it left out in the singular (SL-1244)
+// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
+// speeds: -O0 -O2
+// prints: saw tasks: 2 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 ready
+// prints:     ... 1 inner frame not shown
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:     at heap_frame_task_dump_depth_one.saw:90 in walk
+// prints:   task group 1 slot 1 gen 1 running
+// prints:     at heap_frame_task_dump_depth_one.saw:98 in looker
+// prints: walk 64
+// A recursion 64 levels deep plus its leaf is 65 frames, so the dump keeps the
+// outer 64 and says it left out the one inside them.
+import std.task.{dump_tasks, yield_now}
+
+static REACHED: Atomic<Int>
+static RELEASED: Atomic<Int>
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        REACHED.store(1)
+        while RELEASED.load() == 0 {
+            yield_now()
+        }
+        return 0
+    }
+    walk(n - 1) + 1
+}
+
+// Looks at the tasks once the recursion has reached its leaf.
+func looker() {
+    while REACHED.load() == 0 {
+        yield_now()
+    }
+    yield_now()
+    dump_tasks()
+    RELEASED.store(1)
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(walk(64))
+    let b = group.spawn(looker())
+    b.join()
+    print("walk {}", a.join())
+}

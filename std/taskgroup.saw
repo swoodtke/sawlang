@@ -5384,7 +5384,7 @@ func bt_write_stack(sink: &var DumpSink, table: UnsafePointer<UInt8>, index: Int
                 dump_text(&var sink, "at least ")
             }
             dump_int(&var sink, total - shown)
-            dump_text(&var sink, " inner frames not shown\n")
+            dump_text(&var sink, if total - shown == 1 { " inner frame not shown\n" } else { " inner frames not shown\n" })
         }
     }
     var level = shown - 1

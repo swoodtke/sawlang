@@ -1,7 +1,7 @@
 // refuses: coro.dynamic-suspends at 23:17
-// message: this calls a function value of type `() -> Int` inside `SpinLock.lock`'s window
+// message: this calls the function value `f` of type `() -> Int` inside `SpinLock.lock`'s window
 // message: which is `borrows(sync)`
-// message: the function value `slow`
+// message: the function `slow`, a value of that type, suspends
 // message: a call through a function value to it suspends here
 // A call through a function value inside a `borrows(sync)` window, in a program where a
 // function value of that type suspends: the call is a suspension point, and the window's
