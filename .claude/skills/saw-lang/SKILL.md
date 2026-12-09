@@ -701,7 +701,7 @@ A `copy()` body inside a Copy/ExplicitCopy conformance runs at copies no source
 call names (`let b = a`, an argument, a return, `o!`, a field initialiser, a
 closure's `[a]`). Each of those calls the hook DIRECTLY, so a suspending hook
 makes the copy a suspension point of its function, and the copy is refused
-where a suspending call is: a `sync` function, a `deinit`, a closure body, a
+where a suspending call is: a `sync` function, a `deinit`, a
 `Thread.spawn` body, a `blocking` function, a `borrows(sync)` window ("a copy
 of `T` happens here, and `T.copy()` suspends"). A tuple/Optional/array/enum/
 `@synthesize` type holding the hooked type, copied whole (`o ?? a`, an
@@ -709,7 +709,7 @@ argument and a `[t]` capture included), calls each part's hook the same way
 and suspends where written. So does a generic body's silent copy of `T` at a
 type whose hook suspends, std's `Vector.copy()`, `Vector.get` and `for e in
 v.enumerated()` among them (`for x in v.iter()` lends each element and copies
-nothing); at a `sync` generic, a closure body or a `borrows(sync)` window the
+nothing); at a `sync` generic or a `borrows(sync)` window the
 instantiating call is refused instead. The later elements of a repeat
 literal `[a; 3]` are copy calls too, a length naming a const generic
 parameter (`[a; N]`) included, so it runs the hook per later element,
@@ -1423,18 +1423,14 @@ var scratch: [Int8; 256] = [0; 256] // REPEAT literal: N copies of one value
   any other. Reading the binding yields the value, so `{ $0 * 2 }` and
   `{ $0.to_string() }` are unchanged; what needs the sigil is FORWARDING —
   a closure passing its element to another `&T` parameter writes `&n`.
-  The closure is not `sync`, but that does NOT make its body drivable: a
-  closure is reached through a function value, so its body is not a frame
-  and a suspension there has nowhere to park. `v.map({ n in slow(n) })`
-  with a suspending `slow` is a clean error at the closure (``appears
-  inside a CLOSURE BODY in driven `traverse` ``), wherever the closure is
-  written — entry module or a dependency's helper. Call the suspending
-  work outside the closure and pass the result in, or move the whole body
-  into a named function the driven body calls. Treat it as REFUSED now and
-  SUSPECT in older builds, where the entry-module spelling was refused and
-  the IMPORTED one compiled and silently dropped the suspension (SL-316:
-  `__saw_drive_steps` reported 0 where 2 were owed, and the io face of it
-  parked the cooperative executor's own thread). `iter` lends each element
+  The closure is not `sync`, so its body may suspend: `v.map({ n in
+  slow(n) })` with a suspending `slow` runs, and each call of the closure
+  allocates its frame on the heap (see HEAP FRAMES in Gotchas). A closure
+  typed `sync` still cannot (`effect.sync`), and `--no-hidden-alloc` refuses a
+  suspending body (`effect.closure-suspends`), wherever the closure is
+  written. SUSPECT older builds, where a suspension in a closure body was a
+  clean error, and before that the IMPORTED spelling compiled and silently
+  dropped the suspension (SL-316). `iter` lends each element
   and carries NO bound (see ITERATION below); `enumerated` KEEPS `T: Copy`
   — it hands out an owned `(Int, T)` pair, a real copy at the source. `sort` requires only
   `T: Comparable`, so a NoCopy or ExplicitCopy element sorts: it asks `>`
@@ -2976,7 +2972,7 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   cancel does not end it; `Task.join`'s twin sweeps the thread's tasks). A
   `main` that joins a thread or a task therefore suspends and is a task root,
   so it may not call a `blocking` function or drop a blocking value, and a
-  `sync` function, a non-`blocking` `deinit`, a closure body, a lock window or
+  `sync` function, a non-`blocking` `deinit`, a lock window or
   an `@export` function that joins gets the usual refusal (an export says
   `blocking`; `@export("f") func f() blocking`);
   `func main() blocking` joins in thread context instead, and is the
@@ -3480,28 +3476,26 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   right answer and never suspended, the method-level generic was a raw
   `KeyError`, and the conformance method was reported as not implementing the
   requirement it plainly implements.
-  **The one refusal: `any Trait` DISPATCH to a suspending body.** A suspending
-  call embeds the callee's frame by value, so it needs the frame at compile
-  time, and an erased receiver carries a vtable word instead — so
+  **`any Trait` DISPATCH to a suspending body runs in a heap frame.** A
+  suspending call embeds the callee's frame by value, and an erased receiver
+  carries a vtable word instead, so
   `func shout(g: &any Greeter) -> String { g.greet() }` against a suspending
-  `Person.greet` is a clean error at the dispatch. Call the method on the
-  concrete type, or take the receiver as a generic `<T: Greeter>`. (In older
-  builds this compiled and the `yield_now()` ran outside any frame, where it is
-  a no-op.) The refusal is PENDING, not permanent, and the hint says which
-  design it waits on: a heap-allocated frame with an indirect resume, which
-  suspending RECURSION needs too (a suspending-call cycle has no compile-time
-  frame size, so it is refused on the same terms, anchored at the recursive
-  function's own declaration), so the two cite one design together.
+  `Person.greet` allocates `Person.greet`'s frame at the dispatch and frees it
+  on return. Under `--no-hidden-alloc` it is `effect.any-suspends`, at the
+  conversion to `any Trait`: call the method on the concrete type, or take
+  the receiver as a generic `<T: Greeter>`. SUSPECT older builds: the
+  dispatch was a clean error there, and before that it compiled and the
+  `yield_now()` ran outside any frame, where it is a no-op.
   A `&any Trait` PARAMETER of a suspending function is LEGAL, and a dispatch
   through it works on both sides of a suspension: a reference that spans one
   is held in the frame as its words, two for an erased one (the value's
   address and its vtable's), like any other reference (SL-721, ruled Oct 16).
   **BUT A DISPATCH WHOSE IMPLEMENTATIONS ARE ALL SYNC FRAMES NOTHING (SL-323,
-  ruled Sep 20).** The refusal above fires first, so every dispatch that gets
-  as far as the framing question names a method no conformance suspends in — a
-  dispatch is one of the two CONSERVATIVE suspension sources, beside a call
-  through a non-`sync` function value. Both refuse a `sync` body and neither
-  builds a frame, so `func via(g: &any Greeter) -> Int { g.greet() }` is an
+  ruled Sep 20).** Whether a dispatch can suspend is decided over the whole
+  program. When no implementation of the requirement suspends, a dispatch is
+  one of the two CONSERVATIVE suspension sources, beside a call through a
+  non-`sync` function value. Both refuse a `sync` body and neither builds a
+  frame, so `func via(g: &any Greeter) -> Int { g.greet() }` is an
   ordinary call from a driven body:
   ```saw-fragment
   func root() -> Int {
@@ -4354,15 +4348,15 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
     out: a `sync` function never parks, its locks block. A lock before `lend`
     in a `borrows` accessor may park, one after it blocks. A value held across
     a lock wait meets the frame rules (`Send`, size, `@align`; a `&K` needs
-    `K: Sync`) and a recursive helper that parks is `coro.parking-cycle`; the
-    refusal names the lock. A wait nothing can end is the deadlock report
+    `K: Sync`) and a recursive helper that parks runs in a heap frame per level
+    (`coro.parking-cycle` under `--no-hidden-alloc`, naming the lock). A wait nothing can end is the deadlock report
     (dump word `lock-parked (held by a task|thread)`). A comparison or hash
     over a tuple/`Optional`/array/`@synthesize`d type is a call of its
     parts' implementations and takes what a direct call of the part takes
     where it is written: a part that suspends or locks suspends or parks the
-    task, in thread context its pair runs the blocking twin, and at a `sync`,
-    closure or `Thread.spawn` position it meets that position's own rule
-    (`effect.sync`, `effect.closure-suspends`). Pairs may have a `sync` twin in std only
+    task, in thread context its pair runs the blocking twin, and at a `sync`
+    or `Thread.spawn` position it meets that position's own rule
+    (`effect.sync`, `effect.thread-body`). Pairs may have a `sync` twin in std only
     (spec: Sync twins). `SpinLock` stays thread/core-owned and never parks.
   - **`Once<T>`** (`import std.once.*`) — state COMPUTED once at a moment
     the program picks, then read as a plain value. `static LIMITS:
@@ -4826,6 +4820,25 @@ transitive), so it passes through safe code freely and only the methods touching
 construct in the owner and lend `&driver` down.
 
 ## Gotchas
+- **HEAP FRAMES: four constructs allocate, and `--no-hidden-alloc` refuses
+  them.** A frame the compiler cannot size runs in a block allocated at the
+  call and freed on return: (1) a suspending RECURSION, one block per level;
+  (2) a PARKING recursion (a recursive helper that waits for a lock); (3) a
+  call through `any Trait` whose implementation may suspend; (4) a call
+  through a non-`sync` function value (closure or named function) of a
+  function type that has a suspending member. A refused allocation panics at
+  the call: ``panic at FILE:LINE: frame of `walk`: allocation of 32 bytes
+  (align 8) failed``. Under the flag each is a compile error
+  (`coro.suspending-cycle`, `coro.parking-cycle`, `effect.any-suspends`,
+  `effect.closure-suspends`, `effect.suspending-value`), so kernel code writes
+  the allocation-free spelling: a `sync` function (a lock blocks, no frame), a
+  generic `<T: Trait>` in place of `any Trait`, a concrete call, a loop over
+  an explicit work list in place of the recursion. A dispatch or value call
+  where no member suspends builds no frame. A recursion's depth is bounded by
+  the thread's stack (a wake costs time proportional to the depth), a
+  call that may suspend inside a `borrows(sync)` window is
+  `coro.dynamic-suspends`, and `dump_tasks()` names each heap frame, with
+  `... N inner frames not shown` past 64.
 - Receivers are `&self` and `&var self`, always with the sigil. A bare
   `var self` (an old spelling some code still shows) is a compile error
   pointing at `&var self`; a bare `self` is likewise rejected. `consumes`
@@ -5236,10 +5249,12 @@ construct in the owner and lend `&driver` down.
   `let f: (Int) -> Int = doubled`, `Math.negate` (a `static` method), a field,
   a `return`, an element; no environment, nothing allocated, an overload
   picked by the expected type.
-  GOTCHA: one whose body may suspend or block is refused at the use
-  (`effect.suspending-value` / `effect.blocking-value`: a call through a value
-  has no frame to park in), and so is a generic one; it is `sync` only when
-  DECLARED `sync`, and a `sync` one also fits the plain type. Methods are not
+  GOTCHA: one that is `blocking` is refused at the use
+  (`effect.blocking-value`), and so is a generic one; one whose body may
+  suspend is a value too, and each call through it allocates its frame (HEAP
+  FRAMES, below; `effect.suspending-value` under `--no-hidden-alloc`). A
+  function is `sync` only when DECLARED `sync`, and a `sync` one also fits the
+  plain type. Methods are not
   values. Older builds died in the backend (`a memory constant is not in the
   backend slice yet`).
 - `guard` must exit (return/break/continue/panic).

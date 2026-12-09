@@ -31,7 +31,7 @@ is marked pending with that issue.
 1. **Safety without sacrifice** - Memory safety and thread safety by default, with explicit opt-out for low-level control
 2. **Zero-cost abstractions** - High-level constructs compile to efficient machine code
 3. **Expressiveness** - Clean, readable syntax that reduces boilerplate
-4. **Predictability** - Allocation is visible in the type, no garbage collection pauses, deterministic destruction. **No hidden allocations**, enforced by `--no-hidden-alloc`: every allocation is named by the expression or by a type the author wrote, and the compiler allocating on its own authority is a compile error. Without the flag, three constructs allocate without saying so — an escaping closure's captured environment, a string interpolation's result buffer, and single-argument `print` of a user `Printable`. See [No hidden allocations](#no-hidden-allocations---no-hidden-alloc) for the site-by-site classification.
+4. **Predictability** - Allocation is visible in the type, no garbage collection pauses, deterministic destruction. **No hidden allocations**, enforced by `--no-hidden-alloc`: every allocation is named by the expression or by a type the author wrote, and the compiler allocating on its own authority is a compile error. Without the flag, these constructs allocate without saying so — an escaping closure's captured environment, a string interpolation's result buffer, single-argument `print` of a user `Printable`, and the heap frame of a suspending recursion, of a call through `any Trait` to a suspending implementation and of a call through a suspending function value. See [No hidden allocations](#no-hidden-allocations---no-hidden-alloc) for the site-by-site classification.
 5. **Progressive disclosure** - Simple things are simple, complex things are possible
 
 ### Non-Goals
@@ -4653,9 +4653,10 @@ the type](#policy-conformances-declared-beside-the-type)).
   suspension point of the function it is in, exactly as a call of the hook
   there would be. The effect analysis sees every one, so a function that
   copies such a value suspends, and a copy is refused wherever a suspending
-  call is: in a `sync` function, a `deinit`, a closure body, a
-  `Thread.spawn` body, a `blocking` function, and inside a `borrows(sync)`
-  window. The refusal names the copy:
+  call is: in a `sync` function, a `deinit`, a `Thread.spawn` body, a
+  `blocking` function, and inside a `borrows(sync)` window. A closure body may
+  suspend, so a copy there runs in the closure's heap frame. The refusal names
+  the copy:
 
   ```
   error: `total` is declared `sync`, and a copy of `Heavy` happens here, and
@@ -4694,8 +4695,8 @@ the type](#policy-conformances-declared-beside-the-type)).
   }
   ```
 
-  Where nothing may suspend (a `sync` function, a `deinit`, a closure body, a
-  `Thread.spawn` body, a `blocking` function, a `borrows(sync)` window) such
+  Where nothing may suspend (a `sync` function, a `deinit`, a `Thread.spawn`
+  body, a `blocking` function, a `borrows(sync)` window) such
   a copy meets that position's own rule, as a call of the hook there does.
 
   A generic body's copy of a type parameter calls the instantiation's copy,
@@ -4733,7 +4734,7 @@ the type](#policy-conformances-declared-beside-the-type)).
   ```
 
   Where nothing may suspend, a generic body's copy is held to the position's
-  rule at each instantiation: a `sync` generic, a closure body or a
+  rule at each instantiation: a `sync` generic or a
   `borrows(sync)` window around the copy compiles for a type whose hook does
   not suspend, and the call that instantiates it with one that does is
   refused:
@@ -10219,19 +10220,41 @@ are written exactly as before. What the reference spelling changes is
 **forwarding**: a closure handing its element to another `&T` parameter writes
 `&n`, not `n`.
 
-The closure parameter is not `sync`, but that does not make the closure body
-drivable. A closure is reached through a function value, so its body is not a
-coroutine frame and a suspension written there has nowhere to park; the compiler
-refuses one at the closure:
+The closure parameter is not `sync`, so the closure body may suspend. A closure
+is reached through a function value, which carries no frame of its own, so each
+call through the value allocates the body's frame on the heap, runs it there and
+frees it when the call returns (see *Heap frames* under [Suspension and the
+coroutine transform](#suspension-and-the-coroutine-transform)):
 
-```text
-error: effect.closure-suspends: a closure body cannot suspend, and this calls
-`slow_double`, which may suspend (`slow_double` → `sleep` (parks the task)):
-call it outside the closure
+```saw
+import std.task.{yield_now}
+
+func slow(n: Int) -> Int {
+    yield_now()
+    n * 2
+}
+
+func main() {
+    let v: Vector<Int> = [1, 2, 3]
+    let w = try! v.map({ n in slow(n) })    // each call of the closure suspends
+    print(w[2])                             // prints: 6
+}
 ```
 
-The refusal does not depend on where the closure is written: a closure in an
-imported module's helper is refused exactly as one in the entry module.
+A closure whose function type says `sync` cannot suspend, so a suspending body
+passed there is `effect.sync`. Under `--no-hidden-alloc`, which forbids the heap
+frame, a closure body that suspends is `effect.closure-suspends`, at the call
+inside the body:
+
+```text
+error: effect.closure-suspends: a closure body that suspends allocates its frame
+on the heap at each call through its value, and this calls `slow`, which may
+suspend (`slow` → `yield_now` (parks the task)) — `--no-hidden-alloc` forbids
+allocations the source does not name; call it outside the closure
+```
+
+Neither depends on where the closure is written: a closure in an imported
+module's helper meets the same rules as one in the entry module.
 
 `iter` lends each element read-only and carries no copy bound, and is how
 `Vector` meets `Iterable`:
@@ -10945,8 +10968,10 @@ Observable rules:
   transitively reaches a suspension point; the `sync` effect check
   (design 22) already identifies every such point. No keyword marks it.
 - **A spawned task's frame has a size limit.** `Task.spawn` and `group.spawn`
-  allocate the task's whole frame, each suspending callee's frame inside it
-  included, as one heap block, and sawc computes that size at compile time. A
+  allocate the task's whole frame, each embedded suspending callee's frame
+  inside it included, as one heap block, and sawc computes that size at compile
+  time. (A callee that runs in a heap frame is a block of its own, and meets the
+  limit by itself: see *Heap frames* below.) A
   task root whose frame is larger than the limit is a compile error,
   `task.frame-size`, reported at its first spawn site: the message names the
   task, its size and the limit, and lists the largest slots (a local, or a
@@ -10983,7 +11008,83 @@ Observable rules:
   0b): `let x = g(args)` where `g` suspends places `g`'s frame as a field of the
   caller's frame; the caller's state machine drives that sub-frame to `Done`
   across its own suspensions, then captures `g`'s result. Flat frames → whole-task
-  size is a compile-time constant.
+  size is a compile-time constant, except at the four calls of *Heap frames*
+  below.
+- **Heap frames.** A frame embeds by value only where the compiler knows the
+  callee and the size is finite. Four constructs have no such callee, and each
+  runs the callee's frame in a block allocated at the call:
+  1. **suspending recursion**, direct or mutual, one block per level;
+  2. **parking recursion**, a recursive helper that waits for a lock at each
+     level (see [Sync twins](#sync-twins));
+  3. a call through **`any Trait`** whose implementation may suspend;
+  4. a call through a **function value** (a closure or a named function) whose
+     type is not `sync`, when a value of that function type suspends.
+
+  The block is exactly the callee's frame, with the frames it embeds, and it is
+  freed when the call returns, so blocks of one task die in LIFO order. The
+  rest of the program is unchanged: whether a dispatch or a value call can
+  suspend is decided over the whole program, so a call through `any` whose
+  implementations are all `sync` stays a plain call with no frame, and so does
+  one through a function type no suspending value has. In a program where a
+  member does suspend, a `sync` implementation or closure of the same
+  requirement or type still runs in place without a block.
+
+  ```saw
+  import std.task.{yield_now}
+
+  func walk(n: Int) -> Int {
+      if n == 0 {
+          return 0
+      }
+      yield_now()
+      walk(n - 1) + 1     // allocates the callee's frame here, frees it on return
+  }
+
+  func main() {
+      var group = TaskGroup()
+      let t = group.spawn(walk(5))
+      print(t.join())     // prints: 5
+  }
+  ```
+
+  A heap frame is a frame like any other. A task's own values deinit when the
+  frame reaches an exit, a cancelled task runs each level to an exit, and a
+  lock wait in a recursion parks. A lock taken in a closure or an erased
+  implementation takes the `sync` twin, blocking the thread, as the Sync twins
+  table says. Each block meets `task.frame-size` alone: the limit bounds the
+  largest block a task allocates, and the depth of a recursion is not counted
+  against it.
+
+  **A refused allocation panics at the call.** The heap frame is one of the
+  compiler-inserted allocations that have no `Result` to report through (see
+  [Where a refusal still panics](#where-a-refusal-still-panics)). The panic
+  names the call's line, the frame and the block:
+
+  ```text
+  panic at heap_frame_alloc_refused.saw:18: frame of `walk`: allocation of 32 bytes (align 8) failed
+  ```
+
+  **Under `--no-hidden-alloc` each of the four is refused**, because the block
+  is an allocation no source construct names. The rules are `coro.suspending-cycle`
+  (anchored at the recursive function), `coro.parking-cycle`, `effect.any-suspends`
+  (at the conversion to `any Trait`, not at the dispatch) and
+  `effect.closure-suspends` or `effect.suspending-value` (at a call in the
+  closure body, and at a named suspending function used as a value). Each
+  message names the allocation and the way out: a loop over an explicit work list,
+  `sync`, a concrete call or a generic `<T: Trait>`, a call outside the closure.
+  See [No hidden allocations](#no-hidden-allocations---no-hidden-alloc).
+
+  Three limits hold. A call through `any` or a function value that may suspend
+  is a suspension point, so inside a `borrows(sync)` window (a `Mutex` or a
+  `SpinLock` lock) it is `coro.dynamic-suspends`, and in a `Thread.spawn` body
+  it is `effect.thread-body`; it is refused only in a program where a
+  suspending member exists. A recursion's depth is bounded by the thread's
+  stack, as a plain recursion's is, and a wake resumes down the chain of
+  levels, so a wake costs time proportional to the depth. Past the stack the
+  process dies with a segmentation fault and no message. And `dump_tasks()`
+  names each heap frame, one line per level of a recursion, `in Person.greet`
+  for a dispatch, and shows at most 64 frames of a stack, followed by
+  `... N inner frames not shown`.
 - **Suspension inside control flow** (design 52 Part 0): a suspension that spans a
   `while`/`for`/`if`/`match` body is supported by a **CFG-based state split**. The
   `resume` state machine is a dispatch loop over basic blocks; a loop back-edge or
@@ -10998,9 +11099,11 @@ Observable rules:
   **trailing** (block-final) `if`/`match` where the parser parks the block's last
   bare expression (design 101). There is no silent third outcome — a suspending
   call the state split cannot express is a diagnostic, never a plain blocking call.
-- **Suspending recursion is a compile error.** A cycle in the suspending-call
-  graph would have no finite frame size (frames embed by value), so it is rejected
-  with a diagnostic that names the cycle (e.g. `ping -> pong -> ping`). Ordinary
+- **Suspending recursion runs in heap frames.** A cycle in the suspending-call
+  graph has no finite frame size if frames embed by value, so the cycle is cut
+  at one edge per cycle and that call allocates the callee's frame on the heap
+  (see *Heap frames* above). Under `--no-hidden-alloc` the cycle is rejected
+  with a diagnostic that names it (e.g. `ping -> pong -> ping`). Ordinary
   non-suspending recursion is unaffected.
 - **The defining module does not restrict embedding.** A suspending function or
   method embeds into a caller's frame whether it was declared in the caller's
@@ -11087,11 +11190,14 @@ Observable rules:
   **A suspending conformance body reached through `any Trait` runs in a heap
   frame.** An erased receiver carries a vtable word where a caller embedding the
   callee's frame by value would need the body, so the call allocates the frame
-  of whichever implementation the vtable holds. Without `--no-hidden-alloc`
-  the dispatch below runs the body in a heap frame the compiler allocates.
-  Under the flag, a type whose implementation of a trait method suspends
-  cannot be converted to `any Trait`: the conversion is refused where it
-  happens, with `effect.any-suspends`, not at the dispatch:
+  of whichever implementation the vtable holds (see *Heap frames* under
+  [Suspension and the coroutine
+  transform](#suspension-and-the-coroutine-transform)). The dispatch below runs
+  `Person.greet` in a heap frame the compiler allocates. Under
+  `--no-hidden-alloc`, which forbids that allocation, a type whose
+  implementation of a trait method suspends cannot be converted to `any Trait`:
+  the conversion is refused where it happens, with `effect.any-suspends`, not at
+  the dispatch:
 
   ```saw
   import std.task.{yield_now}
@@ -11112,27 +11218,38 @@ Observable rules:
 
   Under `--no-hidden-alloc`, `Person` becomes `any Greeter` at `shout(&p)`,
   and its implementation `Person.greet` may suspend, which needs the heap
-  frame the flag forbids. The two ways to write it there: call the method on
-  the concrete type, or take the receiver as a generic `<T: Greeter>`, which
-  monomorphizes and keeps the frame identity. Treat the dispatch as running
-  now and SUSPECT older builds, where it compiled, printed the right answer
-  and never suspended: no frame was built anywhere in the program, so the
-  `yield_now()` inside the conformance body ran outside a frame, where it is a
-  no-op.
+  frame the flag forbids:
 
-  The refusal is **pending, not permanent**, and it says so: what it needs is a
-  heap-allocated frame with an indirect resume. Suspending RECURSION — a cycle
-  in the suspending-call graph, refused for the same reason a dispatch is, since
-  a cycle has no compile-time frame size either — needs the same runtime shape,
-  so the two are one design and their refusals cite it together.
+  ```text
+  error: effect.any-suspends: `Person` becomes `any Greeter` here, and its
+  implementation of `Greeter.greet`, `Person.greet`, may suspend: a call through
+  `any` to a suspending implementation allocates that implementation's frame on
+  the heap — `--no-hidden-alloc` forbids allocations the source does not name;
+  call it on the concrete type, or take it as a generic parameter bounded by the
+  trait
+  ```
 
-  **A dispatch whose every implementation is sync frames nothing.** Because the
-  refusal above fires first, the only dispatches that reach the framing question
-  name methods no conformance suspends in — so a dispatch is one of the two
-  CONSERVATIVE suspension sources, beside a call through a non-`sync` function
-  value. Both say "not provably suspension-free" and neither owns a park: a
-  `sync` body is refused for either, and neither builds a frame. So an ordinary
-  erased-parameter helper is callable from a driven body:
+  The two ways to write it there: call the method on the concrete type, or take
+  the receiver as a generic `<T: Greeter>`, which monomorphizes and keeps the
+  frame identity. Treat the dispatch as running now and SUSPECT older builds,
+  where it compiled, printed the right answer and never suspended: no frame was
+  built anywhere in the program, so the `yield_now()` inside the conformance
+  body ran outside a frame, where it is a no-op.
+
+  A refused allocation of the implementation's frame panics at the dispatch,
+  naming the implementation (``frame of `Person.greet`: allocation of 24 bytes
+  (align 8) failed``). A dispatch that may suspend is a suspension point, so
+  inside a `borrows(sync)` window it is `coro.dynamic-suspends`, and in a
+  `Thread.spawn` body `effect.thread-body`.
+
+  **A dispatch whose every implementation is sync frames nothing.** Whether a
+  dispatch can suspend is decided over the whole program: it does when some
+  implementation of the requirement, for any type made `any Trait` anywhere,
+  suspends. Otherwise a dispatch is one of the two CONSERVATIVE suspension
+  sources, beside a call through a non-`sync` function value: both say "not
+  provably suspension-free" and neither owns a park, so a `sync` body is refused
+  for either and neither builds a frame. An ordinary erased-parameter helper is
+  callable from a driven body:
 
   ```saw
   import std.task.{yield_now}
@@ -12420,12 +12537,12 @@ parked, and block the thread only when it has none, so a thread may wait on
 what one of its own tasks sends.
 
 `Task.join()` is the one wait here that a `sync` function, a `deinit` that is
-not `blocking`, a closure body, a `borrows(sync)` window and an `@export`
+not `blocking`, a `borrows(sync)` window and an `@export`
 function may not make: each is refused with the diagnostic that names its
 context, since a task's join suspends and nothing there can park. A join
-reached through a closure called directly or through a parameter, a function
-value, or an `any Trait` method is refused at the closure, the value or the
-erasure, as any suspension there is. An `@export` function that joins declares
+reached through a closure, a function value or an `any Trait` method suspends
+in that call's heap frame, and is refused only under `--no-hidden-alloc` or
+in a window. An `@export` function that joins declares
 `blocking`, which takes the twin, so C can call it. A join handle is bound to
 the thread that made it: `Task<T>` is not `Send`, and joining from another
 thread panics (`this task belongs to another thread's group`).
@@ -12556,12 +12673,25 @@ wait needs `K: Sync`, so a pool task inserting into a `Map` whose key type is
 `Vector.get`, `Vector.copy()`, `append` and `enumerated()` hold none across an
 element's `copy()`.
 
-**A recursion that parks is refused, per instance.** A frame's size is known at
-compile time, and a recursive parking helper has none until task frames are
-heap-allocated (SL-322). A cycle of parking copies reached where a task parks is
-`coro.parking-cycle`, naming the instance and the lock wait, and a generic whose
-other instance does not lock makes no cycle. Declare the recursive function
-`sync`, so its lock blocks the thread, or break the cycle.
+**A recursion that parks runs in a heap frame per level, per instance.** A
+frame's size is known at compile time, and a recursive parking helper has none,
+so each level's frame is a heap block (see *Heap frames* under [Suspension and
+the coroutine transform](#suspension-and-the-coroutine-transform)). A level
+that meets a lock another owner holds parks its task, and a sibling runs. A
+cycle of parking copies is cut at the instance where a task parks, so a generic
+whose other instance does not lock makes no cycle and no block. Under
+`--no-hidden-alloc` the heap frame is refused, as `coro.parking-cycle`, naming
+the instance and the lock wait:
+
+```text
+error: coro.parking-cycle: a parking recursion allocates a frame on the heap at
+each level: the cycle `walk -> walk` waits for a lock at `Mutex.lock()` (`walk`
+→ `Mutex.lock`) — `--no-hidden-alloc` forbids allocations the source does not
+name; declare `walk` `sync`, so its lock blocks the thread, or break the cycle
+```
+
+Declaring the recursive function `sync` makes its lock block the thread and
+frames nothing.
 
 **A parking copy tears its groups down by parking.** It is a frame, so a
 `TaskGroup` local whose scope ends in it parks the task until the group is
@@ -12640,9 +12770,13 @@ func tuple_eq() sync -> Bool {
 }                       // `Equatable.equals`, which may suspend
 ```
 
-The same holds in a closure body (`effect.closure-suspends`), a `deinit`, a
-`borrows(sync)` window (`borrows.sync-window`), and an erasure to `any Trait`
-(`effect.any-suspends`).
+The same holds in a `deinit` and in a `borrows(sync)` window
+(`borrows.sync-window`). A call through `any Trait` or a function value that may
+suspend is refused in a window as `coro.dynamic-suspends`. A closure body and a
+call through `any` are not on this list: they may suspend, in a heap frame (see
+*Heap frames* under [Suspension and the coroutine
+transform](#suspension-and-the-coroutine-transform)), and are refused only under
+`--no-hidden-alloc` (`effect.closure-suspends`, `effect.any-suspends`).
 
 ##### Where `blocking` is written
 
@@ -12656,17 +12790,26 @@ may not be `blocking`, an implementation that meets a requirement may not
 block (a pair's default may meet one), and neither may a copy-policy
 `copy()`. Those are refused at the declaration, with the path when the block
 is inferred. A `deinit` blocks only when it is declared `blocking`, and then
-the values it drops follow the rules below. A closure body may not block, as it may not suspend; a
+the values it drops follow the rules below. A closure body may not block, because it runs wherever its value is
+called, a task included, where nothing sees the call (`effect.closure-blocks`); a
 `Thread.spawn` body is the exception, being thread context. A `blocking`
 function cannot be taken as a function value, nor can one that blocks by
 inference, and a function type takes no `blocking`; a pair taken as a value
-is its default. A function whose body may suspend cannot be taken as a
-function value either, until Saw has heap-allocated frames (the design that
-dispatch to a suspending body and suspending recursion wait on): a call
-through a function value has no frame to park a suspension in, for the reason
-a closure body may not suspend. A `blocking` extern counts, since a task
-offloads it and parks. The refusal names the function and its path to the
-suspension. An `extern` declaration
+is its default. A function whose body may suspend can be taken as a function
+value: each call through the value allocates its frame on the heap (see *Heap
+frames* under [Suspension and the coroutine
+transform](#suspension-and-the-coroutine-transform)). Under `--no-hidden-alloc`
+it is refused as `effect.suspending-value`, naming the function and its path to
+the suspension:
+
+```text
+error: effect.suspending-value: `slow` may suspend (`slow` → `yield_now` (parks
+the task)), and a call through a function value allocates a suspending
+function's frame on the heap — `--no-hidden-alloc` forbids allocations the
+source does not name; call it by name, or call it first and pass its result
+```
+
+An `extern` declaration
 keeps its prefix spelling, `blocking func` inside the `extern` block (see
 [Blocking externs and the offload](#blocking-externs-and-the-offload)).
 
@@ -18949,8 +19092,11 @@ entry), so kernels and other code that must handle allocation failure are held
 to the fallible spellings.
 
 **The allocations the compiler inserts that no source construct names** — string
-interpolation, an escaping closure's captured environment, a coroutine frame, a
-spawned task's control block. There is no expression to hang a `try` on.
+interpolation, an escaping closure's captured environment, a coroutine frame
+(a heap frame at a recursion, a dispatch through `any` or a call through a
+function value included, which panics ``frame of `walk`: allocation of 32 bytes
+(align 8) failed`` at the call), a spawned task's control block. There is no
+expression to hang a `try` on.
 `--no-hidden-alloc` rejects them at compile time for code that cannot accept a
 panic there.
 
@@ -19020,7 +19166,10 @@ The classification below covers every allocation the compiler emits.
 | String interpolation buffer | `"...{x}..."`, anywhere, including a `panic`/`assert` message | no | rejected |
 | `to_string()` for an interpolated `Printable` piece | `"{point}"` | no | rejected, as part of the interpolation |
 | `to_string()` for one-argument `print` of a `Printable` | `print(point)` | no | rejected |
-| Task control block and coroutine frame | `spawn`, `TaskGroup.spawn` | yes: the call starts a task | allowed |
+| Heap frame of a suspending call through `any Trait` | a dispatch whose implementation may suspend | no | rejected (`effect.any-suspends`, at the conversion to `any Trait`) |
+| Heap frame of a suspending closure or function value | a call through a function value whose body may suspend | no | rejected (`effect.closure-suspends`, `effect.suspending-value`) |
+| Heap frame of a suspending or parking recursion | each level of a cycle of suspending or lock-waiting calls | no | rejected (`coro.suspending-cycle`, `coro.parking-cycle`) |
+| Task control block and coroutine frame | `spawn`, `TaskGroup.spawn` | yes: the call starts a task (the root's block; a heap frame below the root is the three heap-frame rows above) | allowed |
 | A spawned closure's environment | `Thread.spawn { ... }` | yes: part of starting the task | allowed |
 | Erased-error box | returning a concrete error from `-> Result<T, Box<any Error>>`, and each `try` that propagates one | yes: the `Box` is in the written signature | allowed |
 | Existential box | `Box<any Shape>.make(v)` | yes | allowed |
@@ -19037,7 +19186,7 @@ The classification below covers every allocation the compiler emits.
 | Runtime-check panic messages | a bounds, overflow, shift or divide trap | — | never allocates: interned constants |
 | A builtin's `format(into:)` | `self.n.format(into: &var b)` | — | never allocates |
 
-The three rejected sites each name the spelling that works:
+The first three rejected sites each name the spelling that works (the heap-frame rows are described under *Heap frames* in [Suspension and the coroutine transform](#suspension-and-the-coroutine-transform), with their diagnostics):
 
 ```saw-fragment
 let label = "count: {n}"
