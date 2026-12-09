@@ -669,7 +669,8 @@ The same language targets bare metal under the freestanding profile. The
 allocator is a default type parameter on the allocating containers
 (`Vector<T, A = GlobalAllocator>`), `UnsafeMemory<T, Use>` is a typed view of
 memory at a fixed address (a `Device` view's reads and writes are volatile),
-and `Atomic<Int>`, `SpinLock<T>`, `Mutex<T>` and `Once<T>` declare as a bare
+and `Atomic<T>` (`Bool`, every native integer width and raw pointers, with
+`Result`-returning `compare_exchange` and per-call orderings), `SpinLock<T>`, `Mutex<T>` and `Once<T>` declare as a bare
 `static`. `static_assert` fails the build when a register block's layout
 drifts, and `@export("name")` gives a function an unmangled C symbol.
 `@section("name")` places a definition in a named section, `@weak` beside

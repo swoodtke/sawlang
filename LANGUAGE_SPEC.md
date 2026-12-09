@@ -4536,7 +4536,7 @@ the type](#policy-conformances-declared-beside-the-type)).
   shape. A hook that suspends is legal and makes each copy that calls it a
   suspension point (below); the cost is the author's documented choice.
 - **`NoCopy`** — never duplicable, on purpose (`File`, `Mutex`, `Box`,
-  `SpinLock`, `Once`, [`Atomic`](#atomicint) — a copy of any of those is a
+  `SpinLock`, `Once`, [`Atomic`](#atomict) — a copy of any of those is a
   second, independent piece of state). Move-only, and it is the
   declaration that overrides what the members would have derived.
 - **`ExplicitCopy`** — the trait that says a duplicate exists and is spelled.
@@ -14492,7 +14492,7 @@ Statics obey five rules, ratified in design 19:
 - **Immutable, unless declared `unsafe static var`.** Assigning to a
   static (whole, field, or element) or taking `&var STATIC` is a compile
   error; an `&STATIC` shared lend is fine. Mutation of global state flows
-  through interior-synchronized types (`Atomic<Int>`, `SpinLock<T>`), or
+  through interior-synchronized types (`Atomic<T>`, `SpinLock<T>`), or
   through the `unsafe` declaration below — never silently.
 - **Immortal.** Statics never run `deinit`, so a static's type must be
   trivially destructible: no hand-written `deinit` anywhere in its type
@@ -14733,32 +14733,146 @@ A cell is `NoCopy` as a value — copying one makes a second, independent cell �
 but a cell FIELD contributes its `T`'s copy tier to whatever holds it, rather
 than cascading `NoCopy` onto it. The container states its own policy, so a
 wrapper that wants to be move-only says `extension Counter: NoCopy {}` in a line
-the reader can see. `Atomic<Int>` is one such wrapper and does say it (below);
+the reader can see. `Atomic<T>` is one such wrapper and does say it (below);
 a `Counter` over a cell of a plain word does not have to.
 
-### `Atomic<Int>`
+### `Atomic<T>`
 
-**Status: implemented (design 41).** `Atomic<Int>` is the minimal
+**Status: implemented (design 41).** `Atomic<T>` is the
 interior-synchronized primitive — the sanctioned way to mutate global
 state. It is const-initializable (`Atomic(0)`), usable as a `static` and
 as a struct field, and holds an interior cell, so it declares `UnsafeSync`
 rather than deriving `Sync`. Its methods take a shared `&self` — the
 mutation is interior, which is exactly what lets an immutable static be
 updated; the no-`static mut` rule keys on assignment, not on these
-method calls.
+method calls. `Atomic` is prelude-bare; its orderings, value traits and
+fences are in `std.atomic`.
+
+**Which `T`.** `Bool`, the integers (`Int8` to `Int64`, `UInt8` to `UInt64`,
+`Int`, `UInt`) and the raw pointers (`UnsafePointer<U>`,
+`UnsafeConstPointer<U>`): the values the hardware reads and writes whole. A
+`Float`, a struct, an enum, a distinct alias, an `Optional` or a tuple is
+refused where the type is formed. A pointer atomic makes every function that
+names it `unsafe`, as any raw pointer does. The three traits that say which
+`T` has which operations, `AtomicValue`, `AtomicBitwise` and `AtomicInteger`,
+are sealed: a conformance outside std, including one through a trait that
+refines them, is `conformance.sealed`.
 
 ```saw
 static COUNTER: Atomic<Int> = Atomic(0)
+static READY: Atomic<Bool> = Atomic(false)
+static BYTE: Atomic<UInt8> = Atomic(250)
 
 func main() {
-    let old = COUNTER.fetch_add(1)   // seq_cst RMW; returns the PREVIOUS value
-    let now = COUNTER.load()         // seq_cst load
-    COUNTER.store(0)                 // seq_cst store
-    let swapped = COUNTER.compare_exchange(0, 42)  // -> Bool (success)
+    let old = COUNTER.fetch_add(1)                 // returns the PREVIOUS value
+    let now = COUNTER.load(order: .Acquire)
+    COUNTER.store(0, order: .Release)
+    match COUNTER.compare_exchange(0, 42) {
+        case Ok(previous) -> print("swapped, was {}", previous),   // prints: swapped, was 0
+        case Err(found) -> print("kept, found {}", found)
+    }
+    let was = READY.swap(true, order: .AcquireRelease)
+    let before = BYTE.fetch_add(10)                // 250; BYTE is now 4
+    print("{} {} {} {} {}", old, now, was, before, BYTE.load())   // prints: 0 1 false 250 4
 }
 ```
 
-All four operations lower to sequentially-consistent LLVM atomics.
+**Operations.** An operation exists where it means something at `T`, and
+calling one that does not is `type.bound` at the call (``Atomic<Bool>` has no
+member `fetch_add`: it is declared where `T: AtomicInteger`, and `Bool` does
+not satisfy `AtomicInteger` ``).
+
+| Operation | `T` |
+|---|---|
+| `load`, `store`, `swap`, `compare_exchange`, `compare_exchange_weak` | every `T` |
+| `fetch_and`, `fetch_or`, `fetch_xor` | `Bool` and the integers |
+| `fetch_add`, `fetch_sub`, `fetch_max`, `fetch_min`, `fetch_nand` | the integers |
+
+Every `fetch_*` and `swap` returns the value from before the operation.
+`fetch_max` and `fetch_min` compare signed for a signed `T` and unsigned for
+an unsigned one; `fetch_nand` stores `~(old & value)`.
+
+`compare_exchange` writes `desired` when the value is `expected`, and returns
+`Result<T, T>`: `Ok` holds the previous value (equal to `expected`), `Err` the
+value it found, so a retry loop needs no second load. `.is_ok()` and
+`.is_err()` read the outcome alone. The result is not discardable: ignoring
+it is the discarded-`Result` error, and `let _ =` is the explicit out.
+`compare_exchange_weak` has the same result and may return `Err` although the
+value equalled `expected` (a lost reservation on a load-linked,
+store-conditional machine), so it belongs in a loop; where the hardware has no
+such failure it is the strong form.
+
+**Wrapping.** `fetch_add` and `fetch_sub` wrap at the width of `T` as `&+` and
+`&-` do, and never panic: `UInt8`'s `250 + 10` leaves 4. A checked atomic add is
+not a hardware operation.
+
+**Orderings.** Every operation takes a labelled ordering, and the default is
+`.SequentiallyConsistent`, the strongest, so a weaker ordering appears only
+where a call writes it: `COUNTER.load(order: .Relaxed)`. A `compare_exchange`
+takes two, `success:` and `failure:`, and the failure ordering is never
+derived from the success one. Four enums in `std.atomic` hold only the cases
+their operation can take, so an ordering the hardware model forbids has no
+spelling:
+
+| Enum | Used by | Cases |
+|---|---|---|
+| `LoadOrder` | `load`, a `compare_exchange` failure | `Relaxed`, `Acquire`, `SequentiallyConsistent` |
+| `StoreOrder` | `store` | `Relaxed`, `Release`, `SequentiallyConsistent` |
+| `MemoryOrder` | the other operations, a `compare_exchange` success | the five, with `AcquireRelease` |
+| `FenceOrder` | `fence`, `compiler_fence` | `Acquire`, `Release`, `AcquireRelease`, `SequentiallyConsistent` |
+
+`COUNTER.load(order: .Release)` is ``error: `.Release` is no case of the
+expected `std.atomic.LoadOrder` ``. A call site needs no import, since the
+implicit member resolves through the parameter's type; naming an enum, a fence
+or a trait needs `import std.atomic.{FenceOrder, fence}`. `fence` orders
+memory for every thread; `compiler_fence` stops the compiler's reordering for
+this thread only and emits no instruction. A call that names no ordering
+emits `seq_cst`, and one that names an ordering emits exactly it. At `-O0`
+every atomic operation is a call that switches on its ordering, which `-O1`
+and above fold away.
+
+**Native or refused.** An `Atomic` is lock-free or it is not formed. The
+target's atomic instructions cover every width up to its word (8 bytes on
+arm64, aarch64 and x86_64; 4 on riscv32 with `+a` and on Xtensa with
+`s32c1i`) and every operation and ordering at each. A sub-word `Atomic`
+(`UInt8`, `Int16`, `Bool`) is a masked word operation and leaves its
+neighbours in the word alone. Two refusals follow, both named `atomic.width`
+and both reported where the type is formed (a written type, an inferred one,
+or a generic instance at its instantiation):
+
+- a width beyond the word, which LLVM would lower to `__atomic_*_8` routines
+  that no freestanding image supplies and that take a lock where they exist:
+
+  ```
+  error[atomic.width]: `Atomic<Int64>` needs 8-byte atomic instructions, and
+    `riscv32-unknown-none-elf` has them up to 4 bytes, its word: LLVM would call
+    the `__atomic_*_8` routines, which no freestanding image supplies and which
+    take a lock where they exist; keep the value in a 4-byte type, or guard it
+    with a `SpinLock`
+  ```
+  The same text names `xtensa-esp-unknown-elf`. The host accepts `Atomic<Int64>`.
+- any width but the word on a target with no atomic instructions
+  (riscv32 without `+a`, Xtensa with `-s32c1i`):
+
+  ```
+  error[atomic.width]: `Atomic<UInt8>` needs 1-byte atomics, and
+    `riscv32-unknown-none-elf` without `+a` has no atomic instructions: its atomics
+    are the environment's routines at the 4-byte word (`__atomic_*_4`), so only a
+    word-sized `Atomic` is legal here (`Int`, `UInt`, a pointer, or the integer of
+    the word's width); add `+a`, or widen the value
+  ```
+  Xtensa's reads "with `-s32c1i`" and "drop `-s32c1i`". The routines are
+  listed under [Profiles](#profiles-hosted-and-freestanding).
+
+An `Atomic<Float>` and the other types above are `atomic.type`:
+``error[atomic.type]: `Atomic<Float>` holds a `Float`, and an atomic holds a
+value the hardware reads and writes whole: `Bool`, an integer (`Int8` to
+`UInt64`, `Int`, `UInt`) or a raw pointer (`UnsafePointer<U>`,
+`UnsafeConstPointer<U>`) ``.
+
+On Xtensa, `fetch_max`, `fetch_min`, `fetch_nand` and a sub-word `swap` are a
+compare-exchange loop `sawc` writes itself, because Espressif's LLVM backend
+fails on or miscompiles the `atomicrmw` forms of those operations.
 
 A receiver carrying an `Atomic` cell — `Atomic<Int>` itself, or any
 struct holding one — arrives at a `&self` method as the caller's STORAGE
@@ -14904,8 +15018,9 @@ Two constraints are enforced, not documented:
 - **The target must have atomics.** A `SpinLock` spins on a hardware
   read-modify-write, so where a compare-and-swap lowers to `__atomic_*`
   libcalls (a riscv32 feature list without `+a`), naming one is a compile
-  error that says to add `+a`. `Atomic<Int>` stays legal there, through the
-  routines the environment supplies (Profiles).
+  error that says to add `+a`. A word-sized `Atomic<T>` stays legal there,
+  through the routines the environment supplies (Profiles); every other width
+  is `atomic.width`.
 
 Hold it briefly. A waiter burns its core until the lock is free.
 
@@ -17127,6 +17242,7 @@ need one of the three [import forms](#imports).
 | `std.stringbuilder` | `StringBuilder` | yes |
 | `std.arc` / `std.box` | `Arc<T>`, `Box<T, A>` | yes |
 | `std.alloc` | `Allocator`, `GlobalAllocator`, `AllocError` | `Allocator`, `GlobalAllocator`, `AllocError` |
+| `std.atomic` | `LoadOrder`, `StoreOrder`, `MemoryOrder`, `FenceOrder`, `AtomicValue`, `AtomicBitwise`, `AtomicInteger`, `fence`, `compiler_fence` | no |
 | `std.slab` | `SlabHead`, `slab_alloc`, `slab_dealloc` | no |
 | `std.numeric` | the `Int` / `Float` extensions | yes (methods on primitives) |
 | `std.float` | `Float` ↔ text, and the bit accessors | yes (methods only) |
@@ -17162,8 +17278,9 @@ cooperative one. See [§6 Concurrency](#6-concurrency) for the real API.
 
 `Iterator`, `LendingIterator`, `Iterable`, `Equatable`, `Comparable`, `Hashable`,
 `Printable`, `Error`, `Send` and `Sync` are prelude traits declared in `std/prelude.saw`, not module
-contents. `Atomic<Int>` is likewise a builtin, not a module: prelude-bare,
-nothing to import, and so is [`Byte`](#byte) — every byte API in std names it,
+contents. `Atomic<T>` is likewise declared in `std/prelude.saw`: prelude-bare,
+nothing to import (its orderings, value traits and fences are in `std.atomic`,
+which does need an import), and so is [`Byte`](#byte) — every byte API in std names it,
 so there is no module it could sensibly be imported from. There is no `Deque`,
 no `RwLock`, and no `UdpSocket` yet.
 
@@ -17249,11 +17366,20 @@ profile satisfies by linking a runtime built from `runtime/`. On a target
 whose word compare-and-swap is no instruction (riscv32 without `+a`, xtensa
 with `-s32c1i`), the
 environment also supplies the atomic routines `sawc`'s output can reference,
-exactly `__atomic_load_N`, `__atomic_store_N`, `__atomic_fetch_add_N`,
-`__atomic_fetch_sub_N` and `__atomic_compare_exchange_N` with `N` the word's
-bytes (4 on riscv32 and xtensa), each at the word, since every atomic `sawc` emits is
-on a word: `Atomic<Int>`, a `String`'s and an `Arc`'s refcount, and a closure
-environment's. Freestanding
+exactly `__atomic_load_N`, `__atomic_store_N`, `__atomic_exchange_N`,
+`__atomic_compare_exchange_N`, `__atomic_fetch_add_N`, `__atomic_fetch_sub_N`,
+`__atomic_fetch_and_N`, `__atomic_fetch_or_N`, `__atomic_fetch_xor_N` and
+`__atomic_fetch_nand_N` with `N` the word's bytes (4 on riscv32 and xtensa),
+each at the word, since every atomic `sawc` emits there is on a word: a
+word-sized `Atomic<T>` (`Atomic<Int>`, `<UInt>`, `<Int32>`, a pointer), a
+`String`'s and an `Arc`'s refcount, and a closure environment's. An object
+references only the routines its operations call: `swap` calls `exchange`,
+`compare_exchange_weak`, `fetch_max` and `fetch_min` call
+`compare_exchange`, and an environment that supplies fewer routines links
+every program that uses fewer operations. A missing one is a link error naming
+it. On Xtensa, `fetch_nand` is `sawc`'s own compare-exchange loop, so
+`__atomic_fetch_nand_N` is not referenced there. A target with native atomics
+references no `__atomic_*` routine at any width it accepts. Freestanding
 programs may use `core` and the `alloc`-layer types (`String`, `Vector`, `Map`,
 `Data`, `StringBuilder`, `Path`), which allocate only through the seams; the
 hosted-only modules (`File`, `process` (`Command`), `Env`, `Directory`, `time`,

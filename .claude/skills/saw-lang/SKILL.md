@@ -4061,9 +4061,11 @@ public import wire.{Header}  // RE-EXPORT: `Header` joins THIS module's surface
   `Task<T>`/`sleep`/`cancelled` (`Thread.spawn`/`Task.spawn` are
   FORMS, not importable names), `StringBuilder`, `Duration` (std.duration —
   design 180; `sleep` takes one, so gating it would gate `sleep`).
-  `Atomic<Int>` is prelude-bare too — a `builtin.saw` primitive, not a
+  `Atomic<T>` is prelude-bare too — declared in `std/prelude.saw`, not a
   module, so there is nothing to import (it sat in NEITHER list until a
-  design-203 dogfood reader had to guess; it belongs here).
+  design-203 dogfood reader had to guess; it belongs here). Its orderings,
+  value traits and fences are NOT bare: `import std.atomic.{fence,
+  FenceOrder}` (a call's `.Acquire` needs no import).
   `std.numeric` and `std.float` declare no public top-level name — only
   methods on builtin types (`Float.sqrt`, `Float.abs`), which every module
   sees — so there is nothing to import there either and `import std.float` is
@@ -4278,14 +4280,29 @@ A freestanding image carries std's weak `__saw_rt_thread_yield` (a runtime/ABI.m
 `static NAME: T = const_init` (Sync-only, immortal, and NEVER OPTIONAL —
 DF-226f, Aug 17: `static SLOT: Int? = 7` is refused by the rule, since a
 static is fixed at compile time and so always present; only the static's
-OWN type, an optional FIELD is fine, and no auto-wrap was added); `Atomic<Int>`;
+OWN type, an optional FIELD is fine, and no auto-wrap was added); `Atomic<T>`;
 allocator type params `Vector<T, A: Allocator = GlobalAllocator>`, `Box<T, A>`,
 slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
 (volatile, RO/WO markers);
 - **GLOBAL STATE: five tools, not interchangeable (designs 149 + 186).**
   Pick by the SHAPE of the state, not by convenience:
-  - **`Atomic<Int>`** — single-word state several tasks update
-    independently. Still the recommendation everywhere it fits.
+  - **`Atomic<T>`** — single-word state several tasks update
+    independently. Still the recommendation everywhere it fits. `T` is
+    `Bool`, any integer width (`Int8`..`UInt64`, `Int`, `UInt`) or a raw
+    pointer (makes the function `unsafe`); never `Float`, a struct or an
+    alias (`atomic.type`). A width past the target's word is `atomic.width`
+    (`Atomic<Int64>` on riscv32/Xtensa; on a part without atomic
+    instructions only the word). Operations: `load`, `store`, `swap`,
+    `compare_exchange(expected, desired)` and `_weak` on every `T`;
+    `fetch_and`/`or`/`xor` on `Bool` and integers; `fetch_add`/`sub`/`max`/
+    `min`/`nand` on integers only (`type.bound` otherwise). `fetch_add`/`sub`
+    WRAP at the width. Default ordering is `seq_cst`; a weaker one is spelled
+    at the call (`c.load(order: .Relaxed)`, `store(v, order: .Release)`,
+    `compare_exchange(a, b, success: .AcquireRelease, failure: .Acquire)`),
+    with no import; naming `fence`/`LoadOrder` needs `import std.atomic`.
+    `compare_exchange` returns `Result<T, T>` (`Ok` the previous value, `Err`
+    the value found), never a `Bool`: test with `.is_ok()`/`.is_err()` or
+    `match`, and a discarded one is an error (`let _ =` to drop it).
     **NoCopy** (design 202), on `SpinLock`'s terms and for the same
     reason: a copied atomic is a SECOND counter with its own word, so a
     `fetch_add` through one is invisible through the other. SHARE one —
