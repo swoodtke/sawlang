@@ -580,6 +580,37 @@ def check_blade_target_cpu_flag(binary=None):
                       "blade build: `--target-cpu cortex-m4`, and %s takes no CPU" % other)
 
 
+def check_blade_sawc_flags(binary=None):
+    """`SAWC`'s words before its first flag are the program and the rest are build flags:
+    `sawc tools`, `--version` and `--build-id` run the program words alone. So a `[native.<triple>]`
+    table check passes under `sawc -Oz`, under an interpreter form (`python wrapper`), and under
+    both together, and a freestanding image builds with a CPU override under the flagged forms."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "sawc_flags")
+    shutil.rmtree(work, ignore_errors=True)
+    wrapper = os.path.join(work, "wrapsawc.py")
+    write_text(wrapper, "import os, sys\nos.execv(%r, [%r] + sys.argv[1:])\n" % (build.SAWC, build.SAWC))
+    interpreter = "%s %s" % (sys.executable, wrapper)
+    package = os.path.join(work, "oz")
+    write_text(os.path.join(package, "Saw.toml"),
+               '[package]\nname = "oz"\nversion = "0.1.0"\n\n[native.%s]\ndefines = ["X"]\n' % XTENSA_TRIPLE)
+    write_text(os.path.join(package, "src", "main.saw"), PLAIN_MAIN)
+    forms = (("-Oz", "%s -Oz" % build.SAWC), ("an interpreter", interpreter), ("an interpreter and -Oz", "%s -Oz" % interpreter))
+    for title, command in forms:
+        print("blade: SAWC with %s builds a package that has a [native.<triple>] table" % title, flush=True)
+        blade_ok(binary, ["build", "--force"], package, "Finished .build/host/oz", blade_environment({"SAWC": command}))
+    triple = XTENSA_TRIPLE
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: an image under a flagged SAWC is not checked" % triple, flush=True)
+        return
+    image, root = image_package()
+    out_dir = os.path.join(root, "oz_out")
+    for title, command in (forms[0], forms[2]):
+        print("blade: SAWC with %s builds an image for %s with --target-cpu esp32" % (title, triple), flush=True)
+        blade_ok(binary, ["build", "--force", "--target", triple, "--out-dir", out_dir, "--target-cpu", "esp32"], image,
+                 "Compiling", blade_environment({"SAWC": command}))
+
+
 def elf_machine(path):
     """The `e_machine` field (16 bits at offset 18) of the ELF at `path`."""
     with open(path, "rb") as f:
@@ -1459,6 +1490,7 @@ def lane():
         check_blade_resolver_says_why()
         check_blade_out_dir_and_linker_script()
         check_blade_target_cpu_flag()
+        check_blade_sawc_flags()
         check_blade_out_dir_names_target()
         check_blade_image_module_path()
         check_blade_freshness_hosted()

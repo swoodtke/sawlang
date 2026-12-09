@@ -1,0 +1,96 @@
+// Test: how Blade reads `SAWC` (SL-1236).
+//
+// The variable's words are split on spaces, the program first. Its flags are
+// build flags: a query (`sawc tools`, `--version`, `--build-id`) runs the
+// program alone, so `SAWC="sawc -Oz"` cannot turn `tools` into a refused build.
+// The one flag a query takes from it is `--std-root DIR`, which names the std
+// `--build-id` covers.
+
+import blade.builder.{compiler_words, identity_words, program_word_count}
+
+func joined(args: &Vector<String>) -> String {
+    var out = ""
+    var i = 0
+    while i < args.len() {
+        let word = args.get(i) ?? ""
+        if i == 0 {
+            out = word
+        } else {
+            out = "{out} {word}"
+        }
+        i = i + 1
+    }
+    out
+}
+
+func check_words() {
+    let plain = compiler_words("/opt/sawlang/bin/sawc")
+    assert(joined(&plain).equals("/opt/sawlang/bin/sawc"), "a bare program")
+
+    let oz = compiler_words("/opt/sawlang/bin/sawc -Oz")
+    assert(oz.len() == 2, "the program and one flag")
+    assert((oz.get(0) ?? "").equals("/opt/sawlang/bin/sawc"), "the program is the first word")
+    assert((oz.get(1) ?? "").equals("-Oz"), "the flag is the second")
+
+    // Runs of spaces and a leading space leave no empty argument.
+    let spaced = compiler_words("  python3   sawc.py  -Oz ")
+    assert(joined(&spaced).equals("python3 sawc.py -Oz"), "empty words are dropped")
+
+    // An empty value is the default program.
+    assert(joined(&compiler_words("")).equals("sawc"), "empty falls back to sawc")
+    assert(joined(&compiler_words("   ")).equals("sawc"), "blank falls back to sawc")
+}
+
+func check_identity_words() {
+    // A query never gets the build flags.
+    let oz = compiler_words("/opt/sawlang/bin/sawc -Oz")
+    assert(identity_words(&oz).len() == 0, "-Oz is not an identity flag")
+    let bare = compiler_words("/opt/sawlang/bin/sawc")
+    assert(identity_words(&bare).len() == 0, "a bare program has none")
+
+    // The std root is, with its value, wherever it sits among the flags.
+    let std = compiler_words("/opt/sawlang/bin/sawc -Oz --std-root /opt/alt/std -g")
+    let kept = identity_words(&std)
+    assert(joined(&kept).equals("--std-root /opt/alt/std"), "the std root pair, alone")
+
+    // A trailing `--std-root` with no value, and the program word, are not read.
+    let dangling = compiler_words("sawc -Oz --std-root")
+    assert(identity_words(&dangling).len() == 0, "a flag with no value is dropped")
+    let named = compiler_words("--std-root")
+    assert(identity_words(&named).len() == 0, "the program word is never a flag")
+}
+
+// The program is every word before the first flag, so an interpreter runs whole.
+func check_program_words() {
+    let bare = compiler_words("/opt/sawlang/bin/sawc")
+    assert(program_word_count(&bare) == 1, "a bare program")
+    let oz = compiler_words("/opt/sawlang/bin/sawc -Oz")
+    assert(program_word_count(&oz) == 1, "a program and a flag")
+
+    let python = compiler_words("/usr/bin/python3 /opt/sawc/sawc.py")
+    assert(program_word_count(&python) == 2, "an interpreter and its script are both the program")
+    let python_oz = compiler_words("/usr/bin/python3 /opt/sawc/sawc.py -Oz")
+    assert(program_word_count(&python_oz) == 2, "and the flag after them is not")
+    let python_flags = compiler_words("/usr/bin/python3 /opt/sawc/sawc.py -Oz --std-root /opt/alt/std")
+    assert(program_word_count(&python_flags) == 2, "the boundary is the first flag")
+
+    // A first word is the program whatever it starts with.
+    let dashed = compiler_words("-sawc -Oz")
+    assert(program_word_count(&dashed) == 1, "the first word is always the program")
+
+    // The identity keeps the std pair after the boundary, in either shape.
+    assert(identity_words(&python).len() == 0, "an interpreter alone has no identity flag")
+    assert(identity_words(&python_oz).len() == 0, "-Oz is not one")
+    let kept = identity_words(&python_flags)
+    assert(joined(&kept).equals("--std-root /opt/alt/std"), "the std pair after an interpreter's flags")
+    // `--std-root=DIR` is one word sawc refuses, so it is not kept.
+    let joined_form = compiler_words("/usr/bin/python3 sawc.py --std-root=/opt/alt/std")
+    assert(identity_words(&joined_form).len() == 0, "the one-word form is not passed")
+}
+
+func main() {
+    check_program_words()
+    check_words()
+    check_identity_words()
+    print("compiler_words: ok")
+}

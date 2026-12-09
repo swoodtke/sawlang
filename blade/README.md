@@ -11,7 +11,14 @@ make blade    # -> .build/blade
 ```
 
 `bin/blade` runs that binary, with `SAWC` set to the `bin/sawc` beside it
-unless `SAWC` is already set. Blade builds itself the same way:
+unless `SAWC` is already set. `SAWC` is split on spaces: the words before the
+first one that starts with `-` are the program (`sawc`, or an interpreter and
+its script, `python3 /opt/sawc/sawc.py`) and the rest are flags
+(`SAWC="sawc -Oz"`). The flags reach the `sawc build` Blade runs and no other
+`sawc` command, so `sawc tools`, `--version` and `--build-id` run the program
+words alone, except that `--build-id` keeps a two-word `--std-root DIR` pair,
+since it names the std the identity covers.
+Blade builds itself the same way:
 
 ```bash
 cd blade && ../bin/blade build
