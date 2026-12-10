@@ -196,7 +196,7 @@ extension LlEmitter {
         try! text.append("define internal void ")
         try! text.append(name)
         try! text.append("(ptr %env)")
-        try! text.append(ll_function_attributes(""))
+        try! text.append(self.item_attributes("", item))
         try! text.append(" \{\nentry:\n")
         if mono.dp.bc.mir.owns(env_type) {
             let glue = mono.glue_item(env_type, MONO_KEY_DROP)

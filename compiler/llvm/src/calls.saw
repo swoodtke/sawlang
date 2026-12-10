@@ -466,7 +466,7 @@ extension LlEmitter {
             try! out.append(j)
         }
         try! out.append(")")
-        try! out.append(ll_function_attributes(""))
+        try! out.append(self.item_attributes("", k))
         try! out.append(" \{\nentry:\n")
     }
 
@@ -734,7 +734,7 @@ extension LlEmitter {
             try! call.append(j)
         }
         try! head.append(")")
-        try! head.append(ll_function_attributes(""))
+        try! head.append(self.item_attributes("", k))
         try! head.append(" \{\nentry:\n")
         try! call.append(")\n")
         try! head.append(call.build())
@@ -2387,7 +2387,7 @@ extension LlEmitter {
         try! text.append("define internal ptr ")
         try! text.append(name)
         try! text.append("(ptr %block)")
-        try! text.append(ll_function_attributes(""))
+        try! text.append(self.item_attributes("", site.body))
         try! text.append(" \{\nentry:\n  %env.at = getelementptr i8, ptr %block, ")
         try! text.append(word)
         try! text.append(" ")

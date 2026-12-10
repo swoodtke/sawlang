@@ -2,6 +2,7 @@
 // about an argument that LLVM can use, written after its parameter's type, and
 // what the target asks of every function, written after the parameter list.
 
+import sawllvm.levels.{LlLevel}
 import sawmir.model.{MirCallKind, MirFuncKind, MirRvalueKind, MirStmtKind, MirTermKind}
 import sawparse.grammar.{Alt}
 import sawmono.program.{MonoItemKind, MonoProgram}
@@ -86,19 +87,6 @@ public func ll_builtin_items(mono: &MonoProgram) -> Vector<Bool> {
         }
     }
     move marked
-}
-
-// Whether any item of `items`, `ll_builtin_items`'s answer, is a builtin, so
-// the module's last lines carry the builtins' attribute group.
-public func ll_any_builtin(items: &Vector<Bool>) -> Bool {
-    var k = 0
-    while k < items.len() {
-        if items[k] {
-            return true
-        }
-        k = k + 1
-    }
-    false
 }
 
 // Whether item `k` is a builtin export: exported from a builtins module, or
@@ -240,17 +228,21 @@ func ll_forwarder_half(mono: &MonoProgram, f: Int, want: MirCallKind) -> Bool {
     calls == 1
 }
 
-// What closes the signature of every function the module defines: the
-// attributes `extra` names, then the module's attribute group, which carries
-// the target's frame pointer policy and, in a sanitizing build,
-// `sanitize_address`. A `builtin` (`ll_builtin_items`) names the builtins' group
-// instead, which adds `"no-builtins"`. A define that bypasses it keeps no
-// frame pointer and goes uninstrumented; the run lane checks that every define
-// names a group.
+// THE LEVEL FUNNEL: what closes the signature of every function the module
+// defines, the attributes `extra` names, then the attribute group of the
+// function's level, which carries the target's frame pointer policy and, in a
+// sanitizing build, `sanitize_address`. A `builtin` (`ll_builtin_items`) names
+// the builtins' group instead, which adds `"no-builtins"`. A define that
+// bypasses it keeps no frame pointer and goes uninstrumented; the run lane
+// checks that every define names a group. `ll_function_attributes` is the base
+// level's, for a define no listed function owns; `LlEmitter.item_attributes`
+// names the level of the item a define belongs to (`--optimize-functions`,
+// levels.saw), and both come here.
 //
 // ENTRY POINTS:
 //   LlEmitter.emit_function
 //   LlEmitter.emit_resume
+//   LlEmitter.item_attributes
 //   LlEmitter.entry_point
 //   LlEmitter.descriptor
 //   LlEmitter.emit_erased_drop
@@ -259,33 +251,41 @@ func ll_forwarder_half(mono: &MonoProgram, f: Int, want: MirCallKind) -> Bool {
 //   ll_helpers
 //   ll_fail_helpers
 public func ll_function_attributes(extra: String, builtin: Bool = false) -> String {
+    ll_leveled_attributes(extra, builtin, LlLevel.Base)
+}
+
+// `ll_function_attributes` at `level`.
+public func ll_leveled_attributes(extra: String, builtin: Bool, level: LlLevel) -> String {
     var out = StringBuilder()
     if extra.len() > 0 {
         try! out.append(" ")
         try! out.append(extra)
     }
     try! out.append(" ")
-    try! out.append(if builtin { ll_builtin_group() } else { ll_function_group() })
+    try! out.append(ll_group_name(level, builtin))
     out.build()
 }
 
-// The attribute group every define names, the module's last line. It carries
-// `features`, the `--target-features` string, as `"target-features"`, and the
-// CPU `cpu` (`target_cpu`'s answer) as `"target-cpu"` when it names one, since
-// clang compiles an IR function for the subtarget its attributes name and
-// takes no feature or CPU flag for IR input. The speed flag `speed` adds `optsize`
-// for `-Os` and `optsize minsize` for `-Oz`: clang adds neither to a module
+// The attribute groups the module ends with: a group for each level some
+// define names (`levels` by item, `builtins` by item), the base level's `#0`
+// always, with the builtins' `#1` beside it when a builtin takes the base
+// level. Every group carries `features`, the `--target-features` string, as
+// `"target-features"`, and the CPU `cpu` (`target_cpu`'s answer) as
+// `"target-cpu"` when it names one, since clang compiles an IR function for
+// the subtarget its attributes name and takes no feature or CPU flag for IR
+// input. A level adds its own attributes (`ll_level_attributes`): `optsize`
+// for `-Os` and `optsize minsize` for `-Oz` are what clang adds to no module
 // it is handed as IR, and `minsize` is what turns on the machine outliner.
-// Under `--sanitize address` (`sanitize`) it carries `sanitize_address`, the
-// attribute clang's AddressSanitizer instruments a function by, so every
-// function the module defines is instrumented. When the module defines a
-// builtin (`builtins`), the builtins' group follows it: the same attributes
-// and `"no-builtins"`.
+// Under `--sanitize address` (`sanitize`) a group carries `sanitize_address`,
+// the attribute clang's AddressSanitizer instruments a function by, so every
+// function the module defines is instrumented. A builtins' group is its
+// level's with `"no-builtins"` added.
 //
 // ENTRY POINTS:
 //   llvm_emit_program
-public func ll_function_attribute_group(target: &Target, cpu: String, sanitize: Bool, speed: String,
-                                        features: String, builtins: Bool = false) -> String {
+public func ll_function_attribute_group(target: &Target, cpu: String, sanitize: Bool, base: String,
+                                        pipeline: String, features: String, levels: &Vector<LlLevel>,
+                                        builtins: &Vector<Bool>) -> String {
     let policy = match target.frame_pointer(features) {
         case Omitted -> "none",
         case NonLeaf -> "non-leaf",
@@ -305,34 +305,104 @@ public func ll_function_attribute_group(target: &Target, cpu: String, sanitize: 
         try! body.append(features)
         try! body.append("\"")
     }
-    if speed.equals("-Os") || speed.equals("-Oz") {
-        try! body.append(" optsize")
-    }
-    if speed.equals("-Oz") {
-        try! body.append(" minsize")
-    }
-    if sanitize {
-        try! body.append(" sanitize_address")
-    }
     let shared = body.build()
+    var plain = Vector<Bool>()
+    var kept = Vector<Bool>()
+    var l = 0
+    while l < 4 {
+        try! plain.push(l == 0)
+        try! kept.push(false)
+        l = l + 1
+    }
+    var k = 0
+    while k < builtins.len() {
+        let at = if k < levels.len() { levels[k] as Int } else { 0 }
+        if builtins[k] {
+            kept[at] = true
+        } else {
+            plain[at] = true
+        }
+        k = k + 1
+    }
+    // The listed levels' groups come first and the base level's last, so the
+    // module's final line is the base group's whether or not a list names a
+    // function, and a codegen unit that holds no listed function is the text
+    // it is without the list (the object cache's key).
     var out = StringBuilder()
-    try! out.append("attributes ")
-    try! out.append(ll_function_group())
-    try! out.append(shared)
-    try! out.append(" \}")
-    if builtins {
-        try! out.append("\nattributes ")
-        try! out.append(ll_builtin_group())
-        try! out.append(shared)
-        try! out.append(" \"no-builtins\" \}")
+    var first = true
+    var step = 0
+    while step < 4 {
+        l = (step + 1) % 4
+        step = step + 1
+        let level = LlLevel.from(raw: l as UInt8) ?? LlLevel.Base
+        var tail = StringBuilder()
+        try! tail.append(ll_level_attributes(level, base, pipeline))
+        if sanitize {
+            try! tail.append(" sanitize_address")
+        }
+        if plain[l] {
+            if not first {
+                try! out.append("\n")
+            }
+            first = false
+            try! out.append("attributes ")
+            try! out.append(ll_group_name(level, false))
+            try! out.append(shared)
+            try! out.append(tail.build())
+            try! out.append(" \}")
+        }
+        if kept[l] {
+            if not first {
+                try! out.append("\n")
+            }
+            first = false
+            try! out.append("attributes ")
+            try! out.append(ll_group_name(level, true))
+            try! out.append(shared)
+            try! out.append(tail.build())
+            try! out.append(" \"no-builtins\" \}")
+        }
     }
     out.build()
 }
 
-func ll_function_group() -> String {
-    "#0"
+// The attributes `level` adds to the group's shared ones. The base level
+// (`base`, the build's own flag) keeps what `-Os` and `-Oz` always added, and
+// is `optnone noinline` when a listed function raises the pipeline (`pipeline`,
+// the flag clang runs) above a `-O0` base. `Size` is clang's `-Oz` for one
+// function and `Speed` is plain code in a size build; a listed function is
+// never inlined into a caller, so a function kept in fast memory is not
+// copied into flash code, and a `none` function keeps its frame.
+func ll_level_attributes(level: LlLevel, base: String, pipeline: String) -> String {
+    match level {
+        case Base -> {
+            if base.equals("-Oz") {
+                " optsize minsize"
+            } else if base.equals("-Os") {
+                " optsize"
+            } else if base.equals("-O0") && not pipeline.equals("-O0") {
+                " optnone noinline"
+            } else {
+                ""
+            }
+        },
+        case Size -> " optsize minsize noinline",
+        case Speed -> " noinline",
+        case Unoptimized -> " optnone noinline"
+    }
 }
 
-func ll_builtin_group() -> String {
-    "#1"
+// The name of the attribute group of `level`: the base level's `#0` and its
+// builtins' `#1`, then two numbers for each listed level in turn.
+func ll_group_name(level: LlLevel, builtin: Bool) -> String {
+    let at = level as Int
+    let twin: Int = if builtin { 1 } else { 0 }
+    var number = twin
+    if at > 0 {
+        number = 1 + at * 2 + twin
+    }
+    var out = StringBuilder()
+    try! out.append("#")
+    try! out.append(number)
+    out.build()
 }

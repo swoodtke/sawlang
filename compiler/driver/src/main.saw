@@ -85,6 +85,7 @@ import saweval.api.{EvalOptions, EvalStart, eval_record_from}
 import sawlex.{LexResult, format_doc, format_error, format_token, kind_name, lex, token_kinds}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_enable, stagetime_end, stagetime_report}
 import sawllvm.api.{BuildOptions, llvm_build_exporting}
+import sawllvm.levels.{LlLevelEntry, ll_level_named, ll_parse_function_list}
 import sawllvm.split.{ll_split}
 import sawllvm.units.{LlUnitPlan}
 import sawmir.api.{MirOptions, mir_record_from}
@@ -150,9 +151,16 @@ func driver_usage() -> Int {
     print("                  [--runtime] [--no-hidden-alloc]")
     print("                  [-W borrow-prefix] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none]")
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
+    print("                  [--optimize-functions LEVEL=FILE]...")
     print("                  [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...")
     print("                  [--link-library-path DIR]... [--link-framework NAME]...")
     print("                  (FILE [-o OUT] | --emit-ll FILE | (--emit-docs | --emit-docs-all) FILE [-o OUT])")
+    print("       --optimize-functions LEVEL=FILE   compile the functions FILE lists at LEVEL, `size`, `speed` or `none`, and")
+    print("                               the rest at the -O level; it repeats. A line is a symbol as `nm` prints it, a qualified")
+    print("                               name (every overload and instance), `module.*`, or `? ENTRY`, which may match nothing;")
+    print("                               `#` starts a comment. A listed function is never inlined, and a closure or an instance")
+    print("                               takes its function's level. The pipeline runs at -O2 when the -O level or any list is")
+    print("                               `size` or `speed`")
     print("       --emit-docs             type-check FILE and write its API JSON (schema_version 5), for it and every module it")
     print("                               imports, to OUT or standard output instead of compiling; --emit-docs-all keeps the")
     print("                               private members; it takes none of -c, --emit-ll and --runtime")
@@ -182,6 +190,52 @@ func driver_speed_level(flag: String) -> String {
         return flag
     }
     ""
+}
+
+// The optimisation flag clang runs the pipeline at, from `base`, the -O level
+// of the build. Without `--optimize-functions` (`lists_given`) it is the base
+// itself. With a list, one pipeline serves every function and each function's
+// attributes carry its own level, so it is `-O2` when the base is anything
+// but `-O0` or a list names `size` or `speed` (`raising`), and `-O0` for a
+// build whose lists only turn optimisation off.
+func driver_pipeline_level(base: String, lists_given: Bool, raising: Bool) -> String {
+    if not lists_given {
+        return base
+    }
+    if raising || not base.equals("-O0") {
+        return "-O2"
+    }
+    base
+}
+
+// `--optimize-functions SPEC`, `SPEC` of the form LEVEL=FILE: reads the list
+// FILE names at LEVEL (`size`, `speed` or `none`) into `lists`, and sets
+// `raising` when LEVEL is `size` or `speed`. Prints why and returns false for
+// an argument of another shape, an unknown level or a file it cannot read.
+func driver_add_function_list(spec: String, lists: &var Vector<LlLevelEntry>, raising: &var Bool) -> Bool {
+    guard let split = spec.index_of(61) else {
+        print("sawc build: --optimize-functions takes LEVEL=FILE, such as `size=hot.txt`, not `{}`", spec)
+        return false
+    }
+    let word = spec.substring(0, split)
+    let file = spec.substring(split + 1, spec.len())
+    if not (word.equals("size") || word.equals("speed") || word.equals("none")) {
+        print("sawc build: --optimize-functions takes the level `size`, `speed` or `none`, not `{}`, in LEVEL=FILE: `{}`", word, spec)
+        return false
+    }
+    if file.len() == 0 {
+        print("sawc build: --optimize-functions {} names no FILE: write it as {}=FILE", spec, word)
+        return false
+    }
+    guard let text = driver_read_source(file) else {
+        print("sawc build: --optimize-functions {}: the list file {} cannot be read", spec, file)
+        return false
+    }
+    if not word.equals("none") {
+        raising = true
+    }
+    ll_parse_function_list(ll_level_named(word), file, text, &var lists)
+    true
 }
 
 // `sawc build FILE`: the program compiled to `OUT.ll` and linked by clang
@@ -252,12 +306,16 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var task_frame = 0
     var inputs = driver_link_inputs()
     var link_flag = ""
+    var lists = Vector<LlLevelEntry>()
+    var lists_given = false
+    var lists_raise = false
     var i = first
     while i < args.len() {
         let arg = args.get(i) ?? ""
         let level = driver_speed_level(arg)
         let valued = (arg.equals("--std-root") || arg.equals("--module-path") || arg.equals("--target")
-                      || arg.equals("--sanitize") || arg.equals("--target-features") || arg.equals("--target-cpu"))
+                      || arg.equals("--sanitize") || arg.equals("--target-features") || arg.equals("--target-cpu")
+                      || arg.equals("--optimize-functions"))
         if level.len() > 0 {
             speed = level
         } else if arg.starts_with("--codegen-units=") {
@@ -340,6 +398,11 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                 cpu = value
             } else if arg.equals("-o") {
                 out = value
+            } else if arg.equals("--optimize-functions") {
+                lists_given = true
+                if not driver_add_function_list(value, &var lists, &var lists_raise) {
+                    return DRIVER_EXIT_USAGE
+                }
             } else if not driver_add_mapping(&var names, &var dirs, value) {
                 return driver_usage()
             }
@@ -351,6 +414,10 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         }
         i = i + 1
     }
+    // The -O level is the base every unlisted function keeps; the pipeline
+    // clang runs is what `driver_pipeline_level` makes of it and the lists.
+    let base = speed
+    speed = driver_pipeline_level(base, lists_given, lists_raise)
     if docs {
         let conflict = if object { "-c" } else if emit { "--emit-ll" } else if provider { "--runtime" } else { "" }
         if conflict.len() > 0 {
@@ -445,7 +512,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                                     module_triple: target_clang_triple(triple), runtime: false,
                                     freestanding: freestanding, provider: provider, no_hidden_alloc: hidden,
                                     sanitize_address: sanitize, debug_info: debug, features: features, cpu: cpu,
-                                    object: object, max_task_frame: task_frame)
+                                    object: object, max_task_frame: task_frame, base: base, listed: move lists)
         return driver_emit(path, &var front, &plan, &emitting, warn)
     }
     // Another target links against its own runtime, which a manifest of its
@@ -487,7 +554,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     let options = BuildOptions(std_root: std_root, target: triple, speed: speed, module_triple: clang_triple,
                                runtime: false, freestanding: freestanding, provider: provider,
                                no_hidden_alloc: hidden, sanitize_address: sanitize, debug_info: debug,
-                               features: features, cpu: cpu, object: object, max_task_frame: task_frame)
+                               features: features, cpu: cpu, object: object, max_task_frame: task_frame,
+                               base: base, listed: move lists)
     var record = StringBuilder()
     var ir = StringBuilder()
     let compiler = if cross { foreign_clang.build() } else { clang.build() }
@@ -4475,7 +4543,7 @@ func driver_runtime(args: &Vector<String>) -> Int {
                                module_triple: target_clang_triple(host), runtime: true, freestanding: false,
                                provider: false, no_hidden_alloc: false,
                                sanitize_address: false, debug_info: false, features: "", cpu: "", object: false,
-                               max_task_frame: 0)
+                               max_task_frame: 0, base: "", listed: Vector<LlLevelEntry>())
     let names = Vector<String>()
     let dirs = Vector<String>()
     let front_on = driver_front_choice("sawc runtime", false)

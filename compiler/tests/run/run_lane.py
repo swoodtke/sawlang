@@ -5737,6 +5737,437 @@ def check_attribute_groups(failures, counts):
             counts["run attribute groups pinned"] = counts.get("run attribute groups pinned", 0) + 1
 
 
+# `probes/function_levels.saw`'s helper module, and what the program prints.
+LEVELS_PROBE = "function_levels.saw"
+LEVELS_HELPER = """public func fast(n: Int) -> Int {
+    n * 3
+}
+
+public func fast(n: Int, m: Int) -> Int {
+    n * m
+}
+
+public func gen<T>(x: T) -> T {
+    x
+}
+
+public func other(n: Int) -> Int {
+    n + 1
+}
+
+@export("probe_hot_exported")
+public func exported(n: Int) -> Int {
+    n + 7
+}
+"""
+LEVELS_OUTPUT = "70\n"
+# The attribute group each level's functions name, by the number
+# `ll_group_name` gives it, with what its line holds beyond the frame pointer.
+LEVELS_GROUPS = {"base": "0", "size": "3", "speed": "5", "none": "7"}
+LEVELS_ATTRIBUTES = {"size": " optsize minsize noinline", "speed": " noinline", "none": " optnone noinline"}
+_LEVELS_DEFINE = re.compile(r'^define .*@"([^"]+)"\(.*\)((?: [a-z]+)*) #(\d+)(?: !dbg !\d+)? \{$')
+_LEVELS_PIPELINE = re.compile(r"^; speed (\S+)$", re.M)
+# Symbols the probe defines, as `nm` prints them.
+LEVELS_FAST = "saw hot.fast(n: Int)"
+LEVELS_FAST_TWO = "saw hot.fast(n: Int, m: Int)"
+LEVELS_OTHER = "saw hot.other(n: Int)"
+LEVELS_GENERIC = ("saw hot.gen(x: T) inst Int", "saw hot.gen(x: T) inst Int8")
+LEVELS_EXPORTED = "probe_hot_exported"
+LEVELS_WORK = "saw main.work(n: Int)"
+LEVELS_CLOSURE = "saw closure#0 of main.work(n: Int)"
+LEVELS_APPLY = "saw main.Acc.apply(f: (Int) sync -> Int)"
+LEVELS_LISTS = {
+    # Both overloads, by their qualified name, with comments and blank lines.
+    "qualified.txt": "# the hot path\n\nhot.fast   # both overloads\n",
+    # One overload, by its symbol as `nm` prints it.
+    "symbol.txt": "saw hot.other(n: Int)\n",
+    # An export, by its C symbol.
+    "exported.txt": "probe_hot_exported\n",
+    # Every function of a module.
+    "module.txt": "hot.*\n",
+    # Every instance of a generic function.
+    "generic.txt": "hot.gen\n",
+    # A function with a closure written in it.
+    "closure.txt": "main.work\n",
+    # An entry that may match nothing, beside one that does.
+    "optional.txt": "? saw missing.gone()\n? missing.*\nhot.other\n",
+    "unmatched.txt": "hot.fast\nhot.nothing  # misspelt\n? hot.maybe\nsaw hot.other(n: Int, extra: Int)\n",
+}
+
+
+def levels_emit(work, flags, lists):
+    """`sawc build --emit-ll` of the probe in `work` with `flags` at the
+    pinned target, the files `lists` ({name: text}) written beside it: the
+    run, and its `.ll` read as ({symbol: (group, extra attributes)},
+    {group number: its attributes}, the pipeline flag)."""
+    for name, text in lists.items():
+        with open(os.path.join(work, name), "w") as fh:
+            fh.write(text)
+    r = subprocess.run([build.SAWC, "build", "-g0", "--emit-ll", "--target", PINNED_TARGET, "--std-root",
+                        os.path.join(REPO, "std")] + flags + ["main.saw"], cwd=work, capture_output=True,
+                       text=True, timeout=BUILD_TIMEOUT)
+    defines = {}
+    groups = {}
+    for line in r.stdout.split("\n"):
+        m = _LEVELS_DEFINE.match(line)
+        if m:
+            defines[m.group(1)] = (m.group(3), m.group(2).strip())
+        g = _GROUP.match(line)
+        if g:
+            groups[g.group(1)] = g.group(2).strip()
+    pipeline = _LEVELS_PIPELINE.search(r.stdout)
+    return r, defines, groups, pipeline.group(1) if pipeline else None
+
+
+def check_function_levels(failures, counts):
+    """Per-function levels from list files, `--optimize-functions LEVEL=FILE`.
+    At the pinned target: each level's attribute group (`size` is `optsize minsize`, `speed` is
+    neither, `none` is `optnone`, each with `noinline`), the listed function's
+    define naming it and every other the base group; the pipeline flag the
+    manifest carries for each base and list (`-O2` with `-Oz` and a speed list
+    or with `-O0` and a size list, the base for `-O0` and a `none` list, the
+    base alone with no list at all); every entry form (a symbol, a qualified
+    name naming each overload, an export, `module.*`, `?`); a generic's
+    instances and a closure taking their function's level; and each refusal.
+    Then a split ThinLTO build keeps the level in its units' IR and its
+    executable calls the listed function while the unlisted twin is inlined, a
+    freestanding object does the same, and the program prints the same under
+    each combination."""
+    probe = os.path.join(PROBES, LEVELS_PROBE)
+    work = os.path.join(OUT, "function-levels")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    shutil.copy(probe, os.path.join(work, "main.saw"))
+    with open(os.path.join(work, "hot.saw"), "w") as fh:
+        fh.write(LEVELS_HELPER)
+    for name, text in LEVELS_LISTS.items():
+        with open(os.path.join(work, name), "w") as fh:
+            fh.write(text)
+    where = "run %s" % rel(probe)
+    ok = [0]
+
+    def emitted(flags, label):
+        r, defines, groups, pipeline = levels_emit(work, flags, {})
+        if r.returncode != 0:
+            failures.append("%s %s: sawc wrote no .ll: %s" % (where, label, (r.stdout + r.stderr).strip()[:300]))
+            return None
+        failures.extend(define_problems("%s %s" % (rel(probe), label), r.stdout))
+        return defines, groups, pipeline
+
+    def holds(label, defines, groups, names, level):
+        """Whether each of `names` is defined and names the group of `level`,
+        which carries its attributes; each failure recorded."""
+        good = True
+        number = LEVELS_GROUPS[level]
+        for name in names:
+            if name not in defines:
+                failures.append("%s %s: the .ll defines no `%s`" % (where, label, name))
+                good = False
+            elif defines[name][0] != number:
+                failures.append("%s %s: `%s` names group #%s, not #%s (%s)"
+                                % (where, label, name, defines[name][0], number, level))
+                good = False
+        if level != "base":
+            want = FRAME_POINTER + LEVELS_ATTRIBUTES[level]
+            if groups.get(number) != want:
+                failures.append("%s %s: group #%s is `%s`, not `%s`" % (where, label, number, groups.get(number), want))
+                good = False
+        return good
+
+    # Each level, under each base: the groups, the pipeline, and which
+    # functions name which.
+    for flags, lists, level, pipeline, base_group in (
+        (["-O2"], ["size=qualified.txt"], "size", "-O2", FRAME_POINTER),
+        (["-O2"], ["speed=qualified.txt"], "speed", "-O2", FRAME_POINTER),
+        (["-O2"], ["none=qualified.txt"], "none", "-O2", FRAME_POINTER),
+        (["-Oz"], ["speed=qualified.txt"], "speed", "-O2", FRAME_POINTER + " optsize minsize"),
+        (["-Os"], ["none=qualified.txt"], "none", "-O2", FRAME_POINTER + " optsize"),
+        (["-O0"], ["none=qualified.txt"], "none", "-O0", FRAME_POINTER),
+        (["-O0"], ["size=qualified.txt"], "size", "-O2", FRAME_POINTER + " optnone noinline"),
+        (["-O0"], ["speed=qualified.txt"], "speed", "-O2", FRAME_POINTER + " optnone noinline"),
+    ):
+        label = " ".join(flags + ["--optimize-functions " + one for one in lists])
+        found = emitted(flags + sum((["--optimize-functions", one] for one in lists), []), label)
+        if found is None:
+            continue
+        defines, groups, got = found
+        if got != pipeline:
+            failures.append("%s %s: the manifest's pipeline is %s, not %s" % (where, label, got, pipeline))
+            continue
+        if groups.get("0") != base_group:
+            failures.append("%s %s: group #0 is `%s`, not `%s`" % (where, label, groups.get("0"), base_group))
+            continue
+        if (holds(label, defines, groups, (LEVELS_FAST, LEVELS_FAST_TWO), level) and
+                holds(label, defines, groups, (LEVELS_OTHER, LEVELS_WORK, LEVELS_CLOSURE, LEVELS_APPLY), "base")):
+            ok[0] += 1
+    # With no list the base alone decides, the pipeline included.
+    for flag in ("-O0", "-O1", "-O2", "-Os", "-Oz"):
+        found = emitted([flag], flag)
+        if found is None:
+            continue
+        defines, groups, got = found
+        if got != flag or sorted(groups) != ["0"]:
+            failures.append("%s %s: the pipeline is %s and the groups %s, not %s alone and #0"
+                            % (where, flag, got, sorted(groups), flag))
+            continue
+        ok[0] += 1
+    # Each entry form, at `size` under -O2: the functions it names and only
+    # those.
+    forms = (
+        ("symbol.txt", (LEVELS_OTHER,), (LEVELS_FAST, LEVELS_FAST_TWO, LEVELS_EXPORTED)),
+        ("qualified.txt", (LEVELS_FAST, LEVELS_FAST_TWO), (LEVELS_OTHER, LEVELS_EXPORTED)),
+        ("exported.txt", (LEVELS_EXPORTED,), (LEVELS_FAST, LEVELS_OTHER)),
+        ("module.txt", (LEVELS_FAST, LEVELS_FAST_TWO, LEVELS_OTHER, LEVELS_EXPORTED) + LEVELS_GENERIC,
+         (LEVELS_WORK, LEVELS_APPLY)),
+        ("generic.txt", LEVELS_GENERIC, (LEVELS_FAST, LEVELS_OTHER)),
+        ("closure.txt", (LEVELS_WORK, LEVELS_CLOSURE), (LEVELS_APPLY, LEVELS_FAST)),
+        ("optional.txt", (LEVELS_OTHER,), (LEVELS_FAST, LEVELS_WORK)),
+    )
+    for name, listed, unlisted in forms:
+        label = "-O2 --optimize-functions size=%s" % name
+        found = emitted(["-O2", "--optimize-functions", "size=" + name], label)
+        if found is None:
+            continue
+        defines, groups, _ = found
+        if holds(label, defines, groups, listed, "size") and holds(label, defines, groups, unlisted, "base"):
+            ok[0] += 1
+    # The refusals: a usage error before anything builds, or a record.
+    refusals = (
+        (["--optimize-functions", "huge=qualified.txt"], 2, ["`huge`", "`size`, `speed` or `none`"]),
+        (["--optimize-functions", "qualified.txt"], 2, ["LEVEL=FILE", "`qualified.txt`"]),
+        (["--optimize-functions", "size="], 2, ["names no FILE"]),
+        (["--optimize-functions", "size=absent.txt"], 2, ["absent.txt", "cannot be read"]),
+        (["--optimize-functions", "size=unmatched.txt"], 1,
+         ["optimize-functions-unmatched\tunmatched.txt:2:1\t`hot.nothing` matches no function",
+          "unmatched.txt:4:1\t`saw hot.other(n: Int, extra: Int)` matches no function"]),
+        (["--optimize-functions", "size=qualified.txt", "--optimize-functions", "none=module.txt"], 1,
+         ["optimize-functions-conflict\tmodule.txt:1:1\t`hot.fast` is listed under two levels, `size` by `hot.fast` "
+          "(qualified.txt:3) and `none` by `hot.*`"]),
+    )
+    for flags, status, wanted in refusals:
+        label = " ".join(flags)
+        out = os.path.join(work, "refused")
+        if os.path.exists(out):
+            os.remove(out)
+        r = subprocess.run([build.SAWC, "build", "-O2", "-g0", "--std-root", os.path.join(REPO, "std")] + flags
+                           + ["main.saw", "-o", out], cwd=work, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        said = r.stdout + r.stderr
+        missing = [w for w in wanted if w not in said]
+        if r.returncode != status or missing or os.path.exists(out) or os.path.exists(out + ".ll"):
+            failures.append("%s %s: exits %d, not %d, with nothing written, and its text lacks %s: %s"
+                            % (where, label, r.returncode, status, missing, said.strip()[:400]))
+            continue
+        ok[0] += 1
+    # The program prints the same under each combination.
+    for flags in (["-O0"], ["-O2", "--optimize-functions", "size=module.txt"],
+                  ["-Oz", "--optimize-functions", "speed=qualified.txt"],
+                  ["-O0", "--optimize-functions", "none=module.txt"],
+                  ["-O0", "--optimize-functions", "size=generic.txt", "--optimize-functions", "speed=symbol.txt"],
+                  ["-O2", "--codegen-units=module", "--optimize-functions", "size=closure.txt",
+                   "--optimize-functions", "none=generic.txt"]):
+        label = " ".join(flags)
+        exe = os.path.join(work, "run-" + str(ok[0]))
+        r = subprocess.run([build.SAWC, "build", "-g0", "--std-root", os.path.join(REPO, "std")] + target_flags()
+                           + flags + ["main.saw", "-o", exe], cwd=work, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s %s: sawc exits %d: %s" % (where, label, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        code, printed, err = execute(exe)
+        if code != 0 or printed != LEVELS_OUTPUT.encode():
+            failures.append("%s %s: the program exits %s: %s%s"
+                            % (where, label, code, output_difference(printed, LEVELS_OUTPUT), stderr_tail(code, err)))
+            continue
+        ok[0] += 1
+    check_function_levels_objects(failures, work, where, ok)
+    check_function_levels_cache(failures, work, where, ok)
+    counts["run function levels pinned"] = counts.get("run function levels pinned", 0) + ok[0]
+
+
+def check_function_levels_cache(failures, work, where, ok):
+    """A list's resolved contents and level are part of every object-cache key
+    they reach: with a cache of its own, the cold build compiles every unit;
+    the same list again takes every one from the cache; a list that names the
+    same functions in other words (a comment added, an entry spelled as its
+    symbol) takes every one too; the same functions at another level, or other
+    functions, recompile some units and leave the rest in the cache; and
+    dropping the list recompiles those some again."""
+    std = os.path.join(REPO, "std")
+    cache = os.path.join(work, "cache")
+    shutil.rmtree(cache, ignore_errors=True)
+    env = dict(os.environ)
+    for name in ("SAWC_OBJECT_CACHE", "SAWC_CACHE_ENTRIES", "CCC_OVERRIDE_OPTIONS", "SAWC_CODEGEN_UNITS", "SAWC_LTO"):
+        env.pop(name, None)
+    env["SAWC_CACHE_DIR"] = cache
+    env["SAWC_FRONT_CACHE"] = "off"
+    texts = {
+        "cache-a.txt": "hot.fast\n",
+        "cache-b.txt": "# the same functions, spelled out\nsaw hot.fast(n: Int)\nsaw hot.fast(n: Int, m: Int)\n",
+        "cache-c.txt": "hot.other\n",
+    }
+    for name, text in texts.items():
+        with open(os.path.join(work, name), "w") as fh:
+            fh.write(text)
+
+    def units(flags):
+        r = subprocess.run([build.SAWC, "build", "-O2", "-g0", "--time-stages", "--codegen-units=module", "--std-root",
+                            std] + target_flags() + flags + ["main.saw", "-o", os.path.join(work, "cached")],
+                           cwd=work, capture_output=True, text=True, timeout=BUILD_TIMEOUT, env=env)
+        found = {m.group(1): bool(m.group(2)) for m in OBJECT_CACHE_UNIT.finditer(r.stderr)}
+        if r.returncode != 0 or not found:
+            failures.append("%s object cache %s: sawc exits %d with %d units: %s"
+                            % (where, " ".join(flags), r.returncode, len(found), (r.stdout + r.stderr).strip()[:300]))
+            return None
+        return found
+
+    def listed(name, level="size"):
+        return ["--optimize-functions", "%s=%s" % (level, name)]
+
+    cold = units([])
+    first = units(listed("cache-a.txt"))
+    again = units(listed("cache-a.txt"))
+    spelled = units(listed("cache-b.txt"))
+    raised = units(listed("cache-a.txt", "speed"))
+    other = units(listed("cache-c.txt"))
+    dropped = units([])
+    if None in (cold, first, again, spelled, raised, other, dropped):
+        return
+    expectations = (
+        ("a cold build", cold, lambda found: not any(found.values())),
+        ("a list over a cache without it", first, lambda found: any(found.values()) and not all(found.values())),
+        ("the same list again", again, lambda found: all(found.values())),
+        ("the same functions spelled as symbols", spelled, lambda found: all(found.values())),
+        ("the same functions at another level", raised, lambda found: any(found.values()) and not all(found.values())),
+        ("other functions", other, lambda found: any(found.values()) and not all(found.values())),
+        ("the list dropped", dropped, lambda found: any(found.values())),
+    )
+    for label, found, good in expectations:
+        if not good(found):
+            failures.append("%s object cache: %s takes %s of its units from the cache"
+                            % (where, label, sorted(u for u, c in found.items() if c)))
+            continue
+        ok[0] += 1
+
+
+def levels_nm(clang, path):
+    """The symbols `llvm-nm` lists in `path`, one per line."""
+    r = subprocess.run([clang_tool(clang, "llvm-nm"), path], capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    return r.stdout.splitlines() if r.returncode == 0 else None
+
+
+def levels_calls(clang, path, name):
+    """How many call instructions of the code in `path` name `name`, as
+    `llvm-objdump -d` shows them."""
+    r = subprocess.run([clang_tool(clang, "llvm-objdump"), "-d", "--no-show-raw-insn", path], capture_output=True,
+                       text=True, timeout=BUILD_TIMEOUT)
+    if r.returncode != 0:
+        return None
+    return len([line for line in r.stdout.splitlines()
+                if re.search(r"\b(bl|call|callq|jal|call0|call8)\b", line) and
+                (("<%s>" % name) in line or ("<_%s>" % name) in line)])
+
+
+def check_function_levels_objects(failures, work, where, ok):
+    """The codegen halves of `check_function_levels`: a `--codegen-units=module`
+    ThinLTO build at `-O2` with `hot.fast` listed `size` leaves its unit's IR
+    with a `minsize` group the define names, and its executable has the
+    function and a call of it where the unlisted build has neither (inlined);
+    a `--freestanding -c` object of the aarch64 bare-metal target does the
+    same."""
+    triple = TARGET or build.host_triple()
+    clang = manifest_clang(triple)
+    if clang is None:
+        failures.append("%s: %s names no clang" % (where, build.runtime_manifest(triple)))
+        return
+    std = os.path.join(REPO, "std")
+    with open(os.path.join(work, "fast.txt"), "w") as fh:
+        fh.write("hot.fast\n")
+    exes = {}
+    for label, flags in (("listed", ["--optimize-functions", "size=fast.txt"]), ("unlisted", [])):
+        exe = os.path.join(work, "split-" + label)
+        units = exe + ".units"
+        shutil.rmtree(units, ignore_errors=True)
+        env = dict(os.environ, SAWC_KEEP_UNITS="1")
+        r = subprocess.run([build.SAWC, "build", "-O2", "-g0", "--codegen-units=module", "--lto=thin",
+                            "--no-object-cache", "--std-root", std] + target_flags() + flags
+                           + ["main.saw", "-o", exe], cwd=work, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT, env=env)
+        if r.returncode != 0:
+            failures.append("%s split %s: sawc exits %d: %s" % (where, label, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            return
+        code, printed, err = execute(exe)
+        if code != 0 or printed != LEVELS_OUTPUT.encode():
+            failures.append("%s split %s: the program exits %s: %s" % (where, label, code,
+                                                                       output_difference(printed, LEVELS_OUTPUT)))
+            return
+        exes[label] = exe
+        if label == "listed":
+            defined = []
+            for unit in sorted(glob.glob(os.path.join(units, "u*.ll"))):
+                with open(unit) as fh:
+                    text = fh.read()
+                groups = {m.group(1): m.group(2).strip() for m in
+                          (_GROUP.match(line) for line in text.split("\n")) if m}
+                for line in text.split("\n"):
+                    m = _LEVELS_DEFINE.match(line)
+                    if m and m.group(1) == LEVELS_FAST:
+                        defined.append((m.group(3), groups.get(m.group(3), "")))
+            want = FRAME_POINTER + " optsize minsize noinline"
+            if len(defined) != 1 or defined[0][1] != want:
+                failures.append("%s split listed: the units define `%s` %s, not once in a group `%s`"
+                                % (where, LEVELS_FAST, defined, want))
+                return
+            ok[0] += 1
+    names = {label: levels_nm(clang, exe) for label, exe in exes.items()}
+    if any(found is None for found in names.values()):
+        failures.append("%s split: llvm-nm cannot read the executables" % where)
+        return
+    listed = [line for line in names["listed"] if line.endswith(LEVELS_FAST)]
+    plain = [line for line in names["unlisted"] if line.endswith(LEVELS_FAST)]
+    calls = levels_calls(clang, exes["listed"], LEVELS_FAST)
+    if not listed or plain or not calls:
+        failures.append("%s split: the listed build has %d `%s` symbols and %s calls of it, the unlisted build %d "
+                        "symbols: a listed function is defined and called, an unlisted one inlined away"
+                        % (where, len(listed), LEVELS_FAST, calls, len(plain)))
+        return
+    ok[0] += 1
+    # The freestanding object of the bare-metal target.
+    problem = bare_metal_record_problem(where)
+    if problem:
+        failures.append(problem)
+        return
+    bare = {}
+    for label, flags in (("listed", ["--optimize-functions", "size=fast.txt"]), ("unlisted", [])):
+        obj = os.path.join(work, "bare-" + label + ".o")
+        if os.path.exists(obj):
+            os.remove(obj)
+        r = subprocess.run([build.SAWC, "build", "-c", "--freestanding", "-O2", "-g0", "--std-root", std,
+                            "--target", BARE_METAL_TARGET] + flags + ["main.saw", "-o", obj], cwd=work,
+                           capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0 or not os.path.exists(obj):
+            failures.append("%s freestanding %s: sawc exits %d: %s"
+                            % (where, label, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            return
+        symbols, why = object_symbols(obj, False)
+        if symbols is None:
+            failures.append("%s freestanding %s: nm cannot read the object: %s" % (where, label, why))
+            return
+        bare[label] = (obj, LEVELS_FAST in symbols)
+    if not bare["listed"][1] or bare["unlisted"][1]:
+        failures.append("%s freestanding: `%s` is defined in the listed object %s and in the unlisted one %s, "
+                        "not once and never" % (where, LEVELS_FAST, bare["listed"][1], bare["unlisted"][1]))
+        return
+    r = subprocess.run([build.SAWC, "build", "--freestanding", "--emit-ll", "-O2", "-g0", "--std-root", std,
+                        "--target", BARE_METAL_TARGET, "--optimize-functions", "size=fast.txt", "main.saw"],
+                       cwd=work, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    groups = [line for line in r.stdout.split("\n") if line.startswith("attributes #3")]
+    if r.returncode != 0 or len(groups) != 1 or "optsize minsize noinline" not in groups[0]:
+        failures.append("%s freestanding: the .ll's size group is %s, exit %d" % (where, groups, r.returncode))
+        return
+    ok[0] += 1
+
+
 VOLATILE_PROBE = "memory_volatile_survives_optimization.saw"
 
 
@@ -6182,6 +6613,7 @@ CUSTOM_PROBES = {
     OBJECT_PROBE: check_object_output,
     ATTRIBUTE_PROBE: check_attribute_groups,
     VOLATILE_PROBE: check_volatile_accesses,
+    LEVELS_PROBE: check_function_levels,
     BARE_METAL_PROBE: check_bare_metal_object,
     XTENSA_PROBE: check_xtensa_object,
     XTENSA_WINDOWED_PROBE: check_xtensa_windowed,

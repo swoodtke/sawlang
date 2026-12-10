@@ -6,7 +6,8 @@
 // tables, or in the target.
 
 import sawcoro.bttable.{coro_bt_frame_index, coro_bt_table, coro_bt_with_word_bits}
-import sawllvm.attributes.{ll_function_attributes}
+import sawllvm.attributes.{ll_function_attributes, ll_leveled_attributes}
+import sawllvm.levels.{LlLevel}
 import sawcoro.dynamic.{coro_dfr_classes, coro_dfr_slots, coro_dfv_members}
 import sawcoro.lower.{coro_child_offset}
 import sawcoro.program.{CoroDriveSite, CoroPoint, CoroPointKind, CoroPoison, CoroProgram, CoroResume, CoroValueKind}
@@ -128,6 +129,12 @@ public struct LlEmitter {
     // By item, whether it is a builtin (`ll_builtin_items`): set once per
     // program (`llvm_emit_program`).
     builtins: Vector<Bool>
+    // By item, the level its function compiles at (`ll_resolve_levels`),
+    // empty when no list names a function, and whether the base level is
+    // `optnone` (`ll_level_attributes`), which a forwarder's `alwaysinline`
+    // cannot join (`emit_function`).
+    levels: Vector<LlLevel>
+    base_optnone: Bool
 }
 
 extension LlEmitter: NoCopy {}
@@ -235,7 +242,23 @@ extension LlEmitter {
                   local_align: Map<Int, Int>(), decl_align: Map<Int, Int>(), decl_section: Map<Int, String>(),
                   placed_defines: Vector<String>(), field_owners: Map<Int, Int>(), field_slots: Map<Int, Int>(),
                   features: "", code_thunks: Vector<Int>(), code_externs: Vector<Int>(),
-                  value_thunks: Vector<Int>(), builtins: Vector<Bool>())
+                  value_thunks: Vector<Int>(), builtins: Vector<Bool>(), levels: Vector<LlLevel>(),
+                  base_optnone: false)
+    }
+
+    // The level item `k`'s function compiles at: the base level for an item
+    // no list names, and for the -1 of a define that belongs to no item.
+    public func item_level(&self, k: Int) -> LlLevel {
+        if k < 0 || k >= self.levels.len() {
+            return LlLevel.Base
+        }
+        self.levels[k]
+    }
+
+    // The attributes that close a define belonging to item `k`: `extra`, then
+    // the group of the item's level (`ll_leveled_attributes`).
+    public func item_attributes(&self, extra: String, k: Int, builtin: Bool = false) -> String {
+        ll_leveled_attributes(extra, builtin, self.item_level(k))
     }
 
     // The alignment of a slot of natural alignment `natural`: the larger of

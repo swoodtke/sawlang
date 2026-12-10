@@ -1,0 +1,191 @@
+// Resolves the entries of `--optimize-functions` list files (levels.saw)
+// against a program's items: which level each item compiles at.
+
+import sawllvm.levels.{LlLevel, LlLevelEntry, ll_level_word}
+import sawllvm.module.{ll_export_symbol}
+import sawmir.model.{MirFuncKind}
+import sawmono.program.{MonoItemKind, MonoProgram}
+import sawresolve.model.{ResDeclKind}
+// For the extension writing `TcProgram.target_text`.
+import sawtypecheck.bodydump.{tc_dump_bodies}
+
+// What an item is called in a list: the names an entry may match it by.
+struct LlListing {
+    // The item's own symbol, as `nm` prints it, and the symbol of the
+    // function a closure is written in (the own symbol for any other item).
+    own: String
+    owner: String
+    // The qualified name of the function it is written in, `module.func` or
+    // `module.Type.method`, and that function's module.
+    qualified: String
+    module: String
+    // The C symbol an export is defined under, or "".
+    exported: String
+}
+
+// The listing of item `k`, or None for an item no list can name: glue, an
+// extern, a static's initializer, a test.
+func ll_item_listing(mono: &MonoProgram, k: Int) -> LlListing? {
+    let it = mono.items[k]
+    if it.kind != MonoItemKind.Function || it.source < 0 || it.body < 0 {
+        return None
+    }
+    var at = it.source
+    while mono.dp.bc.mir.funcs[at].kind == MirFuncKind.Closure && mono.dp.bc.mir.funcs[at].parent >= 0 {
+        at = mono.dp.bc.mir.funcs[at].parent
+    }
+    let root = mono.dp.bc.mir.funcs[at]
+    if root.kind == MirFuncKind.Static || root.kind == MirFuncKind.RawValue || root.kind == MirFuncKind.Align ||
+       root.kind == MirFuncKind.Assert || root.kind == MirFuncKind.Test || root.decl < 0 {
+        return None
+    }
+    let info = mono.dp.bc.mir.tc.res.decls[root.decl]
+    if info.kind != ResDeclKind.Func && info.kind != ResDeclKind.Method && info.kind != ResDeclKind.Init {
+        return None
+    }
+    let described = mono.dp.bc.mir.tc.target_text(root.decl)
+    var qualified = described
+    if let paren = described.index_of(40) {
+        qualified = described.substring(0, paren)
+    }
+    let name = mono.item_name(k)
+    var own = StringBuilder()
+    try! own.append("saw ")
+    try! own.append(name)
+    var stripped = name
+    while stripped.starts_with("closure#") {
+        guard let space = stripped.index_of(32) else {
+            break
+        }
+        let rest = stripped.substring(space + 1, stripped.len())
+        if not rest.starts_with("of ") {
+            break
+        }
+        stripped = rest.substring(3, rest.len())
+    }
+    var owner = StringBuilder()
+    try! owner.append("saw ")
+    try! owner.append(stripped)
+    LlListing(own: own.build(), owner: owner.build(), qualified: qualified,
+              module: mono.dp.bc.mir.tc.res.module_name(info.module), exported: ll_export_symbol(&mono, k))
+}
+
+// Whether `entry` names the item `listing` describes: its symbol (or its
+// enclosing function's), an exported name, a qualified name (every overload
+// and instance), or `module.*`.
+func ll_entry_names(entry: &LlLevelEntry, listing: &LlListing) -> Bool {
+    let text = entry.text
+    if text.len() > 2 && text.ends_with(".*") {
+        let prefix = text.substring(0, text.len() - 2)
+        var nested = StringBuilder()
+        try! nested.append(prefix)
+        try! nested.append(".")
+        return listing.module.equals(prefix) || listing.module.starts_with(nested.build())
+    }
+    text.equals(listing.own) || text.equals(listing.owner) || text.equals(listing.qualified) ||
+        (listing.exported.len() > 0 && text.equals(listing.exported))
+}
+
+// The refusal record of one list entry.
+func ll_entry_refusal(out: &var StringBuilder, rule: String, entry: &LlLevelEntry, message: String) {
+    try! out.append("ERROR\tdriver.")
+    try! out.append(rule)
+    try! out.append("\t")
+    try! out.append(entry.file)
+    try! out.append(":")
+    try! out.append(entry.line)
+    try! out.append(":1\t")
+    try! out.append(message)
+    try! out.append("\n")
+}
+
+// THE LEVEL RESOLUTION: the level of every item of `mono`, from `entries`.
+// A function no entry names keeps `Base`; a closure and every instance of a
+// generic function take the level of the function they are written in. The
+// refusals go into `out` as records, each naming what it found: an entry with
+// no `?` that names no function the program defines, and a function two
+// entries of different levels name. Nothing is refused when `out` is left
+// empty.
+//
+// ENTRY POINTS:
+//   llvm_build_planned
+public func ll_resolve_levels(mono: &MonoProgram, entries: &Vector<LlLevelEntry>,
+                              out: &var StringBuilder) -> Vector<LlLevel> {
+    var levels = Vector<LlLevel>()
+    var owners = Vector<Int>()
+    var hit = Vector<Bool>()
+    var e = 0
+    while e < entries.len() {
+        try! hit.push(false)
+        e = e + 1
+    }
+    var reported = Set<String>()
+    var k = 0
+    while k < mono.items.len() {
+        try! levels.push(LlLevel.Base)
+        try! owners.push(-1)
+        k = k + 1
+    }
+    if entries.len() == 0 {
+        return move levels
+    }
+    k = 0
+    while k < mono.items.len() {
+        guard let listing = ll_item_listing(&mono, k) else {
+            k = k + 1
+            continue
+        }
+        var m = 0
+        while m < entries.len() {
+            let entry = entries[m]
+            if ll_entry_names(&entry, &listing) {
+                hit[m] = true
+                if owners[k] < 0 {
+                    owners[k] = m
+                    levels[k] = entry.level
+                } else if levels[k] != entry.level {
+                    let first = entries[owners[k]]
+                    var key = StringBuilder()
+                    try! key.append(owners[k])
+                    try! key.append(",")
+                    try! key.append(m)
+                    let fresh = try! reported.insert(key.build())
+                    if fresh {
+                        var message = StringBuilder()
+                        try! message.append("`")
+                        try! message.append(listing.qualified)
+                        try! message.append("` is listed under two levels, `")
+                        try! message.append(ll_level_word(first.level))
+                        try! message.append("` by `")
+                        try! message.append(first.text)
+                        try! message.append("` (")
+                        try! message.append(first.file)
+                        try! message.append(":")
+                        try! message.append(first.line)
+                        try! message.append(") and `")
+                        try! message.append(ll_level_word(entry.level))
+                        try! message.append("` by `")
+                        try! message.append(entry.text)
+                        try! message.append("`: a function takes one level")
+                        ll_entry_refusal(&var out, "optimize-functions-conflict", &entry, message.build())
+                    }
+                }
+            }
+            m = m + 1
+        }
+        k = k + 1
+    }
+    e = 0
+    while e < entries.len() {
+        let entry = entries[e]
+        if not hit[e] && not entry.optional {
+            var message = StringBuilder()
+            try! message.append("`")
+            try! message.append(entry.text)
+            try! message.append("` matches no function this program defines: a list names a function by its symbol, its qualified name, or `module.*`, and `? ENTRY` lets an entry match nothing")
+            ll_entry_refusal(&var out, "optimize-functions-unmatched", &entry, message.build())
+        }
+        e = e + 1
+    }
+    move levels
+}

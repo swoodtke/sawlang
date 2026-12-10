@@ -1,0 +1,40 @@
+// probe: custom
+// about: `--optimize-functions LEVEL=FILE` gives the functions a list names their own level's attribute group, never inlines them, and runs the pipeline at the level the base and the lists ask for (SL-1253)
+// The run lane builds it with a helper module `hot` beside it, under each
+// level and each entry form of a list, and holds the `.ll` of the build
+// (groups, `noinline`, the pipeline line, a generic instance and a closure
+// following their function), each refusal, the per-unit IR and the code of a
+// split build, a freestanding object, and the program's output, which is the
+// same under every combination.
+
+import hot
+
+struct Acc {
+    total: Int
+}
+
+extension Acc {
+    func add(&var self, n: Int) {
+        self.total = self.total + n
+    }
+
+    func apply(&self, f: (Int) sync -> Int) -> Int {
+        f(self.total)
+    }
+}
+
+func work(n: Int) -> Int {
+    let k = n + 1
+    let acc = Acc(total: 4)
+    acc.apply({ x in x * k })
+}
+
+func main() {
+    var a = Acc(total: 1)
+    a.add(3)
+    var sum = 0
+    for i in 0..4 {
+        sum = sum + hot.fast(i) + hot.fast(i, 2)
+    }
+    print("{}", work(a.total) + sum + hot.gen(5) + (hot.gen<Int8>(5) as Int) + hot.other(1) + hot.exported(1))
+}

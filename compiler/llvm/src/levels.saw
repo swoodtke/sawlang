@@ -1,0 +1,82 @@
+// Per-function optimization levels: the list files `--optimize-functions
+// LEVEL=FILE` name, read into entries. A listed function takes its level's
+// attribute group (attributes.saw); a function nobody lists keeps the base
+// level's. listing.saw resolves the entries against a program's items.
+
+// The level a function compiles at: the build's own (`Base`), or the one a
+// list file names, the words of Blade's `[package] optimize`.
+public enum LlLevel: UInt8 {
+    case Base = 0,
+    case Size = 1,
+    case Speed = 2,
+    case Unoptimized = 3
+}
+
+// The level the word `word` names in a `--optimize-functions` argument, or
+// `Base` for a word that names none.
+public func ll_level_named(word: String) -> LlLevel {
+    if word.equals("size") {
+        return LlLevel.Size
+    }
+    if word.equals("speed") {
+        return LlLevel.Speed
+    }
+    if word.equals("none") {
+        return LlLevel.Unoptimized
+    }
+    LlLevel.Base
+}
+
+// The word a listed level is spelled as.
+public func ll_level_word(level: LlLevel) -> String {
+    match level {
+        case Base -> "base",
+        case Size -> "size",
+        case Speed -> "speed",
+        case Unoptimized -> "none"
+    }
+}
+
+// One entry of a list file: the level its file names, its text (a symbol, a
+// qualified name or `module.*`), whether a `?` allows it to match nothing,
+// and where it was written.
+public struct LlLevelEntry {
+    level: LlLevel
+    text: String
+    optional: Bool
+    file: String
+    line: Int
+}
+
+// Reads `text`, the contents of the list file `file` for `level`, into
+// `entries`: one entry per line, blank lines and comments dropped. A `#`
+// starts a comment at the start of a line or after a space or tab, so a
+// closure's symbol (`closure#0 of ...`) keeps its own.
+public func ll_parse_function_list(level: LlLevel, file: String, text: String, entries: &var Vector<LlLevelEntry>) {
+    let lines = try! text.split("\n")
+    var n = 0
+    while n < lines.len() {
+        let raw = lines[n]
+        n = n + 1
+        var cut = raw.len()
+        var at = 0
+        while at < raw.len() && cut == raw.len() {
+            let b = raw.byte_at(at) as Int
+            let before = if at == 0 { 32 } else { raw.byte_at(at - 1) as Int }
+            if b == 35 && (before == 32 || before == 9) {
+                cut = at
+            }
+            at = at + 1
+        }
+        var entry = raw.substring(0, cut).trim()
+        var optional = false
+        if entry.starts_with("?") {
+            optional = true
+            entry = entry.substring(1, entry.len()).trim()
+        }
+        if entry.len() == 0 {
+            continue
+        }
+        try! entries.push(LlLevelEntry(level: level, text: entry, optional: optional, file: file, line: n))
+    }
+}

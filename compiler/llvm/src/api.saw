@@ -7,7 +7,9 @@ import sawcoro.api.{coro_append_findings, coro_lower_for, coro_lower_front}
 import sawcoro.program.{CoroProgram}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawllvm.module.{LlLowering, ll_export_symbol, ll_lowering}
-import sawllvm.program.{llvm_emit_program}
+import sawllvm.levels.{LlLevelEntry}
+import sawllvm.listing.{ll_resolve_levels}
+import sawllvm.program.{llvm_emit_leveled}
 import sawllvm.units.{LlUnitPlan, ll_unit_plan}
 import sawmono.frontimage.{FrontCut}
 import sawmono.program.{MonoProgram}
@@ -51,7 +53,15 @@ public struct BuildOptions {
     // `--max-task-frame`: the most bytes a task's frame may take, or 0 for the
     // profile's default (`coro_task_frame_limit`).
     max_task_frame: Int
+    // The level every function no list names compiles at, in `speed`'s
+    // spelling ("" for `speed` itself), and the entries of every
+    // `--optimize-functions` list (`ll_resolve_levels`). `speed` is then the
+    // pipeline clang runs, which a list may raise above the base level.
+    base: String
+    listed: Vector<LlLevelEntry>
 }
+
+extension BuildOptions: NoCopy {}
 
 // The `.ll` of the program whose front end through drops is `front` into
 // `ir`, returning 0, with the C symbol of each function the module defines
@@ -92,12 +102,20 @@ func llvm_build_planned(out: &var StringBuilder, ir: &var StringBuilder, exports
         coro_append_findings(out: &var out, coro: &coro)
         return 1
     }
+    var refused = StringBuilder()
+    let levels = ll_resolve_levels(&coro.mono, &options.listed, &var refused)
+    if refused.len() > 0 {
+        try! out.append(head)
+        try! out.append(refused.build())
+        return 1
+    }
     stagetime_begin(StageTime.Llvm)
     let lowering = ll_lowering(&coro)
     // A runtime's source carries no line tables, whatever the flag says.
     let lines = options.debug_info && not coro.mono.dp.bc.mir.tc.profile.runtime_source()
-    let text = llvm_emit_program(&var coro.mono, &var target, move lowering, options.speed, options.module_triple,
-                                 lines, cpu: options.cpu, features: options.features, object: options.object)
+    let base = if options.base.len() > 0 { options.base } else { options.speed }
+    let text = llvm_emit_leveled(&var coro.mono, &var target, move lowering, options.speed, base, move levels,
+                                 options.module_triple, lines, options.cpu, options.features, options.object)
     stagetime_end(StageTime.Llvm)
     if text.len() == 0 {
         try! out.append(head)

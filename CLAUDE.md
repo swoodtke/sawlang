@@ -113,7 +113,8 @@ use and after any change to their sources, then execs `.build/sawc-stage2`.
 bin/sawc build [-O0|-O1|-O2|-Os|-Oz] [-g|-g0] [-c] [--std-root DIR] [--target TRIPLE]
     [--target-features FEATURES] [--target-cpu NAME] [--sanitize address] [--freestanding] [--runtime]
     [-W borrow-prefix] [--max-task-frame=SIZE] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none] [--no-object-cache]
-    [--no-front-cache] [--module-path NAME=DIR]... [--link-object FILE]... [--link-archive FILE]...
+    [--no-front-cache] [--module-path NAME=DIR]... [--optimize-functions LEVEL=FILE]...
+    [--link-object FILE]... [--link-archive FILE]...
     [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]... (FILE [-o OUT] | --emit-ll FILE)
 bin/sawc [build flags] FILE.saw [-o OUT]   # the same, `build` left out
 bin/sawc fix [--check] FILE...  # drops `borrow` prefixes SL:borrowing §12 makes redundant
@@ -137,6 +138,13 @@ run the stage binaries directly (`build.SAWC`; `SAWC_STAGE=1` selects Stage
 dependency). Not in `sawc` yet, though the spec documents them: the `-W`
 warnings (SL-879). `--emit-docs` writes the API JSON (schema 5), which
 `tools/sawdoc.py html|page|pdf` renders (SL-880).
+
+`--optimize-functions LEVEL=FILE` (repeatable; LEVEL is `size`, `speed` or
+`none`) compiles the functions FILE lists at that level and the rest at the
+`-O` level. A line is a symbol as `nm` prints it, a qualified name (every
+overload and instance), `module.*`, or `? ENTRY`, which may match nothing; a
+`#` after a space starts a comment. A listed function is `noinline`, and a
+closure or an instance takes its function's level (SL-1253).
 
 `sawc0` is v0.18.0's compiler, the frozen Python Stage 0. This tree does not
 hold it: `bin/sawc0` forwards to the v0 checkout `tools/toolchain.py v0-root`

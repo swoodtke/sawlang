@@ -5,7 +5,8 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
-import sawllvm.attributes.{ll_any_builtin, ll_builtin_items, ll_function_attribute_group, ll_function_attributes}
+import sawllvm.attributes.{ll_builtin_items, ll_function_attribute_group, ll_function_attributes}
+import sawllvm.levels.{LlLevel}
 import sawllvm.bodies.{ll_param_name}
 import sawllvm.calls.{ll_block}
 import sawllvm.closures.{ll_env_lead}
@@ -51,8 +52,21 @@ import sawtypecheck.typeops.{TcClient}
 public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lowering: LlLowering, speed: String,
                               module_triple: String, debug: Bool, cpu: String, features: String = "",
                               object: Bool = false) -> String {
+    llvm_emit_leveled(&var mono, &var target, move lowering, speed, speed, Vector<LlLevel>(), module_triple, debug,
+                      cpu, features, object)
+}
+
+// `llvm_emit_program` with per-function levels: `speed` is the pipeline's
+// flag, the one clang runs, `base` the level every function no list names
+// compiles at, and `levels` the level of each item (`ll_resolve_levels`), or
+// empty when no list names a function.
+public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lowering: LlLowering, speed: String,
+                              base: String, levels: Vector<LlLevel>, module_triple: String, debug: Bool,
+                              cpu: String, features: String, object: Bool) -> String {
     var e = LlEmitter(lowering: move lowering)
     e.builtins = ll_builtin_items(&mono)
+    e.levels = move levels
+    e.base_optnone = base.equals("-O0") && not speed.equals("-O0")
     e.debug = debug
     e.features = features
     e.dbg_optimized = not speed.equals("-O0")
@@ -335,8 +349,8 @@ public func llvm_emit_program(mono: &var MonoProgram, target: &var Target, lower
         }
     }
     try! out.append("\n\n")
-    try! out.append(ll_function_attribute_group(&target, cpu, e.lowering.sanitize, speed, features,
-                                                builtins: ll_any_builtin(&e.builtins)))
+    try! out.append(ll_function_attribute_group(&target, cpu, e.lowering.sanitize, base, speed, features,
+                                                &e.levels, &e.builtins))
     let metadata = e.debug_metadata(&mono)
     try! out.append(metadata)
     out.build()
@@ -640,14 +654,14 @@ extension LlEmitter {
         try! out.append("define internal void ")
         try! out.append(ll_resume_value_symbol(&mono, k))
         try! out.append("(ptr %ret, ptr %env, ptr %frame, ptr %cx)")
-        try! out.append(ll_function_attributes(""))
+        try! out.append(self.item_attributes("", k))
         try! out.append(" \{\nentry:\n  %poll = call i32 ")
         try! out.append(ll_resume_symbol(&mono, k))
         try! out.append("(ptr %frame, ptr %cx)\n  store i32 %poll, ptr %ret\n  ret void\n\}\n\n")
         try! out.append("define internal void ")
         try! out.append(ll_result_drop_symbol(&mono, k))
         try! out.append("(ptr %env, ptr %result)")
-        try! out.append(ll_function_attributes(""))
+        try! out.append(self.item_attributes("", k))
         try! out.append(" \{\nentry:\n")
         if glue >= 0 {
             try! out.append("  call void ")
