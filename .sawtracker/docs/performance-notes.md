@@ -16,6 +16,8 @@ Hardware: the M4 Max Studio. Medians of 15 alternated runs (`.build/scratch/prob
 | Swift `-O -wmo`, struct idiom | ~1.9× |
 | Swift `-O -wmo`, class idiom | ~5.8× |
 
+**Which checks each row carries.** Safe Rust bounds-checks every index (`v[i]`) in every build. No flag turns it off; only `get_unchecked` (unsafe) avoids it, and an iterator needs none. `-C overflow-checks` covers integer arithmetic only, on by default in debug and off in release, where arithmetic wraps. So Rust `-O3` has bounds checks and no arithmetic checks. `-O3 -C overflow-checks=on` has both, the same set Saw always has: it is the like-for-like row.
+
 **1. Saw's gap to Rust here is its always-on overflow checks, not code shape.** Rust with its overflow checks on runs at Saw's speed. Most of the cost is in one hot inner loop, `dist`, called for 100 robots per pending order; wrapping arithmetic there alone takes Saw from 1.47× to 1.16×. Expected but not measured: the checks also stop LLVM vectorizing that loop.
 - For users: in a measured hot loop whose values are known to stay in range, the wrapping operators (`&+`, `&-`, `&*`) remove the check. They change the meaning, so use them only where overflow cannot happen or wrapping is wanted.
 - For the compiler: removing provably-unneeded checks (value ranges, guards such as `if a > b { a - b }` for unsigned or same-sign values) is the lever. Nothing is filed yet.
