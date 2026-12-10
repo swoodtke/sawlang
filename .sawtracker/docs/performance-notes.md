@@ -114,6 +114,8 @@ The round trip executes 64,586 instructions, 53,556 of them in the kernel.
    - Range-checked `as` casts are a third of the S3's static failure sites, and overflow about half.
    - So `cold` and layout are bounded at about 4.8%.
 6. **The machine outliner** puts 171–540 `OUTLINED_FUNCTION` calls into hot functions on riscv32 and arm64. There are none on Xtensa, whose clang doesn't outline. No dynamic number was taken.
+**Outcome on the part (sawos, Dec 10, chat).** sawos borrowed once in `translate_user` and made message copies word-wise. Their S3 warm IPC round trip went from 104,527 to 51,273 cycles (−51%), measured on the part.
+
 7. **`--optimize-functions` interaction (SL-1253).** "Listed functions are `noinline`" defeats `speed=` for the obvious list.
    - Host slab benchmark at `-Oz`: listing the callers is −34% (0 prologue calls). Listing callers plus the accessor prologues, as `kernel/hot.txt` does, is −1% (33 calls), since the listed prologues can't inline.
 
