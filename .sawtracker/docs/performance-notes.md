@@ -87,6 +87,18 @@ Experiment hazard: `SAWC_CLANG` set around `bin/sawc` makes `build.py` rebuild t
 
 **4. Against Aug 10's figure:** the frozen Python compiler measured ~4.9× Rust on the same Saw source, unchanged since. The self-hosted compiler's lowering removed that difference.
 
+## Open probes (reviewer, Dec 10, chat m2617; not yet measured)
+
+From sawc 0.28.0's `-O2 --emit-ll` of `warehouse.saw`:
+1. **Profile before inferring.** Run xctrace Time Profiler (or `sample`) on Saw `-O2` and Rust `-O3 -C overflow-checks=on` for a per-function split. That `dist` dominates is inferred from the wrapping experiment, not profiled.
+2. **Pointer attributes.** `&self` and `&var` parameters carry only `noalias`; Rust emits `noalias readonly align N dereferenceable(N)` for `&T`. `dereferenceable` and `nonnull` always hold for a Saw reference, and they let LICM hoist a vector's length and data-pointer loads out of loops. `readonly` needs care with interior mutability. Test: hand-add them to the hot functions' IR and time it.
+3. **Cold fail paths.** `__saw_fail_overflow` is `noinline noreturn` but not `cold`, and no check branch carries `!prof` branch weights (Rust's panics are `#[cold]`). Adding `cold` is free; check block layout and `dist`'s code size afterwards.
+4. **target-cpu.** The host IR names no `target-cpu`. Rust on aarch64-apple-darwin defaults to `apple-m1`. Check what CPU sawc's clang compiles for, and A/B against an explicit `apple-m1` or native.
+5. **The idiom.** `if a > b { a - b } else { b - a }` on signed `Int` can genuinely overflow (`Int.max` against `-1`), so range analysis can't drop that check. A std `abs_diff(a, b) -> UInt`, total and unchecked, would give the common case a check-free spelling. Measure it beside the `&-` row.
+6. **3c as a class.** Sweep every std checked accessor that formats an inline panic: `Data`, `String.byte_at` and `substring`, `Map`'s subscript, `FixedBuf`. Count their out-of-line calls at `-Os`. The 3d fix shape applies to all of them.
+7. **Post-opt IR diff.** Diff the hot loop's optimized IR against Rust's (`rustc --emit=llvm-ir`, overflow checks on), with `-Rpass-missed=loop-vectorize` on both. That turns "checks stop vectorizing" into a measurement.
+8. **Codegen units at `-Os`.** Cross-unit inlining goes through ThinLTO's import threshold, which `optsize` also lowers. Time `-Os` with `--codegen-units=1` against the default. (In 3c the `Vector.[]` instances are internal to the program's own unit, so this is about other paths.)
+
 ## Compile speed
 
 Last measured Nov 5, 2026 (SL-955, v0.20.0): `sawc` building itself at `-O2` takes about 6.5 s, down from 30.9 s. The causes:
