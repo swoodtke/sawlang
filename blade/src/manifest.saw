@@ -270,9 +270,45 @@ func vector_has(names: &Vector<String>, key: String) -> Bool {
     false
 }
 
+// The `[native]` key that is one word, not a list: the optimisation level of
+// the package's C.
+func native_optimize_key() -> String {
+    "optimize"
+}
+
 func native_key_known(key: String) -> Bool {
+    if key.equals(native_optimize_key()) {
+        return true
+    }
     let lists = native_list_keys()
     vector_has(&lists, key)
+}
+
+/// The words of `[native] optimize`, the level a package's C is compiled at.
+/// `speed` is the level of a package that names none.
+public func c_optimize_default() -> String {
+    "speed"
+}
+
+/// Whether `word` is one of the three levels `[native] optimize` takes.
+public func c_optimize_known(word: String) -> Bool {
+    word.equals("size") || word.equals("speed") || word.equals("none")
+}
+
+/// The clang flag of the `[native] optimize` word `word`. The one place a word
+/// becomes a flag, for the hosted C compile and an image's alike; a word the
+/// manifest check refuses never reaches it.
+public func c_optimize_flag(word: String) -> String {
+    if word.equals("size") {
+        return "-Oz"
+    }
+    if word.equals("none") {
+        return "-O0"
+    }
+    if word.equals("speed") {
+        return "-O2"
+    }
+    panic("`{word}` is not a `[native] optimize` level")
 }
 
 func native_kind_of(key: String) -> String {
@@ -369,7 +405,15 @@ func check_native_table(t: &TomlTable, manifest: String, table: String) -> Resul
             continue
         }
         if not native_key_known(key) {
-            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, objects, archives, libraries, library-paths and frameworks")
+            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, objects, archives, libraries, library-paths, frameworks and optimize")
+        }
+        if key.equals(native_optimize_key()) {
+            if let word = try in_manifest(manifest, t.optional_string(key)) {
+                if not c_optimize_known(word) {
+                    return ManifestError(msg: "{manifest}: [{label}] optimize: `{word}` is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+                }
+            }
+            continue
         }
         let strings = try read_string_list(&t, manifest, key)
         if key.equals("frameworks") && strings.len() > 0 {
@@ -453,6 +497,22 @@ func read_native_tables(native: &TomlTable, path: String) -> Result<Vector<Nativ
             u = u + 1
         }
         l = l + 1
+    }
+    // `optimize` is one word, so each table that states it has one entry of
+    // kind `optimize`; the caller lets the triple's table override `[native]`'s.
+    var o = 0
+    while o < tables.len() {
+        let name = tables.get(o) ?? ""
+        var word: String? = None
+        if name.is_empty() {
+            word = try in_manifest(path, native.optional_string(native_optimize_key()))
+        } else if let sub = native.table(name) {
+            word = try in_manifest(path, sub.optional_string(native_optimize_key()))
+        }
+        if let stated = word {
+            try! entries.push(NativeEntry(kind: "optimize", value: stated, table: name))
+        }
+        o = o + 1
     }
     move entries
 }

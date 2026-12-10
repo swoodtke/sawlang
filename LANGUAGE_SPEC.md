@@ -17177,7 +17177,8 @@ program fails the build with `could not launch clang` or
 
 A package's `Saw.toml` may carry a `[native]` table naming the C code its Saw
 calls through `extern "C"`: sources for Blade to compile, and objects, archives
-and libraries it already has. Every key is a list of strings. A key that is not
+and libraries it already has. Every key is a list of strings except `optimize`,
+which is one string. A key that is not
 in the table below is an error naming the manifest, the table and the key; a
 value that is not a string is an error naming the manifest, its line and column,
 and the key.
@@ -17192,9 +17193,12 @@ and the key.
 | `libraries` | Library names, as `-lNAME`. | `--link-library` |
 | `library-paths` | Directories the names are searched in. | `--link-library-path` |
 | `frameworks` | Mach-O frameworks. Only in the table of an `-apple-` triple. | `--link-framework` |
+| `optimize` | The optimization level of the package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Default `"speed"`. It also sets the level of an image's `[sos] native` units. Another word, or a value that is not a string, is an error naming the key, the value and the three words. | none |
 
 `[native.<triple>]` is a table of the same keys for one target. Its lists are
-appended after the base table's; nothing is overridden or removed. Blade asks
+appended after the base table's; nothing is overridden or removed, except
+`optimize`, which is one word: a triple's word replaces the base table's for
+that target. Blade asks
 `sawc tools --target <triple>` whether it knows the name, and a name it does not
 know is an error naming the package. For a host build, the table applies when
 the triple names the host. With `--target T`, it applies when it is `T`. Any
@@ -17220,8 +17224,8 @@ A package's `include-dirs` and `defines` apply to its own `c-sources` only.
 
 Blade compiles a C source to one object under the root's build directory, never
 inside a dependency. A hosted build runs the `clang` that `sawc tools` names, as
-`-target <the triple line> -O2 -g -c`, with `-I`, `-D` and `-MD -MF` after
-them. An image build compiles it as it does a `[sos]` `native` unit, with the
+`-target <the triple line> <level> -g -c`, with `-I`, `-D` and `-MD -MF` after
+them; `<level>` is the package's `optimize` flag, `-O2` when it states none. An image build compiles it as it does a `[sos]` `native` unit, with the
 same target, features and `-ffreestanding`. `[native]` sources for a bare-metal
 triple with no `[sos]` table are an error naming `[sos]`. The compiles that are
 due run in parallel, at most three quarters of the processors, and each

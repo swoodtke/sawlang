@@ -1,0 +1,6 @@
+[package]
+name = "native_optimize_in_triple"
+version = "0.1.0"
+
+[native.arm64-apple-darwin]
+optimize = "fast"

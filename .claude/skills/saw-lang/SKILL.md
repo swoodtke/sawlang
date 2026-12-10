@@ -5745,7 +5745,8 @@ construct in the owner and lend `&driver` down.
   version = "1.2.3" }` (bare version = exact pin; no registry yet). C comes in
   through `[native]` (`c-sources`, `include-dirs`, `defines`, `objects`, `archives`,
   `libraries`, `library-paths`, `frameworks`; a `[native.<triple>]` table adds to
-  them): Blade compiles the C, caches the objects, and passes every package's
+  them; `optimize = "size" | "speed" | "none"` picks the C's `-Oz`/`-O2`/`-O0`,
+  default `"speed"`, a triple's word replaces the base one): Blade compiles the C, caches the objects, and passes every package's
   inputs to the link, `blade test` and an `[sos]` image too. There is no raw
   compiler-flags key, and a header edit is tracked but a named system library's
   contents are not (`--force`). Under `sawc` the same inputs are `--link-object`,

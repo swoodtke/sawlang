@@ -764,6 +764,7 @@ extension Builder {
         var sources = Vector<LinkEntry>()
         var includes = Vector<LinkEntry>()
         var defines = Vector<LinkEntry>()
+        var levels = Vector<LinkEntry>()
         var r = 0
         while r < entries.len() {
             guard let entry = entries.get(r) else {
@@ -781,6 +782,10 @@ extension Builder {
             }
             if entry.kind.equals("define") {
                 try! defines.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
+                continue
+            }
+            if entry.kind.equals("optimize") {
+                try! levels.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
                 continue
             }
             match expand_native_value(package, dirs.get(at) ?? "", entry.kind, entry.value) {
@@ -827,7 +832,8 @@ extension Builder {
             }
             try! compiled.push(CSource(package: found.package, source: found.value, object: object,
                                        includes: values_of(&includes, found.package),
-                                       defines: values_of(&defines, found.package)))
+                                       defines: values_of(&defines, found.package),
+                                       optimize: optimize_of(&levels, found.package)))
             try! linked.push(LinkEntry(package: found.package, kind: "object", value: object))
         }
         var l = 0
@@ -845,6 +851,7 @@ extension Builder {
         }
         let order = link_order(&names, &requirers, &required)
         var plan = native_plan(&names, &order, &linked)
+        plan.root_optimize = optimize_of(&levels, names.get(0) ?? "")
         var d = 0
         while d < compiled.len() {
             if let one = compiled.find(d) {
@@ -904,7 +911,7 @@ extension Builder {
             if let one = plan.sources.find(i) {
                 let depfile = "{one.object}.d"
                 let args = hosted_compile_arguments(tools.triple, one.source, one.object, depfile,
-                                                    &one.includes, &one.defines)
+                                                    &one.includes, &one.defines, one.optimize)
                 try! jobs.push(CJob(source: &one, arguments: move args))
             }
             i = i + 1
@@ -1169,7 +1176,7 @@ extension Builder {
         while j < plan.sources.len() {
             if let one = plan.sources.find(j) {
                 let depfile = "{one.object}.d"
-                var args = native_compile_arguments(&cfg, one.source, one.object)
+                var args = native_compile_arguments(&cfg, one.source, one.object, one.optimize)
                 let extra = c_extra_arguments(depfile, &one.includes, &one.defines)
                 var x = 0
                 while x < extra.len() {
@@ -1261,7 +1268,8 @@ extension Builder {
             var cc = Command(program: clang)
             // The argument list is `native_compile_arguments`, so a test can
             // pin it without a toolchain.
-            let cc_args = native_compile_arguments(&cfg, unit, native_obj)
+            // The units are the package's own C, so they follow its level.
+            let cc_args = native_compile_arguments(&cfg, unit, native_obj, plan.root_optimize)
             var a = 0
             while a < cc_args.len() {
                 try! cc.arg(cc_args.get(a) ?? "")
@@ -1544,6 +1552,17 @@ extension Builder {
             case Err(e) -> BuildError(msg: "could not launch `{binary_name}`: {e}")
         }
     }
+}
+
+// The `[native] optimize` word of `package`: the last stated among the tables
+// that apply, `[native]`'s first and the triple's after it, so a triple's word
+// overrides the base's; "speed" when none is.
+func optimize_of(levels: &Vector<LinkEntry>, package: String) -> String {
+    let stated = values_of(&levels, package)
+    if stated.len() == 0 {
+        return c_optimize_default()
+    }
+    stated.get(stated.len() - 1) ?? c_optimize_default()
 }
 
 // The values of `rows` that belong to `package`, in order.

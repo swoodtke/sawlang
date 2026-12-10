@@ -75,7 +75,36 @@ func main() {
     assert(c_triple.len() == 1, "one C source in a triple's table: {c_triple.len()}")
     shows(&c_triple, 0, "c-source", "c/glue.c", "arm64-apple-darwin")
 
-    var said = refusal("native_unknown_key")
+    // `optimize` is one word, read as an entry of kind `optimize` after the
+    // list kinds, `[native]`'s before each triple table's; a manifest that
+    // states none has no such entry.
+    let sized = entries_of("native_optimize_size")
+    assert(sized.len() == 2, "a C source and the level: {sized.len()}")
+    shows(&sized, 0, "c-source", "c/glue.c", "")
+    shows(&sized, 1, "optimize", "size", "")
+    let levels = entries_of("native_optimize_triple")
+    assert(levels.len() == 2, "the base level and the triple's: {levels.len()}")
+    shows(&levels, 0, "optimize", "size", "")
+    shows(&levels, 1, "optimize", "none", "arm64-apple-darwin")
+    assert(c.len() == 1, "no `optimize` key is no entry, so the default is the caller's")
+    assert(c_optimize_known("size") && c_optimize_known("speed") && c_optimize_known("none"), "the three words are levels")
+    assert(not c_optimize_known("debug") && not c_optimize_known("") && not c_optimize_known("Size"),
+           "only the three words are levels")
+    assert(c_optimize_flag("size").equals("-Oz") && c_optimize_flag("speed").equals("-O2") &&
+           c_optimize_flag("none").equals("-O0"), "the three flags")
+    assert(c_optimize_default().equals("speed"), "the default level is speed")
+
+    var said = refusal("native_optimize_debug")
+    assert(said.contains("native_optimize_debug/Saw.toml") && said.contains("[native] optimize: `debug` is not an optimization level") &&
+           said.contains("\"size\", \"speed\" and \"none\""),
+           "an unknown level names the key, the value and the three words: {said}")
+    said = refusal("native_optimize_in_triple")
+    assert(said.contains("[native.arm64-apple-darwin] optimize: `fast` is not an optimization level"),
+           "an unknown level in a triple's table: {said}")
+    said = refusal("native_optimize_integer")
+    assert(said.contains("native_optimize_integer/Saw.toml") && said.contains("`optimize` in [native] is an integer, not a string"),
+           "a level that is not a string: {said}")
+    said = refusal("native_unknown_key")
     assert(said.contains("native_unknown_key/Saw.toml") && said.contains("[native] has an unknown key `sources`"),
            "an unknown key names the file, the table and the key: {said}")
     said = refusal("native_unknown_key_in_triple")

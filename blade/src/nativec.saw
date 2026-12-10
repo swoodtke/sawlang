@@ -7,6 +7,7 @@
 // side by side as cooperative tasks, at most `parallel_jobs()` at once.
 
 import blade.linkinputs.*
+import blade.manifest.{c_optimize_flag}
 import blade.sosimg.{environment_value, recorded_tool}
 
 import blade.layout.*
@@ -149,11 +150,12 @@ public func c_extra_arguments(depfile: String, includes: &Vector<String>, define
 /// The argument list (without the program) that compiles `source` into
 /// `object` for a hosted build for `triple`.
 public func hosted_compile_arguments(triple: String, source: String, object: String, depfile: String,
-                                     includes: &Vector<String>, defines: &Vector<String>) -> Vector<String> {
+                                     includes: &Vector<String>, defines: &Vector<String>,
+                                     optimize: String) -> Vector<String> {
     var args = Vector<String>()
     try! args.push("-target")
     try! args.push(triple)
-    try! args.push("-O2")
+    try! args.push(c_optimize_flag(optimize))
     try! args.push("-g")
     try! args.push("-c")
     try! args.push(source)

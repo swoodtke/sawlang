@@ -5,6 +5,7 @@
 // bare-metal triple is refused, the last naming `[sos]`. The object's path is
 // `<dir>/native/<package>/<hash of the source path>-<stem>.o`.
 
+import blade.manifest.{c_optimize_default}
 import blade.nativec.*
 
 func words(items: &Vector<String>) -> String {
@@ -54,7 +55,8 @@ func main() {
     try! defines.push("NDEBUG")
     try! defines.push("CONFIG=\"saw config.h\"")
     let args = hosted_compile_arguments(mac.triple, "c/glue.c", ".build/host/native/p/0000-glue.o",
-                                        ".build/host/native/p/0000-glue.o.d", &includes, &defines)
+                                        ".build/host/native/p/0000-glue.o.d", &includes, &defines,
+                                        c_optimize_default())
     assert(args.len() == 19, "nineteen words, each define and directory its own: {args.len()}")
     assert(words(&args).equals("-target arm64-apple-macosx11.0.0 -O2 -g -c c/glue.c -o .build/host/native/p/0000-glue.o -MD -MF .build/host/native/p/0000-glue.o.d -I vendor/lz4/lib -I inc dir -D NDEBUG -D CONFIG=\"saw config.h\""),
            "the arguments: {words(&args)}")
@@ -62,8 +64,18 @@ func main() {
     assert((args.get(18) ?? "").equals("CONFIG=\"saw config.h\""), "a define with quotes is one argument")
 
     let none = Vector<String>()
-    let bare = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none)
+    let bare = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, c_optimize_default())
     assert(words(&bare).equals("-target aarch64-unknown-linux-gnu -O2 -g -c a.c -o a.o -MD -MF a.d"), "no directories or defines: {words(&bare)}")
+
+    // `-O2` is the level a package that names none gets; "size" and "none" put
+    // `-Oz` and `-O0` at the same position.
+    let speed = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "speed")
+    assert(words(&speed).equals(words(&bare)), "speed is the default, byte for byte")
+    let size = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "size")
+    assert(words(&size).equals("-target aarch64-unknown-linux-gnu -Oz -g -c a.c -o a.o -MD -MF a.d"), "size: {words(&size)}")
+    let unoptimized = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "none")
+    assert(words(&unoptimized).equals("-target aarch64-unknown-linux-gnu -O0 -g -c a.c -o a.o -MD -MF a.d"),
+           "none: {words(&unoptimized)}")
 
     // The object's path: a fixed directory, the package, a hash of the whole
     // source path (so two files of one name stay apart) and the stem.

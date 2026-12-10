@@ -11,6 +11,7 @@ import blade.sosimg.{
     with_target_cpu, with_target_features, saw_machine_arguments, target_features_flag_refusal,
     target_cpu_flag_refusal_text, target_cpu_refusal_text, empty_target_cpu_probe, empty_target_cpu_refusal_text,
 }
+import blade.manifest.{c_optimize_default}
 import std.path.{Path}
 
 func xtensa_triple() -> String {
@@ -151,32 +152,41 @@ func check_cpu_refusal() {
 
 func check_native_arguments() {
     let rv = load("tests/fixtures/sosapp", "")
-    let rv_args = native_compile_arguments(&rv, "src/rt.c", "out.o")
+    let rv_args = native_compile_arguments(&rv, "src/rt.c", "out.o", c_optimize_default())
     let rv_want = "--target=riscv32-unknown-none-elf -march=rv32imac_zicsr -mabi=ilp32 {common()} src/rt.c -o out.o"
     assert(joined(&rv_args).equals(rv_want), "riscv32 command line is unchanged")
 
     let arm = load("tests/fixtures/sosmulti", "aarch64-unknown-none-elf")
-    let arm_args = native_compile_arguments(&arm, "a64.c", "out.o")
+    let arm_args = native_compile_arguments(&arm, "a64.c", "out.o", c_optimize_default())
     let arm_features = "-Xclang -target-feature -Xclang -neon -Xclang -target-feature -Xclang -fp-armv8"
     let arm_want = "--target=aarch64-unknown-none-elf {arm_features} {common()} a64.c -o out.o"
     assert(joined(&arm_args).equals(arm_want), "aarch64 C is compiled without NEON or FP, as the Saw half is")
-    let arm_asm = native_compile_arguments(&arm, "fpsave.S", "out.o")
+
+    // `[native] optimize` replaces `-O2` at its own position: "speed" is the
+    // default byte for byte, "size" is `-Oz` and "none" is `-O0`.
+    let arm_speed = native_compile_arguments(&arm, "a64.c", "out.o", "speed")
+    assert(joined(&arm_speed).equals(arm_want), "speed is the default level")
+    let arm_size = native_compile_arguments(&arm, "a64.c", "out.o", "size")
+    assert(joined(&arm_size).equals(arm_want.replace("-nostdlib -O2 -c", "-nostdlib -Oz -c")), "size is -Oz: {joined(&arm_size)}")
+    let arm_none = native_compile_arguments(&arm, "a64.c", "out.o", "none")
+    assert(joined(&arm_none).equals(arm_want.replace("-nostdlib -O2 -c", "-nostdlib -O0 -c")), "none is -O0: {joined(&arm_none)}")
+    let arm_asm = native_compile_arguments(&arm, "fpsave.S", "out.o", c_optimize_default())
     assert(not joined(&arm_asm).contains("-fintegrated-as"), "aarch64 names no cpu, so no integrated-as flag")
 
     let xt = load("tests/fixtures/sosmulti", xtensa_triple())
-    let xt_args = native_compile_arguments(&xt, "xt.c", "out.o")
+    let xt_args = native_compile_arguments(&xt, "xt.c", "out.o", c_optimize_default())
     let xt_want = "--target=xtensa-esp-unknown-elf -mcpu=esp32s3 {feature_flags()} {common()} xt.c -o out.o"
     assert(joined(&xt_args).equals(xt_want), "xtensa C unit")
 
     // An assembly unit also asks for the integrated assembler.
-    let xt_asm = native_compile_arguments(&xt, "boot.S", "boot.o")
+    let xt_asm = native_compile_arguments(&xt, "boot.S", "boot.o", c_optimize_default())
     assert(joined(&xt_asm).contains("-fintegrated-as -ffreestanding"),
            "xtensa .S unit uses the integrated assembler")
     assert(not joined(&xt_args).contains("-fintegrated-as"), "a C unit does not")
 
     // The manifest's own features follow the native ones, as sawc appends them.
     let over = load("tests/fixtures/sosxtensa_override", xtensa_triple())
-    let over_args = native_compile_arguments(&over, "xt.c", "out.o")
+    let over_args = native_compile_arguments(&over, "xt.c", "out.o", c_optimize_default())
     assert(joined(&over_args).contains(
         "-Xclang -target-feature -Xclang +div32 -Xclang -target-feature -Xclang +fp -ffreestanding"),
         "manifest features come after the native list")
@@ -184,7 +194,7 @@ func check_native_arguments() {
 
     // A stated CPU reaches the C half in place of the triple's.
     let lx6 = load("tests/fixtures/sosxtensa_cpu", xtensa_triple())
-    let lx6_args = native_compile_arguments(&lx6, "xt.c", "out.o")
+    let lx6_args = native_compile_arguments(&lx6, "xt.c", "out.o", c_optimize_default())
     let lx6_want = "--target=xtensa-esp-unknown-elf -mcpu=esp32 {feature_flags()} {common()} xt.c -o out.o"
     assert(joined(&lx6_args).equals(lx6_want), "xtensa C unit for the ESP32")
 }
@@ -202,7 +212,7 @@ func check_flag_override() {
     assert(flagged.mcpu.equals("esp32"), "the C half's CPU is the flag's")
     assert(flagged.target_cpu.equals("esp32") && flagged.target_cpu_stated, "sawc is handed it")
     assert(flagged.target_cpu_from_flag, "and a refusal names the flag")
-    let args = native_compile_arguments(&flagged, "xt.c", "out.o")
+    let args = native_compile_arguments(&flagged, "xt.c", "out.o", c_optimize_default())
     let want = "--target=xtensa-esp-unknown-elf -mcpu=esp32 {feature_flags()} {common()} xt.c -o out.o"
     assert(joined(&args).equals(want), "the C half is compiled -mcpu=esp32")
 
@@ -211,7 +221,7 @@ func check_flag_override() {
     assert(manifest.target_cpu.equals("esp32"), "the manifest states esp32")
     let back = with_target_cpu(&manifest, "esp32s3")
     assert(back.mcpu.equals("esp32s3") && back.target_cpu.equals("esp32s3"), "the flag replaces the key")
-    let back_args = native_compile_arguments(&back, "xt.c", "out.o")
+    let back_args = native_compile_arguments(&back, "xt.c", "out.o", c_optimize_default())
     assert(joined(&back_args).contains("-mcpu=esp32s3"), "the C half follows the flag")
     assert(not joined(&back_args).contains("-mcpu=esp32 "), "and not the key")
     assert(back.section.equals(manifest.section), "the section is untouched")
@@ -258,12 +268,12 @@ func check_features_override() {
            "the CPU, then the features")
 
     // The C half: the native list stays first, then the flag's list, not the manifest's.
-    let c_args = native_compile_arguments(&flagged, "xt.c", "out.o")
+    let c_args = native_compile_arguments(&flagged, "xt.c", "out.o", c_optimize_default())
     let c_want = "--target=xtensa-esp-unknown-elf -mcpu=esp32s3 {feature_flags()} -Xclang -target-feature -Xclang -dfpaccel {common()} xt.c -o out.o"
     assert(joined(&c_args).equals(c_want),
            "the C half is native features, then the flag's list")
     assert(not joined(&c_args).contains("+fp"), "and none of the manifest's")
-    let c_two = native_compile_arguments(&both, "xt.c", "out.o")
+    let c_two = native_compile_arguments(&both, "xt.c", "out.o", c_optimize_default())
     assert(joined(&c_two).contains("-mcpu=esp32 {feature_flags()} -Xclang -target-feature -Xclang -dfpaccel -ffreestanding"),
            "with the CPU override too")
 }

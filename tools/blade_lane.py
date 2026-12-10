@@ -31,6 +31,10 @@ Steps, each printed, the first failure ending the run:
      name holds a space and quotes) reach `blade build`, `blade run` and `blade test`; a table of
      another triple is left alone; rewriting the object or the archive rebuilds; a `[native]`
      it cannot honour, or a file it names that is not there, is refused.
+  5f. A package's `[native] optimize` word sets its C's clang level (-O2 by default, -Oz for
+     "size", -O0 for "none"), a `[native.<triple>]` word overrides it, each change recompiles
+     the object and an unknown word is refused; an image's `[sos] native` units and `[native]`
+     C follow it too.
   6. `blade new` and `blade run` make and run a package in a directory under
      `.build/`.
 
@@ -1401,6 +1405,158 @@ def check_blade_native_c(binary=None):
     blade_ok(binary, ["run"], app, "total 222")
 
 
+NATIVE_OPTIMIZE_C = (
+    "static int data[64];\n"
+    "int opt_work(void) {\n"
+    "    int s = 0;\n"
+    "    for (int i = 0; i < 64; i++) { data[i] = i * 3; }\n"
+    "    for (int i = 0; i < 64; i++) { s += data[i] * data[i]; }\n"
+    "    return s;\n"
+    "}\n")
+NATIVE_OPTIMIZE_MAIN = (
+    'extern "C" {\n    func opt_work() -> Int32\n}\n\n'
+    'func main() {\n    print("work {opt_work()}")\n}\n')
+
+
+def check_blade_native_optimize(binary=None):
+    """`[native] optimize` chooses the clang level of a package's C: no key is `-O2`, "size" is `-Oz` and
+    "none" is `-O0`, a `[native.<triple>]` word overrides the base one, and each change recompiles the
+    object (its key and bytes change, and the next build is up to date) while the program's answer stays 768096. The object's key digests the compile line, so the lane compares
+    keys and object bytes (the exact flags are pinned by the argument tests) and prints the sizes; it needs
+    no tool beyond Blade."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "native_optimize")
+    shutil.rmtree(work, ignore_errors=True)
+    write_text(os.path.join(work, "c", "work.c"), NATIVE_OPTIMIZE_C)
+    write_text(os.path.join(work, "src", "main.saw"), NATIVE_OPTIMIZE_MAIN)
+
+    def build_with(native):
+        write_text(os.path.join(work, "Saw.toml"),
+                   '[package]\nname = "opt"\nversion = "0.1.0"\n\n[native]\nc-sources = ["c/*.c"]\n' + native)
+        blade_ok(binary, ["run"], work, "work 768096")
+        (path,) = native_c_objects(work, "opt").values()
+        with open(path + ".key", encoding="utf-8") as f:
+            key = f.read()
+        with open(path, "rb") as f:
+            return key, f.read()
+
+    print("blade: a package with no `optimize` compiles its C at -O2", flush=True)
+    speed_key, speed_object = build_with("")
+    blade_ok(binary, ["build"], work, "(up to date)")
+    named_key, named_object = build_with('optimize = "speed"\n')
+    if named_key != speed_key or named_object != speed_object:
+        raise Failure("\"speed\" should be the compile a package with no key gets")
+
+    print("blade: optimize = \"size\" recompiles the object at -Oz", flush=True)
+    size_key, size_object = build_with('optimize = "size"\n')
+    if size_object == speed_object or size_key == speed_key:
+        raise Failure("changing `optimize` to \"size\" did not change the object or its key")
+    print("      object bytes: speed %d, size %d" % (len(speed_object), len(size_object)), flush=True)
+    blade_ok(binary, ["build"], work, "(up to date)")
+
+    print("blade: optimize = \"none\" recompiles the object at -O0", flush=True)
+    none_key, none_object = build_with('optimize = "none"\n')
+    if none_object in (size_object, speed_object) or none_key in (size_key, speed_key):
+        raise Failure("\"none\" should compile to an object and a key of its own")
+    print("      object bytes: none %d" % len(none_object), flush=True)
+    blade_ok(binary, ["build"], work, "(up to date)")
+
+    host = sawc_host_target()
+    if host:
+        print("blade: a [native.<triple>] optimize overrides [native]'s", flush=True)
+        over_key, over_object = build_with('optimize = "size"\n\n[native.%s]\noptimize = "none"\n' % host)
+        if over_key != none_key or over_object != none_object:
+            raise Failure("the triple's word should override the base one: the object should be \"none\"'s")
+        other_key, other_object = build_with('optimize = "size"\n\n[native.%s]\noptimize = "none"\n' % NATIVE_OTHER_TARGET)
+        if other_key != size_key or other_object != size_object:
+            raise Failure("another triple's word should not apply: the object should be \"size\"'s")
+
+    print("blade: an unknown optimize word is refused", flush=True)
+    write_text(os.path.join(work, "Saw.toml"),
+               '[package]\nname = "opt"\nversion = "0.1.0"\n\n[native]\nc-sources = ["c/*.c"]\noptimize = "debug"\n')
+    blade_refused(binary, ["build"], work, "optimize: `debug` is not an optimization level")
+
+
+def image_c_objects(package, triple):
+    """The objects an image build of `package` for `triple` left for the lane's two units: "native", the
+    third `[sos] native` unit (`optwork.c`, after boot.S and support.c), and "source", the `[native]` C
+    source `optwork_native.c`."""
+    found = {}
+    for directory, _names, files in os.walk(os.path.join(package, ".build", triple)):
+        for name in files:
+            if name.endswith(".native2.o"):
+                found["native"] = os.path.join(directory, name)
+            elif name.endswith("optwork_native.o"):
+                found["source"] = os.path.join(directory, name)
+    return found
+
+
+def check_blade_image_optimize(binary=None):
+    """`[native] optimize` reaches an image's C on both of its paths: a `[sos] native` unit and a `[native]`
+    C source compile at the package's level, so \"size\" gives each its own object and key, \"speed\" gives
+    the objects a package with no key gets, the next build is not up to date, and a `[native.<triple>]`
+    word overrides the base one for the image's target. As in the hosted check, the lane compares object
+    bytes and the `[native]` object's key."""
+    binary = binary or SELF_BUILT
+    triple = "riscv32-unknown-none-elf"
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: `optimize` on an image is not checked" % triple, flush=True)
+        return
+    package, root = image_package()
+    write_text(os.path.join(root, "hal", "optwork.c"), NATIVE_OPTIMIZE_C.replace("opt_work", "optwork_unit"))
+    write_text(os.path.join(root, "hal", "optwork_native.c"), NATIVE_OPTIMIZE_C.replace("opt_work", "optwork_native"))
+    manifest = os.path.join(package, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        original = f.read()
+    unit_line = 'native = "../hal/riscv32/boot.S ../hal/support.c"'
+    if unit_line not in original:
+        raise Failure("the image package's riscv32 `native` line moved: the lane needs it")
+    unset = blade_environment()
+    for name in ("SOS_CLANG", "SOS_LD"):
+        unset.pop(name, None)
+    args = ["build", "--target", triple]
+
+    def build_with(native):
+        write_text(manifest, original.replace(unit_line, unit_line[:-1] + ' ../hal/optwork.c"') +
+                   '\n[native]\nc-sources = ["../hal/optwork_native.c"]\n' + native)
+        blade_ok(binary, args, package, "Finished", unset)
+        found = image_c_objects(package, triple)
+        if sorted(found) != ["native", "source"]:
+            raise Failure("the image build left %s, not a `[sos] native` object and a `[native]` object" % sorted(found))
+        state = {}
+        for kind, path in found.items():
+            with open(path, "rb") as f:
+                state[kind] = f.read()
+            if kind == "source":
+                with open(path + ".key", encoding="utf-8") as f:
+                    state["key"] = f.read()
+        return state
+
+    print("blade: an image with no `optimize` compiles its C at -O2", flush=True)
+    speed = build_with("")
+    blade_ok(binary, args, package, "(up to date)", unset)
+    named = build_with('optimize = "speed"\n')
+    if named != speed:
+        raise Failure("\"speed\" should give the image the objects a package with no key gets")
+
+    print("blade: optimize = \"size\" recompiles an image's `[sos] native` unit and `[native]` C", flush=True)
+    size = build_with('optimize = "size"\n')
+    for kind in ("native", "source", "key"):
+        if size[kind] == speed[kind]:
+            raise Failure("optimize = \"size\" left the image's %s unchanged" % kind)
+    print("      `[sos] native` object bytes: speed %d, size %d; `[native]` object bytes: speed %d, size %d" %
+          (len(speed["native"]), len(size["native"]), len(speed["source"]), len(size["source"])), flush=True)
+    blade_ok(binary, args, package, "(up to date)", unset)
+
+    print("blade: a [native.<triple>] optimize overrides [native]'s on an image", flush=True)
+    over = build_with('optimize = "size"\n\n[native.%s]\noptimize = "none"\n' % triple)
+    if over["native"] == size["native"] or over["source"] == size["source"]:
+        raise Failure("the triple's word should override the base one on an image's C")
+    same = build_with('optimize = "size"\n')
+    if same != size:
+        raise Failure("dropping the override should give back the \"size\" objects")
+
+
 # The bare-metal triples lz4's `[native.<triple>]` tables cover, with the QEMU that boots each one's ELF
 # (None: built and linked only, because the ESP32-S3 boots a flash image the freestanding suite writes).
 LZ4_IMAGE_ROWS = (
@@ -1528,6 +1684,8 @@ def lane():
         check_blade_max_task_frame()
         check_blade_native()
         check_blade_native_c()
+        check_blade_native_optimize()
+        check_blade_image_optimize()
         check_lz4_image()
         check_blade_test_diagnostics()
         check_blade_test_debug_map()

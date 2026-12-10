@@ -127,7 +127,7 @@ archives     = ["prebuilt/libextra.a"]
 frameworks   = ["Security"]
 ```
 
-Every value is a list of strings. The keys:
+Every value is a list of strings except `optimize`, which is one string. The keys:
 
 | Key | Meaning |
 |---|---|
@@ -138,13 +138,15 @@ Every value is a list of strings. The keys:
 | `libraries` | Library names for `-l`, without `lib` or an extension. A name links however the system ships it, which on macOS is dynamic. |
 | `library-paths` | Directories the names are searched in. |
 | `frameworks` | Mach-O frameworks, in a `[native.<triple>]` table of an `-apple-` triple only. |
+| `optimize` | The optimization level of this package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). The default is `"speed"`. It also sets the level of an image's `[sos] native` units. Any other value, or a value that is not a string, is an error. |
 
 An unknown key is an error that lists the known ones. There are no raw compiler
 flags and no `pkg-config`, and a package does not export its include
 directories to the packages that depend on it.
 
 **Per-target tables.** `[native.<triple>]` holds the same keys for one target
-and appends to the base table. The triple must be one `sawc` knows, or the build
+and appends to the base table. `optimize` is one word, so a triple's word
+replaces the base table's for that target. The triple must be one `sawc` knows, or the build
 stops naming the table. A host build applies the table of the host's triple,
 `blade build --target T` applies `T`'s, and every other table is left alone.
 

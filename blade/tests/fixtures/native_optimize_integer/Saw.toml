@@ -1,0 +1,6 @@
+[package]
+name = "native_optimize_integer"
+version = "0.1.0"
+
+[native]
+optimize = 2
