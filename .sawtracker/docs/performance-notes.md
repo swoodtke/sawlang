@@ -87,6 +87,36 @@ Experiment hazard: `SAWC_CLANG` set around `bin/sawc` makes `build.py` rebuild t
 
 **4. Against Aug 10's figure:** the frozen Python compiler measured ~4.9× Rust on the same Saw source, unchanged since. The self-hosted compiler's lowering removed that difference.
 
+## Dec 10, 2026: sawos's hot path (read-only survey; files in `.build/scratch/sawos_perf/`)
+
+sawos HEAD `87a23e91`. The census covered the 99 Saw functions on `kernel/hot.txt` and the S3 HAL's list. A dynamic trace of one warm S3 IPC round trip was taken under Espressif QEMU, using the `in_asm,exec` log of an existing `-Oz` image built by sawc 0.25.0. The host micro-benchmarks used sawc 0.28.0. The kernel is built at `-Oz`, `frame-pointer=non-leaf`, as one compile.
+
+The round trip executes 64,586 instructions, 53,556 of them in the kernel.
+
+1. **sawos's own `Slab.[]` accessor, out of line, is 28.7% of kernel instructions.**
+   - 527 of the trip's 1,323 calls go to its prologues, about 29 instructions each.
+   - No std accessor is on the hot path.
+   - Prologue bodies are 127–226 instructions on Xtensa (mostly failure-only code) and 48–103 on riscv32 and arm64.
+   - Host micro-benchmarks run 2–3× slower at `-Oz` than at `-O2`, and 48–64% of the `-Oz` samples sit in the prologue.
+   - Slimming the accessor to its fast path gives `-O2` speed at `-Os` (0 call sites), but nothing at `-Oz`.
+   - Moving its panic out of line alone (the SL-1254 shape) doesn't change `-Os`/`-Oz`, and makes `-O2` 13% faster.
+   - Expected but not measured: inlining a ~10-instruction fast path saves ~16% of the trip.
+2. **`translate_user` opens the accessor twice per loop iteration** (`processes().at(b).grant_count` / `.grants[i]`).
+   - That is 225 of the 527 prologue calls, ~31% of kernel instructions in or under it.
+   - Micro-benchmark, one `borrow var body = processes().at(b) { … }` around the loop against the per-iteration form: `-Oz` −43%, `-Os` −37%, `-O2` +13%.
+   - **This settles 2's "expected" claim: a borrow block pays where the accessor isn't inlined.**
+3. **Small helpers aren't inlined at `-Oz`** (`core_id`, `body_of`, `entry_at`, `current_thread`, `sos_core_number`): ~6k instructions, part of it real work.
+4. **Message copy is 13.8% of kernel instructions** (`memcpy`, `copy_bytes`, `memmove`).
+   - Saw's `copy_bytes` runs at C's speed at `-Oz`.
+   - At `-O2`, C vectorizes (9× faster) and Saw doesn't, even with wrapping ops, so the checks aren't what blocks it. Not diagnosed.
+5. **Checks are 4.8% of executed kernel instructions, and no failure block ever executes.**
+   - Statically, checks are 16–18% of hot text on all four targets.
+   - Range-checked `as` casts are a third of the S3's static failure sites, and overflow about half.
+   - So `cold` and layout are bounded at about 4.8%.
+6. **The machine outliner** puts 171–540 `OUTLINED_FUNCTION` calls into hot functions on riscv32 and arm64. There are none on Xtensa, whose clang doesn't outline. No dynamic number was taken.
+7. **`--optimize-functions` interaction (SL-1253).** "Listed functions are `noinline`" defeats `speed=` for the obvious list.
+   - Host slab benchmark at `-Oz`: listing the callers is −34% (0 prologue calls). Listing callers plus the accessor prologues, as `kernel/hot.txt` does, is −1% (33 calls), since the listed prologues can't inline.
+
 ## Open probes (reviewer, Dec 10, chat m2617; not yet measured)
 
 From sawc 0.28.0's `-O2 --emit-ll` of `warehouse.saw`:
