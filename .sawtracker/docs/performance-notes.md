@@ -58,6 +58,12 @@ At `-O2` the two are level on equal checks; at `-Oz` Saw is 1.6× slower than Ru
 - The likelier cause is inlining under `optsize`, which lowers LLVM's inline threshold. Unverified hypothesis: Rust's std marks its tiny index and arithmetic helpers `#[inline(always)]`, so they inline at any level, while Saw's subscripts, check helpers and accessors are ordinary functions that stop inlining. The test is to diff the `-Os` IR's remaining calls against `-O2`'s.
 - `-O1` is as fast as `-O2` here.
 
+**3c. Saw's size-level cost is `Vector`'s subscript not inlining (confirmed Dec 10, read-only, from the optimized binaries).**
+- **Surviving functions.** `nm` shows 24 Saw functions surviving at `-O2`, 44 at `-Os` and 53 at `-Oz`. The new ones at `-Os` include `Vector.[]`'s accessor prologue, once per element type (`Robot` shared and exclusive, `Order`, `Int`), and `Sim.move_robot`.
+- **Call sites.** The binary holds 35 calls to the `Vector.[]` prologue at `-Os` and none at `-O2`. Every `self.robots[i]` in the hot loops is a real call there.
+- **Why it stays out of line.** The prologue is 45 instructions, and only about 10 of them are the fast path: the bounds test, the buffer test and the address computation. The other ~25 materialize the arguments of the inline `panic("Vector.[]: index out of range: {} (len {})", …)`: string pointers, line numbers and the call to the fail site. The function also builds a stack frame for the panic path, even on the fast path. `optsize` lowers LLVM's inline threshold, and the panic setup counts against it, so the accessor stops inlining.
+- **The lever, not yet tried.** Keep the accessor's body down to its fast path. The failure branch becomes one call to a `cold` out-of-line function taking the index and length, so the cost the inliner sees is the ~10-instruction fast path. A compiler-side alternative is `alwaysinline` on compiler-synthesized accessor prologues. Either applies to every checked accessor in std, not just `Vector`'s. This is the same shape as SL-528 at `-O2` (inline panic formatting keeping checked accessors from inlining).
+
 **4. Against Aug 10's figure:** the frozen Python compiler measured ~4.9× Rust on the same Saw source, unchanged since. The self-hosted compiler's lowering removed that difference.
 
 ## Compile speed
