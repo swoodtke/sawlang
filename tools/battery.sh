@@ -61,6 +61,7 @@ STAGES=(
     "blade|no|sawc builds Blade and Blade builds itself, then blade test passes in blade/ and each libs/ package, and blade new + blade run work|$PY tools/blade_lane.py"
     "freestanding|no|sawc's freestanding objects linked and run under QEMU (tests/freestanding); skips when QEMU, ld.lld or a target clang is absent|__FREESTANDING__"
     "gmgate|yes|ownership + concurrency oracles, built by sawc, under Guard Malloc (macOS)|$PY tools/gmgate.py"
+    "bench|manual|the warehouse benchmark: each implementation built and checked against EXPECTED.txt, then timed; a report that gates nothing|$PY benchmarks/run.py --rounds 3"
     "linux|yes|the run lane on Linux aarch64 and x86_64 (Rosetta) in the sawlang-linux VM; skips when it is down|__LINUX__"
 )
 
