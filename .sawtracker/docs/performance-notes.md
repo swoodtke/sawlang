@@ -42,6 +42,22 @@ At `-O2` the two are level on equal checks; at `-Oz` Saw is 1.6× slower than Ru
 - Saw's `-Oz` does shrink the code: `__text` is 13,480 bytes against `-O2`'s 16,324 (−17%). The whole executable is not smaller, because of page alignment and symbols.
 - Rust's binaries carry its std (about 350 KB stripped), so whole-binary sizes don't compare across the two languages.
 
+**3b. Every Saw level against Rust's size levels** (11 alternated runs, load ~10; Rust rows with overflow checks on). Ratios are to Rust `-O3`:
+
+| build | vs Rust `-O3` | Saw `__text` |
+|---|---:|---:|
+| Saw `-O2` | 1.46× | 16,324 |
+| Saw `-O1` | 1.46× | 16,608 |
+| Saw `-Os` | 3.02× | 14,972 (−8%) |
+| Saw `-Oz` | 5.56× | 13,480 (−17%) |
+| Rust `opt-level=s` | 1.53× | n/a |
+| Rust `opt-level=z` | 3.45× | n/a |
+
+- Saw's `-Os` keeps most of the size win at half `-Oz`'s cost.
+- `-Os` sets `optsize` but not `minsize`, so the machine outliner stays off, yet Saw still loses 2× there while Rust loses 5%. So the outliner is not Saw's main size-level cost.
+- The likelier cause is inlining under `optsize`, which lowers LLVM's inline threshold. Unverified hypothesis: Rust's std marks its tiny index and arithmetic helpers `#[inline(always)]`, so they inline at any level, while Saw's subscripts, check helpers and accessors are ordinary functions that stop inlining. The test is to diff the `-Os` IR's remaining calls against `-O2`'s.
+- `-O1` is as fast as `-O2` here.
+
 **4. Against Aug 10's figure:** the frozen Python compiler measured ~4.9× Rust on the same Saw source, unchanged since. The self-hosted compiler's lowering removed that difference.
 
 ## Compile speed
