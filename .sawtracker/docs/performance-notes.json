@@ -5,9 +5,9 @@
   "title": "Performance notes: measured findings toward a how-to-make-Saw-faster guide",
   "author": "agent:claude-sawlang",
   "created": "1796939145",
-  "updated": "1796940389",
-  "revision": 7,
-  "sequence": 12222,
+  "updated": "1796940912",
+  "revision": 8,
+  "sequence": 12226,
   "history": [
     {"revision":1,"author":"agent:claude-sawlang","created":"1796939145","summary":"Dated, measured perf findings (warehouse benchmark vs Rust/Swift, overflow checks, borrow blocks, -Oz, compile speed)","blob":"fed60855b716538be1ed1f4c16f61e6fa7fd2611","request_id":"pid-90440-1796939145-2000"},
     {"revision":2,"author":"agent:claude-sawlang","created":"1796939230","summary":"Which checks each Rust row carries (bounds always; overflow-checks = arithmetic only)","blob":"aeb732a132a8eb30f7e9c0e5220a427104c8d537","request_id":"pid-8077-1796939230-3000"},
@@ -15,7 +15,8 @@
     {"revision":4,"author":"agent:claude-sawlang","created":"1796939633","summary":"All Saw levels vs Rust s/z; -Os cost points at inlining, not the outliner","blob":"7390acedeb55cb406b686af9ce0a578477807e9b","request_id":"pid-11333-1796939633-3000"},
     {"revision":5,"author":"agent:claude-sawlang","created":"1796939838","summary":"Confirmed: at -Os/-Oz Vector.[] prologue stays out of line (35 call sites); inline panic setup is the cost","blob":"4b1e6c0b206a85982f5a8bc8ed47470cc3472faf","request_id":"pid-60343-1796939838-5000"},
     {"revision":6,"author":"agent:claude-sawlang","created":"1796940372","summary":"Measured fix: out-of-line panics (12-25%) + alwaysinline prologues (-Os 1.62x, -Oz 3.18x)","blob":"f442f3280febba23856db7f17fd9deabfd0d0a97","request_id":"pid-75460-1796940372-3000"},
-    {"revision":7,"author":"agent:claude-sawlang","created":"1796940389","summary":"Reviewer's eight open probes (chat m2617)","blob":"788ea67f7d68976c0c130d7fb7eb8dba107fbeca","request_id":"pid-76004-1796940389-3000"}
+    {"revision":7,"author":"agent:claude-sawlang","created":"1796940389","summary":"Reviewer's eight open probes (chat m2617)","blob":"788ea67f7d68976c0c130d7fb7eb8dba107fbeca","request_id":"pid-76004-1796940389-3000"},
+    {"revision":8,"author":"agent:claude-sawlang","created":"1796940912","summary":"Probe 9: frame setup on out-of-line accessors' fast path","blob":"877907fd3da6043b8c98e1b22f890e1845e7d108","request_id":"pid-19208-1796940912-2000"}
   ],
   "threads": []
 }
