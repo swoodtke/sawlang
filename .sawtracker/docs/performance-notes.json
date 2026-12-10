@@ -1,0 +1,15 @@
+{
+  "id": "SL:performance-notes",
+  "project": "SL",
+  "slug": "performance-notes",
+  "title": "Performance notes: measured findings toward a how-to-make-Saw-faster guide",
+  "author": "agent:claude-sawlang",
+  "created": "1796939145",
+  "updated": "1796939145",
+  "revision": 1,
+  "sequence": 12215,
+  "history": [
+    {"revision":1,"author":"agent:claude-sawlang","created":"1796939145","summary":"Dated, measured perf findings (warehouse benchmark vs Rust/Swift, overflow checks, borrow blocks, -Oz, compile speed)","blob":"fed60855b716538be1ed1f4c16f61e6fa7fd2611","request_id":"pid-90440-1796939145-2000"}
+  ],
+  "threads": []
+}
