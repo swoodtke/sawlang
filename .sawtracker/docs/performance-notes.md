@@ -130,6 +130,12 @@ From sawc 0.28.0's `-O2 --emit-ll` of `warehouse.saw`:
 6. **3c as a class.** Sweep every std checked accessor that formats an inline panic: `Data`, `String.byte_at` and `substring`, `Map`'s subscript, `FixedBuf`. Count their out-of-line calls at `-Os`. The 3d fix shape applies to all of them.
 7. **Post-opt IR diff.** Diff the hot loop's optimized IR against Rust's (`rustc --emit=llvm-ir`, overflow checks on), with `-Rpass-missed=loop-vectorize` on both. That turns "checks stop vectorizing" into a measurement.
 9. **Frame setup on fast paths (lead, Dec 10).** After its panics moved out of line, the 18-instruction `-Os` `Vector.[]` accessor still saves and restores `x29`/`x30` on its fast path. Only the failure path calls anything, but `bl` clobbers the link register, so the function builds a frame. Shrink-wrapping didn't move the frame onto the failure path. UNVERIFIED cause: sawc's `"frame-pointer"="non-leaf"` policy. Test: compile the accessor with `"frame-pointer"="none"` and see whether the save moves to the failure path. This matters only while accessors stay out of line; inlined (SL-1255), the check is a compare and branch in a caller that already has a frame.
+10. **The machine outliner against `@inline(always)` (lead, Dec 10; owner question).**
+    - `alwaysinline` copies an accessor's fast path into each caller at the IR level. The machine outliner, which runs on `minsize` functions (every function at `-Oz`, or `size`-listed ones), can then factor the identical copies back into an `OUTLINED_FUNCTION_N` call.
+    - Xtensa is unaffected: Espressif's clang doesn't outline (0 calls in the S3 kernel). riscv32 and arm64 outline: 171–540 outlined calls in sawos's hot functions.
+    - A `speed`-listed function carries no `minsize`, so it isn't outlined.
+    - Test, once SL-1255 lands: build the slab micro-benchmark for arm64 at `-Oz` with `@inline(always)` on the accessor, and count how many inlined fast paths become `OUTLINED_FUNCTION` calls.
+    - If it matters, LLVM's per-function `"nooutline"` attribute is the lever. Its spelling in Saw would be a new question.
 8. **Codegen units at `-Os`.** Cross-unit inlining goes through ThinLTO's import threshold, which `optsize` also lowers. Time `-Os` with `--codegen-units=1` against the default. (In 3c the `Vector.[]` instances are internal to the program's own unit, so this is about other paths.)
 
 ## Compile speed
