@@ -82,6 +82,27 @@ public func program_word_count(words: &Vector<String>) -> Int {
     n
 }
 
+// The refusal of the first optimisation flag among the flags of `words` (any
+// word that starts with `-O`: `-O0` to `-O3`, `-Os`, `-Oz`), naming the two
+// places a level is chosen, or None when there is none. The level is Blade's
+// to choose, so a second source is refused rather than ranked. The value of a
+// `--std-root` is a path, not a flag, and is skipped.
+public func optimize_flag_refusal(words: &Vector<String>) -> String? {
+    var i = program_word_count(&words)
+    while i < words.len() {
+        let word = words.get(i) ?? ""
+        if word.equals("--std-root") {
+            i = i + 2
+            continue
+        }
+        if word.starts_with("-O") {
+            return "SAWC holds `{word}`: the optimization level is `[package] optimize` in Saw.toml, or `--optimize` on the command line, and SAWC names the compiler. Remove `{word}` from SAWC"
+        }
+        i = i + 1
+    }
+    None
+}
+
 // The flags of `words` that change what `sawc --build-id` answers: the
 // `--std-root DIR` pair, which names the std the identity covers (sawc takes
 // no `--std-root=DIR`). Every other flag is a build flag the query does not take.
@@ -359,6 +380,9 @@ public struct Builder {
     // `--target-features`, or empty: replaces the selected section's
     // `target-features` for an image build.
     private target_features: String
+    // `--optimize`, or empty: replaces the root's `[package] optimize` for this
+    // build, in both halves.
+    private optimize: String
     // `--module-path NAME=DIR`, passed to sawc after the dependencies' own.
     private module_paths: Vector<ModulePath>
 }
@@ -370,7 +394,15 @@ extension Builder {
     // A builder for the default hosted build.
     public init(m: Manifest) -> Builder {
         Builder(manifest: m, layout: BuildLayout(), requested_target: "",
-                linker_script: "", target_cpu: "", target_features: "",
+                linker_script: "", target_cpu: "", target_features: "", optimize: "",
+                module_paths: Vector<ModulePath>())
+    }
+
+    // A builder for the default hosted build at `--optimize`'s word, or "" for
+    // the manifest's.
+    public init(m: Manifest, optimize: String) -> Builder {
+        Builder(manifest: m, layout: BuildLayout(), requested_target: "",
+                linker_script: "", target_cpu: "", target_features: "", optimize: optimize,
                 module_paths: Vector<ModulePath>())
     }
 
@@ -379,7 +411,7 @@ extension Builder {
     public init(m: Manifest, target: String) -> Builder {
         Builder(manifest: m, layout: BuildLayout(triple: target),
                 requested_target: target, linker_script: "", target_cpu: "",
-                target_features: "", module_paths: Vector<ModulePath>())
+                target_features: "", optimize: "", module_paths: Vector<ModulePath>())
     }
 
     // A builder for `blade build`'s options: target, build directory, linker
@@ -391,7 +423,40 @@ extension Builder {
                 linker_script: options.linker_script,
                 target_cpu: options.target_cpu,
                 target_features: options.target_features,
+                optimize: options.optimize,
                 module_paths: options.module_paths.copy())
+    }
+
+    /// The level this build's root governs both halves at: `--optimize`'s word,
+    /// else the root's `[package] optimize`, else `speed`. sawc compiles the
+    /// whole program, dependencies included, in one run, so the root's level
+    /// is every Saw package's; a package's C follows it unless the package's
+    /// own `[native] optimize` says otherwise. A dependency's `[package]
+    /// optimize` is never read.
+    public func effective_optimize(&self) -> String {
+        if not self.optimize.is_empty() {
+            return self.optimize
+        }
+        let stated = self.manifest.package_optimize()
+        if not stated.is_empty() {
+            return stated
+        }
+        c_optimize_default()
+    }
+
+    // The `-O` flag every `sawc build` of this builder gets, from the one
+    // mapping the C compiles use.
+    public func optimize_flag(&self) -> String {
+        c_optimize_flag(self.effective_optimize())
+    }
+
+    // The refusal of an optimisation flag in `SAWC`, before anything builds: the
+    // level is the manifest's `[package] optimize` or `--optimize`, and two
+    // sources for it would have to be ranked silently. None when `SAWC` has no
+    // such flag.
+    public func compiler_flag_refusal(&self) -> String? {
+        let words = compiler_words(self.compiler())
+        return optimize_flag_refusal(&words)
     }
 
     // The compiler command. Honours a `SAWC` override so an in-tree compiler can
@@ -558,6 +623,8 @@ extension Builder {
     //   - the compiler's identity, `compiler_identity()`: `sawc --build-id`,
     //     which covers the binary, its std and its runtime, or the first line
     //     of `--version` for a compiler that does not know the flag
+    //   - the effective `optimize` level, which `--optimize` may set without
+    //     touching a file (each C object's own level is in its key)
     // Returns "" when the compiler's identity cannot be read: that build is
     // never up to date, and compiling reports the real failure.
     //
@@ -645,6 +712,7 @@ extension Builder {
             try! b.append("\nsawc-unset\n")
         }
         try! b.append("\ncompiler-identity={identity}\n")
+        try! b.append("\noptimize={self.effective_optimize()}\n")
         hash_string(b.build())
     }
 
@@ -765,6 +833,12 @@ extension Builder {
         var includes = Vector<LinkEntry>()
         var defines = Vector<LinkEntry>()
         var levels = Vector<LinkEntry>()
+        var cflags = Vector<LinkEntry>()
+        // The packages that stated a warnings-as-errors flag, for one line each,
+        // and the flags dropped.
+        var werror_dropped = Vector<String>()
+        var werror_flags = Vector<LinkEntry>()
+        let root_level = self.effective_optimize()
         var r = 0
         while r < entries.len() {
             guard let entry = entries.get(r) else {
@@ -786,6 +860,25 @@ extension Builder {
             }
             if entry.kind.equals("optimize") {
                 try! levels.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
+                continue
+            }
+            if entry.kind.equals("c-flag") {
+                // A flag that makes warnings errors (`-Werror`, `-pedantic-errors`)
+                // turns a warning of the package's own compiler into a failure,
+                // so it is the root's to ask for: a dependency's is dropped,
+                // which keeps a newer clang's new warning in a dependency from
+                // breaking its consumer's build.
+                if at != 0 && c_flag_makes_warnings_errors(entry.value) {
+                    if not contains_name(&werror_dropped, package) {
+                        try! werror_dropped.push(package)
+                    }
+                    let seen = values_of(&werror_flags, package)
+                    if not contains_name(&seen, entry.value) {
+                        try! werror_flags.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
+                    }
+                    continue
+                }
+                try! cflags.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
                 continue
             }
             match expand_native_value(package, dirs.get(at) ?? "", entry.kind, entry.value) {
@@ -833,7 +926,8 @@ extension Builder {
             try! compiled.push(CSource(package: found.package, source: found.value, object: object,
                                        includes: values_of(&includes, found.package),
                                        defines: values_of(&defines, found.package),
-                                       optimize: optimize_of(&levels, found.package)))
+                                       optimize: optimize_of(&levels, found.package, root_level),
+                                       flags: values_of(&cflags, found.package)))
             try! linked.push(LinkEntry(package: found.package, kind: "object", value: object))
         }
         var l = 0
@@ -851,7 +945,15 @@ extension Builder {
         }
         let order = link_order(&names, &requirers, &required)
         var plan = native_plan(&names, &order, &linked)
-        plan.root_optimize = optimize_of(&levels, names.get(0) ?? "")
+        plan.root_optimize = optimize_of(&levels, names.get(0) ?? "", root_level)
+        plan.root_flags = values_of(&cflags, names.get(0) ?? "")
+        var w = 0
+        while w < werror_dropped.len() {
+            let package = werror_dropped.get(w) ?? ""
+            let dropped = values_of(&werror_flags, package)
+            print("    note: package `{package}`: [native] c-flags `{dropped.join("`, `")}` dropped: a flag that makes warnings errors applies to the root package only")
+            w = w + 1
+        }
         var d = 0
         while d < compiled.len() {
             if let one = compiled.find(d) {
@@ -911,7 +1013,7 @@ extension Builder {
             if let one = plan.sources.find(i) {
                 let depfile = "{one.object}.d"
                 let args = hosted_compile_arguments(tools.triple, one.source, one.object, depfile,
-                                                    &one.includes, &one.defines, one.optimize)
+                                                    &one.includes, &one.defines, one.optimize, &one.flags)
                 try! jobs.push(CJob(source: &one, arguments: move args))
             }
             i = i + 1
@@ -1176,13 +1278,16 @@ extension Builder {
         while j < plan.sources.len() {
             if let one = plan.sources.find(j) {
                 let depfile = "{one.object}.d"
-                var args = native_compile_arguments(&cfg, one.source, one.object, one.optimize)
+                let none = Vector<String>()
+                var args = native_compile_arguments(&cfg, one.source, one.object, one.optimize, &none)
                 let extra = c_extra_arguments(depfile, &one.includes, &one.defines)
                 var x = 0
                 while x < extra.len() {
                     try! args.push(extra.get(x) ?? "")
                     x = x + 1
                 }
+                // The package's `c-flags` follow the include directories and defines.
+                append_flags(&var args, &one.flags)
                 try! image_jobs.push(CJob(source: &one, arguments: move args))
             }
             j = j + 1
@@ -1210,6 +1315,7 @@ extension Builder {
         try! saw.arg("-o")
         try! saw.arg(obj)
         try! saw.arg("--freestanding")
+        try! saw.arg(self.optimize_flag())
         try! saw.arg("--target")
         try! saw.arg(cfg.target)
         // design 149, reaching the SOS image path (design 172 part 2): a
@@ -1269,7 +1375,8 @@ extension Builder {
             // The argument list is `native_compile_arguments`, so a test can
             // pin it without a toolchain.
             // The units are the package's own C, so they follow its level.
-            let cc_args = native_compile_arguments(&cfg, unit, native_obj, plan.root_optimize)
+            let cc_args = native_compile_arguments(&cfg, unit, native_obj, plan.root_optimize,
+                                                   &plan.root_flags)
             var a = 0
             while a < cc_args.len() {
                 try! cc.arg(cc_args.get(a) ?? "")
@@ -1319,6 +1426,9 @@ extension Builder {
     // rather than a host executable — a different linker, a different output,
     // and no host runtime at all.
     public func build(&self, force: Bool) -> Result<Int, BuildError> {
+        if let said = self.compiler_flag_refusal() {
+            return BuildError(msg: said)
+        }
         var sos_cfg: SosConfig? = None
         match load_sos_config(self.manifest.root_dir, self.requested_target) {
             case Ok(found) -> { sos_cfg = found },
@@ -1387,6 +1497,7 @@ extension Builder {
         try! cmd.arg(source_file)
         try! cmd.arg("-o")
         try! cmd.arg(output_path)
+        try! cmd.arg(self.optimize_flag())
         if let triple = self.layout.triple() {
             try! cmd.arg("--target")
             try! cmd.arg(triple)
@@ -1554,15 +1665,16 @@ extension Builder {
     }
 }
 
-// The `[native] optimize` word of `package`: the last stated among the tables
-// that apply, `[native]`'s first and the triple's after it, so a triple's word
-// overrides the base's; "speed" when none is.
-func optimize_of(levels: &Vector<LinkEntry>, package: String) -> String {
+// The level `package`'s C compiles at: its own `[native] optimize` word, the
+// last stated among the tables that apply (`[native]`'s first and the triple's
+// after it, so a triple's word overrides the base's), else `root_level`, the
+// level the root governs. A dependency's `[package] optimize` is not read.
+func optimize_of(levels: &Vector<LinkEntry>, package: String, root_level: String) -> String {
     let stated = values_of(&levels, package)
     if stated.len() == 0 {
-        return c_optimize_default()
+        return root_level
     }
-    stated.get(stated.len() - 1) ?? c_optimize_default()
+    stated.get(stated.len() - 1) ?? root_level
 }
 
 // The values of `rows` that belong to `package`, in order.

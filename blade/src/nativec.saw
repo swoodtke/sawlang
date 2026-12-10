@@ -148,10 +148,12 @@ public func c_extra_arguments(depfile: String, includes: &Vector<String>, define
 }
 
 /// The argument list (without the program) that compiles `source` into
-/// `object` for a hosted build for `triple`.
+/// `object` for a hosted build for `triple`. The package's `c-flags` come last,
+/// after every argument Blade gives, so a later `-Wno-x` wins; the object's key
+/// covers them like any argument.
 public func hosted_compile_arguments(triple: String, source: String, object: String, depfile: String,
                                      includes: &Vector<String>, defines: &Vector<String>,
-                                     optimize: String) -> Vector<String> {
+                                     optimize: String, flags: &Vector<String>) -> Vector<String> {
     var args = Vector<String>()
     try! args.push("-target")
     try! args.push(triple)
@@ -167,7 +169,19 @@ public func hosted_compile_arguments(triple: String, source: String, object: Str
         try! args.push(extra.get(e) ?? "")
         e = e + 1
     }
+    append_flags(&var args, &flags)
     move args
+}
+
+/// Appends the `c-flags` `flags` to the compile's arguments `args`, each its own
+/// argument: the one place a package's flags join a compile line, hosted and
+/// image alike.
+public func append_flags(args: &var Vector<String>, flags: &Vector<String>) {
+    var f = 0
+    while f < flags.len() {
+        try! args.push(flags.get(f) ?? "")
+        f = f + 1
+    }
 }
 
 // =============================================================================

@@ -5,6 +5,7 @@
 // Command Types
 // =============================================================================
 
+import blade.manifest.{c_optimize_known}
 import std.env.{Env}
 import std.process.{Command}
 
@@ -27,6 +28,8 @@ public struct BuildOptions {
     linker_script: String
     target_cpu: String
     target_features: String
+    /// `--optimize`'s word, or "" when it was not given.
+    optimize: String
     module_paths: Vector<ModulePath>
 }
 
@@ -37,8 +40,8 @@ extension BuildOptions: ExplicitCopy {}
 public enum BladeCommand {
     case Build(options: BuildOptions),
     case Update,
-    case Run(args: Vector<String>),
-    case Test,
+    case Run(optimize: String, args: Vector<String>),
+    case Test(optimize: String),
     case Clean(target: String),
     case New(name: String),
     case Tree,
@@ -139,7 +142,13 @@ public func command_spec(command: String) -> CommandSpec? {
         spec.flag("--linker-script", true, false)
         spec.flag("--target-cpu", true, false)
         spec.dash_flag("--target-features")
+        spec.flag("--optimize", true, false)
         spec.flag("--module-path", true, true)
+        return move spec
+    }
+    if command.equals("test") {
+        var spec = CommandSpec(command: command, positionals: 0)
+        spec.flag("--optimize", true, false)
         return move spec
     }
     if command.equals("clean") {
@@ -158,8 +167,7 @@ public func command_spec(command: String) -> CommandSpec? {
     if command.equals("new") || command.equals("help") {
         return CommandSpec(command: command, positionals: 1)
     }
-    if command.equals("update") || command.equals("test") || command.equals("tree") ||
-       command.equals("version") {
+    if command.equals("update") || command.equals("tree") || command.equals("version") {
         return CommandSpec(command: command, positionals: 0)
     }
     None
@@ -315,9 +323,32 @@ public struct Cli {
 @synthesize
 extension Cli: ExplicitCopy {}
 
+/// The refusal of an `--optimize` word that is no level, in the shape of
+/// `--target-features`'s, or "" for one that is. `command` is the subcommand.
+public func optimize_refusal(command: String, word: String) -> String {
+    if c_optimize_known(word) {
+        return ""
+    }
+    "blade {command}: `--optimize {word}`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\""
+}
+
+// The `--optimize` word of `scanned`, "" when it was not given; one that is no
+// level is refused before anything builds.
+func optimize_of_scan(command: String, scanned: &ScanResult) -> Result<String, ParseError> {
+    let word = scanned.value("--optimize") ?? ""
+    if scanned.has("--optimize") {
+        let said = optimize_refusal(command, word)
+        if not said.is_empty() {
+            return ParseError(msg: said)
+        }
+    }
+    return word
+}
+
 // The `build` words, scanned: `--module-path` entries parsed, a repeated NAME
 // refused.
 func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
+    let optimize = try optimize_of_scan("build", &scanned)
     var module_paths = Vector<ModulePath>()
     let given = scanned.all("--module-path")
     var i = 0
@@ -341,6 +372,7 @@ func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
                                linker_script: scanned.value("--linker-script") ?? "",
                                target_cpu: scanned.value("--target-cpu") ?? "",
                                target_features: scanned.value("--target-features") ?? "",
+                               optimize: optimize,
                                module_paths: move module_paths)
     return Cli(command: BladeCommand.Build(options: move options))
 }
@@ -397,16 +429,42 @@ extension Cli {
             return Cli(command: BladeCommand.Version)
         }
         if cmd.equals("run") {
-            // Everything after "run" is the program's own arguments.
+            // Everything after "run" is the program's own arguments, except a
+            // leading `--optimize WORD` (or `--optimize=WORD`), which is Blade's;
+            // a leading `--` ends Blade's words, so a program whose first
+            // argument is `--optimize` can still be run.
             var run_args = Vector<String>()
+            var optimize = ""
             var i = 2
+            let first = args.get(2) ?? ""
+            if first.equals("--optimize") {
+                optimize = args.get(3) ?? ""
+                i = 4
+                if args.len() < 4 || optimize.is_empty() {
+                    return ParseError(msg: "blade run: `--optimize` requires a value")
+                }
+            } else if first.starts_with("--optimize=") {
+                optimize = first.substring("--optimize=".len(), first.len())
+                i = 3
+                if optimize.is_empty() {
+                    return ParseError(msg: "blade run: `--optimize` requires a value")
+                }
+            } else if first.equals("--") {
+                i = 3
+            }
+            if not optimize.is_empty() {
+                let said = optimize_refusal("run", optimize)
+                if not said.is_empty() {
+                    return ParseError(msg: said)
+                }
+            }
             while i < args.len() {
                 if let arg = args.get(i) {
                     try! run_args.push(arg)
                 }
                 i = i + 1
             }
-            return Cli(command: BladeCommand.Run(args: move run_args))
+            return Cli(command: BladeCommand.Run(optimize: optimize, args: move run_args))
         }
         guard let spec = command_spec(cmd) else {
             return Cli(command: BladeCommand.Unknown(cmd: cmd))
@@ -435,7 +493,8 @@ extension Cli {
             return Cli(command: BladeCommand.Update)
         }
         if cmd.equals("test") {
-            return Cli(command: BladeCommand.Test)
+            let optimize = try optimize_of_scan("test", &scanned)
+            return Cli(command: BladeCommand.Test(optimize: optimize))
         }
         if cmd.equals("help") {
             if let topic = scanned.positional.get(0) {

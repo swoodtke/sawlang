@@ -1,0 +1,66 @@
+// `[package] optimize` is the level of a build its package is the root of: the
+// manifest's word, `--optimize`'s over it, `speed` with neither. It is read as
+// a word of the same three as `[native] optimize`, and an unknown word or a
+// value that is not a string is refused naming the file and the key. `SAWC`
+// names the compiler: a flag of it that starts with `-O` is refused.
+
+import blade.builder.{Builder, compiler_words, optimize_flag_refusal}
+import blade.manifest.*
+import std.path.{Path}
+
+func loaded(dir: String) -> Manifest {
+    match Manifest.load_from(Path(s: "tests/fixtures/{dir}")) {
+        case Ok(m) -> { return move m },
+        case Err(e) -> panic("{dir}/Saw.toml should load: {e}")
+    }
+}
+
+func refusal(dir: String) -> String {
+    match Manifest.load_from(Path(s: "tests/fixtures/{dir}")) {
+        case Ok(_) -> panic("{dir}/Saw.toml should be refused"),
+        case Err(e) -> { return "{e}" }
+    }
+}
+
+func main() {
+    let sized = loaded("package_optimize_size")
+    assert(sized.package_optimize().equals("size"), "the word as written: {sized.package_optimize()}")
+    let plain = loaded("deps_ok")
+    assert(plain.package_optimize().is_empty(), "no key states no level")
+
+    // The level of a build: `--optimize` over the manifest over `speed`.
+    assert(Builder(m: sized).effective_optimize().equals("size"), "the root's word")
+    assert(Builder(m: sized, optimize: "none").effective_optimize().equals("none"), "--optimize wins over the manifest")
+    assert(Builder(m: plain).effective_optimize().equals("speed"), "neither: speed")
+    assert(Builder(m: plain, optimize: "size").effective_optimize().equals("size"), "--optimize alone")
+    assert(Builder(m: sized).optimize_flag().equals("-Oz"), "size is -Oz")
+    assert(Builder(m: plain).optimize_flag().equals("-O2"), "speed is -O2")
+    assert(Builder(m: plain, optimize: "none").optimize_flag().equals("-O0"), "none is -O0")
+
+    var said = refusal("package_optimize_debug")
+    assert(said.contains("package_optimize_debug/Saw.toml") && said.contains("[package] optimize: `debug` is not an optimization level") &&
+           said.contains("\"size\", \"speed\" and \"none\""),
+           "an unknown level names the file, the key, the value and the three words: {said}")
+    said = refusal("package_optimize_integer")
+    assert(said.contains("package_optimize_integer/Saw.toml") && said.contains("`optimize` in [package] is an integer, not a string"),
+           "a level that is not a string: {said}")
+
+    // `SAWC` holds no level: each spelling of one is refused, the program's
+    // own words and its other flags are not.
+    var level = ""
+    let flags: Vector<String> = ["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"]
+    for flag in flags.iter() {
+        let words = compiler_words("/opt/sawlang/bin/sawc {flag}")
+        level = optimize_flag_refusal(&words) ?? ""
+        assert(level.contains("`{flag}`") && level.contains("[package] optimize") && level.contains("--optimize"),
+               "`{flag}` is refused, naming both places a level is chosen: {level}")
+    }
+    let late = compiler_words("python3 /opt/sawc/sawc.py -g --std-root /opt/alt/std -Oz")
+    assert((optimize_flag_refusal(&late) ?? "").contains("`-Oz`"), "a level after other flags")
+    let fine = compiler_words("python3 /opt/sawc/sawc.py -g --std-root /opt/-Oz/std")
+    assert(optimize_flag_refusal(&fine) == None, "other flags, and a std root that holds -O, are not a level")
+    let bare = compiler_words("/opt/Ofast/sawc")
+    assert(optimize_flag_refusal(&bare) == None, "a program path is not a flag")
+
+    print("package_optimize: ok")
+}

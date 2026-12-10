@@ -35,6 +35,14 @@ Steps, each printed, the first failure ending the run:
      "size", -O0 for "none"), a `[native.<triple>]` word overrides it, each change recompiles
      the object and an unknown word is refused; an image's `[sos] native` units and `[native]`
      C follow it too.
+  5g. A package's `[package] optimize` is the level of its build: the root's word goes to sawc
+     and to every package's C (a dependency's own `[package] optimize` is ignored, its
+     `[native] optimize` still applies to its C), `--optimize` replaces it for `blade build`,
+     `blade test` and `blade run`, and an `-O` flag in `SAWC` or an unknown word is refused.
+  5h. A package's `[native] c-flags` follow Blade's own compile arguments and rebuild the
+     object when they change; a dependency's warnings-as-errors flags are dropped with one line naming it
+     while the root's applies; a flag Blade owns and a known ABI-changing flag are refused;
+     an image's `[sos] native` units and `[native]` C take them too.
   6. `blade new` and `blade run` make and run a package in a directory under
      `.build/`.
 
@@ -615,8 +623,9 @@ def check_blade_target_features_flag(binary=None):
 def check_blade_sawc_flags(binary=None):
     """`SAWC`'s words before its first flag are the program and the rest are build flags:
     `sawc tools`, `--version` and `--build-id` run the program words alone. So a `[native.<triple>]`
-    table check passes under `sawc -Oz`, under an interpreter form (`python wrapper`), and under
-    both together, and a freestanding image builds with a CPU override under the flagged forms."""
+    table check passes under `sawc -g`, under an interpreter form (`python wrapper`), and under
+    both together, and a freestanding image builds with a CPU override under the flagged forms.
+    (The flag is `-g`: an `-O` level is refused in `SAWC`, which `check_blade_package_optimize` pins.)"""
     binary = binary or SELF_BUILT
     work = os.path.join(WORK_DIR, "sawc_flags")
     shutil.rmtree(work, ignore_errors=True)
@@ -627,7 +636,7 @@ def check_blade_sawc_flags(binary=None):
     write_text(os.path.join(package, "Saw.toml"),
                '[package]\nname = "oz"\nversion = "0.1.0"\n\n[native.%s]\ndefines = ["X"]\n' % XTENSA_TRIPLE)
     write_text(os.path.join(package, "src", "main.saw"), PLAIN_MAIN)
-    forms = (("-Oz", "%s -Oz" % build.SAWC), ("an interpreter", interpreter), ("an interpreter and -Oz", "%s -Oz" % interpreter))
+    forms = (("-g", "%s -g" % build.SAWC), ("an interpreter", interpreter), ("an interpreter and -g", "%s -g" % interpreter))
     for title, command in forms:
         print("blade: SAWC with %s builds a package that has a [native.<triple>] table" % title, flush=True)
         blade_ok(binary, ["build", "--force"], package, "Finished .build/host/oz", blade_environment({"SAWC": command}))
@@ -1477,6 +1486,264 @@ def check_blade_native_optimize(binary=None):
     blade_refused(binary, ["build"], work, "optimize: `debug` is not an optimization level")
 
 
+def recording_compiler(directory):
+    """A `SAWC` script in `directory` that compiles with `build.SAWC` and appends the arguments of each
+    BUILD it runs (not of a `tools`, `--version` or `--build-id` query) as one line of `log.txt` beside it.
+    Returns (script, log path)."""
+    os.makedirs(directory, exist_ok=True)
+    script = os.path.join(directory, "recordsawc.sh")
+    write_script(script, (
+        '#!/bin/bash\nD=$(dirname "$0")\n'
+        'case "$1" in tools|--version|--build-id) ;; *) echo "$@" >> "$D/log.txt";; esac\n'
+        'exec "%s" "$@"\n' % build.SAWC))
+    return script, os.path.join(directory, "log.txt")
+
+
+def recorded_builds(log):
+    """The argument lines `recording_compiler`'s script logged, none when it has run no build."""
+    try:
+        with open(log, encoding="utf-8") as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
+def check_blade_package_optimize(binary=None):
+    """`[package] optimize` is the level of a build its package is the root of, and the root decides: sawc,
+    which compiles the dependencies' Saw in the same run, gets the root's level (-Oz, -O2, -O0) and a
+    dependency's own `[package] optimize` is ignored; a dependency's C follows the root unless the
+    dependency's `[native] optimize` states one. `--optimize` replaces the root's word for one build and
+    reaches `blade build`, `blade test` and `blade run`; an `-O` flag in `SAWC` and an unknown word are
+    refused before anything compiles. A recording `SAWC` shows the flags sawc gets, and a dependency's
+    object key (a digest of its compile line) shows the level its C compiled at."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "package_optimize")
+    shutil.rmtree(work, ignore_errors=True)
+    dep = os.path.join(work, "dep")
+    app = os.path.join(work, "app")
+    script, log = recording_compiler(os.path.join(work, "compiler"))
+    env = blade_environment({"SAWC": script})
+    write_text(os.path.join(dep, "c", "work.c"), NATIVE_OPTIMIZE_C)
+    write_text(os.path.join(dep, "src", "lib.saw"),
+               'extern "C" {\n    func opt_work() -> Int32\n}\n\npublic func work() -> Int {\n    opt_work() as Int\n}\n')
+    write_text(os.path.join(app, "src", "main.saw"), 'import dep\n\nfunc main() {\n    print("work {dep.work()}")\n}\n')
+    write_text(os.path.join(app, "tests", "work.saw"),
+               'import dep\n\nfunc main() {\n    assert(dep.work() == 768096, "the C")\n}\n')
+
+    def configure(root_level, native=""):
+        """Write both manifests: the dependency states `optimize = "none"` for itself, which no root reads."""
+        write_text(os.path.join(dep, "Saw.toml"),
+                   '[package]\nname = "dep"\nversion = "0.1.0"\noptimize = "none"\n\n[native]\nc-sources = ["c/*.c"]\n' + native)
+        write_text(os.path.join(app, "Saw.toml"),
+                   '[package]\nname = "app"\nversion = "0.1.0"\n' +
+                   ('optimize = "%s"\n' % root_level if root_level else "") +
+                   '\n[dependencies]\ndep = { path = "../dep" }\n')
+
+    def levels_of(args, expected, what):
+        """The one sawc build `args` ran: it holds the `-O` flag `expected` and no other."""
+        lines = recorded_builds(log)
+        if len(lines) != 1:
+            raise Failure("%s ran %d sawc builds, not one: %s" % (what, len(lines), lines))
+        flags = [word for word in lines[0].split() if word.startswith("-O")]
+        if flags != [expected]:
+            raise Failure("%s gave sawc %s, not %s: %s" % (what, flags, [expected], lines[0]))
+
+    def dep_key():
+        (path,) = native_c_objects(app, "dep").values()
+        with open(path + ".key", encoding="utf-8") as f:
+            return f.read()
+
+    def build_with(args, expected, what):
+        if os.path.exists(log):
+            os.remove(log)
+        blade_ok(binary, ["build"] + list(args), app, "Finished", env)
+        levels_of(args, expected, what)
+        return dep_key()
+
+    print("blade: a package with no `optimize` is built at -O2, its dependency's `optimize` ignored", flush=True)
+    configure(None)
+    speed_key = build_with(["--force"], "-O2", "a build with no level")
+
+    print("blade: [package] optimize = \"size\" gives sawc -Oz and the dependency's C -Oz", flush=True)
+    configure("size")
+    size_key = build_with(["--force"], "-Oz", "optimize = \"size\"")
+    if size_key == speed_key:
+        raise Failure("the dependency's C did not follow the root's \"size\"")
+    blade_ok(binary, ["build"], app, "(up to date)", env)
+
+    print("blade: optimize = \"none\" gives sawc -O0 and the dependency's C -O0", flush=True)
+    configure("none")
+    none_key = build_with(["--force"], "-O0", "optimize = \"none\"")
+    if none_key in (speed_key, size_key):
+        raise Failure("the dependency's C did not follow the root's \"none\"")
+
+    print("blade: a dependency's [native] optimize still applies to its own C under the root", flush=True)
+    configure("none", 'optimize = "size"\n')
+    over_key = build_with(["--force"], "-O0", "the root's none over a dependency's [native] size")
+    if over_key != size_key:
+        raise Failure("the dependency's own [native] optimize = \"size\" should compile its C as the root's \"size\" does")
+
+    print("blade: --optimize replaces the root's word for one build and is a build input", flush=True)
+    configure("size")
+    flagged_key = build_with(["--optimize", "none"], "-O0", "--optimize none over \"size\"")
+    if flagged_key != none_key:
+        raise Failure("--optimize none should give the dependency's C the \"none\" level")
+    out = blade_ok(binary, ["build"], app, "Compiling", env)
+    if "(up to date)" in out:
+        raise Failure("a build at the manifest's level after a --optimize build should not be up to date\n%s" % out)
+    blade_ok(binary, ["build", "--optimize", "none"], app, "Compiling", env)
+    blade_ok(binary, ["build", "--optimize", "none"], app, "(up to date)", env)
+
+    print("blade: blade test and blade run take --optimize", flush=True)
+    configure("none")
+    if os.path.exists(log):
+        os.remove(log)
+    blade_ok(binary, ["test", "--optimize", "size"], app, "test result: ok", env)
+    levels_of(None, "-Oz", "blade test --optimize size")
+    os.remove(log)
+    blade_ok(binary, ["test"], app, "test result: ok", env)
+    levels_of(None, "-O0", "blade test at the manifest's \"none\"")
+    os.remove(log)
+    blade_ok(binary, ["run", "--optimize", "size"], app, "work 768096", env)
+    levels_of(None, "-Oz", "blade run --optimize size")
+    os.remove(log)
+    blade_ok(binary, ["run", "--optimize=none", "a"], app, "work 768096", env)
+    levels_of(None, "-O0", "blade run --optimize=none")
+
+    print("blade: an -O flag in SAWC is refused before anything builds", flush=True)
+    os.remove(log)
+    flagged = blade_environment({"SAWC": script + " -Oz"})
+    blade_refused(binary, ["build", "--force"], app, "SAWC holds `-Oz`", flagged)
+    blade_refused(binary, ["build", "--force"], app, "`[package] optimize`", flagged)
+    blade_refused(binary, ["build", "--force"], app, "`--optimize`", flagged)
+    blade_refused(binary, ["test"], app, "SAWC holds `-Oz`", flagged)
+    blade_refused(binary, ["run"], app, "SAWC holds `-Oz`", flagged)
+    if recorded_builds(log):
+        raise Failure("a refused SAWC still compiled: %s" % recorded_builds(log))
+    print("blade: SAWC's other flags still reach sawc", flush=True)
+    blade_ok(binary, ["build", "--force"], app, "Finished", blade_environment({"SAWC": script + " -g"}))
+    if "-g" not in recorded_builds(log)[0].split():
+        raise Failure("SAWC's -g did not reach sawc: %s" % recorded_builds(log))
+
+    print("blade: an unknown level, in the manifest or after --optimize, is refused", flush=True)
+    blade_refused(binary, ["build", "--optimize", "debug"], app,
+                  "blade build: `--optimize debug`, which is not an optimization level", env)
+    blade_refused(binary, ["test", "--optimize", "fast"], app,
+                  "blade test: `--optimize fast`, which is not an optimization level", env)
+    blade_refused(binary, ["run", "--optimize", "fast"], app,
+                  "blade run: `--optimize fast`, which is not an optimization level", env)
+    configure("debug")
+    blade_refused(binary, ["build"], app, "[package] optimize: `debug` is not an optimization level", env)
+
+
+# `dep_value` warns under -Wall (an unused variable) and `dep_extension` under -pedantic (a GNU statement
+# expression), so a dependency's -Werror, -Werror-* or -pedantic-errors would fail its compile.
+C_FLAGS_DEP_C = (
+    "int dep_extension(void) {\n    return ({ 3; });\n}\n"
+    "int dep_value(void) {\n    int unused;\n    return 7;\n}\n")
+C_FLAGS_DEP_FLAGS = ('c-flags = ["-Wall", "-pedantic", "-Werror", "-pedantic-errors", '
+                     '"-Werror-implicit-function-declaration", "-Wno-error=unused-label"]\n')
+C_FLAGS_ROOT_C = (
+    "int root_mode(void) {\n"
+    "#ifdef MODE\n    return MODE;\n#else\n    return 20;\n#endif\n}\n"
+    "int root_value(void) {\n    int unused;\n    return 5;\n}\n")
+C_FLAGS_MAIN = (
+    'import dep\n\nextern "C" {\n    func root_mode() -> Int32\n    func root_value() -> Int32\n}\n\n'
+    'func main() {\n    print("mode {root_mode()} root {root_value()} dep {dep.value()}")\n}\n')
+
+
+def check_blade_native_c_flags(binary=None):
+    """`[native] c-flags` are extra arguments of a package's own C compiles, after every argument Blade gives
+    (so `-UMODE` undoes the `defines` entry before it), and part of each object's key, so changing them recompiles.
+    `-Werror`, `-Werror=*`, `-Werror-*` and `-pedantic-errors` apply to the root package alone: a dependency's are
+    dropped and Blade says so in one line naming the package and the flags, while the root's turns a warning into an
+    error and `-Wno-error=*` is kept. A flag Blade owns (`-O2`, `-ofoo.o`, `-MFdeps.d`) and a
+    flag that changes the C ABI (`-fshort-enums`) are refused before anything compiles, naming the key or the
+    reason."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "native_c_flags")
+    shutil.rmtree(work, ignore_errors=True)
+    dep = os.path.join(work, "dep")
+    app = os.path.join(work, "app")
+    write_text(os.path.join(dep, "c", "dep.c"), C_FLAGS_DEP_C)
+    write_text(os.path.join(dep, "src", "lib.saw"),
+               'extern "C" {\n    func dep_value() -> Int32\n}\n\npublic func value() -> Int {\n    dep_value() as Int\n}\n')
+    write_text(os.path.join(app, "c", "root.c"), C_FLAGS_ROOT_C)
+    write_text(os.path.join(app, "src", "main.saw"), C_FLAGS_MAIN)
+
+    def configure(root_flags, dep_flags=C_FLAGS_DEP_FLAGS):
+        write_text(os.path.join(dep, "Saw.toml"),
+                   '[package]\nname = "dep"\nversion = "0.1.0"\n\n[native]\nc-sources = ["c/dep.c"]\n' + dep_flags)
+        write_text(os.path.join(app, "Saw.toml"),
+                   '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ndep = { path = "../dep" }\n\n'
+                   '[native]\nc-sources = ["c/root.c"]\ndefines = ["MODE=1"]\n' + root_flags)
+
+    def object_key(library):
+        (path,) = native_c_objects(app, library).values()
+        with open(path + ".key", encoding="utf-8") as f:
+            return f.read()
+
+    print("blade: a dependency's warnings-as-errors flags are dropped with one line naming the package, and its warnings build", flush=True)
+    configure("")
+    out = blade_ok(binary, ["run"], app, "mode 1 root 5 dep 7")
+    notes = [line for line in out.splitlines() if "package `dep`: [native] c-flags" in line]
+    if len(notes) != 1 or "package `app`" in out:
+        raise Failure("the dropped flags should be reported once, for dep alone\n%s" % out)
+    for flag in ("-Werror", "-pedantic-errors", "-Werror-implicit-function-declaration"):
+        if "`%s`" % flag not in notes[0]:
+            raise Failure("the note should quote %s: %s" % (flag, notes[0]))
+    for kept in ("-Wall", "-pedantic`", "-Wno-error=unused-label"):
+        if kept in notes[0]:
+            raise Failure("the note should quote only the flags dropped, not %s: %s" % (kept, notes[0]))
+    plain_key = object_key("app")
+    dep_key = object_key("dep")
+
+    print("blade: c-flags come after Blade's own arguments: -UMODE undoes the define before it", flush=True)
+    configure('c-flags = ["-UMODE"]\n')
+    blade_ok(binary, ["run"], app, "mode 20 root 5 dep 7")
+    undefined_key = object_key("app")
+    if undefined_key == plain_key:
+        raise Failure("a changed c-flags did not change the object's key")
+    if object_key("dep") != dep_key:
+        raise Failure("the root's c-flags changed the dependency's object")
+    blade_ok(binary, ["build"], app, "(up to date)")
+
+    print("blade: a changed flag recompiles, and the same flags are up to date", flush=True)
+    configure('c-flags = ["-UMODE", "-Wall"]\n')
+    out = blade_ok(binary, ["build"], app, "Compiling")
+    if "(up to date)" in out or object_key("app") in (plain_key, undefined_key):
+        raise Failure("adding -Wall should recompile the root's object under a key of its own\n%s" % out)
+    blade_ok(binary, ["build"], app, "(up to date)")
+    configure('c-flags = ["-UMODE", "-Wall"]\n', 'c-flags = ["-Wall", "-Werror", "-Wextra"]\n')
+    blade_ok(binary, ["build"], app, "Compiling")
+    if object_key("dep") == dep_key:
+        raise Failure("a dependency's changed c-flags did not change its object's key")
+
+    print("blade: the root's -Werror turns a warning into an error; a later -Wno-x undoes it", flush=True)
+    configure('c-flags = ["-Wall", "-Werror"]\n')
+    code, out = run_blade(binary, ["build"], app)
+    if code == 0 or "unused variable" not in out or "-Werror" not in out:
+        raise Failure("the root's -Werror should fail on its unused variable\n%s" % out)
+    if "package `app`" in out:
+        raise Failure("the root's -Werror is not dropped\n%s" % out)
+    configure('c-flags = ["-Wall", "-Werror", "-Wno-unused-variable"]\n')
+    blade_ok(binary, ["run"], app, "mode 1 root 5 dep 7")
+
+    print("blade: a flag Blade owns and a flag that changes the C ABI are refused", flush=True)
+    configure('c-flags = ["-O2"]\n')
+    blade_refused(binary, ["build"], app, "[native] c-flags: `-O2` is the optimization level, which `optimize` chooses")
+    configure('c-flags = ["-fshort-enums"]\n')
+    blade_refused(binary, ["build"], app, "[native] c-flags: `-fshort-enums` changes the size of enums")
+    blade_refused(binary, ["build"], app, "without a build error")
+    configure("", 'c-flags = ["-DX=1"]\n')
+    blade_refused(binary, ["build"], app, "[native] c-flags: `-DX=1` is a macro, which `defines` names")
+    for joined, said in (("-ofoo.o", "names the output"), ("-MFdeps.d", "is part of the dependency output"),
+                         ("-MTx", "is part of the dependency output"),
+                         ("-S", "changes what the compile produces"), ("-xc", "changes the language of the input")):
+        configure('c-flags = ["%s"]\n' % joined)
+        blade_refused(binary, ["build"], app, "[native] c-flags: `%s` %s" % (joined, said))
+
+
 def image_c_objects(package, triple):
     """The objects an image build of `package` for `triple` left for the lane's two units: "native", the
     third `[sos] native` unit (`optwork.c`, after boot.S and support.c), and "source", the `[native]` C
@@ -1516,10 +1783,10 @@ def check_blade_image_optimize(binary=None):
         unset.pop(name, None)
     args = ["build", "--target", triple]
 
-    def build_with(native):
+    def build_with(native, extra=(), env=None):
         write_text(manifest, original.replace(unit_line, unit_line[:-1] + ' ../hal/optwork.c"') +
                    '\n[native]\nc-sources = ["../hal/optwork_native.c"]\n' + native)
-        blade_ok(binary, args, package, "Finished", unset)
+        blade_ok(binary, args + list(extra), package, "Finished", env or unset)
         found = image_c_objects(package, triple)
         if sorted(found) != ["native", "source"]:
             raise Failure("the image build left %s, not a `[sos] native` object and a `[native]` object" % sorted(found))
@@ -1555,6 +1822,26 @@ def check_blade_image_optimize(binary=None):
     same = build_with('optimize = "size"\n')
     if same != size:
         raise Failure("dropping the override should give back the \"size\" objects")
+
+    print("blade: --optimize reaches an image's Saw half, `[sos] native` units and `[native]` C", flush=True)
+    script, log = recording_compiler(os.path.join(root, "optimize_recorder"))
+    recorded = dict(unset)
+    recorded["SAWC"] = script
+    flagged = build_with("", ["--force", "--optimize", "size"], recorded)
+    if flagged != size:
+        raise Failure("--optimize size should give an image's C the objects of `[native] optimize = \"size\"`")
+    lines = recorded_builds(log)
+    if len(lines) != 1 or "--freestanding" not in lines[0].split() or [w for w in lines[0].split() if w.startswith("-O")] != ["-Oz"]:
+        raise Failure("--optimize size should give the image's one sawc build -Oz: %s" % lines)
+
+    print("blade: [native] c-flags reach an image's `[sos] native` unit and `[native]` C", flush=True)
+    debug = build_with('c-flags = ["-g"]\n')
+    for kind in ("native", "source", "key"):
+        if debug[kind] == speed[kind]:
+            raise Failure("c-flags = [\"-g\"] left the image's %s unchanged" % kind)
+    back = build_with("")
+    if back != speed:
+        raise Failure("dropping c-flags should give back the objects of a package with none")
 
 
 # The bare-metal triples lz4's `[native.<triple>]` tables cover, with the QEMU that boots each one's ELF
@@ -1686,6 +1973,8 @@ def lane():
         check_blade_native_c()
         check_blade_native_optimize()
         check_blade_image_optimize()
+        check_blade_package_optimize()
+        check_blade_native_c_flags()
         check_lz4_image()
         check_blade_test_diagnostics()
         check_blade_test_debug_map()

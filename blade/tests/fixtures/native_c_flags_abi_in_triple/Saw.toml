@@ -1,0 +1,9 @@
+[package]
+name = "native_c_flags_abi_in_triple"
+version = "0.1.0"
+
+[native]
+c-sources = ["c/glue.c"]
+
+[native.arm64-apple-darwin]
+c-flags = ["-Wall", "-fshort-enums"]

@@ -124,6 +124,10 @@ public struct Package {
     // is not read when it is built as a dependency. Absent, "", means the
     // profile's default. (SL-1166)
     private max_task_frame: String
+    // `optimize = "size" | "speed" | "none"` is the level of the Saw half and of
+    // the C of a build this package is the root of; "" when the key is absent.
+    // A dependency's key is not read when it is built as a dependency. (SL-1249)
+    private optimize: String
 }
 
 public struct Manifest {
@@ -174,8 +178,15 @@ func read_package(doc: &TomlDoc, path: String) -> Result<Package, Box<any Error>
         }
         max_task_frame = given
     }
+    var optimize = ""
+    if let word = try in_manifest(path, doc.root().table("package")!.optional_string("optimize")) {
+        if not c_optimize_known(word) {
+            return ManifestError(msg: "{path}: [package] optimize: `{word}` is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+        }
+        optimize = word
+    }
     Package(name: name, version: version, runtime: runtime, no_hidden_alloc: no_hidden_alloc,
-            max_task_frame: max_task_frame)
+            max_task_frame: max_task_frame, optimize: optimize)
 }
 
 // Whether `text` is the shape `sawc --max-task-frame=` reads: digits, then
@@ -251,6 +262,7 @@ func native_list_keys() -> Vector<String> {
     try! keys.push("c-sources")
     try! keys.push("include-dirs")
     try! keys.push("defines")
+    try! keys.push("c-flags")
     try! keys.push("objects")
     try! keys.push("archives")
     try! keys.push("libraries")
@@ -284,20 +296,21 @@ func native_key_known(key: String) -> Bool {
     vector_has(&lists, key)
 }
 
-/// The words of `[native] optimize`, the level a package's C is compiled at.
-/// `speed` is the level of a package that names none.
+/// The level of a build whose root names none, a word of `[package] optimize`
+/// and `[native] optimize`.
 public func c_optimize_default() -> String {
     "speed"
 }
 
-/// Whether `word` is one of the three levels `[native] optimize` takes.
+/// Whether `word` is one of the three levels `optimize` takes.
 public func c_optimize_known(word: String) -> Bool {
     word.equals("size") || word.equals("speed") || word.equals("none")
 }
 
-/// The clang flag of the `[native] optimize` word `word`. The one place a word
-/// becomes a flag, for the hosted C compile and an image's alike; a word the
-/// manifest check refuses never reaches it.
+/// The compiler flag of the `optimize` word `word`: clang and sawc spell the
+/// three levels alike. The one place a word becomes a flag, for the Saw half, the
+/// hosted C compile and an image's alike; a word the manifest check refuses never
+/// reaches it.
 public func c_optimize_flag(word: String) -> String {
     if word.equals("size") {
         return "-Oz"
@@ -308,13 +321,14 @@ public func c_optimize_flag(word: String) -> String {
     if word.equals("speed") {
         return "-O2"
     }
-    panic("`{word}` is not a `[native] optimize` level")
+    panic("`{word}` is not an `optimize` level")
 }
 
 func native_kind_of(key: String) -> String {
     if key.equals("c-sources") { return "c-source" }
     if key.equals("include-dirs") { return "include-dir" }
     if key.equals("defines") { return "define" }
+    if key.equals("c-flags") { return "c-flag" }
     if key.equals("objects") { return "object" }
     if key.equals("archives") { return "archive" }
     if key.equals("libraries") { return "library" }
@@ -347,17 +361,87 @@ public func define_problem(value: String) -> String {
     ""
 }
 
+/// What is wrong with the flag `value` of `[native] c-flags`, or "". Two kinds
+/// are refused. A flag Blade owns has a structured key or is part of how Blade
+/// drives the compile (the output, the depfile, the target, the level, the
+/// include directories and the defines): the message names the key. A flag that
+/// changes the C ABI would make this package's C disagree with the Saw half or
+/// another package's without a build error. The ABI list is the known flags, not
+/// every one: an ABI-changing flag outside it is the package's responsibility.
+public func c_flag_problem(value: String) -> String {
+    if value.starts_with("-O") {
+        return "`{value}` is the optimization level, which `optimize` chooses (in this table, or `[package] optimize` for the whole build)"
+    }
+    if value.equals("-target") || value.equals("--target") || value.starts_with("--target=") {
+        return "`{value}` names the target, which Blade takes from the build (`--target`, and the `[native.<triple>]` tables)"
+    }
+    if value.starts_with("-mcpu=") || value.starts_with("-march=") {
+        return "`{value}` names the CPU or architecture, which the target chooses (`--target-cpu` and `--target-features` on an image)"
+    }
+    if value.starts_with("-I") {
+        return "`{value}` is an include directory, which `include-dirs` names"
+    }
+    if value.starts_with("-D") {
+        return "`{value}` is a macro, which `defines` names"
+    }
+    // Each family is refused by prefix, so a joined spelling (`-ofoo.o`,
+    // `-MFdeps.d`) is the same flag clang reads. `-o` has no other lowercase
+    // `-o...` flag in clang's driver but `-object-file-name=`, which names the
+    // object too.
+    if value.starts_with("-o") {
+        return "`{value}` names the output, which Blade chooses: Blade owns it"
+    }
+    if value.starts_with("-M") {
+        return "`{value}` is part of the dependency output (`-M`, `-MM`, `-MD`, `-MMD`, `-MF`, `-MT`, `-MQ`, `-MP`, `-MG`, `-MV`), which Blade's depfile and its key use: Blade owns it"
+    }
+    if value.equals("-c") || value.equals("-S") || value.equals("-E") {
+        return "`{value}` changes what the compile produces, which Blade chooses (an object): Blade owns it"
+    }
+    if value.starts_with("-x") {
+        return "`{value}` changes the language of the input, which Blade chose from the source's extension: Blade owns it"
+    }
+    let abi = " would make this package's C disagree with the Saw half and with other packages without a build error: Blade refuses it"
+    if value.equals("-fshort-enums") {
+        return "`{value}` changes the size of enums, which{abi}"
+    }
+    if value.equals("-fpack-struct") || value.starts_with("-fpack-struct=") {
+        return "`{value}` changes the layout of structs, which{abi}"
+    }
+    if value.starts_with("-ffixed-") {
+        return "`{value}` reserves a register, which changes the calling convention, and that{abi}"
+    }
+    if value.starts_with("-mabi=") {
+        return "`{value}` changes the calling convention, which{abi}"
+    }
+    if value.equals("-m32") || value.equals("-m64") {
+        return "`{value}` changes the word size, which{abi}"
+    }
+    ""
+}
+
+/// Whether the c-flag `value` turns warnings into errors: `-Werror`,
+/// `-Werror=<warning>`, clang's legacy `-Werror-<warning>` spelling, or
+/// `-pedantic-errors`. Only the root package's C compiles with one; `-Wno-error`
+/// and `-Wno-error=<warning>` only relax, so they are not one.
+public func c_flag_makes_warnings_errors(value: String) -> Bool {
+    value.starts_with("-Werror") || value.equals("-pedantic-errors")
+}
+
 // What is wrong with a value of the `[native]` list `key`, or "". A name or a
 // path is not empty. A `*` stands in the last segment of a `c-sources`,
 // `objects` or `archives` path only (a pattern matching nothing is the build's
 // error); `include-dirs` and `library-paths` name a directory, so they take
-// none; a `defines` entry is `define_problem`'s.
+// none; a `defines` entry is `define_problem`'s and a `c-flags` entry
+// `c_flag_problem`'s.
 func native_value_problem(key: String, value: String) -> String {
     if value.is_empty() {
         return "an empty value"
     }
     if key.equals("defines") {
         return define_problem(value)
+    }
+    if key.equals("c-flags") {
+        return c_flag_problem(value)
     }
     if not value.contains("*") {
         return ""
@@ -405,7 +489,7 @@ func check_native_table(t: &TomlTable, manifest: String, table: String) -> Resul
             continue
         }
         if not native_key_known(key) {
-            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, objects, archives, libraries, library-paths, frameworks and optimize")
+            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, c-flags, objects, archives, libraries, library-paths, frameworks and optimize")
         }
         if key.equals(native_optimize_key()) {
             if let word = try in_manifest(manifest, t.optional_string(key)) {
@@ -623,6 +707,11 @@ extension Manifest {
     // Whether this package provides the `__saw_rt_*` runtime seams (design 149).
     public func is_runtime(&self) -> Bool {
         self.package.runtime
+    }
+
+    // The `[package] optimize` word, or "" when the package states none.
+    public func package_optimize(&self) -> String {
+        self.package.optimize
     }
 
     // Whether every compile of this package's build passes `--no-hidden-alloc`.

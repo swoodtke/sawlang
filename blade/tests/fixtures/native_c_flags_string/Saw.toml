@@ -1,0 +1,7 @@
+[package]
+name = "native_c_flags_string"
+version = "0.1.0"
+
+[native]
+c-sources = ["c/glue.c"]
+c-flags = "-Wall"

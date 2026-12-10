@@ -14,10 +14,12 @@ make blade    # -> .build/blade
 unless `SAWC` is already set. `SAWC` is split on spaces: the words before the
 first one that starts with `-` are the program (`sawc`, or an interpreter and
 its script, `python3 /opt/sawc/sawc.py`) and the rest are flags
-(`SAWC="sawc -Oz"`). The flags reach the `sawc build` Blade runs and no other
+(`SAWC="sawc -g"`). The flags reach the `sawc build` Blade runs and no other
 `sawc` command, so `sawc tools`, `--version` and `--build-id` run the program
 words alone, except that `--build-id` keeps a two-word `--std-root DIR` pair,
-since it names the std the identity covers.
+since it names the std the identity covers. An optimization flag (any word
+that starts with `-O`) is refused before anything builds: the level is
+`[package] optimize` or `--optimize`, below.
 Blade builds itself the same way:
 
 ```bash
@@ -49,6 +51,33 @@ run in counts. A dependency's key does not change the builds of the packages
 that depend on it; it applies when that package is itself the one being built
 or tested. An absent key is false, any other type than a boolean is an error,
 and changing the key rebuilds.
+
+## Optimization level
+
+`[package] optimize = "size" | "speed" | "none"` sets the level of a build the
+package is the root of: `-Oz`, `-O2` or `-O0`, for the Saw half and for the C of
+every package. The default is `"speed"`.
+
+```toml
+[package]
+name = "driver"
+version = "0.1.0"
+optimize = "size"
+```
+
+Blade passes the level to every `sawc build` it runs (`blade build`, `blade
+run`, an image's Saw half and each test program). `sawc` compiles the program
+and its dependencies in one run, so the root's level is every Saw package's. A
+package's C compiles at the package's own `[native] optimize` when it states one,
+and at the root's level otherwise. A dependency's `[package] optimize` is not
+read; it applies when that package is itself the one being built or tested.
+
+`--optimize size|speed|none` on `blade build`, `blade test` and `blade run`
+replaces the root's word for one build. A word that is none of the three is
+refused before anything builds. `blade run` reads `--optimize WORD` (or
+`--optimize=WORD`) only as its first argument, since every later word belongs to
+the program; a leading `--` ends Blade's words (`blade run -- --optimize`).
+Changing the level, in the manifest or on the command line, rebuilds.
 
 ## Limiting a task's frame
 
@@ -138,11 +167,39 @@ Every value is a list of strings except `optimize`, which is one string. The key
 | `libraries` | Library names for `-l`, without `lib` or an extension. A name links however the system ships it, which on macOS is dynamic. |
 | `library-paths` | Directories the names are searched in. |
 | `frameworks` | Mach-O frameworks, in a `[native.<triple>]` table of an `-apple-` triple only. |
-| `optimize` | The optimization level of this package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). The default is `"speed"`. It also sets the level of an image's `[sos] native` units. Any other value, or a value that is not a string, is an error. |
+| `c-flags` | Extra arguments of this package's own C compiles, one per entry, after every argument Blade gives (so a later `-Wno-x` wins). Not for `sawc` or the link. A flag Blade owns and a flag known to change the C ABI are errors (below). |
+| `optimize` | The optimization level of this package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Without it the C follows the root's level (`[package] optimize`, `--optimize`, else `"speed"`). It also sets the level of an image's `[sos] native` units when it is the root's. Any other value, or a value that is not a string, is an error. |
 
-An unknown key is an error that lists the known ones. There are no raw compiler
-flags and no `pkg-config`, and a package does not export its include
-directories to the packages that depend on it.
+An unknown key is an error that lists the known ones. There is no `pkg-config`,
+and a package does not export its include directories to the packages that
+depend on it.
+
+**Compiler flags (`c-flags`).** `c-flags = ["-Wall", "-Wextra",
+"-Wno-unused-parameter"]` adds arguments to the compiles of the package's own C
+sources, and to an image's `[sos] native` units when the package is the root. A
+`[native.<triple>]` table appends its flags after the base table's, as the other
+lists do. The flags are part of each object's key, so a change recompiles. There
+are no link flags.
+
+- Flags Blade owns are errors that name the key to use: `-O*` (`optimize`),
+  `-target`, `--target` and `--target=*` (the build's target), `-mcpu=*` and
+  `-march=*` (`--target-cpu`, `--target-features`), `-I*` (`include-dirs`), `-D*`
+  (`defines`), `-o*` (the output), every `-M*` (the dependency output Blade's
+  depfile and object key use: `-MD`, `-MMD`, `-MF`, `-MT`, `-MQ`, `-MP` and the
+  rest), `-x*` (the input language), and `-c`, `-S` and `-E`, which change what
+  the compile produces. A joined spelling (`-ofoo.o`, `-MFdeps.d`) is refused as
+  the flag clang reads it as.
+- Flags known to change the C ABI are errors with the reason: `-fshort-enums`,
+  `-fpack-struct`, `-ffixed-*`, `-mabi=*`, `-m32` and `-m64`. They make this
+  package's C disagree with the Saw half or another package without a build
+  error. The list is not complete: an ABI-changing flag outside it is the
+  package's responsibility.
+- Flags that make warnings errors, `-Werror`, `-Werror=*`, `-Werror-*` (clang's
+  legacy spelling) and `-pedantic-errors`, apply only when the package is the
+  root. In a dependency they are dropped, and Blade prints one line naming the
+  package and the flags dropped, so a newer clang's new warning in a dependency
+  cannot break its consumer's build. `-Wno-error` and `-Wno-error=*` only relax,
+  and are kept.
 
 **Per-target tables.** `[native.<triple>]` holds the same keys for one target
 and appends to the base table. `optimize` is one word, so a triple's word

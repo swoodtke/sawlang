@@ -225,10 +225,66 @@ func main() {
     }
 
     // ------------------------------------------------------------------- run
-    // Everything after `run` is the program's own words: nothing is refused.
+    // Everything after `run` is the program's own words, nothing is refused,
+    // except a LEADING `--optimize WORD`, which is Blade's.
     match parsed("run --x -h stray --target") {
-        case Run(args) -> assert(args.len() == 4, "run keeps every word"),
+        case Run(optimize, args) -> {
+            assert(args.len() == 4, "run keeps every word")
+            assert(optimize.is_empty(), "and states no level")
+        },
         case _ -> panic("run did not parse as Run")
+    }
+    match parsed("run --optimize size --x a") {
+        case Run(optimize, args) -> {
+            assert(optimize.equals("size"), "a leading --optimize is Blade's")
+            assert(args.len() == 2, "the program's words follow it")
+        },
+        case _ -> panic("run --optimize did not parse as Run")
+    }
+    match parsed("run --optimize=none a") {
+        case Run(optimize, args) -> {
+            assert(optimize.equals("none") && args.len() == 1, "--optimize=WORD reads too")
+        },
+        case _ -> panic("run --optimize= did not parse as Run")
+    }
+    match parsed("run a --optimize size") {
+        case Run(optimize, args) -> {
+            assert(optimize.is_empty() && args.len() == 3, "after another word it is the program's")
+        },
+        case _ -> panic("run a --optimize did not parse as Run")
+    }
+    match parsed("run -- --optimize size") {
+        case Run(optimize, args) -> {
+            assert(optimize.is_empty() && args.len() == 2, "a leading `--` hands the rest to the program")
+        },
+        case _ -> panic("run -- did not parse as Run")
+    }
+    expect_refused("run --optimize", "blade run: `--optimize` requires a value")
+    expect_refused("run --optimize=", "blade run: `--optimize` requires a value")
+    expect_refused("run --optimize debug a", "blade run: `--optimize debug`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+
+    // ------------------------------------------------------------ --optimize
+    expect_accepted("build --optimize size")
+    expect_accepted("build --optimize=speed --force")
+    expect_accepted("test --optimize none")
+    expect_refused("build --optimize debug", "blade build: `--optimize debug`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    expect_refused("test --optimize Size", "blade test: `--optimize Size`, which is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
+    expect_refused("build --optimize", "blade build: `--optimize` requires a value")
+    expect_refused("test --optimize", "blade test: `--optimize` requires a value")
+    expect_refused("build --optimize size --optimize none", "blade build: `--optimize` was given twice")
+    expect_refused("clean --optimize size", "blade clean: unknown flag `--optimize`")
+    expect_refused("update --optimize size", "blade update: unknown flag `--optimize`")
+    match parsed("build --optimize size") {
+        case Build(options) -> assert(options.optimize.equals("size"), "build's --optimize"),
+        case _ -> panic("build --optimize did not parse as Build")
+    }
+    match parsed("test --optimize none") {
+        case Test(optimize) -> assert(optimize.equals("none"), "test's --optimize"),
+        case _ -> panic("test --optimize did not parse as Test")
+    }
+    match parsed("test") {
+        case Test(optimize) -> assert(optimize.is_empty(), "no --optimize"),
+        case _ -> panic("test did not parse as Test")
     }
 
     // ------------------------------------------------------- unknown command

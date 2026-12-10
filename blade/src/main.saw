@@ -60,10 +60,13 @@ func print_help() {
     print("              for both halves (an image build only). The next word is the list")
     print("              even when it starts with `-`: --target-features -dfpaccel, or")
     print("              --target-features=-dfpaccel")
+    print("              --optimize size|speed|none replaces [package] optimize, the level of")
+    print("              the Saw half and of every package's C (test and run take it too)")
     print("              --module-path NAME=DIR is passed to sawc, repeatable")
     print("  update      Re-resolve dependencies and rewrite Saw.lock")
-    print("  run         Build and run the project")
-    print("  test        Compile and run the project's tests/")
+    print("  run         Build and run the project ([--optimize <level>] before the program's")
+    print("              own arguments; a leading -- ends Blade's words)")
+    print("  test        Compile and run the project's tests/ (--optimize <level>)")
     print("  clean       Remove build output (--target <triple> for just one)")
     print("  tree        Print the resolved dependency graph")
     print("  add <name>  Add a dependency (--path <dir> | --git <url> [--version <req>])")
@@ -203,10 +206,10 @@ func main() {
                         case Err(e) -> fail("{e}", EXIT_FAILURE)
                     }
                 },
-                case Run(args) -> {
+                case Run(optimize, args) -> {
                     match manifest.Manifest.load() {
                         case Ok(m) -> {
-                            let b = builder.Builder(m: m)
+                            let b = builder.Builder(m: m, optimize: optimize)
                             // `args` binds a payload inside `parsed_cli`, which
                             // this match only borrows, so `move args` handed
                             // `run` a vector `parsed_cli` still owned and both
@@ -220,10 +223,10 @@ func main() {
                         case Err(e) -> fail("{e}", EXIT_FAILURE)
                     }
                 },
-                case Test -> {
+                case Test(optimize) -> {
                     match manifest.Manifest.load() {
                         case Ok(m) -> {
-                            let t = tester.Tester(m: m)
+                            let t = tester.Tester(m: m, optimize: optimize)
                             let code = t.run_all()
                             exit(code as Int32)
                         },

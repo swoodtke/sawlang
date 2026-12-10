@@ -21,13 +21,25 @@ import std.time.{Instant}
 public struct Tester {
     private manifest: Manifest
     private layout: BuildLayout
+    // `--optimize`, or empty: replaces the root's `[package] optimize`.
+    private optimize: String
 }
 
 extension Tester {
     // Tests are compiled and RUN, so they are built for the host — the one
     // target this machine can execute.
     public init(m: Manifest) -> Tester {
-        Tester(manifest: m, layout: BuildLayout())
+        Tester(manifest: m, layout: BuildLayout(), optimize: "")
+    }
+
+    // The same at `--optimize`'s word, "" for the manifest's.
+    public init(m: Manifest, optimize: String) -> Tester {
+        Tester(manifest: m, layout: BuildLayout(), optimize: optimize)
+    }
+
+    // The builder whose level, compiler and link plan the tests share.
+    func builder(&self) -> Builder {
+        Builder(m: self.manifest, optimize: self.optimize)
     }
 
     // The compiler command. `blade build` shells out to `sawc`; the tester does
@@ -53,6 +65,7 @@ extension Tester {
     // input that cannot be found.
     public func compile_arguments(&self) -> Result<Vector<String>, BuildError> {
         var args = Vector<String>()
+        try! args.push(self.builder().optimize_flag())
         if self.manifest.is_no_hidden_alloc() {
             try! args.push("--no-hidden-alloc")
         }
@@ -75,7 +88,7 @@ extension Tester {
                     try! args.push("{name}={dir}/src")
                     i = i + 1
                 }
-                let builder = Builder(m: self.manifest)
+                let builder = self.builder()
                 let plan = try builder.link_plan(&res, "", &self.layout)
                 try builder.compile_hosted(&plan, "")
                 let linked = plan.sawc_arguments()
@@ -110,7 +123,7 @@ extension Tester {
     // Compile `source` to `bin` (with `flags`, one argument each), then run
     // it. Passes iff both succeed.
     public func run_one(&self, source: Path, bin: Path, flags: &Vector<String>) -> Bool {
-        var compile = Builder(m: self.manifest).compiler_command()
+        var compile = self.builder().compiler_command()
         try! compile.arg(source.as_string())
         try! compile.arg("-o")
         try! compile.arg(bin.as_string())
@@ -145,6 +158,12 @@ extension Tester {
         // fail identically — don't bury that under N mysterious FAILEDs. Say so
         // once, with the fix, and stop. (A silent fallback to a missing compiler
         // that fails the whole suite is exactly the failure this design kills.)
+        // A level in `SAWC` is refused before anything compiles: the level is
+        // the manifest's or `--optimize`'s.
+        if let said = self.builder().compiler_flag_refusal() {
+            print("error: {said}")
+            return 1
+        }
         let has_sawc_env = Env.contains("SAWC")
         if not has_sawc_env {
             var probe = Command(program: "sawc")

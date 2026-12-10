@@ -48,6 +48,7 @@ func main() {
     said = refused("clang /usr/bin/clang\ntriple riscv32-unknown-none-elf\n")
     assert(said.contains("riscv32-unknown-none-elf") && said.contains("`[sos]`"), "a bare-metal triple names [sos]: {said}")
 
+    let nothing = Vector<String>()
     var includes = Vector<String>()
     try! includes.push("vendor/lz4/lib")
     try! includes.push("inc dir")
@@ -56,7 +57,7 @@ func main() {
     try! defines.push("CONFIG=\"saw config.h\"")
     let args = hosted_compile_arguments(mac.triple, "c/glue.c", ".build/host/native/p/0000-glue.o",
                                         ".build/host/native/p/0000-glue.o.d", &includes, &defines,
-                                        c_optimize_default())
+                                        c_optimize_default(), &nothing)
     assert(args.len() == 19, "nineteen words, each define and directory its own: {args.len()}")
     assert(words(&args).equals("-target arm64-apple-macosx11.0.0 -O2 -g -c c/glue.c -o .build/host/native/p/0000-glue.o -MD -MF .build/host/native/p/0000-glue.o.d -I vendor/lz4/lib -I inc dir -D NDEBUG -D CONFIG=\"saw config.h\""),
            "the arguments: {words(&args)}")
@@ -64,18 +65,42 @@ func main() {
     assert((args.get(18) ?? "").equals("CONFIG=\"saw config.h\""), "a define with quotes is one argument")
 
     let none = Vector<String>()
-    let bare = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, c_optimize_default())
+    let bare = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, c_optimize_default(), &nothing)
     assert(words(&bare).equals("-target aarch64-unknown-linux-gnu -O2 -g -c a.c -o a.o -MD -MF a.d"), "no directories or defines: {words(&bare)}")
 
     // `-O2` is the level a package that names none gets; "size" and "none" put
     // `-Oz` and `-O0` at the same position.
-    let speed = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "speed")
+    let speed = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "speed", &nothing)
     assert(words(&speed).equals(words(&bare)), "speed is the default, byte for byte")
-    let size = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "size")
+    let size = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "size", &nothing)
     assert(words(&size).equals("-target aarch64-unknown-linux-gnu -Oz -g -c a.c -o a.o -MD -MF a.d"), "size: {words(&size)}")
-    let unoptimized = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "none")
+    let unoptimized = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &none, "none", &nothing)
     assert(words(&unoptimized).equals("-target aarch64-unknown-linux-gnu -O0 -g -c a.c -o a.o -MD -MF a.d"),
            "none: {words(&unoptimized)}")
+
+    // A package's `c-flags` come after every argument Blade gives, include
+    // directories and defines included, in the order written, each its own
+    // argument, so a later `-Wno-x` wins. The key skips only `-o` and `-MF`
+    // and their values, so the flags count in it wherever they stand.
+    var wanted = Vector<String>()
+    try! wanted.push("-Wall")
+    try! wanted.push("-Wno-unused-parameter")
+    try! wanted.push("-fno-strict-aliasing")
+    var some_defines = Vector<String>()
+    try! some_defines.push("NDEBUG")
+    let flagged = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &some_defines,
+                                           "speed", &wanted)
+    assert(words(&flagged).equals("-target aarch64-unknown-linux-gnu -O2 -g -c a.c -o a.o -MD -MF a.d -D NDEBUG -Wall -Wno-unused-parameter -fno-strict-aliasing"),
+           "c-flags come last: {words(&flagged)}")
+    let no_prerequisites = Vector<String>()
+    let plain_key = object_key("clang", &bare, "digest", &no_prerequisites)
+    let flagged_key = object_key("clang", &flagged, "digest", &no_prerequisites)
+    assert(not plain_key.equals(flagged_key), "a package's c-flags are part of its object's key")
+    var moved = Vector<String>()
+    try! moved.push("-Wall")
+    let narrower = hosted_compile_arguments("aarch64-unknown-linux-gnu", "a.c", "a.o", "a.d", &none, &some_defines,
+                                            "speed", &moved)
+    assert(not object_key("clang", &narrower, "digest", &no_prerequisites).equals(flagged_key), "one flag fewer, another key")
 
     // The object's path: a fixed directory, the package, a hash of the whole
     // source path (so two files of one name stay apart) and the stem.

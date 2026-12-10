@@ -1,0 +1,4 @@
+[package]
+name = "package_optimize_debug"
+version = "0.1.0"
+optimize = "debug"

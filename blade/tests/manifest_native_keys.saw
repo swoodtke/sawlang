@@ -94,7 +94,89 @@ func main() {
            c_optimize_flag("none").equals("-O0"), "the three flags")
     assert(c_optimize_default().equals("speed"), "the default level is speed")
 
-    var said = refusal("native_optimize_debug")
+    // `c-flags` reads as entries of kind `c-flag`, after `defines`, each table's
+    // flags in the order written and a triple's after the base table's.
+    let flags = entries_of("native_c_flags")
+    assert(flags.len() == 4, "a C source and three flags: {flags.len()}")
+    shows(&flags, 0, "c-source", "c/glue.c", "")
+    shows(&flags, 1, "c-flag", "-Wall", "")
+    shows(&flags, 2, "c-flag", "-Wno-unused-parameter", "")
+    shows(&flags, 3, "c-flag", "-Wextra", "arm64-apple-darwin")
+
+    var said = refusal("native_c_flags_owned")
+    assert(said.contains("native_c_flags_owned/Saw.toml") && said.contains("[native] c-flags: `-O2` is the optimization level, which `optimize` chooses"),
+           "a flag Blade owns names the key: {said}")
+    said = refusal("native_c_flags_abi_in_triple")
+    assert(said.contains("[native.arm64-apple-darwin] c-flags: `-fshort-enums` changes the size of enums") &&
+           said.contains("without a build error"),
+           "an ABI flag in a triple's table names the table and the reason: {said}")
+    said = refusal("native_c_flags_string")
+    assert(said.contains("native_c_flags_string/Saw.toml") && said.contains("`c-flags` in [native] is a string, not an array"),
+           "c-flags is a list: {said}")
+
+    // The flags Blade owns, each naming its structured key, or saying Blade owns it.
+    let owned = ["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz", "-Ofast", "-target", "--target", "--target=x86_64-unknown-linux-gnu",
+                 "-mcpu=cortex-a53", "-march=rv32imac", "-I", "-Iinc", "-D", "-DNDEBUG", "-c", "-o", "-MD", "-MF", "-MMD"]
+    var o = 0
+    while o < owned.len() {
+        let flag = owned[o]
+        assert(not c_flag_problem(flag).is_empty(), "`{flag}` is owned by Blade")
+        o = o + 1
+    }
+    assert(c_flag_problem("-Os").contains("`optimize`"), "a level names `optimize`")
+    assert(c_flag_problem("-target").contains("`--target`"), "-target names the target")
+    assert(c_flag_problem("--target=x").contains("the target"), "--target= names the target")
+    assert(c_flag_problem("-mcpu=x").contains("`--target-cpu`") && c_flag_problem("-march=x").contains("`--target-features`"),
+           "-mcpu and -march name the CPU flags")
+    assert(c_flag_problem("-Iinc").contains("`include-dirs`"), "-I names include-dirs")
+    assert(c_flag_problem("-DX=1").contains("`defines`"), "-D names defines")
+    assert(c_flag_problem("-MF").contains("Blade owns it") && c_flag_problem("-o").contains("Blade owns it"), "the compile's own words")
+    // The ABI flags the issue lists, each with its reason.
+    let abi = ["-fshort-enums", "-fpack-struct", "-fpack-struct=2", "-ffixed-x18", "-ffixed-r9", "-mabi=ilp32", "-m32", "-m64"]
+    var a = 0
+    while a < abi.len() {
+        let flag = abi[a]
+        assert(c_flag_problem(flag).contains("without a build error"), "`{flag}` changes the C ABI: {c_flag_problem(flag)}")
+        a = a + 1
+    }
+    // Everything else is the package's to say.
+    let fine = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror", "-Werror=format", "-fno-strict-aliasing", "-std=c11",
+                "-fvisibility=hidden", "-fno-short-enums", "-Wno-error", "-pedantic", "-ffunction-sections"]
+    var g = 0
+    while g < fine.len() {
+        let flag = fine[g]
+        assert(c_flag_problem(flag).is_empty(), "`{flag}` is the package's own: {c_flag_problem(flag)}")
+        g = g + 1
+    }
+    // The joined spellings of the flags Blade owns are refused by prefix, as
+    // clang reads them: the output, the dependency-output family, what the
+    // compile produces and the input language.
+    let joined = ["-ofoo.o", "-MFdeps.d", "-MTx", "-MQx", "-MP", "-MMD", "-M", "-MM", "-MG", "-MV", "-MJdb.json", "-S", "-E", "-x", "-xc",
+                  "-xc++", "-object-file-name=x.o"]
+    var j = 0
+    while j < joined.len() {
+        let flag = joined[j]
+        assert(c_flag_problem(flag).contains("Blade owns it"), "`{flag}` is Blade's: {c_flag_problem(flag)}")
+        j = j + 1
+    }
+    assert(c_flag_problem("-ofoo.o").contains("output") && c_flag_problem("-MTx").contains("dependency output") &&
+           c_flag_problem("-S").contains("what the compile produces") && c_flag_problem("-xc").contains("language"),
+           "each family says what Blade owns")
+
+    // Every flag that makes warnings errors is the root's alone; `-Wno-error` only relaxes.
+    let strict = ["-Werror", "-Werror=format", "-Werror-implicit-function-declaration", "-pedantic-errors"]
+    var s = 0
+    while s < strict.len() {
+        let flag = strict[s]
+        assert(c_flag_makes_warnings_errors(flag), "`{flag}` makes warnings errors")
+        assert(c_flag_problem(flag).is_empty(), "`{flag}` is a legal flag in the root: {c_flag_problem(flag)}")
+        s = s + 1
+    }
+    assert(not c_flag_makes_warnings_errors("-Wno-error") && not c_flag_makes_warnings_errors("-Wno-error=format") &&
+           not c_flag_makes_warnings_errors("-Wall") && not c_flag_makes_warnings_errors("-pedantic") &&
+           not c_flag_makes_warnings_errors("-Wextra"), "-Wno-error, -pedantic and warnings are kept")
+
+    said = refusal("native_optimize_debug")
     assert(said.contains("native_optimize_debug/Saw.toml") && said.contains("[native] optimize: `debug` is not an optimization level") &&
            said.contains("\"size\", \"speed\" and \"none\""),
            "an unknown level names the key, the value and the three words: {said}")

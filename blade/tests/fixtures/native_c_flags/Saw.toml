@@ -1,0 +1,10 @@
+[package]
+name = "native_c_flags"
+version = "0.1.0"
+
+[native]
+c-sources = ["c/glue.c"]
+c-flags = ["-Wall", "-Wno-unused-parameter"]
+
+[native.arm64-apple-darwin]
+c-flags = ["-Wextra"]

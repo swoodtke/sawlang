@@ -938,9 +938,11 @@ public func saw_machine_arguments(cfg: &SosConfig) -> Vector<String> {
 /// gets each of them, then the manifest's `target-features` (the order sawc
 /// applies them in), as `-Xclang -target-feature -Xclang F`, so the C half is
 /// built for the calling convention the Saw half uses. A triple with none gets
-/// no feature flag at all: its `march` already says it.
+/// no feature flag at all: its `march` already says it. `flags`, the `c-flags`
+/// of the package whose C this is, come after every argument above.
 public func native_compile_arguments(cfg: &SosConfig, unit: String,
-                                     output: String, optimize: String) -> Vector<String> {
+                                     output: String, optimize: String,
+                                     flags: &Vector<String>) -> Vector<String> {
     var args = Vector<String>()
     try! args.push("--target={cfg.target}")
     if not cfg.march.is_empty() {
@@ -995,6 +997,12 @@ public func native_compile_arguments(cfg: &SosConfig, unit: String,
     try! args.push(unit)
     try! args.push("-o")
     try! args.push(output)
+    // The root package's `c-flags` come last, after every argument Blade gives.
+    var f = 0
+    while f < flags.len() {
+        try! args.push(flags.get(f) ?? "")
+        f = f + 1
+    }
     move args
 }
 

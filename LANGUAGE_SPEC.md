@@ -17038,6 +17038,29 @@ members only, never a `public(package)` or private one. White-box tests use
 spelling the language gives meaning to, and it is refused with a hint naming
 the two spellings above.
 
+### Optimization level (`[package] optimize`)
+
+`optimize = "size" | "speed" | "none"` in `[package]` is the level of a build
+the package is the root of: `-Oz`, `-O2` or `-O0`. The default is `"speed"`.
+Blade passes the flag to every `sawc build` it runs (`blade build`, `blade run`,
+an image's Saw half and each program `blade test` compiles), and `sawc` compiles
+the dependencies in the same run, so the root's level is every Saw package's.
+The C of a package compiles at its own `[native] optimize` when it states one,
+and at the root's level otherwise; an image's `[sos] native` units follow the
+root package's C. A dependency's `[package] optimize` is not read, and applies
+when that package is itself the root.
+
+`blade build`, `blade test` and `blade run` take `--optimize size|speed|none`,
+which replaces the root's `[package] optimize` for that build. A word that is
+none of the three is refused before anything builds, as is a manifest word that
+is not a string or not one of them. `blade run` reads the flag only as its first
+argument, since every later word is the program's, and a leading `--` ends
+Blade's own words. The effective level is part of the up-to-date check.
+
+`SAWC` names the compiler and its non-level flags. A word of it that starts with
+`-O` is refused before anything builds, naming `[package] optimize` and
+`--optimize`, so the level has one source.
+
 ### Image manifests (`[sos]`)
 
 A package whose `Saw.toml` has an `[sos]` table builds with `blade build` to a
@@ -17188,12 +17211,13 @@ and the key.
 | `c-sources` | C and assembly sources (`.c`, `.S`, `.s`) Blade compiles. Another extension, `.cc` included, is an error: there is no C++. | none (compiled to `objects`) |
 | `include-dirs` | Directories passed to the compile as `-I`. | none |
 | `defines` | Macros passed as `-D`: `NAME` or `NAME=VALUE`, NAME a C identifier. A function-like macro is an error. | none |
+| `c-flags` | Extra arguments of the package's own C compiles, one per entry, after every argument Blade gives. A flag Blade owns, or one known to change the C ABI, is an error. | none |
 | `objects` | Object files. | `--link-object` |
 | `archives` | Static archives. | `--link-archive` |
 | `libraries` | Library names, as `-lNAME`. | `--link-library` |
 | `library-paths` | Directories the names are searched in. | `--link-library-path` |
 | `frameworks` | Mach-O frameworks. Only in the table of an `-apple-` triple. | `--link-framework` |
-| `optimize` | The optimization level of the package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Default `"speed"`. It also sets the level of an image's `[sos] native` units. Another word, or a value that is not a string, is an error naming the key, the value and the three words. | none |
+| `optimize` | The optimization level of the package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Without it the C follows the root's level (see [Optimization level](#optimization-level-package-optimize)). It also sets the level of an image's `[sos] native` units when it is the root's. Another word, or a value that is not a string, is an error naming the key, the value and the three words. | none |
 
 `[native.<triple>]` is a table of the same keys for one target. Its lists are
 appended after the base table's; nothing is overridden or removed, except
@@ -17225,12 +17249,34 @@ A package's `include-dirs` and `defines` apply to its own `c-sources` only.
 Blade compiles a C source to one object under the root's build directory, never
 inside a dependency. A hosted build runs the `clang` that `sawc tools` names, as
 `-target <the triple line> <level> -g -c`, with `-I`, `-D` and `-MD -MF` after
-them; `<level>` is the package's `optimize` flag, `-O2` when it states none. An image build compiles it as it does a `[sos]` `native` unit, with the
+them, then the package's `c-flags`; `<level>` is the package's `optimize` flag, else the root's level. An image build compiles it as it does a `[sos]` `native` unit, with the
 same target, features and `-ffreestanding`. `[native]` sources for a bare-metal
 triple with no `[sos]` table are an error naming `[sos]`. The compiles that are
 due run in parallel, at most three quarters of the processors, and each
-failing compile's diagnostic is printed. There are no raw compiler flags, and a
-package does not export its include directories to its dependents.
+failing compile's diagnostic is printed. A package does not export its include
+directories to its dependents.
+
+`c-flags` reach the package's own C compiles only, not `sawc` or the link, and an
+image's `[sos] native` units take the root package's. A `[native.<triple>]`
+table's flags follow the base table's. They come last on the compile line, so a
+later `-Wno-x` wins, and they are part of each object's key. There are no link
+flags. Two kinds of flag are errors at manifest load, naming the manifest, the
+table and the flag. A flag Blade owns names the key that replaces it: `-O*`
+(`optimize`), `-target`, `--target` and `--target=*` (the build's target),
+`-mcpu=*` and `-march=*` (the target's CPU: `--target-cpu`, `--target-features`),
+`-I*` (`include-dirs`), `-D*` (`defines`), `-o*` (the output), every `-M*` (the
+dependency output Blade's depfile and object key use), `-x*` (the input
+language), and `-c`, `-S` and `-E` (what the compile produces), which are
+Blade's own. A joined spelling such as `-ofoo.o` or `-MFdeps.d` is refused as the
+flag it is. A flag known to change the C ABI is refused
+with its reason, because it makes one package's C disagree with the Saw half or
+another package without a build error: `-fshort-enums`, `-fpack-struct`,
+`-ffixed-*`, `-mabi=*`, `-m32` and `-m64`. The list is not complete, and an
+ABI-changing flag outside it is the package's responsibility. The flags that
+make warnings errors, `-Werror`, `-Werror=*`, `-Werror-*` and `-pedantic-errors`,
+apply only when the package is the root: in a dependency they are dropped, and
+Blade prints one line per such package naming it and the flags. `-Wno-error` and
+`-Wno-error=*` only relax, and are kept.
 
 An object is reused when its `.o`, depfile and key all exist and the key matches.
 The key covers clang's path and version, the arguments, the source's bytes and
