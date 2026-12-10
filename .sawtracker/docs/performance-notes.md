@@ -27,6 +27,21 @@ Hardware: the M4 Max Studio. Medians of 15 alternated runs (`.build/scratch/prob
 
 **3. `-Oz` costs 3.8× against `-O2` on this program.** For a size-constrained build that has a few hot paths, `sawc build -O2 --optimize-functions size=LIST` (SL-1253) or `-Oz --optimize-functions speed=LIST` sets the level per function.
 
+**3a. At size level Saw falls behind Rust on equal checks** (11 alternated runs, load ~9.5, rustc 1.100.1). Ratios are to Rust `-O3`:
+
+| build | vs Rust `-O3` |
+|---|---:|
+| Rust `-C opt-level=z` | 2.78× |
+| Rust `opt-level=z -C overflow-checks=on` | 3.45× |
+| Saw `-Oz` | 5.56× |
+| Rust `-O3 -C overflow-checks=on` (for reference) | 1.46× |
+| Saw `-O2` (for reference) | 1.46× |
+
+At `-O2` the two are level on equal checks; at `-Oz` Saw is 1.6× slower than Rust. So Saw's `-Oz` has a cost of its own beyond what the size pipeline costs Rust.
+- Not yet diagnosed. Candidates: what `minsize` on every function does to inlining Saw's small accessors and check helpers, and the machine outliner, which `minsize` turns on.
+- Saw's `-Oz` does shrink the code: `__text` is 13,480 bytes against `-O2`'s 16,324 (−17%). The whole executable is not smaller, because of page alignment and symbols.
+- Rust's binaries carry its std (about 350 KB stripped), so whole-binary sizes don't compare across the two languages.
+
 **4. Against Aug 10's figure:** the frozen Python compiler measured ~4.9× Rust on the same Saw source, unchanged since. The self-hosted compiler's lowering removed that difference.
 
 ## Compile speed
