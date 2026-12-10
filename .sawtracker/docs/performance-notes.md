@@ -64,6 +64,27 @@ At `-O2` the two are level on equal checks; at `-Oz` Saw is 1.6× slower than Ru
 - **Why it stays out of line.** The prologue is 45 instructions, and only about 10 of them are the fast path: the bounds test, the buffer test and the address computation. The other ~25 materialize the arguments of the inline `panic("Vector.[]: index out of range: {} (len {})", …)`: string pointers, line numbers and the call to the fail site. The function also builds a stack frame for the panic path, even on the fast path. `optsize` lowers LLVM's inline threshold, and the panic setup counts against it, so the accessor stops inlining.
 - **The lever, not yet tried.** Keep the accessor's body down to its fast path. The failure branch becomes one call to a `cold` out-of-line function taking the index and length, so the cost the inliner sees is the ~10-instruction fast path. A compiler-side alternative is `alwaysinline` on compiler-synthesized accessor prologues. Either applies to every checked accessor in std, not just `Vector`'s. This is the same shape as SL-528 at `-O2` (inline panic formatting keeping checked accessors from inlining).
 
+**3d. The fix, measured (Dec 10, experiment only, nothing landed).** These runs used a scratch copy of std, built with `--std-root`. `Vector.[]`'s two panics moved into out-of-line `-> Never` functions (`vector_index_out_of_range(index, length)` and `vector_buffer_empty()`), which cuts the `-Os` accessor from 45 instructions to 18. A second variant also marked the accessor prologues `alwaysinline`, through a clang wrapper that patched the IR (a hack for measurement only). 11 alternated runs, load ~12:
+
+| level | original | panic out of line | + prologue `alwaysinline` | Rust, overflow checks on |
+|---|---:|---:|---:|---:|
+| `-O2` | 1.47× | 1.46× | n/a | 1.46× (`-O3`) |
+| `-Os` | 3.02× | 2.68× (35 calls left) | **1.62×** (0 calls) | 1.54× (`s`) |
+| `-Oz` | 5.56× | 4.18× (5 calls left) | **3.18×** (0 calls) | 3.46× (`z`) |
+
+`__text` bytes:
+- `-Os`: 14,972, then 14,676, then 14,352. Inlining the fast path is smaller than the call sequences it replaces.
+- `-Oz`: 13,480, then 13,480, then 13,536.
+
+What these runs show:
+- Moving the panics out of line alone is worth 12% at `-Os` and 25% at `-Oz`, and costs nothing at `-O2`.
+- Forced inlining closes most of the rest. `-Os` comes within 5% of Rust `s`, and `-Oz` beats Rust `z`.
+- The out-of-line accessor still sits above LLVM's `-Os` inline threshold, so the panic move doesn't get it inlined by itself.
+
+`inlinehint` was not measured; sawc takes its clang from the runtime records, not from `SAWC_CLANG`. Per LLVM's inline-cost rules (not verified here), the hint threshold applies only when the caller is not `minsize`, so a hint could help `-Os` but never `-Oz`. Only `alwaysinline` reaches `-Oz`.
+
+Experiment hazard: `SAWC_CLANG` set around `bin/sawc` makes `build.py` rebuild the compiler stages, and record a runtime cache entry, with that clang. Run experiments against `.build/sawc-stage2` directly, or keep `SAWC_CLANG` out of the shell that runs `bin/sawc`.
+
 **4. Against Aug 10's figure:** the frozen Python compiler measured ~4.9× Rust on the same Saw source, unchanged since. The self-hosted compiler's lowering removed that difference.
 
 ## Compile speed
