@@ -17,6 +17,61 @@ static FIRST_SLOTS: Int = 4
 // The run length `sort_by` insertion-sorts before it starts merging.
 static SORT_RUN: Int = 20
 
+// The failure paths of the checked operations below. Each is one out-of-line
+// call, so the message setup stays out of the accessor and leaves it small
+// enough to inline at the size levels (SL-1254).
+func vector_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Vector.[]: index out of range: {} (len {})", index, length)
+}
+
+func vector_buffer_empty() -> Never {
+    panic("Vector.[]: buffer is empty")
+}
+
+func vector_range_out_of_range(start: Int, end: Int, length: Int) -> Never {
+    panic("Vector.[]: range out of range: {}..{} (len {})", start, end, length)
+}
+
+func vector_inclusive_range_out_of_range(start: Int, last: Int, length: Int) -> Never {
+    panic("Vector.[]: range out of range: {}..={} (len {})", start, last, length)
+}
+
+func vector_from_range_out_of_range(start: Int, length: Int) -> Never {
+    panic("Vector.[]: range out of range: {}.. (len {})", start, length)
+}
+
+func vector_to_range_out_of_range(end: Int, length: Int) -> Never {
+    panic("Vector.[]: range out of range: ..{} (len {})", end, length)
+}
+
+func vector_to_inclusive_range_out_of_range(last: Int, length: Int) -> Never {
+    panic("Vector.[]: range out of range: ..={} (len {})", last, length)
+}
+
+func vector_set_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Vector.set: index out of range: {} (len {})", index, length)
+}
+
+func vector_swap_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Vector.swap: index out of range: {} (len {})", index, length)
+}
+
+func vector_swap_out_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Vector.swap_out: index out of range: {} (len {})", index, length)
+}
+
+func vector_swap_out_buffer_empty() -> Never {
+    panic("Vector.swap_out: buffer is empty")
+}
+
+func vector_push_buffer_empty() -> Never {
+    panic("Vector.push: buffer is empty")
+}
+
+func vector_append_buffer_empty() -> Never {
+    panic("Vector.append: buffer is empty")
+}
+
 /// A growable array of `T`, allocated through `A`.
 public struct Vector<T, A: Allocator = GlobalAllocator> {
     private buffer: UnsafePointer<T>?
@@ -86,10 +141,10 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     @synthesize(shared)
     public func [](&var self, index: Int) unsafe borrows -> &var T {
         if index < 0 || index >= self.length {
-            panic("Vector.[]: index out of range: {} (len {})", index, self.length)
+            vector_index_out_of_range(index, self.length)
         }
         guard let buf = self.buffer else {
-            panic("Vector.[]: buffer is empty")
+            vector_buffer_empty()
         }
         lend buf[index]
     }
@@ -131,7 +186,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
         let start = range.current
         let end = range.end
         if start < 0 || start > end || end > self.length {
-            panic("Vector.[]: range out of range: {}..{} (len {})", start, end, self.length)
+            vector_range_out_of_range(start, end, self.length)
         }
         let (bytes, _) = self.view_parts()
         lend (bytes as UnsafePointer<T>)[start..end]
@@ -145,7 +200,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
         let start = range.current
         let last = range.last
         if last < 0 || last >= self.length || start < 0 || start > last + 1 {
-            panic("Vector.[]: range out of range: {}..={} (len {})", start, last, self.length)
+            vector_inclusive_range_out_of_range(start, last, self.length)
         }
         lend self[start..last + 1]
     }
@@ -157,7 +212,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     public func [](&var self, range: RangeFrom) borrows -> &var [T] {
         let start = range.start
         if start < 0 || start > self.length {
-            panic("Vector.[]: range out of range: {}.. (len {})", start, self.length)
+            vector_from_range_out_of_range(start, self.length)
         }
         lend self[start..self.length]
     }
@@ -169,7 +224,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     public func [](&var self, range: RangeTo) borrows -> &var [T] {
         let end = range.end
         if end < 0 || end > self.length {
-            panic("Vector.[]: range out of range: ..{} (len {})", end, self.length)
+            vector_to_range_out_of_range(end, self.length)
         }
         lend self[0..end]
     }
@@ -181,7 +236,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     public func [](&var self, range: RangeToInclusive) borrows -> &var [T] {
         let last = range.last
         if last < 0 || last >= self.length {
-            panic("Vector.[]: range out of range: ..={} (len {})", last, self.length)
+            vector_to_inclusive_range_out_of_range(last, self.length)
         }
         lend self[0..last + 1]
     }
@@ -197,7 +252,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     /// way.
     public func set(&var self, index: Int, value: T) unsafe {
         if index < 0 || index >= self.length {
-            panic("Vector.set: index out of range: {} (len {})", index, self.length)
+            vector_set_index_out_of_range(index, self.length)
         }
         if let buf = self.buffer {
             let old = move buf[index]
@@ -220,10 +275,10 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
         }
         // Checked one at a time so the message names the index that is out.
         if i < 0 || i >= self.length {
-            panic("Vector.swap: index out of range: {} (len {})", i, self.length)
+            vector_swap_index_out_of_range(i, self.length)
         }
         if j < 0 || j >= self.length {
-            panic("Vector.swap: index out of range: {} (len {})", j, self.length)
+            vector_swap_index_out_of_range(j, self.length)
         }
         if let buf = self.buffer {
             let size = sizeof<T>()
@@ -246,10 +301,10 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     /// way.
     public func swap_out(&var self, index: Int, value: T) unsafe -> T {
         if index < 0 || index >= self.length {
-            panic("Vector.swap_out: index out of range: {} (len {})", index, self.length)
+            vector_swap_out_index_out_of_range(index, self.length)
         }
         guard let buf = self.buffer else {
-            panic("Vector.swap_out: buffer is empty")
+            vector_swap_out_buffer_empty()
         }
         let old = move buf[index]
         buf[index] = move value
@@ -266,7 +321,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
             return AllocError(size: self.grow_target(wanted) * sizeof<T>(), align: alignof<T>())
         }
         guard let buf = self.buffer else {
-            panic("Vector.push: buffer is empty")
+            vector_push_buffer_empty()
         }
         // The slot at `length` is uninitialized, so this placement releases
         // no prior occupant.
@@ -788,7 +843,7 @@ extension Vector<T: ExplicitCopy, A: Allocator = GlobalAllocator> {
         }
         try self.reserve(count)
         if self.buffer == None {
-            panic("Vector.append: buffer is empty")
+            vector_append_buffer_empty()
         }
         let first = self.length
         var i = 0

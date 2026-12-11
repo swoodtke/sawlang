@@ -36,6 +36,48 @@ static DATA_CAPACITY_SLOT: Int = 1
 static DATA_HEADER_WORDS: Int = 2
 static DATA_BLOCK_ALIGN: Int = 16
 
+// The failure paths of the checked operations. Each is one out-of-line call,
+// so the message setup stays out of the accessor (SL-1254).
+func data_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Data.[]: index out of range: {} (len {})", index, length)
+}
+
+func data_no_block() -> Never {
+    panic("Data.[]: no block")
+}
+
+func data_separation_failed() -> Never {
+    panic("Data.[]: allocation failed")
+}
+
+func data_writable_view_failed() -> Never {
+    panic("Data: allocation failed")
+}
+
+func data_range_out_of_range(start: Int, end: Int, length: Int) -> Never {
+    panic("Data.[]: range out of range: {}..{} (len {})", start, end, length)
+}
+
+func data_inclusive_range_out_of_range(start: Int, last: Int, length: Int) -> Never {
+    panic("Data.[]: range out of range: {}..={} (len {})", start, last, length)
+}
+
+func data_from_range_out_of_range(start: Int, length: Int) -> Never {
+    panic("Data.[]: range out of range: {}.. (len {})", start, length)
+}
+
+func data_to_range_out_of_range(end: Int, length: Int) -> Never {
+    panic("Data.[]: range out of range: ..{} (len {})", end, length)
+}
+
+func data_to_inclusive_range_out_of_range(last: Int, length: Int) -> Never {
+    panic("Data.[]: range out of range: ..={} (len {})", last, length)
+}
+
+func data_set_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Data.set: index out of range: {} (len {})", index, length)
+}
+
 /// Bytes with value semantics, shared by reference count.
 ///
 /// Copying a `Data` is a refcount increment.
@@ -183,10 +225,10 @@ extension Data {
     /// share.
     public func [](&self, index: Int) unsafe borrows -> &UInt8 {
         if index < 0 || index >= self.length {
-            panic("Data.[]: index out of range: {} (len {})", index, self.length)
+            data_index_out_of_range(index, self.length)
         }
         guard let first = self.first_byte() else {
-            panic("Data.[]: no block")
+            data_no_block()
         }
         let bytes = first as UnsafePointer<UInt8>
         lend bytes[index]
@@ -199,14 +241,14 @@ extension Data {
     /// write panics (see `detached`).
     public func [](&var self, index: Int) unsafe borrows -> &var UInt8 {
         if index < 0 || index >= self.length {
-            panic("Data.[]: index out of range: {} (len {})", index, self.length)
+            data_index_out_of_range(index, self.length)
         }
         let live = self.length
         if not self.ready(live) {
-            panic("Data.[]: allocation failed")
+            data_separation_failed()
         }
         guard let first = self.first_byte() else {
-            panic("Data.[]: no block")
+            data_no_block()
         }
         let bytes = first as UnsafePointer<UInt8>
         lend bytes[index]
@@ -225,7 +267,7 @@ extension Data {
     func writable_view_parts(&var self) unsafe -> (UnsafePointer<UInt8>, Int) {
         let live = self.length
         if not self.ready(live) {
-            panic("Data: allocation failed")
+            data_writable_view_failed()
         }
         (self.byte_ptr() as UnsafePointer<UInt8>, self.length)
     }
@@ -283,7 +325,7 @@ extension Data {
         let start = range.current
         let last = range.last
         if last < 0 || last >= self.length || start < 0 || start > last + 1 {
-            panic("Data.[]: range out of range: {}..={} (len {})", start, last, self.length)
+            data_inclusive_range_out_of_range(start, last, self.length)
         }
         lend self.view(start..last + 1)
     }
@@ -295,7 +337,7 @@ extension Data {
     public func [](&var self, range: RangeFrom) borrows -> &var [UInt8] {
         let start = range.start
         if start < 0 || start > self.length {
-            panic("Data.[]: range out of range: {}.. (len {})", start, self.length)
+            data_from_range_out_of_range(start, self.length)
         }
         lend self.view(start..self.length)
     }
@@ -307,7 +349,7 @@ extension Data {
     public func [](&var self, range: RangeTo) borrows -> &var [UInt8] {
         let end = range.end
         if end < 0 || end > self.length {
-            panic("Data.[]: range out of range: ..{} (len {})", end, self.length)
+            data_to_range_out_of_range(end, self.length)
         }
         lend self.view(0..end)
     }
@@ -319,7 +361,7 @@ extension Data {
     public func [](&var self, range: RangeToInclusive) borrows -> &var [UInt8] {
         let last = range.last
         if last < 0 || last >= self.length {
-            panic("Data.[]: range out of range: ..={} (len {})", last, self.length)
+            data_to_inclusive_range_out_of_range(last, self.length)
         }
         lend self.view(0..last + 1)
     }
@@ -334,7 +376,7 @@ extension Data {
     // `view`s make before lending.
     func check_range(&self, start: Int, end: Int) {
         if start < 0 || start > end || end > self.length {
-            panic("Data.[]: range out of range: {}..{} (len {})", start, end, self.length)
+            data_range_out_of_range(start, end, self.length)
         }
     }
 
@@ -358,7 +400,7 @@ extension Data {
     /// it; an `Err(AllocError)` from that leaves every `Data` as it was.
     public func set(&var self, index: Int, value: UInt8) unsafe -> Result<Void, AllocError> {
         if index < 0 || index >= self.length {
-            panic("Data.set: index out of range: {} (len {})", index, self.length)
+            data_set_index_out_of_range(index, self.length)
         }
         let live = self.length
         if not self.ready(live) {

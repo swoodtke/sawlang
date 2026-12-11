@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/core.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 71 declarations in 10 modules
+# 72 declarations in 10 modules
 
 std.alloc: 8
   extern __saw_rt_alloc
@@ -62,9 +62,10 @@ std.scalar: 2
   method Scalar.value
   struct Scalar
 
-std.string: 11
+std.string: 12
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
+  func string_byte_out_of_range
   func string_bytes
   func string_from_bytes
   func string_length

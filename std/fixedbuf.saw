@@ -7,6 +7,12 @@
 
 import std.string.{string_from_bytes}
 
+// `set`'s failure path, one out-of-line call so the message setup stays out
+// of the checked operation (SL-1254).
+func fixedbuf_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("FixedBuf.set: index out of range: {} (len {})", index, length)
+}
+
 // The truncation marker a full builder stamps: `…` (U+2026), whose UTF-8
 // encoding is these three bytes.
 static MARKER_LEN: Int = 3
@@ -83,7 +89,7 @@ extension FixedBuf<N> {
     /// literal all pass.
     public func set(&var self, i: Int, b: UInt8) {
         if i < 0 || i >= N {
-            panic("FixedBuf.set: index out of range: {} (len {})", i, N)
+            fixedbuf_index_out_of_range(i, N)
         }
         self.data[i] = Byte(b)
     }

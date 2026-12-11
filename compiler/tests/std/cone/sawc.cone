@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 411 declarations in 26 modules
+# 417 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -174,10 +174,11 @@ std.float: 14
   method Float._shortest
   method Float.to_bits
 
-std.map: 26
+std.map: 27
   enum MapSlot
   func is_occupied
   func is_tombstone
+  func map_table_unallocated
   func open_bucket
   func value_of
   init Map.init
@@ -330,16 +331,18 @@ std.spinlock: 7
   method SpinLock.release
   struct SpinLock
 
-std.string: 39
+std.string: 41
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
   func digit_value
   func is_whitespace_byte
+  func string_byte_out_of_range
   func string_bytes
   func string_equals
   func string_from_bytes
   func string_length
   func string_literal
+  func string_range_out_of_range
   init OwnedScalars.init
   method OwnedScalars.next
   method String.byte_at
@@ -436,11 +439,14 @@ std.utf8: 4
   func utf8_error_offset
   func utf8_sequence_width
 
-std.vector: 27
+std.vector: 30
   func greater_at
   func insertion_sort
   func merge_sort
   func sym_merge
+  func vector_append_buffer_empty
+  func vector_push_buffer_empty
+  func vector_swap_index_out_of_range
   init Vector.init
   method NaturalOrder.greater
   method Vector.append

@@ -2823,7 +2823,7 @@ fn -> Byte {
     }
 
     bb8: {
-        call builtin panic [format "String.byte_at: index out of range: {} (len {})", move _9, copy _11] -> !;
+        call std.string.string_byte_out_of_range(index: Int, length: Int) [move _9, move _11] -> !; => #95
     }
 }
 
@@ -2839,7 +2839,7 @@ fn -> Result<Void, std.alloc.AllocError> {
     bb0: {
         _3 = cast(copy _2 as Int);
         _4 = ref(exclusive, (*_1));
-        _5 = call std.stringbuilder.StringBuilder.append_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _4, move _3] -> [return: bb1]; => #95
+        _5 = call std.stringbuilder.StringBuilder.append_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _4, move _3] -> [return: bb1]; => #96
     }
 
     bb1: {
@@ -3120,7 +3120,7 @@ fn -> Result<Void, std.alloc.AllocError> {
     bb20: {
         _32 = copy static std.stringbuilder.MINUS_SIGN;
         _33 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _33, move _32] -> [return: bb22]; => #96
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _33, move _32] -> [return: bb22]; => #97
     }
 
     bb21: {
@@ -3153,7 +3153,7 @@ fn -> Result<Void, std.alloc.AllocError> {
         _35 = move _38;
         _39 = Add(copy static std.stringbuilder.ASCII_ZERO, copy _35);
         _40 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _40, move _39] -> [return: bb27]; => #96
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _40, move _39] -> [return: bb27]; => #97
     }
 
     bb27: {
@@ -3172,7 +3172,7 @@ fn -> UnsafePointer<Int8>? {
     let _4: UnsafePointer<Int8>?;
 
     bb0: {
-        _4 = call std.alloc.__saw_rt_alloc(size: Int, align: Int) [copy _2, copy _3] -> [return: bb1]; => #97
+        _4 = call std.alloc.__saw_rt_alloc(size: Int, align: Int) [copy _2, copy _3] -> [return: bb1]; => #98
     }
 
     bb1: {
@@ -3208,7 +3208,7 @@ fn -> Int {
         _4 = ref(shared, (*_1));
         _5 = move _2;
         _6 = cast(copy _3 as UInt8);
-        _7 = call atomic_add(a: &Atomic<T>, value: T, order: UInt8) (inst Int) [move _4, move _5, move _6] -> [return: bb1]; => #98
+        _7 = call atomic_add(a: &Atomic<T>, value: T, order: UInt8) (inst Int) [move _4, move _5, move _6] -> [return: bb1]; => #99
     }
 
     bb1: {
@@ -3579,7 +3579,7 @@ fn -> Int {
         _2 = const 0: Int;
         _3 = std.thread.PosixThread { handle: copy _1[_2].tid };
         _4 = ref(shared, _3);
-        call std.thread.PosixThread.wait_for_exit() (owner std.thread.PosixThread) [move _4] -> [return: bb1]; => #99
+        call std.thread.PosixThread.wait_for_exit() (owner std.thread.PosixThread) [move _4] -> [return: bb1]; => #100
     }
 
     bb1: {
@@ -3709,7 +3709,7 @@ fn -> Bool {
 
     bb12: {
         _16 = copy ((*_1).buffer as Some).0;
-        call std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int) [copy _16, copy _15, copy (*_1).length] -> [return: bb14]; => #100
+        call std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int) [copy _16, copy _15, copy (*_1).length] -> [return: bb14]; => #101
     }
 
     bb13: {
@@ -3827,7 +3827,7 @@ fn -> Void {
 
     bb4: {
         _28 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _28] -> [return: bb24]; => #101
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _28] -> [return: bb24]; => #102
     }
 
     bb5: {
@@ -3885,7 +3885,7 @@ fn -> Void {
     bb15: {
         _15 = cast(move _14 as Int);
         _16 = ref(shared, (*_1));
-        _17 = call std.stringbuilder.StringBuilder.is_continuation(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb16]; => #102
+        _17 = call std.stringbuilder.StringBuilder.is_continuation(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb16]; => #103
     }
 
     bb16: {
@@ -3940,7 +3940,18 @@ fn -> Void {
     }
 }
 
-item #95: std.stringbuilder.StringBuilder.append_byte(b: Int)  (from #79)
+item #95: std.string.string_byte_out_of_range(index: Int, length: Int)  (from #78)
+fn -> Never {
+    let _0: Never;  // return
+    let _1: Int;  // param index
+    let _2: Int;  // param length
+
+    bb0: {
+        call builtin panic [format "String.byte_at: index out of range: {} (len {})", copy _1, copy _2] -> !;
+    }
+}
+
+item #96: std.stringbuilder.StringBuilder.append_byte(b: Int)  (from #79)
 fn -> Result<Void, std.alloc.AllocError> {
     let _0: Result<Void, std.alloc.AllocError>;  // return
     let _1: &var std.stringbuilder.StringBuilder;  // self
@@ -3971,7 +3982,7 @@ fn -> Result<Void, std.alloc.AllocError> {
     bb1: {
         _15 = copy _2;
         _16 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb10]; => #96
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb10]; => #97
     }
 
     bb2: {
@@ -3995,7 +4006,7 @@ fn -> Result<Void, std.alloc.AllocError> {
 
     bb6: {
         _9 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _9] -> [return: bb8]; => #101
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _9] -> [return: bb8]; => #102
     }
 
     bb7: {
@@ -4020,7 +4031,7 @@ fn -> Result<Void, std.alloc.AllocError> {
     }
 }
 
-item #96: std.stringbuilder.StringBuilder.place_byte(b: Int)  (from #81)
+item #97: std.stringbuilder.StringBuilder.place_byte(b: Int)  (from #81)
 fn -> Void {
     let _0: Void;  // return
     let _1: &var std.stringbuilder.StringBuilder;  // self
@@ -4063,7 +4074,7 @@ fn -> Void {
 
     bb5: {
         _7 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _7] -> [return: bb7]; => #101
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _7] -> [return: bb7]; => #102
     }
 
     bb6: {
@@ -4095,9 +4106,9 @@ fn -> Void {
     }
 }
 
-item #97: extern __saw_rt_alloc  (from #82)
+item #98: extern __saw_rt_alloc  (from #82)
 
-item #98: atomic_add(a: &Atomic<T>, value: T, order: UInt8) inst Int  (from #84)
+item #99: atomic_add(a: &Atomic<T>, value: T, order: UInt8) inst Int  (from #84)
 fn -> Int {
     let _0: Int;  // return
     let _1: &Atomic<Int>;  // param a
@@ -4122,7 +4133,7 @@ fn -> Int {
     }
 }
 
-item #99: std.thread.PosixThread.wait_for_exit()  (from #89)
+item #100: std.thread.PosixThread.wait_for_exit()  (from #89)
 fn -> Void {
     let _0: Void;  // return
     let _1: &std.thread.PosixThread;  // self
@@ -4131,7 +4142,7 @@ fn -> Void {
     let _4: Int;
 
     bb0: {
-        _2 = call std.thread.__saw_rt_thread_join(handle: Int) [copy (*_1).handle] -> [return: bb2]; => #103
+        _2 = call std.thread.__saw_rt_thread_join(handle: Int) [copy (*_1).handle] -> [return: bb2]; => #104
     }
 
     bb1: {
@@ -4156,7 +4167,7 @@ fn -> Void {
     }
 }
 
-item #100: std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)  (from #92)
+item #101: std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)  (from #92)
 fn -> Void {
     let _0: Void;  // return
     let _1: UnsafePointer<Int8>;  // param source
@@ -4197,7 +4208,7 @@ fn -> Void {
     }
 }
 
-item #101: std.stringbuilder.StringBuilder.mark_truncated()  (from #94)
+item #102: std.stringbuilder.StringBuilder.mark_truncated()  (from #94)
 fn -> Void {
     let _0: Void;  // return
     let _1: &var std.stringbuilder.StringBuilder;  // self
@@ -4255,7 +4266,7 @@ fn -> Void {
     }
 }
 
-item #102: std.stringbuilder.StringBuilder.is_continuation(b: Int)  (from #94)
+item #103: std.stringbuilder.StringBuilder.is_continuation(b: Int)  (from #94)
 fn -> Bool {
     let _0: Bool;  // return
     let _1: &std.stringbuilder.StringBuilder;  // self
@@ -4286,4 +4297,4 @@ fn -> Bool {
     }
 }
 
-item #103: extern __saw_rt_thread_join  (from #99)
+item #104: extern __saw_rt_thread_join  (from #100)

@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/thread_join_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 80 declarations in 11 modules
+# 81 declarations in 11 modules
 
 std.alloc: 6
   extern __saw_rt_alloc
@@ -53,8 +53,9 @@ std.scalar: 2
   method Scalar.value
   struct Scalar
 
-std.string: 9
+std.string: 10
   extern __saw_rt_dealloc
+  func string_byte_out_of_range
   func string_bytes
   func string_length
   func string_literal

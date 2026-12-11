@@ -86,16 +86,16 @@ target triple = "arm64-apple-macosx11.0.0"
 @"static std.string.BLOCK_ALIGN" = internal global i64 16
 @"static std.stringbuilder.MARKER_LEN" = internal global i64 3
 @"static std.stringbuilder.FIRST_CAPACITY" = internal global i64 16
-@.bytes.46 = private unnamed_addr constant [36 x i8] c"String.byte_at: index out of range: "
-@.bytes.47 = private unnamed_addr constant [6 x i8] c" (len "
-@.bytes.48 = private unnamed_addr constant [1 x i8] c")"
-@.bytes.49 = private unnamed_addr constant [0 x i8] c""
-@.bytes.50 = private unnamed_addr constant [7 x i8] c"mem.saw"
+@.bytes.46 = private unnamed_addr constant [7 x i8] c"mem.saw"
 @"static std.stringbuilder.MARKER_BYTE_0" = internal global i64 226
 @"static std.stringbuilder.MARKER_BYTE_1" = internal global i64 128
 @"static std.stringbuilder.MARKER_BYTE_2" = internal global i64 166
 @"static std.stringbuilder.CONTINUATION_FIRST" = internal global i64 128
 @"static std.stringbuilder.CONTINUATION_END" = internal global i64 192
+@.bytes.47 = private unnamed_addr constant [36 x i8] c"String.byte_at: index out of range: "
+@.bytes.48 = private unnamed_addr constant [6 x i8] c" (len "
+@.bytes.49 = private unnamed_addr constant [1 x i8] c")"
+@.bytes.50 = private unnamed_addr constant [0 x i8] c""
 @__saw_bt_table = constant [33 x i8] c"SAWB\01\00@\00\00\00\00\00 \00\00\00 \00\00\00 \00\00\00\01\00\00\00\00\00\00\00\00", section "__TEXT,__sawbt", align 8
 @llvm.used = appending global [1 x ptr] [ptr @__saw_bt_table], section "llvm.metadata"
 @.bytes.51 = private unnamed_addr constant [13 x i8] c"try! failed: "
@@ -3148,7 +3148,7 @@ bb6:
   %t30 = icmp ne i8 %t29, 0
   br i1 %t30, label %bb10, label %bb11
 bb7:
-  call void @__saw_fail(ptr @.bytes.44, i64 10, i64 821, ptr @.bytes.45, i64 63)
+  call void @__saw_fail(ptr @.bytes.44, i64 10, i64 835, ptr @.bytes.45, i64 63)
   unreachable
   unreachable
 bb8:
@@ -3173,7 +3173,7 @@ bb13:
   %t36 = extractvalue { i64, i1 } %t34, 1
   br i1 %t36, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 825)
+  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 839)
   unreachable
 checked.1:
   store i64 %t35, ptr %l17
@@ -3200,7 +3200,7 @@ checked.1:
   %t51 = extractvalue { i64, i1 } %t49, 1
   br i1 %t51, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 827)
+  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 841)
   unreachable
 checked.3:
   store i64 %t50, ptr %l23
@@ -3210,7 +3210,7 @@ checked.3:
   %t55 = extractvalue { i64, i1 } %t53, 1
   br i1 %t55, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 827)
+  call void @__saw_fail_overflow(ptr @.bytes.44, i64 10, i64 841)
   unreachable
 checked.5:
   store i64 %t54, ptr %l24
@@ -3801,8 +3801,7 @@ bb7:
 bb8:
   %t30 = load i64, ptr %l9
   %t31 = load i64, ptr %l11
-  notail call void @"saw fail site 0,1,0,1,0,"(ptr @.bytes.44, i64 10, i64 234, ptr @.bytes.49, i64 0, ptr @.bytes.46, i64 36, i64 %t30, ptr @.bytes.47, i64 6, i64 %t31, ptr @.bytes.48, i64 1)
-  unreachable
+  call void @"saw std.string.string_byte_out_of_range(index: Int, length: Int)"(i64 %t30, i64 %t31)
   unreachable
 }
 
@@ -4049,7 +4048,7 @@ bb4:
   %t20 = extractvalue { i64, i1 } %t18, 1
   br i1 %t20, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.50, i64 7, i64 18)
+  call void @__saw_fail_overflow(ptr @.bytes.46, i64 7, i64 18)
   unreachable
 checked.1:
   store i64 %t19, ptr %l8
@@ -4223,6 +4222,22 @@ bb2:
 bb3:
   store i8 0, ptr %l3
   br label %bb1
+}
+
+define internal void @"saw std.string.string_byte_out_of_range(index: Int, length: Int)"(i64 %p1, i64 %p2) #0 {
+entry:
+  %l0 = alloca [0 x i8], align 1
+  %l1 = alloca i64, align 8
+  %l2 = alloca i64, align 8
+  store i64 %p1, ptr %l1
+  store i64 %p2, ptr %l2
+  br label %bb0
+bb0:
+  %t0 = load i64, ptr %l1
+  %t1 = load i64, ptr %l2
+  notail call void @"saw fail site 0,1,0,1,0,"(ptr @.bytes.44, i64 10, i64 41, ptr @.bytes.50, i64 0, ptr @.bytes.47, i64 36, i64 %t0, ptr @.bytes.48, i64 6, i64 %t1, ptr @.bytes.49, i64 1)
+  unreachable
+  unreachable
 }
 
 define internal void @"saw std.stringbuilder.StringBuilder.append_byte(b: Int)"(ptr %ret, ptr noalias %p1, i64 %p2) #0 {

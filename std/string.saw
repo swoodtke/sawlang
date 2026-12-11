@@ -35,6 +35,20 @@ static IMMORTAL: Int = -1
 static BLOCK_ALIGN: Int = 16
 static NUL: Int8 = 0
 
+// The failure paths of the checked accessors. Each is one out-of-line call,
+// so the message setup stays out of the accessor (SL-1254).
+func string_byte_out_of_range(index: Int, length: Int) -> Never {
+    panic("String.byte_at: index out of range: {} (len {})", index, length)
+}
+
+func string_scalar_out_of_range(at: Int, count: Int) -> Never {
+    panic("String.scalar(at:): index out of range: {} (scalar count {})", at, count)
+}
+
+func string_range_out_of_range(start: Int, end: Int, length: Int) -> Never {
+    panic("String.substring: range out of range: {}..{} (len {})", start, end, length)
+}
+
 /// Immutable UTF-8 text, shared by reference count.
 ///
 /// Copying a `String` is a refcount increment, and a literal is free to copy.
@@ -231,7 +245,7 @@ extension String {
     /// Returns the byte at `index`. Panics if `index` is outside `0..<len()`.
     public func byte_at(&self, index: Int) unsafe -> Byte {
         if index < 0 || index >= self.len() {
-            panic("String.byte_at: index out of range: {} (len {})", index, self.len())
+            string_byte_out_of_range(index, self.len())
         }
         Byte(UInt8.from(truncating: self.bytes[index]))
     }
@@ -273,7 +287,7 @@ extension String {
                 position += 1
             }
         }
-        panic("String.scalar(at:): index out of range: {} (scalar count {})", at, self.scalar_count())
+        string_scalar_out_of_range(at, self.scalar_count())
     }
 
     // Counts scalars for the out-of-range message only.
@@ -520,7 +534,7 @@ extension String {
     public func substring(&self, start: Int, end: Int) -> String {
         let n = self.len()
         if start < 0 || end > n || start > end {
-            panic("String.substring: range out of range: {}..{} (len {})", start, end, n)
+            string_range_out_of_range(start, end, n)
         }
         if start == end {
             return ""

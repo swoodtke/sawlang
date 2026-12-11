@@ -12,6 +12,32 @@ import std.mem.{drop_in_place}
 
 static FIRST_TABLE_SLOTS: Int = 8
 
+// The failure paths of the subscript and the slot reads. Each is one
+// out-of-line call, so the message setup stays out of the accessor (SL-1254).
+func map_no_entry() -> Never {
+    panic("Map.[]: no entry for the key")
+}
+
+func map_entry_slot_empty() -> Never {
+    panic("Map.[]: the entry's slot is empty")
+}
+
+func map_entry_slot_removed() -> Never {
+    panic("Map.[]: the entry's slot is removed")
+}
+
+func map_key_slot_empty() -> Never {
+    panic("Map.key_at: the slot is empty")
+}
+
+func map_key_slot_removed() -> Never {
+    panic("Map.key_at: the slot is removed")
+}
+
+func map_table_unallocated() -> Never {
+    panic("Map: the table is not allocated")
+}
+
 // Empty and Tombstone own nothing, so a fresh table holds no key or value to
 // destroy, and a placement over either releases nothing.
 enum MapSlot<K, V> {
@@ -130,13 +156,13 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
     public func [](&var self, key: K) unsafe borrows -> &var V {
         let found = self.bucket_of(&key)
         if found < 0 {
-            panic("Map.[]: no entry for the key")
+            map_no_entry()
         }
         let buf = self.table()
         match buf[found] {
             case Occupied(var e) -> { lend e.value },
-            case Empty -> { panic("Map.[]: the entry's slot is empty") },
-            case Tombstone -> { panic("Map.[]: the entry's slot is removed") }
+            case Empty -> { map_entry_slot_empty() },
+            case Tombstone -> { map_entry_slot_removed() }
         }
     }
 
@@ -259,8 +285,8 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
         let buf = self.table()
         match buf[b] {
             case Occupied((k, _)) -> { lend k },
-            case Empty -> { panic("Map.key_at: the slot is empty") },
-            case Tombstone -> { panic("Map.key_at: the slot is removed") }
+            case Empty -> { map_key_slot_empty() },
+            case Tombstone -> { map_key_slot_removed() }
         }
     }
 
@@ -268,7 +294,7 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
     // holds a bucket found in the table.
     func table(&self) unsafe -> UnsafePointer<MapSlot<K, V>> {
         guard let buf = self.slots else {
-            panic("Map: the table is not allocated")
+            map_table_unallocated()
         }
         buf
     }

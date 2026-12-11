@@ -159,7 +159,7 @@ fn std.vector.Vector.push(value: T) -> Result<Void, std.alloc.AllocError> {
     }
 
     bb9: {
-        call builtin panic [const "Vector.push: buffer is empty": String] -> !;
+        call std.vector.vector_push_buffer_empty() [] -> !;
     }
 }
 
@@ -204,7 +204,7 @@ fn std.vector.Vector.set(index: Int, value: T) -> Void {
     }
 
     bb5: {
-        call builtin panic [format "Vector.set: index out of range: {} (len {})", copy _2, copy (*_1).length] -> !;
+        call std.vector.vector_set_index_out_of_range(index: Int, length: Int) [copy _2, copy (*_1).length] -> !;
     }
 
     bb6: {
