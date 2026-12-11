@@ -134,8 +134,11 @@ From sawc 0.28.0's `-O2 --emit-ll` of `warehouse.saw`:
     - `alwaysinline` copies an accessor's fast path into each caller at the IR level. The machine outliner, which runs on `minsize` functions (every function at `-Oz`, or `size`-listed ones), can then factor the identical copies back into an `OUTLINED_FUNCTION_N` call.
     - Xtensa is unaffected: Espressif's clang doesn't outline (0 calls in the S3 kernel). riscv32 and arm64 outline: 171–540 outlined calls in sawos's hot functions.
     - A `speed`-listed function carries no `minsize`, so it isn't outlined.
-    - Test, once SL-1255 lands: build the slab micro-benchmark for arm64 at `-Oz` with `@inline(always)` on the accessor, and count how many inlined fast paths become `OUTLINED_FUNCTION` calls.
-    - If it matters, LLVM's per-function `"nooutline"` attribute is the lever. Its spelling in Saw would be a new question.
+    - **Measured (Dec 10, SL-1255 r1, the arm64 slab micro-benchmark): it doesn't undo the inlining.**
+      - Unmarked, the accessor's calls already run through 4 outlined thunks ending in `b` to it.
+      - With `@inline(always)`, the accessor has no symbol and no references, and the outlined-call count is unchanged (99 → 98). `__text` is +2%.
+      - Time by minimum, with the machine loaded: `-Oz` goes from 2.37× `-O2` to 1.21×, and `-Os` from 2.03× to 1.23×.
+      - No outliner control is needed.
 8. **Codegen units at `-Os`.** Cross-unit inlining goes through ThinLTO's import threshold, which `optsize` also lowers. Time `-Os` with `--codegen-units=1` against the default. (In 3c the `Vector.[]` instances are internal to the program's own unit, so this is about other paths.)
 
 ## Compile speed
