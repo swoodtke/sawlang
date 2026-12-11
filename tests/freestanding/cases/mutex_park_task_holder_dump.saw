@@ -6,6 +6,10 @@
 // A task's owner tag is its context address, which is even, so the dump reads
 // the owner word's low bit as a task. Read from any offset but the owner's, it
 // would find the odd held value of the test-and-set lock and say "thread".
+//
+// `locker` (1 ms) must park on the lock before the dumper (500 ms) wakes: the
+// dumper parks after it, so the order holds while the two parks are less than
+// 499 ms apart, a slowdown of about a thousand.
 
 import fscore.*
 import std.mutex.{Mutex}
@@ -14,7 +18,7 @@ import std.task.*
 static M: Mutex<Int>
 
 func dump_when_parked() -> Int {
-    sleep(Duration.ms(20))
+    sleep(Duration.ms(500))
     dump_tasks()
     0
 }

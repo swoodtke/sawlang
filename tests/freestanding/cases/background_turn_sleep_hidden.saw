@@ -1,9 +1,14 @@
 // The sleep order inside one drive when the queue's first expired sleeper is
 // outside the drive's turn. Drive 1: `x` yields, `spinner` yields, `y` sleeps
-// 8 ms, `z` sleeps 5 ms. Drive 2: `x` sleeps 1 ms, so its deadline heads the
-// sleep queue though `x` had its turn, `spinner` computes 12 ms, then the walk
+// 600 ms, `z` sleeps 300 ms. Drive 2: `x` sleeps 1 ms, so its deadline heads the
+// sleep queue though `x` had its turn, `spinner` computes 650 ms, then the walk
 // reaches `y` and `z`, both past their deadlines: `z`'s is the earlier, so `z`
 // wakes first. `background_turn_sleep_control` is the same with `x` yielding.
+//
+// The deadlines are 300 ms apart, `y` parking first, so `z`'s is the earlier
+// while the two parks of drive 1 are less than 300 ms apart, which they are by
+// a few hundred microseconds: a slowdown of about a thousand is tolerated. `x`
+// heads the queue while drive 2 starts less than 299 ms after drive 1's parks.
 
 import fscore.*
 import fsdrive
@@ -29,17 +34,17 @@ func x() {
 
 func spinner() {
     yield_now()
-    spin_ms(12)
+    spin_ms(650)
     report("spun", 1)
 }
 
 func y() {
-    sleep(Duration.ms(8))
+    sleep(Duration.ms(600))
     report("y_woke", 1)
 }
 
 func z() {
-    sleep(Duration.ms(5))
+    sleep(Duration.ms(300))
     report("z_woke", 1)
 }
 

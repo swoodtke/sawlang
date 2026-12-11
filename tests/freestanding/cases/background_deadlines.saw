@@ -1,17 +1,23 @@
 // Two timed parks: the drive answers the earlier deadline, ahead of the
 // clock, and once that task has run, the later one.
+//
+// The answers are classes of the distance to the deadline (`fsdrive`): `soon`
+// is under 150 ms ahead, `later` more. `quick` is `soon` while drive 1 ends
+// less than 140 ms after it parked, and `slow` is `later` while the drive
+// after `quick`'s wake, 5 ms past `quick`'s deadline, answers more than 150 ms
+// before `slow`'s: both hold at a slowdown of about a hundred.
 
 import fscore.*
 import fsdrive
 import std.task.*
 
 func slow() {
-    sleep(Duration.ms(400))
+    sleep(Duration.ms(800))
     report("slow_done", 1)
 }
 
 func quick() {
-    sleep(Duration.ms(40))
+    sleep(Duration.ms(140))
     report("quick_done", 1)
 }
 

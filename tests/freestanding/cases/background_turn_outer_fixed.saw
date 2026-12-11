@@ -1,10 +1,14 @@
 // A drive's turn stays the one fixed when it began, across a drive nested in
-// it. Drive 1 parks `late` (14 ms) and `waiter` (10 ms). In drive 2 `spinner`
-// computes past both deadlines; the walk reaches `late`, and the sleep order
-// gives `waiter` its turn first, from a slot ahead of the walk: it parks on a
-// channel. `caller` then drives, nested, and sends to the channel after it, so
-// `waiter` can run when the walk reaches its slot. It had its turn in drive 2,
-// so it receives in drive 3.
+// it. Drive 1 parks `late` (600 ms) and `waiter` (300 ms). In drive 2 `spinner`
+// computes 650 ms, past both deadlines; the walk reaches `late`, and the sleep
+// order gives `waiter` its turn first, from a slot ahead of the walk: it parks
+// on a channel. `caller` then drives, nested, and sends to the channel after
+// it, so `waiter` can run when the walk reaches its slot. It had its turn in
+// drive 2, so it receives in drive 3.
+//
+// `waiter`'s deadline is the earlier while the two parks of drive 1 are less
+// than 300 ms apart, which they are by a few hundred microseconds: a slowdown
+// of about a thousand is tolerated.
 
 import fscore.*
 import fsdrive
@@ -24,12 +28,12 @@ func spin_ms(ms: Int64) sync {
 
 func spinner() {
     yield_now()
-    spin_ms(20)
+    spin_ms(650)
     report("spun", 1)
 }
 
 func late() {
-    sleep(Duration.ms(14))
+    sleep(Duration.ms(600))
     report("late_woke", 1)
 }
 
@@ -42,7 +46,7 @@ func caller(orders: Channel<Int>) {
 }
 
 func waiter(orders: Channel<Int>) {
-    sleep(Duration.ms(10))
+    sleep(Duration.ms(300))
     report("waiter_woke", 1)
     match orders.receive() {
         case Ok(v) -> report("waiter_got", v),

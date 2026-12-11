@@ -1,26 +1,55 @@
-// No task is resumed twice in one drive: `late` (first slot) and `early`
-// (second) both sleep, `early`'s deadline first, and both have expired at the
+// No task is resumed twice in one drive: `late` (second slot) and `early`
+// (third) both sleep, `early`'s deadline first, and both have expired at the
 // second drive. The walk reaches `late` and the sleep order gives `early` its
 // turn first; `early` yields, and the walk, reaching its slot again after
-// `late`'s turn, leaves it for the next drive. `parked` keeps a third task
+// `late`'s turn, leaves it for the next drive. `parked` keeps a fourth task
 // live.
+//
+// The `spinner` in the first slot computes 450 ms in drive 2, past both
+// deadlines whatever the clock did before it, so no wait between drives
+// matters. The two first resumptions of drive 2 report one shared count, so
+// which of them ran first is not asserted: `early_turn=2` appearing before
+// the next drive is what the second drive must not do. `early`'s deadline is
+// the earlier, which is the case that exercises the rule, while the two parks
+// of drive 1 are less than 300 ms apart (they are by a few hundred
+// microseconds, a slowdown of about a thousand).
 
 import fscore.*
 import fsdrive
 import std.channel.{Channel}
 import std.task.*
 
-// `early`'s deadline is 4 ms ahead of `late`'s, so the order holds however
-// slowly the first drive parks the two; the start-up drives again 5 ms past
-// `early`'s deadline, when both have expired.
-func late() {
-    sleep(Duration.ms(14))
-    report("late_resumed", 1)
+extern "C" {
+    func __saw_rt_clock_monotonic_nanos() -> Int64
 }
 
-func early() {
-    sleep(Duration.ms(10))
-    report("early_turn", 1)
+unsafe static var FIRST_RESUMES: Int = 0
+
+func first_resume() unsafe {
+    FIRST_RESUMES = FIRST_RESUMES + 1
+    report("first_resumes", FIRST_RESUMES)
+}
+
+func spin_ms(ms: Int64) sync {
+    let until = __saw_rt_clock_monotonic_nanos() + ms * 1_000_000
+    while __saw_rt_clock_monotonic_nanos() < until {
+    }
+}
+
+func spinner() {
+    yield_now()
+    spin_ms(450)
+    report("spun", 1)
+}
+
+func late() unsafe {
+    sleep(Duration.ms(400))
+    first_resume()
+}
+
+func early() unsafe {
+    sleep(Duration.ms(100))
+    first_resume()
     yield_now()
     report("early_turn", 2)
     yield_now()
@@ -41,6 +70,8 @@ func main() {
 @export("fs_after_main")
 func after_main() {
     let orders = try! Channel<Int>()
+    let s = Task.spawn(spinner())
+    s.detach()
     let l = Task.spawn(late())
     l.detach()
     let e = Task.spawn(early())

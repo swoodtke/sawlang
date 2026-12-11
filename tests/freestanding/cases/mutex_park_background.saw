@@ -2,6 +2,10 @@
 // parks and completes: `main` holds the lock and a window helper's nested
 // sweep runs the spawned task, which parks on it. The window's close wakes
 // it, and the runtime's drive after `main` finishes it.
+//
+// `locker` (1 ms) must run inside the window, before `slow` (500 ms) ends the
+// nested sweep: `slow` parks after it, so that holds while the two parks are
+// less than 499 ms apart, a slowdown of about a thousand.
 
 import fscore.*
 import fsgroup
@@ -17,7 +21,7 @@ func locker() {
 }
 
 func slow() -> Int {
-    sleep(Duration.ms(20))
+    sleep(Duration.ms(500))
     0
 }
 

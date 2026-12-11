@@ -1,8 +1,16 @@
 // `background_turn_sleep_hidden` with three sleepers in the turn behind the
-// one outside it: `y` (8 ms), `z` (5 ms) and `w` (3 ms) are all past their
+// one outside it: `y` (900 ms), `z` (600 ms) and `w` (300 ms) are all past their
 // deadlines when the walk reaches `y`, the first of them, and they wake in
 // the sleep order, `w`, `z`, `y`, though `x`'s later 1 ms sleep heads the
 // queue.
+//
+// The sleep order is the order of the DEADLINES, each the moment its sleeper
+// parked plus its duration, and the sleepers park in slot order, `y` first.
+// The order of the wakes therefore holds while the parks of drive 1 are less
+// than 300 ms apart, which they are by a few hundred microseconds, so the case
+// tolerates a slowdown of about a thousand. `x` heads the queue while drive 2
+// starts less than 299 ms after drive 1's parks. The spinner's 950 ms is past
+// every deadline whatever the clock did before it.
 
 import fscore.*
 import fsdrive
@@ -28,7 +36,7 @@ func x() {
 
 func spinner() {
     yield_now()
-    spin_ms(12)
+    spin_ms(950)
     report("spun", 1)
 }
 
@@ -47,10 +55,10 @@ func after_main() {
     a.detach()
     let s = Task.spawn(spinner())
     s.detach()
-    let y = Task.spawn(sleeper(8))
+    let y = Task.spawn(sleeper(900))
     y.detach()
-    let z = Task.spawn(sleeper(5))
+    let z = Task.spawn(sleeper(600))
     z.detach()
-    let w = Task.spawn(sleeper(3))
+    let w = Task.spawn(sleeper(300))
     w.detach()
 }

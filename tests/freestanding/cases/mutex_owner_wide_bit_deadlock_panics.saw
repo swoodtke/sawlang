@@ -3,6 +3,10 @@
 // where it cannot park. The holder is a thread tag, negative and odd, further
 // up this thread's stack, so the acquire panics as a deadlock, neither a
 // re-entry nor a block.
+//
+// `locker` (1 ms) must wake inside the window's sweep, before `slow` (500 ms)
+// ends it: `slow` parks after it, so that holds while the two parks are less
+// than 499 ms apart, a slowdown of about a thousand.
 
 import fscore.*
 import fsrt
@@ -22,7 +26,7 @@ func locker() -> Int {
 }
 
 func slow() -> Int {
-    sleep(Duration.ms(20))
+    sleep(Duration.ms(500))
     0
 }
 

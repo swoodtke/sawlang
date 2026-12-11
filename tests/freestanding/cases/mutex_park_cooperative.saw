@@ -5,6 +5,11 @@
 // The dump written while it is parked names the holder's kind from the
 // waiter node's owner word, which the executor reads at three words in, so
 // the case pins that offset at the target's word width.
+//
+// `locker` (1 ms) must run, and park on the lock, before `slow` (500 ms) wakes
+// to write the dump: `slow` parks after `locker` in the same sweep, so the
+// order holds while the two parks are less than 499 ms apart, a slowdown of
+// about a thousand.
 
 import fscore.*
 import std.mutex.{Mutex}
@@ -20,7 +25,7 @@ func locker() -> Int {
 }
 
 func slow() -> Int {
-    sleep(Duration.ms(20))
+    sleep(Duration.ms(500))
     dump_tasks()
     0
 }

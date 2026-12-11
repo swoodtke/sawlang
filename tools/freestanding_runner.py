@@ -1177,8 +1177,9 @@ TEST_CASES = [
     },
     {
         "name": "background_turn_one_resume",
-        "expect_out": ["fs drive n=1", "fs drive answer=soon",
-                       "fs drive n=2", "fs value early_turn=1", "fs value late_resumed=1", "fs drive answer=now",
+        "expect_out": ["fs drive n=1", "fs drive answer=now",
+                       "fs drive n=2", "fs value spun=1", "fs value first_resumes=1", "fs value first_resumes=2",
+                       "fs drive answer=now",
                        "fs drive n=3", "fs value early_turn=2", "fs drive answer=now",
                        "fs drive n=4", "fs value early_turn=3", "fs drive answer=no-deadline",
                        "fs value parked_receive_failed=1", "fs drive closed drives=4", "fs entry status=0"],
@@ -1222,8 +1223,8 @@ TEST_CASES = [
     },
     {
         "name": "background_turn_sleep_hidden_three",
-        "expect_out": ["fs drive n=2", "fs value x_turn=2", "fs value spun=1", "fs value woke_after_ms=3",
-                       "fs value woke_after_ms=5", "fs value woke_after_ms=8", "fs drive answer=now",
+        "expect_out": ["fs drive n=2", "fs value x_turn=2", "fs value spun=1", "fs value woke_after_ms=300",
+                       "fs value woke_after_ms=600", "fs value woke_after_ms=900", "fs drive answer=now",
                        "fs drive n=3", "fs value x_turn=3", "fs drive answer=nothing-live", "fs entry status=0"],
         "expect_clean_exit": True,
     },
