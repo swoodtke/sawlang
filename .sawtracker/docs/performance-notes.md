@@ -85,6 +85,20 @@ What these runs show:
 
 Experiment hazard: `SAWC_CLANG` set around `bin/sawc` makes `build.py` rebuild the compiler stages, and record a runtime cache entry, with that clang. Run experiments against `.build/sawc-stage2` directly, or keep `SAWC_CLANG` out of the shell that runs `bin/sawc`.
 
+**3e. Landed (Dec 11): SL-1254, then SL-1255, both in v0.29.0.**
+- SL-1254 moved std's failure paths out of line.
+- SL-1255 marked 20 std accessors `@inline(always)`: Vector's and Data's subscripts and range subscripts, `set`, `Vector.swap_out`, `String.byte_at` and `FixedBuf.set`.
+
+Measured on a quiet machine (load 2.4), 11 rounds, by median. "Before" is the same compiler built against the std without the marks (`--std-root`):
+
+| level | before | after | Rust `-O3` = 1 | out-of-line `Vector.[]` calls | `__text` |
+|---|---:|---:|---:|---:|---:|
+| `-O2` | 0.138 s | 0.138 s | 1.46× | 0 → 0 | 15,964 → 15,964 |
+| `-Os` | 0.256 s | 0.153 s | 2.70× → 1.61× | 51 → 0 | 14,516 → 14,192 |
+| `-Oz` | 0.398 s | 0.301 s | 4.20× → 3.18× | 28 → 0 | 13,512 → 13,504 |
+
+These match 3d's experiment. The remaining `-Oz` gap (3.2× Rust `-O3`, against Rust `z`'s 3.46×) lies outside std's accessors; not yet diagnosed.
+
 **4. Against Aug 10's figure:** the frozen Python compiler measured ~4.9× Rust on the same Saw source, unchanged since. The self-hosted compiler's lowering removed that difference.
 
 ## Dec 10, 2026: sawos's hot path (read-only survey; files in `.build/scratch/sawos_perf/`)
@@ -138,6 +152,7 @@ From sawc 0.28.0's `-O2 --emit-ll` of `warehouse.saw`:
       - Unmarked, the accessor's calls already run through 4 outlined thunks ending in `b` to it.
       - With `@inline(always)`, the accessor has no symbol and no references, and the outlined-call count is unchanged (99 → 98). `__text` is +2%.
       - Time by minimum, with the machine loaded: `-Oz` goes from 2.37× `-O2` to 1.21×, and `-Os` from 2.03× to 1.23×.
+      - Re-measured on a quiet machine (Dec 11, load 2.4, median, 11 rounds, checksums equal): `-Oz` goes from 2.23× to 1.19× of `-O2`, and `-Os` from 1.95× to 1.13×. `__text` grows 2–3% (`-Oz` 9,788 → 10,000).
       - No outliner control is needed.
 8. **Codegen units at `-Os`.** Cross-unit inlining goes through ThinLTO's import threshold, which `optsize` also lowers. Time `-Os` with `--codegen-units=1` against the default. (In 3c the `Vector.[]` instances are internal to the program's own unit, so this is about other paths.)
 
