@@ -741,7 +741,8 @@ The frames are every lowered frame but the park-only std frames, in
 resume-function order. A frame's state 0 is its entry; state N is its Nth
 suspension, in block order, as the state word numbers it, so a suspension
 lowered to nothing (an effect-only call) keeps a state with no line. A
-state's line is the line of the call that suspends there; a drive names its
+state's line is the line of the call that suspends there, and state 0's the
+line of its function's declaration; a drive names its
 child's frame and offset. **A park-only std frame** is a std item, not a task
 root, whose every suspension is a park of its own on a park intrinsic (a
 ready yield, a timer, a descriptor, a channel); on today's std, `yield_now`,

@@ -4,7 +4,7 @@
 // speeds: -O0 -O2
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 ready
-// prints:     at running_task_dump_deadlock_cancel_pool.saw:0 in long_work
+// prints:     at running_task_dump_deadlock_cancel_pool.saw:17 in long_work
 // prints:   task group 2 slot 0 gen 1 running
 // prints:     at running_task_dump_deadlock_cancel_pool.saw:38 in p
 // panics: deadlock: every task is waiting

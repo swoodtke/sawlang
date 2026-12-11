@@ -5,42 +5,42 @@
 // prints: fall-through:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:0 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
 // prints:   task group 2 slot 0 gen 1 joining
 // prints:     at teardown_parks_on_every_scope_edge.saw:86 in fall_through
 // prints: 1
 // prints: break:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:0 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
 // prints:   task group 2 slot 0 gen 1 joining
 // prints:     at teardown_parks_on_every_scope_edge.saw:95 in through_break
 // prints: 2
 // prints: continue:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:0 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
 // prints:   task group 2 slot 0 gen 1 joining
 // prints:     at teardown_parks_on_every_scope_edge.saw:108 in through_continue
 // prints: 3
 // prints: return:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:0 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
 // prints:   task group 2 slot 0 gen 1 joining
 // prints:     at teardown_parks_on_every_scope_edge.saw:118 in through_return
 // prints: 4
 // prints: redefinition:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:0 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
 // prints:   task group 2 slot 0 gen 1 joining
 // prints:     at teardown_parks_on_every_scope_edge.saw:127 in through_redefinition
 // prints: 5
 // prints: try error:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:0 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
 // prints:   task group 2 slot 0 gen 1 joining
 // prints:     at teardown_parks_on_every_scope_edge.saw:137 in through_try_error
 // prints: 6

@@ -4,9 +4,9 @@
 // speeds: -O0 -O2
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 ready
-// prints:     at dump_lists_each_threads_background_group.saw:0 in held_by_thread
+// prints:     at dump_lists_each_threads_background_group.saw:21 in held_by_thread
 // prints:   task group 2 slot 0 gen 1 ready
-// prints:     at dump_lists_each_threads_background_group.saw:0 in held_by_main
+// prints:     at dump_lists_each_threads_background_group.saw:28 in held_by_main
 // prints: joined 1 and 2
 import std.task.*
 

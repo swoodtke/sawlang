@@ -2711,7 +2711,8 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   `saw tasks` / `saw bt` / `saw table` (the script lives in that release; the
   table's encoding is unchanged). The MT walk is unsynchronized and says so in its header; an ST
   group is exact. GOTCHA: a RUNNING task's line is its last park point, not where
-  it is executing — the `running` marker is the tell.
+  it is executing — the `running` marker is the tell. A frame that has not yet
+  reached its first park shows its function's declaration line, never `:0`.
 - **`sleep` takes a `Duration` and nothing else** (design 180). The bare-Int form
   is GONE — `sleep(200)` is now a clean error naming `Duration.ms`. `Duration` is
   PRELUDE (no import; `Instant` still needs `import std.time`), holds UInt64 whole

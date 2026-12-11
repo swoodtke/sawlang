@@ -4,7 +4,7 @@
 // speeds: -O0 -O2
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 ready
-// prints:     at running_task_dump_panic_detach_pool.saw:0 in long_work
+// prints:     at running_task_dump_panic_detach_pool.saw:16 in long_work
 // prints:   task group 2 slot 0 gen 1 running
 // prints:     at running_task_dump_panic_detach_pool.saw:33 in p
 // panics: after the fate

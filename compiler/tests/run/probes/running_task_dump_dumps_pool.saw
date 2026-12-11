@@ -10,14 +10,14 @@
 // prints:     at running_task_dump_dumps_pool.saw:89 in p
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 2 ready
-// prints:     at running_task_dump_dumps_pool.saw:0 in long_work
+// prints:     at running_task_dump_dumps_pool.saw:47 in long_work
 // prints:   task group 2 slot 0 gen 1 running
 // prints:     at running_task_dump_dumps_pool.saw:91 in p
 // The worker runs its own tasks between its pool turns, so the cancelled one
 // has finished by the detach, whose task takes its slot.
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 3 ready
-// prints:     at running_task_dump_dumps_pool.saw:0 in long_work
+// prints:     at running_task_dump_dumps_pool.saw:47 in long_work
 // prints:   task group 2 slot 0 gen 1 running
 // prints:     at running_task_dump_dumps_pool.saw:93 in p
 // prints: saw tasks: 3 live (unsynchronized snapshot)

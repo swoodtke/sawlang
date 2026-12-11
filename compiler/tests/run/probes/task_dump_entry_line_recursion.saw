@@ -1,0 +1,26 @@
+// probe: stated
+// about: a suspending recursion whose innermost level dumps the tasks before it parks shows that level at its declaration line, never line 0, conformance row K288 (SL-1247)
+// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-1247)
+// speeds: -O0 -O2
+// prints: saw tasks: 1 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 running
+// prints:     at task_dump_entry_line_recursion.saw:13 in walk
+// prints:     at task_dump_entry_line_recursion.saw:18 in walk
+// prints:     at task_dump_entry_line_recursion.saw:18 in walk
+// prints: walk 2
+import std.task.{dump_tasks, yield_now}
+
+func walk(n: Int) -> Int {
+    if n == 0 {
+        dump_tasks()
+        return 0
+    }
+    let below = walk(n - 1)
+    yield_now()
+    below + 1
+}
+
+func main() {
+    var group = TaskGroup()
+    print("walk {}", group.spawn(walk(2)).join())
+}

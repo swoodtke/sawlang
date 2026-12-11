@@ -16,6 +16,7 @@
 // EXPECT: panic
 // EXPECT-PANIC-CONTAINS: Task was dropped without being joined, detached or cancelled
 // EXPECT-PANIC-CONTAINS: `cancel()` asks it to stop
+// EXPECT-PANIC-CONTAINS: at K86_background_task_handle_panics_in_deinit.saw:23 in work
 
 import std.task.*
 

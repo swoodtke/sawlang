@@ -5,26 +5,26 @@
 // prints: a sync helper's group:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:0 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:0 in calls_sync_helper
+// prints:     at teardown_sweeps_outside_a_frame.saw:62 in calls_sync_helper
 // prints: 2
 // prints: a boxed group:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:0 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:0 in drops_a_boxed_group
+// prints:     at teardown_sweeps_outside_a_frame.saw:66 in drops_a_boxed_group
 // prints: 3
 // prints: a thread body's group:
 // prints: saw tasks: 1 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:0 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
 // prints: 5
 // prints: control, a task's own group:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:0 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
 // prints:   task group 2 slot 0 gen 1 joining
 // prints:     at teardown_sweeps_outside_a_frame.saw:76 in owns_a_local_group
 // prints: 4

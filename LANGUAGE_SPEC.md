@@ -13498,7 +13498,9 @@ A suspended task is not on any thread's stack, so a native backtrace of a parked
 program shows the executor's poll loop and nothing about what the program is
 waiting for. `dump_tasks()` prints the missing half: one entry per live task,
 with the `file:line` of every suspending call between the task's entry point and
-the place it is parked, innermost frame first.
+the place it is parked, innermost frame first. A frame that has not yet reached
+its first suspending call, one that panicked before its first park for
+instance, shows its function's declaration line.
 
 ```saw
 import std.data.{Data}

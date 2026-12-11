@@ -130,10 +130,6 @@ public func coro_bt_table(coro: &CoroProgram, word_bits: Int) -> Vector<Int> {
         count = count + 1
         let frame = coro.frames[resume.frame]
         let first = states.len() / CORO_BT_STATE
-        // State 0 is the entry, before the first resume; state `s` the `s`th
-        // suspension, in block order. A suspension lowered to no point, an
-        // effect-only call, keeps its number and no line.
-        coro_bt_states(&coro, &folds, &index, r - 1, frame.suspend_count, &var states)
         // A generated hook has no declaration: its file is the comparison's
         // that first reached it.
         var node = coro.item_node(resume.item)
@@ -141,6 +137,11 @@ public func coro_bt_table(coro: &CoroProgram, word_bits: Int) -> Vector<Int> {
             node = coro.mono.items[resume.item].origin_node
         }
         let site = coro_bt_site(&coro, node)
+        // State 0 is the entry, before the first resume, and shows the
+        // function's declaration line; state `s` the `s`th suspension, in
+        // block order. A suspension lowered to no point, an effect-only call,
+        // keeps its number and no line.
+        coro_bt_states(&coro, &folds, &index, r - 1, frame.suspend_count, site.line, &var states)
         coro_bt_u32(&var frames, strings.add(coro.mono.item_name(resume.item)))
         coro_bt_u32(&var frames, strings.add(coro.item_label(resume.item)))
         coro_bt_u32(&var frames, strings.add(site.file))
@@ -180,19 +181,19 @@ public func coro_bt_with_word_bits(bytes: &Vector<Int>, word_bits: Int) -> Vecto
 }
 
 // States 0 through `count` of resume function `r`'s frame into `states`, each
-// its line, then the child it drives, unless that child folds, and the
-// child's offset: the last of the frame's points in that state to name each.
-// The points are read once for every state rather than once per state
-// (SL-970).
+// its line (state 0's is `entry_line`, the declaration's, since no point enters
+// it), then the child it drives, unless that child folds, and the child's
+// offset: the last of the frame's points in that state to name each. The
+// points are read once for every state rather than once per state (SL-970).
 func coro_bt_states(coro: &CoroProgram, folds: &Vector<Bool>, index: &Vector<Int>, r: Int, count: Int,
-                    states: &var Vector<Int>) {
+                    entry_line: Int, states: &var Vector<Int>) {
     let resume = coro.resumes[r]
     var lines = Vector<Int>()
     var children = Vector<Int>()
     var offsets = Vector<Int>()
     var s = 0
     while s <= count {
-        try! lines.push(0)
+        try! lines.push(if s == 0 { entry_line } else { 0 })
         try! children.push(0)
         try! offsets.push(0)
         s = s + 1

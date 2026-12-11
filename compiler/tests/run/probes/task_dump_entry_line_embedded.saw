@@ -1,0 +1,28 @@
+// probe: stated
+// about: a callee embedded in its caller's frame that dumps the tasks before its first suspension shows its declaration line, never line 0, conformance row K288 (SL-1247)
+// stage 0: runs it on its own std's executor, whose task dump this does not pin (SL-1247)
+// speeds: -O0 -O2
+// prints: saw tasks: 1 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 running
+// prints:     at task_dump_entry_line_embedded.saw:12 in inner
+// prints:     at task_dump_entry_line_embedded.saw:22 in outer
+// prints: outer 4
+import std.task.{dump_tasks, yield_now}
+
+func inner(n: Int) -> Int {
+    if n > 0 {
+        dump_tasks()
+    }
+    yield_now()
+    n
+}
+
+func outer(n: Int) -> Int {
+    yield_now()
+    inner(n) + 1
+}
+
+func main() {
+    var group = TaskGroup()
+    print("outer {}", group.spawn(outer(3)).join())
+}

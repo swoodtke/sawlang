@@ -1,0 +1,31 @@
+// probe: stated
+// about: a frame that parked before the dump keeps the line of the park it is on, not its declaration line, conformance row K288 (SL-1247)
+// stage 0: runs it on its own std's executor, whose task dump this does not pin (SL-1247)
+// speeds: -O0 -O2
+// prints: saw tasks: 2 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 ready
+// prints:     at task_dump_entry_line_parks_first.saw:16 in parked
+// prints:   task group 1 slot 1 gen 1 running
+// prints:     at task_dump_entry_line_parks_first.saw:21 in looker
+// prints: parked 1
+import std.task.{dump_tasks, yield_now}
+
+// The declaration line is not the park's.
+func parked() -> Int {
+    yield_now()
+    yield_now()
+    1
+}
+
+func looker() {
+    yield_now()
+    dump_tasks()
+}
+
+func main() {
+    var group = TaskGroup()
+    let a = group.spawn(parked())
+    let b = group.spawn(looker())
+    b.join()
+    print("parked {}", a.join())
+}

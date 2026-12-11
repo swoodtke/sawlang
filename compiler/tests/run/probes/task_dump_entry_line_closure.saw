@@ -1,0 +1,36 @@
+// probe: stated
+// about: the caller of a closure and of a named function value, which has not yet suspended, shows its own declaration line (not its call's line), never line 0, conformance row K288 (SL-1247)
+// stage 0: refuses the closure body that suspends, `effect.closure-suspends` (SL-1247)
+// speeds: -O0 -O2
+// prints: saw tasks: 1 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 running
+// prints:     at task_dump_entry_line_closure.saw:12 in via
+// prints:     at task_dump_entry_line_closure.saw:25 in root
+// prints: root 5
+import std.task.{dump_tasks, yield_now}
+
+func via(body: (Int) -> Int) -> Int {
+    body(5)
+}
+
+func named(n: Int) -> Int {
+    if n > 0 {
+        dump_tasks()
+    }
+    yield_now()
+    n
+}
+
+func root() -> Int {
+    via({ n in
+        if n > 9 {
+            yield_now()
+        }
+        via(named)
+    })
+}
+
+func main() {
+    var group = TaskGroup()
+    print("root {}", group.spawn(root()).join())
+}

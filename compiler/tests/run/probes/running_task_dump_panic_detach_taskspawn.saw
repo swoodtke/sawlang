@@ -6,7 +6,7 @@
 // prints:   task group 1 slot 0 gen 1 running
 // prints:     at running_task_dump_panic_detach_taskspawn.saw:33 in p
 // prints:   task group 1 slot 1 gen 1 ready
-// prints:     at running_task_dump_panic_detach_taskspawn.saw:0 in long_work
+// prints:     at running_task_dump_panic_detach_taskspawn.saw:16 in long_work
 // panics: after the fate
 import std.task.*
 
