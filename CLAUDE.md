@@ -143,8 +143,10 @@ warnings (SL-879). `--emit-docs` writes the API JSON (schema 5), which
 `none`) compiles the functions FILE lists at that level and the rest at the
 `-O` level. A line is a symbol as `nm` prints it, a qualified name (every
 overload and instance), `module.*`, or `? ENTRY`, which may match nothing; a
-`#` after a space starts a comment. A listed function is `noinline`, and a
-closure or an instance takes its function's level (SL-1253).
+`#` after a space starts a comment. A listed `size` or `none` function is
+never inlined. A `speed` one inlines normally, and an inlined copy takes its
+caller's level, so list a hot function's callers too. A closure or an
+instance takes its function's level (SL-1253, SL-1256).
 
 `sawc0` is v0.18.0's compiler, the frozen Python Stage 0. This tree does not
 hold it: `bin/sawc0` forwards to the v0 checkout `tools/toolchain.py v0-root`

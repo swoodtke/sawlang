@@ -370,9 +370,11 @@ public func ll_function_attribute_group(target: &Target, cpu: String, sanitize: 
 // (`base`, the build's own flag) keeps what `-Os` and `-Oz` always added, and
 // is `optnone noinline` when a listed function raises the pipeline (`pipeline`,
 // the flag clang runs) above a `-O0` base. `Size` is clang's `-Oz` for one
-// function and `Speed` is plain code in a size build; a listed function is
+// function and `Speed` is plain code in a size build. A `Size` function is
 // never inlined into a caller, so a function kept in fast memory is not
-// copied into flash code, and a `none` function keeps its frame.
+// copied into flash code, and a `None` function keeps its frame. A `Speed`
+// function adds nothing and inlines like any function under the -O2
+// pipeline; its group exists to shed the base's `optsize minsize` (SL-1256).
 func ll_level_attributes(level: LlLevel, base: String, pipeline: String) -> String {
     match level {
         case Base -> {
@@ -387,7 +389,7 @@ func ll_level_attributes(level: LlLevel, base: String, pipeline: String) -> Stri
             }
         },
         case Size -> " optsize minsize noinline",
-        case Speed -> " noinline",
+        case Speed -> "",
         case Unoptimized -> " optnone noinline"
     }
 }

@@ -1,11 +1,11 @@
 // probe: custom
-// about: `--optimize-functions LEVEL=FILE` gives the functions a list names their own level's attribute group, never inlines them, and runs the pipeline at the level the base and the lists ask for (SL-1253)
+// about: `--optimize-functions LEVEL=FILE` gives the functions a list names their own level's attribute group, never inlines the `size` and `none` ones, and runs the pipeline at the level the base and the lists ask for (SL-1253)
 // The run lane builds it with a helper module `hot` beside it, under each
 // level and each entry form of a list, and holds the `.ll` of the build
-// (groups, `noinline`, the pipeline line, a generic instance and a closure
-// following their function), each refusal, the per-unit IR and the code of a
-// split build, a freestanding object, and the program's output, which is the
-// same under every combination.
+// (groups, `noinline` on `size` and `none`, the pipeline line, a generic
+// instance and a closure following their function), each refusal, the
+// per-unit IR and the code of a split build, a freestanding object, and the
+// program's output, which is the same under every combination.
 
 import hot
 

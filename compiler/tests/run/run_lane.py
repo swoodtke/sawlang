@@ -5764,7 +5764,7 @@ LEVELS_OUTPUT = "70\n"
 # The attribute group each level's functions name, by the number
 # `ll_group_name` gives it, with what its line holds beyond the frame pointer.
 LEVELS_GROUPS = {"base": "0", "size": "3", "speed": "5", "none": "7"}
-LEVELS_ATTRIBUTES = {"size": " optsize minsize noinline", "speed": " noinline", "none": " optnone noinline"}
+LEVELS_ATTRIBUTES = {"size": " optsize minsize noinline", "speed": "", "none": " optnone noinline"}
 _LEVELS_DEFINE = re.compile(r'^define .*@"([^"]+)"\(.*\)((?: [a-z]+)*) #(\d+)(?: !dbg !\d+)? \{$')
 _LEVELS_PIPELINE = re.compile(r"^; speed (\S+)$", re.M)
 # Symbols the probe defines, as `nm` prints them.
@@ -5822,7 +5822,7 @@ def levels_emit(work, flags, lists):
 def check_function_levels(failures, counts):
     """Per-function levels from list files, `--optimize-functions LEVEL=FILE`.
     At the pinned target: each level's attribute group (`size` is `optsize minsize`, `speed` is
-    neither, `none` is `optnone`, each with `noinline`), the listed function's
+    neither, `none` is `optnone`; `size` and `none` carry `noinline`, `speed` does not), the listed function's
     define naming it and every other the base group; the pipeline flag the
     manifest carries for each base and list (`-O2` with `-Oz` and a speed list
     or with `-O0` and a size list, the base for `-O0` and a `none` list, the
@@ -5981,6 +5981,7 @@ def check_function_levels(failures, counts):
             continue
         ok[0] += 1
     check_function_levels_objects(failures, work, where, ok)
+    check_function_levels_inlining(failures, work, where, ok)
     check_function_levels_cache(failures, work, where, ok)
     counts["run function levels pinned"] = counts.get("run function levels pinned", 0) + ok[0]
 
@@ -6166,6 +6167,74 @@ def check_function_levels_objects(failures, work, where, ok):
         failures.append("%s freestanding: the .ll's size group is %s, exit %d" % (where, groups, r.returncode))
         return
     ok[0] += 1
+
+
+LEVELS_INLINE_MAIN = """import inl
+
+func main() {
+    print("{}", inl.caller(1) + inl.caller(2))
+}
+"""
+LEVELS_INLINE_HELPER = """@export("probe_inline_caller")
+public func caller(n: Int) -> Int {
+    leaf(n) + leaf(n + 1) + leaf(n + 2)
+}
+
+public func leaf(n: Int) -> Int {
+    n * 3 + 1
+}
+"""
+LEVELS_INLINE_OUTPUT = "51\n"
+LEVELS_INLINE_LEAF = "saw inl.leaf(n: Int)"
+
+
+def check_function_levels_inlining(failures, work, where, ok):
+    """A `speed`-listed callee is inlined into its `speed`-listed caller under
+    an `-Oz` base: the executable has no symbol for the callee and the caller
+    makes no call to it. The control lists the callee `size` instead, which is
+    never inlined: its symbol stays and the caller calls it (SL-1256)."""
+    triple = TARGET or build.host_triple()
+    clang = manifest_clang(triple)
+    if clang is None:
+        failures.append("%s: %s names no clang" % (where, build.runtime_manifest(triple)))
+        return
+    dest = os.path.join(work, "inline")
+    shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(dest)
+    for name, text in (("main.saw", LEVELS_INLINE_MAIN), ("inl.saw", LEVELS_INLINE_HELPER),
+                       ("caller.txt", "inl.caller\n"), ("leaf.txt", "inl.leaf\n")):
+        with open(os.path.join(dest, name), "w") as fh:
+            fh.write(text)
+    std = os.path.join(REPO, "std")
+    for label, leaf_level, inlined in (("speed", "speed", True), ("size", "size", False)):
+        exe = os.path.join(dest, "run-" + label)
+        r = subprocess.run([build.SAWC, "build", "-Oz", "-g0", "--no-object-cache", "--std-root", std]
+                           + target_flags() + ["--optimize-functions", "speed=caller.txt",
+                                               "--optimize-functions", "%s=leaf.txt" % leaf_level,
+                                               "main.saw", "-o", exe], cwd=dest, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s inlining %s leaf: sawc exits %d: %s"
+                            % (where, label, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            return
+        code, printed, err = execute(exe)
+        if code != 0 or printed != LEVELS_INLINE_OUTPUT.encode():
+            failures.append("%s inlining %s leaf: the program exits %s: %s"
+                            % (where, label, code, output_difference(printed, LEVELS_INLINE_OUTPUT)))
+            return
+        names = levels_nm(clang, exe)
+        if names is None:
+            failures.append("%s inlining %s leaf: llvm-nm cannot read the executable" % (where, label))
+            return
+        leaf = [line for line in names if line.endswith(LEVELS_INLINE_LEAF)]
+        caller = [line for line in names if line.endswith("probe_inline_caller")]
+        calls = levels_calls(clang, exe, LEVELS_INLINE_LEAF)
+        if not caller or bool(leaf) == inlined or (calls == 0) != inlined:
+            failures.append("%s inlining %s leaf: the executable has %d caller symbols, %d leaf symbols and %s calls "
+                            "of the leaf, which is %s inlined away"
+                            % (where, label, len(caller), len(leaf), calls, "not" if not inlined else "meant to be"))
+            return
+        ok[0] += 1
 
 
 VOLATILE_PROBE = "memory_volatile_survives_optimization.saw"
