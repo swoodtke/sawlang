@@ -496,8 +496,8 @@ decision is `tools/patch_gate.py`'s. Every part builds and runs sawc:
   changes (each stage's `src/`, `compiler/driver/`, `compiler/seed/`,
   `compiler/tools/build.py`, `std/`, `runtime/`), or what it measures or judges
   by (`tests/corpus/`, the vector files under `tests/` the programs read,
-  `compiler/tests/corpusdiff/`, `compiler/tests/oracle.py` and the modules it
-  imports). It measures the whole corpus and fails when any program's verdict
+  `compiler/tests/corpusdiff/`, `compiler/tests/oracle.py`, `compiler/tests/sawc_run.py`
+  and the modules they import). It measures the whole corpus and fails when any program's verdict
   moved from `corpus_diff.tsv`, an improvement included, so a patch that moves
   one records the move with `corpusdiff.py run --baseline` in the same patch;
 - a change to the gate itself (`build.sh`, `tools/patch_gate.py`,
@@ -867,7 +867,7 @@ instruction that made it, on every run.
 
 `tools/gmgate.py` builds its programs with sawc against the new std, through
 the one build path the run lane, the census and corpusdiff share
-(`compiler/tests/oracle.py`), and runs each under Guard Malloc. Two lanes, each
+(`compiler/tests/sawc_run.py`), and runs each under Guard Malloc. Two lanes, each
 kept short because Guard Malloc costs a page per allocation:
 
 - **`ownership`** (10 runs each) is about values: copies, retains, drops,

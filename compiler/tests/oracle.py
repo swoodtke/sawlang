@@ -36,49 +36,31 @@ ENTRY POINTS
     load_run
     render_run
     record_run
-    sawc_build
-    run_binary
     judge_refusal
     compare_run
+
+The build and the run of a program by sawc are `sawc_run`'s.
 """
 import base64
 import hashlib
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
-import time
 
-TESTS = os.path.dirname(os.path.abspath(__file__))
-COMPILER = os.path.dirname(TESTS)
-REPO = os.path.dirname(COMPILER)
-CORPUS = os.path.join(REPO, "tests", "corpus")
-for _path in (os.path.join(TESTS, "coro"), os.path.join(TESTS, "fixpoint"), os.path.join(COMPILER, "tools")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-if os.path.join(REPO, "tools") not in sys.path:
-    sys.path.append(os.path.join(REPO, "tools"))
-
-import build  # noqa: E402
-import child_groups  # noqa: E402
+import sawc_run
+from sawc_run import GAP_RULES, REPO, RUN_TIMEOUT, exit_text, rel, run_binary, text_of
+import build  # noqa: E402  (sawc_run puts coro/, compiler/tools and tools/ on the path)
 import expect  # noqa: E402
-import twin  # noqa: E402
+
+CORPUS = os.path.join(REPO, "tests", "corpus")
 
 RUNS = 2
-RUN_TIMEOUT = 60
 STAGE0_TIMEOUT = 900
-SAWC_TIMEOUT = 600
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _STAGE0_ERROR = re.compile(r"^(?:error\b|\w+ error at )")
-_SAWC_ERROR = re.compile(r"^ERROR\t(\S+)\t(\S+)\t(.*)$")
-_SAWC_INVARIANT = re.compile(r"^INVARIANT\t(.*)$")
-
-# The refusals that say sawc lacks something, not that the program is wrong.
-GAP_RULES = ("import.unknown-module", "name.undefined", "member.unknown", "slice.not-yet", "backend.not-yet",
-             "mono.not-yet", "coro.not-yet", "driver.not-yet")
 
 # The sawc rule SL:coroutines §3.3 names for a refusal Stage 0 makes, by a
 # phrase of Stage 0's message; a test whose message matches none is judged
@@ -102,17 +84,13 @@ PLAN_RULES = (
 )
 
 
-def rel(path):
-    return os.path.relpath(path, REPO)
-
-
 def unrooted(text):
     """`text` with the v0 compiler's checkout, once `v0_root` has named one,
     and this checkout's root removed from every path in it, so a record names
     a std file as `sawc/std/...` wherever the v0 checkout is."""
     if _V0_ROOT:
         text = text.replace(_V0_ROOT + os.sep, "")
-    return text.replace(REPO + os.sep, "")
+    return sawc_run.unrooted(text)
 
 
 # --- the twin relation ----------------------------------------------------------
@@ -264,14 +242,8 @@ def stage0(src, out, args, timeout=STAGE0_TIMEOUT, cwd=REPO):
         r = subprocess.run(v0_compiler() + [os.path.relpath(src, cwd), "-o", out] + list(args), cwd=cwd,
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
-        return None, _ANSI.sub("", _text(e.stdout) + _text(e.stderr))
+        return None, _ANSI.sub("", text_of(e.stdout) + text_of(e.stderr))
     return r.returncode, _ANSI.sub("", r.stdout + r.stderr)
-
-
-def _text(data):
-    if data is None:
-        return ""
-    return data.decode("utf-8", "replace") if isinstance(data, bytes) else data
 
 
 def errors(log):
@@ -291,31 +263,6 @@ def first_error(log):
         return found[0]
     lines = [l for l in log.split("\n") if l.strip()]
     return unrooted(lines[-1] if lines else "no output").replace("\t", " ")
-
-
-def run_binary(binary, timeout=RUN_TIMEOUT, cwd=REPO, arguments=()):
-    """(exit status, or None on a timeout; stdout; stderr; seconds), run from
-    `cwd`, the repository root as Stage 0's suite ran a program unless a lane
-    runs its own elsewhere. A run that dies by a signal having written nothing
-    is run once more, as that suite did, since that is how a binary the
-    kernel has not finished validating dies."""
-    for attempt in (1, 2):
-        start = time.monotonic()
-        proc = child_groups.start([binary] + list(arguments), cwd=cwd, stdin=subprocess.DEVNULL,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            out, err = proc.communicate(timeout=timeout)
-            code = proc.returncode
-        except subprocess.TimeoutExpired:
-            child_groups.kill(proc)
-            out, err = proc.communicate()
-            code = None
-        finally:
-            child_groups.forget(proc)
-        seconds = time.monotonic() - start
-        if attempt == 1 and code is not None and code < 0 and not out and not err:
-            continue
-        return code, out, err, seconds
 
 
 def quote(text):
@@ -531,60 +478,6 @@ def stream_summary(text):
     return "%d:%s" % (len(data), hashlib.sha256(data).hexdigest()[:12])
 
 
-def read_tsv(path, columns):
-    """The rows of a TSV whose header is `columns`, as dicts by column."""
-    rows = []
-    with open(path, encoding="utf-8") as fh:
-        header = tuple(fh.readline().rstrip("\n").split("\t"))
-        if header != columns:
-            raise ValueError("%s: the header is %s, not %s" % (rel(path), header, columns))
-        for line in fh:
-            rows.append(dict(zip(columns, line.rstrip("\n").split("\t"))))
-    return rows
-
-
-# --- sawc -------------------------------------------------------------------
-
-# A `COMPILE-FLAGS` flag Stage 0 spells one way and `sawc build` another.
-# Stage 0's runtime build has no `sawc build` form (`sawc runtime` builds
-# runtime/, and `sawc build` refuses the flag), so it is measured as
-# `sawc build --runtime`, the runtime provider: the export permission and
-# the ABI check the programs that pass it exercise are the provider's too.
-SAWC_SPELLINGS = {"--runtime-build": "--runtime"}
-
-
-def sawc_flags(flags):
-    """A program's `COMPILE-FLAGS` as `sawc build` spells them."""
-    return [SAWC_SPELLINGS.get(f, f) for f in flags]
-
-
-def sawc_build(src, out, flags, timeout=SAWC_TIMEOUT):
-    """`sawc build` of `src` against the new std: (exit status, or None on a
-    timeout; [(rule, position, message)] of its refusals; what it printed;
-    seconds)."""
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    start = time.monotonic()
-    proc = child_groups.start([build.SAWC, "build", "--std-root", "std"] + sawc_flags(flags) + [rel(src), "-o", out],
-                              cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        so, se = proc.communicate(timeout=timeout)
-        code = proc.returncode
-    except subprocess.TimeoutExpired:
-        child_groups.kill(proc)
-        so, se = proc.communicate()
-        code = None
-    finally:
-        child_groups.forget(proc)
-    so, se = _text(so), _text(se)
-    found = [m.groups() for m in map(_SAWC_ERROR.match, so.split("\n")) if m]
-    return code, found, so + se, time.monotonic() - start
-
-
-def invariants(log):
-    """The `INVARIANT` lines of sawc's output, each without its kind."""
-    return [m.group(1) for m in map(_SAWC_INVARIANT.match, log.split("\n")) if m]
-
-
 def plan_rule(message):
     for phrase, rule in PLAN_RULES:
         if phrase in message:
@@ -654,17 +547,6 @@ def compare_run(rec, code, stdout, stderr, state=None):
     return None
 
 
-def exit_text(code):
-    if code is None:
-        return "timeout"
-    if isinstance(code, int) and code < 0:
-        try:
-            return signal.Signals(-code).name
-        except ValueError:
-            return "signal %d" % -code
-    return str(code)
-
-
 def first_difference(a, b):
     la, lb = a.split("\n"), b.split("\n")
     for k in range(max(len(la), len(lb))):
@@ -673,9 +555,3 @@ def first_difference(a, b):
         if x != y:
             return "line %d: sawc %s, Stage 0 %s" % (k + 1, quote(x[:160]), quote(y[:160]))
     return "no line differs"
-
-
-def comparable_link_error(log):
-    """sawc's link output with clang's temporary object names made equal
-    (the fixpoint twin's rule)."""
-    return twin.comparable_stderr(["build"], log.encode("utf-8", "replace")).decode("utf-8", "replace")

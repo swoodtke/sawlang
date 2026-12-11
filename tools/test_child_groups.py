@@ -61,7 +61,7 @@ STEP_OUT = os.path.join(REPO, ".build", "compiler-tests-steps")
 # the log, under the case's directory, in which a real `main`'s handler must
 # report, or None)
 RUNNERS = {
-    # compiler/tests/oracle.py: the run and the sawc build the coroutine
+    # compiler/tests/sawc_run.py: the run and the sawc build the coroutine
     # census, its snapshot and the corpus differential all launch.
     "oracle_run": (child_groups.GRACE_SECONDS, "script", None),
     "oracle_build": (child_groups.GRACE_SECONDS, "script", None),
@@ -109,12 +109,12 @@ def drive(runner, work, pidfile):
     child_groups.install()
     if runner in ("oracle_run", "oracle_build"):
         sys.path.insert(0, os.path.join(REPO, "compiler", "tests"))
-        import oracle
+        import sawc_run
         if runner == "oracle_run":
-            oracle.run_binary(hang)
+            sawc_run.run_binary(hang)
         else:
-            oracle.build.SAWC = hang
-            oracle.sawc_build(os.path.join(REPO, "tests", "corpus", "hello.saw"), os.path.join(work, "hello"), [])
+            sawc_run.build.SAWC = hang
+            sawc_run.sawc_build(os.path.join(REPO, "tests", "corpus", "hello.saw"), os.path.join(work, "hello"), [])
 
 
 # --- the cases -------------------------------------------------------------

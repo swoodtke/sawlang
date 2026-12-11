@@ -93,6 +93,7 @@ CASES = (
     ({"tests/float_vectors/shortest.tsv"}, ("compiler tests", "corpusdiff")),
     ({"compiler/tests/corpusdiff/corpus_diff.tsv"}, ("compiler tests", "fixpoint", "corpusdiff")),
     ({"compiler/tests/oracle.py"}, ("compiler tests", "fixpoint", "corpusdiff")),
+    ({"compiler/tests/sawc_run.py"}, ("compiler tests", "fixpoint", "corpusdiff")),
     ({"GRAMMAR.md"}, ("compiler tests", "grammar corpus")),
     ({"compiler/tests/parse/cases/expr.saw"}, ("compiler tests", "fixpoint")),
 )

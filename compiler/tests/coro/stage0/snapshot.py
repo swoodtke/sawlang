@@ -60,6 +60,7 @@ import child_groups  # noqa: E402
 import corpusdiff  # noqa: E402
 import expect  # noqa: E402
 import oracle  # noqa: E402
+import sawc_run  # noqa: E402
 
 # compiler/target's names. Stage 0 runs only the host's binary; the others
 # are layout and table only.
@@ -156,12 +157,12 @@ def _state(token):
 
 def read_index():
     """The rows of index.tsv, as dicts by column."""
-    return oracle.read_tsv(INDEX, INDEX_COLUMNS)
+    return sawc_run.read_tsv(INDEX, INDEX_COLUMNS)
 
 
 def read_refusals():
     """The rows of refusals.tsv, as dicts by column."""
-    return oracle.read_tsv(REFUSALS, REFUSAL_COLUMNS)
+    return sawc_run.read_tsv(REFUSALS, REFUSAL_COLUMNS)
 
 
 def programs():
@@ -308,7 +309,7 @@ def collect_program(path, host, others):
     raw["runs"] = []
     if code == 0:
         for _ in range(RUNS):
-            rc, out, err, _ = oracle.run_binary(binary)
+            rc, out, err, _ = sawc_run.run_binary(binary)
             raw["runs"].append({"exit": rc, "stdout": oracle.encode(out), "stderr": oracle.encode(err)})
     return raw
 

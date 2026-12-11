@@ -56,6 +56,7 @@ sys.path.insert(0, os.path.join(REPO, "compiler", "tests"))
 sys.path.insert(0, os.path.join(REPO, "compiler", "tests", "run"))
 
 import oracle  # noqa: E402  (puts coro/, compiler/tools and tools/ on the path)
+import sawc_run  # noqa: E402
 import build  # noqa: E402
 import child_groups  # noqa: E402
 import expect  # noqa: E402
@@ -472,7 +473,7 @@ def sawc_build(path):
     out = binary_of(path)
     if os.path.exists(out):
         os.remove(out)
-    code, found, log, _ = oracle.sawc_build(src, out, expect.read(src).flags)
+    code, found, log, _ = sawc_run.sawc_build(src, out, expect.read(src).flags)
     return (out if code == 0 else None), (found[0] if found else None), log
 
 
@@ -515,7 +516,7 @@ def judge(path, code, stdout, stderr):
         return None if diff is None else "%s: %s" % diff
     found = expect.judge(expect.read(os.path.join(REPO, path)), code, stdout, stderr)
     if found is not None and code < 0:
-        return "%s (%s)" % (oracle.exit_text(code), found)
+        return "%s (%s)" % (sawc_run.exit_text(code), found)
     return found
 
 

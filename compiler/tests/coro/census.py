@@ -10,9 +10,9 @@ build` against the new std and, once it builds, run and judged by its own
 `EXPECT` directives. The refusal tests are `stage0/refusals.tsv`'s: one passes
 when sawc refuses it by the rule the plan gives its Stage 0 message, or by
 any rule when the plan names none, with no refusal from a gap rule beside it.
-The build, the run and that judgement, with the plan's rules and the gap
-rules, are `compiler/tests/oracle.py`'s, which the corpus differential
-(`compiler/tests/corpusdiff/`) shares.
+The build and the run are `compiler/tests/sawc_run.py`'s; that judgement,
+with the plan's rules, is `compiler/tests/oracle.py`'s. The corpus
+differential (`compiler/tests/corpusdiff/`) shares both.
 
 A program is gated when its missing names include a std module, a type, or a
 member of a type that no unit of the plan provides (`PLAN_MODULES`,
@@ -44,6 +44,7 @@ import child_groups  # noqa: E402
 import gate_jobs  # noqa: E402
 import expect  # noqa: E402
 import oracle  # noqa: E402
+import sawc_run  # noqa: E402
 import snapshot  # noqa: E402
 
 # The std modules, types and members the plan's units provide (§1 and §4):
@@ -85,7 +86,7 @@ def build_program(path):
     `path` under `sawc build`."""
     src = os.path.join(CORPUS, path)
     binary = os.path.join(OUT, os.path.splitext(path)[0].replace("/", "__"))
-    code, errors, _, _ = oracle.sawc_build(src, binary, expect.read(src).flags)
+    code, errors, _, _ = sawc_run.sawc_build(src, binary, expect.read(src).flags)
     return code, errors, binary
 
 
@@ -145,7 +146,7 @@ def census_program(path):
         return "refused", "%s %s" % (rule, message), gating
     if code != 0:
         return "crash", "sawc build exit %d with no ERROR line" % code, gating
-    rc, out, err, _ = oracle.run_binary(binary)
+    rc, out, err, _ = sawc_run.run_binary(binary)
     verdict = expect.judge(expect.read(os.path.join(CORPUS, path)), rc, out.decode("utf-8", "replace"),
                            err.decode("utf-8", "replace"))
     return ("pass", "", gating) if verdict is None else ("fail", verdict, gating)

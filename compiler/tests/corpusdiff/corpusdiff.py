@@ -51,13 +51,14 @@ TESTS = os.path.dirname(HERE)
 sys.path.insert(0, TESTS)
 
 import oracle  # noqa: E402  (puts coro/, compiler/tools and tools/ on the path)
+import sawc_run  # noqa: E402
 import build  # noqa: E402
 import child_groups  # noqa: E402
 import expect  # noqa: E402
 import gate_jobs  # noqa: E402
 import patch_gate  # noqa: E402
 
-REPO = oracle.REPO
+REPO = sawc_run.REPO
 CORPUS = oracle.CORPUS
 SNAPSHOT = os.path.join(HERE, "stage0")
 INDEX = os.path.join(SNAPSHOT, "index.tsv")
@@ -142,7 +143,7 @@ def record_path(path, triple):
 
 
 def read_index():
-    return oracle.read_tsv(INDEX, INDEX_COLUMNS)
+    return sawc_run.read_tsv(INDEX, INDEX_COLUMNS)
 
 
 def load():
@@ -263,7 +264,7 @@ def collect(path):
            "runs": []}
     if code == 0 and d.expect in RUN_KINDS:
         for _ in range(oracle.RUNS):
-            rc, out, err, seconds = oracle.run_binary(binary)
+            rc, out, err, seconds = sawc_run.run_binary(binary)
             raw["runs"].append({"exit": rc, "stdout": oracle.encode(out), "stderr": oracle.encode(err),
                                 "seconds": round(seconds, 2)})
     target = raw_path(path)
@@ -385,7 +386,7 @@ def read_annotations():
     """{path: (kind, reason)} from annotations.tsv."""
     if not os.path.exists(ANNOTATIONS):
         return {}
-    rows = oracle.read_tsv(ANNOTATIONS, ANNOTATION_COLUMNS)
+    rows = sawc_run.read_tsv(ANNOTATIONS, ANNOTATION_COLUMNS)
     out = {}
     for row in rows:
         if row["kind"] not in ANNOTATION_KINDS:
@@ -455,7 +456,7 @@ def refusing_stage(src, flags, rule, where):
         argv = [build.SAWC, command, "--check"] + ([] if command == "parse" else ["--std-root", "std"] + args)
         try:
             r = subprocess.run(argv + [rel(src)], cwd=REPO, capture_output=True, text=True,
-                               timeout=oracle.SAWC_TIMEOUT)
+                               timeout=sawc_run.SAWC_TIMEOUT)
         except subprocess.TimeoutExpired:
             return stage
         if any(line.split("\t")[1:3] == [rule, where] for line in r.stdout.split("\n")
@@ -525,7 +526,7 @@ def shape(text, path):
 
 
 def one_line(text, limit=200):
-    return oracle.unrooted(text).replace("\t", " ").replace("\n", " ").strip()[:limit].rstrip() or "-"
+    return sawc_run.unrooted(text).replace("\t", " ").replace("\n", " ").strip()[:limit].rstrip() or "-"
 
 
 def usage_flags(log):
@@ -544,7 +545,7 @@ def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
     None when it built a program that is run. A refusal test whose refusal
     annotations.tsv marks wrong is judged as any other program is, so one
     sawc builds is run."""
-    problems = oracle.invariants(log)
+    problems = sawc_run.invariants(log)
     if problems:
         return "crash", "INVARIANT", one_line(problems[0].split("\t")[-1])
     if d.expect == "error" and not wrong_refusal:
@@ -566,7 +567,7 @@ def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
         if outcome == "other":
             return "wrong", "refused by another rule", one_line(detail)
         if outcome == "blocked":
-            rule, where, message = next(e for e in found if e[0] in oracle.GAP_RULES)
+            rule, where, message = next(e for e in found if e[0] in sawc_run.GAP_RULES)
             return "refused", "%s %s" % (refusing_stage(src, d.flags, rule, where), rule), one_line(message)
     if found:
         rule, where, message = found[0]
@@ -574,7 +575,7 @@ def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
     if code == 0:
         return None if d.expect in RUN_KINDS or wrong_refusal else ("pass", "-", "built")
     if code == 2 and log.startswith("usage:"):
-        unknown = [f for f in oracle.sawc_flags(d.flags) if f.startswith("-") and f not in usage_flags(log)]
+        unknown = [f for f in sawc_run.sawc_flags(d.flags) if f.startswith("-") and f not in usage_flags(log)]
         return "refused", "driver driver.usage", "sawc build takes no %s" % (" ".join(unknown) or "such arguments")
     if code == 2 and log.startswith("sawc: unknown target"):
         # A target sawc describes no layout for is refused before anything is
@@ -582,9 +583,9 @@ def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
         return "refused", "driver driver.unknown-target", one_line(log)
     panic = _PANIC.search(log)
     if code < 0 or panic:
-        return "crash", "sawc %s" % (oracle.exit_text(code) if not panic else "panic"), \
+        return "crash", "sawc %s" % (sawc_run.exit_text(code) if not panic else "panic"), \
             one_line(panic.group(0) if panic else log)
-    link = oracle.comparable_link_error(log)
+    link = sawc_run.comparable_link_error(log)
     lines = [l for l in link.split("\n") if l.strip()]
     errors = [l for l in lines if re.search(r"\berror\b|Undefined symbols|ld: ", l)]
     if errors:
@@ -600,14 +601,14 @@ def run_verdict(path, d, rec, code, stdout, stderr, annotations, state=None):
     met = "sawc meets its directives" if own is None else "sawc: " + own
     panicked = code == -signal.SIGABRT and _PANIC.search(stdout + stderr) is not None
     if code is not None and code < 0 and not panicked and code != (rec.exit if rec is not None else None):
-        return "crash", "run %s" % oracle.exit_text(code), one_line(stdout + stderr or "no output")
+        return "crash", "run %s" % sawc_run.exit_text(code), one_line(stdout + stderr or "no output")
     if rec is None:
         return ("pass", UNJUDGED_KEYS[state], "-") if own is None else \
             ("wrong", "fails its own directives (%s)" % UNJUDGED_WHY[state], one_line(own))
     if d.expect == "error":
         # A refusal test states no run, so the detail is what the run did.
         met = "sawc builds it, and its run " + (
-            "panics: " + _PANIC.search(stdout + stderr).group(0) if panicked else "exits %s" % oracle.exit_text(code))
+            "panics: " + _PANIC.search(stdout + stderr).group(0) if panicked else "exits %s" % sawc_run.exit_text(code))
         met = one_line(met)
     known = known_wrong(path, annotations)
     if known is not None:
@@ -651,14 +652,14 @@ def measure(path, rec, annotations, state=None, scale=1):
     binary = os.path.join(OUT, "bin", flat(path))
     if os.path.exists(binary):
         os.remove(binary)
-    code, found, log, build_seconds = oracle.sawc_build(src, binary, d.flags, oracle.SAWC_TIMEOUT * scale)
+    code, found, log, build_seconds = sawc_run.sawc_build(src, binary, d.flags, sawc_run.SAWC_TIMEOUT * scale)
     result = {"path": path, "build_seconds": build_seconds, "run_seconds": 0.0}
     if code is None:
         return dict(result, bucket="timeout", phase="build", seconds=build_seconds)
     wrong_refusal = not unjudged and annotations.get(path, (None,))[0] == "stage0-wrong"
     verdict = build_verdict(src, d, rec, code, found, log, wrong_refusal)
     if verdict is None:
-        rc, out, err, run_seconds = oracle.run_binary(binary, oracle.RUN_TIMEOUT * scale)
+        rc, out, err, run_seconds = sawc_run.run_binary(binary, sawc_run.RUN_TIMEOUT * scale)
         result["run_seconds"] = run_seconds
         if rc is None:
             return dict(result, bucket="timeout", phase="run", seconds=run_seconds)
@@ -667,7 +668,7 @@ def measure(path, rec, annotations, state=None, scale=1):
         if verdict[0] == "wrong":
             # A run that differs from Stage 0's is run again: one that differs
             # from itself says the program decides less than its output shows.
-            again = oracle.run_binary(binary, oracle.RUN_TIMEOUT * scale)
+            again = sawc_run.run_binary(binary, sawc_run.RUN_TIMEOUT * scale)
             if again[:3] != (rc, out, err):
                 verdict = ("nondeterministic", "sawc's two runs differ", verdict[2])
     bucket, key, detail = verdict
@@ -721,7 +722,7 @@ def quick_sample():
     if not os.path.exists(BASELINE):
         return corpus[:QUICK_WITHOUT_BASELINE]
     first = collections.OrderedDict()
-    for row in oracle.read_tsv(BASELINE, RESULT_COLUMNS):
+    for row in sawc_run.read_tsv(BASELINE, RESULT_COLUMNS):
         if row["path"] in corpus:
             first.setdefault((row["bucket"], row["key"]), row["path"])
     return sorted(set(first.values()))
@@ -788,7 +789,7 @@ def measure_all(args):
         write_results(BASELINE, [settled(r) for r in rows])
     lines = report(rows, head, base, wall, records)
     if args.gate:
-        found = regressions([settled(r) for r in rows], oracle.read_tsv(BASELINE, RESULT_COLUMNS))
+        found = regressions([settled(r) for r in rows], sawc_run.read_tsv(BASELINE, RESULT_COLUMNS))
         with open(os.path.join(OUT, "report.md"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines + [""] + (found or ["No program moved."])) + "\n")
         print("\n".join(counts(rows, head, base, wall)))
@@ -847,7 +848,7 @@ def write_results(path, rows):
 
 # A gap rule's message names what is missing, so its details group as written;
 # any other message groups by its shape.
-_NAMED_DETAILS = oracle.GAP_RULES + ("driver.usage", "driver.unknown-target")
+_NAMED_DETAILS = sawc_run.GAP_RULES + ("driver.usage", "driver.unknown-target")
 # A passing refusal test's detail: its rule, then the message.
 _RULE_DETAIL = re.compile(r"^([a-z]+(?:\.[a-z-]+)+): ")
 
@@ -909,7 +910,7 @@ def report(rows, head, base, wall, records):
 
 def against_baseline(rows):
     """The lines saying which programs moved since corpus_diff.tsv."""
-    old = {r["path"]: r for r in oracle.read_tsv(BASELINE, RESULT_COLUMNS)}
+    old = {r["path"]: r for r in sawc_run.read_tsv(BASELINE, RESULT_COLUMNS)}
     moves = collections.Counter()
     for r in rows:
         before = old.get(r["path"])
