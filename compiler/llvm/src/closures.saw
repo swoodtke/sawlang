@@ -307,7 +307,12 @@ extension LlEmitter {
         try! text.append(ll_function_attributes(""))
         try! text.append(" \{\nentry:\n  call void @llvm.memcpy.p0.p0.")
         try! text.append(word)
-        try! text.append("(ptr %p1, ptr %p2, ")
+        // A function value is three words, so each end is a word-aligned place.
+        try! text.append("(ptr align ")
+        try! text.append(target.word)
+        try! text.append(" %p1, ptr align ")
+        try! text.append(target.word)
+        try! text.append(" %p2, ")
         try! text.append(word)
         try! text.append(" ")
         try! text.append(3 * target.word)

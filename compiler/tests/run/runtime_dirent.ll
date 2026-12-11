@@ -135,7 +135,7 @@ bb13:
   unreachable
 }
 
-define internal void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %ret, ptr %p1) #0 {
+define internal void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr align 8 dereferenceable(8) %ret, ptr %p1) #0 {
 entry:
   %l0 = alloca [8 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -145,8 +145,8 @@ entry:
 bb0:
   %t0 = load ptr, ptr %l1
   store ptr %t0, ptr %l2
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l2, i64 8, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l2, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 8, i1 false)
   ret void
 }
 
@@ -254,7 +254,7 @@ bb0:
   ret i8 %t1
 }
 
-define internal void @"saw Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int"(ptr %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
+define internal void @"saw Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int"(ptr align 8 dereferenceable(16) %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
 entry:
   %l0 = alloca [16 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -295,8 +295,8 @@ bb0:
   call void @"saw atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int"(ptr %l11, ptr %t7, i64 %t8, i64 %t9, i8 %t10, i8 %t11)
   br label %bb1
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l11, i64 16, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l11, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 16, i1 false)
   ret void
 }
 
@@ -417,7 +417,7 @@ bb2:
   ret i64 %t9
 }
 
-define internal void @"saw atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int"(ptr %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
+define internal void @"saw atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int"(ptr align 8 dereferenceable(16) %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
 entry:
   %l0 = alloca [16 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -609,21 +609,21 @@ bb2:
   %t87 = icmp ne i8 %t86, 0
   br i1 %t87, label %bb4, label %bb5
 bb3:
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 16, i1 false)
   ret void
 bb4:
   store i32 0, ptr %l11
   %t88 = getelementptr i8, ptr %l11, i64 8
   %t89 = load i64, ptr %l9
   store i64 %t89, ptr %t88
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l11, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l11, i64 16, i1 false)
   br label %bb3
 bb5:
   store i32 1, ptr %l12
   %t90 = getelementptr i8, ptr %l12, i64 8
   %t91 = load i64, ptr %l9
   store i64 %t91, ptr %t90
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l12, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l12, i64 16, i1 false)
   br label %bb3
 }
 
@@ -665,7 +665,7 @@ loop:
 done:
   %len = sub i64 24, %i1
   %src = getelementptr i8, ptr %tmp, i64 %i1
-  call void @llvm.memcpy.p0.p0.i64(ptr %out, ptr %src, i64 %len, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %out, ptr align 1 %src, i64 %len, i1 false)
   ret i64 %len
 }
 
@@ -697,7 +697,7 @@ open:
   br i1 %fits, label %whole, label %back
 whole:
   %at = getelementptr i8, ptr %buf, i64 %pos
-  call void @llvm.memcpy.p0.p0.i64(ptr %at, ptr %src, i64 %len, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %at, ptr align 1 %src, i64 %len, i1 false)
   %end = add i64 %pos, %len
   ret i64 %end
 back:
@@ -715,7 +715,7 @@ step:
   br label %back
 cut:
   %at2 = getelementptr i8, ptr %buf, i64 %pos
-  call void @llvm.memcpy.p0.p0.i64(ptr %at2, ptr %src, i64 %n, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %at2, ptr align 1 %src, i64 %n, i1 false)
   %stop = add i64 %pos, %n
   %shut = sub i64 -1, %stop
   ret i64 %shut

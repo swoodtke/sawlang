@@ -7,7 +7,7 @@ import sawmir.model.{MirCallKind, MirFuncKind, MirRvalueKind, MirStmtKind, MirTe
 import sawparse.grammar.{Alt}
 import sawmono.program.{MonoItemKind, MonoProgram}
 import sawresolve.model.{ResModuleKind}
-import sawtarget.layout.{Target}
+import sawtarget.layout.{Target, TargetKind, TargetLayout}
 import sawtypecheck.exports.{TcInlineMode}
 import sawtypecheck.program.{TcProgram}
 // For the extension writing `is_cell_carrying`.
@@ -15,19 +15,53 @@ import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
 
+// THE ADDRESS FUNNEL: what a pointer to a value of layout `l` carries where
+// the backend defines a function taking one, the result's address (`sret`) and
+// a memory argument's: its type's own alignment and the bytes the value
+// occupies. `align A` is a promise, kept because every caller passes the
+// address of storage laid out for the type: a slot or a local's `alloca`
+// (never below the type's alignment), a field, element or payload at an
+// offset aligned for its type inside such a container, a frame slot or result
+// (the frame lays each value at its alignment), a heap cell the allocator
+// aligned for the type (runtime/ABI.md), or an `UnsafePointer<T>`'s target,
+// which the caller keeps aligned to `T` (spec, `UnsafePointer`). An export
+// takes no aggregate by value, so no C caller reaches one. Nothing here is
+// `noalias`: the result's address may be an argument's (`acc = f(acc)`).
+// ENTRY POINTS:
+//   ll_param_attributes
+//   LlEmitter.emit_function
+//   LlEmitter.value_thunk_head
+//   LlEmitter.emit_code_thunk
+//   LlEmitter.descriptor_thunks
+public func ll_address_attributes(l: &TargetLayout) -> String {
+    var out = StringBuilder()
+    try! out.append("align ")
+    try! out.append(l.align)
+    if l.size > 0 {
+        try! out.append(" dereferenceable(")
+        try! out.append(l.size)
+        try! out.append(")")
+    }
+    out.build()
+}
+
 // The attributes parameter `j` of item `k`'s function, of type `t`, carries,
 // or "". A reference is `noalias` while the call runs: an exclusive one by the
 // Law of Exclusivity, and a shared one unless its referent carries a cell,
 // since a cell is the one place a shared borrow lets anything write (spec,
-// Reference passing). A raw pointer, an aggregate passed by address (an
-// erased `&any Trait` among them), the result's address, a slice and a
-// closure's environment carry nothing here. An aggregate by address carries
-// `align A` for its type's layout alignment, which `emit_function` writes:
-// every caller passes storage laid out for that type (SL-1158).
+// Reference passing). A raw pointer, a slice and a closure's environment
+// carry nothing here. An aggregate passed by address (`l`, of layout kind
+// memory) carries its address attributes: the callee copies it on entry from
+// storage the caller laid out for that type. It carries no `noalias`, since
+// the destination of a call's result can be the same storage as an argument
+// (`acc = combine(move acc, e)`).
 //
 // ENTRY POINTS:
 //   LlEmitter.emit_function
-public func ll_param_attributes(mono: &var MonoProgram, k: Int, j: Int, t: Int) -> String {
+public func ll_param_attributes(mono: &var MonoProgram, k: Int, j: Int, t: Int, l: &TargetLayout) -> String {
+    if l.kind == TargetKind.Memory {
+        return ll_address_attributes(&l)
+    }
     let f = mono.items[k].body
     if j == 1 && mono.dp.bc.mir.funcs[f].kind == MirFuncKind.Closure {
         return ""

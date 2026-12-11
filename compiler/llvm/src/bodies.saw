@@ -7,7 +7,7 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
-import sawllvm.attributes.{ll_inline_attribute, ll_leveled_attributes, ll_param_attributes, ll_weak_definition}
+import sawllvm.attributes.{ll_address_attributes, ll_inline_attribute, ll_leveled_attributes, ll_param_attributes, ll_weak_definition}
 import sawllvm.prims.{LL_MESSAGE_LIMIT}
 import sawllvm.calls.{ll_block}
 // For the extension writing `debug_begin`.
@@ -141,7 +141,9 @@ extension LlEmitter {
         try! head.append("(")
         var first = true
         if self.sret {
-            try! head.append("ptr %ret")
+            try! head.append("ptr ")
+            try! head.append(ll_address_attributes(&ret))
+            try! head.append(" %ret")
             first = false
         }
         var prelude = StringBuilder()
@@ -185,11 +187,10 @@ extension LlEmitter {
                     try! prelude.append(self.dbg_suffix)
                     try! prelude.append("\n")
                 } else {
-                    // Every caller hands over the address of storage laid out
-                    // for this type, so the pointer carries the type's own
-                    // alignment (the layout's, never a constant).
-                    try! head.append("ptr align ")
-                    try! head.append(l.align)
+                    // The pointer's attributes (`ll_param_attributes`) are the
+                    // type's own alignment and size, which the entry copy
+                    // below relies on.
+                    try! head.append("ptr")
                     self.declare_memcpy()
                     try! prelude.append("  call void @llvm.memcpy.p0.p0.")
                     try! prelude.append(self.word)
@@ -209,7 +210,7 @@ extension LlEmitter {
                     try! prelude.append(self.dbg_suffix)
                     try! prelude.append("\n")
                 }
-                let attributes = ll_param_attributes(&var mono, k, j, t)
+                let attributes = ll_param_attributes(&var mono, k, j, t, &l)
                 if attributes.len() > 0 {
                     try! head.append(" ")
                     try! head.append(attributes)

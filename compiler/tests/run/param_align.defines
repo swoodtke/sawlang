@@ -1,14 +1,87 @@
 ; arm64-apple-darwin
-define internal i64 @"saw param_align.take_wide(w: param_align.Wide)"(ptr align 8 %p1) #0 {
+define internal void @"saw param_align.make_word(n: Int)"(ptr align 8 dereferenceable(32) %ret, i64 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 32, i1 false)
+define internal void @"saw param_align.make_option(n: Int)"(ptr align 8 dereferenceable(40) %ret, i64 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
+define internal void @"saw param_align.make_result(n: Int)"(ptr align 8 dereferenceable(40) %ret, i64 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
+define internal void @"saw param_align.make_aligned(n: Int)"(ptr align 8 dereferenceable(32) %ret, i64 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 32, i1 false)
+define internal void @"saw param_align.make_bytes(n: UInt8)"(ptr align 1 dereferenceable(3) %ret, i8 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 1 %ret, ptr align 1 %l0, i64 3, i1 false)
+define internal void @"saw param_align.make_wide(n: Int64)"(ptr align 8 dereferenceable(24) %ret, i64 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
+define internal void @"saw param_align.make_half(n: Int16)"(ptr align 2 dereferenceable(10) %ret, i16 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 2 %ret, ptr align 2 %l0, i64 10, i1 false)
+define internal i64 @"saw param_align.take_wide(w: param_align.Wide)"(ptr align 8 dereferenceable(24) %p1) #0 {
 call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l1, ptr align 8 %p1, i64 24, i1 false)
-define internal i16 @"saw param_align.take_half(h: param_align.Half)"(ptr align 2 %p1) #0 {
+define internal i16 @"saw param_align.take_half(h: param_align.Half)"(ptr align 2 dereferenceable(10) %p1) #0 {
 call void @llvm.memcpy.p0.p0.i64(ptr align 2 %l1, ptr align 2 %p1, i64 10, i1 false)
-define internal i64 @"saw param_align.take_word(w: param_align.Word)"(ptr align 8 %p1) #0 {
+define internal i64 @"saw param_align.take_word(w: param_align.Word)"(ptr align 8 dereferenceable(32) %p1) #0 {
 call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l1, ptr align 8 %p1, i64 32, i1 false)
+define internal i64 @"saw param_align.take_option(o: param_align.Word?)"(ptr align 8 dereferenceable(40) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l1, ptr align 8 %p1, i64 40, i1 false)
+define internal i64 @"saw param_align.take_result(r: Result<param_align.Word, param_align.Refused>)"(ptr align 8 dereferenceable(40) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l1, ptr align 8 %p1, i64 40, i1 false)
+define internal i8 @"saw param_align.take_bytes(b: param_align.Bytes)"(ptr align 1 dereferenceable(3) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i64(ptr align 1 %l1, ptr align 1 %p1, i64 3, i1 false)
 ; riscv32-unknown-none-elf
-define internal i64 @"saw param_align.take_wide(w: param_align.Wide)"(ptr align 8 %p1) #0 {
+define internal void @"saw param_align.make_word(n: Int)"(ptr align 4 dereferenceable(16) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 16, i1 false)
+define internal void @"saw param_align.make_option(n: Int)"(ptr align 4 dereferenceable(20) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+define internal void @"saw param_align.make_result(n: Int)"(ptr align 4 dereferenceable(20) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+define internal void @"saw param_align.make_aligned(n: Int)"(ptr align 4 dereferenceable(16) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 16, i1 false)
+define internal void @"saw param_align.make_bytes(n: UInt8)"(ptr align 1 dereferenceable(3) %ret, i8 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 1 %ret, ptr align 1 %l0, i32 3, i1 false)
+define internal void @"saw param_align.make_wide(n: Int64)"(ptr align 8 dereferenceable(24) %ret, i64 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 8 %ret, ptr align 8 %l0, i32 24, i1 false)
+define internal void @"saw param_align.make_half(n: Int16)"(ptr align 2 dereferenceable(10) %ret, i16 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 2 %ret, ptr align 2 %l0, i32 10, i1 false)
+define internal i64 @"saw param_align.take_wide(w: param_align.Wide)"(ptr align 8 dereferenceable(24) %p1) #0 {
 call void @llvm.memcpy.p0.p0.i32(ptr align 8 %l1, ptr align 8 %p1, i32 24, i1 false)
-define internal i16 @"saw param_align.take_half(h: param_align.Half)"(ptr align 2 %p1) #0 {
+define internal i16 @"saw param_align.take_half(h: param_align.Half)"(ptr align 2 dereferenceable(10) %p1) #0 {
 call void @llvm.memcpy.p0.p0.i32(ptr align 2 %l1, ptr align 2 %p1, i32 10, i1 false)
-define internal i32 @"saw param_align.take_word(w: param_align.Word)"(ptr align 4 %p1) #0 {
+define internal i32 @"saw param_align.take_word(w: param_align.Word)"(ptr align 4 dereferenceable(16) %p1) #0 {
 call void @llvm.memcpy.p0.p0.i32(ptr align 4 %l1, ptr align 4 %p1, i32 16, i1 false)
+define internal i32 @"saw param_align.take_option(o: param_align.Word?)"(ptr align 4 dereferenceable(20) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %l1, ptr align 4 %p1, i32 20, i1 false)
+define internal i32 @"saw param_align.take_result(r: Result<param_align.Word, param_align.Refused>)"(ptr align 4 dereferenceable(20) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %l1, ptr align 4 %p1, i32 20, i1 false)
+define internal i8 @"saw param_align.take_bytes(b: param_align.Bytes)"(ptr align 1 dereferenceable(3) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 1 %l1, ptr align 1 %p1, i32 3, i1 false)
+; xtensa-esp-unknown-elf
+define internal void @"saw param_align.make_word(n: Int)"(ptr align 4 dereferenceable(16) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 16, i1 false)
+define internal void @"saw param_align.make_option(n: Int)"(ptr align 4 dereferenceable(20) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+define internal void @"saw param_align.make_result(n: Int)"(ptr align 4 dereferenceable(20) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 20, i1 false)
+define internal void @"saw param_align.make_aligned(n: Int)"(ptr align 4 dereferenceable(16) %ret, i32 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %ret, ptr align 4 %l0, i32 16, i1 false)
+define internal void @"saw param_align.make_bytes(n: UInt8)"(ptr align 1 dereferenceable(3) %ret, i8 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 1 %ret, ptr align 1 %l0, i32 3, i1 false)
+define internal void @"saw param_align.make_wide(n: Int64)"(ptr align 8 dereferenceable(24) %ret, i64 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 8 %ret, ptr align 8 %l0, i32 24, i1 false)
+define internal void @"saw param_align.make_half(n: Int16)"(ptr align 2 dereferenceable(10) %ret, i16 %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 2 %ret, ptr align 2 %l0, i32 10, i1 false)
+define internal i64 @"saw param_align.take_wide(w: param_align.Wide)"(ptr align 8 dereferenceable(24) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 8 %l1, ptr align 8 %p1, i32 24, i1 false)
+define internal i16 @"saw param_align.take_half(h: param_align.Half)"(ptr align 2 dereferenceable(10) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 2 %l1, ptr align 2 %p1, i32 10, i1 false)
+define internal i32 @"saw param_align.take_word(w: param_align.Word)"(ptr align 4 dereferenceable(16) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %l1, ptr align 4 %p1, i32 16, i1 false)
+define internal i32 @"saw param_align.take_option(o: param_align.Word?)"(ptr align 4 dereferenceable(20) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %l1, ptr align 4 %p1, i32 20, i1 false)
+define internal i32 @"saw param_align.take_result(r: Result<param_align.Word, param_align.Refused>)"(ptr align 4 dereferenceable(20) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 4 %l1, ptr align 4 %p1, i32 20, i1 false)
+define internal i8 @"saw param_align.take_bytes(b: param_align.Bytes)"(ptr align 1 dereferenceable(3) %p1) #0 {
+call void @llvm.memcpy.p0.p0.i32(ptr align 1 %l1, ptr align 1 %p1, i32 3, i1 false)

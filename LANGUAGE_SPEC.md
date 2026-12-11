@@ -18526,6 +18526,26 @@ and is itself a safe type: safe to name, hold, pass and store. Only the
 pop(&var self) unsafe -> T?`) differ, and it is the whole point of putting the
 marker on functions rather than on the types that contain them.
 
+#### Alignment of a raw pointer's target
+
+An `UnsafePointer<T>` or `UnsafeConstPointer<T>` must hold an address aligned
+to `T`'s alignment, the layout alignment of `T` on the target, whenever a `T` is
+read, written or copied through it. This holds for a pointer made by a cast
+from an integer, and for an `UnsafeMemory<T, Use>` view's address, as for one
+that came from an allocator. A misaligned pointer is the caller's bug, and
+nothing checks it.
+
+The compiler relies on it. A struct read, written or copied through a pointer
+is a copy that names `T`'s alignment on both ends, so on a target without cheap
+unaligned access it is made with word loads and stores. A misaligned address
+may fault there, or be emulated slowly, depending on the core. In the
+optimizer's model the access is undefined behaviour on every target. Scalar
+accesses have always carried this rule, so only aggregates are new.
+
+A pointer to bytes, `UnsafePointer<UInt8>` or `UnsafePointer<Int8>`, has
+alignment 1 and takes any address. To read a record from an arbitrary byte
+offset, copy it into a local of the record's type first, one byte at a time.
+
 #### The trigger rule
 
 A function is `unsafe` when its body or signature **names, binds, receives or

@@ -46,8 +46,9 @@ run of it, built against its own std.
 - `noalias.saw`'s own `define` lines, written with `-g0`, equal `noalias.defines`, and a sawc
   built from a copy of the backend whose `noalias` funnel skips its
   cell-carrying test fails that comparison at the cell-carrying `&` parameter;
-- `param_align.saw`'s `take_` defines and the entry copy of each by-address
-  aggregate parameter equal `param_align.defines` for the host and riscv32: `ptr align A`,
+- `param_align.saw`'s `take_` and `make_` defines, the entry copy of each by-address
+  aggregate parameter and the copy into each result's `%ret` equal `param_align.defines`
+  for the host, riscv32 and Xtensa: `ptr align A dereferenceable(S)`,
   `A` the type's layout alignment on that target;
 - every `define` in those two `.ll` files, and in `frame_pointers.saw`'s,
   carries `"frame-pointer"="non-leaf"`, so a function the backend writes
@@ -676,19 +677,21 @@ def check_noalias(failures, counts, write):
 
 PARAM_ALIGN_SOURCE = os.path.join(HERE, "probes", "param_align.saw")
 PARAM_ALIGN_PINNED = os.path.join(HERE, "param_align.defines")
-_PARAM_ALIGN_DEFINE = re.compile(r'^define [^@]*@"saw param_align\.take_')
-# The entry copy of a by-address parameter: `%p1` is the only parameter of a
-# `take_` function, and its memcpy names the parameter as its source.
-_PARAM_ALIGN_COPY = re.compile(r"^\s*call void @llvm\.memcpy\.[^(]*\(ptr align \d+ %l1, ptr align \d+ %p1,")
+_PARAM_ALIGN_DEFINE = re.compile(r'^define [^@]*@"saw param_align\.(?:take|make)_')
+# The copies that touch the address a function takes: a `take_` function's
+# entry copy of its by-address parameter (`%p1`, its only parameter, as the
+# source), and a `make_` function's copy of its result into `%ret`.
+_PARAM_ALIGN_COPY = re.compile(r"^\s*call void @llvm\.memcpy\.[^(]*\(ptr align \d+ (?:%l1, ptr align \d+ %p1|%ret, ptr align \d+ %l0),")
 # Each target the pin holds: its heading, and the arguments naming it.
 PARAM_ALIGN_TARGETS = (
     (PINNED_TARGET, ["--target", PINNED_TARGET]),
     ("riscv32-unknown-none-elf", ["--freestanding", "--target", "riscv32-unknown-none-elf"]),
+    ("xtensa-esp-unknown-elf", ["--freestanding", "--target", "xtensa-esp-unknown-elf"]),
 )
 
 
 def param_align_lines():
-    """param_align.saw's `take_` defines and their parameter copies, as sawc
+    """param_align.saw's `take_` and `make_` defines and their copies, as sawc
     writes them for each target of `PARAM_ALIGN_TARGETS`, under a heading per
     target: (the lines, or None and why)."""
     lines = []
@@ -711,9 +714,10 @@ def param_align_lines():
 
 
 def check_param_align(failures, counts, write):
-    """The `take_` defines of param_align.saw, and the memcpy that copies each
-    parameter in, against param_align.defines: `ptr align A` for the type's
-    alignment on the target, on the host and on riscv32."""
+    """The `take_` and `make_` defines of param_align.saw, the memcpy that
+    copies each parameter in and the one that fills each result's `%ret`,
+    against param_align.defines: `ptr align A dereferenceable(S)` for the type's
+    alignment and size on the target, on the host, riscv32 and Xtensa."""
     lines, why = param_align_lines()
     if lines is None:
         failures.append("run param_align: sawc wrote no .ll: %s" % why)
@@ -5643,6 +5647,63 @@ def check_format_site_frames(failures, counts):
             counts["run format-site frames"] = counts.get("run format-site frames", 0) + 1
 
 
+SRET_STORES_PROBE = "sret_stores.saw"
+# The probe's functions, whose code the check reads, and the byte stores of
+# each target: riscv32's `sb`, Xtensa's `s8i`.
+SRET_STORES_FUNCTIONS = ("saw sret_stores.make_quad(seed: Int)", "saw sret_stores.make_tri(seed: Int)",
+                         "saw sret_stores.make_wide(seed: Int64)")
+BYTE_STORES = {"riscv32-unknown-none-elf": ("sb",), XTENSA_TARGET: ("s8i", "s8i.n")}
+
+
+def check_sret_stores(failures, counts):
+    """`sret_stores.saw` built `-c --freestanding` at `-O2` and `-Oz` for
+    riscv32 and Xtensa: each function returning a struct through the result's
+    address (a 16-byte and a 12-byte struct of `Int`, and one of `Int64`) holds
+    no byte store, because the result's address names the type's alignment and
+    the stores are words. A target whose clang or runtime manifest is absent
+    is skipped."""
+    probe = os.path.join(PROBES, SRET_STORES_PROBE)
+    where = "run %s" % rel(probe)
+    for triple, stores in BYTE_STORES.items():
+        if not os.path.exists(build.runtime_manifest(triple)):
+            counts["run sret stores skipped: no manifest for " + triple] = 1
+            continue
+        clang = manifest_clang(triple)
+        if not clang:
+            counts["run sret stores skipped: no clang for " + triple] = 1
+            continue
+        for level in ("-O2", "-Oz"):
+            obj = os.path.join(OUT, "sret_stores_%s%s.o" % (triple.split("-")[0], level))
+            if os.path.exists(obj):
+                os.remove(obj)
+            r = subprocess.run([build.SAWC, "build", level, "-g0", "-c", "--freestanding", "--std-root", "std",
+                                "--target", triple, rel(probe), "-o", obj],
+                               cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+            said = (r.stdout + r.stderr).strip()
+            if r.returncode != 0 or said or not os.path.exists(obj):
+                failures.append("%s: sawc build -c for %s %s exits %d: %s" % (where, triple, level, r.returncode,
+                                                                           said[:300]))
+                continue
+            disassembler = clang_tool(clang, "llvm-objdump")
+            r = subprocess.run([disassembler, "-d", "--no-show-raw-insn", obj], capture_output=True, text=True,
+                               timeout=BUILD_TIMEOUT)
+            if r.returncode != 0:
+                failures.append("%s: %s exits %d: %s" % (where, disassembler, r.returncode, r.stderr.strip()[:300]))
+                continue
+            for symbol in SRET_STORES_FUNCTIONS:
+                code = xtensa_instructions(r.stdout, symbol)
+                if not code:
+                    failures.append("%s: %s %s has no code for `%s`" % (where, triple, level, symbol))
+                    continue
+                bytes_stored = [m for m, _ in code if m in stores]
+                if bytes_stored:
+                    failures.append("%s: on %s at %s `%s` holds %d byte stores of its result"
+                                    % (where, triple, level, symbol, len(bytes_stored)))
+                    continue
+                counts["run sret functions without byte stores"] = counts.get(
+                    "run sret functions without byte stores", 0) + 1
+
+
 # The attribute group `probes/attribute_group_levels.saw`'s `.ll` ends with,
 # for each set of flags: the frame pointer policy always, then the feature
 # string, then the size level's attributes.
@@ -6910,6 +6971,7 @@ CUSTOM_PROBES = {
     XTENSA_PROBE: check_xtensa_object,
     XTENSA_WINDOWED_PROBE: check_xtensa_windowed,
     FRAME_SIZE_PROBE: check_format_site_frames,
+    SRET_STORES_PROBE: check_sret_stores,
     FREESTANDING_PROBE: check_freestanding_object,
     ENTRY_PROBE: check_freestanding_entry,
     BACKGROUND_PROBE: check_freestanding_background(False),

@@ -308,8 +308,12 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   `&var self` and a glue's included, by the Law of Exclusivity; a shared one
   when its referent is not cell-carrying (typecheck's `is_cell_carrying`,
   spec, Interior mutability), since nothing writes cell-free storage a
-  shared borrow holds. A raw pointer, a memory parameter's address, the
-  `sret` pointer, a slice and a closure's environment carry nothing. Every
+  shared borrow holds. A raw pointer, a slice and a closure's environment
+  carry nothing. A memory parameter's address and the `sret` pointer carry
+  `align A dereferenceable(S)`, the type's own layout alignment and size and
+  no `noalias`, since a call's result can land in the storage of an argument
+  (`ll_address_attributes`); every `llvm.memcpy` the backend writes names
+  the alignment of both ends (`LlEmitter.memcpy`, SL-1263). Every other
   decision is `ll_param_attributes` in `compiler/llvm/src/attributes.saw`
   (SL-592). Unsafe code reaching a borrowed place around the borrow is what
   the spec rules out (Reference passing).

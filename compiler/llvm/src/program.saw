@@ -653,7 +653,9 @@ extension LlEmitter {
         // through `sret`, ahead of the environment: its tag, an `i32`.
         try! out.append("define internal void ")
         try! out.append(ll_resume_value_symbol(&mono, k))
-        try! out.append("(ptr %ret, ptr %env, ptr %frame, ptr %cx)")
+        // The tag is the i32 stored below, so the slot is a 4-byte word; every
+        // caller passes a `Poll` slot or the executor's `i32` alloca.
+        try! out.append("(ptr align 4 dereferenceable(4) %ret, ptr %env, ptr %frame, ptr %cx)")
         try! out.append(self.item_attributes("", k))
         try! out.append(" \{\nentry:\n  %poll = call i32 ")
         try! out.append(ll_resume_symbol(&mono, k))
@@ -1175,7 +1177,7 @@ func ll_render_helpers(word: String, value: String, suffix: String) -> String {
     try! out.append(ll_spell("  %i1 = sub $W %i, 1\n  %p = getelementptr i8, ptr %tmp, $W %i1\n  store i8 %c, ptr %p\n", word, value, suffix))
     try! out.append(ll_spell("  %more = icmp ne $V %q, 0\n  br i1 %more, label %loop, label %done\n", word, value, suffix))
     try! out.append(ll_spell("done:\n  %len = sub $W 24, %i1\n  %src = getelementptr i8, ptr %tmp, $W %i1\n", word, value, suffix))
-    try! out.append(ll_spell("  call void @llvm.memcpy.p0.p0.$W(ptr %out, ptr %src, $W %len, i1 false)\n  ret $W %len\n\}\n\n", word, value, suffix))
+    try! out.append(ll_spell("  call void @llvm.memcpy.p0.p0.$W(ptr align 1 %out, ptr align 1 %src, $W %len, i1 false)\n  ret $W %len\n\}\n\n", word, value, suffix))
     try! out.append(ll_spell("define internal $W @__saw_render_int$S(ptr %out, $V %v)", word, value, suffix))
     try! out.append(attributes)
     try! out.append(" \{\n")
@@ -1228,7 +1230,7 @@ func ll_helpers(word: String, wide: Bool) -> String {
     try! out.append(LL_MESSAGE_LIMIT)
     try! out.append(ll_spell(", %pos\n  %fits = icmp ule $W %len, %room\n  br i1 %fits, label %whole, label %back\n", word, word, ""))
     try! out.append(ll_spell("whole:\n  %at = getelementptr i8, ptr %buf, $W %pos\n", word, word, ""))
-    try! out.append(ll_spell("  call void @llvm.memcpy.p0.p0.$W(ptr %at, ptr %src, $W %len, i1 false)\n", word, word, ""))
+    try! out.append(ll_spell("  call void @llvm.memcpy.p0.p0.$W(ptr align 1 %at, ptr align 1 %src, $W %len, i1 false)\n", word, word, ""))
     try! out.append(ll_spell("  %end = add $W %pos, %len\n  ret $W %end\n", word, word, ""))
     try! out.append(ll_spell("back:\n  %n = phi $W [ %room, %open ], [ %n1, %step ]\n", word, word, ""))
     try! out.append(ll_spell("  %none = icmp eq $W %n, 0\n  br i1 %none, label %cut, label %test\n", word, word, ""))
@@ -1236,7 +1238,7 @@ func ll_helpers(word: String, wide: Bool) -> String {
     try! out.append("  %hi = and i8 %b, -64\n  %inside = icmp eq i8 %hi, -128\n  br i1 %inside, label %step, label %cut\n")
     try! out.append(ll_spell("step:\n  %n1 = sub $W %n, 1\n  br label %back\n", word, word, ""))
     try! out.append(ll_spell("cut:\n  %at2 = getelementptr i8, ptr %buf, $W %pos\n", word, word, ""))
-    try! out.append(ll_spell("  call void @llvm.memcpy.p0.p0.$W(ptr %at2, ptr %src, $W %n, i1 false)\n", word, word, ""))
+    try! out.append(ll_spell("  call void @llvm.memcpy.p0.p0.$W(ptr align 1 %at2, ptr align 1 %src, $W %n, i1 false)\n", word, word, ""))
     try! out.append(ll_spell("  %stop = add $W %pos, %n\n  %shut = sub $W -1, %stop\n  ret $W %shut\n\}\n\n", word, word, ""))
     try! out.append(ll_spell("define internal $W @__saw_finish(ptr %buf, $W %pos)", word, word, ""))
     try! out.append(attributes)

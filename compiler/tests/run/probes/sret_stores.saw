@@ -1,0 +1,49 @@
+// probe: custom
+// about: a struct returned through the result's address is written by words, never by bytes, on riscv32 and Xtensa at -O2 and -Oz (SL-1263)
+// Built `-c --freestanding` for each target, where the lane reads each function's
+// code. A result slot that carried no alignment was written with one byte store
+// per byte and a shift per byte; naming the type's alignment on the result's
+// address lets the backend store a word at a time. `make_quad` is 16 bytes and
+// `make_tri` 12 on a 32-bit word, `make_wide` holds `Int64` fields.
+
+struct Quad {
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+}
+
+struct Tri {
+    a: Int
+    b: Int
+    c: Int
+}
+
+struct Wide {
+    a: Int64
+    b: Int64
+    c: Int64
+}
+
+@inline(never)
+func make_quad(seed: Int) -> Quad {
+    Quad(a: seed, b: seed &* 2, c: seed &* 3, d: seed &* 4)
+}
+
+@inline(never)
+func make_tri(seed: Int) -> Tri {
+    Tri(a: seed, b: seed &* 2, c: seed &* 3)
+}
+
+@inline(never)
+func make_wide(seed: Int64) -> Wide {
+    Wide(a: seed, b: seed &* 2, c: seed &* 3)
+}
+
+@export("probe_sret_stores")
+func probe_sret_stores(seed: Int) -> Int {
+    let q = make_quad(seed: seed)
+    let t = make_tri(seed: seed)
+    let w = make_wide(seed: seed as Int64)
+    q.a &+ q.d &+ t.c &+ (w.b as Int)
+}

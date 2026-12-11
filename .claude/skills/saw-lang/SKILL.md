@@ -4781,6 +4781,12 @@ production — parser sugar, so the read, the store, `(*pt).x`, `&var *p` and
 SINGLE-OBJECT pointer, where `p[0]` reads like an array index and `*p` says what
 is meant. Disambiguated by position like unary `-` (`a * *p` is both), and it is
 NOT a user-definable prefix operator — that surface stays closed.
+**A pointer to `T` must be aligned to `T`** whenever a `T` is read, written or
+copied through it, an `UnsafePointer` cast from an integer included. A struct
+copy names `T`'s alignment on both ends, so the target copies it by words and a
+misaligned address may fault (or be emulated slowly) and is undefined in LLVM;
+the caller owns the bug and nothing checks it. For a record at an odd byte offset, copy it into
+a local of its type through an `UnsafePointer<UInt8>` first.
 **Calling an unsafe function from safe code needs no ceremony.** What makes that
 sound: a function whose parameters are all safe types must be sound for EVERY
 input, and a precondition is expressed by taking an unsafe-typed parameter —

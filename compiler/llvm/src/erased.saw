@@ -20,7 +20,7 @@ import sawllvm.attributes.{ll_function_attributes}
 import sawllvm.debug.{LL_DEBUG_FIRST}
 import sawllvm.module.{LlEmitter, ll_dfr_symbol, ll_is_scalar, ll_symbol, ll_value_type}
 import sawllvm.places.{ll_tag_type}
-import sawllvm.prims.{LL_MESSAGE_LIMIT}
+import sawllvm.prims.{LL_MESSAGE_LIMIT, ll_offset_align}
 import sawllvm.render.{ll_spelled}
 import sawllvm.text.{ll_quoted}
 import sawmir.build.{mir_func_local}
@@ -60,7 +60,7 @@ extension LlEmitter {
             return
         }
         let pointer = self.place_prefix_addr(&var mono, &var target, p, pl.count - 1, node)
-        self.memcpy(dest, pointer, 2 * target.word)
+        self.memcpy(dest, pointer, 2 * target.word, target.word, target.word)
     }
 
     // Erasure `r` into `dest`: a reference's address beside the vtable, or a
@@ -131,16 +131,21 @@ extension LlEmitter {
         var ok_tag = StringBuilder()
         try! ok_tag.append(to_ok.tag)
         self.store(ll_tag_type(&dl), ok_tag.build(), dest)
-        let ok_src = self.offset_addr(src, target.payload_offset(&var mono.dp.bc.mir.tc, from, ok, 0))
-        let ok_dest = self.offset_addr(dest, target.payload_offset(&var mono.dp.bc.mir.tc, rv.ty, ok, 0))
-        self.copy_bits(&vl, ok_dest, ok_src)
+        let fl = self.lay_at(&var mono, &var target, from, node)
+        let ok_src_off = target.payload_offset(&var mono.dp.bc.mir.tc, from, ok, 0)
+        let ok_dest_off = target.payload_offset(&var mono.dp.bc.mir.tc, rv.ty, ok, 0)
+        let ok_src = self.offset_addr(src, ok_src_off)
+        let ok_dest = self.offset_addr(dest, ok_dest_off)
+        self.copy_bits_at(&vl, ok_dest, ll_offset_align(dl.align, ok_dest_off), ok_src,
+                          ll_offset_align(fl.align, ok_src_off))
         self.jump(done)
         self.put_label(err_label)
         let concrete = mono.dp.bc.mir.tc.arg_of(from, 1)
         let raw = self.boxed(&var mono, &var target, concrete, alloc, node)
         let cl = self.lay_at(&var mono, &var target, concrete, node)
-        let err_src = self.offset_addr(src, target.payload_offset(&var mono.dp.bc.mir.tc, from, err, 0))
-        self.copy_bits(&cl, raw, err_src)
+        let err_src_off = target.payload_offset(&var mono.dp.bc.mir.tc, from, err, 0)
+        let err_src = self.offset_addr(src, err_src_off)
+        self.copy_bits_at(&cl, raw, cl.align, err_src, ll_offset_align(fl.align, err_src_off))
         let to_err = target.case_of(&var mono.dp.bc.mir.tc, rv.ty, err)
         var err_tag = StringBuilder()
         try! err_tag.append(to_err.tag)

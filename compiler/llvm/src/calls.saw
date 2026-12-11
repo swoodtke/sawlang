@@ -19,7 +19,7 @@ import sawllvm.ops.{ll_lossless, ll_pointer_cast}
 import sawllvm.places.{ll_local_slot}
 import sawllvm.render.{ll_spelled}
 import sawllvm.text.{LlPieces, ll_format_pieces, ll_integer_value, ll_string_bytes}
-import sawllvm.attributes.{ll_function_attributes}
+import sawllvm.attributes.{ll_address_attributes, ll_function_attributes}
 import sawcoro.program.{CoroPoint}
 import sawmono.dump.{mono_dump_layouts}
 import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirOperand, MirOperandKind, MirSwitchKind,
@@ -64,7 +64,7 @@ extension LlEmitter {
         let t = self.local_type(&mono, 0)
         let l = self.lay(&var mono, &var target, t)
         if self.sret {
-            self.memcpy("%ret", ll_local_slot(0), l.size)
+            self.memcpy("%ret", ll_local_slot(0), l.size, l.align, l.align)
             self.put("ret void")
             return
         }
@@ -450,7 +450,9 @@ extension LlEmitter {
         try! out.append(ll_value_thunk_symbol(&mono, k))
         try! out.append("(")
         if ret.kind == TargetKind.Memory {
-            try! out.append("ptr %ret, ")
+            try! out.append("ptr ")
+            try! out.append(ll_address_attributes(&ret))
+            try! out.append(" %ret, ")
         }
         try! out.append("ptr %env")
         var j = 0
@@ -703,7 +705,9 @@ extension LlEmitter {
         try! call.append("(")
         var first = true
         if rl.kind == TargetKind.Memory {
-            try! head.append("ptr %ret")
+            try! head.append("ptr ")
+            try! head.append(ll_address_attributes(&rl))
+            try! head.append(" %ret")
             try! call.append("ptr %ret")
             first = false
         }
@@ -2290,7 +2294,7 @@ extension LlEmitter {
         if el.size > 0 {
             let align = if el.align > 0 { el.align } else { 1 }
             env = self.compiler_allocation(&var mono, word, el.size, align, "Thread.spawn", node)
-            self.memcpy(env, frame_env, el.size)
+            self.memcpy(env, frame_env, el.size, align, align)
         }
         let none = Vector<String>()
         let block = self.call_item_direct(&var mono, &var target, site.block, &none, "", node)

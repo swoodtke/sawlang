@@ -212,7 +212,26 @@ extension LlEmitter {
         self.declare(ll_memcpy_name(self.word), ll_memcpy_declaration(self.word))
     }
 
-    public func memcpy(&var self, dest: String, src: String, size: Int) {
+    // THE COPY FUNNEL: every `llvm.memcpy` the backend writes through a value's
+    // layout names the alignment of both ends, so LLVM may copy by words on a
+    // target whose byte accesses are slow. `align A` promises the end is
+    // aligned, so each end is one of:
+    //   - a slot: an `alloca` at the slot's alignment, never below the type's;
+    //   - a place of type `T` (a local, a field, a tuple element, a payload, an
+    //     array element, a frame slot or result): laid out at `T`'s alignment
+    //     inside a container laid out at its own (`TargetLayout`), so a byte
+    //     offset is aligned by `ll_offset_align`;
+    //   - a heap cell: `__saw_rt_alloc(size, align)` returns it aligned to the
+    //     type's alignment (runtime/ABI.md), and an environment block keeps its
+    //     captures at `ll_env_lead`;
+    //   - an `UnsafePointer<T>` or `UnsafeMemory<T, _>` address: the caller's
+    //     promise that it is aligned to `T` (spec, `UnsafePointer`);
+    //   - a text buffer, whose bytes are 1-aligned.
+    // ENTRY POINTS:
+    //     LlEmitter.memcpy
+    //     LlEmitter.copy_bits
+    //     LlEmitter.copy_bits_at
+    public func memcpy(&var self, dest: String, src: String, size: Int, dest_align: Int, src_align: Int) {
         if size == 0 {
             return
         }
@@ -220,9 +239,13 @@ extension LlEmitter {
         var line = StringBuilder()
         try! line.append("call void @llvm.memcpy.p0.p0.")
         try! line.append(self.word)
-        try! line.append("(ptr ")
+        try! line.append("(ptr align ")
+        try! line.append(dest_align)
+        try! line.append(" ")
         try! line.append(dest)
-        try! line.append(", ptr ")
+        try! line.append(", ptr align ")
+        try! line.append(src_align)
+        try! line.append(" ")
         try! line.append(src)
         try! line.append(", ")
         try! line.append(self.word)
@@ -232,14 +255,23 @@ extension LlEmitter {
         self.put(line.build())
     }
 
-    // The bits of a value of layout `l` from `src` to `dest`.
+    // The bits of a value of layout `l` from `src` to `dest`, each end a
+    // place of the value's own type.
     public func copy_bits(&var self, l: &TargetLayout, dest: String, src: String) {
+        self.copy_bits_at(&l, dest, l.align, src, l.align)
+    }
+
+    // `copy_bits` where an end is known only to be aligned to `dest_align`
+    // or `src_align`, as a payload at a byte offset is (`ll_offset_align`);
+    // each is held to the value's own alignment at most.
+    public func copy_bits_at(&var self, l: &TargetLayout, dest: String, dest_align: Int, src: String,
+                             src_align: Int) {
         if ll_is_scalar(&l) {
             let ty = ll_value_type(&l)
             let v = self.load(ty, src)
             self.store(ty, v, dest)
         } else if l.kind == TargetKind.Memory {
-            self.memcpy(dest, src, l.size)
+            self.memcpy(dest, src, l.size, ll_align_min(l.align, dest_align), ll_align_min(l.align, src_align))
         }
     }
 
@@ -839,6 +871,24 @@ public func ll_parts_helper_symbol(name: String) -> String {
     try! out.append(ll_quoted(quoted.build()))
     try! out.append("\"")
     out.build()
+}
+
+// The alignment of the address `offset` bytes into a value aligned to
+// `container`: the smaller of the container's and the offset's largest power
+// of two (an offset of zero keeps the container's).
+public func ll_offset_align(container: Int, offset: Int) -> Int {
+    if offset <= 0 {
+        return container
+    }
+    var low = 1
+    while offset % (low * 2) == 0 {
+        low = low * 2
+    }
+    ll_align_min(container, low)
+}
+
+public func ll_align_min(a: Int, b: Int) -> Int {
+    if a < b { a } else { b }
 }
 
 // `llvm.memcpy` at length type `word`, and its declaration.

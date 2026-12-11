@@ -238,7 +238,7 @@ bb13:
   unreachable
 }
 
-define internal void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr %ret, ptr %p1) #0 {
+define internal void @"saw std.string.string_literal(bytes: UnsafePointer<Int8>)"(ptr align 8 dereferenceable(8) %ret, ptr %p1) #0 {
 entry:
   %l0 = alloca [8 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -248,8 +248,8 @@ entry:
 bb0:
   %t0 = load ptr, ptr %l1
   store ptr %t0, ptr %l2
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l2, i64 8, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l2, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 8, i1 false)
   ret void
 }
 
@@ -357,7 +357,7 @@ bb0:
   ret i8 %t1
 }
 
-define internal void @"saw Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int"(ptr %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
+define internal void @"saw Atomic.compare_exchange(expected: T, desired: T, success: std.atomic.MemoryOrder, failure: std.atomic.LoadOrder) args Int"(ptr align 8 dereferenceable(16) %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
 entry:
   %l0 = alloca [16 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -398,8 +398,8 @@ bb0:
   call void @"saw atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int"(ptr %l11, ptr %t7, i64 %t8, i64 %t9, i8 %t10, i8 %t11)
   br label %bb1
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l11, i64 16, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l11, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 16, i1 false)
   ret void
 }
 
@@ -520,7 +520,7 @@ bb2:
   ret i64 %t9
 }
 
-define internal void @"saw atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int"(ptr %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
+define internal void @"saw atomic_compare_exchange(a: &Atomic<T>, expected: T, desired: T, success: UInt8, failure: UInt8) inst Int"(ptr align 8 dereferenceable(16) %ret, ptr %p1, i64 %p2, i64 %p3, i8 %p4, i8 %p5) #0 {
 entry:
   %l0 = alloca [16 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -712,21 +712,21 @@ bb2:
   %t87 = icmp ne i8 %t86, 0
   br i1 %t87, label %bb4, label %bb5
 bb3:
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 16, i1 false)
   ret void
 bb4:
   store i32 0, ptr %l11
   %t88 = getelementptr i8, ptr %l11, i64 8
   %t89 = load i64, ptr %l9
   store i64 %t89, ptr %t88
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l11, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l11, i64 16, i1 false)
   br label %bb3
 bb5:
   store i32 1, ptr %l12
   %t90 = getelementptr i8, ptr %l12, i64 8
   %t91 = load i64, ptr %l9
   store i64 %t91, ptr %t90
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l12, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l12, i64 16, i1 false)
   br label %bb3
 }
 
@@ -790,13 +790,13 @@ checked.1:
   call void @"saw std.systemerror.SystemError.of(operation: String, tag: Int)"(ptr %l6, ptr %t4, i64 %t6)
   br label %bb1
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l4, ptr %l6, i64 40, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l4, ptr align 8 %l6, i64 40, i1 false)
   %t7 = load ptr, ptr %l2
   %t8 = load i64, ptr %l3
   call void @"saw std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)"(ptr %l8, ptr %t7, i64 %t8)
   br label %bb2
 bb2:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l7, ptr %l8, i64 40, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l7, ptr align 8 %l8, i64 40, i1 false)
   store ptr %l7, ptr %l9
   %t9 = load ptr, ptr %l9
   %t11 = getelementptr i8, ptr @.bytes.4, i64 16
@@ -836,7 +836,7 @@ bb5:
   ret i64 %t22
 }
 
-define internal void @"saw std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)"(ptr %ret, ptr %p1, i64 %p2) #0 {
+define internal void @"saw std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)"(ptr align 8 dereferenceable(40) %ret, ptr %p1, i64 %p2) #0 {
 entry:
   %l0 = alloca [40 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -868,7 +868,7 @@ bb1:
   %t10 = getelementptr i8, ptr %l5, i64 8
   %t11 = load ptr, ptr %l1
   store ptr %t11, ptr %t10
-  call void @llvm.memcpy.p0.p0.i64(ptr %l6, ptr %l5, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l6, ptr align 8 %l5, i64 16, i1 false)
   %t12 = getelementptr i8, ptr %l6, i64 16
   store i64 0, ptr %t12
   %t13 = getelementptr i8, ptr %l6, i64 24
@@ -878,8 +878,8 @@ bb1:
   store i8 1, ptr %t15
   %t16 = getelementptr i8, ptr %l6, i64 33
   store i8 0, ptr %t16
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l6, i64 40, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 40, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l6, i64 40, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
   ret void
 bb2:
   call void @__saw_fail(ptr @.bytes.5, i64 17, i64 81, ptr @.bytes.6, i64 68)
@@ -1053,7 +1053,7 @@ forced.8:
   ret void
 }
 
-define internal void @"saw std.systemerror.SystemError.of(operation: String, tag: Int)"(ptr %ret, ptr align 8 %p1, i64 %p2) #0 {
+define internal void @"saw std.systemerror.SystemError.of(operation: String, tag: Int)"(ptr align 8 dereferenceable(40) %ret, ptr align 8 dereferenceable(8) %p1, i64 %p2) #0 {
 entry:
   %l0 = alloca [40 x i8], align 8
   %l1 = alloca [8 x i8], align 8
@@ -1082,21 +1082,21 @@ bb2:
   store i64 %t2, ptr %l7
   br label %bb3
 bb3:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l8, ptr %l4, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l8, ptr align 8 %l4, i64 8, i1 false)
   %t3 = getelementptr i8, ptr %l8, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %t3, ptr %l5, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t3, ptr align 8 %l5, i64 16, i1 false)
   %t4 = getelementptr i8, ptr %l8, i64 24
-  call void @llvm.memcpy.p0.p0.i64(ptr %t4, ptr %l6, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %t4, ptr align 4 %l6, i64 4, i1 false)
   %t5 = getelementptr i8, ptr %l8, i64 32
   %t6 = load i64, ptr %l7
   store i64 %t6, ptr %t5
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l8, i64 40, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l8, i64 40, i1 false)
   call void @"saw drop glue String"(ptr %l1)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 40, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
   ret void
 }
 
-define internal void @"saw std.stringbuilder.StringBuilder.append(s: String)"(ptr %ret, ptr noalias %p1, ptr align 8 %p2) #0 {
+define internal void @"saw std.stringbuilder.StringBuilder.append(s: String)"(ptr align 8 dereferenceable(24) %ret, ptr noalias %p1, ptr align 8 dereferenceable(8) %p2) #0 {
 entry:
   %l0 = alloca [24 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -1116,9 +1116,9 @@ bb0:
   call void @"saw std.stringbuilder.StringBuilder.append_text(s: &String)"(ptr %l5, ptr %t1, ptr %t2)
   br label %bb1
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l5, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l5, i64 24, i1 false)
   call void @"saw drop glue String"(ptr %l2)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 }
 
@@ -1244,7 +1244,7 @@ bb4:
 bb5:
   br label %bb3
 bb6:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l8, ptr %l10, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l8, ptr align 8 %l10, i64 8, i1 false)
   %t21 = load ptr, ptr %l2
   store ptr %t21, ptr %l11
   %t22 = load ptr, ptr %l11
@@ -1504,7 +1504,7 @@ bb7:
   br label %bb4
 }
 
-define internal void @"saw std.stringbuilder.StringBuilder.append(value: Int)"(ptr %ret, ptr noalias %p1, i64 %p2) #0 {
+define internal void @"saw std.stringbuilder.StringBuilder.append(value: Int)"(ptr align 8 dereferenceable(24) %ret, ptr noalias %p1, i64 %p2) #0 {
 entry:
   %l0 = alloca [24 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -1525,12 +1525,12 @@ bb0:
   call void @"saw std.stringbuilder.StringBuilder.append_decimal(value: Int)"(ptr %l5, ptr %t2, i64 %t3)
   br label %bb1
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l5, i64 24, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l5, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 }
 
-define internal void @"saw std.string.String.copy()"(ptr %ret, ptr noalias %p1) #0 {
+define internal void @"saw std.string.String.copy()"(ptr align 8 dereferenceable(8) %ret, ptr noalias %p1) #0 {
 entry:
   %l0 = alloca [8 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -1571,8 +1571,8 @@ bb1:
   %t12 = load ptr, ptr %l1
   %t13 = load ptr, ptr %t12
   store ptr %t13, ptr %l11
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l11, i64 8, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l11, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 8, i1 false)
   ret void
 bb2:
   %t14 = load i64, ptr %l8
@@ -1594,7 +1594,7 @@ bb5:
   br label %bb1
 }
 
-define internal void @"saw std.systemerror.system_error_kind(tag: Int)"(ptr %ret, i64 %p1) #0 {
+define internal void @"saw std.systemerror.system_error_kind(tag: Int)"(ptr align 4 dereferenceable(4) %ret, i64 %p1) #0 {
 entry:
   %l0 = alloca [4 x i8], align 4
   %l1 = alloca i64, align 8
@@ -1657,11 +1657,11 @@ bb0:
   %t5 = icmp ne i8 %t4, 0
   br i1 %t5, label %bb2, label %bb3
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %ret, ptr align 4 %l0, i64 4, i1 false)
   ret void
 bb2:
   store i32 0, ptr %l3
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l3, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l3, i64 4, i1 false)
   br label %bb1
 bb3:
   %t6 = load i64, ptr %l1
@@ -1674,7 +1674,7 @@ bb3:
   br i1 %t11, label %bb4, label %bb5
 bb4:
   store i32 1, ptr %l5
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l5, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l5, i64 4, i1 false)
   br label %bb1
 bb5:
   %t12 = load i64, ptr %l1
@@ -1687,7 +1687,7 @@ bb5:
   br i1 %t17, label %bb6, label %bb7
 bb6:
   store i32 2, ptr %l7
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l7, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l7, i64 4, i1 false)
   br label %bb1
 bb7:
   %t18 = load i64, ptr %l1
@@ -1700,7 +1700,7 @@ bb7:
   br i1 %t23, label %bb8, label %bb9
 bb8:
   store i32 3, ptr %l9
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l9, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l9, i64 4, i1 false)
   br label %bb1
 bb9:
   %t24 = load i64, ptr %l1
@@ -1713,7 +1713,7 @@ bb9:
   br i1 %t29, label %bb10, label %bb11
 bb10:
   store i32 4, ptr %l11
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l11, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l11, i64 4, i1 false)
   br label %bb1
 bb11:
   %t30 = load i64, ptr %l1
@@ -1726,7 +1726,7 @@ bb11:
   br i1 %t35, label %bb12, label %bb13
 bb12:
   store i32 5, ptr %l13
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l13, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l13, i64 4, i1 false)
   br label %bb1
 bb13:
   %t36 = load i64, ptr %l1
@@ -1739,7 +1739,7 @@ bb13:
   br i1 %t41, label %bb14, label %bb15
 bb14:
   store i32 6, ptr %l15
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l15, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l15, i64 4, i1 false)
   br label %bb1
 bb15:
   %t42 = load i64, ptr %l1
@@ -1752,7 +1752,7 @@ bb15:
   br i1 %t47, label %bb16, label %bb17
 bb16:
   store i32 7, ptr %l17
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l17, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l17, i64 4, i1 false)
   br label %bb1
 bb17:
   %t48 = load i64, ptr %l1
@@ -1765,7 +1765,7 @@ bb17:
   br i1 %t53, label %bb18, label %bb19
 bb18:
   store i32 8, ptr %l19
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l19, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l19, i64 4, i1 false)
   br label %bb1
 bb19:
   %t54 = load i64, ptr %l1
@@ -1778,7 +1778,7 @@ bb19:
   br i1 %t59, label %bb20, label %bb21
 bb20:
   store i32 9, ptr %l21
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l21, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l21, i64 4, i1 false)
   br label %bb1
 bb21:
   %t60 = load i64, ptr %l1
@@ -1791,7 +1791,7 @@ bb21:
   br i1 %t65, label %bb22, label %bb23
 bb22:
   store i32 10, ptr %l23
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l23, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l23, i64 4, i1 false)
   br label %bb1
 bb23:
   %t66 = load i64, ptr %l1
@@ -1804,7 +1804,7 @@ bb23:
   br i1 %t71, label %bb24, label %bb25
 bb24:
   store i32 11, ptr %l25
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l25, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l25, i64 4, i1 false)
   br label %bb1
 bb25:
   %t72 = load i64, ptr %l1
@@ -1817,7 +1817,7 @@ bb25:
   br i1 %t77, label %bb26, label %bb27
 bb26:
   store i32 12, ptr %l27
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l27, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l27, i64 4, i1 false)
   br label %bb1
 bb27:
   %t78 = load i64, ptr %l1
@@ -1830,7 +1830,7 @@ bb27:
   br i1 %t83, label %bb28, label %bb29
 bb28:
   store i32 13, ptr %l29
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l29, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l29, i64 4, i1 false)
   br label %bb1
 bb29:
   %t84 = load i64, ptr %l1
@@ -1843,7 +1843,7 @@ bb29:
   br i1 %t89, label %bb30, label %bb31
 bb30:
   store i32 14, ptr %l31
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l31, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l31, i64 4, i1 false)
   br label %bb1
 bb31:
   %t90 = load i64, ptr %l1
@@ -1856,7 +1856,7 @@ bb31:
   br i1 %t95, label %bb32, label %bb33
 bb32:
   store i32 16, ptr %l33
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l33, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l33, i64 4, i1 false)
   br label %bb1
 bb33:
   %t96 = load i64, ptr %l1
@@ -1869,7 +1869,7 @@ bb33:
   br i1 %t101, label %bb34, label %bb35
 bb34:
   store i32 17, ptr %l35
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l35, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l35, i64 4, i1 false)
   br label %bb1
 bb35:
   %t102 = load i64, ptr %l1
@@ -1882,7 +1882,7 @@ bb35:
   br i1 %t107, label %bb36, label %bb37
 bb36:
   store i32 18, ptr %l37
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l37, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l37, i64 4, i1 false)
   br label %bb1
 bb37:
   %t108 = load i64, ptr %l1
@@ -1895,7 +1895,7 @@ bb37:
   br i1 %t113, label %bb38, label %bb39
 bb38:
   store i32 19, ptr %l39
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l39, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l39, i64 4, i1 false)
   br label %bb1
 bb39:
   %t114 = load i64, ptr %l1
@@ -1908,7 +1908,7 @@ bb39:
   br i1 %t119, label %bb40, label %bb41
 bb40:
   store i32 20, ptr %l41
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l41, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l41, i64 4, i1 false)
   br label %bb1
 bb41:
   %t120 = load i64, ptr %l1
@@ -1921,7 +1921,7 @@ bb41:
   br i1 %t125, label %bb42, label %bb43
 bb42:
   store i32 21, ptr %l43
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l43, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l43, i64 4, i1 false)
   br label %bb1
 bb43:
   %t126 = load i64, ptr %l1
@@ -1934,7 +1934,7 @@ bb43:
   br i1 %t131, label %bb44, label %bb45
 bb44:
   store i32 22, ptr %l45
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l45, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l45, i64 4, i1 false)
   br label %bb1
 bb45:
   %t132 = load i64, ptr %l1
@@ -1947,11 +1947,11 @@ bb45:
   br i1 %t137, label %bb46, label %bb47
 bb46:
   store i32 24, ptr %l47
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l47, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l47, i64 4, i1 false)
   br label %bb1
 bb47:
   store i32 15, ptr %l48
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l48, i64 4, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %l0, ptr align 4 %l48, i64 4, i1 false)
   br label %bb1
 }
 
@@ -1972,7 +1972,7 @@ bb1:
   ret void
 }
 
-define internal void @"saw std.stringbuilder.StringBuilder.append_text(s: &String)"(ptr %ret, ptr noalias %p1, ptr noalias %p2) #0 {
+define internal void @"saw std.stringbuilder.StringBuilder.append_text(s: &String)"(ptr align 8 dereferenceable(24) %ret, ptr noalias %p1, ptr noalias %p2) #0 {
 entry:
   %l0 = alloca [24 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -2065,7 +2065,7 @@ checked.3:
 bb3:
   store i32 0, ptr %l0
   %t26 = getelementptr i8, ptr %l0, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb4:
   br label %bb2
@@ -2118,7 +2118,7 @@ bb11:
 bb12:
   store i32 0, ptr %l0
   %t49 = getelementptr i8, ptr %l0, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb13:
   %t50 = load i64, ptr %l19
@@ -2127,14 +2127,14 @@ bb13:
   store i64 1, ptr %t51
   store i32 1, ptr %l21
   %t52 = getelementptr i8, ptr %l21, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %t52, ptr %l20, i64 16, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l21, i64 24, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t52, ptr align 8 %l20, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l21, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb14:
   store i32 0, ptr %l0
   %t53 = getelementptr i8, ptr %l0, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb15:
   %t54 = load ptr, ptr %l1
@@ -2231,7 +2231,7 @@ checked.10:
   br label %bb17
 }
 
-define internal void @"saw std.systemerror.append_subject(into: &var std.stringbuilder.StringBuilder, subject: String)"(ptr noalias %p1, ptr align 8 %p2) #0 {
+define internal void @"saw std.systemerror.append_subject(into: &var std.stringbuilder.StringBuilder, subject: String)"(ptr noalias %p1, ptr align 8 dereferenceable(8) %p2) #0 {
 entry:
   %l0 = alloca [0 x i8], align 1
   %l1 = alloca ptr, align 8
@@ -2473,7 +2473,7 @@ forced.8:
   br label %bb21
 }
 
-define internal void @"saw std.systemerror.SystemErrorKind.describe()"(ptr %ret, ptr noalias %p1) #0 {
+define internal void @"saw std.systemerror.SystemErrorKind.describe()"(ptr align 8 dereferenceable(8) %ret, ptr noalias %p1) #0 {
 entry:
   %l0 = alloca [8 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -2487,7 +2487,7 @@ bb0:
 nocase.0:
   unreachable
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 8, i1 false)
   ret void
 bb2:
   br label %bb28
@@ -2693,7 +2693,7 @@ bb1:
   ret void
 }
 
-define internal void @"saw std.stringbuilder.StringBuilder.append_decimal(value: Int)"(ptr %ret, ptr noalias %p1, i64 %p2) #0 {
+define internal void @"saw std.stringbuilder.StringBuilder.append_decimal(value: Int)"(ptr align 8 dereferenceable(24) %ret, ptr noalias %p1, i64 %p2) #0 {
 entry:
   %l0 = alloca [24 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -2939,9 +2939,9 @@ bb18:
   store i64 1, ptr %t84
   store i32 1, ptr %l30
   %t85 = getelementptr i8, ptr %l30, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %t85, ptr %l29, i64 16, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l30, i64 24, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t85, ptr align 8 %l29, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l30, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb19:
   br label %bb23
@@ -2969,7 +2969,7 @@ bb23:
 bb24:
   store i32 0, ptr %l0
   %t95 = getelementptr i8, ptr %l0, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb25:
   br label %bb26
@@ -3347,7 +3347,7 @@ bb11:
   %t45 = load ptr, ptr %l15
   store ptr %t45, ptr %t44
   %t46 = load ptr, ptr %l1
-  call void @llvm.memcpy.p0.p0.i64(ptr %t46, ptr %l22, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t46, ptr align 8 %l22, i64 16, i1 false)
   %t47 = load ptr, ptr %l1
   %t48 = getelementptr i8, ptr %t47, i64 24
   %t49 = load i64, ptr %l7
@@ -3805,7 +3805,7 @@ bb8:
   unreachable
 }
 
-define internal void @"saw std.stringbuilder.StringBuilder.append(b: Byte)"(ptr %ret, ptr noalias %p1, i8 %p2) #0 {
+define internal void @"saw std.stringbuilder.StringBuilder.append(b: Byte)"(ptr align 8 dereferenceable(24) %ret, ptr noalias %p1, i8 %p2) #0 {
 entry:
   %l0 = alloca [24 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -3832,8 +3832,8 @@ bb0:
   call void @"saw std.stringbuilder.StringBuilder.append_byte(b: Int)"(ptr %l5, ptr %t8, i64 %t9)
   br label %bb1
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l5, i64 24, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l5, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 }
 
@@ -3969,7 +3969,7 @@ bb10:
   br label %bb8
 }
 
-define internal void @"saw std.alloc.GlobalAllocator.alloc(size: Int, align: Int)"(ptr %ret, ptr noalias %p1, i64 %p2, i64 %p3) #0 {
+define internal void @"saw std.alloc.GlobalAllocator.alloc(size: Int, align: Int)"(ptr align 8 dereferenceable(16) %ret, ptr noalias %p1, i64 %p2, i64 %p3) #0 {
 entry:
   %l0 = alloca [16 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -3991,8 +3991,8 @@ bb0:
   store ptr %t2, ptr %t5
   br label %bb1
 bb1:
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l4, i64 16, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l4, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 16, i1 false)
   ret void
 }
 
@@ -4240,7 +4240,7 @@ bb0:
   unreachable
 }
 
-define internal void @"saw std.stringbuilder.StringBuilder.append_byte(b: Int)"(ptr %ret, ptr noalias %p1, i64 %p2) #0 {
+define internal void @"saw std.stringbuilder.StringBuilder.append_byte(b: Int)"(ptr align 8 dereferenceable(24) %ret, ptr noalias %p1, i64 %p2) #0 {
 entry:
   %l0 = alloca [24 x i8], align 8
   %l1 = alloca ptr, align 8
@@ -4331,7 +4331,7 @@ bb7:
 bb8:
   store i32 0, ptr %l0
   %t31 = getelementptr i8, ptr %l0, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb9:
   %t32 = load i64, ptr %l12
@@ -4340,14 +4340,14 @@ bb9:
   store i64 1, ptr %t33
   store i32 1, ptr %l14
   %t34 = getelementptr i8, ptr %l14, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %t34, ptr %l13, i64 16, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %l0, ptr %l14, i64 24, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t34, ptr align 8 %l13, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l14, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 bb10:
   store i32 0, ptr %l0
   %t35 = getelementptr i8, ptr %l0, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %ret, ptr %l0, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
 }
 
@@ -4447,7 +4447,7 @@ loop:
 done:
   %len = sub i64 24, %i1
   %src = getelementptr i8, ptr %tmp, i64 %i1
-  call void @llvm.memcpy.p0.p0.i64(ptr %out, ptr %src, i64 %len, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %out, ptr align 1 %src, i64 %len, i1 false)
   ret i64 %len
 }
 
@@ -4479,7 +4479,7 @@ open:
   br i1 %fits, label %whole, label %back
 whole:
   %at = getelementptr i8, ptr %buf, i64 %pos
-  call void @llvm.memcpy.p0.p0.i64(ptr %at, ptr %src, i64 %len, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %at, ptr align 1 %src, i64 %len, i1 false)
   %end = add i64 %pos, %len
   ret i64 %end
 back:
@@ -4497,7 +4497,7 @@ step:
   br label %back
 cut:
   %at2 = getelementptr i8, ptr %buf, i64 %pos
-  call void @llvm.memcpy.p0.p0.i64(ptr %at2, ptr %src, i64 %n, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %at2, ptr align 1 %src, i64 %n, i1 false)
   %stop = add i64 %pos, %n
   %shut = sub i64 -1, %stop
   ret i64 %shut
