@@ -139,6 +139,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     /// A read of `v[i]` copies the element out, and a write replaces it in
     /// place. Panics if `index` is outside `0..<len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, index: Int) unsafe borrows -> &var T {
         if index < 0 || index >= self.length {
             vector_index_out_of_range(index, self.length)
@@ -182,6 +183,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     ///
     /// Panics if the range is reversed or reaches outside `0..len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: Range) unsafe borrows -> &var [T] {
         let start = range.current
         let end = range.end
@@ -196,6 +198,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     ///
     /// Panics if the range is reversed or reaches outside `0..len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeInclusive) borrows -> &var [T] {
         let start = range.current
         let last = range.last
@@ -209,6 +212,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     ///
     /// Panics if the start is outside `0...len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeFrom) borrows -> &var [T] {
         let start = range.start
         if start < 0 || start > self.length {
@@ -221,6 +225,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     ///
     /// Panics if the end is outside `0...len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeTo) borrows -> &var [T] {
         let end = range.end
         if end < 0 || end > self.length {
@@ -233,6 +238,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     ///
     /// Panics if the last index is outside `0..<len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeToInclusive) borrows -> &var [T] {
         let last = range.last
         if last < 0 || last >= self.length {
@@ -243,6 +249,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
 
     /// Lends every element, as a view.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeFull) borrows -> &var [T] {
         lend self[0..self.length]
     }
@@ -250,6 +257,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     /// Replaces the element at `index`, destroying the one it overwrites.
     /// Panics if `index` is outside `0..<len()`; `value` is consumed either
     /// way.
+    @inline(always)
     public func set(&var self, index: Int, value: T) unsafe {
         if index < 0 || index >= self.length {
             vector_set_index_out_of_range(index, self.length)
@@ -299,6 +307,7 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     ///
     /// Panics if `index` is outside `0..<len()`; `value` is consumed either
     /// way.
+    @inline(always)
     public func swap_out(&var self, index: Int, value: T) unsafe -> T {
         if index < 0 || index >= self.length {
             vector_swap_out_index_out_of_range(index, self.length)

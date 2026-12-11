@@ -243,6 +243,7 @@ extension String {
     }
 
     /// Returns the byte at `index`. Panics if `index` is outside `0..<len()`.
+    @inline(always)
     public func byte_at(&self, index: Int) unsafe -> Byte {
         if index < 0 || index >= self.len() {
             string_byte_out_of_range(index, self.len())

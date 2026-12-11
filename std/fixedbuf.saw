@@ -87,6 +87,7 @@ extension FixedBuf<N> {
     ///
     /// `b` is a `UInt8`, as in `Data.set`, so a `Byte`, a `UInt8` and a bare
     /// literal all pass.
+    @inline(always)
     public func set(&var self, i: Int, b: UInt8) {
         if i < 0 || i >= N {
             fixedbuf_index_out_of_range(i, N)

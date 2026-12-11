@@ -223,6 +223,7 @@ extension Data {
     /// Panics if `index` is outside `0..<len()`. A read costs nothing and works
     /// on a `let` binding, a `&Data` parameter or a slice several `Data`s
     /// share.
+    @inline(always)
     public func [](&self, index: Int) unsafe borrows -> &UInt8 {
         if index < 0 || index >= self.length {
             data_index_out_of_range(index, self.length)
@@ -239,6 +240,7 @@ extension Data {
     /// Panics if `index` is outside `0..<len()`. A write needs a `var` root and
     /// separates shared bytes first; if that copy cannot be allocated, the
     /// write panics (see `detached`).
+    @inline(always)
     public func [](&var self, index: Int) unsafe borrows -> &var UInt8 {
         if index < 0 || index >= self.length {
             data_index_out_of_range(index, self.length)
@@ -313,6 +315,7 @@ extension Data {
     /// `let`: for a `Data` of its own, an O(1) window onto the same block,
     /// write `packet.slice(0, 20)`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: Range) borrows -> &var [UInt8] {
         lend self.view(range)
     }
@@ -321,6 +324,7 @@ extension Data {
     ///
     /// Panics if the range is reversed or reaches outside `0..len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeInclusive) borrows -> &var [UInt8] {
         let start = range.current
         let last = range.last
@@ -334,6 +338,7 @@ extension Data {
     ///
     /// Panics if the start is outside `0...len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeFrom) borrows -> &var [UInt8] {
         let start = range.start
         if start < 0 || start > self.length {
@@ -346,6 +351,7 @@ extension Data {
     ///
     /// Panics if the end is outside `0...len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeTo) borrows -> &var [UInt8] {
         let end = range.end
         if end < 0 || end > self.length {
@@ -358,6 +364,7 @@ extension Data {
     ///
     /// Panics if the last index is outside `0..<len()`.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeToInclusive) borrows -> &var [UInt8] {
         let last = range.last
         if last < 0 || last >= self.length {
@@ -368,6 +375,7 @@ extension Data {
 
     /// Lends every byte, as a view.
     @synthesize(shared)
+    @inline(always)
     public func [](&var self, range: RangeFull) borrows -> &var [UInt8] {
         lend self.view(0..self.length)
     }
@@ -398,6 +406,7 @@ extension Data {
     /// Panics if `index` is outside `0..<len()`. If the block is shared this
     /// separates it first, so the write lands on this `Data` and no other sees
     /// it; an `Err(AllocError)` from that leaves every `Data` as it was.
+    @inline(always)
     public func set(&var self, index: Int, value: UInt8) unsafe -> Result<Void, AllocError> {
         if index < 0 || index >= self.length {
             data_set_index_out_of_range(index, self.length)

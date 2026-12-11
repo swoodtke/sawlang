@@ -448,7 +448,8 @@ def _leaf_matches(leaf, tok):
 LEAF_BEARING =("IDENT", "INT", "FLOAT", "STRING", "INTERP_STRING", "DOLLAR_PARAM")
 IMPLIED_WORDS = ("import", "module", "type", "static_assert", "blocking", "lends", "copy",
                  "const", "_", "export", "section", "synthesize", "align", "weak", "test", "package",
-                 "parent", "any", "constexpr", "private", "shared", "sizeof", "alignof")
+                 "parent", "any", "constexpr", "private", "shared", "sizeof", "alignof",
+                 "inline", "always", "never")
 
 
 # ---------------------------------------------------------------------------
@@ -736,6 +737,8 @@ class Reader:
                 name = "export"
             if name == "synthesize-shared":
                 name, arg = "synthesize", "shared"
+            if name.startswith("inline-"):
+                name, arg = "inline", name[len("inline-"):]
             strings = [unescape_leaf(x) for x in leaves(a) if unescape_leaf(x).startswith('"')]
             if strings:
                 arg = decode_string(strings[0])
