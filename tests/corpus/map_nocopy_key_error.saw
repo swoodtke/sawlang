@@ -3,8 +3,8 @@
 // refuses a move-only key (design 65's L19), a rule the spec has since dropped.
 // `Counted`'s synthesized `Equatable` and `Hashable` reach the key where it sits.
 // Each key is dropped exactly once: the stored key an overwrite replaces, the
-// stored key and the consumed probe of a `remove`, a probe that `find` only
-// borrows at its own scope's end, and the rest with the map.
+// stored key a `remove` takes out, the probes that `find` and `remove` only
+// borrow at the end of `main`'s scope, and the rest with the map.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // len 2
@@ -13,9 +13,9 @@
 // found 200
 // probe kept 2
 // drop key 2
-// drop key 2
 // removed 200
 // len 1
+// drop key 2
 // drop key 2
 // drop key 1
 
@@ -38,7 +38,8 @@ func main() {
     let probe = Counted(id: 2)
     print("found {}", m.find(&probe)!)
     print("probe kept {}", probe.id)
-    let gone = m.remove(Counted(id: 2))
+    let doomed = Counted(id: 2)
+    let gone = m.remove(&doomed)
     print("removed {}", gone!)
     print("len {}", m.len())
 }

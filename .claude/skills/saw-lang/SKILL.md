@@ -1385,7 +1385,10 @@ var scratch: [Int8; 256] = [0; 256] // REPEAT literal: N copies of one value
   generic body that type-checks compiles for every instantiation and you never
   get an error at a distance.
 - Map/Set keys: any `Hashable + Equatable` type, NoCopy included (compared
-  in place; a by-value lookup consumes its key, so probe with `m.find(&k)`). A payload-free enum
+  in place). Lookups (`get`, `contains_key`, `remove`, `Set.contains`/`remove`)
+  take `&k` for any key and also a bare `k` where `K: Copy`; a NoCopy key
+  writes `m.contains_key(&k)`, and `m[k]` stays by value, Copy keys only, so a
+  NoCopy key reads through `m.find(&k)`. A payload-free enum
   qualifies — it is a bare tag, so `Set<Color>` and `Map<Color, Int>`
   both work (design 132).
   Values unrestricted. Iteration order

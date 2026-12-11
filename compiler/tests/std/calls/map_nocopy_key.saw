@@ -1,6 +1,6 @@
 // A NoCopy key: the map hashes and compares keys through references and never
-// copies one, so a move-only key is inserted, probed with a fresh equal value,
-// removed, and destroyed with its entry (spec, Map: "A key is any
+// copies one, so a move-only key is inserted, probed with a fresh equal value
+// through `&`, removed, and destroyed with its entry (spec, Map: "A key is any
 // `Hashable + Equatable` type, in any copy tier").
 
 struct Token {
@@ -26,8 +26,11 @@ func main() {
     let _ = try! m.insert(Token(id: 1), "one")
     let _ = try! m.insert(Token(id: 2), "two")
     let _ = try! m.insert(Token(id: 2), "TWO")
-    let present = m.contains_key(Token(id: 2))
-    let absent = m.contains_key(Token(id: 3))
-    let gone = m.remove(Token(id: 1))
+    let probe = Token(id: 2)
+    let missing = Token(id: 3)
+    let first = Token(id: 1)
+    let present = m.contains_key(&probe)
+    let absent = m.contains_key(&missing)
+    let gone = m.remove(&first)
     print("{} {} {} {}", present, absent, gone ?? "none", m.len())
 }

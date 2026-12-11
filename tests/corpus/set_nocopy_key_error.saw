@@ -2,8 +2,9 @@
 // is hashed and compared in place, as a Map key is. Stage 0 refuses a move-only
 // element at `Set<T>()` (design 65's L19), a rule the spec has since dropped.
 // Each element is dropped exactly once: the stored element a repeated insert
-// replaces, a consumed `contains` probe, the stored element and the consumed
-// probe of a `remove`, none by the borrowing visit, and the rest with the set.
+// replaces, the stored element a `remove` takes out, the probes `contains` and
+// `remove` only borrow at the end of `main`'s scope, none by the borrowing
+// visit, and the rest with the set.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // new true
@@ -11,13 +12,13 @@
 // drop element 1
 // new false
 // len 2
-// drop element 2
 // has 2 true
 // visited 1 2
 // drop element 2
-// drop element 2
 // removed true
 // len 1
+// drop element 2
+// drop element 2
 // drop element 1
 
 struct Counted { id: Int }
@@ -35,14 +36,16 @@ func main() {
     print("new {}", try! s.insert(Counted(id: 2)))
     print("new {}", try! s.insert(Counted(id: 1)))
     print("len {}", s.len())
-    print("has 2 {}", s.contains(Counted(id: 2)))
+    let wanted = Counted(id: 2)
+    print("has 2 {}", s.contains(&wanted))
     // The visit order is the table's, which is unspecified, so the ids are
     // sorted before they print.
     var seen = Vector<Int>()
     s.each({ [&var seen] e in try! seen.push(e.id) })
     seen.sort()
     print("visited {} {}", seen[0], seen[1])
-    let gone = s.remove(Counted(id: 2))
+    let doomed = Counted(id: 2)
+    let gone = s.remove(&doomed)
     print("removed {}", gone)
     print("len {}", s.len())
 }

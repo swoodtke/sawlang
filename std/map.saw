@@ -80,7 +80,9 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
     }
 
     /// Returns whether an entry for `key` is present.
-    public func contains_key(&self, key: K) -> Bool {
+    ///
+    /// The key is only read, so any key type works: `m.contains_key(&k)`.
+    public func contains_key(&self, key: &K) -> Bool {
         self.bucket_of(&key) >= 0
     }
 
@@ -120,7 +122,9 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
 
     /// Removes the entry for `key` and returns its value, or `None` when no
     /// entry is present. The stored key is destroyed.
-    public func remove(&var self, key: K) unsafe -> V? {
+    ///
+    /// The key is only read, so any key type works: `m.remove(&k)`.
+    public func remove(&var self, key: &K) unsafe -> V? {
         let found = self.bucket_of(&key)
         if found < 0 {
             return None
@@ -522,8 +526,9 @@ extension Map<K, V: Copy, A: Allocator = GlobalAllocator> {
     /// Returns a copy of the value stored under `key`, or `None` when no
     /// entry is present.
     ///
-    /// The value must be Copy; `find` reaches any value where it sits.
-    public func get(&self, key: K) unsafe -> V? {
+    /// The value must be Copy; `find` reaches any value where it sits. The
+    /// key is only read, so any key type works: `m.get(&k)`.
+    public func get(&self, key: &K) unsafe -> V? {
         let found = self.bucket_of(&key)
         if found < 0 {
             return None
@@ -559,7 +564,29 @@ extension Map<K, V: Copy, A: Allocator = GlobalAllocator> {
     }
 }
 
+// The by-value key forms of the lookups: each forwards to its `&K` twin, so a
+// key that copies silently is written bare.
+extension Map<K: Copy, V: Copy, A: Allocator = GlobalAllocator> {
+    /// Returns a copy of the value stored under `key`, or `None` when no
+    /// entry is present. The by-value form of `get(&key)`.
+    public func get(&self, key: K) unsafe -> V? {
+        self.get(&key)
+    }
+}
+
 extension Map<K: Copy, V, A: Allocator = GlobalAllocator> {
+    /// Returns whether an entry for `key` is present. The by-value form of
+    /// `contains_key(&key)`.
+    public func contains_key(&self, key: K) -> Bool {
+        self.contains_key(&key)
+    }
+
+    /// Removes the entry for `key` and returns its value, or `None` when no
+    /// entry is present. The by-value form of `remove(&key)`.
+    public func remove(&var self, key: K) unsafe -> V? {
+        self.remove(&key)
+    }
+
     /// Returns a copy of every key, in the map's unspecified order.
     ///
     /// Returns `Err(AllocError)` when `A` refuses the vector.

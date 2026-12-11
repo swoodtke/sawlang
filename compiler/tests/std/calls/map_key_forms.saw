@@ -1,0 +1,79 @@
+// Every generic lookup takes its key by reference for any key type, and by
+// value too when the key is Copy: `get`, `contains_key`, `remove` on a Map,
+// `contains` and `remove` on a Set. An `Int` key spells each form, a `String`
+// key both, and a NoCopy key only the reference form.
+
+struct Token {
+    id: Int
+}
+
+extension Token: NoCopy {}
+
+extension Token: Equatable {
+    func equals(&self, other: &Token) -> Bool {
+        self.id == other.id
+    }
+}
+
+extension Token: Hashable {
+    func hash(&self, h: &var Hasher) {
+        h.write_int(self.id)
+    }
+}
+
+func ints() -> Int {
+    var m = Map<Int, Int>()
+    let _ = try! m.insert(7, 49)
+    let k = 7
+    let by_value = m.get(k) ?? -1
+    let by_ref = m.get(&k) ?? -1
+    let has_value = m.contains_key(k)
+    let has_ref = m.contains_key(&k)
+    var s = Set<Int>()
+    let _ = try! s.insert(3)
+    let n = 3
+    let in_value = s.contains(n)
+    let in_ref = s.contains(&n)
+    let out_value = s.remove(n)
+    let out_ref = s.remove(&n)
+    let removed_value = m.remove(k)
+    let removed_ref = m.remove(&k)
+    if has_value && has_ref && in_value && in_ref && out_value && not out_ref {
+        return by_value + by_ref + (removed_value ?? 0) + (removed_ref ?? 0)
+    }
+    0
+}
+
+func strings() -> Int {
+    var m = Map<String, Int>()
+    let _ = try! m.insert("port", 8080)
+    let key = "port"
+    var s = Set<String>()
+    let _ = try! s.insert("port")
+    let by_value = m.get(key) ?? -1
+    let by_ref = m.get(&key) ?? -1
+    if m.contains_key(key) && m.contains_key(&key) && s.contains(key) && s.contains(&key) {
+        let _ = s.remove(&key)
+        let gone = m.remove(key)
+        return by_value + by_ref + (gone ?? 0)
+    }
+    0
+}
+
+func tokens() -> Int {
+    var m = Map<Token, Int>()
+    let _ = try! m.insert(Token(id: 1), 10)
+    var s = Set<Token>()
+    let _ = try! s.insert(Token(id: 2))
+    let one = Token(id: 1)
+    let two = Token(id: 2)
+    let has = m.contains_key(&one) && s.contains(&two)
+    let _ = s.remove(&two)
+    let value = m.remove(&one) ?? 0
+    if has { return value }
+    0
+}
+
+func main() {
+    print("{} {} {}", ints(), strings(), tokens())
+}

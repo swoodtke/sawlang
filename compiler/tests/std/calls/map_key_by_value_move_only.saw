@@ -1,0 +1,20 @@
+// refuses: transfer.implicit-copy at 15:20
+// The by-value key forms live in extensions bounded `K: Copy`, so a NoCopy
+// key reaches the lookups through `&` only.
+
+struct Token { id: Int }
+extension Token: NoCopy {}
+extension Token: Equatable {
+    func equals(&self, other: &Token) -> Bool { self.id == other.id }
+}
+extension Token: Hashable {
+    func hash(&self, h: &var Hasher) { h.write_int(self.id) }
+}
+
+func probe(m: &Map<Token, Int>, k: Token) -> Bool {
+    m.contains_key(k)
+}
+
+func main() -> Int {
+    0
+}

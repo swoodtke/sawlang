@@ -10328,7 +10328,11 @@ Vector-backed linear-scan `Map` was **retired** in design 54; there is now one
 - `init()`, `len`, `is_empty`,
   `insert(key, value) -> Result<V?, AllocError>` (the `Ok` payload is the old
   value on update), `contains_key(key) -> Bool`, `remove(key) -> V?`. Works with
-  `Int` and `String` keys (and any `Hashable + Equatable` key).
+  `Int` and `String` keys (and any `Hashable + Equatable` key). Each lookup
+  takes its key two ways: `contains_key(&k)`, `remove(&k)` and `get(&k)` accept
+  a key of any type by reference, and the by-value spelling (`contains_key(k)`)
+  exists where `K: Copy` and forwards to the reference form. `Set.contains` and
+  `Set.remove` follow the same pairing.
 - **`m[k]` copies the value out and panics if `k` is absent; `m.get(k)` is the
   optional copy; `m[k] = v` inserts or replaces.** The place forms are
   `borrow var e = m[k] { … }`, which panics if `k` is absent, and the
@@ -10344,9 +10348,11 @@ Vector-backed linear-scan `Map` was **retired** in design 54; there is now one
 - **A key is any `Hashable + Equatable` type, in any copy tier.** The container
   never needs a copy of a key: a **NoCopy** key is hashed and compared in place,
   and a copyable one may be copied by a probe as its tier allows. A key is moved
-  in by `insert` and destroyed with its entry. A lookup that takes its key
-  by value (`contains_key`, `remove`, `m[k]`) consumes that key, so a NoCopy key
-  is probed with a fresh equal value, or through the borrowing `m.find(&k)`.
+  in by `insert` and destroyed with its entry. A lookup never takes the key:
+  `get`, `contains_key` and `remove` accept `&k` for any key type, and
+  a Copy key may also be written bare (`contains_key(k)`); `find` takes `&k`. A NoCopy key is
+  probed through `&k`, and `m[k]` takes its key by value for Copy keys only, so
+  a NoCopy key reads through `m.find(&k)`.
   Values are unrestricted too. A **payload-free enum** is a legal key: it is a
   bare tag that owns nothing, the reason it conforms to `Equatable` and
   `Hashable` automatically.

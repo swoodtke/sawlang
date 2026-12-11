@@ -1,8 +1,8 @@
 // A Map literal's key may be of any copy tier too (spec, Map; SL-598): `{k: v}`
 // builds the same `Map` as `Map<K, V>()`. Stage 0 refuses a move-only key here.
 // A repeated literal key keeps the last entry, its loser dropped once; then an
-// overwrite, a `find` borrow and a `remove`, and the map's own teardown, each
-// key dropped exactly once.
+// overwrite, a `find` borrow and a `remove` through a borrowed probe, and the
+// map's own teardown, each key dropped exactly once.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // drop key 1
@@ -11,9 +11,9 @@
 // replaced 200
 // found 300
 // drop key 1
-// drop key 1
 // removed 300
 // len 1
+// drop key 1
 // drop key 1
 // drop key 2
 
@@ -33,7 +33,8 @@ func main() {
     print("replaced {}", old!)
     let probe = Counted(id: 1)
     print("found {}", m.find(&probe)!)
-    let gone = m.remove(Counted(id: 1))
+    let doomed = Counted(id: 1)
+    let gone = m.remove(&doomed)
     print("removed {}", gone!)
     print("len {}", m.len())
 }

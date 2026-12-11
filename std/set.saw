@@ -51,8 +51,10 @@ extension Set<T, A: Allocator = GlobalAllocator> {
     }
 
     /// Returns whether `value` is an element.
-    public func contains(&self, value: T) -> Bool {
-        self.map.contains_key(move value)
+    ///
+    /// The value is only read, so any element type works: `s.contains(&v)`.
+    public func contains(&self, value: &T) -> Bool {
+        self.map.contains_key(&value)
     }
 
     /// Adds `value`, and returns whether it was not already an element.
@@ -65,8 +67,10 @@ extension Set<T, A: Allocator = GlobalAllocator> {
     }
 
     /// Removes `value`, and returns whether it was an element.
-    public func remove(&var self, value: T) -> Bool {
-        let previous = self.map.remove(move value)
+    ///
+    /// The value is only read, so any element type works: `s.remove(&v)`.
+    public func remove(&var self, value: &T) -> Bool {
+        let previous = self.map.remove(&value)
         previous.is_some()
     }
 
@@ -121,6 +125,18 @@ extension SetIterator<T, A: Allocator = GlobalAllocator>: LendingIterator {
 // Each operation here copies elements that stay in their sets, so the bound
 // is declared where a caller reads it.
 extension Set<T: Copy, A: Allocator = GlobalAllocator> {
+    /// Returns whether `value` is an element. The by-value form of
+    /// `contains(&value)`.
+    public func contains(&self, value: T) -> Bool {
+        self.contains(&value)
+    }
+
+    /// Removes `value`, and returns whether it was an element. The by-value
+    /// form of `remove(&value)`.
+    public func remove(&var self, value: T) -> Bool {
+        self.remove(&value)
+    }
+
     /// Returns a copy of every element, in the set's unspecified order.
     ///
     /// Returns `Err(AllocError)` when `A` refuses the vector.
