@@ -197,6 +197,8 @@ func attribute_bit(alt: Alt) -> Int {
         case Attr_Attribute_Align -> 8,
         case Attr_Attribute_SynthesizeShared -> 16,
         case Attr_Attribute_Weak -> 32,
+        case Attr_Attribute_InlineAlways -> 64,
+        case Attr_Attribute_InlineNever -> 64,
         case _ -> 1
     }
 }
@@ -205,10 +207,14 @@ func attribute_bit(alt: Alt) -> Int {
 // for one that takes no attribute list (syntax.rule.attribute-position).
 func attribute_hosts(host: Alt) -> Int {
     match host {
-        case Decl_Item_Func -> 35,
+        case Decl_Item_Func -> 99,
         case Decl_Item_Static -> 11,
         case Decl_Item_Extension -> 4,
         case Stmt_AttributedLocal -> 8,
+        case Decl_ExtensionMember_Method -> 64,
+        case Decl_ExtensionMember_SynthesizedMethod -> 64,
+        case Decl_ExtensionMember_Init -> 64,
+        case Decl_Requirement -> 64,
         case _ -> 0
     }
 }
@@ -2241,12 +2247,15 @@ extension Parser {
             }
             let allowed = attribute_hosts(host)
             if allowed == 0 {
+                if bit == attribute_bit(Alt.Attr_Attribute_InlineAlways) {
+                    return self.report_plain(at, "this declaration takes no attribute: `@inline` goes on a function, a method or an `init` with a body")
+                }
                 return self.report_plain(at, "this declaration takes no attribute")
             }
             if (allowed / bit) % 2 == 0 || (seen / bit) % 2 == 1 {
                 return self.refuse(Rule.Rule_AttributePosition, at,
                                    "this attribute does not stand here, or stands here twice",
-                                   "`@export` and `@section` go on a function or a static, `@weak` on a function beside `@export`, `@align` on a static or a local, `@synthesize` on an extension")
+                                   "`@export` and `@section` go on a function or a static, `@weak` on a function beside `@export`, `@align` on a static or a local, `@synthesize` on an extension, `@inline` on a function, a method or an `init` with a body, once")
             }
             seen = seen + bit
         }
@@ -2260,7 +2269,8 @@ extension Parser {
     }
 
     // `attribute ::= "@" 'export' | "@" 'export' "(" STRING ")" | "@" 'section' "(" STRING ")"
-    //     | "@" 'synthesize' | "@" 'align' "(" expr ")" | "@" 'weak' | synthesize-shared-attr`,
+    //     | "@" 'synthesize' | "@" 'align' "(" expr ")" | "@" 'weak'
+    //     | "@" 'inline' "(" 'always' ")" | "@" 'inline' "(" 'never' ")" | synthesize-shared-attr`,
     // each followed by any line breaks.
     func parse_attribute(&var self) -> Bool {
         let start = self.here()
@@ -2286,12 +2296,14 @@ extension Parser {
             alt = Alt.Attr_Attribute_Align
         } else if self.word_at(0, "weak") && not argument {
             alt = Alt.Attr_Attribute_Weak
+        } else if self.word_at(0, "inline") {
+            return self.parse_inline_attribute(start, mark)
         } else if self.word_at(0, "test") {
             return self.refuse_misplaced_test()
         } else if self.kind() == TokenKind.Ident {
             return self.refuse_attribute_shape()
         } else {
-            return self.error("expected `export`, `section`, `synthesize`, `align` or `weak` after `@`")
+            return self.error("expected `export`, `section`, `synthesize`, `align`, `weak` or `inline` after `@`")
         }
         self.advance()
         if argument {
@@ -2323,12 +2335,38 @@ extension Parser {
         true
     }
 
+    // `"@" 'inline' "(" 'always' ")" | "@" 'inline' "(" 'never' ")"`, entered
+    // at the word `inline`: its words are implied by the alternative, so none
+    // is a leaf. A bare `@inline` or another argument is refused, naming the
+    // two forms (syntax.rule.attribute-position).
+    func parse_inline_attribute(&var self, start: Int, mark: Int) -> Bool {
+        let opened = self.kind_at(1) == TokenKind.LParen && self.kind_at(3) == TokenKind.RParen
+        var alt = Alt.Attr_Attribute_InlineAlways
+        if opened && self.word_at(2, "always") {
+            alt = Alt.Attr_Attribute_InlineAlways
+        } else if opened && self.word_at(2, "never") {
+            alt = Alt.Attr_Attribute_InlineNever
+        } else {
+            return self.error_by(Rule.Rule_AttributePosition,
+                                 "`@inline` takes `always` or `never`: write `@inline(always)` or `@inline(never)`",
+                                 "")
+        }
+        self.advance()
+        self.advance()
+        self.advance()
+        self.advance()
+        self.see(alt)
+        self.close(mark, alt, start)
+        self.skip_newlines()
+        true
+    }
+
     // An attribute's name that is none, or an argument of the wrong shape: a
     // missing one, or one that is not a string where a string stands
     // (syntax.rule.attribute-position).
     func refuse_attribute_shape(&var self) -> Bool {
         self.error_by(Rule.Rule_AttributePosition,
-                      "an attribute is `@export`, `@export(\"name\")`, `@section(\"name\")`, `@synthesize`, `@synthesize(shared)`, `@align(n)` or `@weak`",
+                      "an attribute is `@export`, `@export(\"name\")`, `@section(\"name\")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)`",
                       "")
     }
 
@@ -2733,6 +2771,17 @@ extension Parser {
         if prefix >= 0 {
             return self.refuse_effect_prefix(prefix)
         }
+        if attrs > 0 {
+            let head = self.kind_at(attrs)
+            let is_requirement = head == TokenKind.Func || (head == TokenKind.Static && self.kind_at(attrs + 1) == TokenKind.Func)
+            if not is_requirement {
+                return self.error_by(Rule.Rule_AttributePosition,
+                                     "this attribute does not stand here: `@inline` goes on a requirement that has a default body",
+                                     "")
+            }
+            self.see(Alt.Decl_TraitMember_Requirement)
+            return self.parse_requirement()
+        }
         let next = self.kind_at(1)
         if self.word_at(0, "private") && (next == TokenKind.Static || next == TokenKind.Func) {
             return self.refuse_member_private()
@@ -2828,6 +2877,13 @@ extension Parser {
         let head = self.pos
         let mark = self.builder.mark()
         let start = self.attach_docs(head)
+        let attrs = self.after_attributes(0)
+        if attrs > 0 {
+            self.mark_after_attributes(head, head + attrs)
+            if not self.parse_attributes(Alt.Decl_Requirement) {
+                return false
+            }
+        }
         let is_static = self.kind() == TokenKind.Static
         if is_static {
             self.take_leaf()
@@ -2847,6 +2903,10 @@ extension Parser {
             if not read {
                 return false
             }
+        } else if attrs > 0 {
+            return self.refuse(Rule.Rule_AttributePosition, head,
+                               "a requirement with no body takes no attribute",
+                               "`@inline` goes on a requirement's default body, a method or an `init` of an extension, or a function")
         }
         self.close(mark, Alt.Decl_Requirement, start)
         true
@@ -2882,8 +2942,8 @@ extension Parser {
             self.close(mark, Alt.Decl_ExtensionMember_TypeAssign, start)
             return true
         }
-        let synthesized = self.kind() == TokenKind.At
-        if synthesized && not self.synthesize_shared_ahead() {
+        let synthesized = self.synthesize_shared_ahead()
+        if self.kind() == TokenKind.At && not synthesized && not self.word_at(1, "inline") {
             return self.refuse_member_attribute()
         }
         let named = self.after_visibility(attrs)
@@ -2905,9 +2965,9 @@ extension Parser {
         if synthesized {
             self.take_synthesize_shared()
             self.skip_newlines()
-            if self.kind() == TokenKind.At {
-                return self.error("a member takes no attribute but `@synthesize(shared)`, once")
-            }
+        }
+        if self.kind() == TokenKind.At && not self.parse_attributes(alt) {
+            return false
         }
         if self.kind() == TokenKind.Public {
             if not self.parse_visibility() {
@@ -2944,7 +3004,7 @@ extension Parser {
             }
             return self.refuse_attribute_shape()
         }
-        self.error("a member takes no attribute but `@synthesize(shared)`")
+        self.error("a member takes no attribute but `@synthesize(shared)` and `@inline(always)` or `@inline(never)`")
     }
 
     // `type-assign-decl ::= 'type' IDENT "=" type`

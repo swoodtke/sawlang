@@ -87,16 +87,16 @@ async_main_nested_sleep.saw	pass	-	-
 async_main_sleep_yield.saw	pass	-	-
 atomic_field_self_method.saw	pass	-	-
 atomic_nocopy_cell_clause.saw	pass	-	-
-attr_bad_arity_error.saw	pass	-	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)` or `@weak` (syntax.rule.attribute-position); the parser refus
+attr_bad_arity_error.saw	pass	-	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.attribute-position); the parser refus
 attr_duplicate_error.saw	pass	-	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_export_on_extension_error.saw	pass	-	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_on_local_error.saw	pass	-	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
-attr_on_method_error.saw	pass	-	resolve.parse-refused: a member takes no attribute but `@synthesize(shared)` (parse-error); the parser refuses `tests/corpus/attr_on_method_error.saw`, so its declarations are not available
+attr_on_method_error.saw	pass	-	resolve.parse-refused: a member takes no attribute but `@synthesize(shared)` and `@inline(always)` or `@inline(never)` (parse-error); the parser refuses `tests/corpus/attr_on_method_error.saw`, so its declarations are not available
 attr_on_struct_error.saw	pass	-	resolve.parse-refused: this declaration takes no attribute (parse-error); the parser refuses `tests/corpus/attr_on_struct_error.saw`, so its declarations are not available
-attr_synthesize_arg_error.saw	pass	-	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)` or `@weak` (syntax.rule.attribute-position); the parser refus
+attr_synthesize_arg_error.saw	pass	-	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.attribute-position); the parser refus
 attr_synthesize_on_func_error.saw	pass	-	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_synthesize_parses.saw	pass	-	-
-attr_unknown_error.saw	pass	-	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)` or `@weak` (syntax.rule.attribute-position); the parser refus
+attr_unknown_error.saw	pass	-	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.attribute-position); the parser refus
 autowrap_diverging_arm.saw	pass	-	-
 autowrap_err_no_premature_free.saw	pass	-	-
 autowrap_ok_no_premature_free.saw	pass	-	-

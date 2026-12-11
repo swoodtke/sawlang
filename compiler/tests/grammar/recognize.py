@@ -111,6 +111,8 @@ FILTERS = [
     ("extern-block", "_extern_abi", "syntax.rule.extern-abi"),
     ("declaration-item", "_attribute_position", "syntax.rule.attribute-position"),
     ("attributed-local", "_attribute_position", "syntax.rule.attribute-position"),
+    ("extension-member", "_attribute_position", "syntax.rule.attribute-position"),
+    ("requirement", "_attribute_position", "syntax.rule.attribute-position"),
     ("func-decl", "_receiver_and_static", "syntax.rule.receiver-and-static"),
     ("init-decl", "_receiver_and_static", "syntax.rule.receiver-and-static"),
     ("method-decl", "_receiver_and_static", "syntax.rule.receiver-and-static"),
@@ -211,14 +213,23 @@ ATTRIBUTE_NAMES = {
     "syntax.attr.attribute.synthesize": "synthesize",
     "syntax.attr.attribute.align": "align",
     "syntax.attr.attribute.weak": "weak",
+    "syntax.attr.attribute.inline-always": "inline",
+    "syntax.attr.attribute.inline-never": "inline",
     "syntax.attr.attribute.synthesize-shared": "synthesize-shared",
 }
 ATTRIBUTE_HOSTS = {
-    "syntax.decl.item.func": ("export", "section", "weak"),
+    "syntax.decl.item.func": ("export", "section", "weak", "inline"),
     "syntax.decl.item.static": ("export", "section", "align"),
     "syntax.decl.item.extension": ("synthesize",),
     "syntax.stmt.attributed-local": ("align",),
+    "syntax.decl.extension-member.method": ("inline",),
+    "syntax.decl.extension-member.synthesized-method": ("inline",),
+    "syntax.decl.extension-member.init": ("inline",),
+    "syntax.decl.requirement": ("inline",),
 }
+# The hosts whose attributes stand only on a declaration that has a body, and
+# the child that is the body.
+ATTRIBUTE_NEEDS_BODY = {"syntax.decl.requirement": "default-body"}
 # A refused receiver is still receiver-shaped, so that the rule on where
 # receivers stand leaves its own refusal to it.
 RECEIVERS = ("syntax.decl.param.receiver", "syntax.decl.param.refused-receiver")
@@ -1370,6 +1381,9 @@ class Forest:
         lists = self._kids_named(d, "attribute-list")
         if allowed is None or not lists:
             return None
+        needs = ATTRIBUTE_NEEDS_BODY.get(self._alt(d))
+        if needs is not None and not self._descendants(d, needs):
+            return lists[0].i
         seen = set()
         for attr in self._kids_named(lists[0], "attribute"):
             name = ATTRIBUTE_NAMES[self._alt(attr)]
@@ -1384,7 +1398,9 @@ class Forest:
         (syntax.rule.receiver-and-static)."""
         params = self._params(d)
         receivers = [params[n].i for n, p in enumerate(params) if self._alt(p) in RECEIVERS]
-        if d.nt in ("func-decl", "init-decl", "init-requirement") or self.c.tokens[d.i].value == "static":
+        lists = self._kids_named(d, "attribute-list")
+        head = lists[0].j if lists else d.i
+        if d.nt in ("func-decl", "init-decl", "init-requirement") or self.c.tokens[head].value == "static":
             return receivers[0] if receivers else None
         if not receivers:
             return d.i

@@ -1660,35 +1660,40 @@
   (Declaration.trait
     (Trait a (Requirement static b))))
 
-// case: syntax.decl.requirement/opt:0:"static"?=absent
+// case: syntax.decl.requirement/opt:0:attribute-list?=absent
+(File
+  (Declaration.trait
+    (Trait a (Requirement static b))))
+
+// case: syntax.decl.requirement/opt:1:"static"?=absent
 (File
   (Declaration.trait
     (Trait a
       (Requirement b
         (Param.receiver (Receiver.shared))))))
 
-// case: syntax.decl.requirement/opt:0:"static"?=present
+// case: syntax.decl.requirement/opt:1:"static"?=present
 (File
   (Declaration.trait
     (Trait a (Requirement static b))))
 
-// case: syntax.decl.requirement/opt:3:generic-params?=absent
+// case: syntax.decl.requirement/opt:4:generic-params?=absent
 (File
   (Declaration.trait
     (Trait a (Requirement static b))))
 
-// case: syntax.decl.requirement/opt:3:generic-params?=present
+// case: syntax.decl.requirement/opt:4:generic-params?=present
 (File
   (Declaration.trait
     (Trait a
       (Requirement static b (GenericParam.type c)))))
 
-// case: syntax.decl.requirement/opt:5:param-list?=absent
+// case: syntax.decl.requirement/opt:6:param-list?=absent
 (File
   (Declaration.trait
     (Trait a (Requirement static b))))
 
-// case: syntax.decl.requirement/opt:5:param-list?=present
+// case: syntax.decl.requirement/opt:6:param-list?=present
 (File
   (Declaration.trait
     (Trait a
@@ -1696,36 +1701,48 @@
         (Param.plain c
           (NamedType (Path d)))))))
 
-// case: syntax.decl.requirement/opt:8:return-clause?=absent
+// case: syntax.decl.requirement/opt:9:return-clause?=absent
 (File
   (Declaration.trait
     (Trait a (Requirement static b))))
 
-// case: syntax.decl.requirement/opt:8:return-clause?=present
+// case: syntax.decl.requirement/opt:9:return-clause?=present
 (File
   (Declaration.trait
     (Trait a
       (Requirement static b
         (NamedType (Path c))))))
 
-// case: syntax.decl.requirement/opt:9:default-body?=absent
+// case: syntax.decl.requirement/opt:10:default-body?=absent
 (File
   (Declaration.trait
     (Trait a (Requirement static b))))
 
-// case: syntax.decl.requirement/opt:9:default-body?=present
+// case: syntax.decl.requirement/opt:10:default-body?=present
 (File
   (Declaration.trait
     (Trait a
       (Requirement static b (Block)))))
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,3:generic-params?=present
+// case: syntax.decl.requirement/pair:0:attribute-list?=present,1:"static"?=present
+(File
+  (Declaration.trait
+    (Trait a
+      (Requirement (Attribute.inline-always) static b (Block)))))
+
+// case: syntax.decl.requirement/pair:0:attribute-list?=present,10:default-body?=present
+(File
+  (Declaration.trait
+    (Trait a
+      (Requirement (Attribute.inline-always) static b (Block)))))
+
+// case: syntax.decl.requirement/pair:1:"static"?=present,4:generic-params?=present
 (File
   (Declaration.trait
     (Trait a
       (Requirement static b (GenericParam.type c)))))
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,5:param-list?=present
+// case: syntax.decl.requirement/pair:1:"static"?=present,6:param-list?=present
 (File
   (Declaration.trait
     (Trait a
@@ -1733,20 +1750,20 @@
         (Param.plain c
           (NamedType (Path d)))))))
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,8:return-clause?=present
+// case: syntax.decl.requirement/pair:1:"static"?=present,9:return-clause?=present
 (File
   (Declaration.trait
     (Trait a
       (Requirement static b
         (NamedType (Path c))))))
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:1:"static"?=present,10:default-body?=present
 (File
   (Declaration.trait
     (Trait a
       (Requirement static b (Block)))))
 
-// case: syntax.decl.requirement/pair:3:generic-params?=present,5:param-list?=present
+// case: syntax.decl.requirement/pair:4:generic-params?=present,6:param-list?=present
 (File
   (Declaration.trait
     (Trait a
@@ -1755,7 +1772,7 @@
         (Param.plain d
           (NamedType (Path e)))))))
 
-// case: syntax.decl.requirement/pair:3:generic-params?=present,8:return-clause?=present
+// case: syntax.decl.requirement/pair:4:generic-params?=present,9:return-clause?=present
 (File
   (Declaration.trait
     (Trait a
@@ -1763,13 +1780,13 @@
         (GenericParam.type c)
         (NamedType (Path d))))))
 
-// case: syntax.decl.requirement/pair:3:generic-params?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:4:generic-params?=present,10:default-body?=present
 (File
   (Declaration.trait
     (Trait a
       (Requirement static b (GenericParam.type c) (Block)))))
 
-// case: syntax.decl.requirement/pair:5:param-list?=present,8:return-clause?=present
+// case: syntax.decl.requirement/pair:6:param-list?=present,9:return-clause?=present
 (File
   (Declaration.trait
     (Trait a
@@ -1778,7 +1795,7 @@
           (NamedType (Path d)))
         (NamedType (Path e))))))
 
-// case: syntax.decl.requirement/pair:5:param-list?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:6:param-list?=present,10:default-body?=present
 (File
   (Declaration.trait
     (Trait a
@@ -1787,7 +1804,7 @@
           (NamedType (Path d)))
         (Block)))))
 
-// case: syntax.decl.requirement/pair:8:return-clause?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:9:return-clause?=present,10:default-body?=present
 (File
   (Declaration.trait
     (Trait a
@@ -2125,7 +2142,7 @@
       (ExtensionMember.method
         (Method static b (Block))))))
 
-// case: syntax.decl.extension-member.method/opt:0:visibility?=absent
+// case: syntax.decl.extension-member.method/opt:0:attribute-list?=absent
 (File
   (Declaration.extension
     (Extension
@@ -2133,7 +2150,24 @@
       (ExtensionMember.method
         (Method static b (Block))))))
 
-// case: syntax.decl.extension-member.method/opt:0:visibility?=present
+// case: syntax.decl.extension-member.method/opt:0:attribute-list?=present
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.method
+        (Attribute.inline-always)
+        (Method static b (Block))))))
+
+// case: syntax.decl.extension-member.method/opt:1:visibility?=absent
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.method
+        (Method static b (Block))))))
+
+// case: syntax.decl.extension-member.method/opt:1:visibility?=present
 (File
   (Declaration.extension
     (Extension
@@ -2150,7 +2184,7 @@
       (ExtensionMember.synthesized-method synthesize shared
         (Method static b (Block))))))
 
-// case: syntax.decl.extension-member.synthesized-method/opt:1:visibility?=absent
+// case: syntax.decl.extension-member.synthesized-method/opt:1:attribute-list?=absent
 (File
   (Declaration.extension
     (Extension
@@ -2158,7 +2192,24 @@
       (ExtensionMember.synthesized-method synthesize shared
         (Method static b (Block))))))
 
-// case: syntax.decl.extension-member.synthesized-method/opt:1:visibility?=present
+// case: syntax.decl.extension-member.synthesized-method/opt:1:attribute-list?=present
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.synthesized-method synthesize shared
+        (Attribute.inline-always)
+        (Method static b (Block))))))
+
+// case: syntax.decl.extension-member.synthesized-method/opt:2:visibility?=absent
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.synthesized-method synthesize shared
+        (Method static b (Block))))))
+
+// case: syntax.decl.extension-member.synthesized-method/opt:2:visibility?=present
 (File
   (Declaration.extension
     (Extension
@@ -2175,7 +2226,7 @@
       (ExtensionMember.init
         (Init (Block))))))
 
-// case: syntax.decl.extension-member.init/opt:0:visibility?=absent
+// case: syntax.decl.extension-member.init/opt:0:attribute-list?=absent
 (File
   (Declaration.extension
     (Extension
@@ -2183,12 +2234,59 @@
       (ExtensionMember.init
         (Init (Block))))))
 
-// case: syntax.decl.extension-member.init/opt:0:visibility?=present
+// case: syntax.decl.extension-member.init/opt:0:attribute-list?=present
 (File
   (Declaration.extension
     (Extension
       (Path a)
       (ExtensionMember.init
+        (Attribute.inline-always)
+        (Init (Block))))))
+
+// case: syntax.decl.extension-member.init/opt:1:visibility?=absent
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.init
+        (Init (Block))))))
+
+// case: syntax.decl.extension-member.init/opt:1:visibility?=present
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.init
+        (Visibility.public)
+        (Init (Block))))))
+
+// case: syntax.decl.extension-member.method/pair:0:attribute-list?=present,1:visibility?=present
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.method
+        (Attribute.inline-always)
+        (Visibility.public)
+        (Method static b (Block))))))
+
+// case: syntax.decl.extension-member.synthesized-method/pair:1:attribute-list?=present,2:visibility?=present
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.synthesized-method synthesize shared
+        (Attribute.inline-always)
+        (Visibility.public)
+        (Method static b (Block))))))
+
+// case: syntax.decl.extension-member.init/pair:0:attribute-list?=present,1:visibility?=present
+(File
+  (Declaration.extension
+    (Extension
+      (Path a)
+      (ExtensionMember.init
+        (Attribute.inline-always)
         (Visibility.public)
         (Init (Block))))))
 

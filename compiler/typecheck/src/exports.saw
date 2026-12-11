@@ -31,6 +31,31 @@ public func tc_export_rules() -> Vector<String> {
     move out
 }
 
+// What a function's `@inline` says (spec, Attributes).
+public enum TcInlineMode: UInt8 {
+    case Unmarked = 0,
+    case Always = 1,
+    case Never = 2
+}
+
+// THE INLINE FUNNEL: each function, method, `init` and default body of a
+// layer that carries `@inline` meets the inline rules. A body that suspends
+// is a coroutine state machine, which inlining is not for: the attribute is
+// refused on it, read from its summary. A generic function that suspends only
+// for some instantiations (through a bound) is judged by its summary's
+// outright word, so such an instance is a frame and carries no mark (SL-1255).
+// ENTRY POINTS:
+//     tc_run_layer
+public func tc_check_inline(p: &var TcProgram, layer: &FrontLayer) {
+    var d = layer.decl_first
+    while d < p.res.decls.len() {
+        if p.inline_mode(d) != TcInlineMode.Unmarked && d < p.summaries.len() && p.summaries[d].suspends {
+            p.refuse_inline_suspending(d)
+        }
+        d = d + 1
+    }
+}
+
 // The ABI table's rows, loaded once per program.
 struct TcAbiTable {
     names: Vector<String>
@@ -93,6 +118,38 @@ public func tc_check_exports(p: &var TcProgram, layer: &FrontLayer) {
 }
 
 extension TcProgram {
+    // THE INLINE MODE: what `@inline` function `d` is written with. The
+    // backend reads it, beside the function's `--optimize-functions` level
+    // (`ll_inline_attribute`).
+    // ENTRY POINTS:
+    //     tc_check_inline
+    //     ll_inline_attribute
+    public func inline_mode(&self, d: Int) -> TcInlineMode {
+        if d < 0 {
+            return TcInlineMode.Unmarked
+        }
+        if self.res.decl_attribute(d, Alt.Attr_Attribute_InlineAlways) >= 0 {
+            return TcInlineMode.Always
+        }
+        if self.res.decl_attribute(d, Alt.Attr_Attribute_InlineNever) >= 0 {
+            return TcInlineMode.Never
+        }
+        TcInlineMode.Unmarked
+    }
+
+    func refuse_inline_suspending(&var self, d: Int) {
+        let info = self.res.decls[d]
+        var attr = self.res.decl_attribute(d, Alt.Attr_Attribute_InlineAlways)
+        if attr < 0 {
+            attr = self.res.decl_attribute(d, Alt.Attr_Attribute_InlineNever)
+        }
+        var msg = StringBuilder()
+        try! msg.append("`@inline` on `")
+        try! msg.append(self.name_text(info.name))
+        try! msg.append("`, which may suspend: a suspending body is a coroutine state machine, and inlining it is not the small fast path `@inline` is for. Delete the attribute, or move the part that needs no suspension into a function of its own and mark that")
+        self.refuse_in(info.module, attr, "inline.suspending", msg.build())
+    }
+
     // The `@export` attribute declaration `d` carries, or -1.
     func export_attribute(&self, d: Int) -> Int {
         let bare = self.res.decl_attribute(d, Alt.Attr_Attribute_Export)

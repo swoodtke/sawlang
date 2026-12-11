@@ -203,7 +203,8 @@ everywhere else:
 | `static_assert` | followed by `(` | syntax.decl.static-assert |
 | `sizeof` `alignof` | in a const-generic argument | syntax.const.layout-query |
 | `_` | a pattern or a discarded binding | syntax.pat.wildcard, syntax.stmt.refused-var-discard |
-| `export` `section` `synthesize` `align` `weak` `test` | after `@` | syntax.attr.attribute, syntax.test.case |
+| `export` `section` `synthesize` `align` `weak` `inline` `test` | after `@` | syntax.attr.attribute, syntax.test.case |
+| `always` `never` | inside `@inline(…)` | syntax.attr.attribute |
 | `shared` | inside `@synthesize(…)` | syntax.attr.synthesize-shared |
 | `panics` `refuses` `warns` `text` `at` `none` `end` | inside `@test(…)` | syntax.test.panics, syntax.test.refuses, syntax.test.warns, syntax.test.text, syntax.test.at, syntax.test.case |
 
@@ -562,7 +563,7 @@ assoc-type-decl ::= 'type' IDENT bound-list?  @syntax.decl.assoc-type.plain
     | "borrows" 'type' IDENT bound-list?  @syntax.decl.assoc-type.borrowing
 
 # syntax.decl.requirement  status=current  spec="Traits"  node=Requirement
-requirement ::= "static"? "func" IDENT generic-params? "(" param-list? ")" effect-slot return-clause? default-body?
+requirement ::= attribute-list? "static"? "func" IDENT generic-params? "(" param-list? ")" effect-slot return-clause? default-body?
 
 # syntax.decl.init-requirement  status=current  spec="Init requirements"  node=InitRequirement  ref="SL-966"
 init-requirement ::= "init" "(" param-list? ")" effect-slot return-clause?
@@ -581,9 +582,9 @@ extension-member-list ::= extension-member ( NEWLINE+ extension-member )* NEWLIN
 
 # syntax.decl.extension-member  status=current  spec="Type Extensions"  node=ExtensionMember
 extension-member ::= type-assign-decl  @syntax.decl.extension-member.type-assign
-    | visibility? method-decl  @syntax.decl.extension-member.method
-    | synthesize-shared-attr visibility? method-decl  @syntax.decl.extension-member.synthesized-method
-    | visibility? init-decl  @syntax.decl.extension-member.init
+    | attribute-list? visibility? method-decl  @syntax.decl.extension-member.method
+    | synthesize-shared-attr attribute-list? visibility? method-decl  @syntax.decl.extension-member.synthesized-method
+    | attribute-list? visibility? init-decl  @syntax.decl.extension-member.init
     | refused-effect-prefix  @syntax.decl.extension-member.refused-effect-prefix
     | refused-member-static  @syntax.decl.extension-member.refused-static
     | refused-member-private  @syntax.decl.extension-member.refused-private
@@ -658,6 +659,8 @@ attribute ::= "@" 'export' NEWLINE*  @syntax.attr.attribute.export
     | "@" 'synthesize' NEWLINE*  @syntax.attr.attribute.synthesize
     | "@" 'align' "(" expr ")" NEWLINE*  @syntax.attr.attribute.align
     | "@" 'weak' NEWLINE*  @syntax.attr.attribute.weak
+    | "@" 'inline' "(" 'always' ")" NEWLINE*  @syntax.attr.attribute.inline-always
+    | "@" 'inline' "(" 'never' ")" NEWLINE*  @syntax.attr.attribute.inline-never
     | synthesize-shared-attr  @syntax.attr.attribute.synthesize-shared
 
 # syntax.attr.synthesize-shared  status=lockdown  spec="Synthesized conformances"  node=-  ref="SL:borrowing §4"
@@ -2229,7 +2232,7 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.range-open-end | syntax.expr.range-from, syntax.expr.range-upto, syntax.expr.range | A range's upper bound is omitted, as in `buf[4..]` and `buf[..]`, only when the token after `..` is `]`, `)`, `,`, `;`, a line break, `}` or the end of input. A line break after `..` or `..=` always ends the range, as an exception to syntax.rule.operator-continuation: `let v = a..` followed by another line is an open range and then a new statement, and a line ending in `..=` is an error, since `..=` takes an upper bound. Inside `(` and `[` the line break is insignificant (§2.4), so there `a..` at a line end takes the next line's operand as its upper bound. | Composite Types; SL:borrowing §6; SL-406 c11 | lockdown |
 | syntax.rule.move-place | syntax.expr.move, syntax.expr.move-hop | `move` takes a place path and stops at the first token that is not a field, tuple-index or subscript hop, so `move x.f()` does not call `f`. | Move-Only Types | current |
 | syntax.rule.assignment-target | syntax.stmt.assign, syntax.stmt.compound-assign, syntax.stmt.assign-target, syntax.stmt.compound-target | The target is parsed as an expression, then checked against the place shapes. `a = b = c` and `(a, b) = t` are refused, and `self` is not a compound-assignment target. | Reference passing | current |
-| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, and `@synthesize(shared)` on a method. An attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused. | Attributes (design 58) | current |
+| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, `@synthesize(shared)` on a method, and `@inline(always)` or `@inline(never)`, one of the two, on a top-level `func`, on a method or an `init` of an extension (after any `@synthesize(shared)`), and on a trait requirement that has a default body. An attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused. | Attributes (design 58) | current |
 | syntax.rule.receiver-and-static | syntax.decl.param, syntax.decl.method, syntax.decl.requirement, syntax.decl.init-requirement | A receiver may only be a method's first parameter. A method or requirement without a receiver is declared `static`, and one declared `static` has no receiver. An `init`, an init requirement's included, takes no receiver and is never `static`. | Static methods | current |
 | syntax.rule.extern-abi | syntax.decl.extern-block | The ABI string is `"C"`. | C FFI | current |
 | syntax.rule.module-inline | syntax.decl.module | `module name` followed by `{`, on its line or the next, is an inline module. | Module Declaration | current |
@@ -2251,7 +2254,7 @@ These forms appear in the spec as planned or illustrative, were removed
 earlier, or are refused by construction, and no production accepts them:
 
 - `loop`: the infinite loop is `while { }` (design 55).
-- `const` declarations (`const NAME: T = …`), macros, `@derive`, `@inline` and
+- `const` declarations (`const NAME: T = …`), macros, `@derive` and
   compile-time reflection: planned. Compile-time evaluation is the effect word
   `constexpr` (syntax.decl.constexpr), and the spec's planned `const func` is
   refused (syntax.decl.refused-effect-prefix).

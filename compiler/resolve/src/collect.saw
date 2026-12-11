@@ -447,7 +447,7 @@ extension ResProgram {
         var k = 0
         while k < n {
             let c = self.child(id, k)
-            if self.is_doc(c) {
+            if self.is_doc(c) || self.is_attribute(c) {
                 k = k + 1
                 continue
             }
@@ -471,7 +471,7 @@ extension ResProgram {
         var k = 0
         while k < n {
             let c = self.child(id, k)
-            if self.is_doc(c) {
+            if self.is_doc(c) || self.is_attribute(c) {
                 k = k + 1
                 continue
             }

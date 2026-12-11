@@ -6674,7 +6674,230 @@ def check_relend_accessor_inlined(failures, counts):
             "run re-lend accessors inlined in an object", 0) + 1
 
 
+# `probes/inline_attribute.saw`, and the helper module its cross-unit half
+# builds: the marked functions' define lines name their inlining attribute at
+# every optimization level, `--optimize-functions` overrides it, and the marked
+# accessor leaves no call in an -Oz executable (SL-1255).
+INLINE_PROBE = "inline_attribute.saw"
+INLINE_OUTPUT = "2\n6\n2\n4\n8\n9\n"
+# Each function's define, by symbol, and the word it names beyond its group:
+# "" for the unmarked ones, which stay as they were.
+INLINE_DEFINES = {
+    "saw main.add(a: Int, b: Int)": "alwaysinline",
+    "saw main.sub(a: Int, b: Int)": "noinline",
+    "saw main.plain(a: Int)": "",
+    "saw prologue main.Cells.[](i: Int) receiver shared": "alwaysinline",
+    "saw epilogue main.Cells.[](i: Int) receiver shared": "alwaysinline",
+    "saw prologue main.Cells.at_never(i: Int) receiver shared": "noinline",
+    "saw epilogue main.Cells.at_never(i: Int) receiver shared": "noinline",
+    "saw main.Wrap.get() args Int": "alwaysinline",
+    "saw main.Wrap.get() args String": "alwaysinline",
+    "saw main.Sq.init(seed: Int, extra: Int)": "alwaysinline",
+    "saw main.Sq.grow()": "alwaysinline",
+    "saw main.Sq.shrink()": "noinline",
+    "saw main.Sq.unit()": "alwaysinline",
+    "saw main.Shape.twice() self main.Sq": "noinline",
+    "saw main.Shape.thrice() self main.Sq": "alwaysinline",
+    "saw main.Sq.area()": "",
+}
+# A list naming every function of the probe, at each level: the group the
+# listed defines name. A trait's default body is not a function of the module
+# a list names, so those two keep the base group. `size` and `none` override `always` with the level's
+# own `noinline`; `speed` keeps `always` and drops `never`.
+INLINE_LISTS = {"size": "3", "none": "7", "speed": "5"}
+# The symbols an -Oz executable still defines, and those it no longer does.
+INLINE_KEPT = ("saw prologue main.Cells.at_never(", "saw main.Sq.shrink(", "saw main.Shape.twice(")
+INLINE_GONE = ("saw main.add(", "saw prologue main.Cells.[](", "saw main.Wrap.get(", "saw main.Sq.init(",
+               "saw main.Sq.grow(", "saw main.Shape.thrice(", "saw main.Sq.unit(")
+# A function marked in another module, which a split build's ThinLTO inlines
+# into its caller while the unmarked one stays a call.
+INLINE_LIBRARY = """public struct Table { n: Int }
+
+extension Table {
+    @inline(always)
+    public func at(&self, i: Int) -> Int {
+        if i >= self.n { panic("Table.at: out of range") }
+        i * 3 + 1
+    }
+
+    public func plain_at(&self, i: Int) -> Int {
+        if i >= self.n { panic("Table.plain_at: out of range") }
+        i * 3 + 2
+    }
+}
+
+@inline(always)
+public func hot(a: Int) -> Int { a * 7 + 5 }
+"""
+INLINE_MAIN = """import lib.{Table, hot}
+
+func main() {
+    let t = Table(n: 100)
+    var total = 0
+    var i = 0
+    while i < 50 {
+        total = total + t.at(i) + hot(i) + t.plain_at(i)
+        i = i + 1
+    }
+    print(total)
+}
+"""
+INLINE_MAIN_OUTPUT = "16325\n"
+INLINE_UNIT_KEPT = ("saw lib.Table.plain_at(",)
+INLINE_UNIT_GONE = ("saw lib.Table.at(", "saw lib.hot(")
+
+
+def check_inline_attribute(failures, counts):
+    """`probes/inline_attribute.saw`: at -O0, -O2 and -Oz each marked
+    function's define names `alwaysinline` or `noinline` and an unmarked one
+    names neither; a list of every function at `size` or `none` makes the
+    marked ones `noinline` through the level's group, and at `speed` keeps
+    `always` and drops `never`; the -Oz executable defines none of the
+    always-inlined functions and each `never` one, and the program prints the
+    same at -O0 and -Oz; and a function marked in another module is inlined
+    by the default split build, an explicit ThinLTO one and a whole-program
+    one."""
+    probe = os.path.join(PROBES, INLINE_PROBE)
+    where = "run %s" % rel(probe)
+    work = os.path.join(OUT, "inline-attribute")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    shutil.copy(probe, os.path.join(work, "main.saw"))
+    ok = 0
+    for flags in (["-O0"], ["-O2"], ["-Oz"]):
+        label = " ".join(flags)
+        r, defines, _, _ = levels_emit(work, flags, {})
+        if r.returncode != 0:
+            failures.append("%s %s: sawc wrote no .ll: %s" % (where, label, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        wrong = ["`%s` names `%s`, not `%s`" % (name, defines.get(name, ("", "<none>"))[1], want)
+                 for name, want in INLINE_DEFINES.items() if defines.get(name, ("", None))[1] != want]
+        if not re.search(r'^define [a-z ]*i64 @"probe_inline_exported"\(i64 %p1\) alwaysinline #0', r.stdout, re.M):
+            wrong.append("the exported `probe_inline_exported` does not name alwaysinline")
+        if wrong:
+            failures.append("%s %s: %s" % (where, label, "; ".join(wrong)))
+            continue
+        ok += 1
+    for level, number in INLINE_LISTS.items():
+        label = "-O2 --optimize-functions %s=all.txt" % level
+        r, defines, groups, _ = levels_emit(work, ["-O2", "--optimize-functions", level + "=all.txt"],
+                                            {"all.txt": "main.*\n"})
+        if r.returncode != 0:
+            failures.append("%s %s: sawc wrote no .ll: %s" % (where, label, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        wrong = []
+        for name, want in INLINE_DEFINES.items():
+            group, extra = defines.get(name, (None, None))
+            kept = want if want == "alwaysinline" and level == "speed" else ""
+            if "Shape." in name:
+                continue
+            if group != number:
+                wrong.append("`%s` names group #%s, not #%s" % (name, group, number))
+            elif extra != kept:
+                wrong.append("`%s` names `%s`, not `%s`" % (name, extra, kept))
+        if ("noinline" in groups.get(number, "")) != (level != "speed"):
+            wrong.append("group #%s is `%s`" % (number, groups.get(number)))
+        if wrong:
+            failures.append("%s %s: %s" % (where, label, "; ".join(wrong)))
+            continue
+        ok += 1
+    # An -O0 base: a speed list raises the pipeline, so the unlisted marked
+    # callees stay `optnone noinline` (the group) with no `alwaysinline`; a
+    # none list raises nothing, and they keep `alwaysinline`.
+    for level, raised in (("speed", True), ("none", False)):
+        label = "-O0 --optimize-functions %s=caller.txt" % level
+        r, defines, groups, _ = levels_emit(work, ["-O0", "--optimize-functions", level + "=caller.txt"],
+                                            {"caller.txt": "main.main\n"})
+        if r.returncode != 0:
+            failures.append("%s %s: sawc wrote no .ll: %s" % (where, label, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        wrong = []
+        for name in ("saw main.add(a: Int, b: Int)", "saw main.Sq.grow()", "saw main.Sq.shrink()", "saw main.sub(a: Int, b: Int)"):
+            group, extra = defines.get(name, (None, None))
+            if group != "0":
+                wrong.append("`%s` names group #%s, not the base group #0" % (name, group))
+            elif extra != ("" if raised else INLINE_DEFINES[name]):
+                wrong.append("`%s` names `%s`, not `%s`" % (name, extra, "" if raised else INLINE_DEFINES[name]))
+        if raised and "optnone noinline" not in groups.get("0", ""):
+            wrong.append("group #0 is `%s`, not optnone noinline" % groups.get("0"))
+        if not raised and ("optnone" in groups.get("0", "") or "noinline" in groups.get("0", "")):
+            wrong.append("group #0 is `%s`" % groups.get("0"))
+        if wrong:
+            failures.append("%s %s: %s" % (where, label, "; ".join(wrong)))
+            continue
+        ok += 1
+    triple = TARGET or build.host_triple()
+    clang = manifest_clang(triple)
+    if clang is None:
+        failures.append("%s: %s names no clang" % (where, rel(build.runtime_manifest(triple))))
+        return
+    nm = clang_tool(clang, "llvm-nm")
+    for flags in (["-O0"], ["-Oz"]):
+        label = " ".join(flags)
+        exe = os.path.join(work, "run" + flags[0])
+        r = subprocess.run([build.SAWC, "build", "-g0", "--std-root", os.path.join(REPO, "std")] + target_flags()
+                           + flags + ["main.saw", "-o", exe], cwd=work, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s %s: sawc exits %d: %s" % (where, label, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        code, printed, err = execute(exe)
+        if code != 0 or printed != INLINE_OUTPUT.encode():
+            failures.append("%s %s: the program exits %s: %s%s"
+                            % (where, label, code, output_difference(printed, INLINE_OUTPUT), stderr_tail(code, err)))
+            continue
+        if flags == ["-Oz"]:
+            symbols = subprocess.run([nm, exe], capture_output=True, text=True, timeout=BUILD_TIMEOUT).stdout
+            missing = [name for name in INLINE_KEPT if name not in symbols]
+            left = [name for name in INLINE_GONE if name in symbols]
+            if missing or left:
+                failures.append("%s %s: the executable lacks %s and still defines %s" % (where, label, missing, left))
+                continue
+        ok += 1
+    ok += check_inline_across_units(failures, work, where, nm)
+    counts["run inline attribute pinned"] = counts.get("run inline attribute pinned", 0) + ok
+
+
+def check_inline_across_units(failures, work, where, nm):
+    """A function `@inline(always)` in another module, built -Oz by the
+    default split build (ThinLTO), an explicit `--lto=thin` one and a
+    whole-program one: the executable defines neither marked function, a split
+    one keeps the unmarked `plain_at`, and each prints the program's total. Returns how many
+    builds held."""
+    cross = os.path.join(work, "cross")
+    os.makedirs(cross)
+    with open(os.path.join(cross, "lib.saw"), "w") as fh:
+        fh.write(INLINE_LIBRARY)
+    with open(os.path.join(cross, "main.saw"), "w") as fh:
+        fh.write(INLINE_MAIN)
+    held = 0
+    for k, flags in enumerate(([], ["--codegen-units=module", "--lto=thin"], ["--codegen-units=1"])):
+        label = "-Oz %s across modules" % " ".join(flags)
+        exe = os.path.join(cross, "exe%d" % k)
+        r = subprocess.run([build.SAWC, "build", "-g0", "-Oz", "--std-root", os.path.join(REPO, "std")]
+                           + target_flags() + flags + ["main.saw", "-o", exe], cwd=cross, capture_output=True,
+                           text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0:
+            failures.append("%s %s: sawc exits %d: %s" % (where, label, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        code, printed, err = execute(exe)
+        if code != 0 or printed != INLINE_MAIN_OUTPUT.encode():
+            failures.append("%s %s: the program exits %s: %s%s" % (
+                where, label, code, output_difference(printed, INLINE_MAIN_OUTPUT), stderr_tail(code, err)))
+            continue
+        symbols = subprocess.run([nm, exe], capture_output=True, text=True, timeout=BUILD_TIMEOUT).stdout
+        # A whole-program build is free to inline the unmarked one too.
+        missing = [name for name in INLINE_UNIT_KEPT if name not in symbols and flags != ["--codegen-units=1"]]
+        left = [name for name in INLINE_UNIT_GONE if name in symbols]
+        if missing or left:
+            failures.append("%s %s: the executable lacks %s and still defines %s" % (where, label, missing, left))
+            continue
+        held += 1
+    return held
+
+
 CUSTOM_PROBES = {
+    INLINE_PROBE: check_inline_attribute,
     WEAK_CALL_PROBE: check_weak_export_call,
     RELEND_PROBE: check_relend_accessor_inlined,
     "main_error_bounded_no_hidden_alloc.saw": check_main_error_bounded,

@@ -1,0 +1,19 @@
+// refuses: inline.suspending at 9:5
+// the refusal reads `@inline(never)` too, and a method's attribute
+
+import std.task.{yield_now}
+
+struct Gate { n: Int }
+
+extension Gate {
+    @inline(never)
+    func pause_once(&self) -> Int {
+        yield_now()
+        self.n
+    }
+}
+
+func main() {
+    let g = Gate(n: 1)
+    print(g.pause_once())
+}

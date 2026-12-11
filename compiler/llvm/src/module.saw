@@ -131,8 +131,8 @@ public struct LlEmitter {
     builtins: Vector<Bool>
     // By item, the level its function compiles at (`ll_resolve_levels`),
     // empty when no list names a function, and whether the base level is
-    // `optnone` (`ll_level_attributes`), which a forwarder's `alwaysinline`
-    // cannot join (`emit_function`).
+    // `optnone` (`ll_level_attributes`), which no `alwaysinline` can join
+    // (`ll_inline_attribute`).
     levels: Vector<LlLevel>
     base_optnone: Bool
 }

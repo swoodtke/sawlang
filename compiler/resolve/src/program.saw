@@ -261,20 +261,32 @@ extension ResProgram {
         false
     }
 
+    // Whether node `id` is an attribute a declaration carries as a child.
+    public func is_attribute(&self, id: Int) -> Bool {
+        guard let alt = self.alt_of(id) else {
+            return false
+        }
+        alt == Alt.Attr_Attribute_Export || alt == Alt.Attr_Attribute_ExportSymbol || alt == Alt.Attr_Attribute_Section ||
+            alt == Alt.Attr_Attribute_Synthesize || alt == Alt.Attr_Attribute_Align || alt == Alt.Attr_Attribute_Weak ||
+            alt == Alt.Attr_Attribute_InlineAlways || alt == Alt.Attr_Attribute_InlineNever ||
+            alt == Alt.Attr_Attribute_SynthesizeShared
+    }
+
     // THE ATTRIBUTE FUNNEL: the attribute of kind `alt` declaration `d`
-    // carries, or -1. Attributes are children of the node `outer` records, a
-    // Declaration or ExtensionMember; a declaration whose `outer` is its own
-    // node carries none. Asking here, not of `outer`'s children, is what keeps
-    // a declaration under `@test` reading the attributes it is written with.
+    // carries, or -1. Attributes are children of the node `outer` records: a
+    // Declaration, an ExtensionMember, or a trait requirement's own node.
+    // Asking here, not of `outer`'s children, is what keeps a declaration
+    // under `@test` reading the attributes it is written with.
     // ENTRY POINTS:
     //     TcProgram.build_extension
     //     TcProgram.export_attribute
     //     TcProgram.check_align_attribute
     //     MirProgram.is_align_argument
+    //     TcProgram.inline_mode
     public func decl_attribute(&self, d: Int, alt: Alt) -> Int {
         let decl = self.decls[d]
         let outer = decl.outer
-        if outer < 0 || outer == decl.node {
+        if outer < 0 {
             return -1
         }
         let n = self.child_count(outer)

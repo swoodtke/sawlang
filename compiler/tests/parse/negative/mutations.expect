@@ -988,6 +988,30 @@ refuses parse-error at 1:8
 // case: syntax.attr.attribute.weak/alt/close:6
 refuses syntax.lex.unclosed-bracket at 1:13
 
+// case: syntax.attr.attribute.inline-always/alt/drop:11
+refuses parse-error at 1:45
+
+// case: syntax.attr.attribute.inline-always/alt/dup:11
+refuses parse-error at 1:46
+
+// case: syntax.attr.attribute.inline-always/alt/swap:2
+refuses parse-error at 1:12
+
+// case: syntax.attr.attribute.inline-always/alt/close:16
+refuses syntax.lex.unclosed-bracket at 1:13
+
+// case: syntax.attr.attribute.inline-never/alt/drop:11
+refuses parse-error at 1:44
+
+// case: syntax.attr.attribute.inline-never/alt/dup:6
+refuses syntax.lex.unclosed-bracket at 1:23
+
+// case: syntax.attr.attribute.inline-never/alt/swap:14
+refuses parse-error at 1:48
+
+// case: syntax.attr.attribute.inline-never/alt/close:8
+refuses syntax.lex.unclosed-bracket at 1:23
+
 // case: syntax.attr.synthesize-shared/alt/dup:14
 refuses syntax.lex.unclosed-bracket at 1:13
 

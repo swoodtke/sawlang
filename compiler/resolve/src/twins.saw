@@ -91,7 +91,9 @@ extension ResProgram {
         var k = 0
         while k < n {
             let c = self.child(member, k)
-            if self.is_alt(c, Alt.Decl_Visibility_Public) || self.is_alt(c, Alt.Decl_Visibility_Package) || self.is_alt(c, Alt.Decl_Visibility_Parent) {
+            let visibility = self.is_alt(c, Alt.Decl_Visibility_Public) || self.is_alt(c, Alt.Decl_Visibility_Package) || self.is_alt(c, Alt.Decl_Visibility_Parent)
+            // An `@inline` marks both halves of the pair, as the accessor is one function.
+            if visibility || self.is_attribute(c) {
                 try! kids.push(self.copy_subtree(c))
             }
             k = k + 1

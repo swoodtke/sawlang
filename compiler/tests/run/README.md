@@ -1064,6 +1064,17 @@ weaker word (SL-1159, row N15). The stated probes `weak_export_default_runs`,
 `weak_export_beside_test_only_strong` (a test-only strong export neither wins nor
 makes the weak one yield) and `weak_export_replaced_at_link` (its C helper defines the strong symbol) run
 the weak-only, same-compile, cross-module and link-time cases.
+`inline_attribute.saw` marks a function, a method, a static method, an `init`,
+a generic's instances, a trait's default bodies, an export and a `borrows`
+accessor (both halves) with `@inline(always)` or `@inline(never)`: at -O0, -O2
+and -Oz each marked define names `alwaysinline` or `noinline` and an unmarked
+one names neither, a list of the whole module at `size` or `none` makes them
+`noinline` through the level's group and at `speed` keeps `always` and drops
+`never`, an -O0 base with a `speed` list leaves the unlisted marked callees `optnone noinline` (a `none` list keeps `alwaysinline`), the -Oz executable defines none of the always-inlined functions
+(an accessor's prologue included) and each `never` one, and the program prints
+the same at -O0 and -Oz. A marked function in another module is inlined by the
+default split build, an explicit `--lto=thin` one and a whole-program one, while
+its unmarked neighbour stays a call (SL-1255).
 `leaks_check_sees_a_leak.saw` drops its only pointer to a block it got from
 C's `malloc`, and the leak check must report exactly that one block: a
 checker that sees nothing would pass every `// leaks: none` probe, and the

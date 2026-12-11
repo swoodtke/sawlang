@@ -220,7 +220,7 @@ func docs_is_attribute(p: &TcProgram, c: Int) -> Bool {
     }
     alt == Alt.Attr_Attribute_Export || alt == Alt.Attr_Attribute_ExportSymbol || alt == Alt.Attr_Attribute_Section ||
         alt == Alt.Attr_Attribute_Synthesize || alt == Alt.Attr_Attribute_Align || alt == Alt.Attr_Attribute_Weak ||
-        alt == Alt.Attr_Attribute_SynthesizeShared
+        alt == Alt.Attr_Attribute_InlineAlways || alt == Alt.Attr_Attribute_InlineNever || alt == Alt.Attr_Attribute_SynthesizeShared
 }
 
 // The Doc child of `node`, or -1.

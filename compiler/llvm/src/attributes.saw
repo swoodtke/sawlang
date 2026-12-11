@@ -8,6 +8,7 @@ import sawparse.grammar.{Alt}
 import sawmono.program.{MonoItemKind, MonoProgram}
 import sawresolve.model.{ResModuleKind}
 import sawtarget.layout.{Target}
+import sawtypecheck.exports.{TcInlineMode}
 import sawtypecheck.program.{TcProgram}
 // For the extension writing `is_cell_carrying`.
 import sawtypecheck.tier.{tc_max}
@@ -164,6 +165,52 @@ public func ll_builtin_symbol(symbol: &String) -> Bool {
     false
 }
 
+// What closes a function's signature beside its level's group: the inlining
+// word `extra` names (`alwaysinline`, `noinline` or none) and the level whose
+// group follows.
+public struct LlInline {
+    extra: String
+    level: LlLevel
+}
+
+// THE INLINE FUNNEL: the inlining attribute and the level of the define of
+// MIR function `f`, whose `--optimize-functions` level is
+// `level`. In order:
+//   1. A listed `size` or `none` function is `noinline` (its level's group),
+//      which overrides `@inline(always)` and the forwarder rule: placement
+//      and debugging need the symbol. A base level that is `optnone`
+//      (`base_optnone`) keeps its own `noinline` and takes no `alwaysinline`.
+//   2. `@inline(always)` is `alwaysinline` and `@inline(never)` is
+//      `noinline`, at every optimization level, `-O0` included; a listed
+//      `speed` function inlines normally, so the list overrides `never`.
+//   3. A re-lend forwarder with no `@inline` is `alwaysinline`
+//      (`ll_relend_forwarder`).
+// Only a function's body and an accessor's two halves are marked: a closure,
+// a default value or a synthesized body is not the function the attribute is
+// written on, and a suspending function is a frame the typechecker refuses it
+// on.
+//
+// ENTRY POINTS:
+//   LlEmitter.emit_function
+public func ll_inline_attribute(mono: &MonoProgram, f: Int, level: LlLevel, base_optnone: Bool) -> LlInline {
+    if level == LlLevel.Size || level == LlLevel.Unoptimized || (level == LlLevel.Base && base_optnone) {
+        return LlInline(extra: "", level: level)
+    }
+    let info = mono.dp.bc.mir.funcs[f]
+    let marked = info.kind == MirFuncKind.Body || info.kind == MirFuncKind.Prologue || info.kind == MirFuncKind.Epilogue
+    var mode = TcInlineMode.Unmarked
+    if marked {
+        mode = mono.dp.bc.mir.tc.inline_mode(info.decl)
+    }
+    if mode == TcInlineMode.Always || (mode == TcInlineMode.Unmarked && ll_relend_forwarder(&mono, f)) {
+        return LlInline(extra: "alwaysinline", level: level)
+    }
+    if mode == TcInlineMode.Never && level == LlLevel.Base {
+        return LlInline(extra: "noinline", level: level)
+    }
+    LlInline(extra: "", level: level)
+}
+
 // THE RE-LEND FORWARDER FUNNEL: whether MIR function `f` is a half of an
 // accessor whose whole body is `lend` of a place reached through another
 // accessor's window (`lend self.slab[p]`), so each half only forwards to the
@@ -175,7 +222,7 @@ public func ll_builtin_symbol(symbol: &String) -> Bool {
 // `alwaysinline`; anything else keeps the default.
 //
 // ENTRY POINTS:
-//   LlEmitter.emit_function
+//   ll_inline_attribute
 public func ll_relend_forwarder(mono: &MonoProgram, f: Int) -> Bool {
     let info = mono.dp.bc.mir.funcs[f]
     if (info.kind != MirFuncKind.Prologue && info.kind != MirFuncKind.Epilogue) || info.decl < 0 {

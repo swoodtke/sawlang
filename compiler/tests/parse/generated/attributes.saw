@@ -103,6 +103,38 @@ func a() { }
 
 func a() { }
 
+// case: syntax.attr.attribute.inline-always/alt
+extension a { @inline (always) static func b() { } }
+
+// case: syntax.attr.attribute.inline-always/rep:5:NEWLINE*=0
+extension a { @inline (always) static func b() { } }
+
+// case: syntax.attr.attribute.inline-always/rep:5:NEWLINE*=1
+extension a { @inline (always)
+    static func b() { } }
+
+// case: syntax.attr.attribute.inline-always/rep:5:NEWLINE*=many
+extension a { @inline (always)
+
+
+    static func b() { } }
+
+// case: syntax.attr.attribute.inline-never/alt
+extension a { @inline (never) static func b() { } }
+
+// case: syntax.attr.attribute.inline-never/rep:5:NEWLINE*=0
+extension a { @inline (never) static func b() { } }
+
+// case: syntax.attr.attribute.inline-never/rep:5:NEWLINE*=1
+extension a { @inline (never)
+    static func b() { } }
+
+// case: syntax.attr.attribute.inline-never/rep:5:NEWLINE*=many
+extension a { @inline (never)
+
+
+    static func b() { } }
+
 // case: syntax.attr.synthesize-shared/alt
 extension a { @synthesize (shared) static func b() { } }
 

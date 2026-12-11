@@ -180,7 +180,7 @@ func g() {
 }
 
 // case: syntax.rule.attribute-position/unknown-attribute
-@inline
+@derive
 func g() {
 }
 
@@ -233,6 +233,116 @@ extension P {
 extern "C" {
     @weak
     func c_hook()
+}
+
+// case: syntax.rule.attribute-position/inline-bare
+@inline
+func f() {
+}
+
+// case: syntax.rule.attribute-position/inline-another-argument
+@inline(sometimes)
+func f() {
+}
+
+// case: syntax.rule.attribute-position/inline-with-a-string
+@inline("always")
+func f() {
+}
+
+// case: syntax.rule.attribute-position/inline-always-and-never
+@inline(always)
+@inline(never)
+func f() {
+}
+
+// case: syntax.rule.attribute-position/inline-repeated
+@inline(never)
+@inline(never)
+func f() {
+}
+
+// case: syntax.rule.attribute-position/inline-on-a-static
+@inline(always)
+static S: Int = 0
+
+// case: syntax.rule.attribute-position/inline-on-a-struct
+@inline(always)
+struct P {
+}
+
+// case: syntax.rule.attribute-position/inline-on-an-extension
+@inline(always)
+extension P {
+}
+
+// case: syntax.rule.attribute-position/inline-on-a-local
+func f() {
+    @inline(always) let x = 1
+}
+
+// case: syntax.rule.attribute-position/inline-on-an-extern-function
+extern "C" {
+    @inline(always)
+    func c_hook()
+}
+
+// case: syntax.rule.attribute-position/inline-on-a-field
+struct P {
+    @inline(always)
+    x: Int
+}
+
+// case: syntax.rule.attribute-position/inline-on-a-closure-statement
+func f() {
+    let g = {
+        @inline(always)
+        let y = 1
+        y
+    }
+}
+
+// case: syntax.rule.attribute-position/inline-with-export-on-a-method
+extension P {
+    @inline(always)
+    @export
+    func m(&self) {
+    }
+}
+
+// case: syntax.rule.attribute-position/inline-twice-on-a-method
+extension P {
+    @inline(always)
+    @inline(never)
+    func m(&self) {
+    }
+}
+
+// case: syntax.rule.attribute-position/inline-before-synthesize-shared
+extension P {
+    @inline(always)
+    @synthesize(shared)
+    func [](&var self, i: Int) borrows -> &var Int {
+        lend self.x[i]
+    }
+}
+
+// case: syntax.rule.attribute-position/inline-on-a-requirement-without-a-body
+trait T {
+    @inline(always)
+    func m(&self)
+}
+
+// case: syntax.rule.attribute-position/inline-on-an-init-requirement
+trait T {
+    @inline(always)
+    init(a: Int)
+}
+
+// case: syntax.rule.attribute-position/inline-on-an-associated-type
+trait T {
+    @inline(always)
+    type Item
 }
 
 // case: syntax.rule.receiver-and-static/method-without-a-receiver

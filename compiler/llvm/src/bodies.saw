@@ -7,8 +7,7 @@
 
 import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
-import sawllvm.attributes.{ll_leveled_attributes, ll_param_attributes, ll_relend_forwarder, ll_weak_definition}
-import sawllvm.levels.{LlLevel}
+import sawllvm.attributes.{ll_inline_attribute, ll_leveled_attributes, ll_param_attributes, ll_weak_definition}
 import sawllvm.prims.{LL_MESSAGE_LIMIT}
 import sawllvm.calls.{ll_block}
 // For the extension writing `debug_begin`.
@@ -222,18 +221,8 @@ extension LlEmitter {
         }
         self.drive_storage(&var mono, k, &var prelude)
         try! head.append(")")
-        // A forwarder's `alwaysinline` cannot join a listed level's `noinline`
-        // (or an `optnone` base's), so it keeps the base level and, when that
-        // is `optnone`, goes without.
-        var extra = ""
-        var level = self.item_level(k)
-        if ll_relend_forwarder(&mono, f) {
-            level = LlLevel.Base
-            if not self.base_optnone {
-                extra = "alwaysinline"
-            }
-        }
-        try! head.append(ll_leveled_attributes(extra, builtin, level))
+        let inline = ll_inline_attribute(&mono, f, self.item_level(k), self.base_optnone)
+        try! head.append(ll_leveled_attributes(inline.extra, builtin, inline.level))
         let section = self.item_section(&mono, k)
         self.note_placed_define(&mono, k, ll_symbol(&mono, k), section)
         try! head.append(section)

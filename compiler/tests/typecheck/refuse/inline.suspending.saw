@@ -1,0 +1,14 @@
+// refuses: inline.suspending at 6:1
+// a function that suspends is a coroutine state machine, which `@inline(always)` is not for
+
+import std.task.{yield_now}
+
+@inline(always)
+func pause_once() -> Int {
+    yield_now()
+    1
+}
+
+func main() {
+    print(pause_once())
+}

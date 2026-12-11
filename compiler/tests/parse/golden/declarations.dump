@@ -443,6 +443,111 @@
     (Attribute.section ".text")
     (Func other (Block))))
 
+// case: syntax.rule.attribute-position/inline-on-a-function
+(File
+  (Declaration.func
+    (Attribute.inline-always)
+    (Func f (Block)))
+  (Declaration.func
+    (Attribute.inline-never)
+    (Visibility.public)
+    (Func g (Block)))
+  (Declaration.func
+    (Attribute.inline-always)
+    (Attribute.export-symbol "hook")
+    (Func h (Block))))
+
+// case: syntax.rule.attribute-position/inline-on-methods-and-inits
+(File
+  (Declaration.extension
+    (Extension
+      (Path S)
+      (ExtensionMember.method
+        (Attribute.inline-always)
+        (Method m
+          (Param.receiver (Receiver.shared))
+          (Block)))
+      (ExtensionMember.method
+        (Attribute.inline-never)
+        (Visibility.public)
+        (Method n
+          (Param.receiver (Receiver.exclusive))
+          (Block)))
+      (ExtensionMember.method
+        (Attribute.inline-always)
+        (Method static make
+          (NamedType (Path S))
+          (Block)))
+      (ExtensionMember.init
+        (Attribute.inline-always)
+        (Visibility.public)
+        (Init
+          (Param.plain a
+            (NamedType (Path Int)))
+          (Block)))
+      (ExtensionMember.init
+        (Attribute.inline-never)
+        (Init
+          (Param.plain b
+            (NamedType (Path Int)))
+          (Block))))))
+
+// case: syntax.rule.attribute-position/inline-beside-synthesize-shared
+(File
+  (Declaration.extension
+    (Extension
+      (Path S)
+      (ExtensionMember.synthesized-method synthesize shared
+        (Attribute.inline-always)
+        (Method [ ]
+          (Param.receiver (Receiver.exclusive))
+          (Param.plain i
+            (NamedType (Path Int)))
+          borrows
+          (RefType.exclusive
+            (NamedType (Path Int)))
+          (Block
+            (Lend
+              (Subscript.single
+                (Member (SelfExpr) x)
+                (Name i))))))
+      (ExtensionMember.synthesized-method synthesize shared
+        (Attribute.inline-never)
+        (Visibility.public)
+        (Method at
+          (Param.receiver (Receiver.exclusive))
+          (Param.plain i
+            (NamedType (Path Int)))
+          borrows
+          (RefType.exclusive
+            (NamedType (Path Int)))
+          (Block
+            (Lend
+              (Subscript.single
+                (Member (SelfExpr) x)
+                (Name i)))))))))
+
+// case: syntax.rule.attribute-position/inline-on-a-default-body
+(File
+  (Declaration.trait
+    (Trait T
+      (Requirement m
+        (Param.receiver (Receiver.shared)))
+      (Requirement
+        (Attribute.inline-always)
+        d
+        (Param.receiver (Receiver.shared))
+        (NamedType (Path Int))
+        (Block
+          (ExprStmt (IntLit 1))))
+      (Requirement
+        (Attribute.inline-never)
+        static
+        s
+        (NamedType (Path Int))
+        (Block
+          (ExprStmt (IntLit 2)))))))
+
 // case: syntax.rule.receiver-and-static/receiver-first-on-a-method
 (File
   (Declaration.extension

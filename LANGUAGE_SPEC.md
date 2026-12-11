@@ -18071,16 +18071,17 @@ the same rule every function type follows. The `FuncPointer` itself stays safe.
 **Status: implemented.** Attributes are Swift-style `@name`, `@name("string")`
 or `@name(<constant>)` lines placed immediately before a declaration. They are
 legal on top-level `func` and `static` declarations (`@export`, `@section`), on
-`extension` declarations (`@synthesize`), and on a local `let`/`var`
-(`@align`, which a `static` also takes). An attribute on a struct, enum, trait,
-type alias, extern block, method, struct field, or parameter is a clean
-"attributes are not supported on X" error (`sawc` refuses each at the parser,
-but the message does not name the position yet, and a method, field or
-parameter gets a generic parse error, SL-1020); an attribute in the wrong one of
-the accepting positions names what is legal there instead. An unknown attribute
-name, a repeated attribute, or the wrong argument shape is a compile error. The
-set is `@export`, `@section`, `@synthesize`, `@align` and `@weak`; `@inline` is reserved
-for a later design.
+`extension` declarations (`@synthesize`), on a local `let`/`var` (`@align`,
+which a `static` also takes), and, for `@inline`, on a top-level function, a
+method or `init` of an extension, and a trait requirement that has a default
+body. An attribute on a struct, enum, trait, type alias, extern block, struct
+field, or parameter is a clean "attributes are not supported on X" error
+(`sawc` refuses each at the parser, but the message does not name the position
+yet, and a field or parameter gets a generic parse error, SL-1020); an
+attribute in the wrong one of the accepting positions names what is legal
+there instead. An unknown attribute name, a repeated attribute, or the wrong
+argument shape is a compile error. The set is `@export`, `@section`,
+`@synthesize`, `@align`, `@weak` and `@inline`.
 
 **`@export` / `@export("sym")`** makes a function or static callable from C. It
 is one unified attribute whose meaning is inseparable: **C calling convention +
@@ -18173,6 +18174,50 @@ local and a `static` take none, because a static is a constant the compiler
 folds. It does not unreserve a name: a program's weak export of `main` or a
 `__saw_rt_*` seam is refused as any export is. On Mach-O a weak definition that
 survives the link marks the executable for weak-definition coalescing at launch.
+
+**`@inline(always)` / `@inline(never)`** marks how the optimizer treats calls
+of a function. There are two spellings and no hint form: a bare `@inline` or
+any other argument is a clean error naming the two. `always` is LLVM
+`alwaysinline`, at every optimization level, `-O0` included (but see the
+`--optimize-functions` case below), so a build with no optimizer still inlines a
+marked accessor. `never` is `noinline`. The
+optimizer's own thresholds decide an unmarked function, and under `-Os` and
+`-Oz` they keep even a ten-instruction checked accessor out of line, which a
+size build cannot override any other way. The attribute goes on:
+
+- a top-level `func`, beside `@export` when that is wanted (the symbol stays
+  for C callers);
+- a method, a static method or an `init` in an extension, after any
+  `@synthesize(shared)`;
+- a default body in a trait, which marks the body of every conformer's
+  instance;
+- a `borrows` accessor, where it marks both halves of the lend, the code up to
+  the `lend` and the code after it, and so the `&self` twin
+  `@synthesize(shared)` derives too.
+
+On a generic function it applies to every instance. A recursive function may
+carry it; a call of a function from inside its own recursion is not inlined. Both words on one function are a repeated attribute. It is a clean
+error on a closure, an `extern` declaration, a trait requirement with no body,
+a type, a field, a `static` and a local, each naming where it may go. A
+function that may suspend is refused (`inline.suspending`): its body is a
+coroutine state machine, which inlining is not for. A generic function that
+suspends only for some instances through a bound is marked only where it does
+not suspend, since a suspending instance is a frame.
+
+`--optimize-functions` wins over the attribute. A function listed under `size`
+or `none` is `noinline` whatever it is marked, since placement and debugging
+need its symbol, and a function listed under `speed` inlines normally, which
+overrides `@inline(never)`. A call the optimizer inlines is compiled at the
+caller's level. A marked function in another module is inlined by a split
+build's ThinLTO and by a whole-program build; a split build with no link-time
+optimization (`--lto=none`, the default at `-O0`) compiles each module alone and
+leaves a call across modules, `alwaysinline` or not.
+
+An `-O0` build with a `size` or `speed` list is the one `-O0` case that does not
+inline a marked function: the list raises the pipeline above `-O0`, and the
+functions it does not list stay `optnone noinline`, `@inline(always)` ones
+included, so a marked callee is a call there, whoever calls it. A `none` list at
+`-O0` raises nothing, and a marked function keeps `alwaysinline`.
 
 **`@section("name")`** places a top-level function or static in the named
 object-file section (the LLVM section attribute). It composes with `@export` and

@@ -1150,64 +1150,73 @@ trait a { borrows type b: c }
 // case: syntax.decl.requirement/alt
 trait a { static func b() }
 
-// case: syntax.decl.requirement/opt:0:"static"?=absent
+// case: syntax.decl.requirement/opt:0:attribute-list?=absent
+trait a { static func b() }
+
+// case: syntax.decl.requirement/opt:1:"static"?=absent
 trait a { func b(& self) }
 
-// case: syntax.decl.requirement/opt:0:"static"?=present
+// case: syntax.decl.requirement/opt:1:"static"?=present
 trait a { static func b() }
 
-// case: syntax.decl.requirement/opt:3:generic-params?=absent
+// case: syntax.decl.requirement/opt:4:generic-params?=absent
 trait a { static func b() }
 
-// case: syntax.decl.requirement/opt:3:generic-params?=present
+// case: syntax.decl.requirement/opt:4:generic-params?=present
 trait a { static func b < c > () }
 
-// case: syntax.decl.requirement/opt:5:param-list?=absent
+// case: syntax.decl.requirement/opt:6:param-list?=absent
 trait a { static func b() }
 
-// case: syntax.decl.requirement/opt:5:param-list?=present
+// case: syntax.decl.requirement/opt:6:param-list?=present
 trait a { static func b(c: d) }
 
-// case: syntax.decl.requirement/opt:8:return-clause?=absent
+// case: syntax.decl.requirement/opt:9:return-clause?=absent
 trait a { static func b() }
 
-// case: syntax.decl.requirement/opt:8:return-clause?=present
+// case: syntax.decl.requirement/opt:9:return-clause?=present
 trait a { static func b() -> c }
 
-// case: syntax.decl.requirement/opt:9:default-body?=absent
+// case: syntax.decl.requirement/opt:10:default-body?=absent
 trait a { static func b() }
 
-// case: syntax.decl.requirement/opt:9:default-body?=present
+// case: syntax.decl.requirement/opt:10:default-body?=present
 trait a { static func b() { } }
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,3:generic-params?=present
+// case: syntax.decl.requirement/pair:0:attribute-list?=present,1:"static"?=present
+trait a { @inline (always) static func b() { } }
+
+// case: syntax.decl.requirement/pair:0:attribute-list?=present,10:default-body?=present
+trait a { @inline (always) static func b() { } }
+
+// case: syntax.decl.requirement/pair:1:"static"?=present,4:generic-params?=present
 trait a { static func b < c > () }
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,5:param-list?=present
+// case: syntax.decl.requirement/pair:1:"static"?=present,6:param-list?=present
 trait a { static func b(c: d) }
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,8:return-clause?=present
+// case: syntax.decl.requirement/pair:1:"static"?=present,9:return-clause?=present
 trait a { static func b() -> c }
 
-// case: syntax.decl.requirement/pair:0:"static"?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:1:"static"?=present,10:default-body?=present
 trait a { static func b() { } }
 
-// case: syntax.decl.requirement/pair:3:generic-params?=present,5:param-list?=present
+// case: syntax.decl.requirement/pair:4:generic-params?=present,6:param-list?=present
 trait a { static func b < c > (d: e) }
 
-// case: syntax.decl.requirement/pair:3:generic-params?=present,8:return-clause?=present
+// case: syntax.decl.requirement/pair:4:generic-params?=present,9:return-clause?=present
 trait a { static func b < c > () -> d }
 
-// case: syntax.decl.requirement/pair:3:generic-params?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:4:generic-params?=present,10:default-body?=present
 trait a { static func b < c > () { } }
 
-// case: syntax.decl.requirement/pair:5:param-list?=present,8:return-clause?=present
+// case: syntax.decl.requirement/pair:6:param-list?=present,9:return-clause?=present
 trait a { static func b(c: d) -> e }
 
-// case: syntax.decl.requirement/pair:5:param-list?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:6:param-list?=present,10:default-body?=present
 trait a { static func b(c: d) { } }
 
-// case: syntax.decl.requirement/pair:8:return-clause?=present,9:default-body?=present
+// case: syntax.decl.requirement/pair:9:return-clause?=present,10:default-body?=present
 trait a { static func b() -> c { } }
 
 // case: syntax.decl.init-requirement/alt
@@ -1401,29 +1410,56 @@ extension a { type b = c }
 // case: syntax.decl.extension-member.method/alt
 extension a { static func b() { } }
 
-// case: syntax.decl.extension-member.method/opt:0:visibility?=absent
+// case: syntax.decl.extension-member.method/opt:0:attribute-list?=absent
 extension a { static func b() { } }
 
-// case: syntax.decl.extension-member.method/opt:0:visibility?=present
+// case: syntax.decl.extension-member.method/opt:0:attribute-list?=present
+extension a { @inline (always) static func b() { } }
+
+// case: syntax.decl.extension-member.method/opt:1:visibility?=absent
+extension a { static func b() { } }
+
+// case: syntax.decl.extension-member.method/opt:1:visibility?=present
 extension a { public static func b() { } }
 
 // case: syntax.decl.extension-member.synthesized-method/alt
 extension a { @synthesize (shared) static func b() { } }
 
-// case: syntax.decl.extension-member.synthesized-method/opt:1:visibility?=absent
+// case: syntax.decl.extension-member.synthesized-method/opt:1:attribute-list?=absent
 extension a { @synthesize (shared) static func b() { } }
 
-// case: syntax.decl.extension-member.synthesized-method/opt:1:visibility?=present
+// case: syntax.decl.extension-member.synthesized-method/opt:1:attribute-list?=present
+extension a { @synthesize (shared) @inline (always) static func b() { } }
+
+// case: syntax.decl.extension-member.synthesized-method/opt:2:visibility?=absent
+extension a { @synthesize (shared) static func b() { } }
+
+// case: syntax.decl.extension-member.synthesized-method/opt:2:visibility?=present
 extension a { @synthesize (shared) public static func b() { } }
 
 // case: syntax.decl.extension-member.init/alt
 extension a { init () { } }
 
-// case: syntax.decl.extension-member.init/opt:0:visibility?=absent
+// case: syntax.decl.extension-member.init/opt:0:attribute-list?=absent
 extension a { init () { } }
 
-// case: syntax.decl.extension-member.init/opt:0:visibility?=present
+// case: syntax.decl.extension-member.init/opt:0:attribute-list?=present
+extension a { @inline (always) init () { } }
+
+// case: syntax.decl.extension-member.init/opt:1:visibility?=absent
+extension a { init () { } }
+
+// case: syntax.decl.extension-member.init/opt:1:visibility?=present
 extension a { public init () { } }
+
+// case: syntax.decl.extension-member.method/pair:0:attribute-list?=present,1:visibility?=present
+extension a { @inline (always) public static func b() { } }
+
+// case: syntax.decl.extension-member.synthesized-method/pair:1:attribute-list?=present,2:visibility?=present
+extension a { @synthesize (shared) @inline (always) public static func b() { } }
+
+// case: syntax.decl.extension-member.init/pair:0:attribute-list?=present,1:visibility?=present
+extension a { @inline (always) public init () { } }
 
 // case: syntax.decl.type-assign/alt
 extension a { type b = c }

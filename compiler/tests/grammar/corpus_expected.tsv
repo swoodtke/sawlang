@@ -105,11 +105,11 @@ tests/corpus/attr_bad_arity_error.saw	FAIL	a-error: 5:9 refused by syntax.rule.a
 tests/corpus/attr_duplicate_error.saw	FAIL	a-error: 6:1 refused by syntax.rule.attribute-position
 tests/corpus/attr_export_on_extension_error.saw	FAIL	a-error: 8:1 refused by syntax.rule.attribute-position
 tests/corpus/attr_on_local_error.saw	FAIL	a-error: 9:5 refused by syntax.rule.attribute-position
-tests/corpus/attr_on_method_error.saw	FAIL	a-error: 8:6 near IDENT 'export'
+tests/corpus/attr_on_method_error.saw	FAIL	a-error: 8:5 refused by syntax.rule.attribute-position
 tests/corpus/attr_on_struct_error.saw	FAIL	a-error: 7:1 near STRUCT 'struct'
 tests/corpus/attr_synthesize_arg_error.saw	FAIL	a-error: 7:13 refused by syntax.rule.attribute-position
 tests/corpus/attr_synthesize_on_func_error.saw	FAIL	a-error: 6:1 refused by syntax.rule.attribute-position
-tests/corpus/attr_unknown_error.saw	FAIL	a-error: 5:2 refused by syntax.rule.attribute-position
+tests/corpus/attr_unknown_error.saw	FAIL	a-error: 5:8 near NEWLINE '\\n'
 tests/corpus/const_generic_specialized_extension_unsupported.saw	FAIL	a-error: 30:16 near INT '4'
 tests/corpus/discard_var_error.saw	FAIL	a-removed: syntax.stmt.refused-var-discard
 tests/corpus/doc_comment_module_placement_error.saw	LEXERR	a-error: 11:1 refused by syntax.lex.module-doc

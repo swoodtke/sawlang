@@ -1,0 +1,83 @@
+// probe: custom
+// about: `@inline(always)` and `@inline(never)` mark a function, a method, an `init`, a generic's instances, a default body and an accessor's two halves, `--optimize-functions` wins over them, and an always-inlined accessor leaves no call behind (SL-1255)
+// The run lane copies it to `main.saw` and reads its `.ll` under each list,
+// then builds it at -Oz, runs it and reads the executable's symbols. Its
+// output is `2 6 2 4 8 9` on separate lines at every optimization level.
+
+struct Cells { items: Vector<Int> }
+
+extension Cells: NoCopy {}
+
+extension Cells {
+    @inline(always)
+    public func [](&self, i: Int) borrows -> &Int {
+        lend self.items[i]
+    }
+
+    @inline(never)
+    public func at_never(&self, i: Int) borrows -> &Int {
+        lend self.items[i]
+    }
+}
+
+struct Wrap<T> { v: T }
+
+extension Wrap<T> {
+    @inline(always)
+    func get(&self) -> Int { 1 }
+}
+
+trait Shape {
+    func area(&self) -> Int
+
+    @inline(never)
+    func twice(&self) -> Int { self.area() * 2 }
+
+    @inline(always)
+    func thrice(&self) -> Int { self.area() * 3 }
+}
+
+struct Sq { n: Int }
+
+extension Sq: Shape {
+    func area(&self) -> Int { self.n }
+}
+
+extension Sq {
+    @inline(always)
+    init(seed: Int, extra: Int) -> Sq { Sq(n: seed + extra) }
+
+    @inline(always)
+    func grow(&self) -> Int { self.n + 1 }
+
+    @inline(never)
+    func shrink(&self) -> Int { self.n - 1 }
+
+    @inline(always)
+    static func unit() -> Sq { Sq(n: 1) }
+}
+
+@inline(always)
+func add(a: Int, b: Int) -> Int { a + b }
+
+@inline(never)
+func sub(a: Int, b: Int) -> Int { a - b }
+
+func plain(a: Int) -> Int { a }
+
+@inline(always)
+@export("probe_inline_exported")
+func exported(a: Int) -> Int { a + 40 }
+
+func main() {
+    let c = Cells(items: [1, 2, 3])
+    print(c[1])
+    print(add(1, 2) + sub(3, 1) + plain(1))
+    let w = Wrap<Int>(v: 1)
+    let x = Wrap<String>(v: "a")
+    print(w.get() + x.get())
+    let q = Sq(seed: 1, extra: 1)
+    print(q.twice())
+    print(q.thrice() + q.grow() + q.shrink() + Sq.unit().n - 3 + c.at_never(0) - 1 + exported(0) - 40)
+    print(c[2] * q.grow())
+}

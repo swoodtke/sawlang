@@ -27,7 +27,7 @@ import sawtypecheck.dump.{tc_dump_module}
 import sawtypecheck.effects.{tc_check_background_owner, tc_check_effects, tc_check_hosted_imports}
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.exhaust.{tc_check_exhaustive}
-import sawtypecheck.exports.{tc_check_exports}
+import sawtypecheck.exports.{tc_check_exports, tc_check_inline}
 import sawtypecheck.lang.{tc_check_lang_shapes}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.mutability.{tc_check_mutability}
@@ -154,6 +154,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_func_pointer_types(&var p, &layer)
     tc_check_target_atomics(&var p, &layer)
     tc_check_exports(&var p, &layer)
+    tc_check_inline(&var p, &layer)
     tc_check_background_owner(&var p, &layer)
     // A pass after the bodies that forms a type leaves no bound unanswered.
     tc_check_obligations(&var p)

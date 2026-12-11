@@ -212,6 +212,60 @@ func hook() {
 func other() {
 }
 
+// case: syntax.rule.attribute-position/inline-on-a-function
+@inline(always)
+func f() {
+}
+@inline(never)
+public func g() {
+}
+@inline(always) @export("hook") func h() {
+}
+
+// case: syntax.rule.attribute-position/inline-on-methods-and-inits
+extension S {
+    @inline(always)
+    func m(&self) {
+    }
+    @inline(never)
+    public func n(&var self) {
+    }
+    @inline(always)
+    static func make() -> S {
+    }
+    @inline(always)
+    public init(a: Int) {
+    }
+    @inline(never) init(b: Int) {
+    }
+}
+
+// case: syntax.rule.attribute-position/inline-beside-synthesize-shared
+extension S {
+    @synthesize(shared)
+    @inline(always)
+    func [](&var self, i: Int) borrows -> &var Int {
+        lend self.x[i]
+    }
+    @synthesize(shared) @inline(never)
+    public func at(&var self, i: Int) borrows -> &var Int {
+        lend self.x[i]
+    }
+}
+
+// case: syntax.rule.attribute-position/inline-on-a-default-body
+trait T {
+    func m(&self)
+    @inline(always)
+    func d(&self) -> Int {
+        1
+    }
+    @inline(never)
+    static func s() -> Int {
+        2
+    }
+}
+
 // case: syntax.rule.receiver-and-static/receiver-first-on-a-method
 extension S {
     func m(&self, x: Int) {
