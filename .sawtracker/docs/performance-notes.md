@@ -156,6 +156,23 @@ From sawc 0.28.0's `-O2 --emit-ll` of `warehouse.saw`:
       - No outliner control is needed.
 8. **Codegen units at `-Os`.** Cross-unit inlining goes through ThinLTO's import threshold, which `optsize` also lowers. Time `-Os` with `--codegen-units=1` against the default. (In 3c the `Vector.[]` instances are internal to the program's own unit, so this is about other paths.)
 
+## Dec 11, 2026: aligned struct copies (SL-1263 U1, v0.30.0)
+
+**Before.** On riscv32 and Xtensa, sawc gave a struct return's slot (`sret`), by-value struct arguments and `llvm.memcpy` ends no alignment. So LLVM wrote returned structs one byte at a time, with shifts: a 16-byte return was 16 `sb` and 32 instructions. arm64 hid it, because unaligned stores are cheap there.
+
+**The fix.** v0.30.0 gives each of those pointers its type's own layout alignment. The probe's 16-byte return went from 32 to 8 instructions on riscv32 and from 33 to 9 on Xtensa; a 12-byte return went from 24 to 6.
+
+**On silicon** (sawos, ESP32-S3 at 240 MHz, warm medians, v0.29 to v0.30):
+- IPC round trip: 40,659 to 36,941 cycles (-9.1%)
+- `thread_id` syscall: 1,659 to 1,608 (-3.1%)
+- `info`: 1,844 to 1,760 (-4.6%)
+- `.text`: riscv32 kernel+root -4.5%, S3 kernel -3.8%; arm64 unchanged
+- the kernel no longer links `memmove`
+
+**Not yet done (SL-1263, later units).** Wrapping a returned value in `Optional` or `Result` still costs a tag-byte store and two copies through temporaries. LLVM's SROA splits the whole-value byte copy at the tag, which leaves a misaligned 19-byte piece.
+
+**Alignment rule.** A struct accessed through a raw pointer must be aligned to its type (the spec, "Alignment of a raw pointer's target"). The S3's DRAM accepts a misaligned `l32i` and returns the straddling word. The plain ESP32 is reported to fault (LoadStoreAlignment), but this is not yet measured.
+
 ## Compile speed
 
 Last measured Nov 5, 2026 (SL-955, v0.20.0): `sawc` building itself at `-O2` takes about 6.5 s, down from 30.9 s. The causes:
