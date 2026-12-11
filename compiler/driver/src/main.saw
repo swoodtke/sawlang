@@ -1046,7 +1046,7 @@ func driver_write_file(path: String, text: String) -> Bool {
             return false
         }
     }
-    // Stage 0 workaround (SL:hazards S28): canonical: var out = BufferedFile(move file); try out.write(text) — its deinit flushes and closes the file
+    // The close is explicit so its failure is reported.
     let closed = file.close()
     match closed {
         case Ok(_) -> true,
@@ -4376,7 +4376,6 @@ func driver_tool(command: String, tool: String, program: String, arguments: &Vec
         try! child.arg(arguments.get(i) ?? "")
         i = i + 1
     }
-    // Stage 0 workaround (SL:hazards S28): canonical: let code = try child.status() — a child handle whose deinit waits for it
     let waited = child.wait()
     match waited {
         case Ok(code) -> {
@@ -4860,9 +4859,7 @@ func driver_mono(args: &Vector<String>) -> Int {
         } else if arg.starts_with("--") {
             return driver_usage()
         } else if arg.len() > 1 && (arg.byte_at(0) as Int) == DRIVER_AT {
-            // Stage 0 workaround (SL:hazards S4): canonical: let list = arg.substring(1, arg.len())
-            let size = arg.len()
-            let list = arg.substring(1, size)
+            let list = arg.substring(1, arg.len())
             if not driver_add_list(&var inputs, list) {
                 return DRIVER_EXIT_USAGE
             }
@@ -4985,9 +4982,7 @@ func driver_coro(args: &Vector<String>) -> Int {
         } else if arg.starts_with("--") {
             return driver_usage()
         } else if arg.len() > 1 && (arg.byte_at(0) as Int) == DRIVER_AT {
-            // Stage 0 workaround (SL:hazards S4): canonical: let list = arg.substring(1, arg.len())
-            let size = arg.len()
-            let list = arg.substring(1, size)
+            let list = arg.substring(1, arg.len())
             if not driver_add_list(&var inputs, list) {
                 return DRIVER_EXIT_USAGE
             }
@@ -5213,9 +5208,7 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
         } else if arg.starts_with("--") {
             return driver_usage()
         } else if arg.len() > 1 && (arg.byte_at(0) as Int) == DRIVER_AT {
-            // Stage 0 workaround (SL:hazards S4): canonical: let list = arg.substring(1, arg.len())
-            let size = arg.len()
-            let list = arg.substring(1, size)
+            let list = arg.substring(1, arg.len())
             if not driver_add_list(&var inputs, list) {
                 return DRIVER_EXIT_USAGE
             }
@@ -5649,9 +5642,7 @@ func driver_parse(args: &Vector<String>) -> Int {
         } else if arg.starts_with("--") {
             return driver_usage()
         } else if arg.len() > 1 && (arg.byte_at(0) as Int) == DRIVER_AT {
-            // Stage 0 workaround (SL:hazards S4): canonical: let list = arg.substring(1, arg.len())
-            let size = arg.len()
-            let list = arg.substring(1, size)
+            let list = arg.substring(1, arg.len())
             if not driver_add_list(&var inputs, list) {
                 return DRIVER_EXIT_USAGE
             }
@@ -5747,10 +5738,7 @@ func driver_lex(args: &Vector<String>) -> Int {
         if docs_mode {
             return driver_usage()
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: return driver_lex_list(path.substring(1, path.len()))
-        let size = path.len()
-        let list = path.substring(1, size)
-        return driver_lex_list(list)
+        return driver_lex_list(path.substring(1, path.len()))
     }
     driver_lex_part(path, docs_mode)
 }

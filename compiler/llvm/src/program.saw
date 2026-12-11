@@ -496,7 +496,7 @@ extension LlEmitter {
             try! out.append(" ")
             try! out.append(CORO_STATE_START)
             try! out.append(", ptr %frame\n  call void ")
-            // Stage 0 workaround (SL:hazards S4): canonical: try! out.append(self.plain_symbol(&var mono, mono.exec_item))
+            // `&var mono` holds `mono` for the whole call, so the field is read first.
             let executor = mono.exec_item
             try! out.append(self.plain_symbol(&var mono, executor))
             try! out.append("(ptr ")
@@ -508,7 +508,7 @@ extension LlEmitter {
             try! out.append(symbol)
             try! out.append("()\n")
             if mono.spawn_close_item >= 0 {
-                // Stage 0 workaround (SL:hazards S4): canonical: try! out.append(self.plain_symbol(&var mono, mono.spawn_close_item))
+                // `&var mono` holds `mono` for the whole call, so the field is read first.
                 let close = mono.spawn_close_item
                 try! out.append("  call void ")
                 try! out.append(self.plain_symbol(&var mono, close))
@@ -552,7 +552,7 @@ extension LlEmitter {
             try! state.append(CORO_STATE_START)
             let word = self.word
             self.store(word, state.build(), "%frame")
-            // Stage 0 workaround (SL:hazards S4): canonical: let executor = self.plain_symbol(&var mono, mono.exec_item)
+            // `&var mono` holds `mono` for the whole call, so the field is read first.
             let exec_item = mono.exec_item
             let executor = self.plain_symbol(&var mono, exec_item)
             var call = StringBuilder()
@@ -594,7 +594,7 @@ extension LlEmitter {
                 self.put(call.build())
             }
             if mono.spawn_close_item >= 0 {
-                // Stage 0 workaround (SL:hazards S4): canonical: let closer = self.plain_symbol(&var mono, mono.spawn_close_item)
+                // `&var mono` holds `mono` for the whole call, so the field is read first.
                 let close = mono.spawn_close_item
                 let closer = self.plain_symbol(&var mono, close)
                 var line = StringBuilder()

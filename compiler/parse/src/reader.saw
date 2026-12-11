@@ -73,9 +73,7 @@ func dump_hex_value(b: Int) -> Int {
 
 extension DumpReader {
     func peek(&self) -> Int {
-        // Stage 0 workaround (SL:hazards S4): canonical: self.at(self.pos)
-        let here = self.pos
-        self.at(here)
+        self.at(self.pos)
     }
 
     func at(&self, i: Int) -> Int {
@@ -221,9 +219,7 @@ extension DumpReader {
 
     // A leaf over what the buffer took since it stood at `at`.
     func leaf_since(&var self, shape: NodeShape, at: Int) {
-        // Stage 0 workaround (SL:hazards S4): canonical: let _ = self.builder.leaf(shape, at, self.written)
-        let end = self.written
-        let _ = self.builder.leaf(shape, at, end)
+        let _ = self.builder.leaf(shape, at, self.written)
     }
 
     func open_node(&var self) {
@@ -236,9 +232,7 @@ extension DumpReader {
             }
             self.pos = self.pos + 1
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: let kind = self.text.substring(start, self.pos)
-        let stop = self.pos
-        let kind = self.text.substring(start, stop)
+        let kind = self.text.substring(start, self.pos)
         let mark = self.builder.mark()
         var frame = ReadFrame(mark: mark, shape: NodeShape.Built, alt: None, kind: Frame.Plain,
                               at: self.written)

@@ -2729,9 +2729,7 @@ extension MirProgram {
                 try! used.push(rv.flag)
                 var k = 0
                 while k < rv.count {
-                    // Stage 0 workaround (SL:hazards S4): canonical: self.push_operand_place(&var used, self.lists[rv.first + k])
-                    let o = self.lists[rv.first + k]
-                    self.push_operand_place(&var used, o)
+                    self.push_operand_place(&var used, self.lists[rv.first + k])
                     k = k + 1
                 }
             }
@@ -2756,9 +2754,7 @@ extension MirProgram {
             self.push_operand_place(&var used, c.callee)
             var k = 0
             while k < c.arg_count {
-                // Stage 0 workaround (SL:hazards S4): canonical: self.push_operand_place(&var used, self.lists[c.arg_first + k])
-                let o = self.lists[c.arg_first + k]
-                self.push_operand_place(&var used, o)
+                self.push_operand_place(&var used, self.lists[c.arg_first + k])
                 k = k + 1
             }
             try! used.push(c.dest)
@@ -2767,9 +2763,7 @@ extension MirProgram {
             self.check_payloads(f, b, &fact_place, &fact_case, &state, &used, &var out)
         }
         if block.term == MirTermKind.Call && block.call >= 0 {
-            // Stage 0 workaround (SL:hazards S4): canonical: self.kill_facts(&fact_place, &var state, self.calls[block.call].dest)
-            let dest = self.calls[block.call].dest
-            self.kill_facts(&fact_place, &var state, dest)
+            self.kill_facts(&fact_place, &var state, self.calls[block.call].dest)
         }
     }
 

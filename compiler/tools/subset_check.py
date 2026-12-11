@@ -5,7 +5,7 @@ Each rule in `RULES` names its source in its diagnostic. sawc reads every
 file (`sawc_reading.py`): `sawc lex` gives the tokens and `sawc parse
 --dump` the tree, so GRAMMAR.md decides what parses and a file sawc refuses
 is refused as `grammar`. The two profiles differ only in what a file may
-import. The workaround inventory prints first over the compiler's tree.
+import.
 
     python compiler/tools/subset_check.py          # compiler/**/*.saw, no tests/
     python compiler/tools/subset_check.py FILE...  # these files, the compiler profile
@@ -14,7 +14,6 @@ import. The workaround inventory prints first over the compiler's tree.
 import dataclasses
 import glob
 import os
-import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -26,7 +25,6 @@ import ast_nodes as A  # noqa: E402
 RULES = {
     "grammar": "GRAMMAR.md: sawc's parser must accept the source",
     "import-allowlist": "LANGUAGE_SPEC, Package Structure",
-    "workaround-marker": "SL:hazards: a workaround names the entry it works around",
     "redundant-visibility": "LANGUAGE_SPEC: a field's tier is stated once, on the type",
 }
 
@@ -35,18 +33,6 @@ VISIBILITY_SPELLING = {
     A.Visibility.PACKAGE: "public(package)",
     A.Visibility.PARENT: "public(parent)",
 }
-
-# The tracked copy of SL:hazards, whose headings name its entries. Its sibling
-# `hazards.json` holds the page's history and threads, not the entries.
-HAZARDS_DOC = os.path.join(REPO, ".sawtracker", "docs", "hazards.md")
-_HAZARD_HEADING_RE = re.compile(r"^### ([SL]\d+)\. ", re.M)
-# Anything that reads as a workaround marker, however it is spelled, and the one
-# spelling a marker may take: the entry, then the code the workaround replaces,
-# then optionally ` — ` and why.
-_MARKER_LIKE_RE = re.compile(r"//.*stage[\s_-]*0[\s_-]*work[\s_-]*around", re.I)
-_MARKER_RE = re.compile(
-    r"// Stage 0 workaround \(SL:hazards ([SL]\d+)\): canonical: (\S.*?)(?: — \S.*)?\s*$")
-MARKER_FORM = "// Stage 0 workaround (SL:hazards ID): canonical: <the code it replaces>"
 
 STD_ROOT = os.path.join(REPO, "std")
 
@@ -121,54 +107,6 @@ def walk(node):
         stack.extend(reversed(children(n)))
 
 
-_HAZARD_IDS = None
-
-
-def hazard_ids():
-    """The S and L entries SL:hazards declares, read from its tracked copy."""
-    global _HAZARD_IDS
-    if _HAZARD_IDS is None:
-        with open(HAZARDS_DOC, encoding="utf-8") as fh:
-            _HAZARD_IDS = frozenset(_HAZARD_HEADING_RE.findall(fh.read()))
-        if not _HAZARD_IDS:
-            raise RuntimeError("subset_check: %s names no S or L entry"
-                               % os.path.relpath(HAZARDS_DOC, REPO))
-    return _HAZARD_IDS
-
-
-def workaround_markers(text):
-    """Each line of `text` that reads as a Stage 0 workaround marker, as
-    (line, hazard id, canonical code), the last two None when the marker is not
-    in `MARKER_FORM`."""
-    out = []
-    for lineno, line in enumerate(text.split("\n"), 1):
-        like = _MARKER_LIKE_RE.search(line)
-        if like:
-            exact = _MARKER_RE.match(line, like.start())
-            out.append((lineno,) + (exact.groups() if exact else (None, None)))
-    return out
-
-
-def workaround_inventory(paths):
-    """The well-formed markers in `paths`, rendered: a count per hazard entry,
-    then each marker's entry, `file:line` and canonical code."""
-    found = []
-    for path in paths:
-        with open(path, encoding="utf-8") as fh:
-            for line, hazard, canonical in workaround_markers(fh.read()):
-                if hazard is not None:
-                    found.append((hazard, os.path.relpath(path, REPO), line, canonical))
-    counts = {}
-    for hazard, _, _, _ in found:
-        counts[hazard] = counts.get(hazard, 0) + 1
-    order = sorted(counts, key=lambda h: (h[0], int(h[1:])))
-    out = ["stage 0 workarounds: %d marker(s)%s" % (
-        len(found), "".join("; %s: %d" % (h, counts[h]) for h in order))]
-    for hazard, rel, line, canonical in sorted(found, key=lambda f: (f[1], f[2])):
-        out.append("  %s %s:%d: canonical: %s" % (hazard, rel, line, canonical))
-    return out
-
-
 class FileChecker:
     def __init__(self, src, std_profile=False):
         self.src = src
@@ -181,7 +119,6 @@ class FileChecker:
             self.diags.append(d)
 
     def run(self):
-        self.check_workaround_markers()
         if self.src.grammar_error:
             self.report(self.src.grammar_error[0], "grammar", self.src.grammar_error[1])
             return self.diags
@@ -191,17 +128,6 @@ class FileChecker:
             for s in prog.structs:
                 self.check_field_visibility(s)
         return self.diags
-
-    def check_workaround_markers(self):
-        """A marker is how a Stage 0 workaround is found again, so one that is
-        misspelled or names no entry is lost."""
-        for line, hazard, _ in workaround_markers(self.src.text):
-            if hazard is None:
-                self.report(line, "workaround-marker",
-                            "write a workaround marker exactly as `%s`" % MARKER_FORM)
-            elif hazard not in hazard_ids():
-                self.report(line, "workaround-marker",
-                            "`%s` is not an entry of SL:hazards" % hazard)
 
     def check_field_visibility(self, s):
         """A field inherits its struct's tier, so writing that same tier on it
@@ -282,8 +208,6 @@ def main(argv):
     else:
         files, diags = check_tree()
         count = len(files)
-        for line in workaround_inventory(files):
-            print(line)
     for d in diags:
         print(d.render())
     print("subset: %d file(s), %d diagnostic(s)" % (count, len(diags)))

@@ -2366,8 +2366,7 @@ extension MonoProgram {
     func resolve_spawn(&var self, k: Int, c: Int, info: &MirCall) {
         let target = info.target
         let body = self.body_of[target]
-        // Stage 0 workaround (SL:hazards S4): canonical: let root = self.call_item_of(k, body, info.target, -1, &info, MONO_KEY_TASK_ROOT)
-        let root = self.call_item_of(k, body, target, -1, &info, MONO_KEY_TASK_ROOT)
+        let root = self.call_item_of(k, body, info.target, -1, &info, MONO_KEY_TASK_ROOT)
         self.set_call_item(c, root)
         if root < 0 {
             return
@@ -2418,8 +2417,7 @@ extension MonoProgram {
     func resolve_drive(&var self, k: Int, c: Int, info: &MirCall) {
         let target = info.target
         let body = self.body_of[target]
-        // Stage 0 workaround (SL:hazards S4): canonical: let root = self.call_item_of(k, body, info.target, -1, &info, MONO_KEY_TASK_ROOT)
-        let root = self.call_item_of(k, body, target, -1, &info, MONO_KEY_TASK_ROOT)
+        let root = self.call_item_of(k, body, info.target, -1, &info, MONO_KEY_TASK_ROOT)
         self.set_call_item(c, root)
         if root < 0 {
             return

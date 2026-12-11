@@ -931,9 +931,7 @@ struct Lexer {
 extension Lexer {
     // The byte `offset` places past `pos`, or -1 past the end.
     func peek_at(&self, offset: Int) -> Int {
-        // Stage 0 workaround (SL:hazards S4): canonical: ubyte(&self.src, self.pos + offset) — an argument may not read the root a `&` argument borrows
-        let at = self.pos + offset
-        ubyte(&self.src, at)
+        ubyte(&self.src, self.pos + offset)
     }
 
     func peek(&self) -> Int { self.peek_at(0) }
@@ -1480,9 +1478,7 @@ extension Lexer {
     // followed by blanks and then the next piece's punctuation, so `tests` or
     // `ends` never passes for a word of the marker.
     func end_marker_at(&self, at: Int) -> Bool {
-        // Stage 0 workaround (SL:hazards S4): canonical: var k = self.spelled_at(self.skip_blank_from(at), "@")
-        let indent = self.skip_blank_from(at)
-        var k = self.spelled_at(indent, "@")
+        var k = self.spelled_at(self.skip_blank_from(at), "@")
         k = self.spelled_at(k, "test")
         k = self.spelled_at(k, "(")
         k = self.spelled_at(k, "end")
@@ -1499,12 +1495,7 @@ extension Lexer {
         let start = self.pos
         let line = self.line
         let col = self.col
-        while self.pos < self.slen {
-            // Stage 0 workaround (SL:hazards S4): canonical: while self.pos < self.slen && not self.end_marker_at(self.pos) {
-            let here = self.pos
-            if self.end_marker_at(here) {
-                break
-            }
+        while self.pos < self.slen && not self.end_marker_at(self.pos) {
             while self.pos < self.slen && self.peek() != B_NL {
                 let _ = self.advance()
             }
@@ -1512,9 +1503,7 @@ extension Lexer {
                 let _ = self.advance()
             }
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: let body = self.src.substring(start, self.pos)
-        let end = self.pos
-        let body = self.src.substring(start, end)
+        let body = self.src.substring(start, self.pos)
         Token(kind: TokenKind.RefusalText, value: body, line: line, col: col, suffix: None,
               seg_start: 0, seg_count: 0)
     }
@@ -1753,10 +1742,8 @@ extension Lexer {
                 let dollar_token = try self.read_dollar()
                 try! tokens.push(dollar_token)
             } else if ch >= B_CONT_LO {
-                // Stage 0 workaround (SL:hazards S4): canonical: return self.err("…", "syntax.lex.ascii-identifier", self.non_ascii_hint())
-                let hint = self.non_ascii_hint()
                 return self.err("a character outside ASCII stands only in the text of a string or a comment",
-                                "syntax.lex.ascii-identifier", hint)
+                                "syntax.lex.ascii-identifier", self.non_ascii_hint())
             } else {
                 return self.err("Unexpected character", "parse-error", "")
             }
@@ -1794,11 +1781,9 @@ extension Lexer {
         if end > self.slen {
             end = self.slen
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: try! out.append(self.src.substring(self.pos, end))
-        let spelled = self.src.substring(start, end)
         var out = StringBuilder()
         try! out.append("`")
-        try! out.append(spelled)
+        try! out.append(self.src.substring(start, end))
         try! out.append("` is not ASCII, and source outside strings and comments is")
         if self.segment {
             try! out.append("; an interpolation's expression is source")

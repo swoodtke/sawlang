@@ -159,9 +159,7 @@ extension TcProgram {
         }
         d = layer.decl_first
         while d < n {
-            // Stage 0 workaround (SL:hazards S4): canonical: c.edge_first[d] = c.edges.len()
-            let first = c.edges.len()
-            c.edge_first[d] = first
+            c.edge_first[d] = c.edges.len()
             if self.res.decls[d].node >= 0 {
                 var seen = tc_memo()
                 let members = self.members_of(d)
@@ -176,9 +174,7 @@ extension TcProgram {
                     k = k + 1
                 }
             }
-            // Stage 0 workaround (SL:hazards S4): canonical: c.edge_count[d] = c.edges.len() - c.edge_first[d]
-            let count = c.edges.len() - first
-            c.edge_count[d] = count
+            c.edge_count[d] = c.edges.len() - c.edge_first[d]
             d = d + 1
         }
         var g = TcComponents(index: tc_ints(n, -1), low: tc_ints(n, 0), on_stack: tc_bools(n),
@@ -338,12 +334,9 @@ extension TcProgram {
     // Tarjan's visit of declaration `v`: every declaration of a component
     // with more than one, or with an edge to itself, is on a cycle.
     func containment_component(&self, v: Int, c: &TcContainment, g: &var TcComponents) {
-        let order = g.next
-        // Stage 0 workaround (SL:hazards S4): canonical: g.index[v] = g.next
-        g.index[v] = order
-        // Stage 0 workaround (SL:hazards S4): canonical: g.low[v] = g.next
-        g.low[v] = order
-        g.next = order + 1
+        g.index[v] = g.next
+        g.low[v] = g.next
+        g.next = g.next + 1
         g.stack[g.depth] = v
         g.depth = g.depth + 1
         g.on_stack[v] = true
@@ -356,15 +349,11 @@ extension TcProgram {
             }
             if g.index[w] < 0 {
                 self.containment_component(w, &c, &var g)
-                let reached = g.low[w]
-                if reached < g.low[v] {
-                    // Stage 0 workaround (SL:hazards S4): canonical: g.low[v] = g.low[w]
-                    g.low[v] = reached
+                if g.low[w] < g.low[v] {
+                    g.low[v] = g.low[w]
                 }
             } else if g.on_stack[w] && g.index[w] < g.low[v] {
-                let reached = g.index[w]
-                // Stage 0 workaround (SL:hazards S4): canonical: g.low[v] = g.index[w]
-                g.low[v] = reached
+                g.low[v] = g.index[w]
             }
         }
         if g.low[v] != g.index[v] {
@@ -1266,9 +1255,7 @@ extension TcProgram {
             }
             let name = self.res.decl_path(tr)
             let property = if tr == self.known.unsafe_send { self.known.send } else { self.known.sync }
-            // Stage 0 workaround (SL:hazards S4): canonical: let param = self.text(m, self.child(g, 0))
-            let leaf = self.child(g, 0)
-            let param = self.text(m, leaf)
+            let param = self.text(m, self.child(g, 0))
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(name)
@@ -2475,9 +2462,7 @@ extension TcProgram {
             try! msg.append(" meets with the trait's default")
         }
         try! msg.append(", so no call through the trait runs it; to fake `")
-        // Stage 0 workaround (SL:hazards S4): canonical: try! msg.append(self.res.decl_path(self.res.decls[st.requirement].parent))
-        let trait_decl = self.res.decls[st.requirement].parent
-        try! msg.append(self.res.decl_path(trait_decl))
+        try! msg.append(self.res.decl_path(self.res.decls[st.requirement].parent))
         try! msg.append("`, pass a test-only type that conforms to it to the production generic, or give this member another name")
         self.refuse_in(info.module, info.leaf, "conformance.test-only-shadow", msg.build())
     }

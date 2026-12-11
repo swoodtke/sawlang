@@ -912,10 +912,8 @@ extension Parser {
         let index = (alt as UInt16) as Int
         if not self.seen[index] {
             self.seen[index] = true
-            // Stage 0 workaround (SL:hazards S4): canonical: put_at(&var self.taken, self.taken_count, alt)
-            let at = self.taken_count
-            put_at(&var self.taken, at, alt)
-            self.taken_count = at + 1
+            put_at(&var self.taken, self.taken_count, alt)
+            self.taken_count = self.taken_count + 1
         }
     }
 
@@ -1038,9 +1036,7 @@ extension Parser {
     // Closes the construct begun at `mark` into a node of `alt`'s Kind that
     // spans from `start` to the last token consumed.
     func close(&var self, mark: Int, alt: Alt, start: Int) {
-        // Stage 0 workaround (SL:hazards S4): canonical: let _ = self.builder.close(mark, NodeShape.Built, alt, start, self.prev_end)
-        let end = self.prev_end
-        let _ = self.builder.close(mark, NodeShape.Built, alt, start, end)
+        let _ = self.builder.close(mark, NodeShape.Built, alt, start, self.prev_end)
     }
 
     // Closes a binary tier's flat node, which spans from its first operand. A
@@ -1111,9 +1107,7 @@ extension Parser {
                                "a shift is two `<` or two `>` with no space between them",
                                "write `<<` or `>>`, or parenthesize a comparison")
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: self.report(None, self.pos, message, "")
-        let at = self.pos
-        self.report(None, at, message, "")
+        self.report(None, self.pos, message, "")
         false
     }
 
@@ -1596,9 +1590,7 @@ extension Parser {
         if self.diagnostics.len() == 0 {
             self.check_doc_runs()
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: trim_to(&var self.taken, self.taken_count)
-        let used = self.taken_count
-        trim_to(&var self.taken, used)
+        trim_to(&var self.taken, self.taken_count)
         self.builder.finish()
     }
 
@@ -4390,10 +4382,8 @@ extension Parser {
             self.see(alt)
             return
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: put_at(&var self.spine_alts, self.spine_count, alt)
-        let at = self.spine_count
-        put_at(&var self.spine_alts, at, alt)
-        self.spine_count = at + 1
+        put_at(&var self.spine_alts, self.spine_count, alt)
+        self.spine_count = self.spine_count + 1
     }
 
     // Records the kept alternatives from `base` on, as an expression took them.
@@ -4415,9 +4405,7 @@ extension Parser {
             if self.taken[k] == alt {
                 self.seen[(alt as UInt16) as Int] = false
                 while k + 1 < self.taken_count {
-                    // Stage 0 workaround (SL:hazards S4): canonical: self.taken[k] = self.taken[k + 1]
-                    let next = self.taken[k + 1]
-                    self.taken[k] = next
+                    self.taken[k] = self.taken[k + 1]
                     k = k + 1
                 }
                 self.taken_count = self.taken_count - 1
@@ -4555,9 +4543,7 @@ extension Parser {
     // A compound operator prints; `=` is implied by the node's Kind.
     func finish_assignment(&var self, mark: Int, start: Int, compound: Bool, node: Alt) -> Bool {
         if compound {
-            // Stage 0 workaround (SL:hazards S4): canonical: self.see(compound_op(self.kind()))
-            let op = compound_op(self.kind())
-            self.see(op)
+            self.see(compound_op(self.kind()))
             self.take_leaf()
         } else {
             self.advance()
@@ -6457,10 +6443,8 @@ extension Parser {
         }
         let rest = if t.kind == TokenKind.ShrAssign { TokenKind.Gte } else { TokenKind.Assign }
         let edit = TokenEdit(index: self.pos, token: t)
-        // Stage 0 workaround (SL:hazards S4): canonical: put_at(&var self.edits, self.edit_count, edit)
-        let at = self.edit_count
-        put_at(&var self.edits, at, edit)
-        self.edit_count = at + 1
+        put_at(&var self.edits, self.edit_count, edit)
+        self.edit_count = self.edit_count + 1
         self.tokens[self.pos] = ParseToken(kind: rest, start: t.start + 1, end: t.end, line: t.line,
                                            seg_start: 0, seg_count: 0)
         self.prev_end = t.start + 1
@@ -7795,9 +7779,7 @@ extension Parser {
 
     // Closes the chain begun at `mark` into the OptionalChain node of a run.
     func close_run(&var self, mark: Int, start: Int) {
-        // Stage 0 workaround (SL:hazards S4): canonical: let _ = self.builder.close(mark, NodeShape.OptionalChain, None, start, self.prev_end)
-        let end = self.prev_end
-        let _ = self.builder.close(mark, NodeShape.OptionalChain, None, start, end)
+        let _ = self.builder.close(mark, NodeShape.OptionalChain, None, start, self.prev_end)
     }
 
     // One `postfix-hop`, applied to the chain begun at `mark`; `callee` when a
@@ -8202,11 +8184,8 @@ extension Parser {
         let base = self.piece_count
         var k = 0
         while k < found.len() {
-            // Stage 0 workaround (SL:hazards S4): canonical: put_at(&var self.pieces, self.piece_count, found[k])
-            let nested = found[k]
-            let at = self.piece_count
-            put_at(&var self.pieces, at, nested)
-            self.piece_count = at + 1
+            put_at(&var self.pieces, self.piece_count, found[k])
+            self.piece_count = self.piece_count + 1
             k = k + 1
         }
         let first = self.token_count
@@ -8215,9 +8194,8 @@ extension Parser {
             let t = toks[k]
             let moved = ParseToken(kind: t.kind, start: t.start, end: t.end, line: t.line,
                                    seg_start: t.seg_start + base, seg_count: t.seg_count)
-            // Stage 0 workaround (SL:hazards S4): canonical: put_at(&var self.tokens, self.token_count, moved)
+            put_at(&var self.tokens, self.token_count, moved)
             let at = self.token_count
-            put_at(&var self.tokens, at, moved)
             if at < self.failed_lists.len() {
                 self.failed_lists[at] = false
             }

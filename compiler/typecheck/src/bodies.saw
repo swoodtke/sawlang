@@ -2293,9 +2293,7 @@ extension TcProgram {
         let n = self.child_count(e)
         var k = 0
         while k < n {
-            // Stage 0 workaround (SL:hazards S4): canonical: self.collect_measures(self.child(e, k), &var out)
-            let c = self.child(e, k)
-            self.collect_measures(c, &var out)
+            self.collect_measures(self.child(e, k), &var out)
             k = k + 1
         }
     }
@@ -2311,18 +2309,14 @@ extension TcProgram {
         var generic = names_const
         var k = 0
         while k < measures.len() {
-            // Stage 0 workaround (SL:hazards S4): canonical: if self.mentions_param(self.measured_type(measures[k])) {
-            let measured = self.measured_type(measures[k])
-            if self.mentions_param(measured) {
+            if self.mentions_param(self.measured_type(measures[k])) {
                 generic = true
             }
             k = k + 1
         }
         try! self.layout_asserts.push(e)
         try! self.layout_assert_messages.push(message)
-        // Stage 0 workaround (SL:hazards S4): canonical: try! self.layout_assert_decls.push(self.current_decl)
-        let holder = self.current_decl
-        try! self.layout_assert_decls.push(holder)
+        try! self.layout_assert_decls.push(self.current_decl)
         try! self.layout_assert_generic.push(generic)
     }
 
@@ -5428,9 +5422,7 @@ extension TcProgram {
         let n = self.child_count(e)
         var k = 0
         while k < n {
-            // Stage 0 workaround (SL:hazards S4): canonical: self.collect_const_parameters(self.child(e, k), &var out)
-            let c = self.child(e, k)
-            self.collect_const_parameters(c, &var out)
+            self.collect_const_parameters(self.child(e, k), &var out)
             k = k + 1
         }
     }
@@ -11912,9 +11904,7 @@ extension TcProgram {
         let _ = self.record_call(e, d, TcRole.Conversion, t, &none)
         let at = self.call_at[e]
         var c = self.calls[at]
-        // Stage 0 workaround (SL:hazards S4): canonical: c.spelling = self.res.intern(if d == self.known.atomic { "atomic" } else { "interior" })
-        let word = if d == self.known.atomic { "atomic" } else { "interior" }
-        c.spelling = self.res.intern(word)
+        c.spelling = self.res.intern(if d == self.known.atomic { "atomic" } else { "interior" })
         self.calls[at] = c
         self.set_type(e, t, false)
     }

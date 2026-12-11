@@ -249,9 +249,7 @@ extension TcProgram {
         let reqs = self.members_of(printable)
         var j = 0
         while j < reqs.len() {
-            // Stage 0 workaround (SL:hazards S4): canonical: if self.name_text(self.res.decls[reqs[j]].name).equals("format") {
-            let name = self.res.decls[reqs[j]].name
-            if self.name_text(name).equals("format") {
+            if self.name_text(self.res.decls[reqs[j]].name).equals("format") {
                 return reqs[j]
             }
             j = j + 1
@@ -1343,9 +1341,7 @@ extension TcProgram {
         var d = 0
         while d < self.res.decls.len() {
             if self.is_checked_extern(d) {
-                // Stage 0 workaround (SL:hazards S4): canonical: let symbol = self.name_text(self.res.decls[d].name)
-                let name = self.res.decls[d].name
-                let symbol = self.name_text(name)
+                let symbol = self.name_text(self.res.decls[d].name)
                 let at = tc_symbol_index(&symbols, symbol)
                 if at < 0 {
                     try! symbols.push(symbol)
@@ -1362,9 +1358,7 @@ extension TcProgram {
         d = layer.decl_first
         while d < self.res.decls.len() {
             if self.is_checked_extern(d) {
-                // Stage 0 workaround (SL:hazards S4): canonical: let symbol = self.name_text(self.res.decls[d].name)
-                let name = self.res.decls[d].name
-                let symbol = self.name_text(name)
+                let symbol = self.name_text(self.res.decls[d].name)
                 let reference = references[tc_symbol_index(&symbols, symbol)]
                 if (self.check_extern_profile(d) && self.check_offload_signature(d) && self.check_extern_c_abi(d)
                     && self.check_entry_symbol(d, symbol) && reference != d) {
@@ -1609,9 +1603,7 @@ extension TcProgram {
 
     // Whether declaration `d` belongs to a std module.
     func is_std_decl(&self, d: Int) -> Bool {
-        // Stage 0 workaround (SL:hazards S4): canonical: self.res.module(self.res.decls[d].module).kind == ResModuleKind.Std
-        let m = self.res.decls[d].module
-        self.res.module(m).kind == ResModuleKind.Std
+        self.res.module(self.res.decls[d].module).kind == ResModuleKind.Std
     }
 
     // Whether extern `d` may stand under the program's profile: a `blocking`
@@ -1625,9 +1617,7 @@ extension TcProgram {
         }
         var msg = StringBuilder()
         try! msg.append("`extern blocking func ")
-        // Stage 0 workaround (SL:hazards S4): canonical: try! msg.append(self.name_text(self.res.decls[d].name))
-        let name = self.res.decls[d].name
-        try! msg.append(self.name_text(name))
+        try! msg.append(self.name_text(self.res.decls[d].name))
         try! msg.append("` is not available in the freestanding profile: blocking-call offload needs the hosted thread pool, which the freestanding runtime does not provide; drop `blocking` (an unannotated extern promises promptness) or keep this module out of the freestanding build")
         self.refuse_blocking_decl(d, "extern.freestanding-blocking", msg.build())
         false
@@ -1642,9 +1632,7 @@ extension TcProgram {
         if (s.flags & TC_FLAG_BLOCKING) == 0 {
             return true
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: let name = self.name_text(self.res.decls[d].name)
-        let id = self.res.decls[d].name
-        let name = self.name_text(id)
+        let name = self.name_text(self.res.decls[d].name)
         var ok = true
         var k = 0
         while k < s.param_count {
@@ -1796,12 +1784,8 @@ extension TcProgram {
     // the same parameter types, variadic or not, and result, and the same
     // `blocking`.
     func check_extern_agreement(&var self, d: Int, reference: Int) {
-        // Stage 0 workaround (SL:hazards S4): canonical: let symbol = self.name_text(self.res.decls[d].name)
-        let name = self.res.decls[d].name
-        let symbol = self.name_text(name)
-        // Stage 0 workaround (SL:hazards S4): canonical: let other = self.res.module_name(self.res.decls[reference].module)
-        let home = self.res.decls[reference].module
-        let other = self.res.module_name(home)
+        let symbol = self.name_text(self.res.decls[d].name)
+        let other = self.res.module_name(self.res.decls[reference].module)
         if not self.same_extern_types(d, reference) {
             let mine = self.extern_signature_text(d)
             let theirs = self.extern_signature_text(reference)
@@ -1946,9 +1930,7 @@ extension TcProgram {
             if k > 0 {
                 try! out.append(", ")
             }
-            // Stage 0 workaround (SL:hazards S4): canonical: try! out.append(self.type_text(self.params[s.param_first + k].ty))
-            let t = self.params[s.param_first + k].ty
-            try! out.append(self.type_text(t))
+            try! out.append(self.type_text(self.params[s.param_first + k].ty))
             k = k + 1
         }
         if (s.flags & TC_FLAG_VARIADIC) != 0 {

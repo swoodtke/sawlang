@@ -29,9 +29,7 @@ static RES_MAY_RECORD: Int = 2
 
 // Adds one to `counts[at]`.
 func res_count(counts: &var Vector<Int>, at: Int) {
-    // Stage 0 workaround (SL:hazards S4): canonical: counts[at] = counts[at] + 1
-    let now = counts[at] + 1
-    counts[at] = now
+    counts[at] = counts[at] + 1
 }
 
 // Whether `text` is spelled as a declared name: an ASCII identifier, `[]` or

@@ -728,9 +728,7 @@ extension TcProgram {
     func refuse_duplicate_arm(&var self, arm: Int, first: Int) {
         let m = self.node_in_module(arm)
         let pattern = self.res.first_node_child(arm)
-        // Stage 0 workaround (SL:hazards S4): canonical: let position = self.res.position_text(m, self.res.nodes[first].start)
-        let start = self.res.nodes[first].start
-        let position = self.res.position_text(m, start)
+        let position = self.res.position_text(m, self.res.nodes[first].start)
         var colon = 0
         while colon < position.len() && (position.byte_at(colon) as Int) != 58 {
             colon = colon + 1
@@ -747,7 +745,6 @@ extension TcProgram {
     // How the duplicate-arm refusal names pattern `p`: a literal by its
     // value, a case by its name.
     func duplicate_text(&self, p: Int) -> String {
-        // Stage 0 workaround (SL:hazards S4): canonical: let c = self.cell_ctor(p, self.expr_types[p])
         let typed = self.expr_types[p]
         let c = self.cell_ctor(p, typed)
         if c == TC_WILD {
@@ -765,9 +762,7 @@ extension TcProgram {
         var out = StringBuilder()
         if c >= 0 {
             try! out.append("`")
-            // Stage 0 workaround (SL:hazards S4): canonical: try! out.append(self.name_text(self.res.decls[c].name))
-            let name = self.res.decls[c].name
-            try! out.append(self.name_text(name))
+            try! out.append(self.name_text(self.res.decls[c].name))
             try! out.append("`")
             return out.build()
         }

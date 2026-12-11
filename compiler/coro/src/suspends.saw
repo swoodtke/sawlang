@@ -207,9 +207,7 @@ public func coro_call_suspends(coro: &CoroProgram, c: Int) -> Bool {
     if coro.mono.dp.bc.mir.calls[c].suspend == MirSuspend.Never {
         return coro_call_dispatch_suspends(&coro, c)
     }
-    // Stage 0 workaround (SL:hazards S4): canonical: coro_item_suspends(&coro, coro.mono.call_item(c))
-    let t = coro.mono.call_item(c)
-    coro_item_suspends(&coro, t)
+    coro_item_suspends(&coro, coro.mono.call_item(c))
 }
 
 // Whether concrete call `c`, which typecheck says never suspends, does:
@@ -279,9 +277,7 @@ func coro_edges(coro: &CoroProgram) -> CoroEdges {
     while k < count {
         let item = k
         k = k + 1
-        // Stage 0 workaround (SL:hazards S4): canonical: try! edges.out_first.push(edges.caller.len())
-        let first = edges.caller.len()
-        try! edges.out_first.push(first)
+        try! edges.out_first.push(edges.caller.len())
         try! edges.into_count.push(0)
         let f = coro.mono.items[item].body
         if f < 0 {
@@ -321,9 +317,7 @@ func coro_edges(coro: &CoroProgram) -> CoroEdges {
             }
             coro_push_edge(&var edges, item, coro.mono.call_item(c), c, CoroEdgeKind.Flagged)
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: try! edges.out_count.push(edges.caller.len() - edges.out_first[item])
-        let made = edges.caller.len() - first
-        try! edges.out_count.push(made)
+        try! edges.out_count.push(edges.caller.len() - edges.out_first[item])
     }
     var e = 0
     while e < edges.callee.len() {
@@ -455,10 +449,8 @@ func coro_refuse_cycles(coro: &var CoroProgram, edges: &CoroEdges) -> Int {
             depth = top
             if depth > 0 {
                 let u = walk[depth - 1]
-                let reached = low[v]
-                if reached < low[u] {
-                    // Stage 0 workaround (SL:hazards S4): canonical: low[u] = low[v]
-                    low[u] = reached
+                if low[v] < low[u] {
+                    low[u] = low[v]
                 }
             }
             if low[v] != index[v] {
@@ -584,9 +576,7 @@ func coro_sort_ints(values: &var Vector<Int>) {
         let v = values[i]
         var j = i
         while j > 0 && values[j - 1] > v {
-            // Stage 0 workaround (SL:hazards S4): canonical: values[j] = values[j - 1]
-            let before = values[j - 1]
-            values[j] = before
+            values[j] = values[j - 1]
             j = j - 1
         }
         values[j] = v
@@ -860,12 +850,10 @@ public func coro_cause_chain(coro: &CoroProgram, k: Int) -> String {
     while at >= 0 && coro.cause_call[at] >= 0 {
         try! out.append(" -> ")
         let next = coro.cause_item[at]
-        let c = coro.cause_call[at]
         if next >= 0 {
             try! out.append(coro.item_label(next))
         } else {
-            // Stage 0 workaround (SL:hazards S4): canonical: try! out.append(coro_source_label(&coro, coro.cause_call[at]))
-            try! out.append(coro_source_label(&coro, c))
+            try! out.append(coro_source_label(&coro, coro.cause_call[at]))
         }
         at = next
     }

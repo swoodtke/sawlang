@@ -2682,12 +2682,7 @@ extension BorrowckProgram {
             return self.borrowck_path_text(f, &p, &facts)
         }
         var text = StringBuilder()
-        // Stage 0 workaround (SL:hazards S4): canonical: if p.local >= 0 && p.count == 0 && self.mir.tc.kind_of(mir_func_local(&self.mir, f, p.local).ty) == TcKind.Func {
-        var t = -1
-        if p.local >= 0 {
-            t = mir_func_local(&self.mir, f, p.local).ty
-        }
-        if p.local >= 0 && p.count == 0 && self.mir.tc.kind_of(t) == TcKind.Func {
+        if p.local >= 0 && p.count == 0 && self.mir.tc.kind_of(mir_func_local(&self.mir, f, p.local).ty) == TcKind.Func {
             try! text.append("the closure `")
             try! text.append(self.borrowck_path_text(f, &p, &facts))
             try! text.append("`")

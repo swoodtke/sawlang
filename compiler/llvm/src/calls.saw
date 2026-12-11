@@ -968,9 +968,7 @@ extension LlEmitter {
                     let al = self.lay(&var mono, &var target, at)
                     ty = ll_value_type(&al)
                     if al.kind == TargetKind.Int && al.bits < 32 {
-                        // Stage 0 workaround (SL:hazards S4): canonical: v = self.int_convert(v, al.bits, 32, self.signed_type(&mono, at))
-                        let signed = self.signed_type(&mono, at)
-                        v = self.int_convert(v, al.bits, 32, signed)
+                        v = self.int_convert(v, al.bits, 32, self.signed_type(&mono, at))
                         ty = "i32"
                     }
                 }
@@ -1271,9 +1269,7 @@ extension LlEmitter {
             k = k + 1
         }
         try! self.declared.push(name)
-        // Stage 0 workaround (SL:hazards S4): canonical: self.declare_extern(&sig, sig.declared)
-        let declared = sig.declared
-        self.declare_extern(&sig, declared)
+        self.declare_extern(&sig, sig.declared)
         let w = self.word
         var text = StringBuilder()
         try! text.append("define internal ")

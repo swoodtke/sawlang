@@ -4771,10 +4771,7 @@ extension Task<T> {
         }
         let g = self.group
         lock_queue(g)
-        // Stage 0 workaround (SL:hazards S4): canonical: self.group[0].unclaim_slot(self.slot, self.generation)
-        let slot = self.slot
-        let generation = self.generation
-        let retired = self.group[0].unclaim_slot(slot, generation)
+        let retired = self.group[0].unclaim_slot(self.slot, self.generation)
         unlock_queue(g)
         retire(retired)
     }
@@ -4800,10 +4797,7 @@ extension Task<T>: NoCopy {
         }
         let g = self.group
         lock_queue(g)
-        // Stage 0 workaround (SL:hazards S4): canonical: self.group[0].unclaim_slot(self.slot, self.generation)
-        let slot = self.slot
-        let generation = self.generation
-        let retired = self.group[0].unclaim_slot(slot, generation)
+        let retired = self.group[0].unclaim_slot(self.slot, self.generation)
         unlock_queue(g)
         retire(retired)
     }

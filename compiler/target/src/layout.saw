@@ -941,9 +941,7 @@ extension Target {
         l.first = self.offsets.len()
         l.count = 2
         try! self.offsets.push(0)
-        // Stage 0 workaround (SL:hazards S4): canonical: try! self.offsets.push(self.word)
-        let second_at = self.word
-        try! self.offsets.push(second_at)
+        try! self.offsets.push(self.word)
         l
     }
 

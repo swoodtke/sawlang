@@ -34,7 +34,6 @@ CASES = [
     ("ref trailing no period", "a.saw", "// does a thing (SL-12)\n", []),
     ("ref position mid", "a.saw", "// does a thing (design 238 unit 3), because x\n", [(1, "refs.position")]),
     ("ref position bare", "a.saw", "// design 238 splits it\n", [(1, "refs.position")]),
-    ("ref stage0 marker", "a.saw", "// Stage 0 workaround (SL:hazards h1): canonical: x\n", []),
     (
         "refs.count two in one block",
         "a.saw",

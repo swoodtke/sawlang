@@ -217,15 +217,13 @@ extension ResProgram {
         let path = self.module_file(m)
         var cut = 0
         var i = 0
-        // Stage 0 workaround (SL:hazards S4): canonical: path.substring(cut, path.len())
-        let size = path.len()
-        while i < size {
+        while i < path.len() {
             if (path.byte_at(i) as Int) == 47 {
                 cut = i + 1
             }
             i = i + 1
         }
-        path.substring(cut, size)
+        path.substring(cut, path.len())
     }
 
     public func module_text(&self, m: Int) -> String { self.texts.get(m) ?? "" }

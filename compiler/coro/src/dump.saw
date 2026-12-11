@@ -385,9 +385,7 @@ public func coro_dump_lowered(coro: &CoroProgram, out: &var StringBuilder) {
         try! out.append("\n")
         coro_dump_spawns(&coro, &var out, k)
         coro_dump_drives(&coro, &var out, k)
-        // Stage 0 workaround (SL:hazards S4): canonical: coro.mono.dp.bc.mir.dump_func(&var out, coro.mono.items[k].body, false)
-        let body = coro.mono.items[k].body
-        coro.mono.dp.bc.mir.dump_func(&var out, body, false)
+        coro.mono.dp.bc.mir.dump_func(&var out, coro.mono.items[k].body, false)
     }
 }
 

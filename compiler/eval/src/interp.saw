@@ -553,15 +553,11 @@ extension EvalProgram {
                 self.not_yet(&mir, f, "an enum case carrying a payload")
             },
             case Repeat -> {
-                // Stage 0 workaround (SL:hazards S4): canonical: let value = self.operand(&mir, f, mir.lists[rv.first], &locals)
-                let first = mir.lists[rv.first]
-                let value = self.operand(&mir, f, first, &locals)
+                let value = self.operand(&mir, f, mir.lists[rv.first], &locals)
                 if value.kind == EvalKind.Missing {
                     return value
                 }
-                // Stage 0 workaround (SL:hazards S4): canonical: let n = self.operand(&mir, f, mir.lists[rv.first + 1], &locals)
-                let second = mir.lists[rv.first + 1]
-                let n = self.operand(&mir, f, second, &locals)
+                let n = self.operand(&mir, f, mir.lists[rv.first + 1], &locals)
                 if n.kind == EvalKind.Missing {
                     return n
                 }
@@ -573,9 +569,7 @@ extension EvalProgram {
                 EvalValue(kind: EvalKind.Repeat, bits: at, ty: rv.ty, decl: -1, count: n.bits, fault: TcFault.Clean)
             },
             case Struct -> {
-                // Stage 0 workaround (SL:hazards S4): canonical: self.parts_of(&mir, f, &rv, &locals, rv.decl)
-                let decl = rv.decl
-                self.parts_of(&mir, f, &rv, &locals, decl)
+                self.parts_of(&mir, f, &rv, &locals, rv.decl)
             },
             case Array -> self.parts_of(&mir, f, &rv, &locals, -1),
             case Closure -> {
@@ -600,9 +594,7 @@ extension EvalProgram {
         var held = Vector<EvalValue>()
         var k = 0
         while k < rv.count {
-            // Stage 0 workaround (SL:hazards S4): canonical: let v = self.operand(&mir, f, mir.lists[rv.first + k], &locals)
-            let o = mir.lists[rv.first + k]
-            let v = self.operand(&mir, f, o, &locals)
+            let v = self.operand(&mir, f, mir.lists[rv.first + k], &locals)
             if v.kind == EvalKind.Missing {
                 return v
             }

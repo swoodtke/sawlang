@@ -450,9 +450,7 @@ public func coro_lifetimes_of(coro: &CoroProgram, f: Int) -> CoroLifetimes {
         coro_mark_records(&coro, f, &open, b * width, opening, -1, &var spans, p)
         let suspends = coro_block_suspends(&coro, f, b)
         if block.term == MirTermKind.Call && not suspends {
-            // Stage 0 workaround (SL:hazards S4): canonical: coro_mark_written(&coro, coro.mono.dp.bc.mir.calls[block.call].dest, &var spans, p)
-            let dest = coro.mono.dp.bc.mir.calls[block.call].dest
-            coro_mark_written(&coro, dest, &var spans, p)
+            coro_mark_written(&coro, coro.mono.dp.bc.mir.calls[block.call].dest, &var spans, p)
         }
         p = p + 1
         if suspends {

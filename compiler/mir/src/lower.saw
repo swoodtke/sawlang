@@ -3659,9 +3659,7 @@ extension MirProgram {
             k = k + 1
             if s.kind == MIR_STEP_ROOT {
                 p = s.place
-                // Stage 0 workaround (SL:hazards S4): canonical: optional_ref = self.lent_optional(self.place_type(p))
-                let root_type = self.place_type(p)
-                optional_ref = self.lent_optional(root_type)
+                optional_ref = self.lent_optional(self.place_type(p))
             } else if p < 0 {
                 return self.dead_place(s.ty)
             } else if s.kind == MIR_STEP_FIELD {
@@ -3739,12 +3737,7 @@ extension MirProgram {
     // optional place, a shape only the lowering makes, since no source type
     // holds a reference in a generic argument.
     func lent_optional(&self, t: Int) -> Bool {
-        // Stage 0 workaround (SL:hazards S4): canonical: self.tc.is_optional(t) && self.tc.is_reference(self.tc.arg_of(t, 0))
-        if not self.tc.is_optional(t) {
-            return false
-        }
-        let payload = self.tc.arg_of(t, 0)
-        self.tc.is_reference(payload)
+        self.tc.is_optional(t) && self.tc.is_reference(self.tc.arg_of(t, 0))
     }
 
     // THE OPTIONAL-PLACE PAYLOAD FUNNEL: the place `(parent as decl).index`,
@@ -3762,9 +3755,7 @@ extension MirProgram {
         }
         let r = self.tc.arg_of(pt, 0)
         let lent = self.project(parent, MirProjKind.Payload, decl, index, r)
-        // Stage 0 workaround (SL:hazards S4): canonical: self.project(lent, MirProjKind.Deref, -1, -1, self.tc.referent(r))
-        let referent = self.tc.referent(r)
-        self.project(lent, MirProjKind.Deref, -1, -1, referent)
+        self.project(lent, MirProjKind.Deref, -1, -1, self.tc.referent(r))
     }
 
     // The type of what an open window lends: its reference's referent.
@@ -4081,9 +4072,7 @@ extension MirProgram {
             return self.tc.sigs[last.decl].lending == TcLend.ConditionalPlace
         }
         if n == 1 && last.kind == MIR_STEP_ROOT && last.place >= 0 {
-            // Stage 0 workaround (SL:hazards S4): canonical: return self.lent_optional(self.place_type(last.place))
-            let root_type = self.place_type(last.place)
-            return self.lent_optional(root_type)
+            return self.lent_optional(self.place_type(last.place))
         }
         false
     }
@@ -4132,7 +4121,6 @@ extension MirProgram {
         let p = self.realize_optional(&steps)
         let pt = self.place_type(p)
         let r = self.tc.arg_of(pt, 0)
-        // Stage 0 workaround (SL:hazards S4): canonical: let t = self.tc.mk_optional(self.tc.referent(r))
         let referent = self.tc.referent(r)
         let t = self.tc.mk_optional(referent)
         let result = self.new_temp(t)
@@ -8984,9 +8972,7 @@ extension MirProgram {
     // set its arm's body cannot hold: an invariant.
     func note_arm_taken(&var self, state: &var MirMatch, arm: Int, taken: &Vector<Int>, pattern: Int) {
         if state.taken_count[arm] < 0 {
-            // Stage 0 workaround (SL:hazards S4): canonical: state.taken_first[arm] = state.taken.len()
-            let first = state.taken.len()
-            state.taken_first[arm] = first
+            state.taken_first[arm] = state.taken.len()
             state.taken_count[arm] = taken.len()
             var k = 0
             while k < taken.len() {

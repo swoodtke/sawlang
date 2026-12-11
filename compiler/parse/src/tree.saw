@@ -232,10 +232,8 @@ extension TreeBuilder {
         var k = mark
         while k < self.top {
             let child = self.scratch[k]
-            // Stage 0 workaround (SL:hazards S4): canonical: put_at(&var self.tree.children, self.child_count, child)
-            let at = self.child_count
-            put_at(&var self.tree.children, at, child)
-            self.child_count = at + 1
+            put_at(&var self.tree.children, self.child_count, child)
+            self.child_count = self.child_count + 1
             k = k + 1
         }
         let count = self.top - mark
@@ -296,12 +294,8 @@ extension TreeBuilder {
     // Makes the one node left on the stack the root, and trims the arena to
     // what it holds.
     public func finish(&var self) {
-        // Stage 0 workaround (SL:hazards S4): canonical: trim_to(&var self.tree.nodes, self.node_count)
-        let nodes = self.node_count
-        trim_to(&var self.tree.nodes, nodes)
-        // Stage 0 workaround (SL:hazards S4): canonical: trim_to(&var self.tree.children, self.child_count)
-        let children = self.child_count
-        trim_to(&var self.tree.children, children)
+        trim_to(&var self.tree.nodes, self.node_count)
+        trim_to(&var self.tree.children, self.child_count)
         if self.top > 0 {
             self.tree.root = self.scratch[self.top - 1]
         }

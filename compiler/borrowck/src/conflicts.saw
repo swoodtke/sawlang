@@ -368,9 +368,7 @@ extension BorrowckProgram {
                 try! msg.append(", which this task holds,")
             } else {
                 try! msg.append("this task's ")
-                // Stage 0 workaround (SL:hazards S4): canonical: try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
-                let exclusive = loan.exclusive
-                try! msg.append(self.borrowck_borrow_text(f, &loan.path, exclusive, &facts))
+                try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
                 if loan.captured {
                     try! msg.append(" capture")
                 } else {
@@ -426,9 +424,7 @@ extension BorrowckProgram {
                 }
                 var msg = StringBuilder()
                 try! msg.append("the task this `group.spawn` makes still holds ")
-                // Stage 0 workaround (SL:hazards S4): canonical: try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
-                let exclusive = loan.exclusive
-                try! msg.append(self.borrowck_borrow_text(f, &loan.path, exclusive, &facts))
+                try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
                 try! msg.append(" when the function returns at ")
                 try! msg.append(self.mir.span_text(block.term_node, block.term_closing))
                 try! msg.append(": nothing joins its handle on that path, and its group `")
@@ -519,9 +515,7 @@ extension BorrowckProgram {
         try! text.append("the task spawned at ")
         try! text.append(self.mir.span_text(loan.source, false))
         try! text.append(" holds ")
-        // Stage 0 workaround (SL:hazards S4): canonical: try! text.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
-        let exclusive = loan.exclusive
-        try! text.append(self.borrowck_borrow_text(f, &loan.path, exclusive, &facts))
+        try! text.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
         try! text.append(" until ")
         if handle.len() > 0 {
             try! text.append("`")

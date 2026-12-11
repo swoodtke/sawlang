@@ -816,13 +816,9 @@ extension TcProgram {
                 if values[j] == v.bits {
                     var why = StringBuilder()
                     try! why.append("cases `")
-                    // Stage 0 workaround (SL:hazards S4): canonical: try! why.append(self.name_text(self.res.decls[cases[j]].name))
-                    let first_name = self.res.decls[cases[j]].name
-                    try! why.append(self.name_text(first_name))
+                    try! why.append(self.name_text(self.res.decls[cases[j]].name))
                     try! why.append("` and `")
-                    // Stage 0 workaround (SL:hazards S4): canonical: try! why.append(self.name_text(self.res.decls[c].name))
-                    let second_name = self.res.decls[c].name
-                    try! why.append(self.name_text(second_name))
+                    try! why.append(self.name_text(self.res.decls[c].name))
                     try! why.append("` of enum `")
                     try! why.append(self.res.decl_path(d))
                     try! why.append("` both have raw value ")

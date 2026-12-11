@@ -571,9 +571,7 @@ extension TcProgram {
         var found = wraps && self.type_holds(info.b, t)
         var k = 0
         while k < info.count && not found {
-            // Stage 0 workaround (SL:hazards S4): canonical: found = self.type_holds(self.types.arg(outer, k), t)
-            let inner = self.types.arg(outer, k)
-            found = self.type_holds(inner, t)
+            found = self.type_holds(self.types.arg(outer, k), t)
             k = k + 1
         }
         self.holds.set(outer, t, if found { 1 } else { 0 })

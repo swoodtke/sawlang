@@ -371,9 +371,7 @@ extension MirProgram {
     func relinquish_operands(&var self, first: Int, count: Int) {
         var k = count - 1
         while k >= 0 {
-            // Stage 0 workaround (SL:hazards S4): canonical: self.relinquish_operand(self.lists[first + k])
-            let o = self.lists[first + k]
-            self.relinquish_operand(o)
+            self.relinquish_operand(self.lists[first + k])
             k = k - 1
         }
     }
@@ -983,11 +981,8 @@ extension MirProgram {
             return
         }
         let s = self.stmts.len()
-        // Stage 0 workaround (SL:hazards S4): canonical: try! self.stmts.push(MirStmt(kind: kind, place: p, rvalue: rv, yields: yields, next: -1, node: self.at, closing: self.at_closing))
-        let node = self.at
-        let closing = self.at_closing
-        try! self.stmts.push(MirStmt(kind: kind, place: p, rvalue: rv, yields: yields, next: -1, node: node,
-                                     closing: closing))
+        try! self.stmts.push(MirStmt(kind: kind, place: p, rvalue: rv, yields: yields, next: -1, node: self.at,
+                                     closing: self.at_closing))
         let b = self.current
         var info = self.block(b)
         if info.first < 0 {
@@ -1759,10 +1754,8 @@ extension MirProgram {
         // A scope opened after the entry starts one entry earlier now.
         k = 0
         while k < self.scope_marks.len() {
-            let mark = self.scope_marks[k]
-            if mark > at {
-                // Stage 0 workaround (SL:hazards S4): canonical: self.scope_marks[k] = self.scope_marks[k] - 1
-                self.scope_marks[k] = mark - 1
+            if self.scope_marks[k] > at {
+                self.scope_marks[k] = self.scope_marks[k] - 1
             }
             k = k + 1
         }

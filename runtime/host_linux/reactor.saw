@@ -200,11 +200,6 @@ func rt_reactor_post(efd: Int) unsafe {
     write(efd as Int32, (&one) as UnsafePointer<Int8>, 8)
 }
 
-// Latches the token word `word` from parked (-1) to ready (0).
-func latch_ready(word: &Atomic<Int>) {
-    let _ = word.compare_exchange(-1, 0)
-}
-
 // Block in epoll_wait up to `timeout_ms` (< 0 = forever), latch each ready
 // event's nonzero data token word from parked (-1) to ready (0), and pass a
 // consumed wake on to the next blocked poller. Stores the number of events
@@ -248,8 +243,7 @@ func rt_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) uns
             // A compare-and-swap from parked (-1) to ready (0), as on kqueue:
             // a word whose park has ended is left alone (SL-355).
             let tokptr = ud as UnsafePointer<Atomic<Int>>
-            // Stage 0 workaround (SL:hazards S15): canonical: let _ = tokptr[0].compare_exchange(-1, 0)
-            latch_ready(&tokptr[0])
+            let _ = tokptr[0].compare_exchange(-1, 0)
         } else {
             woke = true
         }

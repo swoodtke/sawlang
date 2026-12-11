@@ -55,7 +55,7 @@ LANGUAGE_SPEC.md and the saw-lang skill as its fence and output pins claim
 checks the pages (`sawdoc`, no sawc); and checks LANGUAGE_SPEC.md's std module table against
 resolve's prelude list, with its fixtures (`prelude_doc/`). The lanes' oracles are Stage 0's recorded snapshots
 (`oracle.py`); no step runs Stage 0 over the compiler's own source.
-The inventory of Stage 0 workaround markers prints first, then each failure as
+The census lines print first, then each failure as
 one line in a fixed order; the summary comes last, and any failure exits 1.
 
 Each of those parts is a step (`STEPS`) run in a process of its own, as many
@@ -393,7 +393,6 @@ def check_subset(run):
     for d in diags:
         run.fail("subset: " + d.render())
     run.count("checked source files", len(files))
-    run.inventory = subset_check.workaround_inventory(files)
     fixtures = sorted(glob.glob(os.path.join(SUBSET_FIXTURES, "*.saw")))
     names = {_fixture_rule(p) for p in fixtures}
     for rule in sorted(subset_check.RULES):

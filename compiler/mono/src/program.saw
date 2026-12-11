@@ -627,9 +627,7 @@ extension MonoProgram {
         if k < 0 || k >= self.items.len() || self.items[k].kind != MonoItemKind.Function {
             return false
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: var at = self.by_key.first(self.items[k].source, MONO_KEY_TASK_ROOT)
-        let source = self.items[k].source
-        var at = self.by_key.first(source, MONO_KEY_TASK_ROOT)
+        var at = self.by_key.first(self.items[k].source, MONO_KEY_TASK_ROOT)
         while at >= 0 {
             if self.by_key.value(at) == k {
                 return true
@@ -818,7 +816,6 @@ extension MonoProgram {
         match it.kind {
             case Function -> {
                 try! out.append(self.dp.bc.mir.func_name(it.source))
-                // Stage 0 workaround (SL:hazards S4): canonical: self.append_qualifiers(&var out, self.root_decl(it.source))
                 let decl = self.root_decl(it.source)
                 self.append_qualifiers(&var out, decl)
                 self.append_run(&var out, " args", it.args_first, it.args_count)
@@ -937,9 +934,7 @@ extension MonoProgram {
         if self.dp.bc.mir.tc.res.is_vocabulary_module(m) {
             return false
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: let id = self.dp.bc.mir.tc.res.names.find(self.dp.bc.mir.tc.res.module_name(m))
-        let name = self.dp.bc.mir.tc.res.module_name(m)
-        let id = self.dp.bc.mir.tc.res.names.find(name)
+        let id = self.dp.bc.mir.tc.res.names.find(self.dp.bc.mir.tc.res.module_name(m))
         if id < 0 {
             return false
         }

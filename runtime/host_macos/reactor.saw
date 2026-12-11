@@ -166,11 +166,6 @@ func rt_reactor_trigger(kfd: Int) unsafe {
     kevent(kfd as Int32, (&kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
 }
 
-// Latches the token word `word` from parked (-1) to ready (0).
-func latch_ready(word: &Atomic<Int>) {
-    let _ = word.compare_exchange(-1, 0)
-}
-
 // Block in kevent up to `timeout_ms` (< 0 = forever), latch each ready event's
 // nonzero udata token word from parked (-1) to ready (0), and pass a consumed
 // wake on to the next blocked poller. Stores the number of events delivered,
@@ -218,8 +213,7 @@ func rt_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) uns
             // or a deadline, and the task now sleeps or parks elsewhere) is
             // left alone (SL-355).
             let tokptr = ud as UnsafePointer<Atomic<Int>>
-            // Stage 0 workaround (SL:hazards S15): canonical: let _ = tokptr[0].compare_exchange(-1, 0)
-            latch_ready(&tokptr[0])
+            let _ = tokptr[0].compare_exchange(-1, 0)
         }
         i = i + 1
     }

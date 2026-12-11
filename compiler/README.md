@@ -11,8 +11,7 @@ tracker's docs, which `~/bin/sawtracker doc show NAME` prints:
 
 - **SL:architecture**: the stages and their contracts (§3), the shared
   representation (§3.0), and the bootstrap (§4).
-- **SL:hazards**: the shapes Stage 0 mishandles, which the remaining workaround
-  markers cite.
+- **SL:hazards**: the shapes Stage 0 mishandles.
 - **SL:testing** and **SL:borrowing**: the locked-down language the compiler
   implements.
 
@@ -265,9 +264,8 @@ it with the runtime objects the manifest beside the executable names
 (tests/run/README.md). `sawc runtime` builds those objects: each runtime
 source of `runtime/` and its C shim, at the module's own target, each export
 checked against the runtime ABI table. The file and process API they use is
-the ruled Stage 0 workaround of SL:open-questions, "SL-522": an unbuffered
-write with an explicit `close`, and a blocking `Command.wait`, each site
-marked for SL:hazards S28.
+an unbuffered write with an explicit `close`, and a blocking `Command.wait`
+(SL-522).
 
 `--codegen-units=module` (SL-955) compiles the program as one LLVM module per
 Saw module instead of one for the whole program. sawc still runs every stage
@@ -785,7 +783,6 @@ rules read every region of a file, inline `module m { ... }` bodies included.
 |---|---|---|
 | `grammar` | a file sawc's lexer or parser refuses | GRAMMAR.md |
 | `import-allowlist` | in the compiler, a path headed by `src`; in std, an import of anything but a std module | the spec |
-| `workaround-marker` | a comment that reads as a Stage 0 workaround marker but is not in its one form, or names an S or L entry SL:hazards does not declare | SL:hazards |
 | `redundant-visibility` | a field marked with its struct's own tier, `public` in a `public struct` or `public(package)` in a `public(package) struct`; a field inherits that tier, so only a narrowing `private` is written | the spec |
 
 "The spec" is LANGUAGE_SPEC.md: its Package Structure, where a package's module
@@ -813,27 +810,3 @@ do the stage entry points such as `mir_program(tc)`.
 
 Some older factory functions predate this rule. SL-652 converts them, and new
 code doesn't copy them.
-
-## Stage 0 workarounds
-
-Some code in `compiler/` is shaped around a frozen-compiler bug rather than
-written the natural way: a value bound to a `let` only so Stage 0 releases it, or
-an index computed apart from a call that borrows its root. Each such site carries
-a marker, on its line or directly above it:
-
-```saw
-// Stage 0 workaround (SL:hazards S23): canonical: print("sawc: cannot open {path}: {e}")
-print("sawc: cannot open {}: {}", path, e)
-```
-
-The id names the SL:hazards entry the code works around. `canonical:` gives the
-spelling the workaround replaced, so undoing it is mechanical. A short reason
-may follow after ` — `. A marked site is not an idiom to copy: Stage 0 no longer
-builds the compiler, and each site is reverted to its canonical spelling once
-sawc and the seed handle what its canonical form needs (SL-425).
-
-The `workaround-marker` rule refuses a marker in any other spelling, one with no
-`canonical:` part, and one whose id is not an S or L entry of the tracked copy of
-SL:hazards, `.sawtracker/docs/hazards.md`. `tools/subset_check.py` over the tree,
-and `tests/run.py`, print the inventory: the count per entry, then each marker's
-entry, `file:line` and canonical spelling.

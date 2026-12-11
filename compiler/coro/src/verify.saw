@@ -2208,9 +2208,7 @@ func coro_verify_tests_cancel(coro: &CoroProgram, cx: &CoroContext, block: &MirB
         let o = coro_verify_record_operand(&coro, here)
         read = o >= 0 && coro.mono.dp.bc.mir.operands[o].kind == MirOperandKind.Copy
         if read {
-            // Stage 0 workaround (SL:hazards S4): canonical: read = coro_verify_is_cancel(&coro, &cx, coro.mono.dp.bc.mir.operands[o].place)
-            let source = coro.mono.dp.bc.mir.operands[o].place
-            read = coro_verify_is_cancel(&coro, &cx, source)
+            read = coro_verify_is_cancel(&coro, &cx, coro.mono.dp.bc.mir.operands[o].place)
         }
     }
     read
@@ -2250,9 +2248,7 @@ func coro_verify_gone_call(coro: &var CoroProgram, cx: &CoroContext, b: &CoroBef
         let o = coro_verify_record_operand(&coro, here)
         let read = o >= 0 && coro.mono.dp.bc.mir.operands[o].kind == MirOperandKind.Copy
         let returns = (block.term == MirTermKind.Goto && block.target == pre.next) || (block.term == MirTermKind.Unreachable && pre.next < 0)
-        // Stage 0 workaround (SL:hazards S4): canonical: if read && returns && stmt.next < 0 && coro_verify_is_cancel(&coro, &cx, coro.mono.dp.bc.mir.operands[o].place) {
-        let source = if o >= 0 { coro.mono.dp.bc.mir.operands[o].place } else { -1 }
-        if read && returns && stmt.next < 0 && coro_verify_is_cancel(&coro, &cx, source) {
+        if read && returns && stmt.next < 0 && coro_verify_is_cancel(&coro, &cx, coro.mono.dp.bc.mir.operands[o].place) {
             reads = reads + 1
         }
     }
@@ -4025,17 +4021,13 @@ func coro_verify_lowered_points(coro: &CoroProgram, b: &CoroBeforeBody, idx: &Co
     bb = 0
     while bb < info.block_count {
         let block = coro.mono.dp.bc.mir.blocks[info.block_first + bb]
-        // Stage 0 workaround (SL:hazards S4): canonical: try! pts.first.push(pts.count)
-        let first = pts.count
-        try! pts.first.push(first)
+        try! pts.first.push(pts.count)
         var s = block.first
         while s >= 0 {
             pts.count = pts.count + 1
             s = coro.mono.dp.bc.mir.stmts[s].next
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: try! pts.term.push(pts.count)
-        let term = pts.count
-        try! pts.term.push(term)
+        try! pts.term.push(pts.count)
         pts.count = pts.count + 1
         var state = -1
         var resume = -1
@@ -4158,9 +4150,7 @@ func coro_verify_local_lifetimes(coro: &CoroProgram, b: &CoroBeforeBody, facts: 
         // resume transition. lifetimes.saw computes the same definition for
         // the packer, independently (`coro_mark_written`).
         if pts.state[here] < 0 && block.term == MirTermKind.Call {
-            // Stage 0 workaround (SL:hazards S4): canonical: let l = coro_verify_written_local(&coro, coro.mono.dp.bc.mir.calls[block.call].dest)
-            let dest = coro.mono.dp.bc.mir.calls[block.call].dest
-            let l = coro_verify_written_local(&coro, dest)
+            let l = coro_verify_written_local(&coro, coro.mono.dp.bc.mir.calls[block.call].dest)
             if l >= 0 && l < values.len() && values[l] >= 0 {
                 spans.mark(values[l], pts.term[here], pts.term[here] + 1)
             }
@@ -4546,9 +4536,7 @@ func coro_verify_reads_added(coro: &CoroProgram, idx: &CoroVerifyIndex, frame: I
     while k < r.count {
         let o = coro.mono.dp.bc.mir.lists[r.first + k]
         k = k + 1
-        // Stage 0 workaround (SL:hazards S4): canonical: if o >= 0 && coro_verify_added_slot(&coro, &idx, frame, coro.mono.dp.bc.mir.operands[o].place, lo, hi) {
-        let read = if o >= 0 { coro.mono.dp.bc.mir.operands[o].place } else { -1 }
-        if coro_verify_added_slot(&coro, &idx, frame, read, lo, hi) {
+        if o >= 0 && coro_verify_added_slot(&coro, &idx, frame, coro.mono.dp.bc.mir.operands[o].place, lo, hi) {
             return true
         }
     }

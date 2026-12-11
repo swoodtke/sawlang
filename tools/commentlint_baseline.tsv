@@ -241,8 +241,6 @@ compiler/tools/comma_funnel.py	refs.position	1	(SL-437): its element parser, clo
 compiler/tools/depth_funnel.py	refs.position	1	256-deep budget (SL-424, contract item 5), and this lane holds the parser to it.
 compiler/tools/runtime_table.py	refs.position	1	outlives Stage 0 (SL:open-questions D41). Beside each seam goes its owner: the
 compiler/tools/speculation_ledger.py	refs.position	1	A speculation (SL-424 U4c) parses ahead and may be undone by
-compiler/tools/subset_check.py	refs.position	1	The S and L entries SL:hazards declares, read from its tracked copy.
-compiler/tools/subset_check.py	refs.position	1	The tracked copy of SL:hazards, whose headings name its entries. Its sibling
 compiler/typecheck/src/adjust.saw	refs.position	1	client (SL:architecture §3.4, "Peeling"): the slot's own members first,
 compiler/typecheck/src/adjust.saw	refs.position	1	passes as a slice of (SL:borrowing §6); -1 for any other type. A
 compiler/typecheck/src/api.saw	refs.position	1	Copy tiers, and runs the checks that need only those (SL:architecture §3.4,

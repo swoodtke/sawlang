@@ -271,9 +271,7 @@ extension MonoProgram {
         if not self.dp.bc.mir.owns(element) {
             return
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: let i = self.glue_counter(mono_array_length(&self.dp.bc.mir.tc, t))
-        let length = mono_array_length(&self.dp.bc.mir.tc, t)
-        let i = self.glue_counter(length)
+        let i = self.glue_counter(mono_array_length(&self.dp.bc.mir.tc, t))
         let exit = self.dp.bc.mir.new_block()
         let head = self.glue_loop(i, ">", 0, exit)
         self.glue_step(i, "&-")
@@ -306,9 +304,7 @@ extension MonoProgram {
         }
         let i = self.glue_counter(0)
         let exit = self.dp.bc.mir.new_block()
-        // Stage 0 workaround (SL:hazards S4): canonical: let head = self.glue_loop(i, "<", mono_array_length(&self.dp.bc.mir.tc, t), exit)
-        let length = mono_array_length(&self.dp.bc.mir.tc, t)
-        let head = self.glue_loop(i, "<", length, exit)
+        let head = self.glue_loop(i, "<", mono_array_length(&self.dp.bc.mir.tc, t), exit)
         let subject = self.glue_subject(t)
         let part = self.dp.bc.mir.project(subject, MirProjKind.Index, -1, i, element)
         let slot = self.dp.bc.mir.project(result, MirProjKind.Index, -1, i, element)
@@ -1401,9 +1397,7 @@ extension MonoProgram {
         } else if kind == MonoGlueKind.Array {
             let element = self.dp.bc.mir.tc.types.ty(t).b
             let i = self.glue_counter(0)
-            // Stage 0 workaround (SL:hazards S4): canonical: let head = self.glue_loop(i, "<", mono_array_length(&self.dp.bc.mir.tc, t), same)
-            let length = mono_array_length(&self.dp.bc.mir.tc, t)
-            let head = self.glue_loop(i, "<", length, same)
+            let head = self.glue_loop(i, "<", mono_array_length(&self.dp.bc.mir.tc, t), same)
             let a = self.element_part(1, t, i, element)
             let b = self.element_part(2, t, i, element)
             self.equal_or(k, req, element, a, b, differ)
@@ -1623,9 +1617,7 @@ extension MonoProgram {
         } else if kind == MonoGlueKind.Array {
             let element = self.dp.bc.mir.tc.types.ty(t).b
             let i = self.glue_counter(0)
-            // Stage 0 workaround (SL:hazards S4): canonical: let head = self.glue_loop(i, "<", mono_array_length(&self.dp.bc.mir.tc, t), done)
-            let length = mono_array_length(&self.dp.bc.mir.tc, t)
-            let head = self.glue_loop(i, "<", length, done)
+            let head = self.glue_loop(i, "<", mono_array_length(&self.dp.bc.mir.tc, t), done)
             let a = self.element_part(1, t, i, element)
             self.hash_part(k, req, element, a)
             self.glue_step(i, "&+")
@@ -1786,9 +1778,7 @@ extension MonoProgram {
         try! args.push(second)
         let result = self.dp.bc.mir.tc.sigs[req].result
         let answer = self.dp.bc.mir.new_temp(result)
-        // Stage 0 workaround (SL:hazards S4): canonical: var c = self.dp.bc.mir.blank_call(MirCallKind.Function, self.items[k].origin_node)
-        let origin = self.items[k].origin_node
-        var c = self.dp.bc.mir.blank_call(MirCallKind.Function, origin)
+        var c = self.dp.bc.mir.blank_call(MirCallKind.Function, self.items[k].origin_node)
         c.target = req
         c.owner = pt
         c.arg_first = self.dp.bc.mir.push_args(&args)

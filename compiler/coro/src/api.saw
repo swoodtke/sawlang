@@ -108,9 +108,7 @@ func coro_decide(mono: MonoProgram) -> CoroProgram {
 // executor, which is rooted for it; std declaring none is a broken
 // invariant, since the ready park it lowers is std's too.
 func coro_root_entry_executor(coro: &var CoroProgram) {
-    // Stage 0 workaround (SL:hazards S4): canonical: if not coro_frame_lowered(&coro, coro.mono.main_item) || coro.diags.len() > 0 {
-    let main = coro.mono.main_item
-    if not coro_frame_lowered(&coro, main) || coro.diags.len() > 0 {
+    if not coro_frame_lowered(&coro, coro.mono.main_item) || coro.diags.len() > 0 {
         return
     }
     if coro.mono.root_entry_executor() < 0 {

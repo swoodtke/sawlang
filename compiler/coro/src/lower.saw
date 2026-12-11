@@ -119,9 +119,7 @@ func coro_children_decided(coro: &CoroProgram, decided: &Vector<Bool>, f: Int) -
     let frame = coro.frames[f]
     var j = 0
     while j < frame.suspend_count {
-        // Stage 0 workaround (SL:hazards S4): canonical: let child = coro_driven_child(&coro, coro.suspends[frame.suspend_first + j].call)
-        let call = coro.suspends[frame.suspend_first + j].call
-        let child = coro_driven_child(&coro, call)
+        let child = coro_driven_child(&coro, coro.suspends[frame.suspend_first + j].call)
         j = j + 1
         let c = coro_frame_of(&coro, child)
         if child >= 0 && (c < 0 || not decided[c]) {
@@ -273,9 +271,7 @@ public func coro_cancel_read(coro: &CoroProgram, c: Int) -> Bool {
     if t < 0 || coro.mono.items[t].body < 0 || not coro.std_item(t) {
         return false
     }
-    // Stage 0 workaround (SL:hazards S4): canonical: coro_forwards_call_of(&coro, coro.mono.items[t].body, role)
-    let body = coro.mono.items[t].body
-    coro_forwards_call_of(&coro, body, role)
+    coro_forwards_call_of(&coro, coro.mono.items[t].body, role)
 }
 
 // Whether function `f` takes no parameters, makes one call, of declaration
@@ -751,8 +747,7 @@ func coro_unlowered_chain(coro: &CoroProgram, item: Int) -> String {
         let c = coro.suspends[why.suspend].call
         try! out.append(" -> ")
         if why.what == CoroUnloweredKind.Source {
-            // Stage 0 workaround (SL:hazards S4): canonical: try! out.append(coro_source_label(&coro, coro.suspends[why.suspend].call))
-            try! out.append(coro_source_label(&coro, c))
+            try! out.append(coro_source_label(&coro, coro.suspends[why.suspend].call))
             return out.build()
         }
         if why.what == CoroUnloweredKind.HeapChild {
@@ -1884,7 +1879,7 @@ func coro_lower_budget(coro: &var CoroProgram, cx: &CoroContext, f: Int, frame_l
     let spent = coro.mono.dp.bc.mir.rv_over(MirRvalueKind.Binary, truth, "<=", &ops)
     let tested = coro_whole_place(&var coro, test, truth)
     let check = coro_new_stmt(&var coro, tested, spent, node)
-    // Stage 0 workaround (SL:hazards S4): canonical: coro_insert_stmt(&var coro, f, b, point, check, coro.mono.dp.bc.mir.stmts[point].next)
+    // `&var coro` holds `coro` for the whole call, so the link is read first.
     let after = coro.mono.dp.bc.mir.stmts[point].next
     coro_insert_stmt(&var coro, f, b, point, check, after)
     var call = coro.mono.dp.bc.mir.blank_call(MirCallKind.Function, node)
@@ -2193,7 +2188,7 @@ func coro_start_counter(coro: &var CoroProgram, item: Int, f: Int, frame_local: 
     let rv = coro_operand_rvalue(&var coro, word, full)
     let node = coro.mono.dp.bc.mir.blocks[info.block_first].term_node
     let s = coro_new_stmt(&var coro, start, rv, node)
-    // Stage 0 workaround (SL:hazards S4): canonical: coro_insert_stmt(&var coro, f, 0, -1, s, coro.mono.dp.bc.mir.blocks[info.block_first].first)
+    // `&var coro` holds `coro` for the whole call, so the statement is read first.
     let first = coro.mono.dp.bc.mir.blocks[info.block_first].first
     coro_insert_stmt(&var coro, f, 0, -1, s, first)
 }

@@ -49,9 +49,7 @@ public func coro_find_frames(coro: &var CoroProgram) {
         let item = k
         k = k + 1
         if coro.needs_frame(item) && coro.mono.items[item].body >= 0 {
-            // Stage 0 workaround (SL:hazards S4): canonical: coro.frame_of[item] = coro.frames.len()
-            let at = coro.frames.len()
-            coro.frame_of[item] = at
+            coro.frame_of[item] = coro.frames.len()
             coro_find_frame(&var coro, item)
         }
     }
@@ -123,12 +121,10 @@ func coro_find_frame(coro: &var CoroProgram, item: Int) {
             coro_add_value(&var coro, &lt, CoroValueKind.Offload, -1, offloaded, ty, s)
         }
     }
-    // Stage 0 workaround (SL:hazards S4): canonical: try! coro.frames.push(CoroFrame(item: item, body: f, points: lt.points, suspend_first: suspend_first, suspend_count: coro.suspends.len() - suspend_first, value_first: value_first, value_count: coro.values.len() - value_first, size: -1, align: -1, unsupported: -1, thread_bound: false))
-    let suspend_count = coro.suspends.len() - suspend_first
-    let value_count = coro.values.len() - value_first
     try! coro.frames.push(CoroFrame(item: item, body: f, points: lt.points, suspend_first: suspend_first,
-                                    suspend_count: suspend_count, value_first: value_first, value_count: value_count,
-                                    size: -1, align: -1, unsupported: -1, thread_bound: false))
+                                    suspend_count: coro.suspends.len() - suspend_first, value_first: value_first,
+                                    value_count: coro.values.len() - value_first, size: -1, align: -1, unsupported: -1,
+                                    thread_bound: false))
 }
 
 // Appends a frame value of kind `kind`, with its lifetime: `l` is its local

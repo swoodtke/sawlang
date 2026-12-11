@@ -79,7 +79,6 @@ REF_RE = re.compile(
     r"\bdesign \d+|\bDesign \d+|\bDF-\d+[a-z]*\b|\bSL-\d+\b|\bSO-\d+\b|"
     r"\bST-\d+\b|\bSL:[a-z][a-z-]*"
 )
-STAGE0_RE = re.compile(r"Stage 0 workaround \(SL:hazards ")
 LINE_NUM_RES = (
     re.compile(r"\blines? [1-9]\d*\b"),
     re.compile(r"\b[\w./-]+\.(saw|py|c|h|md|sh|tsv):\d+\b"),
@@ -355,13 +354,12 @@ def check_blocks(blocks):
                 if rx.search(clean):
                     found.append((no, "history", shown))
                     break
-            if not STAGE0_RE.search(clean):
-                for m in refs_in(clean):
-                    seen_refs += 1
-                    if seen_refs == 2:
-                        found.append((no, "refs.count", shown))
-                    if not is_trailing_pointer(clean, m.start()):
-                        found.append((no, "refs.position", shown))
+            for m in refs_in(clean):
+                seen_refs += 1
+                if seen_refs == 2:
+                    found.append((no, "refs.count", shown))
+                if not is_trailing_pointer(clean, m.start()):
+                    found.append((no, "refs.position", shown))
             if any(rx.search(clean) for rx in LINE_NUM_RES):
                 found.append((no, "numbers.line", shown))
             if any(rx.search(clean) for rx in COUNT_RES):

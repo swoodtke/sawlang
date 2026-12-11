@@ -106,9 +106,7 @@ extension DropsProgram {
     // the closure body and the guarded drop read one flag.
     func collect_flags(&var self, f: Int, facts: &MirInit) {
         let info = self.bc.mir.funcs[f]
-        // Stage 0 workaround (SL:hazards S4): canonical: self.flag_first[f] = self.flag_local.len()
-        let first = self.flag_local.len()
-        self.flag_first[f] = first
+        self.flag_first[f] = self.flag_local.len()
         var paths = Vector<Int>()
         self.adopt_take_flags(f, &facts, &var paths)
         var cur = facts.cursor()
@@ -888,9 +886,7 @@ extension DropsProgram {
         if d < 0 || self.bc.mir.tc.res.decls[d].parent != self.bc.mir.tc.known.result {
             return ""
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: self.bc.mir.tc.name_text(self.bc.mir.tc.res.decls[d].name)
-        let name = self.bc.mir.tc.res.decls[d].name
-        self.bc.mir.tc.name_text(name)
+        self.bc.mir.tc.name_text(self.bc.mir.tc.res.decls[d].name)
     }
 
     // The local of a `switch discriminant` terminator `block` whose `Err` arm
@@ -963,9 +959,7 @@ extension DropsProgram {
         if c.owner < 0 {
             return false
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: let d = self.bc.mir.tc.nominal_decl(self.bc.mir.tc.strip_refs(c.owner))
-        let owner = self.bc.mir.tc.strip_refs(c.owner)
-        let d = self.bc.mir.tc.nominal_decl(owner)
+        let d = self.bc.mir.tc.nominal_decl(self.bc.mir.tc.strip_refs(c.owner))
         let thread = d >= 0 && d == self.bc.mir.tc.known.thread
         if d < 0 || (d != self.bc.mir.tc.known.task && not thread) {
             return false
@@ -973,9 +967,7 @@ extension DropsProgram {
         if (self.bc.mir.tc.sigs[c.target].effects & TC_EFFECT_CONSUMES) != 0 {
             return true
         }
-        // Stage 0 workaround (SL:hazards S4): canonical: let name = self.bc.mir.tc.name_text(self.bc.mir.tc.res.decls[c.target].name)
-        let interned = self.bc.mir.tc.res.decls[c.target].name
-        let name = self.bc.mir.tc.name_text(interned)
+        let name = self.bc.mir.tc.name_text(self.bc.mir.tc.res.decls[c.target].name)
         if thread {
             return name.equals("join") || name.equals("detach")
         }
@@ -990,9 +982,7 @@ extension DropsProgram {
             return false
         }
         let t = mir_func_local(&self.bc.mir, f, l).ty
-        // Stage 0 workaround (SL:hazards S4): canonical: let d = self.bc.mir.tc.nominal_decl(self.bc.mir.tc.strip_refs(t))
-        let owner = self.bc.mir.tc.strip_refs(t)
-        let d = self.bc.mir.tc.nominal_decl(owner)
+        let d = self.bc.mir.tc.nominal_decl(self.bc.mir.tc.strip_refs(t))
         d >= 0 && self.bc.mir.deinit_member(d) >= 0
     }
 
