@@ -14,7 +14,7 @@
 // hoisted the RHS above its guard would park forever instead of returning.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_gate
+// EXPECT-IR-CONTAINS: saw resume K44_suspending_condition_shortcircuit_rhs.gate(
 // EXPECT-OUTPUT:
 // A1
 // B1

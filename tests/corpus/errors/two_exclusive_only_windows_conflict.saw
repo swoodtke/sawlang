@@ -24,6 +24,7 @@
 // Nothing about `tally`'s epilogue enters into it: the declaration alone
 // decides the charge.
 // EXPECT: error
+// EXPECT-ERROR-RULE: loan.window-root
 
 struct Bag { cells: [Int; 4], visits: Int }
 

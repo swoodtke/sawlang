@@ -9,11 +9,11 @@
 // anchor. The frame identity has to be the MONOMORPHIZED method, exactly as
 // the drive-root path already keys it.
 //
-// Three properties: compiles; `__Frame_Holder_wrap` (at its instantiation) is
+// Three properties: compiles; `saw resume ... Holder.wrap(` (at its instantiation) is
 // in the IR; the two tasks interleave.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_Holder_wrap
+// EXPECT-IR-CONTAINS: saw resume K35_suspending_generic_method_embedded.Holder.wrap(v: T) inst String
 // EXPECT-OUTPUT:
 // A1
 // B1

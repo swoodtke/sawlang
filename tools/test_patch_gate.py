@@ -25,7 +25,9 @@ Checks, with nothing built or run:
   gate that flips a key by thread timing fails patches for nothing.
 """
 import os
+import signal
 import sys
+import tempfile
 import threading
 import time
 
@@ -35,6 +37,8 @@ sys.path.insert(0, os.path.join(REPO, "compiler", "tests", "corpusdiff"))
 
 import patch_gate  # noqa: E402
 import corpusdiff  # noqa: E402
+import own_judge  # noqa: E402
+import expect  # noqa: E402
 
 failures = []
 
@@ -213,12 +217,35 @@ def check_wrong_refusal():
           "an annotated refusal test's run: %s" % (got,))
 
 
+def parsed(header):
+    """The directives of a program whose header is `header`, read as the
+    judge reads a corpus file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "t.saw")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(header + "\n\nfunc main() { }\n")
+        return expect.read(path)
+
+
+ERR = [("type.mismatch", "f.saw:3:1", "expected Int, found String"), ("result.discarded", "f.saw:9:1", "discarded `push`")]
+
+
+def error_log(found):
+    return "".join("ERROR\t%s\t%s\t%s\n" % f for f in found)
+
+
+def refusal(header, found, code=1):
+    """(outcome, detail) of `own_judge.judge_refusal` for a program with
+    `header` that sawc refused with `found` ([(rule, position, message)])."""
+    return own_judge.judge_refusal(parsed(header), code, found, error_log(found))
+
+
 def check_directive_refusals():
     """A directive-judged refusal (no Stage 0 record) passes only when every
     EXPECT-ERROR-CONTAINS text is in sawc's output; a twin-judged one keeps
     the rule route."""
     import types
-    d = types.SimpleNamespace(expect="error", error_contains=["first text", "second text"], flags=[])
+    d = parsed("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: first text\n// EXPECT-ERROR-CONTAINS: second text")
     found = [("borrowck.x", "f.saw:1:1", "first text here")]
     log = "ERROR\tborrowck.x\tf.saw:1:1\tfirst text here\n"
     got = corpusdiff.build_verdict("f.saw", d, None, 1, found, log)
@@ -228,6 +255,168 @@ def check_directive_refusals():
     check(got[0] == "pass", "every text present does not pass: %s" % (got,))
     got = corpusdiff.build_verdict("f.saw", d, types.SimpleNamespace(expect="error", build_error=""), 1, found, log)
     check(got[0] == "pass", "a twin-judged refusal is held to the directives: %s" % (got,))
+
+
+def check_refusal_rule():
+    """EXPECT-ERROR-RULE: some error of sawc's carries the rule, as an
+    EXPECT-ERROR-CONTAINS text is in some of its output; a program that
+    names another rule fails."""
+    head = "// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch"
+    check(refusal(head, ERR)[0] == "pass", "a refusal carrying its rule does not pass")
+    check(refusal("// EXPECT: error\n// EXPECT-ERROR-RULE: result.discarded", ERR)[0] == "pass",
+          "the rule need not be the first error's")
+    got = refusal("// EXPECT: error\n// EXPECT-ERROR-RULE: type.bound", ERR)
+    check(got[0] == "other" and "type.bound" in got[1], "a refusal by another rule passes: %s" % (got,))
+    got = refusal(head + "\n// EXPECT-ERROR-RULE: type.bound", ERR)
+    check(got[0] == "other", "a second rule that is nowhere passes: %s" % (got,))
+    got = corpusdiff.build_verdict("f.saw", parsed(head), None, 1, ERR, error_log(ERR))
+    check(got[0] == "pass" and got[2].startswith("type.mismatch"), "build_verdict does not pass a rule match: %s" % (got,))
+    got = corpusdiff.build_verdict("f.saw", parsed("// EXPECT: error\n// EXPECT-ERROR-RULE: type.bound"), None, 1, ERR,
+                                   error_log(ERR))
+    check(got[:2] == ("wrong", "refused by another rule"), "build_verdict passes the wrong rule: %s" % (got,))
+
+
+def check_refusal_outcomes():
+    """The refusal test's other outcomes: sawc builds it, refuses it by a gap
+    rule, prints forbidden text, or lacks a stated text."""
+    head = "// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch"
+    check(own_judge.judge_refusal(parsed(head), 0, [], "")[0] == "accepted", "a refusal test sawc builds passes")
+    gap = [("name.undefined", "f.saw:1:1", "`x` is not defined")]
+    check(refusal(head, gap)[0] == "blocked", "a gap rule's refusal is judged")
+    check(refusal(head, ERR + gap)[0] == "blocked", "a gap rule among the refusals is judged")
+    check(refusal(head + "\n// EXPECT-ERROR-ABSENT: discarded", ERR)[0] == "forbidden", "a forbidden text in the output passes")
+    check(refusal(head + "\n// EXPECT-ERROR-ABSENT: no such text", ERR)[0] == "pass", "an absent text fails a refusal")
+    check(refusal("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: nowhere", ERR)[0] == "lacks", "a text in no output passes")
+    check(own_judge.judge_refusal(parsed(head), 1, [], "boom")[0] == "crash", "a refusal with no ERROR line passes")
+
+
+def check_static_verdicts():
+    """What the directives alone decide: an unknown directive, an XFAIL that
+    cites nothing, a refusal or a panic that states nothing, and the gaps."""
+    def static(header):
+        return own_judge.static_verdict(parsed(header))
+
+    got = static("// EXPECT: success\n// EXPECT-FROBNICATE: x")
+    check(got and got[0] == "wrong" and "EXPECT-FROBNICATE" in got[1], "an unknown directive is not named: %s" % (got,))
+    got = static("// EXPECT: success\n// XFAIL-IF: windows")
+    check(got and got[0] == "wrong" and "XFAIL-IF" in got[1], "XFAIL-IF is no known directive: %s" % (got,))
+    got = static("// EXPECT: success\n// XFAIL: it is broken")
+    check(got and got[:2] == ("wrong", "XFAIL cites no issue"), "an uncited XFAIL passes: %s" % (got,))
+    check(static("// EXPECT: success\n// XFAIL: SL-12 it is broken") is None, "a cited XFAIL is refused")
+    check(static("// EXPECT: success\n// XFAIL: DF-257d it is broken") is None, "a DF citation is refused")
+    got = static("// EXPECT: error")
+    check(got and got[:2] == ("wrong", "states nothing it is refused for"), "a nameless refusal test passes: %s" % (got,))
+    check(static("// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch") is None, "a rule alone is refused")
+    check(static("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: text") is None, "a text alone is refused")
+    got = static("// EXPECT: panic")
+    check(got and got[:2] == ("wrong", "states nothing it panics for"), "a nameless panic test passes: %s" % (got,))
+    check(static("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: index") is None, "a panic text is refused")
+    got = static("// EXPECT: success\n// EXPECT-IR-CONTAINS:")
+    check(got and got[:2] == ("wrong", "empty IR text"), "an empty IR text passes: %s" % (got,))
+    got = static("// EXPECT: object\n// EXPECT-OBJECT-MAX-BYTES: 32768")
+    check(got and got[:2] == ("refused", "driver directive.object-max-bytes") and "SL-1061" in got[2],
+          "the object size is not a named gap: %s" % (got,))
+    got = static("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: warning")
+    check(got and got[:2] == ("refused", "driver directive.warnings") and "SL-879" in got[2],
+          "a warning text is not a named gap: %s" % (got,))
+    got = static("// EXPECT: success\n// EXPECT-NO-WARNINGS")
+    check(got and got[:2] == ("refused", "driver directive.warnings"), "EXPECT-NO-WARNINGS is not a named gap: %s" % (got,))
+    check(static("// EXPECT: success\n// EXPECT-NO-WARNINGS pins the other half of a section") is None,
+          "prose that begins with a directive's name is read as the directive")
+    for rule in own_judge.GAP_DIRECTIVE_RULES:
+        check(rule in corpusdiff._NAMED_DETAILS, "%s's details are grouped by shape, not as written" % rule)
+
+
+def check_ir_and_object():
+    """EXPECT-IR-CONTAINS and -ABSENT read the IR; EXPECT-SYMBOL-UNDEFINED
+    reads the object's undefined names; EXPECT-ERROR-ABSENT the output."""
+    d = parsed("// EXPECT: success\n// EXPECT-IR-CONTAINS: saw resume m.f(\n// EXPECT-IR-ABSENT: saw resume m.g(")
+    check(own_judge.judge_ir(d, 'define i32 @"saw resume m.f()"') is None, "an IR that meets both fails")
+    got = own_judge.judge_ir(d, 'define i32 @"saw m.f()"')
+    check(got is not None and "CONTAINS" in got and "saw resume m.f(" in got, "an IR lacking a text passes: %s" % (got,))
+    got = own_judge.judge_ir(d, 'define i32 @"saw resume m.f()" define i32 @"saw resume m.g()"')
+    check(got is not None and "ABSENT" in got, "an IR holding a forbidden text passes: %s" % (got,))
+    spaced = parsed("// EXPECT: success\n// EXPECT-IR-CONTAINS:   two leading spaces")
+    check(spaced.ir_contains == ["  two leading spaces"], "an IR text loses leading space: %s" % (spaced.ir_contains,))
+    sym = parsed("// EXPECT: object\n// EXPECT-SYMBOL-UNDEFINED: __saw_rt_alloc")
+    check(own_judge.judge_symbols(sym, {"__saw_rt_alloc"}) is None, "a symbol that is undefined fails")
+    check(own_judge.judge_symbols(sym, {"___saw_rt_alloc"}) is None, "a Mach-O spelling of it fails")
+    got = own_judge.judge_symbols(sym, {"__saw_rt_free"})
+    check(got is not None and "__saw_rt_alloc" in got, "a symbol that is not undefined passes: %s" % (got,))
+    check(own_judge.judge_symbols(sym, set()) is not None, "an empty object passes")
+    absent = parsed("// EXPECT: success\n// EXPECT-ERROR-ABSENT: boom")
+    check(own_judge.judge_absent(absent, "it went boom") is not None, "EXPECT-ERROR-ABSENT passes output holding the text")
+    check(own_judge.judge_absent(absent, "fine") is None, "EXPECT-ERROR-ABSENT fails clean output")
+
+
+def check_panic_runs():
+    """A panic test requires a panic: the `panic at` line and the abort, not
+    any nonzero exit."""
+    d = parsed("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: index out of range")
+    abort = -signal.SIGABRT
+    line = "panic at t.saw:3: index out of range\n"
+    check(expect.judge(d, abort, "", line) is None, "a real panic fails the panic test")
+    got = expect.judge(d, 7, "", "")
+    check(got is not None and "no `panic at` line" in got, "a main returning 7 passes as a panic: %s" % (got,))
+    got = expect.judge(d, 1, "", line)
+    check(got is not None and "aborts" in got, "a panic line with exit 1 passes: %s" % (got,))
+    got = expect.judge(d, abort, "", "")
+    check(got is not None and "no `panic at` line" in got, "an abort with no panic line passes: %s" % (got,))
+    check(expect.judge(d, 0, "", "") is not None, "exit 0 passes as a panic")
+    got = expect.judge(d, abort, "", "panic at t.saw:3: other\n")
+    check(got is not None and "index out of range" in got, "a panic of other text passes: %s" % (got,))
+    check(expect.judge(d, abort, "text before\n", "text\n" + line) is None, "stdout before a panic fails the test")
+
+
+def check_run_directives():
+    """The run directives judge a run: its output, its exit, standard error;
+    COMPILE-FLAGS are read with `{TESTDIR}` expanded."""
+    d = parsed("// EXPECT: success\n// EXPECT-OUTPUT:\n// one\n// two")
+    check(expect.judge(d, 0, "one\ntwo\n", "") is None, "the stated output fails")
+    check(expect.judge(d, 0, "one\nthree\n", "") is not None, "other output passes")
+    check(expect.judge(d, 3, "one\ntwo\n", "") is not None, "an exit that is not 0 passes")
+    d = parsed("// EXPECT: success\n// EXPECT-EXIT: 3")
+    check(expect.judge(d, 3, "", "") is None and expect.judge(d, 0, "", "") is not None, "EXPECT-EXIT is not read")
+    d = parsed("// EXPECT: success\n// EXPECT-OUTPUT-CONTAINS: a\n// EXPECT-OUTPUT-CONTAINS: b")
+    check(expect.judge(d, 0, "a b", "") is None and expect.judge(d, 0, "b a", "") is not None,
+          "EXPECT-OUTPUT-CONTAINS is not matched in order")
+    d = parsed("// EXPECT: success\n// EXPECT-STDERR-CONTAINS: warn")
+    check(expect.judge(d, 0, "", "a warn line") is None and expect.judge(d, 0, "", "") is not None,
+          "EXPECT-STDERR-CONTAINS is not read")
+    d = parsed("// EXPECT: success\n// COMPILE-FLAGS: -O0 --module-path m={TESTDIR}/mods")
+    check(d.flags[:2] == ["-O0", "--module-path"] and d.flags[2].startswith("m=") and "{TESTDIR}" not in d.flags[2],
+          "COMPILE-FLAGS are not read with {TESTDIR} expanded: %s" % (d.flags,))
+
+
+def check_xfail():
+    """An XFAIL program is judged by its directives with the result
+    inverted: failing them is `xfail`, passing them is `wrong`."""
+    d = parsed("// EXPECT: success\n// XFAIL: SL-77 the capture is lost")
+    check(own_judge.xfail_citation(d) == "SL-77", "the citation is not read")
+    got = own_judge.invert_xfail(d, ("wrong", "fails its own directives (no oracle)", "output line 1"))
+    check(got[0] == "xfail" and got[1] == "XFAIL SL-77", "a failing XFAIL is not `xfail`: %s" % (got,))
+    got = own_judge.invert_xfail(d, ("pass", "-", "-"))
+    check(got[:2] == ("wrong", "XPASS: remove the marker") and "SL-77" in got[2], "a passing XFAIL is not `wrong`: %s" % (got,))
+    for verdict in (("refused", "resolve name.undefined", "m"), ("nondeterministic", "k", "m")):
+        check(own_judge.invert_xfail(d, verdict) == verdict, "%s is inverted" % (verdict,))
+    plain = parsed("// EXPECT: success")
+    check(own_judge.invert_xfail(plain, ("pass", "-", "-")) == ("pass", "-", "-"), "a program with no marker is inverted")
+    check("xfail" in corpusdiff.BUCKETS, "the xfail bucket is not reported")
+
+
+def check_directive_matrix():
+    """Every directive the reader knows has a row in corpusdiff/README.md's
+    table, and every row names a directive the reader knows."""
+    with open(os.path.join(REPO, "compiler", "tests", "corpusdiff", "README.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    start = text.index("## The directives")
+    end = text.find("\n## ", start + 4)
+    table = text[start:end if end > 0 else len(text)]
+    named = {line.split("`")[1].split(":")[0].split(" ")[0] for line in table.split("\n") if line.startswith("| `")}
+    for name in expect.KNOWN:
+        check(name in named, "README.md's table has no row for %s" % name)
+    for name in sorted(named - set(expect.KNOWN)):
+        check(False, "README.md's table names %s, which the reader does not know" % name)
 
 
 def check_driver_refusals():
@@ -331,6 +520,14 @@ def main():
     check_regressions()
     check_wrong_refusal()
     check_directive_refusals()
+    check_refusal_rule()
+    check_refusal_outcomes()
+    check_static_verdicts()
+    check_ir_and_object()
+    check_panic_runs()
+    check_run_directives()
+    check_xfail()
+    check_directive_matrix()
     check_driver_refusals()
     check_stage_table_threads()
     for f in failures:

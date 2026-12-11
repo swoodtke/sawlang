@@ -12,7 +12,7 @@
 // interleave and the channel receiver completes rather than spinning.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_gate
+// EXPECT-IR-CONTAINS: saw resume K41_suspending_if_condition_head.gate(
 // EXPECT-OUTPUT:
 // A1
 // B1

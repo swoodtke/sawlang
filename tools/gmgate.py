@@ -525,7 +525,7 @@ def check_run(item):
     path, runs = item
     binary, refusal, log = sawc_build(path)
     if binary is None:
-        first = "%s at %s: %s" % refusal if refusal else oracle.first_error(log)
+        first = "%s at %s: %s" % refusal if refusal else sawc_run.first_error(log)
         return path, ["sawc does not build it: %s" % first], 0
     failures = []
     for k in range(runs):
@@ -542,7 +542,7 @@ def check_blocked(b):
     if binary is not None:
         return b.path, ["sawc builds it now (listed as blocked on %s): move it to the category's twins" % b.unit]
     if refusal is None:
-        return b.path, ["sawc refuses it with no ERROR line: %s" % oracle.first_error(log)]
+        return b.path, ["sawc refuses it with no ERROR line: %s" % sawc_run.first_error(log)]
     if refusal[0] != b.rule:
         return b.path, ["sawc refuses it first by %s at %s, not %s: update its reason and unit"
                         % (refusal[0], refusal[1], b.rule)]
@@ -554,7 +554,7 @@ def self_test():
     directives natively and fault under Guard Malloc."""
     binary, refusal, log = sawc_build(SELF_TEST)
     if binary is None:
-        return ["sawc does not build it: %s" % ("%s at %s: %s" % refusal if refusal else oracle.first_error(log))]
+        return ["sawc does not build it: %s" % ("%s at %s: %s" % refusal if refusal else sawc_run.first_error(log))]
     failures = []
     native = judge(SELF_TEST, *run(binary, guarded=False))
     if native is not None:

@@ -7,7 +7,7 @@
 // order, which is what a lower bound that suspends checks.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_gate
+// EXPECT-IR-CONTAINS: saw resume K43_suspending_for_range_head.gate(
 // EXPECT-OUTPUT:
 // A1
 // B1

@@ -9,6 +9,7 @@
 // starts at, not about the inner accessor alone.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 
 struct Cell { count: Int }
 struct Row { cells: [Cell; 2] }

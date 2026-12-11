@@ -27,18 +27,18 @@
 //
 // EXPECT: success
 // COMPILE-FLAGS: --module-path sl306mod={TESTDIR}/../modules/sl306mod
-// EXPECT-IR-CONTAINS: __Frame_really_free
-// EXPECT-IR-CONTAINS: __Frame_boundary
-// EXPECT-IR-CONTAINS: __Frame_Widget_tick
-// EXPECT-IR-CONTAINS: __Frame_hop
-// EXPECT-IR-CONTAINS: __Frame_yield_via_private
-// EXPECT-IR-CONTAINS: __Frame__yield_private
-// EXPECT-IR-ABSENT: __Frame_closure_only_free
-// EXPECT-IR-ABSENT: __Frame_plain_free
-// EXPECT-IR-ABSENT: __Frame_Widget_fold
-// EXPECT-IR-ABSENT: __Frame_pass
-// EXPECT-IR-ABSENT: __Frame_fold_public
-// EXPECT-IR-ABSENT: __Frame__fold_private
+// EXPECT-IR-CONTAINS: saw resume K111_suspension_causes_decide_framing.really_free(
+// EXPECT-IR-CONTAINS: saw resume K111_suspension_causes_decide_framing.boundary(
+// EXPECT-IR-CONTAINS: saw resume K111_suspension_causes_decide_framing.Widget.tick(
+// EXPECT-IR-CONTAINS: saw resume K111_suspension_causes_decide_framing.hop(
+// EXPECT-IR-CONTAINS: saw resume sl306mod.yield_via_private(
+// EXPECT-IR-CONTAINS: saw resume sl306mod._yield_private(
+// EXPECT-IR-ABSENT: saw resume K111_suspension_causes_decide_framing.closure_only_free(
+// EXPECT-IR-ABSENT: saw resume K111_suspension_causes_decide_framing.plain_free(
+// EXPECT-IR-ABSENT: saw resume K111_suspension_causes_decide_framing.Widget.fold(
+// EXPECT-IR-ABSENT: saw resume K111_suspension_causes_decide_framing.pass(
+// EXPECT-IR-ABSENT: saw resume sl306mod.fold_public(
+// EXPECT-IR-ABSENT: saw resume sl306mod._fold_private(
 // EXPECT-OUTPUT:
 // really_free 11
 // boundary 21

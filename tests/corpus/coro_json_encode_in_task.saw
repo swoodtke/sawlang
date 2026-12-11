@@ -19,7 +19,7 @@
 // here, which is why the regression surfaced then.
 //
 // EXPECT: success
-// EXPECT-IR-ABSENT: __Frame_JsonValue__write
+// EXPECT-IR-ABSENT: saw resume std.json.JsonValue.write(
 // EXPECT-OUTPUT:
 // {"a":1}
 

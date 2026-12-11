@@ -6,6 +6,7 @@
 // accessor is declared `&var self`, so each `borrow var` charges `r`
 // exclusively (SL:borrowing §3) and the two borrows conflict on every tier.
 // EXPECT: error
+// EXPECT-ERROR-RULE: loan.window-root
 
 struct Rec { tag: String, a: Int, b: Int }
 extension Rec {

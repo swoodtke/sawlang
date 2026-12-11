@@ -16,8 +16,8 @@
 // Three properties: compiles; both frames are in the IR; the tasks interleave.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_Person_greet
-// EXPECT-IR-CONTAINS: __Frame_Shade_label
+// EXPECT-IR-CONTAINS: saw resume K36_suspending_conformance_method_embedded.Person.greet(
+// EXPECT-IR-CONTAINS: saw resume K36_suspending_conformance_method_embedded.Shade.label(
 // EXPECT-OUTPUT:
 // A1
 // B1

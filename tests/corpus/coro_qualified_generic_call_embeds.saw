@@ -30,8 +30,8 @@
 // qualified generic 112 1
 // bare generic 112 1
 // qualified plain 8 1
-// EXPECT-IR-CONTAINS: __Frame_outer$m$sl318u2$1$Int
-// EXPECT-IR-CONTAINS: __Frame_leaf$m$sl318u2
+// EXPECT-IR-CONTAINS: saw resume sl318u2.outer(x: Int) inst Int
+// EXPECT-IR-CONTAINS: saw resume sl318u2.leaf(x: Int)
 
 import sl318u2
 import sl318u2.{outer}

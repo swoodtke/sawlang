@@ -11,14 +11,14 @@
 //
 // THREE properties, because the first two alone pass on a broken cell:
 //   1. it compiles;
-//   2. the callee really became a frame (`__Frame_gate` in the emitted IR);
+//   2. the callee really became a frame (`saw resume ... gate(` in the emitted IR);
 //   3. two tasks INTERLEAVE (A1 B1 A2 B2) and the channel receiver COMPLETES.
 //      A silently-sync scrutinee computes the right answer in the wrong order
 //      (A1 A2 B1 B2), and a channel `receive()` lowered as a plain call spins
 //      at 100% CPU forever — the runner's timeout is the oracle for that half.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_gate
+// EXPECT-IR-CONTAINS: saw resume K40_suspending_match_scrutinee_head.gate(
 // EXPECT-OUTPUT:
 // A1
 // B1

@@ -1,15 +1,34 @@
 #!/usr/bin/env python3
-"""A corpus program's run directives, read and judged as Stage 0's suite
-read and judged them, so a lane over tests/corpus/ needs no Stage 0.
+"""A corpus program's directives, read, and its run judged by them, so a
+lane over tests/corpus/ needs no Stage 0.
 
-Only the directives a run is judged by are read: `EXPECT:`, `EXPECT-OUTPUT:`
-with its continuation lines, `EXPECT-OUTPUT-CONTAINS:`, `EXPECT-STDERR-CONTAINS:`,
-`EXPECT-PANIC-CONTAINS:`, `EXPECT-EXIT:`, `EXPECT-ERROR-CONTAINS:` and
-`COMPILE-FLAGS:`. The header ends at the first line that is neither blank nor
-a comment. `EXPECT-STDERR-CONTAINS:` is this lane's own: a line a successful
-run writes to standard error, as a failing `main`'s error is (SL-874).
+Every directive the corpus states is read here: `KNOWN` names them, and a
+header line spelling another `EXPECT-...:` or `XFAIL...:` directive is kept in
+`Directives.unknown` for the judge to refuse by name. The header ends at the
+first line that is neither blank nor a comment. `judge` holds a run to the
+directives that state one; the build-side directives (`EXPECT-ERROR-*`,
+`EXPECT-IR-*`, the object and warning ones) are judged by corpusdiff's
+own-directive route (corpusdiff/README.md has the table).
+`EXPECT-STDERR-CONTAINS:` is this lane's own: a line a successful run writes
+to standard error, as a failing `main`'s error is (SL-874).
 """
 import os
+import re
+import signal
+
+
+# The header directives, each as its name is spelled before the colon.
+KNOWN = ("EXPECT", "EXPECT-EXIT", "EXPECT-OUTPUT", "EXPECT-OUTPUT-CONTAINS", "EXPECT-STDERR-CONTAINS",
+         "EXPECT-PANIC-CONTAINS", "EXPECT-ERROR-CONTAINS", "EXPECT-ERROR-RULE", "EXPECT-ERROR-ABSENT",
+         "EXPECT-IR-CONTAINS", "EXPECT-IR-ABSENT", "EXPECT-SYMBOL-UNDEFINED", "EXPECT-OBJECT-MAX-BYTES",
+         "EXPECT-WARNING-CONTAINS", "EXPECT-NO-WARNINGS", "COMPILE-FLAGS", "XFAIL")
+
+# A line that spells a directive: `// NAME:`, or the bare `// NAME`. Prose that
+# begins with a directive's name and goes on is no directive.
+_SPELLED = re.compile(r"^\s*//\s*((?:EXPECT|XFAIL|COMPILE)[A-Z0-9-]*)(?::|\s*$)")
+_XFAIL = re.compile(r"^\s*//\s*XFAIL:\s*(.*)$")
+# A Saw panic's line, on standard error.
+_PANIC_AT = re.compile(r"^panic at ", re.M)
 
 
 class Directives:
@@ -20,6 +39,16 @@ class Directives:
         self.stderr_contains = []
         self.panic_contains = []
         self.error_contains = []
+        self.error_rule = []
+        self.error_absent = []
+        self.ir_contains = []
+        self.ir_absent = []
+        self.symbol_undefined = []
+        self.object_max_bytes = []
+        self.warning_contains = []
+        self.no_warnings = False
+        self.xfail = None
+        self.unknown = []
         self.exit = None
         self.flags = []
 
@@ -66,11 +95,39 @@ def read(path):
             elif "// EXPECT-ERROR-CONTAINS:" in line:
                 d.error_contains.append(line.split("// EXPECT-ERROR-CONTAINS:")[1].strip())
                 in_output = False
+            elif "// EXPECT-ERROR-RULE:" in line:
+                d.error_rule.append(line.split("// EXPECT-ERROR-RULE:")[1].strip())
+                in_output = False
+            elif "// EXPECT-ERROR-ABSENT:" in line:
+                d.error_absent.append(line.split("// EXPECT-ERROR-ABSENT:")[1].strip())
+                in_output = False
+            elif "// EXPECT-IR-CONTAINS:" in line:
+                d.ir_contains.append(_exact(line.split("// EXPECT-IR-CONTAINS:")[1]))
+                in_output = False
+            elif "// EXPECT-IR-ABSENT:" in line:
+                d.ir_absent.append(_exact(line.split("// EXPECT-IR-ABSENT:")[1]))
+                in_output = False
+            elif "// EXPECT-SYMBOL-UNDEFINED:" in line:
+                d.symbol_undefined.append(line.split("// EXPECT-SYMBOL-UNDEFINED:")[1].strip())
+                in_output = False
+            elif "// EXPECT-OBJECT-MAX-BYTES:" in line:
+                d.object_max_bytes.append(line.split("// EXPECT-OBJECT-MAX-BYTES:")[1].strip())
+                in_output = False
+            elif "// EXPECT-WARNING-CONTAINS:" in line:
+                d.warning_contains.append(line.split("// EXPECT-WARNING-CONTAINS:")[1].strip())
+                in_output = False
+            elif re.match(r"^\s*//\s*EXPECT-NO-WARNINGS\s*$", line):
+                d.no_warnings = True
+                in_output = False
+            elif _XFAIL.match(line):
+                d.xfail = _XFAIL.match(line).group(1).strip()
+                in_output = False
             elif "// COMPILE-FLAGS:" in line:
                 raw = line.split("// COMPILE-FLAGS:")[1].strip()
                 d.flags = raw.replace("{TESTDIR}", os.path.dirname(path)).split()
                 in_output = False
-            elif _ends_output(line):
+            elif _SPELLED.match(line) and _SPELLED.match(line).group(1) not in KNOWN:
+                d.unknown.append(_SPELLED.match(line).group(1))
                 in_output = False
             elif in_output:
                 if line.strip().startswith("//"):
@@ -82,15 +139,11 @@ def read(path):
     return d
 
 
-# Every other directive the corpus uses closes an `EXPECT-OUTPUT:` block
-# without being taken as output.
-_OTHER = ("// EXPECT-SYMBOL-UNDEFINED:", "// EXPECT-OBJECT-MAX-BYTES:", "// EXPECT-IR-CONTAINS:",
-          "// EXPECT-IR-ABSENT:", "// EXPECT-ERROR-ABSENT:", "// EXPECT-WARNING-CONTAINS:",
-          "// EXPECT-NO-WARNINGS", "// XFAIL-IF:", "// XFAIL:")
-
-
-def _ends_output(line):
-    return any(marker in line for marker in _OTHER)
+def _exact(text):
+    """A directive's text with one separating space dropped and everything
+    else kept, as `EXPECT-OUTPUT-CONTAINS:` keeps it."""
+    text = text.rstrip()
+    return text[1:] if text.startswith(" ") else text
 
 
 def judge(d, code, stdout, stderr):
@@ -100,8 +153,12 @@ def judge(d, code, stdout, stderr):
     if code is None:
         return "timed out"
     if d.expect == "panic":
-        if code == 0:
-            return "expected a panic, exited 0"
+        # A panic prints its `panic at` line and aborts; any other nonzero
+        # exit, a `main` returning 7 included, is no panic.
+        if not _PANIC_AT.search(stdout + stderr):
+            return "expected a panic: no `panic at` line, exit %s" % ("0" if code == 0 else code)
+        if code != -signal.SIGABRT:
+            return "a panic aborts (exit %d), the run exited %s" % (-signal.SIGABRT, code)
         for want in d.panic_contains:
             if want not in stdout + stderr:
                 return "the panic does not contain %r" % want

@@ -11,14 +11,14 @@
 //
 // THREE properties, because the first two alone pass on a broken cell:
 //   1. it compiles;
-//   2. `__Frame_Color_label` is in the emitted IR — the method really became a
+//   2. `saw resume ... Color.label(` is in the emitted IR — the method really became a
 //      coroutine frame rather than an ordinary function;
 //   3. two tasks INTERLEAVE (A1 B1 A2 B2). A silently-sync call site computes
 //      the right label, in the right order, and simply never yields — the run
 //      prints A1 A2 B1 B2 and every value assertion still passes.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_Color_label
+// EXPECT-IR-CONTAINS: saw resume K33_suspending_enum_method_embedded.Color.label(
 // EXPECT-OUTPUT:
 // A1
 // B1

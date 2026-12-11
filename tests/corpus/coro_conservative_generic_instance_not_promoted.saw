@@ -24,8 +24,8 @@
 // (`examples/errors/sync_context_calls_a_closure_taking_helper.saw`).
 //
 // EXPECT: success
-// EXPECT-IR-ABSENT: __Frame_apply
-// EXPECT-IR-CONTAINS: __Frame_main
+// EXPECT-IR-ABSENT: saw resume coro_conservative_generic_instance_not_promoted.apply(
+// EXPECT-IR-CONTAINS: saw resume coro_conservative_generic_instance_not_promoted.main(
 // EXPECT-OUTPUT:
 // 20
 // 10

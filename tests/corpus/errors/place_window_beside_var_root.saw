@@ -1,4 +1,6 @@
 // EXPECT: error
+// EXPECT-ERROR-RULE: loan.nested-call
+// EXPECT-ERROR-RULE: loan.window-root
 //
 // DF-188f's other half: not two borrows, but ONE borrow beside a `&var` of the
 // same root in the same call. `Pair.at` takes `&var self` and lends `&var Int`,

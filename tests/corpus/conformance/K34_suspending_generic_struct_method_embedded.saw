@@ -19,8 +19,8 @@
 // the caller's storage through the frame's receiver handle.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_Box2_describe
-// EXPECT-IR-CONTAINS: __Frame_Counter_bump
+// EXPECT-IR-CONTAINS: saw resume K34_suspending_generic_struct_method_embedded.Box2.describe() args String
+// EXPECT-IR-CONTAINS: saw resume K34_suspending_generic_struct_method_embedded.Counter.bump() args String
 // EXPECT-OUTPUT:
 // A1
 // B1

@@ -285,9 +285,9 @@ conformance/D03_diverging_call_argument.saw	pass	-	-
 conformance/D04_nil_coalesce_diverging_default.saw	pass	-	-
 conformance/D05_diverging_value_branch_arms.saw	pass	-	-
 conformance/D06_diverging_tail_and_never_chain.saw	pass	-	-
-conformance/D07_never_method_and_generic.saw	pass	-	-
+conformance/D07_never_method_and_generic.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/D08_never_closure_vtable_default.saw	refused	typecheck type.mismatch	expected `D08_never_closure_vtable_default.Reply`, the type of the function's result, which the body's last expression is, and found `Void`
-conformance/D09_diverging_positions_freestanding.saw	pass	-	built
+conformance/D09_diverging_positions_freestanding.saw	pass	judged by its own directives (edited since its oracle)	built
 conformance/D10_spawn_never_body_refused.saw	pass	-	spawn.never-body: a task body may not be `Never`: `halt` never returns, so the task never completes and `join` on its handle could never return. Write a forever-task as `-> Void` with a loop, `func se
 conformance/D11_spawn_closure_never_refused.saw	pass	-	spawn.never-body: a task body may not be `Never`: this closure's body never returns, so the task never completes and `join` on its handle could never return. Write a forever-task as `-> Void` with a l
 conformance/D12_drive_never_body_refused.saw	pass	-	spawn.never-body: a task body may not be `Never`: `halt` never returns, so `__saw_drive` would drive it for ever. Write a forever-task as `-> Void` with a loop, `func serve() { while { ... } }`, and e
@@ -314,7 +314,7 @@ conformance/G17_early_return_from_main.saw	pass	-	-
 conformance/G18_main_result_void_ok_exit_zero.saw	pass	-	-
 conformance/K02_nonsend_across_suspend_local_mt.saw	pass	-	coro.spawn-not-send: cannot spawn `work`: local `v` of type `std.vector.Vector<() sync -> Int, std.alloc.GlobalAllocator>` is held across a suspension but is not `Send`; the function type `() sync ->
 conformance/K100_shutdown_rides_cancellation.saw	stage0-wrong	annotated SL-768	sawc meets its directives
-conformance/K111_suspension_causes_decide_framing.saw	pass	-	-
+conformance/K111_suspension_causes_decide_framing.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K112_thread_body_refuses_a_multi_cause_std_method.saw	pass	judged by its own directives (edited since its oracle)	effect.thread-body: cannot suspend in a `Thread.spawn { ... }` body: closure calls `TcpStream.connect` → `TcpStream.dial` → `park` → `io_wait` (parks the task): a spawned thread runs no executor, so t
 conformance/K113_test_suspend_is_a_frame_boundary_not_an_executor.saw	refused	coro coro.drive-in-suspending	`__saw_drive` may not appear in `main`, which itself suspends. This body already runs inside an executor, so `driven(...)` needs no drive site: call it directly and the suspending call embeds here (de
 conformance/K114_thread_body_refuses_every_cause_but_blocking.saw	pass	-	effect.thread-body: cannot suspend in a `Thread.spawn { ... }` body: closure calls `boundary` → `__saw_suspend`: a spawned thread runs no executor, so there is nothing there to resume a suspension, an
@@ -366,21 +366,21 @@ conformance/K29_copy_policy_hook_must_be_sync.saw	stage0-wrong	annotated SL-859	
 conformance/K30_generic_container_of_pinned_is_pinned.saw	pass	judged by its own directives (edited since its oracle)	transfer.no-move: cannot `move` `w`: `K30_generic_container_of_pinned_is_pinned.Wrap<std.taskgroup.TaskGroup>` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&
 conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own directives (edited since its oracle)	coro.spawn-not-send: cannot spawn `bump_many`: parameter `a` of type `std.arc.Arc<K31_generic_arc_share_at_non_sync_refused.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives (edited since its oracle)	-
-conformance/K33_suspending_enum_method_embedded.saw	pass	-	-
-conformance/K34_suspending_generic_struct_method_embedded.saw	pass	-	-
-conformance/K35_suspending_generic_method_embedded.saw	pass	-	-
-conformance/K36_suspending_conformance_method_embedded.saw	pass	-	-
+conformance/K33_suspending_enum_method_embedded.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K34_suspending_generic_struct_method_embedded.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K35_suspending_generic_method_embedded.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K36_suspending_conformance_method_embedded.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K37_existential_dispatch_suspending_impl_refused.saw	pass	judged by its own directives (edited since its oracle)	effect.any-suspends: `K37_existential_dispatch_suspending_impl_refused.Person` becomes `any K37_existential_dispatch_suspending_impl_refused.Greeter` here, and its implementation of `Greeter.greet`, `
-conformance/K38_std_name_collision_no_frame_on_sync_method.saw	pass	-	-
-conformance/K39_cross_module_suspending_method_shapes_embed.saw	pass	-	-
-conformance/K40_suspending_match_scrutinee_head.saw	pass	-	-
-conformance/K41_suspending_if_condition_head.saw	pass	-	-
-conformance/K42_suspending_while_condition_head.saw	pass	-	-
-conformance/K43_suspending_for_range_head.saw	pass	-	-
-conformance/K44_suspending_condition_shortcircuit_rhs.saw	pass	-	-
-conformance/K45_suspending_compound_assign_rhs.saw	pass	-	-
-conformance/K46_suspending_return_head.saw	pass	-	-
-conformance/K47_channel_receive_binding_and_try_heads.saw	pass	-	-
+conformance/K38_std_name_collision_no_frame_on_sync_method.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K39_cross_module_suspending_method_shapes_embed.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K40_suspending_match_scrutinee_head.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K41_suspending_if_condition_head.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K42_suspending_while_condition_head.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K43_suspending_for_range_head.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K44_suspending_condition_shortcircuit_rhs.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K45_suspending_compound_assign_rhs.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K46_suspending_return_head.saw	pass	judged by its own directives (edited since its oracle)	-
+conformance/K47_channel_receive_binding_and_try_heads.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K48_mt_group_task_runs_before_join.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K49_mt_worker_feeds_st_group_task.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K50_mt_group_progresses_while_main_sleeps.saw	pass	judged by its own directives (edited since its oracle)	-
@@ -411,7 +411,7 @@ conformance/K80_group_spawn_handle_may_be_dropped.saw	pass	-	-
 conformance/K81_storage_owner_discharges_the_obligation.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K82_forgotten_thread_handle_panics_in_deinit.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K83_thread_spawn_body_is_sync_enforced.saw	pass	-	effect.thread-body: cannot suspend in a `Thread.spawn { ... }` body: closure calls `cedes` → `yield_now` (parks the task): a spawned thread runs no executor, so there is nothing there to resume a susp
-conformance/K84_thread_spawn_permits_a_blocking_extern.saw	stage0-wrong	annotated SL-765	sawc meets its directives
+conformance/K84_thread_spawn_permits_a_blocking_extern.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K85_background_spawn_handle_must_be_consumed.saw	pass	-	drop.must-consume: `Task.spawn` hands back a `std.taskgroup.Task<Int>` that must be consumed, and this one is discarded. Bind it and consume it on every path: `join()` waits for it and takes its resul
 conformance/K86_background_task_handle_panics_in_deinit.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/K87_background_group_cancels_then_joins_at_exit.saw	pass	-	-
@@ -715,9 +715,9 @@ coro_closure_taskgroup.saw	pass	-	-
 coro_conditional_move_across_suspend.saw	pass	-	-
 coro_conservative_callee_in_spawned_task.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_conservative_callee_not_embedded.saw	pass	judged by its own directives (edited since its oracle)	-
-coro_conservative_free_callee_not_framed.saw	pass	-	-
-coro_conservative_generic_instance_in_spawned_task.saw	pass	-	-
-coro_conservative_generic_instance_not_promoted.saw	pass	-	-
+coro_conservative_free_callee_not_framed.saw	pass	judged by its own directives (edited since its oracle)	-
+coro_conservative_generic_instance_in_spawned_task.saw	pass	judged by its own directives (edited since its oracle)	-
+coro_conservative_generic_instance_not_promoted.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_cross_module_free_call_positions.saw	pass	-	-
 coro_cross_module_generic.saw	pass	-	-
 coro_cross_module_generic_callee.saw	pass	-	-
@@ -738,8 +738,8 @@ coro_drive_void_body.saw	pass	-	-
 coro_driven_match_move_out_releases_once.saw	pass	-	-
 coro_driving_method_self.saw	pass	-	-
 coro_early_return_after_resume.saw	pass	-	-
-coro_entry_template_chain_names_a_suspending_callee.saw	pass	-	-
-coro_existential_only_body_is_not_framed.saw	pass	-	-
+coro_entry_template_chain_names_a_suspending_callee.saw	pass	judged by its own directives (edited since its oracle)	-
+coro_existential_only_body_is_not_framed.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_for_inclusive_range_int_max.saw	pass	-	-
 coro_for_inclusive_range_last_iteration.saw	pass	-	-
 coro_for_of_frames_stress.saw	pass	-	-
@@ -772,7 +772,7 @@ coro_iflet_move_scrutinee_releases_payload.saw	pass	-	-
 coro_iflet_over_suspending.saw	pass	-	-
 coro_iflet_suspending_deinit.saw	pass	-	-
 coro_imported_callee_discovery_matrix.saw	pass	-	-
-coro_imported_private_helper_parks_on_io.saw	stage0-wrong	annotated SL-768	sawc meets its directives
+coro_imported_private_helper_parks_on_io.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_imported_private_helper_suspends.saw	pass	-	-
 coro_inline_catch_loop_exit_in_child_positions.saw	pass	-	-
 coro_json_encode_in_task.saw	pass	judged by its own directives (edited since its oracle)	-
@@ -815,7 +815,7 @@ coro_optbind_split_in_try.saw	pass	-	-
 coro_optional_binding_suspending_method.saw	pass	-	-
 coro_optional_presence_unconditional_lend.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`
 coro_panic_value_position.saw	pass	-	-
-coro_qualified_generic_call_embeds.saw	pass	-	-
+coro_qualified_generic_call_embeds.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_reassign_owning_local.saw	pass	-	-
 coro_ref_arg_beside_suspending_arg.saw	pass	-	-
 coro_ref_arg_beside_suspending_arg_cross_module.saw	pass	-	-

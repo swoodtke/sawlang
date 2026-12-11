@@ -17,8 +17,8 @@
 // has one, outranks a name that agrees with std's.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_Tick_wait
-// EXPECT-IR-ABSENT: __Frame_TcpStream_read
+// EXPECT-IR-CONTAINS: saw resume K38_std_name_collision_no_frame_on_sync_method.Tick.wait(
+// EXPECT-IR-ABSENT: saw resume K38_std_name_collision_no_frame_on_sync_method.TcpStream.read(
 // EXPECT-OUTPUT:
 // A1
 // B1

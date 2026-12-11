@@ -12,7 +12,7 @@
 // silently spun where design 104 had already split the binding.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_relay
+// EXPECT-IR-CONTAINS: saw resume K47_channel_receive_binding_and_try_heads.relay(
 // EXPECT-OUTPUT:
 // A1
 // B1

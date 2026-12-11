@@ -19,6 +19,7 @@
 // SL:borrowing §9 names this row and M28 as refusals, annotated "language
 // changed".
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 
 struct Rows { rows: Vector<Vector<Int>> }
 

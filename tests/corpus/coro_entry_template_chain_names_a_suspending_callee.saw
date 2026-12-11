@@ -36,7 +36,7 @@
 // two hops 112 1
 // three hops 1112 1
 // sync twin 112
-// EXPECT-IR-CONTAINS: __Frame_leaf$m$
+// EXPECT-IR-CONTAINS: saw resume coro_entry_template_chain_names_a_suspending_callee.leaf(x: Int)
 
 import std.task.{yield_now}
 

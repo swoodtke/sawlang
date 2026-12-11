@@ -10,7 +10,7 @@
 // tail position the design-83 normalization makes very common.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_gate
+// EXPECT-IR-CONTAINS: saw resume K46_suspending_return_head.gate(
 // EXPECT-OUTPUT:
 // A1
 // B1

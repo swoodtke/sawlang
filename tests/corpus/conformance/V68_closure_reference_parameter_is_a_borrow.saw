@@ -22,6 +22,7 @@
 // this row rides a user API.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: transfer.move-from-borrow
 
 struct Owned { w: Int }
 extension Owned: NoCopy {

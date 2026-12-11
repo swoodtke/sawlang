@@ -9,6 +9,7 @@
 // §9 retires std's closure borrows and keeps user ones.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: transfer.move-from-borrow
 
 struct Res { w: Int }
 extension Res: NoCopy {

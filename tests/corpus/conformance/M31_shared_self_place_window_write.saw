@@ -21,6 +21,7 @@
 // The accept side is row M32, where the accessor lends through heap
 // indirection the copy shares.
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 
 struct Grid { cells: [Int; 4] }
 

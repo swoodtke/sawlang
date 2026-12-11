@@ -13,7 +13,7 @@
 // interleave and the channel receiver completes.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_gate
+// EXPECT-IR-CONTAINS: saw resume K45_suspending_compound_assign_rhs.gate(
 // EXPECT-OUTPUT:
 // A1
 // B1

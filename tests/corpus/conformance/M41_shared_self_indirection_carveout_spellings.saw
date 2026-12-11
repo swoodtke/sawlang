@@ -17,6 +17,7 @@
 // only refusals. M32 is the `Vector` row of the same rule, and M42 the inline
 // `[T; N]` one.
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 // Declaring each writing method `&var self` instead is the same program made
 // legal, which is what the carve-out's callers now write.
 

@@ -20,8 +20,8 @@
 // a function written around a blocking extern is struck out on the same terms.
 //
 // EXPECT: success
-// EXPECT-IR-ABSENT: __saw_blk_start
-// EXPECT-IR-ABSENT: __saw_blk_take
+// EXPECT-IR-ABSENT: __saw_rt_offload_start
+// EXPECT-IR-ABSENT: __saw_rt_offload_take
 // EXPECT-OUTPUT:
 // napped
 

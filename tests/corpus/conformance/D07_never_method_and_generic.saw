@@ -19,9 +19,9 @@
 //
 // EXPECT: success
 // COMPILE-FLAGS: -O0
-// EXPECT-IR-CONTAINS: define internal void @Killer_die
-// EXPECT-IR-CONTAINS: define internal void @Killer_halt
-// EXPECT-IR-CONTAINS: define internal void @"Killer_slay$1$Int"
+// EXPECT-IR-CONTAINS: define internal void @"saw D07_never_method_and_generic.Killer.die()"
+// EXPECT-IR-CONTAINS: define internal void @"saw D07_never_method_and_generic.Killer.halt()"
+// EXPECT-IR-CONTAINS: define internal void @"saw D07_never_method_and_generic.Killer.slay(v: T) inst Int"
 // EXPECT-OUTPUT:
 // 7 7 7 7
 

@@ -8,16 +8,15 @@
 // be promoted and framed at both: the ticker's lines land between the worker's,
 // which only happens if the worker really parked inside it.
 //
-// The frame is named for the INSTANCE, and the instance is named from its
-// template's symbol — `yielder$m$$1$Int` since SL-274 gave every free function a
-// module tag, the entry module's being the empty one. Naming the instance rather
-// than `__Frame_yielder` is the point of the directive: what must be framed is
-// the instantiation, not the template.
+// The frame is named for the INSTANCE: sawc's resume function carries the
+// instantiation as `inst Int`. Naming the instance rather than `yielder(` alone
+// is the point of the directive: what must be framed is the instantiation, not
+// the template.
 //
 // EXPECT: success
-// EXPECT-IR-ABSENT: __Frame_apply
-// EXPECT-IR-CONTAINS: __Frame_yielder$m$$1$Int
-// EXPECT-IR-CONTAINS: __Frame_worker
+// EXPECT-IR-ABSENT: saw resume coro_conservative_generic_instance_in_spawned_task.apply(
+// EXPECT-IR-CONTAINS: saw resume coro_conservative_generic_instance_in_spawned_task.yielder(value: T, f: (T) -> Int) inst Int
+// EXPECT-IR-CONTAINS: saw resume coro_conservative_generic_instance_in_spawned_task.worker(
 // EXPECT-OUTPUT:
 // plain 20 10
 // tick 0

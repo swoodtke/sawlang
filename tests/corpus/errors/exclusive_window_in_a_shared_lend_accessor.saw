@@ -30,6 +30,7 @@
 //
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 
 struct Inner { n: Int }
 

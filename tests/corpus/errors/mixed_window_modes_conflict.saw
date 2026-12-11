@@ -22,6 +22,7 @@
 // `tally` and `opt` could not take a synthesized twin: their epilogues write
 // `self`, so their bodies fail under the shared signature (§4).
 // EXPECT: error
+// EXPECT-ERROR-RULE: loan.window-root
 
 struct Cell { n: Int }
 

@@ -9,7 +9,7 @@
 // answers say, which a hoisted-once condition cannot produce.
 //
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_gate
+// EXPECT-IR-CONTAINS: saw resume K42_suspending_while_condition_head.gate(
 // EXPECT-OUTPUT:
 // A0
 // B0

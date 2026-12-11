@@ -106,8 +106,9 @@ The rest constrain what the run must show:
 | `// EXPECT-OUTPUT:` | Lines following are expected stdout (one line per `//`) |
 | `// EXPECT-OUTPUT-CONTAINS: text` | Stdout must contain "text". Repeatable, and matched IN ORDER — each match starts where the previous one ended. One space after the colon is the separator and everything after it counts, LEADING WHITESPACE INCLUDED, which is what `EXPECT-OUTPUT:` cannot express (it strips every line, so indented output is unmatchable there) |
 | `// EXPECT-ERROR-CONTAINS: text` | Error message must contain "text" |
+| `// EXPECT-ERROR-RULE: rule` | Some refusal sawc prints carries this rule id, as sawc spells it (`type.mismatch`). Repeatable; each rule must be carried. Prefer it to a text that quotes a message: the rule id is stable when the wording changes |
 | `// EXPECT-ERROR-ABSENT: text` | …and must NOT contain "text". A diagnostic fix is often about the lines that are GONE — DF-232o's refusal used to bury itself under a cascade of its own consequences, and nothing else can pin the cascade away |
-| `// EXPECT-PANIC-CONTAINS: text` | Panic message must contain "text" |
+| `// EXPECT-PANIC-CONTAINS: text` | Panic message must contain "text". A panic test requires a `panic at` line and the abort (exit -6): a nonzero exit alone is no panic |
 | `// EXPECT-WARNING-CONTAINS: text` | A warning must contain "text" (warnings ride the SUCCESS path and never change the exit code, so they need their own directive; `sawc` has no warnings yet, SL-879) |
 | `// EXPECT-NO-WARNINGS` | The compile must emit no warning at all |
 | `// EXPECT-SYMBOL-UNDEFINED: sym` | `nm` must report `sym` as undefined in the object |
@@ -147,7 +148,19 @@ All tests **must** have explicit directives:
 1. **`// EXPECT: success`** or **`// EXPECT: error`** - Required for all tests
 2. **`// EXPECT-OUTPUT:`** or **`// EXPECT-OUTPUT-CONTAINS:`** - Required for
    success tests (at least one output line, or one substring)
-3. **`// EXPECT-ERROR-CONTAINS:`** - Required for error tests (at least one)
+3. **`// EXPECT-ERROR-RULE:`** or **`// EXPECT-ERROR-CONTAINS:`** - Required
+   for error tests (at least one); a program judged by its own directives that
+   states neither is `wrong` in corpusdiff
+4. **`// EXPECT-PANIC-CONTAINS:`** - Required for panic tests
+
+The corpus judge (`compiler/tests/corpusdiff/README.md`, "The directives") reads
+every directive here: a directive it does not know is `wrong`, and one it cannot
+read yet (`EXPECT-OBJECT-MAX-BYTES`, the warning directives) puts its program
+in `refused` under a named gap rule. `EXPECT-IR-CONTAINS`/`ABSENT` read
+`sawc build --emit-ll` with the program's flags, so they name sawc's symbols
+(`saw resume MODULE.NAME(`), not Stage 0's `__Frame_` names. An `XFAIL:` program
+is judged with the result inverted: failing is bucket `xfail`, passing is
+`wrong` ("XPASS: remove the marker"), and a marker citing no issue is `wrong`.
 
 ### Waiting in a multi-threaded test
 

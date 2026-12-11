@@ -14,9 +14,9 @@
 // classifier does.
 //
 // EXPECT: success
-// EXPECT-IR-ABSENT: __Frame_outer
-// EXPECT-IR-ABSENT: __Frame_apply
-// EXPECT-IR-CONTAINS: __Frame_main
+// EXPECT-IR-ABSENT: saw resume coro_conservative_free_callee_not_framed.outer(
+// EXPECT-IR-ABSENT: saw resume coro_conservative_free_callee_not_framed.apply(
+// EXPECT-IR-CONTAINS: saw resume coro_conservative_free_callee_not_framed.main(
 // EXPECT-OUTPUT:
 // at 7 -> 10
 // at 8 -> 10

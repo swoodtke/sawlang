@@ -24,8 +24,8 @@
 // it (`examples/errors/any_sync_suspend.saw`).
 //
 // EXPECT: success
-// EXPECT-IR-ABSENT: __Frame_via_existential
-// EXPECT-IR-CONTAINS: __Frame_root
+// EXPECT-IR-ABSENT: saw resume coro_existential_only_body_is_not_framed.via_existential(
+// EXPECT-IR-CONTAINS: saw resume coro_existential_only_body_is_not_framed.root(
 // EXPECT-OUTPUT:
 // 6
 

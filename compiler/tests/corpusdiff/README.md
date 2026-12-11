@@ -114,6 +114,7 @@ The buckets:
 | `link` | clang or the link fails on sawc's `.ll` | `clang or the link` |
 | `wrong` | it builds and runs, but the exit status or the output differs; or a refusal test is built, or refused by another rule than the plan's | `exit differs`, `stdout differs`, `stderr differs`, `sawc's binary panics`, `accepts a refusal test`, `refused by another rule` |
 | `stage0-wrong` | Stage 0's answer is known wrong, or Stage 0 fails the twin's own directives | the annotation's citation, `Stage 0 fails its directives (unannotated)` |
+| `xfail` | a program judged by its own directives carries `XFAIL:` and fails them | `XFAIL SL-N` |
 | `nondeterministic` | the program's output varies, and no annotation says how to judge it | `Stage 0's stdout varies`, `sawc's two runs differ` |
 | `slow` | a build or a run timed out, then finished at twice the timeout | `slow build`, `slow run` |
 
@@ -175,6 +176,45 @@ rule; for a rule several stages spell (`slice.not-yet`), it is the first of
 sawc's stage commands (`parse`, `resolve`, … `coro`) whose `--check` makes
 the same refusal at the same position, and `llvm` when none before the
 backend does.
+
+## The directives
+
+A program with no Stage 0 record (detached or native) is judged by its own
+directives alone, through `own_judge.py` and `coro/expect.py`. Every directive
+`expect.KNOWN` names is read, or its program is `refused` under a named gap
+rule, or `wrong` naming it. A header line spelling another `EXPECT-...:`
+or `XFAIL...:` directive is `wrong`, key `unknown directive NAME`. Each row
+has a fixture in `tools/test_patch_gate.py` that feeds the check an input it
+must fail; `check_directive_matrix` holds this table to `expect.KNOWN`.
+
+| directive | read as | when it fails | fixture |
+|---|---|---|---|
+| `EXPECT` | the kind: `success` and `panic` are built and run; `error` is a refusal test; `compiles`, `object` and `docs` are built only; `skip` leaves the corpus | the kind's own verdicts below | `check_run_directives`, `check_refusal_outcomes` |
+| `EXPECT-EXIT` | the run's exit status | `wrong`, `fails its own directives` | `check_run_directives` |
+| `EXPECT-OUTPUT` | the run's whole stdout, line by line | `wrong`, `fails its own directives` | `check_run_directives` |
+| `EXPECT-OUTPUT-CONTAINS` | each text in stdout, in order | `wrong`, `fails its own directives` | `check_run_directives` |
+| `EXPECT-STDERR-CONTAINS` | each text in stderr, in order | `wrong`, `fails its own directives` | `check_run_directives` |
+| `EXPECT-PANIC-CONTAINS` | each text in the panic's output; a panic test requires a `panic at` line and the abort (exit -6), so a nonzero exit alone is no panic | `wrong`, `fails its own directives`; a panic test stating no text is `wrong`, `states nothing it panics for` | `check_panic_runs`, `check_static_verdicts` |
+| `EXPECT-ERROR-CONTAINS` | each text in sawc's whole output | `wrong`, `refusal lacks its expected text` | `check_refusal_outcomes` |
+| `EXPECT-ERROR-RULE` | each rule id (`type.mismatch`) is carried by some refusal sawc prints | `wrong`, `refused by another rule` | `check_refusal_rule` |
+| `EXPECT-ERROR-ABSENT` | no text is in sawc's output | `wrong`, `refusal holds forbidden text` (a refusal test) or `output holds forbidden text` | `check_refusal_outcomes`, `check_ir_and_object` |
+| `EXPECT-IR-CONTAINS` | the text is in `sawc build --emit-ll` with the program's flags | `wrong`, `fails an IR directive` | `check_ir_and_object` |
+| `EXPECT-IR-ABSENT` | the text is not in that IR | `wrong`, `fails an IR directive` | `check_ir_and_object` |
+| `EXPECT-SYMBOL-UNDEFINED` | `nm -u` of the object the build wrote lists the symbol (a Mach-O `_` prefix allowed) | `wrong`, `fails an object directive` | `check_ir_and_object` |
+| `EXPECT-OBJECT-MAX-BYTES` | not read: which object it measures, at which flags, is undetermined | `refused`, `driver directive.object-max-bytes` (SL-1061) | `check_static_verdicts` |
+| `EXPECT-WARNING-CONTAINS` | not read: sawc has no warnings | `refused`, `driver directive.warnings` (SL-879) | `check_static_verdicts` |
+| `EXPECT-NO-WARNINGS` | not read, as above | `refused`, `driver directive.warnings` (SL-879) | `check_static_verdicts` |
+| `COMPILE-FLAGS` | the flags of every sawc build of the program, `{TESTDIR}` expanded | the build's own verdicts | `check_run_directives` |
+| `XFAIL` | the program is judged by the rest with the result inverted; the marker must cite `SL-N` or `DF-N` | failing them is `xfail`, keyed `XFAIL SL-N`; passing is `wrong`, `XPASS: remove the marker`; no citation is `wrong`, `XFAIL cites no issue` | `check_xfail`, `check_static_verdicts` |
+
+A refusal test (`EXPECT: error`) states `EXPECT-ERROR-RULE` or
+`EXPECT-ERROR-CONTAINS`; one that states neither is `wrong`, `states nothing
+it is refused for`. A refusal by a gap rule (`sawc_run.GAP_RULES`) is
+`refused` first, whatever the directives say. When sawc builds the program
+before an IR or object directive is read, a build that refuses it is
+`refused` by its stage and rule as for any program. An `XFAIL` turns the
+buckets `wrong`, `crash` and `link` into `xfail`; a gap refusal, a timeout
+and a nondeterministic run keep theirs.
 
 ## Annotations
 

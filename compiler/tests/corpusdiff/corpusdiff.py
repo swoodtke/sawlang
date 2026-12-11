@@ -32,7 +32,9 @@ the twins from that checkout. A program edited since is detached:
 its record stays, unused, and its own directives judge it under a key of its
 own, so the move fails the gate until the baseline records it. A program with
 no twin is native, needs no record, and is judged the same way. `snapshot`
-refuses both, since Stage 0 has no twin of theirs to compile.
+refuses both, since Stage 0 has no twin of theirs to compile. Such a program
+is judged by `own_judge`, which reads every directive it states (README.md,
+"The directives").
 """
 import argparse
 import collections
@@ -56,6 +58,7 @@ import build  # noqa: E402
 import child_groups  # noqa: E402
 import expect  # noqa: E402
 import gate_jobs  # noqa: E402
+import own_judge  # noqa: E402
 import patch_gate  # noqa: E402
 
 REPO = sawc_run.REPO
@@ -80,7 +83,7 @@ UNJUDGED_WHY = {"detached": "edited since its oracle", "native": "no oracle"}
 RESULT_COLUMNS = ("path", "bucket", "key", "detail")
 ANNOTATION_COLUMNS = ("path", "kind", "reason")
 ANNOTATION_KINDS = ("stage0-wrong", "nondeterministic")
-BUCKETS = ("pass", "refused", "crash", "wrong", "link", "stage0-wrong", "nondeterministic", "slow")
+BUCKETS = ("pass", "refused", "crash", "wrong", "link", "stage0-wrong", "xfail", "nondeterministic", "slow")
 QUICK_WITHOUT_BASELINE = 20
 # The moves the gate prints; the report file holds them all.
 GATE_LINES = 40
@@ -540,24 +543,43 @@ def usage_flags(log):
     return flags
 
 
+def own_refusal_verdict(src, d, code, found, log):
+    """(bucket, key, detail) for an `EXPECT: error` program judged by its own
+    directives (`own_judge.judge_refusal`), None when sawc refused it with no
+    ERROR line, which the rest of `build_verdict` classifies."""
+    outcome, detail = own_judge.judge_refusal(d, code, found, log)
+    if outcome == "pass":
+        return "pass", "-", one_line(detail)
+    if outcome == "accepted":
+        return "wrong", "accepts a refusal test", one_line(detail)
+    if outcome == "other":
+        return "wrong", "refused by another rule", one_line(detail)
+    if outcome == "lacks":
+        return "wrong", "refusal lacks its expected text", one_line(detail)
+    if outcome == "forbidden":
+        return "wrong", "refusal holds forbidden text", one_line(detail)
+    if outcome == "blocked":
+        rule, where, message = detail
+        return "refused", "%s %s" % (refusing_stage(src, d.flags, rule, where), rule), one_line(message)
+    return None
+
+
 def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
     """(bucket, key, detail) when the build decides the program's bucket,
     None when it built a program that is run. A refusal test whose refusal
     annotations.tsv marks wrong is judged as any other program is, so one
-    sawc builds is run."""
+    sawc builds is run. A program with no record (`rec` None) is judged by its
+    own directives alone."""
     problems = sawc_run.invariants(log)
     if problems:
         return "crash", "INVARIANT", one_line(problems[0].split("\t")[-1])
-    if d.expect == "error" and not wrong_refusal:
+    if d.expect == "error" and not wrong_refusal and rec is None:
+        verdict = own_refusal_verdict(src, d, code, found, log)
+        if verdict is not None:
+            return verdict
+    elif d.expect == "error" and not wrong_refusal:
         stage0_error = (rec.build_error or "") if rec is not None and rec.expect == "error" else ""
         outcome, detail = oracle.judge_refusal(stage0_error, code, found)
-        if outcome == "pass" and rec is None:
-            # A detached or native program has no Stage 0 error to name the
-            # rule, so its own directives decide: every text must appear in
-            # sawc's whole output (SL-1235).
-            verdict = oracle.refusal_meets_expect(d, code, log)
-            if verdict != "yes":
-                return "wrong", "refusal lacks its expected text", one_line(verdict)
         if outcome == "pass":
             message = next(m for r, _, m in found if r == detail)
             return "pass", "-", one_line("%s: %s" % (detail, message))
@@ -650,14 +672,23 @@ def measure(path, rec, annotations, state=None, scale=1):
     src = os.path.join(CORPUS, path)
     d = expect.read(src)
     binary = os.path.join(OUT, "bin", flat(path))
-    if os.path.exists(binary):
-        os.remove(binary)
+    for stale in (binary, binary + ".o"):
+        if os.path.exists(stale):
+            os.remove(stale)
+    static = own_judge.static_verdict(d) if unjudged else None
+    if static is not None:
+        # What the directives alone decide is decided before anything is built.
+        return dict({"path": path, "build_seconds": 0.0, "run_seconds": 0.0}, bucket=static[0], key=static[1],
+                    detail=one_line(static[2]))
     code, found, log, build_seconds = sawc_run.sawc_build(src, binary, d.flags, sawc_run.SAWC_TIMEOUT * scale)
     result = {"path": path, "build_seconds": build_seconds, "run_seconds": 0.0}
     if code is None:
         return dict(result, bucket="timeout", phase="build", seconds=build_seconds)
     wrong_refusal = not unjudged and annotations.get(path, (None,))[0] == "stage0-wrong"
     verdict = build_verdict(src, d, rec, code, found, log, wrong_refusal)
+    if unjudged and verdict in (None, ("pass", "-", "built")):
+        checked = own_build_checks(src, d, binary, log, scale)
+        verdict = checked if checked is not None else verdict
     if verdict is None:
         rc, out, err, run_seconds = sawc_run.run_binary(binary, sawc_run.RUN_TIMEOUT * scale)
         result["run_seconds"] = run_seconds
@@ -671,10 +702,41 @@ def measure(path, rec, annotations, state=None, scale=1):
             again = sawc_run.run_binary(binary, sawc_run.RUN_TIMEOUT * scale)
             if again[:3] != (rc, out, err):
                 verdict = ("nondeterministic", "sawc's two runs differ", verdict[2])
+    if unjudged:
+        verdict = own_judge.invert_xfail(d, verdict)
     bucket, key, detail = verdict
     if unjudged and bucket == "pass":
         key = UNJUDGED_KEYS[state]
     return dict(result, bucket=bucket, key=key, detail=detail)
+
+
+def own_build_checks(src, d, binary, log, scale=1):
+    """(bucket, key, detail) when a program judged by its own directives that
+    sawc built fails one that reads the build: `EXPECT-ERROR-ABSENT` against
+    its output, `EXPECT-IR-*` against `--emit-ll`, `EXPECT-SYMBOL-UNDEFINED`
+    against the object it wrote; None when it holds them all."""
+    absent = own_judge.judge_absent(d, log)
+    if absent is not None:
+        return "wrong", "output holds forbidden text", one_line(absent)
+    if d.ir_contains or d.ir_absent:
+        code, ir, _, text = sawc_run.sawc_emit_ll(src, d.flags, sawc_run.SAWC_TIMEOUT * scale)
+        if code is None:
+            return "crash", "sawc --emit-ll timed out", "-"
+        if code != 0:
+            return "wrong", "--emit-ll fails where the build succeeds", one_line(sawc_run.first_error(text))
+        problem = own_judge.judge_ir(d, ir)
+        if problem is not None:
+            return "wrong", "fails an IR directive", one_line(problem)
+    if d.symbol_undefined:
+        # A freestanding build writes `OUT.o`, a hosted one `OUT`.
+        objects = [o for o in (binary + ".o", binary) if os.path.exists(o)]
+        undefined = own_judge.undefined_symbols(objects[0]) if objects else set()
+        if undefined is None:
+            return "crash", "nm reports no symbols", "EXPECT-SYMBOL-UNDEFINED needs `nm`, which did not read the object"
+        problem = own_judge.judge_symbols(d, undefined)
+        if problem is not None:
+            return "wrong", "fails an object directive", one_line(problem)
+    return None
 
 
 def retried(first, path, rec, annotations, state=None):
@@ -848,7 +910,7 @@ def write_results(path, rows):
 
 # A gap rule's message names what is missing, so its details group as written;
 # any other message groups by its shape.
-_NAMED_DETAILS = sawc_run.GAP_RULES + ("driver.usage", "driver.unknown-target")
+_NAMED_DETAILS = sawc_run.GAP_RULES + own_judge.GAP_DIRECTIVE_RULES + ("driver.usage", "driver.unknown-target")
 # A passing refusal test's detail: its rule, then the message.
 _RULE_DETAIL = re.compile(r"^([a-z]+(?:\.[a-z-]+)+): ")
 

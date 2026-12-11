@@ -13,6 +13,7 @@
 // declaration, not "you may not write this", which would be about the lend.
 // Nothing is inferred from the body (§1).
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 // On a `var` root the same read compiles: an exclusive root charge is legal
 // there, and the epilogue counts the visit.
 

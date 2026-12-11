@@ -7,6 +7,7 @@
 // would silently lose both writes. Lending two places of one root at once is
 // the job of an `unsafe` tuple-lending accessor (§7).
 // EXPECT: error
+// EXPECT-ERROR-RULE: loan.window-root
 //
 // A shared twin would not help: it lends `&Int`, and `setboth` writes through
 // both arguments, which needs a writable lend (§3).

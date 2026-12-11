@@ -13,6 +13,7 @@
 // enum is refused on its own terms (`type.alias-of-enum`). `iter` is the control, a bare producer that is
 // accepted, and `borrowing_producer_every_path.saw` keeps one running.
 // EXPECT: error
+// EXPECT-ERROR-RULE: borrowing.containment
 // EXPECT-ERROR-ABSENT: internal compiler error
 
 struct Owner { value: Int }

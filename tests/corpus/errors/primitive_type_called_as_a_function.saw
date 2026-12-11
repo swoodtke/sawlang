@@ -3,8 +3,12 @@
 //
 // The expectation is an absence rather than a wording: the test pins that the
 // compiler reports the call, whatever the report says, and never fails with an
-// internal compiler error.
+// internal compiler error. The clean refusals sawc makes, `init.no-implicit`
+// for the primitives and `call.no-match` for `String`, are what the test
+// requires in place of one.
 // EXPECT: error
+// EXPECT-ERROR-RULE: init.no-implicit
+// EXPECT-ERROR-RULE: call.no-match
 // EXPECT-ERROR-ABSENT: internal compiler error
 
 func main() {

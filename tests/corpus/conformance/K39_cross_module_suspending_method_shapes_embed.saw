@@ -19,9 +19,9 @@
 //
 // COMPILE-FLAGS: --module-path coro223={TESTDIR}/modules/coro223
 // EXPECT: success
-// EXPECT-IR-CONTAINS: __Frame_Color$m$coro223_label
-// EXPECT-IR-CONTAINS: __Frame_Box2$m$coro223_describe
-// EXPECT-IR-CONTAINS: __Frame_Talker$m$coro223_greet
+// EXPECT-IR-CONTAINS: saw resume coro223.Color.label(
+// EXPECT-IR-CONTAINS: saw resume coro223.Box2.describe() args String
+// EXPECT-IR-CONTAINS: saw resume coro223.Talker.greet(
 // EXPECT-OUTPUT:
 // A1
 // B1

@@ -14,7 +14,9 @@
 //
 // COMPILE-FLAGS: --freestanding --target riscv32-unknown-none-elf
 // EXPECT: compiles
-// EXPECT-IR-CONTAINS: noreturn
+// EXPECT-IR-CONTAINS: define internal void @"saw D09_diverging_positions_freestanding.die(r: Int)"
+// EXPECT-IR-CONTAINS: define internal void @"saw D09_diverging_positions_freestanding.die(r: Bool)"
+// EXPECT-IR-CONTAINS: define internal void @"saw D09_diverging_positions_freestanding.onward(x: Int)"
 
 struct Reply {
     status: Int,

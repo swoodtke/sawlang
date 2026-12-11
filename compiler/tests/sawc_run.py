@@ -8,7 +8,9 @@ text and TSV readers the lanes share. Importing the module puts `coro/`,
 
 ENTRY POINTS
     sawc_build
+    sawc_emit_ll
     run_binary
+    first_error
     exit_text
     invariants
     sawc_flags
@@ -131,6 +133,41 @@ def sawc_build(src, out, flags, timeout=SAWC_TIMEOUT):
     so, se = text_of(so), text_of(se)
     found = [m.groups() for m in map(_SAWC_ERROR.match, so.split("\n")) if m]
     return code, found, so + se, time.monotonic() - start
+
+
+def sawc_emit_ll(src, flags, timeout=SAWC_TIMEOUT):
+    """`sawc build --emit-ll` of `src` against the new std with the program's
+    flags: (exit status, or None on a timeout; the IR it printed; its refusals
+    as `sawc_build` reads them; the whole output)."""
+    proc = child_groups.start([build.SAWC, "build", "--std-root", "std"] + sawc_flags(flags) + ["--emit-ll", rel(src)],
+                              cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        so, se = proc.communicate(timeout=timeout)
+        code = proc.returncode
+    except subprocess.TimeoutExpired:
+        child_groups.kill(proc)
+        so, se = proc.communicate()
+        code = None
+    finally:
+        child_groups.forget(proc)
+    so, se = text_of(so), text_of(se)
+    found = [m.groups() for m in map(_SAWC_ERROR.match, so.split("\n")) if m]
+    return code, so, found, so + se
+
+
+def first_error(log):
+    """sawc's first diagnostic in `log`: a refusal as `RULE at POSITION:
+    MESSAGE`, else a compiler's `error:` line without its prefix, else the last
+    line printed (`no output` for none)."""
+    for line in log.split("\n"):
+        m = _SAWC_ERROR.match(line)
+        if m:
+            return unrooted("%s at %s: %s" % m.groups()).replace("\t", " ")
+    for line in log.split("\n"):
+        if line.startswith("error"):
+            return unrooted(line.split(": ", 1)[-1].strip()).replace("\t", " ")
+    lines = [l for l in log.split("\n") if l.strip()]
+    return unrooted(lines[-1] if lines else "no output").replace("\t", " ")
 
 
 def invariants(log):
