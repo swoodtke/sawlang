@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `return None` needs an optional place
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the function's result, and found `Int?`
 //
 // Design 141, decision 5. `borrows -> T?` is the OPTIONAL PLACE: present paths
 // lend real storage, the absent path returns None and no window opens at all.

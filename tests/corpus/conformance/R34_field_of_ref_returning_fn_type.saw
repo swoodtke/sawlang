@@ -3,7 +3,8 @@
 // A struct field whose type is a ref-returning FUNCTION type: the field rule
 // and the function-type rule meet, and the function-type rule fires.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a function TYPE may not return a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a function type's return may not name a reference: `&Int` is one
 
 struct S { f: (Int) sync -> &Int }
 func main() { print(1) }

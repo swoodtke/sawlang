@@ -8,7 +8,8 @@
 // documented in designs/03-value-transfer-checkpoint.md).
 // See todo_jul26.md "Known follow-ups" (use-after-move dataflow gap).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `f.fd` is used after it may have been moved
 
 struct FileHandle {
     fd: Int

@@ -8,7 +8,8 @@
 // The compound form asks the same question and gets the same answer; see
 // shared_self_borrows_epilogue_write.saw for the variant where the write LANDS.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to storage reached through a `&self` receiver
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `self.hits`, and this method's receiver is `&self`
 
 struct Counter { hits: Int }
 

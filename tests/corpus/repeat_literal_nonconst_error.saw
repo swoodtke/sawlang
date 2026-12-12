@@ -2,8 +2,8 @@
 // time. A runtime binding in that position is refused by name — a fixed array
 // whose size depended on a local would have no type to speak of.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: repeat count is not a compile-time constant
-// EXPECT-ERROR-CONTAINS: `n`
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `n` is not a constant, and a repeat count is a constant expression: it names a binding whose value is known only at run time
 func main() {
     var n = 4
     let xs = [0; n]

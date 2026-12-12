@@ -1,7 +1,8 @@
 // `&var x` against a `&T` parameter is a mismatch (design 34): the call site
 // must mirror the parameter and write `&x`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: parameter `x` is `&Int`; write `&a`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: this parameter is `&Int`, a shared reference, and `&var a` borrows exclusively
 
 func readIt(x: &Int) -> Int {
     x

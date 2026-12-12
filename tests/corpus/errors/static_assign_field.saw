@@ -1,6 +1,7 @@
 // Statics are immutable (design 41): a field write to a static is rejected too.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to static `ORIGIN`: statics are immutable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `ORIGIN.x`, and a `static` is immutable
 
 struct Point { x: Int, y: Int }
 

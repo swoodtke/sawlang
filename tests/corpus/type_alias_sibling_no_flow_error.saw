@@ -7,7 +7,8 @@
 // through until this test, which is the hole that mattered: a typed handle is
 // only a safety property if another kind's handle cannot land in it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `UserId` to variable of type `OrderId`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `type_alias_sibling_no_flow_error.OrderId`, the type of the annotated binding, and found `type_alias_sibling_no_flow_error.UserId`
 
 type UserId = Int
 type OrderId = Int

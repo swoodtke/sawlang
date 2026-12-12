@@ -6,8 +6,8 @@
 // suspension source and a `sync` body may not suspend. That rule predates the
 // widened signature; this pins that widening did not open a hole in it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: blocking extern `slow_into`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `fill` is declared `sync`, and it calls `slow_into`, which may suspend
 
 extern "C" {
     blocking func slow_into(buf: UnsafePointer<Int8>, n: Int) -> Int

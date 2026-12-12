@@ -2,11 +2,12 @@
 // whole walk (inherited from Map.each_key), so a visitor that also captures the
 // SAME set mutably is a static Law-of-Exclusivity error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.closure-carrier
+// EXPECT-ERROR-CONTAINS: `s` is borrowed here while the closure capture
 
 func main() {
     var s = Set<Int>()
-    s.insert(1)
+    try! s.insert(1)
     s.each { [&var s] e in
         let _ = s.insert(e + 100)   // mutating the set being iterated: rejected
     }

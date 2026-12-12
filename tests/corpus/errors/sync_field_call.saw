@@ -3,8 +3,8 @@
 // a `sync func` that does so is rejected (the same rule as any call through a
 // non-`sync` function value).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: a call through a non-`sync` function value
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `invoke` is declared `sync`, and it calls a function value whose type is not `sync`
 
 struct Callback {
     run: (Int) -> Int

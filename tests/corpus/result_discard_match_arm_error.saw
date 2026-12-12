@@ -3,13 +3,14 @@
 // on the `match` line — the `match` itself is innocent, and pointing at it
 // would send a reader to a line with nothing wrong on it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: result of `might` is `Result<Int, ParseError>` and is silently discarded
+// EXPECT-ERROR-RULE: result.discarded
+// EXPECT-ERROR-CONTAINS: the result of `might` is `Result<Int, result_discard_match_arm_error.ParseError>` and is silently discarded
 
 struct ParseError { at: Int }
 extension ParseError: Printable {
     func format(&self, into: &var StringBuilder) {
-        into.append("bad input at ")
-        into.append(self.at)
+        try! into.append("bad input at ")
+        try! into.append(self.at)
     }
 }
 extension ParseError: Error {}

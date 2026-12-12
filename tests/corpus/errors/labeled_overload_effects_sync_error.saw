@@ -2,7 +2,8 @@
 // overload of a same-type pair is diagnosed — the effect edge follows the
 // label-resolved callee, not the shared name.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `caller` is declared `sync`, and it calls `work`, which may suspend (`work` → `__saw_test_suspend`)
 
 func work(fast: Int) -> Int { fast }
 func work(slow: Int) -> Int {

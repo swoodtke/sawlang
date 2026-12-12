@@ -4,7 +4,8 @@
 // brace with a message naming interpolation and the `\{` escape (design 119
 // Part C, closing DF-116d), not a far-off "unterminated string" at EOF.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: unterminated interpolation in string literal
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.lex.unterminated-string)
 
 func main() {
     let msg = "value {x"

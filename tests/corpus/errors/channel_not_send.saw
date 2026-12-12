@@ -2,7 +2,8 @@
 // channel of a non-Send type (a struct holding a raw UnsafePointer) is rejected
 // at the type-parameter bound.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not satisfy bound `T: Send` on struct `Channel`
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `channel_not_send.Handle` does not satisfy `Send`, the bound on `T` of `Channel`
 
 import std.channel.{Channel}
 struct Handle {

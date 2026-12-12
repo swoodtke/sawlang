@@ -8,7 +8,8 @@
 // DECLARING module meant, which is the fact the author needs.
 // COMPILE-FLAGS: --module-path traitgate239b={TESTDIR}/modules/traitgate239b
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: argument `bytes` expects `&Data` but got `&String`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `&std.data.Data`, the type of the parameter, and found `&String`
 
 import traitgate239b
 

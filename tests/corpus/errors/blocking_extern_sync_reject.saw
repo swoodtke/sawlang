@@ -3,8 +3,8 @@
 // `sync` context — the effect checker rejects it, anchored, naming the blocking
 // extern and the suspension path.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in
-// EXPECT-ERROR-CONTAINS: blocking extern `slow`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `f` is declared `sync`, and it calls `slow`, which may suspend
 
 extern "C" {
     blocking func slow(x: Int) -> Int

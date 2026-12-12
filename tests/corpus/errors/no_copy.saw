@@ -1,6 +1,7 @@
 // Error: cannot copy NoCopy type
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `no_copy.FileHandle`, which is NoCopy, by value
 
 struct FileHandle {
     fd: Int

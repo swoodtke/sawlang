@@ -7,8 +7,8 @@
 // makes the rule fire is that the caller spelled `move`.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `b`
-// EXPECT-ERROR-CONTAINS: value was moved at line
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `b.count` is used after it may have been moved
 
 struct Builder { items: Vector<Int>, count: Int }
 extension Builder: NoCopy {}

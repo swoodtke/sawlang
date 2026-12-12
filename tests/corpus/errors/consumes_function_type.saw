@@ -7,8 +7,9 @@
 // as design 141's `borrows` fence does one line below it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a function TYPE may not be `consumes`
-// EXPECT-ERROR-CONTAINS: Methods are not first-class values
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.type.refused-func-consumes)
+// EXPECT-ERROR-CONTAINS: a function type has none
 
 func run(body: (Int) consumes -> Int) -> Int { body(1) }
 

@@ -130,6 +130,26 @@ _LOAN_ERROR = re.compile(r"exclusiv|while also being accessed|window opened on i
                          r"not rooted in the receiver|lends twice|"
                          r"returns no value|while a spawned task borrows|cannot be accessed by reference", re.I)
 _NOT_LOAN_ERROR = re.compile(r"immutable", re.I)
+# A program that states the rule it is refused by is classified by that rule;
+# one that states none, by its expected text above.
+_EXPECT_RULE = re.compile(r"//\s*EXPECT-ERROR-RULE:\s*(\S+)")
+MOVE_RULE_PREFIXES = ("move.", "transfer.partial-move")
+
+
+def expects_move_error(text, wanted):
+    """Whether the program's expected refusal is a move error."""
+    stated = _EXPECT_RULE.findall(text)
+    if stated:
+        return any(r.startswith(MOVE_RULE_PREFIXES) for r in stated)
+    return any(_MOVE_ERROR.search(w) for w in wanted)
+
+
+def expects_loan_error(text, wanted):
+    """Whether the program's expected refusal is an exclusivity or loan error."""
+    stated = _EXPECT_RULE.findall(text)
+    if stated:
+        return any(r.startswith(LOAN_RULE_PREFIXES) for r in stated)
+    return any(_LOAN_ERROR.search(w) and not _NOT_LOAN_ERROR.search(w) for w in wanted)
 
 
 # A due fixture's `// due:` is its first line, ahead of its `// refuses:`.
@@ -774,7 +794,7 @@ def check_corpus(failures, counts):
             text = fh.read()
         wanted = _EXPECT.findall(text)
         check_loan_row(path, text, wanted, record, loan_reasons, loan_seen, failures, counts)
-        if not any(_MOVE_ERROR.search(w) for w in wanted):
+        if not expects_move_error(text, wanted):
             continue
         expected.add(path)
         refused = any(l.startswith("ERROR\t") and l.split("\t")[1] in rules
@@ -844,7 +864,7 @@ def check_loan_row(path, text, wanted, record, loan_reasons, loan_seen, failures
     each with the mechanism of the divergence."""
     loan_rules = [l.split("\t")[1] for l in record.split("\n")
                   if l.startswith("ERROR\t") and l.split("\t")[1].startswith(LOAN_RULE_PREFIXES)]
-    expects_loan = any(_LOAN_ERROR.search(w) and not _NOT_LOAN_ERROR.search(w) for w in wanted)
+    expects_loan = expects_loan_error(text, wanted)
     expects_success = "// EXPECT: error" not in text
     listed = loan_reasons.get(path)
     if expects_loan:

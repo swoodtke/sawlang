@@ -10,8 +10,8 @@
 // walk stops there.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to static `qualname_static_dep.K`
-// EXPECT-ERROR-CONTAINS: statics are immutable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `qualname_static_dep.K`, and a `static` is immutable
 
 import modules.qualname_static_dep
 

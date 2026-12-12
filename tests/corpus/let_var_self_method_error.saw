@@ -2,7 +2,8 @@
 // one on a `let` binding is rejected at the call site (the probe found this was
 // NOT already enforced, contrary to the brief's expectation — now it is).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `bump` on immutable variable `c`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `c` would let it be written, and `c` is a `let` binding
 struct Counter {
     v: Int
 }

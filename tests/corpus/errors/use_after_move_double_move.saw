@@ -2,7 +2,8 @@
 // value whose ownership was already transferred by the first `move` -- a
 // double-move that must be a compile error (design 15 rule 5).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `f` is used after it may have been moved
 
 struct FileHandle {
     fd: Int

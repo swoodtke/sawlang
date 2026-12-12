@@ -1,9 +1,13 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `resource` across loop iterations
-// EXPECT-ERROR-CONTAINS: this move is in the loop's CONDITION
-// EXPECT-ERROR-CONTAINS: use of moved variable `deep` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `guarded` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `broken` across loop iterations
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `resource` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `deep` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `guarded` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `broken` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: tests/corpus/errors/move_in_a_while_condition_nested_loop_header.saw:44:11
+// EXPECT-ERROR-CONTAINS: tests/corpus/errors/move_in_a_while_condition_nested_loop_header.saw:59:11
+// EXPECT-ERROR-CONTAINS: tests/corpus/errors/move_in_a_while_condition_nested_loop_header.saw:74:11
+// EXPECT-ERROR-CONTAINS: tests/corpus/errors/move_in_a_while_condition_nested_loop_header.saw:87:11
 //
 // SL-262 review r1's P1, and the mechanism behind it.
 //

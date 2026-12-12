@@ -1,7 +1,8 @@
 // Design 40 item 6 (L11): assigning to a field through a `let` binding was
 // silently accepted. It must error like element assignment on a `let` array.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to field of immutable variable `p`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `p.x`, and `p` is a `let` binding
 struct Point {
     x: Int
     y: Int

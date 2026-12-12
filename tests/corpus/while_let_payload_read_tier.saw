@@ -5,8 +5,9 @@
 // while_let_drain.saw; a fresh temporary scrutinee (`v.pop()`) is the row that
 // needs nothing, and is there too.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot read the payload out of `slot` in a `while let` binding
-// EXPECT-ERROR-CONTAINS: `slot.take()` to move the payload out in place
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `while_let_payload_read_tier.Token`, which is NoCopy, by value
+// EXPECT-ERROR-CONTAINS: or its `take()` when it is an optional place
 
 struct Token { id: Int }
 extension Token: NoCopy {}

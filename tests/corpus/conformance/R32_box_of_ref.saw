@@ -3,7 +3,8 @@
 // `Box<&Int>` — a heap indirection is the clearest case of storage that
 // outlives the call that filled it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a generic argument may not be a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a type argument may not name a reference: `&Int` is one
 
 func main() {
     var a = 1

@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `no_copy_return_error.Resource`, which is NoCopy, by value
 
 // Test that returning a NoCopy type without move is an error
 

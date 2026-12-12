@@ -3,7 +3,8 @@
 // A `for` loop variable is a binding, not a slot: the loop owns it and
 // reassigning it would be discarded at the next iteration.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to immutable variable `i`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `i`, and `i` is a `for` loop's binding
 
 func main() {
     for i in 0..3 {

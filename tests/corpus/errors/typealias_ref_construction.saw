@@ -1,6 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a value of type `R` may not be a reference
-// EXPECT-ERROR-CONTAINS: A `type` alias is not a way past that rule
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a binding may not name a reference: `typealias_ref_construction.R` is one
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // DF-188b, audit row R50: the back-conversion is what INHABITS an alias, so it
 // is the third position the alias bypass needed. `R(&x)` builds a value of a

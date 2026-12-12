@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `escaping` applies to function TYPES, not declarations
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-escaping)
 //
 // Design 141. The declaration effect slot and the function-type effect slot are
 // spelled the same way, so `escaping` on a `func` reads plausible -- but a named

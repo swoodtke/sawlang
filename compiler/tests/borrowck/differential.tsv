@@ -20,4 +20,3 @@ tests/corpus/errors/partial_move_nested_field.saw	SL-462: moving out of a field 
 tests/corpus/errors/spawn_handle_may_not_escape_the_function.saw	§3.7: drop elaboration refuses it, not the borrow check (`drop.must-consume` at the spawn site, SL-765)
 tests/corpus/errors/use_after_move_shadow_outer.saw	resolve: name.shadowing refuses the program first
 tests/corpus/reference_move_error.saw	SL-462: moving out of a reference parameter is a source rule; refused first by type.mismatch
-tests/corpus/set_from_vector_use_after_move_error.saw	refused first by result.discarded, a migration artifact

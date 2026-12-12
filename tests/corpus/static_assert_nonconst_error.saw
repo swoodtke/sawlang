@@ -1,7 +1,8 @@
 // Design 53 Part 6: a static_assert condition that is not compile-time
 // constant (here, a function call) is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: not a compile-time constant
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `side()` is not a constant, and a `static_assert` condition is a constant expression
 
 func side() -> Int { 5 }
 

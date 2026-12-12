@@ -1,8 +1,8 @@
 // design 24 item 3: a static-method call is wired into the suspend graph. A
 // `sync func` reaching a suspending static method `Struct.method()` is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: Reader.load
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `handler` is declared `sync`, and it calls `Reader.load`, which may suspend (`Reader.load` → `__saw_test_suspend`)
 
 struct Reader {
     fd: Int

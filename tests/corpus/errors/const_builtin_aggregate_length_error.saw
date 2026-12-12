@@ -11,9 +11,9 @@
 // `static_assert(sizeof<Region>() == N, ...)` is where a layout claim belongs
 // and is unaffected — see `wire_struct_view.saw` and `const_length_grammar_unified.saw`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: array length is not a compile-time constant
-// EXPECT-ERROR-CONTAINS: `sizeof<Region>()`, whose layout only code generation knows
-// EXPECT-ERROR-CONTAINS: `sizeof`/`alignof` of a primitive or pointer type
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `sizeof<Region>()` is not a constant, and an array length is a constant expression
+// EXPECT-ERROR-CONTAINS: is laid out only by code generation
 
 struct Region { a: Int, b: Int }
 

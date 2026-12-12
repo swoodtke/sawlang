@@ -2,7 +2,8 @@
 // A whole-array `let b = a` that aliases an existing binding is rejected; there
 // is no `.copy()` escape hatch for a NoCopy element.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `[F; 2]` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `[array_nocopy_requires_move.F; 2]`, which is NoCopy, by value
 
 struct F { fd: Int }
 extension F: NoCopy {

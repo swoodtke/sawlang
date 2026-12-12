@@ -2,7 +2,8 @@
 // is an owned binding and takes the ordinary implicit value capture with no list
 // at all, so `[move self]` names a transfer no borrow receiver can make.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `self` may be captured only as a borrow
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.expr.refused-capture-self)
 
 func run_int(body: () sync -> Int) -> Int { body() }
 

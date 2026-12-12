@@ -2,7 +2,8 @@
 // is no husk state to keep using. Touching `o` afterwards is the ordinary
 // use-after-move error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `o`
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `o` is used after it may have been moved
 
 struct Res { id: Int }
 

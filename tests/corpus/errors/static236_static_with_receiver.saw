@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: method `mag` is declared `static` but takes a receiver — remove the `static`, or drop the `&self`/`&var self` parameter if a static was intended
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.receiver-and-static)
 //
 // Design 236, position-matrix row 6: the MIRROR error. Once the keyword is
 // the declaration, the parameter list is no longer free to disagree with it —

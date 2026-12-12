@@ -4,8 +4,8 @@
 // parses as a reference whose referent is optional, so the return rule
 // sees it directly rather than through a generic argument.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: may not return a reference
-// EXPECT-ERROR-CONTAINS: the return type `&Int?` is a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a return type may not name a reference: `&Int?` is one
 
 func f(x: &Int) -> &Int? { x }
 func main() { print(1) }

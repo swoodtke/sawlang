@@ -2,8 +2,8 @@
 // destructor breaks deterministic destruction. A `__saw_suspend()` in a deinit body
 // is a compile error via the design-22 effect check (no transform involved).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `deinit` context
-// EXPECT-ERROR-CONTAINS: __saw_suspend
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `Resource.deinit` is a `deinit`, which runs where nothing may suspend, and it calls `__saw_suspend`
 
 struct Resource {
     value: Int

@@ -2,7 +2,8 @@
 //
 // A reference NESTED two generics deep. The walk is not depth-limited.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a generic argument may not be a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: holds `&Int` as a type argument
 
 func f(b: Box<Vector<&Int>>) { print(1) }
 func main() { print(1) }

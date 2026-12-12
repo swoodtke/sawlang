@@ -2,7 +2,8 @@
 // type argument (no struct/enum name to key a conformance by) is checked against
 // the same registry and rejected when it does not satisfy the bound.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: type `(Int, Int)` does not satisfy the `Fooable` bound
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `(Int, Int)` does not satisfy `Fooable`, the bound on `T` of `run`
 
 trait Fooable { func foo(&self) -> Int }
 

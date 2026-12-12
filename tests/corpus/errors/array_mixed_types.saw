@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: array element 1 has type `String`, expected `Int`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the collection's element, and found `String`
 func main() {
     let arr = [1, "two", 3]  // Error: mixed types
 }

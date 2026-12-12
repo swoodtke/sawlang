@@ -2,8 +2,9 @@
 // written against the old model gets a message that says the model changed,
 // rather than a bare "unexpected token" at the keyword.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `unsafe` is not an expression prefix
-// EXPECT-ERROR-CONTAINS: mark the enclosing declaration instead
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.expr.refused-unsafe)
+// EXPECT-ERROR-CONTAINS: mark the enclosing function `unsafe`, after its parameters
 
 extern "C" {
     func malloc(size: UInt) -> UnsafePointer<Int8>?

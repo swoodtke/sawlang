@@ -2,7 +2,8 @@
 // property of its TYPE, which is the type-carried aligned form — its own
 // design. The refusal names the surface rather than reading as a typo.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: attributes are not supported on struct fields
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: expected a field's name
 struct Frame {
     @align(8)
     body: [UInt8; 16]

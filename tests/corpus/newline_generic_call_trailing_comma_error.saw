@@ -3,7 +3,8 @@
 // must survive that lookahead rather than being swallowed into a backtrack and
 // re-reported as something unrecognizable.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a trailing comma is not allowed in a generic argument list
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.generic.refused-arg-comma)
 
 func wrap<T>(v: T) -> T { move v }
 

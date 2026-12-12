@@ -2,7 +2,8 @@
 // typed-handle API actually spends its safety — `debug_print(channel_handle)`
 // has to be the compile error, not a working call on the wrong object.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: expects `OrderId` but got `UserId`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `type_alias_sibling_arg_error.OrderId`, the type of the parameter, and found `type_alias_sibling_arg_error.UserId`
 
 type UserId = Int
 type OrderId = Int

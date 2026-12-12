@@ -8,7 +8,8 @@
 // and nothing to read a file off. The expression carries its own source file
 // now, stamped by the pass that walks a module's declared types.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: array length is not a compile-time constant
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `MUT` is not a constant, and an array length is a constant expression: it names an `unsafe static var`
 // EXPECT-ERROR-CONTAINS: modules/lengthdep/lib.saw:9:
 // EXPECT-ERROR-ABSENT: --> line
 // COMPILE-FLAGS: --module-path lengthdep={TESTDIR}/modules/lengthdep

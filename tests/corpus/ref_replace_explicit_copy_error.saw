@@ -3,7 +3,8 @@
 // `p = v` with `v` an existing ExplicitCopy binding is rejected, same as any var
 // assignment.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Vector<Int, GlobalAllocator>` which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, which is ExplicitCopy, by value
 
 func replace(p: &var Vector<Int>, v: Vector<Int>) {
     p = v

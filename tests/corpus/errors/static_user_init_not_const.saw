@@ -10,8 +10,9 @@
 // Set-once state wants `static X: Once<T>`; state mutated throughout keeps
 // `unsafe static var`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: static `COMPUTED` must be initialized by a compile-time constant
-// EXPECT-ERROR-CONTAINS: A user `init` BODY never runs at compile time
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `Region(pages: 1)` is not a constant, and a static's initializer is a constant expression: a call runs only at run time, an `init` body included
+// EXPECT-ERROR-CONTAINS: an `init` body included
 
 static PAGE_SIZE: Int = 4096
 

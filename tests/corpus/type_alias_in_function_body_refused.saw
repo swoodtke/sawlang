@@ -11,8 +11,9 @@
 // IS allowed.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a type alias may only be declared at module level
-// EXPECT-ERROR-CONTAINS: associated type in a trait or extension body
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.stmt.refused-local-type-alias)
+// EXPECT-ERROR-CONTAINS: declare the alias at module level, or as an associated type
 
 func main() {
     type Local = Int

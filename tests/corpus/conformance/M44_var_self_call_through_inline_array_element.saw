@@ -12,7 +12,8 @@
 // `&var self` call on a `Vector` element of a `let` root is still the place
 // system's exclusive-window refusal, naming the same root.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `bump` on immutable variable `h`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `h.cells[0]` would let it be written, and `h` is a `let` binding
 
 struct Cell { n: Int }
 

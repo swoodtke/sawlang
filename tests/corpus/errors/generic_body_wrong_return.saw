@@ -9,7 +9,8 @@
 // `bad` is never instantiated. Brief 02 report (documented looseness).
 // See todo_jul26.md must-fix #3 (generic bodies never type-checked).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: should return `Int`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the function's result, which the body's last expression is, and found `Bool`
 
 func bad<T>(x: T) -> Int {
     true

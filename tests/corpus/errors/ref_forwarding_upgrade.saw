@@ -3,8 +3,9 @@
 // borrow — rejected cleanly (exact position on the `&var r` operand). Downgrading
 // a `&var` to `&` is fine; only the upgrade is forbidden.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot forward `&` reference `r` as `&var`
-// EXPECT-ERROR-CONTAINS: a shared `&` reference cannot be upgraded to `&var`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `r` would let it be written, and `r` is a shared reference
+// EXPECT-ERROR-CONTAINS: take it as `&var`
 
 func bump(x: &var Int) {
     x += 1

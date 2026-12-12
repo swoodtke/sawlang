@@ -3,7 +3,8 @@
 // be REJECTED, not accepted with a fabricated zero returned on that path. A
 // `return` in the arm would be valid (it exits); a bare declaration is not.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: but returns `Void`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: this branch produces no value, and the branches merge into `Int`
 func choose(flag: Bool) -> Int {
     if flag { 1 } else { let x = 2 }
 }

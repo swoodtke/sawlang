@@ -6,14 +6,15 @@
 // Before design 139 `Result` had no tier at all and this read bitwise-aliased
 // the vector, leaving both bindings owning one buffer.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: which is ExplicitCopy, by value
 
 struct LoadError { code: Int }
 
 extension LoadError: Error {
     func format(&self, into: &var StringBuilder) {
-        into.append("load failed: ")
-        into.append(self.code)
+        try! into.append("load failed: ")
+        try! into.append(self.code)
     }
 }
 

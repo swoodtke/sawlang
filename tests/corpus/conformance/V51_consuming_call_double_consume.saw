@@ -10,8 +10,8 @@
 // referent, and the caller's binding would still own it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `b`
-// EXPECT-ERROR-CONTAINS: value was already moved at line
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `b` is used after it may have been moved
 
 struct Builder { items: Vector<Int>, count: Int }
 extension Builder: NoCopy {}

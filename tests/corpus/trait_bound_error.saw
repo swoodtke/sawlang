@@ -1,6 +1,7 @@
 // Test error when type doesn't satisfy trait bound
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not implement trait `Describable`
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `trait_bound_error.Point` does not satisfy `Describable`, the bound on `T` of `printDescription`
 
 trait Describable {
     func describe(&self) -> Int

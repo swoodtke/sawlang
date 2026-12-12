@@ -11,7 +11,8 @@
 // The accessor lends read-only (`&self ... borrows -> &Int`), the declaration
 // this rule is about, and `frozen[0]` is the getitem derived from it (§5.2).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on storage reached through a `&self` receiver
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `self.reads`, and this method's receiver is `&self`
 
 struct Grid { cells: Vector<Int>, reads: Int }
 extension Grid: NoCopy {}
@@ -26,7 +27,7 @@ extension Grid {
 
 func main() {
     var cells = Vector<Int>()
-    cells.push(10)
+    try! cells.push(10)
     let frozen = Grid(cells: move cells, reads: 0)
     print("{frozen[0]}")
 }

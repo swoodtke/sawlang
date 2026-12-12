@@ -9,8 +9,8 @@
 // `(CompoundAssignStatement): Type of #2 arg mismatch: i64 != i16` — the same
 // root as matrix row 1, at a spelling the matrix did not name.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Int16`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the compound assignment's target, and found `Int16`
 
 func main() {
     var a: Int = 6

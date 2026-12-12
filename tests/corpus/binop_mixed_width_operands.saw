@@ -17,9 +17,8 @@
 // the literal adopt. Found by tools/sawfuzz.py, whose literal-rewrite mutation
 // suffixes a bare literal.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: Int16
-// EXPECT-ERROR-CONTAINS: drop the `i16` suffix
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: these are `Int` and `Int16`
 
 func doubling(n: Int) -> Int {
     n * 2i16

@@ -1,8 +1,8 @@
 // Every `deinit` body is an implicit `sync` context (design 18: suspending in
 // a destructor breaks deterministic destruction). Suspension is a compile error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `deinit` context
-// EXPECT-ERROR-CONTAINS: __saw_test_suspend
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `Resource.deinit` is a `deinit`, which runs where nothing may suspend, and it calls `__saw_test_suspend`
 
 struct Resource {
     value: Int

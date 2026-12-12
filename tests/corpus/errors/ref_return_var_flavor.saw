@@ -1,6 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 10:27: `func leak` may not return a reference
-// EXPECT-ERROR-CONTAINS: the return type `&var Int` is a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a return type may not name a reference: `&var Int` is one
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // Both flavors, one rule. `&var` was already refused everywhere except a call
 // argument (design 34), so this position was the last way to write one down --

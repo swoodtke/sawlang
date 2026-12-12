@@ -6,7 +6,8 @@
 //
 // Written `while { }`, this function compiles.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: function `spin` should return `Never` but body has no value
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Never`, the type of the function's result
 
 func spin() -> Never {
     while true { }

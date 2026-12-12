@@ -15,7 +15,8 @@
 // released, and both halves ran `deinit`.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: without `move` in closure
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `closure_tail_takes_the_transfer_checkpoint.Res`, which is NoCopy, by value
 
 struct Res { w: Int }
 extension Res: NoCopy {

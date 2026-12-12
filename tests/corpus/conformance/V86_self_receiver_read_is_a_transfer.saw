@@ -35,7 +35,8 @@
 // the method `consumes` (design 260). That is DF-290a's shape at the receiver.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `V86_self_receiver_read_is_a_transfer.Res`, which is NoCopy, by value
 
 struct Res { w: Int }
 extension Res: NoCopy {

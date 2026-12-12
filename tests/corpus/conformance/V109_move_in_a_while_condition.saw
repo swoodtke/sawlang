@@ -22,8 +22,8 @@
 // error at the same anchor. V110 holds the accept side.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `r` across loop iterations
-// EXPECT-ERROR-CONTAINS: this move is in the loop's CONDITION
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `r` is used after it may have been moved
 
 struct Res { name: String }
 extension Res: NoCopy {

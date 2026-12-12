@@ -4,7 +4,8 @@
 // It is a place now, so the value read is refused with the ways out named,
 // exactly as `m[k]` already was.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: lends a place of type `Res`, which is move-only
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: has no member `get`: it is declared where `V: Copy`
 
 struct Res { n: Int }
 extension Res: NoCopy {}

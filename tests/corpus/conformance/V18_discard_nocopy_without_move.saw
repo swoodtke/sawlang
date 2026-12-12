@@ -3,7 +3,8 @@
 // `let _ =` is an explicit DISCARD, not an explicit copy: it still reads the
 // binding, so a move-only value needs `move` to reach it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Box<Int, GlobalAllocator>` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `std.box.Box<Int, std.alloc.GlobalAllocator>`, which is NoCopy, by value
 
 func main() {
     let b = try! Box<Int>.make(1)

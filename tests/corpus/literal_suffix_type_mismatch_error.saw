@@ -2,7 +2,8 @@
 // does NOT implicitly convert to a different fixed-width type (unlike an
 // unsuffixed literal, which coerces from platform Int).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `UInt16` to variable of type `Int8`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the annotated binding, and found `UInt16`
 
 func main() {
     let x: Int8 = 5u16

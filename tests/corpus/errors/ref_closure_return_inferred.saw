@@ -1,8 +1,8 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a closure may not return a reference
-// EXPECT-ERROR-CONTAINS: this body's value has type `&Int`, which is a reference
-// EXPECT-ERROR-CONTAINS: references in Saw are PARAMETERS ONLY
-// EXPECT-ERROR-CONTAINS: yield the value instead (drop the `&`, so the closure returns `Int`)
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: `&` here is not a call argument, and references are parameters only
+// EXPECT-ERROR-CONTAINS: pass it straight to a reference parameter, or, to hand out storage a value already owns, declare a `borrows` accessor
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // DF-163d: design 163a refuses a written `-> &T` at the declaration, and a
 // closure literal writes no return type at all -- so `{ &x }` typed `() -> &Int`

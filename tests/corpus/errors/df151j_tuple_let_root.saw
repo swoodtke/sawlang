@@ -4,12 +4,13 @@
 // the immutable-root walk stopped at a tuple index, so `let t = (v, 7)` then
 // `t.0.push(x)` was not merely unchecked, it silently did nothing.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `push` on immutable variable `t`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `t.0` would let it be written, and `t` is a `let` binding
 
 func main() {
     var v: Vector<Int> = Vector<Int>()
-    v.push(1)
+    try! v.push(1)
     let t = (move v, 7)
-    t.0.push(99)
+    try! t.0.push(99)
     print("{t.0.len()}")
 }

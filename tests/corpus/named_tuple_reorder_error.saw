@@ -1,7 +1,8 @@
 // Design 63 Part 4: no reordering against a known target type — a literal whose
 // label order differs from the target's is an error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `(x: Int, y: Int)`, the type of the annotated binding, and found `(y: Int, x: Int)`
 
 func main() {
     let bad: (x: Int, y: Int) = (y: 4, x: 3)

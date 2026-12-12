@@ -1,7 +1,8 @@
 // Error: a struct containing an UnsafePointer is not Send (the pointer poisons
 // the type structurally), so a `T: Send` bound rejects it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not satisfy the `Send` bound
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `send_bound_not_satisfied.RawHandle` does not satisfy `Send`, the bound on `T` of `needs_send`
 
 struct RawHandle {
     ptr: UnsafePointer<Int>

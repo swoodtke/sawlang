@@ -9,8 +9,8 @@
 // PROBE (Aug 10, before the fix): an internal compiler error,
 // `(BinaryOp): Operands must be the same type, got (i64, i16)`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Int16`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: these are `Int` and `Int16`
 
 func wrap_add(n: Int, m: Int16) -> Int {
     n &+ m

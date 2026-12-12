@@ -5,9 +5,9 @@
 // (design 132 unit A / DF-122a). `make_counter` used to compile and return
 // 11, 11, 11.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to `n`: it is captured by value
-// EXPECT-ERROR-CONTAINS: [&var n]
-// EXPECT-ERROR-CONTAINS: Arc<Mutex<T>>
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `n`, and `n` is captured by value
+// EXPECT-ERROR-CONTAINS: share the state as an `Arc<Mutex<T>>`
 
 func make_counter() -> () -> Int {
     var n = 0

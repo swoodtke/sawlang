@@ -4,12 +4,13 @@
 // before comparing, so a `Vector<Int?>` reported its element as `Int` — a type
 // no part of the program mentions.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `String` to element of type `Int?`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int?`, the type of the assignment's target, and found `String`
 
 func main() {
     var v = Vector<Int?>()
     let one: Int? = 1
-    v.push(one)
+    try! v.push(one)
     v[0] = "not an int"
     print("{v[0] ?? -1}")
 }

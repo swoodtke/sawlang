@@ -1,6 +1,7 @@
 // Error: assignment to immutable variable
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to immutable variable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `x`, and `x` is a `let` binding
 
 func main() {
     let x = 10

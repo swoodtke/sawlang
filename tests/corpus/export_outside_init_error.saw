@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `export` statements are only allowed in init.saw files
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-export)
 // Test that export statements outside init.saw produce an error
 
 export utils.double

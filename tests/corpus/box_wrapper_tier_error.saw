@@ -6,10 +6,11 @@
 // This tier was already correct before design 139; the check is that giving
 // wrappers tiers did not weaken the one wrapper that already had a right answer.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `std.box.Box<Int, std.alloc.GlobalAllocator>`, which is NoCopy, by value
 
 func main() {
-    let b = Box<Int>.make(7)
+    let b = try! Box<Int>.make(7)
     let c = b
     print("both bound")
 }

@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: index must be Int
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the parameter, and found `String`
 func main() {
     let arr = [1, 2, 3]
     print(arr["zero"])  // Error: index must be Int

@@ -4,7 +4,8 @@
 // place this was a PARSE error ("Invalid assignment target"), which said nothing
 // about mutability and would have been just as wrong for a `var t`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable variable `t`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `t.0`, and `t` is a `let` binding
 
 func main() {
     let t = (1, 2)

@@ -2,15 +2,16 @@
 // suspending call needs no special case — dropping a failure is dropping a
 // failure whether or not the frame parked on the way.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: result of `fetch` is `Result<Int, ParseError>` and is silently discarded
+// EXPECT-ERROR-RULE: result.discarded
+// EXPECT-ERROR-CONTAINS: the result of `fetch` is `Result<Int, result_discard_suspending_error.ParseError>` and is silently discarded
 
 import std.task.*
 
 struct ParseError { at: Int }
 extension ParseError: Printable {
     func format(&self, into: &var StringBuilder) {
-        into.append("bad input at ")
-        into.append(self.at)
+        try! into.append("bad input at ")
+        try! into.append(self.at)
     }
 }
 extension ParseError: Error {}

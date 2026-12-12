@@ -1,7 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: the default of type parameter `T` may not be a reference
-// EXPECT-ERROR-CONTAINS: `&Int` is a reference
-// EXPECT-ERROR-CONTAINS: references in Saw are PARAMETERS ONLY
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a generic parameter's default may not name a reference: `&Int` is one
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // The no-escape position matrix, row "generic-parameter default" (design 193
 // unit 5) — the DF-163d shape by another route. A default is substituted for

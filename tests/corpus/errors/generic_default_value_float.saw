@@ -3,7 +3,8 @@
 // does NOT adopt a non-integer instantiation, so `f<Float>(1)` is a clean,
 // call-anchored diagnostic — never the former `list index out of range` ICE.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: has type `Int` but the parameter is instantiated as `Float`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: which does not fit `Float`
 
 func f<T>(a: Int, b: T = 0) -> Int { a }
 

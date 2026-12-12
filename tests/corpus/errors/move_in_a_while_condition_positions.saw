@@ -1,14 +1,14 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `whole` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `andop` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `orop` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `nested` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `cmp` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `inner` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `outer` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `born` across loop iterations
-// EXPECT-ERROR-CONTAINS: use of moved variable `driven` across loop iterations
-// EXPECT-ERROR-CONTAINS: this move is in the loop's CONDITION
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `whole` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `andop` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `orop` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `nested` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `cmp` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `inner` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `outer` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `born` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: `driven` is used after it may have been moved
 //
 // SL-262's obligation-4 sweep, refusal side. The mechanism is "a RE-EVALUATED
 // head position treated as straight-line code", so every DEPTH at which a move

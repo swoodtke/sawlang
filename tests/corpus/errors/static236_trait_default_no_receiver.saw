@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: trait requirement `describe` has no receiver — add `&self`/`&var self`, or declare it `static func` if a static was intended
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.receiver-and-static)
 //
 // Design 236, position-matrix row 4: a trait requirement carrying a DEFAULT
 // BODY. A default is copied into every conformer that omits it, so a

@@ -1,6 +1,7 @@
 // Design 53 Part 8 (DF1): `var _` is rejected — a discard has nothing to mutate.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `var _` is not allowed
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.stmt.refused-var-discard)
 
 func main() {
     var _ = 5

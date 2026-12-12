@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on immutable variable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `x`, and `x` is a `let` binding
 
 func main() {
     let x = 10

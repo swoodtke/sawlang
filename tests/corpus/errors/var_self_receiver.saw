@@ -2,8 +2,9 @@
 // accepted as `&var self`. The spec has two receivers, both borrows, and the
 // sigil is what says so — so the bare form is now an error carrying the fix.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `var self` is not a receiver spelling
-// EXPECT-ERROR-CONTAINS: write `&var self` to borrow mutably
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-receiver)
+// EXPECT-ERROR-CONTAINS: write `&self` or `&var self`
 
 struct Counter {
     n: Int

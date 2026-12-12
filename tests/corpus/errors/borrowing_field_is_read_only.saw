@@ -23,14 +23,14 @@
 // never what it borrows — a `for` window is SHARED, and the whole point of
 // the window is that no write reaches the collection while it is open.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign through `self.source`: it is a shared reference field (`&Owner`) of a `borrows struct`
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment through `self.source`
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `bump` through `self.source`
-// EXPECT-ERROR-CONTAINS: cannot take a `&var` reference through `self.source`
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `push` through `self.source`
-// EXPECT-ERROR-CONTAINS: cannot call `take()` through `self.source`
-// EXPECT-ERROR-CONTAINS: lends its referent READ-ONLY for the whole window
-// EXPECT-ERROR-CONTAINS: mutate the iterator's own fields (`self.index`), never the referent
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `self.source.n`, and `self.source` is a shared reference
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `self.source.n`, and `self.source` is a shared reference
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self.source` would let it be written, and `self.source` is a shared reference
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self.source.n` would let it be written, and `self.source` is a shared reference
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self.source.items` would let it be written, and `self.source` is a shared reference
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self.source.spare` would let it be written, and `self.source` is a shared reference
+// EXPECT-ERROR-CONTAINS: this assignment writes `self.source.items[0]`, and `self.source` is a shared reference
 
 struct Owner {
     private n: Int

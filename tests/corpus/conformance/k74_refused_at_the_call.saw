@@ -4,7 +4,8 @@
 // fine), not `Sync`, so `Arc<Cell>` cannot cross and `<T: Send + Sync>` is what
 // says so.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: type `Cell` does not satisfy the `Sync` bound
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `k74_refused_at_the_call.Cell` does not satisfy `Sync`, the bound on `T` of `fan_arc`
 
 struct Cell {
     cell: UnsafeMutableInterior<Int>

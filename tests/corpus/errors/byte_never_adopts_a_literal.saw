@@ -6,8 +6,9 @@
 // `append(65)`-is-digits and `append(Byte(65))`-is-a-raw-byte a sound pair
 // rather than an ambiguity.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: argument `b` expects `Byte` but got `UInt8`
-// EXPECT-ERROR-CONTAINS: cannot assign `UInt8` to variable of type `Byte`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Byte`, the type of the parameter, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Byte`, the type of the annotated binding, and found `Int`
 
 func only_byte(b: Byte) -> Int {
     b as Int

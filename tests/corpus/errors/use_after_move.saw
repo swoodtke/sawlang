@@ -1,6 +1,7 @@
 // Error: use of moved variable
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `f1.fd` is used after it may have been moved
 
 struct FileHandle {
     fd: Int

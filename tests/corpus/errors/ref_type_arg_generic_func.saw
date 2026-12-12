@@ -1,7 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 17:17: a generic argument may not be a reference
-// EXPECT-ERROR-CONTAINS: `&Int` is a reference
-// EXPECT-ERROR-CONTAINS: declare a `borrows` accessor
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a type argument may not name a reference: `&Int` is one
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // The other spelling a type argument has: an explicit instantiation at a call
 // site. `idn<&Int>(&x)` compiled and printed 7 before the fix. The refusal is

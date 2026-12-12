@@ -12,8 +12,8 @@
 // of an all-ones word — a silently wrong mask, and the only rule-1 position
 // whose old behavior was neither a crash nor a right answer.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Int16`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: these are `Int` and `Int16`
 
 func mask(a: Int, b: Int16) -> Int {
     a & b

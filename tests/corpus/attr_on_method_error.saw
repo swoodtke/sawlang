@@ -1,6 +1,7 @@
 // design 58 Part 1: attributes are rejected on methods (v1 = top-level only).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: attributes are not supported on methods
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: a member takes no attribute
 
 struct Foo { x: Int }
 

@@ -3,13 +3,14 @@
 // statement call to a failable function used to throw the failure away with no
 // diagnostic at all.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: result of `might` is `Result<Int, ParseError>` and is silently discarded
+// EXPECT-ERROR-RULE: result.discarded
+// EXPECT-ERROR-CONTAINS: the result of `might` is `Result<Int, result_discard_statement_error.ParseError>` and is silently discarded
 
 struct ParseError { at: Int }
 extension ParseError: Printable {
     func format(&self, into: &var StringBuilder) {
-        into.append("bad input at ")
-        into.append(self.at)
+        try! into.append("bad input at ")
+        try! into.append(self.at)
     }
 }
 extension ParseError: Error {}

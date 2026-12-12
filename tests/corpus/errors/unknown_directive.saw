@@ -2,7 +2,8 @@
 // #file, #line, #function. Anything else is a clean "unknown directive" lex
 // error (never silently consumed).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: unknown directive `#foobar`
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.lex.directive)
 
 func main() {
     let x = #foobar

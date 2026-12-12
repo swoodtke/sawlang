@@ -6,7 +6,8 @@
 // the two words are written.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a consuming method needs an exclusive receiver — write `&var self`
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.effect-slot)
 
 struct Builder { n: Int }
 extension Builder {

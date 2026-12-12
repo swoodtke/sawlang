@@ -2,7 +2,8 @@
 // `sync` trait method's default is a checked suspension-free context; a
 // suspending call inside it is a sync violation, reported per instantiation.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `Counter.stepped` is declared `sync`, and it calls `__saw_test_suspend`, which may suspend
 
 trait Counter {
     func base(&self) -> Int

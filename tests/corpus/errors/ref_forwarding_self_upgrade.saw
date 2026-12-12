@@ -3,7 +3,8 @@
 // would upgrade it — rejected cleanly. (A `&var self` method forwards `&var self`
 // fine; see ref_forwarding.saw.)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot take mutable reference to immutable `self`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self` would let it be written, and this method's receiver is `&self`
 
 struct Cell { value: Int }
 

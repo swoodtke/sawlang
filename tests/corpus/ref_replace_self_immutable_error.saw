@@ -1,7 +1,8 @@
 // Design 110: `self = v` is rejected in a `&self` (immutable-receiver) method —
 // only a `&var self` method may replace the receiver.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to `self`: the receiver is immutable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `self`, and this method's receiver is `&self`
 
 struct Cell { id: Int }
 extension Cell {

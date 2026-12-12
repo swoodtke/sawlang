@@ -3,7 +3,8 @@
 // `Map`'s VALUE type argument, the position a container fills through an
 // ordinary call and then outlives.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a generic argument may not be a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a binding's annotation may not name a reference: `std.map.Map<Int, &Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument
 
 func main() {
     let m: Map<Int, &Int> = {:}

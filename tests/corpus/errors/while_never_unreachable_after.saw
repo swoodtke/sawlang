@@ -5,7 +5,8 @@
 // a `-> Never` function with dead code after the loop reports itself. Writing
 // `panic("...")` in place of the loop gives the identical error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: function `halt` should return `Never` but returns `Void`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Never`, the type of the function's result
 
 func halt() -> Never {
     while { }

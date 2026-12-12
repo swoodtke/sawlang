@@ -2,13 +2,14 @@
 // whole walk, so a visitor that also captures the SAME vector mutably is a
 // static Law-of-Exclusivity error — iterator invalidation caught at compile time.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.closure-carrier
+// EXPECT-ERROR-CONTAINS: `v` is borrowed here while the closure capture
 
 func main() {
     var v = Vector<Int>()
-    v.push(1)
+    try! v.push(1)
     v.each_indexed { [&var v] i, x in
-        v.push(x)   // mutating the vector being iterated: rejected
+        try! v.push(x)   // mutating the vector being iterated: rejected
     }
     print(v.len())
 }

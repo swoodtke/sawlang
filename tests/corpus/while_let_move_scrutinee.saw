@@ -4,8 +4,9 @@
 // second iteration here. Caught by the existing loop move dataflow, anchored on
 // the `move`, with the reassign-or-fresh-value way out — no new check.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `slot` across loop iterations
-// EXPECT-ERROR-CONTAINS: reassign it before the loop body ends
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `slot` is used after it may have been moved
+// EXPECT-ERROR-CONTAINS: a moved value is gone until it is assigned again
 
 struct Token { id: Int }
 extension Token: NoCopy {}

@@ -4,7 +4,8 @@
 // — the same generic-argument position, reached by the spelling a user who
 // wants an optional reference would actually reach for.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a generic argument may not be a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a parameter's type may not name a reference: `(&Int)?` holds `&Int` as an optional's payload
 
 func f(o: Optional<&Int>) { print(1) }
 func main() { print(1) }

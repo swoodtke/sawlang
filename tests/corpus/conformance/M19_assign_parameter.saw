@@ -3,7 +3,8 @@
 // A by-value parameter is an immutable binding. There is no `var`
 // parameter spelling — a callee that wants a mutable local makes one.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to immutable variable `n`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `n`, and `n` is a parameter taken by value
 
 func f(n: Int) -> Int {
     n = 5

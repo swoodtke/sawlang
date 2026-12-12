@@ -16,8 +16,9 @@
 // closing it closes both. The full position matrix is conformance row W21; this
 // file stays as the two-line repro the finding was filed on.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `UInt` to variable of type `Int`
-// EXPECT-ERROR-CONTAINS: write the conversion: `as Int`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the annotated binding, and found `UInt`
+// EXPECT-ERROR-CONTAINS: write `as` to panic out of range, `.from(...)` for `None`, or `.from(truncating: ...)` for the low bits
 
 func main() {
     let u: UInt = 18446744073709551615u64 as UInt

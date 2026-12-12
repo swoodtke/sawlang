@@ -20,8 +20,8 @@
 // how the refusal reads, and the arm only decides WHERE it is anchored.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move`
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `V78_value_arm_refusal_is_position_blind.Res`, which is NoCopy, by value
 
 struct Res { w: Int }
 extension Res: NoCopy {

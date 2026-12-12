@@ -1,7 +1,8 @@
 // Design 111: a chained assignment's head must be a mutable place (a `var` or a
 // `&var`-reachable path). Writing through a `let` binding is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign through optional chain: `p` is not mutable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `p?.x`, and `p` is a `let` binding
 
 struct Point { x: Int, y: Int }
 

@@ -6,8 +6,9 @@
 // Design 188 unit 1 runs the walk over payload types too, with the field
 // position's own diagnostic.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: may not be a reference
-// EXPECT-ERROR-CONTAINS: An enum value is storage that outlives every call
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: an enum payload may not name a reference: `&Int` is one
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 
 enum Slot {
     case Held(r: &Int),
@@ -15,7 +16,7 @@ enum Slot {
 }
 
 func stash(out: &var Vector<Slot>, x: &Int) {
-    out.push(Slot.Held(r: &x))
+    try! out.push(Slot.Held(r: &x))
 }
 
 func main() {

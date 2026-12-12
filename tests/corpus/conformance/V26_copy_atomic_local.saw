@@ -7,7 +7,8 @@
 // (row V30).
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Atomic<Int>` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `Atomic<Int>`, which is NoCopy, by value
 
 func main() {
     let a = Atomic(0)

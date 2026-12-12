@@ -3,7 +3,8 @@
 // through it — the alias would otherwise be a hole in the type system rather
 // than a distinction added on top of it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot be built from
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the parameter, and found `String`
 
 type UserId = Int
 

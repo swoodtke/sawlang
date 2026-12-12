@@ -8,18 +8,19 @@
 // the same bytes out of a user type for free.
 // COMPILE-FLAGS: --no-hidden-alloc
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: renders `Point` through `to_string()`
-// EXPECT-ERROR-CONTAINS: print("{}", value)
+// EXPECT-ERROR-RULE: alloc.hidden
+// EXPECT-ERROR-CONTAINS: `print` renders `no_hidden_alloc_print_printable.Point` through `to_string()`
+// EXPECT-ERROR-CONTAINS: write `print("{}", value)`
 
 struct Point { x: Int, y: Int }
 
 extension Point: Printable {
     func format(&self, into: &var StringBuilder) {
-        into.append("(")
-        into.append(self.x)
-        into.append(", ")
-        into.append(self.y)
-        into.append(")")
+        try! into.append("(")
+        try! into.append(self.x)
+        try! into.append(", ")
+        try! into.append(self.y)
+        try! into.append(")")
     }
 }
 

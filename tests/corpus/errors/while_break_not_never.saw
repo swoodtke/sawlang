@@ -2,7 +2,8 @@
 // something breaks out of falls out of its own exit edge like any other loop,
 // so it does not type `Never` and cannot stand as a `-> Never` body.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: function `spin` should return `Never` but body has no value
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Never`, the type of the function's result
 
 func spin() -> Never {
     var n = 0

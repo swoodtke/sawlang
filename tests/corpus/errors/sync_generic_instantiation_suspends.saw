@@ -5,9 +5,8 @@
 // (`run$1$Slow`) and the full suspension path. Both instantiations coexist, each
 // inferred independently (scope items 1 + 3 + 5).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: run$1$Slow
-// EXPECT-ERROR-CONTAINS: Slow.step
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `caller_slow` is declared `sync`, and it calls `run`, which may suspend (`run` → `Slow.step` → `__saw_suspend`)
 
 trait Worker { func step(&var self) -> Int }
 

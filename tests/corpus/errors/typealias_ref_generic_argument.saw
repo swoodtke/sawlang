@@ -1,7 +1,8 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: may not be a reference
-// EXPECT-ERROR-CONTAINS: A `type` alias is not a way past that rule
-// EXPECT-ERROR-CONTAINS: declare a `borrows` accessor
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: holds `typealias_ref_generic_argument.R`
+// EXPECT-ERROR-CONTAINS: this call instantiates `Vector.len` at the reference `typealias_ref_generic_argument.R`
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // DF-188b, audit row R41: the generic-argument half of the alias bypass. A
 // `Vector<&Int>` is refused at the argument (DF-163d), because the container

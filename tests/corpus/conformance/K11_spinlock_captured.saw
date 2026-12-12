@@ -3,7 +3,8 @@
 // A `SpinLock` is NoCopy, so a closure cannot capture one by value — a copy
 // of a lock is two locks, and neither excludes the other.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `SpinLock<Int>` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: the closure captures `lock` by value, and `std.spinlock.SpinLock<Int>` is NoCopy
 
 import std.spinlock.*
 func main() {

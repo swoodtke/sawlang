@@ -10,8 +10,8 @@
 // `'%m.1' defined with type 'i16' but expected 'i64'` — the typechecker
 // admitted the mix and the icmp met two widths.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Int16`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the other operand, and found `Int16`
 
 func under(n: Int, m: Int16) -> Bool {
     n < m

@@ -1,7 +1,8 @@
 // The generic PARAMETER list rejects a trailing comma for the same reason its
 // argument counterpart does (design 129).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a trailing comma is not allowed in a generic parameter list
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.generic.refused-param-comma)
 
 func wrap<T,>(v: T) -> T { move v }
 

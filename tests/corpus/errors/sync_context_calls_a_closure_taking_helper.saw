@@ -15,9 +15,8 @@
 // it always was.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: a call through a non-`sync` function value
-// EXPECT-ERROR-CONTAINS: sync_context_calls_a_closure_taking_helper.saw:24:1
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `doubled` is declared `sync`, and it calls `apply`, which is not sync-callable (`apply` → a call through a non-`sync` function value)
 
 func apply(value: Int, f: (Int) -> Int) -> Int { f(value) }
 

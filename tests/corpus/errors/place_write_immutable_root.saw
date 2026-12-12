@@ -2,7 +2,8 @@
 // it — so the new design-176 assignment targets take the same root-mutability
 // rule `v[i] = fresh` already took, and name the root rather than the accessor.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot open an exclusive place window on immutable variable `m`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `m["k"]` would let it be written, and `m` is a `let` binding
 
 func main() {
     var built = Map<String, Int>()

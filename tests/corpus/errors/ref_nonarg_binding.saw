@@ -1,7 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `&` here is not a call argument, and references in Saw are PARAMETERS ONLY
-// EXPECT-ERROR-CONTAINS: a reference cannot be stored or bound: pass it straight to a `&` parameter
-// EXPECT-ERROR-CONTAINS: declare a `borrows` accessor
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: `&` here is not a call argument, and references are parameters only
+// EXPECT-ERROR-CONTAINS: pass it straight to a reference parameter, or, to hand out storage a value already owns, declare a `borrows` accessor
 //
 // DF-163d: a reference bound to a local outlives the call that created it --
 // the escape design 163a closed for return types, reached by another route.

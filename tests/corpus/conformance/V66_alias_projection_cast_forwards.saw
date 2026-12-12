@@ -19,8 +19,9 @@
 // rule of the thing it renames, which is what these rows pin.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Inner` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `V66_alias_projection_cast_forwards.Handle`, which is NoCopy, by value
+// EXPECT-ERROR-CONTAINS: `V66_alias_projection_cast_forwards.Outer`, which is NoCopy, by value
 
 struct Res { w: Int }
 extension Res: NoCopy {

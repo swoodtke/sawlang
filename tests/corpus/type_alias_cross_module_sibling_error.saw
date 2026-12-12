@@ -2,7 +2,8 @@
 // declared in one module stay distinct in every module that imports them —
 // which is the property a typed handle exists for.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: expects `SystemHandle` but got `ChannelHandle`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `modules.alias63_handles.SystemHandle`, the type of the parameter, and found `modules.alias63_handles.ChannelHandle`
 
 import modules.alias63_handles.{SystemHandle, ChannelHandle}
 

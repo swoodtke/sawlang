@@ -1,7 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 12:16: `func pair` may not return a reference
-// EXPECT-ERROR-CONTAINS: the return type `(Int, &Int)` names a reference (`&Int`)
-// EXPECT-ERROR-CONTAINS: drop the `&`: `&Int` becomes `Int`
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a return type may not name a reference: `(Int, &Int)` holds `&Int` as a tuple element
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // The rule is about what the return type NAMES, not about its outermost
 // spelling: a tuple, an optional, an array or a generic argument carries the

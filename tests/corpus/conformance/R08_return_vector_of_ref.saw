@@ -4,7 +4,8 @@
 // The generic-argument rule fires first — storage that outlives the call is
 // refused where it is written, not where it is filled.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a generic argument may not be a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a return type may not name a reference: `std.vector.Vector<&Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument
 
 func f() -> Vector<&Int> { [] }
 func main() { print(1) }

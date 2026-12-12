@@ -3,7 +3,8 @@
 // capture, which is not what a receiver is — the receiver's own mode dictates
 // the capture's, and a spelling that could contradict it is not offered.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `self` may be captured only as a borrow
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.expr.refused-capture-self)
 
 func run_int(body: () sync -> Int) -> Int { body() }
 

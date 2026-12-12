@@ -1,7 +1,8 @@
 // Error: an unbounded type parameter does not get `.copy()` - the abstract
 // generic body check rejects it (no `Copy` bound).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: unbounded type parameter
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `T` has no `copy()`: no bound makes it `ExplicitCopy`
 
 func bad<T>(x: T) -> T {
     x.copy()

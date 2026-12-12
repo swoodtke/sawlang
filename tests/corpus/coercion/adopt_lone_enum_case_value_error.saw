@@ -7,8 +7,9 @@
 // This is the boundary that keeps `from(raw:)` and exhaustiveness honest
 // (design 185 unit 4): a raw-backed enum value is always a declared case.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `Perm` to variable of type `UInt8`
-// EXPECT-ERROR-CONTAINS: cannot compare `UInt32` with `Perm`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `UInt8`, the type of the annotated binding, and found `adopt_lone_enum_case_value_error.Perm`
+// EXPECT-ERROR-CONTAINS: expected `UInt32`, the type of the other operand, and found `adopt_lone_enum_case_value_error.Perm`
 
 enum Perm: UInt32 { case Read = 1, case Write = 2 }
 

@@ -2,7 +2,8 @@
 // exactly as it does to a written one: the solved `T` is checked against the
 // struct's declared bound, and a violation is reported at the construction.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not satisfy bound
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `constructor_inference_bound_violated.Res` does not satisfy `Copy`, the bound on `T` of `NeedsCopy`
 
 struct Res { id: Int }
 extension Res: NoCopy {}

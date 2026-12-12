@@ -2,7 +2,8 @@
 // argument would be (design 54): an owning value `move`d into a map literal is
 // moved-from afterwards, so touching it is a use-after-move error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `r`
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `r.id` is used after it may have been moved
 
 struct R {
     id: Int

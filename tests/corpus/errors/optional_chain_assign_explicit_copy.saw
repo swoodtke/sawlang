@@ -2,7 +2,8 @@
 // against the referent field's type — an ExplicitCopy binding needs `move` /
 // `.copy()` (a bare aliasing binding is rejected).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Money` which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `optional_chain_assign_explicit_copy.Money`, which is ExplicitCopy, by value
 
 struct Money { cents: Int }
 extension Money: ExplicitCopy {

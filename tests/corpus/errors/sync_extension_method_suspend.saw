@@ -2,8 +2,8 @@
 // body is a `sync` context, so a suspension inside it is rejected — with the
 // suspension path anchored at the method.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` method
-// EXPECT-ERROR-CONTAINS: __saw_test_suspend
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `Sensor.poll` is declared `sync`, and it calls `__saw_test_suspend`, which may suspend
 
 struct Sensor {
     id: Int

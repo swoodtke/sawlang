@@ -2,7 +2,8 @@
 // rider), NOT a silent backslash-drop. Only \\ \" \n \t \r \0 \u{...} (+ \{ \})
 // are supported.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: unknown escape `\d`
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.lex.escape)
 
 func main() {
     let s = "\d"

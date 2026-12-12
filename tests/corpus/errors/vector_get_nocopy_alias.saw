@@ -11,7 +11,8 @@
 // the point it stops being storage — and a move-only element is refused there,
 // naming the spellings that do work.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: which is move-only — reading it out as a value would alias storage the container still owns
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: has no member `get`: it is declared where `T: Copy`
 
 struct Item { name: String, payload: Vector<Int> }
 

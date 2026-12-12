@@ -1,7 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 12:21: field `pair` of `Both` may not be a reference
-// EXPECT-ERROR-CONTAINS: its type `(Int, &Int)` names a reference (`&Int`)
-// EXPECT-ERROR-CONTAINS: drop the `&`: `&Int` becomes `Int`
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a field may not name a reference: `(Int, &Int)` holds `&Int` as a tuple element
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // The field rule reads what the type NAMES, not its outermost spelling -- the
 // same walk design 163a applies to a return type. A tuple, an optional or an

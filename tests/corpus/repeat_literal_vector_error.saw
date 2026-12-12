@@ -3,7 +3,8 @@
 // N zeros" is construction, not a literal — so the annotation is refused by name
 // instead of silently producing a fixed array where a Vector was written.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: repeat literal `[v; N]` builds a fixed array
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: the type of the annotated binding, and found `[Int; 8]`
 func main() {
     let v: Vector<Int> = [0; 8]
     print(v.len())

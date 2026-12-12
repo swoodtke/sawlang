@@ -12,8 +12,9 @@
 // `borrows` field type, seven positions) is row M31. Declaring the method
 // `&var self` makes the write legal, and then it needs a `var` root.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to storage reached through a `&self` receiver
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on storage reached through a `&self` receiver
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `self.grid[0]`, and this method's receiver is `&self`
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `self.grid[0]`, and this method's receiver is `&self`
 
 struct Board { grid: [Int; 3] }
 

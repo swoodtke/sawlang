@@ -14,10 +14,11 @@
 // `_check_reference_sigils` (`&x` against `&var X`, and its mirror) are pinned
 // by the sigil-mismatch tests.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: argument `other` expects `&T`, but the borrow is not written
-// EXPECT-ERROR-CONTAINS: write `&b`
-// EXPECT-ERROR-CONTAINS: argument `other` expects `T` by value, but a reference is written
-// EXPECT-ERROR-CONTAINS: drop the `&`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: this expects `&T`, and `b` read here is its referent's value
+// EXPECT-ERROR-CONTAINS: this parameter takes `T` by value, and `&b` passes a reference
+// EXPECT-ERROR-CONTAINS: forward the reference with its sigil, `&b`
+// EXPECT-ERROR-CONTAINS: drop the sigil, `b`
 
 trait Merges {
     func merge(&self, other: &Self) -> Int

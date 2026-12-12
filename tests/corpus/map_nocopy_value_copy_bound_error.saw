@@ -2,7 +2,8 @@
 // value that cannot be duplicated at all makes the method simply not exist —
 // mirrors vector_file_copy_bound_error.saw's Vector<File> case.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: has no method `copy`: requires `V: ExplicitCopy`, and `File` does not conform
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: has no member `copy`: it is declared where `V: ExplicitCopy`
 
 import std.file.*
 

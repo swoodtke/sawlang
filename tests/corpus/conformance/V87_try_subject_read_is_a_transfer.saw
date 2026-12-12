@@ -32,7 +32,9 @@
 // control at the bottom of `main` is that half of the row.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: this `try` copies its Ok payload, of type `V87_try_subject_read_is_a_transfer.Res`
+// EXPECT-ERROR-CONTAINS: this `try` propagates its error, of type `V87_try_subject_read_is_a_transfer.Bad`
 
 struct Res { w: Int }
 extension Res: NoCopy {

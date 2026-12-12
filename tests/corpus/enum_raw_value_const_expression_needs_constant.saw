@@ -15,10 +15,11 @@
 // contradict the code the reader is looking at.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: raw value for case `A` of enum `Ref` is not a compile-time constant
-// EXPECT-ERROR-CONTAINS: It may not name a `static` or another enum's case
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `BASE` is not a constant, and a raw case's value is a constant expression
+// EXPECT-ERROR-CONTAINS: it may not name a static or another enum's case
 
-static BASE: Int = 4
+static BASE: UInt8 = 4
 
 enum Ref: UInt8 {
     case A = BASE,

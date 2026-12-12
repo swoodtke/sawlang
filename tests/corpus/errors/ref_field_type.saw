@@ -1,9 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 12:20: field `r` of `Holder` may not be a reference
-// EXPECT-ERROR-CONTAINS: its type `&Int` is a reference
-// EXPECT-ERROR-CONTAINS: references in Saw are PARAMETERS ONLY
-// EXPECT-ERROR-CONTAINS: Store the value instead (`r: Int`)
-// EXPECT-ERROR-CONTAINS: declare a `borrows` accessor
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a field may not name a reference: `&Int` is one
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // DF-163d: a field is storage that outlives every call, so a reference in one
 // breaks the no-escape invariant by construction. This compiled and ran before

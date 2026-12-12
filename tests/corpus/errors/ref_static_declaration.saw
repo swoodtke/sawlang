@@ -1,8 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: static `SLOT` may not be a reference
-// EXPECT-ERROR-CONTAINS: `&Int` is a reference
-// EXPECT-ERROR-CONTAINS: references in Saw are PARAMETERS ONLY
-// EXPECT-ERROR-CONTAINS: declare a `borrows` accessor
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a static may not name a reference
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 //
 // The no-escape position matrix, row "static declaration" (design 193 unit 5).
 // A static is the longest-lived storage in the language — it outlives every

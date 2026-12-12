@@ -1,6 +1,7 @@
 // Error test: guard let binding is immutable
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to immutable variable `value`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `value`, and `value` is a `let` binding
 
 func process(x: Int?) -> Int {
     guard let value = x else {

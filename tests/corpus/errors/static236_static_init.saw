@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `init` may not be declared `static`
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-member-static)
 //
 // Design 236, position-matrix row 7: `init` is EXEMPT by construction, so
 // writing the keyword on one is an error rather than a redundancy. An

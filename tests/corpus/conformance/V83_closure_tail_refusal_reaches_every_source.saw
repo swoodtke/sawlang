@@ -34,8 +34,9 @@
 // V84 counts it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move` in closure
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Cell` which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `V83_closure_tail_refusal_reaches_every_source.Res`, which is NoCopy, by value
+// EXPECT-ERROR-CONTAINS: which is ExplicitCopy, by value
 
 struct Res { w: Int }
 extension Res: NoCopy {

@@ -10,9 +10,8 @@
 // `less` off a SIGNED compare — the left operand's interpretation applied to
 // both. No warning, no diagnostic.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Int`
-// EXPECT-ERROR-CONTAINS: `UInt`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the other operand, and found `UInt`
 
 func under(i: Int, u: UInt) -> Bool {
     i < u

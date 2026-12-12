@@ -12,7 +12,10 @@
 // exactly when the answer depends on the type argument. This row is the
 // position matrix: bare, tuple, optional, fixed array, and a nesting of two.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: whose copy reaches the unbounded type parameter `T`
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `(T, Int)` has no `copy()`: its copy reaches the type parameter `T`
+// EXPECT-ERROR-CONTAINS: `T?` has no `copy()`: its copy reaches the type parameter `T`
+// EXPECT-ERROR-CONTAINS: `[T; 2]` has no `copy()`: its copy reaches the type parameter `T`
 
 func dup_tuple<T>(p: (T, Int)) -> Int {
     let q = p.copy()

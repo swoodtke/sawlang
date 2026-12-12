@@ -3,7 +3,8 @@
 // error rather than an inert decoration.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `unsafe` on a static marks a MUTABLE one
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-static)
 
 unsafe static LIMIT: Int = 64
 

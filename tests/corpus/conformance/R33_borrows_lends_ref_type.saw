@@ -10,8 +10,9 @@
 //
 // One rule, two sides, checked here together.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: may not return a reference
-// EXPECT-ERROR-CONTAINS: `plain` may not return a reference
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a return type may not name a reference: `&Int` is one
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/R33_borrows_lends_ref_type.saw:25:26
 
 struct C { n: Int }
 

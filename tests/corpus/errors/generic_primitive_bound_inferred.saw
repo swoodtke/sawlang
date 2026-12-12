@@ -2,7 +2,8 @@
 // failure names the INFERRED concrete type (design 93/105 style). `run(5)`
 // infers `T = Int`, which does not conform to `Fooable`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: type `Int` does not satisfy the `Fooable` bound
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `Int` does not satisfy `Fooable`, the bound on `T` of `run`
 
 trait Fooable { func foo(&self) -> Int }
 

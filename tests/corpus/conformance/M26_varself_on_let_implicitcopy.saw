@@ -4,7 +4,8 @@
 // would hide: the receiver copies for free, so nothing else would object.
 // The `let` rule still fires.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `rename` on immutable variable `t`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `t` would let it be written, and `t` is a `let` binding
 
 struct T { name: String, n: Int }
 extension T { func rename(&var self, s: String) { self.name = s } }

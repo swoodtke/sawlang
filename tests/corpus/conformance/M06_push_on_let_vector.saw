@@ -4,10 +4,11 @@
 // reaches `push` through a TUPLE element root (errors/df151j_tuple_let_root.saw);
 // this is the plain-binding root the rule started from.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `push` on immutable variable `v`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `v` would let it be written, and `v` is a `let` binding
 
 func main() {
     let v: Vector<Int> = [1, 2, 3]
-    v.push(4)
+    try! v.push(4)
     print(v.len())
 }

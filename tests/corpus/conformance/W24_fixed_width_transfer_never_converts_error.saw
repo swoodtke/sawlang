@@ -13,15 +13,16 @@
 // after 205, a platform `Int` in the same slot is refused for the same reason,
 // and if a later brief loosens one of the two it has to answer for the other.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `Int8` to variable of type `Int16`
-// EXPECT-ERROR-CONTAINS: argument `x` expects `Int16` but got `Int8`
-// EXPECT-ERROR-CONTAINS: should return `Int16` but returns `Int8`
-// EXPECT-ERROR-CONTAINS: field `f` expects type `Int16` but got `Int8`
-// EXPECT-ERROR-CONTAINS: array element 0 has type `Int8`, expected `Int16`
-// EXPECT-ERROR-CONTAINS: tuple element 0 has type `Int8`, expected `Int16`
-// EXPECT-ERROR-CONTAINS: vector literal element 0 has type `Int8`, expected `Int16`
-// EXPECT-ERROR-CONTAINS: map value 0 has type `Int8`, expected `Int16`
-// EXPECT-ERROR-CONTAINS: cannot assign `Int8` to variable of type `Int16?`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int16`, the type of the function's result, which the body's last expression is, and found `Int8`
+// EXPECT-ERROR-CONTAINS: expected `Int16`, the type of the annotated binding, and found `Int8`
+// EXPECT-ERROR-CONTAINS: expected `Int16`, the type of the assignment's target, and found `Int8`
+// EXPECT-ERROR-CONTAINS: expected `Int16`, the type of the parameter, and found `Int8`
+// EXPECT-ERROR-CONTAINS: expected `Int16`, the type of the field, and found `Int8`
+// EXPECT-ERROR-CONTAINS: expected `Int16`, the type of the payload field, and found `Int8`
+// EXPECT-ERROR-CONTAINS: expected `Int16`, the type of the collection's element, and found `Int8`
+// EXPECT-ERROR-CONTAINS: expected `(Int16, Int)`, the type of the annotated binding, and found `(Int8, Int)`
+// EXPECT-ERROR-CONTAINS: expected `Int16?`, the type of the annotated binding, and found `Int8`
 
 struct Rec { f: Int16 }
 

@@ -1,7 +1,8 @@
 // `&var x` requires `x` to be a `var` binding (design 34). A `&var` on a `let`
 // binding is rejected even though the parameter is `&var`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot take mutable reference to immutable variable `a`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `a` would let it be written, and `a` is a `let` binding
 
 func bump(y: &var Int) {
     y += 1

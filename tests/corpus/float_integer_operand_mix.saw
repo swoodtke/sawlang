@@ -16,8 +16,8 @@
 // literal may adopt `Float` is a language question design 195 did not take, so
 // `f + 1` is refused for now with a hint naming `1.0`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Float`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: these are `Int` and `Float`
 
 func mix(a: Int, f: Float) -> Float {
     a + f

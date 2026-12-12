@@ -24,8 +24,9 @@
 // the source. The full position matrix is conformance row W20; this file stays
 // as the two-line repro the finding was filed on.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `Int` to variable of type `Int8`
-// EXPECT-ERROR-CONTAINS: write the conversion: `as Int8`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the annotated binding, and found `Int`
+// EXPECT-ERROR-CONTAINS: write `as` to panic out of range, `.from(...)` for `None`, or `.from(truncating: ...)` for the low bits
 
 func main() {
     let n: Int = 300

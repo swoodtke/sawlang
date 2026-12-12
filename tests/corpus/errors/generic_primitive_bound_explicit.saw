@@ -3,7 +3,8 @@
 // the check derived a concrete name only for struct/enum args). `Int` has no
 // `extension Int: Fooable`, so `run<Int>` is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: type `Int` does not satisfy the `Fooable` bound
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `Int` does not satisfy `Fooable`, the bound on `T` of `run`
 
 trait Fooable { func foo(&self) -> Int }
 

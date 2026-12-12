@@ -7,8 +7,8 @@
 // only difference is that no thread was spawned for it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: blocking extern `__saw_rt_blocking_sleep`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `nap` is declared `sync`, and it calls `__saw_rt_blocking_sleep`, which may suspend
 
 extern "C" {
     blocking func __saw_rt_blocking_sleep(ms: Int) -> Int

@@ -1,6 +1,7 @@
 // Error test: if let binding is immutable
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to immutable variable `value`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `value`, and `value` is a pattern's binding
 
 func main() {
     let x: Int? = 10

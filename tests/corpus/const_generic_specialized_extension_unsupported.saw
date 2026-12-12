@@ -16,7 +16,8 @@
 // apart, and the front and the back must key them the same way.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Expected type parameter name
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: expected a generic parameter's name
 
 struct Ring<const N: Int> {
     data: [Int; N]

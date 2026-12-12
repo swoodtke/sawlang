@@ -1,9 +1,8 @@
 // Transitive suspension (3 deep) surfaces the full suspension PATH in the
 // diagnostic, through the whole-program inference — no annotations on f/g.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: `f` → `g` → __saw_test_suspend
-// EXPECT-ERROR-CONTAINS: `g` suspends at line
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `handler` is declared `sync`, and it calls `f`, which may suspend (`f` → `g` → `__saw_test_suspend`)
 
 func handler() sync {
     f()

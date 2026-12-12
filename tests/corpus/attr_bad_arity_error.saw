@@ -1,6 +1,7 @@
 // design 58 Part 1: `@section` requires exactly one string-literal argument.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: attribute `@section` requires exactly one
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.attribute-position)
 
 @section
 func f() -> Int { 1 }

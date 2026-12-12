@@ -4,7 +4,8 @@
 // Its own file because a parse error ends the compile, so it cannot share one
 // with the typechecker-level refusals in `try_routing_clause_refusals.saw`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: names no case
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.try-route-case)
 
 struct AllocFail { size: Int }
 extension AllocFail: Printable {

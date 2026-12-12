@@ -3,7 +3,8 @@
 // in place), but a non-literal function VALUE whose own type is not `sync` is
 // rejected at the boundary — it could suspend.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot pass a non-`sync` function value
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `(Int) sync -> Int`, the type of the parameter
 
 func needsSync(f: (Int) sync -> Int) -> Int {
     5

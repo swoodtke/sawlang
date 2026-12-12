@@ -2,7 +2,8 @@
 // rule unchanged — the head must be a mutable place — because it flows through
 // the same write-target funnel and the same head check as `p?.x = 9`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign through optional chain: `p` is not mutable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `p?.x`, and `p` is a `let` binding
 
 struct Point { x: Int, y: Int }
 

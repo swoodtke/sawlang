@@ -3,7 +3,8 @@
 // not want — the claim is the point.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a mutable static is declared `unsafe static var`
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-static)
 
 static var COUNT: Int = 0
 

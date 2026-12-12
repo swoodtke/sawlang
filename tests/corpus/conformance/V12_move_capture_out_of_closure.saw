@@ -4,7 +4,8 @@
 // OUT of the body would move out of that copy. The transfer is refused where
 // the copy would have to happen.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Vector<Int, GlobalAllocator>` which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: the closure captures `v` by value, and `std.vector.Vector<Int, std.alloc.GlobalAllocator>` is ExplicitCopy
 
 func main() {
     var v: Vector<Int> = [1]

@@ -5,8 +5,9 @@
 // so the field position reports it — and the back-conversion that would have
 // filled the field is refused where it is written.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: may not be a reference
-// EXPECT-ERROR-CONTAINS: A `type` alias is not a way past that rule
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: a field may not name a reference: `typealias_ref_launder.R` is one
+// EXPECT-ERROR-CONTAINS: references are parameters only: a reference borrows storage for the duration of one call and may not escape it; use the value type, or, to hand out storage a type already owns, declare a `borrows` accessor
 
 type R = &Int
 

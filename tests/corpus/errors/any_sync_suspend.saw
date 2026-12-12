@@ -2,7 +2,8 @@
 // suspends (function-type rules), so calling it inside a `sync` function is a
 // suspension violation — the effect follows the trait signature.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `compute` is declared `sync`, and it calls `Shape.area` through `any any_sync_suspend.Shape`, a requirement not declared `sync`
 
 trait Shape {
     func area(&self) -> Int

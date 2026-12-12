@@ -10,7 +10,8 @@
 // with ceremony is refused where a silent copy would happen, at the call, with
 // the type named. `.copy()` at the call site is the way to pass one.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not satisfy the `Copy` bound
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `std.vector.Vector<Int, std.alloc.GlobalAllocator>` does not satisfy `Copy`, the bound on `T` of `launder`
 
 // The body silently re-binds `x` twice: legal only for the silent tier.
 func launder<T: Copy>(x: T) -> T {
@@ -22,7 +23,7 @@ func launder<T: Copy>(x: T) -> T {
 
 func main() {
     var v = Vector<Int>()
-    v.push(1)
+    try! v.push(1)
     let out = launder<Vector<Int>>(move v)
     print(out.len())
 }

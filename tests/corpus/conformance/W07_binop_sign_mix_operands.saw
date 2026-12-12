@@ -11,9 +11,8 @@
 // `i / u` compiled and printed 0, because the lowering picked SIGNED division
 // off the left operand while the right was unsigned. Nothing warned.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Int`
-// EXPECT-ERROR-CONTAINS: `UInt`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: these are `Int` and `UInt`
 
 func mix_add(i: Int, u: UInt) -> Int {
     i + u

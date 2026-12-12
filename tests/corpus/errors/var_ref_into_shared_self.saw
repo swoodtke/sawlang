@@ -10,7 +10,8 @@
 // pointer and the window's flavor comes from the use site. Everywhere else --
 // including the prologue and epilogue of a borrows body -- this stays an error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot take a mutable reference into a `&self` receiver
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self.slot` would let it be written, and this method's receiver is `&self`
 
 struct Cell { count: Int }
 struct Bag { slot: Cell }

@@ -11,7 +11,8 @@
 // mechanism did not ask whether this one does. DF-239b: it asks now, against
 // the signature resolved in the module that DECLARED it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: argument `n` expects `Int` but got `String`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the parameter, and found `String`
 
 trait Sig {
     func concrete(&self, n: Int) -> Int

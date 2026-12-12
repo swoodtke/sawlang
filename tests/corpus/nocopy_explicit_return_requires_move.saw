@@ -5,7 +5,8 @@
 // twice (once for the moved-from param, once for the returned copy).
 // See todo_jul26.md must-fix #1.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `nocopy_explicit_return_requires_move.FileHandle`, which is NoCopy, by value
 
 struct FileHandle {
     fd: Int

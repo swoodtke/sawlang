@@ -16,13 +16,13 @@
 // balances its drops. A change that silences either one without the other has
 // re-opened the contradiction.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type
-// EXPECT-ERROR-CONTAINS: which implements ExplicitCopy
-// EXPECT-ERROR-CONTAINS: use .copy() for an explicit deep copy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: which is ExplicitCopy, by value: only a Copy type copies silently; write `move t`
+// EXPECT-ERROR-CONTAINS: `t.copy()` for a copy
 
 func main() {
     var v: Vector<Int> = Vector<Int>()
-    v.push(1)
+    try! v.push(1)
     let t = (move v, 5)
     let u = t
     print("{u.1}")

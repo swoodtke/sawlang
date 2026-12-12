@@ -4,7 +4,8 @@
 // ExplicitCopy and a transfer of it needs `move` — the optional layer is not
 // a way past the tier.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Vector<Int, GlobalAllocator>?` which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `std.vector.Vector<Int, std.alloc.GlobalAllocator>?`, which is ExplicitCopy, by value
 
 func take(o: Vector<Int>?) -> Int { 1 }
 func main() {

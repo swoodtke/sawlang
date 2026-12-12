@@ -10,7 +10,8 @@
 // refusal, since a `&var self` accessor needs a mutable root (§3):
 // `errors/exclusive_only_accessor_on_let_root.saw` pins that one.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `run` on storage reached through a `&self` receiver
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `self.gate` would let it be written, and this method's receiver is `&self`
 
 struct Gate { n: Int }
 

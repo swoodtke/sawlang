@@ -2,7 +2,8 @@
 // moved reads a moved-from binding, which must be a compile error -- the
 // identifier check fires while lowering the reference's operand.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `f` is used after it may have been moved
 
 struct FileHandle {
     fd: Int

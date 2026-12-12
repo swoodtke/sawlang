@@ -1,6 +1,7 @@
 // Test integer overflow detection
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: integer literal 1000 out of range for INT8
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: integer literal 1000 does not fit in `Int8` (range -128..=127)
 
 func main() {
     let x: Int8 = 1000

@@ -6,8 +6,9 @@
 // lives in `consumes_conformance_method.saw`.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `consumes` may not appear on a trait requirement
-// EXPECT-ERROR-CONTAINS: Declare the consuming method on the concrete type instead
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.requirement-borrows)
+// EXPECT-ERROR-CONTAINS: declare the consuming method in an extension
 
 trait Ender {
     func finish(&var self) consumes -> Int

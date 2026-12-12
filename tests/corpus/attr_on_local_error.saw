@@ -3,7 +3,8 @@
 // that `@export` is refused there, and the message now names what IS legal
 // rather than saying attributes are wholesale unsupported.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: attribute `@export` is not supported on local declarations (legal here: @align)
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.attribute-position)
 
 func main() {
     @export

@@ -19,7 +19,8 @@
 // attributed form).
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: an extension cannot carry a visibility modifier
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-visibility-prefix)
 
 public struct Point { public x: Int }
 

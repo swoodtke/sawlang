@@ -6,7 +6,8 @@
 // the very first statement of a block is covered too.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a `;` joins two statements on one line; it does not end one — remove it
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.statement-separator)
 
 func main() {
     let a = 1

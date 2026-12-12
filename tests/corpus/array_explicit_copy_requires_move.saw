@@ -2,7 +2,8 @@
 // a whole-array transfer that aliases an existing binding must be `move` or an
 // explicit `.copy()`. A plain `let b = a` is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `[R; 2]` which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `[array_explicit_copy_requires_move.R; 2]`, which is ExplicitCopy, by value
 
 struct R { v: Int }
 extension R: ExplicitCopy {

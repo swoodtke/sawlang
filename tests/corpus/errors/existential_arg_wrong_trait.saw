@@ -3,7 +3,8 @@
 // into a `&var any Logger` slot is caught at the argument, naming both traits,
 // rather than being reported as a failed erasure of a "concrete" type.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: expected `&any Logger` but got `&any Counter`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `&var any existential_arg_wrong_trait.Logger`, the type of the parameter, and found `&var any existential_arg_wrong_trait.Counter`
 
 trait Counter {
     func bump(&var self)

@@ -6,7 +6,8 @@
 // the answer the author needs.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: declarations are not joined by `;` — put each declaration on its own line
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.declaration-separator)
 
 func one() -> Int { 1 }; func two() -> Int { 2 }
 

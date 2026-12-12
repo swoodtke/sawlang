@@ -1,7 +1,8 @@
 // Error: field assignment through an element of a `let` array is rejected,
 // exactly like a bare `a[0] = x` element write
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable array
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `a[0].v`, and `a` is a `let` binding
 
 struct Cell { v: Int }
 

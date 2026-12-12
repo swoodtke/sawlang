@@ -15,7 +15,8 @@
 // The way out is the one every other spelling names: declare the method
 // `&var self`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to storage reached through a `&self` receiver
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `self.c?.n`, and this method's receiver is `&self`
 
 struct Cell { n: Int }
 struct Holder { c: Cell? }

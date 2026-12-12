@@ -2,8 +2,8 @@
 // Constructing a value whose custom init suspends is a suspension point, so a
 // `sync func` that does so is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` declaration
-// EXPECT-ERROR-CONTAINS: Widget.init
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `handler` is declared `sync`, and it calls `Widget.init`, which may suspend (`Widget.init` → `__saw_test_suspend`)
 
 struct Widget {
     v: Int

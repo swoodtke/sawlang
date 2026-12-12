@@ -11,17 +11,30 @@
 // direction have no type to merge to). This row is the remaining face: the
 // plain transfer, at every position one happens.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `UInt` to variable of type `Int`
-// EXPECT-ERROR-CONTAINS: argument `x` expects `Int` but got `UInt`
-// EXPECT-ERROR-CONTAINS: should return `Int` but returns `UInt`
-// EXPECT-ERROR-CONTAINS: field `f` expects type `Int` but got `UInt`
-// EXPECT-ERROR-CONTAINS: expected type `Int` for parameter `f`, got `UInt`
-// EXPECT-ERROR-CONTAINS: array element 0 has type `UInt`, expected `Int`
-// EXPECT-ERROR-CONTAINS: tuple element 0 has type `UInt`, expected `Int`
-// EXPECT-ERROR-CONTAINS: vector literal element 0 has type `UInt`, expected `Int`
-// EXPECT-ERROR-CONTAINS: map value 0 has type `UInt`, expected `Int`
-// EXPECT-ERROR-CONTAINS: cannot assign `UInt` to variable of type `Int?`
-// EXPECT-ERROR-CONTAINS: write the conversion: `as Int`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the function's result, which the body's last expression is, and found `UInt`
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the annotated binding, and found `UInt`
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the assignment's target, and found `UInt`
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the parameter, and found `UInt`
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the field, and found `UInt`
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the payload field, and found `UInt`
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the collection's element, and found `UInt`
+// EXPECT-ERROR-CONTAINS: expected `Int?`, the type of the annotated binding, and found `UInt`
+// EXPECT-ERROR-CONTAINS: write `as` to panic out of range, `.from(...)` for `None`, or `.from(truncating: ...)` for the low bits
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:45:32
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:50:18
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:54:9
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:57:16
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:59:18
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:61:26
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:64:26
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:64:29
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:67:28
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:67:27
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:70:29
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:73:37
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:76:24
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W21_sign_flip_transfer_positions_error.saw:79:19
 
 struct Rec { f: Int }
 

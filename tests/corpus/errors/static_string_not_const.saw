@@ -12,8 +12,9 @@
 // static may not own a resource. Neither is redundant — the second is what
 // would still refuse the declaration if somebody made string literals foldable.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: static `GREETING` must be initialized by a compile-time constant
-// EXPECT-ERROR-CONTAINS: neither does a function call, a String or any heap type
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `"hello"` is not a constant, and a static's initializer is a constant expression: a `String` is never a constant
+// EXPECT-ERROR-RULE: static.immortal
 // EXPECT-ERROR-CONTAINS: owns a resource (Deinit)
 
 static GREETING: String = "hello"

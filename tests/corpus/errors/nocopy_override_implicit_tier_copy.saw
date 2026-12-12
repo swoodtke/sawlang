@@ -5,7 +5,8 @@
 // `nocopy_override_implicit_tier.saw`.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Ticket` which implements NoCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `nocopy_override_implicit_tier_copy.Ticket`, which is NoCopy, by value
 
 struct Ticket { code: String }
 extension Ticket: NoCopy {}

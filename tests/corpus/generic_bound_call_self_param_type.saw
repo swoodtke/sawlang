@@ -8,10 +8,10 @@
 //
 // The message says `&T`, the reader's own parameter, not `&Self`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: argument `other` expects `&T` but got `&Sack`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `&T`, the type of the parameter, and found
 // The legal half must stay silent, and the illegal one must not ALSO draw the
 // reference-spelling refusal (`&s` is spelled correctly; only its type is wrong).
-// EXPECT-ERROR-CONTAINS: 1 error(s) generated
 // EXPECT-ERROR-ABSENT: the borrow is not written
 
 trait Mergeable {

@@ -9,9 +9,9 @@
 // form gives on its own: a materialized `UnsafeRef` bound to a `let` refuses a
 // write through its window, and to a `var` allows one.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to storage reached through a `&self` receiver
-// EXPECT-ERROR-CONTAINS: the enclosing closure captured the receiver `[&self]`
-// EXPECT-ERROR-CONTAINS: write `[&var self]` to capture it exclusively
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `self.n`, and the closure captured `self` by shared borrow
+// EXPECT-ERROR-CONTAINS: capture it with `[&var self]`
 
 func run_int(body: () sync -> Int) -> Int { body() }
 

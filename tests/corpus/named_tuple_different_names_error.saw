@@ -1,7 +1,8 @@
 // Design 63 Part 4: two named tuples of the same shape but DIFFERENT names are
 // incompatible.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `(x: Int, y: Int)`, the type of the annotated binding, and found `(a: Int, b: Int)`
 
 func take(p: (x: Int, y: Int)) -> Int { p.x }
 

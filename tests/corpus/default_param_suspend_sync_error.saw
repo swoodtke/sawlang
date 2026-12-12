@@ -2,7 +2,8 @@
 // suspending default makes the callee suspending, so a `sync` context that
 // calls it is diagnosed (the effect edge runs through the default).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `caller` is declared `sync`, and it calls `useDefault` leaving out `x`, whose default value may suspend
 
 func slow() -> Int {
     __saw_test_suspend()

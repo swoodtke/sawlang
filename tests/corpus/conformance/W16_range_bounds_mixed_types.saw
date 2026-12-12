@@ -10,8 +10,8 @@
 // range-specific check — `range end must be Int, got `Int16`` — which names one
 // type, offers no conversion, and says nothing about the operands disagreeing.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: same type
-// EXPECT-ERROR-CONTAINS: `Int16`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the other operand, and found `Int16`
 
 func main() {
     let a: Int = 0

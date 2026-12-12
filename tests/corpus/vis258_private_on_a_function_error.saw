@@ -3,8 +3,8 @@
 // a declaration with no modifier is already module-private, so the word would
 // only ever be noise there.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `private` is not a declaration modifier
-// EXPECT-ERROR-CONTAINS: already module-private
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.decl.refused-visibility-prefix)
 
 private func helper() -> Int { 3 }
 

@@ -19,8 +19,9 @@
 // about a cast earns a weaker rule than the `let w = v` one line away.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
-// EXPECT-ERROR-CONTAINS: which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `V64_forwarding_cast_takes_the_move_checkpoint.Res`, which is NoCopy, by value
+// EXPECT-ERROR-CONTAINS: `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, which is ExplicitCopy, by value
 
 struct Res { w: Int }
 extension Res: NoCopy {

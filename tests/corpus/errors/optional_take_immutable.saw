@@ -1,7 +1,8 @@
 // Design 131: `take()` writes `None` back into the place, so it needs a mutable
 // one — it is checked exactly like any other `&var self` method.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `take()` on immutable variable `o`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `o` would let it be written, and `o` is a `let` binding
 
 struct Res { id: Int }
 

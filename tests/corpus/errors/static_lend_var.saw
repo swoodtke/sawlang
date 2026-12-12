@@ -1,7 +1,8 @@
 // Statics are immutable (design 41): `&var STATIC` (a mutable lend) is rejected;
 // an `&STATIC` immutable lend is fine.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot take mutable reference `&var` to static `X`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `X` would let it be written, and a `static` is immutable
 
 static X: Int = 1
 

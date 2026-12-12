@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: comes before
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.effect-slot)
 //
 // Design 141 extends the documented effect-slot sequence to
 // `unsafe sync borrows` (the function-type grammar spells the same run with

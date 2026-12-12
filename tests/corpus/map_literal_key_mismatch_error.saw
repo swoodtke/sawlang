@@ -1,7 +1,8 @@
 // All keys in a map literal must share one type (design 54): a mixed-key
 // literal is a clean error naming both types.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: all keys in a map literal must share one type
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the collection's element, and found `String`
 
 func main() {
     var m = {1: 10, "two": 20}

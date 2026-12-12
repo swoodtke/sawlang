@@ -3,7 +3,8 @@
 // the other way round is a clean error naming the order, so one contract never
 // has two spellings.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `unsafe` comes before `sync` in the effect slot
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.effect-slot)
 
 func poke(reg: Int) sync unsafe -> Int { reg }
 

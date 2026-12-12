@@ -1,7 +1,8 @@
 // An ExplicitCopy value read out of an existing binding cannot be implicitly
 // copied: the transfer must be `move`, or duplication must be a visible .copy().
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: which implements ExplicitCopy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `explicit_copy_requires_move.Buf`, which is ExplicitCopy, by value
 
 struct Buf {
     value: Int

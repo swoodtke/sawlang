@@ -20,9 +20,10 @@
 // a weaker rule than the `let b = a` one line away.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
-// EXPECT-ERROR-CONTAINS: which implements ExplicitCopy
-// EXPECT-ERROR-CONTAINS: use `move` to transfer ownership instead
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `V77_value_branch_arm_takes_the_move_checkpoint.Res`, which is NoCopy, by value
+// EXPECT-ERROR-CONTAINS: which is ExplicitCopy, by value
+// EXPECT-ERROR-CONTAINS: write `move a` to take it, or borrow it
 
 struct Res { w: Int }
 extension Res: NoCopy {

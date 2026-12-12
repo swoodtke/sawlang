@@ -11,9 +11,10 @@
 // `(BinaryOp): Type of #2 arg mismatch: i64 != i16`. The platform-vs-fixed
 // spelling below (`b + i`) had the same shape at i8 vs i64.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires both operands to have the same type
-// EXPECT-ERROR-CONTAINS: `Int`
-// EXPECT-ERROR-CONTAINS: `Int16`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: these are `Int` and `Int16`
+// EXPECT-ERROR-CONTAINS: these are `UInt8` and `Int`
+// EXPECT-ERROR-CONTAINS: these are `Int` and `Int32`
 
 func doubling(n: Int) -> Int {
     n * 2i16

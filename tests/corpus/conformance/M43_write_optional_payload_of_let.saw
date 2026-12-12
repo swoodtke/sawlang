@@ -10,7 +10,8 @@
 // in both spellings, `!` and `?.`, which is what makes this row and M39 the
 // same rule at two roots.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to field of immutable variable `o`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `o!.n`, and `o` is a `let` binding
 
 struct Cell { n: Int }
 

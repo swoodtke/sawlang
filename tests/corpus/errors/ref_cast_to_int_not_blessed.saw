@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `&` here is not a call argument, and references in Saw are PARAMETERS ONLY
+// EXPECT-ERROR-RULE: type.reference-position
+// EXPECT-ERROR-CONTAINS: `&` here is not a call argument, and references are parameters only
 //
 // The DF-163f blessing is specific: the cast must target `UnsafePointer<T>` or
 // `UnsafeConstPointer<T>`, which is what makes it a crossing into the unsafe

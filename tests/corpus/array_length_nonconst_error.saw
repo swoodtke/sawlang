@@ -18,9 +18,9 @@
 // is here to teach — the static's own initializer has to fold — and a mutable
 // one has no initializer to fold in that sense at all.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: array length is not a compile-time constant
-// EXPECT-ERROR-CONTAINS: the mutable static `ARENA_BYTES`
-// EXPECT-ERROR-CONTAINS: whose own initializer folds
+// EXPECT-ERROR-RULE: static.not-constant
+// EXPECT-ERROR-CONTAINS: `ARENA_BYTES` is not a constant, and an array length is a constant expression: it names an `unsafe static var`
+// EXPECT-ERROR-CONTAINS: whose value belongs to the running program
 
 unsafe static var ARENA_BYTES: Int = 1024
 

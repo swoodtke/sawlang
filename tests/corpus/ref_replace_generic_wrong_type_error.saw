@@ -2,7 +2,8 @@
 // must BE a `T` — a callee cannot smuggle in a different concrete type. Rejected
 // abstractly against the type parameter.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `Cat` to referent of type `T`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `T`, the type of the assignment's target, and found `ref_replace_generic_wrong_type_error.Cat`
 
 trait Named { func name(&self) -> String }
 struct Cat { tag: Int }

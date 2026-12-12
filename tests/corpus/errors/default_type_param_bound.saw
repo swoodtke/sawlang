@@ -2,7 +2,8 @@
 // `A: Marker = Int` declares `Int` as the default, but `Int` does not conform
 // to `Marker`, so filling it at a reference site is a bound violation.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Int` does not satisfy bound `A: Marker`
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `Int` does not satisfy `Marker`, the bound on `A` of `Crate`
 
 trait Marker { func tag(&self) -> Int }
 struct Def {}

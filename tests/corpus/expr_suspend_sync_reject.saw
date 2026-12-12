@@ -3,7 +3,8 @@
 // position; expression-position suspension does not change that. Permanent error
 // test (NOT xfail) — this must never start compiling.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func`
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: `pure` is declared `sync`, and it calls `s`, which may suspend (`s` → `__saw_suspend`)
 
 func s(n: Int) -> Int {
     __saw_suspend()

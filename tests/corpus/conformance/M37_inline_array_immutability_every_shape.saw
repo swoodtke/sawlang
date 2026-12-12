@@ -21,18 +21,19 @@
 // this rule. Its `&self` side is rows M41 and M32, which are refusals too:
 // `&self` is read-only all the way down (SL:borrowing §9).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable array `bare_p`
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on element of immutable array `bare_c`
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable array `cell_p`
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on element of immutable array `cell_c`
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable array `tup_p`
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on element of immutable array `tup_c`
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable array `nest_p`
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on element of immutable array `nest_c`
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable variable `hold_p`
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on element of immutable variable `hold_c`
-// EXPECT-ERROR-CONTAINS: cannot assign to element of immutable variable `shared_p`
-// EXPECT-ERROR-CONTAINS: cannot use compound assignment on element of immutable variable `shared_c`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `bare_p[0]`, and `bare_p` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `bare_c[0]`, and `bare_c` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this assignment writes `cell_p[0].n`, and `cell_p` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `cell_c[0].n`, and `cell_c` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this assignment writes `tup_p[0].0`, and `tup_p` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `tup_c[0].0`, and `tup_c` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this assignment writes `nest_p[0][0]`, and `nest_p` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `nest_c[0][0]`, and `nest_c` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this assignment writes `hold_p.arr[0]`, and `hold_p` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `hold_c.arr[0]`, and `hold_c` is a `let` binding
+// EXPECT-ERROR-CONTAINS: this assignment writes `shared_p.arr[0]`, and `shared_p` is a shared reference
+// EXPECT-ERROR-CONTAINS: this compound assignment writes `shared_c.arr[0]`, and `shared_c` is a shared reference
 
 struct Cell { n: Int }
 struct Holder { arr: [Int; 3] }

@@ -4,7 +4,8 @@
 // method call on the referent. It is refused at the call site, naming the
 // parameter, exactly as a `let` receiver is.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `bump` on immutable variable `c`
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this exclusive borrow of `c` would let it be written, and `c` is a shared reference
 
 struct C { n: Int }
 extension C { func bump(&var self) { self.n += 1 } }

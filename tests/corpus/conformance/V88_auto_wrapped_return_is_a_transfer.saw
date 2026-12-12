@@ -23,13 +23,15 @@
 // controls that say the fence stayed narrow.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move` in function `tail_optional`
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move` in function `tail_result`
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move` in function `return_optional`
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move` in method `tail_method`
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move` in closure
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Boom` without `move` in function `tail_erased`
-// EXPECT-ERROR-CONTAINS: cannot return NoCopy type `Res` without `move` in function `owned_optional`
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `V88_auto_wrapped_return_is_a_transfer.Res`, which is NoCopy, by value
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/V88_auto_wrapped_return_is_a_transfer.saw:58:42
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/V88_auto_wrapped_return_is_a_transfer.saw:61:52
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/V88_auto_wrapped_return_is_a_transfer.saw:65:51
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/V88_auto_wrapped_return_is_a_transfer.saw:69:39
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/V88_auto_wrapped_return_is_a_transfer.saw:74:61
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/V88_auto_wrapped_return_is_a_transfer.saw:80:39
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/V88_auto_wrapped_return_is_a_transfer.saw:95:54
 
 struct Res { w: Int }
 extension Res: NoCopy {

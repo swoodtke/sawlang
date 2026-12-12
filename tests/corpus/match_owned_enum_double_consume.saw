@@ -6,7 +6,8 @@
 // as a second `move s` would give. Before the fix it compiled silently and
 // the payload deinit'd TWICE (a double-free).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable `s`
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `s` is used after it may have been moved
 
 struct Res {
     id: Int

@@ -18,17 +18,33 @@
 // bypasses the funnel — shows up here as a missing diagnostic rather than as a
 // silent truncation somebody finds later.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `Int` to variable of type `Int8`
-// EXPECT-ERROR-CONTAINS: argument `x` expects `Int8` but got `Int`
-// EXPECT-ERROR-CONTAINS: should return `Int8` but returns `Int`
-// EXPECT-ERROR-CONTAINS: field `f` expects type `Int8` but got `Int`
-// EXPECT-ERROR-CONTAINS: expected type `Int8` for parameter `f`, got `Int`
-// EXPECT-ERROR-CONTAINS: array element 0 has type `Int`, expected `Int8`
-// EXPECT-ERROR-CONTAINS: tuple element 0 has type `Int`, expected `Int8`
-// EXPECT-ERROR-CONTAINS: vector literal element 0 has type `Int`, expected `Int8`
-// EXPECT-ERROR-CONTAINS: map value 0 has type `Int`, expected `Int8`
-// EXPECT-ERROR-CONTAINS: cannot assign `Int` to variable of type `Int8?`
-// EXPECT-ERROR-CONTAINS: write the conversion: `as Int8`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the function's result, which the body's last expression is, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the annotated binding, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the assignment's target, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the parameter, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the field, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the payload field, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the collection's element, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `(Int8, Int)`, the type of the annotated binding, and found `(Int, Int)`
+// EXPECT-ERROR-CONTAINS: expected `Int8?`, the type of the annotated binding, and found `Int`
+// EXPECT-ERROR-CONTAINS: expected `Int8`, the type of the value the branches merge into, and found `Int`
+// EXPECT-ERROR-CONTAINS: write `as` to panic out of range, `.from(...)` for `None`, or `.from(truncating: ...)` for the low bits
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:55:32
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:60:19
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:64:9
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:67:16
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:69:18
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:71:26
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:74:27
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:74:30
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:77:29
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:77:28
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:80:30
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:83:38
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:86:25
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:89:20
+// EXPECT-ERROR-CONTAINS: tests/corpus/conformance/W20_narrowing_transfer_positions_error.saw:92:35
 
 struct Rec { f: Int8 }
 

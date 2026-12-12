@@ -1,7 +1,8 @@
 // A negated fixed-width literal whose folded value is out of range is a clean
 // compile error, not a silent truncation (design 77 item 8).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: integer literal -200 does not fit in `Int8`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: does not fit in `Int8` (range -128..=127)
 
 func main() {
     let c = -200i8

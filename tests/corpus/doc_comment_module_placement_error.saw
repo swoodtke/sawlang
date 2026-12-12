@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 11:1: module doc comment (`//!`) must appear before the first declaration in the file
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.lex.module-doc)
 // `//!` documents the file it appears in, so it is legal only ahead of every
 // declaration.
 

@@ -4,7 +4,8 @@
 // (errors/capture_assign_*.saw) write the captured binding itself; a field
 // of a captured struct reaches the same per-call copy by another path.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to `s`: it is captured by value
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `s.n`, and `s` is captured by value
 
 struct S { n: Int }
 func main() {

@@ -1,7 +1,8 @@
 // `move x` transfers ownership; it cannot alias a reference to the same value
 // passed in the same call. f(move x, &x) is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot `move`
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `x` is used after it may have been moved
 
 struct Data {
     n: Int

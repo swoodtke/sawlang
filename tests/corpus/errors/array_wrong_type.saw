@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign `String` to element of type `Int`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `Int`, the type of the assignment's target, and found `String`
 func main() {
     var arr = [1, 2, 3]
     arr[0] = "hello"  // Error: expected Int, got String

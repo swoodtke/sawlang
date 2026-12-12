@@ -3,7 +3,8 @@
 // may-moved (moved on at least one completed path), so reading it is a compile
 // error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `f.fd` is used after it may have been moved
 
 struct FileHandle {
     fd: Int

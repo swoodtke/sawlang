@@ -26,7 +26,8 @@
 // through `_check_return_statement`, which wraps first.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: without `move` in closure
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `wrapped_return_takes_the_transfer_checkpoint.Res`, which is NoCopy, by value
 
 struct Res { w: Int }
 extension Res: NoCopy {

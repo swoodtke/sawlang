@@ -1,7 +1,8 @@
 // Statics are immutable (design 41): a whole-value assignment is rejected. There
 // is no `static mut`; mutation flows only through interior-synchronized types.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot assign to static `X`: statics are immutable
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: this assignment writes `X`, and a `static` is immutable
 
 static X: Int = 1
 

@@ -3,7 +3,8 @@
 // the body ends, so the second and later iterations would move an
 // already-moved binding -- a compile error at the move site.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: use of moved variable
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: `f` is used after it may have been moved
 
 struct FileHandle {
     fd: Int

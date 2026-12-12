@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `assert` expects a Bool condition
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: a condition is a `Bool`, and this is `String`
 
 func main() {
     assert("not a bool", "message")
