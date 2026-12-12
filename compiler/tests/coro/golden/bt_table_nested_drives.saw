@@ -1,4 +1,3 @@
-// stage0: task_backtrace_nest.saw
 // The corpus program task_backtrace_nest.saw without `dump_tasks`, its import
 // and its call, which SL-577 brings to the new std; each is a comment line
 // here, so every other line is where the corpus program has it and the

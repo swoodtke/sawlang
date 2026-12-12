@@ -1,4 +1,3 @@
-// stage 0: a probe would have clang build a 2 GiB value, which this lane never does
 // Types of exactly 2^31-1 bytes, the most a type may hold on any target: an
 // array, and a struct whose last field reaches the cap by one byte, each held
 // as a value so the layout table records it.

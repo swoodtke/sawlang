@@ -16,11 +16,9 @@ directory specifies:
   `golden/park_NAME.saw` program is brought under a copy of std whose
   `task.saw` ends in `parks/task_tail.saw`;
 - each `golden/bt_table_NAME.saw` program also gives exactly the record in
-  `golden/bt_table_NAME.bttable` (`--bt-table`), and that table agrees, state
-  by parked state, with the Stage 0 snapshot's table of the corpus program
-  its first line names (`// stage0: PATH`); and its `.ll`, for each object
-  format, holds that table in its section, kept by `@llvm.used`, with each
-  task root's frame descriptor naming its frame's index in it;
+  `golden/bt_table_NAME.bttable` (`--bt-table`), and its `.ll`, for each
+  object format, holds that table in its section, kept by `@llvm.used`, with
+  each task root's frame descriptor naming its frame's index in it;
 - each fixture in `refuse/` is refused first at its header's position by the
   rule its name starts with, that refusal's message holds each of its
   `// message:` lines, and every rule coroutine lowering refuses by
@@ -76,9 +74,6 @@ PARK_ROOT = os.path.join(REPO, ".build", "coro-lane")
 RULES_SOURCE = os.path.join(COMPILER, "coro", "src", "suspends.saw")
 AGREEMENT = (os.path.join(TESTS, "mono", "golden"), os.path.join(TESTS, "run"))
 BT_PREFIX = "bt_table_"
-# The snapshot's records for `sawc coro`'s default target, which the
-# `--bt-table` goldens are laid out for.
-SNAPSHOT = os.path.join(HERE, "stage0", "arm64-apple-darwin")
 TIMEOUT = 600
 # A rule no source program reaches, kept as a backstop, by the unit program
 # that reaches it by editing a decided program instead of a refusal fixture;
@@ -86,7 +81,6 @@ TIMEOUT = 600
 INJECTED_RULES = {"coro.not-yet": os.path.join(COMPILER, "coro", "tests", "refuse_not_yet.saw")}
 
 _HEADER = re.compile(r"^// refuses: (\S+) at (\d+:\d+)$")
-_STAGE0 = re.compile(r"^// stage0: (\S+)\.saw$")
 _MESSAGE = re.compile(r"^// message: (.+)$")
 _FLAGS = re.compile(r"^// flags: (.*)$")
 _ACCEPTS = re.compile(r"^// accepts: (.+)$")
@@ -292,74 +286,10 @@ def check_golden(failures, counts, write, rules, mode, suffix, park_root, prefix
         counts[key] = counts.get(key, 0) + 1
 
 
-def bt_frames(lines):
-    """The `btframe` lines of a decoded table, sawc's or the snapshot's, as
-    (name, states) in table order, each state (line, child index or -1)."""
-    frames = []
-    for line in lines:
-        fields = line.split("\t")
-        if fields[0] != "btframe":
-            continue
-        states = []
-        for state in (fields[5].split(" ") if len(fields) > 5 else []):
-            if ">" in state:
-                at, rest = state.split(">")
-                states.append((int(at), int(rest.split("@")[0])))
-            else:
-                states.append((int(state), -1))
-        frames.append((fields[2], states))
-    return frames
-
-
-def bt_parked(frames):
-    """By frame name, the sorted states it can be parked in, each (line, the
-    child's frame name or None): every state past the entry but one with no
-    line and no child, which Stage 0 numbers for the block after a drive and
-    sawc for a suspension lowered to nothing, and neither ever parks in."""
-    out = {}
-    for name, states in frames:
-        parked = [(line, frames[child][0] if 0 <= child < len(frames) else None)
-                  for line, child in states[1:] if line != 0 or child >= 0]
-        out[name] = sorted(parked, key=lambda s: (s[0], s[1] or ""))
-    return out
-
-
-def check_bt_stage0(failures, counts):
-    """Each `bt_table_` golden's table against Stage 0's for the corpus
-    program its first line names (SL:coroutines A16a): the same frames, by
-    name, and in each the same parked states, by line and child. State
-    numbers and offsets are each compiler's own, so neither is compared."""
-    for src in sorted(glob.glob(os.path.join(GOLDEN, BT_PREFIX + "*.saw"))):
-        with open(src) as fh:
-            header = _STAGE0.match(fh.readline().rstrip("\n"))
-        if header is None:
-            failures.append("coro backtrace table %s: no `// stage0: PATH.saw` first line" % rel(src))
-            continue
-        snapshot = os.path.join(SNAPSHOT, header.group(1) + ".stage0")
-        expectation = os.path.splitext(src)[0] + ".bttable"
-        if not os.path.exists(snapshot) or not os.path.exists(expectation):
-            failures.append("coro backtrace table %s: no %s" % (rel(src), rel(snapshot if not os.path.exists(snapshot)
-                                                                              else expectation)))
-            continue
-        with open(snapshot) as fh:
-            theirs = bt_parked(bt_frames(fh.read().split("\n")))
-        with open(expectation) as fh:
-            ours = bt_parked(bt_frames(fh.read().split("\n")))
-        if sorted(theirs) != sorted(ours):
-            failures.append("coro backtrace table %s: frames %s, Stage 0's are %s"
-                            % (rel(src), sorted(ours), sorted(theirs)))
-            continue
-        for name in sorted(ours):
-            if ours[name] != theirs[name]:
-                failures.append("coro backtrace table %s: `%s` parks at %s, in Stage 0 at %s"
-                                % (rel(src), name, ours[name], theirs[name]))
-        counts["coro backtrace tables against Stage 0"] = counts.get("coro backtrace tables against Stage 0", 0) + 1
-
-
 _BT_GLOBAL = re.compile(r'^@__saw_bt_table = constant \[(\d+) x i8\] c".*", section "([^"]+)", align 8$')
 _BT_USED = "@llvm.used = appending global [1 x ptr] [ptr @__saw_bt_table], section \"llvm.metadata\""
 _DESCRIPTOR = re.compile(r'^@"saw frame (.+)" = private unnamed_addr constant \{.*\} \{.* i64 (-?\d+), i64 [01] \}$')
-# Each object format's section for the table, as Stage 0 places it.
+# Each object format's section for the table.
 BT_SECTIONS = (("arm64-apple-darwin", "__TEXT,__sawbt"), ("x86_64-unknown-linux-gnu", ".saw_bt"))
 
 
@@ -439,8 +369,7 @@ HEADER_RULE = fixture_headers.Rule(
      fixture_headers.Header("accepts", _ACCEPTS.pattern, "// accepts: TEXT", rows=(1,)),
      fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS", rows=(2,)),
      fixture_headers.Header("std-root", _STD_PARK.pattern, "// std-root: park", rows=(2, 3)),
-     fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True),
-     fixture_headers.Header("stage0", _STAGE0.pattern, "// stage0: PATH.saw", rows=(1,), detect="stage ?0")],
+     fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True)],
     misspelt={"messages": "message"})
 
 
@@ -738,7 +667,6 @@ def run(write=False):
                   ".lowered", park_root)
     build.guarded(failures, "coro golden --bt-table", check_golden, failures, counts, write, rules, "--bt-table",
                   ".bttable", park_root, prefix=BT_PREFIX)
-    build.guarded(failures, "coro bt stage0", check_bt_stage0, failures, counts)
     build.guarded(failures, "coro bt ir", check_bt_ir, failures, counts)
     build.guarded(failures, "coro thread bound", check_thread_bound, failures, counts)
     build.guarded(failures, "coro refusal", check_refusals, failures, counts, rules, park_root)

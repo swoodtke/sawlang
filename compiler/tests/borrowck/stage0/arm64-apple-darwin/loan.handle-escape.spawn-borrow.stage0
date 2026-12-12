@@ -1,4 +1,0 @@
-program	compiler/tests/borrowck/refuse/loan.handle-escape.spawn-borrow.saw
-triple	arm64-apple-darwin
-source	cdeb6dfa85bf09dc
-build	ok

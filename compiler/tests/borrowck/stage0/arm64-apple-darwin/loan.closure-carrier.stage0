@@ -1,4 +1,0 @@
-program	compiler/tests/borrowck/refuse/loan.closure-carrier.saw
-triple	arm64-apple-darwin
-source	e839363cac17dbdd
-build	ok

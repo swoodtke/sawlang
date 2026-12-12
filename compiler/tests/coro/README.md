@@ -49,10 +49,7 @@ coro/
                           lines
   parks/NAME.saw          a verifier injection's unit program that needs
                           that copy, which the lane runs (see "The verifier")
-  census.py               the coroutine census, for information
   expect.py               a corpus program's run directives, read and judged
-  stage0/                 Stage 0's recorded snapshot and its writer, snapshot.py
-                          (see "The Stage 0 snapshot and the census")
 ```
 
 ## `sawc coro`
@@ -752,8 +749,7 @@ line, which is how Stage 0 records it, since it inlines those parks. A std
 frame that drives any frame, or offloads a `blocking` call, keeps its place
 (`TcpStream.read`, around its `io_wait`).
 
-The `--bt-table` record, after the `FILE` line, prints the decoded table as
-the Stage 0 snapshot does (see "The Stage 0 snapshot and the census"):
+The `--bt-table` record, after the `FILE` line, prints the decoded table:
 
 ```
 bt	BYTES	strtab=N	version=1	word_bits=W	exec=absent
@@ -922,7 +918,7 @@ verifier's report naming the rule:
 lowered under the lane's copy of std, as the park goldens are; its unit
 program sits under `parks/`, and the lane builds and runs it once that copy is
 made, rather than `compiler/tests/run.py`'s unit step, which runs beside the
-lane. The goldens, the run lane's programs and the census are the clean side:
+lane. The goldens and the run lane's programs are the clean side:
 their lowering is verified with every build.
 
 ## Rules
@@ -963,13 +959,7 @@ which form it stands in for.
 record its `.lowered` file, and a `bt_table_` program's `--bt-table` record
 its `.bttable` file, byte for byte (`--write` rewrites them, for
 review), with no `INVARIANT` line and no
-refusal but this stage's; that each `bt_table_` program's table agrees with
-the Stage 0 snapshot's for the corpus program its first line names
-(`// stage0: PATH.saw`, laid out for `arm64-apple-darwin`, the default
-target), the same frames by name, and in each frame the same states it can be
-parked in, by line and by the child's frame name, Stage 0's states with no
-line and no child left out; state numbers and offsets are each compiler's
-own, so neither is compared; that each `bt_table_` program's `sawc build
+refusal but this stage's; that each `bt_table_` program's `sawc build
 --emit-ll`, for `arm64-apple-darwin` and `x86_64-unknown-linux-gnu`, holds one
 `@__saw_bt_table` of its record's size in that format's section, kept by
 `@llvm.used`, and gives each task root's descriptor its frame's index in the
@@ -993,32 +983,7 @@ exit 0 (see "The verifier"). Last, THE PARK RUN STEP builds each
 and requires its output to equal its `// prints:` lines, one per line, and
 its `.ll` to hold each `// ll:` line. The programs run a sibling task beside
 the one that calls the pair, so a sibling's line between two of the task's
-shows where the task parked. Nothing in the lane runs Stage 0.
-
-## The Stage 0 snapshot and the census
-
-`stage0/` is Stage 0's behaviour on the corpus programs it frames at least
-one function for, and on the coroutine refusal tests, recorded in the format
-of `compiler/tests/oracle.py` with the target triple of each record:
-`stage0/index.tsv` and `stage0/TRIPLE/PATH.stage0` for the programs (the
-run, the frame layouts and the backtrace table), `stage0/refusals.tsv` and
-`stage0/refusals/PATH.stage0` for the refusal tests. `census.py`, which
-`compiler/tests/run.py` runs for information, reads it and never runs Stage 0:
-it fails only when the snapshot is not whole, and counts the programs sawc
-builds and passes and the refusal tests it refuses by the plan's rule.
-`stage0/snapshot.py --write` regenerates the snapshot with the v0 compiler,
-which `oracle.v0_compiler` finds; nothing else does.
-
-Every row of `index.tsv` and `refusals.tsv` carries the `twin` relation, the
-`twin_sha` of its program's `examples/` twin in the v0 checkout, and the
-program's own bytes at the freeze, `frozen_sha`; `oracle.twin_state` answers
-from the row, and the check compares `twin_sha` with the checkout's file when
-the checkout is on the machine (`oracle.twin_sha`). The checkout's `examples/`
-is frozen, so a twin that changed fails the check (and so the census). A program
-edited since the freeze is detached: no failure, its rows and records stay as
-they are, unused, and `--write` keeps them so and refuses a list naming it.
-`--write --reuse` keeps only the raw results whose twin and program are
-unchanged.
+shows where the task parked.
 
 The layout goldens' frames are the first cut's (golden `yield_loop`, a loop
 whose suspension carries values across it, and whose op-budget point gives

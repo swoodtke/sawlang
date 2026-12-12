@@ -1,4 +1,3 @@
-// stage0: coro_tail_nested_suspend.saw
 // The corpus program coro_tail_nested_suspend.saw, line for line below this
 // header: a task root, `worker`, that parks itself at its loop's op-budget
 // point (29) and drives `handle` (30) and `step` (33); a chain three frames

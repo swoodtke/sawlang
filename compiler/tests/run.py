@@ -36,8 +36,7 @@ fold to agreement over tests/corpus/; runs the std lane over `std/`, the
 new std; runs the borrowck lane over `borrowck/`; runs the drops lane over
 `drops/`; runs the mono lane over `mono/`, whose golden item dumps, layout
 tables and refusal fixtures hold `sawc mono` and the target description, and
-whose layouts are compared with Stage 0's recorded ones, and checks that the
-front cache's generated slicer is current (`front_parts`); runs the coro lane
+checks that the front cache's generated slicer is current (`front_parts`); runs the coro lane
 over `coro/`, whose golden frame decisions and refusal fixtures hold `sawc
 coro`, and whose decisions must agree with typecheck's summaries; runs the run
 lane over `run/`, which builds each program with `sawc build` and compares
@@ -46,9 +45,7 @@ builds the coroutine programs with `sawc build --sanitize address`, holds
 each to its plain build and requires an overlap injected past the verifier
 to be reported at its access; runs the complexity lane over `complexity/`,
 which holds the growth of a build in one long construct under a ceiling per
-shape; and checks that the Stage 0
-snapshot in `coro/stage0/` is whole and prints the coroutine census, which
-gates nothing; and checks that a serial and a parallel run print the same
+shape; and checks that a serial and a parallel run print the same
 (`parallel_order.py`); checks every Saw example in README.md, CLAUDE.md,
 LANGUAGE_SPEC.md and the saw-lang skill as its fence and output pins claim
 (`tools/docverify.py`); renders the API-docs fixture with `tools/sawdoc.py` and
@@ -136,8 +133,7 @@ sys.path.insert(0, os.path.join(HERE, "mono"))
 import mono_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "coro"))
-import census  # noqa: E402
-import child_groups  # noqa: E402  (on sys.path through census)
+import child_groups  # noqa: E402
 import coro_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "run"))
@@ -251,15 +247,15 @@ def run_fixture_whitespace(run):
         paths += glob.glob(os.path.join(MIR_CORPUS, "**", suffix), recursive=True)
     for suffix in ("*.saw", "*.eval"):
         paths += glob.glob(os.path.join(EVAL_CORPUS, "**", suffix), recursive=True)
-    for suffix in ("*.saw", "*.borrowck", "*.md", "*.stage0"):
+    for suffix in ("*.saw", "*.borrowck", "*.md"):
         paths += glob.glob(os.path.join(BORROWCK_CORPUS, "**", suffix), recursive=True)
     for suffix in ("*.saw", "*.drops", "*.md", "*.tsv"):
         paths += glob.glob(os.path.join(DROPS_CORPUS, "**", suffix), recursive=True)
-    for suffix in ("*.saw", "*.mono", "*.layouts", "*.md", "*.tsv", "*.stage0"):
+    for suffix in ("*.saw", "*.mono", "*.layouts", "*.md", "*.tsv"):
         paths += glob.glob(os.path.join(MONO_CORPUS, "**", suffix), recursive=True)
     for suffix in ("*.saw", "*.ll", "*.md", "*.stage0"):
         paths += glob.glob(os.path.join(RUN_CORPUS, "**", suffix), recursive=True)
-    for suffix in ("*.saw", "*.coro", "*.layouts", "*.md", "*.tsv", "*.stage0"):
+    for suffix in ("*.saw", "*.coro", "*.layouts", "*.md", "*.tsv"):
         paths += glob.glob(os.path.join(CORO_CORPUS, "**", suffix), recursive=True)
     for path in sorted(paths):
         rel = os.path.relpath(path, REPO)
@@ -668,8 +664,7 @@ def run_drops(run):
 
 def run_mono(run):
     """The mono lane (compiler/tests/mono/mono_lane.py): the golden item dumps
-    and layout tables, the refusal fixtures and their rule coverage, and the
-    layouts against Stage 0's recorded ones."""
+    and layout tables, and the refusal fixtures and their rule coverage."""
     failures, counts = mono_lane.run()
     for failure in failures:
         run.fail(failure)
@@ -732,18 +727,6 @@ def run_complexity(run):
     generated shape's median instruction ratio between 2N and N under its
     ceiling plus its slack."""
     _run_module(run, complexity_lane)
-
-
-def run_census(run):
-    """The coroutine census (compiler/tests/coro/census.py), as information:
-    only a Stage 0 snapshot that is not whole fails, and the census's lines
-    print beside the inventory."""
-    failures, counts, lines = census.run()
-    for failure in failures:
-        run.fail(failure)
-    for key, n in counts.items():
-        run.count(key, n)
-    run.inventory += lines
 
 
 def run_docs(run):
@@ -849,7 +832,6 @@ STEPS = (
     Step("sanitize", "built", calls_overlap=True),
     Step("lockstress", "built"),
     Step("complexity", "built", calls_overlap=True),
-    Step("census", "built", calls_overlap=True, width=2),
     Step("parallel_order", "built", calls_overlap=True),
 )
 STEP_BY_NAME = {step.name: step for step in STEPS}

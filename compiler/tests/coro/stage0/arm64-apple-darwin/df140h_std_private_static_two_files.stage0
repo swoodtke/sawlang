@@ -1,7 +1,0 @@
-program	df140h_std_private_static_two_files.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	`try` requires a Result type, got `(TcpStream, TcpStream)`
-layout_error	`try` requires a Result type, got `(TcpStream, TcpStream)`
-bt_error	`try` requires a Result type, got `(TcpStream, TcpStream)`

@@ -206,8 +206,6 @@ compiler/resolve/src/walk.saw	refs.position	1	inherited associated type bare, as
 compiler/target/src/layout.saw	refs.position	1	A raw-backed enum IS its backing integer (design 145): the backing's
 compiler/target/src/layout.saw	refs.position	1	The target description (SL:architecture §3.10): the one module that answers
 compiler/target/src/layout.saw	refs.position	1	call; else it emits std's Saw body (SL-944). A yes means the intrinsic
-compiler/tests/coro/census.py	refs.position	1	design (SL:architecture §5, "language changed"): each is counted as
-compiler/tests/coro/coro_lane.py	refs.position	1	program its first line names (SL:coroutines A16a): the same frames, by
 compiler/tests/corpusdiff/corpusdiff.py	refs.count	1	(SL-666).
 compiler/tests/corpusdiff/corpusdiff.py	refs.position	1	`// differs:` citing SL:hazards with its `// prints:` lines, an `oracle
 compiler/tests/corpusdiff/corpusdiff.py	refs.position	1	put in one bucket under one key (SL-655). Its baseline is a regression gate

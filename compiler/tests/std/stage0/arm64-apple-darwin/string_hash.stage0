@@ -1,5 +1,0 @@
-program	compiler/tests/std/pairs/string_hash.saw
-triple	arm64-apple-darwin
-source	292e10d5565fbd5a
-build	ok
-exit	0

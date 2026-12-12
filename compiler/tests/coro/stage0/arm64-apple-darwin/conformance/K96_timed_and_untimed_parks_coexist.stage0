@@ -1,7 +1,0 @@
-program	conformance/K96_timed_and_untimed_parks_coexist.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	`try` requires a Result type, got `(TcpStream, TcpStream)`
-layout_error	`try` requires a Result type, got `(TcpStream, TcpStream)`
-bt_error	`try` requires a Result type, got `(TcpStream, TcpStream)`

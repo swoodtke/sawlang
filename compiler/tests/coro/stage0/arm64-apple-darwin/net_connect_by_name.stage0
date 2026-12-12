@@ -1,7 +1,0 @@
-program	net_connect_by_name.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	`try` requires a Result type, got `Int`
-layout_error	`try` requires a Result type, got `Int`
-bt_error	`try` requires a Result type, got `Int`

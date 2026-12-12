@@ -1,7 +1,0 @@
-program	net_connect_dials_the_host_it_was_given.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	`try` requires a Result type, got `Int`
-layout_error	`try` requires a Result type, got `Int`
-bt_error	`try` requires a Result type, got `Int`

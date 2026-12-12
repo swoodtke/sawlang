@@ -121,7 +121,6 @@ def twin_state(path, row):
     ENTRY POINTS
         writer_state
         corpusdiff.check, corpusdiff.measure_all
-        coro/stage0/snapshot.write
         compare_run
     """
     if row is None:

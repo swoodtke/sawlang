@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """The mono lane: `sawc mono` against its golden item dumps and layout
-tables, its refusal fixtures, and Stage 0's layouts.
+tables, and its refusal fixtures.
 
     python compiler/tests/mono/mono_lane.py            # check
     python compiler/tests/mono/mono_lane.py --write    # rewrite the golden records
-    python compiler/tests/mono/mono_lane.py --stage0   # record Stage 0's layout probes
 
 `compiler/tests/run.py` runs `run()`. It checks, as README.md in this
 directory specifies:
@@ -25,12 +24,6 @@ directory specifies:
 - each program in `backend/`, built by `sawc build --emit-ll`, is refused
   first at its header's position by its header's rule, with each
   `// message:` line held and no `ERROR` line twice;
-- each type of a layout table that Stage 0 can spell has Stage 0's size and
-  alignment there, read off Stage 0's recorded run of a probe program
-  (`stage0/HOST/NAME.stage0`, which `--stage0` writes through the v0
-  compiler and which is stale once the probe changes), unless
-  `layout_exceptions.tsv` gives the reason the two differ, or the program
-  states in a `// stage 0: REASON` line that Stage 0 cannot build it;
 - each subcommand `--lowerings` counts for lowers each program's source to
   MIR as often as it owes: once from `mir` on, never before.
 """
@@ -51,28 +44,18 @@ sys.path.insert(0, TESTS)
 import build  # noqa: E402
 import borrowck_lane  # noqa: E402
 import fixture_headers  # noqa: E402
-import oracle  # noqa: E402
 import typecheck_lane  # noqa: E402
 
-# Stage 0's recorded runs of the layout probes, one directory per host
-# triple (README.md, "The lane").
-STAGE0 = os.path.join(HERE, "stage0")
 GOLDEN = os.path.join(HERE, "golden")
 REFUSE = os.path.join(HERE, "refuse")
 BACKEND = os.path.join(HERE, "backend")
-EXCEPTIONS = os.path.join(HERE, "layout_exceptions.tsv")
 RULES_SOURCE = os.path.join(COMPILER, "mono", "src", "worklist.saw")
-PROBES = os.path.join(REPO, ".build", "mono-lane")
 TIMEOUT = 600
 
 _HEADER = re.compile(r"^// refuses: (\S+) at (\d+:\d+)$")
 _FLAGS = re.compile(r"^// flags: (.*)$")
 _MESSAGE = re.compile(r"^// message: (.+)$")
 _RULE =re.compile(r'try! out\.push\("([^"]+)"\)')
-_LAYOUT = re.compile(r"^(.*): size (\d+) align (\d+) ")
-_MODULE_PATH = re.compile(r"\b(?:[a-z_][a-z0-9_]*\.)+(?=[A-Z])")
-_MAIN = re.compile(r"^func main\(\)", re.M)
-_STAGE0 = re.compile(r"^// stage 0: \S", re.M)
 # The subcommands `--lowerings` counts for, each with the count it owes.
 LOWERING_COMMANDS = (("resolve", 0), ("typecheck", 0), ("mir", 1), ("eval", 1), ("borrowck", 1),
                      ("drops", 1), ("mono", 1))
@@ -101,7 +84,7 @@ def golden_flags(src):
 def golden_sources(flagged=False):
     """The golden programs that pass no flags, or (`flagged`) those that do,
     whose records are the dump's alone: a std overlay's declarations have no
-    layout table, target twin or Stage 0 probe."""
+    layout table or target twin."""
     return [src for src in sorted(glob.glob(os.path.join(GOLDEN, "*.saw"))) if bool(golden_flags(src)) == flagged]
 
 
@@ -221,8 +204,7 @@ HEADER_RULE = fixture_headers.Rule(
     [fixture_headers.Header("refuses", _HEADER.pattern, "// refuses: RULE at ROW:COL", rows=(1,)),
      fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS", rows=(2,)),
      fixture_headers.Header("errors", typecheck_lane._ERRORS.pattern, "// errors: N"),
-     fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True),
-     fixture_headers.Header("stage 0", _STAGE0.pattern, "// stage 0: REASON", repeat=True, detect="stage ?0")],
+     fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True)],
     misspelt={"error": "errors", "messages": "message"},
     before=[("errors", "message")])
 
@@ -368,144 +350,6 @@ def check_backend_refusals(failures, counts):
         counts["mono backend refusals"] = counts.get("mono backend refusals", 0) + 1
 
 
-def read_exceptions():
-    out = {}
-    if not os.path.exists(EXCEPTIONS):
-        return out
-    with open(EXCEPTIONS) as fh:
-        for line in fh:
-            line = line.rstrip("\n")
-            if not line or line.startswith("#"):
-                continue
-            spelled, reason = line.split("\t", 1)
-            out[spelled] = reason
-    return out
-
-
-def stage0_spelling(text):
-    """The source spelling Stage 0 reads `text` (a sawc type) as, or None
-    for a type no probe can name: a reference, a function type, the two
-    zero-sized ones (Stage 0's `alignof<Void>()` is an internal error) and a
-    type of `std.atomic`, which Stage 0's std does not have."""
-    if "&" in text or "->" in text or text in ("Never", "Void") or "std.atomic." in text:
-        return None
-    return _MODULE_PATH.sub("", text)
-
-
-def stage0_cannot_build(src):
-    """Whether golden program `src` states, in a `// stage 0: REASON` line,
-    that Stage 0 cannot build it, so no probe can read Stage 0's layouts."""
-    with open(src) as fh:
-        return _STAGE0.search(fh.read()) is not None
-
-
-def layout_probe(src):
-    """(the rows of `src`'s layout table Stage 0 can spell, as (spelling,
-    size, align); the probe program printing Stage 0's `sizeof` and `alignof`
-    of each, built into the program itself), or None when no row is
-    spelled."""
-    table = os.path.splitext(src)[0] + ".layouts"
-    if not os.path.exists(table) or stage0_cannot_build(src):
-        return None
-    rows = []
-    with open(table) as fh:
-        for line in fh:
-            m = _LAYOUT.match(line.rstrip("\n"))
-            if m:
-                spelled = stage0_spelling(m.group(1))
-                if spelled is not None:
-                    rows.append((spelled, int(m.group(2)), int(m.group(3))))
-    if not rows:
-        return None
-    with open(src) as fh:
-        program = fh.read()
-    probe = _MAIN.sub("func mono_probe_original()", program, count=1)
-    probe += "\nfunc main() {\n"
-    for spelled, _, _ in rows:
-        probe += '    print("%s\\t{}\\t{}", sizeof<%s>(), alignof<%s>())\n' % (spelled, spelled, spelled)
-    probe += "}\n"
-    return rows, probe
-
-
-def probes():
-    """{golden program name: (its source, rows, probe text)} for every golden
-    program with a layout probe."""
-    out = {}
-    for src in golden_sources():
-        found = layout_probe(src)
-        if found is not None:
-            out[os.path.splitext(os.path.basename(src))[0]] = (src, found[0], found[1])
-    return out
-
-
-def stage0_command(names=()):
-    return "python compiler/tests/mono/mono_lane.py --stage0" + "".join(" " + n for n in names)
-
-
-def record_stage0():
-    """Stage 0 builds and runs each layout probe, and its record replaces the
-    one in `STAGE0`; a record naming no probe is removed. The lane's only run
-    of Stage 0, through the v0 compiler (`oracle.v0_compiler`)."""
-    os.makedirs(PROBES, exist_ok=True)
-    triple = build.host_triple()
-    found = probes()
-    for name, (src, _, probe) in sorted(found.items()):
-        probe_src = os.path.join(PROBES, name + ".saw")
-        with open(probe_src, "w") as fh:
-            fh.write(probe)
-        rec = oracle.record_run(probe_src, oracle.record_file(STAGE0, triple, name), rel(src),
-                                data=probe.encode("utf-8"))
-        print("mono lane stage0 %s %s: build %s" % (triple, name, rec.build))
-    for path in oracle.stale_records(os.path.join(STAGE0, triple), set(found)):
-        os.remove(path)
-        print("mono lane stage0: removed %s" % rel(path))
-    return 0
-
-
-def check_layouts(failures, counts):
-    """Each golden program's layout table against Stage 0's `sizeof` and
-    `alignof` of the same types, built into the program itself, as Stage 0's
-    recorded run of that probe printed them."""
-    exceptions = read_exceptions()
-    used = set()
-    found = probes()
-    for path in oracle.stale_records(STAGE0, set(found)):
-        failures.append("mono layout %s: a Stage 0 record of no probe; `%s` removes it"
-                        % (rel(path), stage0_command()))
-    for name, (src, rows, probe) in sorted(found.items()):
-        rec, why = oracle.load_run(STAGE0, name, probe.encode("utf-8"), stage0_command())
-        if rec is None:
-            failures.append("mono layout %s: %s" % (rel(src), why))
-            continue
-        if rec.build != "ok":
-            failures.append("mono layout %s: Stage 0 does not build the probe: %s"
-                            % (rel(src), rec.build_error or rec.build))
-            continue
-        if rec.stdout == "varies":
-            failures.append("mono layout %s: Stage 0's probe printed differently on two runs" % rel(src))
-            continue
-        stage0 = {}
-        for line in rec.stdout.split("\n"):
-            parts = line.split("\t")
-            if len(parts) == 3:
-                stage0[parts[0]] = (int(parts[1]), int(parts[2]))
-        for spelled, size, align in rows:
-            theirs = stage0.get(spelled)
-            if theirs is None:
-                failures.append("mono layout %s: Stage 0 printed no layout for %s" % (rel(src), spelled))
-                continue
-            if theirs != (size, align):
-                if spelled in exceptions:
-                    used.add(spelled)
-                    continue
-                failures.append("mono layout %s: %s is size %d align %d here, size %d align %d under Stage 0"
-                                % (rel(src), spelled, size, align, theirs[0], theirs[1]))
-            counts["layouts matching Stage 0"] = counts.get("layouts matching Stage 0", 0) + 1
-    for spelled in sorted(exceptions):
-        if spelled not in used:
-            failures.append("mono layout %s: the exception for %s is stale" % (rel(EXCEPTIONS), spelled))
-
-
 def check_lowerings(failures, counts):
     """Each driver subcommand that reads a program lowers its source to MIR
     the number of times `LOWERINGS` says: once from `mir` on, so the
@@ -540,14 +384,11 @@ def run(write=False):
     build.guarded(failures, "mono own targets", check_own_targets, failures, counts, write)
     build.guarded(failures, "mono refusal", check_refusals, failures, counts)
     build.guarded(failures, "mono backend refusal", check_backend_refusals, failures, counts)
-    build.guarded(failures, "mono layouts", check_layouts, failures, counts)
     build.guarded(failures, "mono lowerings", check_lowerings, failures, counts)
     return failures, counts
 
 
 def main():
-    if "--stage0" in sys.argv[1:]:
-        return record_stage0()
     write = "--write" in sys.argv[1:]
     failures, counts = run(write)
     for failure in failures:

@@ -14,8 +14,6 @@ mono/
   refuse/                 RULE.saw or RULE.VARIANT.saw, a program refused
   backend/                RULE.VARIANT.saw, a program the backend refuses
                           through mono's refusal
-  layout_exceptions.tsv   a type whose layout differs from Stage 0's, and why
-  stage0/                 Stage 0's recorded runs of the layout probes (see "The lane")
 ```
 
 ## `sawc mono`
@@ -448,27 +446,11 @@ passes `--module-path` in its `// flags:` line, to a package under
 `compiler/tests/packages/`, shared with the borrow check's lane); that each
 program in `backend/`, built by `sawc build --emit-ll`, is refused first at its
 header's position by its header's rule, holding each `// message:` line; that
-no refusal record holds one `ERROR` line twice; and that each type of a
-layout table that Stage 0 can spell (not a reference, a function type, `Void`
-or `Never`) has Stage 0's size and alignment: the probe is the golden
-program with its `main` renamed and a new one printing `sizeof` and `alignof`
-of each type, and the lane compares the table with what Stage 0's recorded run
-of the probe printed. It never runs Stage 0: the record is
-`stage0/TRIPLE/NAME.stage0` for host TRIPLE, in the format of
-`compiler/tests/oracle.py`, holding the SHA-256 prefix of the probe's text,
-so a table that gains or loses a row makes it stale, and a missing or stale
-record fails, naming `mono_lane.py --stage0`, which builds and runs every
-probe with the v0 compiler (`oracle.v0_compiler`) and rewrites the records. A
-record naming no golden program fails too. A difference fails unless
-`layout_exceptions.tsv` (`TYPE<TAB>reason`) gives the reason, and an exception
-no difference uses fails as stale. A bare `Void` or `Never` is not compared
-(Stage 0's `alignof<Void>()` is an internal error), but every type holding
-one is: golden `voids` reaches them, and `Void?` and the types holding it are
-the exceptions, Stage 0 giving `Void` a byte of its own inside an Optional.
-A golden program that Stage 0 cannot build says so in a `// stage 0: REASON`
-line, as a run-lane probe does, and its table is compared with nothing: golden
-`names`, whose `borrow` blocks and qualified extension head Stage 0 cannot
-parse.
+no refusal record holds one `ERROR` line twice. The layout tables are sawc's
+own: the `.layouts` files hold each type's size and alignment, so a layout
+change shows as a diff there. Golden `voids` pins the zero-sized payloads:
+`Void?` and `Void??` (the flag alone, then one byte more), `(Void?, UInt8)`
+and `HasVoidOpt`.
 
 The lane also runs each subcommand `--lowerings` counts for over the golden
 programs, two run-lane programs with constants (`statics`, `layout_asserts`),

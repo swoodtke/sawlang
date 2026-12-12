@@ -1,7 +1,0 @@
-program	conformance/K95_ready_before_deadline_reports_the_value.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	`try` requires a Result type, got `(TcpStream, TcpStream)`
-layout_error	`try` requires a Result type, got `(TcpStream, TcpStream)`
-bt_error	`try` requires a Result type, got `(TcpStream, TcpStream)`

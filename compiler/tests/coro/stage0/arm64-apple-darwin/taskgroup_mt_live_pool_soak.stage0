@@ -1,7 +1,0 @@
-program	taskgroup_mt_live_pool_soak.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	argument `value` expects `Task<Void>` but got `VoidTask`
-layout_error	argument `value` expects `Task<Void>` but got `VoidTask`
-bt_error	argument `value` expects `Task<Void>` but got `VoidTask`

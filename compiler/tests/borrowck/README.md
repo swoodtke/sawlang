@@ -24,7 +24,6 @@ borrowck/
   loan_differential.tsv  the tests/corpus loan errors the check does not refuse, and the
                          expected successes it does, each with its mechanism
   ledger/                ledgers that carry one row id twice, which the ledger check must refuse
-  stage0/                Stage 0's recorded builds of the fixtures loan_differential.tsv lists
 ```
 
 ## `sawc borrowck`
@@ -450,19 +449,14 @@ by a borrow-check rule, or `differential.tsv` says why not. Every program
 whose expected diagnostic names an exclusivity or loan error is refused by a
 rule of the loan half, and every program expected to succeed is refused by
 none, or `loan_differential.tsv` names it with its direction (`accepts`: the
-loan half refuses nothing Stage 0 refused; `refuses`: it refuses what Stage
-0 ran) and its class: `owned` (another stage refuses it first, a migration
+loan half accepts a program expected to fail with a loan error; `refuses`: it
+refuses a program expected to succeed) and its class: `owned` (another stage refuses it first, a migration
 artifact included), `order` (an evaluation-order difference),
 `stage0-over-refusal`, `stricter` (the loan half refuses by design what
-Stage 0 compiles, the decision cited), `gap` (the loan half misses it) or
+the language once accepted, the decision cited), `gap` (the loan half misses it) or
 `mir-bug` (the lowering hands the check wrong MIR). A line may also name a
-refusal fixture of this directory that Stage 0 compiles, always `refuses`:
-the lane checks that a loan rule refuses it and that Stage 0 compiles it, by
-Stage 0's recorded build, `stage0/TRIPLE/NAME.stage0` in the format of
-`compiler/tests/oracle.py`, stale once the fixture's bytes change.
-`borrowck_lane.py --stage0` rewrites those records with the v0 compiler
-(`oracle.v0_compiler`); nothing else here runs Stage 0. It
-counts the drop labels over the sawc build and over tests/corpus, for
+refusal fixture of this directory, always `refuses`: the lane checks that a
+loan rule refuses it. It counts the drop labels over the sawc build and over tests/corpus, for
 information.
 
 | aspect | golden |

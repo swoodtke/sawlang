@@ -4,7 +4,6 @@ profile, and the lang-item table.
 
     python compiler/tests/std/std_lane.py            # check
     python compiler/tests/std/std_lane.py --write    # rewrite the lang dumps and the cones
-    python compiler/tests/std/std_lane.py --stage0 [NAME...]   # record Stage 0's runs of the pairs
 
 `compiler/tests/run.py` runs `run()`. It checks:
 
@@ -19,11 +18,9 @@ profile, and the lang-item table.
 - the std prelude's Optional has one `take`, `is_some` and `is_none` each;
 - each `shape/NAME.fixture` edit of a copy of `std/` is refused first by the
   rule the fixture names, with its message;
-- each `pairs/` program exits 0 in Stage 0's recorded run of it, built
-  against v0.18.0's std (`stage0/HOST/NAME.stage0`, which `--stage0` writes
-  through the v0 compiler and which is stale once the pair or the file
-  fixtures change), or panics with the text its `// expect-panic:` line
-  names, and checks, lowers and evaluates clean with sawc against `std/`; one
+- each `pairs/` program, built with sawc against `std/` and run, exits 0 or
+  panics with the text its `// expect-panic:` line names, and checks, lowers
+  and evaluates clean against `std/`; one
   headed `// arguments: ...` runs with those arguments, `{files}` the
   directory of the lane's FILE_FIXTURES;
 - each `calls/` program, which only the new std's API can type, checks clean
@@ -98,13 +95,9 @@ import build  # noqa: E402
 import fixture_headers  # noqa: E402
 import gate_jobs  # noqa: E402
 import std_layers  # noqa: E402
-import oracle  # noqa: E402
 import std_cone  # noqa: E402
 import subset_check  # noqa: E402
 
-# Stage 0's recorded runs of the behaviour pairs, one directory per host
-# triple.
-STAGE0 = os.path.join(HERE, "stage0")
 NEW_ROOT = "std"
 ENTRY = os.path.join(HERE, "entry.saw")
 LANG = os.path.join(HERE, "lang")
@@ -423,72 +416,35 @@ def write_file_fixtures():
             fh.write(data)
 
 
-def pair_data(path):
-    """The bytes a pair's Stage 0 record is made from: its source and the
-    file fixtures its arguments may name."""
-    with open(path, "rb") as fh:
-        data = fh.read()
-    for name in sorted(FILE_FIXTURES):
-        data += b"\0" + name.encode("utf-8") + b"\0" + FILE_FIXTURES[name]
-    return data
-
-
-def stage0_command(names=()):
-    return "python compiler/tests/std/std_lane.py --stage0" + "".join(" " + n for n in names)
-
-
-def record_stage0(names=None):
-    """Stage 0 builds each pair against v0.18.0's std and runs it, and its record
-    replaces the one in `STAGE0`; over every pair, a record naming none is
-    removed. The lane's only run of Stage 0, through the v0 compiler
-    (`oracle.v0_compiler`)."""
-    write_file_fixtures()
-    triple = build.host_triple()
-    pairs = sorted(glob.glob(os.path.join(PAIRS, "*.saw")))
-    chosen = [p for p in pairs if not names or module_name(p) in names]
-
-    def one(path):
-        rec = oracle.record_run(path, oracle.record_file(STAGE0, triple, module_name(path)), rel(path),
-                                flags=build.package_arguments(REPO), arguments=pair_arguments(path),
-                                timeout=RUN_TIMEOUT, data=pair_data(path))
-        return "std lane stage0 %s %s: build %s, exit %s" % (triple, module_name(path), rec.build, rec.exit)
-    for line in gate_jobs.map_ordered(one, chosen, most=4):
-        print(line)
-    if not names:
-        for path in oracle.stale_records(os.path.join(STAGE0, triple), {module_name(p) for p in pairs}):
-            os.remove(path)
-            print("std lane stage0: removed %s" % rel(path))
-    return 0
-
-
 def check_pair(path):
-    """A failure, or None: Stage 0's recorded run of the pair exits 0, or
-    panics with the text its `// expect-panic:` line names."""
-    rec, why = oracle.load_run(STAGE0, module_name(path), pair_data(path), stage0_command([module_name(path)]))
-    if rec is None:
-        return "std pair %s: %s" % (rel(path), why)
-    if rec.build != "ok":
-        return "std pair %s: Stage 0 does not build it: %s" % (rel(path), rec.build_error or rec.build)
-    if rec.exit is None:
-        return "std pair %s: timed out under Stage 0" % rel(path)
-    if "varies" in (rec.exit, rec.stdout, rec.stderr):
-        return "std pair %s: Stage 0's two recorded runs differ" % rel(path)
+    """A failure, or None: sawc builds the pair against `std/` and its run
+    exits 0, or panics with the text its `// expect-panic:` line names."""
+    exe = os.path.join(OUT, "pairs", module_name(path))
+    os.makedirs(os.path.dirname(exe), exist_ok=True)
+    r = subprocess.run([build.SAWC, "build", "--std-root", NEW_ROOT, rel(path), "-o", exe],
+                       cwd=REPO, capture_output=True, text=True, timeout=TIMEOUT)
+    if r.returncode != 0:
+        return "std pair %s: sawc does not build it: %s" % (rel(path), (r.stdout + r.stderr).strip().split("\n")[-1])
+    try:
+        ran = subprocess.run([exe] + pair_arguments(path), cwd=REPO, capture_output=True, text=True,
+                             timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return "std pair %s: timed out" % rel(path)
     panic = expected_panic(path)
-    said = (rec.stderr + rec.stdout).strip()
+    said = (ran.stderr + ran.stdout).strip()
     if panic is not None:
-        if rec.exit == 0 or panic not in said:
-            return "std pair %s: expected a panic saying `%s` under Stage 0, got exit %d: %s" \
-                % (rel(path), panic, rec.exit, said)
+        if ran.returncode == 0 or panic not in said:
+            return "std pair %s: expected a panic saying `%s`, got exit %d: %s" \
+                % (rel(path), panic, ran.returncode, said)
         return None
-    if rec.exit != 0:
-        return "std pair %s: exit %d under Stage 0: %s" % (rel(path), rec.exit, said)
+    if ran.returncode != 0:
+        return "std pair %s: exit %d: %s" % (rel(path), ran.returncode, said)
     return None
 
 
 def check_pairs(failures, counts):
     pairs = sorted(glob.glob(os.path.join(PAIRS, "*.saw")))
-    for path in oracle.stale_records(STAGE0, {module_name(p) for p in pairs}):
-        failures.append("std pair %s: a Stage 0 record of no pair; `%s` removes it" % (rel(path), stage0_command()))
+    write_file_fixtures()
     for path in pairs:
         failure = check_pair(path)
         if failure:
@@ -520,8 +476,8 @@ LATE_RULE_PREFIXES = ("loan.", "drop.")
 
 
 def check_calls(failures, counts):
-    """Each `calls/` program against the new std alone, where Stage 0's std
-    cannot say it: one headed `// refuses: RULE at L:C` is refused first there,
+    """Each `calls/` program, which only the new std's API can type, against
+    the new std alone: one headed `// refuses: RULE at L:C` is refused first there,
     by that rule, and any other checks clean through drop elaboration. A
     header is read against `sawc typecheck`'s records, or against `sawc
     drops`'s, which run the borrow check, when RULE is a borrow-check or drops
@@ -1232,9 +1188,8 @@ def build_and_run_exec(path, speed):
     """sawc's build of executor program `path` against its std root at
     `speed`, run: None when it prints its `NAME.out` on standard output and
     exits as its header says, a panic writing its `NAME.err`, each location
-    masked, on standard error, or the failure. The output files are
-    the oracle because no Stage 0 build can run these: they drive frames the
-    new std's executor defines."""
+    masked, on standard error, or the failure. The programs drive frames the
+    new std's executor defines, so the output files are their only judge."""
     name = module_name(path)
     exe = os.path.join(OUT, "exec", name + speed)
     os.makedirs(os.path.dirname(exe), exist_ok=True)
@@ -1416,8 +1371,6 @@ def check_layers(failures, counts):
 
 
 def main():
-    if "--stage0" in sys.argv[1:]:
-        return record_stage0([a for a in sys.argv[1:] if not a.startswith("-")])
     failures, counts = run("--write" in sys.argv[1:])
     for failure in failures:
         print(failure)

@@ -1,7 +1,0 @@
-program	process_merge_stderr.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	cannot access member of non-struct type `CommandOutput?`
-layout_error	cannot access member of non-struct type `CommandOutput?`
-bt_error	cannot access member of non-struct type `CommandOutput?`

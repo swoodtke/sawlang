@@ -879,7 +879,7 @@ and unmaps it on free, which turns a latent over-release into a fault at the
 instruction that made it, on every run.
 
 `tools/gmgate.py` builds its programs with sawc against the new std, through
-the one build path the run lane, the census and corpusdiff share
+the one build path the run lane and corpusdiff share
 (`compiler/tests/sawc_run.py`), and runs each under Guard Malloc. Two lanes, each
 kept short because Guard Malloc costs a page per allocation:
 

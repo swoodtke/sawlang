@@ -128,28 +128,24 @@ compiler/
                       evaluator's agreement with typecheck's fold over tests/corpus/
     std/              the std lane (std_lane.py) over the new std in `std/`: the
                       std profile's fixtures, the lang items' dumps and shape
-                      fixtures, the behaviour pairs and Stage 0's recorded runs
-                      of them (stage0/), the call programs, the MIR pins and the
-                      cones
+                      fixtures, the behaviour pairs (built and run by sawc), the
+                      call programs, the MIR pins and the cones
     borrowck/         the borrowck lane (borrowck_lane.py): the dump's
                       specification (README.md), golden records, refusal and
                       due fixtures, the soundness premise's pins (premise/),
                       the conformance matrix of the borrow-check rows
                       (CONFORMANCE.md), and the move-error and loan
                       differentials over tests/corpus/ (differential.tsv,
-                      loan_differential.tsv, with Stage 0's recorded builds of
-                      the fixtures it lists in stage0/)
+                      loan_differential.tsv)
     drops/            the drops lane (drops_lane.py): the dump's specification
                       (README.md), golden records, refusal and due fixtures, and
                       the conformance rows drop elaboration owns (conformance.tsv)
     mono/             the mono lane (mono_lane.py): the dump's and the layout
                       table's specification (README.md), golden item dumps and
-                      layout tables, refusal fixtures, and the layouts against
-                      Stage 0's recorded ones (stage0/, layout_exceptions.tsv)
+                      layout tables, and refusal fixtures
     coro/             the coro lane (coro_lane.py): the dump's specification
                       (README.md), golden frame decisions, refusal fixtures and
-                      the packages they import (modules/); Stage 0's snapshot
-                      of the coroutine programs (stage0/) and the census
+                      the packages they import (modules/)
     run/              the run lane (run_lane.py): the backend's, `sawc build`'s
                       and `sawc runtime`'s specification (README.md), and
                       programs whose sawc-built binaries' output must agree
@@ -663,9 +659,9 @@ below that runs sawc runs Stage 2. It checks these things.
   typechecks, lowers and has its constants evaluated with no refusal and no
   invariant; the subset checker's std profile accepts it; each lang-item
   program checks against `std/` with its recorded typecheck dump; each lang
-  item keeps its shape; each behaviour pair's recorded run under Stage 0
-  (`tests/std/stage0/`) exits 0, or panics as its `// expect-panic:` line says,
-  and the pair checks, lowers and evaluates against `std/`; each call program (`tests/std/calls/`), which only the new std can
+  item keeps its shape; each behaviour pair, built and run by sawc against
+  `std/`, exits 0, or panics as its `// expect-panic:` line says, and checks,
+  lowers and evaluates against `std/`; each call program (`tests/std/calls/`), which only the new std can
   type, checks clean through drop elaboration, or is refused first where its
   `// refuses:` header says; each MIR pin (`tests/std/mir/`) holds, String's
   retain and release reading the count with a relaxed atomic load and comparing
@@ -698,9 +694,8 @@ below that runs sawc runs Stage 2. It checks these things.
   and holds each conformance row drop elaboration owns to its summary.
 - **Monomorphization and layout** (`tests/mono/README.md`): the mono lane
   (`tests/mono/mono_lane.py`) holds `sawc mono` to its golden item dumps and
-  layout tables and its refusal fixtures, requires a fixture for every rule it
-  refuses by, and compares each layout Stage 0 can name with Stage 0's
-  recorded one.
+  layout tables and its refusal fixtures, and requires a fixture for every rule
+  it refuses by.
 - **Coroutine lowering** (`tests/coro/README.md`): the coro lane
   (`tests/coro/coro_lane.py`) holds `sawc coro` to its golden frame
   decisions and its refusal fixtures, requires a fixture for every rule it

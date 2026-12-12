@@ -1,7 +1,0 @@
-program	thread_spawn_blocking_beside_a_driven_root.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	refused	Parse error at 35:24: Expected LBRACE, got IDENT
-layout_error	Parse error at 35:24: Expected LBRACE, got IDENT
-bt_error	Parse error at 35:24: Expected LBRACE, got IDENT

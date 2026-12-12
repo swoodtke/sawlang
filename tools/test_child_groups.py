@@ -61,8 +61,8 @@ STEP_OUT = os.path.join(REPO, ".build", "compiler-tests-steps")
 # the log, under the case's directory, in which a real `main`'s handler must
 # report, or None)
 RUNNERS = {
-    # compiler/tests/sawc_run.py: the run and the sawc build the coroutine
-    # census, its snapshot and the corpus differential all launch.
+    # compiler/tests/sawc_run.py: the run and the sawc build the corpus
+    # differential launches.
     "oracle_run": (child_groups.GRACE_SECONDS, "script", None),
     "oracle_build": (child_groups.GRACE_SECONDS, "script", None),
     # compiler/tests/run.py itself, its steps each in a process of its own.

@@ -1,4 +1,3 @@
-// stage 0: cannot parse a `borrow` block or an extension of a qualified type name
 // Item names that tell apart two declarations the MIR dump spells alike
 // (SL-671): the shared and the exclusive accessor `at`, each half, its
 // default value and the closure in its prologue an item of its own; and the

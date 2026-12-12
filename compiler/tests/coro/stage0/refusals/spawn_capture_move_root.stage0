@@ -1,8 +1,0 @@
-log	"error: cannot `move` `buf` while a spawned task borrows it: the task spawned at line 27 holds `&var buf` until `h.join()` releases it"
-log	"  --> examples/spawn_capture_move_root.saw:28:25"
-log	"     |"
-log	" 28 |     let taken = consume(move buf)"
-log	"     |                         ^"
-log	"   hint: join the task first — `h.join()` ends the borrow, and the spawn-join-use order stays legal. To watch the value WHILE the task runs, share it through an `Arc<Mutex<T>>` or a `Channel`, where the synchronization is visible in the types"
-log	""
-log	"1 error(s) generated"

@@ -1,7 +1,0 @@
-program	conformance/K204_mt_group_stays_live_across_spawns.saw
-triple	arm64-apple-darwin
-twin	differs
-expect	success
-build	refused	argument `value` expects `Task<Void>` but got `VoidTask`
-layout_error	argument `value` expects `Task<Void>` but got `VoidTask`
-bt_error	argument `value` expects `Task<Void>` but got `VoidTask`
