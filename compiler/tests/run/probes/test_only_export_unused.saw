@@ -1,6 +1,5 @@
 // probe: stated
 // about: a production export is defined beside test-only exports, which a normal build names nowhere (SL-631)
-// stage 0: cannot parse `@test`
 // speeds: -O0 -O2
 // A production export is defined under its symbol and reached through
 // `extern "C"`; test-only exports nothing calls, in both spellings, build and

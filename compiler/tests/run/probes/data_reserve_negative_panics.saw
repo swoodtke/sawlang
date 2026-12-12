@@ -1,6 +1,5 @@
 // probe: panics
 // about: `Data.reserve` panics on a negative `additional` rather than answering `Ok`, or separating a shared block as a side effect, and accepts zero (SL-735)
-// stage 0: its std's `reserve` checks no sign, so it answers `Ok` and separates a shared block
 // speeds: -O0 -O2
 // prints: 3
 // prints: 3

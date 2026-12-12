@@ -1,6 +1,5 @@
 // probe: stated
 // about: a cancelled `Command.output()` leaves its child running, and the next spawn reaps it once it exits, so no zombie is left for nobody (SL-799)
-// stage 0: cannot run it, since its `std.process` has no `Command.output()` that returns a `Result` and ends in `SystemError.Interrupted`
 // speeds: -O0 -O2
 // prints: interrupted 20 of 20
 // prints: zombies left for nobody: 0

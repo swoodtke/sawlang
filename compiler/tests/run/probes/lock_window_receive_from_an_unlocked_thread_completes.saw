@@ -1,6 +1,5 @@
 // probe: stated
 // about: a blocking `main`'s lock window that receives, through a `blocking` helper that drives the executor, from a `Thread.spawn` body that never takes the lock completes, conformance row K206 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: got 5
 import std.channel.{Channel}

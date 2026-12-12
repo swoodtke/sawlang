@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Mutex<T>.get` at a `T` whose `copy()` takes another lock a thread holds blocks inside `get` and never parks while it holds its own lock, conformance row K255 (SL-1203)
-// stage 0: not run; v0.18.0's `get` copies through generated glue, which cannot park
 // speeds: -O0 -O2
 // prints: holder release: nothing else ran
 // prints: waiter got 1

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `blocking` body is thread context wherever it is reached: its `blocking` extern is a plain call with no offload, and a pair it calls, directly or through a helper, runs its `blocking` twin, from a `main` that never suspends and from a `Thread.spawn` body alike, conformance rows K175 and K179 (SL-782)
-// stage 0: cannot parse `blocking` in a declaration's effect slot ("Expected LBRACE, got IDENT")
 // speeds: -O0 -O2
 // ll omits: __saw_rt_offload_start
 // ll omits: __saw_rt_offload_take

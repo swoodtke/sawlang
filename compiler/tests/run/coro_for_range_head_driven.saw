@@ -5,6 +5,16 @@
 // bound checks: 2..11 is nine iterations. The step counts show each endpoint
 // suspended. K43's interleaving waits on a group, and its channel receive on
 // SL:coroutines A13a.
+// prints: A1
+// prints: A2
+// prints: B1
+// prints: B2
+// prints: range 15
+// prints: C1
+// prints: C2
+// prints: 1
+// prints: 2
+
 import std.task.*
 
 struct Stepper { at: Int }

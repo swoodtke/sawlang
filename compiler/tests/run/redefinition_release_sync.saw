@@ -7,6 +7,52 @@
 // (a plain block, a loop body, a match arm, an `if` branch, two in a row),
 // and the type (a NoCopy struct with a printing deinit, an ExplicitCopy one,
 // a String).
+// prints: D b1
+// prints: borrowed b12
+// prints: D b12
+// prints: T t1
+// prints: copied t1c
+// prints: T t1c
+// prints: D m1
+// prints: moved m1m
+// prints: D m1m
+// prints: D h1
+// prints: taken h1x
+// prints: D h1x
+// prints: conditional true f1
+// prints: D f1
+// prints: D f1
+// prints: conditional false f1y
+// prints: D f1y
+// prints: D p1
+// prints: D tmp
+// prints: temporary p1+tmp
+// prints: D p1+tmp
+// prints: D l0
+// prints: loop l0+
+// prints: D l0+
+// prints: D l1
+// prints: loop l1+
+// prints: D l1+
+// prints: after loop
+// prints: D ar
+// prints: arm ar+
+// prints: D ar+
+// prints: D r
+// prints: after arm
+// prints: D i1
+// prints: if i1+
+// prints: D i1+
+// prints: after if
+// prints: D w1
+// prints: D w12
+// prints: twice w123
+// prints: D w123
+// prints: string s1-2
+// prints: parameter q1+
+// prints: D q1+
+// prints: D q1
+
 struct Res { name: String }
 
 extension Res: NoCopy {

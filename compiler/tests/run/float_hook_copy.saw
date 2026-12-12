@@ -2,6 +2,10 @@
 // ordinary value, the two zeros, a NaN and the two infinities: the copy is the
 // value, bit for bit, so `-0.0` keeps its sign (`1.0 / c` is `-inf`) and a NaN
 // stays a NaN (SL-722).
+// prints: ordinary 1 0
+// prints: zeros 1 1 1 1
+// prints: nan 1
+// prints: infinities 1 1 1
 
 func dup<T: ExplicitCopy>(v: T) -> T {
     v.copy()

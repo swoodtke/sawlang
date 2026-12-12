@@ -1,6 +1,5 @@
 // probe: stated
 // about: a user `borrows -> &var [T]` range accessor lending `p[a..b]` or a view of its own field, and its `@synthesize(shared)` twin lending `&[T]`, through named and unnamed lends, a write, a shared root and `.copy()` (SL-988)
-// stage 0: not run; v0.18.0's spec calls slice lends planned, so the probe states the spec's answers (SL:borrowing §4, §6)
 // speeds: -O0 -O2
 // prints: 3 9
 // prints: 24

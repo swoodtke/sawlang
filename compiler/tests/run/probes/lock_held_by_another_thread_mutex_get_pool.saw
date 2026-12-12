@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `TaskGroup(threads: 2)` task whose `Mutex.get` meets the lock `main` holds waits for it, and is never taken for a re-entry (SL-843)
-// stage 0: cannot parse a `borrow` block, and its std's locks check no owner
 // speeds: -O0 -O2
 // prints: worker 10 done 1
 // `main` holds the window open until the worker is about to take the lock,

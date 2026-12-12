@@ -5,6 +5,25 @@
 // `1`, is never taken for it. Guarded repeats and overlapping ranges stay
 // legal, and raw-backed cases, documented ones included, compare by their
 // raw values in a constant and at run time alike (SL-609).
+// prints: sign 2 1
+// prints: hex 2 1
+// prints: negative 2 1
+// prints: separated 2 1
+// prints: binary 2 1
+// prints: suffixed 2 1
+// prints: escaped 2 1
+// prints: newline 2 1
+// prints: tuple 2 1
+// prints: payload 2 1
+// prints: ranged 2 1
+// prints: distinct 2 3 1
+// prints: flags 3 1 2
+// prints: false true true
+// prints: 1
+// prints: 2 1
+// prints: 1 4
+// prints: 2 3 1
+// prints: 1 2
 
 /// A documented raw-backed enum.
 enum Perm: UInt8 {

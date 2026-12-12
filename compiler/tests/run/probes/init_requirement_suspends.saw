@@ -1,6 +1,5 @@
 // probe: stated
 // about: a construction through a bound whose conformer's `init` suspends is a suspension point of the task that makes it: the sibling runs while the `init` is parked (SL-966)
-// stage 0: cannot parse an init requirement
 // speeds: -O0 -O2
 // prints: Slow.init before
 // prints: sibling ran

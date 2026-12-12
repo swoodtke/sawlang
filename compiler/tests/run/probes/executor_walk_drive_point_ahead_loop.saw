@@ -1,6 +1,5 @@
 // probe: stated
 // about: a drive point's sweep, standing on `main`'s group, gives `main` its turn ahead of the drive point's own expired sleep, and `main` drops the group; the drive's sweep ends there and never reads the group again (SL-1109)
-// stage 0: runs it on its own std's executor, which gives no turn by the sleep order (SL-977)
 // speeds: -O0 -O2
 // prints: joined 1 and 1
 // A background task's sync helper drives a frame that sleeps 2 ms. Inside that

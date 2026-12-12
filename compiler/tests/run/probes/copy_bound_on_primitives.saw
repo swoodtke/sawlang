@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `copy()` through a `Copy` bound on every primitive copies its bits through member glue, as the `ExplicitCopy` bound does, and a `FuncPointer` copies under either bound (SL-962)
-// stage 0: not run; the probe states the copy each instantiation prints, so it needs no Stage 0 oracle
 // speeds: -O0 -O2
 // ll defines: saw member glue Copy.copy() on Int
 // ll omits: saw copy glue Int

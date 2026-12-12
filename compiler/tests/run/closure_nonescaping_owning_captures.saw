@@ -5,6 +5,35 @@
 // in by a plain capture; and a function value lent to the closure. A
 // `[move r]` capture is taken when the body runs, so the body releases it,
 // and a closure the callee never calls leaves it to its own scope.
+// prints: copy 10 -> 11
+// prints: drop 11
+// prints: drop 10
+// prints: = 11
+// prints: copy 20 -> 21
+// prints: drop 21
+// prints: after the let
+// prints: drop 20
+// prints: = 21
+// prints: copy 30 -> 31
+// prints: drop 31
+// prints: after the assignment
+// prints: drop 30
+// prints: = 31
+// prints: copy 40 -> 41
+// prints: drop 41
+// prints: drop 40
+// prints: = 41
+// prints: string 11
+// prints: lent 7 -> 10
+// prints: lent 8 -> 10
+// prints: lent 10
+// prints: drop res 5
+// prints: taken 5
+// prints: = 5
+// prints: untaken 0
+// prints: drop res 6
+// prints: = 0
+
 struct Dup { n: Int }
 
 extension Dup: ExplicitCopy {

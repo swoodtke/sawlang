@@ -2,6 +2,18 @@
 // order, a moved value drops once at its new owner, a conditional move is
 // decided by a drop flag, and a struct holding two drops its fields in
 // reverse.
+// prints: consuming 2
+// prints: drop 2
+// prints: consuming 30
+// prints: drop 30
+// prints: end of maybe true
+// prints: end of maybe false
+// prints: drop 30
+// prints: end of main 1 10
+// prints: drop 11
+// prints: drop 10
+// prints: drop 1
+
 struct Noisy {
     id: Int
 }

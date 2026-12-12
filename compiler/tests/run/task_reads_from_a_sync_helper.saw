@@ -2,6 +2,18 @@
 // `sync` helper the dump is the body's, and a background task spawned there
 // runs as one the body spawns does: the controls of conformance row K201
 // (SL-810). A join suspends, so the helper detaches its task.
+// prints: -- dump from the body
+// prints: saw tasks: 1 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 running
+// prints:     at task_reads_from_a_sync_helper.saw:39 in body
+// prints: -- dump from the sync helper
+// prints: saw tasks: 1 live (unsynchronized snapshot)
+// prints:   task group 1 slot 0 gen 1 running
+// prints:     at task_reads_from_a_sync_helper.saw:39 in body
+// prints: body's Task.spawn joined 16
+// prints: sync helper's Task.spawn ran 25
+// prints: joined 0
+
 import std.task.*
 
 func square(n: Int) -> Int {

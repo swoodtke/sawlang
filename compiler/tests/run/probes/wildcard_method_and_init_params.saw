@@ -1,6 +1,5 @@
 // probe: stated
 // about: a method, a static method and an `init` with two `_` parameters each bind nothing (SL-978)
-// stage 0: not run; the probe holds sawc to the spec's `_` binds-nothing rule, row by row
 // speeds: -O0 -O2
 // prints: 21
 // prints: 23

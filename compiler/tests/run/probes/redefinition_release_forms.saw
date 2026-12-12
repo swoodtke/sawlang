@@ -1,6 +1,5 @@
 // probe: stated
 // about: a redefinition Stage 0 cannot build releases what it replaces at the redefinition (SL-682)
-// stage 0: refuses `let (s, n) = …` and `guard let s = …` beside an `s` of the same scope, and a `move` of a frame local in a driven body's value `if`
 // speeds: -O0 -O2
 // prints: D d1
 // prints: destructured d1s 7

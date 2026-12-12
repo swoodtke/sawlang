@@ -1,6 +1,10 @@
 // An address as a number and back: a pointer cast to `Int` and the `Int`
 // cast back address the same storage, and `0 as UnsafePointer<T>` is the null
 // pointer, whose address is 0.
+// prints: 42
+// prints: 42
+// prints: 0
+// prints: 2
 
 struct Pair {
     left: Int

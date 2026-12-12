@@ -1,6 +1,5 @@
 // probe: stated
 // about: `FuncPointer<F>`'s position matrix: a zero-capture literal, a named `sync` function and an overload selected by `F`, each in an argument, an annotated `let`, a field, a `return`, a `static` and an `unsafe static var` initializer and assignment; called through a local, a parameter, a field in place and a static's field; `address()` and its `from_raw` round trip, and a thread entry's `(UInt) sync -> Never` address; and a boot hook held as an optional field of an `unsafe static var` (SL-940)
-// stage 0: has no `FuncPointer.address()`, so it cannot build this
 // speeds: -O0 -O2
 // prints: argument 21 14 35
 // prints: let 21 14 35

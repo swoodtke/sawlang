@@ -1,6 +1,5 @@
 // probe: stated
 // about: `if borrow` and `else if borrow` over each std conditional lend and a user one, present and absent (SL-686)
-// stage 0: cannot parse a `borrow` unwrap
 // speeds: -O0 -O2
 // prints: prologue 0
 // prints: present 6

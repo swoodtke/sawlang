@@ -1,6 +1,5 @@
 // probe: stated
 // about: a production generic's instance and a direct call run what production code declares, never a test-only member (SL-640)
-// stage 0: cannot parse `@test`
 // speeds: -O0 -O2
 // Production code runs what production code declares (SL:testing): a
 // production conformance beside a test-only method of another name meets its

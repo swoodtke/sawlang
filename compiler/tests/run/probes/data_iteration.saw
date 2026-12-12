@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Data.iter()` borrows its source and heads a `for`; `OwnedBytes` yields each byte as a `Byte`, owns a retain that outlives its source and keeps the bytes it was made over (SL-1009)
-// stage 0: its std has `DataIterator`, but these retain and `Byte` pins are stated for the current std
 // speeds: -O0 -O2
 // prints: several 10
 // prints: several 20

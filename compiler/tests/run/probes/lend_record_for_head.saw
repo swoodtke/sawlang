@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `for` head reading through a two-site accessor whose second site alone holds a local across a suspension reads it back only on that site's path (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 0

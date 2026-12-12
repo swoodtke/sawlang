@@ -1,5 +1,10 @@
 // Structs: memberwise construction, nested fields, `&self` and `&var self`
 // methods, a static method, and a copy of a trivially copyable struct.
+// prints: manhattan 7
+// prints: shifted 5 -6
+// prints: copy kept 5 -6, original 6 -7
+// prints: segment 0 0 -> 5 -6
+
 struct Point {
     x: Int
     y: Int

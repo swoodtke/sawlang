@@ -1,6 +1,5 @@
 // probe: panics
 // about: a stale handle cannot reach the task that took its place, and a `Void` task's second join panics (SL-769)
-// stage 0: its `VoidTask.join` returns on a second join
 // speeds: -O0 -O2
 // tests/corpus/taskgroup_stale_handle_cancel, with `Task.spawn` in place of
 // its `TaskGroup`. `a` is joined, so its slot can be handed to `b`, spawned

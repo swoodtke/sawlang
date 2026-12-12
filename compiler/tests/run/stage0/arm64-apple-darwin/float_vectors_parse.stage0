@@ -1,8 +1,0 @@
-program	compiler/tests/run/float_vectors_parse.saw
-triple	arm64-apple-darwin
-source	2f643420078267d1
-build	ok
-exit	0
-stdout	"round trip: 0 failures over 2897 vectors"
-stdout	"parse: 0 failures over 175 vectors"
-stdout	""

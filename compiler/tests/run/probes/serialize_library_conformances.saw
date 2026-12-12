@@ -1,6 +1,5 @@
 // probe: stated
 // about: the std Serialize and Deserialize conformances of every integer width, Bool, String, Optional and Vector, in the 64-bit wire range with narrow integers read through the range checks (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // prints: Int64.max: i9223372036854775807 -> i9223372036854775807
 // prints: Int64.min: i-9223372036854775808 -> i-9223372036854775808

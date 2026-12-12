@@ -1,4 +1,20 @@
 // Every Int method of std.numeric, each family once.
+// prints: 5
+// prints: 5
+// prints: 3
+// prints: 9
+// prints: 7
+// prints: 0
+// prints: 8
+// prints: 1000
+// prints: 1
+// prints: 1
+// prints: 1
+// prints: 0
+// prints: 1
+// prints: -1
+// prints: 0
+
 func main() {
     print("{}", (5).abs())
     print("{}", (-5).abs())

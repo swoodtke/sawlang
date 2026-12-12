@@ -9,6 +9,11 @@
 // 20
 // 10
 // 20
+// prints: 30
+// prints: 20
+// prints: 10
+// prints: 20
+
 func main() {
     var v = Vector<Int>()
     try! v.push(10)

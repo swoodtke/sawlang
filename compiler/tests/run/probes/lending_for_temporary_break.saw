@@ -1,6 +1,5 @@
 // probe: stated
 // about: a lending `for` over a temporary iterator, left by `break`, `return` and exhaustion, with the iterator destroyed once and no use after its window (SL-871)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // The iterator is a value the loop owns, so it is destroyed when the loop ends
 // by any way out; the sanitize lane runs this under AddressSanitizer.

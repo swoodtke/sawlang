@@ -1,6 +1,5 @@
 // probe: stated
 // about: a frame the uniform Send check accepts runs the same in `TaskGroup()`, `threads: 1`, `threads: 2` and `Task.spawn`: a `&var` parameter, a borrowing iterator, a `Box<any Fault>` and a closure handed down two frames, each held across a suspension, conformance rows K196-K199 (SL-788)
-// stage 0: refuses the `&var` parameter and the iterator in `threads: 2`, and has no `Box<any Fault>` that is `Send` or closure judged by what is passed
 // speeds: -O0 -O2
 // prints: bump 8 9 10
 // prints: sum 6 6 6 6

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Alias(value)` over a struct, a generic instance, a const-generic instance, a `String` and a `Box` builds the alias from its one value, and a static called through an alias runs the target's (SL-1012)
-// stage 0: reads an alias of a struct as the struct, so it is no oracle for the alias's construction
 // speeds: -O0 -O2
 // leaks: none
 // prints: 3 a 4

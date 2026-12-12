@@ -1,6 +1,5 @@
 // probe: stated
 // about: a program's own Float extension methods named like std.numeric's keep their bodies where std's become instructions (SL-944)
-// stage 0: runs it alike, but its std calls libm, so a recorded run says nothing about the backend's hook
 // speeds: -O0 -O2
 // prints: 9.0
 // prints: 7.0

@@ -1,9 +1,11 @@
-// differs: the panic is raised inside std, and each compiler's std is its own file
 // A suspending `main` that spawns nothing receives on a channel nobody sends
 // to or closes: the executor's deadlock walk finds every task parked on a
 // clear readiness word and nothing else able to run, and reports it rather
 // than waiting forever (SL:coroutines A13b). No task is live besides `main`,
 // so nothing follows the panic line.
+// prints: waiting
+// panics: deadlock: every task is waiting to receive from a channel, and nothing in this program can send. A channel has no sender count — every handle is the same handle — so a producer that is finished must say so with close(), and a receive on a closed, drained channel returns Err(Closed) instead of waiting
+
 import std.channel.{Channel}
 
 func main() {

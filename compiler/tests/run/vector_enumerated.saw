@@ -10,6 +10,13 @@
 // 2
 // 30
 // 999
+// prints: 0
+// prints: 10
+// prints: 1
+// prints: 20
+// prints: 2
+// prints: 30
+// prints: 999
 
 func main() {
     var v = Vector<Int>()

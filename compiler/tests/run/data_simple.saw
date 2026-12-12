@@ -2,6 +2,9 @@
 // EXPECT-OUTPUT: Data length: 5
 // EXPECT-OUTPUT: Byte 0: 72
 // EXPECT-OUTPUT: Byte 1: 101
+// prints: Data length: 5
+// prints: Byte 0: 72
+// prints: Byte 1: 101
 
 // Test Data type for raw byte handling
 

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a generic body's fresh placement of a by-value parameter stays legal at a `NoMove` instantiation (SL-662)
-// stage 0: does not check a generic body's unspelled move per instantiation, and cannot name `std.mem.drop_in_place`
 // speeds: -O0 -O2
 // The per-instantiation `NoMove` check keeps the fresh journey's one
 // exception: a by-value parameter placed into fresh storage before anything

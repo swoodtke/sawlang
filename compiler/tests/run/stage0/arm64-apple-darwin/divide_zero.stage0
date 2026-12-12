@@ -1,9 +1,0 @@
-program	compiler/tests/run/divide_zero.saw
-triple	arm64-apple-darwin
-source	11d4ab58026836ba
-build	ok
-exit	-6
-stdout	"3"
-stdout	""
-stderr	"panic at divide_zero.saw:3: division by zero"
-stderr	""

@@ -1,4 +1,7 @@
 // `main` returning an Int sets the exit status.
+// prints: exiting with 42
+// exits: 42
+
 func compute() -> Int {
     var n = 0
     var i = 0

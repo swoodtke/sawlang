@@ -1,6 +1,5 @@
 // probe: stated
 // about: a forwarding accessor whose inner accessor keeps an owning local across its `lend`, by conditional lends on both sides, forwarded by `if borrow var x = self.inner.at(i) { lend x } else { return None }`, with a sync caller (SL-861)
-// stage 0: cannot parse a `borrow` unwrap
 // speeds: -O0 -O2
 // leaks: none
 // Each owning local (String, NoCopy, NoCopy with a deinit) at forwarding depth 1

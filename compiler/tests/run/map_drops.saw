@@ -4,6 +4,15 @@
 // moves entries without destroying any, and the map's own destruction
 // destroys what is left. Counts print rather than drop lines, since a map's
 // destruction walks its slots in an order the two stds lay out apart.
+// prints: after 40 inserts and four rehashes: keys alive 40, values dropped 0
+// prints: replaced value 7
+// prints: after the replaced value is destroyed: keys alive 40, values dropped 1
+// prints: removed value 9
+// prints: after the removed value is destroyed: keys alive 39, values dropped 2
+// prints: removing an absent key found false
+// prints: len 39
+// prints: before the map is destroyed: keys alive 39, values dropped 2
+// prints: after the map is destroyed: keys alive 0, values dropped 41
 
 static KEYS_MADE: Atomic<Int> = Atomic(0)
 static KEYS_DROPPED: Atomic<Int> = Atomic(0)

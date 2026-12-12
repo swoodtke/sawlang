@@ -1,6 +1,5 @@
 // probe: stated
 // about: iterating and copying a `Vector` of a raw-backed enum, whose std bodies call the element's `copy()` through a bound, leaves the enum's copies elsewhere as its bits, with no copy glue (SL-961)
-// stage 0: not run; the probe pins sawc's copy of a raw-backed enum, the bits at every site, which Stage 0's backend does not share
 // speeds: -O0 -O2
 // ll omits: saw copy glue raw_enum_copies_beside_vector_iteration.Level
 // prints: iterated 0 1 2

@@ -1,5 +1,9 @@
 // A `Vector<Int>`: push, index reads, length and a loop over the elements by
 // index.
+// prints: len 10
+// prints: first 0 last 81
+// prints: sum 285
+
 func main() {
     var v = Vector<Int>()
     var i = 0

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Command.env` sets a variable in the child's environment and never the parent's: the child sees it verbatim, a second `env` replaces the first, an inherited variable is overridden, and a name no entry can carry is `InvalidArgument` at the spawn (SL-847)
-// stage 0: cannot run it, since its `Command` has no `output()` that returns a `Result<CommandOutput, SystemError>`
 // speeds: -O0 -O2
 // leaks: none
 // prints: child saw [second|x $HOME y|child]

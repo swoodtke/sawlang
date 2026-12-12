@@ -1,6 +1,5 @@
 // probe: stated
 // about: a normal build defines no test-only function, static, extension method or conformance (SL-644)
-// stage 0: cannot parse `@test`
 // speeds: -O0 -O2
 // Test-only code is typechecked in every build and emitted only in test
 // builds (SL:testing), so a program that declares each kind beside its

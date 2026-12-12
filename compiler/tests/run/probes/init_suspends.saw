@@ -1,6 +1,5 @@
 // probe: stated
 // about: an `init` body may suspend, including a fallible one and one cancelled while it sleeps (SL-859)
-// stage 0: refuses a suspension in an `init` body
 // speeds: -O0 -O2
 // leaks: none
 // SL-859: an `init` body that suspends (spec: "Limit: an `init` body may not

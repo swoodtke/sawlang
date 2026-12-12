@@ -2,6 +2,22 @@
 // replaces the path, an empty side yields the other, and a trailing separator
 // takes no second one. A Path's text is not public, so each result is spelled
 // by walking its file names from the leaf up through parent().
+// prints: a/b + c = c<b<a<rel
+// prints: a/b/ + c = c<b<a<rel
+// prints: a/b + /c = c<-<abs
+// prints: a/b + empty = b<a<rel
+// prints: empty + c = c<rel
+// prints: empty + empty = -<rel
+// prints: / + c = c<-<abs
+// prints: /a + b = b<a<-<abs
+// prints: a// + c = c<-<a<rel
+// prints: a + b/c = c<b<a<rel
+// prints: a + b/ = -<b<a<rel
+// prints: a + b path = b<a<rel
+// prints: a + absolute path = b<-<abs
+// prints: a + empty path = a<rel
+// prints: chain = x.so<lib<local<usr<-<abs
+
 import std.path.{Path}
 
 func spell(p: Path) -> String {

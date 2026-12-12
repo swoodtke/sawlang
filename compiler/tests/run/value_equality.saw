@@ -1,5 +1,18 @@
 // `==` and `!=` on trivially copyable values held in memory: an Optional by
 // its case and then its payload, a struct and a tuple member by member.
+// prints: true
+// prints: false
+// prints: true
+// prints: false
+// prints: true
+// prints: true
+// prints: false
+// prints: true
+// prints: true
+// prints: false
+// prints: true
+// prints: true
+// prints: false
 
 enum Code: UInt16 {
     case Low = 1,

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a receiver-less `borrows` function whose only path diverges, called from a branch that is never taken, lowers and runs (SL-1155)
-// stage 0: refuses a `borrows` function with no receiver
 // speeds: -O0 -O2
 // leaks: none
 // A free `borrows` function has no receiver to root a lend in, so one that

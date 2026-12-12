@@ -1,6 +1,5 @@
 // probe: stated
 // about: a generic type's method's default at the type's `T` holds each width and signedness, computed at the instantiation's own type (SL-830)
-// stage 0: refuses `string_none`'s `None` default at the type's `T`, typing it `Int`
 // speeds: -O0 -O2
 // prints: 200
 // prints: 200

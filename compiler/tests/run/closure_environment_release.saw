@@ -5,6 +5,16 @@
 // and one closure copied into a binding and a struct, then released by
 // every holder, whose `Arc` capture is retained once by the environment and
 // released once by it.
+// prints: string 11 11
+// prints: moved in 1
+// prints: drop 1
+// prints: drop 2
+// prints: count alone 1
+// prints: count captured 2
+// prints: count copied 2 2 2 2
+// prints: drop 3
+// prints: end
+
 struct Res { n: Int }
 
 extension Res: NoCopy {

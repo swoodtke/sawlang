@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Bool` is `Comparable` with `false < true`, ordered unsigned at every route: the operators, `compare`, a `T: Comparable` bound, `Vector.sort`, and a derived `Comparable` over a `Bool` field (SL-964)
-// stage 0: not run; Stage 0 refuses `Bool` as `Comparable`, so the probe states its answers
 // speeds: -O0 -O2
 // prints: true true false false
 // prints: true true false true

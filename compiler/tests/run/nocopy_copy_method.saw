@@ -1,6 +1,15 @@
 // A NoCopy type's `copy()` is an ordinary method: a spelled call runs it,
 // in a plain extension and in the type's `NoCopy` conformance, and each
 // value is dropped once (conformance row V152).
+// prints: Handle.copy
+// prints: spelled 101
+// prints: Socket.copy
+// prints: spelled 202
+// prints: shut 202
+// prints: shut 2
+// prints: closed 101
+// prints: closed 1
+
 struct Handle {
     fd: Int
 }

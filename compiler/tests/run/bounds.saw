@@ -1,5 +1,7 @@
-// differs: the panic is raised inside std, and each compiler's std is its own file
 // An index past a Vector's end panics in the accessor.
+// prints: in range 2
+// panics: Vector.[]: index out of range: 5 (len 2)
+
 func main() {
     var v = Vector<Int>()
     try! v.push(1)

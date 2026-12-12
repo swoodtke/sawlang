@@ -1,6 +1,5 @@
 // probe: stated
 // about: a suspending `consumes` method on a type with a hand-written `deinit` replaces the deinit body for the consumed receiver (SL-859)
-// stage 0: refuses a suspending `consumes` method on a type with a hand-written `deinit` (design 260 v1)
 // speeds: -O0 -O2
 // leaks: none
 // SL-859 matrix B: a SUSPENDING `consumes` method on a type with a

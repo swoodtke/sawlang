@@ -1,5 +1,9 @@
 // A generic struct with methods, instantiated at two types, and a generic
 // enum of its own.
+// prints: int boxed 41 3
+// prints: bool boxed true 8
+// prints: sides 12 1
+
 struct Boxed<T> {
     value: T
     count: Int

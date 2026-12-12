@@ -5,6 +5,13 @@
 // children take an `Int`, a `String` they own and drop, a struct by value, a
 // receiver and an exclusive reference into the caller's frame; one returns a
 // `String`, one result is discarded, and a child drives a child of its own.
+// prints: 6
+// prints: tag-4
+// prints: 21
+// prints: 17
+// prints: 6
+// exits: 6
+
 import std.task.{yield_now}
 
 struct Point {

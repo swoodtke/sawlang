@@ -1,6 +1,17 @@
 // A scalar's synthesized `Equatable.equals`, reached through a bound, at
 // every integer width and `Bool`: equal values, unequal ones, and values that
 // differ only above a narrow type's sign bit.
+// prints: Int true false true
+// prints: Int8 true false
+// prints: Int16 true false
+// prints: Int32 true false
+// prints: Int64 true false
+// prints: UInt true false
+// prints: UInt8 true false
+// prints: UInt16 true false
+// prints: UInt32 true false
+// prints: UInt64 true false
+// prints: Bool true true false true
 
 func same<T: Equatable>(a: T, b: T) -> Bool {
     a == b

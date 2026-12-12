@@ -1,6 +1,5 @@
 // probe: stated
 // about: one local declared before two `lend` sites and reassigned on site 0's path is carried whole by both, and read after each and in the shared tail (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: drop t1

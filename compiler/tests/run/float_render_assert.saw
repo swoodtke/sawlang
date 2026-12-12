@@ -2,6 +2,8 @@
 // Float through the same formatter as every other position: the maximum
 // finite value, `100.0`, `0.001`, both sides of the `1e-4` switch and `2^53`
 // (SL-722).
+// prints: held 0.0001
+// panics: float_render_assert.saw:13: assertion failed: floats 1.7976931348623157e+308 100.0 0.001 0.0001 1e-05 9007199254740992.0
 
 func main() {
     let huge = Float.from(bits: 0x7FEF_FFFF_FFFF_FFFF)

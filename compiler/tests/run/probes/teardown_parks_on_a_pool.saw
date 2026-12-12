@@ -1,14 +1,13 @@
 // probe: stated
 // about: a `TaskGroup(threads: 2)` local whose scope ends in a cooperative task with a pool task still live parks the owning task there, read in a dump as `joining` where a sweep reads `running`, and the worker that finishes the last pool task wakes it with no other wake source, promptly, conformance row K228 (SL-1161)
-// stage 0: sweeps the thread's tasks inside the teardown, so its dump reads the owner `running`, which is no oracle for the park; the timed wake passes there too, since its drain pokes through `drive_on_word`
 // speeds: -O0 -O2
 // prints: watcher dumps
 // prints: saw tasks: 3 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_parks_on_a_pool.saw:72 in watcher
+// prints:     at teardown_parks_on_a_pool.saw:71 in watcher
 // prints:   task group 2 slot 1 gen 1 joining
-// prints:     at teardown_parks_on_a_pool.saw:86 in owner
+// prints:     at teardown_parks_on_a_pool.saw:85 in owner
 // prints: most wakes were prompt
 // prints: owner returns 7
 // prints: watcher returns 0

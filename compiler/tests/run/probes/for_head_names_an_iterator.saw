@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `for` advances the iterator its head names: in place for a `var` or `&var`, on a copy for a Copy `let` (SL-1216)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // A `var` local or a `&var` parameter is advanced in place: after a `break` or
 // the last item it is positioned where the loop stopped, and a callee that

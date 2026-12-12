@@ -7,6 +7,7 @@
 // EXPECT: success
 // EXPECT-OUTPUT:
 // 150
+// prints: 150
 
 import std.task.{yield_now}
 

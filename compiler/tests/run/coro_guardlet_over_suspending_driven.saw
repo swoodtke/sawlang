@@ -2,6 +2,11 @@
 // its `TaskGroup` (SL-551 c2): a `guard let` whose subject suspends binds past
 // the guard, and its `else` returns from the frame. The step counts show the
 // subject really suspended.
+// prints: 52
+// prints: -1
+// prints: 2
+// prints: 1
+
 import std.task.*
 
 func maybe_get(n: Int) -> Int? {

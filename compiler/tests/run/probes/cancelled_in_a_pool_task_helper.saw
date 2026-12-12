@@ -1,6 +1,5 @@
 // probe: stated
 // about: a cancelled `TaskGroup(threads: 2)` task's `sync` and non-suspending helpers read `cancelled()` as `true` on its worker, and an uncancelled pool task's helper reads `false`, conformance row K201 (SL-810)
-// stage 0: reads `false` in the cancelled task's helpers, since only a lowered frame reaches the task's cancel word there
 // speeds: -O0 -O2
 // prints: pool task body: true
 // prints: pool task sync helper: true

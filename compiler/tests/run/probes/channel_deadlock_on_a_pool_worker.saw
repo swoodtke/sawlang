@@ -1,6 +1,5 @@
 // probe: panics
 // about: `channel_deadlock_nested_join.saw` run inside a `TaskGroup(threads: 2)` task is reported, the deadlock walk counting the pool task its own worker is resuming as waiting rather than running, conformance row K200 (SL-809)
-// stage 0: runs it on its own std's executor, which this check is not part of (SL-809)
 // speeds: -O0 -O2
 // prints: middle joins
 // panics: deadlock: every task is waiting to receive from a channel

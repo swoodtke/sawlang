@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tuple `for` head's names are frame fields across a suspension: driven, in a spawned task and in a `threads: 2` group task, over an owned `enumerated()` item, a Vector of tuples and a Map (SL-1214)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // leaks: none
 // Each walker yields inside the body and after the head, so the bound names

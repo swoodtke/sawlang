@@ -1,5 +1,9 @@
 // A Vector literal: the container's `init()`, then a `push` per element in
 // order, with trivial, enum and owning elements.
+// prints: 4
+// prints: 2
+// prints: 3 three
+// prints: 30
 
 enum Kind {
     case Word,

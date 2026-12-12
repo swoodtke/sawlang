@@ -2,6 +2,16 @@
 // statement is the construct that took the pair, and the discarded element
 // dies as it completes, before anything after it runs; `let _ = e` too. The
 // two compilers agree on these.
+// prints: drop 6
+// prints: guard bound 5
+// prints: drop 5
+// prints: after guard
+// prints: drop 8
+// prints: let bound 7
+// prints: drop 1
+// prints: after discard
+// prints: drop 7
+
 struct Noisy {
     id: Int
 }

@@ -1,6 +1,5 @@
 // probe: stated
 // about: CborEncoder reports an under-count, an over-count, a second top-level item and an empty finish as CountMismatch, TooDeep past max_depth and unordered or repeated map keys as Unsupported, and writes the shortest head at every width (SL-938)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: under begin: ok

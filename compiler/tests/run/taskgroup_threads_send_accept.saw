@@ -5,6 +5,7 @@
 // Frames spawned into it must be Send; Int / String / Channel<Int> params all are,
 // so the spawns are accepted. Deterministic assertion: the final SUM, never an
 // ordering (workers may interleave). join() returns each task's typed result.
+// prints: 60
 
 import std.task.*
 import std.channel.{Channel}

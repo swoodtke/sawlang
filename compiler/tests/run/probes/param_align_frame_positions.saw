@@ -1,6 +1,5 @@
 // probe: stated
 // about: the same for a coroutine frame's parameters, locals and fields, a closure's environment, an Optional payload and a field through a reference (SL-1158)
-// stage 0: has no record of it; Stage 0 is no oracle for a new probe
 // speeds: -O0 -O2
 // prints: 90
 // SL-1158: every position that hands a by-address aggregate to a parameter

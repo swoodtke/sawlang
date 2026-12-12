@@ -1,6 +1,5 @@
 // probe: stated
 // about: a statement-form borrow whose chain crosses a call's result closes its window at that result, for every use of what follows (SL-844)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // leaks: none
 // prints: arg trivial

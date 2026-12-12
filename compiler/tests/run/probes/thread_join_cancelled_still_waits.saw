@@ -1,6 +1,5 @@
 // probe: stated
 // about: a cancel does not end a task's `Thread.join()`: the cancelled task's join still waits for the thread and takes its result, since `join` is no cancellation point, conformance row K187 (SL-782)
-// stage 0: refuses `try! Thread.spawn` at parse, and its join blocks a task's thread (SL-765 Q1 (b), SL-782)
 // speeds: -O0 -O2
 // prints: cancel requested
 // prints: joined 7 after the cancel: true

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `.copy()` of a conditional lend's optional place is the optional copy at the payload's tier, ExplicitCopy included, the window closing at the read (SL-899)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: int vec present 7

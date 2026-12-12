@@ -4,6 +4,9 @@
 // through its task's context, and the embedded child through the same
 // context, which its parent passes down. Both tasks are cancelled before
 // either runs, so each observes it at its first check.
+// prints: 101
+// prints: 107
+
 import std.task.*
 
 func leaf(base: Int) -> Int {

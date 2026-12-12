@@ -1,6 +1,10 @@
 // `==` on a trivially comparable type is decided by its parts however deep
 // it nests: a chain of structs 18 deep, and structs whose two fields are
 // one type, 10 deep, each compared equal and unequal (SL-635).
+// prints: true
+// prints: false
+// prints: true
+// prints: true
 
 struct L0 {
     n: Int

@@ -1,6 +1,5 @@
 // probe: stated
 // about: every shape of suspending recursion runs, per instance: a mutual recursion with a method on its cycle reached from a suspending `main`, a generic one whose `Slow` instance is heap-framed and whose `Fast` instance is a plain recursion in the same program, and one declared in another module (SL-322)
-// stage 0: refuses each recursion at its declaration, `coro.suspending-cycle` (SL-322)
 // speeds: -O0 -O2
 // leaks: none
 // prints: mutual 4

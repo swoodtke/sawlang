@@ -1,6 +1,5 @@
 // probe: stated
 // about: a range view of a slice parameter, a view of a view written through, and a view held across a suspension (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 9
 // prints: 4 5 106 7

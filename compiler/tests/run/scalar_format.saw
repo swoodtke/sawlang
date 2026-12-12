@@ -1,6 +1,26 @@
 // A scalar's synthesized `Printable.format`, reached through `to_string()`
 // and an interpolation, at every integer width and both signs, their
 // extremes, and `Bool`.
+// prints: Int: -9223372036854775808 [-9223372036854775808]
+// prints: Int: 9223372036854775807 [9223372036854775807]
+// prints: Int8: -128 [-128]
+// prints: Int16: -32768 [-32768]
+// prints: Int32: 2147483647 [2147483647]
+// prints: Int64: -9223372036854775808 [-9223372036854775808]
+// prints: UInt: 0 [0]
+// prints: UInt: 18446744073709551615 [18446744073709551615]
+// prints: UInt8: 255 [255]
+// prints: UInt16: 65535 [65535]
+// prints: UInt32: 4294967295 [4294967295]
+// prints: UInt64: 18446744073709551615 [18446744073709551615]
+// prints: UInt64: 9223372036854775808 [9223372036854775808]
+// prints: UInt64: 10000000000000000000 [10000000000000000000]
+// prints: UInt: 7 [7]
+// prints: UInt8: 0 [0]
+// prints: Bool: true [true]
+// prints: Bool: false [false]
+// prints: false true
+// prints: 9
 
 func show<T: Printable>(label: String, v: T) {
     print("{label}: {v.to_string()} [{v}]")

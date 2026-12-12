@@ -1,6 +1,5 @@
 // probe: stated
 // about: the open ranges `a..`, `..b`, `..=b` and `..` are values of `RangeFrom`, `RangeTo`, `RangeToInclusive` and `RangeFull`, in every position an expression takes (SL-988)
-// stage 0: not run; v0.18.0 refuses an open range outside a subscript, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: from 3
 // prints: to 7

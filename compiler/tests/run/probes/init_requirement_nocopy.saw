@@ -1,6 +1,5 @@
 // probe: stated
 // about: a NoCopy conformer that owns heap storage, built through a bound by a written `init` and by its memberwise construction, moved out of the generic and discarded: each value's drop runs exactly once (SL-966)
-// stage 0: cannot parse an init requirement
 // speeds: -O0 -O2
 // leaks: none
 // prints: 3

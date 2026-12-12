@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `sort_by` comparator that ignores both comparands writes `{ _, _ in ... }` (SL-978)
-// stage 0: not run; the probe holds sawc to the spec's `_` binds-nothing rule, row by row
 // speeds: -O0 -O2
 // prints: 3
 // prints: 1

@@ -1,6 +1,5 @@
 // probe: stated
 // about: in thread context a value whose `deinit` is `blocking` drops: `Vector.set`, `Vector.clear`, a `Map.insert` whose displaced value is dropped, and `slot = None` in a `Thread.spawn` body, and a task that moves the value into a `Thread.spawn` body, which drops it there, conformance row K183 (SL-782)
-// stage 0: cannot parse `blocking` on a `deinit`, and refuses `try! Thread.spawn` at parse (SL-782, SL-765 Q1 (b))
 // speeds: -O0 -O2
 // prints: after set 1
 // prints: after clear 3

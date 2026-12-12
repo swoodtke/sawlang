@@ -1,6 +1,5 @@
 // probe: stated
 // about: a bare `return` ends a forwarding accessor's epilogue early, in each position, sync and suspending (SL-870)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // leaks: none
 // prints: straight quiet=true i=0

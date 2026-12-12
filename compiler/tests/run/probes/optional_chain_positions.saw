@@ -1,6 +1,5 @@
 // probe: stated
 // about: an optional chain in each value position: a condition, `if let`, `guard let`, `while let`, a `match` scrutinee, either side of `??`, a `let` inferred and annotated, a return and a tail, interpolation, a closure body, and a statement whose value is discarded (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // prints: condition
 // prints: bound 2

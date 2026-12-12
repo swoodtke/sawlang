@@ -3,6 +3,11 @@
 // runs as a root, and as `mid`'s embedded child, and `mid` as a root, as
 // `caller`'s child, and called directly from `main`, which makes `main` a
 // frame the executor drives beside the tasks it spawns.
+// prints: 10
+// prints: 20
+// prints: 30
+// prints: 40
+
 import std.task.{yield_now}
 
 func leaf(n: Int) -> Int {

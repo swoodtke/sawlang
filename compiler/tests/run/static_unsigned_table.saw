@@ -2,6 +2,13 @@
 // `Int.max`, the shape std.float's power-of-five tables have: each element
 // adopts the written element type and reads back exactly, from a table
 // literal and from a repeat literal (SL-722).
+// prints: 18446744073709551615
+// prints: 9223372036854775808
+// prints: 9223372036854775807
+// prints: 1
+// prints: 18364758544493064720
+// prints: true
+// prints: true
 
 static WIDE: [UInt64; 4] = [0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000, 0x7FFF_FFFF_FFFF_FFFF, 1]
 

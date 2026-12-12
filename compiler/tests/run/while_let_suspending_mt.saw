@@ -5,6 +5,9 @@
 // task spawned onto a `threads: N` group. The loop's state machine is resumed
 // by a worker thread rather than the main one, and the drain has to hold
 // together across that.
+// prints: 6
+// prints: 12
+// prints: 18
 
 import std.task.*
 

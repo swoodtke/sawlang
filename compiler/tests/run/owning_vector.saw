@@ -1,6 +1,16 @@
 // A Vector of owning elements: a push places the element in a slot nothing
 // occupies, so it drops nothing, and a set drops the element it replaces
 // exactly once (SL-512). The Strings are computed, so each owns a buffer.
+// prints: abc a klmnop 20
+// prints: pushed 3
+// prints: drop 2
+// prints: set 3
+// prints: popped 3
+// prints: drop 3
+// prints: end of noisy
+// prints: drop 1
+// prints: drop 20
+
 struct Noisy {
     id: Int
 }

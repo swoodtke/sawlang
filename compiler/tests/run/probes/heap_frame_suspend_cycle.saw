@@ -1,6 +1,5 @@
 // probe: stated
 // about: a suspending cycle through a `blocking` extern runs from a suspending `main`: the cycle is cut at its back edge, which is a heap frame, and a call of an instance that does not suspend beside it makes no frame (SL-322)
-// stage 0: refuses the cycle at its declaration, `coro.suspending-cycle` (SL-322)
 // speeds: -O0 -O2
 // leaks: none
 // prints: 2 6

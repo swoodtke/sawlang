@@ -5,6 +5,8 @@
 // EXPECT-OUTPUT:
 // 10
 // 6
+// prints: 10
+// prints: 6
 
 struct Cell { v: Int }
 extension Cell {

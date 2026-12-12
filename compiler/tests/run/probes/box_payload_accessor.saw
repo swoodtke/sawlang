@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Box`'s payload methods reached through `value()` under `borrow`, the one access path (SL-712)
-// stage 0: cannot parse a `borrow` prefix, and calls a payload's `&self` method on the box itself
 // speeds: -O0 -O2
 // prints: 7
 // prints: 70

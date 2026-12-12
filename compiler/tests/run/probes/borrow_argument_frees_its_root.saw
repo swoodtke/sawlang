@@ -1,6 +1,5 @@
 // probe: stated
 // about: a borrowed argument's window closes when its call returns, so the rest of the statement may borrow the root again (SL-855)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // leaks: none
 // prints: pro

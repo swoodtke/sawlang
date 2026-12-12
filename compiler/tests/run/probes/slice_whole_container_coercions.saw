@@ -1,6 +1,5 @@
 // probe: stated
 // about: a whole Vector, fixed array or Data coerces to `&[T]` and `&var [T]`, with `len()` and `s[i]` reads and writes through it (SL-988)
-// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: vector 45 10
 // prints: empty 0

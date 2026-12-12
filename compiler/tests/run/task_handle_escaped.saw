@@ -1,8 +1,12 @@
-// differs: the panic is raised inside std, and each compiler's std is its own file
 // The run-time half of a `Task.spawn` handle's fate (spec: No implicit
 // fates; conformance/K86): a handle moved into storage whose owner declares a
 // `deinit` leaves the static check, and the handle the spawn lowering minted
 // records its singleton provenance, so dropping it unconsumed panics.
+// prints: 3
+// prints: about to drop the keeper
+// prints: the keeper forgot to join
+// panics: Task was dropped without being joined, detached or cancelled — `join()` waits for it and takes its result, `detach()` hands it to the process, `cancel()` asks it to stop
+
 import std.task.{yield_now}
 
 func work(n: Int) -> Int {

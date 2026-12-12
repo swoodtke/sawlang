@@ -1,6 +1,5 @@
 // probe: stated
 // about: a default at a `T` its written default type fills (`<T = UInt8>`), which wins over the literal's own `Int` holds each width and signedness, computed at the instantiation's own type (SL-830)
-// stage 0: infers `T` from the literal's `Int` over the written default type, so it refuses `u64`'s `18446744073709551615`
 // speeds: -O0 -O2
 // prints: 200
 // prints: 200

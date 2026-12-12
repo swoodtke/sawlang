@@ -1,6 +1,12 @@
 // pow at the edges of Int's range: the largest power of 2, Int.min reached
 // as (-2)^63, a zero exponent on a zero base, a negative base to an odd
 // exponent, and an exponent of 1.
+// prints: 4611686018427387904
+// prints: -9223372036854775808
+// prints: 1
+// prints: -27
+// prints: 7
+
 func main() {
     print("{}", (2).pow(62))
     print("{}", (-2).pow(63))

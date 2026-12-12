@@ -1,6 +1,5 @@
 // probe: stated
 // about: a copy through generated glue (a tuple, `Optional`, fixed array, enum, `@synthesize`d struct, an argument, `o ?? a`, a capture, a spelled `.copy()`) over a part whose `copy()` suspends is itself a suspension, in a group task, a pool task and a `Task.spawn` task, conformance row K254 (SL-1203)
-// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook
 // speeds: -O0 -O2
 // prints: tuple 3
 // prints: struct 2

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a comparison reads an alias operand where it is, as the type the alias names, at every copy tier: a String, a struct holding one, a NoCopy type with a hand-written comparison, beside its own alias and beside its underlying, and copies nothing out of the place and drops nothing (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own projection
 // speeds: -O0 -O2
 // leaks: none
 // prints: false true true true false false true

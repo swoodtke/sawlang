@@ -1,5 +1,8 @@
 // A non-escaping closure passed straight to its call: a capture by value,
 // called twice, and a closure taking two parameters.
+// prints: 31
+// prints: 42
+
 func apply(f: (Int) -> Int, x: Int) -> Int {
     f(x) + f(x + 1)
 }

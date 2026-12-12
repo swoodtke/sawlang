@@ -8,6 +8,14 @@
 // reads is the task's, through the one context every frame of the task
 // shares. Both observe the cancel at their next check and return through
 // their own code, dropping their values once.
+// prints: main: cancelling the counter
+// prints: counter's value dropped
+// prints: main: counter returned 1
+// prints: main: cancelling outer
+// prints: inner's value dropped
+// prints: outer: inner returned 107
+// prints: main: outer returned 108
+
 import std.task.{yield_now}
 
 struct Held {

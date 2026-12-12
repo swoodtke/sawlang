@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Thread.spawn` body detaches a background task that loops until it is cancelled, and the body's end cancels it and joins it, so the task's cancel path runs before the thread's join returns, conformance row K189 (SL-806)
-// stage 0: keeps one process-wide background group, which only `main`'s exit closes (SL-797)
 // speeds: -O0 -O2
 // prints: body returns
 // prints: the detached task saw the cancel

@@ -1,6 +1,5 @@
 // probe: stated
 // about: each construction a `call.arity` refusal of a labeled alias construction spells builds and runs as written: a struct, a chain's final target, a generic instance, quotes and escaped braces, a multi-line argument on one line, the fields beside another `init`, and across a module by its qualifier and by the names a selective import binds (SL-1012)
-// stage 0: no oracle here: Stage 0 reads an alias as its target and builds none of these through an alias construction
 // speeds: -O0 -O2
 // leaks: none
 // prints: 3 1 a

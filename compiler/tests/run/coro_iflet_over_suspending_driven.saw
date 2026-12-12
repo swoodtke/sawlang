@@ -2,6 +2,11 @@
 // `TaskGroup` (SL-551 c2): an `if let` whose subject suspends binds an
 // ordinary local, and the frame resumes into the branch. The step counts show
 // the subject really suspended, once per `yield_now`.
+// prints: 51
+// prints: -1
+// prints: 2
+// prints: 1
+
 import std.task.*
 
 func maybe_get(n: Int) -> Int? {

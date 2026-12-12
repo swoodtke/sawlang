@@ -13,6 +13,13 @@
 // raises a flag just before the call and `main` cancels once it sees it, so
 // the cancel lands while the call is in flight. The `Held` oracle drops once,
 // when the task finishes, before `join()` returns.
+// prints: worker: calling poll
+// prints: main: cancelling the worker during its call
+// prints: worker: poll returned 0, revents 0
+// prints: worker: cancelled
+// prints: worker's value dropped
+// prints: main: joined 1
+
 import std.task.{yield_now}
 
 struct PollEntry {

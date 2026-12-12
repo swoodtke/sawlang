@@ -1,5 +1,12 @@
 // A generic function instantiated at three types, one through another
 // generic, and a generic function calling a trait's method through a bound.
+// prints: int 1
+// prints: bool false
+// prints: pair 3 4
+// prints: twice 8
+// prints: measured 26
+// prints: ints measured 130
+
 struct Pair {
     left: Int
     right: Int

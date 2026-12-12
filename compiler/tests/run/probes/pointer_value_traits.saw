@@ -1,6 +1,5 @@
 // probe: stated
 // about: a raw pointer is `Equatable`, `Comparable`, `Hashable` and `Printable` by its address, directly and through a bound: two pointers into one allocation order as their offsets, equal pointers hash equal, a pointer keys a `Set` and a `Map`, and one renders as `0x` and lowercase hex (SL-964)
-// stage 0: not run; Stage 0 grants a raw pointer none of these traits, so the probe states its answers
 // speeds: -O0 -O2
 // prints: true false true false
 // prints: true true true false

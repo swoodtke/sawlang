@@ -1,6 +1,5 @@
 // probe: stated
 // about: a closure's copy capture, a spawn's argument and a bound-dependent hook suspend where they copy (SL-859)
-// stage 0: refuses a `copy()` hook that suspends at its conformance (K29's former rule)
 // speeds: -O0 -O2
 // leaks: none
 // The copies made where something is built or started: a closure's `[a]`,

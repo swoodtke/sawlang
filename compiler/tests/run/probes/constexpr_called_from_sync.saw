@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `constexpr` function is sync-callable: a `sync` function and a `deinit` call it (SL-862)
-// stage 0: is no oracle for sawc's effect rule on `constexpr`, so the probe states its output
 // speeds: -O0
 // prints: 4
 // prints: drop 3

@@ -1,6 +1,5 @@
 // probe: stated
 // about: the deadlock walk a pool worker makes in a pool join's drive, beside a cooperative task of its own, counts a `main` computing toward a send as able to send, and reports nothing, conformance row K205 (SL-821)
-// stage 0: runs it on its own std's executor, which this rule is not part of (SL-821)
 // speeds: -O0 -O2
 // prints: busy owner fed 4
 import std.channel.{Channel}

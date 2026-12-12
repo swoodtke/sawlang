@@ -1,6 +1,5 @@
 // probe: stated
 // about: a propagating `try` inside a `?.` hop's argument: an absent hop never runs it, and a present one's error edge leaves the chain mid-way, the statement's temporaries destroyed on the way out (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // prints: after 9 7
 // prints: drop 7

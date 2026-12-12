@@ -1,6 +1,5 @@
 // probe: stated
 // about: a release on another thread wakes a task parked on the lock while the executor's thread is idle in its reactor, conformance row K236 (SL-1202)
-// stage 0: its std's lock blocks the executor's thread, so the sibling never runs
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

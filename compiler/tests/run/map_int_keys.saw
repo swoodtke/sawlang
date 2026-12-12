@@ -1,4 +1,7 @@
 // Integer keys, the commonest key there is: a Map<Int, Int> and a Set<Int>.
+// prints: 20
+// prints: true
+// prints: 3
 
 func main() {
     var m = Map<Int, Int>()

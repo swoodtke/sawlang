@@ -1,6 +1,5 @@
 // probe: stated
 // about: a conditional accessor whose site 0 holds a local, whose site 1 holds none, and whose absent path holds its own, across suspensions, runs each path's epilogue only and drops each local once (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 0 1

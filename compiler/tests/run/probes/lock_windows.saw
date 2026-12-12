@@ -1,6 +1,5 @@
 // probe: stated
 // about: a local SpinLock's and Mutex's `lock()` window writes the payload in place and releases the lock as it closes (SL-672)
-// stage 0: cannot parse a `borrow` block, and its std spells `lock` with a closure
 // speeds: -O0 -O2
 // prints: hits 2 misses 1
 // prints: unlocked true

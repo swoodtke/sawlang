@@ -1,6 +1,5 @@
 // probe: stated
 // about: an unnamed lend at each SL:borrowing §12.1 position, written with no `borrow` prefix, lends the place for its expression: assignment and compound targets, a method on the place, a field read, a reference argument, a conditional write, interpolation and a format argument (SL-897)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: 30

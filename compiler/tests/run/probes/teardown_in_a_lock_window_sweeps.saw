@@ -1,14 +1,13 @@
 // probe: stated
 // about: a `TaskGroup` local whose scope ends inside a lock's `borrows(sync)` window, in a function that suspends, is accepted and keeps the teardown's sweep, since the window cannot span the park: through a `match` arm's window, and through a `borrow var` block's, where a dump from the member reads the owner `running` where a parked owner reads `joining`, conformance row K228 (SL-1161)
-// stage 0: tears both groups down with a nested sweep, as here
 // speeds: -O0 -O2
 // prints: arm window: 1
 // prints: member dumps
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_in_a_lock_window_sweeps.saw:24 in dumping_member
+// prints:     at teardown_in_a_lock_window_sweeps.saw:23 in dumping_member
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_in_a_lock_window_sweeps.saw:44 in in_a_block
+// prints:     at teardown_in_a_lock_window_sweeps.saw:43 in in_a_block
 // prints: block window: 4
 import std.spinlock.{SpinLock}
 import std.task.{dump_tasks, yield_now}

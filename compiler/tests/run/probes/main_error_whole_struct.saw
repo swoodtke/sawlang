@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `main() -> Result<Void, Failure>` returning an `Err` whose rendering is 5,000 bytes writes the whole error on standard error, its last bytes included, and exits 1 (SL-1120)
-// stage 0: writes the error on standard output, where sawc writes standard error
 // speeds: -O0 -O2
 // prints: start
 // exits: 1

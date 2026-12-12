@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Vector`'s range subscripts lend views of its elements in every range form: `borrow let`/`borrow var` blocks, by-reference arguments, a shared root through the `&self` twin, writes and `sort`/`swap`/`fill`/`get` through a view, a view of a view across a suspension (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 3 20 90
 // prints: 10 21 30 41 50

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `&var self` receiver that is a place writes in place; a NoCopy value receiver, and a Copy-tier value receiver whose result is used, stay legal (SL-1221)
-// stage 0: not run; the probe holds sawc to a rule v0.18.0 does not have (SL-1221)
 // speeds: -O0 -O2
 // leaks: none
 // prints: map 1

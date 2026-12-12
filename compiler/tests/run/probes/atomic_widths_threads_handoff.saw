@@ -1,6 +1,5 @@
 // probe: stated
 // about: four pool threads released together by a start barrier count with a `compare_exchange_weak` loop exactly at every native width, and take a lock built on `swap` one at a time at every width and on `Bool`, conformance row K274 (SL-1226)
-// stage 0: `Atomic` holds only `Int` in Stage 0's std
 // speeds: -O0 -O2
 // prints: cas u8 128
 // prints: cas u16 14464

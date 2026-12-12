@@ -1,6 +1,5 @@
 // probe: stated
 // about: a cooperative task that joins a `TaskGroup(threads: 2)` task, or drops such a group with a task still live, runs its thread's other tasks meanwhile: a sibling ticks every 5 ms through both waits, conformance row K188 (SL-793)
-// stage 0: blocks the executor's thread on the pool's condition variable for both waits, so the sibling never ticks (SL-793)
 // speeds: -O0 -O2
 // prints: sibling ticked during the join: true
 // prints: joined 7

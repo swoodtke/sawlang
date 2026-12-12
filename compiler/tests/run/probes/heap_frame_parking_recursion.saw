@@ -1,6 +1,5 @@
 // probe: stated
 // about: a recursion that waits for a `Mutex` at each level runs, and a level that meets a lock a thread holds parks, so a sibling runs before the holder releases, conformance row K282 (SL-322)
-// stage 0: refuses the recursion at its declaration, `coro.parking-cycle` (SL-322)
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

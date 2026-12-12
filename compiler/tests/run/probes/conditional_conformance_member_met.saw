@@ -1,6 +1,5 @@
 // probe: stated
 // about: a derived Equatable over a member whose written conformance sits on a bounded extension runs where the instance meets the bound (SL-925)
-// stage 0: no recorded run of it; the program states its own output
 // speeds: -O0 -O2
 // prints: true
 

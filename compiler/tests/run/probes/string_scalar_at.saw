@@ -1,6 +1,5 @@
 // probe: stated
 // about: `String.scalar(at:)` counts scalars, not bytes: positions 0, 2 and 6 of "naïve 🦀" are `n`, `ï` (2 bytes) and `🦀` (4 bytes) (SL-1213)
-// stage 0: its std has no `scalar(at:)`
 // speeds: -O0 -O2
 // prints: n
 // prints: ï

@@ -3,6 +3,38 @@
 // comparisons over ordinary values, both zeros, NaN and both infinities,
 // where every ordering involving a NaN is false and `!=` is the negation of
 // `==` (SL-722). A value is shown as its bits, never a NaN's.
+// prints: add 4610560118520545280
+// prints: sub 4608308318706860032
+// prints: mul 4600427019358961664
+// prints: div 4618441417868443648
+// prints: tenths 4599075939470750516
+// prints: inf 9218868437227405312
+// prints: -inf 18442240474082181120
+// prints: nan true false
+// prints: nan sum true
+// prints: inf - inf true
+// prints: inf + 1 true
+// prints: neg zero 9223372036854775808
+// prints: neg neg zero 0
+// prints: zero - zero 0
+// prints: neg a 13832806255468478464
+// prints: += 4615063718147915776
+// prints: -= 4613937818241073152
+// prints: *= 4621256167635550208
+// prints: /= 4612248968380809216
+// prints: 1.5 2.5 false true true true false false
+// prints: 2.5 1.5 false true false false true true
+// prints: 1.5 1.5 true false false true false true
+// prints: 0 -0 true false false true false true
+// prints: -0 0 true false false true false true
+// prints: nan nan false true false false false false
+// prints: nan 1.5 false true false false false false
+// prints: 1.5 nan false true false false false false
+// prints: nan inf false true false false false false
+// prints: inf inf true false false true false true
+// prints: -inf inf false true true true false false
+// prints: inf 1.5 false true false false true true
+// prints: -inf -0 false true true true false false
 
 func bits(f: Float) unsafe -> UInt64 {
     let v: Float = f

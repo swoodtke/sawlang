@@ -1,6 +1,5 @@
 // probe: stated
 // about: a weak export and a strong definition of its symbol in another object: the link keeps the C definition, and the Saw caller in the weak one's own module reaches it, at -O0 and -O2 (SL-1159)
-// stage 0: has no `@weak`, so it is no oracle
 // speeds: -O0 -O2
 // prints: 7
 // prints: 7

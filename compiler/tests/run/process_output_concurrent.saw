@@ -1,5 +1,8 @@
 // Command.output is cooperative: a sibling task runs for the child's whole
 // life instead of waiting behind it, and the captured text still arrives.
+// prints: sibling: concurrent
+// prints: captured: done
+// prints: -- done
 
 import std.process.{Command, CommandOutput}
 import std.time.{Instant}

@@ -1,6 +1,5 @@
 // probe: panics
 // about: the pool control of K200: hosted by a pool task, a join of the host's own cooperative tasks runs in place, so a task whose join waits on a sibling's later send deadlocks and is reported, where the same body hosted by a cooperative task parks and completes, conformance row K200 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of (SL-1161)
 // speeds: -O0 -O2
 // panics: deadlock: every task is waiting to receive from a channel, or to join a `TaskGroup(threads:)` task that is, and nothing in this program can send. A join or a pool's teardown made in thread context, or by a pool's task, runs that thread's other tasks until it returns
 // `a` joins `a1` and then sends; `b` joins `b1`, which receives what `a`

@@ -1,4 +1,3 @@
-// differs: SL:hazards C11, Stage 0 destroys a discarded payload at arm entry
 // prints: arm reassigned
 // prints: drop 3
 // prints: after match
@@ -10,6 +9,7 @@
 // the consumed variable again (a moved `var` revives on assignment) starts a
 // new value, and what the arm left over of the old one still dies when the
 // arm completes.
+
 struct Noisy {
     id: Int
 }

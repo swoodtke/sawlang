@@ -848,12 +848,6 @@ them. `blade/tests` and `libs/*/tests` are the `blade` stage's
 `tests/freestanding` is the `freestanding` stage's
 (`tools/freestanding_runner.py`).
 
-The self-hosted compiler's code generation has its own timing report:
-`compiler/tests/run/run_lane.py --bench` times the kernels in
-`compiler/tests/run/bench/` under `sawc build -O2` against Stage 0, best of
-five each. It gates nothing and no lane runs it; the run lane's README
-describes the kernels.
-
 ## Ownership and Concurrency Gates Under Guard Malloc
 
 ```bash
@@ -895,8 +889,8 @@ A blocked twin is still built on every run, and fails the lane once sawc
 builds it or refuses it by another rule, so the list never goes stale
 silently. The tool's docstring states each lane's coverage, and the tool
 checks that statement against the lists. A `tests/corpus/` program is judged by
-its own directives, a `compiler/tests/run/` program by Stage 0's recorded run
-of it; a fault, a signal or wrong output fails.
+its own directives, a `compiler/tests/run/` program by the run its header
+lines state; a fault, a signal or wrong output fails.
 
 Before the lanes count, a self-test proves the harness sees what it exists to
 see: `tools/gmgate_surplus_release.saw` is a refcount whose copy skips its

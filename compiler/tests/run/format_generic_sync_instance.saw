@@ -3,6 +3,10 @@
 // `coro.format-suspends`, where `T` is `Yielder`) and builds at the rest: at
 // `Plain`, `name` does not suspend, so neither does `Wrapper.format`, and a
 // task renders it. `Yielder` is called directly, which may suspend (SL-781).
+// prints: plain w
+// prints: argument plain w
+// prints: named 7
+
 import std.task.*
 
 trait Namer {

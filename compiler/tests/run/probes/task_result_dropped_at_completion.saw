@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task whose handle is dropped before it finishes drops its result at its completion, exactly once (SL-769)
-// stage 0: keeps the result until the group's teardown and drops it there
 // speeds: -O0 -O2
 // Nothing can take the result once its handle is gone, so the task drops it
 // and frees its slot where it finishes, and the group's teardown finds

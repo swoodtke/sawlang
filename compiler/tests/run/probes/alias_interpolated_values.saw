@@ -1,6 +1,5 @@
 // probe: stated
 // about: an alias value interpolated, formatted into a `print`, appended to a StringBuilder or rendered by `to_string` resolves its renderer at the representation, so mono finds one for every alias of a primitive and a String (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own items
 // speeds: -O0 -O2
 // leaks: none
 // prints: Tag#3

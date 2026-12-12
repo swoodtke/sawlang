@@ -1,6 +1,5 @@
 // probe: stated
 // about: JsonEncoder reports TooDeep, CountMismatch and Unsupported as faults, and a hand-conformed struct round-trips through JsonEncoder and JsonDecoder (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: depth: ok

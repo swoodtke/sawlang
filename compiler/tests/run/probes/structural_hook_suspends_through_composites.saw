@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tuple, `Optional`, fixed-array, `@synthesize`d struct and enum comparison over a part whose `equals` or `compare` suspends is itself a suspension, in a group task, conformance row K251 (SL-1203)
-// stage 0: not run; v0.18.0 refuses a comparison through generated glue over a suspending part
 // speeds: -O0 -O2
 // prints: tuple 1
 // prints: optional 1

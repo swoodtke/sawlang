@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Map` or `Set` literal whose key's `hash` suspends suspends where a written `insert` does, in a group task (SL-1203)
-// stage 0: not run
 // speeds: -O0 -O2
 // prints: literal 22
 // The literal's inserts are ordinary calls, so a key whose `hash` yields makes

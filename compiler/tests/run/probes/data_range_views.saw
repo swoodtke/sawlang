@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Data`'s range subscripts lend views of its bytes in every range form; a read view works on a `let` root, a `&Data` parameter and shared bytes, and a writable view separates shared bytes first, so a copy taken before it keeps its bytes (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 9
 // prints: 0 0 3

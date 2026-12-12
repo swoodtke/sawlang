@@ -1,6 +1,8 @@
 // An exported function is defined under its C symbol, with external linkage,
 // and a call from Saw reaches it there; one nothing calls is defined all the
 // same, and a narrow integer crosses extended by its signedness.
+// prints: 42
+// prints: -5
 
 @export("probe_twice")
 func twice(n: Int) -> Int {

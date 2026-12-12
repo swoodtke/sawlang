@@ -1,6 +1,5 @@
 // probe: panics
 // about: a handle minted through a user lending accessor's window and kept past its holder's scope panics at the group's teardown, where the holder dies (SL-564)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // prints: holder workers
 // panics: TaskGroup: destroyed while 1 task handle still refers to it

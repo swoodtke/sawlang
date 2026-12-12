@@ -5,6 +5,21 @@
 // drops where its binding does, and a discarded one at once;
 // `__saw_drive_steps`'s driver drops the result nobody takes, after a
 // suspension or with none.
+// prints: drop 1
+// prints: keep 1
+// prints: relayed 2
+// prints: made 3
+// prints: drop 4
+// prints: after discard
+// prints: drop 5
+// prints: steps 1
+// prints: drop 6
+// prints: ignore 7
+// prints: drop 8
+// prints: plain steps 0
+// prints: end
+// prints: drop 3
+// prints: drop 2
 
 struct Tracker {
     id: Int

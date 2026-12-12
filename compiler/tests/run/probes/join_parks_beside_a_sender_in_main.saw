@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task's `join()` parks instead of running the thread's other tasks in its own turn, so a suspending `main` that sends what the joined task waits for gets to run while the join waits, conformance row K226 (SL-1161)
-// stage 0: runs the join as a nested sweep, which keeps `main` from running until the join returns
 // speeds: -O0 -O2
 // prints: j joins
 // prints: main sends

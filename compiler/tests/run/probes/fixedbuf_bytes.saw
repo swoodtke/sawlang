@@ -1,6 +1,5 @@
 // probe: stated
 // about: `FixedBuf<N>` holds N zeroed bytes inline, `get` answers None out of range, `set` writes, and two sizes are two types (SL-596)
-// stage 0: its std's `FixedBuf` is a different module; the new std is what this pins
 // speeds: -O0 -O2
 // prints: 16 256
 // prints: 0 0

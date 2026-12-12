@@ -1,6 +1,5 @@
 // probe: stated
 // about: the later elements of a repeat literal `[v; N]` whose length names a const generic parameter are copy calls too, run N - 1 times over a `copy()` that suspends, for N of 0, 1 and 3, directly and through a type parameter, in a group task, a pool task and a `Task.spawn` task, conformance row K29 (SL-1203)
-// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook
 // speeds: -O0 -O2
 // prints: zero [] runs 0 drops 1
 // prints: one [1] runs 0 drops 2

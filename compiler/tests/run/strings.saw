@@ -1,6 +1,13 @@
 // Strings: literals, copies that retain, a String message, String format
 // arguments, an escape, an interior NUL counted by the length, and a String
 // in a struct field moved with its owner.
+// prints: saw
+// prints: name: saw and again
+// prints: tab	here "quoted" back\slash
+// prints: len 3 3
+// prints: heavy 9
+// prints: true
+
 struct Label {
     text: String
     weight: Int

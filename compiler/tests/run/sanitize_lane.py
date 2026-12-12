@@ -175,12 +175,12 @@ def check_case(src):
         # A panic's message is on standard error, so a sanitized build that
         # reports nothing must say there what the plain build says.
         failures.append("%s: standard error differs from the plain build: %s"
-                        % (where, run_lane.first_difference(err_asan, err_plain)))
+                        % (where, run_lane.first_difference(err_asan, err_plain, ("sanitized", "plain"))))
     if code_asan != code_plain:
         failures.append("%s: exit %d sanitized, %d plain" % (where, code_asan, code_plain))
     if out_asan != out_plain:
         failures.append("%s: output differs from the plain build: %s"
-                        % (where, run_lane.first_difference(out_asan, out_plain)))
+                        % (where, run_lane.first_difference(out_asan, out_plain, ("sanitized", "plain"))))
     return failures
 
 

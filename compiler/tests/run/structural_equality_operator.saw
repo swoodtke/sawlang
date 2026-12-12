@@ -5,6 +5,17 @@
 // is compared equal and unequal by both operators and through a
 // `T: Equatable` bound, which must agree. A Float inside a tuple compares by
 // IEEE equality, so a NaN member makes its tuple unequal to itself.
+// prints: tuple true false false true true false
+// prints: optional true false true false true false
+// prints: array true false false true true false
+// prints: array of tuples true false false true true false
+// prints: tuple of arrays true false false true true false
+// prints: optional of array true false true false true false
+// prints: string array true false false true true false
+// prints: tuple with string true false false true true false
+// prints: optional string true false true false true false
+// prints: struct with array true false true false true false
+// prints: float tuple false true true false
 
 struct Row { cells: [Int; 3], tag: Bool }
 

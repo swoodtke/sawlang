@@ -1,6 +1,5 @@
 // probe: stated
 // about: a spelled `move` as the base of a field read takes an owning field out of a temporary and drops the rest at the statement (SL-1125)
-// stage 0: not run; the run program in conformance V175 holds the rows Stage 0 agrees on
 // speeds: -O0 -O2
 // SL-1125's smallest form, `(move p).s` over an owning field, stopped the
 // build with an internal error because the read went through `p`, which its

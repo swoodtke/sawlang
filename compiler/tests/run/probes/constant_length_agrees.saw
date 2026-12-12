@@ -1,6 +1,5 @@
 // probe: stated
 // about: an array length folds, in a type, to the number the evaluator computes for the same expression in a static's initializer (SL-457)
-// stage 0: builds it and prints the same lines; a probe because Stage 0 folds lengths with a smaller grammar
 // speeds: -O0 -O2
 // prints: shl 8 8
 // prints: shr 8 8

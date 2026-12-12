@@ -3,6 +3,14 @@
 // reference to cell-carrying storage, a raw pointer, an aggregate passed by
 // value, a closure's environment and the result's address do not.
 // `noalias.defines` pins this module's `define` lines (README.md, "noalias").
+// prints: 10
+// prints: 20
+// prints: 60
+// prints: 40
+// prints: 41
+// prints: 42
+// prints: 3
+// prints: 42
 
 struct Tally {
     total: Int

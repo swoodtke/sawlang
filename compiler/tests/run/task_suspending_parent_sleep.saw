@@ -5,6 +5,9 @@
 // deadline in turn, the children's first and the parent's last; the joins
 // then find both children finished. `marker` lives in the driven frame, and
 // its drop at the frame's return prints 905 before the drive's result does.
+// prints: 905
+// prints: 30
+
 struct Res {
     id: Int
 }

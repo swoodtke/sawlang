@@ -1,6 +1,5 @@
 // probe: stated
 // about: `f as T` truncates toward zero at every integer width, holding each width's truncated extremes, -0.0 and a negative fraction into an unsigned target (SL-927)
-// stage 0: not run; the Float conversion rule is SL-927's, which v0.18.0 predates
 // speeds: -O0 -O2
 // prints: Int8 3.7 3
 // prints: Int8 -3.7 -3

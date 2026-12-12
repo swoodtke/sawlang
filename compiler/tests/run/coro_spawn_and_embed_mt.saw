@@ -8,6 +8,7 @@
 // mirrors those params) hides nothing.
 //
 // Asserted on a SUM, never on interleaving.
+// prints: 120
 
 import std.task.*
 

@@ -1,6 +1,5 @@
 // probe: stated
 // about: an element of a slice a `borrows` accessor lends is read where it sits, inside the view's window, at every value position: a `let`, an argument, arithmetic, a format argument, a condition, a `return`, a nested view, a Copy-tier `String` element, an ExplicitCopy element's `.copy()`, through the shared twin, for a user accessor and std's `Vector` and `Data` (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 2
 // prints: 3

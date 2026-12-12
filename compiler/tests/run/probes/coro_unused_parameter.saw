@@ -1,6 +1,5 @@
 // probe: stated
 // about: a parameter a framed body never names still lives in its frame and drops at the end, spawned and driven (SL-566)
-// stage 0: cannot parse `func main() blocking`, which this program needs now that a join suspends (SL-1161)
 // speeds: -O0 -O2
 // prints: 300
 // prints: 2

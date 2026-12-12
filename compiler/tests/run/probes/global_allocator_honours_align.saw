@@ -1,6 +1,5 @@
 // probe: stated
 // about: the hosted `GlobalAllocator` returns a block aligned to the requested `align` up to `@align`'s 4096 cap, serves size 0 with a non-NULL block, and still refuses under `deny_after` above malloc's 16 (SL-1167)
-// stage 0: its runtime is v0.18.0's, which ignores `align`
 // speeds: -O0 -O2
 // leaks: none
 // prints: aligned 1

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `TaskGroup(threads: 1)` task that meets a lock a `Thread.spawn` thread holds parks, so the pool's one worker runs a sibling while the holder still holds, conformance row K230 (SL-1202)
-// stage 0: its std's `Mutex.lock` blocks the worker, so the sibling never runs
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

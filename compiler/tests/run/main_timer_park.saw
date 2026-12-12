@@ -2,6 +2,8 @@
 // A11): the ready park resumes at the next sweep, and the timer park records
 // its deadline and the timer marker, so the entry executor idles until the
 // deadline and then resumes `main`.
+// prints: 1
+
 import std.task.{yield_now}
 
 func main() {

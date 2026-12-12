@@ -1,6 +1,5 @@
 // probe: stated
 // about: `T(args)` through a bound runs the conformer's own construction, one conformer per form: memberwise, fields in another order, a written `init`, an override whose body runs for every `T(...)`, an enum `init`, a primitive's extension `init`, a fallible `init` on both paths, and a generic conformer, conformance row I01 (SL-966)
-// stage 0: cannot parse an init requirement
 // speeds: -O0 -O2
 // leaks: none
 // prints: memberwise 3

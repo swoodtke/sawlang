@@ -1,6 +1,5 @@
 // probe: stated
 // about: read_into appends to the caller's buffer and counts, and the socket options are accepted on a live connection (SL-770)
-// stage 0: its frozen std.net answers `local_port()` with an `Int`, so it refuses the `try!` on it (SL-768)
 // speeds: -O0 -O2
 // prints: no_delay off: ok
 // prints: no_delay on: ok

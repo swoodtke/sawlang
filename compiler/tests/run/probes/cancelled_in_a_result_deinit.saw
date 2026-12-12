@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task's unclaimed result, dropped at the task's completion, is the finished task's teardown and reads its `cancelled()`, whoever drives it; a result dropped through its handle reads the dropper's, conformance row K201 (SL-810)
-// stage 0: reads `false` in every destructor, since only a lowered frame reaches a task's cancel word
 // speeds: -O0 -O2
 // prints: result 1 dropped, cancelled() reads true
 // prints: result 2 dropped, cancelled() reads false

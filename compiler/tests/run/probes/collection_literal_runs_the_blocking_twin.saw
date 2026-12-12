@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Map` or `Set` literal in thread context runs its key's `hash` pair's blocking twin, as a written `insert` does (SL-1203)
-// stage 0: not run; v0.18.0 has no sync pairs
 // speeds: -O0 -O2
 // prints: blocking 1 2
 // prints: spawned 1 2

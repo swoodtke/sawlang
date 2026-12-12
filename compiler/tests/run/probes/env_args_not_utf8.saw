@@ -1,6 +1,5 @@
 // probe: stated
 // about: an argument that is not UTF-8 is the Err of kind InvalidUtf8 of Env.argument and Env.args, never a panic, beside their Ok once it is UTF-8 again and argument's NotFound out of range (SL-895)
-// stage 0: its frozen std's `Env.argument` returns `String?` and panics on the argument
 // speeds: -O0 -O2
 // leaks: none
 // prints: argument InvalidUtf8 true

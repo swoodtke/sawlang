@@ -1,6 +1,12 @@
 // `==` and `!=` on a struct, a tuple and an Optional holding a Float compare
 // that member by IEEE equality, not by its bits: a NaN member makes its
 // aggregate unequal to itself, and `-0.0` equals `0.0` (SL-722).
+// prints: struct false true true
+// prints: struct n false
+// prints: tuple false true false
+// prints: optional false true false
+// prints: optional none true false
+// prints: nested true false true
 
 struct Sample {
     x: Float,

@@ -1,6 +1,5 @@
 // probe: stated
 // about: launches from several threads at once hand no child another launch's pipe, so each child's descriptor count stays at a lone launch's, and every concurrent launch of a missing program is reported NotFound, its exec errno never lost to another launch's descriptors (SL-910)
-// stage 0: its frozen runtime makes no descriptor close-on-exec, so a child launched beside others holds their pipes
 // speeds: -O0 -O2
 // prints: a lone child's count is the most any concurrent child held: true
 // prints: every concurrent launch of a missing program was NotFound: true

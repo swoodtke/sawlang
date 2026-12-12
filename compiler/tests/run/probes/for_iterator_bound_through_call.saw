@@ -1,6 +1,5 @@
 // probe: stated
 // about: a type parameter bounded by `Iterator`, or by a trait refining it, is walked by a `for` over a call's result (SL-1217)
-// stage 0: refuses a `for` over a type parameter, so it is no oracle for the bounded walk
 // speeds: -O0 -O2
 // prints: 3
 // prints: 4

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a local maybe moved before site 0's `lend` (a drop flag) that site 1's path never has is written and flagged at site 0 alone (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: sink t1

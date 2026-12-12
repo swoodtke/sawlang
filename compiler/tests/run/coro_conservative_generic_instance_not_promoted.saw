@@ -29,6 +29,8 @@
 // EXPECT-OUTPUT:
 // 20
 // 10
+// prints: 20
+// prints: 10
 
 import std.task.{yield_now}
 

@@ -9,6 +9,10 @@
 // 1
 // 22
 // 2
+// prints: 11
+// prints: 1
+// prints: 22
+// prints: 2
 
 func pick(hi: Bool) -> Int {
     var r = 0

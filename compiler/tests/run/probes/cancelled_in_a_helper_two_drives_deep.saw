@@ -1,6 +1,5 @@
 // probe: stated
 // about: two drives deep, each helper reads its own task's `cancelled()` on both sides of the drive it opens: a cancelled task's helper drops a group whose uncancelled task's helper drops a group whose task is cancelled, conformance row K201 (SL-810)
-// stage 0: reads `false` in every helper, since only a lowered frame reaches the task's cancel word there
 // speeds: -O0 -O2
 // prints: outer body: true
 // prints: outer helper before its drive: true

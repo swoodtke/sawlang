@@ -1,6 +1,5 @@
 // probe: stated
 // about: one helper around a `blocking` extern serves both engines: a `Thread.spawn` body calls it plainly, and a suspending `main` offloads the same call (SL-765)
-// stage 0: refuses `try! Thread.spawn` at parse (SL-765 Q1 (b)); with its infallible spawn it refuses the helper's call in the brace, "a closure body is not driven", once `main` is driven
 // speeds: -O0 -O2
 // ll defines: saw thread_blocking_helper_both_engines.nap_helper(ms: Int) thread
 // ll defines: saw resume thread_blocking_helper_both_engines.nap_helper(ms: Int)

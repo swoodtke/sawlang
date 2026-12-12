@@ -1,6 +1,5 @@
 // probe: stated
 // about: `main`'s `Channel.receive` takes the default and suspends until a `Thread.spawn` producer's `send` wakes it, taking every value it sends (SL-782)
-// stage 0: refuses `try! Thread.spawn` at parse, and its `Thread.spawn` hands back no `Result` (SL-765 Q1 (b)); with its infallible spawn the program prints these lines under it (the corpus program `channel_pipeline`, then a close)
 // speeds: -O0 -O2
 // prints: 5050
 // prints: drained after the close: true

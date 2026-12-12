@@ -75,6 +75,48 @@
 // held t9
 // DEINIT t9
 // after sibling
+// prints: -- let_initializer
+// prints: NEW t1
+// prints: bound t1
+// prints: DEINIT t1
+// prints: -- outer_local
+// prints: NEW t2
+// prints: assigned
+// prints: DEINIT t2
+// prints: -- consuming_call
+// prints: NEW t3
+// prints: held t3
+// prints: DEINIT t3
+// prints: after call
+// prints: -- into_vector
+// prints: NEW t4
+// prints: len 1
+// prints: DEINIT t4
+// prints: -- user_enum
+// prints: NEW t5
+// prints: held t5
+// prints: DEINIT t5
+// prints: after enum
+// prints: -- sync_control
+// prints: NEW t6
+// prints: held t6
+// prints: DEINIT t6
+// prints: after sync
+// prints: -- non_moving_arm
+// prints: NEW t7
+// prints: read t7
+// prints: DEINIT t7
+// prints: after nomove
+// prints: -- arm_suspends
+// prints: NEW t8
+// prints: held t8
+// prints: DEINIT t8
+// prints: after arm suspends
+// prints: -- sibling_suspends
+// prints: NEW t9
+// prints: held t9
+// prints: DEINIT t9
+// prints: after sibling
 
 import std.task.{yield_now}
 

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a plain `extern "C"` function is a `FuncPointer`'s second construction form, its own C symbol the address: libc's `strcmp` called through the pointer from Saw and handed to C that calls it back, and a `free`-shaped `(UnsafePointer<UInt8>) unsafe sync -> Void` taken from `free`, called from Saw and from C, so nothing leaks (SL-940)
-// stage 0: does not take an `extern` function as a `FuncPointer`, so it cannot build this
 // speeds: -O0 -O2
 // c helper: funcpointer_extern.c
 // leaks: none

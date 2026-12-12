@@ -1,5 +1,7 @@
 // A static table of 1302 `UInt64`s, std.float's largest, whose values span
 // the whole unsigned range: its global holds every one, in order (SL-722).
+// prints: 12285948757477592399 11367666870570824289 6581561498260345859
+// prints: 9509512736001999272 667 14
 
 static TABLE: [UInt64; 1302] = [
     0x0, 0xAA80_754D_1A1A_8D4F, 0xB3C4_904A_6D27_8932, 0xBC69_CF42_7684_6D19,

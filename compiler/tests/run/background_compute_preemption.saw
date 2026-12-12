@@ -4,6 +4,11 @@
 // `spinner`'s loop is a million iterations of arithmetic; its op-budget point
 // forces a yield after 128 of them, so `chatty`, spawned second and waiting
 // in the run queue, prints while the spinner is still counting.
+// prints: spin start
+// prints: sibling ran
+// prints: spin end
+// prints: 499999500000
+
 func spinner() -> Int {
     print("spin start")
     var i = 0

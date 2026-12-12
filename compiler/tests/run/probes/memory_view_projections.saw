@@ -1,6 +1,5 @@
 // probe: stated
 // about: a view's field and index projections reach the member at its natural-ABI offset with no load, on both intents, markers unwrapped, through a driver's `&self` (SL-914)
-// stage 0: v0.18.0 projects through views of enum types and never gates a marker on `Normal`; this probe holds sawc to SL-914's surface
 // speeds: -O0 -O2
 // Each view is built over a static backing store, read back word by word
 // through a second view, so the offsets are observed: a field, a nested

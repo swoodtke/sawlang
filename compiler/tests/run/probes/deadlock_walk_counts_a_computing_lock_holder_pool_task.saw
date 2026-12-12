@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Thread.spawn` body blocked on a lock whose holder is a pool task computing in its turn is not reported, conformance row K206 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: got 7 total 2
 import std.channel.{Channel}

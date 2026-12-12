@@ -1,6 +1,5 @@
 // probe: stated
 // about: `FixedStringBuilder<N>` truncates exactly as `StringBuilder(bytes:capacity:)` of the same capacity: the same text, length and `is_truncated()` for each append kind (SL-596)
-// stage 0: its std's `FixedStringBuilder` is a different module; the new std is what this pins
 // speeds: -O0 -O2
 // prints: abé…|7|true == abé…|7|true same
 // prints: abcd1…|8|true == abcd1…|8|true same

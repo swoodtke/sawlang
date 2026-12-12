@@ -1,6 +1,5 @@
 // probe: stated
 // about: a slice held across a suspension, in a driven body and in a spawned task's frame, is an ordinary borrow (SL-988)
-// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 7
 // prints: 200

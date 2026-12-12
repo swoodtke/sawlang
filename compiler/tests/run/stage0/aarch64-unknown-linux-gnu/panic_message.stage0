@@ -1,9 +1,0 @@
-program	compiler/tests/run/panic_message.saw
-triple	aarch64-unknown-linux-gnu
-source	af6bf2001a665f2d
-build	ok
-exit	-6
-stdout	"about to fail"
-stdout	""
-stderr	"panic at panic_message.saw:3: failed with 7 (true): the reason"
-stderr	""

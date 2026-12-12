@@ -1,5 +1,15 @@
 // The builtin integer bounds, `T.max` and `T.min`, at each width and
 // signedness, read as values and compared against.
+// prints: 9223372036854775807 -9223372036854775808
+// prints: 18446744073709551615 0
+// prints: 127 -128
+// prints: 255 0
+// prints: 32767 -32768
+// prints: 65535 4294967295
+// prints: -2147483648 -9223372036854775808
+// prints: 18446744073709551615
+// prints: true
+// prints: true
 
 func main() {
     print("{} {}", Int.max, Int.min)

@@ -2,6 +2,10 @@
 // computes its index before the suspending right side, so the index is live
 // across the suspension and the store after it indexes by the frame's copy
 // (SL:coroutines A6). Reads after a suspension index the same way.
+// prints: 26
+// prints: 1 10 5 4
+// prints: 3
+
 import std.task.*
 
 struct Quad {

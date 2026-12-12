@@ -1,6 +1,5 @@
 // probe: stated
 // about: two-site accessors whose locals are or are not held across a suspension inside the accessor, lending a `Vector.[]` place or a field, from statement and block windows, the reviewer's three shapes and the variants between them and the faulting cells: each site reads back only its own local (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: case air1_statement

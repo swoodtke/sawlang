@@ -1,6 +1,5 @@
 // probe: stated
 // about: a call through `any` to a suspending implementation runs it in a heap frame the call allocates, while an implementation of the same requirement that does not suspend runs in place: a `&any` and a `Box<any>` erasure, arguments and a result that cross the frame, a sibling that runs at the park, and the frame's locals dropped once (SL-322)
-// stage 0: refuses the erasure of the suspending implementation, `effect.any-suspends` (SL-322)
 // speeds: -O0 -O2
 // prints: sibling
 // prints: drop person 41

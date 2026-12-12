@@ -1,6 +1,5 @@
 // probe: stated
 // about: what the extern agreement and retired-name rules admit (SL-580)
-// stage 0: keeps the first declaration of a symbol and drops the rest unchecked, so it is no oracle for the agreeing side
 // speeds: -O0
 // prints: true
 // prints: true

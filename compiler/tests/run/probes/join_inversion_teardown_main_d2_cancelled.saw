@@ -1,6 +1,5 @@
 // probe: stated
 // about: the teardown of a group whose own task is parked in a join, made by a suspending `main` inside the drive two above the subject's own, beside a sleeping sibling it cancels first, finishes, the join parked rather than nested, conformance row K200 (SL-1161)
-// stage 0: runs it on its own std's executor, which this check is not part of (SL-809)
 // speeds: -O0 -O2
 // prints: J drops its group
 // prints: J returns 0

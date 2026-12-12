@@ -1,6 +1,5 @@
 // probe: stated
 // about: a named function as an ordinary function value, a closure value with no environment: a `sync` one at a `sync` and a plain type, and one not declared `sync` at a plain type; an overload the expected type selects; a struct's and an enum's `static` method, as a value and as a `FuncPointer`, a static's included; an `extern "C"` function, at a `sync` type too, an optional pointer either way; in an annotated and an inferred `let`, a user and a std argument, a field, a `return`, a `Vector` and a `Map` element, an Optional payload, a generic argument and onward through a parameter; at `sendable`, `escaping` and `unsafe` types; narrow-integer, aggregate and `String` signatures; called through a local, a field in place, after a move, a copy, in a driven body and in a task of each kind of group (SL-950)
-// stage 0: refuses a named function where a function type is expected, so it cannot build this
 // speeds: -O0 -O2
 // leaks: none
 // prints: let 6 6 6

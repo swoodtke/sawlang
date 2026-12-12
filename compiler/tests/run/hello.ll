@@ -126,7 +126,7 @@ bb0:
   %t3 = icmp ne i64 %t2, 0
   br i1 %t3, label %print.failed.0, label %print.written.1
 print.failed.0:
-  call void @__saw_fail_print(ptr @.bytes.1, i64 9, i64 3, i64 %t2)
+  call void @__saw_fail_print(ptr @.bytes.1, i64 9, i64 5, i64 %t2)
   unreachable
 print.written.1:
   call void @llvm.lifetime.end.p0(i64 16, ptr %t0)

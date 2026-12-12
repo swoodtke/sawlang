@@ -1,6 +1,5 @@
 // probe: stated
 // about: a requirement called directly on a scalar alias receiver, `compare`, `equals`, `hash` and `copy`, runs the member glue mono keys at the representation, so an alias and the type it names share one glue item and hash alike (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own items
 // speeds: -O0 -O2
 // leaks: none
 // prints: true

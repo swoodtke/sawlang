@@ -1,5 +1,15 @@
 // File.exists, remove and rename over a file of this program's own in the
 // working directory, and the Err of removing or renaming one that is missing.
+// prints: false
+// prints: 2
+// prints: true
+// prints: false
+// prints: true
+// prints: 2
+// prints: false
+// prints: remove missing: surfaced
+// prints: rename missing: surfaced
+
 import std.data.{Data}
 import std.file.{File}
 import std.path.{Path}

@@ -24,6 +24,8 @@
 // EXPECT: success
 // EXPECT-OUTPUT:
 // build
+// prints: build
+
 import std.task
 import modules.embed_provider
 

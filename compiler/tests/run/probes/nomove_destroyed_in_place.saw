@@ -1,6 +1,5 @@
 // probe: stated
 // about: a value std destroys through a pointer runs its `deinit` at the address it lives at (SL-662)
-// stage 0: cannot name `std.mem.drop_in_place`, and cannot parse a `borrow` block
 // speeds: -O0 -O2
 // Each `deinit` compares its own address with the one its value was placed
 // at: a `NoMove` value in a raw slot `drop_in_place` destroys, and one a

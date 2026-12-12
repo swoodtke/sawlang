@@ -1,6 +1,5 @@
 // probe: stated
 // about: Vector, Set, Map and FixedBuf lend each element to a `for`, at any copy tier; break, continue, a suspending body and a spawned task (SL-871)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // prints: vector 3
 // prints: noncopy 12

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Arc<Mutex<Int>>`'s lock reached through the `Arc`'s shared accessor, `borrow var c = shared.value().lock() { … }` (SL-712)
-// stage 0: cannot parse a `borrow` block, and its std's `Arc` declares no `value()`
 // speeds: -O0 -O2
 // prints: 3
 // prints: 10

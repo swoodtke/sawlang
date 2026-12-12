@@ -3,6 +3,9 @@
 // budget force-yields the computation, which looks like a permanent wait to
 // any heuristic that counts resumes, but the deadlock walk sees a ready task
 // at every look and so never reports.
+// prints: fed 7
+// prints: spun 915859
+
 import std.channel.{Channel}
 
 func consume(orders: Channel<Int>) -> Int {

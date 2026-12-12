@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `try!` on a `Result` whose error type is an alias judges the error at its representation, in a function and through an erased `try`, with no `try!` at the type it names to judge it first (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own items
 // speeds: -O0 -O2
 // leaks: none
 // prints: drop oops bad

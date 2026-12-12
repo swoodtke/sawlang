@@ -1,6 +1,5 @@
 // probe: stated
 // about: a forwarding accessor carrying the inner accessor's owning record beside its own owning locals, one whole and one moved on one path (SL-861)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // leaks: none
 // The outer's record holds `kept`, `maybe` with its drop flag, and the inner

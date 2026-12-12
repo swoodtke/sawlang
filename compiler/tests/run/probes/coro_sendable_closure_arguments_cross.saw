@@ -1,6 +1,5 @@
 // probe: stated
 // about: a spawned root's function-typed parameter is judged by the closure the spawn site passes it, so the shapes of SL-788's closure bucket cross to a `TaskGroup(threads: 2)` worker: `[&var n]` and `[&base]` borrows of `Int`, a `[&var log]` of a `Vector<Int>`, a capture-less closure taking a parameter, and one at a `sync` function type (SL-795)
-// stage 0: refuses every closure-typed parameter of a root spawned into a `threads:` group
 // speeds: -O0 -O2
 // prints: task saw 8
 // prints: doubled 24

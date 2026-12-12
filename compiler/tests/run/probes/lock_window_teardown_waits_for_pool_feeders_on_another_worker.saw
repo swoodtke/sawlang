@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool task's lock window waits for pool feeders that held a group across a join and hold none across their next park, so another worker runs them, conformance row K227 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: got 6
 import std.channel.{Channel}

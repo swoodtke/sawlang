@@ -1,6 +1,5 @@
 // probe: stated
 // about: `&[Int]` and `&var [Int]` cross into a `threads: 2` group: a shared slice is `Send` when its element is `Sync`, an exclusive one when it is `Send` (SL-988)
-// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 3
 // prints: 40

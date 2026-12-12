@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool is registered before or after the group the scheduler's walk stands on, and `main` drops the group and the pool in one turn, whose teardown drives this thread's tasks, and the walk never reads either again (SL-1109)
-// stage 0: runs it on its own std's executor, which gives no turn by the sleep order (SL-977)
 // speeds: -O0 -O2
 // prints: joined 50 of 50
 // `hog` holds the thread past every deadline, so the walk stands on the

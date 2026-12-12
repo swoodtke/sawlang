@@ -1,6 +1,20 @@
 // `unsafe static var`s of aggregate type start from their initializers' values
 // and are writable storage: a table of structs from a repeat, a header struct
 // and an array literal, each written after start and read back (SL-722).
+// prints: 51966 0 false
+// prints: -1 false
+// prints: -1 false
+// prints: -1 false
+// prints: -1 false
+// prints: 5 -6 7
+// prints: 0
+// prints: 1
+// prints: 51966 2 true
+// prints: 11 true
+// prints: 22 true
+// prints: -1 false
+// prints: -1 false
+// prints: 5 -600 7
 
 struct Slot {
     owner: Int32

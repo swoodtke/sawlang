@@ -1,6 +1,5 @@
 // probe: stated
 // about: a child's standard output that is not UTF-8 is output()'s Err of kind InvalidUtf8, never a panic, while output_bytes() hands back the bytes and the exit code undecoded; a UTF-8 capture is output()'s Ok (SL-895)
-// stage 0: its frozen std's `Command` has no `output_bytes()`, and reports the capture as `InvalidArgument`
 // speeds: -O0 -O2
 // leaks: none
 // prints: output InvalidUtf8 true

@@ -5,6 +5,23 @@
 // inside a `try` block, which handles its own error; `return`, `break` and
 // `continue` in the catch block; a `try` in a closure inside a `try` block,
 // which leaves the closure; and owned values in scope when a `try` leaves.
+// prints: first 2
+// prints: second 3
+// prints: caught 3
+// prints: first 2
+// prints: caught 5
+// prints: value 5 -3 -5
+// prints: nested body 5 52 -1
+// prints: nested catch 2 303 -5
+// prints: inline inside 5 1003 -5
+// prints: returning 7
+// prints: leaves 12 -1
+// prints: looped total 410 stopped at 9
+// prints: closure inside 8 -5
+// prints: text 15 and text 5
+// prints: failed at -5
+// prints: failed at -5
+
 struct Fault {
     code: Int
 }

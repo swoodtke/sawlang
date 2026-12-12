@@ -1,6 +1,5 @@
 // probe: panics
 // about: a tuple `==` inside a lock's window reaches the same lock through a part's `equals` and meets it held by this thread, so it panics as the direct call does, conformance row K252 (SL-1203)
-// stage 0: its glue panics the same way
 // speeds: -O0 -O2
 // panics: Mutex.lock: this task or thread already holds the lock
 // A window is an N position: the acquire inside it cannot park, and the

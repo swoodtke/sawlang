@@ -1,6 +1,5 @@
 // probe: stated
 // about: a getitem's element copy that a field, tuple element, payload or index is read through is dropped, at every comparison position (SL-825)
-// stage 0: leaks the element copy (SL:hazards S23)
 // speeds: -O0 -O2
 // leaks: none
 // prints: eq left getfield 3

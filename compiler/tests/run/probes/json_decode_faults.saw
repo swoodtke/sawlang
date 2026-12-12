@@ -1,6 +1,5 @@
 // probe: stated
 // about: `JsonValue.parse` reports each decode fault at the byte that stopped it, `max_depth` and `max_size` hold at their bounds, and `to_json_string` reports its encode faults (SL-813)
-// stage 0: its `JsonValue.parse` is a different decoder, which reports some faults at other offsets
 // speeds: -O0 -O2
 // prints: the empty text: decode error at byte 0: the input ended in the middle of an item
 // prints: [1,: decode error at byte 3: the input ended in the middle of an item

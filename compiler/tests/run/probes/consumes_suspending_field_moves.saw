@@ -1,6 +1,5 @@
 // probe: stated
 // about: a suspending `consumes` method that moves fields out of `self` releases exactly the unmoved ones (SL-859)
-// stage 0: refuses a suspending `consumes` method that moves a field out of `self` (design 260 v1)
 // speeds: -O0 -O2
 // leaks: none
 // SL-859 matrix B: a SUSPENDING `consumes` method that moves fields out of

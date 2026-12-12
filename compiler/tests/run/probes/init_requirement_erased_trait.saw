@@ -1,6 +1,5 @@
 // probe: stated
 // about: a trait declaring an init requirement is still usable as `&any Trait` and `Box<any Trait>`, and its other members, a default body among them, are callable through the existential, while a generic builds its conformers through the requirement, conformance row I07 (SL-966)
-// stage 0: cannot parse an init requirement
 // speeds: -O0 -O2
 // leaks: none
 // prints: Rect.init ran

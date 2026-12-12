@@ -1,6 +1,5 @@
 // probe: stated
 // about: a nested closure's capture list names a local its enclosing closure must hold, though neither body names it (SL-1137)
-// stage 0: a literal called where it is written borrowing a capture is SL-1137's, which Stage 0 predates
 // speeds: -O0 -O2
 // prints: 5
 // prints: 5

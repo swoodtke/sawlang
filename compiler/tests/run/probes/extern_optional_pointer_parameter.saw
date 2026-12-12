@@ -1,6 +1,5 @@
 // probe: stated
 // about: an optional raw pointer parameter crosses an extern as C's nullable pointer (SL-848)
-// stage 0: links no C helper, so it cannot build this program
 // speeds: -O0 -O2
 // c helper: extern_optional_pointer_parameter.c
 // prints: -1

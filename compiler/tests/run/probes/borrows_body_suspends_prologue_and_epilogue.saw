@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrows` body that suspends in its prologue, its epilogue or both, in a group task beside a sibling that interleaves (SL-859)
-// stage 0: refuses a suspension in a `borrows` body (the design-146 v1 fence)
 // speeds: -O0 -O2
 // leaks: none
 // SL-859 matrix A: an UNCONDITIONAL lend whose body suspends in the

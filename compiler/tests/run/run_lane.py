@@ -1,37 +1,26 @@
 #!/usr/bin/env python3
 """The run lane: each program here built by sawc against the new std and
-run, and its standard output and exit status compared with Stage 0's recorded
-run of it, built against its own std.
+run, and its standard output, standard error and exit status compared with
+what its own header lines state.
 
     python compiler/tests/run/run_lane.py            # check
     python compiler/tests/run/run_lane.py --write    # rewrite hello.ll, noalias.defines, param_align.defines, debug/debug_info.ll
     python compiler/tests/run/run_lane.py NAME...    # just these programs and probes
-    python compiler/tests/run/run_lane.py --stage0 [NAME...]   # record Stage 0's runs
-    python compiler/tests/run/run_lane.py --bench    # the timing report over bench/
     python compiler/tests/run/run_lane.py --target TRIPLE   # sawc's side cross-built
 
 `compiler/tests/run.py` runs `run()`. Each `NAME.saw` is one case:
 
-- a plain program passes when sawc's binary, built at -O0 and again at -O2,
-  prints the same bytes as Stage 0's recorded run on standard output and on
-  standard error, where a panic's message goes, and exits with the same
-  status (a panic's abort included); the record is `stage0/HOST/NAME.stage0`,
-  written by `--stage0` through the v0 compiler, and a program without one,
-  or whose bytes changed since it was made, fails until it is rerecorded;
+- a plain program states its run in its leading comment lines (README.md,
+  "Program headers"): `// prints: LINE` for each line of standard output,
+  `// exits: N` for its status, `// stderr: LINE` for each line of standard
+  error, or `// panics: TEXT` for a panic. It passes when sawc's binary,
+  built at -O0 and again at -O2, does exactly that; a program stating none
+  of the four fails, so no program is vacuous;
 - a program whose first lines are `// due: REASON` and `// refuses: RULE at
   L:C` is one sawc cannot build yet: the lane requires `sawc build` to
   refuse it first there by that rule, and fails once it builds, so the lines
   come off when the slice reaches it; every rule the backend refuses by
   (`ll_rules` in `compiler/llvm/src/module.saw`) has a due program;
-- a program with a `// differs: REASON` line is one whose output the two
-  compilers may word differently, for the reason given (a panic raised inside
-  std reports std's own file and line, and the two stds are different files):
-  the lane compares the exit status and every line of both streams but a
-  `panic at` line's location; when the reason cites an SL:hazards entry, a
-  timing Stage 0 gets wrong, the program's `// prints: LINE` headers are the
-  standard output's oracle instead:
-  sawc must print exactly those lines, and Stage 0 the same lines in some
-  other order, since such a hazard moves output and never adds or loses it;
 - a build that links prints nothing, at -O0 and at -O2: the runtime it links
   is built at the module's own target, so the linker has nothing to warn
   about, and clang's warning that it ignores invalid debug info fails it;
@@ -56,8 +45,8 @@ run of it, built against its own std.
 - `sawc build --target` links for the host and every target whose runtime
   `build.py --runtime` configured, and refuses every other target, linking
   nothing; with `--target TRIPLE` the lane builds sawc's side of every
-  program for TRIPLE (its runtime configured first) and holds it to Stage 0's
-  host build, so a cross-built binary meets the host's expectations;
+  program for TRIPLE (its runtime configured first) and holds it to the same
+  header lines, so a cross-built binary meets the host's expectations;
 - `sawc runtime` writes the same bytes into two directories, and refuses a
   copy of the runtime that leaves a seam undefined or defines one twice;
 - each `riscv32/` probe's `.ll` for riscv32 and for xtensa holds an `i64`
@@ -107,8 +96,7 @@ run of it, built against its own std.
   and another `SAWC_CACHE_DIR` does not; a root holding no std exits 1 with
   nothing on standard output;
 - a generated accessor with a local live across its `lend` and 1100 `if`s
-  after it, which Stage 0 cannot parse, is held as a stated probe to the `42`
-  and `5` it prints;
+  after it is held as a stated probe to the `42` and `5` it prints;
 - a generated `match` of 6,400 integer literal arms is held as a stated probe
   to the arm each of eight values takes and a sum weighing every value by its
   arm;
@@ -117,17 +105,7 @@ run of it, built against its own std.
   split (`check_placed_symbols`);
 - a plain `@export` is in the object and in sawc's own hosted link, and in a
   `-Wl,-dead_strip` link only when referenced there or placed
-  (`probes/export_link_collection.saw`, mach-O hosts);
-- no record in `stage0/` names a program that is gone.
-
-`--stage0` records Stage 0's runs of every program not due, or of the NAMEs,
-for this host; `--bench` times each kernel of `bench/` under sawc at -O2 and
-under Stage 0 and prints the report, which gates nothing. Those two run the v0
-compiler (`oracle.v0_compiler`); the check never does, and the runner never
-runs either.
-
-Stage 0's recorded run is the oracle; a difference is a sawc bug until shown
-otherwise (SL:architecture §5).
+  (`probes/export_link_collection.saw`, mach-O hosts).
 """
 import fcntl
 import glob
@@ -151,7 +129,6 @@ sys.path.append(os.path.join(REPO, "tools"))
 
 import build  # noqa: E402
 import gate_jobs  # noqa: E402
-import oracle  # noqa: E402
 
 sys.path.insert(0, HERE)
 import builtin_lowering  # noqa: E402
@@ -161,12 +138,9 @@ import word32_ir  # noqa: E402
 OUT = os.path.join(REPO, ".build", "run-lane")
 # The object cache of one run of the lane (`run`).
 OBJECT_CACHE = os.path.join(OUT, "object-cache-run")
-# Stage 0's recorded runs, one directory per host triple (README.md, "The
-# oracle").
-STAGE0 = os.path.join(HERE, "stage0")
-# The target sawc builds the programs for, None for the host. The oracle is
-# Stage 0's run on the host either way: the expected output is the same on
-# every target, which is the claim a cross-built program is held to.
+# The target sawc builds the programs for, None for the host. A program's
+# header lines are the same on every target, which is the claim a cross-built
+# program is held to.
 TARGET = None
 
 
@@ -181,14 +155,10 @@ def set_target(triple):
     TARGET = triple
     OUT = os.path.join(REPO, ".build", "run-lane" + ("-" + triple if triple else ""))
 RUN_TIMEOUT = 20
-BENCH_REPS = 5
 BUILD_TIMEOUT = 600
 
 _DUE = re.compile(r"^// due: (.+)$")
 _REFUSES = re.compile(r"^// refuses: (\S+) at (\d+:\d+)$")
-_DIFFERS = re.compile(r"^// differs: (.+)$")
-_HAZARD = re.compile(r"\bSL:hazards C\d+\b")
-_PRINTS = re.compile(r"^// prints: (.*)$")
 _PANIC = re.compile(r"^panic at [^:]+:\d+: ")
 _RULE = re.compile(r'try! out\.push\("([^"]+)"\)')
 RULES_SOURCE = os.path.join(COMPILER, "llvm", "src", "module.saw")
@@ -203,9 +173,9 @@ def rel(path):
 
 
 def headers(path):
-    """(due reason, (rule, L:C) it is refused by, differs reason), each
-    None when its line is absent."""
-    due = refuses = differs = None
+    """(due reason, (rule, L:C) it is refused by), each None when its line is
+    absent."""
+    due = refuses = None
     with open(path) as fh:
         for line in fh:
             line = line.rstrip("\n")
@@ -217,51 +187,7 @@ def headers(path):
             m = _REFUSES.match(line)
             if m:
                 refuses = (m.group(1), m.group(2))
-            m = _DIFFERS.match(line)
-            if m:
-                differs = m.group(1)
-    return due, refuses, differs
-
-
-def stated_prints(path):
-    """The output lines a program's `// prints:` headers state, in order."""
-    lines = []
-    with open(path) as fh:
-        for line in fh:
-            line = line.rstrip("\n")
-            if not line.startswith("//"):
-                break
-            m = _PRINTS.match(line)
-            if m:
-                lines.append(m.group(1))
-    return lines
-
-
-def check_hazard(src, differs, out_new, out_old):
-    """Failures for a program whose `// differs:` cites an SL:hazards entry:
-    its `// prints:` lines are what sawc must print, and Stage 0 must print
-    the same lines in another order; `out_old` is None when Stage 0's order
-    varied between its recorded runs, which the hazard allows."""
-    stated = stated_prints(src)
-    if not stated:
-        return ["run %s: cites %s but states no `// prints:` lines" % (rel(src), _HAZARD.search(differs).group(0))]
-    want = ("\n".join(stated) + "\n").encode("utf-8")
-    failures = []
-    if out_new != want:
-        failures.append("run %s: sawc does not print the stated lines: %s"
-                        % (rel(src), first_difference(out_new, want)))
-    if out_old is None:
-        return failures
-    old_lines = out_old.decode("utf-8", "replace").split("\n")
-    if old_lines and old_lines[-1] == "":
-        old_lines = old_lines[:-1]
-    if out_old == want:
-        failures.append("run %s: Stage 0 prints the stated lines, so %s no longer shows here: drop the "
-                        "`// differs:` line" % (rel(src), _HAZARD.search(differs).group(0)))
-    elif sorted(old_lines) != sorted(stated):
-        failures.append("run %s: Stage 0's output differs beyond the order %s moves: %s"
-                        % (rel(src), _HAZARD.search(differs).group(0), first_difference(out_old, want)))
-    return failures
+    return due, refuses
 
 
 def first_error(output):
@@ -320,55 +246,6 @@ def build_with_helper(src, speed, helper, out):
     return r.returncode == 0, out, (r.stdout + r.stderr).strip()
 
 
-def stage0_command(names=()):
-    return "python compiler/tests/run/run_lane.py --stage0" + "".join(" " + n for n in names)
-
-
-_MODULE_IMPORT = re.compile(rb"^import modules\.(\w+)", re.M)
-
-
-def program_data(src):
-    """The bytes a program's Stage 0 record is made from: its source, then
-    each `modules/NAME.saw` it imports."""
-    with open(src, "rb") as fh:
-        data = fh.read()
-    for name in sorted(set(_MODULE_IMPORT.findall(data))):
-        with open(os.path.join(HERE, "modules", name.decode("ascii") + ".saw"), "rb") as fh:
-            data += b"\0" + name + b"\0" + fh.read()
-    return data
-
-
-def stage0_run(src):
-    """Stage 0's recorded run of `src` on this host: (Record, None), or (None,
-    why there is none)."""
-    name = os.path.splitext(os.path.basename(src))[0]
-    return oracle.load_run(STAGE0, name, program_data(src), stage0_command([name]))
-
-
-def record_stage0(names=None):
-    """Stage 0 builds each program that is not due and runs it as `execute`
-    runs one, and its record replaces the one in `STAGE0`; over every program,
-    a record naming none is removed. This and `bench` are the lane's only
-    runs of Stage 0, both through the v0 compiler (`oracle.v0_compiler`)."""
-    os.makedirs(OUT, exist_ok=True)
-    triple = build.host_triple()
-    srcs = [src for src in cases(names) if headers(src)[0] is None]
-
-    def one(src):
-        name = os.path.splitext(os.path.basename(src))[0]
-        rec = oracle.record_run(src, oracle.record_file(STAGE0, triple, name), rel(src), cwd=OUT,
-                                timeout=RUN_TIMEOUT, data=program_data(src))
-        return "%s: build %s%s" % (name, rec.build, "" if rec.build != "ok" else ", exit %s" % rec.exit)
-    for line in gate_jobs.map_ordered(one, srcs):
-        print("run lane stage0 %s %s" % (triple, line))
-    if not names:
-        for path in oracle.stale_records(os.path.join(STAGE0, triple),
-                                         {os.path.splitext(os.path.basename(s))[0] for s in srcs}):
-            os.remove(path)
-            print("run lane stage0: removed %s" % rel(path))
-    return 0
-
-
 def execute(binary):
     """(exit status, standard output, standard error), the status None on a
     timeout. A panic's message is on standard error, the program's prints on
@@ -406,7 +283,7 @@ def masked(stdout):
     return "\n".join(_PANIC.sub("panic at ?: ", line) for line in lines)
 
 
-def first_difference(a, b, names=("sawc", "Stage 0")):
+def first_difference(a, b, names):
     la = a.decode("utf-8", "replace").split("\n")
     lb = b.decode("utf-8", "replace").split("\n")
     for k in range(max(len(la), len(lb))):
@@ -431,7 +308,7 @@ def output_difference(printed, expected):
 
 def check_case(src):
     """(failures, outcome) for one program; outcome is `pass`, `due` or `fail`."""
-    due, refuses, differs = headers(src)
+    due, refuses = headers(src)
     ok_new, new, new_log = build_new(src)
     if due is not None:
         if ok_new:
@@ -442,61 +319,26 @@ def check_case(src):
                     % (rel(src), "a `// refuses: RULE at L:C` line" if refuses is None
                        else "%s at %s" % refuses, "nothing" if found is None else "%s at %s" % found)], "fail"
         return [], "due"
+    header = probe_header(src)
+    problems = program_problems(src, header)
+    if problems:
+        return problems, "fail"
     if not ok_new:
         first = next((l for l in new_log.split("\n") if l.startswith(("ERROR", "INVARIANT"))), new_log[:300])
         return ["run %s: sawc does not build it: %s" % (rel(src), first)], "fail"
     if new_log:
         return ["run %s: sawc builds it but prints: %s" % (rel(src), new_log[:300])], "fail"
-    old, why = stage0_run(src)
-    if old is None:
-        return ["run %s: %s" % (rel(src), why)], "fail"
-    if old.build != "ok":
-        return ["run %s: Stage 0 does not build it: %s" % (rel(src), old.build_error or old.build)], "fail"
     ok_fast, fast, fast_log = build_new(src, "-O2")
     if not ok_fast:
         return ["run %s: sawc does not build it at -O2: %s" % (rel(src), fast_log[:300])], "fail"
     if fast_log:
         return ["run %s: sawc builds it at -O2 but prints: %s" % (rel(src), fast_log[:300])], "fail"
-    code_old = old.exit
-    # The record holds the output with this checkout's root removed, so
-    # sawc's is compared the same way.
-    out_old = None if old.stdout == "varies" else old.stdout.encode("utf-8", "surrogateescape")
-    err_old = None if old.stderr == "varies" else old.stderr.encode("utf-8", "surrogateescape")
     failures = []
     for speed, binary in (("-O0", new), ("-O2", fast)):
-        code_new, out_new, err_new = execute(binary)
-        out_new = oracle.unrooted(out_new.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
-        err_new = oracle.unrooted(err_new.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
-        where = "%s %s" % (rel(src), speed)
-        if code_new is None or code_old is None:
-            failures.append("run %s: a binary timed out" % where)
-        elif code_old != "varies" and code_new != code_old:
-            failures.append("run %s: exit %d under sawc, %d under Stage 0%s"
-                            % (where, code_new, code_old, stderr_tail(code_new, err_new, code_old)))
-        if differs is not None and _HAZARD.search(differs):
-            failures.extend("%s (%s)" % (f, speed) for f in check_hazard(src, differs, out_new, out_old))
-        elif out_old is None:
-            failures.append("run %s: Stage 0's output varies between runs, so it is no oracle: state the "
-                            "output with `// prints:` lines and cite the hazard on a `// differs:` line" % where)
-        elif differs is not None:
-            if masked(out_new) != masked(out_old):
-                failures.append("run %s: output differs beyond a panic location: %s"
-                                % (where, first_difference(out_new, out_old)))
-        elif out_new != out_old:
-            failures.append("run %s: output differs: %s" % (where, first_difference(out_new, out_old)))
-        # Standard error holds a panic's message, compared as the output is:
-        # whole, or past each panic location under `// differs:`. An ordering
-        # hazard moves only the prints, so it does not exempt this stream.
-        if code_new is None:
-            continue
-        if err_old is None:
-            failures.append("run %s: Stage 0's standard error varies between runs, so it is no oracle" % where)
-        elif differs is not None:
-            if masked(err_new) != masked(err_old):
-                failures.append("run %s: standard error differs beyond a panic location: %s"
-                                % (where, first_difference(err_new, err_old)))
-        elif err_new != err_old:
-            failures.append("run %s: standard error differs: %s" % (where, first_difference(err_new, err_old)))
+        code, out, err = execute(binary)
+        why = "a binary timed out" if code is None else run_failure(header, code, out, err, strict_stderr=True)
+        if why is not None:
+            failures.append("run %s %s: %s" % (rel(src), speed, why))
     return failures, "fail" if failures else "pass"
 
 
@@ -1074,7 +916,7 @@ def check_executable_path(failures, counts):
     started: `probes/executable_path.saw`, built by sawc, is run by a bare
     name that a renamed relative symbolic link on `PATH` resolves, from
     another working directory, and must print its binary's real path. The
-    expectation is the path itself, so no Stage 0 run is needed."""
+    expectation is the path itself."""
     probe = os.path.join(HERE, "probes", "executable_path.saw")
     links = os.path.join(OUT, "probe-links")
     elsewhere = os.path.join(OUT, "probe-elsewhere")
@@ -1102,8 +944,7 @@ def check_executable_path(failures, counts):
         counts["run executable paths resolved"] = counts.get("run executable paths resolved", 0) + 1
 
 
-# A program that builds against the new std alone: Stage 0's frozen `Path`
-# has no `canonical`.
+# A program that builds against the new std alone: it calls `Path.canonical`.
 DEFAULT_STD_SOURCE = """import std.path.{Path}
 
 func main() {
@@ -3885,7 +3726,7 @@ def long_accessor_source(ifs):
 PROBES = os.path.join(HERE, "probes")
 # A probe's header lines, `// NAME: VALUE`, as README.md's "Probes" lists them.
 _DIRECTIVE = re.compile(
-    r"^// (probe|about|stage 0|speeds|prints|exits|stderr|panics|undefined|ll defines|ll omits|leaks|c helper): ?(.*)$")
+    r"^// (probe|about|speeds|prints|exits|stderr|panics|undefined|ll defines|ll omits|leaks|c helper): ?(.*)$")
 # A C helper's name: a `.c` file in `probes/` itself.
 _C_HELPER = re.compile(r"^[A-Za-z0-9_]+\.c$")
 _ISSUE = re.compile(r"\(SL-\d+\)$")
@@ -3893,7 +3734,7 @@ SPEEDS = ("-O0", "-O1", "-O2", "-Os", "-Oz")
 # The lines each kind of probe takes, each as (fewest, most), most None for
 # any number. A line its kind does not list is refused, so no header states
 # what the lane does not check.
-_BUILT = {"probe": (1, 1), "about": (1, 1), "stage 0": (1, 1), "speeds": (1, 1),
+_BUILT = {"probe": (1, 1), "about": (1, 1), "speeds": (1, 1),
           "ll defines": (0, None), "ll omits": (0, None), "c helper": (0, 1)}
 PROBE_LINES = {
     "stated": dict(_BUILT, prints=(0, None), exits=(0, 1), stderr=(0, None), leaks=(0, 1)),
@@ -3930,6 +3771,69 @@ def probe_header(path):
             if m:
                 found.setdefault(m.group(1), []).append(m.group(2))
     return found
+
+
+# The lines a plain program states, each as (fewest, most). They are a probe's
+# lines of the same names, and a program states at least one of them.
+PROGRAM_LINES = {"prints": (0, None), "exits": (0, 1), "stderr": (0, None), "panics": (0, 1)}
+# A `// panics:` text opening with a location, `NAME.saw:LINE: `, pins the
+# panic line's location too: the program's own file, never a std file's.
+_LOCATED = re.compile(r"^[A-Za-z0-9_]+\.saw:\d+: ")
+_EXIT_STATUS = re.compile(r"^(0|[1-9][0-9]{0,2})$")
+
+
+def program_problems(src, header):
+    """Why `header`, the header lines of the plain program `src`, states no
+    run the lane can hold it to; empty when it does. A program stating no
+    output, exit or panic would pass whatever it did."""
+    where = "run %s" % rel(src)
+    problems = ["%s: a plain program takes no `// %s:` line" % (where, name)
+                for name in header if name not in PROGRAM_LINES]
+    if not any(name in header for name in PROGRAM_LINES):
+        return problems + ["%s: it states no run: add `// prints:` lines for its output, `// exits: N` for its "
+                           "status (`// exits: 0` for a silent program), or `// panics: TEXT`" % where]
+    for name, (fewest, most) in PROGRAM_LINES.items():
+        if most is not None and len(header.get(name, [])) > most:
+            problems.append("%s: a program states at most one `// %s:` line" % (where, name))
+    exits = header.get("exits", ["0"])[0]
+    if not _EXIT_STATUS.match(exits) or int(exits) > 255:
+        problems.append("%s: `// exits:` states a status, 0 to 255" % where)
+    if "panics" in header and ("exits" in header or "stderr" in header):
+        problems.append("%s: a panicking program aborts and writes its panic to standard error, so it states "
+                        "no `// exits:` or `// stderr:` line" % where)
+    return problems
+
+
+def run_failure(header, code, out, err, strict_stderr=False):
+    """None when a run, its exit status `code` and its output and error as
+    bytes, is the one `header` states, else how it is not. A `// panics:` run
+    aborts with a `panic at` line holding the text, then nothing or the task
+    dump. Standard error of a stated run is held when it states lines, or
+    when `strict_stderr` asks for it to be empty otherwise."""
+    if "panics" not in header:
+        want = "".join(line + "\n" for line in header.get("prints", [])).encode()
+        status = int(header.get("exits", ["0"])[0])
+        said = "".join(line + "\n" for line in header.get("stderr", [])).encode()
+        if code != status or out != want:
+            return "exit %s (expected %d); output: %s%s" % (code, status, output_difference(out, want),
+                                                           stderr_tail(code, err, status))
+        if ("stderr" in header or strict_stderr) and err != said:
+            return "standard error differs: %s" % output_difference(err, said)
+        return None
+    want = header.get("prints", [])
+    panic = header["panics"][0]
+    located = _LOCATED.match(panic) is not None
+    text = _LOCATED.sub("", panic)
+    printed = lines_of(masked(out))
+    said = lines_of(masked(err))
+    raw = lines_of(err.decode("utf-8", "replace"))
+    if code != -signal.SIGABRT or printed != want or not said or not panic_dump_ok(said[1:]) \
+            or not said[0].startswith("panic at ?: ") or text not in said[0] \
+            or (located and not raw[0].startswith("panic at " + panic)):
+        return "exit %s (expected %d); output: %s; %r on standard error, not a panic holding %r" % (
+            code, -signal.SIGABRT, output_difference(masked(out), "".join(line + "\n" for line in want)),
+            err[:300], panic)
+    return None
 
 
 def probe_problems(src, header):
@@ -4079,35 +3983,17 @@ def held_probe(src, header):
             failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
                                                   log[:300]))
             continue
-        elif kind == "stated":
-            want = "".join(line + "\n" for line in header.get("prints", [])).encode()
-            status = int(header.get("exits", ["0"])[0])
-            said = "".join(line + "\n" for line in header.get("stderr", [])).encode()
+        else:
             code, out, err = execute(binary)
-            if code != status or out != want:
-                failures.append("%s: exit %s (expected %d); output: %s%s"
-                                % (where, code, status, output_difference(out, want),
-                                   stderr_tail(code, err, status)))
-            elif "stderr" in header and err != said:
-                failures.append("%s: standard error differs: %s" % (where, output_difference(err, said)))
+            why = run_failure(header, code, out, err)
+            if why is not None:
+                failures.append("%s: %s" % (where, why))
             elif "leaks" in header:
                 found = leak_problems(where, binary)
                 if found is None:
                     leaks_skipped = True
                 else:
                     leak_failures += found
-        else:
-            want = header.get("prints", [])
-            panic = header["panics"][0]
-            code, out, err = execute(binary)
-            printed = lines_of(masked(out))
-            said = lines_of(masked(err))
-            if code != -signal.SIGABRT or printed != want or not said or not panic_dump_ok(said[1:]) \
-                    or not said[0].startswith("panic at ?: ") or panic not in said[0]:
-                failures.append("%s: exit %s (expected %d); output: %s; %r on standard error, not a panic holding "
-                                "%r" % (where, code, -signal.SIGABRT,
-                                        output_difference(masked(out), "".join(line + "\n" for line in want)),
-                                        err[:300], panic))
         ll_failures += ll_problems(where, ll, header)
     counts = {}
     if not failures:
@@ -4142,6 +4028,26 @@ def module_problems(src):
                 if imported.search(fh.read()):
                     return []
     return ["run %s: a module probe no other probe imports" % rel(src)]
+
+
+VACUOUS = os.path.join(HERE, "vacuous", "states_nothing.saw")
+
+
+def check_vacuous_program(failures, counts):
+    """A program stating no output, exit or panic is refused: `vacuous/
+    states_nothing.saw` runs fine and states nothing, so it must draw the
+    `states no run` failure, and a program stating only `// exits: 0` must
+    not."""
+    found = program_problems(VACUOUS, probe_header(VACUOUS))
+    if not any("it states no run" in problem for problem in found):
+        failures.append("run %s: a program stating no run draws no `it states no run` failure: %s"
+                        % (rel(VACUOUS), found))
+    silent = program_problems(VACUOUS, {"exits": ["0"]})
+    if silent:
+        failures.append("run %s: a program stating `// exits: 0` draws a failure: %s" % (rel(VACUOUS), silent))
+    if not found or silent:
+        return
+    counts["run vacuous programs refused"] = 1
 
 
 def check_long_accessor(failures, counts):
@@ -7108,21 +7014,18 @@ def run(names=None, write=False):
     covered = set()
     for src, (found, outcome) in zip(srcs, results):
         failures.extend(found)
-        key = {"pass": "run programs matching Stage 0", "due": "run programs due",
-               "fail": "run programs failing"}[outcome]
+        key = {"pass": PROBE_COUNTS["panics" if "panics" in probe_header(src) else "stated"],
+               "due": "run programs due", "fail": "run programs failing"}[outcome]
         counts[key] = counts.get(key, 0) + 1
-        due, refuses, _ = headers(src)
+        due, refuses = headers(src)
         if outcome == "due":
             dues.append("%s (%s)" % (os.path.basename(src), due))
             covered.add(refuses[0])
     if not names:
-        programs = {os.path.splitext(os.path.basename(s))[0] for s in srcs}
-        for path in oracle.stale_records(STAGE0, programs):
-            failures.append("run %s: a Stage 0 record of no program here; `%s` removes it"
-                            % (rel(path), stage0_command()))
         for rule in ll_rules():
             if rule not in covered:
                 failures.append("run rule %s: no due program is refused by it" % rule)
+        check_vacuous_program(failures, counts)
         check_pinned_ir(failures, counts, write)
         check_noalias(failures, counts, write)
         check_param_align(failures, counts, write)
@@ -7165,48 +7068,6 @@ def run(names=None, write=False):
     return failures, counts, dues
 
 
-def best_time(binary, reps=BENCH_REPS):
-    """The best wall time of `reps` runs after one warm-up, and the output."""
-    execute(binary)
-    best = None
-    out = b""
-    for _ in range(reps):
-        start = time.perf_counter()
-        _, out, _ = execute(binary)
-        took = time.perf_counter() - start
-        best = took if best is None or took < best else best
-    return best, out
-
-
-def bench():
-    """The timing report: each kernel of `bench/` built by sawc at -O2 and
-    by Stage 0, both run, their best times printed beside the ratio. Only a
-    build that fails, or two outputs that differ, fails the report; a time
-    never does, since it is only as good as the machine is quiet. A time is
-    no record, so Stage 0 is run here, through the v0 compiler."""
-    os.makedirs(OUT, exist_ok=True)
-    failures = []
-    print("%-12s %10s %10s %7s" % ("kernel", "Stage 0", "sawc -O2", "ratio"))
-    for src in sorted(glob.glob(os.path.join(HERE, "bench", "*.saw"))):
-        name = os.path.splitext(os.path.basename(src))[0]
-        ok_new, new, new_log = build_new(src, "-O2")
-        old = os.path.join(OUT, name + ".old")
-        code, old_log = oracle.stage0(src, old, [], timeout=BUILD_TIMEOUT)
-        ok_old = code == 0
-        if not ok_new or not ok_old:
-            failures.append("bench %s: %s does not build it: %s"
-                            % (name, "sawc" if not ok_new else "Stage 0", (new_log if not ok_new else old_log)[:300]))
-            continue
-        t_old, out_old = best_time(old)
-        t_new, out_new = best_time(new)
-        if out_new != out_old:
-            failures.append("bench %s: output differs: %s" % (name, first_difference(out_new, out_old)))
-        print("%-12s %9.4fs %9.4fs %6.2fx" % (name, t_old, t_new, t_new / t_old))
-    for failure in failures:
-        print(failure)
-    return 1 if failures else 0
-
-
 def main():
     args = sys.argv[1:]
     if "--target" in args:
@@ -7216,14 +7077,7 @@ def main():
             return 2
         set_target(args[at + 1])
         del args[at:at + 2]
-    if "--bench" in args:
-        return bench()
     names = [a for a in args if not a.startswith("-")]
-    if "--stage0" in args:
-        if TARGET:
-            print("run lane: --stage0 records Stage 0's host runs, so it takes no --target")
-            return 2
-        return record_stage0(names)
     failures, counts, dues = run(names, "--write" in args)
     for failure in failures:
         print(failure)

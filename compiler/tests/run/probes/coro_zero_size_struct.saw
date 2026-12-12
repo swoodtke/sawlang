@@ -1,6 +1,5 @@
 // probe: stated
 // about: an empty struct in a frame, at its end, mid-frame and as a child's parameter or result (SL-688)
-// stage 0: builds it and prints the same lines; stated until the lane keeps Stage 0's output (SL-665)
 // speeds: -O0 -O2
 // prints: drop
 // prints: 103

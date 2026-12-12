@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Thread.spawn` body spawns two background tasks with `Task.spawn` and joins both while `main` only joins the thread, and every resume runs on the spawning thread, conformance row K189 (SL-793)
-// stage 0: runs it, but against one process-wide list of cooperative groups, the shape that crashes once `main` drives too (SL-797)
 // speeds: -O0 -O2
 // prints: 4000 resumes checked, foreign resumes: 0
 import std.task.*

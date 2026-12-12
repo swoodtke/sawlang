@@ -4,6 +4,18 @@
 // owned `String` and returning one; a drive in a loop, whose frame storage is
 // the same `alloca` each time; a drive in a sync helper; and one in a `sync`
 // function, since a drive point is sync from outside.
+// prints: 5
+// prints: 5
+// prints: 9
+// prints: 7
+// prints: text
+// prints: 15
+// prints: 1
+// prints: x-3
+// prints: 3
+// prints: 42
+// prints: 15
+
 import std.task.{yield_now}
 
 struct Counter {

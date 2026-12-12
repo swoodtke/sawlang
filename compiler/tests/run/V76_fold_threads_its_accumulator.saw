@@ -29,6 +29,16 @@
 // EXPECT-OUTPUT: drop 2
 // EXPECT-OUTPUT: drop 3
 // EXPECT-OUTPUT: drop 7
+// prints: before 1
+// prints: after 2
+// prints: carried 2
+// prints: sum 6
+// prints: ids 6
+// prints: end of main
+// prints: drop 1
+// prints: drop 2
+// prints: drop 3
+// prints: drop 7
 
 struct Res { id: Int }
 extension Res: NoCopy {

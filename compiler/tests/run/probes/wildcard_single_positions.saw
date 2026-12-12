@@ -1,6 +1,5 @@
 // probe: stated
 // about: the one-`_` positions that already bind nothing: a closure and a function parameter, `for _`, `let _` twice, `let (_, _)`, `if let`/`guard let`/`while let` tuples and `match` arms (SL-978)
-// stage 0: not run; the probe holds sawc to the spec's `_` binds-nothing rule, row by row
 // speeds: -O0 -O2
 // prints: 7
 // prints: 17

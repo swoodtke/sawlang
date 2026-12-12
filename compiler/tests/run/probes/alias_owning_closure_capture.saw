@@ -1,6 +1,5 @@
 // probe: stated
 // about: an escaping closure that captures an owning value held at an alias keeps it in a heap environment whose drop glue is found at the representation, so the capture is dropped once, when the closure is (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own items
 // speeds: -O0 -O2
 // leaks: none
 // prints: made

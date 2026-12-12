@@ -1,6 +1,5 @@
 // probe: stated
 // about: the same feeders with `main` joining at once, conformance row K227 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: got 4
 import std.channel.{Channel}

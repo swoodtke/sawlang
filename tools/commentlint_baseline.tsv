@@ -218,9 +218,6 @@ compiler/tests/parse_lane.py	refs.position	1	parser implements so far (SL-424, c
 compiler/tests/resolve/resolve_lane.py	refs.position	1	The package the identity cases reach (SL-826): a module with a static and a
 compiler/tests/run/float_methods_vectors.py	refs.position	1	SL-944's result for `method` on patterns `a` (and `b`), as bits, or
 compiler/tests/run/float_methods_vectors.py	refs.position	1	held to an independent derivation of SL-944's rules first. The two differ only
-compiler/tests/run/run_lane.py	refs.count	1	otherwise (SL:architecture §5).
-compiler/tests/run/run_lane.py	refs.position	1	Failures for a program whose `// differs:` cites an SL:hazards entry:
-compiler/tests/run/run_lane.py	refs.position	1	`panic at` line's location; when the reason cites an SL:hazards entry, a
 compiler/tests/run/run_lane.py	refs.position	1	order are a function of its own module (SL-955). Units are paired and
 compiler/tests/run/run_lane.py	refs.position	1	view's accesses none (SL-914). The count is over the module, so
 compiler/tests/std/std_lane.py	refs.position	1	- the compiler finds the OS-thread engine in `std.thread` (SL-965): the

@@ -20,6 +20,14 @@
 // return 71
 // signature 81
 // local 91
+// prints: field 11
+// prints: generic 21
+// prints: optional 31
+// prints: payload 41
+// prints: return 71
+// prints: signature 81
+// prints: local 91
+
 import std.task
 import modules.embed_annotations as ann
 

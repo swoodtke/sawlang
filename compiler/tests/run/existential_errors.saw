@@ -4,6 +4,16 @@
 // a format argument, on the box and through a reference to it; a concrete
 // error boxed at a return and at a `try`, and each box's payload torn down
 // exactly once (SL-721).
+// prints: ok 41
+// prints: parse fault at 3
+// prints: parse fault at 3
+// prints: parse fault at 3
+// prints: parse fault at 3
+// prints: closed socket
+// prints: closed socket
+// prints: closed socket
+// prints: closed socket
+// prints: released socket
 
 struct ParseFault {
     at: Int

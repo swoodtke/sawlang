@@ -1,6 +1,5 @@
 // probe: stated
 // about: the std Vector and Optional conformances over a NoCopy element, including a decode that fails after earlier elements are built (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: a2 a2 ttoml t0.1.0 a2 tsemver t2.0.0

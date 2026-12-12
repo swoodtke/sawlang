@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task handle through an alias construction is the plain handle to the borrow rules: its `join` releases the spawn's borrow of its root, so spawn, join, then use is legal through the alias, a chain of aliases and a shared borrow, and handles kept in a vector declared after the group are joined there (SL-1012)
-// stage 0: no oracle here: Stage 0 reads an alias as its target and has no alias construction for a handle to pass through
 // speeds: -O0 -O2
 // leaks: none
 // prints: 100

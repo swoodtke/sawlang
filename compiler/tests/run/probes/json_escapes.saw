@@ -1,6 +1,5 @@
 // probe: stated
 // about: `JsonValue` decodes every escape, combines surrogate pairs, refuses a lone surrogate, keeps an interior NUL and non-ASCII text, and writes each control byte back escaped (SL-813)
-// stage 0: it cannot parse the `borrow` that reads the array these texts sit in
 // speeds: -O0 -O2
 // prints: 5 bytes, written "\" \\ /"
 // prints: 5 bytes, written "\b\f\n\r\t"

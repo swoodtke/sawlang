@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Command.spawn` starts a child and returns, so a second starts while the first runs, and each `Child.wait` returns its own child's exit code; a program that cannot be executed is the spawn's `Err`, naming it (SL-955)
-// stage 0: its frozen std has no `Command.spawn`
 // speeds: -O0 -O2
 // prints: first exits 3
 // prints: second exits 5

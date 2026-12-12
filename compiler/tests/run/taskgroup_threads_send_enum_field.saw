@@ -10,6 +10,8 @@
 // Send. The only symptom was a spawn into a multi-threaded TaskGroup being
 // refused for a type with nothing unsendable in it, which is exactly the shape
 // a worker's result takes: a verdict plus a message.
+// prints: ok: 3
+// prints: skip: 1
 
 enum Verdict: UInt8 {
     case Ok = 0

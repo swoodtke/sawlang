@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `static_assert` over a const parameter that every instance satisfies, alone, beside a value read and beside a layout, builds and runs (SL-548)
-// stage 0: prints the same lines, but a program new since v0.18.0 has no Linux record, so the lines are stated
 // speeds: -O0 -O2
 // prints: 1 1
 // prints: 2 9

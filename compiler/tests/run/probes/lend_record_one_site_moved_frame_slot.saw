@@ -1,6 +1,5 @@
 // probe: stated
 // about: a one-site accessor whose local is held across one suspension, then moved away before the suspension ahead of its `lend`, neither writes nor reads back its dead frame slot (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: pre 1

@@ -1,6 +1,5 @@
 // probe: stated
 // about: every `JsonValue` case round-trips through `parse` and `to_json_string`, and the accessors read each case and lend the containers in place (SL-813)
-// stage 0: it cannot parse a `borrow`, which every read through `as_array` and `as_object` is
 // speeds: -O0 -O2
 // prints: null -> null
 // prints: true -> true

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a detached thread's owning result is destroyed exactly once in both orders of the detach handshake: by the thread's exit when the detach came first, by `detach` when the thread finished first (SL-765)
-// stage 0: refuses `try! Thread.spawn` at parse (SL-765 Q1 (b)); with its infallible spawn its thread's exit frees a detached block without destroying the result, so the program waits forever for the first order's destruction (SL:hazards S37)
 // speeds: -O0 -O2
 // prints: detach then exit: result `first` destroyed
 // prints: exit then detach: result `first and then the second` destroyed

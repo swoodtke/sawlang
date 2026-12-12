@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrows(ROOT)` function lends its declared static to a caller: a free function, a `static func`, a field root, a forced payload, a conditional lend present and absent, a generic and a forwarded window (SL-1156)
-// stage 0: refuses `borrows(ROOT)`, which is the self-hosted compiler's own form
 // speeds: -O0 -O2
 // leaks: none
 // prints: whole 7 3 11

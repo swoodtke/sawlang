@@ -2,6 +2,8 @@
 // the error, as a `Vector` literal does (spec: a collection literal is one of
 // the places that still panic). The allocator refuses everything, so the
 // first entry's insertion is the refused one.
+// prints: building
+// panics: map_literal_alloc_failure.saw:22: collection literal: allocation of 192 bytes (align 8) failed
 
 struct Refusing {}
 

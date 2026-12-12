@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrow` whose result is only a value closes at its read, so an assignment's target or a later argument may borrow the same root again (SL-857)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // prints: same N
 // prints: pro 0 N

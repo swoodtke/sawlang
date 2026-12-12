@@ -5,6 +5,8 @@
 // Sync, so cooperative `receive()` works from any worker: when the queue is empty
 // the consumer TASK suspends (yield) and the executor reschedules it on some
 // worker. Deterministic oracle: the consumer's SUM (never the interleaving).
+// prints: 10
+// prints: 55
 
 import std.task.*
 import std.channel.{Channel}

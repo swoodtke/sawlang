@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `TaskGroup(threads: 2)` task that receives from a channel a sibling on its joiner's thread sends to completes, whether the cooperative task joins it or drops its group, since the wait runs the sibling, conformance row K188 (SL-793)
-// stage 0: blocks the executor's thread in the join and in the teardown, so the sibling never sends and the program hangs (SL-793)
 // speeds: -O0 -O2
 // prints: joined 5
 // prints: the pool drained

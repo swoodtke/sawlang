@@ -1,5 +1,10 @@
 // Results: the automatic wraps, `try` handing an error on, a `match` on both
 // cases, and `try!` on success.
+// prints: ok 20
+// prints: negative -3
+// prints: ok 1600
+// prints: sure 42
+
 enum Problem {
     case Negative(value: Int),
     case TooBig

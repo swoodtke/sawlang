@@ -1,6 +1,10 @@
 // Aggregate statics another module declares, read through the qualified
 // spelling (`static_provider.LIMITS`) and the selective one (`{STEPS}`), and
 // named as a leaf of this module's own static (SL-722).
+// prints: 64 128 true
+// prints: 10 20 65535
+// prints: 7 7
+// prints: 64 128
 
 import modules.static_provider
 import modules.static_provider.{STEPS, MARKS}

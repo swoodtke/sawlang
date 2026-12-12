@@ -1,30 +1,29 @@
 // probe: stated
 // about: `dump_tasks()` from a running task inside the drive of a `Thread.join` in thread context (`waits_drive`) that drove a call to its end, joined, cancelled and detached a task, and waits in a join, names only its live frames, each at its drive's line (SL-863)
-// stage 0: runs it on its own std's executor, whose task dump this does not pin (SL-863)
 // speeds: -O0 -O2
 // prints: saw tasks: 1 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at running_task_dump_dumps_drive.saw:102 in p
+// prints:     at running_task_dump_dumps_drive.saw:101 in p
 // prints: saw tasks: 1 live (unsynchronized snapshot)
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at running_task_dump_dumps_drive.saw:104 in p
+// prints:     at running_task_dump_dumps_drive.saw:103 in p
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 2 ready
-// prints:     at running_task_dump_dumps_drive.saw:52 in long_work
+// prints:     at running_task_dump_dumps_drive.saw:51 in long_work
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at running_task_dump_dumps_drive.saw:106 in p
+// prints:     at running_task_dump_dumps_drive.saw:105 in p
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 3 ready
-// prints:     at running_task_dump_dumps_drive.saw:52 in long_work
+// prints:     at running_task_dump_dumps_drive.saw:51 in long_work
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at running_task_dump_dumps_drive.saw:108 in p
+// prints:     at running_task_dump_dumps_drive.saw:107 in p
 // prints: saw tasks: 3 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 3 sleeping
-// prints:     at running_task_dump_dumps_drive.saw:55 in long_work
+// prints:     at running_task_dump_dumps_drive.saw:54 in long_work
 // prints:   task group 1 slot 1 gen 1 running
-// prints:     at running_task_dump_dumps_drive.saw:83 in dumper
+// prints:     at running_task_dump_dumps_drive.saw:82 in dumper
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at running_task_dump_dumps_drive.saw:111 in p
+// prints:     at running_task_dump_dumps_drive.saw:110 in p
 // prints: T 7
 // prints: P 88
 import std.task.*

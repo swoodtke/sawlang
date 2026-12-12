@@ -6,6 +6,17 @@
 // member beside the specialized ones, two specializations declaring one name,
 // a generic method inside a specialized extension, and a specialized method
 // called on a concrete type inside a generic body.
+// prints: a, b, b
+// prints: 3
+// prints: 42
+// prints: int 22
+// prints: string s
+// prints: 7
+// prints: p-q
+// prints: 2
+// prints: 32
+// prints: 10
+// prints: 3
 
 struct Wrap<T> { value: T }
 

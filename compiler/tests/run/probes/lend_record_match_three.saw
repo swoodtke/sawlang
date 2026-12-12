@@ -1,6 +1,5 @@
 // probe: stated
 // about: three `lend` sites chosen by `match`, the middle one alone holding a local across a suspension, read it back only on that site's path (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi a

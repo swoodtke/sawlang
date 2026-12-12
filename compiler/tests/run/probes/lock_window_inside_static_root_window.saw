@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Mutex` window inside a static root's window stays legal: the release's wake is a direct call that reaches no sweep, conformance row K242 (SL-1202)
-// stage 0: its std's lock has no wake, so the window-drive fence never saw it
 // speeds: -O0 -O2
 // prints: root 1 2 mutex 3
 import std.mutex.{Mutex}

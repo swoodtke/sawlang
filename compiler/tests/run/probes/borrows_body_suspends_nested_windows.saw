@@ -1,6 +1,5 @@
 // probe: stated
 // about: nested windows over suspending accessors open outer first and close in reverse, each exactly once (SL-859)
-// stage 0: refuses a suspension in a `borrows` body (the design-146 v1 fence)
 // speeds: -O0 -O2
 // leaks: none
 // SL-859 matrix A, nesting: two windows open at once, both accessors

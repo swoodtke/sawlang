@@ -3,6 +3,126 @@
 // finite value, `0.1 + 0.2`, `100.0`, `0.001`, both sides of the exponent
 // form's two switches (`1e16` and `1e-4`) and `2^53`. Each position prints
 // the one formatter's bytes (SL-722).
+// prints: 0.0
+// prints: interpolated 0.0
+// prints: argument 0.0
+// prints: to_string 0.0
+// prints: format 0.0
+// prints: append 0.0
+// prints: generic 0.0
+// prints: Reading(0.0)
+// prints: -0.0
+// prints: interpolated -0.0
+// prints: argument -0.0
+// prints: to_string -0.0
+// prints: format -0.0
+// prints: append -0.0
+// prints: generic -0.0
+// prints: Reading(-0.0)
+// prints: nan
+// prints: interpolated nan
+// prints: argument nan
+// prints: to_string nan
+// prints: format nan
+// prints: append nan
+// prints: generic nan
+// prints: Reading(nan)
+// prints: inf
+// prints: interpolated inf
+// prints: argument inf
+// prints: to_string inf
+// prints: format inf
+// prints: append inf
+// prints: generic inf
+// prints: Reading(inf)
+// prints: -inf
+// prints: interpolated -inf
+// prints: argument -inf
+// prints: to_string -inf
+// prints: format -inf
+// prints: append -inf
+// prints: generic -inf
+// prints: Reading(-inf)
+// prints: 5e-324
+// prints: interpolated 5e-324
+// prints: argument 5e-324
+// prints: to_string 5e-324
+// prints: format 5e-324
+// prints: append 5e-324
+// prints: generic 5e-324
+// prints: Reading(5e-324)
+// prints: 1.7976931348623157e+308
+// prints: interpolated 1.7976931348623157e+308
+// prints: argument 1.7976931348623157e+308
+// prints: to_string 1.7976931348623157e+308
+// prints: format 1.7976931348623157e+308
+// prints: append 1.7976931348623157e+308
+// prints: generic 1.7976931348623157e+308
+// prints: Reading(1.7976931348623157e+308)
+// prints: 0.30000000000000004
+// prints: interpolated 0.30000000000000004
+// prints: argument 0.30000000000000004
+// prints: to_string 0.30000000000000004
+// prints: format 0.30000000000000004
+// prints: append 0.30000000000000004
+// prints: generic 0.30000000000000004
+// prints: Reading(0.30000000000000004)
+// prints: 100.0
+// prints: interpolated 100.0
+// prints: argument 100.0
+// prints: to_string 100.0
+// prints: format 100.0
+// prints: append 100.0
+// prints: generic 100.0
+// prints: Reading(100.0)
+// prints: 0.001
+// prints: interpolated 0.001
+// prints: argument 0.001
+// prints: to_string 0.001
+// prints: format 0.001
+// prints: append 0.001
+// prints: generic 0.001
+// prints: Reading(0.001)
+// prints: 9999999999999998.0
+// prints: interpolated 9999999999999998.0
+// prints: argument 9999999999999998.0
+// prints: to_string 9999999999999998.0
+// prints: format 9999999999999998.0
+// prints: append 9999999999999998.0
+// prints: generic 9999999999999998.0
+// prints: Reading(9999999999999998.0)
+// prints: 1e+16
+// prints: interpolated 1e+16
+// prints: argument 1e+16
+// prints: to_string 1e+16
+// prints: format 1e+16
+// prints: append 1e+16
+// prints: generic 1e+16
+// prints: Reading(1e+16)
+// prints: 0.0001
+// prints: interpolated 0.0001
+// prints: argument 0.0001
+// prints: to_string 0.0001
+// prints: format 0.0001
+// prints: append 0.0001
+// prints: generic 0.0001
+// prints: Reading(0.0001)
+// prints: 1e-05
+// prints: interpolated 1e-05
+// prints: argument 1e-05
+// prints: to_string 1e-05
+// prints: format 1e-05
+// prints: append 1e-05
+// prints: generic 1e-05
+// prints: Reading(1e-05)
+// prints: 9007199254740992.0
+// prints: interpolated 9007199254740992.0
+// prints: argument 9007199254740992.0
+// prints: to_string 9007199254740992.0
+// prints: format 9007199254740992.0
+// prints: append 9007199254740992.0
+// prints: generic 9007199254740992.0
+// prints: Reading(9007199254740992.0)
 
 struct Reading {
     value: Float

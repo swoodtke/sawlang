@@ -1,6 +1,5 @@
 // probe: stated
 // about: a const parameter passed on, as another generic's const argument and as a value argument, and a parameter whose argument is a static or a default, each read as its instance's value (SL-548)
-// stage 0: crashes on the static argument ("const generic parameter `N` has no value in this instantiation")
 // speeds: -O0 -O2
 // prints: 22 77
 // prints: 6 15

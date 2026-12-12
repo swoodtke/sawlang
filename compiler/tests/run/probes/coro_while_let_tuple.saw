@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tuple-pattern `while let` over a suspension (SL-566)
-// stage 0: refuses a tuple-pattern `while let` whose body spans a suspension
 // speeds: -O0 -O2
 // prints: 66
 // prints: 0

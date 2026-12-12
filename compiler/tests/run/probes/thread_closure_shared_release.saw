@@ -1,6 +1,5 @@
 // probe: stated
 // about: one escaping closure over a heap `String`, copied into one thread and moved into another, so the two threads release its shared environment at once and either may run its teardown; the count is atomic, and the gmgate lane runs it under Guard Malloc (SL-525)
-// stage 0: has no `sendable`, and cannot build a `Thread.spawn` body that calls a function value
 // speeds: -O0 -O2
 // prints: total 4000
 

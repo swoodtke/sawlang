@@ -1,6 +1,5 @@
 // probe: stated
 // about: joining N finished tasks of one group one by one, in spawn, reverse or shuffled order, cancelling N sleepers and joining them, joining N sleepers whose deadlines have passed, joining N `Task.spawn` handles, and a teardown that runs N tasks each cost near-linear work in N: the phase's work at 2N is under three times its work at N, where a walk over every slot the group has held makes it four (SL-985)
-// stage 0: runs it on its own std, whose joins and teardown walk every slot the group has held, so each phase does about four times the work at 2N (SL-985)
 // speeds: -O0 -O2
 // prints: joins in spawn order: near-linear
 // prints: joins in reverse order: near-linear

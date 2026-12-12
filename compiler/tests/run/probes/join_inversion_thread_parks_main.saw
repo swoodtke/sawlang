@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Thread.join()` made by a suspending `main` inside a drive one or two above a subject's, whose thread receives what the subject's continuation sends, parks rather than nesting a drive, so it finishes, with no sibling, a ticking, a sleeping or a cancelled one, conformance row K200 (SL-809)
-// stage 0: runs it on its own std's executor, which this check is not part of (SL-809)
 // speeds: -O0 -O2
 // prints: leaf done
 // prints: d1 none 6

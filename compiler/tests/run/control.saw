@@ -1,5 +1,10 @@
 // `if`, `else if`, `while` with `break` and `continue`, a `for` over a
 // range, and value-producing branches.
+// prints: evens 56 stopped at 16
+// prints: total 610
+// prints: -1 0 1
+// prints: flag true
+
 func classify(n: Int) -> Int {
     if n < 0 {
         -1

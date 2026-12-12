@@ -10,6 +10,12 @@
 // alpha padding aaaaaaaaaaaaaaaaaaaaaaaa
 // DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
 // gamma padding cccccccccccccccccccccccc
+// prints: gamma padding cccccccccccccccccccccccc
+// prints: beta padding bbbbbbbbbbbbbbbbbbbbbbbbbb
+// prints: alpha padding aaaaaaaaaaaaaaaaaaaaaaaa
+// prints: DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD
+// prints: gamma padding cccccccccccccccccccccccc
+
 func main() {
     var v = Vector<String>()
     try! v.push("alpha padding aaaaaaaaaaaaaaaaaaaaaaaa")

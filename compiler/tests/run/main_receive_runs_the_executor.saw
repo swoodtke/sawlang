@@ -3,6 +3,8 @@
 // task it spawned and detached is what feeds the receive (conformance row K180,
 // SL-782). A receive that blocked `main`'s thread would wait for good, the
 // task never running.
+// prints: main received 11 from a task
+
 import std.channel.{Channel}
 import std.task.{yield_now}
 

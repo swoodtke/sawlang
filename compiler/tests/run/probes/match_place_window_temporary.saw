@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `match` on a lent place whose scrutinee also leaves a temporary (an index computed through an owned copy) closes its window at an arm that binds nothing, as any scrutinee does; and an `if let` over a lent place's field runs its `else` with the window closed (SL-956)
-// stage 0: predates the per-arm window
 // speeds: -O0 -O2
 // prints: open 1
 // prints: close 1

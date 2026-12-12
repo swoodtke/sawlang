@@ -1,6 +1,5 @@
 // probe: stated
 // about: a generic recursion spawned at an instance whose `hash` does not lock compiles and runs, in a program whose other instance's `hash` locks a `Mutex`, conformance row K240 (SL-1202)
-// stage 0: checks no parking cycle, and its std's lock blocks the thread
 // speeds: -O0 -O2
 // prints: plain 3
 // prints: locked 3

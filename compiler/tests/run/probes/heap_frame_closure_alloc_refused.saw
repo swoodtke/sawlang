@@ -1,6 +1,5 @@
 // probe: panics
 // about: a call through a function value whose member suspends panics at the call when the allocator refuses the member's block, naming the closure's frame, the size and the alignment, with no allocation of its own; a member of the class that does not suspend needs no block (SL-322)
-// stage 0: refuses the closure body that suspends, `effect.closure-suspends` (SL-322)
 // speeds: -O0 -O2
 // prints: before
 // prints: quiet 2

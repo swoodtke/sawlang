@@ -1,6 +1,5 @@
 // probe: stated
 // about: in thread context a copy takes a pair's twin whether the call is written (`p.copy()`) or the compiler makes it (a bare silent copy, a tuple's silent copy, a generic body's silent copy of `T` and of `(T, Int)`), as a generated comparison does; in a task each takes the default (SL-1203)
-// stage 0: not run; v0.18.0 has no sync pairs
 // speeds: -O0 -O2
 // prints: -- blocking function
 // prints: written copy

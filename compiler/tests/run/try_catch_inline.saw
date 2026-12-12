@@ -3,6 +3,17 @@
 // block, with a catch block that leaves by `return`, `break` and `continue`,
 // nested in another catch block, over an owned `Ok` payload and an owned
 // error.
+// prints: noisy ok 1
+// prints: noisy caught 50
+// prints: a 4 b -9
+// prints: argument 100
+// prints: tail 2 1005
+// prints: leaving with 7
+// prints: leaves 4 -1
+// prints: looped total 6 stopped at 7
+// prints: nested 1 5 503
+// prints: label 3 / negative
+
 struct Fault {
     code: Int
 }

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a function a static's `FuncPointer` names is reached only through a read of that static: the read table's named function and coerced literal are defined, the unread table's are named nowhere in the module, so a program that never reaches a table links none of its code (SL-940)
-// stage 0: names its symbols its own way, so what sawc's module defines has no oracle there
 // speeds: -O0 -O2
 // ll defines: saw funcpointer_static_reach.reached_named(n: Int)
 // ll defines: saw closure#0 of static funcpointer_static_reach.REACHED

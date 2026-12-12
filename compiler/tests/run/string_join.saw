@@ -1,6 +1,20 @@
 // `Vector<String>.join`: an empty vector joins to "", one element to itself,
 // and several to the elements with the separator between each adjacent pair,
 // empty elements and an empty or multi-byte separator included.
+// prints: []
+// prints: []
+// prints: [solo]
+// prints: [solo] 4
+// prints: []
+// prints: [a, b, c]
+// prints: [abc]
+// prints: [a → b → c]
+// prints: [|mid|]
+// prints: [||]
+// prints: []
+// prints: [héllo·wörld]
+// prints: [x+]
+// prints: [usr/local/bin] 13 3
 
 func of2(a: String, b: String) -> Vector<String> {
     var v = Vector<String>()

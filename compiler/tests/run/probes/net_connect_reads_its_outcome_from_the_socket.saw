@@ -1,6 +1,5 @@
 // probe: stated
 // about: a connect's outcome comes from the socket, never a second connect(): a closed port is refused, a listener is the dialled socket's peer, and a check before the handshake is connected or in progress (SL-972)
-// stage 0: its frozen runtime learns the outcome from a second `connect()`, the probe this replaces, which macOS 27 answers `EISCONN` for a refused socket
 // speeds: -O0 -O2
 // prints: closed port: connection refused
 // prints: listening port: connected, the listener read: ping

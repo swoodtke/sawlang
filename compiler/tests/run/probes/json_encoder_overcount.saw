@@ -1,6 +1,5 @@
 // probe: stated
 // about: JsonEncoder reports an item past a container's declared count, an item after the top-level value, and a finish with nothing written as CountMismatch (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: over: error encode error: an array or map got a different number of items than it declared

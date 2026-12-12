@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool task's `Map<Cell, Int>.insert` whose `Cell.hash` locks a `Mutex` compiles and runs when `Cell` is `Sync`, conformance row K241 (SL-1202)
-// stage 0: its std's `Mutex.lock` blocks the worker, and it checks no `Sync` across a lock wait
 // speeds: -O0 -O2
 // prints: sum 6
 // prints: hashed true

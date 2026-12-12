@@ -1,6 +1,5 @@
 // probe: stated
 // about: an unnamed lend in a `for` head's sub-expression closes once the bound is read, before the body runs, so the body may borrow the root exclusively, SL:borrowing §12.1's head row (SL-893)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: 2

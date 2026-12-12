@@ -1,6 +1,5 @@
 // probe: stated
 // about: a const parameter of any integer width is a value of that width: an `Int8` one is an `i8` that sign-extends, a `UInt8` one zero-extends, and each fixed width holds its edge values, negative ones written as a static and as const arithmetic (SL-548)
-// stage 0: refuses a const parameter of any type but `Int` and `UInt`, which SL-548 c2 rules legal at every integer width
 // speeds: -O0 -O2
 // prints: 7 5
 // prints: -3 -128 127

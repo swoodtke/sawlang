@@ -3,6 +3,15 @@
 // `max`, over ordinary values, the two zeros, NaN and the infinities, and
 // `min`/`max` with a NaN on either side, which return the other operand. A
 // result's zero sign is shown only where IEEE 754 fixes it (SL-722).
+// prints: abs 2.5 3.25 0.0 inf 1
+// prints: floor 2.0 -3.0 5.0 -1.0
+// prints: ceil 3.0 -2.0 5.0 1
+// prints: round 3.0 -3.0 1.0 2.0 -0.0 inf
+// prints: sqrt 4.0 1.4142135623730951 -0.0 inf 1
+// prints: min 1.0 1.0 -inf 2.0
+// prints: max 5.0 5.0 3.0 inf
+// prints: nan min 3.0 3.0 1
+// prints: nan max 3.0 3.0 1
 
 func flag(b: Bool) -> Int {
     if b { 1 } else { 0 }

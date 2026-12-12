@@ -1,6 +1,13 @@
 // The slab over a caller-owned region, with its head as a local:
 // exhaustion returns None, a freed chunk is reused most recently freed first,
 // and chunks sit chunk_size bytes apart.
+// prints: 1
+// prints: 1
+// prints: 0
+// prints: 1
+// prints: 128
+// prints: 0
+
 import std.slab.{SlabHead, slab_alloc, slab_dealloc}
 
 func ok(p: UnsafePointer<Int8>?) unsafe -> Int {

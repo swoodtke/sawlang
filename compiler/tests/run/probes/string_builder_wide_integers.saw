@@ -1,6 +1,5 @@
 // probe: stated
 // about: StringBuilder.append renders Int64, UInt64 and UInt at their full range, and a bare literal still picks the platform Int overload (SL-833)
-// stage 0: has no append(value: UInt64)
 // speeds: -O0 -O2
 // leaks: none
 // prints: literals: 5 -5 0

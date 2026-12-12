@@ -2,6 +2,44 @@
 // operand, drops on the path that made it, before the paths join and before
 // any later temporary of its statement is made; in a loop, once per pass that
 // makes it (SL-508).
+// prints: make 11
+// prints: ok 11
+// prints: drop 11
+// prints: make 12
+// prints: ok 12
+// prints: drop 12
+// prints: conjunction 2
+// prints: make 20
+// prints: no 20
+// prints: drop 20
+// prints: disjunction 2
+// prints: make 31
+// prints: ok 31
+// prints: drop 31
+// prints: make 32
+// prints: ok 32
+// prints: drop 32
+// prints: middle 1
+// prints: make 41
+// prints: ok 41
+// prints: drop 41
+// prints: nested 2
+// prints: make 52
+// prints: ok 52
+// prints: drop 52
+// prints: early 2
+// prints: make 60
+// prints: ok 60
+// prints: drop 60
+// prints: make 61
+// prints: ok 61
+// prints: drop 61
+// prints: later true
+// prints: make 61
+// prints: ok 61
+// prints: drop 61
+// prints: later false
+
 struct Noisy {
     n: Int
 }

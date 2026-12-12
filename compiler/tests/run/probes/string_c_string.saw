@@ -1,6 +1,5 @@
 // probe: stated
 // about: `borrow s.c_string()!` hands a C function the string's own NUL-terminated bytes, and `File.open` opens through it, refusing a path with a NUL (SL-813)
-// stage 0: its std has no `c_string`, and it cannot parse a `borrow`
 // speeds: -O0 -O2
 // prints: 5
 // prints: 0

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a suspending hop in an optional chain, at the last hop and at an earlier one, driven and in group tasks: it runs only where every earlier hop is present, and a skipped hop's side effects do not run (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // prints: 6
 // prints: -1

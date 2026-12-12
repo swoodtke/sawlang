@@ -1,6 +1,5 @@
 // probe: stated
 // about: sawos's boot cell: a declared root `unsafe static var` whose type holds `deinit` types, written once through an exclusive window, read by shared windows across a task, and never dropped at exit, conformance row U51 (SL-1156)
-// stage 0: cannot parse `borrows(ROOT)`
 // speeds: -O0 -O2
 // leaks: none
 // prints: served 212

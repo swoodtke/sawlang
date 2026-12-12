@@ -1,6 +1,5 @@
 // probe: stated
 // about: two lengths written alike over a const parameter are one type, with every part that names no parameter folded, and an expression folds to the plain length once the parameter has a value (SL-457)
-// stage 0: not run: Stage 0 refuses arithmetic over a const parameter
 // speeds: -O0 -O2
 // prints: 5 10 12 7 4
 // prints: 3

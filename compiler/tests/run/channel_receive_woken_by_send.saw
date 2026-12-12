@@ -21,6 +21,11 @@
 //      A silently-sync scrutinee computes the right answer in the wrong order
 //      (A1 A2 B1 B2), and a channel `receive()` lowered as a plain call spins
 //      at 100% CPU forever — the runner's timeout is the oracle for that half.
+// prints: A1
+// prints: B1
+// prints: A2
+// prints: B2
+// prints: scrutinee 22
 
 import std.task.*
 import std.channel.{Channel}

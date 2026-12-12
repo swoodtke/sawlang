@@ -22,6 +22,20 @@
 // drop alpha
 // drop beta
 // drop gamma
+// prints: each: alpha
+// prints: each: beta
+// prints: each: gamma
+// prints: map: ALPHA/5
+// prints: map: BETA/4
+// prints: map: GAMMA/5
+// prints: fold: 14
+// prints: idx 0 = alpha
+// prints: idx 1 = beta
+// prints: idx 2 = gamma
+// prints: still 3 elements
+// prints: drop alpha
+// prints: drop beta
+// prints: drop gamma
 
 struct Job {
     name: String

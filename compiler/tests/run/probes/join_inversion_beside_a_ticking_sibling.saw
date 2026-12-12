@@ -1,6 +1,5 @@
 // probe: stated
 // about: `join_inversion_main_inside_a_drive.saw` beside a sibling that ticks until it is cancelled, which keeps the sweep alive, parks and finishes rather than hanging, conformance row K200 (SL-1161)
-// stage 0: runs it on its own std's executor, which this check is not part of (SL-809)
 // speeds: -O0 -O2
 // prints: subject joins leaf
 // prints: main joins subject

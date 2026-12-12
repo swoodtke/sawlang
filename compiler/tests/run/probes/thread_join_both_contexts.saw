@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Thread.join()` is a pair: from a `Thread.spawn` body and a `blocking` function it blocks the thread, and from a task it parks while a sibling task keeps ticking every 5 ms, conformance row K187 (SL-782)
-// stage 0: refuses `try! Thread.spawn` at parse and cannot parse `blocking`, and its join blocks a task's thread (SL-765 Q1 (b), SL-782)
 // speeds: -O0 -O2
 // prints: thread joined 7
 // prints: blocking helper joined 7

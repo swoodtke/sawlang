@@ -2,6 +2,13 @@
 // through a bound's `==` and `!=`, over every pair of an ordinary value, the
 // two zeros, a NaN and the two infinities. It is IEEE equality: a NaN equals
 // nothing, itself included, and `-0.0` equals `0.0` (SL-722).
+// prints: row 0 equals 1000000 == 1000000 != 0111111
+// prints: row 1 equals 0100000 == 0100000 != 1011111
+// prints: row 2 equals 0011000 == 0011000 != 1100111
+// prints: row 3 equals 0011000 == 0011000 != 1100111
+// prints: row 4 equals 0000000 == 0000000 != 1111111
+// prints: row 5 equals 0000010 == 0000010 != 1111101
+// prints: row 6 equals 0000001 == 0000001 != 1111110
 
 func same(a: Float, b: Float) -> Bool {
     a.equals(&b)

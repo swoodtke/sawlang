@@ -1,6 +1,5 @@
 // probe: stated
 // about: Env.get, set, unset and contains over a variable of the program's own, Env.get's NotFound for one that is unset (SL-895)
-// stage 0: its frozen std's `Env.get` returns `String?`, with no channel for a value that is not UTF-8
 // speeds: -O0 -O2
 // prints: false
 // prints: true

@@ -1,6 +1,5 @@
 // probe: stated
 // about: every `borrow`-marked use of a conditional lend runs its epilogue on the present path only, in a sync body and across a suspension in a driven one (SL-864)
-// stage 0: cannot parse a `borrow` place or unwrap
 // speeds: -O0 -O2
 // leaks: none
 // prints: match 2 0 closes 1

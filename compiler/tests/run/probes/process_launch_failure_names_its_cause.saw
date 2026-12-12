@@ -1,6 +1,5 @@
 // probe: stated
 // about: a program a Command cannot execute is a `launch` failure naming the program and the exec's own cause, found on PATH by execvp's rules with no shell fallback, while a child's own exit 127 is Ok(127) (SL-898)
-// stage 0: its frozen std's `Command.wait` reads every exec failure, and a child's own 127, as `LaunchFailed` from the exit status
 // speeds: -O0 -O2
 // prints: not found on PATH: launch "saw_probe_no_such_program" failed (not found)
 // prints: not found by path: launch "./missing" failed (not found)

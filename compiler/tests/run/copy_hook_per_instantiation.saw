@@ -2,6 +2,8 @@
 // a bound's method, is refused at those (the coro fixture
 // `effect.sync.copy-hook`, where `T` is `Slow`) and builds at the rest: at
 // `Fast`, `step` does not suspend, so neither does `Wrap.copy`.
+// prints: 3
+
 extern "C" {
     blocking func usleep(us: UInt32) -> Int32
 }

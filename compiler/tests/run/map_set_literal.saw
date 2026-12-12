@@ -5,6 +5,17 @@
 // value (a nested `Vector` literal); positions: a `let`, an argument, a
 // return, a field, a suspending function, and the empty forms. Drops are
 // counted rather than printed, since a table's drop order is its hash order.
+// prints: ages 2 31 25
+// prints: titles 2 true
+// prints: lists 2
+// prints: empty 0
+// prints: empty vector 0
+// prints: argument 3
+// prints: set 3 true false
+// prints: owned 2 replaced 1
+// prints: after 2 drops 3
+// prints: field 2 1
+// prints: suspended 7
 
 import std.task.{yield_now}
 

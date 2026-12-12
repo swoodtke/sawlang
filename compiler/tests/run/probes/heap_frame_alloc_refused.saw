@@ -1,6 +1,5 @@
 // probe: panics
 // about: a heap frame whose block the allocator refuses panics at the recursive call that needed it, naming the frame, the size and the alignment, with no allocation of its own (SL-322)
-// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
 // speeds: -O0 -O2
 // prints: before
 // panics: frame of `walk`: allocation of 32 bytes (align 8) failed

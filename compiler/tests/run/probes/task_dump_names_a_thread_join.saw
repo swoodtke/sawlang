@@ -1,12 +1,11 @@
 // probe: stated
 // about: a task parked joining a thread dumps as `joining`, at the line of its `join()`, beside the running dumper (SL-577)
-// stage 0: refuses `try! Thread.spawn` at parse, and its thread join parks on no word a dump could name (SL-765)
 // speeds: -O0 -O2
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 joining
-// prints:     at task_dump_names_a_thread_join.saw:26 in joiner
+// prints:     at task_dump_names_a_thread_join.saw:25 in joiner
 // prints:   task group 1 slot 1 gen 1 running
-// prints:     at task_dump_names_a_thread_join.saw:30 in watcher
+// prints:     at task_dump_names_a_thread_join.saw:29 in watcher
 // prints: watcher 0
 // prints: joiner 7
 // The thread spins until the watcher has dumped, so the joiner is still

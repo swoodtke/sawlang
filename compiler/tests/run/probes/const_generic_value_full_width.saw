@@ -1,6 +1,5 @@
 // probe: stated
 // about: a const generic value takes every value of its parameter's type, and an expression over one computes at that type, its intermediate values past `Int.max` included (SL-1129)
-// stage 0: not run: Stage 0 refuses a `UInt64` argument past `Int.max`
 // speeds: -O0 -O2
 // prints: 9223372036854775808 18446744073709551615
 // prints: 9223372036854775809 true

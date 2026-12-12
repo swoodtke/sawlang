@@ -1,6 +1,31 @@
 // `ends_with`, `contains`, `index_of` and `last_index_of`: the empty needle,
 // a needle longer than the text, a match at either end, a multi-byte text and
 // a `Byte` needle from `byte_at`.
+// prints: true
+// prints: false
+// prints: true
+// prints: false
+// prints: true
+// prints: false
+// prints: true
+// prints: true
+// prints: false
+// prints: true
+// prints: true
+// prints: false
+// prints: true
+// prints: false
+// prints: true
+// prints: true
+// prints: true
+// prints: 1
+// prints: 3
+// prints: -1
+// prints: -1
+// prints: -1
+// prints: -1
+// prints: 4
+// prints: 3
 
 func show(at: Int?) {
     if let i = at { print(i) } else { print(-1) }

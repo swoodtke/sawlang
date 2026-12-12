@@ -1,6 +1,5 @@
 // probe: stated
 // about: an argument read up an alias's chain ranks among overloads as the type it names would, so a by-value and a by-reference overload are picked as for the plain type, and std's own `String.compare` pair resolves through an alias receiver (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own ranking
 // speeds: -O0 -O2
 // leaks: none
 // prints: ref ref

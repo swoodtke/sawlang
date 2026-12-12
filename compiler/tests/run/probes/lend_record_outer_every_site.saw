@@ -1,6 +1,5 @@
 // probe: stated
 // about: one local declared before two `lend` sites and read after each is read at the epilogue's entry, as one field both sites hold alike (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 0 1

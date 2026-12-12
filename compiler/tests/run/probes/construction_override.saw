@@ -1,6 +1,5 @@
 // probe: stated
 // about: an `init` matching its struct's fields exactly overrides the memberwise construction (SL-648)
-// stage 0: refuses the override as ambiguous with field initialization
 // speeds: -O0 -O2
 // A call from outside, from another `init`, from a generic body and, through
 // `construction_override_gate.saw`, from another module runs the override, a

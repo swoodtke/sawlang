@@ -1,6 +1,5 @@
 // probe: stated
 // about: every shared position of a `@synthesize(shared)` accessor calls its `receiver shared` instance, the twin derived from the same body: two shared windows of std `Vector.[]` on a `let` root, a read through a `&T` parameter and a `&self` receiver, while a write position calls the `receiver exclusive` one (SL-908)
-// stage 0: derives no twin, so every position calls the one exclusive instance
 // speeds: -O0 -O2
 // leaks: none
 // prints: 7 8

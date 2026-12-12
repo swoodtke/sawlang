@@ -2,6 +2,8 @@
 // point is a suspension of the function's frame: here a suspending `main`,
 // whose loop charges the frame's counter three times, too few to force a
 // yield, before the ready park under `yield_now` (SL:coroutines A9).
+// prints: 3
+
 import std.task.{yield_now}
 
 func main() {

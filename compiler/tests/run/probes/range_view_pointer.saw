@@ -1,6 +1,5 @@
 // probe: stated
 // about: a raw pointer's range views, `p[a..b]`, `p[..b]`, `p[..=b]` and `p[a..=b]`, read and written in an unsafe function (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6, §7)
 // speeds: -O0 -O2
 // prints: 5
 // prints: 3

@@ -2,6 +2,12 @@
 // builder over stack scratch: beside integers and Strings, nested through a
 // field's own `format`, in a panic's message, and cut and marked when it
 // renders past the scratch.
+// prints: (3, -4)
+// prints: segment edge: (3, -4) -> (0, 7) of 2 points
+// prints: (3, -4)(3, -4)
+// prints: brick é brick é brick é |
+// prints: brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é brick é bric…
+// panics: printable_format.saw:65: bad segment edge: (3, -4) -> (0, 7)
 
 struct Point {
     x: Int
@@ -54,7 +60,7 @@ func main() {
     let s = Segment(name: "edge", from: p, to: Point(x: 0, y: 7))
     print("segment {} of {} points", s, 2)
     print("{}{}", p, p)
-    print("{}", Wall(count: 3))
+    print("{}|", Wall(count: 3))
     print("{}", Wall(count: 80))
     panic("bad segment {}", s)
 }

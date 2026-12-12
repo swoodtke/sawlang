@@ -1,5 +1,13 @@
 // `==` and `!=` on payload-free enums, plain and raw-backed: the cases alone
 // decide, through a field, a parameter and a returned value alike.
+// prints: true
+// prints: false
+// prints: true
+// prints: true
+// prints: 2
+// prints: false
+// prints: true
+// prints: true
 
 enum Phase {
     case Idle,

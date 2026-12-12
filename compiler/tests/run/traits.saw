@@ -1,5 +1,7 @@
 // A trait with a default body: a conformance writing only the required
 // method, one overriding the default, both reached through a generic bound.
+// prints: plain 12 fancy 405
+
 trait Describe {
     func code(&self) -> Int
 

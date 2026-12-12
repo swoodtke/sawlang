@@ -1,6 +1,5 @@
 // probe: stated
 // about: an `init` default at a type's `T` its written default type fills holds each width and signedness, computed at the instantiation's own type (SL-830)
-// stage 0: refuses an `init` whose defaulted parameter comes before a plain one
 // speeds: -O0 -O2
 // prints: 200
 // prints: 200

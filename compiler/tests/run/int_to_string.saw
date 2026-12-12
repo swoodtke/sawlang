@@ -1,6 +1,13 @@
 // A signed integer's `to_string()`: Printable's default body over the
 // integer's synthesized `format`, its decimal digits, at a narrow width and
 // at the extremes of the platform width.
+// prints: 42
+// prints: -9223372036854775808
+// prints: 9223372036854775807
+// prints: 0
+// prints: -7
+// prints: 6
+// prints: -3
 
 func digits(n: Int) -> Int {
     n.to_string().len()

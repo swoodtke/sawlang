@@ -4,6 +4,16 @@
 // unconsumed, as a bare statement, an unjoined binding, a discard or a
 // handle moved into storage whose owner declares a `deinit`, never panics.
 // The group's teardown runs every task nobody joined.
+// prints: served 1
+// prints: served 2
+// prints: served 4
+// prints: served 8
+// prints: served 16
+// prints: last 16
+// prints: leaving run_all
+// prints: the keeper drops 1 handles
+// prints: done
+
 import std.task.{yield_now}
 
 func serve(amount: Int) -> Int {

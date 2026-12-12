@@ -1,6 +1,5 @@
 // probe: stated
 // about: Map and Set results with ordinary keys through growth, tombstones, rehash, copy, keys and set algebra (SL-1202)
-// stage 0: has no oracle for these builds here, so the lines are the ones main's std printed before the Map rewrite
 // speeds: -O0 -O2
 // prints: len=300 hits=300 sum=209700
 // prints: dup=3 names=2 a_in_dup=true

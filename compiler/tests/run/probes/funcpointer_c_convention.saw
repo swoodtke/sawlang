@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `FuncPointer` crosses C's convention both ways at narrow integer types: C calls a coerced literal and a named function (reached through a thunk that extends as C does) with narrow arguments and reads their narrow results, and Saw calls a C function C handed it (SL-940)
-// stage 0: does not extend a function pointer's narrow integers as C does, so its output is no oracle
 // speeds: -O0 -O2
 // c helper: funcpointer_c_convention.c
 // prints: literal i8 -127

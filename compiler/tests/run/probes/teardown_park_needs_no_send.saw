@@ -1,6 +1,5 @@
 // probe: stated
 // about: a value that is not `Send` may be live across a group's teardown park alone, since the park returns on the thread it parked on and a pool's worker never takes it: a task root that never suspends, a suspending owner spawned cooperatively, one spawned on a pool, and the struct-field control whose drop keeps the sweep, conformance row K228 (SL-1161)
-// stage 0: builds it too, which is right: its teardown sweeps, so no park holds a value across a suspension, and r1 of this stage refused it
 // speeds: -O0 -O2
 // prints: root owner returns 3
 // prints: cooperative owner returns 3

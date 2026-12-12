@@ -1,6 +1,5 @@
 // probe: stated
 // about: a chain over an owned temporary moves its final field out: a move-only field, a Box, an ExplicitCopy field, a field of a moved binding, and an absent head that makes nothing (SL-1126)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-1126)
 // speeds: -O0 -O2
 // leaks: none
 // prints: deinit 12

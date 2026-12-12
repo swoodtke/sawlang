@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Void` is `Equatable` and `Hashable` (it equals itself and hashes as nothing), directly and through a bound, alone and inside a tuple, an Optional and a fixed array (SL-964)
-// stage 0: not run; the probe states its answers
 // speeds: -O0 -O2
 // prints: true false true true
 // prints: true true

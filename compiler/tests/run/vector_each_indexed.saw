@@ -9,6 +9,13 @@
 // 2
 // 7
 // 18
+// prints: 0
+// prints: 5
+// prints: 1
+// prints: 6
+// prints: 2
+// prints: 7
+// prints: 18
 
 func main() {
     var v = Vector<Int>()

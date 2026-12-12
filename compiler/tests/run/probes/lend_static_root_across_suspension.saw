@@ -1,6 +1,5 @@
 // probe: stated
 // about: a shared window on a static root spans a suspension in a spawned task and a blocking call, and the root's epilogue runs once; a root function whose body suspends is lent the same way (SL-1156)
-// stage 0: refuses `borrows(ROOT)`, which is the self-hosted compiler's own form
 // speeds: -O0 -O2
 // leaks: none
 // prints: task before 7

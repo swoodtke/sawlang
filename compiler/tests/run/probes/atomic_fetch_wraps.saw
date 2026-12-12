@@ -1,6 +1,5 @@
 // probe: stated
 // about: `fetch_add` and `fetch_sub` wrap at the type's bounds as `&+` and `&-` do, where `+` panics, in both directions (SL-1226)
-// stage 0: `Atomic` has no `fetch_sub` in Stage 0's std
 // speeds: -O0 -O2
 // prints: add up true true
 // prints: add down true true

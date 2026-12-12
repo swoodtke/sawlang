@@ -3,6 +3,10 @@
 // and after the loop finds no window open, nested windows over one root span
 // a suspension together, and a root that is the frame's own local is read
 // through the walker after each resume (spec, Borrowing structs).
+// prints: inside = 6
+// prints: around = 42
+// prints: local = 30
+// prints: task = 30
 
 import std.task.*
 

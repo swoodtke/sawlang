@@ -1,6 +1,5 @@
 // probe: stated
 // about: a lock in an `Optional` payload's `equals`, reached in a group task while a `Thread.spawn` thread holds it, parks the task so a sibling runs before the holder lets go, conformance row K252 (SL-1203)
-// stage 0: its glue blocks the executor's thread, so the sibling never runs and the probe hangs
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

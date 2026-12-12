@@ -14,6 +14,11 @@
 // Two disagreeing definitions of "is this a suspension" in one file: the shapes
 // only the narrow hoists reach were refused where they were expressible, and
 // silently spun where design 104 had already split the binding.
+// prints: A1
+// prints: B1
+// prints: A2
+// prints: B2
+// prints: heads 64
 
 import std.task.*
 import std.channel.{Channel}

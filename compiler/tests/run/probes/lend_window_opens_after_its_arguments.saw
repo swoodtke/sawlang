@@ -1,6 +1,5 @@
 // probe: stated
 // about: a window opens after every argument it feeds, in both chain shapes, a plain method on a lent place and an accessor on a lent place, with printing prologues; so an argument may read the root, SL:borrowing §12.1's "arguments first" (SL-897)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: side b

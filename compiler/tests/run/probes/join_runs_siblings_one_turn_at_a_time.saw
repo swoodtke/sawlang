@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task that joins a task of its own parks, and the thread's other tasks take one turn each in the executor's order rather than running inside the join's turn, conformance row K226 (SL-1161)
-// stage 0: runs `c` and part of `b` inside `a`'s join, so its lines come in another order
 // speeds: -O0 -O2
 // prints: main joins a
 // prints: a1

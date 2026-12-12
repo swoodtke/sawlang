@@ -1,6 +1,5 @@
 // probe: stated
 // about: an accessor's state record holds the locals live across its `lend` around loops (SL-610)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // Accessors whose locals stay live across their `lend` and around a loop (a
 // window inside a loop, a value carried into the next iteration, a loop

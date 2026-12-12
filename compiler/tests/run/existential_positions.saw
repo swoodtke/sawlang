@@ -3,6 +3,13 @@
 // own suspensions the dispatch does not share; with an existential passed
 // onward as an argument; and a dispatch's result as another call's argument.
 // Each box's payload is torn down through its vtable exactly once (SL-721).
+// prints: gone seven
+// prints: 55
+// prints: 32
+// prints: 32
+// prints: 34
+// prints: 54
+// prints: gone two
 
 trait Shape {
     func area(&self) -> Int

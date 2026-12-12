@@ -1,6 +1,5 @@
 // probe: stated
 // about: a lock taken before `lend` in an accessor opened at a parkable site parks the task while a thread holds it, so a sibling runs, conformance rows K238 and 17a (SL-1202)
-// stage 0: its std's lock blocks the executor's thread, so the sibling never runs
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

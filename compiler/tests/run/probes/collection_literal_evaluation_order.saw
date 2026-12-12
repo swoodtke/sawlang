@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Map` or `Set` literal evaluates its keys and values left to right, then makes its inserts in order, so a repeated key's last value wins and the replaced value drops at once (SL-1203)
-// stage 0: not run; the order is the compiler's own pin
 // speeds: -O0 -O2
 // prints: key 1
 // prints: value 10

@@ -30,6 +30,16 @@
 //
 // Row 10 is the exclusive form, unchanged by the fix and here to say so.
 //
+// prints: row1 15 15
+// prints: row2 15 15
+// prints: row3 15 15
+// prints: row4 15 15
+// prints: row5 15 15
+// prints: row6 3 3
+// prints: row7 0 0
+// prints: row8 4 4
+// prints: row9 15 15
+// prints: row10 10 10
 
 import std.task.*
 

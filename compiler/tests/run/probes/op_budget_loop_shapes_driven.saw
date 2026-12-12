@@ -1,6 +1,5 @@
 // probe: stated
 // about: the op budget charges every loop shape a driven body carries without changing its iteration count (SL-871)
-// stage 0: not run; the probe states its counts itself, so a source edit needs no re-record
 // speeds: -O0 -O2
 // prints: range 1000
 // prints: suspending 300

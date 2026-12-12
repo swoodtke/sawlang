@@ -10,6 +10,15 @@
 // nested aggregate asking each part's own hook, a hand-written one included.
 // The automatic conformances are reached by a call on the concrete type,
 // since Stage 0 meets no `T: Hashable` bound with one.
+// prints: point true true
+// prints: color true true true
+// prints: level true true
+// prints: named true true
+// prints: shape true true true true
+// prints: row true true
+// prints: tuple true true
+// prints: optional true true true
+// prints: nest true true
 
 struct Point { x: Int, y: Int8 }
 

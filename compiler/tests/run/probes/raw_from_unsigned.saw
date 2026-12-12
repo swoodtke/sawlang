@@ -1,6 +1,5 @@
 // probe: stated
 // about: a raw-backed enum's `from(raw:)` at every unsigned backing width, a generic enum, no cases and sawos's decodes (SL-540)
-// stage 0: agrees line for line in its darwin run, but no Stage 0 runs on Linux to record the aarch64 run
 // speeds: -O0 -O2
 // A raw-backed enum's `from(raw:)` at every unsigned backing width, then a
 // generic enum, an enum with no cases, and two decodes in sawos's shape: a

@@ -9,6 +9,7 @@
 // It is the row that says the live pool did not cost the fork-join case its
 // determinism: the value is there before the worker is.
 //
+// prints: task got 5
 
 import std.channel.{Channel}
 

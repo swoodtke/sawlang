@@ -1,6 +1,5 @@
 // probe: stated
 // about: `std.atomic` imports from a user program: each ordering case reads back its code, both fences run, and `Result.is_ok`/`is_err` read the case alone (SL-1226)
-// stage 0: std.atomic and Result's predicates exist only in the new std; this pins them
 // speeds: -O0 -O2
 // prints: 0 1 4
 // prints: 0 2 4

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `JsonValue.as_array` and `as_object` unwrapped by `if borrow`, a `borrow` block and a `match`, their owning containers lent in place (SL-686)
-// stage 0: it cannot parse a `borrow` unwrap or block
 // speeds: -O0 -O2
 // prints: array 3
 // prints: not an object

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Vector.sort` requires only `T: Comparable`, so a NoCopy and an ExplicitCopy element sort, ordered and stable (SL-974)
-// stage 0: refuses both `sort` calls, since its `sort` requires `T: Comparable + Copy`
 // speeds: -O0 -O2
 // prints: NoCopy badges: ordered and stable; digest 4480681277472435342
 // prints: ExplicitCopy crates: ordered and stable, items kept; digest 4960738669112696160

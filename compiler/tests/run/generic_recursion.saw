@@ -2,6 +2,15 @@
 // parameters, inferred and written, mutually, with the parameters swapped, a
 // generic method, a method and a static of a generic type, and from inside a
 // closure (SL-509).
+// prints: 3
+// prints: 2
+// prints: 12
+// prints: 3
+// prints: 4
+// prints: 2
+// prints: 3
+// prints: 3
+
 struct Chain<T> {
     v: T
 }

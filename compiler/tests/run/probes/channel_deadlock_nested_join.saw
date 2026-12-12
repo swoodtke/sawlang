@@ -1,6 +1,5 @@
 // probe: panics
 // about: a channel deadlock whose only other task waits in a nested join on this thread is reported, not waited out (SL-572)
-// stage 0: counts the joining task's frame, active on this thread's stack, as able to run, and hangs
 // speeds: -O0 -O2
 // prints: waiting
 // prints: middle joins

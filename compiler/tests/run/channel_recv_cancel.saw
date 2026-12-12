@@ -5,6 +5,12 @@
 // `receive()` then answers `Err(Cancelled)` from the cancel check at the loop
 // top. The worker leaves through its own control flow, and the `Res` oracle
 // prints at the task's completion, before `join()` returns.
+// prints: worker: got 100
+// prints: main: cancelling the parked worker
+// prints: worker: the receiving task was cancelled
+// prints: 77
+// prints: main: joined 100
+
 import std.channel.{Channel}
 import std.task.{yield_now}
 

@@ -1,6 +1,5 @@
 // probe: stated
 // about: an environment value that is not UTF-8 is Env.get's Err of kind InvalidUtf8, never a panic, beside the Ok of a UTF-8 value and the NotFound of an unset one (SL-895)
-// stage 0: its frozen std's `Env.get` returns `String?` and panics on the value
 // speeds: -O0 -O2
 // leaks: none
 // prints: bad value InvalidUtf8 true

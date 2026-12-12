@@ -1,9 +1,9 @@
-# compiler/tests/run: the backend and `sawc build`, against Stage 0
+# compiler/tests/run: the backend and `sawc build`
 
 The programs the LLVM backend (`compiler/llvm`, package `sawllvm`, SL-505)
 and `sawc build` are held to: each is built by sawc against the new std and
-run, and its output compared with Stage 0's recorded run of it, built against
-Stage 0's own std ("The oracle").
+run, and its output, standard error and exit status are compared with what its
+own leading comment lines state ("Program headers").
 
 ```
 run/
@@ -11,7 +11,7 @@ run/
   run_lane.py    the lane compiler/tests/run.py runs
   sanitize_lane.py  the sanitizer lane, run.py's `sanitize` step ("The sanitizer lane")
   NAME.saw       a program
-  stage0/TRIPLE/NAME.stage0  Stage 0's recorded run of NAME.saw on host TRIPLE
+  vacuous/       the program that states no run, which the lane must refuse ("Program headers")
   hello.ll       the `.ll` sawc writes for hello.saw with `-g0`, pinned
   noalias.defines  the `define` lines sawc writes for noalias.saw's own functions with `-g0`, pinned
   param_align.defines  the `take_` defines and parameter copies of param_align.saw for the host and riscv32, pinned
@@ -651,7 +651,7 @@ owning captures, `escaping_environment`, `closure_environment_positions` and
 `closure_environment_release` the escaping ones, and the probes
 `closure_environment_optional_and_generic_owner`, `closure_release_order`,
 `coro_sendable_heap_capture_crosses` and `thread_closure_shared_release`
-what Stage 0 is no oracle for.
+the ones with no other pin.
 
 ## The lane
 
@@ -659,21 +659,9 @@ what Stage 0 is no oracle for.
 `.build/run-lane/`: `sawc build` run by the binary the runner selected
 (Stage 2 by default, `compiler/tools/build.py`). The lane compares:
 
-- a plain program passes when sawc's binary, built at -O0 and again at -O2,
-  writes the same bytes as Stage 0's recorded run and exits with the same
-  status, a panic's abort included;
-- a `// differs: REASON` program compares its exit status and every line
-  but a `panic at` line's location, for a panic std raises, since each
-  compiler's std is its own file;
-- a `// differs:` program whose REASON cites an SL:hazards entry is one whose
-  output Stage 0 orders wrongly, a destruction timing it gets wrong (C10,
-  C11): its `// prints: LINE` headers, one per line of output, are the
-  oracle in Stage 0's place. sawc must print exactly them, Stage 0 the same
-  lines in another order, since such a hazard moves a line and never adds or
-  loses one, and both must exit alike; a Stage 0 that prints them in order
-  fails the program too, so the line comes off when the hazard no longer
-  shows there, and a Stage 0 whose order varied between its recorded runs is
-  not compared;
+- a plain program states its run in its leading comment lines ("Program
+  headers") and passes when sawc's binary, built at -O0 and again at -O2,
+  does exactly that, a panic's abort included; one stating no run fails;
 - a `// due: REASON` program, with `// refuses: RULE at L:C` after it, must
   be refused there by that rule; once sawc builds it the lane fails, so the
   lines come off as the slice grows; every rule of `ll_rules` has one;
@@ -693,8 +681,8 @@ what Stage 0 is no oracle for.
 - `sawc build --target` links for the host and every configured target, and
   refuses every other target, saying so, leaving no binary and no `.ll`;
 - with `--target TRIPLE` (`tools/linux.py run-lane --arch x86_64`), every
-  program's sawc side is built for TRIPLE and held to Stage 0's host build:
-  the expected output is the same on every target;
+  program is built for TRIPLE and held to the same header lines: the
+  expected output is the same on every target;
 - `noalias.saw`'s own `define` lines (its functions, its closure and its
   glue), written with `-g0`, equal `noalias.defines` (`--write` rewrites it), so each parameter
   row's attributes are pinned: `&var`, `&var self`, a cell-free `&` and
@@ -713,15 +701,13 @@ what Stage 0 is no oracle for.
 - an accessor the lane writes to `.build/run-lane/long_accessor.saw`, with a
   local live across its `lend` and 1100 `if`s after it, is held as a stated
   probe (below) to the `42` and `5` it prints: its length is past the round
-  count a capped dataflow stops at (SL-610), and Stage 0 cannot parse a
-  `borrow` block;
+  count a capped dataflow stops at (SL-610);
 - every program of `probes/` is held to what its header states (below);
 - every program of `riscv32/` holds the riscv32 word check (below);
 - std.numeric's Float methods hold the float-instruction check (below);
-- no record under `stage0/` names a program that is gone.
-
-Stage 0 is the oracle: a difference is a sawc bug until shown otherwise
-(SL:architecture §5).
+- `vacuous/states_nothing.saw`, which states no run, draws the `it states no
+  run` failure, and a program stating only `// exits: 0` does not
+  (`check_vacuous_program`).
 
 ### The 32-bit word check
 
@@ -863,49 +849,49 @@ the refused program's `.ll` anyway, which no `sawc build` can do.
 AddressSanitizer, and it must abort with a `use-after-poison` read of 8 bytes
 in `keep`'s resume function before the print that read feeds.
 
-## The oracle
+## Program headers
 
-The lane never runs Stage 0. Its oracle is `stage0/TRIPLE/NAME.stage0`,
-Stage 0's run of `NAME.saw` recorded on host TRIPLE in the format of
-`compiler/tests/oracle.py`: the program, the triple, the SHA-256 prefix of the
-program's bytes and of each `modules/` file it imports (`source`), Stage 0's
-build, and its two runs from
-`.build/run-lane/`, their exit status and standard output and error with the
-checkout's root removed, a stream or a status that differed between the runs
-recorded as `varies`. The lane reads the host's directory, so the macOS run
-reads `arm64-apple-darwin/` and the Linux VM `aarch64-unknown-linux-gnu/`,
-also for its x86_64 cross-built side.
+A plain program (`NAME.saw` here, not under `probes/`) states its run in its
+leading comment lines, which end at the first line that does not start with
+`//`. They are a probe's lines of the same names ("Probes"), and the lane
+reads them the same way:
 
-A plain program whose record is missing, made for another triple or made from
-other bytes fails, naming the command that records it:
-`run_lane.py --stage0 [NAME...]` builds each program that is not due with
-Stage 0 and runs it as the lane runs sawc's, and writes its record for this
-host; over every program it also removes a record that names none. That and
-`--bench` are the lane's only runs of Stage 0, and both take the v0 compiler
-from `oracle.v0_compiler`, which names its checkout in one place: v0.18.0's
-(`tools/toolchain.py v0-root`: `SAWLANG_V0_ROOT`, else the tag fetched and
-cached). The VM's clone of HEAD holds no Stage 0, so the Linux records are not
-rewritten: a Linux record is v0.18.0's, and a program edited since is
-rerecorded on the Mac only, or converted to a stated probe.
+- `// prints: LINE`, a line of standard output, in order, with no line break
+  in it; an empty line is `// prints:`, and a line ending in a space or a tab
+  is not stateable, since an editor strips it, so the program adds a visible
+  end to it;
+- `// exits: N`, the exit status, 0 to 255, where a program stating none must
+  exit 0; `// exits: 0` alone states a silent program;
+- `// stderr: LINE`, a line of standard error, in order. A program stating
+  none must write nothing there, and one stating any writes exactly those
+  lines, each ending in a line break;
+- `// panics: TEXT`, for a program that aborts: it prints exactly its
+  `// prints:` lines, then writes one `panic at FILE:LINE: ` line whose message
+  holds TEXT, followed by nothing or the panic path's task dump. A TEXT that
+  opens with `NAME.saw:LINE: ` also pins the location (design 122), as the
+  program's own file and line after its header; a panic raised in std states
+  its message alone, since a std line moves with every edit of std. A panic
+  states no `// exits:` or `// stderr:` line.
 
-A record says which program bytes it was made from, not which Stage 0 made
-it: every snapshot that compares with Stage 0 is v0.18.0's, regenerated only
-through `oracle.v0_root` (`SAWLANG_V0_ROOT`, else the tag fetched and cached):
-this lane's, the mono, std and borrowck lanes' (each lane's `--stage0`), and
-the coro and corpusdiff snapshots' writers.
+A program stating none of the four fails, so no program passes whatever it
+does. A program of this directory holds no other probe header line. The
+header's lines shift the program's own, so a program that prints a line of
+itself, as `task_reads_from_a_sync_helper.saw` does, states the shifted
+number.
+
+`run_lane.run_failure` is the one judge of a run against a header, which the
+probes and `tools/gmgate.py` use too.
 
 ## Probes
 
-A probe is a program Stage 0 is no oracle for: it cannot build it, or runs
-it differently, so the program states its own outcome. The lane finds each
+A probe is a program stating its own outcome, with the shape of its build
+held beside it. The lane finds each
 `probes/NAME.saw` by listing the directory, so adding one touches nothing
 else. Its leading comment lines carry these header lines, in any order and
 among its prose:
 
 - `// probe: KIND`, one of the kinds below;
 - `// about: WHAT IT PINS (SL-N)`, one line ending with its issue;
-- `// stage 0: WHAT STAGE 0 DOES WITH IT`, why Stage 0's output is no oracle
-  here;
 - `// speeds: -O0 -O2`, the levels sawc builds it at, each a build held whole
   (a read of an uninitialised local can pass at one level and not another);
 - `// prints: LINE`, a line of its standard output, in order;
@@ -939,7 +925,7 @@ among its prose:
 | `module` | never builds it alone: it is a module another probe imports, as `import NAME`, and one that no probe imports fails | `probe` and `about` alone |
 
 Every kind takes one `about` line, and every kind but `custom` and `module`
-also takes one `stage 0` and `speeds` line, any `ll defines` and `ll
+also takes one `speeds` line, any `ll defines` and `ll
 omits` lines, and at most one `c helper` line. A probe states one kind, and a line
 its kind does not take fails it, as does a missing one, so no header claims
 what the lane does not check. A custom probe needs an entry in
@@ -1105,24 +1091,6 @@ churn has stopped, must name those alone and no group it could not read. Which
 churned tasks a dump catches is the scheduler's, so no header can state it.
 
 `run_lane.py NAME` runs the programs and probes named `NAME`.
-
-## The timing report
-
-`run_lane.py --bench` builds each kernel of `bench/` with `sawc build -O2`
-and with Stage 0 (the v0 compiler, since a time is no record), runs each
-binary once to warm it, then five times, and prints the best time of each and
-their ratio:
-
-- `sieve`: a sieve to two million over a `Vector<Bool>`, `set` and `[]`;
-- `sort`: an insertion sort of 20,000 `Int`s, whose inner loop is all `v[k]`
-  and `v.set`, so it shows whether the checked accessors inline (SL-528);
-- `collatz`: checked arithmetic with no memory traffic;
-- `accumulate`: a million pushes, then a fold over the elements.
-
-It gates nothing. A build that fails, or two binaries whose outputs differ,
-fail the report, but a time never does: it is only as good as the machine is
-quiet, so quote one from an idle machine and repeat a noisy run. The runner
-never runs it.
 
 ## The self-build census
 

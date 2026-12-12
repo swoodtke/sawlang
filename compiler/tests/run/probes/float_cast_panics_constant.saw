@@ -1,6 +1,5 @@
 // probe: panics
 // about: a constant `9223372036854775807.0 as Int64` panics at -O2 too, so clang folds no guard away, and renders no other Float (SL-927)
-// stage 0: not run; the Float conversion rule is SL-927's, which v0.18.0 predates
 // speeds: -O0 -O2
 // prints: before
 // panics: cast to Int64 out of range: 9.223372036854776e+18

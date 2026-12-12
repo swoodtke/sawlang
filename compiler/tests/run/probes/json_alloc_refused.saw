@@ -1,6 +1,5 @@
 // probe: stated
 // about: an allocation refused while `JsonValue` parses or writes is the `Alloc` fault at the offset it was met, never a panic, everywhere but the String layer (SL-813)
-// stage 0: its std reports a refused parse as `TooLarge` and has no `Alloc` fault
 // speeds: -O0 -O2
 // prints: [1, 2, [3]] with 0 allowed: decode error at byte 1: the decoder could not allocate memory
 // prints: [1, 2, [3]] with 1 allowed: decode error at byte 8: the decoder could not allocate memory

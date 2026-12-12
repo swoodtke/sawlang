@@ -1,6 +1,5 @@
 // probe: stated
 // about: an alias and a type on its chain joined at that type, at an `if` and a `match` arm, `??`, an array literal's elements, an inline `catch` and a `try` block, at a String and at a NoCopy type with a deinit: each value reaches the joined type whole and is dropped once, by whichever owner ends with it (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own projection
 // speeds: -O0 -O2
 // leaks: none
 // prints: v1 u2

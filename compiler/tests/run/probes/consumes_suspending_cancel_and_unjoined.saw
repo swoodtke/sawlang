@@ -1,6 +1,5 @@
 // probe: stated
 // about: a suspending `consumes` method cancelled at its suspension, or its task dropped unjoined, releases the unmoved fields exactly once (SL-859)
-// stage 0: refuses a suspending `consumes` method that moves a field out of `self` (design 260 v1)
 // speeds: -O0 -O2
 // leaks: none
 // SL-859 matrix B: cancellation at the suspension of a suspending consuming

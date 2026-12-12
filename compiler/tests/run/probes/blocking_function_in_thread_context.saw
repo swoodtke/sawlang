@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `blocking` function runs in thread context, from a `Thread.spawn` body and from a `main` that never suspends, called directly or through helpers, a `sync` one among them, and its `blocking` extern is a plain call with no offload, conformance rows K173 and K179 (SL-782)
-// stage 0: cannot parse `blocking` in a declaration's effect slot ("Expected LBRACE, got IDENT")
 // speeds: -O0 -O2
 // ll omits: __saw_rt_offload_start
 // ll omits: __saw_rt_offload_take

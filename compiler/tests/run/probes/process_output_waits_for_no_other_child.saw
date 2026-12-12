@@ -1,6 +1,5 @@
 // probe: stated
 // about: an output() reads end of file when its own child exits, never later: a long-lived child launched beside it on another thread holds no write end of its pipe (SL-910)
-// stage 0: its frozen runtime makes no pipe close-on-exec, so a sleeper launched beside a capture can hold the capture's write end until it exits
 // speeds: -O0 -O2
 // prints: no output() waited for another child: true
 // Four pool tasks run quick captures for as long as two threads launch

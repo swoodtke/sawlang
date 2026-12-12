@@ -1,6 +1,5 @@
 // probe: stated
 // about: `s.get(i)` on a slice is an optional copy, `None` outside `0..<s.len()`, and a refcounted element is retained (SL-988)
-// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: some 8
 // prints: none

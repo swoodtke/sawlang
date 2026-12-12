@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pair selects its body per copy at every position a pair may stand: a free function, a `static` method, an `init`, a generic type's method, an enum's method and a `borrows` accessor, each from a `Thread.spawn` body and from a task, conformance row K174 (SL-782)
-// stage 0: cannot parse `blocking` in a declaration's effect slot ("Expected LBRACE, got IDENT")
 // speeds: -O0 -O2
 // prints: free: blocking
 // prints: static: blocking

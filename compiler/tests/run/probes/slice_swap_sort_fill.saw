@@ -1,6 +1,5 @@
 // probe: stated
 // about: `swap`, `sort` and `fill` through `&var [T]`: a stable sort past the run length, NoCopy and refcounted elements moved, replaced and destroyed once (SL-988)
-// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 3 2 1
 // prints: 6 5

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a generic function's default at `T`, called as `Task.spawn`'s root holds each width and signedness, computed at the instantiation's own type (SL-830)
-// stage 0: refuses a constant-expression generic default at a `T` other than `Int`, `u8_sum<UInt8>()`
 // speeds: -O0 -O2
 // prints: 200
 // prints: 200

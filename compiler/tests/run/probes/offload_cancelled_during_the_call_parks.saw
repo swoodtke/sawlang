@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task cancelled while its offloaded `blocking` call runs stays parked until the call returns, so a sibling keeps ticking, and then sees its cancellation (SL-807)
-// stage 0: its cancelled offload goes straight to the take, whose join of the call's thread blocks the executor's thread until the call returns (SL-807)
 // speeds: -O0 -O2
 // prints: the cancelled task waited for the call: true
 // prints: the sibling ticked through the call: true

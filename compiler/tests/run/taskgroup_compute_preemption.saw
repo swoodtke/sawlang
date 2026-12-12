@@ -20,6 +20,10 @@
 // sibling ran
 // spin end
 // 499999500000
+// prints: spin start
+// prints: sibling ran
+// prints: spin end
+// prints: 499999500000
 
 func spinner() -> Int {
     print("spin start")

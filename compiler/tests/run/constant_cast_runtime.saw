@@ -2,6 +2,10 @@
 // the operand was built from: a `let` local holding a literal that fits, then
 // an enum value computed at run time whose case does not fit, which panics
 // (SL-757).
+// prints: 255
+// prints: 300
+// panics: constant_cast_runtime.saw:23: cast to UInt8 out of range: 300
+
 enum Wide: UInt16 {
     case Small = 7,
     case Big = 300

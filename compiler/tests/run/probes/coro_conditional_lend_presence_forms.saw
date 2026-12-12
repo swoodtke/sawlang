@@ -1,6 +1,5 @@
 // probe: stated
 // about: the block form, `match` and `!` over a conditional lend whose prologue suspends, or prologue and epilogue, present and absent (`!` present only) (SL-860)
-// stage 0: cannot parse a `borrow` block or a `borrow` pattern
 // speeds: -O0 -O2
 // prints: pro find 0
 // prints: epi find 0 t=0

@@ -1,5 +1,11 @@
 // `<<=` and `>>=` at every integer width, each count at a width other than
 // its target's, as the binary shift takes its count (SL-514).
+// prints: 4 16 32 8 2 4 32 8 2 16
+// prints: 2 4 16 0 0 0 8 0 0 2
+// prints: 0 4 0
+// prints: -16
+// prints: 32 6
+
 func main() {
     var a: Int8 = 1
     var b: Int16 = 1

@@ -7,6 +7,10 @@
 //
 // The instance's first word is its kqueue or epoll descriptor on both hosts
 // (runtime/host_*/reactor.saw), which is how this program breaks it.
+// prints: create: status 0, an instance: true
+// prints: idle poll: status 0, count 0
+// prints: woken poll: status 0, count 1
+// prints: broken poll: status -22, code 9, count unwritten: true
 
 extern "C" {
     func __saw_rt_reactor_create(r_out: UnsafePointer<Int>) -> Int

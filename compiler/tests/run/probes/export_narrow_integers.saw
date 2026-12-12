@@ -1,6 +1,5 @@
 // probe: stated
 // about: an export's narrow integers are extended as the target's C convention extends them (SL-848)
-// stage 0: links no C helper, so it cannot build this program
 // speeds: -O0 -O2
 // c helper: export_narrow_integers.c
 // prints: -1 -2 200 40000

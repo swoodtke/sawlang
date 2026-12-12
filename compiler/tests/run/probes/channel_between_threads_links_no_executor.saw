@@ -1,6 +1,5 @@
 // probe: stated
 // about: channels used only between `Thread.spawn` threads and a `blocking` `main`, with no task anywhere, send, receive, close and report the drain in thread context, and the program links none of the task executor: the thread-context wait and the send and close wakes reach it only through std.thread's observer, which only an executor installs (SL-967)
-// stage 0: not run; the probe states what it prints, so it needs no Stage 0 oracle
 // speeds: -O0 -O2
 // ll omits: __saw_exec_await_word
 // ll omits: __saw_exec_chan_wake

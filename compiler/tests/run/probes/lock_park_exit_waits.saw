@@ -1,6 +1,5 @@
 // probe: stated
 // about: a detached task lock-parked behind a live `Thread.spawn` holder when `main` returns is waited for: a sibling runs while it is parked, no deadlock is reported, and the lines print after `main returns`, conformance row K230 (SL-1202)
-// stage 0: its std's lock blocks the executor's thread, so the sibling never runs
 // speeds: -O0 -O2
 // prints: main returns
 // prints: sibling ran

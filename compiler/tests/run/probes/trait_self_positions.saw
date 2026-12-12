@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Self` in a trait's default body as a parameter, a return, a local's annotation and inside a closure, beside a static call on it (SL-987)
-// stage 0: not run; the probe holds sawc to the spec's static requirements, position by position
 // speeds: -O0 -O2
 // prints: 7
 // prints: 4

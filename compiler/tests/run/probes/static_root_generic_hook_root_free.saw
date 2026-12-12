@@ -1,6 +1,5 @@
 // probe: stated
 // about: a generic `deinit` and a std `Vector<T, A>` over a type parameter whose requirement opens no window are drops inside a held window on a static root, and the window's value survives them (SL-1156)
-// stage 0: cannot parse `borrows(ROOT)`
 // speeds: -O0 -O2
 // leaks: none
 // prints: made 1

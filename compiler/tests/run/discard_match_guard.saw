@@ -1,4 +1,3 @@
-// differs: SL:hazards C11, Stage 0 destroys both parts at the scope's end here
 // prints: second 2
 // prints: drop 2
 // prints: drop 1
@@ -6,6 +5,7 @@
 // A guarded arm that binds an owning payload and fails, falling through to a
 // later arm: the guard takes nothing, and the arm finally taken decides what
 // is left over, which dies after that arm's own binding.
+
 struct Noisy {
     id: Int
 }

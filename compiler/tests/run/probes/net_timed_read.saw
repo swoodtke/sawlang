@@ -1,6 +1,5 @@
 // probe: stated
 // about: a timed read answers TimedOut at its deadline, the chunk when bytes are ready first, and an empty Value at a close (SL-770)
-// stage 0: its frozen std.net answers `TcpStream.pair()` with a bare pair, so it refuses the `try!` on it (SL-768)
 // speeds: -O0 -O2
 // prints: idle: timed out, waited long enough
 // prints: zero span, nothing ready: timed out

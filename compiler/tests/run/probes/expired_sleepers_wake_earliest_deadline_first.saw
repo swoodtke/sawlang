@@ -1,6 +1,5 @@
 // probe: stated
 // about: sleepers whose deadlines have all passed when the executor next looks wake earliest deadline first, ties to the earlier sleep, in a cooperative group, the background group, a pool, two groups and a drive point (SL-977)
-// stage 0: runs it on its own std's executor, which wakes expired sleepers in its walk's order (SL-977)
 // speeds: -O0 -O2
 // prints: group: 10
 // prints: group: 30

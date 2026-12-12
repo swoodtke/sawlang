@@ -1,4 +1,7 @@
 // `panic` with a formatted message naming an integer, a Bool and a String.
+// prints: about to fail
+// panics: panic_message.saw:6: failed with 7 (true): the reason
+
 func fail(code: Int, why: String) -> Never {
     panic("failed with {} ({}): {}", code, code > 2, why)
 }

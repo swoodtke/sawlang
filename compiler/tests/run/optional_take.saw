@@ -1,6 +1,13 @@
 // `Optional.take()` on an owning payload: the payload moves out of the slot
 // and `None` is written back over storage that no longer holds it, so
 // nothing drops twice (SL-512).
+// prints: took bcde
+// prints: now empty
+// prints: refilled cdef
+// prints: took noisy 4
+// prints: drop 4
+// prints: end
+
 struct Noisy {
     id: Int
 }

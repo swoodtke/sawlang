@@ -1,4 +1,8 @@
 // A checked add that overflows panics with its location (design 122).
+// prints: before
+// prints: top 9223372036854775807
+// panics: overflow.saw:7: integer overflow
+
 func bump(x: Int) -> Int {
     x + 1
 }

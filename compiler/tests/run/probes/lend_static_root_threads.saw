@@ -1,6 +1,5 @@
 // probe: stated
 // about: shared windows on one static root stand in several `Thread.spawn` threads at once, each reads through its window and adds to an `Atomic` field of the root, and the sum is exact; the root's type is `Sync` (SL-1156)
-// stage 0: refuses `borrows(ROOT)`, which is the self-hosted compiler's own form
 // speeds: -O0 -O2
 // leaks: none
 // prints: base 100 hits 4000 sum 400000

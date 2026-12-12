@@ -7,6 +7,10 @@
 // 0
 // 5
 // 1
+// prints: 42
+// prints: 0
+// prints: 5
+// prints: 1
 
 static CALLS: Atomic<Int> = Atomic(0)
 

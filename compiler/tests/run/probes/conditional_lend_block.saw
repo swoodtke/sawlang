@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrow` block binding a conditional lend, its body discriminating the binding each way (SL-686)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // prints: unwrap 11 -1 closes 1
 // prints: else if 2 closes 2

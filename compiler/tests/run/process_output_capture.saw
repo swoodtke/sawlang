@@ -2,6 +2,16 @@
 // merge_stderr folds standard error into the capture in the order written.
 // The result is bound through a `CommandOutput?` so one source reads the same
 // under both standard libraries.
+// prints: stdout: hello
+// prints: success: true
+// prints: [] code 0 success true
+// prints: [diagnostic] code 0 success true
+// prints: [out then diagnostic] code 0 success true
+// prints: [partial] code 3 success false
+// prints: [] code 137 success false
+// prints: [30000] code 0 success true
+// prints: [] code 0 success true
+// stderr: diagnostic
 
 import std.process.{Command, CommandOutput}
 
@@ -31,7 +41,7 @@ func main() {
     }
 
     // Inherited: nothing of the child's standard error reaches the capture.
-    print(captured("printf diagnostic 1>&2", false))
+    print(captured("printf 'diagnostic\n' 1>&2", false))
     // Merged: the diagnostic lands in the captured output instead.
     print(captured("printf diagnostic 1>&2", true))
     // Both streams, in the order the child wrote them.

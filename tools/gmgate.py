@@ -23,8 +23,8 @@ programs police. A category names three kinds of program:
   blocked    twins sawc refuses today, each with the rule of its first
              refusal and the unit that clears it (or `unfiled`).
 A tests/corpus program is judged by its own directives; a compiler/tests/run
-program by Stage 0's recorded run of it, as the run lane judges it, and a
-stated probe there by the lines its header states. Every
+program, a plain one or a stated probe, by the run its header lines state, as
+the run lane judges it. Every
 run of every program must meet its oracle: a fault, a signal or wrong output
 fails. A blocked program is still built, and fails the lane once sawc builds
 it or refuses it by another rule, so the list cannot go stale silently.
@@ -448,8 +448,7 @@ def list_problems():
                 if path.startswith(CORPUS) and expect.read(full).expect in ("error", "skip"):
                     problems.append("%s: %s states no run (EXPECT: %s)" % (lane, path, expect.read(full).expect))
                 if path.startswith(RUN_LANE) and any(run_lane.headers(full)):
-                    problems.append("%s: %s carries a due or differs header, so Stage 0's run is no oracle for it"
-                                    % (lane, path))
+                    problems.append("%s: %s carries a due header, so it states no run" % (lane, path))
             for b in c.blocked:
                 if not b.path.startswith(CORPUS):
                     problems.append("%s: blocked %s is not a tests/corpus twin" % (lane, b.path))
@@ -509,11 +508,13 @@ def judge(path, code, stdout, stderr):
             return "exit %s, prints %r, not %r" % (code, stdout[:300], want)
         return None
     if path.startswith(RUN_LANE):
-        rec, why = run_lane.stage0_run(os.path.join(REPO, path))
-        if rec is None:
-            return why
-        diff = oracle.compare_run(rec, code, stdout, stderr)
-        return None if diff is None else "%s: %s" % diff
+        src = os.path.join(REPO, path)
+        header = run_lane.probe_header(src)
+        problems = run_lane.program_problems(src, header)
+        if problems:
+            return problems[0]
+        return run_lane.run_failure(header, code, stdout.encode("utf-8"), stderr.encode("utf-8"),
+                                    strict_stderr=True)
     found = expect.judge(expect.read(os.path.join(REPO, path)), code, stdout, stderr)
     if found is not None and code < 0:
         return "%s (%s)" % (sawc_run.exit_text(code), found)

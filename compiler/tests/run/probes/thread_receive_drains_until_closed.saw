@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Thread.spawn` consumer drains a channel with a `while` over `Channel.receive()`, blocking in its twin, until `Err(Closed)` once the producer has closed it, and a `receive` after that reports `Closed` at once (SL-782)
-// stage 0: refuses `try! Thread.spawn` at parse, and its thread engine's receive is `recv`, returning the message itself, so the `Result` the loop matches on is not there (SL-765 Q1 (b), SL-782)
 // speeds: -O0 -O2
 // prints: drained 100 values, sum 5050
 // prints: receive after the drain: channel is closed

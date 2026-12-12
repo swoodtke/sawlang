@@ -1,6 +1,5 @@
 // probe: stated
 // about: a read's bytes and its clean end of stream stay two answers (SL-570)
-// stage 0: its frozen std.net answers `TcpStream.pair()` with a bare pair, so it refuses the `try!` (SL-768)
 // speeds: -O0 -O2
 // prints: pair, data waiting: bytes
 // prints: pair, peer closed: end of stream

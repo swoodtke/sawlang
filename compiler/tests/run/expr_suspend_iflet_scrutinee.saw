@@ -6,6 +6,8 @@
 // EXPECT-OUTPUT:
 // 9
 // 7
+// prints: 9
+// prints: 7
 
 func maybe(n: Int) -> Int? {
     __saw_suspend()

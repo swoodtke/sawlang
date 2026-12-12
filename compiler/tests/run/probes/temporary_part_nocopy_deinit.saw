@@ -1,6 +1,5 @@
 // probe: stated
 // about: a NoCopy field with a `deinit`, read by value one to three hops off a fresh value, moves out and is released once (SL-844)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // leaks: none
 // prints: drop t1

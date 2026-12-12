@@ -1,6 +1,5 @@
 // probe: stated
 // about: sub-word atomics that share one word keep independent totals while a pool thread hammers each, all eight running together behind a start barrier, four `UInt8`, two `UInt16` and two `Bool` neighbours, conformance row K275 (SL-1226)
-// stage 0: `Atomic` holds only `Int` in Stage 0's std
 // speeds: -O0 -O2
 // prints: overlap 8
 // prints: bytes true true true true

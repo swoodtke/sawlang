@@ -9,6 +9,9 @@
 // 1
 // 2
 // 3
+// prints: 1
+// prints: 2
+// prints: 3
 
 import std.task.*
 func main() {

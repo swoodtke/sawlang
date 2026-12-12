@@ -1,6 +1,5 @@
 // probe: stated
 // about: a group whose handles were all joined, cancelled or dropped before it dies tears down without a panic, however the handles were minted (SL-564)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // Handles minted through the window are kept past it, then joined, cancelled
 // and dropped; one minted directly is dropped unjoined. Replacing the box

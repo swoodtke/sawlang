@@ -1,6 +1,5 @@
 // probe: stated
 // about: Directory.current reports the cause getcwd gave once the working directory is removed (SL-720)
-// stage 0: returns `Path?` from Directory.current, so the cause has nowhere to go
 // speeds: -O0 -O2
 // prints: made true
 // prints: removed true

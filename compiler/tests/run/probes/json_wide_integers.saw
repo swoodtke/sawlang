@@ -1,6 +1,5 @@
 // probe: stated
 // about: std.json carries Int64 and UInt64 at their full range through its encoder and decoder, and a value past 64 bits is OutOfRange (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: signed text: [-9223372036854775808,9223372036854775807,0]

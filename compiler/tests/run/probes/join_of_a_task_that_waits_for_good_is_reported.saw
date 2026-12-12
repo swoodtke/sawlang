@@ -1,6 +1,5 @@
 // probe: panics
 // about: a task parked in a `join()` of a task that waits on a channel nothing can send to counts as waiting, so the deadlock walk reports it, conformance row K226 (SL-1161)
-// stage 0: runs the join as a nested sweep, which the walk reports without naming the join
 // speeds: -O0 -O2
 // panics: deadlock: every task is waiting to receive from a channel
 import std.channel.{Channel}

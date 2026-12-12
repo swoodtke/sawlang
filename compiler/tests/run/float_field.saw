@@ -1,4 +1,6 @@
 // A Float written into a struct literal, beside an Int field.
+// prints: 2
+
 struct Point {
     x: Float
     n: Int

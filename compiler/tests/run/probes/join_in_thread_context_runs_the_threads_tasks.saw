@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `blocking` `main` that joins a task takes the `blocking` twin, which runs the thread's other tasks until the joined task finishes, conformance row K226 (SL-1161)
-// stage 0: spells no `blocking` `main`
 // speeds: -O0 -O2
 // prints: a1
 // prints: b1

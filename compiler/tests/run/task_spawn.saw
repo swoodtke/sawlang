@@ -6,6 +6,14 @@
 // is framed anyway; a task cancelled and then joined, which still finishes
 // through its own code; and a detached task, which the close of the
 // background group at `main`'s return runs to its end.
+// prints: 36
+// prints: hello, task
+// prints: bye, task
+// prints: 5
+// prints: noisy 7
+// prints: main returns
+// prints: the detached task finished at the close
+
 import std.task.{yield_now}
 
 func square(n: Int) -> Int {

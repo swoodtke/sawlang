@@ -2,6 +2,7 @@
 // body, checked once typecheck ends, and in a generic body, checked at its
 // one instantiation; `never`'s is false at every type and, never
 // instantiated, never checked.
+// prints: 1
 
 struct Pair {
     a: Int

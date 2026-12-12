@@ -2,6 +2,12 @@
 // as Stage 0 frames a driven root (SL:coroutines A4b): a root that never
 // suspends is driven to `Ready` at its first resume, so `__saw_drive_steps`
 // counts no `Pending`, and its result is moved out or dropped as any root's.
+// prints: 5
+// prints: 0
+// prints: 9
+// prints: 0
+// prints: 103
+// prints: 3
 
 struct Tracker {
     id: Int

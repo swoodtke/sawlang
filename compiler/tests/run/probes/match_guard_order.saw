@@ -1,6 +1,5 @@
 // probe: stated
 // about: a mixed `match` runs each guard only after its arm's pattern matched, in arm order and at most once; an owned payload behind failing guards drops once, after the winning arm; a guard that suspends in a task keeps both (SL-979)
-// stage 0: not run; the probe holds sawc to the guard order and drops sawc printed before SL-979's lowering, which the lowering must keep
 // speeds: -O0 -O2
 // prints: pick -1
 // prints:   guard 3

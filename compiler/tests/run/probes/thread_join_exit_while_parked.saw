@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task's `Thread.join()` whose thread exits while the joiner is parked, beside a sibling task parked on a channel the thread sends to before it exits, ROUNDS times in one run, never reports a deadlock: the exit publishes its handshake word before it lowers the live-thread count, and the deadlock walk counts a join park as code that can run, conformance row K187 (SL-782)
-// stage 0: refuses `try! Thread.spawn` at parse, and its join blocks a task's thread (SL-765 Q1 (b), SL-782)
 // speeds: -O0 -O2
 // prints: joined 200 threads, received 200 values
 // Each round, both tasks are parked before the thread wakes: the receiver on

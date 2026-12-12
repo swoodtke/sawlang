@@ -1,6 +1,8 @@
-// differs: the panic is raised inside std, and each compiler's std is its own file
 // `Data.set` panics out of range, and `get` answers `None` (design 130's
 // accessor rule).
+// prints: 99
+// prints: none
+// panics: Data.set: index out of range: 9 (len 2)
 
 import std.data.*
 

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `print`'s `terminator:` argument replaces the line break: empty pieces build one line, a string ends a call, format arguments precede it, and a bare `terminator: ""` writes nothing (SL-1220)
-// stage 0: not run; the argument is newer than v0.18.0
 // speeds: -O0 -O2
 // prints: Enter a name: Ada
 // prints: 1, 2, 3, end

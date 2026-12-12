@@ -17,6 +17,8 @@
 // EXPECT: success
 // EXPECT-OUTPUT:
 // ok
+// prints: ok
+
 import std.data.*
 
 // The `same_bytes` shape: two `&Data` parameters, indexed. This is

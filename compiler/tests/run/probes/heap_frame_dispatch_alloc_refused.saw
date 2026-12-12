@@ -1,6 +1,5 @@
 // probe: panics
 // about: a call through `any` whose implementation suspends panics at the call when the allocator refuses the implementation's block, naming the implementation's frame, the size and the alignment, with no allocation of its own (SL-322)
-// stage 0: refuses the erasure of the suspending implementation, `effect.any-suspends` (SL-322)
 // speeds: -O0 -O2
 // prints: before
 // prints: robot 2

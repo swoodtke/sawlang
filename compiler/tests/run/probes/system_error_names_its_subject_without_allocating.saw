@@ -1,6 +1,5 @@
 // probe: stated
 // about: an error that names its subject allocates nothing to do it: with every further allocation refused, each failure still comes back naming its path, program or host, and renders through the alloc-free format path (SL-898)
-// stage 0: its frozen std's errors name no subject, and its resolve error builds its text on the heap
 // speeds: -O0 -O2
 // prints: open "/nonexistent_saw_probe/a.toml" failed (not found)
 // prints: unlink "/nonexistent_saw_probe/gone" failed (not found)

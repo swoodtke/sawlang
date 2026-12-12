@@ -1,48 +1,47 @@
 // probe: stated
 // about: a `TaskGroup` local's teardown in a task parks, the task `joining` at the group's line while the group's member dumps, on every edge out of the group's scope: the fall-through, `break`, `continue`, `return`, a same-scope redefinition and a `try` block's error edge into its `catch`, conformance row K228 (SL-1161)
-// stage 0: tears each group down with a nested sweep inside the task's turn, so each dump reads the task `running`
 // speeds: -O0 -O2
 // prints: fall-through:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:67 in observer
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at teardown_parks_on_every_scope_edge.saw:86 in fall_through
+// prints:     at teardown_parks_on_every_scope_edge.saw:85 in fall_through
 // prints: 1
 // prints: break:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:67 in observer
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at teardown_parks_on_every_scope_edge.saw:95 in through_break
+// prints:     at teardown_parks_on_every_scope_edge.saw:94 in through_break
 // prints: 2
 // prints: continue:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:67 in observer
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at teardown_parks_on_every_scope_edge.saw:108 in through_continue
+// prints:     at teardown_parks_on_every_scope_edge.saw:107 in through_continue
 // prints: 3
 // prints: return:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:67 in observer
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at teardown_parks_on_every_scope_edge.saw:118 in through_return
+// prints:     at teardown_parks_on_every_scope_edge.saw:117 in through_return
 // prints: 4
 // prints: redefinition:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:67 in observer
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at teardown_parks_on_every_scope_edge.saw:127 in through_redefinition
+// prints:     at teardown_parks_on_every_scope_edge.saw:126 in through_redefinition
 // prints: 5
 // prints: try error:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_parks_on_every_scope_edge.saw:68 in observer
+// prints:     at teardown_parks_on_every_scope_edge.saw:67 in observer
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at teardown_parks_on_every_scope_edge.saw:137 in through_try_error
+// prints:     at teardown_parks_on_every_scope_edge.saw:136 in through_try_error
 // prints: 6
 // The member dumps once the task has reached the edge, so the dump shows
 // where the task waits; each edge is its own task, run one after another.

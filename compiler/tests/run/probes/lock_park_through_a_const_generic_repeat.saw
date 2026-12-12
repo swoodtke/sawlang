@@ -1,6 +1,5 @@
 // probe: stated
 // about: a lock in the `copy()` of a const-generic-length repeat literal's element, reached in a group task while a `Thread.spawn` thread holds it, parks the task so a sibling runs before the holder lets go, conformance row K255 (SL-1203)
-// stage 0: not run; v0.18.0's repeat loop would block the executor's thread
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

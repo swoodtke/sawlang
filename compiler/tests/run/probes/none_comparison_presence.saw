@@ -1,6 +1,5 @@
 // probe: stated
 // about: comparing an Optional with the `None` literal (`x == None`, `x != None`, `None == x`, `None != x`) is a presence test: it needs no `Equatable` on the payload, reads the tag alone, and neither copies nor moves the payload, on every spelling of `x` (SL-945)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: local int false true false true | true false true false

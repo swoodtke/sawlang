@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `for` records the `next` its `Iterator` conformance writes, not another method named `next` declared in an earlier or later extension, returning `Int` or `Int?` (SL-1217)
-// stage 0: walks any type with a `next`, conformance or not, so it is no oracle for which `next` the conformance names
 // speeds: -O0 -O2
 // prints: 2
 // prints: 1

@@ -1,6 +1,5 @@
 // probe: panics
 // about: a `Task.spawn` handle carried to another thread by its address is refused at that thread's `join`, before the group is touched, since only the thread whose record holds a cooperative group runs it, conformance row K189 (SL-806)
-// stage 0: keeps one process-wide background group, and has no check of a handle's thread (SL-797)
 // speeds: -O0 -O2
 // panics: Task.join: this task belongs to another thread's group; join a task on the thread that spawned it
 import std.task.*

@@ -9,6 +9,18 @@
 // its environment is on the heap; the live count of `Res` values is back to
 // zero once every closure is gone, which a capture dropped twice or never
 // would break (SL-525).
+// prints: return 11
+// prints: field 22
+// prints: element 33
+// prints: payload 55
+// prints: box held
+// prints: tuple 77 78
+// prints: escaping parameter 89
+// prints: binding 100
+// prints: generic 100 110
+// prints: live while held 8
+// prints: live after 0
+
 static LIVE: Atomic<Int> = Atomic(0)
 
 struct Res { n: Int }

@@ -4,6 +4,10 @@
 // before it first runs; the task sees `cancelled()` at its first check and
 // returns through its own code, so its value is dropped exactly once, when the
 // task returns, before `join()` hands back -1.
+// prints: 77
+// prints: -1
+// prints: 9
+
 import std.task.*
 
 struct Res {

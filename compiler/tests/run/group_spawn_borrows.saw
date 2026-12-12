@@ -5,6 +5,19 @@
 // a spawn joined in each loop iteration; a discarded handle's task drained by
 // its group's drop at the end of an inner scope; and a reference parameter's
 // referent spawned into the caller's group and joined before the return.
+// prints: filled 3
+// prints: root len 3 last 2
+// prints: capture 2
+// prints: n 2
+// prints: base 7 doubled 14 tripled 21
+// prints: iteration 0 len 4
+// prints: iteration 1 len 5
+// prints: inner scope ends
+// prints: n after inner 12
+// prints: through 22
+// prints: n 22
+// prints: chained 15
+
 import std.task.{yield_now}
 
 func fill(v: &var Vector<Int>, n: Int) -> Int {

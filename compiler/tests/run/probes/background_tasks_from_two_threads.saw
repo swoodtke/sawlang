@@ -1,6 +1,5 @@
 // probe: stated
 // about: two `Thread.spawn` bodies spawn background tasks with `Task.spawn` concurrently, each holding its tasks until the other has spawned too, beside a `main` that drives a `TaskGroup()` of its own; each thread has its own background group, so every resume runs on the thread that spawned it, conformance row K189 (SL-806)
-// stage 0: keeps one process-wide list of cooperative groups, so the two threads resume each other's frames and the program crashes (SL-797)
 // speeds: -O0 -O2
 // prints: 12000 resumes checked, foreign resumes: 0
 import std.task.*

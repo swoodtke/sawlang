@@ -1,6 +1,5 @@
 // probe: stated
 // about: a forwarding accessor whose inner accessor keeps a `String` across a suspending `lend`, its window reopened each iteration of a loop in a task (SL-861)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // leaks: none
 // Every accessor and the consumer suspend inside the window; each iteration

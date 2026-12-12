@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `consumes` body's field moved out and assigned again is released with the receiver (SL-611)
-// stage 0: refuses the assignment as a use after the move
 // speeds: -O0 -O2
 // A `consumes` body that moves a field out and assigns it again
 // (straight-line, on both arms, before an early return, then out again, on a

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a short-circuit skips the rest of the chain, a skipped call's arguments included, and a present hop runs each argument once, after the hop's test; a chain as an argument (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // prints: head true
 // prints: show 5

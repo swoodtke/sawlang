@@ -6,6 +6,11 @@
 // cancels the sleeper, and the sleeper's `sleep` returns long before its own
 // deadline. That deadline is ten minutes off, so a sleep the cancel does not
 // cut short shows as a hang rather than as a late line.
+// prints: sleeper: going to sleep
+// prints: main: cancelling the sleeper
+// prints: sleeper: cancelled
+// prints: main: joined 1
+
 func sleeper() -> Int {
     print("sleeper: going to sleep")
     sleep(Duration.secs(600))

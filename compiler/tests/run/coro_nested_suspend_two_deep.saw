@@ -7,6 +7,8 @@
 // EXPECT-OUTPUT:
 // 6
 // 13
+// prints: 6
+// prints: 13
 
 func inner(a: Int) -> Int {
     let x = a + 1        // set in state 0

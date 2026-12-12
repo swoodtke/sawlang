@@ -1,6 +1,5 @@
 // probe: stated
 // about: a thread's `Channel.receive` whose wait gate the allocator refuses returns `Err(Alloc(...))` instead of panicking, leaves the channel working, tries the gate again on the next `receive`, and makes it once the allocator allows (SL-782)
-// stage 0: its thread engine's receive is `recv`, which returns the message itself and panics on a refused gate, so there is no `Result` to match (SL-777, SL-782)
 // speeds: -O0 -O2
 // prints: refused: the channel could not allocate memory: allocation of 128 bytes (align 16) failed
 // prints: refused again: the channel could not allocate memory: allocation of 128 bytes (align 16) failed

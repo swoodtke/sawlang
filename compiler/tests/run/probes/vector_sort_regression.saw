@@ -1,6 +1,5 @@
 // probe: stated
 // about: Vector.sort of 300 pseudo-random elements is sorted, over a suspending compare and over Int (SL-1202)
-// stage 0: refuses the suspending sort as suspending recursion, so its output is no oracle
 // speeds: -O0 -O2
 // prints: plain bad=0
 // prints: task bad=0

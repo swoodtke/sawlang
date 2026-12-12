@@ -1,6 +1,5 @@
 // probe: stated
 // about: Scalar(character:) makes the scalar a one-character string holds and names why a string is not one (SL-1218)
-// stage 0: v0.18.0's std has no Scalar(character:) or CharacterError
 // speeds: -O0 -O2
 // prints: x 120
 // prints: ï 239

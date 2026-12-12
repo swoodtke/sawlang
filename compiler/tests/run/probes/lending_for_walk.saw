@@ -1,6 +1,5 @@
 // probe: stated
 // about: a user LendingIterator walked by `for` and `for borrow let`: break, continue, return, a suspending body, each element's window closing per iteration (SL-871)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // `Walk` borrows a `Bag` and lends each inner vector in place. `Marked`
 // owns its items and prints when it is destroyed, which is when its loop

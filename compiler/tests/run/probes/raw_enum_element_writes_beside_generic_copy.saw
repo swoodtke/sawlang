@@ -1,6 +1,5 @@
 // probe: stated
 // about: a raw-backed enum written into a vector element through a `&var self` method lands while a generic `copy()` of the enum is instantiated elsewhere in the program, and the enum gets no copy glue (SL-961)
-// stage 0: not run; the probe pins sawc's copy of a raw-backed enum, the bits at every site, which Stage 0's backend does not share
 // speeds: -O0 -O2
 // ll omits: saw copy glue raw_enum_element_writes_beside_generic_copy.Use
 // prints: copied 1, the copy Move

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `@synthesize(shared)` body that forwards its `lend` to a written pair runs its own shared instance at a shared position, whose forwarded lend reads as `borrow let` and picks the pair's `&self` half, so two shared windows on a `let` root never run the exclusive half that grows the vector (SL-908)
-// stage 0: derives no twin, so the exclusive body runs and reallocates under the first window
 // speeds: -O0 -O2
 // leaks: none
 // prints: 7 8

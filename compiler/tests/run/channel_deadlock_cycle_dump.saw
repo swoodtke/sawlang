@@ -1,8 +1,10 @@
-// differs: the panic is raised inside std, and each compiler's std is its own file
 // Two tasks wait on each other: each receives on the channel only the other
 // sends on, so neither ever sends. The deadlock walk reports it, and the
 // panic path's task dump follows the panic line, both tasks `channel-parked`
 // and each frame line naming the receive it waits in (SL-577).
+// prints: waiting
+// panics: deadlock: every task is waiting to receive from a channel, and nothing in this program can send. A channel has no sender count — every handle is the same handle — so a producer that is finished must say so with close(), and a receive on a closed, drained channel returns Err(Closed) instead of waiting
+
 import std.channel.{Channel}
 
 func side(inbox: Channel<Int>, outbox: Channel<Int>) -> Int {

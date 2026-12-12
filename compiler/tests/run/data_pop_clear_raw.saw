@@ -1,6 +1,22 @@
 // `Data`'s narrowing and raw members: pop and clear only narrow the window
 // (a sibling keeps its bytes), reserve and capacity agree, and append_bytes and
 // byte_ptr move raw bytes in and out.
+// prints: true 0
+// prints: true
+// prints: 0 true
+// prints: 7
+// prints: 2 3
+// prints: 7
+// prints: true 3
+// prints: true
+// prints: 3 5 7
+// prints: true
+// prints: true
+// prints: 0
+// prints: 6 6 60
+// prints: true
+// prints: true
+
 import std.data.*
 
 func main() unsafe {

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `@synthesize`d Serialize and Deserialize on raw-backed enums: an unsigned backing through write_uint and read_uint_max, a signed one with a negative case through write_int and read_int_range, and a value no case declares read back as UnknownCase at the offset the item started at (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // prints: u0 u7 u255
 // prints: i-300 i0 i300

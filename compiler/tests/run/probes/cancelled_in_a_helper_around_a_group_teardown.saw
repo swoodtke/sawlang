@@ -1,6 +1,5 @@
 // probe: stated
 // about: a cancelled task's `sync` helper reads `cancelled()` as `true` before and after it drops a `TaskGroup()` whose one uncancelled task runs to its end in the teardown's drive, and that task reads its own `false`, conformance row K201 (SL-810)
-// stage 0: reads `false` in the helper on both sides of the drive, since only a lowered frame reaches the task's cancel word there
 // speeds: -O0 -O2
 // prints: body before: true
 // prints: helper before the drive: true

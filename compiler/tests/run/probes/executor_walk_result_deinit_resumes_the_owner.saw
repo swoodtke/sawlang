@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task of `main`'s group finishes, and its result, whose handle was dropped, is dropped at once by a deinit that tears down a group of its own; the teardown's sweep resumes `main`, which drops the group, and neither the finished turn's bookkeeping nor the walk reads the group again (SL-1109)
-// stage 0: runs it on its own std's executor, whose teardown and result drops differ (SL-1109)
 // speeds: -O0 -O2
 // prints: waited 1
 // No turn here goes by the sleep order: the walk resumes `maker` at its own

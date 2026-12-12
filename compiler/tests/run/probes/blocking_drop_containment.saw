@@ -1,6 +1,5 @@
 // probe: stated
 // about: containment's spellings compile and run: a public type that blocks only by what it holds declares an empty `blocking` deinit, a generic `Wrap<T>` declares nothing and blocks at `Pool` but not at `Int`, and a private container is inferred, each dropped from a `main` that runs no executor, conformance row K185 (SL-782)
-// stage 0: cannot parse `blocking` on a `deinit` (SL-782)
 // speeds: -O0 -O2
 // prints: fleet 7 dropped, retired 1
 // prints: wrapped pool dropped, retired 2

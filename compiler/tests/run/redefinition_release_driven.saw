@@ -4,6 +4,44 @@
 // redefinition all the same (spec, Scope-end release; SL-682). The cell whose
 // initializer moves the old binding on one path only is in
 // probes/redefinition_release_forms.saw, since Stage 0 cannot build it.
+// prints: D b1
+// prints: borrowed b12
+// prints: D b12
+// prints: T t1
+// prints: copied t1c
+// prints: T t1c
+// prints: D m1
+// prints: moved m1m
+// prints: D m1m
+// prints: D h1
+// prints: taken h1x
+// prints: D h1x
+// prints: D l0
+// prints: loop l0+
+// prints: D l0+
+// prints: D l1
+// prints: loop l1+
+// prints: D l1+
+// prints: after loop
+// prints: D ar
+// prints: arm ar+
+// prints: D ar+
+// prints: D r
+// prints: after arm
+// prints: D i1
+// prints: if i1+
+// prints: D i1+
+// prints: after if
+// prints: D w1
+// prints: D w12
+// prints: twice w123
+// prints: D w123
+// prints: string s1-2
+// prints: D g1
+// prints: spawned g1+
+// prints: D g1+
+// prints: joined 3
+
 import std.task.{yield_now}
 
 struct Res { name: String }

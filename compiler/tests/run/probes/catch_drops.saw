@@ -1,6 +1,5 @@
 // probe: stated
 // about: a caught error deinits as its catch block ends or is left, and an owned `Ok` payload moves or deinits with its statement (SL-670)
-// stage 0: never destroys a caught error (SL:hazards S3)
 // speeds: -O0 -O2
 // The caught error is the catch block's `error` binding, so it deinits as
 // the block ends, or as a `return` or `break` leaves it; an inline catch's

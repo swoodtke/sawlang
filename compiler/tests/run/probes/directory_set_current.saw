@@ -1,6 +1,5 @@
 // probe: stated
 // about: Directory.set_current moves the working directory, which a relative path then resolves against, and surfaces the Err of a directory that is missing (SL-720)
-// stage 0: its Directory.current returns `Path?`, so it cannot build this source
 // speeds: -O0 -O2
 // prints: true
 // prints: false

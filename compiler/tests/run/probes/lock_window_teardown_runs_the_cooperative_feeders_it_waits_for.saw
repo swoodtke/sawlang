@@ -1,6 +1,5 @@
 // probe: stated
 // about: a lock window's teardown runs the cooperative feeders its task waits for, each of which joins a child of its own after it sends, conformance row K227 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: got 4
 import std.channel.{Channel}

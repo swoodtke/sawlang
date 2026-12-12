@@ -10,6 +10,7 @@
 // `Deinit` DOES (signal no-more-work, join the workers, then the design-124
 // eager teardown) and this row is the observable it may not change.
 //
+// prints: main got 8
 
 import std.channel.{Channel}
 

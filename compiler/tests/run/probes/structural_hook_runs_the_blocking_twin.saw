@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tuple, `Optional`, array and `@synthesize`d comparison in a `blocking` function runs the `equals` pair's blocking twin, as the direct `==` does, conformance row K253 (SL-1203)
-// stage 0: not run; v0.18.0 has no sync pairs
 // speeds: -O0 -O2
 // prints: direct true
 // prints: tuple true

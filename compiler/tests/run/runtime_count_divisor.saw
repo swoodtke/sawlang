@@ -1,6 +1,13 @@
 // A count or divisor known only at run time is checked at run time, and a
 // constant one that cannot fault is accepted beside a run-time value
 // (SL-543). The last shift's count reaches the width at run time and panics.
+// prints: 11
+// prints: 128
+// prints: 14
+// prints: 0
+// prints: -4611686018427387904 0 1
+// panics: runtime_count_divisor.saw:30: shift out of range
+
 func scaled(x: Int, k: Int, d: Int) -> Int {
     (x << k) / d + x % d
 }

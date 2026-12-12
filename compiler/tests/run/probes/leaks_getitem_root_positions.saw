@@ -1,6 +1,5 @@
 // probe: stated
 // about: a getitem's element copy that a part is read through is dropped, wherever the part is read (SL-825)
-// stage 0: leaks the element copy (SL:hazards S23)
 // speeds: -O0 -O2
 // leaks: none
 // prints: arith len getfield 39

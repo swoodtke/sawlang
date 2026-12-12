@@ -1,6 +1,5 @@
 // probe: stated
 // about: a primitive's extension `init` is reached directly in its declaring module and in a module importing it, an infallible one and a fallible one on both paths, conformance row I09 (SL-966)
-// stage 0: cannot build a primitive's `init`
 // speeds: -O0 -O2
 // prints: declaring 7
 // prints: importing 4

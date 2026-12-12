@@ -1,6 +1,5 @@
 // probe: stated
 // about: one module's extensions of two types of one name, each method its own symbol (SL-671)
-// stage 0: cannot parse an extension of a qualified type name
 // speeds: -O0 -O2
 // ll defines: saw extension_same_name.Path.weight()
 // ll defines: saw extension_same_name.Path.weight() extends std.path.Path

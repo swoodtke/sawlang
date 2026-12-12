@@ -1,6 +1,5 @@
 // probe: panics
 // about: a joined handle's later drop counts its group down nothing more, so a group dying with one of its two handles outstanding reports exactly one (SL-564)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // Both handles are minted through the window. The first is joined and then
 // dropped at the window's close; were its drop to count down again, the two

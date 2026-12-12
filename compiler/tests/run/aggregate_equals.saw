@@ -5,6 +5,16 @@
 // Optional's through their parts. Each is reached by `==`, by a call through
 // a `T: Equatable` bound and inside an interpolation, nested aggregates
 // asking each part's own hook, a hand-written one included.
+// prints: point true false true false
+// prints: color true false true
+// prints: named true false true true
+// prints: shape true false false true
+// prints: shape true false true
+// prints: level true false false
+// prints: row true false false
+// prints: tuple true false false
+// prints: optional true false false true
+// prints: nest true false true true
 
 struct Point { x: Int, y: Int8 }
 

@@ -1,17 +1,16 @@
 // probe: stated
 // about: a `TaskGroup` local whose scope ends in a task with a member still live parks there until the member finishes, the task `joining` at the group's line while a sibling runs and dumps, rather than running the sibling inside its own turn, conformance row K228 (SL-1161)
-// stage 0: tears the group down with a nested sweep inside the task's turn, so the dump reads the task `running`
 // speeds: -O0 -O2
 // prints: scope ends
 // prints: watcher dumps
 // prints: saw tasks: 3 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 sleeping
-// prints:     at teardown_parks_while_siblings_run.saw:36 in wait_for
-// prints:     at teardown_parks_while_siblings_run.saw:42 in held
+// prints:     at teardown_parks_while_siblings_run.saw:35 in wait_for
+// prints:     at teardown_parks_while_siblings_run.saw:41 in held
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_parks_while_siblings_run.saw:48 in watcher
+// prints:     at teardown_parks_while_siblings_run.saw:47 in watcher
 // prints:   task group 2 slot 1 gen 1 joining
-// prints:     at teardown_parks_while_siblings_run.saw:56 in scope
+// prints:     at teardown_parks_while_siblings_run.saw:55 in scope
 // prints: held done
 // prints: scope returns 0
 // prints: watcher returns 0

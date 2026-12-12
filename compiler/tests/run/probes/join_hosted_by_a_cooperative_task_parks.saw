@@ -1,6 +1,5 @@
 // probe: stated
 // about: K200's headline on a cooperative host: hosted by a cooperative task, each join parks its joiner, so a task whose join waits on a sibling's later send completes; the pool-hosted control is `join_hosted_by_a_pool_task_runs_in_place.saw`, conformance row K200 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of (SL-1161)
 // speeds: -O0 -O2
 // prints: host 15
 // `a` joins `a1` and then sends; `b` joins `b1`, which receives what `a`

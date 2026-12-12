@@ -1,6 +1,5 @@
 // probe: stated
 // about: a Directory path holding a NUL byte is refused before C, never cut short at the NUL (SL-720)
-// stage 0: hands the text to C as it stands, so the call acts on the prefix before the NUL
 // speeds: -O0 -O2
 // prints: create: invalid argument true
 // prints: prefix made false

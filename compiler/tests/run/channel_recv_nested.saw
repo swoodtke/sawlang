@@ -5,6 +5,8 @@
 // design 62 G3: cooperative `receive()` inside nested control flow (an if/else
 // inside a while) — exercises the Part-0 CFG machinery: each receive() lowers to a
 // try_receive+yield_now loop that is itself CFG-split within the enclosing branch.
+// prints: 4
+// prints: 64
 
 import std.task.*
 import std.channel.{Channel}

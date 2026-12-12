@@ -1,6 +1,5 @@
 // probe: stated
 // about: an `UnsafeMemory` view of each trivially copyable kind round-trips through its accessors; a read copies with no `move`, a write leaves its source usable (SL-914)
-// stage 0: v0.18.0 views owning and enum types, never gates a marker on `Normal`, and cannot build a view inside a generic body this way
 // speeds: -O0 -O2
 // Each view is built over a static backing store, so the accesses run on the
 // host: `Normal` views of a number, a `Bool`, a `Float`, a raw pointer, a

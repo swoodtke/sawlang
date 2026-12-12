@@ -1,6 +1,5 @@
 // probe: stated
 // about: a blocking `main`'s lock window that joins, through a `blocking` helper that drives the executor, a pool task that never takes the lock completes, conformance row K206 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: got 3
 import std.mutex.{Mutex}

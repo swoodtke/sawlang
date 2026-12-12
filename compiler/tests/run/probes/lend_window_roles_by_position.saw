@@ -1,6 +1,5 @@
 // probe: stated
 // about: the position picks the role and the member: a value read takes a declared getitem or a plain member, a store the setitem, and a compound write, a `&var` argument or a binding head the place accessor or the `borrows` member; a subscript scrutinee or `if let` subject with a plain role copies, SL:borrowing §12.4 (SL-684)
-// stage 0: refuses a plain/`borrows` pair at every call
 // speeds: -O0 -O2
 // leaks: none
 // prints: read

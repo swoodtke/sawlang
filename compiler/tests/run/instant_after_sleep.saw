@@ -3,6 +3,9 @@
 // once its deadline has passed, and an instant taken later is never earlier.
 // The spans compare by their nanoseconds: `Duration`'s synthesized
 // `Comparable` is `mono.not-yet` in sawc2's slice.
+// prints: slept at least the nap: true
+// prints: a later instant is no earlier: true
+
 import std.time.{Instant}
 
 static NAP_MS: UInt64 = 20

@@ -5,6 +5,16 @@
 // close the window, a generic producer is one item per instantiation, and a
 // hand-written `deinit` runs before the window closes, reading through the
 // reference (spec, Borrowing structs).
+// prints: weighted = 40
+// prints: pairs = 6
+// prints: before three = 3
+// prints: first over two = 3
+// prints: first over nine = -1
+// prints: ints = 12
+// prints: flags = 2
+// prints: reader deinit, ledger still has 3
+// prints: ledger sum = 60
+// prints: ledger deinit
 
 struct Bag {
     items: Vector<Int>

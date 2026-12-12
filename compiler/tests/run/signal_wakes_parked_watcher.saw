@@ -4,6 +4,12 @@
 // during that park, so the delivery provably reaches a parked task and the
 // sibling provably ran while it was parked. User1's default action ends the
 // process, so reaching the last line also shows the watch replaced it.
+// prints: watcher parked
+// prints: sibling ran while the watcher was parked
+// prints: signal arrived
+// prints: 4
+// prints: main still running
+
 import std.signal.{Signal, SignalWatch}
 import std.channel.{Channel}
 import std.task.{yield_now}

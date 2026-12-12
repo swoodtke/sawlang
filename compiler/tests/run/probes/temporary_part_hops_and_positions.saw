@@ -1,6 +1,5 @@
 // probe: stated
 // about: a part read by value through tuple, forced and `try!` hops off a fresh value moves out at every position that takes it (SL-844)
-// stage 0: a recorded run says nothing of a leak, which this probe is held to
 // speeds: -O0 -O2
 // leaks: none
 // prints: tuple field y7

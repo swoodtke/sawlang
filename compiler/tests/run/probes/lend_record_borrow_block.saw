@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrow` block over a two-site accessor whose second site alone holds a local reads it back only on that site's path (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 0

@@ -11,6 +11,7 @@
 // same answer — so this row is the one that would catch a fix that made the
 // cross-group case work by breaking the within-group one.
 //
+// prints: relayed 9
 
 import std.channel.{Channel}
 

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a thread the operating system refuses is `Thread.spawn`'s `Err`, of kind `ResourcesExhausted`: the body never runs, and the capture the brace took is dropped exactly once (SL-765)
-// stage 0: its `Thread.spawn` has no `Result`, and it panics on a refused thread naming the cause (SL-765 c6)
 // speeds: -O0 -O2
 // prints: a spawn was refused: true
 // prints: the refusal is resources exhausted: true

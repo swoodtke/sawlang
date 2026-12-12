@@ -1,6 +1,5 @@
 // probe: stated
 // about: a conditional lend's window spanning a suspension in a task's body, and a `borrows(sync)` one's absent arm suspending (SL-686)
-// stage 0: cannot parse a `borrow` unwrap or block
 // speeds: -O0 -O2
 // prints: vector 102
 // prints: block 203

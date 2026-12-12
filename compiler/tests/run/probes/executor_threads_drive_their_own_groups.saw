@@ -1,6 +1,5 @@
 // probe: stated
 // about: two `Thread.spawn` bodies each drive their own `TaskGroup()` at once, and every resume of each task runs on its group's thread, conformance row K189 (SL-793)
-// stage 0: keeps one process-wide list of cooperative groups, so each driving thread resumes the other's frames and the program crashes (SL-797)
 // speeds: -O0 -O2
 // prints: 8000 resumes checked, foreign resumes: 0
 import std.task.*

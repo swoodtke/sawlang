@@ -1,6 +1,5 @@
 // probe: stated
 // about: a weak export and a strong one of one C symbol in one compile, in either declaration order: the strong body is the symbol's, and a Saw call of the weak one by its name runs it (SL-1159)
-// stage 0: has no `@weak`, so it is no oracle
 // speeds: -O0 -O2
 // prints: 2
 // prints: 2

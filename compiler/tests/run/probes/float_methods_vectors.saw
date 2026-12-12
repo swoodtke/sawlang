@@ -1,6 +1,5 @@
 // probe: stated
 // about: std.numeric's Float methods meet `float_methods.tsv` bit for bit, whether the target lowers a method to its instruction or to its Saw body (SL-944)
-// stage 0: not run; its std calls libm, whose `fmin`/`fmax` quiet a signalling NaN where the ruling returns the other operand
 // speeds: -O0 -O2
 // prints: float methods: 21166 cases, 0 mismatches
 // Every line of the vectors, each mismatch printed before the count. A NaN

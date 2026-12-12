@@ -1,6 +1,5 @@
 // probe: stated
 // about: an accept parks until a client connects, and the listener reads back its ephemeral port (SL-570)
-// stage 0: its frozen std.net answers `local_port()` with an `Int` and `TcpStream.pair()` with a bare pair, so it refuses the `try!` on each (SL-768)
 // speeds: -O0 -O2
 // prints: port 70000: io error: listen "port must be 0..65535" failed (invalid argument)
 // prints: host by name: io error: listen "localhost" failed (invalid argument)

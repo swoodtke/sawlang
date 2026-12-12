@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Thread.spawn` body, outside every task, and its helper read `cancelled()` as `false`, again once its join of a cancelled background task returns, while that task's `sync` helper reads `true`, conformance row K201 (SL-810)
-// stage 0: refuses `try! Thread.spawn` at parse (SL-765 Q1 (b))
 // speeds: -O0 -O2
 // prints: thread body: false
 // prints: thread body's sync helper: false

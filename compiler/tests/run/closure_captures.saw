@@ -4,6 +4,15 @@
 // and a generic function's parameter, a labelled argument, and a closure
 // built inside another (SL-608). Escaping ones are refused by mono, as
 // `escaping_environment.saw` shows.
+// prints: 42
+// prints: 41
+// prints: 12
+// prints: 42
+// prints: 81
+// prints: 80
+// prints: 166
+// prints: 80
+
 struct Point { x: Int, y: Int }
 
 struct Runner { base: Int }

@@ -1,6 +1,5 @@
 // probe: stated
 // about: an accessor whose site 0 forwards a suspending inner accessor (its window's record carried) and whose site 1 holds its own local carries each only on its own site's path (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: slow_at epi 50

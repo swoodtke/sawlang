@@ -1,16 +1,15 @@
 // probe: panics
 // about: a task parked in an offloaded `blocking` call, dumped as `offload-parked`, is no deadlock while its call runs; the report comes once the call has returned and only the channel's receiver is left (SL-807)
-// stage 0: dumps the offloading task as `io-parked`
 // speeds: -O0 -O2
 // prints: waiting
 // prints: watcher: dumping
 // prints: saw tasks: 3 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 channel-parked
-// prints:     at offload_parked_task_defers_the_deadlock_report.saw:28 in receive
+// prints:     at offload_parked_task_defers_the_deadlock_report.saw:27 in receive
 // prints:   task group 1 slot 1 gen 1 offload-parked
-// prints:     at offload_parked_task_defers_the_deadlock_report.saw:32 in offload
+// prints:     at offload_parked_task_defers_the_deadlock_report.saw:31 in offload
 // prints:   task group 1 slot 2 gen 1 running
-// prints:     at offload_parked_task_defers_the_deadlock_report.saw:38 in watch
+// prints:     at offload_parked_task_defers_the_deadlock_report.saw:37 in watch
 // prints: offloader: the call returned 200
 // panics: deadlock: every task is waiting to receive from a channel
 // `receive` waits on a channel nobody sends to, from the start, so a walk

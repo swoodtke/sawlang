@@ -1,6 +1,5 @@
 // probe: stated
 // about: a copy that calls a suspending `copy()` hook directly suspends its caller at each position (SL-859)
-// stage 0: refuses a `copy()` hook that suspends at its conformance (K29's former rule)
 // speeds: -O0 -O2
 // leaks: none
 // Each position where a copy of `Heavy` calls its hook directly, the hook

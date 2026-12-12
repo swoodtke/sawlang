@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `match` whose arm binds all of an owned scrutinee, a String, hands it to the binding and leaks nothing (SL-852)
-// stage 0: releases a call's result its arm binds whole and consumes a second time, and dies
 // speeds: -O0 -O2
 // leaks: none
 // prints: call bare consumed t1

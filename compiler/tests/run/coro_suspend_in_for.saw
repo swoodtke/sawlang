@@ -6,6 +6,8 @@
 // EXPECT-OUTPUT:
 // 10
 // 5
+// prints: 10
+// prints: 5
 
 func total() -> Int {
     var sum = 0

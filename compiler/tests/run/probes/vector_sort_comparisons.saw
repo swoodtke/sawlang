@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Vector.sort_by` makes O(n log n) comparisons, so doubling the input about doubles them (SL-974)
-// stage 0: sorts by insertion, whose comparisons quadruple when the input doubles
 // speeds: -O0 -O2
 // prints: random: 2N costs at most 2.3x the comparisons of N
 // prints: reversed: 2N costs at most 2.3x the comparisons of N

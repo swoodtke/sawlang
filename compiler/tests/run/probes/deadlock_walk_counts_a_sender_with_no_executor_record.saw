@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool task's lock window waits in place for a send from a blocking `main` that never drives the executor, while the only `Thread.spawn` body waits for the lock: it completes and is never reported, conformance row K206 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: total 101 got 7
 // A live program. A `blocking` `main` never touches the executor: it starts

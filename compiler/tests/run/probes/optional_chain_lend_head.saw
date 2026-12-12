@@ -1,6 +1,5 @@
 // probe: stated
 // about: a conditional lend as an optional chain's head: a field read present and absent, a second hop past the lend, and a method hop whose moved argument the absent path never takes (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // leaks: none
 // prints: t

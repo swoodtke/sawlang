@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrow` binding of a conditional lend names its optional place, which reads whole as the lend call does: `.copy()` at the payload's tier, a presence test at every tier, and for a Copy-tier payload a comparison, a `let` and `&`, while the block keeps its window (SL-899)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: named present true false true

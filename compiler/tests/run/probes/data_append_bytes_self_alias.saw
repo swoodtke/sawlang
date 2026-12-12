@@ -1,6 +1,5 @@
 // probe: stated
 // about: append_bytes copies its source before the old block can be released (SL-735)
-// stage 0: has the same defect, so its run is no oracle
 // speeds: -O0 -O2
 // A Data filled to its capacity appends its own bytes through byte_ptr: the
 // growth moves the window while the source still addresses the old block, so the

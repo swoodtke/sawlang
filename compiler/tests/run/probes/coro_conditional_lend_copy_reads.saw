@@ -1,6 +1,5 @@
 // probe: stated
 // about: a copy read and `??` of a conditional lend whose prologue suspends, or prologue and epilogue, a method's and a subscript's, present and absent (SL-860)
-// stage 0: cannot parse a `borrow` copy read
 // speeds: -O0 -O2
 // prints: pro find 0
 // prints: epi find 0 t=0

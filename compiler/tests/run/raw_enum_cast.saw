@@ -1,6 +1,16 @@
 // A NoCopy raw-backed enum's cast to an integer reads only the tag: a place
 // read directly, through `&` and `&var`, as a field, a force and a receiver
 // duplicates nothing, so each value deinits exactly once (SL-623).
+// prints: place 1
+// prints: shared 1
+// prints: exclusive 2
+// prints: field 3
+// prints: force 2
+// prints: end
+// prints: drop 2
+// prints: drop 3
+// prints: drop 2
+// prints: drop 1
 
 enum Tag: UInt8 {
     case A = 1,

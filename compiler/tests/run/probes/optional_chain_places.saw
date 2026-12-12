@@ -1,6 +1,5 @@
 // probe: stated
 // about: an optional chain over a place: a field of a `&self` receiver, a `&` parameter, a `&var self` method hop through a `&var` parameter that writes the payload where it sits, a Copy final field retained, and a final method's NoCopy result (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // prints: self 1
 // prints: ref 1

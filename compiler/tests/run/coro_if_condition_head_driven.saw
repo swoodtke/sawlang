@@ -3,6 +3,15 @@
 // suspension in an `if` condition embeds as a child frame, at the top,
 // nested inside another `if`, and inside a `for` body. The step counts show
 // each condition suspended. K41's interleaving waits on a group.
+// prints: A1
+// prints: A2
+// prints: condition 22
+// prints: B1
+// prints: B2
+// prints: 1
+// prints: 1
+// prints: 1
+
 import std.task.*
 
 struct Src { v: Int }

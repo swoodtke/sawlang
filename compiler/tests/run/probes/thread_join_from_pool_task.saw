@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task in a `TaskGroup(threads: 2)` pool joins a thread: the join parks the task on its worker, the thread's exit wakes it, and the group's teardown then joins its workers through the raw seam, conformance row K187 (SL-782)
-// stage 0: refuses `try! Thread.spawn` at parse, and its join blocks a task's thread (SL-765 Q1 (b), SL-782)
 // speeds: -O0 -O2
 // prints: pool task joined 7
 // prints: pool task joined 8

@@ -15,6 +15,10 @@
 // already parked runs without anything restarting them. That is the shape a
 // worker pool held in a long-lived structure takes.
 //
+// prints: round 1: 9
+// prints: round 2: 18
+// prints: round 3: 27
+// prints: slots held after three rounds: 0
 
 func step(base: Int) -> Int {
     base + 1

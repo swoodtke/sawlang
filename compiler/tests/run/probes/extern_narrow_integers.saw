@@ -1,6 +1,5 @@
 // probe: stated
 // about: a narrow integer crosses an extern extended as the target's C convention extends it (SL-848)
-// stage 0: links no C helper, so it cannot build this program
 // speeds: -O0 -O2
 // c helper: extern_narrow_integers.c
 // prints: -1 -128

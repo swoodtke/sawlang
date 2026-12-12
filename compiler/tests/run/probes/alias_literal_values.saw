@@ -1,6 +1,5 @@
 // probe: stated
 // about: a literal adopted by an alias at a static or an annotated let, a computed value built by the construction, and a cast out of an alias of a String, a struct, an array and a tuple each print the value they hold (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own entry rules
 // speeds: -O0 -O2
 // leaks: none
 // prints: 5 -7 8 6

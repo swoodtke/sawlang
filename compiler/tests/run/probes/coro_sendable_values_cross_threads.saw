@@ -1,6 +1,5 @@
 // probe: stated
 // about: `sendable` function values held across a suspension cross to a `TaskGroup(threads: 2)` worker: a `Vector` of capture-less closures written at a `sendable` type (K02's accepted twin), an array of them, a closure whose own type is inferred, and one taken through a `Channel` (SL-795)
-// stage 0: has no `sendable`, and refuses every closure type in a `threads:` frame
 // speeds: -O0 -O2
 // prints: vector 3
 // prints: array 12

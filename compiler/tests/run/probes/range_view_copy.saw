@@ -1,6 +1,5 @@
 // probe: stated
 // about: `.copy()` on a range view is an owned `Vector` of copies, for constant and runtime ranges, and `sort`/`fill` through a view of owning elements release each element once (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 3 b c x
 // prints: B 4

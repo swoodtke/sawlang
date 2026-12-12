@@ -1,6 +1,5 @@
 // probe: panics
 // about: a `Box<TaskGroup>` replaced while a handle minted through its borrow window is outstanding panics at the old group's teardown, before the handle can reach freed storage (SL-564)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // The assignment destroys the old box, whose group's teardown joins its task
 // and then finds the kept handle's fate unwritten. The join after it never

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tuple `for` head binds each component of the item: places of a lent item (a Vector of tuples, `Map.items()`, `for (k, v) in m`), owned parts of an owning iterator's item, nesting, `_` and the one-element tuple, and `for var` where the item is owned or the `next` lends `&var` (SL-1214)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // leaks: none
 // A lent component is a place: the `Vector<Int>` is read without a copy. A

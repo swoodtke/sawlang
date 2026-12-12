@@ -1,6 +1,14 @@
 // String comparisons compare bytes, never addresses: locals, a copy of one,
 // computed Strings, literals, `&String` parameters and String fields, under
 // every equality and ordering operator, and a literal pattern.
+// prints: true false true true
+// prints: true true true false
+// prints: true false
+// prints: true true true
+// prints: true false
+// prints: true false true
+// prints: 2 1 0
+
 struct Named {
     name: String
     rank: Int

@@ -11,6 +11,7 @@
 // `threads: 1` stays the deterministic single-threaded interleaving programs
 // are allowed to reason about.
 //
+// prints: main got 3
 
 import std.channel.{Channel}
 

@@ -2,6 +2,8 @@
 // `clobber` reuses that stack before `f()` reads it, so a capture that lived
 // in the frame would print whatever the stack then held. The capture lives
 // in a heap environment, and it prints 42 (SL-608).
+// prints: 42
+
 struct Res { n: Int }
 
 func make(r: &Res) -> () -> Int {

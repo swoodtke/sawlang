@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tracked `for` window spans a suspension: every cell runs the same body synchronously and driven, and the two answers agree, conformance row K133 (SL-317)
-// stage 0: cannot parse `func main() blocking`, which this program needs now that a join suspends (SL-1161)
 // speeds: -O0 -O2
 // prints: iter sync 12
 // prints: iter driven 12

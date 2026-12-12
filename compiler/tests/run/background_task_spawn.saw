@@ -13,6 +13,9 @@
 // 36
 // counter ran
 // cancelled early
+// prints: 36
+// prints: counter ran
+// prints: cancelled early
 
 import std.task.*
 

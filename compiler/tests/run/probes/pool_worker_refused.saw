@@ -1,6 +1,5 @@
 // probe: panics
 // about: a pool worker thread the operating system refuses panics at the group's first spawn, naming `TaskGroup(threads:)` and the errno (SL-578)
-// stage 0: its `Thread.spawn` has no `Result`, so it refuses the program's `match` on one
 // speeds: -O0 -O2
 // prints: a spawn was refused: true
 // prints: the group was made: true

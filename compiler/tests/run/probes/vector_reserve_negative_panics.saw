@@ -1,6 +1,5 @@
 // probe: panics
 // about: `Vector.reserve` panics on a negative `additional` rather than answering `Ok` without allocating, and accepts zero and a positive count (SL-748)
-// stage 0: its std's `reserve` checks no sign, so it answers `Ok` without allocating
 // speeds: -O0 -O2
 // prints: 3
 // prints: 4

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `blocking` extern in a `Thread.spawn` body, called directly or through a helper, is a plain call that blocks the thread, with no offload (SL-765)
-// stage 0: refuses `try! Thread.spawn` at parse, and its `Thread.spawn` hands back no `Result` (SL-765 Q1 (b)); with its infallible spawn the program prints this line under it, with no offload either (conformance row K84)
 // speeds: -O0 -O2
 // ll omits: __saw_rt_offload_start
 // ll omits: __saw_rt_offload_take

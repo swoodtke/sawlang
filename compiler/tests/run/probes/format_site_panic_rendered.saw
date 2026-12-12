@@ -1,6 +1,5 @@
 // probe: panics
 // about: a panic site rendering a String, a user `Printable` and a `Printable` whose format renders another one writes each in the helper's own scratch (SL-1243)
-// stage 0: not run; the probe pins the message of the shared parts helper for rendered arguments
 // speeds: -O0 -O2
 // prints: start
 // panics: wrapped (beta, alpha) for ada after 3

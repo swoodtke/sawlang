@@ -10,6 +10,8 @@
 // macOS and 7 on Linux), so both are capped: the other number is a limit
 // this program never meets (`RLIMIT_NPROC` on macOS, `RLIMIT_MEMLOCK` on
 // Linux).
+// prints: descriptors exhausted: true
+// panics: offload_start_refused.saw:68: blocking call: starting its offload failed (errno 24)
 
 extern "C" {
     func pipe(fds: UnsafePointer<Int32>) -> Int32

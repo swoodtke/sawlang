@@ -1,4 +1,8 @@
 // Module statics folded at compile time and read at run time.
+// prints: page 4096 mask 4095
+// prints: pages 1 1 2
+// prints: enabled true
+
 static PAGE_SHIFT: Int = 12
 static PAGE_SIZE: Int = 1 << PAGE_SHIFT
 static MASK: Int = PAGE_SIZE - 1

@@ -6,6 +6,11 @@
 // survive each return to the executor; `main`'s result is read from its
 // frame. A loop's op-budget point is a later unit's (A9), so the yields are
 // straight-line.
+// prints: 1 hello, frame
+// prints: 2 hello, frame
+// prints: 3 hello, frame
+// exits: 3
+
 import std.task.{yield_now}
 
 func greet(name: String) -> String {

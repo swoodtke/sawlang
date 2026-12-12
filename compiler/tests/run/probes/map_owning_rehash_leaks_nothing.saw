@@ -1,6 +1,5 @@
 // probe: stated
 // about: an owning Map through growth, a tombstone-clearing rehash, a replace, try_copy and copy drops every entry once (SL-1202)
-// stage 0: the rehash it walks is the self-hosted std's
 // speeds: -O0 -O2
 // leaks: none
 // prints: len 220 220 220 hits 220

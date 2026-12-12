@@ -1,6 +1,5 @@
 // probe: stated
 // about: `cancelled()` answers for the task whose code is running: a cancelled task's body, a `sync` helper and a non-suspending helper it calls, and a destructor its own code runs all read `true`, conformance row K201 (SL-810)
-// stage 0: reads `false` in both helpers and in the destructor, since only a lowered frame reaches the task's cancel word there
 // speeds: -O0 -O2
 // prints: body: true
 // prints: sync helper: true

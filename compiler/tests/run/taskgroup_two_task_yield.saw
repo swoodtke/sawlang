@@ -11,6 +11,13 @@
 // 12
 // 22
 // 30
+// prints: 10
+// prints: 20
+// prints: 11
+// prints: 21
+// prints: 12
+// prints: 22
+// prints: 30
 
 import std.task.*
 func counter(base: Int) -> Int {

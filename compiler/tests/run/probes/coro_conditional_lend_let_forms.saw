@@ -1,6 +1,5 @@
 // probe: stated
 // about: `if let`, `guard let` and `while let` copying out of a conditional lend whose prologue suspends, or prologue and epilogue, present and absent (SL-860)
-// stage 0: refuses reading a holder that a joined task borrowed, as an exclusive access violation
 // speeds: -O0 -O2
 // prints: pro find 0
 // prints: epi find 0 t=0

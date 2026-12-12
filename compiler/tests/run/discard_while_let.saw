@@ -1,4 +1,3 @@
-// differs: SL:hazards C11, Stage 0 destroys a discarded element at the binding
 // prints: item 3
 // prints: drop 3
 // prints: drop 30
@@ -15,6 +14,7 @@
 // A `while let` completes once per iteration: the element its tuple pattern
 // discards dies at the end of each iteration, after `x`, and on the
 // `continue` and `break` edges too.
+
 struct Noisy {
     id: Int
 }

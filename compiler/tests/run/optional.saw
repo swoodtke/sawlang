@@ -1,5 +1,11 @@
 // Optionals: the automatic wrap, `if let`, `guard let`, `??`, a `match` and
 // `is_some`.
+// prints: root 7
+// prints: default -1
+// prints: guarded 9 0
+// prints: matched 4
+// prints: present false true
+
 func find(target: Int, limit: Int) -> Int? {
     var i = 0
     while i < limit {

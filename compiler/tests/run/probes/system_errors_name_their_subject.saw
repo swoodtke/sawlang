@@ -1,6 +1,5 @@
 // probe: stated
 // about: every std operation given a path, a program, a name, a host or a signal names it in its error, the subject `subject()` reads back, and one given none renders without it (SL-898)
-// stage 0: its frozen std's errors name no subject, and its `listen` refusals carry their reason in the operation's name
 // speeds: -O0 -O2
 // prints: open "/nonexistent_saw_probe/a.toml" failed (not found)
 // prints: open "/nonexistent_saw_probe/b.txt" failed (not found)

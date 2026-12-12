@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task cancelled while `Command.output()` drains a child that writes without pause gets `Interrupted`, and the pipe it closes ends that child the way a vanished reader does, so the next spawn reaps it (SL-896)
-// stage 0: cannot run it, since its `std.process` has no `Command.output()` that returns a `Result` and ends in `SystemError.Interrupted`
 // speeds: -O0 -O2
 // leaks: none
 // prints: interrupted: true

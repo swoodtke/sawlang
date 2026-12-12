@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Map` keeps each entry's key and value as one payload, and growth, replace, remove, place writes, reads, copies and visits all see it whole (SL-871)
-// stage 0: cannot build it, since it does not parse `borrow` and its `Map.[]` is a conditional lend
 // speeds: -O0 -O2
 // leaks: none
 // prints: built 40 removed 7

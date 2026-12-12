@@ -1,6 +1,5 @@
 // probe: stated
 // about: a generic method's default at its own `T` holds each width and signedness, computed at the instantiation's own type (SL-830)
-// stage 0: builds it and prints the same lines; stated until the lane keeps Stage 0's output (SL-665)
 // speeds: -O0 -O2
 // prints: 200
 // prints: 200

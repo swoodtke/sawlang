@@ -2,6 +2,8 @@
 // so does each helper, so the call is offloaded rather than compiled as a
 // plain call that blocks the only thread: it starts the job, parks on the
 // job's pipe until the call returns, and takes its result.
+// prints: 41
+
 extern "C" {
     blocking func usleep(us: UInt32) -> Int32
 }

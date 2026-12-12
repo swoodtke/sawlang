@@ -8,6 +8,8 @@
 // own frame is still the ambient root, so the status must survive the crossing
 // unchanged — this row is the one that says the answer does not depend on which
 // engine ran the siblings.
+// prints: joined 1
+// exits: 7
 
 import std.task.{yield_now}
 

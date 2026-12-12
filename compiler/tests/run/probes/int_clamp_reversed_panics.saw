@@ -1,6 +1,5 @@
 // probe: panics
 // about: `clamp` panics when `low` is greater than `high` rather than returning a bound, and accepts `low == high` (SL-736)
-// stage 0: its std's `clamp` checks no order and returns a bound
 // speeds: -O0 -O2
 // prints: 7
 // prints: 5

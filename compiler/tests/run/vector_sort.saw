@@ -9,6 +9,15 @@
 // apple
 // banana
 // cherry
+// prints: 1
+// prints: 2
+// prints: 2
+// prints: 5
+// prints: 8
+// prints: 9
+// prints: apple
+// prints: banana
+// prints: cherry
 
 // Vector.sort() (design 48): in-place, ascending by the element's Comparable
 // order, stable. Works for Int and for String (byte-lexicographic).

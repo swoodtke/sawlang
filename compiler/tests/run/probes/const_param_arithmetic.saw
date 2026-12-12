@@ -1,6 +1,5 @@
 // probe: stated
 // about: arithmetic over a const parameter is a symbolic constant folded at each instance, in a field, a local's annotation, a repeat count, a parameter's and a return type's length, a generic argument and a call's argument (SL-457)
-// stage 0: not run: Stage 0 refuses arithmetic over a const parameter
 // speeds: -O0 -O2
 // prints: 5 8 16 2 12 4
 // prints: 8 14 128 3 15 1

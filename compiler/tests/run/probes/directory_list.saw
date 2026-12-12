@@ -1,6 +1,5 @@
 // probe: stated
 // about: Directory.list over an empty directory, three entries, a missing directory and a file (SL-895)
-// stage 0: its frozen std's `Env.get`, which names the temporary root, returns `String?`
 // speeds: -O0 -O2
 // prints: empty: 0
 // prints: entries: 3

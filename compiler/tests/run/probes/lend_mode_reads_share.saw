@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `match` whose arms bind only `let` payloads keeps the shared form, so a second shared lend of the root inside an arm stands, through an accessor with a `@synthesize(shared)` form, std `Vector.find` and a hand-written pair saying which half ran; and a `var` payload of an owned scrutinee is a mutable copy (SL-906)
-// stage 0: cannot parse `var` in a payload
 // speeds: -O0 -O2
 // leaks: none
 // prints: synthesized 1 1

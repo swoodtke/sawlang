@@ -2,6 +2,13 @@
 // `Bool`, a struct, a struct holding an `Atomic`, a payload-free enum (its
 // first case), a fixed array of structs and an `Int8` byte region, and an
 // `unsafe static var` region the program then writes (SL-685).
+// prints: 0 false
+// prints: 0 0 false
+// prints: 4 0
+// prints: idle
+// prints: 0 false
+// prints: 0
+// prints: 93
 
 struct Slot {
     generation: Int

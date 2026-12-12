@@ -1,6 +1,5 @@
 // probe: stated
 // about: a static call on a generic type written without its type arguments infers them from the call and the declared type (SL-657)
-// stage 0: refuses every inferred call (`argument expects T`, `cannot assign Tag<T>`), and fails on `Tag<Int>.count()` under a bare extension with an internal error
 // speeds: -O0 -O2
 // The arguments solve the type's parameters, `std`'s `Set.of` included; the
 // declared type at an initializer solves them through the result, peeling

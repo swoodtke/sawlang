@@ -1,6 +1,5 @@
 // probe: stated
 // about: a value whose type is an alias of an erased type, `any Printable` behind a reference or a `Box`, renders through the vtable slot mono found at the representation, as a format argument and interpolated (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own items
 // speeds: -O0 -O2
 // leaks: none
 // prints: P1

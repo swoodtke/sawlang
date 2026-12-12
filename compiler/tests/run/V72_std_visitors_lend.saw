@@ -45,6 +45,17 @@
 // EXPECT-OUTPUT: set saw 4
 // EXPECT-OUTPUT: sorted 1 2 3
 // EXPECT-OUTPUT: drop 7
+// prints: built 5
+// prints: walk1 5
+// prints: walk2 5
+// prints: walk3 5
+// prints: each_value 5
+// prints: each_key 5
+// prints: owning total 3
+// prints: owning dropped 2 (id sum 3)
+// prints: set saw 4
+// prints: sorted 1 2 3
+// prints: drop 7
 
 static OWNING_DROPS: Atomic<Int> = Atomic(0)
 static OWNING_ID_SUM: Atomic<Int> = Atomic(0)

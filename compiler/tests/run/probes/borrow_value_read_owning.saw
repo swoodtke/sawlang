@@ -1,6 +1,5 @@
 // probe: stated
 // about: an owned value a call on a statement-form borrow returns closes the window at the read, and drops once, after the epilogue (SL-838)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // prints: discarded U
 // prints: epi U

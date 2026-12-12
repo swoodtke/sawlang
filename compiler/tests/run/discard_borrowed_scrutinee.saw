@@ -1,5 +1,10 @@
 // A `match` on a field borrows it, so a `_` there destroys nothing: both
 // matches see the payload, and it dies once, when its owner does.
+// prints: first
+// prints: full
+// prints: end
+// prints: drop 5
+
 struct Noisy {
     id: Int
 }

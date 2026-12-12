@@ -1,6 +1,5 @@
 // probe: panics
 // about: a `Box<TaskGroup>` moved into a function that drops it while a handle minted through its borrow window is outstanding panics at the group's teardown (SL-564)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // prints: window closed
 // prints: consumed

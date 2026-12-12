@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Path.canonical` of a relative path gives what its absolute spelling under the working directory gives, the result or the error, whatever the spelling and from a symlinked working directory too (SL-969)
-// stage 0: its frozen std has no `Path.canonical`
 // speeds: -O0 -O2
 // leaks: none
 // prints: relative is absolute: true

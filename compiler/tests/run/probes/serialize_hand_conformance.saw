@@ -1,6 +1,5 @@
 // probe: stated
 // about: a hand-written Serialize and Deserialize over `any Encoder` and `any Decoder`, the Decoder default bodies, a static requirement called on the type, and a generic `T: Serialize` caller (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // prints: point 41 -7
 // prints: refused: decode error at byte 3: the value does not fit the destination type

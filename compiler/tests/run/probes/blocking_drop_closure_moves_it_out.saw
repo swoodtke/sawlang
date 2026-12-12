@@ -1,6 +1,5 @@
 // probe: stated
 // about: control for `coro.closure-drop-blocks`: a closure a task calls through its function value, which makes a value whose `deinit` is `blocking` and only moves it into a `Thread.spawn` body, compiles and runs, the thread dropping it, conformance row K182 (SL-782)
-// stage 0: cannot parse `blocking` on a `deinit`, and refuses `try! Thread.spawn` at parse (SL-782, SL-765 Q1 (b))
 // speeds: -O0 -O2
 // prints: handed off
 // prints: retired 1

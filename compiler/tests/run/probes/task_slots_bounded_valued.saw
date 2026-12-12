@@ -1,6 +1,5 @@
 // probe: stated
 // about: an accept loop whose tasks return an owning value keeps its group's slots bounded (SL-769)
-// stage 0: keeps every dropped handle's result, and its slot, until the group's teardown
 // speeds: -O0 -O2
 // The loop spawns a handler per turn and keeps no handle, as an accept loop
 // does. Each handler's result is dropped where the handler finishes, so the

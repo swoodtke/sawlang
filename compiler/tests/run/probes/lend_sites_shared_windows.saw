@@ -1,6 +1,5 @@
 // probe: stated
 // about: a window an accessor opens before choosing among its `lend` sites stays open at each of them and closes once, while a site's own window closes on that site's path only (SL-868)
-// stage 0: cannot parse a `borrow` statement or unwrap
 // speeds: -O0 -O2
 // leaks: none
 // prints: inner pro 100

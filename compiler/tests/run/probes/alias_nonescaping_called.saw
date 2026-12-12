@@ -1,6 +1,5 @@
 // probe: stated
 // about: a non-escaping function value through an alias construction is still callable and passable where it does not escape: called, passed to a non-escaping parameter, bound and passed on, captured by a closure passed straight to its call; and an alias built from a closure literal or an `escaping` parameter is returned whole (SL-1157)
-// stage 0: no oracle here: Stage 0 reads an alias as its target and has no alias construction to look through
 // speeds: -O0 -O2
 // leaks: none
 // prints: 7 7 7 7

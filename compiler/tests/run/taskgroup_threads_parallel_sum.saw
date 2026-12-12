@@ -7,6 +7,7 @@
 // oracle is the SUM of joined results (never an ordering); handles are joined in
 // reverse spawn order to show join is position-independent. Time-bounded (tiny
 // tasks, no sleeps).
+// prints: 4950
 
 import std.task.*
 func tiny(n: Int) -> Int {

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `SpinLock.try_lock` lends the payload when the lock is free, and nothing when another thread holds it, never spinning (SL-686)
-// stage 0: cannot parse a `borrow` unwrap
 // speeds: -O0 -O2
 // prints: try got 5
 // prints: unlocked true

@@ -1,6 +1,5 @@
 // probe: stated
 // about: pool tasks that join, in place, a child fed by `Thread.spawn` bodies blocked on a lock never run inside that lock's window, so the window's teardown ends and every send arrives, conformance row K227 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: total 104 got 4
 import std.channel.{Channel}

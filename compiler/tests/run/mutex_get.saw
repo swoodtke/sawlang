@@ -1,5 +1,7 @@
 // `get` copies the payload out under the lock and leaves the mutex unlocked,
 // so a second `get` reads the same value.
+// prints: 42
+// prints: 42
 
 import std.mutex.{Mutex}
 

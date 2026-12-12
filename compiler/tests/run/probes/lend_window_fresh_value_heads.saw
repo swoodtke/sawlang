@@ -1,6 +1,5 @@
 // probe: stated
 // about: an unnamed lend whose chain crosses a call's result closes there in the positions a construct holds itself: a `&` argument, a `match` scrutinee and a `for` head's receiver, each before the call, arms or body (SL-897)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: reference

@@ -1,4 +1,3 @@
-// differs: SL:hazards C11, Stage 0 destroys a discarded element at the binding
 // prints: if bound 1
 // prints: drop 1
 // prints: drop 2
@@ -11,6 +10,7 @@
 // The element an `if let` tuple pattern discards is held by an implicit
 // binding older than `x`, so it dies after the then-branch and after `x`.
 // The absent edge destroys nothing it never had.
+
 struct Noisy {
     id: Int
 }

@@ -1,6 +1,5 @@
 // probe: stated
 // about: what the static-window fence (`coro.window-drives`) leaves alone: a spawn into a group made before an exclusive static root's window and torn down after it, a teardown inside a shared window on the same root, and a call through a stored closure and through a `FuncPointer` that tear nothing down, conformance row K228 (SL-1161)
-// stage 0: accepts all three, since it has no window fence
 // speeds: -O0 -O2
 // prints: spawned inside the window: 1
 // prints: after the teardown: 101

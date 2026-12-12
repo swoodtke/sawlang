@@ -14,6 +14,13 @@
 //
 // A `String?` result carries the Copy case through the same path: the
 // payload must survive the move out of the cell.
+// prints: st some 6
+// prints: st none absent
+// prints: mt sum 30
+// prints: mt absent 2
+// prints: text hello
+// prints: text absent
+// prints: -- done
 
 import std.task.*
 

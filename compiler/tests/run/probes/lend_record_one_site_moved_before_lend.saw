@@ -1,6 +1,5 @@
 // probe: stated
 // about: control: one `lend` site whose local is moved away before the suspension ahead of its `lend` is neither written nor read back (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: sink t1

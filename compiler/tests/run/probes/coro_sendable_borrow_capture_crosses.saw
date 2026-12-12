@@ -1,6 +1,5 @@
 // probe: stated
 // about: a closure borrowing `[&n, &base]`, passed to a root whose parameter is `f: () -> Int`, crosses to a `TaskGroup(threads: 2)` worker and reads through its borrows there while the spawner is suspended, the Air's c3 (SL-795)
-// stage 0: refuses every closure-typed parameter of a root spawned into a `threads:` group
 // speeds: -O0 -O2
 // prints: joined 107
 import std.task.*

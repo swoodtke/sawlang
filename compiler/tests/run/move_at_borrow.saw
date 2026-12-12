@@ -2,6 +2,18 @@
 // an interpolation or a borrowed receiver, moves the value into a temporary
 // the statement drops, so it deinits before the next statement runs; a
 // consuming `match` on a `move` is the control (SL-643).
+// prints: format res 1
+// prints: drop 1
+// prints: after format
+// prints: interpolated res 2
+// prints: drop 2
+// prints: after interpolated
+// prints: drop 3
+// prints: receiver 3
+// prints: scrutinee 4
+// prints: drop 4
+// prints: after scrutinee
+// prints: end
 
 struct Res {
     n: Int

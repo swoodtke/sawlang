@@ -1,6 +1,5 @@
 // probe: stated
 // about: a static named as a constant argument, a length and a repeat count folds to its value before layout and mangling, so `Pool<Int, SLOTS>` and `Pool<Int, 4>` are one type with one layout and one instance (SL-920)
-// stage 0: no oracle here: what is pinned is sawc's one instance symbol for both spellings, which Stage 0's mangling does not share
 // speeds: -O0 -O2
 // ll defines: saw const_static_argument.Pool.first() args Int 4
 // prints: 32 4 4

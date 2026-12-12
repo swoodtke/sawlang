@@ -1,6 +1,5 @@
 // probe: stated
 // about: `A()` for an `Allocator` is the unit no-op: std's `A().alloc` and `A().dealloc` sites in `Vector`, `Box`, `Map` and `Set`, and an erased box's glue, run over a user allocator and `GlobalAllocator` with no construction emitted, conformance row I11 (SL-966)
-// stage 0: its `Allocator` declares no init requirement
 // speeds: -O0 -O2
 // leaks: none
 // ll defines: saw allocator_unit_construction.Bump.alloc(size: Int, align: Int)

@@ -1,6 +1,5 @@
 // probe: stated
 // about: an accessor whose prologue and epilogues suspend, with three `lend` sites through a `Vector.[]` place, a field and a forwarded suspending accessor, runs only the taken site's epilogue from a task (SL-868)
-// stage 0: cannot parse a `borrow` statement or unwrap
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 0

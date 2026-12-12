@@ -2,6 +2,19 @@
 // own copy hook in index order, a drop releases each owned element in
 // reverse index order, an element overwritten through an index drops the old
 // one first, and an index outside `0 ..< N` panics naming both numbers.
+// prints: hook 1
+// prints: hook 2
+// prints: hook 3
+// prints: copied 101 102 103
+// prints: labels right left
+// prints: d2
+// prints: overwrote 20
+// prints: moved 3
+// prints: d5
+// prints: d4
+// prints: kept 9
+// prints: reading past the end
+// panics: fixed_array_glue.saw:62: array: index out of range: 3 (len 3)
 
 struct Money {
     cents: Int

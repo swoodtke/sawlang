@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool task's join, which waits in place on its worker, also runs the pool's frames pinned to that worker, so a pinned feeder the joined task waits for still makes progress, conformance row K227 (SL-1161)
-// stage 0: refuses every frame that holds a `Task` across a suspension as not `Send`
 // speeds: -O0 -O2
 // prints: got 8
 // Feeders start first, so both workers resume some of them, and the ones

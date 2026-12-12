@@ -2,6 +2,22 @@
 // through five rehashes; and the tombstone path, where removals leave slots a
 // probe walks past and later inserts reuse. Only counts and values print, since
 // iteration order is unspecified and the two stds lay out their tables apart.
+// prints: empty true len 0
+// prints: one absent
+// prints: new key replaced false
+// prints: len 2 one true three false
+// prints: update returned 1
+// prints: len after update 2
+// prints: one = 10
+// prints: removed 2
+// prints: second remove found false
+// prints: len after remove 1
+// prints: grown len 151 present 150 sum 11175
+// prints: after removing the even keys len 76
+// prints: after churn len 76 odd present 75 sum 5625
+// prints: k0 absent
+// prints: k149 = 149
+// prints: one = 10
 
 func key(n: Int) -> String {
     "k{n}"

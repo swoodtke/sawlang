@@ -1,6 +1,5 @@
 // probe: panics
 // about: a `print` whose standard output is closed panics at that first `print`, naming the cause, before the program reaches its own panic (SL-768)
-// stage 0: its `print` panics the same way, with the same text, from its own table of the kinds' descriptions
 // speeds: -O0 -O2
 // panics: failed printing to stdout: write failed (invalid descriptor)
 // The program closes its own standard output, as `prog >&-` would start it,

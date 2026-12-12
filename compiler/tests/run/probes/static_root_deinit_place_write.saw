@@ -1,6 +1,5 @@
 // probe: stated
 // about: an `unsafe static var` that is a declared `borrows` root holds a type with a hand-written `deinit`: a whole write, a field write, an Optional set to `None` and then to a value, and a write in a loop each drop the old value of the place written exactly once, and the last value is never dropped at exit, conformance row U51 (SL-1156)
-// stage 0: cannot parse `borrows(ROOT)`
 // speeds: -O0 -O2
 // leaks: none
 // prints: whole 1

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a const parameter read as a value is its instance's value at every expression position: a tail, an operand, a comparison, a loop bound, an index, a shift count, a format argument, an interpolation, a match scrutinee, beside a repeat count, and inferred from a `[T; N]` argument (SL-548)
-// stage 0: prints the same lines, but a program new since v0.18.0 has no Linux record, so the lines are stated
 // speeds: -O0 -O2
 // prints: 3 5
 // prints: 77 -21

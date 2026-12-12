@@ -1,6 +1,5 @@
 // probe: stated
 // about: three producers and two consumers stream 300 values through a four-worker pool while main reads them, before any join (SL-578)
-// stage 0: its `group.spawn` of a `Void` task is a `VoidTask`, which the program's `Vector<Task<Void>>` cannot hold, so it refuses the build
 // speeds: -O0 -O2
 // prints: produced 15150
 // prints: consumed 15150

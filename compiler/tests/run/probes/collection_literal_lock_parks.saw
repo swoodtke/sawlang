@@ -1,6 +1,5 @@
 // probe: stated
 // about: a lock a `Map` or `Set` literal's key `hash` takes parks the building task where a written `insert` would, so a sibling runs before the holder lets go (SL-1203)
-// stage 0: not run
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

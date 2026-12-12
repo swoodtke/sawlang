@@ -1,6 +1,5 @@
 // probe: stated
 // about: a timed read cancelled while parked answers Interrupted, never a timeout, and leaves the stream usable (SL-770)
-// stage 0: its frozen std.net answers `TcpStream.pair()` with a bare pair, so it refuses the `try!` on it (SL-768)
 // speeds: -O0 -O2
 // prints: reader parks
 // prints: main cancels the parked read

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `TaskGroup(threads:)` whose lock the allocator refuses returns `Err(AllocError)` naming the lock, and a pool made after the refusal runs (SL-933)
-// stage 0: its pool is fork-join over a lock allocated at the constructor, and the refusal is the same lock's (SL-933)
 // speeds: -O0 -O2
 // prints: lock refused: allocation of 200 bytes (align 16) failed
 // prints: joined 42

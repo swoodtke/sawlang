@@ -1,6 +1,5 @@
 // probe: stated
 // about: the two escaping positions of conformance V125 Stage 0 is no oracle for, an optional's payload and a generic closure that owns its capture at an owning instantiation, each releasing its owned `Res` once (SL-525)
-// stage 0: refuses an optional of a closure, and its generic closure's teardown never drops the captured `Res`, so the live count ends at 1
 // speeds: -O0 -O2
 // prints: optional 44
 // prints: generic 100

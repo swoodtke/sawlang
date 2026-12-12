@@ -1,6 +1,37 @@
 // `to_int()` and `to_int(radix:)`: signs, junk, no trimming, a lone sign,
 // the `Int.min` and `Int.max` edges, overflow either way and every radix
 // bound.
+// prints: 42
+// prints: -42
+// prints: 7
+// prints: 0
+// prints: 0
+// prints: none
+// prints: none
+// prints: none
+// prints: none
+// prints: none
+// prints: none
+// prints: none
+// prints: 9223372036854775807
+// prints: -9223372036854775808
+// prints: none
+// prints: none
+// prints: none
+// prints: 255
+// prints: 255
+// prints: 10
+// prints: 35
+// prints: 35
+// prints: -255
+// prints: none
+// prints: none
+// prints: none
+// prints: none
+// prints: none
+// prints: 9223372036854775807
+// prints: -9223372036854775808
+// prints: none
 
 func show(o: Int?) {
     if let v = o { print(v) } else { print("none") }

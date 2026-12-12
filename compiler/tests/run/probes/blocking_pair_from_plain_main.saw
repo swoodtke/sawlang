@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `main` that otherwise never suspends takes a pair's default, and suspends because the default does, so it runs the executor; only a `Thread.spawn`-reached copy takes the twin, conformance row K174 (SL-782)
-// stage 0: cannot parse `blocking` in a declaration's effect slot ("Expected LBRACE, got IDENT")
 // speeds: -O0 -O2
 // ll defines: saw resume blocking_pair_from_plain_main.main()
 // prints: take: the default body

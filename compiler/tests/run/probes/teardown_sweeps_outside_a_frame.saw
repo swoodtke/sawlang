@@ -1,32 +1,31 @@
 // probe: stated
 // about: a `TaskGroup` torn down outside a frame keeps the teardown's nested sweep, its owner `running` in the dump its member makes from inside the sweep: a group in a `sync` helper a task calls, a group behind a `Box` a task drops, and a group in a `Thread.spawn` body; control: a group local of the task itself parks, `joining`, conformance row K228 (SL-1161)
-// stage 0: tears every group down with a nested sweep, the control's included
 // speeds: -O0 -O2
 // prints: a sync helper's group:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:41 in observer
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:62 in calls_sync_helper
+// prints:     at teardown_sweeps_outside_a_frame.saw:61 in calls_sync_helper
 // prints: 2
 // prints: a boxed group:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:41 in observer
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:66 in drops_a_boxed_group
+// prints:     at teardown_sweeps_outside_a_frame.saw:65 in drops_a_boxed_group
 // prints: 3
 // prints: a thread body's group:
 // prints: saw tasks: 1 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:41 in observer
 // prints: 5
 // prints: control, a task's own group:
 // prints: saw tasks: 2 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
-// prints:     at teardown_sweeps_outside_a_frame.saw:42 in observer
+// prints:     at teardown_sweeps_outside_a_frame.saw:41 in observer
 // prints:   task group 2 slot 0 gen 1 joining
-// prints:     at teardown_sweeps_outside_a_frame.saw:76 in owns_a_local_group
+// prints:     at teardown_sweeps_outside_a_frame.saw:75 in owns_a_local_group
 // prints: 4
 // Each member dumps once its owner has reached the group's end, so the dump
 // shows where the owner waits; each owner runs on its own, one after another.

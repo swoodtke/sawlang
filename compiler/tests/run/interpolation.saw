@@ -1,6 +1,11 @@
 // String interpolation builds a heap String through the builder: each part
 // renders through its `Printable.format`, a String, an integer, a field read
 // and a Printable value alike.
+// prints: hello world, n = 42
+// prints: tag alpha#-3 of 5 letters
+// prints: 5
+// prints: 15
+
 struct Tag {
     label: String
     id: Int

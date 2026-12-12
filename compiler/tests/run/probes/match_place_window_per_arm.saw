@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `match` on a lent place closes the scrutinee's window at the entry of an arm whose pattern binds nothing of it, exactly once on every path out of the arm, through only an exclusive accessor and through a `@synthesize(shared)` twin alike; an arm binding a payload keeps it for its block (SL-956)
-// stage 0: predates the per-arm window
 // speeds: -O0 -O2
 // prints: open 1
 // prints: close 1

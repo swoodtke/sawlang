@@ -1,6 +1,5 @@
 // probe: stated
 // about: `if borrow var`, `if borrow let` and `else if borrow` over a conditional lend whose prologue suspends, or prologue and epilogue, present and absent, a suspension in either arm included (SL-860)
-// stage 0: cannot parse a `borrow` unwrap
 // speeds: -O0 -O2
 // prints: pro find 0
 // prints: body 10

@@ -1,6 +1,5 @@
 // probe: stated
 // about: one local declared before two `lend` sites, moved away on site 0's path before its suspending `lend` and read after site 1's, is neither written nor read back at site 0, whose epilogue resumes it as moved (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: sink t1

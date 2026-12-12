@@ -3,6 +3,9 @@
 // windows opened in a suspending body, on either side of a suspension, each one
 // statement long, through an accessor that keeps a record across its `lend`.
 // The record's halves run inside the frame's resume function.
+// prints: 1340
+// prints: 2
+
 import std.task.*
 
 struct Grid { a: Int, b: Int, gates: Int }

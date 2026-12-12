@@ -1,4 +1,7 @@
 // Forcing an absent Optional panics with its location.
+// prints: hit 100
+// panics: force_none.saw:16: force unwrap of None
+
 func lookup(key: Int) -> Int? {
     if key == 1 {
         return 100

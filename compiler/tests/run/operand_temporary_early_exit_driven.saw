@@ -6,6 +6,59 @@
 // `move`, a `try` landing in a block's catch, and a `return` or `break` in a
 // later operand, are operand_temporary_early_exit_driven_stated's; the sync
 // twins are operand_temporary_early_exit_sync's.
+// prints: -- A call argument
+// prints: drop kept
+// prints: caught
+// prints: -- B let local
+// prints: drop kept
+// prints: caught
+// prints: -- C local after the suspension
+// prints: drop kept
+// prints: caught
+// prints: -- D struct field
+// prints: drop kept
+// prints: caught
+// prints: -- E return
+// prints: drop kept
+// prints: caught
+// prints: -- F assignment
+// prints: drop kept
+// prints: caught
+// prints: -- H try nested in a later argument
+// prints: drop kept
+// prints: caught
+// prints: -- I method argument
+// prints: drop kept
+// prints: caught
+// prints: -- J suspending failing try
+// prints: drop kept
+// prints: caught
+// prints: -- K tuple
+// prints: drop kept
+// prints: caught
+// prints: -- M consumed receiver
+// prints: drop kept
+// prints: caught
+// prints: -- N array element
+// prints: drop kept
+// prints: caught
+// prints: -- O enum payload
+// prints: drop kept
+// prints: caught
+// prints: -- P abandoned inner call
+// prints: drop kept
+// prints: caught
+// prints: -- U two operands, newest first
+// prints: drop second
+// prints: drop first
+// prints: caught
+// prints: -- S control: try before the move
+// prints: drop kept
+// prints: caught
+// prints: -- T control: inline catch
+// prints: sink_rev kept
+// prints: drop kept
+// prints: ok 7
 
 import std.task.{yield_now}
 

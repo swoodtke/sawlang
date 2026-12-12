@@ -1,6 +1,5 @@
 // probe: panics
 // about: `!` on an absent conditional lend panics with no window opened and no epilogue run (SL-686)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // prints: prologue 0
 // prints: epilogue

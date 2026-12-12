@@ -1,6 +1,5 @@
 // probe: panics
 // about: a deadlock among pool tasks pinned to several workers, joined by a `blocking` `main`, is reported by the deadlock walk: a worker counts a parked frame pinned to another worker as parked, conformance row K227 (SL-1161)
-// stage 0: refuses every frame that holds a `TaskGroup` across a suspension as not `Send`
 // speeds: -O0 -O2
 // panics: deadlock: every task is waiting to receive from a channel, and nothing in this program can send
 // Each task holds a `TaskGroup` across a receive nobody sends to, so each is

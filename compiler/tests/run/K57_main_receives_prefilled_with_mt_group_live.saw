@@ -10,6 +10,7 @@
 // the suite keeps it because a live pool adds real concurrency to main's own
 // path and this is the row that says main still reads its own channel.
 //
+// prints: main got 2
 
 import std.channel.{Channel}
 

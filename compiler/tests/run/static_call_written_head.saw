@@ -1,6 +1,8 @@
 // A static call on a generic type whose head writes the type arguments
 // instantiates the type at them, a static naming no type parameter included
 // (SL-657).
+// prints: 3
+// prints: seven
 
 struct Tag<T> {
     t: T

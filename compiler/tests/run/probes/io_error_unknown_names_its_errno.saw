@@ -1,6 +1,5 @@
 // probe: stated
 // about: an IoError of kind Unknown renders the platform's errno, and the EBADF and EIO tags have their own kinds (SL-785)
-// stage 0: its IoError renders the kind only, and decodes tags 22 and 23 as Unknown
 // speeds: -O0 -O2
 // prints: unclassified: io error: probe failed (other error, errno 2)
 // prints: bad descriptor: io error: probe failed (invalid descriptor)

@@ -1,6 +1,5 @@
 // probe: stated
 // about: Map and Set entry points hold no raw table pointer across a key's suspending hash or equals, in a group, a pool and Task.spawn (SL-1202)
-// stage 0: has no coroutine transform that refuses a task frame holding a raw pointer, so it is no oracle for these builds
 // speeds: -O0 -O2
 // prints: map_insert grp 1
 // prints: map_insert_many grp 20

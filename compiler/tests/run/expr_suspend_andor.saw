@@ -10,6 +10,13 @@
 // 1
 // 1
 // 2
+// prints: 0
+// prints: 0
+// prints: 1
+// prints: 1
+// prints: 1
+// prints: 1
+// prints: 2
 
 static CALLS: Atomic<Int> = Atomic(0)
 

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a call through a bound that leaves out a bodyless requirement's default evaluates the requirement's own (SL-638)
-// stage 0: refuses leaving out a requirement's default through a bound
 // speeds: -O0 -O2
 // A call through a bound that leaves out a requirement's default, an instance
 // and a static one, evaluates the requirement's own default, which a bodyless

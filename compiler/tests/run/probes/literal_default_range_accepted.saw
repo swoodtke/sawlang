@@ -1,6 +1,5 @@
 // probe: stated
 // about: a literal at its default `Int` holds `Int.max` and `Int.min`, and a wider slot or a generic default at a 64-bit `T` keeps a value past `Int.max` (SL-822)
-// stage 0: refuses a constant-expression generic default at a `T` other than `Int`, `doubled<UInt64>()`
 // speeds: -O0 -O2
 // prints: 9223372036854775807
 // prints: -9223372036854775808

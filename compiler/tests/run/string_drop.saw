@@ -1,6 +1,12 @@
 // Heap Strings released through their refcount: a substring allocates, its
 // copies retain, and every reference's drop releases once, with no
 // over-release panic.
+// prints: cde
+// prints: cde 3
+// prints: ab
+// prints: bc
+// prints: cd
+
 func main() {
     let base = "abcdefgh"
     let part = base.substring(2, 5)

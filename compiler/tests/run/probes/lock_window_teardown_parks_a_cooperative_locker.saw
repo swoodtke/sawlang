@@ -1,6 +1,5 @@
 // probe: stated
 // about: a cooperative task of the window's thread that takes the lock, run inside the window by the window's teardown, parks until the window closes and then takes it, conformance rows K206 and K230 (SL-1202)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: total 100
 // prints: locker done

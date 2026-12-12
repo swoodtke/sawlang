@@ -5,6 +5,16 @@
 // elements since neither equals the other. Each digest is compared with a
 // hasher fed that word by hand, so the feed is pinned whatever `finish`
 // computes (SL-722).
+// prints: hasher zeros 1
+// prints: hasher ordinary true
+// prints: ordinary true true
+// prints: zeros true true
+// prints: nan true
+// prints: infinities true true
+// prints: set zeros 1 1
+// prints: set nans 2 0
+// prints: set infinities 2 1
+// prints: map 3 2 3 4 -1
 
 func digest<T: Hashable>(v: T) -> Int {
     var h = Hasher()

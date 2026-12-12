@@ -1,6 +1,8 @@
 // A requirement with no body whose parameter's default calls a function: the
 // default's summary is solved in the worklist with its requirement's unit, so
 // the summary verifier holds and the program builds.
+// prints: 11
+
 func tick() -> Int {
     1
 }

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tuple comparison over a suspending `equals` runs in a group task, a pool task and a `Task.spawn` task, conformance row K251 (SL-1203)
-// stage 0: not run; v0.18.0 refuses the comparison through generated glue
 // speeds: -O0 -O2
 // prints: group 1
 // prints: pool 1

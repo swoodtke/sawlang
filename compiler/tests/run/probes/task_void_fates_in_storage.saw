@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Task<Void>` held in a field and in a `Vector` is joined, detached and cancelled (SL-769)
-// stage 0: cannot parse a `borrow` call, and types a `Void` spawn as its own `VoidTask`
 // speeds: -O0 -O2
 // Each holder declares a `deinit`, so moving a handle into it writes the
 // handle's static obligation, and each handle's fate is then written through

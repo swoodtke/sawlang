@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool worker runs the cooperative tasks its pool's tasks spawned between its pool turns, so a pool task parked on a receive from a detached `Task.spawn` child of its own completes, conformance row K227 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of (SL-1161)
 // speeds: -O0 -O2
 // prints: got 7
 // The parent holds no handle across its receive, so its frame is not pinned;

@@ -3,6 +3,11 @@
 // never suspends, a chain of 35 plain structs meets `Equatable` with no
 // declaration, a recursive type is `Send` through its `Vector`, and two default
 // bodies calling each other through `Self` never suspend (SL-627).
+// prints: 7
+// prints: 20
+// prints: 1
+// prints: 2
+// prints: 3
 
 struct S66 {
     n: Int

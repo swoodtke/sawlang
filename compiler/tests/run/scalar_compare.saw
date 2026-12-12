@@ -1,6 +1,17 @@
 // A scalar's synthesized `Comparable.compare`, reached through a bound, at
 // every integer width: each answer's case, signed order below zero
 // and unsigned order above the signed range.
+// prints: Int less equal greater
+// prints: Int8 less greater
+// prints: Int16 less equal
+// prints: Int32 less greater
+// prints: Int64 less greater
+// prints: UInt greater less
+// prints: UInt8 greater greater
+// prints: UInt16 greater equal
+// prints: UInt32 greater less
+// prints: UInt64 greater less
+// prints: larger -3 200 18446744073709551615
 
 func order<T: Comparable>(a: T, b: T) -> String {
     match a.compare(&b) {

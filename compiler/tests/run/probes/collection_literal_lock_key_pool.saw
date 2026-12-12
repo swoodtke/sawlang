@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool task's `Map` and `Set` literals over a key whose `hash` locks a `Mutex` compile and run when the key is `Sync` (SL-1203)
-// stage 0: its std's `Mutex.lock` blocks the worker, and it checks no `Sync` across a lock wait
 // speeds: -O0 -O2
 // prints: sizes 3 2
 // prints: hashed true

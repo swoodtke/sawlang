@@ -7,6 +7,28 @@
 // written `@synthesize`; a tuple and an Optional through their parts. A
 // String part reaches a key through a struct and an enum payload; Stage 0
 // takes no tuple holding one as a key.
+// prints: points 6 true false
+// prints:   (0, 10) -> 0
+// prints:   (1, 9) -> 1
+// prints:   (2, 8) -> 4
+// prints:   (3, 7) -> 9
+// prints:   (4, 6) -> 16
+// prints:   (5, 5) -> 25
+// prints: colors 2 true false
+// prints: names 3
+// prints:   ada 1 -> uno
+// prints:   ada 3 -> three
+// prints:   bob 2 -> two
+// prints: shapes 4 true false
+// prints: pairs 3
+// prints:   1 false -> 2
+// prints:   1 true -> 4
+// prints:   2 true -> 3
+// prints: maybes 3 true
+// prints: nests 3
+// prints:   1 false
+// prints:   1 false
+// prints:   1 true
 
 struct Point { x: Int, y: Int }
 

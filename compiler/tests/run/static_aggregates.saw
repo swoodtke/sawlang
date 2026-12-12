@@ -4,6 +4,33 @@
 // repeat, nested structs in an array, a generic struct's instance, a struct
 // holding an `Atomic`, structs holding a raw-backed case, and an earlier
 // static as a whole value, a field and a repeated element (SL-722).
+// prints: -128 255 -32768 65535
+// prints: -2147483648 4294967295 -9223372036854775808 18446744073709551615
+// prints: -7 7 true
+// prints: 3 -1 false
+// prints: 3 -1 false
+// prints: 1 -2 300 -32768
+// prints: true false true
+// prints: -1
+// prints: 0
+// prints: 1
+// prints: 127
+// prints: -128
+// prints: 2
+// prints: 3
+// prints: 4
+// prints: 3 -1 false
+// prints: 3 -1 false
+// prints: 9 2 true
+// prints: 1
+// prints: 4 5 true
+// prints: 3 -1 false
+// prints: 2
+// prints: 1 18446744073709551615
+// prints: -3 4
+// prints: 15
+// prints: 3 700
+// prints: 4 0
 
 struct Widths {
     a: Int8

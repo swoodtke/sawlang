@@ -1,5 +1,9 @@
 // `copy()` and `try_copy()` build a separate table: a change to the copy
 // leaves the original as it was.
+// prints: original len 30 copy len 30
+// prints: original keeps key0 = 0
+// prints: copy has key0 false extra true
+// prints: try_copy len 30 has key29 true
 
 func main() {
     var m = Map<String, Int>()

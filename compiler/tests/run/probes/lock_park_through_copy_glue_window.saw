@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task run by a window's teardown that copies a tuple whose element's `copy()` takes the window's lock parks until the window closes, then takes it, conformance row K255 (SL-1203)
-// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook, and its glue cannot park
 // speeds: -O0 -O2
 // prints: total 100
 // prints: locker copied 1

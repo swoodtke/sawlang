@@ -1,6 +1,5 @@
 // probe: stated
 // about: an aggregate passed or returned by address carries its type's alignment and size on the pointer and on the copies that fill it, on the host, riscv32 and Xtensa, pinned by param_align.defines (SL-1263)
-// stage 0: has no record of it; Stage 0 is no oracle for a new probe
 // speeds: -O0 -O2
 // prints: 46
 // An aggregate parameter passed by address carries its type's alignment and

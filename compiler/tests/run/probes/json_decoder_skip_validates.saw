@@ -1,6 +1,5 @@
 // probe: stated
 // about: JsonDecoder.skip validates the value it passes, agreeing with JsonValue.parse on every malformed and well-formed input, and a deep skip is TooDeep (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: [1,[1,,2]] -> decode error at byte 6: the bytes are not a well-formed item

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `try` over a place copies the part each path takes and every value is released once, at each subject kind and error tier (SL-677)
-// stage 0: not run; it takes a NoCopy error out of a place on its Err path and runs its deinit twice
 // speeds: -O0 -O2
 // leaks: none
 // A line is `NAME T=a E=b live=n`: `a` copies of the Ok payload and `b` copies

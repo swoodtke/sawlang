@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `?.` write through a conditional lend whose prologue suspends, or prologue and epilogue, as a statement and as an `if let` head, present and absent (SL-860)
-// stage 0: refuses reading a holder that a joined task borrowed, as an exclusive access violation
 // speeds: -O0 -O2
 // prints: pro pt 0
 // prints: epi pt 0 t=0

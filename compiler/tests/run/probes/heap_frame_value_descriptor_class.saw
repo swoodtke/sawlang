@@ -1,6 +1,5 @@
 // probe: stated
 // about: a user function value whose type is `FrameDescriptor.resume`'s or `drop_result`'s but for `sync`, and that suspends, makes that class one that holds records; the executor's own call through the descriptor's compiler-written `resume` and `drop_result` values still runs, beside a plain spawned task (SL-322)
-// stage 0: refuses the suspending function used as a value, `effect.suspending-value` (SL-322)
 // speeds: -O0 -O2
 // prints: resume-like 1
 // prints: drop-like 2

@@ -1,6 +1,5 @@
 // probe: panics
 // about: a task run by a window's teardown whose value's `format` takes the window's lock cannot park and meets the hold further up its thread's stack, so it panics DEADLOCK, conformance row K232 (SL-1202)
-// stage 0: its std's lock names no owner kind, so the same program panics as a re-entry
 // speeds: -O0 -O2
 // panics: Mutex.lock: the lock is held further up this thread's stack, and this call cannot park
 import std.mutex.{Mutex}

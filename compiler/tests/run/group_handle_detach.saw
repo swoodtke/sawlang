@@ -1,7 +1,9 @@
-// differs: the panic is raised inside std, and each compiler's std is its own file
 // A `group.spawn` handle takes no `detach()` (spec, "`detach()`: the fate
 // that does not wait"): the handle the spawn lowering mints records its group
 // provenance, so detaching it panics, naming the group form.
+// prints: 4
+// panics: Task.detach: this handle came from `group.spawn`, and a group task's fate is its group's scope — drop the handle instead, or use `Task.spawn` for a detachable task
+
 import std.task.{yield_now}
 
 func work(n: Int) -> Int {

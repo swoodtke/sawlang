@@ -1,6 +1,5 @@
 // probe: stated
 // about: `is_some()`, `is_none()`, `== None` and `!= None` of a conditional lend's optional place read its tag alone, at every copy tier, NoCopy included (SL-899)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: int vec present true false

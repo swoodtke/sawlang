@@ -1,6 +1,5 @@
 // probe: stated
 // about: the later elements of a repeat literal `[v; N]` over a `copy()` that suspends are copy calls, each a suspension of the task that writes the literal, in a group task, a pool task and a `Task.spawn` task, conformance row K254 (SL-1203)
-// stage 0: not run; v0.18.0 refuses a copy through generated glue over a suspending hook
 // speeds: -O0 -O2
 // prints: fresh 1 2 2
 // prints: place 2 3 3

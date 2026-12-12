@@ -2,6 +2,27 @@
 // leaves multi-byte characters alone, and replacement that is
 // non-overlapping, left to right, shorter, longer or deleting, with a missing
 // match and an empty `old` returning the string unchanged.
+// prints: [HELLO, WORLD 123!]
+// prints: [hello, world 123!]
+// prints: []
+// prints: []
+// prints: [HéLLO WöRLD]
+// prints: [hÉllo wÖrld]
+// prints: [AZAZ@[`~]
+// prints: [azaz@[`~]
+// prints: [a+b+c]
+// prints: [abc]
+// prints: [a<->b<->c]
+// prints: [abc]
+// prints: [abc]
+// prints: []
+// prints: [bb]
+// prints: [ba]
+// prints: []
+// prints: [abc]
+// prints: [x->y->z]
+// prints: [three two three]
+// prints: [keep me] [keep me]
 
 func main() {
     print("[{}]", "Hello, World 123!".to_uppercase())

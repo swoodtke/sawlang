@@ -9,6 +9,7 @@
 //
 // Two compute-only tasks, each summing 0..<200000. Asserted on the SUM, never on
 // interleaving: with real threads the ordering is not ours to predict.
+// prints: 39999800000
 
 func spin_sum(n: Int) -> Int {
     var i = 0

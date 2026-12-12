@@ -3,6 +3,11 @@
 // parameter write the caller's vector, `[&v]` reads it, and the implicit
 // capture, `[v]` and `[copy r]` of a shared parameter read the live referent,
 // beside a shared argument of the same call.
+// prints: 3 7 8
+// prints: 3
+// prints: 16
+// prints: 42
+
 struct Res { n: Int }
 
 func run(f: () -> Void) { f() }

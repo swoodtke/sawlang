@@ -1,6 +1,5 @@
 // probe: stated
 // about: one local declared before two `lend` sites, maybe moved on site 0's path (a drop flag) and whole at site 1, is read after site 1's `lend` as a plain load, never as maybe moved (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: sink t1

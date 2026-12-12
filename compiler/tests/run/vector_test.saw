@@ -12,6 +12,17 @@
 // 20
 // 99
 // 20
+// prints: 0
+// prints: 3
+// prints: 10
+// prints: 20
+// prints: 30
+// prints: 30
+// prints: 2
+// prints: 10
+// prints: 20
+// prints: 99
+// prints: 20
 
 func main() {
     // Create empty vector

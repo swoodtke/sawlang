@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task cancelled while suspended inside the window of a two-site accessor runs only its site's epilogue and drops that site's local once (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 0

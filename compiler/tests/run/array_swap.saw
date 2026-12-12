@@ -3,6 +3,21 @@
 // once, at the position the swaps left it in), through an array field of a
 // `&var self` receiver and through a `&var [T; N]` parameter, with constant
 // and dynamic indices and with `i == j`.
+// prints: 40 20 30 10
+// prints: 40 30 20 10
+// prints: 40 30 20 10
+// prints: 40 20 30 10
+// prints: 10 30 20 40
+// prints: gamma beta alpha
+// prints: gamma beta alpha
+// prints: beta gamma alpha
+// prints: 3 2 1
+// prints: 3 2 1
+// prints: drop 1
+// prints: drop 2
+// prints: drop 3
+// prints: z y x / 3 2 1
+// prints: z y x / 3 2 1
 
 struct Res {
     id: Int

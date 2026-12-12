@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Data` window cut by `slice` is O(1) and keeps its block alive: it outlives the `Data` it was cut from, survives that binding's replacement and a write to it, and the block is freed once, by the last owner (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 3 2 4
 // prints: 3 2 4

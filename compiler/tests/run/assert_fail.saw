@@ -1,4 +1,7 @@
 // `assert` passes silently, then fails with its formatted message.
+// prints: passed
+// panics: assert_fail.saw:9: assertion failed: want more than 5 got 3
+
 func main() {
     let a = 3
     assert(a == 3, "a is {}", a)

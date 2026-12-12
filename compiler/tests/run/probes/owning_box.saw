@@ -1,6 +1,5 @@
 // probe: stated
 // about: a Box of an owning payload, its payload read through `borrow b.value()` and dropped once with its box (SL-512)
-// stage 0: cannot parse a `borrow` place
 // speeds: -O0 -O2
 // prints: made 7
 // prints: kept 8

@@ -1,6 +1,5 @@
 // probe: panics
 // about: `try!` on a `Result<Int, Box<any Error>>` made before the allocator is denied panics with the error rendered, so the rendering allocates nothing (SL-882)
-// stage 0: not run; the probe holds sawc to the spec's `try!` message cell by cell
 // speeds: -O0 -O2
 // prints: start
 // panics: try! failed: boxed widget

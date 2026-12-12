@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `@synthesize`d Deserialize whose third or fourth field fails after the earlier ones own a String, a Vector and a resource: each field read so far is dropped on the error path, once (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: tracked p 1 5 t

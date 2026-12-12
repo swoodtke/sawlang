@@ -1,6 +1,5 @@
 // probe: stated
 // about: an `Arc`'s payload methods reached through its public shared accessor `value()` under `borrow` (SL-712)
-// stage 0: cannot parse a `borrow` prefix, and its std's `Arc` declares no `value()`
 // speeds: -O0 -O2
 // prints: 11
 // prints: 33

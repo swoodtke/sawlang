@@ -1,6 +1,5 @@
 // probe: stated
 // about: a method reads its type's const parameter as the instance's value: the spec's `FixedBuf.capacity`, an extension renaming the parameter beside a method-level one, a defaulted parameter, and a type parameter beside a const one (SL-548)
-// stage 0: prints the same lines, but a program new since v0.18.0 has no Linux record, so the lines are stated
 // speeds: -O0 -O2
 // prints: 16 256
 // prints: 5 82

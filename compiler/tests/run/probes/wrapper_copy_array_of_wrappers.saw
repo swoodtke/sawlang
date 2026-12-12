@@ -1,6 +1,5 @@
 // probe: stated
 // about: a spelled `.copy()` of a fixed array whose element is itself a wrapper (SL-734)
-// stage 0: refuses `.copy()` on `[R?; 2]` and `[(R, Int); 2]` as not copyable
 // speeds: -O0 -O2
 // prints: -- [R?; 2]
 // prints: copy 8

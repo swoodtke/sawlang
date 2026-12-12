@@ -1,6 +1,5 @@
 // probe: stated
 // about: a copy through a type parameter (a generic body's silent copy of `T`, of `(T, Int)` and of `T?`, a spelled `T.copy()`, `Vector.get`, `Vector.copy()`, a `for` over `enumerated()`, a slice's `copy` and `fill`, a bound's implementation reached through a generic caller) over a hook that suspends is itself a suspension, in a group task, a pool task and a `Task.spawn` task, conformance row K254 (SL-1203)
-// stage 0: not run; v0.18.0 refuses a copy through a generic `T` over a suspending hook
 // speeds: -O0 -O2
 // prints: silent 2
 // prints: tuple 2

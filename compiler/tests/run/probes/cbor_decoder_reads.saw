@@ -1,6 +1,5 @@
 // probe: stated
 // about: CborDecoder reads the 64-bit extremes in both signs, reports TypeMismatch, OutOfRange, Truncated and CountMismatch at the item's offset, and skip, at_null and byte strings move the cursor exactly (SL-938)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: uint max as int: decode error at byte 0: the value does not fit the destination type

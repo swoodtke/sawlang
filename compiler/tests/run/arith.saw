@@ -1,6 +1,17 @@
 // Integer arithmetic at several widths: checked and wrapping operators,
 // division and remainder of both signs, shifts, bitwise operators and
 // comparisons.
+// prints: 12 22 -85
+// prints: -3 2 -2 -1
+// prints: wrapped -56
+// prints: byte 200 144
+// prints: big 18446744073709551615
+// prints: shift 1024 -16 31
+// prints: bits 48 255 240
+// prints: cmp false true false
+// prints: min -2147483648
+// prints: sum of squares 385
+
 func main() {
     let a = 17
     let b = -5

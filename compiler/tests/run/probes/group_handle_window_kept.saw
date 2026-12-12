@@ -1,6 +1,5 @@
 // probe: stated
 // about: a handle minted through a `Box<TaskGroup>`'s borrow window may be kept past the window and joined while the box still owns its group (SL-564)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // prints: window closed
 // prints: joined 14

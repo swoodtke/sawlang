@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `&Alias` argument picks the by-reference overload of a by-value and by-reference pair at the type the alias names, as the plain reference does, at a String and at an Int (SL-1012)
-// stage 0: reads an alias as its target, so it is no oracle for the alias's own ranking
 // speeds: -O0 -O2
 // leaks: none
 // prints: 2

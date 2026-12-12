@@ -1,6 +1,5 @@
 // probe: stated
 // about: a slice passed to a closure, captured by one, and forwarded onward shared and exclusive, its elements' places reachable through each (SL-988)
-// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: 5
 // prints: 4

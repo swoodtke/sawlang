@@ -4,6 +4,7 @@
 // ("struct __Frame_work has no field __result") before the fix.
 // EXPECT: success
 // EXPECT-OUTPUT: 3
+// prints: 3
 
 import std.task.*
 static COUNTER: Atomic<Int> = Atomic(0)

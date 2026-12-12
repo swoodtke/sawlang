@@ -1,6 +1,5 @@
 // probe: stated
 // about: an optional chain's temporaries: a call head drops once at its statement's end on either path, a method result made past a hop only where the hop is present, and a consuming method takes a temporary's payload (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // leaks: none
 // prints: drop 1

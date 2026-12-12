@@ -1,6 +1,5 @@
 // probe: stated
 // about: a suspending self-recursion runs in one heap frame per level: a sibling task runs at each level's park and each level's guard drops as its block is freed, last level first (SL-322)
-// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
 // speeds: -O0 -O2
 // leaks: none
 // prints: tick 0

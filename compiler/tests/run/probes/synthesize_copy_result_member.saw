@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Result<Vector<Int>, String>` copies by duplicating the vector, alone and as a member of a `@synthesize`d `ExplicitCopy` struct, and each copy is released once (SL-1018)
-// stage 0: not run; the probe states the spec's answer (Wrappers carry the tier of what they wrap)
 // speeds: -O0 -O2
 // prints: first 3
 // prints: copy 3

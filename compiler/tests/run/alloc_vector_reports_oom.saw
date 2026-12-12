@@ -18,6 +18,15 @@
 // copy denied
 // budget restored
 // 5
+// prints: 4
+// prints: push denied: allocation of 64 bytes (align 8) failed
+// prints: 4
+// prints: 3
+// prints: reserve denied
+// prints: 4
+// prints: copy denied
+// prints: budget restored
+// prints: 5
 
 static BUDGET: Atomic<Int> = Atomic(1)
 

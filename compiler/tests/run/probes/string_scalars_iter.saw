@@ -1,6 +1,5 @@
 // probe: stated
 // about: `String.scalars()` yields one `Scalar` per UTF-8 sequence, at each sequence length's first and last code point and either side of the surrogate block, nothing from an empty string, and borrows a temporary heap receiver for the whole `for`; `OwnedScalars` answers `None` again after the end and outlives its source (SL-871)
-// stage 0: its std holds each iterator's source by value and has no owning twin, so no Stage 0 run states these
 // speeds: -O0 -O2
 // prints: 97
 // prints: 127

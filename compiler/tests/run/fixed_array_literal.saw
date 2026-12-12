@@ -4,6 +4,32 @@
 // and position (a `let`, an argument, a return, a field, a suspending
 // function). Owned elements drop in reverse index order; an element read by
 // index is bounds-checked, and `len()` is the length the type carries.
+// prints: trivial 3 5 3
+// prints: hook 1
+// prints: copy 101 2
+// prints: strings alpha gamma
+// prints: explicit 8
+// prints: nested 3 6
+// prints: argument 60
+// prints: returned 1 2
+// prints: d9
+// prints: d8
+// prints: d7
+// prints: moved in 3
+// prints: field 21 4
+// prints: indexed 3
+// prints: indexed 1
+// prints: d63
+// prints: d53
+// prints: suspended 72
+// prints: end
+// prints: d3
+// prints: d2
+// prints: d1
+// prints: d21
+// prints: d20
+// prints: d2
+// prints: d1
 
 import std.task.{yield_now}
 

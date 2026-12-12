@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Data`'s views: an empty one, a sort and a fill in place, and a narrower window whose writable view separates the shared bytes first (SL-988)
-// stage 0: not run; v0.18.0's spec calls slices planned, so the probe states the spec's answers (SL:borrowing §6)
 // speeds: -O0 -O2
 // prints: empty 0 0
 // prints: 10 20 30

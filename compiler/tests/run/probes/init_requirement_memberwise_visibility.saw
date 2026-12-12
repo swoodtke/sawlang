@@ -1,6 +1,5 @@
 // probe: stated
 // about: a memberwise construction meets an init requirement where it is legal at the conformance: in the trait's module over another module's type whose field is visible there, and in the type's own module over a `private` field; a type whose fields are `private` meets it from the trait's module through the `init` its author wrote, conformance row I04 (SL-966)
-// stage 0: cannot parse an init requirement
 // speeds: -O0 -O2
 // prints: open 3
 // prints: Sealed.init ran

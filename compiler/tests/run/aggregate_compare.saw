@@ -5,6 +5,16 @@
 // nested aggregates asking each part's own hook, a hand-written one
 // included. Each is reached by the ordering operators, by a call through a
 // `T: Comparable` bound, by `Vector.sort` and inside an interpolation.
+// prints: version true false true true
+// prints: version less greater equal
+// prints: suit true greater equal
+// prints: wide true less greater
+// prints: signed true greater equal
+// prints: token less greater less greater
+// prints: token true true true
+// prints: rank greater true
+// prints: entry greater less equal true
+// prints: sorted 1.2a 1.2c 1.10z 2.0b
 
 struct Version { major: Int, minor: Int, label: String }
 @synthesize

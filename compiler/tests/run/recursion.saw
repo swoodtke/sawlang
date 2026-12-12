@@ -1,4 +1,8 @@
 // Recursion, mutual recursion and a struct passed and returned by value.
+// prints: fib 6765
+// prints: iterated 832040
+// prints: parity true true
+
 struct Fib {
     a: Int
     b: Int

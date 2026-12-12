@@ -1,6 +1,5 @@
 // probe: stated
 // about: an escaping closure whose heap environment holds a heap `String` crosses to a `TaskGroup(threads: 2)` worker and reads its capture there, passed at the spawn as a literal and by a `sendable` binding, the capture-proven half of SL-795 (SL-525)
-// stage 0: has no `sendable`, and refuses every closure-typed parameter of a root spawned into a `threads:` group
 // speeds: -O0 -O2
 // prints: literal 13
 // prints: bound 111

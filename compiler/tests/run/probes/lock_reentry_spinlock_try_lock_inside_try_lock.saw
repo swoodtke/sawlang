@@ -1,6 +1,5 @@
 // probe: panics
 // about: a window opened by `SpinLock.try_lock` records its owner as `lock`'s does, so a `try_lock` through another `Arc` copy inside it panics naming the lock (SL-843)
-// stage 0: cannot parse a `borrow` block, and its std's locks check no owner
 // speeds: -O0 -O2
 // panics: SpinLock.try_lock: this thread already holds the lock
 import std.spinlock.{SpinLock}

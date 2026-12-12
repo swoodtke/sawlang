@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrow` subscript read where its position borrows the value is read in place (SL-642)
-// stage 0: cannot parse a `borrow` expression
 // speeds: -O0 -O2
 // A `borrow` subscript read where its position borrows the value, a format
 // argument, an interpolation, a comparison operand, a scrutinee with and

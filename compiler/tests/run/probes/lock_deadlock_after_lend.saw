@@ -1,6 +1,5 @@
 // probe: panics
 // about: a lock taken after `lend` in an accessor opened at a parkable site blocks rather than parks, so the hold further up the thread's stack panics DEADLOCK, conformance row K232 and row 17b (SL-1202)
-// stage 0: its std's lock names no owner kind, so the same program panics as a re-entry
 // speeds: -O0 -O2
 // panics: Mutex.get: the lock is held further up this thread's stack, and this call cannot park
 import std.mutex.{Mutex}

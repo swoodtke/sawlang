@@ -1,6 +1,5 @@
 // probe: stated
 // about: three tasks at the head of the group list each make and drop a whole group on every turn beside a task in an older group; the walk still reaches the older group within the pass, after each churner's first turn (SL-1109)
-// stage 0: runs it on its own std's executor, which keeps no group list (SL-1109)
 // speeds: -O0 -O2
 // prints: victim ran after 3 churning turns
 // The victim records how many churning turns had happened when it ran: an

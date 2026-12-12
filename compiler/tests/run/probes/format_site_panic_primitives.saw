@@ -1,6 +1,5 @@
 // probe: panics
 // about: a panic site passing integers, a Bool and a wide integer to the out-of-line formatter reports each value, its text and its own line (SL-1243)
-// stage 0: not run; the probe pins the message of the shared parts helper
 // speeds: -O0 -O2
 // prints: before
 // prints: 1

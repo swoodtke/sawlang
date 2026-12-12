@@ -1,6 +1,73 @@
 // Path's components and queries over the shapes that decide them: a nested
 // file, a bare name, a hidden file, a trailing dot, a trailing separator, the
 // root and the empty path.
+// prints: path [/home/user/docs/file.txt]
+// prints:   name = [file.txt]
+// prints:   stem = [file]
+// prints:   parent's name = [docs]
+// prints:   has parent true
+// prints:   absolute true relative false empty false
+// prints: path [docs/archive.tar.gz]
+// prints:   name = [archive.tar.gz]
+// prints:   stem = [archive.tar]
+// prints:   parent's name = [docs]
+// prints:   has parent true
+// prints:   absolute false relative true empty false
+// prints: path [file]
+// prints:   name = [file]
+// prints:   stem = [file]
+// prints:   parent's name = none
+// prints:   has parent false
+// prints:   absolute false relative true empty false
+// prints: path [.gitignore]
+// prints:   name = [.gitignore]
+// prints:   stem = [.gitignore]
+// prints:   parent's name = none
+// prints:   has parent false
+// prints:   absolute false relative true empty false
+// prints: path [dir/.hidden]
+// prints:   name = [.hidden]
+// prints:   stem = [.hidden]
+// prints:   parent's name = [dir]
+// prints:   has parent true
+// prints:   absolute false relative true empty false
+// prints: path [trailing.]
+// prints:   name = [trailing.]
+// prints:   stem = [trailing]
+// prints:   parent's name = none
+// prints:   has parent false
+// prints:   absolute false relative true empty false
+// prints: path [a/b/]
+// prints:   name = none
+// prints:   stem = none
+// prints:   parent's name = [b]
+// prints:   has parent true
+// prints:   absolute false relative true empty false
+// prints: path [/a]
+// prints:   name = [a]
+// prints:   stem = [a]
+// prints:   parent's name = none
+// prints:   has parent true
+// prints:   absolute true relative false empty false
+// prints: path [/]
+// prints:   name = none
+// prints:   stem = none
+// prints:   parent's name = none
+// prints:   has parent false
+// prints:   absolute true relative false empty false
+// prints: path []
+// prints:   name = none
+// prints:   stem = none
+// prints:   parent's name = none
+// prints:   has parent false
+// prints:   absolute false relative true empty true
+// prints: path [a//b]
+// prints:   name = [b]
+// prints:   stem = [b]
+// prints:   parent's name = none
+// prints:   has parent true
+// prints:   absolute false relative true empty false
+
 import std.path.{Path}
 
 func show(label: String, text: String?) {

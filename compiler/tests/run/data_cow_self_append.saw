@@ -12,6 +12,11 @@
 // slice-append 10,20,30,20,30
 // shared-append 7,9 sibling 7
 // grow-append 5,5,5,5
+// prints: self-append 1,2,1,2
+// prints: slice-append 10,20,30,20,30
+// prints: shared-append 7,9 sibling 7
+// prints: grow-append 5,5,5,5
+
 import std.data.*
 
 func show(d: &Data) -> String {

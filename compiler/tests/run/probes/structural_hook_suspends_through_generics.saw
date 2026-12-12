@@ -1,6 +1,5 @@
 // probe: stated
 // about: a structural hook over a suspending part suspends through a generic body's bound, at eight levels of nesting, as a `Set` key and under a slice `sort`, conformance row K251 (SL-1203)
-// stage 0: not run; v0.18.0 refuses each of these through generated glue
 // speeds: -O0 -O2
 // prints: tup 1
 // prints: bound 1

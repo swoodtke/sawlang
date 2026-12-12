@@ -3,6 +3,18 @@
 // narrow value zero-extended, so `-1i8` and `255u8` digest alike. Each digest
 // is compared with a hasher fed that word by hand, so the feed is pinned
 // whatever `finish` computes.
+// prints: Int true true true
+// prints: Int8 true true
+// prints: Int16 true true
+// prints: Int32 true true
+// prints: Int64 true true
+// prints: UInt true true
+// prints: UInt8 true true
+// prints: UInt16 true true
+// prints: UInt32 true true
+// prints: UInt64 true true
+// prints: Bool true true
+// prints: narrow alike true
 
 func digest<T: Hashable>(v: T) -> Int {
     var h = Hasher()

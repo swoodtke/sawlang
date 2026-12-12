@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Vector.copy()` and `try_copy()` duplicate every element type through one reservation and one write per slot: a type copied by its bits has no copy glue, a `Copy` type's hand-written hook runs once per element, and a `String` element is retained, at 0, 1 and many elements (SL-971)
-// stage 0: not run; the probe states what each copy prints, so it needs no Stage 0 oracle
 // speeds: -O0 -O2
 // leaks: none
 // ll defines: saw member glue ExplicitCopy.copy() on vector_copy_element_tiers.Small

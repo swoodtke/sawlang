@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pair whose default never suspends runs its twin from a `Thread.spawn` body through generic helpers: one and two generic calls deep, a generic type's methods, `Map.insert`'s hash, and an implementation called directly or through a bound, conformance row K181 (SL-782)
-// stage 0: cannot parse `blocking` in a declaration's effect slot ("Expected LBRACE, got IDENT")
 // speeds: -O0 -O2
 // prints: one hop:
 // prints: hash twin

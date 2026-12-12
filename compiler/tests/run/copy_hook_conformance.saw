@@ -2,6 +2,30 @@
 // copy runs: at a binding, a tuple, an Optional, a generic body, a field and
 // a payload, and a spelled `.copy()` calls it too. An `ExplicitCopy`
 // conformance's `copy()` runs where it is spelled.
+// prints: hook
+// prints: let 101
+// prints: hook
+// prints: hook
+// prints: tuple 201
+// prints: hook
+// prints: hook
+// prints: optional 201
+// prints: hook
+// prints: hook
+// prints: generic 201
+// prints: hook
+// prints: hook
+// prints: field 201
+// prints: hook
+// prints: hook
+// prints: hook
+// prints: hook
+// prints: payload 401
+// prints: hook
+// prints: spelled call 101
+// prints: explicit copy
+// prints: explicit 2
+
 struct Money {
     cents: Int
 }

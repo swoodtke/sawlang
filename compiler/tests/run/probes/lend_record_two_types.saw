@@ -1,6 +1,5 @@
 // probe: stated
 // about: each of two `lend` sites holds a local of its own type, a `String` and a NoCopy struct with a `deinit`, across a suspending `lend` (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 0 s0

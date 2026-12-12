@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task run by a window's teardown that compares a tuple whose element's `equals` takes the window's lock parks until the window closes, then takes it, conformance row K252 (SL-1203)
-// stage 0: its glue cannot park, so the task meets the hold further up its thread's stack and panics
 // speeds: -O0 -O2
 // prints: total 100
 // prints: locker compared true

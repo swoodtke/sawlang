@@ -1,6 +1,5 @@
 // probe: stated
 // about: a statement-form borrow whose result is only a value closes at the read, in every position; one used by reference keeps its window (SL-838)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // prints: arg U
 // prints: epi U

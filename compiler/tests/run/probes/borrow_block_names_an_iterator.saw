@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrow` block names a borrowing iterator for its body, std's and a user's (SL-871)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // leaks: none
 // prints: sum 6

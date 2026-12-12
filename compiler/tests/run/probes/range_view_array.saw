@@ -1,6 +1,5 @@
 // probe: stated
 // about: range views of a fixed array: named shared and writable, unnamed at a by-reference argument and under an element write, every range form, and `sort`/`swap`/`fill`/`get`/`len` through a view (SL-988)
-// stage 0: not run; v0.18.0's spec calls range views planned, so the probe states the spec's answers (SL:borrowing §6, §12.1)
 // speeds: -O0 -O2
 // prints: 3 20 90
 // prints: 10 21 30 41 51

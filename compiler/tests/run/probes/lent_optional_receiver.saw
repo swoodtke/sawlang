@@ -1,6 +1,5 @@
 // probe: stated
 // about: a conditional lend's optional place as the shared receiver of a method on its Optional is its optional copy, for a Copy-tier payload (SL-899)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: int vec present 7

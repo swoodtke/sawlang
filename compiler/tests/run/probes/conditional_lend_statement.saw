@@ -1,6 +1,5 @@
 // probe: stated
 // about: the statement forms of a conditional lend: `!`, a `?` write, an optional copy and `??` (SL-686)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // prints: loud 7
 // prints: loud 8

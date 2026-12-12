@@ -1,6 +1,5 @@
 // probe: stated
 // about: `fetch_add` from four pool threads released together by a start barrier on an `Atomic` at every native integer width totals the sum modulo the width, the signed widths wrap as `&+` does, and each total matches a sequential wrapping model, conformance rows K274 and K279 (SL-1226)
-// stage 0: `Atomic` holds only `Int` in Stage 0's std
 // speeds: -O0 -O2
 // prints: u8 true
 // prints: u16 true

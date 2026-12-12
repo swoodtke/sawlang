@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Thread.spawn` bodies blocked on a lock whose holder waits in place are not reported while another body computes toward the send the holder waits for, conformance row K206 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: total 102 got 9
 import std.channel.{Channel}

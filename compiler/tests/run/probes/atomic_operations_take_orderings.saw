@@ -1,6 +1,5 @@
 // probe: stated
 // about: every `Atomic<Int>` operation at the default ordering and at each ordering it takes, the value a failed compare-exchange reports, and a weak exchange in a loop (SL-1226)
-// stage 0: the orderings, `swap`, the bitwise and extremum operations and `Result` compare-exchanges exist only in the new std
 // speeds: -O0 -O2
 // prints: load 7 7 7
 // prints: store 1 2 3

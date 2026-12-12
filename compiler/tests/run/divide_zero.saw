@@ -1,4 +1,7 @@
 // A zero divisor panics before the division runs.
+// prints: 3
+// panics: divide_zero.saw:6: division by zero
+
 func ratio(a: Int, b: Int) -> Int {
     a / b
 }

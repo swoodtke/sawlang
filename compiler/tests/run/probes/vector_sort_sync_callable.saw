@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Vector.sort` is sync-callable: a `sync` function and a `Thread.spawn` body sort a `Vector<Int>` and a user `Comparable` struct (SL-981)
-// stage 0: refuses `import std.thread.{Thread}`: v0.18.0 has no `std.thread`, its `Thread` lives in `std.task`
 // speeds: -O0 -O2
 // prints: sync Int: 1 2 3 5 8
 // prints: sync Key: 1 2 3 5 8

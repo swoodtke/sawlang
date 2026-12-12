@@ -1,6 +1,5 @@
 // probe: stated
 // about: a cancelled recursion's heap frames each run to an exit: every level's guard drops exactly once, last level first, and every block is freed (SL-322)
-// stage 0: refuses the recursion at its declaration, `coro.suspending-cycle` (SL-322)
 // speeds: -O0 -O2
 // leaks: none
 // prints: cancelled

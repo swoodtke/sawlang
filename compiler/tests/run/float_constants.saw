@@ -1,6 +1,23 @@
 // The bits of a Float literal, at every position a constant reaches, read
 // back through a pointer so that no Float is printed: the float literal
 // funnel's correctly rounded value, ties to even, `_` left off (SL-722).
+// prints: let 0.0 0
+// prints: let -0.0 9223372036854775808
+// prints: let 0.30000000000000004 4599075939470750516
+// prints: let 3.14 4614253070214989087
+// prints: let min subnormal 1
+// prints: let max finite 9218868437227405311
+// prints: field 4609434218613702656 2
+// prints: tuple 4892433759222981601 7
+// prints: optional 4845873199050653696
+// prints: payload 4652011706887700480
+// prints: array 4591870180066957722 4609434218613702656 4614253070214989087
+// prints: vector 4599075939470750516
+// prints: argument 4652011706887700480
+// prints: default 4845873199050653698
+// prints: extern 13832806255468478464
+// prints: return 4591870180066957722
+// prints: alias 4612811918334230528
 
 type Miles = Float
 

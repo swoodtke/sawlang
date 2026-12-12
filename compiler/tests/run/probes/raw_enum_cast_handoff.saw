@@ -1,6 +1,5 @@
 // probe: stated
 // about: a raw-backed enum's cast runs no `copy()` and leaves each temporary it reads to its statement (SL-623)
-// stage 0: loses the temporaries' deinits, recurses in the ExplicitCopy enum's `copy()` and cannot parse a `borrow` block
 // speeds: -O0 -O2
 // A raw-backed enum's cast reads only the tag, so it runs no `copy()`, and a
 // value handed to it is still a temporary its statement destroys (spec,

@@ -1,6 +1,20 @@
 // File.open_append, seek_start, seek_current, seek_end and position: appended
 // writes land at the end whatever the position, and the seeks report where
 // they landed.
+// prints: 3
+// prints: 3
+// prints: 0
+// prints: 6
+// prints: 6
+// prints: 2
+// prints: 4
+// prints: 1
+// prints: 3
+// prints: 5
+// prints: 1
+// prints: 6
+// prints: seek before start: surfaced
+
 import std.data.{Data}
 import std.file.{File}
 import std.path.{Path}

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task whose result is zero-sized holds it until its join, `Void` included (SL-691)
-// stage 0: builds it and prints the same lines; stated until the lane keeps Stage 0's output (SL-665)
 // speeds: -O0 -O2
 // prints: 1
 // prints: 2

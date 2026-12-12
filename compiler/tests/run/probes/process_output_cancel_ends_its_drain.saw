@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task cancelled while `Command.output()` or `output_bytes()` drains its child's standard output gets `Interrupted` at once, in a cooperative group and a pool alike, and the child keeps running until a later spawn reaps it (SL-896)
-// stage 0: cannot run it, since its `std.process` has no `Command.output()` that returns a `Result` and ends in `SystemError.Interrupted`
 // speeds: -O0 -O2
 // leaks: none
 // prints: output, silent child: interrupted early true, cancelled true

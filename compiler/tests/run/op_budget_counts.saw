@@ -4,6 +4,13 @@
 // 127 times and 127 iterations none; the count runs exactly to 128, and a
 // yield changes no result. The frame's counter starts at 128 and restarts at
 // each forced yield.
+// prints: 127
+// prints: 0
+// prints: 1
+// prints: 1
+// prints: 2
+// prints: 1000
+
 func spin(n: Int) -> Int {
     var i = 0
     while i < n {

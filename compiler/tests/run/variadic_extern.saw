@@ -2,6 +2,7 @@
 // types, each extra one by C's default promotions. `fcntl(fd, F_DUPFD, min)`
 // duplicates a descriptor at the lowest number at or above `min`, read from
 // the variadic part; F_DUPFD is 0 on macOS and Linux alike.
+// prints: true
 
 extern "C" {
     func fcntl(fd: Int32, command: Int32, ...) -> Int32

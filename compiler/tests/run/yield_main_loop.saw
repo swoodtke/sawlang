@@ -2,6 +2,10 @@
 // whose loop yields between prints. The loop's op-budget point is live in
 // `main`'s frame, which holds the counter it charges (golden `yield_loop` in
 // compiler/tests/coro).
+// prints: 0
+// prints: 1
+// prints: 2
+
 import std.task.{yield_now}
 
 func main() {

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a borrowing struct over a temporary receiver, and a producer whose body suspends (SL-739)
-// stage 0: refuses a temporary receiver at a `for` head, and `lends self` in a producer that suspends
 // speeds: -O0 -O2
 // prints: 5
 // prints: 6

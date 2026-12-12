@@ -1,6 +1,5 @@
 // probe: stated
 // about: pool lockers that take the lock inside a `sync` helper, beside a pool task whose lock window drops a live group, wait for the lock instead of re-entering it, conformance row K227 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: count 9
 import std.mutex.{Mutex}

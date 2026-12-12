@@ -1,6 +1,5 @@
 // probe: stated
 // about: tasks that compute in loops cede at the op budget and interleave, a join parking rather than running them in its own turn (SL-1161)
-// stage 0: runs its nested join sweep, which prints the same lines in another order (SL-1161)
 // speeds: -O0 -O2
 // prints: body 125
 // prints: body 126

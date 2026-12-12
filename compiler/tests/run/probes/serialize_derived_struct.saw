@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `@synthesize`d Serialize and Deserialize on a struct: every stored field in declaration order as one array, a private field included, over Int, Bool, String, String?, Vector<Int>, a nested derived struct and a narrow Int8 read through its range check (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: a8 i443 b1 tapi n a2 i1 i2 a2 th i80 i-3 u7

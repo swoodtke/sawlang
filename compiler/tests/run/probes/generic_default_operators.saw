@@ -1,6 +1,5 @@
 // probe: stated
 // about: a generic default's operators compute at the instantiation's own width and signedness, as its fold checked them (SL-830)
-// stage 0: refuses a constant-expression generic default at a `T` other than `Int`, `complement<UInt8>()`
 // speeds: -O0 -O2
 // prints: 255
 // prints: 127

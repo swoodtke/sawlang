@@ -1,5 +1,8 @@
 // A compound shift whose count, at another width than its target's, reaches
 // the target's width panics as the binary shift does (SL-514).
+// prints: 128
+// panics: compound_shift_range.saw:12: shift out of range
+
 func main() {
     var u: UInt8 = 1
     let count: Int64 = 7

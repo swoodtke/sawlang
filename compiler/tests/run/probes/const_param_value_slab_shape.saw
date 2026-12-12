@@ -1,6 +1,5 @@
 // probe: stated
 // about: sawos's `Slab<T, const N: Int>` shape: its extension reads `N` in arithmetic, in a plain method's tail and in a comparison inside a `borrows` accessor, instantiated at a static in an `unsafe static var` (SL-548)
-// stage 0: prints the same line, but a program new since v0.18.0 has no Linux record, so the line is stated
 // speeds: -O0 -O2
 // prints: 3 7 0 3
 static MAX_EXTENTS: Int = 4

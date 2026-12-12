@@ -3,6 +3,8 @@
 // `turn` call each other through a bound whose requirement may suspend, so
 // typecheck flags their calls, but at `Fast` nothing on the cycle reaches a
 // suspension, and the least fixpoint leaves it unframed.
+// prints: 15 31
+
 trait Worker {
     func step(&self) -> Int
 }

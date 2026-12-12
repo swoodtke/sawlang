@@ -1,6 +1,5 @@
 // probe: stated
 // about: a static whose initializer is an alias's construction over an aggregate keeps the aggregate's parts (SL-722)
-// stage 0: refuses an alias's construction in a constant position
 // speeds: -O0 -O2
 // An alias of a fixed array built over an array literal and over a repeat in
 // statics, and an alias of a struct built memberwise, the first named as a

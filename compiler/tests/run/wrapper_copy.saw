@@ -3,6 +3,53 @@
 // and wrappers nested inside one another. Each part is copied by its own
 // `copy()` in order, so the hook's lines are the oracle; a wrapper of trivial
 // or String parts copies too.
+// prints: -- array
+// prints: copy 1
+// prints: copy 2
+// prints: 1 2 / 101 102
+// prints: d-102
+// prints: d-101
+// prints: d-2
+// prints: d-1
+// prints: -- optional
+// prints: copy 3
+// prints: 3 103
+// prints: none true
+// prints: d-103
+// prints: d-3
+// prints: -- tuple
+// prints: copy 4
+// prints: 4 7 s / 104 7 s
+// prints: copy 5
+// prints: copy 6
+// prints: 5 6 / 105 106
+// prints: d-106
+// prints: d-105
+// prints: d-6
+// prints: d-5
+// prints: d-104
+// prints: d-4
+// prints: -- nested
+// prints: copy 9
+// prints: copy 10
+// prints: 2
+// prints: copy 11
+// prints: 111 2
+// prints: copy 12
+// prints: 3
+// prints: d-112
+// prints: d-12
+// prints: d-111
+// prints: d-11
+// prints: d-110
+// prints: d-109
+// prints: d-10
+// prints: d-9
+// prints: -- bits
+// prints: 1 3
+// prints: 4
+// prints: 1 true
+// prints: x y
 
 struct R {
     v: Int

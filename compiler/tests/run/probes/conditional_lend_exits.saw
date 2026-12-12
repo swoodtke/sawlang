@@ -1,6 +1,5 @@
 // probe: stated
 // about: a conditional lend's epilogue runs on every exit of the present path and never on the absent one (SL-686)
-// stage 0: cannot parse a `borrow` unwrap or block
 // speeds: -O0 -O2
 // prints: epilogue
 // prints: return 1

@@ -1,6 +1,5 @@
 // probe: stated
 // about: `__saw_drive` over a call that locks a mutex a `Thread.spawn` thread holds parks inside the drive, and the drive's sweep runs a detached sibling meanwhile, conformance row K230 (SL-1202)
-// stage 0: has no drive park
 // speeds: -O0 -O2
 // prints: sibling ran
 // prints: holder release

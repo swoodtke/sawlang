@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `borrow var` over a cell-carrying lend reached through a `&self` accessor of a shared reference, in a function and in an escaping closure's capture, builds and writes, the MIR verifier admitting the exclusive receiver that spells the window's root charge (SL-906)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // leaks: none
 // prints: 1

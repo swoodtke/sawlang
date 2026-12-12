@@ -1,5 +1,8 @@
 // A generic body's silent copy at a heap String runs String's copy hook (a
 // retain), and every reference is released once.
+// prints: copy copy copy
+// prints: 5 5
+
 func dup<T: Copy>(x: T) -> (T, T) {
     (x, x)
 }

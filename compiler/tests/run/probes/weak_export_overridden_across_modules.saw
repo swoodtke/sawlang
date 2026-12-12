@@ -1,6 +1,5 @@
 // probe: stated
 // about: a weak hook in a dependency and a strong export of its symbol in the entry module: the entry's body is the symbol's, and the library's own call of the hook reaches it (SL-1159)
-// stage 0: has no `@weak`, so it is no oracle
 // speeds: -O0 -O2
 // prints: 3
 // prints: 103

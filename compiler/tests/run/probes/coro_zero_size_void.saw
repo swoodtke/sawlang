@@ -1,6 +1,5 @@
 // probe: stated
 // about: the `Void` payload of a `try!` held in a frame, at its end and mid-frame (SL-688)
-// stage 0: builds it and prints the same lines; stated until the lane keeps Stage 0's output (SL-665)
 // speeds: -O0 -O2
 // prints: 300
 // prints: 36

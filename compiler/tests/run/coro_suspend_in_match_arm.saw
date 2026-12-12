@@ -8,6 +8,10 @@
 // 1
 // 8
 // 2
+// prints: 43
+// prints: 1
+// prints: 8
+// prints: 2
 
 enum Cmd {
     case Add(n: Int),

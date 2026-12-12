@@ -1,6 +1,5 @@
 // probe: stated
 // about: a forwarding accessor whose `match` arm lends its `var` payload onward reaches the inner accessor's exclusive form, lending `&var` or `&`, through an accessor with a `@synthesize(shared)` form and through a hand-written pair saying which half ran (SL-906)
-// stage 0: cannot parse `var` in a payload
 // speeds: -O0 -O2
 // leaks: none
 // prints: read 5

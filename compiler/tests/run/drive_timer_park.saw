@@ -2,6 +2,9 @@
 // records its deadline and the timer marker and returns `Pending`, and the
 // drive point hands that wait to the executor's sweep, which idles until the
 // deadline and then lets the drive resume the frame.
+// prints: before
+// prints: after
+
 func nap() {
     print("before")
     sleep(Duration.ms(1))

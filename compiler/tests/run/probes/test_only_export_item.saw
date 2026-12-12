@@ -1,6 +1,5 @@
 // probe: link-fails
 // about: a normal build defines no symbol for an `@export` written after `@test` (SL-631)
-// stage 0: cannot parse `@test`
 // speeds: -O0
 // A normal build emits no test-only declaration (SL:testing), so an `@export`
 // written after `@test` defines no symbol, and production code calling it

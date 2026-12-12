@@ -1,6 +1,5 @@
 // probe: stated
 // about: `T.from(f)` is `None` exactly where `f as T` panics, at every integer width: NaN, the infinities and a truncated value out of range (SL-927)
-// stage 0: not run; the Float conversion rule is SL-927's, which v0.18.0 predates
 // speeds: -O0 -O2
 // prints: Int8 127.5 Some 127
 // prints: Int8 128.0 None

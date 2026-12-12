@@ -83,6 +83,49 @@
 // drop old
 // drop new
 // 16
+// prints: drop old
+// prints: 1
+// prints: drop old
+// prints: 2
+// prints: drop old
+// prints: drop old
+// prints: 3
+// prints: drop old
+// prints: 4
+// prints: drop old
+// prints: drop old
+// prints: 5
+// prints: drop old
+// prints: 6
+// prints: drop old
+// prints: 7
+// prints: drop old
+// prints: drop new
+// prints: 8
+// prints: drop old
+// prints: drop new
+// prints: 9
+// prints: drop old
+// prints: drop new
+// prints: 10
+// prints: drop old
+// prints: drop new
+// prints: 11
+// prints: drop old
+// prints: 12
+// prints: drop old
+// prints: 13
+// prints: drop old
+// prints: new
+// prints: drop new
+// prints: 14
+// prints: drop old
+// prints: new
+// prints: drop new
+// prints: 15
+// prints: drop old
+// prints: drop new
+// prints: 16
 
 import std.task.{yield_now}
 

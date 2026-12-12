@@ -1,6 +1,10 @@
 // `p + n` and `p - n` on a raw pointer step `n` elements of the pointee's
 // size: four bytes for an `Int32`, eight for an `Int`, one for an `Int8`, by
 // an offset of any integer width.
+// prints: 30
+// prints: 30
+// prints: 9
+// prints: 8
 
 struct Quad {
     a: Int32

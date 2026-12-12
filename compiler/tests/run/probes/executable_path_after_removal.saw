@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Env.executable_path` after the running binary is removed reports `NotFound`, the cause the runtime gave, not `Unknown` (SL-768)
-// stage 0: its `Path` is built with a named argument, so it refuses the program's `Path(first)`
 // speeds: -O0 -O2
 // prints: removed the running binary
 // prints: after removal: executable_path failed (not found)

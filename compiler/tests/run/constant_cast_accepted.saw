@@ -3,6 +3,10 @@
 // value fits; a literal at the target's edge, a sum, a limit and a static.
 // A `let` local and a computed case that fit pass their run-time check
 // (SL-757).
+// prints: 300 300 300 7
+// prints: 255 255 -128 7
+// prints: 200 7
+
 enum Wide: UInt16 {
     case Small = 7,
     case Big = 300

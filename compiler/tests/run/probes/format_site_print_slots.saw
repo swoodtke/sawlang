@@ -1,6 +1,5 @@
 // probe: stated
 // about: print sites with integer, Bool, String and user `Printable` arguments write the same lines when their slots' lifetimes are marked (SL-1243)
-// stage 0: not run; the probe pins the output of the lifetime-marked print lowering, which a use-after-scope under the sanitizer lane would corrupt
 // speeds: -O0 -O2
 // prints: ints 7 -3 and 4000000000
 // prints: flags true false

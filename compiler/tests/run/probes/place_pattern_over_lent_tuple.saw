@@ -1,6 +1,5 @@
 // probe: stated
 // about: a tuple pattern over a lent place binds each component's place at `borrow let` and `if let`: the parts are neither copied nor moved, so each is released once with its owner (SL-1219)
-// stage 0: cannot parse a `borrow` block or a conditional lend
 // speeds: -O0 -O2
 // leaks: none
 // prints: k

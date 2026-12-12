@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `Thread.spawn` body detaches a background task that joins a thread sleeping 200 ms; a cancel does not end a join, so the body's end waits for the sleeper and the thread ends after about 200 ms, not at once and not never, conformance row K189 (SL-806)
-// stage 0: keeps one process-wide background group, which only `main`'s exit closes (SL-797)
 // speeds: -O0 -O2
 // prints: the thread ended after the sleeper: true
 // prints: the thread ended within a second: true

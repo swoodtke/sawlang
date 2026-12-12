@@ -1,0 +1,7 @@
+// A program that builds and runs but states no output, exit or panic: the
+// lane refuses such a program, since it would pass whatever it did
+// (`check_vacuous_program`). It is never run.
+
+func main() {
+    print("this line is stated nowhere")
+}

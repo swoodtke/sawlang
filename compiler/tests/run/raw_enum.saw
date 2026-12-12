@@ -1,5 +1,16 @@
 // Raw-backed enums: each is its backing integer, its cases the values they
 // state, so a cast, a match and a switch read those values.
+// prints: 200 255 big
+// prints: top
+// prints: -1 -128
+// prints: -128
+// prints: 40000 3 -1
+// prints: 40000
+// prints: true
+// prints: 1
+// prints: 1
+// prints: 24
+// prints: 4
 
 enum Small: UInt8 {
     case Zero = 0,

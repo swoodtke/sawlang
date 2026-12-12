@@ -5,6 +5,8 @@
 // formatting and failure helpers that checked arithmetic reaches. `main`
 // yields, so it is a lowered frame: its resume function and `yield_now`'s,
 // the descriptor's two thunks and `__saw_frame_resume` are defined too.
+// prints: frame 44
+
 import std.task.{yield_now}
 
 struct Named {

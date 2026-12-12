@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Atomic<Int>` as a constant static, a local and a field, each operation at its default ordering, `compare_exchange` swapping only from the value it expects, and a `&Atomic<Int>` reaching the static itself (SL-1226)
-// stage 0: `compare_exchange` answers a `Result` in the new std, which Stage 0 cannot build
 // speeds: -O0 -O2
 // prints: 0
 // prints: 1

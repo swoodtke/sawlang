@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pool's teardown inside a lock window runs the thread's cooperative tasks, so a pool task that waits for one of them finishes, conformance row K205 (SL-1161)
-// stage 0: runs it on its own std's executor, which this rule is not part of
 // speeds: -O0 -O2
 // prints: got 5 total 1
 import std.channel.{Channel}

@@ -1,6 +1,5 @@
 // probe: stated
 // about: README.md's "main returns the exit status" example, as written, run where no `saw.toml` is: it writes the error on standard error and exits 1, as its output comment says (SL-874)
-// stage 0: writes the error on standard output, where sawc writes standard error
 // speeds: -O0 -O2
 // exits: 1
 // stderr: error: open "saw.toml" failed (not found)

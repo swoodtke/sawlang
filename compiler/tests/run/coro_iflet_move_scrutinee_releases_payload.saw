@@ -61,6 +61,34 @@
 // t7 plain 0
 // t7 in t7d
 // t7 driven 0
+// prints: t1 in t1p
+// prints: t1 plain 0
+// prints: t1 in t1d
+// prints: t1 driven 0
+// prints: t2 in 1
+// prints: t2 plain 0
+// prints: t2 in 1
+// prints: t2 driven 0
+// prints: t3 in t3p
+// prints: t3 plain 0
+// prints: t3 in t3d
+// prints: t3 driven 0
+// prints: t4 in t4p
+// prints: t4 plain 0
+// prints: t4 in t4d
+// prints: t4 driven 0
+// prints: t5 in t5p
+// prints: t5 plain 0
+// prints: t5 in t5d
+// prints: t5 driven 0
+// prints: t6 in 2
+// prints: t6 plain 0
+// prints: t6 in 2
+// prints: t6 driven 0
+// prints: t7 in t7p
+// prints: t7 plain 0
+// prints: t7 in t7d
+// prints: t7 driven 0
 
 import std.task.*
 

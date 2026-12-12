@@ -1,6 +1,5 @@
 // probe: stated
 // about: a lent element of a lending `for` held across a suspension: driven, in a spawned task and in a `threads: 2` group task (SL-871)
-// stage 0: not paired with a Stage 0 run
 // speeds: -O0 -O2
 // The element is a `&Vector<Int>`, `Send` because `Vector<Int>` is `Sync`, so the
 // frame carries it across each `yield_now` on every engine.

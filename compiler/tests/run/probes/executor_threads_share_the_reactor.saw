@@ -1,6 +1,5 @@
 // probe: stated
 // about: two `Thread.spawn` bodies each drive a `TaskGroup()` whose one task reads a socket with no deadline, while a suspending `main` writes to both; no pool is live, and every read completes, since a wait is capped while more than one thread may poll the one reactor, conformance row K189 (SL-793)
-// stage 0: keeps one process-wide list of cooperative groups, so two driving threads resume each other's frames (SL-797)
 // speeds: -O0 -O2
 // prints: read 600
 import std.task.*

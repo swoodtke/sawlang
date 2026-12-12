@@ -1,6 +1,5 @@
 // probe: stated
 // about: a spawned task holds a `Task` or a `TaskGroup` it made across a suspension in every group form, and a pool keeps such a task on the worker that made them, so a pool task joining its own handle never panics for the wrong thread, and a task parked on a receive from the child it spawned completes on a cooperative host and a pool alike, conformance row K227 (SL-1161)
-// stage 0: refuses every frame that holds a `Task` or a `TaskGroup` across a suspension as not `Send`
 // speeds: -O0 -O2
 // prints: held 25 25 25 25
 // prints: group 25 25 25 25

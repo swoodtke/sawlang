@@ -1,6 +1,5 @@
 // probe: stated
 // about: environment calls from several `Thread.spawn` bodies at once each see a value some write stored, whole, the stress pin of (SL-737)
-// stage 0: refuses `try! Thread.spawn` at parse, and its `Thread.spawn` hands back no `Result` (SL-765 Q1 (b))
 // speeds: -O0 -O2
 // prints: threads 4
 // prints: rounds 2000

@@ -6,6 +6,9 @@
 // 11
 // 5
 // 1
+// prints: 11
+// prints: 5
+// prints: 1
 
 func s(n: Int) -> Int {
     __saw_suspend()

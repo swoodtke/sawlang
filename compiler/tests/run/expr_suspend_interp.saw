@@ -4,6 +4,8 @@
 // EXPECT-OUTPUT:
 // v=7
 // a=1 b=2
+// prints: v=7
+// prints: a=1 b=2
 
 func s(n: Int) -> Int {
     __saw_suspend()

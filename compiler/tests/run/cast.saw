@@ -1,5 +1,11 @@
 // Integer conversions: lossless widening, `from(truncating:)`, the partial
 // `from`, and a checked `as` that fails naming its value (design 170).
+// prints: widened -3
+// prints: truncated 44
+// prints: fits 200 0
+// prints: cast 100
+// panics: cast.saw:18: cast to UInt8 out of range: 300
+
 func main() {
     let small: Int8 = -3
     let wide: Int = small

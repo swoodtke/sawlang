@@ -1,5 +1,8 @@
 // An enum with payload cases, matched by value and through a reference,
 // with literal, range and guard arms over integers.
+// prints: areas 12 12 0
+// prints: classes 100 200 300 400
+
 enum Shape {
     case Circle(r: Int),
     case Rect(w: Int, h: Int),

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a call result, a literal, a whole getitem and a field read through a call stay clean at a comparison and a binding (SL-825)
-// stage 0: leaks a call result and a subscript it compares or interpolates (SL:hazards S23)
 // speeds: -O0 -O2
 // leaks: none
 // prints: eq left call 3

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `@synthesize`d `Equatable`, `Comparable` or `Hashable` over a member that does not conform compiles while nothing reaches it, and a conditional lend's `== None` reads the tag alone, so it reaches nothing (SL-941)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: built 1 1 1

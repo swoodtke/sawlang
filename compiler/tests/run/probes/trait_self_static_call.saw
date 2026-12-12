@@ -1,6 +1,5 @@
 // probe: stated
 // about: a static requirement called on `Self` in a trait's default body dispatches to the conformer's implementation (SL-987)
-// stage 0: not run; the probe holds sawc to the spec's static requirements, conformer by conformer
 // speeds: -O0 -O2
 // prints: 5
 // prints: 11

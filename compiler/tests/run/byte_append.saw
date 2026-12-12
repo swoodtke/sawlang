@@ -1,6 +1,9 @@
 // `StringBuilder.append(b:)` writes a raw byte where `append(value:)` writes
 // digits: the argument's type decides, a `Byte` from a String or a
 // construction alike.
+// prints: A66C
+// prints: desserts
+// prints: 2
 
 func spell(text: String) -> String {
     var sb = StringBuilder()

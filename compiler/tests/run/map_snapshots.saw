@@ -1,5 +1,9 @@
 // Map's walks: the `keys()` and `values()` snapshots and the three visitors.
 // Sums print rather than the walk order, which is unspecified.
+// prints: keys 30 of total length 140
+// prints: values 30 summing to 1305
+// prints: each visited key length 140 value sum 1305
+// prints: each_key 30 each_value doubled 2610
 
 func total_lengths(v: &Vector<String>) -> Int {
     var n = 0

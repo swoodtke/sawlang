@@ -1,6 +1,5 @@
 // probe: stated
 // about: a user `Encoder` beside `import std.serialize`, whose hand-written Serialize names the std trait through the qualifier (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // prints: level 3
 import std.serialize

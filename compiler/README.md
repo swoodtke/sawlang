@@ -691,8 +691,8 @@ below that runs sawc runs Stage 2. It checks these things.
   over the mono lane's and the run lane's programs.
 - **The backend and `sawc build`** (`tests/run/README.md`): the run lane
   (`tests/run/run_lane.py`) builds each program of `tests/run/` with
-  `sawc build` against the new std, runs it, and requires the output and
-  exit status of Stage 0's recorded run (`tests/run/stage0/`), a link printing
+  `sawc build` against the new std, runs it, and requires the output, standard
+  error and exit status its own header lines state, and a link printing
   nothing; a due program
   must be refused where it says; hello's `.ll` and one runtime source's are
   pinned; and `sawc runtime` writes the same bytes twice and refuses a

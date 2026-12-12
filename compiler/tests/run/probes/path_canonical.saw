@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Path.canonical` resolves a file's real path over `__saw_rt_fs_realpath`: a symbolic link to its target, `..` collapsed, a missing file `NotFound`, and a NUL byte refused before the call (SL-826)
-// stage 0: cannot build it, since its `std.path` has no `Path.canonical`
 // speeds: -O0 -O2
 // prints: absolute: true
 // prints: ends with the file's name: true

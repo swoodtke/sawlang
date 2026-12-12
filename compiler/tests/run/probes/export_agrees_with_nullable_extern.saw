@@ -1,6 +1,5 @@
 // probe: stated
 // about: an extern and an export of one C symbol agree when one has the nullable form of the other's pointer (SL-1175)
-// stage 0: does not compare an extern with an export, so it is no oracle for the refusing side
 // speeds: -O0
 // prints: 7
 // prints: true

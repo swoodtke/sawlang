@@ -1,6 +1,5 @@
 // probe: stated
 // about: a production `main` beside unrelated test-only code builds and runs, and the test-only code is never emitted (SL-698)
-// stage 0: cannot parse `@test`
 // speeds: -O0 -O2
 // The control for `test_only_main_overloads`: no test-only `main`, only a
 // test-only function, a group and a case, none of which a normal build emits.

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `FuncPointer` is `Equatable`, `Comparable`, `Hashable` and `Printable` by its code address, directly and through a bound: one named function's pointers are equal and hash equal, two functions' are unequal and order as their addresses, a `FuncPointer` keys a `Set` and a `Map`, and one renders as `0x` and lowercase hex (SL-964)
-// stage 0: not run; Stage 0 grants a `FuncPointer` none of these traits, so the probe states its answers
 // speeds: -O0 -O2
 // prints: true false true false
 // prints: true true false

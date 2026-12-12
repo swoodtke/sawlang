@@ -1,6 +1,5 @@
 // probe: panics
 // about: a `blocking` `main() -> Result<Void, Missing>` that panics, its error a struct owning a `String`, aborts with the panic, whatever it returns (SL-874)
-// stage 0: runs it alike; the cell is stated beside the error cells, whose stream Stage 0 differs on
 // speeds: -O0 -O2
 // prints: start
 // panics: boom

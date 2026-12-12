@@ -1,6 +1,5 @@
 // probe: stated
 // about: `x = move x` and `x = x` read the value before the old one drops, so a whole local assigned from itself, by move or by a retaining copy, is released exactly once, in and out of each loop form (SL-1171)
-// stage 0: not run
 // speeds: -O0 -O2
 // leaks: none
 // A line is `NAME live=n`: `n` values are still alive after the cell, which is

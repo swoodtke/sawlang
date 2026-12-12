@@ -1,6 +1,5 @@
 // probe: stated
 // about: two sweeps stand on `main`'s group when `main` drops it, the inner one closing first, and neither walk reads the group again (SL-1109)
-// stage 0: runs it on its own std's executor, which gives no turn by the sleep order (SL-977)
 // speeds: -O0 -O2
 // prints: total 10 of 10
 // The sleep order is `helper`, `main`, `napper`. `hog` holds the thread past

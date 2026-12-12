@@ -1,6 +1,5 @@
 // probe: stated
 // about: `iter()` lends each element, so a refcounted element and a hand-written `copy()` hook see no retain in the loop, while `enumerated()` still yields a copy the loop owns (SL-871)
-// stage 0: its std copies each element out of `iter()`, so no Stage 0 run states the counts
 // speeds: -O0 -O2
 // prints: alpha
 // prints: beta

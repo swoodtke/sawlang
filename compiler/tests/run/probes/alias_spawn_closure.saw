@@ -1,6 +1,5 @@
 // probe: stated
 // about: a spawned root's closure argument passed through an alias construction is judged by the closure, as the bare closure is: both spellings spawn, at the root and through an embedded callee (SL-1012)
-// stage 0: no oracle here: Stage 0 reads an alias as its target and has no alias construction for a closure to pass through
 // speeds: -O0 -O2
 // leaks: none
 // prints: 3 3

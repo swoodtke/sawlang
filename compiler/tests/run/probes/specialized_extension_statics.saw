@@ -1,6 +1,5 @@
 // probe: stated
 // about: a specialized extension's statics, `init`s, `Self` and head types, in every spelling the call takes (SL-740)
-// stage 0: cannot call a specialized static in either spelling, reads `Self` in a specialized extension as the generic type, and finds no member of one specialized at an enum
 // speeds: -O0 -O2
 // A static is found on the instantiation written (`Wrap<Int>.seven()`) or,
 // on the type written bare, at the instantiation its head names, which leaves

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a defaulted argument and a `borrows` accessor whose bodies reach a `blocking` extern, directly or through a bound, are plain calls from a `Thread.spawn` body (SL-776)
-// stage 0: refuses `try! Thread.spawn` at parse (SL-765 Q1 (b))
 // speeds: -O0 -O2
 // ll defines: saw default thread_blocking_default_and_window.with_default(ms: Int).ms thread
 // ll defines: saw prologue thread_blocking_default_and_window.Cell.at(ms: Int) receiver shared thread

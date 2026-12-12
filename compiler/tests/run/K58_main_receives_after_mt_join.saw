@@ -9,6 +9,7 @@
 // means "this task is complete", so a value the task sent before finishing is
 // readable immediately afterwards with no further ceding.
 //
+// prints: main got 6
 
 import std.channel.{Channel}
 

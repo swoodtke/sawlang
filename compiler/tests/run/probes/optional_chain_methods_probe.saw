@@ -1,6 +1,5 @@
 // probe: stated
 // about: method hops in an optional chain: an extension method, a trait default reached through the payload, a plain method past a field hop, a method returning an optional, a generic method and a trailing closure, present and absent (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // prints: 42
 // prints: -1

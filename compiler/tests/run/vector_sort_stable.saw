@@ -5,6 +5,14 @@
 // sort produced, which every stable sort agrees on, so it is held to Stage 0's
 // insertion sort. A NoCopy element sorts through `sort_by`, and a `String`
 // element through both.
+// prints: random: ordered, a permutation, stable; digest -2537932380952641134
+// prints: reversed: ordered, a permutation, stable; digest -4349840895263808668
+// prints: sorted: ordered, a permutation, stable; digest -7316331691484640618
+// prints: all-equal: ordered, a permutation, stable; digest -7316331691484640618
+// prints: duplicates: ordered, a permutation, stable; digest 8907446467222032880
+// prints: NoCopy tickets: ordered and stable; digest 4899586843467934998
+// prints: strings by sort: ordered; digest -506322771473688974
+// prints: strings by length: digest -4517964093501714832
 
 static SHAPE_COUNT: Int = 5
 static DUPLICATE_KEYS: Int = 5

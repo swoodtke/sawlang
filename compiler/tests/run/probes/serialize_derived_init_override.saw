@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `@synthesize`d Deserialize builds its value through the `init` that overrides the construction, its parameters taken by label in another order than the fields (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: a2 i21 tlab

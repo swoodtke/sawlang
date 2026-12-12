@@ -1,6 +1,5 @@
 // probe: stated
 // about: a closure's environment held in its builder's frame while a suspending callee holds the closure (SL-805)
-// stage 0: refuses a borrow capture passed to a suspending callee
 // speeds: -O0 -O2
 // prints: borrowed 107
 // prints: n 107

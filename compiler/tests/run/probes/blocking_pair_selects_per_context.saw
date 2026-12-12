@@ -1,6 +1,5 @@
 // probe: stated
 // about: a pair runs its `blocking` twin in a thread-context copy and its default in every other: a `Thread.spawn` body takes the twin, a task the default, and one helper reached from both is two copies, one per body, conformance row K174 (SL-782)
-// stage 0: cannot parse `blocking` in a declaration's effect slot ("Expected LBRACE, got IDENT")
 // speeds: -O0 -O2
 // ll defines: saw blocking_pair_selects_per_context.Mailbox.take() blocking
 // ll defines: saw resume blocking_pair_selects_per_context.Mailbox.take()

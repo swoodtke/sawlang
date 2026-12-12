@@ -1,6 +1,26 @@
 // `trim`, `trim_start`, `trim_end` and `split`: nothing to trim, only
 // whitespace, each whitespace byte, adjacent separators, a missing
 // separator, an empty separator and a multi-byte separator.
+// prints: [hello]
+// prints: [hello  ]
+// prints: [  hello]
+// prints: [hello]
+// prints: []
+// prints: []
+// prints: [x y]
+// prints: [x]
+// prints: [x]
+// prints: [é]
+// prints: 3:[apple][banana][cherry]
+// prints: 4:[a][][b][]
+// prints: 2:[][]
+// prints: 1:[abc]
+// prints: 1:[abc]
+// prints: 1:[]
+// prints: 3:[a][b][c]
+// prints: 2:[][a]
+// prints: 3:[x][y][z]
+// prints: 1:[toolongseparator]
 
 func show(parts: Vector<String>) {
     var line = StringBuilder()

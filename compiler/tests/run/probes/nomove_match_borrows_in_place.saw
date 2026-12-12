@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `match` through a reference borrows a `NoMove` value where it lives, as the consuming match it replaces cannot (SL-681)
-// stage 0: accepts the consuming match on an owned `NoMove` binding, which runs the payload's `deinit` at a stack copy
 // speeds: -O0 -O2
 // A `match` that consumes an owned `NoMove` binding moves it into the
 // match's own storage, so it is refused: typecheck's

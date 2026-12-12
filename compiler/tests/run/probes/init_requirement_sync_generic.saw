@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `sync` generic constructing through a bound is accepted at conformers whose construction never suspends, a written `init` and a memberwise one (SL-966)
-// stage 0: cannot parse an init requirement
 // speeds: -O0 -O2
 // prints: 10
 // prints: 5

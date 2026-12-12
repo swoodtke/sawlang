@@ -1,6 +1,5 @@
 // probe: stated
 // about: a child a Command launches holds only its standard three descriptors and what it opens itself, whatever the parent has open: a file, a listener and a socket pair leave the child's count where it was (SL-910)
-// stage 0: its frozen runtime makes no descriptor close-on-exec, so the child inherits all three
 // speeds: -O0 -O2
 // prints: the child's count is unchanged by a file, a listener and a socket pair: true
 // The child is this program again, run with `count`: it lists its own open

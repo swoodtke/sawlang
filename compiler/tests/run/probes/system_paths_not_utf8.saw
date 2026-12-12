@@ -1,6 +1,5 @@
 // probe: stated
 // about: a path the system gives that is not UTF-8 is the Err of kind InvalidUtf8 of Directory.current, Path.canonical, Directory.list and Env.executable_path, never a panic, beside each one's Ok on UTF-8 paths (SL-895)
-// stage 0: its frozen std panics on each of these paths
 // speeds: -O0 -O2
 // leaks: none
 // prints: cwd Ok true

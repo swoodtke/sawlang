@@ -9,6 +9,16 @@
 // A cancelled task stays cancelled: its next `sleep` returns at once too. And
 // a task whose fate is its handle's `cancel()`, asleep when `main` returns,
 // is woken and run to its end by the close of the background group.
+// prints: sleeper: going to sleep
+// prints: main: cancelling the sleeper
+// prints: sleeper: cancelled
+// prints: sleeper: a cancelled task's sleep returns at once
+// prints: sleeper's value dropped
+// prints: main: joined 1
+// prints: napper: going to sleep
+// prints: main: returning
+// prints: napper: cancelled
+
 import std.task.{yield_now}
 
 struct Held {

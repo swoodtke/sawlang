@@ -23,6 +23,15 @@
 // EXPECT-OUTPUT: match: 22
 // EXPECT-OUTPUT: shadow: 1001
 // EXPECT-OUTPUT: done
+// prints: struct init: 1
+// prints: move: 1
+// prints: interpolation: bad
+// prints: closure: 101
+// prints: map literal: 1
+// prints: match: 22
+// prints: shadow: 1001
+// prints: done
+
 import std.task.{yield_now}
 
 struct Bad { n: Int }

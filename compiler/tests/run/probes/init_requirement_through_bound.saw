@@ -1,6 +1,5 @@
 // probe: stated
 // about: `T(args)` through a bound builds the instantiation's value in every position it is written: a generic function, `Self(args)` in a default body, a method's own `<U>`, a static method, a generic struct's method and a nested instantiation; its arguments bind as a call's do, labels written backward, positional, and an omitted default filled, conformance row I05 (SL-966)
-// stage 0: cannot parse an init requirement
 // speeds: -O0 -O2
 // prints: function 3 9
 // prints: default body 0 0

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `for` range's bound read through a `borrows` call is written `borrow`, and its window closes at the head, so the body takes the root exclusively each iteration (SL-849)
-// stage 0: cannot parse a `borrow` place
 // speeds: -O0 -O2
 // prints: 2
 // prints: 3

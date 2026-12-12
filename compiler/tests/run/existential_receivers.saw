@@ -2,6 +2,21 @@
 // an owned `Box<any>`, of each member kind: a `&self` method, a `&var self`
 // method, a default body, a method with arguments and a result, and a parent
 // trait's method reached through a sub-trait's existential (SL-721).
+// prints: 24
+// prints: 76
+// prints: 7
+// prints: 40
+// prints: 7
+// prints: 4
+// prints: 715
+// prints: -40
+// prints: tally
+// prints: steps
+// prints: 7
+// prints: 73
+// prints: 715
+// prints: tally
+// prints: -9
 
 trait Named {
     func name(&self) -> String

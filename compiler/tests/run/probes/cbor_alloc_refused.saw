@@ -1,6 +1,5 @@
 // probe: stated
 // about: an allocation refused while CborEncoder writes or CborDecoder opens is the Alloc fault, never a panic, and the half-written encoder refuses to finish (SL-938)
-// stage 0: its std reports a refused write as BufferFull and a refused scan as TooLarge
 // speeds: -O0 -O2
 // leaks: none
 // prints: encode with 0 allowed: encode error: the encoder could not allocate memory

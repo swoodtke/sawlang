@@ -2,6 +2,8 @@
 // frame carries across the drain's park crosses an OS thread, so the drain
 // must hold no state the Send gate refuses. Each handle joins its own task's
 // result, so the two lines are deterministic whatever order the workers ran in.
+// prints: first: alpha
+// prints: second: beta
 
 import std.process.{Command, CommandOutput}
 

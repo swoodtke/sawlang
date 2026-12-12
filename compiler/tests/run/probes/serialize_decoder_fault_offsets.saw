@@ -1,6 +1,5 @@
 // probe: stated
 // about: a derived `deserialize` through a fallible `init` is `InitFailed` at the item's start, and a negative array count from a decoder is `Malformed` in `Vector.deserialize` and in `expect_array` (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: ports: 8080 8081

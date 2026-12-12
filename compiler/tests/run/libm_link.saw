@@ -3,6 +3,8 @@
 // `difftime` and leave through libm's `lround`, since this program needs no
 // Float constant or conversion; `cbrt` and `pow` have no instruction an
 // optimiser could put in place of the call.
+// prints: 3
+// prints: 1024
 
 extern "C" {
     func difftime(end: Int64, start: Int64) -> Float

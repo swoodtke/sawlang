@@ -1,6 +1,5 @@
 // probe: stated
 // about: control: one `lend` site, its local across a suspension, read at the epilogue's entry (SL-873)
-// stage 0: cannot parse a `borrow` statement or block
 // speeds: -O0 -O2
 // leaks: none
 // prints: epi 1

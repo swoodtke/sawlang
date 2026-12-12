@@ -1,6 +1,5 @@
 // probe: stated
 // about: an enum `init` returning one of its cases and one returning a `Result` of one run when called directly as `Color(...)`, while qualified case construction and a raw-backed enum's `from(raw:)` are unchanged, conformance row I08 (SL-966)
-// stage 0: refuses an `init` on an enum
 // speeds: -O0 -O2
 // prints: Color.init ran
 // prints: bright red

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a task cancelled while parked in a suspending accessor's prologue, window or epilogue finishes through its own code, closing the window and running the epilogue once (SL-859)
-// stage 0: refuses a suspension in a `borrows` body (the design-146 v1 fence)
 // speeds: -O0 -O2
 // leaks: none
 // SL-859 matrix A, cancellation: a group task is cancelled while it is parked

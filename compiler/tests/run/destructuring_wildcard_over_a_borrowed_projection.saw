@@ -29,6 +29,10 @@
 // EXPECT-OUTPUT: after 4 4 4
 // EXPECT-OUTPUT: repeat 5 5 5
 // EXPECT-OUTPUT: end 4
+// prints: before 3
+// prints: after 4 4 4
+// prints: repeat 5 5 5
+// prints: end 4
 
 struct Res { id: Int }
 struct Pair { t: (Arc<Res>, Arc<Res>) }

@@ -4,6 +4,24 @@
 // kind a repeat admits (trivial, a zero that fills by `memset`, Copy with a
 // hook, a String, a nested repeat) at every position (a `let`, an argument, a
 // return, a field, a suspending function, a const generic count).
+// prints: trivial 7 7 4
+// prints: zeros 0 9 256
+// prints: make 1
+// prints: hook 1
+// prints: hook 1
+// prints: hooked 1 101 101
+// prints: hook 7
+// prints: hook 107
+// prints: place 107 207
+// prints: make 5
+// prints: zero count 0
+// prints: strings x x
+// prints: nested 1 3
+// prints: argument 20
+// prints: returned 6 5
+// prints: field 0 2
+// prints: generic 12
+// prints: suspended 9
 
 import std.task.{yield_now}
 

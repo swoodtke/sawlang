@@ -5,6 +5,19 @@
 // successive answers say, which a condition evaluated once could not produce.
 // The step counts show each evaluation suspended. K42's interleaving waits on
 // a group, and its channel receive on SL:coroutines A13a.
+// prints: A0
+// prints: A1
+// prints: A2
+// prints: B0
+// prints: B1
+// prints: B2
+// prints: while 7
+// prints: C0
+// prints: C1
+// prints: C2
+// prints: 3
+// prints: 3
+
 import std.task.*
 
 struct Countdown { left: Int }

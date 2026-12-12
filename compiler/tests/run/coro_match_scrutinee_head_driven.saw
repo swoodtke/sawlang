@@ -3,6 +3,14 @@
 // suspension in a `match` scrutinee, a free function's and a method's, embeds
 // as a child frame. The step counts show each scrutinee suspended; K40's
 // interleaving of two tasks waits on a group.
+// prints: A1
+// prints: A2
+// prints: scrutinee 12
+// prints: B1
+// prints: B2
+// prints: 1
+// prints: 1
+
 import std.task.*
 
 struct Src { v: Int }

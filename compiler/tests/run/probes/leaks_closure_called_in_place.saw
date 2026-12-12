@@ -1,6 +1,5 @@
 // probe: stated
 // about: a capturing closure called where it is written releases its environment at the end of its statement, at every position that calls it (SL-1134)
-// stage 0: not a comparison of two compilers: the environment leaks in sawc's own lowering
 // speeds: -O0 -O2
 // leaks: none
 // prints: callee 52000

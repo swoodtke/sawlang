@@ -1,6 +1,5 @@
 // probe: stated
 // about: the spelling the getitem copy refusal suggests, a force at the end of a borrowed chain, compiles and reads in place (SL-844)
-// stage 0: cannot parse a `borrow` prefix
 // speeds: -O0 -O2
 // leaks: none
 // prints: true

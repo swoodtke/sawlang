@@ -1,6 +1,5 @@
 // probe: stated
 // about: a suspending `main` and its helpers read `cancelled()` as `false`, again once a join of a cancelled task returns, while that task's `sync` helper reads `true`, conformance row K201 (SL-810)
-// stage 0: reads `false` in the cancelled task's helper, since only a lowered frame reaches the task's cancel word there
 // speeds: -O0 -O2
 // prints: main: false
 // prints: main's sync helper: false

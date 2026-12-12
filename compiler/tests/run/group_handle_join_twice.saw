@@ -1,8 +1,10 @@
-// differs: the panic is raised inside std, and each compiler's std is its own file
 // Joining a `group.spawn` handle twice is a defined error (spec, "Task slot
 // lifecycle"): the first join takes the result and retires the slot's generation,
 // so the second finds the handle stale and panics with the spec's words
 // rather than reading whatever occupies the slot next.
+// prints: 42
+// panics: Task.join: this task's result was already joined
+
 import std.task.{yield_now}
 
 func work(n: Int) -> Int {

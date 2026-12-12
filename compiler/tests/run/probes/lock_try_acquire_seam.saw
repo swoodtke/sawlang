@@ -1,6 +1,5 @@
 // probe: stated
 // about: `__saw_rt_lock_try_acquire` takes a free word, refuses a held one (the same thread's included) and takes it again after the release (SL-1202)
-// stage 0: not run; the seam is the new runtime's
 // speeds: -O0 -O2
 // prints: free 1
 // prints: again 0

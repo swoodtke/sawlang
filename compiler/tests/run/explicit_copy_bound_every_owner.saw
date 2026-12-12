@@ -2,6 +2,22 @@
 // runs the copy the type's own policy gives it: a written hook, a memberwise
 // copy, or the free copy of the Copy tier, whether the type declares a policy
 // or derives one from its members.
+// prints: int 42
+// prints: string text
+// prints: arc 2 2
+// prints: plain plain 3
+// prints: hook
+// prints: hooked 101
+// prints: pair 5 4
+// prints: ledger copy
+// prints: ledger 1
+// prints: bag 2 2 3
+// prints: bag spelled 3
+// prints: reel 3
+// prints: label named
+// prints: tuple tuple 6
+// prints: optional optional
+// prints: arc at end 2
 
 func dup<T: ExplicitCopy>(x: &T) -> T {
     x.copy()

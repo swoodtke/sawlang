@@ -1,6 +1,5 @@
 // probe: stated
 // about: `Void` is `Send`, so a `Pool` of `Thread<Void>` handles moves into a `Thread.spawn` body and its joining `deinit` runs on that thread (SL-794)
-// stage 0: refuses `try! Thread.spawn` at parse (SL-765 Q1 (b))
 // speeds: -O0 -O2
 // prints: handed off
 // prints: retired

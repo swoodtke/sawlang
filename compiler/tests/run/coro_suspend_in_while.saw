@@ -8,6 +8,8 @@
 // EXPECT-OUTPUT:
 // 3
 // 3
+// prints: 3
+// prints: 3
 
 func work() -> Int {
     var i = 0

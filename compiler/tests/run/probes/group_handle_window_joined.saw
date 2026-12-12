@@ -1,6 +1,5 @@
 // probe: stated
 // about: a handle minted through a `Box<TaskGroup>`'s borrow window and joined inside it runs, and its group dies with no handle outstanding (SL-564)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // The window lends the boxed group, the handle is joined before the window
 // closes, and the box is then replaced: the old group's teardown finds every

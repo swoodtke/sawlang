@@ -12,6 +12,7 @@
 //
 // Asserted on the SUM, never on interleaving.
 //
+// prints: total 30
 
 func square(n: Int) -> Int {
     n * n

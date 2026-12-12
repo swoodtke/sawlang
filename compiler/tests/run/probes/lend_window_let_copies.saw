@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `let` holds no window: it copies a Copy value out of an unnamed lend, and a conditional lend read whole is an optional copy, so the root is free after the statement; this is the v0.18.0 `if let` trap's fix, SL:borrowing §12.1 and §12.5 (SL-897)
-// stage 0: refuses a `borrows` call written without `borrow`
 // speeds: -O0 -O2
 // leaks: none
 // prints: 4 3 4 true

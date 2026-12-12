@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `static` `Atomic<T>` initialised with a literal reads it back at every width, `Bool` `true` and `false` included, the signed widths at their minimum and maximum, and an initializer naming another static (SL-1239)
-// stage 0: the new std's `Atomic<Bool>` is outside what Stage 0 builds
 // speeds: -O0 -O2
 // prints: flags true false
 // prints: bytes -128 127 255

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a constant Float format argument renders in a program that renders no other Float (SL-927)
-// stage 0: not run; the probe pins the rendering mono roots for a constant argument
 // speeds: -O0 -O2
 // prints: 1.5
 // prints: 2.25

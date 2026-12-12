@@ -1,6 +1,5 @@
 // probe: stated
 // about: a constant an instantiation fixes is checked at each instance, and the instances that hold it build and run (SL-457)
-// stage 0: not run: Stage 0 refuses arithmetic over a const parameter
 // speeds: -O0 -O2
 // prints: 0 8 255 8
 // prints: 255 200 7 2

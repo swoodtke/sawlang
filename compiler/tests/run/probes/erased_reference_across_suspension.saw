@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `&any Trait` parameter dispatched on both sides of a suspension (SL-721)
-// stage 0: refuses the parameter of a suspending function, holding a frame's reference as a handle to a referent whose size it must name
 // speeds: -O0 -O2
 // prints: 18
 // prints: 25

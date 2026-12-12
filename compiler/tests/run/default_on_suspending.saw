@@ -3,6 +3,15 @@
 // one type argument, a spawn root and a drive root. Each default's call is
 // no suspension point, and each function's call is one as the function's
 // summary makes it.
+// prints: 4
+// prints: 11
+// prints: 4
+// prints: 27
+// prints: 13
+// prints: 23
+// prints: 4
+// prints: 4
+
 import std.task.{yield_now}
 
 func bump(n: Int = 3) -> Int {

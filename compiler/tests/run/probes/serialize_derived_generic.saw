@@ -1,6 +1,5 @@
 // probe: stated
 // about: a `@synthesize`d Serialize and Deserialize on a generic struct, through the bound on the extension's parameter, renamed in one of them, at Int, at a derived struct and at a Vector (SL-833)
-// stage 0: has no std.serialize module
 // speeds: -O0 -O2
 // leaks: none
 // prints: a2 i5 i1

@@ -1,6 +1,5 @@
 // probe: stated
 // about: a bare `return` ends an epilogue under a `guard`, in a `for`, a `catch` and the branch that lent, past diverging paths (SL-870)
-// stage 0: cannot parse a `borrow` block
 // speeds: -O0 -O2
 // leaks: none
 // prints: round quiet=true

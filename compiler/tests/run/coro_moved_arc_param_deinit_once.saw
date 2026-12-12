@@ -14,6 +14,10 @@
 // EXPECT-OUTPUT: 2
 // EXPECT-OUTPUT: deinit 7
 // EXPECT-OUTPUT: 999
+// prints: 3
+// prints: 2
+// prints: deinit 7
+// prints: 999
 
 struct Res { id: Int }
 extension Res: NoCopy {

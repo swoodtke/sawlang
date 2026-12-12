@@ -1,6 +1,5 @@
 // probe: stated
 // about: an operand already evaluated drops once when a later operand exits early, driven cells Stage 0 runs wrong (SL-731)
-// stage 0: leaks an owning temporary with no `move`, drops a block landing's operand after the catch block, and refuses a `return` or `break` in a later operand
 // speeds: -O0 -O2
 // The driven cells of operand_temporary_early_exit_sync that Stage 0 is no
 // oracle for: an owning temporary with no `move` (G), a `try` landing in a

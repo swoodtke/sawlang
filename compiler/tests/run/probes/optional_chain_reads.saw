@@ -1,6 +1,5 @@
 // probe: stated
 // about: an optional chain read through fields: one hop, a plain member past a hop, two hops, a final segment that is itself optional, and a subscript as the head, each present and absent at every hop (SL-883)
-// stage 0: not run; the probe holds sawc to the spec's optional chaining, row by row (SL-883)
 // speeds: -O0 -O2
 // prints: 21
 // prints: -1

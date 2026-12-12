@@ -1,5 +1,11 @@
 // A scalar's synthesized `ExplicitCopy.copy`, reached through a bound, at
 // every integer width, `Bool` and a raw pointer: the copy is the value.
+// prints: Int -9223372036854775808 9223372036854775807
+// prints: Int8 -128 Int16 -300 Int32 2147483647 Int64 -9223372036854775808
+// prints: UInt 18446744073709551615 UInt8 255 UInt16 65535
+// prints: UInt32 4294967295 UInt64 18446744073709551615
+// prints: Bool true false
+// prints: pointer 4096
 
 func dup<T: ExplicitCopy>(v: T) -> T {
     v.copy()

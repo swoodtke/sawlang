@@ -1,6 +1,5 @@
 // probe: stated
 // about: owning and NoCopy payloads of a conditional lend through each form, each dropped once (SL-686)
-// stage 0: cannot parse a `borrow` unwrap or block
 // speeds: -O0 -O2
 // prints: absent
 // prints: block 20
