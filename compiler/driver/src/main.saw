@@ -849,9 +849,9 @@ func driver_beside_binary(command: String, name: String) -> String {
 // The std root a command compiles against: `given`, the `--std-root` it was
 // handed, as written; with none, the `std/` of the sawlang tree this binary
 // was built in, so the default never depends on the working directory. Either
-// must hold a std (`prelude.saw` for the new std, `builtin.saw` for Stage 0's
-// frozen one), since a root holding neither would compile against no std at
-// all. "" once the refusal is printed, headed by `command`.
+// must hold a std, which `prelude.saw` marks, since a root without one would
+// compile against no std at all. "" once the refusal is printed, headed by
+// `command`.
 // ENTRY POINTS:
 //     driver_build
 //     driver_resolve
@@ -876,13 +876,11 @@ func driver_std_root(command: String, given: String) -> String {
 //     driver_build_id
 func driver_locate_std_root(command: String, given: String, root: &var String) -> String {
     if given.len() > 0 {
-        let new_std = driver_file_exists(driver_path(given, "prelude.saw", ""))
-        let frozen_std = driver_file_exists(driver_path(given, "builtin.saw", ""))
-        if new_std || frozen_std {
+        if driver_file_exists(driver_path(given, "prelude.saw", "")) {
             root = given
             return ""
         }
-        return "{command}: --std-root {given} holds no std: neither prelude.saw (the new std) nor builtin.saw (Stage 0's frozen std) is there"
+        return "{command}: --std-root {given} holds no std: prelude.saw is not there"
     }
     var tree = ""
     let problem = driver_locate_sawlang_root(command, &var tree)
@@ -3258,20 +3256,12 @@ func driver_hash_std_files(hash: &var Sha256, root: String, files: &Vector<Strin
 }
 
 // Every `.saw` file std's layer can read under the std root `root`, as paths
-// relative to it in byte order: the whole root for the new std, and Stage 0's
-// frozen std's `builtin.saw` and `std/` (`detect_std_layout`); None when a
-// directory cannot be listed.
+// relative to it in byte order: the whole root; None when a directory cannot
+// be listed.
 func driver_front_std_files(root: String) unsafe -> Vector<String>? {
     var out = Vector<String>()
-    if driver_file_exists(driver_path(root, "prelude.saw", "")) {
-        if not driver_front_walk(root, "", &var out) {
-            return None
-        }
-    } else {
-        try! out.push("builtin.saw")
-        if not driver_front_walk(root, "std", &var out) {
-            return None
-        }
+    if not driver_front_walk(root, "", &var out) {
+        return None
     }
     out.sort()
     move out

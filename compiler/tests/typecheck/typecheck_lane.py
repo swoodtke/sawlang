@@ -510,9 +510,7 @@ def check_acceptance(failures, counts, nonsync=None):
     program, each the entry of its own program. A unit program the parser
     refuses has no tree to check and is counted apart. The subset is
     sync-only, so no function in compiler/ may suspend; how many are
-    sync-callable is information, and `nonsync` collects those that are not.
-    A std function the sawc build calls and the suspension table has no row
-    for fails too."""
+    sync-callable is information, and `nonsync` collects those that are not."""
     entries = [rel(build.DRIVER_ENTRY)] + [rel(p) for p in unit_programs()]
     try:
         code, out = sawc(["--check", "--notes", "--summaries", "--std-root", "std"] + package_args() + entries)
@@ -539,8 +537,6 @@ def check_acceptance(failures, counts, nonsync=None):
         for line in lines:
             failures.append("typecheck acceptance %s: %s" % (entry, line))
         for line in record.split("\n"):
-            if line.startswith("NOTE\tsummary.untabled\t"):
-                failures.append("typecheck acceptance %s: %s" % (entry, line))
             if line.startswith("SUMMARY\t"):
                 _, identity, suspends, sync = line.split("\t")
                 if identity.split(".")[0] in own:

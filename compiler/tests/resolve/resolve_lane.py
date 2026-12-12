@@ -67,6 +67,9 @@ WAIVED = {
     "resolve.prelude-table": "a note on the builtin module when the prelude table names a "
                              "declaration its std module lacks; the table and std are tracked "
                              "together, so no fixture can hold the mismatch",
+    "import.no-std": "a std root with no prelude.saw; the driver refuses such a root before "
+                     "resolve runs (run_lane.py pins that refusal), so no command line reaches "
+                     "this backstop",
     "import.unreadable": "an entry file or std module that cannot be read; the lane checks it "
                          "by naming a file that does not exist",
     "resolve.parse-refused": "an imported module the parser refuses; a tracked .saw file the "

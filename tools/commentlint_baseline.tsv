@@ -55,7 +55,6 @@ compiler/borrowck/src/check.saw	refs.position	1	The borrow check's initialisatio
 compiler/borrowck/src/conflicts.saw	refs.position	1	An accessor's prologue (SL:borrowing §2.7): each return of a lend that
 compiler/borrowck/src/conflicts.saw	refs.position	1	The borrow check's loan half (SL:architecture §3.6): one function at a
 compiler/borrowck/src/conflicts.saw	refs.position	1	before the group's teardown drains the task (design 188). It is
-compiler/borrowck/src/loans.saw	refs.count	1	declaration, the use site choosing (design 141).
 compiler/borrowck/src/loans.saw	refs.position	1	Each handle loan's carriers, and its first way out (SL-683): the
 compiler/borrowck/src/loans.saw	refs.position	1	THE SPAWN-BORROW FUNNEL (SL:coroutines A8c): each borrow a group
 compiler/borrowck/src/loans.saw	refs.position	1	The loan analysis (SL:architecture §3.6, "Loans"): one function at a time,
@@ -195,7 +194,6 @@ compiler/resolve/src/lookup.saw	refs.count	1	with design 255's tier). Every posi
 compiler/resolve/src/lookup.saw	refs.position	1	The one lookup of a bare name, and the scopes it reads (design 150's order,
 compiler/resolve/src/lookup.saw	refs.position	1	with design 255's tier). Every position that resolves a bare name passes
 compiler/resolve/src/model.saw	refs.position	1	The records name resolution produces (SL:architecture §3.3). Every record is
-compiler/resolve/src/prelude.saw	refs.position	1	(SL:open-questions D23), spelled as Stage 0's synthesized helpers,
 compiler/resolve/src/prelude.saw	refs.position	1	Two of the tables resolution starts from (SL:open-questions D12): the
 compiler/resolve/src/prelude.saw	refs.position	1	effect-only suspension point (design 22), and `__saw_suspend`, a ready park.
 compiler/resolve/src/twins.saw	refs.position	1	The `&self` twins `@synthesize(shared)` derives (SL:borrowing §4), copied

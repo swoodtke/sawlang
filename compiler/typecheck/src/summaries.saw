@@ -29,14 +29,13 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_EFFECT_BORROWS_SYNC, TC_CAUSE_BLO
                                TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW,
                                TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY,
-                               TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_DECLARED, TC_SUMMARY_NONE, TC_SUMMARY_TABLE,
-                               TC_SUMMARY_UNTABLED, TC_TIER_COPY, TcAdjust, TcAdjustKind, TcAtom,
+                               TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_DECLARED, TC_SUMMARY_NONE,
+                               TC_TIER_COPY, TcAdjust, TcAdjustKind, TcAtom,
                                TcCall, TcConformance, TcDefault, TcItem, TcParam, TcReceiver, TcRole, TcRootKey, TcSig, TcStatus,
                                TcStatusKind, TcSummary, TcTier, TcUnit, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.stdsuspension.{TC_STD_NONSYNC, TC_STD_SUSPENDS, TcStdRows, tc_std_suspension_rows}
 import sawtypecheck.tier.{tc_bit}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, TcType}
@@ -155,9 +154,6 @@ extension TcProgram {
     // `layer`'s summaries. An earlier layer's are solved, and none of its
     // bodies reads a declaration of `layer`'s, so its units stay as they are.
     public func solve_summaries(&var self, layer: &FrontLayer) {
-        if self.std_keys.len() == 0 {
-            self.load_std_table()
-        }
         let total = self.res.decls.len()
         var k = self.summaries.len()
         while k < total {
@@ -195,55 +191,8 @@ extension TcProgram {
         }
     }
 
-    // The rows of the std suspension table, keyed by interned text.
-    func load_std_table(&var self) {
-        var rows = TcStdRows(keys: Vector<String>(), verdicts: Vector<Int>(), causes: Vector<Int>(),
-                             labels: Vector<String>())
-        tc_std_suspension_rows(&var rows)
-        var k = 0
-        while k < rows.keys.len() {
-            let key = rows.keys.get(k) ?? ""
-            let id = self.res.intern(key)
-            self.std_verdicts.add(id, 0, k)
-            try! self.std_keys.push(id)
-            k = k + 1
-        }
-        self.std_rows = move rows
-    }
-
-    // The row of the std table function `d` answers to, or -1.
-    public func std_row_of(&self, d: Int) -> Int {
-        let key = self.std_key(d)
-        let id = self.res.names.find(key)
-        let at = if id >= 0 { self.std_verdicts.first(id, 0) } else { -1 }
-        if at < 0 {
-            return -1
-        }
-        self.std_verdicts.value(at)
-    }
-
-    // A function's key in the std table: its identity and its parameters'
-    // names.
-    public func std_key(&self, d: Int) -> String {
-        var out = StringBuilder()
-        try! out.append(self.res.decl_identity(d))
-        try! out.append("(")
-        let s = self.sigs[d]
-        var k = 0
-        while k < s.param_count {
-            if k > 0 {
-                try! out.append(", ")
-            }
-            let param = self.params[s.param_first + k]
-            try! out.append(self.name_text(param.name))
-            k = k + 1
-        }
-        try! out.append(")")
-        out.build()
-    }
-
     // The summary of a function whose body is not checked: its declaration's
-    // word, or the std table's row.
+    // word.
     func summarize_declared(&var self, d: Int) {
         let info = self.res.decls[d]
         let s = self.sigs[d]
@@ -263,25 +212,6 @@ extension TcProgram {
             summary.suspends = blocking
             summary.nonsync = blocking
             summary.causes = if blocking { TC_CAUSE_BLOCKING } else { 0 }
-        } else if self.declares_sync(d) {
-            summary.state = TC_SUMMARY_DECLARED
-        } else if self.is_interface(info.module) {
-            let row = self.std_row_of(d)
-            if row < 0 {
-                summary.state = TC_SUMMARY_UNTABLED
-                summary.suspends = true
-                summary.nonsync = true
-                summary.causes = TC_CAUSE_UNCLASSIFIED
-            } else {
-                summary.state = TC_SUMMARY_TABLE
-                let verdict = self.std_rows.verdicts[row]
-                summary.suspends = verdict == TC_STD_SUSPENDS
-                summary.nonsync = verdict == TC_STD_SUSPENDS || verdict == TC_STD_NONSYNC
-                if summary.nonsync {
-                    let causes = self.std_rows.causes[row]
-                    summary.causes = if causes == 0 { TC_CAUSE_UNCLASSIFIED } else { causes }
-                }
-            }
         } else {
             summary.state = TC_SUMMARY_DECLARED
         }
@@ -3325,12 +3255,8 @@ extension TcProgram {
         try! out.append(" (summary ")
         if s.state == TC_SUMMARY_BODY {
             try! out.append("body")
-        } else if s.state == TC_SUMMARY_DECLARED {
-            try! out.append("declared")
-        } else if s.state == TC_SUMMARY_TABLE {
-            try! out.append("table")
         } else {
-            try! out.append("untabled")
+            try! out.append("declared")
         }
         try! out.append(" (suspends ")
         if s.suspends {
@@ -3493,42 +3419,7 @@ extension TcProgram {
                 try! out.push(self.summary_problem(dv.decl, what))
             }
         }
-        // The table describes Stage 0's std, whose bodies sawc never reads;
-        // the new std's summaries are inferred from its bodies.
-        if m == self.res.builtin && not self.res.std_new {
-            self.verify_std_table(&var out)
-        }
         move out
-    }
-
-    // Every row of the std suspension table names a std function: a row no
-    // function answers to is stale.
-    func verify_std_table(&self, out: &var Vector<String>) {
-        var matched = ResIndex()
-        var d = 0
-        while d < self.res.decls.len() {
-            let info = self.res.decls[d]
-            if self.is_function_decl(d) && self.is_interface(info.module) {
-                let key = self.std_key(d)
-                let id = self.res.names.find(key)
-                if id >= 0 {
-                    matched.add(id, 0, d)
-                }
-            }
-            d = d + 1
-        }
-        var k = 0
-        while k < self.std_keys.len() {
-            let id = self.std_keys[k]
-            k = k + 1
-            if matched.first(id, 0) < 0 {
-                var msg = StringBuilder()
-                try! msg.append("summary: compiler/tools/std_suspension.txt names `")
-                try! msg.append(self.name_text(id))
-                try! msg.append("`, and no std function has that key: rerun compiler/tools/std_suspension.py --write")
-                try! out.push(msg.build())
-            }
-        }
     }
 
     func verify_conditions(&self, d: Int, s: &TcSummary, out: &var Vector<String>) {

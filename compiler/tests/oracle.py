@@ -203,7 +203,6 @@ def v0_root():
         v0_compiler
         v0_python
         stage0
-        std_suspension.use_v0_checkout
     """
     global _V0_ROOT
     if _V0_ROOT is None:

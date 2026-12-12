@@ -28,7 +28,7 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAI
                                TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_WRITTEN_RETURN,
                                TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide,
-                               TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_TABLE, TC_SUMMARY_UNTABLED,
+                               TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY,
                                TcAtom, TcCall, TcConformance, TcItem, TcRole, TcStatus, TcStatusKind,
                                TcSummary, TcUnit, TcUse}
 import sawtypecheck.program.{TcProgram, tc_background_close_symbol, tc_background_drive_symbol}
@@ -402,20 +402,6 @@ extension TcProgram {
             return -1
         }
         let s = self.summaries[d]
-        if s.state == TC_SUMMARY_TABLE {
-            let row = self.std_row_of(d)
-            let label = if row >= 0 { self.std_rows.labels.get(row) ?? "" } else { "" }
-            if label.equals(self.name_text(info.name)) {
-                try! out.append(label)
-                return -1
-            }
-            try! out.append(name)
-            if label.len() > 0 {
-                try! out.append(" → ")
-                try! out.append(label)
-            }
-            return -1
-        }
         try! out.append(name)
         if s.state != TC_SUMMARY_BODY || tc_contains(&visited, d) {
             return -1
@@ -654,7 +640,6 @@ extension TcProgram {
             k = k + 1
             let unit = self.units[item.unit]
             if item.kind == TC_ITEM_CALL {
-                self.note_untabled(item.node)
                 if unit.sync {
                     self.check_sync_call(item.node, unit, owner)
                 }
@@ -2384,38 +2369,6 @@ extension TcProgram {
         out.build()
     }
 
-    // A NOTE, once per function, for a std function the suspension table has
-    // no row for, which phase 2 takes as suspending.
-    func note_untabled(&var self, e: Int) {
-        let at = self.call_at[e]
-        if at < 0 {
-            return
-        }
-        let c = self.calls[at]
-        if c.target < 0 || c.target >= self.summaries.len() {
-            return
-        }
-        let s = self.summaries[c.target]
-        if s.state != TC_SUMMARY_UNTABLED {
-            return
-        }
-        var k = 0
-        while k < self.untabled.len() {
-            if self.untabled[k] == c.target {
-                return
-            }
-            k = k + 1
-        }
-        try! self.untabled.push(c.target)
-        let d = c.target
-        var msg = StringBuilder()
-        try! msg.append("compiler/tools/std_suspension.txt has no row for `")
-        try! msg.append(self.std_key(d))
-        try! msg.append("`, so its callers take it as suspending: rerun compiler/tools/std_suspension.py --write")
-        let info = self.res.decls[d]
-        let site = self.decl_site(d)
-        self.refuse_in(info.module, site, "summary.untabled", msg.build())
-    }
 }
 
 // The texts and refusals.

@@ -50,7 +50,9 @@ public func res_run_layer(p: &var ResProgram, layer: &var FrontLayer, inputs: &F
     p.begin_layer(&var layer)
     match layer.kind {
         case Std -> {
-            p.detect_std_layout()
+            if not p.detect_std_layout() {
+                return
+            }
             p.load_builtin()
             p.load_std_modules()
             p.load_builtins_modules(&inputs.builtins)

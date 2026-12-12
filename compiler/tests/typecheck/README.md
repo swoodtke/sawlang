@@ -115,9 +115,8 @@ A module's dump is one S-expression, one entry per line, in this layout:
   `compiler/typecheck/README.md`, "The summaries"): `(summary SOURCE
   (suspends WHEN) (sync-callable UNLESS) [(blocks-thread)] [(copy PARAM...)]
   [(refuses-when CONDITION...)])`, `blocks-thread` when it reaches a
-  `blocking` function or is one. SOURCE is `body`, `declared` (an extern, or a `sync`
-  function whose body is not checked), `table` (a std function's row) or
-  `untabled`. WHEN is `yes`, `no` or `when CONDITION...`; UNLESS is `yes`,
+  `blocking` function or is one. SOURCE is `body` or `declared` (an extern, or
+  a `sync` function whose body is not checked). WHEN is `yes`, `no` or `when CONDITION...`; UNLESS is `yes`,
   `no` or `unless CONDITION...`. A CONDITION is `PARAM.Trait.requirement`, a
   requirement called through one of the function's own type parameters, or
   `Self` in a trait's default body; a PARAM of `copy` is a type parameter the
@@ -1002,8 +1001,7 @@ fixture (`refuse/RULE.VARIANT`) that covers it.
 | position | answered by | covered by |
 |---|---|---|
 | a call of a function with a checked body | its summary, at the call's type arguments | summaries |
-| a call of a std function | its row of the std suspension table | summaries (`Vector.map`, `yield_now`) |
-| a call of a new-std function | its summary, its body checked; a park point of `std.task` suspends by its lang role | task_vocabulary |
+| a call of a std function | its summary, its body checked; a park point of `std.task` suspends by its lang role | summaries (`Vector.map`, `yield_now`); task_vocabulary |
 | a call of a test intrinsic, `__saw_test_suspend` or `__saw_suspend` | suspends, under either std | task_vocabulary; effect.sync.test-intrinsic |
 | a call of an extern | its `blocking` | declarations |
 | a call through a bound | a condition over the caller's parameter | summaries; effect.sync.bound |
@@ -2106,8 +2104,6 @@ covers an `unsafe static var` too. `golden/static_immortal` is abbreviated
 - no function of the compiler's own source may suspend, since the subset is
   sync-only; how many are sync-callable is printed for information, with any
   that are not listed;
-- no std function the compiler's source calls lacks a row of the std
-  suspension table (a `summary.untabled` NOTE);
 - no record carries an `INVARIANT` line.
 
 ## The verifier
@@ -2160,8 +2156,6 @@ a bodyless requirement's included, that every condition is over the function's
 own type parameters, and, in a module with no refusal, that no call in a
 closure body and no coercion to `any` may suspend: `compiler/` is sync-only,
 so only the refusal fixtures and this invariant show those two checks exist.
-In the builtin module it also checks that every row of the std suspension
-table names a std function.
 
 ## For information
 

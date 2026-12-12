@@ -92,9 +92,6 @@ compiler/
     token_type.py     the frozen parser's token kinds, v0.18.0's
     std_cone.py       a program's cone against the new std, which the std lane's
                       recorded cones hold (tests/std/cone/)
-    std_suspension.py each std function's suspension verdict from Stage 0's std
-                      check, recorded in std_suspension.txt by --write (the v0
-                      compiler) and compiled into typecheck/src/stdsuspension.saw
     runtime_table.py  the runtime ABI table, from runtime/ABI.md and the runtime's
                       sources, compiled into typecheck/src/runtimeabi.saw
   tests/
@@ -586,15 +583,6 @@ below that runs sawc runs Stage 2. It checks these things.
   `err`/`err_at` calls, as sawc reads the lexer's source (`tools/sawc_reading.py`).
 - **The subset checker**, over the compiler's source and over its own fixtures
   (below).
-- **The std suspension table**: `tools/std_suspension.txt` is the frozen
-  compiler's std check, recorded with the triple it was observed on, and
-  `tools/std_suspension.py` fails when its compiled form
-  `typecheck/src/stdsuspension.saw` differs from it, or when the new std's
-  modules holding a suspending function differ from those calling a park
-  point. `--write` observes the v0 compiler's std check again
-  (`tests/oracle.py`'s `v0_root`), refuses unless the std modules holding a
-  suspending row are those whose bodies spell a cooperative primitive, and
-  rewrites both; review the difference.
 - **The spec's std module table** (`prelude_doc`): `tests/prelude_doc/check_prelude_doc.py`
   reads LANGUAGE_SPEC.md's "The modules" table and the prelude list in
   `resolve/src/prelude.saw`, and fails on each name or module they disagree on;

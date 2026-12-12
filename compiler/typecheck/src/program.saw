@@ -11,7 +11,6 @@ import sawresolve.program.{ResProgram, res_twin_message}
 import sawtypecheck.model.{TC_EFFECT_BLOCKING, TcAdjust, TcAllowance, TcAtom, TcCall, TcCapture, TcConformance, TcDefault, TcDiag,
                                TcGeneric, TcItem, TcMember, TcObligation, TcParam, TcPendingConstant, TcSig,
                                TcConstPosition, TcStaticTyping, TcStaticVerdict, TcStatus, TcSummary, TcRelocation, TcRootKey, TcTier, TcUnit, TcUse, TcWarning}
-import sawtypecheck.stdsuspension.{TcStdRows}
 import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, TcType, TcTypes, tc_types}
 import sawtypecheck.walks.{TcMemo, tc_memo}
 import std.serialize.{DecodeError, Decoder, EncodeError, Encoder}
@@ -551,13 +550,6 @@ public struct TcProgram {
     drive_decl: Int
     // The keys a `Roots` path is looking for, set for one `root_chain` call.
     path_keys: Vector<Int>  // front: process-local
-    // The std suspension table: (key's name id, 0) -> its row, the keys in
-    // row order, and the rows' columns.
-    std_verdicts: ResIndex
-    std_keys: Vector<Int>
-    std_rows: TcStdRows
-    // The std functions a NOTE already names as missing from the table.
-    untabled: Vector<Int>
     // Each problem the summary verifier found, and its module.
     summary_problems: Vector<String>
     summary_problem_modules: Vector<Int>
@@ -861,10 +853,6 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       defaults: Vector<TcDefault>(), default_at: ResIndex(),
                       root_keys: Vector<TcRootKey>(), sig_key: Vector<Int>(), root_sets: Vector<Int>(),
                       closure_units: ResIndex(), drive_decl: -1, path_keys: Vector<Int>(),
-                      std_verdicts: ResIndex(), std_keys: Vector<Int>(),
-                      std_rows: TcStdRows(keys: Vector<String>(), verdicts: Vector<Int>(), causes: Vector<Int>(),
-                                          labels: Vector<String>()),
-                      untabled: Vector<Int>(),
                       summary_problems: Vector<String>(), summary_problem_modules: Vector<Int>(), copy_walk: Vector<Int>(), copy_depth: 0,
                       negated_literal: -1, negation: -1, generic_default: -1, fold_written: -1,
                       meets_trait: Vector<Int>(), closures: Vector<Int>(),

@@ -12,9 +12,7 @@ behavior behind it without either side looking wrong.
 
 The prelude is read straight from that source with a line parser, not from a
 `sawc` dump: the table is a flat run of literal calls, no dump of it exists,
-and the check then needs no built compiler. Calls under `if p.std_new` are
-read and the `else` arm of one is skipped, since the new std is the one the
-spec describes.
+and the check then needs no built compiler.
 
 Disagreements it reports, each naming the name and the module:
   - a name a "yes" row lists that the prelude does not enter;
@@ -43,36 +41,22 @@ _MODULE = re.compile(r"`(std\.[a-z_]+(?:\.[a-z_]+)*)`")
 _SPAN = re.compile(r"`([^`]+)`")
 _HEAD = re.compile(r"^[A-Za-z_]\w*")
 _CALL = re.compile(r'^\s*p\.prelude_name\("([^"]+)",\s*"([^"]+)"\)')
-_IF_NEW = re.compile(r"^\s*if p\.std_new \{\s*$")
-_IF_OLD = re.compile(r"^\s*if not p\.std_new \{\s*$")
-_ELSE = re.compile(r"^\s*\} else \{\s*$")
 
 
 def read_prelude(text):
-    """{name: module} from the body of `res_declare_prelude`, under the new std."""
+    """{name: module} from the body of `res_declare_prelude`."""
     entries = {}
     lines = text.splitlines()
     start = next((i for i, l in enumerate(lines)
                   if "func res_declare_prelude" in l), None)
     if start is None:
         return None
-    # Each open `if p.std_new` block is (skip while true): [taken_in_this_arm].
-    stack = []
     for line in lines[start + 1:]:
         if line.startswith("}"):
             break
-        if _IF_NEW.match(line):
-            stack.append(True)
-        elif _IF_OLD.match(line):
-            stack.append(False)
-        elif _ELSE.match(line) and stack:
-            stack[-1] = not stack[-1]
-        elif line.strip() == "}" and stack:
-            stack.pop()
-        else:
-            m = _CALL.match(line)
-            if m and all(stack):
-                entries[m.group(1)] = m.group(2)
+        m = _CALL.match(line)
+        if m:
+            entries[m.group(1)] = m.group(2)
     return entries
 
 

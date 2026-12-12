@@ -50,8 +50,6 @@ typecheck/
                       generic body's local moves it or duplicates it
     summaries.saw     phase 2: bodies' units and items, the summaries, their
                       fixpoint, their dump text and their verifier
-    stdsuspension.saw the std suspension table, written by
-                      compiler/tools/std_suspension.py
     exports.saw       `@export`: each export's C symbol, and the export rules
     runtimeabi.saw    the runtime ABI table, written by
                       compiler/tools/runtime_table.py
@@ -135,7 +133,7 @@ final, or for the one call where it is not:
    extension's parameters rename those of the type it extends, so they are
    keyed as the type's. Each type's extensions are indexed.
 2. **Signatures** (`declarations.saw`), modules in load order and
-   declarations in source order, std and builtin modules as interfaces. A
+   declarations in source order, the builtin module as an interface. A
    declaration's generic parameters are built lazily, since a signature may
    name a type declared later. Every type position goes through
    `build_type`, which reads resolve's binding on a path's last segment and
@@ -326,18 +324,10 @@ A bodyless requirement's unit holds only its defaults. Every
 summary starts at the bottom and only grows, so the worklist, in declaration
 order, reaches the least fixpoint however recursion cycles.
 
-**Std's summaries come from a table.** Std is read as interfaces and no std
-body is checked, so an interface function's summary is its row of
-`compiler/tools/std_suspension.txt`: the frozen compiler's own std check,
-observed once by `compiler/tools/std_suspension.py`, and the one suspension
-analysis it runs over std's effect graph. A function declared `sync`, and an
-extern (by its `blocking`), are summarized by their declaration. A std function
-with no row is taken as suspending, with a `summary.untabled` NOTE naming it.
-A row also records its cause set and the label of its first source that is
-not `blocking`, which a `Thread.spawn` body's refusal names (`io_wait`).
-The table is replaced by real inference when the new std's bodies are
-checked; `run.py` fails when it no longer matches a fresh observation, and
-the verifier when a row names no std function.
+**Std's summaries come from its bodies.** Std is compiled whole, so a std
+function's summary is inferred from its body like any other's. A function
+declared `sync`, and an extern (by its `blocking`), are summarized by their
+declaration.
 
 ## The body half
 
@@ -531,18 +521,6 @@ These are the reversible readings U6b3 made; SL-447's report lists them.
 - The body half of `unsafe` looks at every typed node of a function's bodies,
   its parameter defaults and closures included, each node's type and every
   step of its adjustment chain, and names the first.
-- An interface generic function gets no condition over its type parameters,
-  since its body is not read: its table row holds for every instantiation.
-  That is weaker than a bound call's condition, and it retires with the table.
-- The std table's rows come from the frozen compiler's std check, keyed as
-  sawc names each declaration the source writes; the methods that check
-  synthesizes (a policy's `deinit`, a default copied into a conformer, a place
-  accessor's twin) have no row, and a place accessor's lowered window
-  parameters are left out of its key.
-- The table's module cross-check derives the parking modules from the
-  cooperative intrinsics a body spells, not from the executor's own
-  `__saw_exec_*` helpers: those serve the `sync` drive loop, and
-  `std.taskgroup`, which declares them, holds no suspending function.
 - `effect.any-suspends` refuses a suspending implementation where it is
   coerced to `any Trait`, not where it is dispatched: the coercion is the site
   a modular checker sees, since the dispatch may sit in another module
@@ -562,9 +540,7 @@ own vocabulary, not a lookup of a name the program wrote. `lang.saw` holds
 each lang item a source declares to its role's shape, its cases and payload
 labels, its requirements and their signatures, its fields, conformances and
 the methods its module writes, and refuses a difference as `lang.shape`,
-naming the first part that differs. The expected shapes are Stage 0's
-`builtin.saw` (v0.18.0's), so a lane over a Stage 0 std root checks the table
-against it. The
+naming the first part that differs. The
 String layer's two types, `String` and `StringBuilder`, carry an API beyond
 what the compiler calls, so their shapes are sets of parts each must hold:
 String's single field, its Copy conformance with the retain and release
@@ -753,8 +729,7 @@ These are the reversible readings SL-462 made; its report lists them.
   receiver decides this, not the lend, so a cell-carrying `(&self) borrows
   -> &var T` serves a `let` root, though the borrow check charges its root
   exclusively for overlap; the two are separate facts, and agree on every
-  other declaration. Stage 0's std predates declared modes, so its accessors
-  serve both, as the borrow check also reads them.
+  other declaration.
 - A write through a subscript whose accessor lends read-only stays
   `subscript.role`'s refusal; through a named accessor it is
   `mutability.immutable`. `&var r` through a shared reference is
@@ -855,11 +830,6 @@ SL-470, SL-474).
   and `&var x` or `borrow var p` for a shared reference with `&x` or
   `borrow p`. `borrow p` for a by-value parameter is the statement form's
   copy, not a sigil, and stays.
-- Under Stage 0's std a builtin type's own method and its builtin
-  conformance's requirement of one name overload by their parameters, so
-  `s.compare(&t)` is `Comparable.compare(other: &Self)` and `s.compare(t)` is
-  `String.compare(other: String)`, as Stage 0 resolves them; where the two
-  take the same parameters, the type's own method answers.
 
 ## Getitem readings
 

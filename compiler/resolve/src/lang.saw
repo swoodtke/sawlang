@@ -352,22 +352,15 @@ extension ResProgram {
     // `enum Optional` never binds one.
     public func bind_lang_items(&var self) {
         self.lang = Vector<Int>()
-        if self.std_new {
-            let key = self.intern("std.prelude")
-            self.std_prelude = self.find_module(key)
-        }
+        let key = self.intern("std.prelude")
+        self.std_prelude = self.find_module(key)
         let roles = res_lang_roles()
         var k = 0
         while k < roles.len() {
             let row = res_lang_row(roles[k])
-            var d = -1
-            if self.std_new {
-                d = self.std_top_decl(row.home, row.name)
-                if d < 0 {
-                    self.refuse_missing_lang(&row)
-                }
-            } else if row.builtin_name.len() > 0 {
-                d = self.std_top_decl(row.builtin_home, row.builtin_name)
+            let d = self.std_top_decl(row.home, row.name)
+            if d < 0 {
+                self.refuse_missing_lang(&row)
             }
             try! self.lang.push(d)
             k = k + 1

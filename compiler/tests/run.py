@@ -12,8 +12,7 @@ Stage 2; `--stage 1`, or `SAWC_STAGE=1`, runs them on Stage 1 instead, for
 bisecting. Builds the unit programs with sawc and runs them;
 compares `sawc lex` with the golden fixtures in `lex/`, whose token
 kinds and lex errors must cover the lexer's; runs the subset checker over the
-compiler source and its own fixtures in `subset/`; compares the std suspension
-table with `tools/std_suspension.txt`; holds the seed's fetch funnel to its
+compiler source and its own fixtures in `subset/`; holds the seed's fetch funnel to its
 cases against a local blob host (`seed/`); requires the driver's release
 number, what `--version` prints and the release tag to agree; holds every code
 comment to the mechanical comment rules against a baseline that may only shrink
@@ -88,7 +87,6 @@ import front_parts  # noqa: E402
 import grammar_tables  # noqa: E402
 import speculation_ledger  # noqa: E402
 import runtime_table  # noqa: E402
-import std_suspension  # noqa: E402
 import subset_check  # noqa: E402
 import sawc_reading  # noqa: E402
 import ast_nodes as A  # noqa: E402
@@ -235,7 +233,6 @@ def run_fixture_whitespace(run):
     paths = [p for d in (LEX_FIXTURES, SUBSET_FIXTURES, FUNNEL_FIXTURES)
              for p in glob.glob(os.path.join(d, "*")) if os.path.isfile(p)]
     paths.append(parse_lane.CLAIMS)
-    paths.append(std_suspension.TABLE_FILE)
     paths += glob.glob(os.path.join(GRAMMAR_FIXTURES, "**", "*.*"), recursive=True)
     paths += glob.glob(os.path.join(PARSE_CORPUS, "**", "*.*"), recursive=True)
     for suffix in ("*.saw", "*.resolve"):
@@ -434,17 +431,6 @@ def check_subset_fixture(run, path, diags):
         elif want != have:
             run.fail("subset fixture %s:%d: expected %s %d times, reported %d"
                      % (rel, line, name, want, have))
-
-
-def run_std_suspension(run):
-    """The std suspension table, Stage 0's recorded verdicts, against the
-    rows compiled into sawc, and the new std's suspending modules against its
-    park points."""
-    failures, counts = std_suspension.check()
-    for failure in failures:
-        run.fail(failure)
-    for key, n in counts.items():
-        run.count(key, n)
 
 
 def run_seed(run):
@@ -768,7 +754,6 @@ STEPS = (
     Step("fixture_whitespace", "always"),
     Step("golden", "built"),
     Step("subset", "built"),
-    Step("std_suspension", "after build"),
     Step("prelude_doc", "always"),
     Step("seed", "always"),
     Step("version", "built"),

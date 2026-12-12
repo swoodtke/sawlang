@@ -182,8 +182,7 @@ extension ResProgram {
 
     // THE LOOKUP: what bare `name`, written at `leaf`, denotes. Locals, then
     // the module's declarations, then imported bare names, then the prelude,
-    // then the gated std tier (refused with a precise hint, except in a
-    // module of Stage 0's std, which sees it bare), then qualifiers.
+    // then the gated std tier (refused with a precise hint), then qualifiers.
     // A name nothing binds is refused. Never returns Unbound.
     public func lookup(&var self, name: Int, leaf: Int, space: ResSpace) -> ResBinding {
         if name == self.name_self_type {
@@ -254,14 +253,6 @@ extension ResProgram {
         let gated = self.prelude.first(1, name)
         if gated >= 0 {
             let d = self.prelude.value(gated)
-            let info = self.modules[m]
-            if info.kind == ResModuleKind.Std && not self.std_new {
-                // `sawc/std` is written for the frozen compiler's one std
-                // namespace, where each std module sees every other bare; the
-                // new std writes its imports as any module does.
-                let decl = self.decls[d]
-                return res_decl_binding(d, &decl)
-            }
             self.refuse_gated(leaf, name, d)
             return self.error_binding()
         }
@@ -273,10 +264,10 @@ extension ResProgram {
         }
         let text = self.name_text(name)
         var msg = StringBuilder()
-        // The std intrinsics are the new std's alone: no prelude names them,
-        // and only a std module sees the builtin module's spelling.
+        // The std intrinsics are the std's alone: no prelude names them, and
+        // only a std module sees the builtin module's spelling.
         let info = self.modules[m]
-        if info.kind == ResModuleKind.Std && self.std_new && res_is_std_intrinsic(text) {
+        if info.kind == ResModuleKind.Std && res_is_std_intrinsic(text) {
             let b = self.builtin
             let intrinsic = self.top.first(b, name)
             if intrinsic >= 0 {
@@ -295,8 +286,8 @@ extension ResProgram {
             }
         }
         if text.starts_with("__saw_") {
-            // The frozen compiler's other intrinsics, its synthesized drivers
-            // and helpers among them, are no names a program writes.
+            // The other intrinsics, the synthesized drivers and helpers among
+            // them, are no names a program writes.
             try! msg.append("the compiler intrinsic `")
             try! msg.append(text)
             try! msg.append("` is not in the bootstrap slice yet")

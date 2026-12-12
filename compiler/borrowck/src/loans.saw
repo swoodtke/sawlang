@@ -1204,9 +1204,7 @@ extension BorrowckProgram {
     // accessor takes `&var self` or lends `&var`. A read reaches an
     // accessor's `&self` twin instead, written or derived, so it never
     // charges through the `&var self` half. A borrowing struct's `&var` field is filled only from a
-    // `&var self` receiver, so its window is always exclusive. Stage 0's std
-    // predates declared modes: each of its accessors serves both from one
-    // declaration, the use site choosing (design 141).
+    // `&var self` receiver, so its window is always exclusive.
     //
     // ENTRY POINTS:
     //     loan_windows
@@ -1220,10 +1218,6 @@ extension BorrowckProgram {
             return false
         }
         let s = self.mir.tc.sigs[window.accessor]
-        let m = self.mir.tc.res.decls[window.accessor].module
-        if m >= 0 && borrowck_holds_text(self.mir.tc.res.module_file(m), "sawc/std/") {
-            return false
-        }
         s.receiver == TcReceiver.Exclusive || s.lending_exclusive
     }
 
@@ -2851,22 +2845,6 @@ public func borrowck_same_path(facts: &BorrowckLoans, a: &BorrowckPath, b: &Borr
         k = k + 1
     }
     true
-}
-
-// Whether `text` holds `needle` anywhere.
-public func borrowck_holds_text(text: String, needle: String) -> Bool {
-    var at = 0
-    while at + needle.len() <= text.len() {
-        var k = 0
-        while k < needle.len() && text.byte_at(at + k) == needle.byte_at(k) {
-            k = k + 1
-        }
-        if k == needle.len() {
-            return true
-        }
-        at = at + 1
-    }
-    false
 }
 
 // The non-negative decimal integer `text` spells, underscores allowed, or -1.

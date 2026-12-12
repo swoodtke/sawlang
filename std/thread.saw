@@ -364,8 +364,8 @@ public(package) struct ThreadControlBlock<T> {
 // `__saw_rt_thread_spawn` call, since it passes a C function pointer, which a
 // Saw value cannot carry (DF-113b). Dispatch is static: the implementation is
 // chosen at build time, so an `any NativeThread` would cost an allocation for
-// nothing. The member is not named `join`, which std's suspension census
-// would read as `Thread.join`'s parking default (compiler/tools/std_suspension.py).
+// nothing. The member is not named `join`, so it is never mistaken for
+// `Thread.join` itself.
 trait NativeThread {
     func wait_for_exit(&self)
 }

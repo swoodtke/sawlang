@@ -11,9 +11,9 @@ public enum ResModuleKind: UInt8 {
     case Entry = 0,
     // A module of a package mapped with `--module-path`.
     case Package = 1,
-    // A module of `std`, read for its interface only.
+    // A module of `std`.
     case Std = 2,
-    // The synthetic `builtin` module, with `builtin.saw`, also an interface.
+    // The synthetic `builtin` module, an interface.
     case Builtin = 3
 }
 

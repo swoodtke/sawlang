@@ -79,11 +79,12 @@ public func res_layer_plan(std_root: String, entry: String, names: &Vector<Strin
         }
         k = k + 1
     }
+    if res_read_file(res_join(std_root, "prelude.saw")) == None {
+        return scan_fallback(entry, &names, &dirs, "the std root holds no prelude.saw")
+    }
     var memo = res_real_memo()
-    let new_std = res_read_file(res_join(std_root, "prelude.saw")) != None
-    let std_dir = if new_std { std_root } else { res_join(std_root, "std") }
-    let std_real = memo.real(&std_dir)
-    let std_names = res_std_modules(new_std)
+    let std_real = memo.real(&std_root)
+    let std_names = res_std_modules()
     let entry_real = memo.real(&entry)
     var spelled_seen = Vector<String>()
     var spelled_at = Vector<Int>()

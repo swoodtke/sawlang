@@ -36,38 +36,23 @@ a file no mapped package holds, its path from the entry file's directory
 (`shapes`, `util.io`), whichever spelling reached it; the entry file's is its
 name without `.saw`. So `modules/b.saw` is `modules.b` both when the entry
 imports `modules.b` and when its sibling `modules/a.saw` imports `b`. The synthetic `builtin` module holds what
-nothing declares and `builtin.saw`'s declarations (SL:open-questions D12).
+nothing declares (SL:open-questions D12).
 
-- The std root holds one of two stds. The new std (`--std-root std`) is told
-  by its `prelude.saw`: `std.X` is `<std root>/X.saw`, every module in
-  `load_new_std_modules`' table is loaded and compiled whole, writes its
-  imports as any module does, and its prelude module declares the vocabulary
-  the builtin module keeps under Stage 0's std; `std.string` declares
-  `String`, which the prelude enters from there. That builtin module then
-  holds only what no source can declare: the numbers, `Bool`, `Void`, `Never`,
-  the two pointers, `print`, `panic`, `assert`, `sizeof` and `alignof`, and
-  the atomic intrinsics the new std's refcounts are written over
-  (`__saw_atomic_add_i64`, `__saw_atomic_sub_i64_release`,
-  `__saw_atomic_fence_acquire` and `__saw_atomic_fence_seq_cst`, spelled as Stage 0's synthesized helpers;
-  SL:open-questions D23; and `__saw_atomic_load_i64_relaxed`, D24), and the
-  in-place drop `__saw_deinit_in_place`, Stage 0's spelling (SL-662). No prelude entry names an intrinsic: only a module
-  of the new std sees one, when `lookup` finds the name nowhere else. A
-  prelude name the new std does not declare yet is left out.
-- Under Stage 0's std (`sawc`, the default), `std.X` is
-  `<std root>/std/X.saw`. Every std module in `load_frozen_std_modules`'
-  table is loaded, as an interface only: its declarations, imports and
-  signatures (generics with their bounds and defaults, field, payload, static
-  and alias types, parameter and return types, extension heads, conformances
-  and member signatures), never a body, a static initializer, a parameter
-  default or an attribute's argument. The parser reads it so too
-  (`parse_interface`): each body, static initializer and parameter default is
-  a skipped node, so a refusal inside one costs nothing, and a declaration
-  whose own text the parser refuses is dropped, with a note naming it, while
-  the rest of the module loads. A refusal in an interface is a note, and the
-  verifier checks the signatures it walks, and that no other module holds a
-  skipped node. A std file the parser refuses as a whole, over a lex error or
-  an unclosed bracket, is unavailable; a note says so, and an import of it is
-  refused as `import.unavailable`.
+- The std root is told by its `prelude.saw`; a root without one is refused
+  (`import.no-std`, on the builtin module). `std.X` is `<std root>/X.saw`,
+  every module in `res_std_modules`' table is loaded and compiled whole, and
+  writes its imports as any module does. Its prelude module declares the
+  vocabulary; `std.string` declares `String`, which the prelude enters from
+  there. The builtin module holds only what no source can declare: the
+  numbers, `Bool`, `Void`, `Never`, the two pointers, `print`, `panic`,
+  `assert`, `sizeof` and `alignof`, and the atomic intrinsics the std's
+  refcounts are written over (`__saw_atomic_add_i64`,
+  `__saw_atomic_sub_i64_release`, `__saw_atomic_fence_acquire` and
+  `__saw_atomic_fence_seq_cst`, spelled as the compiler's synthesized
+  helpers; SL:open-questions D23; and `__saw_atomic_load_i64_relaxed`, D24),
+  and the in-place drop `__saw_deinit_in_place` (SL-662). No prelude entry
+  names an intrinsic: only a std module sees one, when `lookup` finds the
+  name nowhere else. A prelude name the std does not declare yet is left out.
 - For a package mapped with `--module-path NAME=DIR`, `NAME` is `DIR/lib.saw`
   and `NAME.rest` is `DIR/rest.saw`, as the frozen compiler maps them. `DIR`
   is the package's module root, its `src/` (LANGUAGE_SPEC, Package Structure).
@@ -157,14 +142,10 @@ positionally and `Atomic(<int>)` a static's constant (SL-1226).
 `lang.saw` holds the table, one declaration per role, bound once the builtin
 and std modules are collected:
 
-- under the new std, to the declaration its home module declares: the prelude
-  module for a type or trait, `std.panic` for the sink, `std.string` for
-  `String` and its functions, `std.stringbuilder` for the builder; a role it
-  does not declare is refused as `lang.missing`;
-- under Stage 0's std, to the builtin module's declaration of the role's name,
-  the builtin `panic` for the sink and the builtin `String`, and to Stage 0's
-  `std.stringbuilder` for the builder. The String functions are unbound
-  there: Stage 0's code generator synthesizes them.
+- to the declaration its home module declares: the prelude module for a type
+  or trait, `std.panic` for the sink, `std.string` for `String` and its
+  functions, `std.stringbuilder` for the builder; a role it does not declare
+  is refused as `lang.missing`.
 
 Only the std root's modules are consulted, so a program's own `enum Optional`
 binds no role (it is refused as a prelude name). `lang_item` is the one query
@@ -181,8 +162,7 @@ so the keyword keeps one meaning. Under the new std the resolve dump of
 `lookup` in `lookup.saw` is the one lookup of a bare name, in design 150's
 order: locals and type parameters, then the module's declarations, then
 imported bare names, then the prelude, then the gated std tier, which refuses
-with the import that supplies the name (a std module sees it bare, below),
-then qualifiers. Functions of one name
+with the import that supplies the name, then qualifiers. Functions of one name
 merge across the module and its bare imports into one overload set (design
 249); any other two imports of one name that bind two declarations are refused
 at the use (design 255).
@@ -212,8 +192,7 @@ These are the reversible readings the unit made; SL-445's report lists them.
   nothing. A variant pattern's head no enum in the closure declares as a case
   is looked up as a type, for a `try` block's error union.
 - `Optional` is an enum with the cases `Some`, with a payload, and `None`, so
-  `case Some(v)` is a case selector as `case Ok(v)` is: the builtin module's
-  under Stage 0's std, the prelude's under the new std. `None` is a keyword, so
+  `case Some(v)` is a case selector as `case Ok(v)` is: the prelude's. `None` is a keyword, so
   only the declaration names its case, and no expression constructs a `Some`.
 - A generic body names its type parameter's associated type as `T.Item`
   (SL:open-questions W4): a path headed by a type parameter is bound, as a
@@ -238,12 +217,8 @@ These are the reversible readings the unit made; SL-445's report lists them.
   is `slice.not-yet`: an associated type declares no bound, so it names
   nothing yet. A bare name a glob import misses only because the
   declaration is private in its module is refused as `visibility.private`.
-- A module of Stage 0's std sees the gated std tier bare, where any other
-  module is refused with the import that supplies the name: v0.18.0's std
-  (that checkout's `sawc/std`) is written for the frozen compiler's one std
-  namespace, in which
-  `std/file.saw` names `Path` and `IoError` with no import. The new std's
-  modules write their imports.
+- Every module, a std one included, is refused a gated std name with the
+  import that supplies it: std's modules write their imports.
 - A function beside a type of its name is a duplicate declaration, since
   types and values share one namespace.
 - The concurrency form `Thread.spawn`, and the frozen compiler's `__saw_`

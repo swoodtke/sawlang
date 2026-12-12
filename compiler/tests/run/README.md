@@ -891,9 +891,8 @@ rerecorded on the Mac only, or converted to a stated probe.
 A record says which program bytes it was made from, not which Stage 0 made
 it: every snapshot that compares with Stage 0 is v0.18.0's, regenerated only
 through `oracle.v0_root` (`SAWLANG_V0_ROOT`, else the tag fetched and cached):
-this lane's, the mono, std and borrowck lanes' (each lane's `--stage0`),
-`compiler/tools/std_suspension.py --write`, and the coro and corpusdiff
-snapshots' writers.
+this lane's, the mono, std and borrowck lanes' (each lane's `--stage0`), and
+the coro and corpusdiff snapshots' writers.
 
 ## Probes
 

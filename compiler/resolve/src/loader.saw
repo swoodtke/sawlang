@@ -604,9 +604,9 @@ extension ResProgram {
     func new_module(&var self, key: Int, path: String, real: String, kind: ResModuleKind,
                     package: String, listed: Bool = true) -> Int {
         let m = self.modules.len()
-        // The new std's modules are compiled whole; Stage 0's std is read for
-        // its interface only, since sawc never compiles its bodies.
-        let interface = (kind == ResModuleKind.Std && not self.std_new) || kind == ResModuleKind.Builtin
+        // The std's modules are compiled whole; the builtin module holds only
+        // declarations.
+        let interface = kind == ResModuleKind.Builtin
         let dir_text = res_dir_of(&path)
         let dir = self.intern(dir_text)
         let file = self.intern(path)
@@ -739,59 +739,44 @@ extension ResProgram {
         }
     }
 
-    // Which std the root holds: the new std when it has a `prelude.saw`.
-    public func detect_std_layout(&var self) {
+    // Whether the std root holds a std: a root without `prelude.saw` is
+    // refused, as a refusal on the builtin module, which is loaded then so
+    // the refusal has a home.
+    public func detect_std_layout(&var self) -> Bool {
         let prelude = self.std_file("prelude.saw")
         if let found = res_read_file(prelude) {
-            self.std_new = true
+            return true
         }
+        self.load_builtin()
+        var msg = StringBuilder()
+        try! msg.append("the std root `")
+        try! msg.append(self.std_root)
+        try! msg.append("` holds no std: prelude.saw is not there")
+        self.refuse_at(self.builtin, 0, "import.no-std", msg.build(), false)
+        false
     }
 
-    // The builtin module: its synthetic declarations, then, under Stage 0's
-    // std root, `builtin.saw`'s. The new std declares that vocabulary in its
-    // prelude, so the module has no source of its own there.
+    // The builtin module: its synthetic declarations. The std declares the
+    // rest of that vocabulary in its prelude, so the module has no source of
+    // its own.
     public func load_builtin(&var self) {
-        let path = if self.std_new { "<builtin>" } else { self.std_file("builtin.saw") }
+        let path = "<builtin>"
         let key = self.intern("builtin")
-        let real = if self.std_new { path } else { self.real_path(&path) }
-        let m = self.new_module(key, path, real, ResModuleKind.Builtin, "std")
+        let m = self.new_module(key, path, path, ResModuleKind.Builtin, "std")
         self.builtin = m
         let saved = self.current
         self.current = m
         res_declare_synthetic_builtins(&var self)
         self.current = saved
-        if self.std_new {
-            self.parse_module(m, path, "")
-        } else {
-            self.read_module(m, path)
-        }
+        self.parse_module(m, path, "")
     }
 
-    // Every std module: the third of the tables prelude.saw describes.
+    // Every std module: the third of the tables prelude.saw describes, each
+    // `std.X` at `<std root>/X.saw`, in `res_std_modules`' order.
     public func load_std_modules(&var self) {
-        let dir = if self.std_new { self.std_root } else { self.std_file("std") }
+        let dir = self.std_root
         self.std_dir_real = self.real_path(&dir)
-        if self.std_new {
-            self.load_new_std_modules()
-        } else {
-            self.load_frozen_std_modules()
-        }
-    }
-
-    // The new std's modules, each `std.X` at `<std root>/X.saw`, in
-    // `res_std_modules`' order.
-    func load_new_std_modules(&var self) {
-        let list = res_std_modules(true)
-        var k = 0
-        while k < list.len() {
-            self.std_module(list[k])
-            k = k + 1
-        }
-    }
-
-    // Stage 0's std modules, each `std.X` at `<std root>/std/X.saw`.
-    func load_frozen_std_modules(&var self) {
-        let list = res_std_modules(false)
+        let list = res_std_modules()
         var k = 0
         while k < list.len() {
             self.std_module(list[k])
@@ -800,21 +785,15 @@ extension ResProgram {
     }
 }
 
-// The std modules a std root of either layout holds, `X` for `std.X`, in the
-// order they load: the module names a `std.` import can reach, which the
-// loader and the import scan read alike.
-public func res_std_modules(new_std: Bool) -> Vector<String> {
+// The std modules a std root holds, `X` for `std.X`, in the order they load:
+// the module names a `std.` import can reach, which the loader and the import
+// scan read alike.
+public func res_std_modules() -> Vector<String> {
     var out = Vector<String>()
-    if new_std {
-        res_push_all(&var out, "prelude alloc mem box arc panic scalar string stringbuilder vector utf8 data")
-        res_push_all(&var out, "systemerror path env file directory process duration map set thread task")
-        res_push_all(&var out, "taskgroup")
-        res_push_all(&var out, "channel net signal time spinlock mutex once numeric float slab serialize json cbor fixedbuf atomic")
-    } else {
-        res_push_all(&var out, "alloc arc box cbor channel data directory duration env file fixedbuf float json")
-        res_push_all(&var out, "map mutex net numeric once path process scalar serde set signal slab spinlock")
-        res_push_all(&var out, "string stringbuilder task taskgroup time vector compiler.frame")
-    }
+    res_push_all(&var out, "prelude alloc mem box arc panic scalar string stringbuilder vector utf8 data")
+    res_push_all(&var out, "systemerror path env file directory process duration map set thread task")
+    res_push_all(&var out, "taskgroup")
+    res_push_all(&var out, "channel net signal time spinlock mutex once numeric float slab serialize json cbor fixedbuf atomic")
     move out
 }
 
@@ -829,14 +808,10 @@ func res_push_all(out: &var Vector<String>, words: String) {
 
 extension ResProgram {
     // The std builtins modules `paths` names, each `std.<path>` at
-    // `<std root>/<path>.saw`, under the new std only. Each is unlisted: its
-    // routines are reached by the calls LLVM emits, by their C symbols, and an
-    // import naming one finds no module, so no program can name what is in it
-    // (SL-948).
+    // `<std root>/<path>.saw`. Each is unlisted: its routines are reached by
+    // the calls LLVM emits, by their C symbols, and an import naming one finds
+    // no module, so no program can name what is in it (SL-948).
     public func load_builtins_modules(&var self, paths: &Vector<String>) {
-        if not self.std_new {
-            return
-        }
         var k = 0
         while k < paths.len() {
             let path = paths.get(k) ?? ""
@@ -865,9 +840,6 @@ extension ResProgram {
         try! identity.append("std.")
         try! identity.append(path)
         var rel = StringBuilder()
-        if not self.std_new {
-            try! rel.append("std/")
-        }
         try! rel.append(res_dots_to_slashes(&path))
         try! rel.append(".saw")
         let file = self.std_file(rel.build())

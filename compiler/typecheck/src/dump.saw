@@ -119,11 +119,7 @@ extension TcProgram {
         }
         try! out.append(")")
         tc_dump_bodies(&self, &var out, m)
-        // Under Stage 0's std, String is the builtin its compiler synthesizes,
-        // so only the new std's dump says where each position lowers.
-        if self.res.std_new {
-            self.dump_string_positions(&var out, m)
-        }
+        self.dump_string_positions(&var out, m)
         try! out.append(")\n")
     }
 

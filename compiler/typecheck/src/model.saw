@@ -482,10 +482,6 @@ public static TC_SUMMARY_BODY: Int = 1
 // Its declaration alone: an extern, a `sync` function whose body is not
 // checked.
 public static TC_SUMMARY_DECLARED: Int = 2
-// A std function's row of compiler/tools/std_suspension.txt.
-public static TC_SUMMARY_TABLE: Int = 3
-// A std function no row names, taken as suspending.
-public static TC_SUMMARY_UNTABLED: Int = 4
 
 // What a unit's item is: a call, a copy of a place, a coercion to an
 // existential, a closure's by-value capture copied where the closure is made.

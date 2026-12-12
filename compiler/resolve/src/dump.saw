@@ -281,7 +281,7 @@ extension ResProgram {
         self.dump_surface(&var out, m)
         self.dump_imports(&var out, m)
         self.dump_extension_set(&var out, m)
-        if self.std_new && self.module_name(m).equals("std.prelude") {
+        if self.module_name(m).equals("std.prelude") {
             self.dump_lang_items(&var out)
         }
         try! out.append(")")

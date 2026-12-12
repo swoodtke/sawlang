@@ -9,8 +9,7 @@ import sawresolve.model.{ResDeclKind, ResVis}
 import sawresolve.program.{ResProgram}
 
 // Declares the builtin module's synthetic declarations into the current
-// module, which is the builtin module: what no Saw source can declare, and,
-// under Stage 0's std root, what its frozen compiler synthesizes besides.
+// module, which is the builtin module: what no Saw source can declare.
 public func res_declare_synthetic_builtins(p: &var ResProgram) {
     p.builtin_type("Int")
     p.builtin_type("UInt")
@@ -24,29 +23,13 @@ public func res_declare_synthetic_builtins(p: &var ResProgram) {
     p.builtin_type("UInt64")
     p.builtin_type("Float")
     p.builtin_type("Bool")
-    if not p.std_new {
-        p.builtin_type("String")
-    }
     p.builtin_type("Void")
     p.builtin_type("Never")
     p.builtin_type("UnsafePointer")
     p.builtin_type("UnsafeConstPointer")
-    if p.std_new {
-        // A code address of signature `F`: no Saw source can declare a type
-        // whose values are compiled bodies (spec, Function pointers). Stage
-        // 0's std declares it in `builtin.saw`.
-        p.builtin_type("FuncPointer")
-    }
-    if not p.std_new {
-        // A pattern names Optional's cases, `Some(v)` and `None`, though no
-        // expression constructs a `Some`.
-        let optional = p.builtin_decl("Optional", ResDeclKind.Enum, -1, false)
-        let _ = p.builtin_decl("Some", ResDeclKind.Case, optional, true)
-        let _ = p.builtin_decl("None", ResDeclKind.Case, optional, false)
-        let result = p.builtin_decl("Result", ResDeclKind.Enum, -1, false)
-        let _ = p.builtin_decl("Ok", ResDeclKind.Case, result, true)
-        let _ = p.builtin_decl("Err", ResDeclKind.Case, result, true)
-    }
+    // A code address of signature `F`: no Saw source can declare a type
+    // whose values are compiled bodies (spec, Function pointers).
+    p.builtin_type("FuncPointer")
     p.builtin_function("print")
     p.builtin_function("panic")
     p.builtin_function("assert")
@@ -66,41 +49,35 @@ public func res_declare_synthetic_builtins(p: &var ResProgram) {
         p.builtin_function(name)
         k = k + 1
     }
-    if not p.std_new {
-        p.builtin_function("sleep")
-        p.builtin_function("cancelled")
-    } else {
-        // The atomic intrinsics the new std's refcounts are written over
-        // (SL:open-questions D23), spelled as Stage 0's synthesized helpers,
-        // which no runtime may provide.
-        p.builtin_function("__saw_atomic_add_i64")
-        p.builtin_function("__saw_atomic_sub_i64_release")
-        p.builtin_function("__saw_atomic_fence_acquire")
-        p.builtin_function("__saw_atomic_load_i64_relaxed")
-        // The sequentially consistent four `Atomic<Int>`'s operations are
-        // written over (SL:open-questions D39).
-        p.builtin_function("__saw_atomic_load_i64_seq_cst")
-        p.builtin_function("__saw_atomic_store_i64_seq_cst")
-        p.builtin_function("__saw_atomic_add_i64_seq_cst")
-        p.builtin_function("__saw_atomic_cmpxchg_i64_seq_cst")
-        p.builtin_function("__saw_atomic_fence_seq_cst")
-        // The generic family: one name per operation at any pointee width,
-        // the ordering a `UInt8` code operand (SL-1226).
-        let operations = res_atomic_family()
-        var j = 0
-        while j < operations.len() {
-            p.builtin_function(operations.get(j) ?? "")
-            j = j + 1
-        }
-        // The in-place drop: it runs the pointee's glue at its own address,
-        // which no Saw source can spell without first moving the value
-        // (SL-662).
-        p.builtin_function("__saw_deinit_in_place")
-        // The word division with no zero test, for the builtins modules of a
-        // target with a divide instruction (SL-1232).
-        p.builtin_function("__saw_udiv32")
-        p.builtin_function("__saw_urem32")
+    // The atomic intrinsics the std's refcounts are written over, which no
+    // runtime may provide (SL:open-questions D23).
+    p.builtin_function("__saw_atomic_add_i64")
+    p.builtin_function("__saw_atomic_sub_i64_release")
+    p.builtin_function("__saw_atomic_fence_acquire")
+    p.builtin_function("__saw_atomic_load_i64_relaxed")
+    // The sequentially consistent four `Atomic<Int>`'s operations are
+    // written over (SL:open-questions D39).
+    p.builtin_function("__saw_atomic_load_i64_seq_cst")
+    p.builtin_function("__saw_atomic_store_i64_seq_cst")
+    p.builtin_function("__saw_atomic_add_i64_seq_cst")
+    p.builtin_function("__saw_atomic_cmpxchg_i64_seq_cst")
+    p.builtin_function("__saw_atomic_fence_seq_cst")
+    // The generic family: one name per operation at any pointee width,
+    // the ordering a `UInt8` code operand (SL-1226).
+    let operations = res_atomic_family()
+    var j = 0
+    while j < operations.len() {
+        p.builtin_function(operations.get(j) ?? "")
+        j = j + 1
     }
+    // The in-place drop: it runs the pointee's glue at its own address,
+    // which no Saw source can spell without first moving the value
+    // (SL-662).
+    p.builtin_function("__saw_deinit_in_place")
+    // The word division with no zero test, for the builtins modules of a
+    // target with a divide instruction (SL-1232).
+    p.builtin_function("__saw_udiv32")
+    p.builtin_function("__saw_urem32")
 }
 
 // The generic atomic intrinsics, one name per operation: the pointer, the
@@ -196,13 +173,9 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("UInt64", "builtin")
     p.prelude_name("Float", "builtin")
     p.prelude_name("Bool", "builtin")
-    if p.std_new {
-        // The new std declares String in its own module, which the String
-        // lang item names; Stage 0's compiler synthesizes it.
-        p.prelude_name("String", "std.string")
-    } else {
-        p.prelude_name("String", "builtin")
-    }
+    // The std declares String in its own module, which the String lang item
+    // names.
+    p.prelude_name("String", "std.string")
     p.prelude_name("Void", "builtin")
     p.prelude_name("Never", "builtin")
     p.prelude_name("UnsafePointer", "builtin")
@@ -214,15 +187,9 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("assert", "builtin")
     p.prelude_name("sizeof", "builtin")
     p.prelude_name("alignof", "builtin")
-    if p.std_new {
-        // The new std declares the two in `std.task`, over its park points;
-        // Stage 0's compiler synthesizes them.
-        p.prelude_name("sleep", "std.task")
-        p.prelude_name("cancelled", "std.task")
-    } else {
-        p.prelude_name("sleep", "builtin")
-        p.prelude_name("cancelled", "builtin")
-    }
+    // The std declares the two in `std.task`, over its park points.
+    p.prelude_name("sleep", "std.task")
+    p.prelude_name("cancelled", "std.task")
     p.prelude_name("Byte", "builtin")
     p.prelude_name("Deinit", "builtin")
     p.prelude_name("Copy", "builtin")
@@ -240,10 +207,7 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("Sync", "builtin")
     p.prelude_name("UnsafeSync", "builtin")
     p.prelude_name("UnsafeSend", "builtin")
-    if p.std_new {
-        // Stage 0's vocabulary has no `ZeroInit` (SL-660).
-        p.prelude_name("ZeroInit", "builtin")
-    }
+    p.prelude_name("ZeroInit", "builtin")
     p.prelude_name("UnsafeMutableInterior", "builtin")
     p.prelude_name("Atomic", "builtin")
     p.prelude_name("UnsafeMemory", "builtin")
@@ -253,21 +217,15 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("WriteOnly", "builtin")
     p.prelude_name("FuncPointer", "builtin")
     p.prelude_name("Iterator", "builtin")
-    if p.std_new {
-        // Stage 0's vocabulary has no lending trait.
-        p.prelude_name("LendingIterator", "builtin")
-        // Listed before std declares it: a name std lacks is skipped. (SL-1214)
-        p.prelude_name("Iterable", "builtin")
-    }
+    p.prelude_name("LendingIterator", "builtin")
+    // Listed before std declares it: a name std lacks is skipped. (SL-1214)
+    p.prelude_name("Iterable", "builtin")
     p.prelude_name("Range", "builtin")
     p.prelude_name("RangeInclusive", "builtin")
-    if p.std_new {
-        // Stage 0's vocabulary has no range with a bound left out.
-        p.prelude_name("RangeFrom", "builtin")
-        p.prelude_name("RangeTo", "builtin")
-        p.prelude_name("RangeToInclusive", "builtin")
-        p.prelude_name("RangeFull", "builtin")
-    }
+    p.prelude_name("RangeFrom", "builtin")
+    p.prelude_name("RangeTo", "builtin")
+    p.prelude_name("RangeToInclusive", "builtin")
+    p.prelude_name("RangeFull", "builtin")
     p.prelude_name("Allocator", "std.alloc")
     p.prelude_name("GlobalAllocator", "std.alloc")
     p.prelude_name("AllocError", "std.alloc")
@@ -279,22 +237,10 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("Vector", "std.vector")
     p.prelude_name("VectorIterator", "std.vector")
     p.prelude_name("EnumeratedIterator", "std.vector")
-    // A prelude name is reserved, so the new std exposes only the pair and
+    // A prelude name is reserved, so the std exposes only the pair and
     // leaves `Encoder`, `Decoder` and the error types free for user code.
-    if not p.std_new {
-        p.prelude_name("EncodeFault", "std.serde")
-        p.prelude_name("EncodeError", "std.serde")
-        p.prelude_name("DecodeFault", "std.serde")
-        p.prelude_name("DecodeError", "std.serde")
-        p.prelude_name("Encoder", "std.serde")
-        p.prelude_name("Decoder", "std.serde")
-        p.prelude_name("Serialize", "std.serde")
-        p.prelude_name("Deserialize", "std.serde")
-    }
-    if p.std_new {
-        p.prelude_name("Serialize", "std.serialize")
-        p.prelude_name("Deserialize", "std.serialize")
-    }
+    p.prelude_name("Serialize", "std.serialize")
+    p.prelude_name("Deserialize", "std.serialize")
     p.prelude_name("Scalar", "std.scalar")
     p.prelude_name("StringBytes", "std.string")
     p.prelude_name("StringScalars", "std.string")
@@ -330,12 +276,12 @@ extension ResProgram {
 
     // Enters `text` from module `module` in the prelude. A name its module does
     // not declare is a note on the builtin module, which a check of the tables
-    // reports. Under the new std, a builtin name its prelude module declares
-    // comes from there; a builtin name it does not declare yet is left out, and
-    // so is every name of a module it does not have yet.
+    // reports. A builtin name the prelude module declares comes from there; a
+    // builtin name it does not declare yet is left out, and so is every name
+    // of a module the std does not have yet.
     func prelude_name(&var self, text: String, module: String) {
         let name = self.intern(text)
-        if self.std_new && module.equals("builtin") {
+        if module.equals("builtin") {
             let home = self.intern("std.prelude")
             let at = self.by_name.first(0, home)
             if at >= 0 {
@@ -351,15 +297,12 @@ extension ResProgram {
         let key = self.intern(module)
         let at = self.by_name.first(0, key)
         if at < 0 {
-            if not self.std_new {
-                self.prelude_missing(text, module)
-            }
             return
         }
         let m = self.by_name.value(at)
         let entry = self.top.first(m, name)
         if entry < 0 {
-            if not self.std_new || not module.equals("builtin") {
+            if not module.equals("builtin") {
                 self.prelude_missing(text, module)
             }
             return
