@@ -1,2 +1,0 @@
-func bad(v: Vector<Int>) {}
-func main() {}

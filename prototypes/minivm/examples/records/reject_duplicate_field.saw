@@ -1,5 +1,0 @@
-struct Box {
-    value: Int
-    value: Bool
-}
-func main() {}

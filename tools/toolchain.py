@@ -96,7 +96,7 @@ PIN_FILE = "sawlang.pin"
 
 # The v0 compiler, `sawc0`: v0.18.0, the last release whose tree holds the
 # frozen Python compiler (that checkout's `sawc/`). The Stage 0 snapshots were
-# recorded by it, and only a snapshot's regeneration or a frozen source's build
+# recorded by it, and only a snapshot's regeneration
 # runs it (`v0_root`).
 V0_ENV = "SAWLANG_V0_ROOT"
 V0_TAG = "v0.18.0"

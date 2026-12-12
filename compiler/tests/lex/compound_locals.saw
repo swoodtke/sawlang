@@ -1,4 +1,4 @@
-// Fixture: a tracked file, copied whole. Taken from prototypes/minivm/examples/control/compound_locals.saw.
+// Fixture: a tracked file, copied whole.
 func main() {
     var value: Int16 = 100
     value += 20

@@ -1,1 +1,0 @@
-func main() { print((try! Scalar(value: 65)).value()) }

@@ -316,7 +316,7 @@ public struct DocComment {
 // `line`/`col` name, so a consumer never converts a column back into a byte:
 // that walk is linear in the column, and quadratic over a long line's tokens.
 // It sits beside the tokens rather than on `Token` because code outside the
-// lexer constructs tokens (prototypes/minivm).
+// lexer constructs tokens.
 public struct LexResult {
     tokens: Vector<Token>
     offsets: Vector<Int>

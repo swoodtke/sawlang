@@ -1,5 +1,0 @@
-func main() {
-    var a = Vector<Int>()
-    let b = move a
-    let c = move a
-}

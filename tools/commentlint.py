@@ -41,9 +41,6 @@ INCLUDE = (
     (r"^build\.sh$", "the gate's entry point"),
 )
 
-# Prefixes that stay out even when INCLUDE matches.
-FROZEN_PREFIXES = ("prototypes/", "devtools/", "compiler/prototypes/")
-
 RULES = (
     "date",
     "history",
@@ -126,8 +123,6 @@ def select_files(tracked):
 
 
 def excluded(path):
-    if path.startswith(FROZEN_PREFIXES):
-        return True
     if path.endswith(".saw") and "tests" in path.split("/")[:-1]:
         return True
     if path.startswith("compiler/tests/grammar/") and not path.endswith(".py"):

@@ -1,4 +1,0 @@
-func main() {
-    let x: Int32 = 50000
-    print(x * 50000)
-}

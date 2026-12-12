@@ -1,6 +1,0 @@
-func bump(value: &var Int) { value += 1 }
-func forward(value: &Int) { bump(&var value) }
-func main() {
-    var value = 1
-    forward(&value)
-}

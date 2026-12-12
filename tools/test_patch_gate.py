@@ -80,7 +80,6 @@ CASES = (
     ({"libs/semver/src/lib.saw"}, ("compiler tests", "blade", "freestanding", GRAMMAR_FILES)),
     ({"bin/blade"}, ("compiler tests", "blade")),
     ({"tools/blade_lane.py"}, ("compiler tests", "blade", "freestanding")),
-    ({"tools/frozen_trees.tsv"}, ("compiler tests",)),
     ({"compiler/typecheck/src/check.saw"}, BACKEND),
     ({"compiler/coro/src/api.saw"}, BACKEND),
     ({"compiler/lex/src/lib.saw"},("compiler tests", "fixpoint", "grammar corpus", "corpusdiff", "blade")),

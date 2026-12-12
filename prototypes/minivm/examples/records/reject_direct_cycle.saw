@@ -1,2 +1,0 @@
-struct Node { next: Node }
-func main() {}

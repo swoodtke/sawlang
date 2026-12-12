@@ -1,2 +1,0 @@
-func bad(value: &   &   &   &   &   &   &   &   &   &   &   &   &   &   &   &   Int) {}
-func main() {}

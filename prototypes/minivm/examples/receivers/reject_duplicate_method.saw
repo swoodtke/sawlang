@@ -1,8 +1,0 @@
-struct Counter { value: Int }
-extension Counter {
-    func read(&self) -> Int { self.value }
-}
-extension Counter {
-    func read(&self) -> Int { self.value + 1 }
-}
-func main() {}

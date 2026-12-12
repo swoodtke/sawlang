@@ -4,7 +4,7 @@
 # and cached).
 #
 # `sawc` names the sawlang toolchain; `sawc0` names Stage 0 and nothing else,
-# for a caller that needs it (Blade's build, the frozen sources' recipes, a
+# for a caller that needs it (Blade's build, a
 # snapshot's regeneration). This tree holds no Stage 0, so the shim always
 # forwards; `make install` symlinks it onto a prefix.
 set -eu

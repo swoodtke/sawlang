@@ -1,6 +1,0 @@
-[package]
-name = "minivm"
-version = "0.0.1"
-
-[dependencies]
-sawlex = { path = "../../compiler/lex" }

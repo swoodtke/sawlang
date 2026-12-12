@@ -409,11 +409,6 @@ full; in short, the runner:
 - requires one release number everywhere it is written (the `version` step):
   the driver's `driver_version`, what `sawc --version` prints and the release
   tag in `.sawtracker/version`, so a release bump edits both files;
-- holds each frozen directory (`prototypes/`, `devtools/bench/`,
-  `devtools/dogfood/`) to the
-  git tree `tools/frozen_trees.tsv` records, with nothing in it uncommitted
-  (the `frozen` step). Nothing builds those sources, so this is what keeps
-  their v0.18.0 recipes true;
 - refuses a fixture line that ends in whitespace, or a fixture that ends in a
   blank line, naming the file and line: the patch server applies patches with
   `git apply --whitespace=fix`, which strips both;

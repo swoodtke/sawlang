@@ -1,3 +1,0 @@
-func value() -> Result<Int, String> { "bad" }
-func bad() -> Result<Int, Bool> { try value() }
-func main() { print(0) }

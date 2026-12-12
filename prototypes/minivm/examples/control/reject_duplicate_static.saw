@@ -1,3 +1,0 @@
-static LIMIT: Int = 1
-static LIMIT: Int = 2
-func main() {}

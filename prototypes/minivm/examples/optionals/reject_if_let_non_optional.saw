@@ -1,3 +1,0 @@
-func main() {
-    if let value = 1 { print(value) }
-}

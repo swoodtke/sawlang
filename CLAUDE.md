@@ -41,8 +41,7 @@ compiler/          # The self-hosted compiler, in Saw (epic SL-398; README.md):
                    # the source may use the whole language, and
                    # subset_check.py keeps its hygiene rules, read with
                    # sawc) and tests/ (run.py: unit programs, golden fixtures,
-                   # the checker's fixtures). prototypes/ holds the paused
-                   # minivm and the parser prototype that seeds its parser.
+                   # the checker's fixtures).
   tests/grammar/   # The tools over GRAMMAR.md (SL-406): extract.py (one model),
                    # lint.py (its self-consistency, a fixture per check),
                    # recognize.py (the reference Earley recognizer, with
@@ -59,10 +58,6 @@ libs/imgformat/    # the sosimg layout (design 238 unit 2, moved from sos/):
                    # Blade consumes it via a path dependency, the sawos
                    # kernel via --module-path.
 tests/freestanding/ # the freestanding QEMU suite (tools/freestanding_runner.py)
-prototypes/, devtools/bench/, devtools/dogfood/  # FROZEN
-                   # The frozen dirs are v0.18.0's language: each README gives
-                   # its v0 recipe, and run.py's `frozen` step holds each to
-                   # the tree tools/frozen_trees.tsv records.
 designs/           # Design briefs + todo.md tracker
 bin/, tools/toolchain.py  # `make install` shims + the toolchain resolver
                    # (design 238 units 3-4): SAWLANG_ROOT / $PATH+pin /
@@ -151,15 +146,9 @@ instance takes its function's level (SL-1253, SL-1256).
 `sawc0` is v0.18.0's compiler, the frozen Python Stage 0. This tree does not
 hold it: `bin/sawc0` forwards to the v0 checkout `tools/toolchain.py v0-root`
 names (`SAWLANG_V0_ROOT`, else v0.18.0 fetched and cached under
-`~/.cache/saw-toolchain`). Only the frozen dirs' recipes (their READMEs) and a
-Stage 0 snapshot's regeneration run it.
+`~/.cache/saw-toolchain`). Only a Stage 0 snapshot's regeneration runs it.
 
 ## Testing
-- **The frozen dirs gate nothing but their own bytes.** `prototypes/`,
-  `devtools/bench/` and `devtools/dogfood/` are v0.18.0's sources, kept until
-  what is worth keeping is pulled out (SL-1059, SL-1060); nothing builds them,
-  and run.py's `frozen` step fails a patch that changes one (the tree
-  `tools/frozen_trees.tsv` records, nothing uncommitted).
 - `./build.sh test` — the sawtracker patch gate's entry point
   (`.sawtracker/tests.json` runs `./build.sh test --changed-since HEAD^`
   on every submitted patch): bootstraps `.venv` if absent (or uses

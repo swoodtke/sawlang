@@ -185,8 +185,6 @@ def check_selection():
     except cl.ScanError:
         pass
     for path in (
-        "devtools/x.py",
-        "compiler/prototypes/x.py",
         "std/tests/x.saw",
         "compiler/tests/grammar/x.saw",
     ):

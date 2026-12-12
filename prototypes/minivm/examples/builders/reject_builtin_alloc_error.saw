@@ -1,2 +1,0 @@
-struct AllocError { size: Int }
-func main() {}

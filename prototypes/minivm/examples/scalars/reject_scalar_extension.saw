@@ -1,2 +1,0 @@
-extension Scalar { func other(&self) -> Int { 0 } }
-func main() {}

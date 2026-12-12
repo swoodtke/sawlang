@@ -1,2 +1,0 @@
-func take(b: Result<StringBuilder, Int>) {}
-func main() {}

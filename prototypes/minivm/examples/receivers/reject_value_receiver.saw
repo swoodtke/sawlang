@@ -1,5 +1,0 @@
-struct Counter { value: Int }
-extension Counter {
-    func read(self) -> Int { self.value }
-}
-func main() {}
