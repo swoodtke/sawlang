@@ -1,7 +1,8 @@
 // design 58 Part 2: an exported function is an effect ROOT (like main) and must
 // be transitively suspension-free — a coroutine frame cannot cross a C boundary.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in an `@export` function
+// EXPECT-ERROR-RULE: export.suspends
+// EXPECT-ERROR-CONTAINS: `@export` function `worker` may suspend
 
 @export
 func worker() {

@@ -1,7 +1,7 @@
 // Design 111: `?.` on a non-Optional expression is a clean error (no silent
 // no-op) — the payload access is only meaningful over an Optional.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot use optional chaining on non-optional type `P`
+// EXPECT-ERROR-RULE: operator.undefined
 
 struct P { x: Int }
 

@@ -11,7 +11,8 @@
 // (the lesson N05 records).
 // COMPILE-FLAGS: --freestanding --target riscv32-unknown-none-elf
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: module `std.signal` is hosted-only and cannot be imported in the freestanding profile
+// EXPECT-ERROR-RULE: import.hosted-only
+// EXPECT-ERROR-CONTAINS: `std.signal` is hosted-only
 
 import std.signal.{Signal, SignalWatch}
 

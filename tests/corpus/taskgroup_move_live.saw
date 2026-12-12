@@ -6,8 +6,8 @@
 // its explicit NoCopy — NoMove requires, never implies), so the move below
 // is a compile error citing the scope rule.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: NoMove
-// EXPECT-ERROR-CONTAINS: A `TaskGroup` is a SCOPE (design 124)
+// EXPECT-ERROR-RULE: transfer.no-move
+// EXPECT-ERROR-CONTAINS: cannot `move` `group`: `std.taskgroup.TaskGroup` is `NoMove`
 
 import std.task.*
 

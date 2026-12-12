@@ -1,7 +1,8 @@
 // Error: a struct with an ExplicitCopy field must declare ExplicitCopy (or
 // NoCopy) itself - containment stays explicit, no silent inference.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: contains ExplicitCopy field
+// EXPECT-ERROR-RULE: copy.undeclared-policy
+// EXPECT-ERROR-CONTAINS: which is ExplicitCopy
 
 struct Buf {
     value: Int

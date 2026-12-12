@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a `borrows` body returns no value
+// EXPECT-ERROR-RULE: lend.missing
+// EXPECT-ERROR-CONTAINS: returns no value
 //
 // Design 141, the whole point of the construct stated as an error. `lend` is a
 // SUSPENSION, not a return: the function pauses with its frame alive, the

@@ -11,7 +11,8 @@
 // refusal lands at the spawn, which is where the concrete type argument is
 // written.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires `T` to be `Copy`
+// EXPECT-ERROR-RULE: copy.requirement
+// EXPECT-ERROR-CONTAINS: `launder_s` requires `T` to be Copy
 
 import std.task.*
 

@@ -1,7 +1,8 @@
 // design 56 (N2): a non-Printable type in string interpolation is a clean
 // compile error naming the type and the trait (no auto-conformance).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: it is not `Printable`
+// EXPECT-ERROR-RULE: format.argument
+// EXPECT-ERROR-CONTAINS: `printable_interp_error.Bare` is formatted here
 
 struct Bare { x: Int }
 

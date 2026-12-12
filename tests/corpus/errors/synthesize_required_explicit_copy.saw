@@ -2,8 +2,9 @@
 // takes the same marker. This is the shape the ergonomics work targets, so the
 // gate has to be visible exactly here.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Holder` declares `ExplicitCopy` with no `copy`
-// EXPECT-ERROR-CONTAINS: or write `copy` by hand
+// EXPECT-ERROR-RULE: synthesize.required
+// EXPECT-ERROR-CONTAINS: `Holder` conforms to `ExplicitCopy` with no `ExplicitCopy.copy` written
+// EXPECT-ERROR-CONTAINS: write it, or mark the extension `@synthesize`
 
 struct Holder {
     v: Vector<Int>

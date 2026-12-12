@@ -8,10 +8,11 @@
 // decoded `\n` used to send the old arithmetic down its multi-line branch and
 // report the error a line too far down.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot interpolate value of type `Blob`
+// EXPECT-ERROR-RULE: format.argument
+// EXPECT-ERROR-CONTAINS: `interp_error_position_after_escape.Blob` is formatted here
+// EXPECT-ERROR-CONTAINS: interp_error_position_after_escape.saw:20:27
 // The `{` sits at column 26 and the expression at 27; the old arithmetic said
 // 18:4 — a line down and 23 columns left.
-// EXPECT-ERROR-CONTAINS: interp_error_position_after_escape.saw:19:27
 struct Blob { n: Int }
 
 func main() {

@@ -12,15 +12,15 @@
 // ARGUMENT of the spawned call, and a borrow CAPTURE in a closure inside it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Task.spawn` accepts no borrows: `&var buffer` is an argument of the spawned call
-// EXPECT-ERROR-CONTAINS: `Task.spawn` accepts no borrows: `&var total` is a capture of the spawned call
-// EXPECT-ERROR-CONTAINS: a group's scope IS the borrow's extent
+// EXPECT-ERROR-RULE: spawn.borrow
+// EXPECT-ERROR-CONTAINS: `&var buffer` is an argument of the spawned call
+// EXPECT-ERROR-CONTAINS: `&var total` is a capture of the spawned call
 
 import std.task.*
 
 func fill(v: &var Vector<Int>, n: Int) -> Int {
     yield_now()
-    v.push(n)
+    try! v.push(n)
     v.len()
 }
 

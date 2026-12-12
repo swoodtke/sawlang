@@ -1,7 +1,8 @@
 // design 46: the intent marker must be `Device` or `Normal` — any other type is
 // rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: intent marker of `UnsafeMemory` must be `Device` or `Normal`
+// EXPECT-ERROR-RULE: memory.intent
+// EXPECT-ERROR-CONTAINS: names `unsafe_mem_bad_use.Foo` as its intent, which is `Device`
 
 struct Foo {}
 static DEV: UnsafeMemory<Int, Foo> = UnsafeMemory(0x40000000)

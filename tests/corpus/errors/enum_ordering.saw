@@ -1,7 +1,8 @@
 // Test error: ordering operators on an enum that does not opt into Comparable
 // (design 48). Ordering an enum is allowed only with `extension E: Comparable {}`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not conform to `Comparable`
+// EXPECT-ERROR-RULE: operator.undefined
+// EXPECT-ERROR-CONTAINS: which is not `Comparable`
 
 enum Status {
     case Success,

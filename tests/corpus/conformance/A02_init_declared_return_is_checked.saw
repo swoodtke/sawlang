@@ -19,15 +19,15 @@
 // to end) and `examples/init_receiver_return_spellings.saw` (every receiver
 // spelling, unchanged).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `init` returns `Int`, which is neither the receiver `Alpha` nor `Result<Alpha, E>`
-// EXPECT-ERROR-CONTAINS: `init` may not return an optional
-// EXPECT-ERROR-CONTAINS: an optional creation encodes as `Result<Beta, E>`
-// EXPECT-ERROR-CONTAINS: the `Ok` payload of an `init`'s `Result` must be the receiver `Gamma`, but this one is `Alpha`
+// EXPECT-ERROR-RULE: init.result
+// EXPECT-ERROR-CONTAINS: and this one returns `Int`
+// EXPECT-ERROR-CONTAINS: an `init` may not return an optional
+// EXPECT-ERROR-CONTAINS: Result<A02_init_declared_return_is_checked.Gamma, E>`, and this one returns `Result<A02_init_declared_return_is_checked.Alpha
 
 struct Fault { code: Int }
 
 extension Fault: Printable {
-    func format(&self, into: &var StringBuilder) { into.append("fault") }
+    func format(&self, into: &var StringBuilder) { try! into.append("fault") }
 }
 
 extension Fault: Error {}

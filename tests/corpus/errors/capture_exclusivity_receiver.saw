@@ -4,7 +4,8 @@
 // receiver with a `&var` capture in the same call: iterator invalidation caught
 // at compile time.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.closure-carrier
+// EXPECT-ERROR-CONTAINS: `b` is borrowed here while the closure capture
 
 struct Bag {
     n: Int

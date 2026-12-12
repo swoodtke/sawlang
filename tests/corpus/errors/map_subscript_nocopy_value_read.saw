@@ -1,5 +1,5 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `m[…]` lends a place of type `Res`, which is move-only
+// EXPECT-ERROR-RULE: borrows.let-lend
 //
 // Reading a place out as a VALUE is where it stops being storage, so the
 // value's copy tier decides. A move-only value cannot come out: the map still
@@ -18,6 +18,6 @@ extension Res: NoCopy {}
 func main() {
     var m = Map<String, Res>()
     let _ = m.insert("a", Res(id: 1))
-    let held = m["a"]!
+    let held = m["a"]
     print(held.id)
 }

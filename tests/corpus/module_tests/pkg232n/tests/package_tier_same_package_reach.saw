@@ -7,8 +7,9 @@
 // `@test` or a sidecar.
 // COMPILE-FLAGS: --module-path pkg232n={TESTDIR}/../src
 // EXPECT: error
+// EXPECT-ERROR-RULE: visibility.private
 // EXPECT-ERROR-CONTAINS: `pkg_secret` is public(package) in `pkg232n`
-// EXPECT-ERROR-CONTAINS: a package's tests in `tests/` are outside it
+// EXPECT-ERROR-CONTAINS: `PkgBox` is public(package) in `pkg232n`
 import pkg232n.*
 
 func main() {

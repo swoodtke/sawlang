@@ -13,7 +13,8 @@
 // already gave (S1 row 4g) — a generic instance's structure is derived from its
 // arguments — and `Wrap<TaskGroup>` is pinned where `Wrap<Int>` is not.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Wrap<TaskGroup>` is `NoMove`
+// EXPECT-ERROR-RULE: transfer.no-move
+// EXPECT-ERROR-CONTAINS: `generic_container_nomove_cascade.Wrap<std.taskgroup.TaskGroup>` is `NoMove`
 
 import std.task.*
 

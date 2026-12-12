@@ -4,9 +4,9 @@
 // reader has are all local: rename one, drop the glob for a selective import,
 // or reach std's through its qualifier.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous call to `dump_tasks`
-// EXPECT-ERROR-CONTAINS: [<std>.task]
-// EXPECT-ERROR-CONTAINS: [this module]
+// EXPECT-ERROR-RULE: call.ambiguous
+// EXPECT-ERROR-CONTAINS: [std.task]
+// EXPECT-ERROR-CONTAINS: [d249_own_declaration_beside_bare_std_import_error]
 import std.task.*
 
 func dump_tasks() sync {

@@ -1,7 +1,8 @@
 // design 128: a declared-but-empty conformance derives nothing without the
 // marker. Writing the conformance means the body is yours unless you ask.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Named` declares `Equatable` with no `equals`
+// EXPECT-ERROR-RULE: synthesize.required
+// EXPECT-ERROR-CONTAINS: `Named` conforms to `Equatable` with no `Equatable.equals` written
 // EXPECT-ERROR-CONTAINS: mark the extension `@synthesize`
 
 struct Named {

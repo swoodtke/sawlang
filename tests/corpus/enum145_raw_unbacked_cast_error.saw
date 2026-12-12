@@ -3,7 +3,8 @@
 // cases stays a free edit — and `as` would quietly change meaning if it were
 // allowed to read them.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: enum `Plain` has no backing type, so it cannot be cast to `UInt8`
+// EXPECT-ERROR-RULE: type.cast
+// EXPECT-ERROR-CONTAINS: `as` cannot convert `enum145_raw_unbacked_cast_error.Plain` to `UInt8`
 
 enum Plain {
     case X,

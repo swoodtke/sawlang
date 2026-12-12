@@ -8,7 +8,7 @@
 // outer access set catches the pair against each other, not only against a
 // sibling written at the top level.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.nested-call
 // EXPECT-ERROR-CONTAINS: `n` is borrowed by a nested call in this argument list while `n` is also accessed by reference in the same call
 
 func bump(n: &var Int) -> Int {

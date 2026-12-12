@@ -4,8 +4,8 @@
 // the closure — and the marked and unmarked spellings would be two names for one
 // contract. The error names the type and the slot.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: names an unsafe type (`UnsafeMmioReg`) but its effect slot does not say `unsafe`
-// EXPECT-ERROR-CONTAINS: one contract has one spelling
+// EXPECT-ERROR-RULE: unsafe.function-type
+// EXPECT-ERROR-CONTAINS: names an unsafe type (`unsafe_fn_type_missing_effect.UnsafeMmioReg`) but its effect slot does not say `unsafe`
 
 unsafe struct UnsafeMmioReg { addr: Int }
 

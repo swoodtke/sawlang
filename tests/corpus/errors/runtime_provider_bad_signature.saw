@@ -8,12 +8,11 @@
 //
 // COMPILE-FLAGS: --runtime-provider -c
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not match the runtime ABI
-// EXPECT-ERROR-CONTAINS: it returns `word` where the ABI returns `i64`
-// EXPECT-ERROR-CONTAINS: sawc/rt/ABI.md freezes this contract
-// EXPECT-ERROR-CONTAINS: it takes 1 parameter(s) where the ABI takes 2
-// EXPECT-ERROR-CONTAINS: parameter 1 is `i32` where the ABI takes `i64`
-// EXPECT-ERROR-CONTAINS: parameter 1 is `i32` where the ABI takes `word`
+// EXPECT-ERROR-RULE: export.seam-signature
+// EXPECT-ERROR-CONTAINS: `__saw_rt_clock_monotonic_nanos` does not match the runtime ABI: it is `() -> word`, and runtime/ABI.md freezes it as `() -> i64`
+// EXPECT-ERROR-CONTAINS: `__saw_rt_write` does not match the runtime ABI: it is `(word) -> void`, and runtime/ABI.md freezes it as `(word, word) -> word`
+// EXPECT-ERROR-CONTAINS: `__saw_rt_sleep_ns` does not match the runtime ABI: it is `(i32) -> void`, and runtime/ABI.md freezes it as `(i64) -> void`
+// EXPECT-ERROR-CONTAINS: `__saw_rt_reactor_destroy` does not match the runtime ABI: it is `(i32) -> void`
 
 // ABI.md: `__saw_rt_clock_monotonic_nanos() -> Int64`. `Int` is 32 bits on a
 // 32-bit target, so this is a real difference and not a spelling.

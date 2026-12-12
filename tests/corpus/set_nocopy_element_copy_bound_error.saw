@@ -3,12 +3,13 @@
 // method simply not exist — mirrors vector_file_copy_bound_error.saw's
 // Vector<File> case and map_nocopy_value_copy_bound_error.saw's Map twin.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: has no method `copy`: requires `T: ExplicitCopy`, and `Tag` does not conform
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: does not satisfy `ExplicitCopy`
 
 struct Tag { id: Int }
 extension Tag: NoCopy {}
 extension Tag: Hashable {
-    func hash(&self, into: &var Hasher) { self.id.hash(&var into) }
+    func hash(&self, h: &var Hasher) { self.id.hash(&var h) }
 }
 extension Tag: Equatable {
     func equals(&self, other: &Self) -> Bool { self.id == other.id }

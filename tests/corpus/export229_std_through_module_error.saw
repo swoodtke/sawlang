@@ -3,8 +3,9 @@
 // surface — the prelude (design 82) is untouched, but nothing leaks through a
 // module that merely imported it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `data` is not part of `export229_wall`'s surface
-// EXPECT-ERROR-CONTAINS: import `std.data` directly
+// EXPECT-ERROR-RULE: import.not-reexported
+// EXPECT-ERROR-CONTAINS: `data` is imported by `modules.export229_wall` but not re-exported
+// EXPECT-ERROR-CONTAINS: import it directly
 import modules.export229_wall
 
 func take(d: &export229_wall.data.Data) -> Int {

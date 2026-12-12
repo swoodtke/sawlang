@@ -2,7 +2,8 @@
 // rejected — aliased mutation of a shared value is what Mutex exists to make
 // safe. Use Arc<Mutex<T>> and mutate inside lock instead.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `bump` through `Arc`
+// EXPECT-ERROR-RULE: member.through-pointer
+// EXPECT-ERROR-CONTAINS: not of the `Arc`; it takes `&var self`
 
 struct Counter {
     n: Int

@@ -1,7 +1,8 @@
 // Design 66: closure/function-value types are structural — they carry no
 // parameter names, so a labeled call through a closure binding is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: closure types are structural
+// EXPECT-ERROR-RULE: call.label
+// EXPECT-ERROR-CONTAINS: a function value's parameters have no labels
 
 func main() {
     let f = { a: Int in a + 1 }

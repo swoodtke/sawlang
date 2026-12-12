@@ -30,18 +30,20 @@
 //     `match` arm and in a `catch` handler; the receiver's OWN accessor as
 //     the tail; and a LOCAL bound to a construction and handed back.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: U3 admits the receiver as the only borrow origin
-// EXPECT-ERROR-CONTAINS: lend the ROOT, not the buffer
+// EXPECT-ERROR-RULE: lends.origin
+// EXPECT-ERROR-RULE: lends.path
+// EXPECT-ERROR-RULE: borrowing.containment
+// EXPECT-ERROR-CONTAINS: `lends self.items` lends a projection of the receiver
+// EXPECT-ERROR-CONTAINS: `lends other` lends a parameter
+// EXPECT-ERROR-CONTAINS: every returning path of `Bag.path_if_arm`
+// EXPECT-ERROR-CONTAINS: every returning path of `Bag.path_return`
+// EXPECT-ERROR-CONTAINS: every returning path of `Bag.path_match_arm`
+// EXPECT-ERROR-CONTAINS: every returning path of `Bag.path_catch`
+// EXPECT-ERROR-CONTAINS: every returning path of `Bag.path_own_accessor`
+// EXPECT-ERROR-CONTAINS: every returning path of `Bag.path_local`
+// EXPECT-ERROR-CONTAINS: this path yields `it`
+// EXPECT-ERROR-CONTAINS: is bound outside the head of a `borrow` or a `for`
 // (no EXCLUSIVE-receiver refusal: SL:borrowing §2.6 admits that origin)
-// EXPECT-ERROR-CONTAINS: holds no lent place
-// EXPECT-ERROR-CONTAINS: every returning path of `path_if_arm`
-// EXPECT-ERROR-CONTAINS: every returning path of `path_return`
-// EXPECT-ERROR-CONTAINS: every returning path of `path_match_arm`
-// EXPECT-ERROR-CONTAINS: every returning path of `path_catch`
-// EXPECT-ERROR-CONTAINS: every returning path of `path_own_accessor`
-// EXPECT-ERROR-CONTAINS: every returning path of `path_local`
-// EXPECT-ERROR-CONTAINS: yields the call `.iter()`, another producer's result rather than a construction of `Own` written in this body
-// EXPECT-ERROR-CONTAINS: yields the binding `it` rather than a construction of `Own` written in this body
 
 struct Bag {
     private items: Vector<Int>

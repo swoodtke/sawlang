@@ -4,8 +4,8 @@
 // same class as the `any`-placement diagnostics. (The `&Shape` position is
 // covered by ref_replace_bare_trait_shared_error.)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `&var Shape` names a trait, which is unsized
-// EXPECT-ERROR-CONTAINS: write `&var any Shape`
+// EXPECT-ERROR-RULE: type.not-a-type
+// EXPECT-ERROR-CONTAINS: `Shape` is a trait; a type position names it as `any Shape`
 
 trait Shape { func area(&self) -> Int }
 

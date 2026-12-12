@@ -14,9 +14,9 @@
 // original wording said for every case.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous Result auto-wrap
-// EXPECT-ERROR-CONTAINS: accepts it as BOTH its Ok type `Int32` and its Err type `Int8`
-// EXPECT-ERROR-CONTAINS: Result<Int32, Int8>.Ok(value: ...)
+// EXPECT-ERROR-RULE: type.ambiguous-result
+// EXPECT-ERROR-CONTAINS: both payloads of `Result<Int32, Int8>` can take this value
+// EXPECT-ERROR-CONTAINS: write `.Ok(value: ...)` or `.Err(error: ...)`
 
 func both() -> Result<Int32, Int8> { return 4 }
 

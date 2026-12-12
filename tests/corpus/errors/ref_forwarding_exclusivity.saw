@@ -3,7 +3,8 @@
 // `&var r` while ALSO forwarding `&r` (the same referent) in the SAME call is an
 // exclusive-access violation — caught statically at the `&var r` operand.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation: `r` is passed as `&var`
+// EXPECT-ERROR-RULE: loan.read-while-exclusive
+// EXPECT-ERROR-CONTAINS: `r` is borrowed here
 
 func both(a: &var Int, b: &Int) -> Int {
     a += 1

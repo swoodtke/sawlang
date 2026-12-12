@@ -7,8 +7,8 @@
 // is what lets a module publish a curated few of a dependency's types.
 // COMPILE-FLAGS: --module-path wire229={TESTDIR}/modules/wire229 --module-path facade229={TESTDIR}/modules/facade229
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `wire229` is not part of `facade229`'s surface
-// EXPECT-ERROR-CONTAINS: import `wire229` directly
+// EXPECT-ERROR-RULE: import.unknown-symbol
+// EXPECT-ERROR-CONTAINS: `wire229` is not defined in `facade229`
 
 import facade229.{Header}
 import facade229

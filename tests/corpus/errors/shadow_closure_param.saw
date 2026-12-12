@@ -2,9 +2,10 @@
 // error. The diagnostic names the enclosing binding's exact declaration site
 // and points at the closure parameter.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `total` shadows the binding declared at shadow_closure_param.saw:12:5
-// EXPECT-ERROR-CONTAINS: rename the parameter
-// EXPECT-ERROR-CONTAINS: shadow_closure_param.saw:13:21
+// EXPECT-ERROR-RULE: name.shadowing
+// EXPECT-ERROR-CONTAINS: `total` shadows the binding declared at
+// EXPECT-ERROR-CONTAINS: shadow_closure_param.saw:13:9
+// EXPECT-ERROR-CONTAINS: shadow_closure_param.saw:14:21
 
 func apply(f: (Int) -> Int, n: Int) -> Int { f(n) }
 

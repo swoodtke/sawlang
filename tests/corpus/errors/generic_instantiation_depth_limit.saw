@@ -18,9 +18,9 @@
 // thousands of shallow instantiations is untouched — and it refuses only what
 // could not compile anyway.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exceeds the instantiation depth limit (64)
-// EXPECT-ERROR-CONTAINS: deepen<Int> → deepen<Wrap<Int>>
-// EXPECT-ERROR-CONTAINS: has no finite instance set
+// EXPECT-ERROR-RULE: mono.depth
+// EXPECT-ERROR-CONTAINS: this call instantiates a type nested more than 64 deep
+// EXPECT-ERROR-CONTAINS: has no finite set of instances
 
 struct Wrap<T> { inner: T }
 

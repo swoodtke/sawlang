@@ -2,9 +2,11 @@
 // mentioning it in its initializer is a compile error. The diagnostic names the
 // shadowed binding's exact declaration site and points at the shadowing let.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `x` shadows the binding declared at shadow_inner_let.saw:12:5
-// EXPECT-ERROR-CONTAINS: derive it from the original
+// EXPECT-ERROR-RULE: name.shadowing
+// EXPECT-ERROR-CONTAINS: `x` shadows the binding declared at
 // EXPECT-ERROR-CONTAINS: shadow_inner_let.saw:14:9
+// EXPECT-ERROR-CONTAINS: shadow_inner_let.saw:16:13
+// EXPECT-ERROR-CONTAINS: mention `x` in the initializer
 
 func compute() -> Int { 42 }
 

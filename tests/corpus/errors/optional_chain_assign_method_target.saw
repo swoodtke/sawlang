@@ -1,7 +1,8 @@
 // Design 111: a chained assignment must target a payload FIELD — the final
 // segment cannot be a method call.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: the final segment must be `.field`, not a method call
+// EXPECT-ERROR-RULE: type.not-a-place
+// EXPECT-ERROR-CONTAINS: this is a value, not a place
 
 struct P { x: Int }
 extension P { func setX(&self) -> Int { self.x } }

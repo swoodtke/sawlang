@@ -7,8 +7,8 @@
 // release the referent out from under a caller that never transferred it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is declared `consumes`, so it may not satisfy a requirement of trait `Ender`
-// EXPECT-ERROR-CONTAINS: cannot spell the `(move x).finish()` that transfers the receiver
+// EXPECT-ERROR-RULE: conformance.signature
+// EXPECT-ERROR-CONTAINS: a requirement is never met by a `consumes` method
 
 trait Ender {
     func finish(&var self) -> Int

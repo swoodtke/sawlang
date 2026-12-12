@@ -7,8 +7,8 @@
 // with `take()` named as the field's own move-out.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot move out of field `a` of `self`
-// EXPECT-ERROR-CONTAINS: a field moves out with `self.a.take()`
+// EXPECT-ERROR-RULE: consumes.move-self
+// EXPECT-ERROR-CONTAINS: `move` out of `self` is legal only in a `consumes` method
 
 struct Tag { id: Int }
 extension Tag: NoCopy {}

@@ -2,8 +2,9 @@
 // a field cannot do — that is the no-partial-moves rule. The field-safe
 // consuming read is `take()`, which writes `None` back where the payload was.
 // EXPECT: error
+// EXPECT-ERROR-RULE: transfer.partial-move
 // EXPECT-ERROR-CONTAINS: cannot move out of field `r` of `h`
-// EXPECT-ERROR-CONTAINS: `h.r.take()` to move the payload out
+// EXPECT-ERROR-CONTAINS: `take()` moves an optional part's payload out
 
 struct Res { id: Int }
 

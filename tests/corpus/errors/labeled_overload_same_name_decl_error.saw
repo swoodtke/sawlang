@@ -1,7 +1,8 @@
 // Design 66: same normalized TYPES + same parameter NAMES remain a
 // declaration-site error (identity is unchanged when labels also match).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: indistinguishable signature
+// EXPECT-ERROR-RULE: overload.indistinguishable
+// EXPECT-ERROR-CONTAINS: `f(a: Int, b: Int)` is already declared
 
 func f(a: Int, b: Int) -> Int { a + b }
 func f(a: Int, b: Int) -> Int { a - b }

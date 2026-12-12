@@ -13,7 +13,8 @@
 // layout. Boxing stays additive later — if it lands, this error just becomes
 // working code.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Int` is a primitive and cannot be erased to `any Tagged`
+// EXPECT-ERROR-RULE: erasure.primitive
+// EXPECT-ERROR-CONTAINS: `Int` is a primitive and cannot be erased
 // EXPECT-ERROR-CONTAINS: take it through a generic BOUND instead
 
 trait Tagged { func tag(&self) -> String }

@@ -5,9 +5,9 @@
 // duplicated — so a copy policy is now required at the conformance, which makes
 // that state unreachable rather than merely diagnosed.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Res` declares a deinit but no copy policy
-// EXPECT-ERROR-CONTAINS: `extension Res: NoCopy {}` (move-only)
-// EXPECT-ERROR-CONTAINS: put the `deinit` body inside it
+// EXPECT-ERROR-RULE: conformance.deinit
+// EXPECT-ERROR-CONTAINS: `Res` conforms to `Deinit` directly, and `Deinit` takes no conformance
+// EXPECT-ERROR-CONTAINS: a hand-written `deinit` goes in the type's copy policy
 
 struct Res { id: Int }
 

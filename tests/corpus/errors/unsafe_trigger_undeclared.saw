@@ -3,9 +3,9 @@
 // function that merely READ a pointer field and handed it on — `Vector.iter` —
 // looked safe while laundering the obligation away.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is not declared `unsafe`
-// EXPECT-ERROR-CONTAINS: names a value of unsafe type
-// EXPECT-ERROR-CONTAINS: write `func leak_it(...) unsafe`
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `leak_it` is not declared `unsafe`
+// EXPECT-ERROR-CONTAINS: write `unsafe` after its parameter list
 
 unsafe struct UnsafeMmioReg { addr: Int }
 

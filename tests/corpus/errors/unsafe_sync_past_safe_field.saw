@@ -3,7 +3,8 @@
 // ordinary escaping closure, and asserting past it would be a claim about
 // somebody else's invariants rather than about this type's synchronization.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: field `fn` has type `(Int) escaping -> Int`, which is not `Send` and is not an unsafe type
+// EXPECT-ERROR-RULE: conformance.assertion-safe-member
+// EXPECT-ERROR-CONTAINS: field `fn` has type `(Int) -> Int`, which is not `Send` and names no unsafe type
 
 struct Mixed {
     raw: UnsafePointer<Int>,

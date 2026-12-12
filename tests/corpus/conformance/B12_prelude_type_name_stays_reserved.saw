@@ -8,7 +8,8 @@
 // leaked into the public surface.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: struct `Vector` is defined multiple times
+// EXPECT-ERROR-RULE: name.reserved
+// EXPECT-ERROR-CONTAINS: `Vector` is a prelude name, so it is reserved
 
 struct Vector {
     x: Int

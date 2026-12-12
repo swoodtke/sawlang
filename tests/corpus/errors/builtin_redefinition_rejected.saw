@@ -4,8 +4,8 @@
 // ("`assert` takes exactly two positional arguments") for a call that matched
 // the user's own declaration perfectly. It is now a duplicate definition.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `assert` is a compiler built-in and cannot be redefined
-// EXPECT-ERROR-CONTAINS: could never be called
+// EXPECT-ERROR-RULE: name.reserved
+// EXPECT-ERROR-CONTAINS: `assert` is a prelude name, so it is reserved
 
 func assert(a: Int) -> Int { a * 2 }
 

@@ -1,7 +1,7 @@
 // The inverse guard (brief 36): supplying method type arguments to a method
 // that declares none is an error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is not generic but was called with type arguments
+// EXPECT-ERROR-RULE: type.arity
 
 struct Crate<T> { value: T }
 

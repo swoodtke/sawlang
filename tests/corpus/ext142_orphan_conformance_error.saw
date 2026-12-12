@@ -3,15 +3,15 @@
 // neither `Reading` nor `Printable`, so it may not decide what printing a
 // `Reading` means for the whole program.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot be conformed to `Printable` here
-// EXPECT-ERROR-CONTAINS: modules.ext142_base
+// EXPECT-ERROR-RULE: conformance.orphan
+// EXPECT-ERROR-CONTAINS: a conformance lives in its type's module (`modules.ext142_base`) or its trait's (`std.prelude`)
 
 import modules.ext142_base.{Reading}
 import modules.ext142_near
 
 extension Reading: Printable {
     func format(&self, into: &var StringBuilder) {
-        into.append("mine")
+        try! into.append("mine")
     }
 }
 

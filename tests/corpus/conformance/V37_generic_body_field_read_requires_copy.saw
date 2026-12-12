@@ -11,7 +11,8 @@
 // a whole-binding read gets the benefit of the doubt and a PROJECTION never
 // does.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires `T` to be `Copy`
+// EXPECT-ERROR-RULE: copy.requirement
+// EXPECT-ERROR-CONTAINS: `Cell.get` requires `T` to be Copy
 
 struct Res { name: String }
 extension Res: NoCopy {

@@ -22,10 +22,11 @@
 // does.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: transfer.move-from-borrow
 // EXPECT-ERROR-CONTAINS: cannot move out of `o`
-// EXPECT-ERROR-CONTAINS: only BORROWS
 // EXPECT-ERROR-CONTAINS: cannot move out of `p`
 // EXPECT-ERROR-CONTAINS: cannot move out of `q`
+// EXPECT-ERROR-CONTAINS: it names a place it only borrows
 
 import std.task.*
 

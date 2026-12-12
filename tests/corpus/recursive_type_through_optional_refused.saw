@@ -3,8 +3,9 @@
 // `Box<Node>?` would be finite; `Node?` is not.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: type.infinite-size
 // EXPECT-ERROR-CONTAINS: recursive type `Node` has infinite size
-// EXPECT-ERROR-CONTAINS: Node.next -> Node
+// EXPECT-ERROR-CONTAINS: through Node.next -> Optional.Some -> Node
 // EXPECT-ERROR-ABSENT: internal compiler error
 
 struct Node {

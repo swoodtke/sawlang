@@ -12,8 +12,9 @@
 // is escaping wherever it is written, and the constructor spelling now says so
 // as the annotation spelling always did.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot spawn `work`
-// EXPECT-ERROR-CONTAINS: local `v` of type `Vector<() sync escaping -> Int, GlobalAllocator>` is held across a suspension but is not `Send`
+// EXPECT-ERROR-RULE: coro.spawn-not-send
+// EXPECT-ERROR-CONTAINS: cannot spawn `work`: local `v`
+// EXPECT-ERROR-CONTAINS: is held across a suspension but is not `Send`
 
 import std.task.*
 

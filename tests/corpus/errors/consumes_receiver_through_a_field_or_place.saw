@@ -8,10 +8,10 @@
 // spells the call with `move`.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: transfer.partial-move
 // EXPECT-ERROR-CONTAINS: cannot move out of field `b` of `h`
-// EXPECT-ERROR-CONTAINS: a field moves out with `h.b.take()`
-// EXPECT-ERROR-CONTAINS: cannot move out of element `[0]` of `v`
-// EXPECT-ERROR-CONTAINS: an indexed place moves out with `swap_out` instead
+// EXPECT-ERROR-CONTAINS: cannot move out of an element of `v`
+// EXPECT-ERROR-CONTAINS: an indexed place moves out with `swap_out`
 
 struct Builder { n: Int }
 extension Builder: NoCopy {}

@@ -1,7 +1,9 @@
 // Test error: wrong argument count for enum variants
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: variant `Success` expects 1 arguments, got 0
-// EXPECT-ERROR-CONTAINS: variant `Error` expects 1 arguments, got 2
+// EXPECT-ERROR-RULE: call.arity
+// EXPECT-ERROR-RULE: call.label
+// EXPECT-ERROR-CONTAINS: OperationResult.Success(value: Int)
+// EXPECT-ERROR-CONTAINS: OperationResult.Error(code: Int)
 
 enum OperationResult {
     case Success(value: Int),

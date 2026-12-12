@@ -5,8 +5,9 @@
 // its result to the same negative-length check every other constant goes
 // through, in both spellings of the rule.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: repeat count is negative
-// EXPECT-ERROR-CONTAINS: an array length counts elements, so it starts at 0
+// EXPECT-ERROR-RULE: constant.negative-length
+// EXPECT-ERROR-CONTAINS: repeat count is negative (`-9223372036854775808`)
+// EXPECT-ERROR-CONTAINS: a length counts elements, so it starts at 0
 
 func main() {
     let sneaky = [0; 1 << 63]

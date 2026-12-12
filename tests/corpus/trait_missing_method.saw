@@ -1,6 +1,7 @@
 // Test error when trait method is not implemented
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not implement required method `describe`
+// EXPECT-ERROR-RULE: conformance.incomplete
+// EXPECT-ERROR-CONTAINS: nothing meets its requirement `Describable.describe`
 
 trait Describable {
     func describe(&self) -> Int

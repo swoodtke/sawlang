@@ -4,8 +4,7 @@
 // count outside `0..<width` has to read as "the condition is not a constant"
 // there too, not as an assertion that quietly failed.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: static_assert condition is not a compile-time constant
-// EXPECT-ERROR-CONTAINS: shift count `64` out of range (0..<64)
+// EXPECT-ERROR-RULE: constant.shift-range
 
 static_assert((1 << 64) == 0, "a count at the width is not a count")
 

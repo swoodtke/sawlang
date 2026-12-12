@@ -4,7 +4,8 @@
 // values out of the braces and half out of the argument list is ambiguous
 // besides.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: format string mixes `{...}` interpolation with `{}` placeholders
+// EXPECT-ERROR-RULE: format.mixed
+// EXPECT-ERROR-CONTAINS: this format string interpolates a value beside its `{}` slots or arguments
 
 func main() {
     let x = 1

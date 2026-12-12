@@ -1,6 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: function `peek` is not declared `unsafe`, but its body binds a value of unsafe type (`UnsafeTag`)
-// EXPECT-ERROR-CONTAINS: function `defaulted` is not declared `unsafe`, but its body names a value of unsafe type (`UnsafeTag`)
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `peek` is not declared `unsafe`
+// EXPECT-ERROR-CONTAINS: `defaulted` is not declared `unsafe`
 //
 // Two intake gaps in design 130's trigger rule, closed by design 193 unit 7.
 // The rule is "a function whose body or signature NAMES, BINDS, RECEIVES or

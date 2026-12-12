@@ -12,9 +12,8 @@
 //
 // `let _ =` keeps the `push` itself legal, so the borrow is the one refusal.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
-// EXPECT-ERROR-CONTAINS: `v` cannot be accessed by reference here
-// EXPECT-ERROR-CONTAINS: borrows `v` for the whole of the `for` statement
+// EXPECT-ERROR-RULE: loan.window-root
+// EXPECT-ERROR-CONTAINS: `v` is borrowed exclusively here while the window of `iter`
 
 func main() {
     var v: Vector<Int> = [1, 2, 3, 4]

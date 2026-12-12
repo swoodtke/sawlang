@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a `borrows` body must `lend` a place
+// EXPECT-ERROR-RULE: lend.missing
+// EXPECT-ERROR-CONTAINS: ends without lending
 //
 // Design 141. `borrows -> T` promises the caller a window onto storage of type
 // `T`. A body that only produces a VALUE has nothing to open the window onto --

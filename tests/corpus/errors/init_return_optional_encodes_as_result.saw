@@ -8,9 +8,9 @@
 // DF-245a the declaration was accepted and codegen died on
 // ``ret {i1, %"Other"}`` from a function typed to return `%Other`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `init` may not return an optional
-// EXPECT-ERROR-CONTAINS: an optional creation encodes as `Result<Other, E>`, because a `None` names no cause
-// EXPECT-ERROR-CONTAINS: return that error where the `None` was
+// EXPECT-ERROR-RULE: init.result
+// EXPECT-ERROR-CONTAINS: an `init` may not return an optional
+// EXPECT-ERROR-CONTAINS: `Result<init_return_optional_encodes_as_result.Other, E>`, because a `None` names no cause
 
 struct Other { m: Int }
 

@@ -8,7 +8,8 @@
 // declaration is fine now and the error arrives at the call that cannot be
 // solved, which is the only place that can say what is missing.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot infer type argument `T` for function `with_default`
+// EXPECT-ERROR-RULE: infer.failed
+// EXPECT-ERROR-CONTAINS: cannot infer type argument `T` of `with_default`
 
 func with_default<T>(a: Int, b: T = None) -> Int { a }
 

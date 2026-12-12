@@ -8,8 +8,8 @@
 // new spelling that bypassed the rule would be a hole with an author's signature
 // on it: the escaping env outlives the method's frame either way.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `self`
-// EXPECT-ERROR-CONTAINS: a method's receiver is a borrow of storage the CALLER owns
+// EXPECT-ERROR-RULE: capture.escaping-borrow
+// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `self`: a method's receiver is a borrow of storage the caller owns
 
 struct Counter { n: Int }
 

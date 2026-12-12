@@ -15,7 +15,8 @@
 // type argument would come from a `Wrap<Res>` spelling at the call rather than
 // from the receiver. The receiver is the point of the row.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires `T` to be `Copy`
+// EXPECT-ERROR-RULE: copy.requirement
+// EXPECT-ERROR-CONTAINS: `Wrap.dup` requires `T` to be Copy
 
 struct Res { name: String }
 extension Res: NoCopy {

@@ -1,8 +1,9 @@
 // design 46: writing a ReadOnly<T> register is a compile error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot `write()` a `ReadOnly` register
+// EXPECT-ERROR-RULE: memory.read-only
+// EXPECT-ERROR-CONTAINS: a `ReadOnly` field: the marker forbids it whatever the view's intent
 
 struct Regs { status: ReadOnly<UInt32> }
 static DEV: UnsafeMemory<Regs, Device> = UnsafeMemory(0x40000000)
 
-func main() { DEV.status.write(1) }
+func main() unsafe { DEV.status.write(1) }

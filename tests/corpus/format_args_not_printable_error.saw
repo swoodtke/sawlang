@@ -2,7 +2,8 @@
 // `print(x)` and `"{x}"` already carry (design 132 unit D). The diagnostic names
 // the type and the conformance rather than reaching codegen and dying there.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot format value of type `Opaque`: it is not `Printable`
+// EXPECT-ERROR-RULE: format.argument
+// EXPECT-ERROR-CONTAINS: `format_args_not_printable_error.Opaque` is formatted here
 
 struct Opaque { n: Int }
 

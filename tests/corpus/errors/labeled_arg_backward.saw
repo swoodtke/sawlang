@@ -1,7 +1,8 @@
 // Design 66: labels never bind backward. Here `c` skips the defaulted `b`
 // forward; a later `b:` would bind BEHIND the cursor — rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot bind backward
+// EXPECT-ERROR-RULE: call.label
+// EXPECT-ERROR-CONTAINS: the label `b` names a parameter before one an earlier argument binds
 
 func f(a: Int, b: Int = 0, c: Int = 0) -> Int {
     a + b + c

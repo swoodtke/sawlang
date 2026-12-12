@@ -2,7 +2,9 @@
 // closure parameter types, resolution stays ambiguous (it will not use the
 // closure body to break the tie — keeps expected-type inference single-target).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous call to `apply`
+// EXPECT-ERROR-RULE: call.ambiguous
+// EXPECT-ERROR-CONTAINS: apply(f: (Int) -> Int)
+// EXPECT-ERROR-CONTAINS: apply(f: (String) -> Int)
 
 func apply(f: (Int) -> Int) -> Int { f(3) }
 func apply(f: (String) -> Int) -> Int { 0 }

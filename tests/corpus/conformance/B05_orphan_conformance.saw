@@ -4,11 +4,12 @@
 // `Thing` nor `Printable`, so it may not join them.
 // COMPILE-FLAGS: --module-path dep={TESTDIR}/modules/dep
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot be conformed to `Printable` here: this module defines neither the type nor the trait
+// EXPECT-ERROR-RULE: conformance.orphan
+// EXPECT-ERROR-CONTAINS: a conformance lives in its type's module (`dep`) or its trait's (`std.prelude`)
 
 import dep.{Thing}
 extension Thing: Printable {
-    func format(&self, into: &var StringBuilder) { into.append("thing") }
+    func format(&self, into: &var StringBuilder) { try! into.append("thing") }
 }
 func main() {
     let t = Thing(named: "a", code: 5)

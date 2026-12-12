@@ -3,13 +3,13 @@
 // between the call site and the body that a bare foreign return type is, only
 // wearing the legal form's clothes.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: the `Ok` payload of an `init`'s `Result` must be the receiver `Third`, but this one is `Foreign`
-// EXPECT-ERROR-CONTAINS: an `init` builds its own type
+// EXPECT-ERROR-RULE: init.result
+// EXPECT-ERROR-CONTAINS: `init_result_ok_must_be_receiver.Third`, or `Result<init_result_ok_must_be_receiver.Third, E>`, and this one returns `Result<init_result_ok_must_be_receiver.Foreign
 
 struct Bad { code: Int }
 
 extension Bad: Printable {
-    func format(&self, into: &var StringBuilder) { into.append("bad") }
+    func format(&self, into: &var StringBuilder) { try! into.append("bad") }
 }
 
 extension Bad: Error {}

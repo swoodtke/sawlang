@@ -8,8 +8,9 @@
 // Now the same question is asked of the enum, in the same words. Declaring
 // `extension Reel: NoCopy {}` is the fix; see enum_policy_nocopy_move_only.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: enum `Reel` carries NoCopy payload `t` of type `Tape` in variant `Loaded` but does not implement NoCopy
-// EXPECT-ERROR-CONTAINS: add `extension Reel: NoCopy {}`
+// EXPECT-ERROR-RULE: copy.undeclared-policy
+// EXPECT-ERROR-CONTAINS: `Reel.Loaded` of type `enum_policy_bare_owning_error.Tape`
+// EXPECT-ERROR-CONTAINS: `extension Reel: NoCopy {}`
 
 struct Tape { id: Int }
 

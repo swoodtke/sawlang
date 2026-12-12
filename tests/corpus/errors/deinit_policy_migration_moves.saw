@@ -3,8 +3,9 @@
 // of a silent alias that double-frees — and containment reaches one level up, so
 // `Pair` holding a `Res` must pick a policy of its own.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Res` which implements NoCopy
-// EXPECT-ERROR-CONTAINS: struct `Pair` contains NoCopy field `a` of type `Res`
+// EXPECT-ERROR-RULE: copy.undeclared-policy
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `Pair.a` of type `deinit_policy_migration_moves.Res`
 
 struct Res { id: Int }
 

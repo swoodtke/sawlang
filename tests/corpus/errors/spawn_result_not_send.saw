@@ -1,6 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot `Thread.spawn`: the closure's result type `Raw` is not `Send`
-// EXPECT-ERROR-CONTAINS: cannot travel back from the spawned thread to `join()`
+// EXPECT-ERROR-RULE: spawn.send
+// EXPECT-ERROR-CONTAINS: the closure's result type `spawn_result_not_send.Raw` is not `Send`
+// EXPECT-ERROR-CONTAINS: so it cannot travel back from the spawned thread to `join()`
 //
 // A spawned task's RESULT crosses a thread boundary — the task computes it on
 // its own thread and `join()` hands it back — so it owes the same `Send` the
@@ -22,7 +23,7 @@ func make_raw(n: &var Int) unsafe -> Raw {
 
 func main() {
     var n = 7
-    var t = try! Thread.spawn { [n] in make_raw(&var n) }
+    var t = try! Thread.spawn { [n] in var m = n; return make_raw(&var m) }
     let r = t.join()
     print("unreachable")
 }

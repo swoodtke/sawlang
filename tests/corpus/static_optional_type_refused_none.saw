@@ -11,8 +11,9 @@
 // alias resolves to the static's own top-level type.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: static `SLOT` may not have an optional type (`Int?`)
-// EXPECT-ERROR-CONTAINS: `static X: Once<T>`
+// EXPECT-ERROR-RULE: static.optional
+// EXPECT-ERROR-CONTAINS: the static `SLOT` is `Int?`, and a static is never optional
+// EXPECT-ERROR-CONTAINS: compute absent state with `Once<T>`
 
 static SLOT: Int? = None
 

@@ -10,7 +10,8 @@
 // needs `Copy`, so `outer` acquires the same requirement and the refusal lands
 // at `outer`'s own call site with the concrete type named.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires `T` to be `Copy`
+// EXPECT-ERROR-RULE: copy.requirement
+// EXPECT-ERROR-CONTAINS: `outer` requires `T` to be Copy
 
 struct Res { name: String }
 extension Res: NoCopy {

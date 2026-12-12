@@ -4,7 +4,8 @@
 // that discovers the mismatch at runtime is exactly the failure mode a
 // type-checked language should not ship.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `print` format string has 2 placeholders but 1 argument was given
+// EXPECT-ERROR-RULE: format.slot-count
+// EXPECT-ERROR-CONTAINS: the format string has 2 `{}` slots, and 1 arguments follow it
 
 func main() {
     print("{} and {}", 1)

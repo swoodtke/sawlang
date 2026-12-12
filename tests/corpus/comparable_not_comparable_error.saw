@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not conform to `Comparable`
+// EXPECT-ERROR-RULE: operator.undefined
+// EXPECT-ERROR-CONTAINS: which is not `Comparable`
 
 // A struct that does not opt into Comparable cannot be ordered with `<`
 // (design 48): there is NO auto-conformance. Equatable auto-conforms (trivial),

@@ -4,7 +4,8 @@
 // diagnostic MISDESCRIBES the parameter as "Self by value" (DF-239a notes
 // the wart); the refusal itself is the guarantee this file pins.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot form `any Merges`
+// EXPECT-ERROR-RULE: erasure.not-object-safe
+// EXPECT-ERROR-CONTAINS: names `Self` in its parameter `other`
 trait Merges {
     func merge(&self, other: &Self) -> Int
 }

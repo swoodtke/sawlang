@@ -6,7 +6,10 @@
 // move-only resource that cannot be duplicated at all, so the method simply does
 // not exist for `Vector<File>`. Locking test for that verdict.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: has no method `copy`: requires `T: ExplicitCopy`, and `File` does not conform
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `std.file.File` does not satisfy `ExplicitCopy`
+
+import std.file.{File}
 
 func main() {
     var v = Vector<File>()

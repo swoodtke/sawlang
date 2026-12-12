@@ -2,7 +2,9 @@
 // (f<T>(T) and f<U>(U) both fold to a single type-param placeholder) cannot be
 // separated by any tie-break rule, so they are a declaration-site error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: already defined with an indistinguishable signature
+// EXPECT-ERROR-RULE: overload.indistinguishable
+// EXPECT-ERROR-CONTAINS: `f(x: U)` is already declared
+// EXPECT-ERROR-CONTAINS: as `f(x: T)`
 
 func f<T>(x: T) -> Int { 1 }
 func f<U>(x: U) -> Int { 2 }

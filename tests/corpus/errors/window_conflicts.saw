@@ -20,13 +20,14 @@
 // the same root nested inside the first — are
 // `examples/conformance/K135_window_conflicts_that_compose.saw`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
-// EXPECT-ERROR-CONTAINS: cannot `move` `owned` while a window borrows it
-// EXPECT-ERROR-CONTAINS: `owned` cannot be written here
-// EXPECT-ERROR-CONTAINS: `st` cannot be written here
-// EXPECT-ERROR-CONTAINS: borrows `st.patches` for the whole of the `for` statement
-// EXPECT-ERROR-CONTAINS: borrows `bins[…]` for the whole of the `for` statement
-// EXPECT-ERROR-CONTAINS: a `for` over a borrowed iterator holds the collection for the whole loop
+// EXPECT-ERROR-RULE: loan.window-root
+// EXPECT-ERROR-RULE: loan.move-while-borrowed
+// EXPECT-ERROR-RULE: loan.drop-while-borrowed
+// EXPECT-ERROR-CONTAINS: `owned` is borrowed exclusively here while the window of `iter`
+// EXPECT-ERROR-CONTAINS: `owned` is moved here while the window of `iter`
+// EXPECT-ERROR-CONTAINS: `owned` is dropped here while the window of `iter`
+// EXPECT-ERROR-CONTAINS: `st.patches` is dropped here while the window of `iter`
+// EXPECT-ERROR-CONTAINS: `bins[0]` is borrowed exclusively here while the window of `iter`
 
 struct Store {
     patches: Vector<Int>,

@@ -2,7 +2,8 @@
 // defaulted `g(Int, Int=5)` expands to shapes {g(Int, Int), g(Int)}; the second
 // shape collides with `g(Int)`, so the declaration is rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: indistinguishable signature
+// EXPECT-ERROR-RULE: overload.indistinguishable
+// EXPECT-ERROR-CONTAINS: `g(x: Int)` is already declared
 
 func g(x: Int, y: Int = 5) -> Int { x + y }
 func g(x: Int) -> Int { x }

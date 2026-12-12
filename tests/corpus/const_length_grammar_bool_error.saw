@@ -5,8 +5,8 @@
 // silent `[UInt8; true & false]` of length 0 is the failure this closes. Saw
 // spells the Bool operators `&& || not`, and the refusal says so.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: array length is not a compile-time constant
-// EXPECT-ERROR-CONTAINS: operator `&` on a Bool (its Bool form is `&&` / `||` / `not`)
+// EXPECT-ERROR-RULE: operator.undefined
+// EXPECT-ERROR-CONTAINS: a `Bool` takes `&&`, `||` and `not`
 
 struct Flags { bits: [UInt8; true & false] }
 

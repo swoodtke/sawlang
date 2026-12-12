@@ -1,6 +1,7 @@
 // Design 66: the same parameter cannot be labeled twice in one call.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: specified more than once
+// EXPECT-ERROR-RULE: call.label
+// EXPECT-ERROR-CONTAINS: the label `a` names a parameter before one an earlier argument binds
 
 func sub(a: Int, b: Int) -> Int {
     a - b

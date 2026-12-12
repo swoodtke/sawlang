@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: names the payload of a `match` on
+// EXPECT-ERROR-RULE: lend.root
+// EXPECT-ERROR-CONTAINS: `lend` hands out `n`, which is not rooted in the receiver
 //
 // DF-146d. An arm may `lend` one of its payload bindings, but only when the
 // match is reading storage the accessor can reach through its receiver — that

@@ -19,7 +19,8 @@
 // than repeating the conformance spelling, because the reader's question at a
 // call site is what this type can do, not what it declared.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires `T` to be `Copy`
+// EXPECT-ERROR-RULE: copy.requirement
+// EXPECT-ERROR-CONTAINS: `twice` requires `T` to be Copy
 
 struct Res { name: String }
 extension Res: NoCopy {

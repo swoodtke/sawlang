@@ -8,7 +8,8 @@
 // is what puts the profile in play.
 // COMPILE-FLAGS: --freestanding --target riscv32-unknown-none-elf
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: module `std.file` is hosted-only and cannot be imported in the freestanding profile
+// EXPECT-ERROR-RULE: import.hosted-only
+// EXPECT-ERROR-CONTAINS: `std.file` is hosted-only
 
 import std.file.*
 func main() {

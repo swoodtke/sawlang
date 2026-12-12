@@ -3,8 +3,8 @@
 // underdetermined error, naming the parameter and the explicit spelling. The
 // defaulted allocator is left out of the hint, since nobody writes it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot infer type argument `T` for struct `Vector`
-// EXPECT-ERROR-CONTAINS: e.g. `Vector<T>(...)`
+// EXPECT-ERROR-RULE: infer.failed
+// EXPECT-ERROR-CONTAINS: cannot infer type argument `T` of `Vector`
 
 func main() {
     let v = Vector()

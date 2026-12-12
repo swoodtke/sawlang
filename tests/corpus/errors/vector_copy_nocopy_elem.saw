@@ -6,8 +6,10 @@
 // codegen-time "cannot copy value of type `File`" to this typechecker-time
 // bound diagnostic.)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: type `Vector<File, GlobalAllocator>` has no method `copy`
-// EXPECT-ERROR-CONTAINS: requires `T: ExplicitCopy`, and `File` does not conform
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: `std.file.File` does not satisfy `ExplicitCopy`
+
+import std.file.{File}
 
 func main() {
     var v = Vector<File>()

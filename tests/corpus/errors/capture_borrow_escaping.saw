@@ -4,11 +4,12 @@
 // call. `spawn`'s closure escapes to another task, so a borrow capture there is
 // rejected.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: borrow capture `&var sum` is legal only
+// EXPECT-ERROR-RULE: capture.escaping-borrow
+// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `sum` by borrow
 
 func main() {
     var sum = 0
-    let task = try! Thread.spawn { [&var sum] in
+    var task = try! Thread.spawn { [&var sum] in
         sum = sum + 1
         sum
     }

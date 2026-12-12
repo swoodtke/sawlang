@@ -3,7 +3,7 @@
 // import, and not at either declaration. Since the two signatures print the
 // same text, the hint names the module each candidate comes from.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous call to `chime`
+// EXPECT-ERROR-RULE: call.ambiguous
 // EXPECT-ERROR-CONTAINS: [modules.d249_tie_a]
 // EXPECT-ERROR-CONTAINS: [modules.d249_tie_b]
 import modules.d249_tie_a.*

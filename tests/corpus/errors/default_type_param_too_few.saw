@@ -6,8 +6,8 @@
 // remaining parameters an ARGUMENT can solve compiles instead; that is the
 // success half, in `constructor_infers_type_arguments.saw`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot infer type argument `B` for struct `Pair`
-// EXPECT-ERROR-CONTAINS: give the type argument(s) explicitly
+// EXPECT-ERROR-RULE: infer.failed
+// EXPECT-ERROR-CONTAINS: cannot infer type argument `B` of `Pair`
 
 struct Pair<A, B> {
     a: A

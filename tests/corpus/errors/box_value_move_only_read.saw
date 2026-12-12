@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: lends a place of type `Res`, which is move-only
+// EXPECT-ERROR-RULE: borrows.let-lend
+// EXPECT-ERROR-CONTAINS: `b.value()` is lent, and a `let` would keep the lend past this statement
 //
 // The second face of design 218 unit 1.5 stage 3c's `Box.value` flip (the first
 // is `examples/box_value_lends_the_payload.saw`). `value()` is a `borrows`

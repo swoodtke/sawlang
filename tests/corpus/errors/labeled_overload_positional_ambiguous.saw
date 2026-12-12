@@ -1,8 +1,9 @@
 // Design 66: a POSITIONAL call over same-type different-label overloads is an
 // ambiguity error whose message lists the labeled forms to disambiguate.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous call to `f`
-// EXPECT-ERROR-CONTAINS: kind: Int, value: Int
+// EXPECT-ERROR-RULE: call.ambiguous
+// EXPECT-ERROR-CONTAINS: f(a: Int, b: Int)
+// EXPECT-ERROR-CONTAINS: f(kind: Int, value: Int)
 
 func f(a: Int, b: Int) -> Int { a * 100 + b }
 func f(kind: Int, value: Int) -> Int { kind + value * 1000 }

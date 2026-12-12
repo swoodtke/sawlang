@@ -6,7 +6,8 @@
 // difference (a static's slot 0 rejoined the identity). A widened key must not
 // become a key that never collides.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is already defined for struct `Bag` with an indistinguishable signature
+// EXPECT-ERROR-RULE: overload.indistinguishable
+// EXPECT-ERROR-CONTAINS: `Bag.at(index: Int)` is already declared
 
 struct Bag { n: Int }
 

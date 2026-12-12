@@ -2,7 +2,8 @@
 // ERROR — it would launder distinctness. `UserId as OrderId` is rejected even
 // though both are `type X = Int`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot cast
+// EXPECT-ERROR-RULE: type.cast
+// EXPECT-ERROR-CONTAINS: `as` cannot convert `cast_sibling_alias_error.UserId` to `cast_sibling_alias_error.OrderId`
 
 type UserId = Int
 type OrderId = Int

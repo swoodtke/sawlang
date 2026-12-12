@@ -3,7 +3,11 @@
 // the Copy family already lives under. `Serialize` and the Encoder/Decoder seam
 // stay object-safe, which is what lets them travel behind `any`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot form `any Deserialize`: method `deserialize` is static
+// EXPECT-ERROR-RULE: erasure.not-object-safe
+// EXPECT-ERROR-CONTAINS: cannot form `any std.serialize.Deserialize`
+// EXPECT-ERROR-CONTAINS: its requirement `Deserialize.deserialize` is static
+
+import std.serialize.{Decoder, DecodeError}
 
 struct Endpoint {
     port: Int

@@ -1,7 +1,8 @@
 // design 46: the intent marker is EXPLICIT ALWAYS — there is no default. A
 // UnsafeMemory with only one type argument is a compile error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: takes exactly two type arguments
+// EXPECT-ERROR-RULE: type.arity
+// EXPECT-ERROR-CONTAINS: `UnsafeMemory` takes 2 type arguments, and 1 are written
 
 static DEV: UnsafeMemory<Int> = UnsafeMemory(0x40000000)
 

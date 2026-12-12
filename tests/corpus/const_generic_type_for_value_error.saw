@@ -1,8 +1,8 @@
 // Design 148 unit C: the mirror — a const parameter takes a VALUE, and a type
 // in that position names the parameter and what it wants.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: takes a VALUE for the const parameter `N`
-// EXPECT-ERROR-CONTAINS: is a type
+// EXPECT-ERROR-RULE: type.argument-kind
+// EXPECT-ERROR-CONTAINS: this argument's parameter takes a value, and a type is written
 struct FixedBuf<const N: Int> {
     data: [UInt8; N]
 }

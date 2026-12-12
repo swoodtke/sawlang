@@ -11,7 +11,8 @@
 // ownership over and the assignment revives the binding, with nothing aliased.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation: `p` is written by this assignment while also being accessed in the right-hand side
+// EXPECT-ERROR-RULE: assign.rhs-borrow
+// EXPECT-ERROR-CONTAINS: `p.x` is written by this assignment
 
 struct Point {
     x: Int,

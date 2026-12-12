@@ -2,8 +2,8 @@
 // importer may take. `wall` imports `export229_leaf`; reaching through the
 // chain is the same reach under a longer spelling.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `export229_leaf` is not part of `export229_wall`'s surface
-// EXPECT-ERROR-CONTAINS: import `modules.export229_leaf` directly
+// EXPECT-ERROR-RULE: import.unknown-symbol
+// EXPECT-ERROR-CONTAINS: `export229_leaf` is not defined in `modules.export229_wall`
 import modules.export229_wall
 
 func size_of(w: &export229_wall.export229_leaf.Widget) -> Int {

@@ -2,7 +2,8 @@
 // `a` and `b` are distinct roots, so `inner(&a, &b)` is fine. The aliasing is
 // introduced -- and rejected -- at the `outer(&x, &x)` call in `main`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.exclusive-twice
+// EXPECT-ERROR-CONTAINS: `x` is borrowed exclusively here
 
 func inner(a: &var Int, b: &var Int) {
     a += 1

@@ -8,7 +8,8 @@
 // module whose coroutine transform runs — since that is the only combination
 // where the skip is reachable at all.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is already defined for struct `Reading` with an indistinguishable signature
+// EXPECT-ERROR-RULE: overload.indistinguishable
+// EXPECT-ERROR-CONTAINS: `Reading.doubled()` is already declared
 
 import std.task.*
 import modules.df300d_shapes.{Reading}

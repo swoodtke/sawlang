@@ -1,8 +1,8 @@
 // Test: non-exhaustive match error
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: match is not exhaustive
+// EXPECT-ERROR-RULE: match.non-exhaustive
+// EXPECT-ERROR-CONTAINS: `Status.Pending` is not matched
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: missing variants: `Pending`
 
 enum Status {
     case Success,

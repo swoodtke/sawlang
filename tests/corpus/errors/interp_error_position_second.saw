@@ -2,8 +2,9 @@
 // an error there points past the first interpolation on the same line
 // (column 32 = the `b`), proving per-brace position rebasing.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot interpolate value of type `Blob`
-// EXPECT-ERROR-CONTAINS: interp_error_position_second.saw:12:32
+// EXPECT-ERROR-RULE: format.argument
+// EXPECT-ERROR-CONTAINS: `interp_error_position_second.Blob` is formatted here
+// EXPECT-ERROR-CONTAINS: interp_error_position_second.saw:13:32
 struct Blob { n: Int }
 
 func main() {

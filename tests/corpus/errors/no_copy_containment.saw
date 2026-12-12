@@ -1,6 +1,7 @@
 // Error: struct contains NoCopy field but doesn't implement NoCopy
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: contains NoCopy field
+// EXPECT-ERROR-RULE: copy.undeclared-policy
+// EXPECT-ERROR-CONTAINS: which is NoCopy
 
 struct FileHandle {
     fd: Int

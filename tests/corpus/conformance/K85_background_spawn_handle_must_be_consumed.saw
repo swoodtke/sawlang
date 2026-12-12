@@ -9,8 +9,9 @@
 // the control that keeps `group.spawn` out of all of it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: hands back a `Task<Int>` that must be consumed, and this one is discarded
-// EXPECT-ERROR-CONTAINS: is never consumed
+// EXPECT-ERROR-RULE: drop.must-consume
+// EXPECT-ERROR-CONTAINS: hands back a `std.taskgroup.Task<Int>` that must be consumed, and this one is discarded
+// EXPECT-ERROR-CONTAINS: `pending` holds the `std.taskgroup.Task<Int>` spawned here, which is never consumed
 // EXPECT-ERROR-CONTAINS: `detach()` hands it to the process
 // EXPECT-ERROR-CONTAINS: `cancel()` asks it to stop
 

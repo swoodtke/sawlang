@@ -3,7 +3,8 @@
 // `UnsafePointer<S>` instead — the declaration-order layout guarantee makes
 // that correct.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: has type the by-value struct `Point`, which is not C-ABI-safe
+// EXPECT-ERROR-RULE: export.c-abi
+// EXPECT-ERROR-CONTAINS: parameter `p` has type `export_struct_byvalue_error.Point`, which is not C-ABI-safe
 
 struct Point { x: Int, y: Int }
 

@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot move out of reference
+// EXPECT-ERROR-RULE: transfer.move-from-borrow
+// EXPECT-ERROR-CONTAINS: cannot move out of `r`: it is a reference
 
 struct Resource {
     handle: Int
@@ -11,6 +12,6 @@ func steal(r: &var Resource) -> Resource {
 
 func main() {
     var res = Resource(handle: 1)
-    let stolen = steal(&res)
+    let stolen = steal(&var res)
     print(stolen.handle)
 }

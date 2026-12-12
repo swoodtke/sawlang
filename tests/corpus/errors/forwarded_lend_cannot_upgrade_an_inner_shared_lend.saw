@@ -10,8 +10,8 @@
 // The two ways forward are the declaration's: widen the inner accessor, or lend
 // storage the outer type owns itself.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot write through `self.inner[…]`: `Inner.[]` is declared `borrows -> &Int`, which lends the place READ-ONLY
-// EXPECT-ERROR-CONTAINS: declare the accessor `borrows -> &var Int`
+// EXPECT-ERROR-RULE: subscript.role
+// EXPECT-ERROR-CONTAINS: its `[]` lends read-only
 
 struct Inner { cells: [Int; 2] }
 

@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `lend` needs a PLACE
+// EXPECT-ERROR-RULE: lend.root
+// EXPECT-ERROR-CONTAINS: which is not rooted in the receiver
 //
 // Design 141. A place is storage that ALREADY EXISTS -- a field, an element, a
 // deref. `self.items[i] + 1` builds a temporary in the prologue's frame, and

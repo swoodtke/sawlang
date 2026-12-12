@@ -2,7 +2,8 @@
 // `&var self` payload method cannot be called through the Box — aliased mutation
 // of owned-through-a-handle state is what a Mutex payload exists to make safe.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot call `&var self` method `bump` through `Box`
+// EXPECT-ERROR-RULE: member.through-pointer
+// EXPECT-ERROR-CONTAINS: not of the `Box`
 
 struct Counter { n: Int }
 extension Counter {

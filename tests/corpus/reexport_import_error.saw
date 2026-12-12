@@ -1,7 +1,8 @@
 // Test that imports are NOT re-exported
 // lib_with_import imports utils internally, but importers cannot access it
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: has no symbol
+// EXPECT-ERROR-RULE: import.not-reexported
+// EXPECT-ERROR-CONTAINS: `utils` is imported by `modules.lib_with_import` but not re-exported
 
 import modules.lib_with_import
 

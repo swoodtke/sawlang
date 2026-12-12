@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: method `label` may not be declared `static`: trait `Namer` requires an INSTANCE method
+// EXPECT-ERROR-RULE: conformance.signature
+// EXPECT-ERROR-CONTAINS: one is static and the other is not
 //
 // Design 236 rule 4, second direction: an INSTANCE requirement is satisfied
 // only by an instance method. This is the direction that reaches the vtable —

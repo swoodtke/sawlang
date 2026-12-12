@@ -14,8 +14,9 @@
 // printed 3, not 4). The plain twin has been refused with the full teaching
 // diagnostic since design 193.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `bp` is written by this assignment while also being accessed in the right-hand side
-// EXPECT-ERROR-CONTAINS: `bc` is written by this compound assignment while also being accessed in the right-hand side
+// EXPECT-ERROR-RULE: assign.rhs-borrow
+// EXPECT-ERROR-CONTAINS: `bp.n` is written by this assignment
+// EXPECT-ERROR-CONTAINS: `bc.n` is written by this compound assignment
 
 struct Box2 { n: Int }
 

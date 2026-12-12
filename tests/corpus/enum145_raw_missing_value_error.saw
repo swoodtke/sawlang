@@ -2,8 +2,9 @@
 // Nothing auto-increments — declaring a backing says the numbers are ABI, so
 // reordering the cases must never silently renumber them.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: case `B` of enum `Missing` needs an explicit value
-// EXPECT-ERROR-CONTAINS: the numbers are ABI
+// EXPECT-ERROR-RULE: type.raw-value
+// EXPECT-ERROR-CONTAINS: case `Missing.B` needs an explicit value
+// EXPECT-ERROR-CONTAINS: the backing says the numbers are ABI
 
 enum Missing: UInt8 {
     case A = 0,

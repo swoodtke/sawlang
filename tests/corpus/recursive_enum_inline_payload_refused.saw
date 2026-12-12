@@ -7,9 +7,9 @@
 // heap indirection and therefore IS finite.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: type.infinite-size
 // EXPECT-ERROR-CONTAINS: recursive type `Tree` has infinite size
-// EXPECT-ERROR-CONTAINS: Tree.Node.child -> Tree
-// EXPECT-ERROR-CONTAINS: hold the recursive member behind a heap indirection
+// EXPECT-ERROR-CONTAINS: through Tree.Node -> Tree
 // EXPECT-ERROR-ABSENT: internal compiler error
 
 enum Tree {

@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: method `make` must be declared `static` to conform to trait `Maker`, whose requirement is static
+// EXPECT-ERROR-RULE: conformance.signature
+// EXPECT-ERROR-CONTAINS: one is static and the other is not
 //
 // Design 236 rule 4, first direction: a STATIC requirement is satisfied only
 // by a static. The two kinds are not interchangeable — a static is called on

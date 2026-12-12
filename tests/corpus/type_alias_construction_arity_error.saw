@@ -2,7 +2,8 @@
 // fields, so two arguments is a clean error rather than a confusing
 // undefined-function or wrong-overload report.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: constructed from exactly one value
+// EXPECT-ERROR-RULE: call.arity
+// EXPECT-ERROR-CONTAINS: an alias is constructed from one unlabeled value
 
 type UserId = Int
 

@@ -5,7 +5,8 @@
 // slot); the compiler rejects it, exactly as it would for withCString's own
 // parameter.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: non-escaping closure into an escaping
+// EXPECT-ERROR-RULE: escaping.stored
+// EXPECT-ERROR-CONTAINS: `body` is a non-escaping function value
 
 struct PtrKeeper {
     f: (UnsafePointer<Int8>) unsafe -> Void

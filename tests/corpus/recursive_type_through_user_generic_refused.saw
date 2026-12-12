@@ -10,8 +10,9 @@
 // refusal below arrived as `maximum recursion depth exceeded`.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: type.infinite-size
 // EXPECT-ERROR-CONTAINS: recursive type `Expr` has infinite size
-// EXPECT-ERROR-CONTAINS: Expr.Group.p -> Pair.a -> Expr
+// EXPECT-ERROR-CONTAINS: through Expr.Group -> Pair.a -> Expr
 // EXPECT-ERROR-ABSENT: internal compiler error
 // EXPECT-ERROR-ABSENT: maximum recursion depth
 

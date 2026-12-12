@@ -20,9 +20,8 @@
 // second, misleading `is declared after this point`.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: static `SLOT` may not have an optional type (`Int?`)
-// EXPECT-ERROR-CONTAINS: initialized once at compile time
-// EXPECT-ERROR-CONTAINS: declare it as the payload type
+// EXPECT-ERROR-RULE: static.optional
+// EXPECT-ERROR-CONTAINS: the static `SLOT` is `Int?`, and a static is never optional
 
 static SLOT: Int? = 7
 

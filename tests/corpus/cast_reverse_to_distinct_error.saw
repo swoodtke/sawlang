@@ -2,7 +2,8 @@
 // `42 as UserId` stays an error — `UserId(42)` initialization is the sanctioned
 // explicit form for going the other way.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot cast
+// EXPECT-ERROR-RULE: type.cast
+// EXPECT-ERROR-CONTAINS: an alias is entered by its construction, not by a cast
 
 type UserId = Int
 

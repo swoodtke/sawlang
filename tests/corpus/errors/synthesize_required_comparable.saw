@@ -1,7 +1,8 @@
 // design 128: Comparable takes the marker too — it has no auto-conformance, so
 // EVERY Comparable conformance is written, and every derived one is marked.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `Point` declares `Comparable` with no `compare`
+// EXPECT-ERROR-RULE: synthesize.required
+// EXPECT-ERROR-CONTAINS: `Point` conforms to `Comparable` with no `Comparable.compare` written
 
 struct Point {
     x: Int,

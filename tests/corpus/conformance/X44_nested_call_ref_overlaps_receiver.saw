@@ -8,8 +8,8 @@
 // it on its own; the receiver is an ordinary entry in the access set, and it
 // is the nested reference joining that set which makes the two meet.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
-// EXPECT-ERROR-CONTAINS: `p` is borrowed by a nested call in this argument list while `p` is also accessed by reference in the same call
+// EXPECT-ERROR-RULE: loan.nested-call
+// EXPECT-ERROR-CONTAINS: `p` is borrowed by a nested call in this argument list while `p` is also the receiver of the call
 
 struct Pair {
     a: Int,

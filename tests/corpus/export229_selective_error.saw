@@ -1,8 +1,9 @@
 // Design 229: selecting a name the module only imports is refused AT the
 // import, which is the line that has to change either way.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `leaf_make` is not part of `modules.export229_wall`'s surface
-// EXPECT-ERROR-CONTAINS: add `public import` in `modules.export229_wall`
+// EXPECT-ERROR-RULE: import.not-reexported
+// EXPECT-ERROR-CONTAINS: `leaf_make` is imported by `modules.export229_wall` but not re-exported
+// EXPECT-ERROR-CONTAINS: add `public import` there
 import modules.export229_wall.{wall_make, leaf_make}
 
 func main() {

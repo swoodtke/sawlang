@@ -10,8 +10,8 @@
 // was already the callee's to end.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `finish` consumes its receiver — write `(move b).finish()`
-// EXPECT-ERROR-CONTAINS: is moved-from afterwards
+// EXPECT-ERROR-RULE: consumes.move
+// EXPECT-ERROR-CONTAINS: `finish` consumes its receiver, so the transfer is spelled at the call: write `(move b).finish(...)`
 
 struct Builder { count: Int }
 extension Builder: NoCopy {}

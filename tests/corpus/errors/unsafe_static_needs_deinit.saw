@@ -4,7 +4,8 @@
 // this language does not ship.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: which owns a resource (Deinit); statics are immortal
+// EXPECT-ERROR-RULE: static.immortal
+// EXPECT-ERROR-CONTAINS: the static `HELD` has type `unsafe_static_needs_deinit.Guard`, which owns a resource (Deinit)
 
 struct Guard {
     id: Int

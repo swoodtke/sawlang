@@ -1,7 +1,8 @@
 // Design 63 T1d: a guarded arm never counts toward exhaustiveness (its guard
 // can fail), so a `case x if ...` catch-all-shaped arm still needs a fallback.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: not exhaustive
+// EXPECT-ERROR-RULE: match.non-exhaustive
+// EXPECT-ERROR-CONTAINS: a guarded arm covers nothing
 
 func f(n: Int) -> Int {
     match n {

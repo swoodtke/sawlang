@@ -3,8 +3,9 @@
 // (message unchanged). `let data = read()` then `let data = fresh()` — the
 // second initializer never mentions `data`, so it is a plain re-declaration.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: variable `data` is already defined in this scope
-// EXPECT-ERROR-CONTAINS: previous definition was at line 13
+// EXPECT-ERROR-RULE: name.shadowing
+// EXPECT-ERROR-CONTAINS: `data` is already defined in this scope
+// EXPECT-ERROR-CONTAINS: shadow_redef_nonderived.saw:14:9
 
 func read() -> Int { 1 }
 func fresh() -> Int { 2 }

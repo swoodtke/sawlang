@@ -1,7 +1,9 @@
 // A `&var` to a whole value overlaps a `&` to one of its fields: parent and
 // child access paths alias. Rejected in both argument orders.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.read-while-exclusive
+// EXPECT-ERROR-RULE: loan.write-while-shared
+// EXPECT-ERROR-CONTAINS: `p.x` is borrowed here
 
 struct Point {
     x: Int

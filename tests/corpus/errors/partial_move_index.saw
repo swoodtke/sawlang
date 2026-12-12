@@ -2,7 +2,8 @@
 // arr[i]` was silently mis-handled (the index was dropped); it is now a
 // deliberate diagnostic naming the element and base.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot move out of element `[1]` of `arr`
+// EXPECT-ERROR-RULE: transfer.partial-move
+// EXPECT-ERROR-CONTAINS: cannot move out of an element of `arr`
 
 func main() {
     var arr = [1, 2, 3]

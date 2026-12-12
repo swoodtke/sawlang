@@ -1,7 +1,8 @@
 // design 51 object safety: a marker trait (no methods) cannot be erased to
 // `any` — there is nothing to dispatch.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: marker trait with no methods
+// EXPECT-ERROR-RULE: erasure.not-object-safe
+// EXPECT-ERROR-CONTAINS: `Marker` is a marker trait, with no requirement to dispatch
 
 trait Marker {}
 

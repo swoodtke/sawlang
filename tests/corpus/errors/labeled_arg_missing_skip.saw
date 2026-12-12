@@ -1,7 +1,8 @@
 // Design 66: a labeled argument may skip forward ONLY over parameters that have
 // defaults. Skipping a NON-defaulted parameter is a clean missing-argument error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: missing argument for parameter `b`
+// EXPECT-ERROR-RULE: call.arity
+// EXPECT-ERROR-CONTAINS: missing an argument for `b`
 
 func three(a: Int, b: Int, c: Int) -> Int {
     a + b + c

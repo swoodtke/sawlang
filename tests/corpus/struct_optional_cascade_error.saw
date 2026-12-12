@@ -7,8 +7,9 @@
 // answer about the field's type. Before design 139 an optional field was
 // invisible to it, and `Keeper` copied bitwise while its `File` closed twice.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: struct `Keeper` contains NoCopy field `handle` of type `File?` but does not implement NoCopy
-// EXPECT-ERROR-CONTAINS: add `extension Keeper: NoCopy {}`
+// EXPECT-ERROR-RULE: copy.undeclared-policy
+// EXPECT-ERROR-CONTAINS: `Keeper.handle` of type `std.file.File?`
+// EXPECT-ERROR-CONTAINS: `extension Keeper: NoCopy {}`
 
 import std.file.*
 

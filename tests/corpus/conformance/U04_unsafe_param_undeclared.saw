@@ -3,7 +3,8 @@
 // The SIGNATURE half of the contact rule, on the parameter side: receiving an
 // unsafe-typed value is contact even if the body never names it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is not declared `unsafe`, but its signature receives a value of unsafe type
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `f` is not declared `unsafe`, but its signature names a value of unsafe type (`UnsafePointer<Int>`)
 
 func f(p: UnsafePointer<Int>) -> Int { 1 }
 func main() { print(1) }

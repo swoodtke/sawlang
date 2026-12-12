@@ -2,7 +2,8 @@
 // same reason, in the same words as the `&any` one. `String` is the case that
 // used to reach codegen and die on `i8* != i8**` instead.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `String` is a primitive and cannot be erased to `any Tagged`
+// EXPECT-ERROR-RULE: erasure.primitive
+// EXPECT-ERROR-CONTAINS: `String` is a primitive and cannot be erased
 
 trait Tagged { func tag(&self) -> String }
 

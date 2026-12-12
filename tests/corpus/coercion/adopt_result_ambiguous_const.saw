@@ -8,9 +8,8 @@
 // literal value, so the message names the TYPE ("function returns `Int`")
 // instead of a value — still the correct refusal, not a defect.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous Result auto-wrap
-// EXPECT-ERROR-CONTAINS: function returns `Int`
-// EXPECT-ERROR-CONTAINS: accepts it as BOTH its Ok type `Int32` and its Err type `Int8`
+// EXPECT-ERROR-RULE: type.ambiguous-result
+// EXPECT-ERROR-CONTAINS: both payloads of `Result<Int32, Int8>` can take this value
 
 func give() -> Result<Int32, Int8> { return 1 << 3 }
 

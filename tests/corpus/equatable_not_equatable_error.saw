@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: does not conform to `Equatable`
+// EXPECT-ERROR-RULE: operator.undefined
+// EXPECT-ERROR-CONTAINS: which is not `Equatable`
 
 // A struct with a String field is not trivially copyable and does not declare
 // Equatable, so it does not conform: `==` on it is a compile error (design 32).

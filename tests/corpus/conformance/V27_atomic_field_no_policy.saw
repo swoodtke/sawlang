@@ -7,7 +7,8 @@
 // decide between `NoCopy` and holding the atomic behind an indirection.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: struct `Holder` contains NoCopy field `n` of type `Atomic<Int>` but does not implement NoCopy
+// EXPECT-ERROR-RULE: copy.undeclared-policy
+// EXPECT-ERROR-CONTAINS: `Holder.n` of type `Atomic<Int>`
 
 struct Holder {
     n: Atomic<Int>

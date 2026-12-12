@@ -8,8 +8,9 @@
 // `\t` costs two source columns on the second line: the `{` is at column 6 and
 // the expression at 7, where the old arithmetic said 6.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot interpolate value of type `Blob`
-// EXPECT-ERROR-CONTAINS: interp_error_position_multiline.saw:18:7
+// EXPECT-ERROR-RULE: format.argument
+// EXPECT-ERROR-CONTAINS: `interp_error_position_multiline.Blob` is formatted here
+// EXPECT-ERROR-CONTAINS: interp_error_position_multiline.saw:19:7
 struct Blob { n: Int }
 
 func main() {

@@ -3,7 +3,8 @@
 // (`import std.task` + `yield_now()`). A bare, un-imported call is a clean error
 // naming the replacement, not a silent fall-through to some other resolution.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: stdlib-internal cooperative-yield intrinsic
+// EXPECT-ERROR-RULE: name.not-in-prelude
+// EXPECT-ERROR-CONTAINS: `import std.task.{yield_now}` selects it
 
 func spin(n: Int) -> Int {
     yield_now()

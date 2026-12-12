@@ -2,7 +2,8 @@
 // told where the assertion does live rather than being told the trait has no
 // methods.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `UnsafeSend` is a declared assertion, not an erasable interface
+// EXPECT-ERROR-RULE: erasure.not-object-safe
+// EXPECT-ERROR-CONTAINS: `UnsafeSend` is a declared thread-safety assertion
 
 func send(x: &any UnsafeSend) -> Int {
     1

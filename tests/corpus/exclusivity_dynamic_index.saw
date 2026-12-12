@@ -2,7 +2,8 @@
 // side is mutable: swap(&var a[i], &a[j]) is rejected even though i != j at
 // runtime. (Escape hatch would be a stdlib swapAt doing a dynamic check.)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.read-while-exclusive
+// EXPECT-ERROR-CONTAINS: `arr[_]` is borrowed here
 
 func f(x: &var Int, y: &Int) {
     x += y

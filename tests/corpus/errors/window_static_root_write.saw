@@ -11,7 +11,8 @@
 // The static is `unsafe static var` here so the only refusal in reach is the
 // window's — an immutable static would be refused one rule earlier.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `ROOT` cannot be written here — the window opened at line
+// EXPECT-ERROR-RULE: loan.window-root
+// EXPECT-ERROR-CONTAINS: `ROOT.value` is written here while the window of `iter`
 
 struct Owner { value: Int }
 borrows struct It { source: &Owner, done: Bool }

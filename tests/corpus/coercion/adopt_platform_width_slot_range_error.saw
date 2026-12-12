@@ -7,7 +7,8 @@
 // `const_expression_signed_domain_error.saw` (`1 << 63` is `Int.min`, so it
 // does not fit a `UInt64`); this is the platform pair's own row.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: constant expression -2 does not fit in `UInt`
+// EXPECT-ERROR-RULE: constant.overflow
+// EXPECT-ERROR-CONTAINS: constant expression overflows `UInt` (range 0..=18446744073709551615)
 
 static NEG: UInt = 3 - 5
 

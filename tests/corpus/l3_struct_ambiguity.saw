@@ -2,7 +2,8 @@
 // The bare use cannot pick one — this is an unresolvable ambiguity naming both
 // source modules, not a silent dict-order resolution.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous struct `Shape`
+// EXPECT-ERROR-RULE: name.ambiguous
+// EXPECT-ERROR-CONTAINS: ambiguous `Shape`
 import modules.l3_shape_a.*
 import modules.l3_shape_b.*
 

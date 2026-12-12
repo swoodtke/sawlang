@@ -5,8 +5,8 @@
 // is not: captures give a closure the whole enclosing frame, so its braces would
 // confine the text without confining the blast radius.)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: function `read_byte` is not declared `unsafe`
-// EXPECT-ERROR-CONTAINS: write `func read_byte(...) unsafe`
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `read_byte` is not declared `unsafe`
 
 static BLOCK_BYTES: Int = 4
 static BLOCK_ALIGN: Int = 1

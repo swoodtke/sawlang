@@ -3,8 +3,8 @@
 // re-exporting that beside the names would hand on the whole dependency, which
 // is exactly what a selective facade exists to avoid.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `export229_leaf` is not part of `export229_facade`'s surface
-// EXPECT-ERROR-CONTAINS: import `modules.export229_leaf` directly
+// EXPECT-ERROR-RULE: import.unknown-symbol
+// EXPECT-ERROR-CONTAINS: `export229_leaf` is not defined in `modules.export229_facade`
 import modules.export229_facade
 
 func limit(w: &export229_facade.export229_leaf.Widget) -> Int {

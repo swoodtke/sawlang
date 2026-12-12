@@ -2,8 +2,10 @@
 // loop. A nested inner loop reusing the outer loop var's name WITHOUT deriving
 // its sequence from it is a rename error — the same rule as any other shadow.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `x` shadows the binding declared at shadow_for_nested_loop.saw:9:5
-// EXPECT-ERROR-CONTAINS: shadow_for_nested_loop.saw:10:9
+// EXPECT-ERROR-RULE: name.shadowing
+// EXPECT-ERROR-CONTAINS: `x` shadows the binding declared at
+// EXPECT-ERROR-CONTAINS: shadow_for_nested_loop.saw:11:9
+// EXPECT-ERROR-CONTAINS: shadow_for_nested_loop.saw:12:13
 
 func main() {
     for x in 0..3 {

@@ -1,6 +1,7 @@
 // Design 66: a label that names no parameter of the callee is an error.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: has no parameter named `z`
+// EXPECT-ERROR-RULE: call.label
+// EXPECT-ERROR-CONTAINS: no parameter is labeled `z`
 
 func sub(a: Int, b: Int) -> Int {
     a - b

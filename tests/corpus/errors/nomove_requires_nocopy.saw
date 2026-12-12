@@ -1,6 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: declares `NoMove` without declaring `NoCopy`
-// EXPECT-ERROR-CONTAINS: relocation and duplication are separate properties
+// EXPECT-ERROR-RULE: nomove.requires-nocopy
+// EXPECT-ERROR-CONTAINS: `Loose` declares `NoMove` without a declared `NoCopy`
 //
 // Design 188 unit 4: `NoMove` does not IMPLY `NoCopy` — it REQUIRES it. The two
 // are separate axes and each is stated out loud, so a reader never has to infer

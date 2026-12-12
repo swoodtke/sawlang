@@ -8,7 +8,7 @@
 // `examples/byte_append_discrimination.saw` is the working half: `append(b as
 // Int)` renders digits, `append(b)` writes the raw byte.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous call to `StringBuilder.append`
+// EXPECT-ERROR-RULE: call.ambiguous
 // EXPECT-ERROR-CONTAINS: StringBuilder.append(value: Int)
 // EXPECT-ERROR-CONTAINS: StringBuilder.append(value: UInt)
 

@@ -12,7 +12,8 @@
 // caller's line, names the requirement, the reason with both lines, and the
 // argument's tier.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: requires `T` to be `Copy`
+// EXPECT-ERROR-RULE: copy.requirement
+// EXPECT-ERROR-CONTAINS: `twice` requires `T` to be Copy
 
 struct Res { name: String }
 extension Res: NoCopy {

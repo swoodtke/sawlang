@@ -12,10 +12,8 @@
 // `&` vs `&var`. Reference-ness only — deep parameter typing is a bigger
 // question and is not what the ABI or the reader depends on here.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: parameter `other` of `equals` must be a reference
-// EXPECT-ERROR-CONTAINS: trait `Equatable` declares it `&Self`
-// EXPECT-ERROR-CONTAINS: this implementation takes it by value (`Tag`)
-// EXPECT-ERROR-CONTAINS: write `func equals(&self, other: &Self)`
+// EXPECT-ERROR-RULE: conformance.signature
+// EXPECT-ERROR-CONTAINS: `Tag.equals` does not meet `Equatable.equals`
 
 struct Tag { id: Int }
 

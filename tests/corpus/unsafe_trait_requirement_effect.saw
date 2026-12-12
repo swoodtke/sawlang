@@ -5,8 +5,8 @@
 // than required), but the documented rule should hold — the conformance
 // below is the rejection site design 188 unit 6 gave it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: must declare `unsafe` to conform to trait `Raw`
-// EXPECT-ERROR-CONTAINS: post-parameter slot
+// EXPECT-ERROR-RULE: conformance.signature
+// EXPECT-ERROR-CONTAINS: the requirement declares `unsafe`, so the implementation must too
 
 trait Raw {
     func peek(&self) unsafe -> Int

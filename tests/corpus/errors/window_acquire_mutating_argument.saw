@@ -11,8 +11,8 @@
 // is stable across the hoisted suspension because A1 made it a persistent
 // slot.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
-// EXPECT-ERROR-CONTAINS: is borrowed by a nested call in this argument list
+// EXPECT-ERROR-RULE: loan.nested-call
+// EXPECT-ERROR-CONTAINS: `b` is borrowed by a nested call in this argument list while `b` is also the receiver of the call
 
 struct Bag {
     private items: Vector<Int>

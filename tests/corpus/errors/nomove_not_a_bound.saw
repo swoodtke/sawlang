@@ -1,6 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `NoMove` is not a generic bound
-// EXPECT-ERROR-CONTAINS: declared at the CONFORMANCE position
+// EXPECT-ERROR-RULE: nomove.bound
+// EXPECT-ERROR-CONTAINS: `NoMove` is not a bound
+// EXPECT-ERROR-CONTAINS: a type states it in its own conformance, `extension T: NoMove {}`
 //
 // Design 188 unit 4's fence. A bound exists so a generic BODY can do something
 // with every instantiation — `T: Copy` licenses a copy, `T: Printable` licenses

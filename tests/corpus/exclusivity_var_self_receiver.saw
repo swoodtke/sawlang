@@ -2,7 +2,8 @@
 // disjoint from the method's by-reference arguments. `c.mix(&c)` aliases the
 // receiver with the argument.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation
+// EXPECT-ERROR-RULE: loan.write-while-shared
+// EXPECT-ERROR-CONTAINS: `c` is borrowed exclusively here while the argument
 
 struct Counter {
     n: Int

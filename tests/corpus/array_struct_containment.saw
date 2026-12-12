@@ -2,7 +2,8 @@
 // `[NoCopy; N]` field is itself move-only and must declare NoCopy. Without the
 // declaration, the containment check rejects it.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: contains NoCopy field `files` of type `[F; 2]` but does not implement NoCopy
+// EXPECT-ERROR-RULE: copy.undeclared-policy
+// EXPECT-ERROR-CONTAINS: `Holder.files` of type `[array_struct_containment.F; 2]`
 
 struct F { fd: Int }
 extension F: NoCopy {

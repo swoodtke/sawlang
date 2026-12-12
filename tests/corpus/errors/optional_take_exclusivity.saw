@@ -2,7 +2,8 @@
 // set up, so its receiver path joins that call's exclusivity entries. A by-value
 // argument is normally snapshot semantics and exempt — this one is not.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation: `h` is passed as `&var`
+// EXPECT-ERROR-RULE: loan.exclusive-twice
+// EXPECT-ERROR-CONTAINS: `h.r` is borrowed exclusively here
 
 struct H { r: String? }
 

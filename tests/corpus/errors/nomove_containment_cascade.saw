@@ -1,6 +1,7 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: contains NoMove member `group` of type `TaskGroup` but does not declare `NoMove`
-// EXPECT-ERROR-CONTAINS: behind a heap indirection
+// EXPECT-ERROR-RULE: nomove.undeclared
+// EXPECT-ERROR-CONTAINS: `Server` contains NoMove member `group` of type `std.taskgroup.TaskGroup` but does not declare `NoMove`
+// EXPECT-ERROR-CONTAINS: hold the member behind a `Box`
 //
 // Design 188 unit 4's containment rule, in the design-139 style: the cascade is
 // DECLARED, never inherited silently. A struct holding a value that cannot be
