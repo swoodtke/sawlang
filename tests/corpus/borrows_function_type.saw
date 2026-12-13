@@ -1,0 +1,9 @@
+// A function type may carry `borrows` in its effect slot: `(Int) borrows -> Int`
+// is a legal parameter type, though no expression makes a value of one.
+// EXPECT: compiles
+
+func apply(f: (Int) borrows -> Int) -> Int {
+    f(1)
+}
+
+func main() { print("unused") }

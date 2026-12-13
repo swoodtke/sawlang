@@ -1,17 +1,10 @@
 // A borrowing `match` over a PLACE lends the element where it sits, and an arm
-// that MOVES one of its own bindings is destructuring the element rather than
-// reading it — which a borrow cannot serve, so that arm keeps the ordinary
-// value-read path and gets the value-read error (design 146). The move is
-// found wherever it is WRITTEN, including inside a struct literal's field.
-//
-// The walk that answers "does this arm move a binding" used to stop at TUPLES,
-// and `StructInit.field_inits` is a list of `(name, value)` tuples — so
-// `Held(r: move r)` was invisible to it (the DF-187b traversal-drift family,
-// closed by design 193 unit 3). This program then COMPILED, and the payload
-// moved out of storage the vector still owned: `deinit 1` printed TWICE.
-//
+// that MOVES one of its own bindings, here inside a struct literal's field
+// (`Held(r: move r)`), would move a payload out of storage the vector still
+// owns. It is refused as a move out of a borrowed place, at the `move`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: lends a place of type `Slot`, which is move-only
+// EXPECT-ERROR-RULE: transfer.move-from-borrow
+// EXPECT-ERROR-CONTAINS: place_match_arm_move_in_literal.saw:36:35
 
 struct Res {
     id: Int

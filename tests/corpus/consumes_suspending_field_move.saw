@@ -1,0 +1,25 @@
+// A consuming body may move a field out and suspend: `harvest` suspends, then
+// moves field `a` out of `self`, and the program prints the harvested id.
+// EXPECT: success
+// EXPECT-OUTPUT: 1
+
+import std.task.*
+
+struct Tag { id: Int }
+extension Tag: NoCopy {}
+
+struct Job { a: Tag, b: Tag }
+extension Job: NoCopy {}
+extension Job {
+    func harvest(&var self) consumes -> Tag {
+        yield_now()
+        move self.a
+    }
+}
+
+func drive(j: Job) -> Int { (move j).harvest().id }
+
+func main() {
+    var group = TaskGroup()
+    print("{}", group.spawn(drive(Job(a: Tag(id: 1), b: Tag(id: 2)))).join())
+}

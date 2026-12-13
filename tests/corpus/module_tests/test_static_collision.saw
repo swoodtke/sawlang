@@ -1,13 +1,12 @@
-// Cross-module static collision (design 41 hazard / design 26 identity rules):
-// two imported modules each define a distinct `public static SHARED`, so a bare
-// reference is an unresolvable ambiguity — reported at merge time, exactly like
-// two modules exporting the same function name.
+// Two glob-imported modules each define a distinct `public static SHARED`, so
+// a bare reference is an unresolvable ambiguity, as two modules exporting one
+// function name are. The qualified `static_dup_a.SHARED` is unambiguous.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous static `SHARED`
+// EXPECT-ERROR-RULE: name.ambiguous
 
-import static_dup_a
-import static_dup_b
+import static_dup_a.*
+import static_dup_b.*
 
 func main() {
-    print(static_dup_a.SHARED)
+    print(SHARED)
 }

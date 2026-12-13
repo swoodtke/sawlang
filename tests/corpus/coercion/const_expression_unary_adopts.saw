@@ -9,8 +9,7 @@
 //
 // The second is the mask idiom. `~` folds in design 185's signed platform-`Int`
 // domain, so `~0` is `-1` and has to be masked back to land in an unsigned slot
-// — which is exactly what `0xFF & ~0` and `~0 & 0xFFFF_FFFF` do. The unmasked
-// spelling is the error pinned in const_expression_signed_domain_error.saw.
+// — which is exactly what `0xFF & ~0` and `~0 & 0xFFFF_FFFF` do.
 //
 // EXPECT: success
 // EXPECT-OUTPUT:

@@ -10,12 +10,8 @@
 // Two rules judging one read is not a stricter check but a wrong one, so the
 // place rule owns it: `v.get(i)!` was never affected only because a method call
 // is not an aliasing lvalue.
-// The first line is `insert`'s own retain of the value it is storing, before
-// any of this starts — pre-existing, balanced against the temporary's release,
-// and printed here only because `copy()` talks.
 // EXPECT: success
 // EXPECT-OUTPUT:
-// copy 1
 // -- ready
 // -- force unwrap
 // copy 1

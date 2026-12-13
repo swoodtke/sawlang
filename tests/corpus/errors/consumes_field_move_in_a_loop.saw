@@ -1,20 +1,12 @@
-// design 260 §3 — the positions the all-paths rule cannot decide are refused,
-// never mis-analyzed into silence.
-//
-// A loop runs its body more than once, so a field move inside one would move a
-// field that is already gone. The walk that decides the every-path-or-no-path
-// question models straight-line statements, `if`/`else` and `match` arms; every
-// other position that CONTAINS a field move is refused outright with the reason
-// named, which is what keeps an unmodelled position from being read as "this
-// body moved nothing".
-//
-// The second refusal is the neighbouring one: a READ of a field after it was
-// moved out is a copy of storage nothing owns any more.
-//
+// A `move self.<field>` the every-path-or-no-path rule cannot decide is
+// refused, not read as "this body moved nothing": a field moved in a loop
+// body, and a read of a field after it was moved out. Each row is pinned by its
+// position.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `move self.a` is not supported in a loop body
-// EXPECT-ERROR-CONTAINS: a loop runs its body more than once
-// EXPECT-ERROR-CONTAINS: use of `self.a` after it was moved out
+// EXPECT-ERROR-RULE: consumes.some-paths
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: consumes_field_move_in_a_loop.saw:18:33
+// EXPECT-ERROR-CONTAINS: consumes_field_move_in_a_loop.saw:23:9
 
 struct Tag { id: Int }
 extension Tag: NoCopy {}

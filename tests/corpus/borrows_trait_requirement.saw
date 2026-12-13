@@ -1,0 +1,9 @@
+// A trait may require a `borrows` method: the declaration compiles with no
+// conformer. A call through a bound is not exercised here.
+// EXPECT: compiles
+
+trait Indexed {
+    func at(&var self, i: Int) borrows -> &var Int
+}
+
+func main() { print("unused") }

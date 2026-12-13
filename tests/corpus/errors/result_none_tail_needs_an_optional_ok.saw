@@ -1,13 +1,10 @@
-// The other side of DF-244b: a bare `None` at a `-> Result<T, E>` whose Ok type
-// is NOT an optional stays a refusal, and it is now the same refusal at the tail
-// that the `return` spelling has given since DF-140d. Before the ladder owned
-// the decision, the tail reached codegen instead and died with ``cannot tell
-// what this `None` is a `None` OF`` — a message about a payload type, for a
-// program whose real problem is the declared Ok type.
+// A bare `None` at a `-> Result<T, E>` whose Ok type is not an optional is
+// refused at the tail, as the `return` spelling is: the error names the
+// function's declared result type.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot return `None` from function `poll` returning
-// EXPECT-ERROR-CONTAINS: its Ok type `Int` is not an optional
-// EXPECT-ERROR-CONTAINS: declare the Ok type as an optional
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: result_none_tail_needs_an_optional_ok.saw:24:5
+// EXPECT-ERROR-CONTAINS: expected `Result<Int, result_none_tail_needs_an_optional_ok.Stop>`, the type of the function's result
 
 enum Stop { case Done }
 
@@ -18,7 +15,7 @@ extension Stop {
 }
 
 extension Stop: Printable {
-    func format(&self, into: &var StringBuilder) { into.append(self.describe()) }
+    func format(&self, into: &var StringBuilder) { try! into.append(self.describe()) }
 }
 
 extension Stop: Error {}

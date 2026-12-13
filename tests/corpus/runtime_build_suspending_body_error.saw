@@ -1,10 +1,9 @@
-// design 113b: a `--runtime-build` module is SYNC-ONLY — it implements the
-// suspension machinery, so it must sit below it. A seam body that suspends
-// (here `yield_now()`) is rejected: every seam is an `@export` function, which
-// the effect system treats as a sync context.
+// A runtime build is sync-only: it implements the suspension machinery, so it
+// sits below it. A seam body that suspends (here `yield_now()`) is refused,
+// because every seam is an `@export` function and an exported body is sync.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in an `@export` function
-// COMPILE-FLAGS: --runtime-build
+// EXPECT-ERROR-RULE: export.suspends
+// COMPILE-FLAGS: --runtime
 
 import std.task.{yield_now}
 

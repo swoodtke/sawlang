@@ -1,19 +1,12 @@
-// SL-347 R3 — bare JUXTAPOSITION is refused: the CONTROL-FLOW bodies.
-//
-// The `if`, `else`, `while` and `for` rows of the position matrix. Each body
-// reaches the statement-end chokepoint through the same `parse_block` funnel
-// its siblings do; these four are here so a body reached from a control-flow
-// head is shown to be covered too.
-//
-// Each row sits in its own TOP-LEVEL declaration (the parse loop batches one
-// error per declaration) and names a DIFFERENT pair of first tokens.
-//
+// Bare JUXTAPOSITION is refused in the CONTROL-FLOW bodies: `if`, `else`,
+// `while` and `for`, each row in its own top-level declaration because the
+// parser reports one refusal per declaration. The build reports the first
+// refusal and counts the other three; `sawc parse --check` lists them.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `var`, the second with `sum`
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `let`, the second with `return`
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `i`, the second with `break`
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `total`, the second with `continue`
-// EXPECT-ERROR-CONTAINS: write `;` where they meet
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.juxtaposition)
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_control_flow_bodies.saw:13:28
+// EXPECT-ERROR-CONTAINS: 3 more refusals follow
 
 // ROW 4 — an `if` body.
 func if_body_row(k: Int) {

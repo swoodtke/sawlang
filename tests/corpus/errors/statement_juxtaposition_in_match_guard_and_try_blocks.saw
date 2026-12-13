@@ -1,20 +1,14 @@
-// SL-347 R3 — bare JUXTAPOSITION is refused: a `match` arm's BLOCK body, a
-// `guard … else { }` and both blocks of `try { } catch { }`.
-//
-// A match arm's BARE body ends at the arm's `,` — that body is an expression
-// rather than a statement list, so it never reaches the chokepoint and
-// `parse_match` owns the comma, unchanged. An arm's BLOCK body is an ordinary
-// block and is covered, which is why the two are shown side by side here.
-//
-// Each row sits in its own TOP-LEVEL declaration (the parse loop batches one
-// error per declaration) and names a DIFFERENT pair of first tokens.
-//
+// Bare JUXTAPOSITION is refused in a `match` arm's BLOCK body, a `guard … else
+// { }` and both blocks of `try { } catch { }`. A `match` arm's BARE body is an
+// expression, not a statement list, so it is not refused; the control function
+// beside the rows shows it. Each row sits in its own top-level declaration. The
+// build reports the first refusal and counts the other three; `sawc parse
+// --check` lists them.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `tag`, the second with `print`
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `print`, the second with `return`
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `let`, the second with `a`
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `print`, the second with `let`
-// EXPECT-ERROR-CONTAINS: write `;` where they meet
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.juxtaposition)
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_match_guard_and_try_blocks.saw:17:29
+// EXPECT-ERROR-CONTAINS: 3 more refusals follow
 
 // ROW 8 — a `match` arm's BLOCK body.
 func match_arm_block_row(k: Int) {

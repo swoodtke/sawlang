@@ -1,0 +1,10 @@
+// A constant expression folds by typed arithmetic: each literal takes the type
+// its expression adopts, so `1 << 63` at a `UInt64` slot is 2^63 and the slot
+// holds it.
+// EXPECT: success
+// EXPECT-OUTPUT: 9223372036854775808
+
+func main() {
+    let a: UInt64 = 1 << 63
+    print("{a}")
+}

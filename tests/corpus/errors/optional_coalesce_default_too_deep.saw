@@ -1,19 +1,14 @@
-// Error (DF-174h): `??` peels ONE optional layer, so the default owes the
-// PEELED type. On a `Vector<Int?>` both `v.get(9)` and `v.get(0)` are `Int??`,
-// so using one as the other's default leaves the result a layer too deep.
-//
-// It used to be accepted: the compatibility check asks whether the payload
-// could flow into the DEFAULT, and `Int?` flowing into `Int??` is just the
-// auto-wrap rule, so the mis-typed default reached codegen and silently took
-// the absent path there. Depth is the one part the wrap rule must not paper
-// over.
+// `??` peels one optional layer, so its default owes the peeled type: a
+// default one layer deeper than the scrutinee's payload is refused. (On a
+// `Vector<Int?>`, `v.get(9) ?? v.get(0)` is legal: the scrutinee is an `Int??`
+// and the default an `Int?`.)
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `??` peels one optional layer
-// EXPECT-ERROR-CONTAINS: the default owes `Int?`
-// EXPECT-ERROR-CONTAINS: but this default is `Int??`
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: which `??` falls back to, and found `Int??`
 
 func main() {
-    let v: Vector<Int?> = [1, 2, 3]
-    let got = v.get(9) ?? v.get(0)
-    print("{}", got ?? 0)
+    let x: Int? = None
+    let d: Int?? = 5
+    let r = x ?? d
+    print("unreached")
 }

@@ -1,0 +1,29 @@
+// An enum extension may declare an `init` that returns one of its cases;
+// `Color(bright:)` runs it, while a case is still named on the type.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// red
+// green
+
+enum Color {
+    case Red,
+    case Green
+}
+
+extension Color {
+    init(bright: Bool) -> Color {
+        if bright { Color.Red } else { Color.Green }
+    }
+}
+
+func name(c: Color) -> String {
+    match c {
+        case Red -> "red",
+        case Green -> "green"
+    }
+}
+
+func main() {
+    print(name(Color(bright: true)))
+    print(name(Color(bright: false)))
+}

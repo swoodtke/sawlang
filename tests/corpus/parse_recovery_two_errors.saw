@@ -1,10 +1,12 @@
-// Parser error recovery (design 26 item 3): two INDEPENDENT syntax errors in
-// one file are both reported in a single run. After the first error inside the
-// struct, the parser synchronizes to the next top-level declaration boundary
-// (`func good` parses cleanly), then reports the second error at `extension`.
+// Two independent syntax errors in one file: after the first, inside the
+// struct, the parser synchronizes to the next declaration (`func good` parses
+// cleanly) and finds the second at `extension`. The build reports the first
+// refusal and counts the other; `sawc parse --check` lists both.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Expected type, got NEWLINE
-// EXPECT-ERROR-CONTAINS: Expected type name after 'extension'
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: expected a type
+// EXPECT-ERROR-CONTAINS: parse_recovery_two_errors.saw:12:7
+// EXPECT-ERROR-CONTAINS: 1 more refusal follows
 
 struct Bad {
     x:

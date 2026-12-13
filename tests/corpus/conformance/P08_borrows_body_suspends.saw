@@ -1,11 +1,11 @@
-// Conformance row P08 — a `borrows` body that suspends (v1 fence: bodies are sync)
+// Conformance row P08 — a `borrows` body may suspend.
 //
-// The v1 fence: a `borrows` body is `sync`. `lend` suspends the accessor and
-// the caller resumes it at window close, which a coroutine frame cannot also
-// be doing.
-// EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in `sync func` method
-// EXPECT-ERROR-CONTAINS: `C.slot` suspends
+// `lend` pauses the accessor and the caller's window code runs inside the
+// pause, so the accessor's prologue is free to suspend unless it is declared
+// `borrows(sync)`. This body suspends before its `lend` and the read through
+// it prints the lent value.
+// EXPECT: success
+// EXPECT-OUTPUT: 1
 
 import std.task.*
 struct C { n: Int }

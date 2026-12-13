@@ -1,11 +1,13 @@
-// EXPECT: error
-// EXPECT-ERROR-CONTAINS: Parse error at 10:1: doc comment is not followed by a documentable declaration
-// EXPECT-ERROR-CONTAINS: Parse error at 13:1: doc comment is not followed by a documentable declaration
-// EXPECT-ERROR-CONTAINS: Parse error at 20:1: doc comment is not followed by a documentable declaration
 // A `///` block documents the declaration that follows it, and is an error when
 // nothing documentable does. Here the first block sits in front of an import,
 // the second is displaced by the block that follows it, and the third trails at
-// end of file.
+// end of file. The build reports the first refusal and counts the other two;
+// `sawc parse --check` lists all three.
+// EXPECT: error
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.lex.doc-attach)
+// EXPECT-ERROR-CONTAINS: doc_comment_unattached_error.saw:12:1
+// EXPECT-ERROR-CONTAINS: 2 more refusals follow
 
 /// In front of an import, which carries no documentation.
 import std.time.*

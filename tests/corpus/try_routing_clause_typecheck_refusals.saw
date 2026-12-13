@@ -1,0 +1,79 @@
+// Design 234 §3 — a routing clause the typechecker refuses, each named at the
+// clause and reported once. The spec's section "Error routing at `try`" says the
+// named case must carry exactly one payload and the callee's error type must
+// fit it; `sawc` does not build the clause yet, so the rows stop at
+// `slice.not-yet` and the program is a pin of SL-884.
+//
+// Rows:
+//   not_an_enum  — the target names a struct
+//   no_such_type — the target names nothing in scope
+//   no_such_case — the enum has no such case (the hint lists the cases)
+//   payload_free — the case carries nothing, so it cannot carry the error
+//   two_fields   — the case carries two, so which one is the error?
+//   wrong_type   — the case's payload is not what this call fails with
+// XFAIL: SL-884 the try routing clause is not built
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `NotAnEnum` is not an enum in scope
+// EXPECT-ERROR-CONTAINS: `NoSuchType` is not an enum in scope
+// EXPECT-ERROR-CONTAINS: enum `LocalError` has no case `Nope`
+// EXPECT-ERROR-CONTAINS: case `Bare` carries no payload
+// EXPECT-ERROR-CONTAINS: case `Pair` carries 2 payload fields
+// EXPECT-ERROR-CONTAINS: case `Wrong` carries `Other`, but this call fails with `AllocFail`
+
+struct AllocFail { size: Int }
+extension AllocFail: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("A") }
+}
+extension AllocFail: Error {}
+
+struct Other { n: Int }
+extension Other: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("O") }
+}
+extension Other: Error {}
+
+struct NotAnEnum { n: Int }
+
+enum LocalError {
+    case Alloc(e: AllocFail),
+    case Bare,
+    case Pair(a: Int, b: Int),
+    case Wrong(e: Other)
+}
+extension LocalError: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("L") }
+}
+extension LocalError: Error {}
+
+func grab(n: Int) -> Result<Int, AllocFail> {
+    if n > 10 { return AllocFail(size: n) }
+    return n * 2
+}
+
+func row_not_an_enum(n: Int) -> Result<Int, LocalError> {
+    return try(as NotAnEnum.Alloc) grab(n)
+}
+
+func row_no_such_type(n: Int) -> Result<Int, LocalError> {
+    return try(as NoSuchType.Alloc) grab(n)
+}
+
+func row_no_such_case(n: Int) -> Result<Int, LocalError> {
+    return try(as LocalError.Nope) grab(n)
+}
+
+func row_payload_free(n: Int) -> Result<Int, LocalError> {
+    return try(as LocalError.Bare) grab(n)
+}
+
+func row_two_fields(n: Int) -> Result<Int, LocalError> {
+    return try(as LocalError.Pair) grab(n)
+}
+
+func row_wrong_type(n: Int) -> Result<Int, LocalError> {
+    return try(as LocalError.Wrong) grab(n)
+}
+
+func main() {
+    let _ = row_not_an_enum(1)
+}

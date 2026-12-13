@@ -1,14 +1,11 @@
-// The fence on DF-243a's widening. A const expression adopts an operand's
-// width, so it takes the range check that comes with adoption: a folded value
-// the peer cannot hold is the same clean error a bare literal gives, not a
-// silent narrowing at the comparison.
-//
-// The second row is what says the widening did not open a hole: a RUNTIME
-// operand of a different width is still refused by design 195's operand
-// agreement, because its width is already decided and there is nothing to adopt.
+// A constant expression beside a typed operand adopts the operand's width, so
+// `small >= (1 << 20)` at `UInt8` shifts past the width and is refused. The
+// second row shows the adoption opens no hole: a RUNTIME operand of another
+// width is still refused by operand agreement, since its width is decided.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: constant expression 1048576 does not fit in `UInt8` (range 0..=255)
-// EXPECT-ERROR-CONTAINS: operator `>=` requires both operands to have the same type, but the left is `UInt8` and the right is `Int32`
+// EXPECT-ERROR-RULE: constant.shift-range
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: expected `UInt8`, the type of the other operand, and found `Int32`
 
 func main() {
     let small: UInt8 = 3

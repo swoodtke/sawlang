@@ -1,10 +1,11 @@
-// design 58 Part 3: an exported static's type must be a C-ABI-safe data layout
-// (fixed-width ints, Int/UInt, Float, arrays thereof, structs of such fields).
-// A String static is rejected.
+// An exported static's type must be a C-ABI-safe data layout: fixed-width
+// integers, `Int`/`UInt`, `Float`, pointers, and arrays and structs of such
+// fields. `Bool` is none of them, and a `Bool` constant reaches the check.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `@export` static `NAME`: type `String` is not
+// EXPECT-ERROR-RULE: export.c-abi
+// EXPECT-ERROR-CONTAINS: `@export` static `NAME`: type `Bool` is not a C-ABI-safe data layout
 
 @export
-static NAME: String = "saw"
+static NAME: Bool = true
 
 func main() { print(1) }

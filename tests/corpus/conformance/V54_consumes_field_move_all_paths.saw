@@ -3,19 +3,19 @@
 // design 260 §3. `move self.<field>` is legal inside a consuming body because
 // the referent is the callee's to END: the caller's binding is moved-from on
 // return and releases nothing, so a partially-emptied receiver is never
-// observable anywhere. What makes that flag-free is the all-paths rule — the
+// observable anywhere. What makes that flag-free is the all-paths rule: the
 // end-of-body release covers exactly the fields no path moved, decided
 // statically, so a field moved on SOME paths and not others is refused.
 //
 // The rule is PER FIELD and the fields are independent, so a CONDITIONAL SPLIT
-// (field `a` on one branch, field `b` on the other) fails the test for BOTH and
-// is named twice. That is v1's excluded drop-flag shape.
-//
+// (field `a` on one branch, field `b` on the other) fails for BOTH and is
+// named twice: that is the excluded drop-flag shape. Each row is pinned by
+// its position.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: field `a` is moved out of `self` on some paths of `pick` but not others
-// EXPECT-ERROR-CONTAINS: field `a` is moved out of `self` on some paths of `split` but not others
-// EXPECT-ERROR-CONTAINS: field `b` is moved out of `self` on some paths of `split` but not others
-// EXPECT-ERROR-CONTAINS: a consuming body decides each field on EVERY path or NO path
+// EXPECT-ERROR-RULE: consumes.some-paths
+// EXPECT-ERROR-CONTAINS: V54_consumes_field_move_all_paths.saw:27:18
+// EXPECT-ERROR-CONTAINS: V54_consumes_field_move_all_paths.saw:30:18
+// EXPECT-ERROR-CONTAINS: V54_consumes_field_move_all_paths.saw:30:39
 
 struct Tag { id: Int }
 extension Tag: NoCopy {}

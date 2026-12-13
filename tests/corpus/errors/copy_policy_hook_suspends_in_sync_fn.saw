@@ -1,14 +1,12 @@
-// DF-217r, design 219 unit A1: the hole the rule closes. `silent` is DECLARED
-// `sync`, and the only thing in it that could suspend is the copy the compiler
-// inserts for `let a = h` — a call the source never spells, which the effect
-// census therefore never saw. The `sync` guarantee was violated by code no
-// construct names.
-//
-// The refusal lands at the `copy()` declaration, not at the transfer: one
-// error at the root, and `silent` stays a legal `sync` function.
+// A `sync` function may not copy a value whose hand-written `copy()` suspends.
+// `silent` is declared `sync`, and each compiler-inserted copy of `Heavy`
+// (`let a = h`, then the two `take(a)` arguments) runs a hook that suspends, so
+// each is refused where the copy happens.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot suspend in the `Copy` `copy()` of `Heavy`
-// EXPECT-ERROR-CONTAINS: compiler-inserted call sites
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: copy_policy_hook_suspends_in_sync_fn.saw:25:13
+// EXPECT-ERROR-CONTAINS: copy_policy_hook_suspends_in_sync_fn.saw:26:10
+// EXPECT-ERROR-CONTAINS: copy_policy_hook_suspends_in_sync_fn.saw:26:20
 
 import std.task.*
 

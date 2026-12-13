@@ -3,9 +3,9 @@
 // the same clean "does not fit" a bare negative literal gives — never a
 // silent reinterpretation of the bits.
 //
-// The signed-domain gotcha at the fixed widths is unchanged and lives in
-// `const_expression_signed_domain_error.saw` (`1 << 63` is `Int.min`, so it
-// does not fit a `UInt64`); this is the platform pair's own row.
+// The fixed widths fold by typed arithmetic (`1 << 63` at a `UInt64` slot is
+// 2^63, in `const_expression_unsigned_high_bit.saw`); this is the platform
+// pair's own row.
 // EXPECT: error
 // EXPECT-ERROR-RULE: constant.overflow
 // EXPECT-ERROR-CONTAINS: constant expression overflows `UInt` (range 0..=18446744073709551615)

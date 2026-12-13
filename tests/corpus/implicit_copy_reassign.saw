@@ -1,9 +1,10 @@
-// Test that deinit is called before reassignment
+// Reassigning a `Copy` value through `=` copies the new value first, then
+// deinits the old one, then installs the copy.
 // EXPECT: success
 // EXPECT-OUTPUT:
+// copy called
 // deinit
 // 10
-// copy called
 // 42
 // deinit
 // 42

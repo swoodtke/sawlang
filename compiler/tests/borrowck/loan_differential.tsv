@@ -1,6 +1,5 @@
 path	direction	class	why
 tests/corpus/chain_assign_exclusivity_in_literal.saw	accepts	owned	slice.not-yet: optional-chain assignment is outside the bootstrap slice
-tests/corpus/errors/borrowing_field_alias_exclusive.saw	accepts	owned	typecheck: mutability.immutable, a write through a borrowing struct's shared field
 tests/corpus/errors/borrows_var_lend_needs_var_self.saw	accepts	owned	typecheck: mutability.immutable, a `-> &var T` lend out of a `&self` receiver
 tests/corpus/errors/mutex_guarded_for_suspends.saw	accepts	owned	slice.not-yet: a borrow block over Stage 0's closure-taking Mutex.lock
 tests/corpus/errors/mutex_lock_suspend.saw	accepts	owned	slice.not-yet: the intrinsic __saw_test_suspend

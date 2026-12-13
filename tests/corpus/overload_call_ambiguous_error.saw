@@ -1,11 +1,11 @@
-// Design 55: a call that matches two overloads equally well (an Int literal is
-// compatible with both Int and Int8) is a call-site ambiguity error listing the
-// survivors.
+// A bare literal fits `Int8` and `UInt8` equally well, so a call whose
+// arguments are one such literal matches both overloads: a call-site ambiguity
+// error listing the survivors. Beside `Int`, the platform `Int` overload wins.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: ambiguous call to `h`
+// EXPECT-ERROR-RULE: call.ambiguous
 
-func h(x: Int) -> Int { 1 }
-func h(x: Int8) -> Int { 2 }
+func h(x: Int8) -> Int { 1 }
+func h(x: UInt8) -> Int { 2 }
 
 func main() {
     print(h(5))

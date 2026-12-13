@@ -1,19 +1,12 @@
-// DF-133a: hoisting for evaluation order must not RELOCATE a transfer
-// checkpoint. Lifting a side-effecting sibling into a temp moves where the
-// value is transferred, so a `move`/ExplicitCopy diagnostic could be reported
-// at the synthesized `let __anfN = ...` instead of where the author wrote the
-// argument. `_anf_lift` stamps each temp with its subexpression's own
-// line/column, and a `move v` operand is exempt from lifting outright — it has
-// nothing observable to order and carries a checkpoint of its own.
-//
-// Both errors below must land on line 30, at the columns the arguments occupy:
-// `taken` at column 13 and `v` at column 25.
+// Hoisting a sibling argument for evaluation order does not relocate a
+// transfer checkpoint: the diagnostic lands where the author wrote the
+// argument, not at a synthesized temporary. `consume(taken, slow(v.len()))`
+// reads the ExplicitCopy `taken` by value, and the refusal is at that
+// argument's own column. The use-after-move half is
+// `coro_hoist_move_use_after_diagnostic.saw`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot copy value of type `Vector<Int, GlobalAllocator>` which implements ExplicitCopy
-// EXPECT-ERROR-CONTAINS: coro_hoist_move_diagnostic.saw:30:13
-// EXPECT-ERROR-CONTAINS: use of moved variable `v`
-// EXPECT-ERROR-CONTAINS: coro_hoist_move_diagnostic.saw:30:25
-// EXPECT-ERROR-CONTAINS: value was moved at line 29
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: coro_hoist_move_diagnostic.saw:23:13
 
 import std.task.*
 

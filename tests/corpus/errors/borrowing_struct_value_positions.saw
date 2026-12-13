@@ -1,52 +1,48 @@
 // K142 (design 275 U3): THE FENCE, value positions, with a USER-DEFINED
-// borrowing struct over a user collection — std is the only positive consumer
-// migrated, so the negative fixtures are owed in the shape an author would
-// write them.
+// borrowing struct over a user collection, in the shape an author would write.
 //
 // A `borrows` call returning a borrowing struct is legal only as the DIRECT
 // head of a `for` or a `borrow` block (SL:borrowing §2.6, §3), a temporary
-// receiver included. Everything else goes through ONE rejector, whose sentence is
-// the RULE — a borrowing struct holds a lent place, so its values live only
-// inside their window, and the extent is the `for` statement. ELEVEN rows
-// below reach that one message; the matrix is the rows, not a table of
-// phrasings.
+// receiver included. Every other position is refused with `borrowing.containment`:
+// a borrowing struct holds a lent place, so its values live only inside their
+// window, and the extent is the `for` statement. A TEMPORARY receiver is not a
+// row: the temporary gets a local that lives until the loop ends, so the
+// window has storage to point into (§2.6).
 //
-// ONE position gets its own diagnosis because the ACT is different: a head
-// that is an EXPRESSION yielding the call rather than the call itself. A
-// TEMPORARY receiver is not a row: the temporary gets a local that lives
-// until the loop ends, so the window has storage to point into (§2.6).
+// The positions that are impossible spellings rather than value-position rows
+// (a parameter, a field, a plain return, a type argument, an existential, an
+// `Item`) are refused at the declaration that names the type, in
+// `borrowing_struct_type_positions.saw`.
 //
-// The positions that are IMPOSSIBLE SPELLINGS rather than value-position rows
-// — a parameter, a field, a plain return, a type argument, an existential, an
-// `Item` — are refused at the declaration that names the type, and live in
-// `examples/errors/borrowing_struct_type_positions.saw`.
+// Inside the type's own methods the exemption is for reaching THROUGH `self`
+// (as a receiver, a scrutinee, an operand), not for a value that merely has the
+// type there: `Alias(self)` through a distinct alias, a tuple of `self`, a
+// `let` bound to `self`, and a closure returning `self` are each refused where
+// they are written. A closure literal is a composition too: its type is a
+// function type, so a closure whose PARAMETER is annotated with the borrowing
+// struct is refused with no borrowing-typed expression in its body.
 //
-// INSIDE THE TYPE'S OWN METHODS the exemption is for reaching THROUGH `self`
-// — `self` as a receiver, a scrutinee, an operand — and NOT for a value that
-// merely has the type there (codex r1 #2): `Alias(self)` through a distinct
-// alias, a tuple of `self`, a `let` bound to `self`, and a closure returning
-// `self` each package the receiver for use past the call, and each is refused
-// where it is written. A COMPOSITION is refused as the bare value is, and
-// the sentence says which wrapper carried it. Rows 12-15.
-//
-// A CLOSURE LITERAL IS A COMPOSITION TOO (codex r4 #1): its type is a
-// function type, and the fence asks `_first_borrowing_struct_in` — the same
-// walk the declaration positions ask — which descends a function type's
-// return AND parameters. Row 8 (a closure's returned value) is refused at the
-// value in its body either way; row 16 is the shape only the literal's own
-// type catches — a closure whose PARAMETER is annotated with the borrowing
-// struct has no borrowing-typed expression in its body at all, and the
-// refusal names the function type that carried it.
+// Rows 3, 7 and 9 are also ordinary type errors (`count(n: Int)`, `n =
+// b.iter()`, `b.iter() ?? 0`) and rows 8 and 15 are escaping captures; each
+// still reaches the containment refusal, pinned here by the first position of
+// its row.
 // EXPECT: error
-// (no TEMPORARY-receiver refusal: SL:borrowing §2.6 admits that head)
-// EXPECT-ERROR-CONTAINS: may not be produced by an `if` / `match` / block / `try` expression in the head
-// EXPECT-ERROR-CONTAINS: may not be used outside a window head
-// EXPECT-ERROR-CONTAINS: a borrowing struct holds a LENT PLACE
-// EXPECT-ERROR-CONTAINS: write the call as the head of the `for` that consumes it
-// EXPECT-ERROR-CONTAINS: here it is wrapped in `(BagIterator, Int)`
-// EXPECT-ERROR-CONTAINS: here `self` is bound to the local `kept`
-// EXPECT-ERROR-CONTAINS: the inferred return type of a closure may not name a borrowing struct
-// EXPECT-ERROR-CONTAINS: here it is wrapped in `(BagIterator) escaping -> Int`
+// EXPECT-ERROR-RULE: borrowing.containment
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:86:14
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:91:14
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:96:11
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:100:5
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:105:9
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:110:9
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:116:9
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:121:9
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:126:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:140:24
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:152:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:157:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:162:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:167:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_value_positions.saw:173:9
 
 struct Bag {
     private items: Vector<Int>

@@ -18,7 +18,7 @@ alloc_map_set_reports_oom.saw	pass	-	-
 alloc_panic_under_full_denial.saw	pass	-	-
 alloc_set_copy_panics.saw	wrong	stderr differs	line 1: sawc "panic at <std>: Map.copy: allocation of 192 bytes (align 8) failed", Stage 0 "panic at <std>: Map.copy: allocation of 128 bytes (align 8) failed"
 alloc_string_no_degradation.saw	pass	judged by its own directives (edited since its oracle)	-
-alloc_string_oom_panic.saw	wrong	stderr differs	line 1: sawc "panic at <std>: String: allocation of 20 bytes (align 16) failed", Stage 0 "panic: string allocation failed"
+alloc_string_oom_panic.saw	pass	judged by its own directives (edited since its oracle)	-
 alloc_stringbuilder_append_forced_panics_named.saw	refused	typecheck call.no-match	no candidate takes these arguments: `std.stringbuilder.StringBuilder.init()` has no parameter labeled `capacity`; `std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)` need
 alloc_stringbuilder_reports_oom.saw	refused	typecheck call.no-match	no candidate takes these arguments: `std.stringbuilder.StringBuilder.init()` has no parameter labeled `capacity`; `std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)` need
 alloc_taskgroup_threads_forced_panics_named.saw	pass	judged by its own directives (edited since its oracle)	-
@@ -96,7 +96,7 @@ attr_on_struct_error.saw	pass	judged by its own directives (edited since its ora
 attr_synthesize_arg_error.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.
 attr_synthesize_on_func_error.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_synthesize_parses.saw	pass	-	-
-attr_unknown_error.saw	pass	-	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.attribute-position); the parser refus
+attr_unknown_error.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.
 autowrap_diverging_arm.saw	pass	-	-
 autowrap_err_no_premature_free.saw	pass	-	-
 autowrap_ok_no_premature_free.saw	pass	-	-
@@ -118,6 +118,8 @@ borrowing_iterator_crosses_into_a_threaded_group.saw	stage0-wrong	annotated SL-7
 borrowing_producer_every_path.saw	pass	-	-
 borrowing_rules_resolve_aliases.saw	pass	-	-
 borrows_declaration_lowers.saw	pass	-	-
+borrows_function_type.saw	pass	judged by its own directives (no oracle)	built
+borrows_trait_requirement.saw	pass	judged by its own directives (no oracle)	built
 box_basic.saw	pass	judged by its own directives (edited since its oracle)	-
 box_deinit_once.saw	pass	judged by its own directives (edited since its oracle)	-
 box_forward.saw	pass	-	member.through-pointer: `sum` is a method of the payload, `box_forward.Point`, not of the `Box`; reach it with `b.value().sum(…)`
@@ -160,7 +162,7 @@ closure_captures_block_match_arm.saw	pass	-	-
 closure_captures_reference_param.saw	pass	-	-
 closure_captures_reference_param_escaping_error.saw	pass	judged by its own directives (edited since its oracle)	capture.escaping-borrow: an escaping closure cannot capture `r`, a reference (`&closure_captures_reference_param_escaping_error.Thing`), and a borrow may not outlive the frame it points into: pass the
 closure_captures_self.saw	pass	-	-
-closure_captures_self_escaping_error.saw	pass	-	capture.escaping-borrow: an escaping closure cannot capture `self`: a method's receiver is a borrow of storage the caller owns, and a borrow may not outlive the frame it points into: pass the closure
+closure_captures_self_escaping_error.saw	pass	judged by its own directives (edited since its oracle)	capture.escaping-borrow: an escaping closure cannot capture `self`: a method's receiver is a borrow of storage the caller owns, and a borrow may not outlive the frame it points into: pass the closure
 closure_captures_self_suspending.saw	pass	-	-
 closure_copy_binding.saw	pass	-	-
 closure_copyable_struct_copied.saw	pass	-	-
@@ -215,14 +217,14 @@ coercion/adopt_static_initializer.saw	pass	-	-
 coercion/adopt_struct_literal_field.saw	pass	-	-
 coercion/adopt_typed_source_sweep.saw	pass	-	-
 coercion/array_literal_const_element_mixed.saw	pass	-	-
-coercion/array_literal_const_element_range_check.saw	pass	-	constant.shift-range: constant expression shifts a value of type `UInt32` by a count outside its width
+coercion/array_literal_const_element_range_check.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `UInt32` by a count outside its width
 coercion/compound_assign_const_expression.saw	pass	-	-
 coercion/const_expression_named_enum_case_operand.saw	pass	-	-
-coercion/const_expression_named_static_operand.saw	pass	-	constant.shift-range: constant expression shifts a value of type `UInt16` by a count outside its width
-coercion/const_expression_range_checked_narrow.saw	pass	-	constant.shift-range: constant expression shifts a value of type `UInt16` by a count outside its width
-coercion/const_expression_range_checked_wide.saw	pass	-	constant.shift-range: constant expression shifts a value of type `UInt16` by a count outside its width
-coercion/const_expression_signed_domain_error.saw	stage0-wrong	annotated SL-452	sawc builds it, and its run exits 0
+coercion/const_expression_named_static_operand.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `UInt16` by a count outside its width
+coercion/const_expression_range_checked_narrow.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `UInt16` by a count outside its width
+coercion/const_expression_range_checked_wide.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `UInt16` by a count outside its width
 coercion/const_expression_unary_adopts.saw	refused	typecheck constant.overflow	constant expression overflows `Int8` (range -128..=127)
+coercion/const_expression_unsigned_high_bit.saw	pass	judged by its own directives (no oracle)	-
 coercion/qualname_arr_elem_field.saw	pass	-	-
 coercion/qualname_local.saw	pass	-	-
 coercion/qualname_mod_static.saw	pass	-	-
@@ -362,7 +364,7 @@ conformance/K279_atomic_fetch_add_wraps_at_the_bound.saw	pass	judged by its own 
 conformance/K27_receiver_window_never_spans_suspend.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`
 conformance/K283_existential_dispatch_suspending_impl_runs.saw	pass	judged by its own directives (no oracle)	-
 conformance/K28_slot_payload_released_exactly_once.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`
-conformance/K29_copy_policy_hook_must_be_sync.saw	stage0-wrong	annotated SL-859	sawc builds it, and its run exits 0
+conformance/K29_copy_policy_hook_may_suspend.saw	pass	judged by its own directives (no oracle)	-
 conformance/K30_generic_container_of_pinned_is_pinned.saw	pass	judged by its own directives (edited since its oracle)	transfer.no-move: cannot `move` `w`: `K30_generic_container_of_pinned_is_pinned.Wrap<std.taskgroup.TaskGroup>` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&
 conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own directives (edited since its oracle)	coro.spawn-not-send: cannot spawn `bump_many`: parameter `a` of type `std.arc.Arc<K31_generic_arc_share_at_non_sync_refused.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives (edited since its oracle)	-
@@ -461,7 +463,7 @@ conformance/O12_iflet_move_binding_released_in_coroutine.saw	pass	-	-
 conformance/O13_wildcard_optional_binding_releases_moved_payload.saw	pass	-	-
 conformance/O14_presence_test_is_tier_independent.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`
 conformance/O19_chain_final_field_over_a_place_is_refused.saw	pass	judged by its own directives (no oracle)	transfer.implicit-copy: this reads a place of type `O19_chain_final_field_over_a_place_is_refused.Token`, which is NoCopy, by value: a `?.` chain's final field is copied out as the chain's value, and
-conformance/P08_borrows_body_suspends.saw	stage0-wrong	annotated SL-859	sawc builds it, and its run exits 0
+conformance/P08_borrows_body_suspends.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/P25_unnamed_lend_statement_window.saw	pass	judged by its own directives (no oracle)	-
 conformance/P26_unnamed_lend_head_closes_before_body.saw	pass	judged by its own directives (no oracle)	-
 conformance/P27_named_lend_block_window.saw	pass	judged by its own directives (no oracle)	-
@@ -497,7 +499,7 @@ conformance/S09_same_scope_redefinition_owning_across_suspend.saw	pass	-	-
 conformance/T10_vector_index_oob.saw	pass	-	-
 conformance/T11_vector_negative_index.saw	pass	-	-
 conformance/T12_vector_get_none.saw	pass	-	-
-conformance/T18_map_forced_absent_key.saw	wrong	stderr differs	line 1: sawc "panic at <std>: Map.[]: no entry for the key", Stage 0 "panic at T18_map_forced_absent_key.saw:?: Map.[]: no place to lend"
+conformance/T18_map_forced_absent_key.saw	pass	judged by its own directives (edited since its oracle)	-
 conformance/T25_data_index_oob.saw	pass	-	-
 conformance/U02_plain_struct_unsafe_name.saw	pass	-	built
 conformance/U04_unsafe_param_undeclared.saw	pass	judged by its own directives (edited since its oracle)	unsafe.undeclared: `f` is not declared `unsafe`, but its signature names a value of unsafe type (`UnsafePointer<Int>`): write `unsafe` after its parameter list, where every caller can see it
@@ -571,7 +573,7 @@ conformance/V47_generic_return_of_a_local_is_a_move.saw	pass	-	-
 conformance/V51_consuming_call_double_consume.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `b` is used after it may have been moved (moved at 24:17); a moved value is gone until it is assigned again
 conformance/V52_use_after_consume.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `b.count` is used after it may have been moved (moved at 21:17); a moved value is gone until it is assigned again
 conformance/V53_consuming_call_nomove_receiver.saw	pass	-	transfer.no-move: cannot `move` `p`: `V53_consuming_call_nomove_receiver.Pinned` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to lend it, or build the
-conformance/V54_consumes_field_move_all_paths.saw	pass	-	consumes.some-paths: a `consumes` body leaves `self.a` moved out on some paths to a return and not on others; move it on every path or on none, or assign it again where it stays out, since the receive
+conformance/V54_consumes_field_move_all_paths.saw	pass	judged by its own directives (edited since its oracle)	consumes.some-paths: a `consumes` body leaves `self.a` moved out on some paths to a return and not on others; move it on every path or on none, or assign it again where it stays out, since the receive
 conformance/V55_consuming_receiver_needs_move.saw	pass	judged by its own directives (edited since its oracle)	consumes.move: `finish` consumes its receiver, so the transfer is spelled at the call: write `(move b).finish(...)`; a temporary receiver needs no `move`
 conformance/V56_consuming_body_replaces_deinit_body.saw	pass	-	-
 conformance/V60_match_through_a_reference_is_a_borrow.saw	pass	judged by its own directives (edited since its oracle)	transfer.move-from-borrow: cannot move out of `o`: it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it; read or borrow it
@@ -583,7 +585,7 @@ conformance/V65_forwarding_cast_is_tier_blind.saw	pass	-	-
 conformance/V66_alias_projection_cast_forwards.saw	pass	judged by its own directives (edited since its oracle)	transfer.implicit-copy: this reads a place of type `V66_alias_projection_cast_forwards.Handle`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 conformance/V67_building_casts_are_untouched.saw	pass	-	-
 conformance/V68_closure_reference_parameter_is_a_borrow.saw	pass	judged by its own directives (edited since its oracle)	transfer.move-from-borrow: cannot move out of `e`: it is a reference, which borrows storage its caller owns and ends; read or borrow it instead, or give the owner a move-out (`take()` on an optional,
-conformance/V69_borrow_capture_is_a_borrow.saw	pass	-	transfer.move-from-borrow: cannot move out of `o`: the closure captured it by borrow, so its owner outside the closure still ends it; read or borrow it instead, or give the owner a move-out (`take()`
+conformance/V69_borrow_capture_is_a_borrow.saw	pass	judged by its own directives (edited since its oracle)	transfer.move-from-borrow: cannot move out of `o`: the closure captured it by borrow, so its owner outside the closure still ends it; read or borrow it instead, or give the owner a move-out (`take()`
 conformance/V70_borrowed_closure_binding_refusal_is_tier_blind.saw	pass	judged by its own directives (edited since its oracle)	transfer.move-from-borrow: cannot move out of `e`: it is a reference, which borrows storage its caller owns and ends; read or borrow it instead, or give the owner a move-out (`take()` on an optional,
 conformance/V71_borrowed_closure_binding_fence_is_narrow.saw	pass	-	-
 conformance/V72_std_visitors_lend.saw	pass	judged by its own directives (edited since its oracle)	-
@@ -654,7 +656,7 @@ conformance/k84_blocking_refused_in_an_ordinary_sync_body.saw	pass	judged by its
 conformance_in_the_traits_module_is_program_wide.saw	pass	-	-
 const_bitwise_fold.saw	pass	-	-
 const_bitwise_negative_length_error.saw	pass	judged by its own directives (edited since its oracle)	constant.negative-length: repeat count is negative (`-9223372036854775808`); a length counts elements, so it starts at 0
-const_bitwise_shift_range_error.saw	pass	-	constant.shift-range: constant expression shifts a value of type `Int` by a count outside its width
+const_bitwise_shift_range_error.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `Int` by a count outside its width
 const_bitwise_static_assert_range_error.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `Int` by a count outside its width
 const_bitwise_width_riscv32.saw	pass	judged by its own directives (edited since its oracle)	built
 const_builtin_leaf_every_position.saw	pass	-	-
@@ -688,6 +690,8 @@ consumes_field_extraction.saw	pass	-	-
 consumes_foreign_module_declaration_error.saw	pass	-	consumes.foreign-type: `leak` cannot be declared `consumes` here: a consuming method replaces `Handle`'s teardown, and this module does not define `Handle`; declare it in `consumes260` (which defines
 consumes_is_a_contextual_word.saw	pass	-	-
 consumes_receiver_forms.saw	pass	-	-
+consumes_suspending_field_move.saw	pass	judged by its own directives (no oracle)	-
+consumes_suspending_handwritten_deinit.saw	pass	judged by its own directives (no oracle)	-
 consumes_suspending_method.saw	pass	-	-
 copy_bound_generic.saw	pass	-	-
 copy_policy_hook_sync.saw	pass	-	-
@@ -755,11 +759,13 @@ coro_generic_spawn_root_nested_suspending_call.saw	pass	judged by its own direct
 coro_generic_struct_and_method.saw	pass	-	-
 coro_generic_struct_method.saw	pass	-	-
 coro_group_spawn_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
+coro_guarded_arm_owning_payload.saw	pass	judged by its own directives (no oracle)	-
 coro_guardlet_over_suspending.saw	pass	-	-
 coro_head_move_relinquishes_before_early_exit.saw	pass	-	-
 coro_head_move_with_early_exit_drops_once.saw	pass	-	-
 coro_hoist_evaluation_order.saw	pass	-	-
-coro_hoist_move_diagnostic.saw	pass	-	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move taken` to take it
+coro_hoist_move_diagnostic.saw	pass	judged by its own directives (edited since its oracle)	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move taken` to take it
+coro_hoist_move_use_after_diagnostic.saw	pass	judged by its own directives (no oracle)	move.use-after: `v` is used after it may have been moved (moved at 21:17); a moved value is gone until it is assigned again
 coro_hoisted_call_arg_consumed_once.saw	pass	-	-
 coro_hoisted_coalesce_rhs_consumed_once.saw	pass	-	-
 coro_hoisted_push_arg_consumed_once.saw	pass	judged by its own directives (edited since its oracle)	-
@@ -847,8 +853,8 @@ coro_suspend_in_while.saw	pass	-	-
 coro_suspend_nested_loop_if.saw	pass	-	-
 coro_suspending_call_in_inline_catch.saw	pass	-	-
 coro_suspending_ctor_arg_in_match_scrutinee.saw	pass	-	-
-coro_suspending_default_omitted.saw	stage0-wrong	annotated SL-656	sawc builds it, and its run exits 0
-coro_suspending_default_omitted_cross_module.saw	stage0-wrong	annotated SL-656	sawc builds it, and its run exits 0
+coro_suspending_default_omitted.saw	pass	judged by its own directives (edited since its oracle)	-
+coro_suspending_default_omitted_cross_module.saw	pass	judged by its own directives (edited since its oracle)	-
 coro_suspending_recursion_runs.saw	pass	judged by its own directives (no oracle)	-
 coro_tail_if_let_value.saw	pass	-	-
 coro_tail_method_call_result.saw	pass	-	-
@@ -901,10 +907,10 @@ data_to_string_validates_utf8.saw	pass	-	-
 declaration_lists_take_a_line_each.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
 declared_length_error_names_its_file_error.saw	pass	judged by its own directives (edited since its oracle)	static.not-constant: `MUT` is not a constant, and an array length is a constant expression: it names an `unsafe static var`, whose value belongs to the running program
 default_param_basic.saw	pass	-	-
+default_param_before_required.saw	pass	judged by its own directives (no oracle)	-
 default_param_literal_out_of_range_error.saw	pass	-	type.mismatch: integer literal 200 does not fit in `Int8` (range -128..=127)
 default_param_method_init.saw	pass	-	-
 default_param_nocopy_move.saw	pass	-	-
-default_param_nontrailing_error.saw	wrong	accepts a refusal test	function `f`: parameter `y` has no default value but follows a parameter that does — defaulted parameters must be trailing
 default_param_overload_coexist.saw	pass	-	-
 default_param_per_call.saw	pass	-	-
 default_param_shape_collision_error.saw	pass	judged by its own directives (edited since its oracle)	overload.indistinguishable: `g(x: Int)` is already declared at 8:6 as `g(x: Int, y: Int)`, and no call could tell the two apart: overloads must differ in a parameter's label or type, or in how many ar
@@ -976,7 +982,7 @@ div_by_zero_modulo.saw	pass	-	-
 div_by_zero_panics.saw	pass	-	-
 doc_comment_attachment.saw	pass	-	-
 doc_comment_module_placement_error.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: a `//!` comment stands only before the file's first token (syntax.lex.module-doc): make it a `//` comment, or move it to the top; the parser refuses `tests/corpus/doc_comment_mo
-doc_comment_unattached_error.saw	pass	-	resolve.parse-refused: this doc comment documents no declaration (syntax.lex.doc-attach): make it a `//` comment, or move it before a declaration; the parser refuses `tests/corpus/doc_comment_unattach
+doc_comment_unattached_error.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: this doc comment documents no declaration (syntax.lex.doc-attach): make it a `//` comment, or move it before a declaration; the parser refuses `tests/corpus/doc_comment_unattach
 doc_emit_borrows.saw	pass	judged by its own directives (edited since its oracle)	built
 doc_emit_effect.saw	pass	judged by its own directives (edited since its oracle)	built
 doc_emit_json.saw	pass	judged by its own directives (edited since its oracle)	built
@@ -992,7 +998,7 @@ entry_point_only_test_main_refused.saw	pass	judged by its own directives (no ora
 enum145_generic_methods.saw	pass	-	-
 enum145_import_scope.saw	pass	-	-
 enum145_import_scope_error.saw	refused	typecheck member.unknown	`modules.enum145_base.Level` has no method `shout` this module can see
-enum145_init_rejected.saw	wrong	accepts a refusal test	enum `Color` cannot declare an `init`: an enum's cases are its constructors
+enum145_init.saw	pass	judged by its own directives (no oracle)	-
 enum145_methods.saw	pass	-	-
 enum145_policy_deinit.saw	pass	-	-
 enum145_raw_backed.saw	pass	-	-
@@ -1015,7 +1021,7 @@ enum_policy_nocopy_move_only.saw	pass	-	-
 enum_policy_undeclared_retaining.saw	pass	-	-
 enum_raw_hex_values.saw	pass	-	-
 enum_raw_value_const_expression_needs_constant.saw	pass	judged by its own directives (edited since its oracle)	static.not-constant: `BASE` is not a constant, and a raw case's value is a constant expression: it may not name a static or another enum's case, since an enum's cases are fixed by its own declaration,
-enum_raw_value_const_expression_out_of_range.saw	pass	-	constant.shift-range: constant expression shifts a value of type `UInt8` by a count outside its width
+enum_raw_value_const_expression_out_of_range.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `UInt8` by a count outside its width
 enum_raw_value_takes_const_expression.saw	pass	-	-
 enum_ref_payload_escape.saw	pass	judged by its own directives (edited since its oracle)	type.reference-position: an enum payload may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; us
 enum_variant_through_field_receiver_error.saw	refused	typecheck member.unknown	`enum_variant_through_field_receiver_error.Color` has no method `Custom` this module can see
@@ -1081,7 +1087,7 @@ errors/background_spawn_needs_a_hosted_entry.saw	pass	judged by its own directiv
 errors/blocking_extern_decl_conflict.saw	pass	-	extern.blocking-disagree: `__saw_rt_last_raw_code` is declared `blocking` here, but another declaration of the same symbol, in `std.systemerror`, says the opposite: `blocking` is part of an extern's c
 errors/blocking_extern_sync_reject.saw	pass	judged by its own directives (edited since its oracle)	effect.sync: `f` is declared `sync`, and it calls `slow`, which may suspend
 errors/borrowing_assoc_type_positions.saw	pass	judged by its own directives (no oracle)	borrowing.containment: `c.iter()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in c.iter() { … }`, or name it with `borrow var it = c.iter() { … }`
-errors/borrowing_field_alias_exclusive.saw	pass	-	mutability.immutable: this assignment writes `self.source.value`, and `self.source` is a shared reference, through which nothing is written: take it as `&var`
+errors/borrowing_field_alias_exclusive.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this assignment writes `self.source.value`, and `self.source` is a shared reference, through which nothing is written: take it as `&var`
 errors/borrowing_field_is_read_only.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this assignment writes `self.source.n`, and `self.source` is a shared reference, through which nothing is written: take it as `&var`
 errors/borrowing_producer_alias_return.saw	pass	-	lends.path: every returning path of `Owner.bad` must construct `It` with `lends self` in every reference field, and this path yields `other.iter()`, which is not a construction of it written in this b
 errors/borrowing_producer_composite_return.saw	pass	judged by its own directives (edited since its oracle)	borrows.result: `Owner.opt_sugar` is declared `borrows`, and lends `It?`: a `borrows` declaration names the LENT REFERENCE and its mode, not a returned value; write `borrows -> &It?` if a use site may
@@ -1092,19 +1098,17 @@ errors/borrowing_struct_exclusive_field.saw	pass	judged by its own directives (e
 errors/borrowing_struct_origin.saw	pass	judged by its own directives (edited since its oracle)	lends.origin: `lends self.items` lends a projection of the receiver, and `lends self` is the only spelling: the window a `borrows` call opens charges its receiver's root, and a projection (`lends self
 errors/borrowing_struct_static_type.saw	xfail	XFAIL SL-1282	accepts a refusal test: its directives expect a refusal
 errors/borrowing_struct_type_positions.saw	pass	judged by its own directives (edited since its oracle)	conformance.signature: `CallableChain.next` does not meet `Iterator.next`, as `CallableChain` conforms to `Iterator` needs: its result type differs
-errors/borrowing_struct_value_positions.saw	pass	-	borrowing.containment: `b.iter()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in b.iter() { … }`, or name it with `borrow var it = b.iter() { … }`
+errors/borrowing_struct_value_positions.saw	pass	judged by its own directives (edited since its oracle)	borrowing.containment: `b.iter()` lends a borrowing struct, which lives only as long as a block. Loop over it with `for x in b.iter() { … }`, or name it with `borrow var it = b.iter() { … }`
 errors/borrows_bare_cross_module_use.saw	pass	judged by its own directives (no oracle)	borrows.result: `Slab.[]` is declared `borrows`, and lends `Int`: a `borrows` declaration names the LENT REFERENCE and its mode, not a returned value; write `borrows -> &Int` if a use site may only RE
 errors/borrows_bare_return_type.saw	pass	judged by its own directives (edited since its oracle)	borrows.result: `Grid.at` is declared `borrows`, and lends `Cell`: a `borrows` declaration names the LENT REFERENCE and its mode, not a returned value; write `borrows -> &Cell` if a use site may only
 errors/borrows_body_never_lends.saw	pass	judged by its own directives (edited since its oracle)	lend.missing: this path through the `borrows` body of `at` ends without lending; an accessor whose lend is not conditional lends on every path, and returns no value
 errors/borrows_effect_slot_order.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: effect words stand once each, in one order (syntax.rule.effect-slot): write `consumes unsafe sync borrows` after a declaration's parameters, with `constexpr` or `blocking` in `s
-errors/borrows_function_type_rejected.saw	wrong	accepts a refusal test	Parse error at 10:21: a function TYPE may not be `borrows` (design 141 v1): a borrows call yields a place for a window, and a place is never a value, so there is nothing to bind, store or erase. Call
 errors/borrows_lend_coverage_partial.saw	refused	mir slice.not-yet	an accessor whose code after `lend` is reachable without lending is not lowered to MIR in the bootstrap slice yet
 errors/borrows_lend_in_loop.saw	refused	mir slice.not-yet	an accessor whose code after `lend` is reachable without lending is not lowered to MIR in the bootstrap slice yet
 errors/borrows_lend_needs_a_place.saw	pass	judged by its own directives (edited since its oracle)	lend.root: `lend` hands out `_4`, which is not rooted in the receiver: it is the accessor's own local or parameter, storage a parameter refers to, or a static. An accessor lends storage its receiver a
 errors/borrows_lends_twice.saw	pass	-	lend.twice: this path lends twice: a `borrows` body pauses at its first `lend` and resumes after it, so the code after a `lend` must not reach another
 errors/borrows_return_none_needs_optional.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: expected `Int`, the type of the function's result, and found `Int?`
 errors/borrows_returns_value.saw	pass	judged by its own directives (edited since its oracle)	lend.missing: this path through the `borrows` body of `at` ends without lending; an accessor whose lend is not conditional lends on every path, and returns no value
-errors/borrows_trait_requirement_rejected.saw	wrong	accepts a refusal test	Parse error at 10:40: `borrows` may not appear on a trait requirement (design 141 v1): a place is not a value, so it cannot be yielded through an erased `any Trait` receiver. Declare the borrows metho
 errors/borrows_var_lend_needs_var_self.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this exclusive borrow of `self.cells[i]` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor storage re
 errors/box_forward_var_rejected.saw	pass	judged by its own directives (edited since its oracle)	member.through-pointer: `bump` is a method of the payload, `box_forward_var_rejected.Counter`, not of the `Box`; reach it with `b.value().bump(…)` on a `var` box
 errors/box_value_move_only_read.saw	pass	judged by its own directives (edited since its oracle)	borrows.let-lend: `b.value()` is lent, and a `let` would keep the lend past this statement. Name the place for a block, `borrow let taken = b.value() { … }`
@@ -1125,31 +1129,28 @@ errors/collection_iterator_body_mutates_source.saw	pass	judged by its own direct
 errors/comparison_literal_out_of_range.saw	pass	-	type.mismatch: integer literal 200 does not fit in `Int8` (range -128..=127)
 errors/compound_assign_immutable.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this compound assignment writes `x`, and `x` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/const_builtin_aggregate_length_error.saw	pass	judged by its own directives (edited since its oracle)	static.not-constant: `sizeof<Region>()` is not a constant, and an array length is a constant expression: `const_builtin_aggregate_length_error.Region` is laid out only by code generation, so `sizeof`
-errors/const_operand_does_not_fit_error.saw	pass	-	constant.shift-range: constant expression shifts a value of type `UInt8` by a count outside its width
+errors/const_operand_does_not_fit_error.saw	pass	judged by its own directives (edited since its oracle)	constant.shift-range: constant expression shifts a value of type `UInt8` by a count outside its width
 errors/const_static_leaf_names_mutable_error.saw	pass	judged by its own directives (edited since its oracle)	static.not-constant: `LIVE` is not a constant, and a static's initializer is a constant expression: it names an `unsafe static var`, whose value belongs to the running program; state that has to be co
 errors/constructor_inference_bound_violated.saw	pass	judged by its own directives (edited since its oracle)	type.bound: `constructor_inference_bound_violated.Res` does not satisfy `Copy`, the bound on `T` of `NeedsCopy`
 errors/constructor_inference_slot_conflicts_with_argument.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains 'cannot infer type argument `T` for struct `Wrap`'
 errors/constructor_inference_underdetermined.saw	pass	judged by its own directives (edited since its oracle)	infer.failed: cannot infer type argument `T` of `Vector`: nothing in the call determines it; write it, as `<T = ...>` does for a type
 errors/consumes_beside_borrows.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`consumes` and `borrows` are mutually exclusive'
 errors/consumes_conformance_method.saw	pass	judged by its own directives (edited since its oracle)	conformance.signature: `Builder.finish` does not meet `Ender.finish`, as `Builder` conforms to `Ender` needs: a requirement is never met by a `consumes` method
-errors/consumes_field_move_in_a_loop.saw	pass	-	consumes.some-paths: a `consumes` body leaves `self.a` moved out on some paths to a return and not on others; move it on every path or on none, or assign it again where it stays out, since the receive
+errors/consumes_field_move_in_a_loop.saw	pass	judged by its own directives (edited since its oracle)	consumes.some-paths: a `consumes` body leaves `self.a` moved out on some paths to a return and not on others; move it on every path or on none, or assign it again where it stays out, since the receive
 errors/consumes_field_move_outside_a_consuming_body.saw	pass	judged by its own directives (edited since its oracle)	consumes.move-self: `move` out of `self` is legal only in a `consumes` method, whose receiver ends with the call: declare the method `consumes`, or take the value with `take()` or `swap_out`
 errors/consumes_free_function.saw	xfail	XFAIL SL-1285	refusal lacks its expected text: no error contains 'declare the parameter by value and `move` at the call site'
 errors/consumes_function_type.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: `consumes` ends a method's receiver, and a function type has none (syntax.type.refused-func-consumes): call the method; the parser refuses `tests/corpus/errors/consumes_function
 errors/consumes_needs_a_receiver.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: `consumes` stands only on a method whose receiver is `&var self` (syntax.rule.effect-slot): declare the function as a method whose receiver is `&var self`; the parser refuses `t
 errors/consumes_needs_var_self.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: `consumes` stands only on a method whose receiver is `&var self` (syntax.rule.effect-slot): declare the function as a method whose receiver is `&var self`; the parser refuses `t
 errors/consumes_receiver_through_a_field_or_place.saw	pass	judged by its own directives (edited since its oracle)	transfer.partial-move: cannot move out of field `b` of `h`: a `move` takes a whole binding, and taking a part would leave its owner half-owned; move the whole value, or keep the part in a binding of i
-errors/consumes_suspending_field_move.saw	stage0-wrong	annotated SL-859	sawc builds it, and its run exits 0
-errors/consumes_suspending_handwritten_deinit.saw	stage0-wrong	annotated SL-859	sawc builds it, and its run exits 0
 errors/consumes_trait_requirement.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: a trait requirement is never `consumes` (syntax.rule.requirement-borrows): declare the consuming method in an extension; the parser refuses `tests/corpus/errors/consumes_trait_r
 errors/copy_bound_missing.saw	pass	judged by its own directives (edited since its oracle)	type.bound: `T` has no `copy()`: no bound makes it `ExplicitCopy`; declare `T: ExplicitCopy`, or `Copy`
-errors/copy_policy_hook_suspends_in_sync_fn.saw	pass	-	effect.sync: `silent` is declared `sync`, and a copy of `copy_policy_hook_suspends_in_sync_fn.Heavy` happens here, and `Heavy.copy()` suspends
+errors/copy_policy_hook_suspends_in_sync_fn.saw	pass	judged by its own directives (edited since its oracle)	effect.sync: `silent` is declared `sync`, and a copy of `copy_policy_hook_suspends_in_sync_fn.Heavy` happens here, and `Heavy.copy()` suspends
 errors/coro_assign_rhs_move_beside_early_exit.saw	stage0-wrong	annotated SL-234	sawc meets its directives
 errors/coro_buried_early_exit_beside_a_move.saw	stage0-wrong	annotated SL-234	sawc meets its directives
 errors/coro_closure_body_suspends_with_no_driven_root.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 errors/coro_cross_module_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `descend -> descend` — `--no-hidden-alloc` forbids allocations the source does not name; break the cy
 errors/coro_group_spawn_suspending_recursion.saw	pass	judged by its own directives (edited since its oracle)	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `recurse -> recurse` — `--no-hidden-alloc` forbids allocations the source does not name; break the cy
-errors/coro_guarded_arm_owning_payload.saw	stage0-wrong	annotated SL-283	sawc builds it, and its run exits 0
 errors/coro_imported_closure_body_suspends.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 errors/coro_imported_closure_body_suspends_with_no_driven_root.saw	pass	judged by its own directives (edited since its oracle)	effect.closure-suspends: a closure body that suspends allocates its frame on the heap at each call through its value, and this calls `yield_now`, which may suspend — `--no-hidden-alloc` forbids alloca
 errors/coro_io_park_in_closure_body_beside_a_conservative_call.saw	pass	judged by its own directives (edited since its oracle)	alloc.hidden: string interpolation allocates a String — `--no-hidden-alloc` forbids allocations the source does not name; pass the values as format arguments instead — `print("x = {}", x)`, `panic("ou
@@ -1179,7 +1180,6 @@ errors/exclusive_only_accessor_on_let_root.saw	pass	judged by its own directives
 errors/exclusive_window_in_a_shared_lend_accessor.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this exclusive borrow of `self.inner.plain()` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor stora
 errors/existential_arg_wrong_trait.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: expected `&var any existential_arg_wrong_trait.Logger`, the type of the parameter, and found `&var any existential_arg_wrong_trait.Counter`
 errors/explicit_copy_containment.saw	pass	judged by its own directives (edited since its oracle)	copy.undeclared-policy: `Container` holds `Container.data` of type `explicit_copy_containment.Buf`, which is ExplicitCopy, so it declares its own policy: `extension Container: NoCopy {}`, or `@synthes
-errors/extern_c_compiler_symbol_mismatch_error.saw	wrong	accepts a refusal test	`printf` is declared `extern "C"` here with a signature the compiler's own declaration of that symbol does not have
 errors/extern_export_signature_disagree.saw	pass	judged by its own directives (no oracle)	export.signature-disagree: `hook` is exported here as `(Int32) -> Int32`, but an `extern` declaration of the same symbol, in `extern_export_signature_disagree`, declares it `(Int) -> Int`: the program
 errors/fixed_width_arith_literal_out_of_range.saw	pass	-	type.mismatch: integer literal 999 does not fit in `Int8` (range -128..=127)
 errors/fixedstringbuilder_below_five_bytes.saw	pass	judged by its own directives (no oracle)	static_assert.failed: static assertion failed: FixedStringBuilder needs at least 5 bytes: the truncation marker and terminator take four, at `std.fixedbuf.FixedStringBuilder.init() args 4`
@@ -1255,7 +1255,6 @@ errors/mixed_window_modes_conflict.saw	pass	judged by its own directives (edited
 errors/move_in_a_while_condition_nested_loop_header.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `resource` is used after it may have been moved (moved at 44:11); a moved value is gone until it is assigned again
 errors/move_in_a_while_condition_positions.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `whole` is used after it may have been moved (moved at 38:11); a moved value is gone until it is assigned again
 errors/multiple.saw	refused	resolve name.undefined	cannot find `y` in scope
-errors/mutex_closure_stored.saw	wrong	accepts a refusal test	a closure with reference (`&`/`&var`) parameters may only be passed directly as a call argument; it cannot be bound, returned, or captured
 errors/mutex_guarded_for_suspends.saw	wrong	refused by another rule	borrows.sync-window, where the plan names effect.sync
 errors/mutex_lock_suspend.saw	wrong	refused by another rule	borrows.sync-window, where the plan names effect.sync
 errors/named_lend_root_in_block.saw	pass	judged by its own directives (no oracle)	loan.window-root: `v` is borrowed exclusively here while the window of `find` opened at 15:5 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root
@@ -1280,7 +1279,7 @@ errors/optional_chain_assign_method_target.saw	pass	judged by its own directives
 errors/optional_chain_compound_assign_immutable_head.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this compound assignment writes `p?.x`, and `p` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/optional_chain_nocopy_field.saw	pass	judged by its own directives (edited since its oracle)	transfer.implicit-copy: this reads a place of type `optional_chain_nocopy_field.F`, which is NoCopy, by value: a `?.` chain's final field is copied out as the chain's value, and only a Copy type copie
 errors/optional_chain_non_optional.saw	pass	judged by its own directives (edited since its oracle)	operator.undefined: `?.` reads through an Optional, and this is `optional_chain_non_optional.P`
-errors/optional_coalesce_default_too_deep.saw	pass	-	format.argument: `Int?` is formatted here, and it is neither `Printable` nor a primitive
+errors/optional_coalesce_default_too_deep.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: expected `Int`, the type of the optional's payload, which `??` falls back to, and found `Int??`
 errors/optional_move_unwrap_field.saw	pass	judged by its own directives (edited since its oracle)	transfer.partial-move: cannot move out of field `r` of `h`: a `move` takes a whole binding, and taking a part would leave its owner half-owned; `take()` moves an optional part's payload out and leaves
 errors/optional_move_unwrap_retires.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `o` is used after it may have been moved (moved at 16:13); a moved value is gone until it is assigned again
 errors/optional_payload_read_explicit_copy.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`v.take()`'
@@ -1291,7 +1290,7 @@ errors/optional_take_immutable.saw	pass	judged by its own directives (edited sin
 errors/partial_move_field.saw	pass	-	transfer.partial-move: cannot move out of field `x` of `p`: a `move` takes a whole binding, and taking a part would leave its owner half-owned; move the whole value, or keep the part in a binding of i
 errors/partial_move_index.saw	pass	judged by its own directives (edited since its oracle)	transfer.partial-move: cannot move out of an element of `arr`: a `move` takes a whole binding, and taking a part would leave its owner half-owned; an indexed place moves out with `swap_out`, which lea
 errors/partial_move_nested_field.saw	pass	-	transfer.partial-move: cannot move out of field `v` of `o.inner`: a `move` takes a whole binding, and taking a part would leave its owner half-owned; move the whole value, or keep the part in a bindin
-errors/place_abstract_value_read_unbounded.saw	wrong	accepts a refusal test	`self.slots[…]` lends a place of type `Slot<K>`, whose copy policy depends on the type parameter `K` — reading it out as a value would be a copy for some instantiations and an alias for others
+errors/place_abstract_value_read_unbounded.saw	pass	judged by its own directives (edited since its oracle)	copy.requirement: `Holder.tag_at` requires `K` to be Copy, as its body copies one at tests/corpus/errors/place_abstract_value_read_unbounded.saw:24:17 with nothing written, and `place_abstract_value_r
 errors/place_assign_wrong_element_type.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: expected `Int?`, the type of the assignment's target, and found `String`
 errors/place_exclusive_window_immutable_root.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this exclusive borrow of `v[0]` would let it be written, and `v` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` ta
 errors/place_nested_window_let_root.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this compound assignment writes `frozen[0][1].count`, and `frozen` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var`
@@ -1333,7 +1332,7 @@ errors/ref_static_declaration.saw	pass	judged by its own directives (edited sinc
 errors/ref_type_arg_generic_func.saw	pass	judged by its own directives (edited since its oracle)	type.reference-position: a type argument may not name a reference: `&Int` is one, and references are parameters only: a reference borrows storage for the duration of one call and may not escape it; us
 errors/ref_type_arg_generic_struct.saw	pass	judged by its own directives (edited since its oracle)	type.reference-position: a binding's annotation may not name a reference: `std.vector.Vector<&Int, std.alloc.GlobalAllocator>` holds `&Int` as a type argument, and references are parameters only: a re
 errors/resolve_seam_must_be_blocking.saw	pass	-	extern.blocking-disagree: `__saw_rt_resolve_ipv4` is declared without `blocking` here, but another declaration of the same symbol, in `std.net`, says `blocking`: `blocking` is part of an extern's cont
-errors/result_none_tail_needs_an_optional_ok.saw	pass	-	result.discarded: the result of `append` is `Result<Void, std.alloc.AllocError>` and is silently discarded: handle it (`match` it, `try` or `try!` it, or return it), or write `let _ = ...` to discard
+errors/result_none_tail_needs_an_optional_ok.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: expected `Result<Int, result_none_tail_needs_an_optional_ok.Stop>`, the type of the function's result, which the body's last expression is, and found `Result<Int, result_none_tail_needs
 errors/retired_task_handle_names.saw	pass	-	name.retired: undefined type `TaskHandle`: `TaskHandle<T>` is `Task<T>` (design 242); the cooperative engine owns the `Task` vocabulary, and `Thread<T>` is what `Thread.spawn` hands back
 errors/runtime_provider_bad_signature.saw	pass	judged by its own directives (edited since its oracle)	export.seam-signature: `@export` seam `__saw_rt_clock_monotonic_nanos` does not match the runtime ABI: it is `() -> word`, and runtime/ABI.md freezes it as `() -> i64`; a runtime is a link-time swap,
 errors/section_macho_specifier_error.saw	pass	-	section.invalid: `@section(".vector_table")` is not a valid section on this target: mach-O names a section by SEGMENT and section, separated by a comma; write the two-part form — `@section("__TEXT,vec
@@ -1373,11 +1372,11 @@ errors/spawn_result_not_send.saw	pass	judged by its own directives (edited since
 errors/specialized_method_wrong_type.saw	refused	typecheck member.unknown	`std.vector.Vector<Int, std.alloc.GlobalAllocator>` has no method `join` this module can see
 errors/spinlock_needs_atomics.saw	pass	judged by its own directives (edited since its oracle)	atomics.target: `SpinLock` needs target atomics, and `riscv32-unknown-none-elf` has none without the `A` extension: a `SpinLock` spins on a hardware read-modify-write, so it needs native atomics — add
 errors/spinlock_suspending_body.saw	wrong	refused by another rule	borrows.sync-window, where the plan names effect.sync
-errors/statement_juxtaposition_in_closure_and_module_scope.saw	pass	-	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
-errors/statement_juxtaposition_in_control_flow_bodies.saw	pass	-	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
-errors/statement_juxtaposition_in_declaration_lists.saw	pass	-	resolve.parse-refused: two declarations on one line need a line break between them (syntax.rule.declaration-separator); the parser refuses `tests/corpus/errors/statement_juxtaposition_in_declaration_l
-errors/statement_juxtaposition_in_function_and_method_bodies.saw	pass	-	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
-errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	pass	-	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
+errors/statement_juxtaposition_in_closure_and_module_scope.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
+errors/statement_juxtaposition_in_control_flow_bodies.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
+errors/statement_juxtaposition_in_declaration_lists.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: two declarations on one line need a line break between them (syntax.rule.declaration-separator); the parser refuses `tests/corpus/errors/statement_juxtaposition_in_declaration_l
+errors/statement_juxtaposition_in_function_and_method_bodies.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
+errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: two statements on one line need a `;` between them (syntax.rule.juxtaposition): put the second statement on a line of its own, or after a `;`; the parser refuses `tests/corpus/e
 errors/static236_conformance_instance_requirement_static_impl.saw	pass	judged by its own directives (edited since its oracle)	conformance.signature: `Point.label` does not meet `Namer.label`, as `Point` conforms to `Namer` needs: one is static and the other is not
 errors/static236_conformance_static_requirement_instance_impl.saw	pass	judged by its own directives (edited since its oracle)	conformance.signature: `Point.make` does not meet `Maker.make`, as `Point` conforms to `Maker` needs: one is static and the other is not
 errors/static236_enum_method_no_receiver.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`; the parser refuses `tests
@@ -1401,7 +1400,6 @@ errors/static_var_without_unsafe.saw	pass	judged by its own directives (edited s
 errors/std_iterator_body_mutates_source.saw	pass	judged by its own directives (no oracle)	loan.drop-while-borrowed: `text` is dropped here while the window of `bytes` opened at 14:14 holds `text` shared until the window closes; a borrowed value cannot be dropped, by its scope's end or by a
 errors/string_interpolation_unescaped_brace.saw	xfail	XFAIL SL-1285	refusal lacks its expected text: no error contains 'Use \\{ and \\} for literal braces'
 errors/string_unknown_escape.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: unknown escape in a string literal (syntax.lex.escape); the parser refuses `tests/corpus/errors/string_unknown_escape.saw`, so its declarations are not available
-errors/subscript_must_be_borrows.saw	wrong	accepts a refusal test	Parse error at 12:35: a `[]` subscript must be `borrows` — `v[i]` names a PLACE in the container, not a value read out of it. Write `func [](&var self, ...) borrows -> &var T`; a value-returning looku
 errors/suspend_in_deinit.saw	pass	judged by its own directives (edited since its oracle)	effect.sync: `Resource.deinit` is a `deinit`, which runs where nothing may suspend, and it calls `__saw_suspend`, which may suspend
 errors/sync_blocking_extern.saw	pass	judged by its own directives (edited since its oracle)	effect.sync: `handler` is declared `sync`, and it calls `slow_read`, which may suspend
 errors/sync_context_calls_a_closure_taking_helper.saw	pass	judged by its own directives (edited since its oracle)	effect.sync: `doubled` is declared `sync`, and it calls `apply`, which is not sync-callable (`apply` → a call through a non-`sync` function value)
@@ -1474,9 +1472,8 @@ errors/use_after_move_call_arg.saw	pass	judged by its own directives (edited sin
 errors/use_after_move_double_move.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `f` is used after it may have been moved (moved at 18:13); a moved value is gone until it is assigned again
 errors/use_after_move_field_init.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `f.fd` is used after it may have been moved (moved at 36:13); a moved value is gone until it is assigned again
 errors/use_after_move_loop.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `f` is used after it may have been moved (moved at 23:9); a moved value is gone until it is assigned again
-errors/use_after_move_loop_body_always_breaks.saw	pass	-	move.use-after: `head` is used after it may have been moved (moved at 47:11); a moved value is gone until it is assigned again
+errors/use_after_move_loop_body_always_breaks.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `body` is used after it may have been moved (moved at 23:17); a moved value is gone until it is assigned again
 errors/use_after_move_reference.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `f` is used after it may have been moved (moved at 22:13); a moved value is gone until it is assigned again
-errors/use_after_move_shadow_outer.saw	pass	-	name.shadowing: `f` shadows the binding declared at tests/corpus/errors/use_after_move_shadow_outer.saw:18:9 without deriving from it; pick another name, or mention `f` in the initializer
 errors/value_if_branch_without_value.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: this branch produces no value, and the branches merge into `Int`
 errors/value_match_arm_without_value.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: this branch produces no value, and the branches merge into `Int`
 errors/var_ref_into_shared_self.saw	pass	judged by its own directives (edited since its oracle)	mutability.immutable: this exclusive borrow of `self.slot` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor storage reache
@@ -1509,7 +1506,7 @@ exclusivity_byvalue_snapshot.saw	pass	-	-
 exclusivity_const_indices.saw	pass	-	-
 exclusivity_disjoint_fields.saw	pass	-	-
 exclusivity_dynamic_index.saw	pass	judged by its own directives (edited since its oracle)	loan.read-while-exclusive: `arr[_]` is borrowed here while the argument at 16:7 holds `arr[_]` exclusively for its call; an exclusive borrow admits no other access while it is live
-exclusivity_erased_and_generic_receivers.saw	pass	-	loan.exclusive-twice: `p` is borrowed exclusively here while the argument at 31:12 holds `p` exclusively for its call; two exclusive borrows of one place cannot be live at once
+exclusivity_erased_and_generic_receivers.saw	pass	judged by its own directives (edited since its oracle)	loan.exclusive-twice: `p` is borrowed exclusively here while the argument at 28:12 holds `p` exclusively for its call; two exclusive borrows of one place cannot be live at once
 exclusivity_forwarding.saw	pass	judged by its own directives (edited since its oracle)	loan.exclusive-twice: `x` is borrowed exclusively here while the argument at 19:11 holds `x` exclusively for its call; two exclusive borrows of one place cannot be live at once
 exclusivity_move_and_ref.saw	pass	judged by its own directives (edited since its oracle)	move.use-after: `x` is used after it may have been moved (moved at 17:5); a moved value is gone until it is assigned again
 exclusivity_parent_child.saw	pass	judged by its own directives (edited since its oracle)	loan.read-while-exclusive: `p.x` is borrowed here while the argument at 23:7 holds `p` exclusively for its call; an exclusive borrow admits no other access while it is live
@@ -1542,7 +1539,7 @@ export_overload_two_unnamed_error.saw	pass	-	export.duplicate: duplicate `@expor
 export_reserved_symbol_error.saw	pass	-	export.reserved: `@export` symbol `saw_thing` collides with a reserved runtime symbol (`main`, `saw_*`, `__saw_*`); choose another with `@export("name")`
 export_roundtrip.saw	pass	-	-
 export_static_section.saw	pass	-	-
-export_static_type_error.saw	pass	-	static.not-constant: `"saw"` is not a constant, and a static's initializer is a constant expression: a `String` is never a constant; state that has to be computed wants `static X: Once<T>`, set once,
+export_static_type_error.saw	pass	judged by its own directives (edited since its oracle)	export.c-abi: `@export` static `NAME`: type `Bool` is not a C-ABI-safe data layout: an exported static holds fixed-width integers, `Int`/`UInt`, `Float`, pointers, and arrays and structs of them
 export_string_error.saw	pass	judged by its own directives (edited since its oracle)	export.c-abi: `@export` function `greeting`: its result `String` is not C-ABI-safe: an exported function returns a fixed-width integer, `Int`/`UInt`, `Float`, a pointer, `Void` or `Never`, and never a
 export_struct_byvalue_error.saw	pass	judged by its own directives (edited since its oracle)	export.c-abi: `@export` function `consume`: parameter `p` has type `export_struct_byvalue_error.Point`, which is not C-ABI-safe: an exported signature takes fixed-width integers, `Int`/`UInt`, `Float`
 export_suspending_error.saw	pass	judged by its own directives (edited since its oracle)	export.suspends: `@export` function `worker` may suspend: C calls an export directly, with no executor to resume it, so an exported body is sync
@@ -1676,7 +1673,6 @@ generic_bound_call_concrete_param_type.saw	pass	judged by its own directives (ed
 generic_bound_call_cross_module_gated_param.saw	pass	-	-
 generic_bound_call_cross_module_gated_param_mismatch.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: expected `&std.data.Data`, the type of the parameter, and found `&String`
 generic_bound_call_decidable_param_conversions.saw	pass	-	-
-generic_bound_call_mixed_signature_error.saw	pass	-	call.arity: missing an argument for `index` of Mixed.at(index: Int, item: Self.Item, peer: &Self) [generic_bound_call_mixed_signature_error]
 generic_bound_call_self_param_type.saw	pass	judged by its own directives (edited since its oracle)	type.mismatch: expected `&T`, the type of the parameter, and found `&generic_bound_call_self_param_type.Sack`
 generic_bound_not_trait_error.saw	pass	judged by its own directives (edited since its oracle)	type.not-a-trait: `Int` is not a trait, so it cannot be a bound, a parent or a conformance
 generic_bound_propagation.saw	pass	-	-
@@ -1744,7 +1740,7 @@ implicit_copy_call_arg.saw	pass	-	-
 implicit_copy_implicit.saw	pass	-	-
 implicit_copy_interface.saw	pass	-	-
 implicit_copy_nested.saw	pass	-	-
-implicit_copy_reassign.saw	wrong	stdout differs	line 1: sawc "copy called", Stage 0 "deinit"
+implicit_copy_reassign.saw	pass	judged by its own directives (edited since its oracle)	-
 import150_bare_under_qualified_error.saw	xfail	XFAIL SL-1284	refusal lacks its expected text: no error contains '`import std.data.*`'
 import150_qualified_trait.saw	pass	-	-
 import150_qualifier_collision_alias.saw	pass	-	-
@@ -1892,7 +1888,7 @@ map_simple.saw	pass	-	-
 map_string_keys.saw	pass	-	-
 map_string_owning_value_balance.saw	pass	-	-
 map_subscript_place.saw	pass	judged by its own directives (edited since its oracle)	-
-map_subscript_retain_oracle.saw	wrong	stdout differs	line 1: sawc "-- ready", Stage 0 "copy 1"
+map_subscript_retain_oracle.saw	pass	judged by its own directives (edited since its oracle)	-
 map_try_copy.saw	pass	-	-
 map_values_nocopy_error.saw	pass	judged by its own directives (edited since its oracle)	type.bound: `std.map.Map<Int, map_values_nocopy_error.Handle, std.alloc.GlobalAllocator>` has no member `values`: it is declared where `V: Copy`, and `map_values_nocopy_error.Handle` does not satisfy
 match_arm_optional_wrap.saw	pass	-	-
@@ -1973,7 +1969,7 @@ module_tests/test_mod_lib_return_type.saw	refused	resolve slice.not-yet	`syntax.
 module_tests/test_reexport_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.file` is not in the bootstrap slice yet
 module_tests/test_return_module_enum.saw	pass	-	-
 module_tests/test_return_type.saw	pass	-	-
-module_tests/test_static_collision.saw	wrong	accepts a refusal test	ambiguous static `SHARED`: defined in both `static_dup_a` and `static_dup_b`
+module_tests/test_static_collision.saw	pass	judged by its own directives (edited since its oracle)	name.ambiguous: ambiguous `SHARED`: two imports bind it to different declarations; qualify the use, or import it from a single module
 module_tests/test_static_cross_module.saw	pass	-	-
 module_tests/test_static_methods.saw	pass	-	-
 module_tests/test_static_symbol_import.saw	pass	-	-
@@ -1982,11 +1978,13 @@ module_tests/test_trait_conformance.saw	pass	-	-
 module_tests/test_wildcard_bindings.saw	pass	-	-
 move_basic.saw	pass	-	-
 move_in_a_while_condition_back_edge.saw	refused	borrowck move.use-after	`r` is used after it may have been moved (moved at 132:11); a moved value is gone until it is assigned again
+move_in_loop_body_always_breaks.saw	pass	judged by its own directives (no oracle)	-
 move_into_function.saw	pass	-	-
 move_out_then_reassign.saw	pass	-	-
 move_whole_binding.saw	pass	-	-
 moved_variables_per_function_reset.saw	pass	-	-
 mutex_basic.saw	pass	-	-
+mutex_closure_stored.saw	pass	judged by its own directives (no oracle)	built
 mutex_counter.saw	refused	typecheck member.through-pointer	`lock` is a method of the payload, `std.mutex.Mutex<Int>`, not of the `Arc`; reach it with `shared.value().lock(…)`
 mutex_lock_result.saw	pass	-	-
 mutex_static_contention_mt.saw	stage0-wrong	annotated SL-765	sawc meets its directives
@@ -2155,7 +2153,7 @@ overflow_neg_min_panics.saw	pass	-	-
 overflow_sub_panics.saw	pass	-	-
 overflow_unsigned_panics.saw	pass	-	-
 overload_arity_dispatch.saw	pass	-	-
-overload_call_ambiguous_error.saw	wrong	accepts a refusal test	ambiguous call to `h`: multiple overloads match the argument types (Int)
+overload_call_ambiguous_error.saw	pass	judged by its own directives (edited since its oracle)	call.ambiguous: ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: h(x: Int8) [overload_call_ambiguous_error]; h(x: UInt8) [overload_cal
 overload_closure_arg.saw	pass	-	-
 overload_closure_arg_ambiguous_error.saw	pass	judged by its own directives (edited since its oracle)	call.ambiguous: ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: apply(f: (Int) -> Int) [overload_closure_arg_ambiguous_error]; apply(
 overload_concrete_vs_generic.saw	pass	-	-
@@ -2187,7 +2185,7 @@ panic_location_shift.saw	pass	-	-
 panic_message_truncated.saw	pass	-	-
 panic_never_diverges.saw	pass	-	-
 panic_source_location.saw	pass	-	-
-parse_recovery_two_errors.saw	pass	-	resolve.parse-refused: expected a type (parse-error); the parser refuses `tests/corpus/parse_recovery_two_errors.saw`, so its declarations are not available, and 1 more refusal follows: `sawc parse --
+parse_recovery_two_errors.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: expected a type (parse-error); the parser refuses `tests/corpus/parse_recovery_two_errors.saw`, so its declarations are not available, and 1 more refusal follows: `sawc parse --
 path_simple.saw	pass	judged by its own directives (edited since its oracle)	-
 payload_derived_binding_fills_default_type_args.saw	pass	-	-
 place_abstract_value_read.saw	pass	-	-
@@ -2198,7 +2196,7 @@ place_cross_module_same_name_type.saw	pass	judged by its own directives (edited 
 place_enum_payload_lend.saw	pass	judged by its own directives (edited since its oracle)	-
 place_force_target_assign.saw	pass	judged by its own directives (no oracle)	-
 place_force_target_assign_none_panics.saw	pass	judged by its own directives (no oracle)	-
-place_match_arm_move_in_literal.saw	pass	-	transfer.move-from-borrow: cannot move out of `r`: it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it; read or borrow it
+place_match_arm_move_in_literal.saw	pass	judged by its own directives (edited since its oracle)	transfer.move-from-borrow: cannot move out of `r`: it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it; read or borrow it
 place_nocopy_arg_in_window.saw	pass	judged by its own directives (edited since its oracle)	-
 place_paired_literal_fields.saw	pass	judged by its own directives (edited since its oracle)	-
 place_presence_test_borrows.saw	pass	judged by its own directives (edited since its oracle)	-
@@ -2326,7 +2324,7 @@ return_chain_temp_deinit.saw	pass	-	-
 return_struct_from_branches.saw	pass	-	-
 runtime_build_bad_abi_name_error.saw	pass	-	export.unknown-seam: `@export` symbol `__saw_rt_allocate` is not part of the frozen `__saw_rt_*` runtime ABI (runtime/ABI.md): a runtime defines only the seams it lists
 runtime_build_reserved_without_mode_error.saw	pass	-	export.reserved: `@export` symbol `__saw_rt_alloc` collides with a reserved runtime symbol (`main`, `saw_*`, `__saw_*`): `__saw_rt_*` names are the runtime ABI, which only a runtime built by `sawc run
-runtime_build_suspending_body_error.saw	pass	-	export.suspends: `@export` function `rt_sleep` may suspend: C calls an export directly, with no executor to resume it, so an exported body is sync
+runtime_build_suspending_body_error.saw	pass	judged by its own directives (edited since its oracle)	export.suspends: `@export` function `rt_sleep` may suspend: C calls an export directly, with no executor to resume it, so an exported body is sync
 runtime_provider_seams.saw	pass	-	built
 scalar_removed_char_surface.saw	refused	typecheck member.unknown	`String` has no method `chars` this module can see
 scalar_type.saw	pass	-	-
@@ -2578,7 +2576,8 @@ try_optional_void_result.saw	pass	-	-
 try_propagate.saw	pass	-	-
 try_routing_clause.saw	refused	typecheck slice.not-yet	`syntax.expr.try.route` is not in the bootstrap slice yet
 try_routing_clause_needs_a_case.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: a routing clause names an enum and a case (syntax.rule.try-route-case): write the case with its enum: `try(as ConfigError.Alloc)`; the parser refuses `tests/corpus/try_routing_c
-try_routing_clause_refusals.saw	pass	-	resolve.parse-refused: only a plain `try` routes its error, and a routed `try` takes no `catch` (syntax.expr.refused-try-route): write `try(as E.Case) f()` alone; the parser refuses `tests/corpus/try_
+try_routing_clause_refusals.saw	pass	judged by its own directives (edited since its oracle)	resolve.parse-refused: only a plain `try` routes its error, and a routed `try` takes no `catch` (syntax.expr.refused-try-route): write `try(as E.Case) f()` alone; the parser refuses `tests/corpus/try_
+try_routing_clause_typecheck_refusals.saw	refused	resolve name.undefined	`Alloc` cannot be named through a path here
 tuple_element_literal_out_of_range_error.saw	pass	-	type.mismatch: integer literal 300 does not fit in `Int8` (range -128..=127)
 tuple_index_member_access.saw	pass	-	-
 tuples.saw	pass	-	-
@@ -2682,8 +2681,8 @@ vector_swap_out_oob_panic.saw	pass	-	-
 vector_swap_string.saw	pass	-	-
 vector_test.saw	pass	-	-
 vector_with_ref.saw	pass	-	-
-vector_with_ref_oob_panic.saw	wrong	stderr differs	line 1: sawc "panic at <std>: Vector.[]: index out of range: 99 (len 2)", Stage 0 "panic at <std>: Vector.with_ref: index out of range: 99 (len 2)"
-vector_with_var_ref_oob_panic.saw	wrong	stderr differs	line 1: sawc "panic at <std>: Vector.[]: index out of range: 99 (len 2)", Stage 0 "panic at <std>: Vector.with_var_ref: index out of range: 99 (len 2)"
+vector_with_ref_oob_panic.saw	pass	judged by its own directives (edited since its oracle)	-
+vector_with_var_ref_oob_panic.saw	pass	judged by its own directives (edited since its oracle)	-
 version_semver_sort.saw	pass	-	-
 vis258_extension_members_do_not_inherit_error.saw	refused	typecheck member.unknown	`modules.vis258.Crate` has no method `helper` this module can see
 vis258_field_inherits_package.saw	pass	-	-
@@ -2727,7 +2726,7 @@ while_let_shadow_rules.saw	pass	-	name.shadowing: `x` shadows the binding declar
 while_let_suspending.saw	pass	judged by its own directives (edited since its oracle)	-
 while_let_suspending_mt.saw	pass	-	-
 while_let_suspending_try_catch.saw	pass	judged by its own directives (edited since its oracle)	-
-while_let_tuple_over_suspension_refused.saw	stage0-wrong	annotated SL-566	sawc builds it, and its run exits 0
+while_let_tuple_over_suspension_refused.saw	pass	judged by its own directives (edited since its oracle)	-
 while_let_value_position_refused.saw	pass	judged by its own directives (edited since its oracle)	type.void-binding: cannot bind `r` to an expression of type `Void` — it produces no value: write `_` in its place to evaluate it and bind nothing (`let _ = ...`, `if let _ = ...`, `case Ok(_)`), or ca
 while_nested.saw	pass	-	-
 while_never_break_forms.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet

@@ -1,0 +1,28 @@
+// A move in a loop body is accepted when the body always `break`s: it cannot
+// reach the back edge, so the binding is moved once.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// drop body
+// 1
+
+struct Res { name: String }
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop {}", self.name) }
+}
+
+func consume_bool(r: Res) -> Bool { true }
+
+func body_move_always_breaks() -> Int {
+    var body = Res(name: "body")
+    var n = 0
+    while n < 3 {
+        let _ = consume_bool(move body)
+        n = n + 1
+        break
+    }
+    n
+}
+
+func main() {
+    print("{body_move_always_breaks()}")
+}

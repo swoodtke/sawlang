@@ -98,10 +98,9 @@ the same funnel's coverage:
 - The UNARY shapes of an S3 source, which the funnel folds through the same
   case: a negated const expression (`-(1 << 7)` at `Int8` — the value fits only
   once negated, so the whole expression is folded rather than its operand) and a
-  `~` mask, both in `const_expression_unary_adopts.saw`. Design 185's fold
-  domain is the SIGNED platform `Int`, so an unmasked `1 << 63` at a `UInt64`
-  slot is a refusal, not a bit-pattern reinterpretation:
-  `const_expression_signed_domain_error.saw`.
+  `~` mask, both in `const_expression_unary_adopts.saw`. The fold is typed
+  arithmetic, so `1 << 63` at a `UInt64` slot is 2^63:
+  `const_expression_unsigned_high_bit.saw`.
 - The NAMED-LEAF shapes of an S3 source, green since design 241 unit 2 (DF-240a,
   ruled Aug 21: a fixed-width adoption slot is a FULL const position for name
   resolution). A module `static` leaf (`1 << PAGE_SHIFT`) adopts and is
@@ -131,8 +130,8 @@ the same funnel's coverage:
   The regression cells both widenings had to leave alone are cited, not
   duplicated — the design-205 runtime-operand refusal is
   `existing: ../int_sign_flip_transfer_through_platform_int.saw` (conformance
-  row W21), and the design-185 signed-domain gotcha is
-  `const_expression_signed_domain_error.saw` above.
+  row W21), and the unsigned high-bit fold is
+  `const_expression_unsigned_high_bit.saw` above.
 
 **Cell counts, grid 1** (22 positions × 8 sources = 176 nominal cells): 44
 green (own file or a same-shape existing-file cite: 22 on S1 + 22 on S3 —
@@ -207,7 +206,7 @@ inside one is reached.
   `const_expression_range_checked_wide.saw`,
   `compound_assign_const_expression.saw`, plus
   `const_expression_unary_adopts.saw` and
-  `const_expression_signed_domain_error.saw` for the unary shapes and the
+  `const_expression_unsigned_high_bit.saw` for the unary shapes and the
   fold domain's boundary.
 - **DF-232d correction** (FIXED, design 240 item 6) — the finding's
   "writes"/"refs" rows for `mod.STATIC` did not hold; every write/reference

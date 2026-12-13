@@ -1,0 +1,51 @@
+// A guarded arm beside a move-only payload binding, in a driven body.
+//
+// A failed guard must not consume the payload the next arm binds, so each
+// `Res` drops exactly once, after its arm body has run.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// plain r0
+// drop r0
+// guarded r1
+// drop r1
+// plain r2
+// drop r2
+// 1
+
+struct Res { name: String }
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop {}", self.name) }
+}
+
+enum Holder { case Full(r: Res), case Empty }
+extension Holder: NoCopy {}
+
+func make(i: Int) -> Holder {
+    if i > 2 { return Holder.Empty }
+    Holder.Full(r: Res(name: "r{i}"))
+}
+
+func slow() { sleep(Duration.ms(1)) }
+
+func driven() -> Int {
+    var total = 0
+    var i = 0
+    while i < 10 {
+        slow()
+        match make(i) {
+            case Full(r) if i == 1 -> { print("guarded {}", r.name) },
+            case Full(r) -> {
+                print("plain {}", r.name)
+                if i == 2 { break }
+                total += 1
+            },
+            case Empty -> { break }
+        }
+        i += 1
+    }
+    total
+}
+
+func main() {
+    print("{driven()}")
+}

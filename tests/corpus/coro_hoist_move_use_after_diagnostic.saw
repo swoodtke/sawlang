@@ -1,0 +1,29 @@
+// Hoisting a sibling argument for evaluation order does not relocate a
+// transfer checkpoint: `consume(move taken, slow(v.len()))` reads `v` after
+// `let taken = move v`, and the use-after-move refusal is at `v`'s own column,
+// on the line of the call, with the move named. The copy half is
+// `coro_hoist_move_diagnostic.saw`.
+// EXPECT: error
+// EXPECT-ERROR-RULE: move.use-after
+// EXPECT-ERROR-CONTAINS: coro_hoist_move_use_after_diagnostic.saw:22:30
+
+import std.task.*
+
+func slow(n: Int) -> Int {
+    yield_now()
+    n * 2
+}
+
+func consume(a: Vector<Int>, b: Int) sync -> Int { a.len() + b }
+
+func work() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let taken = move v
+    consume(move taken, slow(v.len()))
+}
+
+func main() {
+    var group = TaskGroup()
+    let h = group.spawn(work())
+    print("{h.join()}")
+}

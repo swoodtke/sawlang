@@ -4,6 +4,7 @@
 // key is absent (SL:borrowing §5.1). The optional form is `m.get(k)`;
 // `Map.[]` does not return an optional, so there is no `!` to write (§9).
 // EXPECT: panic
+// EXPECT-PANIC-CONTAINS: Map.[]: no entry
 
 func main() {
     var m = {"a": 1}

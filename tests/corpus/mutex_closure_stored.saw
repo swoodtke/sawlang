@@ -1,0 +1,10 @@
+// A closure with a reference (`&var`) parameter is an ordinary function value:
+// it can be bound to a `let`.
+// EXPECT: compiles
+
+func main() {
+    let f = { &var n: Int in
+        n = n + 1
+        true
+    }
+}

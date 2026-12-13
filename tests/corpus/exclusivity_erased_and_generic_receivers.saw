@@ -1,16 +1,13 @@
 // The Law of Exclusivity does not depend on how the RECEIVER is spelled.
 // `s.pair(&var p, &var p)` names one root twice by reference, which is the
 // violation whether `s` is a concrete `Counter`, an erased `&any Pairer`, or
-// an opaque `&T` under a `T: Pairer` bound — three call forms, one rule.
-//
-// The concrete form was refused all along; the other two never joined an
-// access set at all, because dispatch through a trait signature checked
-// argument TYPES and stopped there (design 193 unit 4). Erasing a receiver
-// erases nothing about aliasing, and refusing it in the generic BODY is what
-// keeps it out of post-monomorphization errors.
-//
+// an opaque `&T` under a `T: Pairer` bound: three call forms, one rule, so the
+// rule alone cannot tell the rows apart and each is pinned by its position.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation: `p` is passed as `&var` while also being accessed in the same call
+// EXPECT-ERROR-RULE: loan.exclusive-twice
+// EXPECT-ERROR-CONTAINS: exclusivity_erased_and_generic_receivers.saw:28:20
+// EXPECT-ERROR-CONTAINS: exclusivity_erased_and_generic_receivers.saw:32:20
+// EXPECT-ERROR-CONTAINS: exclusivity_erased_and_generic_receivers.saw:36:20
 
 struct Counter {
     n: Int

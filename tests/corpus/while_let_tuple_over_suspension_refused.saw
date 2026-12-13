@@ -1,11 +1,7 @@
-// Design 233 unit 2: a `while let` TUPLE pattern over a suspension inherits
-// `if let`'s limit verbatim — the coroutine transform renames a split binding to
-// one frame field, and a tuple pattern binds several. Refused cleanly, naming
-// the construct the author wrote (the node it lowers to is an `if let`) and the
-// way out. The sync tuple pattern is unaffected; see while_let_drain.saw.
-// EXPECT: error
-// EXPECT-ERROR-CONTAINS: a tuple-pattern `while let` whose body spans a suspension
-// EXPECT-ERROR-CONTAINS: bind a single name and destructure inside the body
+// A tuple-pattern `while let` whose scrutinee suspends: each pair is bound
+// and summed. The sync form is `while_let_drain.saw`.
+// EXPECT: success
+// EXPECT-OUTPUT: 66
 
 import std.task.*
 

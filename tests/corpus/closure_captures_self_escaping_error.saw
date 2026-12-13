@@ -1,20 +1,13 @@
-// Design 216: the other half of the frame-pointer capture rule. A method's
-// receiver is a BORROW of storage the caller owns, so a closure that names
-// `self` and then OUTLIVES the method's frame would read a dead frame. Refused,
-// on exactly the terms an explicit `[&x]` borrow capture is refused.
-//
-// Both escaping shapes are here — bound to a local, and returned — because the
-// DF-216a sweep found the ICE in both and the fix must not trade one crash for
-// another.
+// A method's receiver is a borrow of storage the caller owns, so an escaping
+// closure that names `self` is refused on the terms an explicit `[&x]` borrow
+// capture is. Both escaping shapes are here: bound to a local (its env is
+// heap-allocated, so it counts as escaping even when called in-frame) and
+// returned.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `self`
-// EXPECT-ERROR-CONTAINS: a method's receiver is a borrow of storage the CALLER owns
-// EXPECT-ERROR-CONTAINS: may not outlive the frame it points into
-// The fixit names the CONCRETE receiver type. `Self` does not resolve in a
-// closure parameter type (DF-216f), so spelling it `(&Self, ...)` would hand
-// the author a second error.
-// EXPECT-ERROR-CONTAINS: take the receiver as an explicit closure parameter
-// EXPECT-ERROR-CONTAINS: `body: (&Counter, Int) sync -> R`
+// EXPECT-ERROR-RULE: capture.escaping-borrow
+// EXPECT-ERROR-CONTAINS: closure_captures_self_escaping_error.saw:18:19
+// EXPECT-ERROR-CONTAINS: closure_captures_self_escaping_error.saw:24:18
+// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `self`: a method's receiver is a borrow of storage the caller owns, and a borrow may not outlive the frame it points into
 
 struct Counter { n: Int }
 

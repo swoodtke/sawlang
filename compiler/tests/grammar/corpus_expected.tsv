@@ -99,11 +99,11 @@ tests/corpus/attr_on_method_error.saw	FAIL	a-error: 9:5 refused by syntax.rule.a
 tests/corpus/attr_on_struct_error.saw	FAIL	a-error: 8:1 near STRUCT 'struct'
 tests/corpus/attr_synthesize_arg_error.saw	FAIL	a-error: 8:13 refused by syntax.rule.attribute-position
 tests/corpus/attr_synthesize_on_func_error.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
-tests/corpus/attr_unknown_error.saw	FAIL	a-error: 5:8 near NEWLINE '\\n'
+tests/corpus/attr_unknown_error.saw	FAIL	a-error: 7:2 refused by syntax.rule.attribute-position
 tests/corpus/const_generic_specialized_extension_unsupported.saw	FAIL	a-error: 31:16 near INT '4'
 tests/corpus/discard_var_error.saw	FAIL	a-removed: syntax.stmt.refused-var-discard
 tests/corpus/doc_comment_module_placement_error.saw	LEXERR	a-error: 12:1 refused by syntax.lex.module-doc
-tests/corpus/doc_comment_unattached_error.saw	FAIL	a-error: 10:1 refused by syntax.lex.doc-attach
+tests/corpus/doc_comment_unattached_error.saw	FAIL	a-error: 12:1 refused by syntax.lex.doc-attach
 tests/corpus/errors/align_on_function.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
 tests/corpus/errors/align_on_struct_field.saw	FAIL	a-error: 8:5 near AT '@'
 tests/corpus/errors/borrows_effect_slot_order.saw	FAIL	a-error: 15:43 refused by syntax.rule.effect-slot
@@ -120,11 +120,11 @@ tests/corpus/errors/semicolon_before_closing_brace.saw	FAIL	a-error: 13:21 refus
 tests/corpus/errors/semicolon_before_newline.saw	FAIL	a-error: 12:15 refused by syntax.rule.statement-separator
 tests/corpus/errors/semicolon_between_declarations.saw	FAIL	a-error: 12:24 refused by syntax.rule.declaration-separator
 tests/corpus/errors/semicolon_doubled.saw	FAIL	a-error: 12:15 refused by syntax.rule.statement-separator
-tests/corpus/errors/statement_juxtaposition_in_closure_and_module_scope.saw	FAIL	a-error: 20:26 refused by syntax.rule.juxtaposition
-tests/corpus/errors/statement_juxtaposition_in_control_flow_bodies.saw	FAIL	a-error: 20:28 refused by syntax.rule.juxtaposition
-tests/corpus/errors/statement_juxtaposition_in_declaration_lists.saw	FAIL	a-error: 32:50 refused by syntax.rule.declaration-separator
-tests/corpus/errors/statement_juxtaposition_in_function_and_method_bodies.saw	FAIL	a-error: 28:15 refused by syntax.rule.juxtaposition
-tests/corpus/errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	FAIL	a-error: 23:29 refused by syntax.rule.juxtaposition
+tests/corpus/errors/statement_juxtaposition_in_closure_and_module_scope.saw	FAIL	a-error: 17:26 refused by syntax.rule.juxtaposition
+tests/corpus/errors/statement_juxtaposition_in_control_flow_bodies.saw	FAIL	a-error: 13:28 refused by syntax.rule.juxtaposition
+tests/corpus/errors/statement_juxtaposition_in_declaration_lists.saw	FAIL	a-error: 16:50 refused by syntax.rule.declaration-separator
+tests/corpus/errors/statement_juxtaposition_in_function_and_method_bodies.saw	FAIL	a-error: 16:15 refused by syntax.rule.juxtaposition
+tests/corpus/errors/statement_juxtaposition_in_match_guard_and_try_blocks.saw	FAIL	a-error: 17:29 refused by syntax.rule.juxtaposition
 tests/corpus/errors/static236_enum_method_no_receiver.saw	FAIL	a-error: 13:5 refused by syntax.rule.receiver-and-static
 tests/corpus/errors/static236_generic_extension_no_receiver.saw	FAIL	a-error: 13:5 refused by syntax.rule.receiver-and-static
 tests/corpus/errors/static236_static_init.saw	FAIL	a-removed: syntax.decl.refused-member-static
@@ -162,8 +162,8 @@ tests/corpus/newline_generic_trailing_comma_error.saw	FAIL	a-removed: syntax.gen
 tests/corpus/newline_unclosed_bracket_error.saw	FAIL	a-error: 12:1 near RBRACE '}'
 tests/corpus/newline_unclosed_paren_at_brace_error.saw	FAIL	a-error: 13:1 near RBRACE '}'
 tests/corpus/newline_unclosed_paren_error.saw	FAIL	a-error: 17:5 near IDENT 'print'
-tests/corpus/parse_recovery_two_errors.saw	FAIL	a-error: 10:7 near NEWLINE '\\n'
-tests/corpus/try_routing_clause_needs_a_case.saw	FAIL	a-error: 28:19 refused by syntax.rule.try-route-case
+tests/corpus/parse_recovery_two_errors.saw	FAIL	a-error: 12:7 near NEWLINE '\\n'
+tests/corpus/try_routing_clause_needs_a_case.saw	FAIL	a-error: 29:19 refused by syntax.rule.try-route-case
 tests/corpus/try_routing_clause_refusals.saw	FAIL	a-removed: syntax.expr.refused-try-route
 tests/corpus/type_alias_in_function_body_refused.saw	FAIL	a-removed: syntax.stmt.refused-local-type-alias
 tests/corpus/unicode_escape_malformed_error.saw	LEXERR	a-error: 7:12 refused by syntax.lex.escape: Unicode escape must contain 1-6 hexadecimal digits

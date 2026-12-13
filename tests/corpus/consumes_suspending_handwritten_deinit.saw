@@ -1,0 +1,26 @@
+// A suspending consuming method on a type with a hand-written `deinit`.
+//
+// The consuming body replaces the `deinit` body for the consumed receiver, so
+// `close` returns its field and the program prints no `closing` line.
+// EXPECT: success
+// EXPECT-OUTPUT: 4
+
+import std.task.*
+
+struct Conn { fd: Int }
+extension Conn: NoCopy {
+    func deinit(&var self) { print("closing {}", self.fd) }
+}
+extension Conn {
+    func close(&var self) consumes -> Int {
+        yield_now()
+        self.fd
+    }
+}
+
+func drive(c: Conn) -> Int { (move c).close() }
+
+func main() {
+    var group = TaskGroup()
+    print("{}", group.spawn(drive(Conn(fd: 4))).join())
+}

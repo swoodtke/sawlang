@@ -1,0 +1,26 @@
+// Conformance row K29 — a hand-written `copy()` may suspend.
+//
+// The compiler calls the hook at every silent transfer, so each `take(h)`
+// argument is a copy that runs it, and each run suspends at `yield_now()` and
+// adds one. The two copies print 2. The refusal half, a suspending copy in a
+// `sync` function, is `errors/copy_policy_hook_suspends_in_sync_fn.saw`.
+// EXPECT: success
+// EXPECT-OUTPUT: 2
+
+import std.task.*
+
+struct Heavy { name: String, n: Int }
+
+extension Heavy: Copy {
+    func copy(&self) -> Heavy {
+        yield_now()
+        Heavy(name: self.name, n: self.n + 1)
+    }
+}
+
+func take(h: Heavy) -> Int { h.n }
+
+func main() {
+    let h = Heavy(name: "h", n: 0)
+    print(take(h) + take(h))
+}

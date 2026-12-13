@@ -1,8 +1,10 @@
-// design 58 Part 1: an unknown attribute name is an error listing the known set.
+// An attribute name that is not in the known set is refused by the parser,
+// naming the set.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: unknown attribute `@inline`
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.attribute-position)
 
-@inline
+@frobnicate
 func f() -> Int { 1 }
 
 func main() { print(f()) }

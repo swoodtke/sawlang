@@ -1,0 +1,10 @@
+// A defaulted parameter may come before one without a default; the call
+// supplies both here.
+// EXPECT: success
+// EXPECT-OUTPUT: 3
+
+func f(x: Int = 5, y: Int) -> Int { x + y }
+
+func main() {
+    print(f(1, 2))
+}

@@ -1,17 +1,14 @@
-// SL-347 R3 — bare JUXTAPOSITION is refused: the CLOSURE body and MODULE
-// SCOPE, the chokepoint's other two entry points.
+// Bare JUXTAPOSITION is refused in a CLOSURE body and at MODULE SCOPE.
 //
-// `parse_block` is one of three callers of `Parser.expect_statement_end`. The
-// other two are `ExpressionsMixin._parse_closure_body`, whose body is a
-// statement list of its own, and `Parser.parse`, whose units are
-// DECLARATIONS — and a declaration takes a line, so two on one line get the
-// declarations message rather than an offer of a `;`.
-//
+// A closure body is a statement list of its own, so two statements on one line
+// need a `;`. Module scope takes declarations, one per line, so two on one line
+// get the declarations message instead. The build reports the first refusal
+// and counts the other; `sawc parse --check` lists both.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: two statements on one line need a `;` between them: the first begins with `c`, the second with `c`
-// EXPECT-ERROR-CONTAINS: write `;` where they meet
-// EXPECT-ERROR-CONTAINS: two declarations on one line: the first begins with `static`, the second with `static`
-// EXPECT-ERROR-CONTAINS: declarations are not joined by `;` — put each declaration on its own line
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.juxtaposition)
+// EXPECT-ERROR-CONTAINS: statement_juxtaposition_in_closure_and_module_scope.saw:17:26
+// EXPECT-ERROR-CONTAINS: 1 more refusal follows
 
 func run(body: (Int) sync -> Int) -> Int { body(1) }
 

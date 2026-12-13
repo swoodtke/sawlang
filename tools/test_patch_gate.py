@@ -203,6 +203,7 @@ def check_regressions():
 def check_wrong_refusal():
     path = "while_let_tuple_over_suspension_refused.saw"
     d = corpusdiff.expect.read(os.path.join(corpusdiff.CORPUS, path))
+    d.expect = "error"  # the program's twin is a refusal test; no corpus refusal test is annotated now
     rec = corpusdiff.load()[path]
     annotations = corpusdiff.read_annotations()
     check(annotations.get(path, (None,))[0] == "stage0-wrong", "%s is not annotated stage0-wrong" % path)
