@@ -1,6 +1,5 @@
 // Exclusivity applies to the written root path: a chain assignment writes its
 // root, so the RHS may not also borrow it `&var`.
-// XFAIL: SL-1278
 // EXPECT: error
 // EXPECT-ERROR-RULE: assign.rhs-borrow
 

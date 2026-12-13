@@ -1,0 +1,27 @@
+// probe: stated
+// about: an optional-chain assignment's right side may borrow a path disjoint from the one written, or another variable (SL-1278)
+// speeds: -O0 -O2
+// prints: 9 3
+// prints: 4 3
+
+struct Holder { n: Int, other: Int }
+struct Wrap { h: Holder }
+
+func bump_other(i: &var Int) -> Int {
+    i = i + 1
+    i
+}
+
+func peek(h: &var Holder?) -> Int {
+    4
+}
+
+func main() {
+    var x: Wrap? = Wrap(h: Holder(n: 1, other: 2))
+    x?.h.n = bump_other(&var x!.h.other) + 6
+    print("{} {}", x!.h.n, x!.h.other)
+    var oh: Holder? = Holder(n: 1, other: 3)
+    var oi: Holder? = Holder(n: 1, other: 3)
+    oh?.n = peek(&var oi)
+    print("{} {}", oh!.n, oi!.other)
+}

@@ -1,0 +1,19 @@
+// refuses: assign.rhs-borrow at 12:5
+// a chain rooted on a `&var` parameter: the right side reborrows the
+// parameter it writes through (conformance X65)
+
+struct Holder { n: Int }
+
+func bump(h: &var Holder?) -> Int {
+    5
+}
+
+func write(oh: &var Holder?) {
+    oh?.n = bump(&var oh)
+}
+
+func main() {
+    var oh: Holder? = Holder(n: 1)
+    write(&var oh)
+    print(oh!.n)
+}

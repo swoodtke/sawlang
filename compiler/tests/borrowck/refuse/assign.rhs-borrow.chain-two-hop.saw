@@ -1,0 +1,17 @@
+// refuses: assign.rhs-borrow at 15:5
+// a chain of two optional hops writes the innermost payload, and the whole
+// chain's root is what the right side may not borrow (conformance X65)
+
+struct Holder { n: Int }
+struct Deep { b: Holder? }
+struct Outer { a: Deep? }
+
+func bump(o: &var Outer?) -> Int {
+    5
+}
+
+func main() {
+    var o: Outer? = Outer(a: Deep(b: Holder(n: 1)))
+    o?.a?.b?.n = bump(&var o)
+    print(o!.a!.b!.n)
+}

@@ -147,7 +147,7 @@ catch_binding_rename_covers_every_position.saw	pass	judged by its own directives
 cbor169_limits.saw	pass	judged by its own directives	-
 cbor169_roundtrip.saw	pass	judged by its own directives	-
 cbor169_vectors.saw	pass	judged by its own directives	-
-chain_assign_exclusivity_in_literal.saw	xfail	XFAIL SL-1278	accepts a refusal test: its directives expect a refusal
+chain_assign_exclusivity_in_literal.saw	pass	judged by its own directives	assign.rhs-borrow: `w!.c` is written by this assignment while its right-hand side borrows `w` exclusively at 25:27; the right-hand side runs first, so what it writes through that borrow is overwritten
 channel_pipeline.saw	pass	judged by its own directives	-
 channel_receive_cancel_mt.saw	pass	judged by its own directives	-
 channel_receive_in_main.saw	pass	judged by its own directives	-
@@ -1274,7 +1274,7 @@ errors/none_default_underdetermined.saw	pass	judged by its own directives	infer.
 errors/offload_freestanding_reject.saw	pass	judged by its own directives	extern.freestanding-blocking: `extern blocking func slow` is not available in the freestanding profile: blocking-call offload needs the hosted thread pool, which the freestanding runtime does not prov
 errors/offload_pointer_sync_reject.saw	pass	judged by its own directives	effect.sync: `fill` is declared `sync`, and it calls `slow_into`, which may suspend
 errors/offload_signature_reject.saw	pass	judged by its own directives	extern.offload-c-abi: `extern blocking func slow_named`: parameter `s` has type `String`, which is not C-ABI-safe: an offloaded signature allows fixed-width integers, `Int`/`UInt`, `Float` and pointer
-errors/optional_chain_assign_exclusivity.saw	xfail	XFAIL SL-1278	accepts a refusal test: its directives expect a refusal
+errors/optional_chain_assign_exclusivity.saw	pass	judged by its own directives	assign.rhs-borrow: `oh!.n` is written by this assignment while its right-hand side borrows `oh` exclusively at 14:18; the right-hand side runs first, so what it writes through that borrow is overwritt
 errors/optional_chain_assign_explicit_copy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `optional_chain_assign_explicit_copy.Money`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move m` to take it, `m.copy()`
 errors/optional_chain_assign_immutable_head.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `p?.x`, and `p` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
 errors/optional_chain_assign_method_target.saw	pass	judged by its own directives	type.not-a-place: this is a value, not a place: it cannot be assigned, moved from or borrowed exclusively

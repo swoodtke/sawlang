@@ -1,0 +1,16 @@
+// refuses: assign.rhs-borrow at 14:5
+// an optional-chain assignment writes its payload, so a right side that
+// borrows the chain's root exclusively is refused like the plain form's
+// (conformance X65)
+
+struct Holder { n: Int }
+
+func bump(h: &var Holder?) -> Int {
+    5
+}
+
+func main() {
+    var oh: Holder? = Holder(n: 1)
+    oh?.n = bump(&var oh)
+    print(oh!.n)
+}

@@ -2,7 +2,6 @@
 // refuses a right-hand side that also borrows or moves an overlapping path,
 // wherever that borrow is written, including inside a struct literal's field
 // (`Cell(v: refill(&var w))`).
-// XFAIL: SL-1278
 // EXPECT: error
 // EXPECT-ERROR-RULE: assign.rhs-borrow
 

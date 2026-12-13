@@ -1,0 +1,15 @@
+// refuses: assign.rhs-borrow at 13:5
+// the borrow sits inside a tuple on the chain assignment's right side
+// (conformance X65)
+
+struct Holder { n: Int }
+
+func bump(h: &var Holder?) -> Int {
+    5
+}
+
+func main() {
+    var oh: Holder? = Holder(n: 1)
+    oh?.n = (bump(&var oh), 2).0
+    print(oh!.n)
+}

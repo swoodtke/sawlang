@@ -1,0 +1,16 @@
+// refuses: assign.rhs-borrow at 14:5
+// the borrow sits inside a struct literal's field of the chain
+// assignment's right side (conformance X65)
+
+struct Holder { n: Int }
+struct Wrap { h: Holder }
+
+func bump(w: &var Wrap) -> Holder {
+    Holder(n: 7)
+}
+
+func main() {
+    var ow: Wrap? = Wrap(h: Holder(n: 1))
+    ow?.h = Holder(n: bump(&var ow!).n)
+    print(ow!.h.n)
+}

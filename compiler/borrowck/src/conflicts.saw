@@ -1546,6 +1546,27 @@ extension BorrowckProgram {
         BorrowckPath.none()
     }
 
+    // THE ASSIGNMENT-NODE FUNNEL: whether source node `node` is an assignment
+    // statement the right-side check covers, plain or compound, to a place or
+    // through an optional chain (`x?.f = v`, its `borrow var` form too). A
+    // chain assignment lowers its own statements under its own node, so a
+    // test that names only `Stmt_Assign` and `Stmt_CompoundAssign` skips it.
+    //
+    // ENTRY POINTS (assignment forms):
+    //     is_assignment
+    //     is_compound_assignment
+    func is_assignment(&self, node: Int) -> Bool {
+        node >= 0 && (self.mir.tc.has_alt(node, Alt.Stmt_Assign) || self.is_compound_assignment(node) ||
+                      self.mir.tc.has_alt(node, Alt.Stmt_OptionalAssign_Plain) ||
+                      self.mir.tc.has_alt(node, Alt.Stmt_OptionalAssign_BorrowPlain))
+    }
+
+    func is_compound_assignment(&self, node: Int) -> Bool {
+        node >= 0 && (self.mir.tc.has_alt(node, Alt.Stmt_CompoundAssign) ||
+                      self.mir.tc.has_alt(node, Alt.Stmt_OptionalAssign_Compound) ||
+                      self.mir.tc.has_alt(node, Alt.Stmt_OptionalAssign_BorrowCompound))
+    }
+
     // An assignment whose right side writes `&var` of a place overlapping
     // its target (spec, Assignment), plain or compound: the right side runs
     // first, so what it writes through the borrow is overwritten. Shared
@@ -1575,9 +1596,7 @@ extension BorrowckProgram {
                 let stmt = self.mir.stmts[s]
                 s = stmt.next
                 let node = stmt.node
-                let assigns = node >= 0 && (self.mir.tc.has_alt(node, Alt.Stmt_CompoundAssign) ||
-                                            self.mir.tc.has_alt(node, Alt.Stmt_Assign))
-                if assigns && not seen.contains_key(node) {
+                if self.is_assignment(node) && not seen.contains_key(node) {
                     let _ = try! seen.insert(node, true)
                     try! nodes.push(node)
                 }
@@ -1632,7 +1651,7 @@ extension BorrowckProgram {
         k = 0
         while k < nodes.len() {
             let node = nodes[k]
-            let compound = self.mir.tc.has_alt(node, Alt.Stmt_CompoundAssign)
+            let compound = self.is_compound_assignment(node)
             self.check_assignment(f, node, compound, &index, own_first[k], own_first[k + 1], &var facts,
                                   &var reported)
             k = k + 1

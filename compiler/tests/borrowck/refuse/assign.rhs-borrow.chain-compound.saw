@@ -1,0 +1,16 @@
+// refuses: assign.rhs-borrow at 14:5
+// the compound form of an optional-chain assignment also reads its payload,
+// and its right side may not borrow the chain's root exclusively
+// (conformance X65)
+
+struct Holder { n: Int }
+
+func bump(h: &var Holder?) -> Int {
+    5
+}
+
+func main() {
+    var oh: Holder? = Holder(n: 1)
+    oh?.n += bump(&var oh)
+    print(oh!.n)
+}
