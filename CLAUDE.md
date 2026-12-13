@@ -61,8 +61,7 @@ tests/freestanding/ # the freestanding QEMU suite (tools/freestanding_runner.py)
 designs/           # Design briefs + todo.md tracker
 bin/, tools/toolchain.py  # `make install` shims + the toolchain resolver
                    # (design 238 units 3-4): SAWLANG_ROOT / $PATH+pin /
-                   # cached fetch, one funnel, `toolchain` battery lane;
-                   # `toolchain.py v0-root` names the v0 checkout
+                   # cached fetch, one funnel, `toolchain` battery lane
 ```
 SawOS left this repository (design 238 unit 5, Aug 28 2026): the kernel,
 HALs, runtime, root server and their tests live in the sawos repo
@@ -123,8 +122,7 @@ bin/sawc --build-id [--std-root DIR]   # an identity of the compiler, the std it
 ```
 With no `--std-root`, it compiles against the checkout's `std/`. A sandboxed
 agent can't write `~/.cache/sawc`, so it exports `SAWC_CACHE_DIR=<worktree>/
-.build/cache` in the same shell call as every sawc, build or lane command, and
-it can't reach v0.18.0's cached checkout (`~/.cache/saw-toolchain`). The lanes
+.build/cache` in the same shell call as every sawc, build or lane command. The lanes
 run the stage binaries directly (`build.SAWC`; `SAWC_STAGE=1` selects Stage
 1, `SAWC_BINARY` hands a chosen binary down, `SAWC_CLANG` names the clang); a
 `SAWC2_*` spelling is refused, naming its new name.
@@ -142,11 +140,6 @@ overload and instance), `module.*`, or `? ENTRY`, which may match nothing; a
 never inlined. A `speed` one inlines normally, and an inlined copy takes its
 caller's level, so list a hot function's callers too. A closure or an
 instance takes its function's level (SL-1253, SL-1256).
-
-`sawc0` is v0.18.0's compiler, the frozen Python Stage 0. This tree does not
-hold it: `bin/sawc0` forwards to the v0 checkout `tools/toolchain.py v0-root`
-names (`SAWLANG_V0_ROOT`, else v0.18.0 fetched and cached under
-`~/.cache/saw-toolchain`). Only a Stage 0 snapshot's regeneration runs it.
 
 ## Testing
 - `./build.sh test` — the sawtracker patch gate's entry point
@@ -175,9 +168,9 @@ names (`SAWLANG_V0_ROOT`, else v0.18.0 fetched and cached under
   sawc is built from (each stage's `src/`, `compiler/driver/`,
   `compiler/seed/`, `build.py`, `std/`, `runtime/`) and what it measures
   (`tests/corpus/`, the vector files, the corpusdiff directory,
-  `compiler/tests/oracle.py`). It measures every corpus program and FAILS when
+  `compiler/tests/sawc_run.py`). It measures every corpus program and FAILS when
   any verdict moved from `corpus_diff.tsv`: a new bucket or key, an
-  improvement included, or a new detail inside `stage0-wrong`. A patch that
+  improvement included. A patch that
   moves one on purpose records it with `corpusdiff.py run --baseline --jobs N`
   in the same patch. And the **blade lane** (`tools/blade_lane.py`: sawc
   builds Blade, Blade builds itself, `blade test` passes in `blade/` and each

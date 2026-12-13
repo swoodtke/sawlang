@@ -7,8 +7,7 @@ Saw's tests come in three kinds:
 - **Corpus programs** under `tests/corpus/`: ordinary Saw programs whose
   comment directives state what the compiler and the program must do. The
   corpus differential (`compiler/tests/corpusdiff/`) builds and runs each with
-  `sawc` and judges it by its directives and by the run v0.18.0's compiler
-  recorded for its twin, the same program in v0.18.0's `examples/`.
+  `sawc` and judges it by its directives alone.
 - **The compiler's own tests** under `compiler/tests/`, run by
   `compiler/tests/run.py`: unit programs, golden dumps and refusal fixtures for
   every compiler stage, and the checks over the compiler's source.
@@ -43,8 +42,8 @@ interpreter; `./build.sh test` makes it when it is absent.
 
 The corpus differential puts each program in one bucket under one key:
 `pass`, `refused` (sawc refuses it, keyed by the rule), `crash`, `wrong`,
-`link`, `stage0-wrong` (the recorded run is itself wrong, annotated with the
-finding), `nondeterministic` and `slow`. The baseline,
+`link`, `xfail` (a program carrying `XFAIL:` fails as marked),
+`nondeterministic` and `slow`. The baseline,
 `compiler/tests/corpusdiff/corpus_diff.tsv`, records every program's verdict,
 and the gate fails a patch that moves any of them, an improvement included. A
 patch that moves one on purpose records it with `corpusdiff.py run --baseline`
@@ -158,7 +157,7 @@ every directive here: a directive it does not know is `wrong`, and one it cannot
 read yet (`EXPECT-OBJECT-MAX-BYTES`, the warning directives) puts its program
 in `refused` under a named gap rule. `EXPECT-IR-CONTAINS`/`ABSENT` read
 `sawc build --emit-ll` with the program's flags, so they name sawc's symbols
-(`saw resume MODULE.NAME(`), not Stage 0's `__Frame_` names. An `XFAIL:` program
+(`saw resume MODULE.NAME(`). An `XFAIL:` program
 is judged with the result inverted: failing is bucket `xfail`, passing is
 `wrong` ("XPASS: remove the marker"), and a marker citing no issue is `wrong`.
 
@@ -344,13 +343,8 @@ tests/corpus/
     └── modules/           # Helper modules, excluded from discovery
 ```
 
-The recorded Stage 0 snapshots are keyed by each program's twin in v0.18.0's
-`examples/`, which lives in that release's checkout (`tools/toolchain.py
-v0-root`), not in this tree. Each snapshot row records the program's relation to
-its twin, so judging needs no checkout. A corpus program edited since is judged
-by its own directives alone (detached), and a new program with no snapshot row
-is judged the same way (native); either one's verdict move is recorded with
-`corpusdiff.py run --baseline` in the same patch.
+Every corpus program is judged by its own directives alone. A verdict move is
+recorded with `corpusdiff.py run --baseline` in the same patch.
 
 ### The conformance suite and its INDEX
 
@@ -504,7 +498,7 @@ decision is `tools/patch_gate.py`'s. Every part builds and runs sawc:
   changes (each stage's `src/`, `compiler/driver/`, `compiler/seed/`,
   `compiler/tools/build.py`, `std/`, `runtime/`), or what it measures or judges
   by (`tests/corpus/`, the vector files under `tests/` the programs read,
-  `compiler/tests/corpusdiff/`, `compiler/tests/oracle.py`, `compiler/tests/sawc_run.py`
+  `compiler/tests/corpusdiff/`, `compiler/tests/sawc_run.py`
   and the modules they import). It measures the whole corpus and fails when any program's verdict
   moved from `corpus_diff.tsv`, an improvement included, so a patch that moves
   one records the move with `corpusdiff.py run --baseline` in the same patch;
@@ -806,7 +800,6 @@ correcting.
 ./.venv/bin/python tools/test_toolchain.py    # the lane
 make toolchain
 ./.venv/bin/python tools/toolchain.py         # report what WOULD be resolved
-./.venv/bin/python tools/toolchain.py v0-root # the v0 compiler's checkout
 ```
 
 `tools/toolchain.py` is the one place anything locates a sawlang artifact — the
@@ -822,12 +815,7 @@ then `sawc` and `blade` on `$PATH`, then a fetch of the commit named in a
 always answers (the checkout is its own root); the point of the lane is
 that the other three still work when it does not — sawos is the consumer
 that exercises them for real. A `SAWLANG_ROOT` at an older release resolves to
-that tree's own `bin/sawc`, Stage 0 included (the v0.13.0 case).
-
-`v0_root` is the second funnel: the checkout of v0.18.0, the last release that
-holds Stage 0, which `bin/sawc0` forwards to and a snapshot's regeneration
-runs. It is `SAWLANG_V0_ROOT` when that is set (refused unless its compiler
-says 0.18.0), else the tag fetched and cached like a pin's commit.
+that tree's own `bin/sawc` (the v0.13.0 case).
 
 Two things it checks that nothing else could. A `$PATH` compiler is verified
 against the pin's version and a disagreement is a refusal NAMING BOTH — never a
@@ -881,8 +869,8 @@ kept short because Guard Malloc costs a page per allocation:
   variety rather than the same trace.
 
 Each lane is a list of categories, and each category names three kinds of
-program: **twins** (the `tests/corpus/` twins of the programs the lane ran on
-Stage 0), **stand-ins** (other programs sawc builds that police the same
+program: **twins** (the `tests/corpus/` programs the lane is built around),
+**stand-ins** (other programs sawc builds that police the same
 shape, held while a twin is blocked) and **blocked** twins, which sawc refuses
 today, each listed with its first refusal's rule and the unit that clears it.
 A blocked twin is still built on every run, and fails the lane once sawc

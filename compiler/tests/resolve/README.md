@@ -15,7 +15,6 @@ resolve/
                      tests/*.saw, each with its expected record beside it
   refuse/            RULE[.VARIANT].saw, or RULE[.VARIANT]/main.saw and its modules
   interface_pin.py   the checks on a modified std, on copies of `std/`
-  FROZEN_CHECK.md    the record of a retired one-time check against the frozen compiler
   corpus_info.py     how much of tests/corpus/ resolves, for information
 ```
 
@@ -317,5 +316,4 @@ so no fixture holds the mismatch (`WAIVED`).
 
 `corpus_info.py` resolves every file of `tests/corpus/` and prints how many
 resolve with no refusal, and the rules the rest are refused by. It gates
-nothing. `FROZEN_CHECK.md` records a retired one-time comparison with the
-frozen compiler.
+nothing.

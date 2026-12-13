@@ -72,8 +72,6 @@ CHECKS = collections.OrderedDict([
     ("depth-construct", "a nesting-depth row names a production"),
     ("word-production", "a contextual word's productions are productions"),
     ("precedence-construct", "a precedence tier names a production"),
-    ("difference-construct", "a difference row names defined constructs or rules"),
-    ("difference-kind", "a difference row's kind is one section 16 defines"),
 ])
 
 
@@ -111,7 +109,7 @@ def lint(model, headings):
     for fn in (_check_anomalies, _check_outside_fence, _check_headers, _check_alternatives,
                _check_self_wrap, _check_names, _check_nonterminals, _check_terminals, _check_mentions,
                _check_whitespace, _check_tables, _check_contexts, _check_rules,
-               _check_refusals, _check_reference_tables, _check_differences):
+               _check_refusals, _check_reference_tables):
         fn(run)
     return sorted(run.problems, key=Problem.key), run.examined
 
@@ -524,23 +522,6 @@ def _check_reference_tables(run):
                 run.saw(check)
                 if c not in productions:
                     run.fail(line, check, "%s names no production" % c)
-
-
-def _check_differences(run):
-    m = run.model
-    known = {name for name, _, _ in m.definitions()}
-    kinds = {k for _, k in m.difference_kinds}
-    for line, cells in m.rows_of("differences"):
-        if len(cells) < 4:
-            continue
-        for c in _names(cells[0]):
-            run.saw("difference-construct")
-            if c not in known:
-                run.fail(line, "difference-construct", "%s names no construct or rule" % c)
-        run.saw("difference-kind")
-        if cells[3] not in kinds:
-            run.fail(line, "difference-kind", "kind %r is not one of %s"
-                     % (cells[3], ", ".join(k for _, k in m.difference_kinds)))
 
 
 def main(argv=None):

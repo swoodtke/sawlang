@@ -56,7 +56,7 @@ triples sawc describes, exit status 1, and nothing is written. A bare-metal
 target's clang is its record's (below); another hosted target with no
 manifest of its own takes the host's clang, since no runtime is linked.
 
-`--runtime`, and v0.18.0's spelling `--runtime-provider`, build a runtime
+`--runtime`, and its older spelling `--runtime-provider`, build a runtime
 provider: a program whose `@export`s may be the frozen seams, each checked
 against runtime/ABI.md. A hosted provider keeps its `main` and links as any
 program does but with none of the manifest's runtime objects, so it defines
@@ -283,7 +283,7 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   `[N x i8]` for a memory value. A place is its root's address and a
   `getelementptr` per projection at the target's offset; a `(*P)` is a load,
   an index into a raw pointer scales by the element's size, an index into a
-  fixed array checks `0 ..< N` first and panics with Stage 0's `array: index
+  fixed array checks `0 ..< N` first and panics with `array: index
   out of range: I (len N)`, and a forced
   payload (`o!`, `try!`) checks the case first. A scalar value moves as an SSA
   value, a memory value by `memcpy`; a `copy` of a type with copy glue calls
@@ -336,7 +336,7 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   the operand's signedness, `&+`, `&-` and `&*` wrap; `/` and `%` check a zero
   divisor and the signed `MIN / -1`; a shift checks its count; an `as` that
   can lose its value checks that it fits and names the value; a forced payload
-  checks its case. Each panics with Stage 0's wording, `panic at FILE:LINE:
+  checks its case. Each panics with `panic at FILE:LINE:
   REASON` (design 122), through the panic sink.
 - **Partial conversions.** An integer's `from`, `Float.from` and a raw-backed
   enum's `from(raw:)` are one funnel, `partial_into` in `compiler/llvm/src/ops.saw`,
@@ -378,11 +378,10 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   over by `move` is dropped after. `panic` and a failed `assert` render the
   same parts after their `panic at` prefix, through the failure funnel: a
   message over 508 bytes is cut there, on a UTF-8 boundary, and
-  marked `…` before its line break (spec, Panic). Stage 0 cuts on a byte, so
-  the two differ only where the cut falls inside a scalar. Integers render through the compiler's own
+  marked `…` before its line break (spec, Panic). Integers render through the compiler's own
   `__saw_render_int` and `__saw_render_uint` helpers. Any other argument
   renders through its `Printable.format` into a fixed builder over 512 bytes
-  of stack scratch, Stage 0's size, so a longer rendering is cut and marked
+  of stack scratch, so a longer rendering is cut and marked
   `…` by the builder. `sizeof` and `alignof`
   are the target's, and a fixed array's `len()` the length its type carries; the four `__saw_atomic_*` builtins are LLVM atomics of
   the orderings their names state. A fixed array's `swap(i, j)` checks both
@@ -403,7 +402,7 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   `resolve_collection_literal` makes the items and glue it calls. A fixed
   array literal writes each element into its slot in index order. A repeat
   `[v; N]` writes the value once as the first element and copies it into
-  each later one through the element's copy glue (a loop), as Stage 0 does,
+  each later one through the element's copy glue (a loop),
   fills an all-zero scalar with one `memset`, and drops the value when N is
   0. A `Vector` literal is its type's `init()`, then a `push(value:)` per
   entry in order; a refused push panics with `collection literal: ` and its
@@ -443,7 +442,7 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   rendering no other Float) and `print_constant_float`,
   `panic_constant_float_argument` and `assert_constant_float_argument` pin
   them at -O0 and -O2. A Float's synthesized hooks
-  (`compiler/tests/mono/README.md`, "Member glue") answer as Stage 0's:
+  (`compiler/tests/mono/README.md`, "Member glue"):
   `float_hook_copy`, `float_hook_equals`, `float_hook_compare` and
   `float_hook_hash` pin each over the two zeros, a NaN and the infinities,
   called directly, through a bound, and as a `Set` element or `Map` key.
@@ -477,7 +476,7 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   value, a fresh allocation from the box's allocator's `alloc` with the
   concrete layout, the value moved in, its address beside the vtable; of a
   `Result`, its `Ok` as it is and its concrete `Err` boxed so. A refused
-  allocation panics with `allocation failed`, as Stage 0's erasure does.
+  allocation panics with `allocation failed`.
   An erased box's drop glue runs the vtable's drop on the payload, then
   frees it through the allocator's `dealloc` with the vtable's size and
   alignment. `existential_receivers`, `existential_positions` and

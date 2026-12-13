@@ -2706,10 +2706,7 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   dump after its panic line, and a panic with no live task prints exactly what it
   always did. Allocates NOTHING (a static table walk over a read-only table the
   compiler links into every binary, not an unwind), so it works under a denied
-  allocator, freestanding, and inside a panic handler; under a debugger,
-  `command script import <v0.18.0 checkout>/tools/lldb_saw.py` adds
-  `saw tasks` / `saw bt` / `saw table` (the script lives in that release; the
-  table's encoding is unchanged). The MT walk is unsynchronized and says so in its header; an ST
+  allocator, freestanding, and inside a panic handler. The MT walk is unsynchronized and says so in its header; an ST
   group is exact. GOTCHA: a RUNNING task's line is its last park point, not where
   it is executing — the `running` marker is the tell. A frame that has not yet
   reached its first park shows its function's declaration line, never `:0`.

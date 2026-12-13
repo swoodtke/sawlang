@@ -50,7 +50,6 @@ SCHEMAS = {
     ("context", "position", "restriction"): "contexts",
     ("code", "meaning"): "context-codes",
     ("rule", "constructs", "resolution", "source", "status"): "rules",
-    ("construct", "this grammar", "today's parser", "kind", "source"): "differences",
 }
 MATRIX = "context-matrix"
 TABLE_KINDS = tuple(sorted(set(SCHEMAS.values()) | {MATRIX}))
@@ -129,7 +128,6 @@ class Model:
         self.tables = []
         self.mentions = []       # [(line, name)]
         self.headings = []       # [(line, level, text)]
-        self.difference_kinds = []  # [(line, kind)]
 
     # Lookups ---------------------------------------------------------------
 
@@ -189,7 +187,6 @@ class Model:
             "statuses": self.statuses,
             "start_symbols": [list(s) for s in self.start_symbols],
             "keywords": [list(k) for k in self.keywords],
-            "difference_kinds": [list(k) for k in self.difference_kinds],
             "productions": [p.to_json() for p in self.productions],
             "tables": [t.to_json() for t in self.tables],
             "mentions": [list(m) for m in self.mentions],
@@ -310,7 +307,6 @@ def _read_notation(model):
 
 def _read_prose(model, inside):
     section = ""
-    bullets = []
     i = 0
     n = len(model.lines)
     while i < n:
@@ -349,13 +345,7 @@ def _read_prose(model, inside):
             for k, text in _paragraph(model, j):
                 for word in re.findall(r"`([^`]+)`", text):
                     model.keywords.append((k, word))
-        m = re.match(r"^- `([a-z]+)`: ", line)
-        if m:
-            bullets.append((lineno, section, m.group(1)))
         i += 1
-    # The kinds a differences row may name are the bullets its own section defines.
-    sections = {t.section for t in model.tables if t.kind == "differences"}
-    model.difference_kinds = [(ln, word) for ln, sec, word in bullets if sec in sections]
 
 
 def _paragraph(model, i):

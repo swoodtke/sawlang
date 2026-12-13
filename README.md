@@ -752,8 +752,8 @@ bin/sawc tests/corpus/hello.saw -o hello
 
 ### Putting `sawc` and `blade` on your PATH
 
-`make install` builds Blade (with `sawc`) and symlinks three shims, `sawc`,
-`sawc0` and `blade`, onto a prefix (`~/.local/bin` by default):
+`make install` builds Blade (with `sawc`) and symlinks two shims, `sawc`
+and `blade`, onto a prefix (`~/.local/bin` by default):
 
 ```bash
 make install                        # -> ~/.local/bin
@@ -762,10 +762,7 @@ make install PREFIX=/usr/local/bin  # -> somewhere else
 
 The shims exec this checkout. Before each run `sawc` has
 `compiler/tools/build.py` bring its build up to date, so an edit or a `git pull`
-changes what the name means with no reinstall. `sawc0` is v0.18.0's compiler,
-the Python Stage 0 this tree no longer holds: the shim forwards to a v0.18.0
-checkout, the one `SAWLANG_V0_ROOT` names or else one fetched and cached.
-`blade` runs the `sawc` beside it unless `SAWC` names another compiler. To
+changes what the name means with no reinstall. `blade` runs the `sawc` beside it unless `SAWC` names another compiler. To
 install nothing, put `<checkout>/bin` on your `PATH`.
 
 `sawc --version` prints the release.
@@ -937,7 +934,7 @@ compiler/              # sawc, the compiler, written in Saw: one package per sta
                        # driver, the bootstrap seed's manifest, tools/ and tests/
 std/                   # Standard library (.saw files)
 runtime/               # The runtime, authored in Saw (ABI.md is its contract)
-bin/                   # `sawc`, `sawc0` and `blade` shims (see `make install`)
+bin/                   # `sawc` and `blade` shims (see `make install`)
 tests/corpus/          # The corpus programs, measured on every patch
 blade/                 # Blade package manager (written in Saw)
 libs/                  # Real Saw library packages (semver, toml, imgformat)

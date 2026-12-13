@@ -4,9 +4,8 @@
 // stopped; so its logical stack is a walk of a static table: read the root's
 // state word, print that state's line, and when the state drives a child,
 // descend to the child's frame at its offset. The table is built from the
-// final layouts and points, after packing, and keeps Stage 0's blob format
-// (`sawc/backtrace_table.py`) byte for byte, so `tools/lldb_saw.py` and the
-// in-process walker read one encoding.
+// final layouts and points, after packing, in the one blob format the
+// in-process walker reads.
 //
 // All integers little-endian, offsets from the blob's start:
 //     header (32 bytes): magic 'SAWB', u16 version 1, u16 word bits, then u32s:

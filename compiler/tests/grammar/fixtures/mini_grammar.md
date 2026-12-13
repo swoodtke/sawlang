@@ -97,12 +97,3 @@ refused-item ::= "var" "|"
 | rule | constructs | resolution | source | status |
 |---|---|---|---|---|
 | syntax.rule.group | syntax.mini.item, syntax.mini.head | A `(` opens a group. | Spelling | current |
-
-## 16. Differences
-
-- `ruled`: a ruling changed the syntax.
-- `defect`: today's parser departs from the spec.
-
-| construct | this grammar | today's parser | kind | source |
-|---|---|---|---|---|
-| syntax.mini.item.var, syntax.rule.group | parses `var x sync` | refuses it | ruled | SL-400 c6 |

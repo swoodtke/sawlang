@@ -1,20 +1,16 @@
 # sawlex: the Saw lexer, in Saw
 
-The lexer stage of the self-hosted compiler (`compiler/README.md`). It produces
-the same token kinds, token boundaries and 1-based `line:col` positions as
-v0.18.0's Python lexer (that checkout's `sawc/lexer.py`), except where
-GRAMMAR.md's lexical layer (§2)
-decides otherwise, and GRAMMAR.md §16 records each such difference:
+The lexer stage of the self-hosted compiler (`compiler/README.md`). Its token kinds,
+token boundaries and 1-based `line:col` positions follow GRAMMAR.md's lexical
+layer (§2). Among its rules:
 
-- `borrow` is a keyword here and an identifier there;
+- `borrow` is a keyword;
 - a number's `_` stands between two digits, or is the one `_` before a width
-  suffix, and a base prefix is lowercase (§2.1); the Python lexer accepts
-  `1__000`, `1_`, `0x_FF`, `0XFF` and the like;
+  suffix, and a base prefix is lowercase (§2.1);
 - a number directly followed by a decimal digit outside its base (`0b102`), or
   by a word spelled like a width suffix, `i` or `u` and digits, that is not one
   of the eight (`2u9`, `2_u9`) or that follows a float (`1.5u8`), is one error
-  at that character; the Python lexer makes two tokens of it, which the parser
-  refuses;
+  at that character;
 - `.5` is refused, with a hint naming `0.5` (syntax.lex.float-point);
 - an unterminated string is reported at its opening quote, or at the `{` of an
   interpolation that took its closing quote (syntax.lex.unterminated-string),

@@ -5130,8 +5130,8 @@ reaches. `self = v` inside a consuming body deinits the OLD referent whole,
 hand-written body included, because it is not the consumed endpoint.
 
 **The whole receiver.** *Status: planned.* `sawc` does not build this yet: the
-parser accepts `move self` (GRAMMAR.md §16), and a later stage refuses it for
-now (`slice.not-yet`). The examples below are *illustrative*.
+parser accepts `move self` (GRAMMAR.md, `syntax.expr.move-base.self`), and a
+later stage refuses it for now (`slice.not-yet`). The examples below are *illustrative*.
 
 Inside a consuming body, `move self` hands the whole receiver onward: to the
 caller as the result, to another consuming call, or into a new value. It is the
@@ -13583,20 +13583,11 @@ buffer, the dump counts in one walk and writes in another, so the count may
 disagree with the lines, and the header says
 `(unsynchronized snapshot; counted apart from the lines)`.
 
-**Under a debugger.** v0.18.0's `tools/lldb_saw.py` reads the same table out of
-a stopped process. It reads it with that release's decoder, so it runs from a
-v0.18.0 checkout (`SAWLANG_V0_ROOT`); `sawc` writes the table in the same
-encoding:
-
-```
-(lldb) command script import /path/to/sawlang-v0.18.0/tools/lldb_saw.py
-(lldb) saw tasks     # one line per live task
-(lldb) saw bt        # every live task's logical backtrace
-(lldb) saw table     # the binary's frame table, decoded (no process needed)
-```
-
-It is read-only: it reconstructs where each task is parked, and never steps,
-resumes, or decodes a variable inside a frame.
+**The frame table.** `__saw_bt_table` is plain read-only data in the binary,
+so a tool outside the program can read it too: out of a stopped process, to
+reconstruct where each task is parked, or out of the file alone. `sawc coro
+--bt-table` prints it. Such a tool is read-only; it never steps, resumes, or
+decodes a variable inside a frame.
 
 ### Cooperative IO: the reactor (design 76)
 
@@ -19657,13 +19648,10 @@ The inputs are not part of `--build-id`, the object cache or the ThinLTO cache:
 none of them reaches a module's compile. A build tool that reuses an
 executable must watch the files itself.
 
-**Not yet in `sawc`.** The spec documents flags of v0.18.0's compiler,
-`sawc0`, that `sawc` does not take yet: the design-150 warning categories
-(`-W all`, `-W shadowed-qualifier`; SL-879).
-`-W borrow-prefix` is accepted. Code that needs them, and the
-sources frozen in v0.18.0's language (Blade, `libs/`), build with `sawc0`,
-which `bin/sawc0` runs from a v0.18.0 checkout (`SAWLANG_V0_ROOT`, else the tag
-fetched and cached). Its full option list is that release's Appendix 0.
+**Not yet in `sawc`.** The spec documents warning categories that `sawc` does
+not take yet: `-W all` and `-W shadowed-qualifier` (SL-879, SL-1292).
+`-W borrow-prefix` is the one category it accepts, and any other name is
+refused. Blade and `libs/` build with `sawc`.
 
 ### Optimization levels
 

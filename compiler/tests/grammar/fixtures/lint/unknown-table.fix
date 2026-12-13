@@ -1,9 +1,9 @@
 Why: a table of no known schema
-Expect: 110 unknown-table
+Expect: 101 unknown-table
 --- replace
-| syntax.mini.item.var, syntax.rule.group | parses `var x sync` | refuses it | ruled | SL-400 c6 |
+| syntax.rule.group | syntax.mini.item, syntax.mini.head | A `(` opens a group. | Spelling | current |
 --- with
-| syntax.mini.item.var, syntax.rule.group | parses `var x sync` | refuses it | ruled | SL-400 c6 |
+| syntax.rule.group | syntax.mini.item, syntax.mini.head | A `(` opens a group. | Spelling | current |
 
 | a | b |
 |---|---|

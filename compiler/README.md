@@ -3,10 +3,7 @@
 The Saw compiler written in Saw (epic SL-398). The seed, its own IR, builds
 Stage 1, so the compiler and its std may use the whole language; the
 constraint is what the pinned seed compiles, which the bootstrap build
-enforces. Stage 0, the frozen Python compiler of v0.18.0, is not in this tree:
-it stays only as the oracle whose recorded runs the lanes compare with, and by
-name it is `sawc0` (`bin/sawc0`, which forwards to the v0 checkout
-`tools/toolchain.py v0-root` names). The design lives in the
+enforces. The design lives in the
 tracker's docs, which `~/bin/sawtracker doc show NAME` prints:
 
 - **SL:architecture**: the stages and their contracts (§3), the shared
@@ -82,22 +79,19 @@ compiler/
                       program over the stage packages (by sawc); fetches the seed
     seed.py           writes the seed (a bump), publishes it, and checks it
     subset_check.py   the subset checker: the source rules over compiler/ and std/
-    sawc_reading.py  sawc's reading of a file in the frozen parser's tree, which
+    sawc_reading.py  sawc's reading of a file as a tree of ast_nodes.py's classes, which
                       the subset checker and the parser's lanes read source through
     grammar_tables.py writes parse/src/grammar.saw from GRAMMAR.md
     depth_funnel.py   the parser's depth-funnel lane
     comma_funnel.py   the parser's comma-list-funnel lane
-    ast_nodes.py      the frozen parser's tree classes, v0.18.0's, which
-                      sawc_reading.py builds
-    token_type.py     the frozen parser's token kinds, v0.18.0's
+    ast_nodes.py      the tree classes sawc_reading.py builds
+    token_type.py     the token kinds sawc_reading.py reads
     std_cone.py       a program's cone against the new std, which the std lane's
                       recorded cones hold (tests/std/cone/)
     runtime_table.py  the runtime ABI table, from runtime/ABI.md and the runtime's
                       sources, compiled into typecheck/src/runtimeabi.saw
   tests/
     run.py            the test runner
-    oracle.py         the one way to the v0 compiler (v0_root), until the
-                      sawc0 tooling goes
     parse_lane.py     the parse lane: sawc parse against the parser corpus
     lex/              golden token fixtures
     subset/           the subset checker's own fixtures
@@ -112,8 +106,7 @@ compiler/
                       hand-checked dumps, the generated cases, their waivers
     resolve/          the resolve lane (resolve_lane.py): the dump's specification
                       (README.md), golden dumps, refusal fixtures, the interface
-                      parse's checks (interface_pin.py), and the record of the
-                      one-time frozen-compiler check (FROZEN_CHECK.md)
+                      parse's checks (interface_pin.py)
     typecheck/        the typecheck lane (typecheck_lane.py): the dump's
                       specification (README.md), golden dumps and refusal fixtures
     mir/              the MIR lane (mir_lane.py): the dump's specification
@@ -144,8 +137,8 @@ compiler/
                       the packages they import (modules/)
     run/              the run lane (run_lane.py): the backend's, `sawc build`'s
                       and `sawc runtime`'s specification (README.md), and
-                      programs whose sawc-built binaries' output must agree
-                      with Stage 0's recorded runs (stage0/)
+                      programs whose sawc-built binaries' output must match
+                      what their own header lines state
     complexity/       the complexity lane (complexity_lane.py): the generated
                       long-construct shapes (shapes.py) and a ceiling per shape on
                       its build's growth (ceilings.tsv)
@@ -230,10 +223,8 @@ The seed is sawc compiled by clang from its own LLVM IR, which `seed/`
 names by SHA-256 and the blob host serves (below). Stage 1 is the sawc the seed builds at -O2,
 `.build/sawc-stage1`. Stage 2 is sawc built by Stage 1 at -O2,
 `.build/sawc-stage2`, and Stage 3 is Stage 2 building itself. The fixpoint is
-Stage 3 equal to Stage 2, byte for byte. Stage 0 builds none of them, nor the
-unit programs (`build.py ENTRY -o OUT`, by sawc); the lanes read its recorded
-snapshots (`tests/oracle.py`), and only a snapshot's regeneration runs it,
-from the v0.18.0 checkout (`tests/run/README.md`, "The oracle"):
+Stage 3 equal to Stage 2, byte for byte. The unit programs are built by sawc too
+(`build.py ENTRY -o OUT`):
 
 ```sh
 ./.venv/bin/python compiler/tools/build.py            # builds the seed, Stage 1, then Stage 2
@@ -591,12 +582,9 @@ below that runs sawc runs Stage 2. It checks these things.
   its `RUNTIME_SEAMS`), with its owner, each host's runtime
   sources and the seams its C shim defines, and fails when
   `typecheck/src/runtimeabi.saw` differs from that reading, or when a host's
-  sources and shim do not export the runtime's seams exactly once each. The
-  recorded oracles hold programs Stage 0 linked against v0.18.0's runtime,
-  which is `runtime/` as it stood then, so a later runtime change that moves
-  a recorded verdict shows as that lane's failure. Rerun it with `--write`
-  after an ABI or runtime-source change, and review the difference. The table is checked in
-  so that it outlives Stage 0 (SL:open-questions D41).
+  sources and shim do not export the runtime's seams exactly once each. Rerun
+  it with `--write` after an ABI or runtime-source change, and review the
+  difference.
 - **The seed's fetch** (`tests/seed/test_seed_store.py`): `seed_blob` and
   `build_seed` against a blob host on 127.0.0.1, with a small seed of the
   host's target and caches of their own. A cold cache builds from fetched
@@ -739,8 +727,7 @@ stage runs it in full mode by hand (the twin replay, below, is
 ## The subset checker
 
 The compiler and its std may use the whole language: the seed builds Stage 1,
-so nothing compiles the compiler's source with Stage 0, and the constraint is
-what the pinned seed compiles, which the bootstrap build enforces
+so the constraint is what the pinned seed compiles, which the bootstrap build enforces
 (SL:architecture §4). `tools/subset_check.py` keeps the source rules that hold
 for reasons of their own, over every `compiler/**/*.saw` except
 `compiler/tests/**` (fixtures hold arbitrary Saw), and with `--std`, over
