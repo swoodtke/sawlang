@@ -335,7 +335,7 @@ def check_static_verdicts():
     got = static("// EXPECT: success\n// EXPECT-IR-CONTAINS:")
     check(got and got[:2] == ("wrong", "empty IR text"), "an empty IR text passes: %s" % (got,))
     got = static("// EXPECT: object\n// EXPECT-OBJECT-MAX-BYTES: 32768")
-    check(got and got[:2] == ("refused", "driver directive.object-max-bytes") and "SL-1061" in got[2],
+    check(got and got[:2] == ("refused", "driver directive.object-max-bytes") and "SL-918" in got[2],
           "the object size is not a named gap: %s" % (got,))
     got = static("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: warning")
     check(got and got[:2] == ("refused", "driver directive.warnings") and "SL-879" in got[2],

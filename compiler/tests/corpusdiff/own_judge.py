@@ -33,7 +33,7 @@ import expect  # noqa: E402
 # A directive no judge can read yet: the program is `refused`, keyed by the
 # rule, until the gap closes. (rule, the issue that owns the gap, why)
 GAP_DIRECTIVES = {
-    "EXPECT-OBJECT-MAX-BYTES": ("directive.object-max-bytes", "SL-1061",
+    "EXPECT-OBJECT-MAX-BYTES": ("directive.object-max-bytes", "SL-918",
                                 "which object it measures, and at which flags, is undetermined"),
     "EXPECT-WARNING-CONTAINS": ("directive.warnings", "SL-879", "sawc has no warnings yet"),
     "EXPECT-NO-WARNINGS": ("directive.warnings", "SL-879", "sawc has no warnings yet"),

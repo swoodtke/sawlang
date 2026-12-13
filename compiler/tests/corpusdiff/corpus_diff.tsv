@@ -2427,7 +2427,7 @@ static_non_optional_types_unaffected.saw	pass	judged by its own directives	-
 static_optional_type_refused.saw	pass	judged by its own directives	static.optional: the static `SLOT` is `Int?`, and a static is never optional: it is initialized once and always present, so give it the payload's type, or compute absent state with `Once<T>` or an `un
 static_optional_type_refused_none.saw	pass	judged by its own directives	static.optional: the static `SLOT` is `Int?`, and a static is never optional: it is initialized once and always present, so give it the payload's type, or compute absent state with `Once<T>` or an `un
 static_pod.saw	pass	judged by its own directives	-
-static_zero_bss.saw	refused	driver directive.object-max-bytes	EXPECT-OBJECT-MAX-BYTES: which object it measures, and at which flags, is undetermined (SL-1061)
+static_zero_bss.saw	refused	driver directive.object-max-bytes	EXPECT-OBJECT-MAX-BYTES: which object it measures, and at which flags, is undetermined (SL-918)
 static_zero_init.saw	pass	judged by its own directives	-
 std_gated_name_redefined_by_user.saw	pass	judged by its own directives	-
 std_import_gate_signature_position.saw	pass	judged by its own directives	name.not-in-prelude: `Data` is not in the prelude and must be imported: `import std.data.{Data}` selects it

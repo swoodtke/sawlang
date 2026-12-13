@@ -112,7 +112,7 @@ must fail; `check_directive_matrix` holds this table to `expect.KNOWN`.
 | `EXPECT-IR-CONTAINS` | the text is in `sawc build --emit-ll` with the program's flags | `wrong`, `fails an IR directive` | `check_ir_and_object` |
 | `EXPECT-IR-ABSENT` | the text is not in that IR | `wrong`, `fails an IR directive` | `check_ir_and_object` |
 | `EXPECT-SYMBOL-UNDEFINED` | `nm -u` of the object the build wrote lists the symbol (a Mach-O `_` prefix allowed) | `wrong`, `fails an object directive` | `check_ir_and_object` |
-| `EXPECT-OBJECT-MAX-BYTES` | not read: which object it measures, at which flags, is undetermined | `refused`, `driver directive.object-max-bytes` (SL-1061) | `check_static_verdicts` |
+| `EXPECT-OBJECT-MAX-BYTES` | not read: which object it measures, at which flags, is undetermined | `refused`, `driver directive.object-max-bytes` (SL-918) | `check_static_verdicts` |
 | `EXPECT-WARNING-CONTAINS` | not read: sawc has no warnings | `refused`, `driver directive.warnings` (SL-879) | `check_static_verdicts` |
 | `EXPECT-NO-WARNINGS` | not read, as above | `refused`, `driver directive.warnings` (SL-879) | `check_static_verdicts` |
 | `COMPILE-FLAGS` | the flags of every sawc build of the program, `{TESTDIR}` expanded | the build's own verdicts | `check_run_directives` |
