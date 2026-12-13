@@ -43,6 +43,10 @@ Steps, each printed, the first failure ending the run:
      object when they change; a dependency's warnings-as-errors flags are dropped with one line naming it
      while the root's applies; a flag Blade owns and a known ABI-changing flag are refused;
      an image's `[sos] native` units and `[native]` C take them too.
+  5i. A package's `[native] archive = true` links its compiled C as one archive after the objects:
+     beside an object that defines the same symbol the link succeeds, that symbol comes from the
+     object and the archive's other symbol from the archive; without the key the duplicate symbol
+     is refused; flipping the key relinks; a non-boolean is refused; an image links the archive too.
   6. `blade new` and `blade run` make and run a package in a directory under
      `.build/`.
 
@@ -1414,6 +1418,118 @@ def check_blade_native_c(binary=None):
     blade_ok(binary, ["run"], app, "total 222")
 
 
+ARCHIVE_F_SOURCE = "int f(void) { return 1; }\n"
+ARCHIVE_G_SOURCE = "int g(void) { return 2; }\n"
+ARCHIVE_OBJECT_SOURCE = "int f(void) { return 100; }\n"
+ARCHIVE_MAIN = (
+    'import clib\n\nextern "C" {\n    func f() -> Int32\n    func g() -> Int32\n}\n\n'
+    'func main() {\n    print("f {f()} g {g()}")\n}\n')
+
+
+def archive_library_manifest(archive):
+    """The `clib` manifest: two C files, and the `archive` line `archive` names, or none when it is None."""
+    return ('[package]\nname = "clib"\nversion = "0.1.0"\n\n[native]\nc-sources = ["c/*.c"]\n' +
+            ("archive = %s\n" % archive if archive is not None else ""))
+
+
+def check_blade_native_archive(binary=None):
+    """`[native] archive = true` links a package's compiled C as one archive: the dependency `clib` defines
+    `f` and `g` in two files and the root's own C object defines `f` too. With the key the link succeeds
+    and the program prints `f 100 g 2`, so `f` came from the object and `g` from the archive; without it
+    the duplicate `f` is refused; flipping the key relinks; an unchanged build is up to date and leaves the
+    archive's bytes alone; a value that is not a boolean is refused."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "native_archive")
+    shutil.rmtree(work, ignore_errors=True)
+    library = os.path.join(work, "clib")
+    app = os.path.join(work, "app")
+    write_text(os.path.join(library, "c", "f.c"), ARCHIVE_F_SOURCE)
+    write_text(os.path.join(library, "c", "g.c"), ARCHIVE_G_SOURCE)
+    write_text(os.path.join(library, "src", "lib.saw"), "public func marker() -> Int {\n    1\n}\n")
+    write_text(os.path.join(app, "c", "f_object.c"), ARCHIVE_OBJECT_SOURCE)
+    write_text(os.path.join(app, "Saw.toml"),
+               '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nclib = { path = "../clib" }\n\n'
+               '[native]\nc-sources = ["c/f_object.c"]\n')
+    write_text(os.path.join(app, "src", "main.saw"), ARCHIVE_MAIN)
+    archive = os.path.join(app, ".build", "host", "native", "clib", "archive.a")
+
+    print("blade: without `archive`, a C object that defines `f` beside clib's is a duplicate symbol", flush=True)
+    write_text(os.path.join(library, "Saw.toml"), archive_library_manifest(None))
+    blade_refused(binary, ["build"], app, "duplicate symbol")
+
+    print("blade: `archive = true` takes `f` from the object and `g` from the archive", flush=True)
+    write_text(os.path.join(library, "Saw.toml"), archive_library_manifest("true"))
+    blade_ok(binary, ["build"], app, "Finished")
+    blade_ok(binary, ["run"], app, "f 100 g 2")
+    if not os.path.exists(archive):
+        raise Failure("`archive = true` left no %s" % archive)
+    with open(archive, "rb") as f:
+        first = f.read()
+    blade_ok(binary, ["build"], app, "(up to date)")
+    with open(archive, "rb") as f:
+        if f.read() != first:
+            raise Failure("an up-to-date build changed the archive")
+
+    print("blade: flipping `archive` relinks both ways", flush=True)
+    write_text(os.path.join(library, "Saw.toml"), archive_library_manifest("false"))
+    blade_refused(binary, ["build"], app, "duplicate symbol")
+    write_text(os.path.join(library, "Saw.toml"), archive_library_manifest("true"))
+    blade_ok(binary, ["run"], app, "f 100 g 2")
+
+    print("blade: a member's source edit rebuilds the archive", flush=True)
+    write_text(os.path.join(library, "c", "g.c"), "int g(void) { return 3; }\n")
+    blade_ok(binary, ["run"], app, "f 100 g 3")
+
+    print("blade: `blade test` links the archive too", flush=True)
+    write_text(os.path.join(app, "tests", "link.saw"),
+               'extern "C" {\n    func f() -> Int32\n    func g() -> Int32\n}\n\n'
+               'func main() {\n    assert(f() == 100 && g() == 3, "f from the object, g from the archive")\n}\n')
+    blade_ok(binary, ["test"], app, "test result: ok")
+
+    print("blade: a non-boolean `archive` is refused naming the key", flush=True)
+    write_text(os.path.join(library, "Saw.toml"), archive_library_manifest('"yes"'))
+    blade_refused(binary, ["build"], app, "`archive` in [native] is a string, not a boolean")
+
+
+def check_blade_image_native_archive(binary=None):
+    """An image links a package's archive: with `[native] archive = true` the C file that redefines `memmove`
+    (support.c, a `[sos] native` unit, defines it) is not pulled, so the image links and `memmove` is
+    defined once; without the key the duplicate is refused."""
+    binary = binary or SELF_BUILT
+    triple = "riscv32-unknown-none-elf"
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: an image's `archive` is not checked" % triple, flush=True)
+        return
+    package, root = image_package()
+    write_text(os.path.join(root, "hal", "archive_dup.c"),
+               "typedef unsigned long usize;\nvoid *memmove(void *d, const void *s, usize n) { return d; }\n")
+    write_text(os.path.join(root, "hal", "archive_extra.c"), "int archive_extra(void) { return 5; }\n")
+    manifest = os.path.join(package, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        original = f.read()
+    unset = blade_environment()
+    for name in ("SOS_CLANG", "SOS_LD"):
+        unset.pop(name, None)
+    args = ["build", "--target", triple]
+
+    def native(archive):
+        write_text(manifest, original + '\n[native]\nc-sources = ["../hal/archive_dup.c", "../hal/archive_extra.c"]\n' +
+                   ("archive = true\n" if archive else ""))
+
+    print("blade: without `archive`, an image's C that redefines a symbol is a duplicate symbol", flush=True)
+    native(False)
+    blade_refused(binary, args, package, "duplicate symbol", unset)
+    print("blade: with `archive = true`, an image links the archive after its objects", flush=True)
+    native(True)
+    blade_ok(binary, args, package, "Finished", unset)
+    archives = []
+    for directory, _names, files in os.walk(os.path.join(package, ".build", triple)):
+        archives += [os.path.join(directory, name) for name in files if name == "archive.a"]
+    if len(archives) != 1:
+        raise Failure("an image build of an archived package left the archives %s, not one" % archives)
+    blade_ok(binary, args, package, "(up to date)", unset)
+
+
 NATIVE_OPTIMIZE_C = (
     "static int data[64];\n"
     "int opt_work(void) {\n"
@@ -1971,6 +2087,8 @@ def lane():
         check_blade_max_task_frame()
         check_blade_native()
         check_blade_native_c()
+        check_blade_native_archive()
+        check_blade_image_native_archive()
         check_blade_native_optimize()
         check_blade_image_optimize()
         check_blade_package_optimize()

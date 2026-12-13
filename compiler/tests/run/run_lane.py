@@ -5166,7 +5166,7 @@ def check_sawc_tools(failures, counts):
     """`sawc tools` prints the tools the records beside the binary name: for the
     host and for the bare-metal target, a `clang` line naming a file that exists, an
     `ld.lld` line only when that file sits beside the clang, the record's
-    `objcopy`, and a `triple` line holding the clang triple sawc compiles that
+    `objcopy` and `ar`, each naming a file that exists, and a `triple` line holding the clang triple sawc compiles that
     target's module for (`target_clang_triple`). A copy of sawc beside the
     records without the Xtensa one is refused for that target with the text `sawc build` prints, and an unknown triple
     is refused as elsewhere."""
@@ -5183,10 +5183,10 @@ def check_sawc_tools(failures, counts):
         beside = os.path.join(os.path.dirname(clang), "ld.lld")
         if (r.returncode != 0 or r.stderr or not os.path.isfile(clang)
                 or ("ld.lld" in found) != os.path.isfile(beside) or found.get("ld.lld", beside) != beside
-                or not set(found) <= {"clang", "ld.lld", "objcopy", "triple"}  # no `cpu`: neither has a CPU table
-                or ("objcopy" in found and not os.path.isfile(found["objcopy"]))):
+                or not set(found) <= {"clang", "ld.lld", "objcopy", "ar", "triple"}  # no `cpu`: neither has a CPU table
+                or any(tool in found and not os.path.isfile(found[tool]) for tool in ("objcopy", "ar"))):
             failures.append("%s for %s exits %d with %r, not an existing clang, an ld.lld only beside it, the "
-                            "record's objcopy and a triple" % (where, label, r.returncode, r.stdout + r.stderr))
+                            "record's objcopy and ar, and a triple" % (where, label, r.returncode, r.stdout + r.stderr))
         elif found.get("triple") != build.clang_triple(named):
             failures.append("%s for %s prints the triple line %r, not the clang triple sawc compiles it for, %s"
                             % (where, label, found.get("triple"), build.clang_triple(named)))

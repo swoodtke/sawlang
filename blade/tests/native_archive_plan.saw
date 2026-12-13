@@ -1,0 +1,81 @@
+// A package with `[native] archive = true` hands the link one archive of its
+// compiled C in place of the objects, after its prebuilt inputs; one without the
+// key hands the objects. The archiver is the `ar` line of `sawc tools`, and a
+// text with none is refused naming the package, never read as "link whole".
+
+import blade.builder.{Builder}
+import blade.layout.*
+import blade.linkinputs.*
+import blade.manifest.*
+import blade.nativec.*
+import blade.resolver.*
+import std.path.{Path}
+
+func words(items: &Vector<String>) -> String {
+    var b = StringBuilder()
+    var i = 0
+    while i < items.len() {
+        if i > 0 {
+            try! b.append(" ")
+        }
+        try! b.append(items.get(i) ?? "")
+        i = i + 1
+    }
+    b.build()
+}
+
+func planned(dir: String) -> NativePlan {
+    match Manifest.load_from(Path(s: "tests/fixtures/native_archive_plan/{dir}")) {
+        case Ok(m) -> {
+            match resolve(m) {
+                case Ok(res) -> {
+                    match Builder(m: m).link_plan(&res, "", &BuildLayout()) {
+                        case Ok(found) -> { return move found },
+                        case Err(e) -> panic("{dir} should plan: {e.message}")
+                    }
+                },
+                case Err(e) -> panic("{dir} should resolve: {e.text()}")
+            }
+        },
+        case Err(e) -> panic("{dir} should load: {e}")
+    }
+}
+
+func main() {
+    let d = "tests/fixtures/native_archive_plan"
+    let archived = planned("app")
+    let flags = archived.sawc_arguments()
+    let line = words(&flags)
+    assert(line.starts_with("--link-object {d}/app/pre.o --link-archive ") && line.ends_with("/native/app/archive.a"),
+           "the prebuilt object, then the one archive and no compiled object: {line}")
+    assert(archived.sources.len() == 2, "both C sources are still compiled: {archived.sources.len()}")
+    assert(archived_sources(&archived.sources), "the sources say they are archived")
+    let linker = archived.linker_arguments()
+    assert(words(&linker).contains("/native/app/archive.a"), "an image links the archive: {words(&linker)}")
+
+    let plain = planned("plain")
+    let plain_line = words(&plain.sawc_arguments())
+    assert(plain_line.contains("--link-object") && not plain_line.contains("--link-archive") &&
+           plain_line.contains("-a.o") && plain_line.contains("-b.o"),
+           "without the key the compiled objects link whole: {plain_line}")
+    assert(not archived_sources(&plain.sources), "no source of a plain package is archived")
+
+    // The archiver comes from `sawc tools`.
+    let recorded = "clang /usr/bin/clang\nar /opt/llvm/bin/llvm-ar\ntriple arm64-apple-macosx11.0.0\n"
+    match archiver_for(recorded, &archived.sources) {
+        case Ok(found) -> assert(found.equals("/opt/llvm/bin/llvm-ar"), "the recorded llvm-ar: {found}"),
+        case Err(e) -> panic("an `ar` line should be taken: {e.text()}")
+    }
+    match archiver_for("clang /usr/bin/clang\ntriple arm64-apple-macosx11.0.0\n", &archived.sources) {
+        case Ok(found) -> panic("a text with no `ar` line should be refused: {found}"),
+        case Err(e) -> {
+            assert(e.text().contains("package `app` [native] archive = true") && e.text().contains("names no llvm-ar"),
+                   "the refusal names the package and the tool: {e.text()}")
+        }
+    }
+    match archiver_for("clang /usr/bin/clang\n", &plain.sources) {
+        case Ok(found) -> assert(found.is_empty(), "no package archives: nothing to find: {found}"),
+        case Err(e) -> panic("a build with no archive needs no llvm-ar: {e.text()}")
+    }
+    print("native_archive_plan: ok")
+}

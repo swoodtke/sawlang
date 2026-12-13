@@ -5759,6 +5759,8 @@ construct in the owner and lend `&driver` down.
   them; `optimize = "size" | "speed" | "none"` picks the C's `-Oz`/`-O2`/`-O0`,
   a triple's word replaces the base one; `[package] optimize` sets the root's level for sawc and
   every package's C, `--optimize` overrides it on `build`/`test`/`run`, and `-O` in `SAWC` is refused):
+  `archive = true` links the package's compiled C as one `llvm-ar` archive after its objects, so a
+  symbol an earlier object defines wins and an unreferenced member is dropped.
   Blade compiles the C, caches the objects, and passes every package's
   inputs to the link, `blade test` and an `[sos]` image too. `[native] c-flags`
   (extra clang arguments, after Blade's own) refuses the flags Blade owns (`-O*`, `-target`,

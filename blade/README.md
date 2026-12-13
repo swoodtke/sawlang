@@ -156,7 +156,7 @@ archives     = ["prebuilt/libextra.a"]
 frameworks   = ["Security"]
 ```
 
-Every value is a list of strings except `optimize`, which is one string. The keys:
+Every value is a list of strings except `optimize`, which is one string, and `archive`, which is a boolean. The keys:
 
 | Key | Meaning |
 |---|---|
@@ -169,6 +169,7 @@ Every value is a list of strings except `optimize`, which is one string. The key
 | `frameworks` | Mach-O frameworks, in a `[native.<triple>]` table of an `-apple-` triple only. |
 | `c-flags` | Extra arguments of this package's own C compiles, one per entry, after every argument Blade gives (so a later `-Wno-x` wins). Not for `sawc` or the link. A flag Blade owns and a flag known to change the C ABI are errors (below). |
 | `optimize` | The optimization level of this package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Without it the C follows the root's level (`[package] optimize`, `--optimize`, else `"speed"`). It also sets the level of an image's `[sos] native` units when it is the root's. Any other value, or a value that is not a string, is an error. |
+| `archive` | `true` links this package's compiled `c-sources` as one archive instead of as separate objects, so the linker takes only the members something references. Use it when another object may define a symbol this package's C also defines: that object's definition wins and the archive's copy is never pulled, where linked objects would be a duplicate-symbol error. An unreferenced member is dropped, so a file that only registers a constructor or fills a static table should not be archived. Default `false`. The archive is made with the `llvm-ar` that `sawc tools` names (an error naming the package if it names none), and it follows the package's own objects on the link line, for a hosted build and an image alike. It does not cover `objects` or `archives`, which link as given. A value that is not a boolean is an error. |
 
 An unknown key is an error that lists the known ones. There is no `pkg-config`,
 and a package does not export its include directories to the packages that

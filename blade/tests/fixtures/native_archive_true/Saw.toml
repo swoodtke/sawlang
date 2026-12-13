@@ -1,0 +1,7 @@
+[package]
+name = "native_archive_true"
+version = "0.1.0"
+
+[native]
+c-sources = ["c/glue.c"]
+archive = true

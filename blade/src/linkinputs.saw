@@ -41,11 +41,14 @@ public struct LinkEntry {
 // the file's path from the build's directory, `object` where its object goes
 // (the plan's `files` names the same path), and `includes` and `defines` the
 // package's `include-dirs` and `defines` that apply, base table first, and
-// `flags` its `c-flags` that apply, which the compile takes last.
+// `flags` its `c-flags` that apply, which the compile takes last. `archive` is
+// the archive the object joins when its package sets `[native] archive = true`
+// (the plan's `files` then names the archive in place of the object), else "".
 public struct CSource {
     package: String
     source: String
     object: String
+    archive: String
     includes: Vector<String>
     defines: Vector<String>
     optimize: String

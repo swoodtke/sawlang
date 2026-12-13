@@ -50,5 +50,36 @@ func main() {
     var fewer = Vector<String>()
     try! fewer.push("inc/glue.h 5:1:1")
     assert(not base.equals(object_key(clang, &args, "40:1:1", &fewer)), "a prerequisite that goes away changes the key")
+
+    // An archive is reused under a key that covers the archiver and each member
+    // with its object's key, in order: a rebuilt member, a different archiver, a
+    // member added or reordered each change it, and the paths of nothing else do.
+    var members = Vector<String>()
+    try! members.push("n/f.o")
+    try! members.push("n/g.o")
+    var member_keys = Vector<String>()
+    try! member_keys.push("blade-native-1 1:1:1")
+    try! member_keys.push("blade-native-1 2:2:2")
+    let archive = archive_key("/opt/llvm/bin/llvm-ar", &members, &member_keys)
+    assert(archive.starts_with("blade-archive-1 "), "the key names its format: {archive}")
+    assert(archive.equals(archive_key("/opt/llvm/bin/llvm-ar", &members, &member_keys)), "the same inputs, the same key")
+    assert(not archive.equals(archive_key("/usr/bin/llvm-ar", &members, &member_keys)), "the archiver changes the key")
+    var rebuilt = Vector<String>()
+    try! rebuilt.push("blade-native-1 1:1:1")
+    try! rebuilt.push("blade-native-1 2:2:9")
+    assert(not archive.equals(archive_key("/opt/llvm/bin/llvm-ar", &members, &rebuilt)), "a rebuilt member changes the key")
+    var reordered = Vector<String>()
+    try! reordered.push("n/g.o")
+    try! reordered.push("n/f.o")
+    assert(not archive.equals(archive_key("/opt/llvm/bin/llvm-ar", &reordered, &member_keys)), "the member order changes the key")
+    var fewer_members = Vector<String>()
+    try! fewer_members.push("n/f.o")
+    var fewer_keys = Vector<String>()
+    try! fewer_keys.push("blade-native-1 1:1:1")
+    assert(not archive.equals(archive_key("/opt/llvm/bin/llvm-ar", &fewer_members, &fewer_keys)), "a dropped member changes the key")
+    let made = archive_arguments("n/archive.a", &members)
+    assert(made.len() == 4 && (made.get(0) ?? "").equals("rcsD") && (made.get(1) ?? "").equals("n/archive.a"),
+           "the archiver runs `rcsD ARCHIVE MEMBERS...`")
+    assert(native_archive_path("b", "clib").equals("b/native/clib/archive.a"), "the archive sits beside the objects")
     print("native_cache_key: ok")
 }

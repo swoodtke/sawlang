@@ -17209,7 +17209,7 @@ program fails the build with `could not launch clang` or
 A package's `Saw.toml` may carry a `[native]` table naming the C code its Saw
 calls through `extern "C"`: sources for Blade to compile, and objects, archives
 and libraries it already has. Every key is a list of strings except `optimize`,
-which is one string. A key that is not
+which is one string, and `archive`, which is a boolean. A key that is not
 in the table below is an error naming the manifest, the table and the key; a
 value that is not a string is an error naming the manifest, its line and column,
 and the key.
@@ -17226,6 +17226,7 @@ and the key.
 | `library-paths` | Directories the names are searched in. | `--link-library-path` |
 | `frameworks` | Mach-O frameworks. Only in the table of an `-apple-` triple. | `--link-framework` |
 | `optimize` | The optimization level of the package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Without it the C follows the root's level (see [Optimization level](#optimization-level-package-optimize)). It also sets the level of an image's `[sos] native` units when it is the root's. Another word, or a value that is not a string, is an error naming the key, the value and the three words. | none |
+| `archive` | `true` archives the package's compiled `c-sources` into one archive (`llvm-ar`, the one `sawc tools` names) and links it in place of their objects, so the linker pulls only the members something references. A symbol an earlier object defines is taken from that object, and the archive's copy is not pulled. A member nothing references is dropped, so a file that only registers a constructor or fills a static table should stay out of an archived package. Default `false`: the objects link whole. Without an `ar` line in `sawc tools`, the build stops naming the package. A value that is not a boolean is an error. In a `[native.<triple>]` table the triple's value replaces the base table's. `objects` and `archives` are linked as given. | `--link-archive` |
 
 `[native.<triple>]` is a table of the same keys for one target. Its lists are
 appended after the base table's; nothing is overridden or removed, except

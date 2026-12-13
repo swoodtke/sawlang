@@ -245,7 +245,8 @@ func read_dependencies(deps: &TomlTable, manifest: String) -> Result<DepList, Bo
 // =============================================================================
 
 // One link input a package declares: its `kind` (`object`, `archive`,
-// `library`, `library-path` or `framework`), its value as written, and the
+// `library`, `library-path` or `framework`; `c-archive` carries the boolean
+// `archive`), its value as written, and the
 // `table` it came from, "" for `[native]` and the triple for `[native.<triple>]`.
 public struct NativeEntry {
     kind: String
@@ -288,8 +289,15 @@ func native_optimize_key() -> String {
     "optimize"
 }
 
+// The `[native]` key that is a boolean: whether the package's compiled C is
+// archived and linked as one archive, so only the members something references
+// are pulled (SL-1286).
+func native_archive_key() -> String {
+    "archive"
+}
+
 func native_key_known(key: String) -> Bool {
-    if key.equals(native_optimize_key()) {
+    if key.equals(native_optimize_key()) || key.equals(native_archive_key()) {
         return true
     }
     let lists = native_list_keys()
@@ -489,7 +497,7 @@ func check_native_table(t: &TomlTable, manifest: String, table: String) -> Resul
             continue
         }
         if not native_key_known(key) {
-            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, c-flags, objects, archives, libraries, library-paths, frameworks and optimize")
+            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, c-flags, objects, archives, libraries, library-paths, frameworks, optimize and archive")
         }
         if key.equals(native_optimize_key()) {
             if let word = try in_manifest(manifest, t.optional_string(key)) {
@@ -497,6 +505,10 @@ func check_native_table(t: &TomlTable, manifest: String, table: String) -> Resul
                     return ManifestError(msg: "{manifest}: [{label}] optimize: `{word}` is not an optimization level: the words are \"size\", \"speed\" and \"none\"")
                 }
             }
+            continue
+        }
+        if key.equals(native_archive_key()) {
+            let _ = try in_manifest(manifest, t.optional_boolean(key))
             continue
         }
         let strings = try read_string_list(&t, manifest, key)
@@ -597,6 +609,22 @@ func read_native_tables(native: &TomlTable, path: String) -> Result<Vector<Nativ
             try! entries.push(NativeEntry(kind: "optimize", value: stated, table: name))
         }
         o = o + 1
+    }
+    // `archive` is one boolean, so each table that states it has one entry of
+    // kind `c-archive`, valued "true" or "false"; the triple's overrides `[native]`'s.
+    var a = 0
+    while a < tables.len() {
+        let name = tables.get(a) ?? ""
+        var flag: Bool? = None
+        if name.is_empty() {
+            flag = try in_manifest(path, native.optional_boolean(native_archive_key()))
+        } else if let sub = native.table(name) {
+            flag = try in_manifest(path, sub.optional_boolean(native_archive_key()))
+        }
+        if let stated = flag {
+            try! entries.push(NativeEntry(kind: "c-archive", value: if stated { "true" } else { "false" }, table: name))
+        }
+        a = a + 1
     }
     move entries
 }

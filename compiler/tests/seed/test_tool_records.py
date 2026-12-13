@@ -7,7 +7,7 @@
 
 - a tool inside `PREFIX/Cellar/FORMULA/VERSION/` is recorded as
   `PREFIX/opt/FORMULA/...`, by `recorded_tool_path` and through the
-  llvm-objcopy a clang names (`choose_objcopy`);
+  llvm-objcopy and llvm-ar a clang names (`choose_objcopy`, `choose_archiver`);
 - a path outside a keg, or in a keg with no `opt` link, is kept;
 - a record naming a tool that has since gone is written again, with a line on
   standard error (`configure_bare_metal_targets`).
@@ -29,6 +29,7 @@ WORK = os.path.join(REPO, ".build", "tool-records-test")
 # A clang that compiles anything and names `$FAKE_OBJCOPY` as its llvm-objcopy.
 FAKE_CLANG = """#!/bin/sh
 case "$1" in
+  -print-prog-name=llvm-ar) echo "$FAKE_AR" ;;
   -print-prog-name=*) echo "$FAKE_OBJCOPY" ;;
 esac
 exit 0
@@ -50,7 +51,7 @@ def cases(failures, counts):
 
     prefix = os.path.realpath(os.path.join(WORK, "brew"))
     keg = os.path.join(prefix, "Cellar", "llvm", "1.0")
-    for tool in ("clang", "llvm-objcopy"):
+    for tool in ("clang", "llvm-objcopy", "llvm-ar"):
         executable(os.path.join(keg, "bin", tool))
     os.makedirs(os.path.join(prefix, "opt"))
     os.symlink(os.path.join("..", "Cellar", "llvm", "1.0"), os.path.join(prefix, "opt", "llvm"))
@@ -75,11 +76,19 @@ def cases(failures, counts):
 
     fake = os.path.join(WORK, "bin", "clang")
     executable(fake, FAKE_CLANG)
-    saved_env = {name: os.environ.get(name) for name in ("FAKE_OBJCOPY", "SAWC_CLANG")}
+    saved_env = {name: os.environ.get(name) for name in ("FAKE_OBJCOPY", "FAKE_AR", "SAWC_CLANG")}
     os.environ["FAKE_OBJCOPY"] = os.path.join(keg, "bin", "llvm-objcopy")
+    os.environ["FAKE_AR"] = os.path.join(keg, "bin", "llvm-ar")
     got = build.choose_objcopy(fake)
     check("the objcopy a clang names is recorded as its opt path",
           got == os.path.join(prefix, "opt", "llvm", "bin", "llvm-objcopy"), str(got))
+    got = build.choose_archiver(fake)
+    check("the llvm-ar a clang names is recorded as its opt path",
+          got == os.path.join(prefix, "opt", "llvm", "bin", "llvm-ar"), str(got))
+    check("a target's record lines carry the objcopy and the ar",
+          build.target_record_lines(fake).splitlines()
+          == ["objcopy " + os.path.join(prefix, "opt", "llvm", "bin", "llvm-objcopy"),
+              "ar " + os.path.join(prefix, "opt", "llvm", "bin", "llvm-ar")])
 
     saved = {name: getattr(build, name) for name in ("BUILD_DIR", "RUNTIME_MANIFEST")}
     saved_chosen = dict(build._CHOSEN_CLANGS)
@@ -91,11 +100,26 @@ def cases(failures, counts):
         gone = os.path.join(WORK, "gone", "llvm-objcopy")
         executable(gone)
         os.environ["FAKE_OBJCOPY"] = gone
+        gone_ar = os.path.join(WORK, "gone", "llvm-ar")
+        executable(gone_ar)
+        os.environ["FAKE_AR"] = gone_ar
         build.configure_bare_metal_targets()
         record = build.runtime_manifest("riscv32-unknown-none-elf")
         with open(record) as fh:
             first = fh.read()
         check("the record names the objcopy", "objcopy " + gone in first, first)
+        check("the record names the llvm-ar", "ar " + gone_ar in first, first)
+        os.remove(gone_ar)
+        err2 = io.StringIO()
+        with contextlib.redirect_stderr(err2):
+            build.configure_bare_metal_targets()
+        with open(record) as fh:
+            third = fh.read()
+        check("a record naming a missing llvm-ar is written again", gone_ar not in third, third)
+        check("it says so too", "no longer exists" in err2.getvalue() and gone_ar in err2.getvalue(), err2.getvalue())
+        executable(gone_ar)
+        os.environ["FAKE_AR"] = gone_ar
+        build.configure_bare_metal_targets()
         os.remove(gone)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):

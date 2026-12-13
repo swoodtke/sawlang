@@ -44,7 +44,7 @@
 //   sawc build --runtime FILE      the entry file built as its own runtime, linked with none of sawc's
 //   sawc runtime --out DIR         the host's, or --target's, runtime objects built into DIR
 //   sawc runtime --emit-ll FILE    one runtime source as one `.ll` on standard output
-//   sawc tools [--target TRIPLE]   the clang, ld.lld and objcopy the records beside the binary name for the target, as `NAME PATH` lines,
+//   sawc tools [--target TRIPLE]   the clang, ld.lld, objcopy and llvm-ar the records beside the binary name for the target, as `NAME PATH` lines,
 //                                  and a `triple CLANG_TRIPLE` line, the triple sawc compiles that target's module for
 //   sawc [FLAG]... FILE.saw        `sawc build` with the subcommand left out, Stage 0's command line
 //   sawc --version                 `sawc VERSION`, the release a toolchain pin names
@@ -476,8 +476,9 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var objects = Vector<String>()
     var clang = StringBuilder()
     var objcopy = StringBuilder()
+    var archiver = StringBuilder()
     if emit && triple.len() == 0 {
-        triple = driver_read_runtime("sawc build", &var objects, &var clang, &var objcopy)
+        triple = driver_read_runtime("sawc build", &var objects, &var clang, &var objcopy, &var archiver)
         if triple.len() == 0 {
             print("sawc build: --emit-ll without --target writes the host's module, which the manifest names")
             return DRIVER_EXIT_USAGE
@@ -485,7 +486,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     }
     var host = ""
     if not emit {
-        host = driver_read_runtime("sawc build", &var objects, &var clang, &var objcopy)
+        host = driver_read_runtime("sawc build", &var objects, &var clang, &var objcopy, &var archiver)
         if host.len() == 0 {
             return DRIVER_EXIT_USAGE
         }
@@ -528,8 +529,10 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var foreign = Vector<String>()
     var foreign_clang = StringBuilder()
     var foreign_objcopy = StringBuilder()
+    var foreign_archiver = StringBuilder()
     if cross {
-        let configured = driver_read_target_runtime(triple, &var foreign, &var foreign_clang, &var foreign_objcopy)
+        let configured = driver_read_target_runtime(triple, &var foreign, &var foreign_clang, &var foreign_objcopy,
+                                                     &var foreign_archiver)
         if not configured.equals(triple) && target_bare_metal(triple) {
             print("{}", driver_no_clang_refusal("sawc build", triple))
             return 1
@@ -774,9 +777,10 @@ func driver_default_output(path: String) -> String {
 // `target TRIPLE` line, a `clang PATH` line naming the clang that passed the
 // opaque-pointer check, then an `object PATH` line per runtime object, and an
 // `objcopy PATH` line naming its llvm-objcopy when build.py found one,
-// appended to `objcopy` (compiler/tools/build.py writes it).
+// appended to `objcopy`, and an `ar PATH` line naming its llvm-ar, appended
+// to `archiver` (compiler/tools/build.py writes both).
 func driver_read_runtime(command: String, objects: &var Vector<String>, clang: &var StringBuilder,
-                         objcopy: &var StringBuilder) -> String {
+                         objcopy: &var StringBuilder, archiver: &var StringBuilder) -> String {
     let at = driver_beside_binary(command, "sawc-runtime.txt")
     if at.len() == 0 {
         return ""
@@ -785,7 +789,7 @@ func driver_read_runtime(command: String, objects: &var Vector<String>, clang: &
         print("{}: no runtime manifest beside the binary; compiler/tools/build.py writes it", command)
         return ""
     }
-    driver_parse_manifest(command, at, text, &var objects, &var clang, &var objcopy)
+    driver_parse_manifest(command, at, text, &var objects, &var clang, &var objcopy, &var archiver)
 }
 
 // The target the runtime manifest of another target `triple` names, read as
@@ -796,7 +800,7 @@ func driver_read_runtime(command: String, objects: &var Vector<String>, clang: &
 // no runtime. "" when there is none, which is no error: that target is
 // simply not configured.
 func driver_read_target_runtime(triple: String, objects: &var Vector<String>, clang: &var StringBuilder,
-                                objcopy: &var StringBuilder) -> String {
+                                objcopy: &var StringBuilder, archiver: &var StringBuilder) -> String {
     var name = StringBuilder()
     try! name.append("sawc-runtime-")
     try! name.append(triple)
@@ -815,7 +819,7 @@ func driver_read_target_runtime(triple: String, objects: &var Vector<String>, cl
     guard let text = driver_read_source(at) else {
         return ""
     }
-    driver_parse_manifest("sawc build", at, text, &var objects, &var clang, &var objcopy)
+    driver_parse_manifest("sawc build", at, text, &var objects, &var clang, &var objcopy, &var archiver)
 }
 
 // The refusal for a bare-metal `triple` whose record beside this binary names
@@ -971,10 +975,12 @@ func driver_file_exists(path: String) -> Bool {
 
 // The target a runtime manifest's `text`, read from `at`, names, its clang
 // appended to `clang`, its llvm-objcopy, which a record names when build.py
-// found one, appended to `objcopy`, and its objects added to
-// `objects`; "" once what is wrong with it is printed.
+// found one, appended to `objcopy`, its llvm-ar, likewise appended to
+// `archiver`, and its objects added to `objects`; "" once what is wrong with
+// it is printed.
 func driver_parse_manifest(command: String, at: String, text: String, objects: &var Vector<String>,
-                           clang: &var StringBuilder, objcopy: &var StringBuilder) -> String {
+                           clang: &var StringBuilder, objcopy: &var StringBuilder,
+                           archiver: &var StringBuilder) -> String {
     var host = ""
     var named = false
     var start = 0
@@ -992,6 +998,8 @@ func driver_parse_manifest(command: String, at: String, text: String, objects: &
                     try! objects.push(text.substring(start + 7, k))
                 } else if line.starts_with("objcopy ") {
                     try! objcopy.append(text.substring(start + 8, k))
+                } else if line.starts_with("ar ") {
+                    try! archiver.append(text.substring(start + 3, k))
                 } else {
                     print("{}: {}: unknown line `{}`", command, at, line)
                     return ""
@@ -4386,7 +4394,7 @@ func driver_tool(command: String, tool: String, program: String, arguments: &Vec
 // `sawc tools [--target TRIPLE]`: the tools the records beside this binary name
 // for the target (the host without `--target`), one `NAME PATH` line each:
 // `clang`, always; `ld.lld`, when one sits in that clang's directory; and
-// `objcopy`, when the record names one; then `triple CLANG_TRIPLE`, the triple sawc
+// `objcopy` and `ar` (llvm-ar), each when the record names one; then `triple CLANG_TRIPLE`, the triple sawc
 // compiles the target's module for, which a build tool compiles C for; then
 // `cpu NAME`, the CPU `--target-cpu` names (the triple's default without it),
 // for a triple that takes one. A target
@@ -4415,7 +4423,8 @@ func driver_tools(args: &Vector<String>) -> Int {
     var objects = Vector<String>()
     var clang = StringBuilder()
     var objcopy = StringBuilder()
-    let host = driver_read_runtime("sawc tools", &var objects, &var clang, &var objcopy)
+    var archiver = StringBuilder()
+    let host = driver_read_runtime("sawc tools", &var objects, &var clang, &var objcopy, &var archiver)
     if host.len() == 0 {
         return DRIVER_EXIT_USAGE
     }
@@ -4424,11 +4433,14 @@ func driver_tools(args: &Vector<String>) -> Int {
     }
     var clang_path = clang.build()
     var copier = objcopy.build()
+    var archive_tool = archiver.build()
     if triple.len() > 0 && not triple.equals(host) {
         var foreign = Vector<String>()
         var foreign_clang = StringBuilder()
         var foreign_objcopy = StringBuilder()
-        let configured = driver_read_target_runtime(triple, &var foreign, &var foreign_clang, &var foreign_objcopy)
+        var foreign_archiver = StringBuilder()
+        let configured = driver_read_target_runtime(triple, &var foreign, &var foreign_clang, &var foreign_objcopy,
+                                                     &var foreign_archiver)
         if not configured.equals(triple) {
             if target_bare_metal(triple) {
                 print("{}", driver_no_clang_refusal("sawc tools", triple))
@@ -4439,6 +4451,7 @@ func driver_tools(args: &Vector<String>) -> Int {
         }
         clang_path = foreign_clang.build()
         copier = foreign_objcopy.build()
+        archive_tool = foreign_archiver.build()
     }
     print("clang {}", clang_path)
     let linker = driver_path(driver_parent(clang_path), "ld.lld", "")
@@ -4447,6 +4460,9 @@ func driver_tools(args: &Vector<String>) -> Int {
     }
     if copier.len() > 0 {
         print("objcopy {}", copier)
+    }
+    if archive_tool.len() > 0 {
+        print("ar {}", archive_tool)
     }
     print("triple {}", target_clang_triple(if triple.len() > 0 { triple } else { host }))
     if cpu.len() > 0 {
@@ -4511,7 +4527,8 @@ func driver_runtime(args: &Vector<String>) -> Int {
         var unused = Vector<String>()
         var named = StringBuilder()
         var no_objcopy = StringBuilder()
-        let found = driver_read_runtime("sawc runtime", &var unused, &var named, &var no_objcopy)
+        var no_archiver = StringBuilder()
+        let found = driver_read_runtime("sawc runtime", &var unused, &var named, &var no_objcopy, &var no_archiver)
         if found.len() == 0 {
             print("sawc runtime: without a manifest, --target and --clang name what it builds for and with")
             return DRIVER_EXIT_USAGE

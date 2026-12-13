@@ -25,7 +25,7 @@ after that takes the runtime Stage 1 builds from `runtime/` with `sawc
 runtime`, cached under `.build/rt2/<key>/` by a key covering Stage 1, `runtime/`,
 std, the target and clang. Beside the stages goes `.build/sawc-runtime.txt`,
 the runtime manifest naming the host, the clang `choose_clang` picked, its
-llvm-objcopy (`choose_objcopy`), and those objects, which a
+llvm-objcopy (`choose_objcopy`) and llvm-ar (`choose_archiver`), and those objects, which a
 hosted `sawc build` links against.
 
 Nothing here runs Stage 0: the stages need only Python's standard library,
@@ -331,7 +331,7 @@ def recorded_tool_path(path):
 
     ENTRY POINTS:
       pick_clang
-      choose_objcopy
+      choose_llvm_tool
     """
     real = os.path.realpath(path)
     m = _KEG_PATH.match(real)
@@ -457,38 +457,59 @@ def clang_version(clang):
     return subprocess.run([clang, "--version"], capture_output=True, text=True).stdout
 
 
-def choose_objcopy(clang):
-    """THE OBJCOPY CHOICE: the llvm-objcopy a target's record names beside
-    `clang`, which a split `sawc build -c` of an ELF object localizes its
-    hidden symbols with: the one `clang -print-prog-name` names when it exists, else
-    `llvm-objcopy` on `PATH`, else `llvm-objcopy-NN` for clang's major version
+def choose_llvm_tool(clang, name):
+    """THE LLVM TOOL CHOICE: the `name` (`llvm-objcopy`, `llvm-ar`) a target's
+    record names beside `clang`: the one `clang -print-prog-name` names when it
+    exists, else `name` on `PATH`, else `NAME-NN` for clang's major version
     (Debian's pinned versions), else the one beside `homebrew_clang()`. None
-    when there is none; the driver then refuses the split `-c` build, naming
-    it.
+    when there is none; the driver or Blade then refuses the work that needs it,
+    naming it.
+
+    ENTRY POINTS:
+      choose_objcopy
+      choose_archiver
+    """
+    said = clang_tool(clang, name)
+    if os.path.isabs(said) and os.path.exists(said):
+        return recorded_tool_path(said)
+    names = [name]
+    major = re.search(r"clang version (\d+)", clang_version(clang))
+    if major:
+        names.append("%s-%s" % (name, major.group(1)))
+    for candidate in names:
+        found = shutil.which(candidate)
+        if found:
+            return recorded_tool_path(found)
+    beside = os.path.join(os.path.dirname(homebrew_clang()), name)
+    return recorded_tool_path(beside) if os.path.exists(beside) else None
+
+
+def choose_objcopy(clang):
+    """The llvm-objcopy a target's record names beside `clang`, which a split
+    `sawc build -c` of an ELF object localizes its hidden symbols with
+    (`choose_llvm_tool`).
 
     ENTRY POINTS:
       target_record_lines
     """
-    said = clang_tool(clang, "llvm-objcopy")
-    if os.path.isabs(said) and os.path.exists(said):
-        return recorded_tool_path(said)
-    names = ["llvm-objcopy"]
-    major = re.search(r"clang version (\d+)", clang_version(clang))
-    if major:
-        names.append("llvm-objcopy-%s" % major.group(1))
-    for name in names:
-        found = shutil.which(name)
-        if found:
-            return recorded_tool_path(found)
-    beside = os.path.join(os.path.dirname(homebrew_clang()), "llvm-objcopy")
-    return recorded_tool_path(beside) if os.path.exists(beside) else None
+    return choose_llvm_tool(clang, "llvm-objcopy")
+
+
+def choose_archiver(clang):
+    """The llvm-ar a target's record names beside `clang`, which Blade archives
+    a package's compiled C with (`choose_llvm_tool`).
+
+    ENTRY POINTS:
+      target_record_lines
+    """
+    return choose_llvm_tool(clang, "llvm-ar")
 
 
 def missing_recorded_tool(text):
     """The (record name, path) of the first tool the record or manifest
     `text` names by absolute path that no longer exists, or None."""
     for line in text.splitlines():
-        for name in ("clang", "objcopy"):
+        for name in ("clang", "objcopy", "ar"):
             if line.startswith(name + " "):
                 path = line[len(name) + 1:]
                 if os.path.isabs(path) and not os.path.exists(path):
@@ -509,12 +530,15 @@ def note_missing_tool(text, written):
 
 def target_record_lines(clang):
     """The lines a target's record or manifest carries beside its `target`,
-    `clang` and `object` lines: `objcopy PATH` (`choose_objcopy`), or none
-    when no llvm-objcopy is found. A Mach-O host's manifest carries it too:
-    its clang also writes the freestanding ELF objects of a target with no
-    record of its own."""
-    objcopy = choose_objcopy(clang)
-    return "objcopy %s\n" % objcopy if objcopy else ""
+    `clang` and `object` lines: `objcopy PATH` (`choose_objcopy`) and
+    `ar PATH` (`choose_archiver`), each left out when none is found. A Mach-O
+    host's manifest carries them too: its clang also writes the freestanding
+    ELF objects of a target with no record of its own."""
+    lines = ""
+    for name, path in (("objcopy", choose_objcopy(clang)), ("ar", choose_archiver(clang))):
+        if path:
+            lines += "%s %s\n" % (name, path)
+    return lines
 
 
 def runtime_key(triple, clang):
@@ -584,7 +608,7 @@ def runtime_manifest(triple):
 BARE_METAL_TARGETS = ("aarch64-unknown-none-elf", "riscv32-unknown-none-elf", "xtensa-esp-unknown-elf")
 # The lines a record holds, part of its probe's key, so a record written
 # before a line existed is written again.
-RECORD_FORMAT = "target clang objcopy"
+RECORD_FORMAT = "target clang objcopy ar"
 
 
 def configure_target(triple):
@@ -624,7 +648,7 @@ def configure_bare_metal_targets():
         record = runtime_manifest(triple)
         key_path = record + ".key"
         looked_at = ([os.environ.get("SAWC_CLANG") or ""] + [shutil.which(c) or "" for c in clang_candidates(triple)]
-                     + [RECORD_FORMAT, shutil.which("llvm-objcopy") or ""])
+                     + [RECORD_FORMAT, shutil.which("llvm-objcopy") or "", shutil.which("llvm-ar") or ""])
         current = None
         if os.path.exists(record):
             with open(record) as fh:

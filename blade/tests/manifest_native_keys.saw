@@ -189,6 +189,21 @@ func main() {
     said = refusal("native_unknown_key")
     assert(said.contains("native_unknown_key/Saw.toml") && said.contains("[native] has an unknown key `sources`"),
            "an unknown key names the file, the table and the key: {said}")
+    assert(said.contains("frameworks, optimize and archive"), "the unknown-key message lists `archive`: {said}")
+
+    // `archive` is one boolean, read as an entry of kind `c-archive` after the
+    // list kinds and `optimize`, `[native]`'s before each triple table's.
+    let archived = entries_of("native_archive_true")
+    assert(archived.len() == 2, "a C source and the key: {archived.len()}")
+    shows(&archived, 0, "c-source", "c/glue.c", "")
+    shows(&archived, 1, "c-archive", "true", "")
+    let archive_triple = entries_of("native_archive_triple")
+    assert(archive_triple.len() == 3, "a C source, the base word and the triple's: {archive_triple.len()}")
+    shows(&archive_triple, 1, "c-archive", "true", "")
+    shows(&archive_triple, 2, "c-archive", "false", "arm64-apple-darwin")
+    said = refusal("native_archive_string")
+    assert(said.contains("native_archive_string/Saw.toml") && said.contains("`archive` in [native] is a string, not a boolean"),
+           "an `archive` that is not a boolean names the key and both types: {said}")
     said = refusal("native_unknown_key_in_triple")
     assert(said.contains("[native.aarch64-unknown-linux-gnu] has an unknown key `rpath`"),
            "an unknown key in a triple's table: {said}")

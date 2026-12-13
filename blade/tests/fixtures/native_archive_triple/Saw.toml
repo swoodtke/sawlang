@@ -1,0 +1,10 @@
+[package]
+name = "native_archive_triple"
+version = "0.1.0"
+
+[native]
+c-sources = ["c/glue.c"]
+archive = true
+
+[native.arm64-apple-darwin]
+archive = false

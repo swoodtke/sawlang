@@ -1,0 +1,7 @@
+[package]
+name = "plain"
+version = "0.1.0"
+
+[native]
+c-sources = ["c/a.c", "c/b.c"]
+objects = ["pre.o"]

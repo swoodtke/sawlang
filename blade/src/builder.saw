@@ -834,6 +834,7 @@ extension Builder {
         var defines = Vector<LinkEntry>()
         var levels = Vector<LinkEntry>()
         var cflags = Vector<LinkEntry>()
+        var archive_words = Vector<LinkEntry>()
         // The packages that stated a warnings-as-errors flag, for one line each,
         // and the flags dropped.
         var werror_dropped = Vector<String>()
@@ -860,6 +861,10 @@ extension Builder {
             }
             if entry.kind.equals("optimize") {
                 try! levels.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
+                continue
+            }
+            if entry.kind.equals("c-archive") {
+                try! archive_words.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
                 continue
             }
             if entry.kind.equals("c-flag") {
@@ -900,9 +905,11 @@ extension Builder {
             }
         }
         // Each C source's object is a link object of its package, placed
-        // before the package's prebuilt ones.
+        // before the package's prebuilt ones, unless the package archives its
+        // C: its one archive then follows the package's prebuilt inputs.
         var compiled = Vector<CSource>()
         var linked = Vector<LinkEntry>()
+        var archived = Vector<LinkEntry>()
         var s = 0
         while s < sources.len() {
             guard let found = sources.get(s) else {
@@ -923,17 +930,31 @@ extension Builder {
             if already {
                 continue
             }
-            try! compiled.push(CSource(package: found.package, source: found.value, object: object,
+            let archive = if archive_of(&archive_words, found.package) {
+                native_archive_path(layout.dir(), found.package)
+            } else {
+                ""
+            }
+            try! compiled.push(CSource(package: found.package, source: found.value, object: object, archive: archive,
                                        includes: values_of(&includes, found.package),
                                        defines: values_of(&defines, found.package),
                                        optimize: optimize_of(&levels, found.package, root_level),
                                        flags: values_of(&cflags, found.package)))
-            try! linked.push(LinkEntry(package: found.package, kind: "object", value: object))
+            if archive.is_empty() {
+                try! linked.push(LinkEntry(package: found.package, kind: "object", value: object))
+            } else if not archive_listed(&archived, archive) {
+                try! archived.push(LinkEntry(package: found.package, kind: "archive", value: archive))
+            }
         }
         var l = 0
         while l < rows.len() {
             try! linked.push(rows.get(l) ?? LinkEntry(package: "", kind: "object", value: ""))
             l = l + 1
+        }
+        var z = 0
+        while z < archived.len() {
+            try! linked.push(archived.get(z) ?? LinkEntry(package: "", kind: "archive", value: ""))
+            z = z + 1
         }
         var requirers = Vector<String>()
         var required = Vector<String>()
@@ -1007,6 +1028,10 @@ extension Builder {
             case Ok(found) -> found,
             case Err(e) -> { return BuildError(msg: e.text()) }
         }
+        let archiver = match archiver_for(recorded, &plan.sources) {
+            case Ok(found) -> found,
+            case Err(e) -> { return BuildError(msg: e.text()) }
+        }
         var jobs = Vector<CJob>()
         var i = 0
         while i < plan.sources.len() {
@@ -1018,7 +1043,20 @@ extension Builder {
             }
             i = i + 1
         }
-        return try self.compile_native(tools.clang, &jobs)
+        try self.compile_native(tools.clang, &jobs)
+        return try self.archive_native(&plan, archiver)
+    }
+
+    // Archives the compiled C of every package that asked for it (`[native]
+    // archive = true`), one archive per package, with `archiver`, the llvm-ar
+    // `sawc tools` named ("" when no package asked: nothing runs). An archive
+    // whose members are unchanged is reused.
+    func archive_native(&self, plan: &NativePlan, archiver: String) -> Result<Void, BuildError> {
+        match archive_c_sources(&plan.sources, archiver) {
+            case Ok(_) -> {},
+            case Err(e) -> { return BuildError(msg: e.text()) }
+        }
+        return
     }
 
     // Refuse a `--module-path` before anything is compiled: a DIR that does not
@@ -1294,6 +1332,14 @@ extension Builder {
         }
         if image_jobs.len() > 0 {
             try self.compile_native(clang, &image_jobs)
+        }
+        if archived_sources(&plan.sources) {
+            let tools = try self.sawc_tools(cfg.target)
+            let archiver = match archiver_for(tools, &plan.sources) {
+                case Ok(found) -> found,
+                case Err(e) -> { return BuildError(msg: "blade build: {e.text()}") }
+            }
+            try self.archive_native(&plan, archiver)
         }
         let hash = self.build_hash(&res, &layout, script, cfg.native, &plan,
                                    "clang={clang}\nld={linker}\ncpu={cfg.mcpu}\nfeatures={cfg.target_features}")
@@ -1675,6 +1721,30 @@ func optimize_of(levels: &Vector<LinkEntry>, package: String, root_level: String
         return root_level
     }
     stated.get(stated.len() - 1) ?? root_level
+}
+
+// Whether `package` archives its C: the last `archive` word it states among the
+// tables that apply (`[native]`'s first and the triple's after it, so a triple's
+// word overrides the base's), false when it states none.
+func archive_of(words: &Vector<LinkEntry>, package: String) -> Bool {
+    let stated = values_of(&words, package)
+    if stated.len() == 0 {
+        return false
+    }
+    (stated.get(stated.len() - 1) ?? "").equals("true")
+}
+
+func archive_listed(archives: &Vector<LinkEntry>, path: String) -> Bool {
+    var i = 0
+    while i < archives.len() {
+        if let one = archives.get(i) {
+            if one.value.equals(path) {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    false
 }
 
 // The values of `rows` that belong to `package`, in order.

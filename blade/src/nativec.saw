@@ -124,6 +124,40 @@ public func hosted_c_tools(recorded: String) -> Result<HostedTools, NativeError>
     return HostedTools(clang: clang, triple: triple)
 }
 
+/// Whether any of `sources` joins an archive.
+public func archived_sources(sources: &Vector<CSource>) -> Bool {
+    var i = 0
+    while i < sources.len() {
+        if let one = sources.find(i) {
+            if not one.archive.is_empty() {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
+/// The `ar` line of what `sawc tools` printed, the llvm-ar a package's C is
+/// archived with, when some package of `sources` archives its C; "" when none
+/// does. A text with no `ar` line is refused, naming the first package that asked:
+/// the build never falls back to linking the objects whole.
+public func archiver_for(recorded: String, sources: &Vector<CSource>) -> Result<String, NativeError> {
+    var i = 0
+    while i < sources.len() {
+        if let one = sources.find(i) {
+            if not one.archive.is_empty() {
+                guard let archiver = recorded_tool(recorded, "ar") else {
+                    return NativeError(msg: "package `{one.package}` [native] archive = true: `sawc tools` names no llvm-ar to archive its C with: install LLVM's binary tools (Homebrew's `llvm`, Debian's `llvm-NN`) and build again, or take `archive` out to link its objects whole")
+                }
+                return archiver
+            }
+        }
+        i = i + 1
+    }
+    return ""
+}
+
 /// What every C compile is given after its own flags: the depfile clang writes,
 /// then `-I DIR` for each include directory and `-D DEF` for each define, one
 /// argument per word.
@@ -212,6 +246,94 @@ public func native_object_path(dir: String, package: String, source: String) -> 
     let dot = name.last_index_of(46) ?? -1
     let stem = if dot > 0 { name.substring(0, dot) } else { name }
     "{dir}/native/{package}/{hex_of(h)}-{stem}.o"
+}
+
+/// Where the archive of `package`'s C goes: `<dir>/native/<package>/archive.a`,
+/// beside its objects, whose names all end in `.o`.
+public func native_archive_path(dir: String, package: String) -> String {
+    "{dir}/native/{package}/archive.a"
+}
+
+/// The key an archive is reused under: a tag, the archiver and each member in
+/// order with the key of its object (which covers the source, the compile line
+/// and every header), as one digest. A member added, dropped, reordered or
+/// rebuilt changes it.
+public func archive_key(archiver: String, objects: &Vector<String>, object_keys: &Vector<String>) -> String {
+    var b = StringBuilder()
+    try! b.append("blade-archive-1\narchiver {archiver}\n")
+    var i = 0
+    while i < objects.len() {
+        try! b.append("member {objects.get(i) ?? ""} {object_keys.get(i) ?? ""}\n")
+        i = i + 1
+    }
+    "blade-archive-1 {text_digest(b.build())}"
+}
+
+/// The arguments (without the program) that make `archive` from `objects`:
+/// `rcsD` creates it, replaces members, writes the symbol table and zeroes
+/// timestamps and owners, so the same objects give the same bytes.
+public func archive_arguments(archive: String, objects: &Vector<String>) -> Vector<String> {
+    var args = Vector<String>()
+    try! args.push("rcsD")
+    try! args.push(archive)
+    var i = 0
+    while i < objects.len() {
+        try! args.push(objects.get(i) ?? "")
+        i = i + 1
+    }
+    move args
+}
+
+/// Makes the archive of each distinct `CSource.archive` of `sources`, from the
+/// objects that name it in source order, with `archiver`. An archive whose key
+/// file matches `archive_key` and that is still there is left alone; any other
+/// is removed and made again, and its key written once the archiver succeeds.
+public func archive_c_sources(sources: &Vector<CSource>, archiver: String) -> Result<Void, NativeError> {
+    var done = Vector<String>()
+    var i = 0
+    while i < sources.len() {
+        var archive = ""
+        var package = ""
+        if let head = sources.find(i) {
+            archive = head.archive.copy()
+            package = head.package.copy()
+        }
+        i = i + 1
+        if archive.is_empty() || contains_name(&done, archive) {
+            continue
+        }
+        try! done.push(archive.copy())
+        var objects = Vector<String>()
+        var keys = Vector<String>()
+        var j = 0
+        while j < sources.len() {
+            if let one = sources.find(j) {
+                if one.archive.equals(archive.copy()) {
+                    try! objects.push(one.object.copy())
+                    try! keys.push(read_file("{one.object}.key"))
+                }
+            }
+            j = j + 1
+        }
+        let key = archive_key(archiver, &objects, &keys)
+        let keyfile = "{archive}.key"
+        if File.exists(Path(s: archive)) && read_file(keyfile).equals(key) {
+            continue
+        }
+        let _ = File.remove(Path(s: keyfile))
+        let _ = File.remove(Path(s: archive))
+        let args = archive_arguments(archive, &objects)
+        var run = RunJob(index: 0, program: archiver, arguments: move args)
+        let answer = run_job(&run)
+        if not answer.success {
+            return NativeError(msg: "archiving the C of package `{package}` into {archive} failed\n{answer.text}")
+        }
+        print("   Archiving {archive}")
+        if not write_text(keyfile, key) {
+            return NativeError(msg: "could not write {keyfile}")
+        }
+    }
+    return
 }
 
 /// The key an object is reused under: a tag, the compiler's identity (`clang`),

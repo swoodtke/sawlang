@@ -1,0 +1,6 @@
+[package]
+name = "native_archive_string"
+version = "0.1.0"
+
+[native]
+archive = "yes"
