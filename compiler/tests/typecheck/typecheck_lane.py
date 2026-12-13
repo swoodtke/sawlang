@@ -84,6 +84,22 @@ def sawc(args):
     return r.returncode, r.stdout
 
 
+# Files per `sawc typecheck` call. TIMEOUT bounds one call, so a call over
+# every fixture would outgrow it as fixtures are added.
+BATCH = 200
+
+
+def sawc_files(args, paths):
+    """`sawc typecheck ARGS PATH...` over `paths` in calls of at most BATCH
+    files: the exit code of the last call, and every call's output joined, which
+    `records` reads as one."""
+    code, outs = 0, []
+    for start in range(0, len(paths), BATCH):
+        code, out = sawc(list(args) + list(paths[start:start + BATCH]))
+        outs.append(out if out.endswith("\n") or not out else out + "\n")
+    return code, "".join(outs)
+
+
 _OVERLAYS = {}
 
 
@@ -258,7 +274,7 @@ def check_golden(failures, counts, write):
 
 def check_golden_group(failures, counts, write, flags, cases):
     try:
-        code, out = sawc(["--dump"] + list(flags) + [rel(src) for src, _ in cases])
+        code, out = sawc_files(["--dump"] + list(flags), [rel(src) for src, _ in cases])
     except build.SawcDied as died:
         failures.append("typecheck golden: %s" % died)
         return
@@ -427,7 +443,7 @@ def check_refusals(failures, counts, fill):
     died = set()
     for flags, paths in sorted(groups.items()):
         try:
-            code, out = sawc(["--check"] + list(flags) + [rel(p) for p in paths])
+            code, out = sawc_files(["--check"] + list(flags), [rel(p) for p in paths])
         except build.SawcDied as exc:
             failures.append("typecheck refusal: %s" % exc)
             died.update(paths)
@@ -643,8 +659,8 @@ def run(write=False, fill=False, nonsync=None):
     named = check_refusals(failures, counts, fill)
     named |= check_warnings(failures, counts, write)
     try:
-        code, out = sawc(["--check"] + [rel(p) for p in refusal_cases()]
-                          + [rel(src) for src, _ in golden_cases()])
+        code, out = sawc_files(["--check"], [rel(p) for p in refusal_cases()]
+                               + [rel(src) for src, _ in golden_cases()])
         check_invariants(failures, records(out))
     except build.SawcDied as died:
         failures.append("typecheck invariants: %s" % died)
