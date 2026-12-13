@@ -366,6 +366,17 @@ public struct Atomic<T> {
 }
 
 extension Atomic<T: AtomicValue> {
+    /// Returns the address of the atomic's value, for code that shares the word
+    /// with a foreign side, such as a C routine or a device.
+    ///
+    /// The pointer aliases the atomic's own storage for as long as the atomic
+    /// lives, not a copy of it. Every access through it must be atomic and
+    /// must use the orderings the other side expects: writing it non-atomically
+    /// while another thread uses the atomic is a data race.
+    public func pointer(&self) unsafe -> UnsafePointer<T> {
+        self.value.ptr()
+    }
+
     /// Returns the current value.
     public func load(&self, order: LoadOrder = .SequentiallyConsistent) -> T {
         atomic_load(&self, order as UInt8)

@@ -1,0 +1,34 @@
+// `Atomic<T>.pointer()` returns the address of the atomic's own word, reached
+// here through `&self`. No user program names an atomic intrinsic, so the
+// read-modify-write through the pointer is `fetch_add` on an `Atomic` the
+// pointer is viewed as; `load` on the original sees it, at `Int` and at
+// `UInt32` (which wraps at its width). The freestanding case `atomic_pointer`
+// hands the pointer to a C routine.
+// EXPECT: success
+// EXPECT-OUTPUT: 12 5 3 4294967295
+
+struct Counters {
+    hits: Atomic<Int>
+    small: Atomic<UInt32>
+}
+
+extension Counters: NoCopy {}
+
+extension Counters {
+    func bump(&self, by: Int) unsafe -> Int {
+        let word = self.hits.pointer() as UnsafePointer<Atomic<Int>>
+        word[0].fetch_add(by)
+    }
+
+    func bump_small(&self, by: UInt32) unsafe -> UInt32 {
+        let word = self.small.pointer() as UnsafePointer<Atomic<UInt32>>
+        word[0].fetch_add(by)
+    }
+}
+
+func main() unsafe {
+    let c = Counters(hits: Atomic(5), small: Atomic(UInt32.max))
+    let before = c.bump(7)
+    let small_before = c.bump_small(4)
+    print("{} {} {} {}", c.hits.load(), before, c.small.load(), small_before)
+}

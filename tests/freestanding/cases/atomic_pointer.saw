@@ -1,0 +1,36 @@
+// `Atomic<UInt32>.pointer()` on the part without atomics: an `UnsafePointer` to
+// the atomic's own word, taken through `&self`, goes to the environment's
+// `__atomic_fetch_add_4` (`hal/riscv32/atomics.c`), and `load` reads the sum
+// back. The object references `__atomic_load_4` and `__atomic_fetch_add_4`
+// alone, the add from the `extern` below.
+
+import fscore.*
+
+extern "C" {
+    func __atomic_fetch_add_4(word: UnsafePointer<UInt32>, value: UInt32, order: Int32) -> UInt32
+}
+
+struct Meter {
+    ticks: Atomic<UInt32>
+}
+
+extension Meter: NoCopy {}
+
+extension Meter {
+    func add_foreign(&self, by: UInt32) unsafe -> UInt32 {
+        __atomic_fetch_add_4(self.ticks.pointer(), by, 5)
+    }
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    let meter = Meter(ticks: Atomic(40))
+    let before = meter.add_foreign(5)
+    check_value("pointer_add_returns_before", before as Int, 40)
+    check_value("pointer_add_seen_by_load", meter.ticks.load() as Int, 45)
+    let wrapped = meter.add_foreign(UInt32.max)
+    check_value("pointer_add_wraps_returns_before", wrapped as Int, 45)
+    check_value("pointer_add_wraps_seen_by_load", meter.ticks.load() as Int, 44)
+
+    finish("atomic_pointer")
+}

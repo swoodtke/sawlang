@@ -1661,6 +1661,22 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # `Atomic<UInt32>.pointer()` handed to the environment's
+        # `__atomic_fetch_add_4`: the object references that routine, `load`
+        # and the subtract of a String's release, which
+        # `hal/riscv32/atomics.c` supplies.
+        "name": "atomic_pointer",
+        "arches": ["riscv32"],
+        "no_atomics": True,
+        "atomic_ops": ("load", "fetch_add", "fetch_sub"),
+        "expect_out": ["fs check pointer_add_returns_before=1",
+                       "fs check pointer_add_seen_by_load=1",
+                       "fs check pointer_add_wraps_returns_before=1",
+                       "fs check pointer_add_wraps_seen_by_load=1",
+                       "fs done atomic_pointer ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # `swap` and the bitwise operations on the part without atomics: the
         # object references the ten word routines the spec lists, which the
         # HAL's `atomics.c` supplies.

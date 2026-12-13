@@ -4299,6 +4299,11 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
     `compare_exchange` returns `Result<T, T>` (`Ok` the previous value, `Err`
     the value found), never a `Bool`: test with `.is_ok()`/`.is_err()` or
     `match`, and a discarded one is an error (`let _ =` to drop it).
+    `pointer(&self) unsafe -> UnsafePointer<T>` is the address of the atomic's
+    own word (not a copy): the one route to a writable pointer to an atomic
+    from `&self`, for a C routine or device. Access through it must be atomic
+    with the orderings the other side expects; a plain write racing a user of
+    the atomic is a data race.
     **NoCopy** (design 202), on `SpinLock`'s terms and for the same
     reason: a copied atomic is a SECOND counter with its own word, so a
     `fetch_add` through one is invisible through the other. SHARE one —

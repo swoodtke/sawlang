@@ -15034,6 +15034,14 @@ rather than as a copy, which is what makes interior mutation through a
 shared borrow reach the real cell. That is the cell-carrying property
 above, and it is not special to `Atomic`.
 
+**The word's address.** `func pointer(&self) unsafe -> UnsafePointer<T>`
+returns the address of the atomic's own storage, not a copy, for code that
+shares the word with a foreign side such as a C routine or a device. It is
+the one route from a shared reference to a writable pointer to an atomic. The
+pointer aliases the storage for as long as the atomic lives, and every access
+through it must be atomic and use the orderings the other side expects; a
+non-atomic write while another thread uses the atomic is a data race.
+
 `Atomic` is **move-only**: it declares `NoCopy`, so `let b = a` on one is a
 compile error and `move a` is how it travels.
 

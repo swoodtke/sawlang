@@ -87,6 +87,7 @@ async_main_nested_sleep.saw	pass	judged by its own directives	-
 async_main_sleep_yield.saw	pass	judged by its own directives	-
 atomic_field_self_method.saw	pass	judged by its own directives	-
 atomic_nocopy_cell_clause.saw	pass	judged by its own directives	-
+atomic_pointer_aliases_storage.saw	pass	judged by its own directives	-
 attr_bad_arity_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.
 attr_duplicate_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_export_on_extension_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
@@ -1083,6 +1084,7 @@ errors/array_immutable.saw	pass	judged by its own directives	mutability.immutabl
 errors/array_mixed_types.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the collection's element, and found `String`
 errors/array_non_int_index.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the parameter, and found `String`
 errors/array_wrong_type.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the assignment's target, and found `String`
+errors/atomic_pointer_needs_unsafe.saw	pass	judged by its own directives	unsafe.undeclared: `address_of` is not declared `unsafe`, but its body names a value of unsafe type (`UnsafePointer<Int>`) at 9:9: write `unsafe` after its parameter list, where every caller can see i
 errors/background_spawn_needs_a_hosted_entry.saw	pass	judged by its own directives	export.suspends: `@export` function `entry` may suspend: C calls an export directly, with no executor to resume it, so an exported body is sync
 errors/blocking_extern_decl_conflict.saw	pass	judged by its own directives	extern.blocking-disagree: `__saw_rt_last_raw_code` is declared `blocking` here, but another declaration of the same symbol, in `std.systemerror`, says the opposite: `blocking` is part of an extern's c
 errors/blocking_extern_sync_reject.saw	pass	judged by its own directives	effect.sync: `f` is declared `sync`, and it calls `slow`, which may suspend

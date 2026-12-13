@@ -1,0 +1,16 @@
+// `Atomic<T>.pointer()` returns an `UnsafePointer`, so a function that calls it
+// declares `unsafe` like any function that binds a raw pointer.
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `address_of` is not declared `unsafe`
+// EXPECT-ERROR-CONTAINS: write `unsafe` after its parameter list
+
+func address_of(a: &Atomic<Int>) -> Int {
+    let word = a.pointer()
+    0
+}
+
+func main() {
+    let a = Atomic(1)
+    print("{address_of(&a)}")
+}
