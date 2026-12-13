@@ -1,9 +1,0 @@
-program	shift_negative_panic.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic at shift_negative_panic.saw:8: shift out of range"
-stderr	""
-meets_expect	yes

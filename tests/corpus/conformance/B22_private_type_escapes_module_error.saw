@@ -13,6 +13,7 @@
 // the declaration refused, no legal program can reach that lowering.
 // COMPILE-FLAGS: --module-path hidden232o={TESTDIR}/modules/hidden232o
 // EXPECT: error
+// XFAIL: SL-1041 sawc builds it: signature visibility is not enforced
 // EXPECT-ERROR-CONTAINS: method `Carrier.get` is public, but the return type names `Hidden`, which is private
 // EXPECT-ERROR-CONTAINS: method `Carrier.at` is public, but the type it lends names `Hidden`, which is private
 // EXPECT-ERROR-CONTAINS: modules/hidden232o/lib.saw

@@ -1,9 +1,0 @@
-program	int_pow_negative_panics.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic at numeric.saw:59: negative exponent"
-stderr	""
-meets_expect	yes

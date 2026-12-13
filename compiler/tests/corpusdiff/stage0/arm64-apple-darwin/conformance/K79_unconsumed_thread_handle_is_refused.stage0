@@ -1,7 +1,0 @@
-program	conformance/K79_unconsumed_thread_handle_is_refused.saw
-triple	arm64-apple-darwin
-twin	same
-expect	error
-build	refused	Parse error at 19:31: two statements on one line need a `;` between them: the first begins with `var`, the second with `{` — write `;` where they meet
-meets_expect	no: no error contains '`t` holds the `std.task.Thread<Void>` spawned here, which is never consumed'
-log	"error: Parse error at 19:31: two statements on one line need a `;` between them: the first begins with `var`, the second with `{` — write `;` where they meet"

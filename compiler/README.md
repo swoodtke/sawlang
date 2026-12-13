@@ -96,9 +96,8 @@ compiler/
                       sources, compiled into typecheck/src/runtimeabi.saw
   tests/
     run.py            the test runner
-    oracle.py         Stage 0's recorded snapshots: the record format every lane
-                      reads, the comparison, and the one way to the v0 compiler
-                      that regenerates them (v0_root)
+    oracle.py         the one way to the v0 compiler (v0_root), until the
+                      sawc0 tooling goes
     parse_lane.py     the parse lane: sawc parse against the parser corpus
     lex/              golden token fixtures
     subset/           the subset checker's own fixtures
@@ -150,8 +149,8 @@ compiler/
     complexity/       the complexity lane (complexity_lane.py): the generated
                       long-construct shapes (shapes.py) and a ceiling per shape on
                       its build's growth (ceilings.tsv)
-    corpusdiff/       the whole-corpus differential against Stage 0's snapshot
-                      (stage0/), for information
+    corpusdiff/       the whole-corpus differential: every corpus program
+                      judged by its own directives, its baseline a gate
     fixpoint/         the fixpoint lane (fixpoint_lane.py): Stage 2, sawc
                       built by sawc, against Stage 1 over every lane's
                       invocations (twin.py runs both), Stage 3 against Stage 2,

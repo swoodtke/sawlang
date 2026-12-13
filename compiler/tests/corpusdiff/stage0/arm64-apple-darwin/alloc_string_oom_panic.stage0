@@ -1,9 +1,0 @@
-program	alloc_string_oom_panic.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic: string allocation failed"
-stderr	""
-meets_expect	yes

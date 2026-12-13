@@ -1,9 +1,0 @@
-program	fixedbuf_set_oob_panic.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic at fixedbuf.saw:66: FixedBuf.set: index out of range: 11 (len 8)"
-stderr	""
-meets_expect	yes

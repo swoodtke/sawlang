@@ -1,9 +1,0 @@
-program	div_by_zero_panics.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic at div_by_zero_panics.saw:13: division by zero"
-stderr	""
-meets_expect	yes

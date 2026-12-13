@@ -4,6 +4,7 @@
 // through the binding is refused. The writable twin is `borrow var`, and a
 // bare `borrow` is shared the same way (§2.2).
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 
 func main() {
     var v: Vector<Int> = [1, 2, 3]

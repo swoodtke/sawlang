@@ -29,6 +29,7 @@ _SPELLED = re.compile(r"^\s*//\s*((?:EXPECT|XFAIL|COMPILE)[A-Z0-9-]*)(?::|\s*$)"
 _XFAIL = re.compile(r"^\s*//\s*XFAIL:\s*(.*)$")
 # A Saw panic's line, on standard error.
 _PANIC_AT = re.compile(r"^panic at ", re.M)
+_LOCATION = re.compile(r"[\w./-]+\.saw:\d+(?::\d+)?")
 
 
 class Directives:
@@ -159,8 +160,12 @@ def judge(d, code, stdout, stderr):
             return "expected a panic: no `panic at` line, exit %s" % ("0" if code == 0 else code)
         if code != -signal.SIGABRT:
             return "a panic aborts (exit %d), the run exited %s" % (-signal.SIGABRT, code)
+        output = stdout + stderr
+        # A text that names no location is matched with the locations left out,
+        # so the program's own path cannot satisfy it.
+        bare = _LOCATION.sub("", output)
         for want in d.panic_contains:
-            if want not in stdout + stderr:
+            if want not in (output if ".saw:" in want else bare):
                 return "the panic does not contain %r" % want
         return None
     if d.exit is not None:

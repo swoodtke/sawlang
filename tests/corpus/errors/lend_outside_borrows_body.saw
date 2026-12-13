@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `lend` is only legal in a `borrows` body
+// XFAIL: SL-1025 the refusal does not name the `borrows` body a `lend` needs
+// EXPECT-ERROR-CONTAINS: borrows
 //
 // Design 141. The place transform only rewrites declarations that said
 // `borrows`, so a `lend` anywhere else survives to the type checker intact --

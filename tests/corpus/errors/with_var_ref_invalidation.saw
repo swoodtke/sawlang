@@ -10,6 +10,7 @@
 // The `try!` consumes the `Result` so the exclusivity refusal is the only one
 // left standing — which is the guarantee the row is for.
 // EXPECT: error
+// EXPECT-ERROR-RULE: loan.window-root
 
 func main() {
     var v: Vector<Int> = [1, 2, 3]

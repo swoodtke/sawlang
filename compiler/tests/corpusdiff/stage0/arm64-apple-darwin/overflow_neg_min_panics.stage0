@@ -1,9 +1,0 @@
-program	overflow_neg_min_panics.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic at overflow_neg_min_panics.saw:8: integer overflow"
-stderr	""
-meets_expect	yes

@@ -1,9 +1,0 @@
-program	array_dynamic_index_negative_panic.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic at array_dynamic_index_negative_panic.saw:12: array: index out of range: -1 (len 3)"
-stderr	""
-meets_expect	yes

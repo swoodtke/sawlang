@@ -204,15 +204,9 @@ compiler/resolve/src/walk.saw	refs.position	1	inherited associated type bare, as
 compiler/target/src/layout.saw	refs.position	1	A raw-backed enum IS its backing integer (design 145): the backing's
 compiler/target/src/layout.saw	refs.position	1	The target description (SL:architecture §3.10): the one module that answers
 compiler/target/src/layout.saw	refs.position	1	call; else it emits std's Saw body (SL-944). A yes means the intrinsic
-compiler/tests/corpusdiff/corpusdiff.py	refs.count	1	(SL-666).
-compiler/tests/corpusdiff/corpusdiff.py	refs.position	1	`// differs:` citing SL:hazards with its `// prints:` lines, an `oracle
-compiler/tests/corpusdiff/corpusdiff.py	refs.position	1	put in one bucket under one key (SL-655). Its baseline is a regression gate
 compiler/tests/fixpoint/fixpoint_lane.py	refs.position	1	adjudicated reason: SL:hazards' "oracle known wrong" discipline, so a
 compiler/tests/grammar/cases.py	refs.position	1	design 259 ruling, listed tracker ruling and lexical rule needs a case of
 compiler/tests/grammar/cases.py	refs.position	1	parser census, design 259's rulings, and the tracker rulings GRAMMAR.md
-compiler/tests/oracle.py	refs.count	1	that holds sawc to Stage 0 shares (SL-655, SL-665). No lane runs Stage 0;
-compiler/tests/oracle.py	refs.position	1	The sawc rule SL:coroutines §3.3 names for a refusal Stage 0 makes, by a
-compiler/tests/oracle.py	refs.position	2	that holds sawc to Stage 0 shares (SL-655, SL-665). No lane runs Stage 0;
 compiler/tests/parse_lane.py	refs.position	1	The C3 shape of SL:hazards: a quote inside a `//` comment inside an
 compiler/tests/parse_lane.py	refs.position	1	parser implements so far (SL-424, contract item 7). The lane runs one `sawc
 compiler/tests/resolve/resolve_lane.py	refs.position	1	The package the identity cases reach (SL-826): a module with a static and a

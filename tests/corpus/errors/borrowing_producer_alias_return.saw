@@ -11,6 +11,7 @@
 // Rows: the whole body converts a foreign result (`bad`), and a value `if`
 // whose true arm constructs and whose false arm converts one (`bad_arm`).
 // EXPECT: error
+// EXPECT-ERROR-RULE: lends.path
 
 struct Owner { value: Int }
 borrows struct It { source: &Owner, done: Bool }

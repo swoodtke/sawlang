@@ -10,6 +10,7 @@
 // construction that is no path's leaf, and a producer's result handed to a
 // call.
 // EXPECT: error
+// EXPECT-ERROR-RULE: borrowing.containment
 
 struct Owner { value: Int }
 borrows struct It { source: &Owner, done: Bool }

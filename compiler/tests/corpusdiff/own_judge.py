@@ -10,6 +10,7 @@ of directives, how each is read and what a miss is called, is README.md's
 
 ENTRY POINTS
     static_verdict
+    error_text
     judge_refusal
     judge_ir
     judge_symbols
@@ -38,6 +39,8 @@ GAP_DIRECTIVES = {
     "EXPECT-NO-WARNINGS": ("directive.warnings", "SL-879", "sawc has no warnings yet"),
 }
 GAP_DIRECTIVE_RULES = tuple(sorted({rule for rule, _, _ in GAP_DIRECTIVES.values()}))
+
+_ERROR_RECORD = re.compile(r"^ERROR\t(\S+)\t(\S+)\t(.*)$")
 
 # What a marker must cite: a filed finding, an `SL-` issue or an older `DF-`.
 _CITATION = re.compile(r"\b(SL-\d+|DF-\d+[a-z]*)\b")
@@ -81,6 +84,21 @@ def _states(d, name):
             "EXPECT-NO-WARNINGS": d.no_warnings}[name]
 
 
+def error_text(log, text):
+    """The output an `EXPECT-ERROR-CONTAINS` or `EXPECT-ERROR-ABSENT` `text`
+    is matched against: each `ERROR` record of sawc's output `log` as its
+    rule, its position and its message. A text that names a location
+    (`FILE.saw:LINE`) pins it and sees the whole position; any other sees
+    only line and column, so the program's own path cannot satisfy it."""
+    out = []
+    for line in sawc_run.unrooted(log).split("\n"):
+        m = _ERROR_RECORD.match(line)
+        if m:
+            position = m.group(2) if ".saw:" in text else m.group(2).rsplit(".saw:", 1)[-1]
+            out.append("%s %s %s" % (m.group(1), position, m.group(3)))
+    return "\n".join(out)
+
+
 def judge_refusal(d, code, found, log, gap_rules=sawc_run.GAP_RULES):
     """(outcome, detail) for an `EXPECT: error` program after a sawc build
     that exited `code` with refusals `found` ([(rule, position, message)])
@@ -107,7 +125,7 @@ def judge_refusal(d, code, found, log, gap_rules=sawc_run.GAP_RULES):
         if rule not in rules:
             return "other", "refused by %s, where EXPECT-ERROR-RULE says %s" % (", ".join(sorted(set(rules))), rule)
     for text in d.error_contains:
-        if text not in sawc_run.unrooted(log):
+        if text not in error_text(log, text):
             return "lacks", "no error contains %r" % text
     absent = judge_absent(d, log)
     if absent is not None:
@@ -119,7 +137,7 @@ def judge_absent(d, log):
     """None when no `EXPECT-ERROR-ABSENT` text is in sawc's output `log`,
     else the first that is."""
     for text in d.error_absent:
-        if text in sawc_run.unrooted(log):
+        if text in error_text(log, text):
             return "EXPECT-ERROR-ABSENT %r is in sawc's output" % text
     return None
 

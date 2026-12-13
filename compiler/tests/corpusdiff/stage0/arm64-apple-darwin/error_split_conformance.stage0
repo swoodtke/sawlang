@@ -1,9 +1,0 @@
-program	error_split_conformance.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	ok
-exit	0
-stdout	"db#5"
-stdout	""
-meets_expect	yes

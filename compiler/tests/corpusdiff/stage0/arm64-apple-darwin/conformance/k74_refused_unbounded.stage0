@@ -1,7 +1,0 @@
-program	conformance/k74_refused_unbounded.saw
-triple	arm64-apple-darwin
-twin	same
-expect	error
-build	refused	Parse error at 12:31: two statements on one line need a `;` between them: the first begins with `var`, the second with `{` — write `;` where they meet
-meets_expect	no: no error contains 'cannot `Thread.spawn`: captured `v` of type `T` is not `Send`'
-log	"error: Parse error at 12:31: two statements on one line need a `;` between them: the first begins with `var`, the second with `{` — write `;` where they meet"

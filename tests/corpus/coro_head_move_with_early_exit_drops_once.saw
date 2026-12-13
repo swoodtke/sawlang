@@ -15,8 +15,8 @@
 // clear — which is what also fixes the reinit half, since a trailing clear would
 // erase a claim a block re-established.
 //
-// WHERE those statements go is per container, and `while` is the one that
-// differs: `guard let` and `for` evaluate their head exactly ONCE (a statement's
+// WHERE those statements go is per container, and `while` is the one
+// that differs: `guard let` and `for` evaluate their head exactly ONCE (a statement's
 // subject; an iterator seeded before the first pass), so the relinquish is a
 // PRELUDE ahead of the container — which is what the two cells below measure. A
 // `while` CONDITION re-evaluates, so its relinquish goes INSIDE the loop ahead

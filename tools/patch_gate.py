@@ -64,11 +64,10 @@ SUITE_INPUTS = {
         "tests/corpus/",                 # the programs it measures
         "tests/cbor_vectors/",           # vector files the programs read at run time
         "tests/float_vectors/",
-        "compiler/tests/corpusdiff/",    # the tool, the snapshot, the baseline, the annotations
-        "compiler/tests/oracle.py",      # the refusal judgement and the Stage 0 records
+        "compiler/tests/corpusdiff/",    # the tool, the judge and the baseline
         "compiler/tests/sawc_run.py",    # the build and the run
         "compiler/tests/coro/expect.py", # the directives
-        # The modules oracle.py and sawc_run.py import.
+        # The modules sawc_run.py imports.
         "compiler/tests/fixpoint/twin.py",
         "tools/child_groups.py",
         "tools/gate_jobs.py",            # its worker budget

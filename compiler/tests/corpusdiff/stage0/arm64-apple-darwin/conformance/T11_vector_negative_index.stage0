@@ -1,9 +1,0 @@
-program	conformance/T11_vector_negative_index.saw
-triple	arm64-apple-darwin
-twin	same
-expect	panic
-build	ok
-exit	-6
-stderr	"panic at vector.saw:90: Vector.[]: index out of range: -1 (len 3)"
-stderr	""
-meets_expect	yes

@@ -1,7 +1,0 @@
-program	errors/spawn_capture_not_send.saw
-triple	arm64-apple-darwin
-twin	same
-expect	error
-build	refused	Parse error at 13:31: two statements on one line need a `;` between them: the first begins with `var`, the second with `{` — write `;` where they meet
-meets_expect	no: no error contains 'captured `h` of type `Handle` is not `Send`'
-log	"error: Parse error at 13:31: two statements on one line need a `;` between them: the first begins with `var`, the second with `{` — write `;` where they meet"

@@ -1,45 +1,26 @@
 #!/usr/bin/env python3
 """The whole-corpus behavioural differential: every tests/corpus program built
-and run by sawc, compared with Stage 0's snapshot of its examples/ twin, and
-put in one bucket under one key (SL-655). Its baseline is a regression gate
-(SL-666).
+and run by sawc, judged by its own directives, and put in one bucket under one
+key. Its baseline is a regression gate (SL-666).
 
-    python compiler/tests/corpusdiff/corpusdiff.py check
-    python compiler/tests/corpusdiff/corpusdiff.py snapshot [--reuse] [--jobs N] [PATH...]
     python compiler/tests/corpusdiff/corpusdiff.py run [--jobs N] [--no-build] [--baseline | --quick]
                                                        [--report FILE] [PATH...]
     python compiler/tests/corpusdiff/corpusdiff.py gate [--no-build]
 
-`check` says whether the snapshot in stage0/ is whole: one record per corpus
-program, each current with its twin. `snapshot` reruns Stage 0 and rewrites
-it, for the PATHs named or the whole corpus; `--reuse` keeps every raw result
-in .build/corpusdiff/ whose twin is unchanged, so an interrupted write resumes
-and a grown corpus snapshots only what is new. `run` checks the snapshot,
-builds sawc through compiler/tools/build.py (unless `--no-build`), then
+`run` builds sawc through compiler/tools/build.py (unless `--no-build`), then
 measures, writes .build/corpusdiff/results.tsv and report.md, and prints the
 report; `--baseline` rewrites corpus_diff.tsv from the run, and otherwise the
-run is compared with it. `--quick` checks the whole snapshot but measures one
-program per bucket and key of the baseline. `gate` is a whole run on the
-gate's worker budget that fails when any program's verdict moved from
-corpus_diff.tsv's. `snapshot` and `run` measure one program at a time unless
-`--jobs` says otherwise, and none of the three takes the suite lock. README.md
-has the buckets and the gate's rule.
+run is compared with it. `--quick` measures one program per bucket and key of
+the baseline. `gate` is a whole run on the gate's worker budget that fails when
+any program's verdict moved from corpus_diff.tsv's. `run` measures one program
+at a time unless `--jobs` says otherwise, and neither form takes the suite
+lock. README.md has the buckets and the gate's rule.
 
-The twins are the v0 checkout's `examples/`, which is frozen; each row holds
-the relation (`twin`) and its corpus program's bytes at the freeze
-(`frozen_sha`), and `oracle.twin_state` answers from them. `snapshot` reads
-the twins from that checkout. A program edited since is detached:
-its record stays, unused, and its own directives judge it under a key of its
-own, so the move fails the gate until the baseline records it. A program with
-no twin is native, needs no record, and is judged the same way. `snapshot`
-refuses both, since Stage 0 has no twin of theirs to compile. Such a program
-is judged by `own_judge`, which reads every directive it states (README.md,
-"The directives").
+Every program is judged by `own_judge`, which reads every directive it states
+(README.md, "The directives").
 """
 import argparse
 import collections
-import concurrent.futures
-import json
 import os
 import re
 import signal
@@ -52,8 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.dirname(HERE)
 sys.path.insert(0, TESTS)
 
-import oracle  # noqa: E402  (puts coro/, compiler/tools and tools/ on the path)
-import sawc_run  # noqa: E402
+import sawc_run  # noqa: E402  (puts coro/, compiler/tools and tools/ on the path)
 import build  # noqa: E402
 import child_groups  # noqa: E402
 import expect  # noqa: E402
@@ -62,37 +42,20 @@ import own_judge  # noqa: E402
 import patch_gate  # noqa: E402
 
 REPO = sawc_run.REPO
-CORPUS = oracle.CORPUS
-SNAPSHOT = os.path.join(HERE, "stage0")
-INDEX = os.path.join(SNAPSHOT, "index.tsv")
+CORPUS = os.path.join(REPO, "tests", "corpus")
 BASELINE = os.path.join(HERE, "corpus_diff.tsv")
-ANNOTATIONS = os.path.join(HERE, "annotations.tsv")
 OUT = os.path.join(REPO, ".build", "corpusdiff")
-RAW = os.path.join(OUT, "stage0-raw")
 
 RUN_KINDS = ("success", "panic")
-INDEX_COLUMNS = ("path", "triple", "twin", "twin_sha", "frozen_sha", "expect", "build", "exit", "stdout", "stderr",
-                 "log", "meets_expect", "error")
-# The columns the files determine rather than the record.
-FILE_COLUMNS = ("twin_sha", "frozen_sha")
-# The key a passing detached or native program is judged under, and the
-# reason a failing one gives.
-UNJUDGED_KEYS = {"detached": "judged by its own directives (edited since its oracle)",
-                 "native": "judged by its own directives (no oracle)"}
-UNJUDGED_WHY = {"detached": "edited since its oracle", "native": "no oracle"}
+# The one key every passing program is judged under; the detail says what was
+# checked.
+PASS_KEY = "judged by its own directives"
 RESULT_COLUMNS = ("path", "bucket", "key", "detail")
-ANNOTATION_COLUMNS = ("path", "kind", "reason")
-ANNOTATION_KINDS = ("stage0-wrong", "nondeterministic")
-BUCKETS = ("pass", "refused", "crash", "wrong", "link", "stage0-wrong", "xfail", "nondeterministic", "slow")
+BUCKETS = ("pass", "refused", "crash", "wrong", "link", "xfail", "nondeterministic", "slow")
 QUICK_WITHOUT_BASELINE = 20
 # The moves the gate prints; the report file holds them all.
 GATE_LINES = 40
 
-_XFAIL = re.compile(r"^//\s*XFAIL:\s*(.*)$")
-_DIFFERS = re.compile(r"^// differs: (.+)$")
-_PRINTS = re.compile(r"^// prints: (.*)$")
-_KNOWN_WRONG = re.compile(r"oracle known wrong: (SL-\d+)")
-_CITATION = re.compile(r"\b(DF-\d+[a-z]*|SL-\d+|SL:hazards [A-Z]+\d+)\b")
 # A Saw panic's line: `panic at FILE:LINE: …`, or `panic: …` from the String
 # layer, which has no location to give.
 _PANIC = re.compile(r"^panic(?: at |: )[^\n]*$", re.M)
@@ -122,319 +85,6 @@ def programs():
                 if expect.read(os.path.join(CORPUS, path)).expect != "skip":
                     found.append(path)
     return sorted(found)
-
-
-def twin_sha(path):
-    """`path`'s twin's `twin_sha` from the v0 checkout; a writer's, which
-    needs the checkout."""
-    return oracle.file_sha(oracle.v0_twin(path))
-
-
-def corpus_sha(path):
-    return oracle.file_sha(os.path.join(CORPUS, path))
-
-
-def states(paths, rows=None):
-    """{path: `oracle.twin_state`} for `paths`, by the index's rows."""
-    if rows is None:
-        rows = {r["path"]: r for r in read_index()} if os.path.exists(INDEX) else {}
-    return {p: oracle.twin_state(p, rows.get(p)) for p in paths}
-
-
-def record_path(path, triple):
-    return os.path.join(SNAPSHOT, triple, os.path.splitext(path)[0] + ".stage0")
-
-
-def read_index():
-    return sawc_run.read_tsv(INDEX, INDEX_COLUMNS)
-
-
-def load():
-    """{path: Record} for every row of the index."""
-    return {row["path"]: oracle.read_record(record_path(row["path"], row["triple"]), oracle.Record(row["path"]))
-            for row in read_index()}
-
-
-def summary(rec):
-    """The index row a record determines, but for `FILE_COLUMNS`."""
-    if not rec.ran:
-        exit_text = "-"
-    else:
-        exit_text = "timeout" if rec.exit is None else str(rec.exit)
-    return {"path": rec.path, "triple": rec.triple, "twin": rec.twin, "expect": rec.expect, "build": rec.build,
-            "exit": exit_text, "stdout": oracle.stream_summary(rec.stdout), "stderr": oracle.stream_summary(rec.stderr),
-            "log": oracle.stream_summary(rec.log), "meets_expect": rec.meets_expect or "-",
-            "error": rec.build_error or "-"}
-
-
-# --- the wholeness check ------------------------------------------------------
-
-def check():
-    """(failures, counts): one record per row, each record the row it is in,
-    and each row's twin the one its record was written from, when the v0
-    checkout is here to say (a program edited since is detached, which is no
-    failure)."""
-    failures = []
-    try:
-        rows = read_index()
-    except (OSError, ValueError) as e:
-        return ["corpusdiff snapshot: no index: %s" % e], {}
-    paths = [r["path"] for r in rows]
-    if len(set(paths)) != len(paths):
-        failures.append("corpusdiff snapshot: index.tsv names a program twice")
-    corpus = programs()
-    # A program no row names is native: the twins are frozen, so none can be
-    # new, and a program with a twin keeps its row.
-    native = len(set(corpus) - set(paths))
-    for path in sorted(set(paths) - set(corpus)):
-        failures.append("corpusdiff snapshot: %s is no corpus program" % path)
-    expected = set()
-    detached = 0
-    for row in rows:
-        expected.add(os.path.normpath(record_path(row["path"], row["triple"])))
-        if row["path"] not in corpus:
-            continue
-        try:
-            got = summary(oracle.read_record(record_path(row["path"], row["triple"]), oracle.Record(row["path"])))
-        except (OSError, ValueError, KeyError, IndexError) as e:
-            failures.append("corpusdiff snapshot %s: unreadable: %s" % (row["path"], e))
-            continue
-        for column in INDEX_COLUMNS:
-            if column not in FILE_COLUMNS and row[column] != got[column]:
-                failures.append("corpusdiff snapshot %s: index.tsv has %s %s, the record %s"
-                                % (row["path"], column, row[column], got[column]))
-        sha = oracle.twin_sha(row["path"])
-        if sha is not None and row["twin_sha"] != sha:
-            failures.append("corpusdiff snapshot %s: its twin in the v0 checkout is not the one its record was "
-                            "written from" % row["path"])
-            continue
-        if oracle.twin_state(row["path"], row) == "detached":
-            detached += 1
-    files = [INDEX, BASELINE, ANNOTATIONS]
-    for root, _, names in os.walk(SNAPSHOT):
-        for name in names:
-            path = os.path.normpath(os.path.join(root, name))
-            if name.endswith(".stage0"):
-                files.append(path)
-                if path not in expected:
-                    failures.append("corpusdiff snapshot: %s is in no row of index.tsv" % rel(path))
-    for path in files:
-        failures.extend(whitespace_problems(path))
-    return failures, {"corpusdiff snapshot records": len(rows), "corpus programs": len(corpus),
-                      "corpus programs detached": detached, "corpus programs native": native}
-
-
-def whitespace_problems(path):
-    """A line ending in whitespace, or a file ending in a blank line, which
-    `git apply --whitespace=fix` would strip on the patch server."""
-    if not os.path.exists(path):
-        return []
-    with open(path, "rb") as fh:
-        data = fh.read()
-    out = ["corpusdiff: %s:%d ends in whitespace" % (rel(path), k)
-           for k, line in enumerate(data.split(b"\n"), 1) if line.endswith((b" ", b"\t", b"\r"))]
-    if data.endswith(b"\n\n"):
-        out.append("corpusdiff: %s ends in a blank line" % rel(path))
-    return out
-
-
-# --- writing the snapshot -----------------------------------------------------
-
-def raw_path(path):
-    return os.path.join(RAW, os.path.splitext(path)[0] + ".json")
-
-
-def collect(path):
-    """Stage 0's raw results for corpus program `path`, saved as they are
-    made, so an interrupted write loses one program."""
-    src, same = oracle.twin_of(path)
-    d = expect.read(src)
-    work = os.path.join(OUT, "stage0-work", flat(path))
-    os.makedirs(work, exist_ok=True)
-    binary = os.path.join(work, "bin")
-    if os.path.exists(binary):
-        os.remove(binary)
-    start = time.monotonic()
-    code, log = oracle.stage0(src, binary, d.flags)
-    if code == 0 and d.expect == "docs":
-        # `--emit-docs` writes the documentation to the `-o` file, and that
-        # text is what an `EXPECT: docs` test is judged by.
-        with open(binary, encoding="utf-8") as fh:
-            log = fh.read() + log
-    raw = {"path": path, "twin": same, "twin_sha": twin_sha(path), "frozen_sha": corpus_sha(path),
-           "expect": d.expect or "-",
-           "build_exit": code, "build_seconds": round(time.monotonic() - start, 2), "log": oracle.unrooted(log),
-           "runs": []}
-    if code == 0 and d.expect in RUN_KINDS:
-        for _ in range(oracle.RUNS):
-            rc, out, err, seconds = sawc_run.run_binary(binary)
-            raw["runs"].append({"exit": rc, "stdout": oracle.encode(out), "stderr": oracle.encode(err),
-                                "seconds": round(seconds, 2)})
-    target = raw_path(path)
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target + ".tmp", "w") as fh:
-        json.dump(raw, fh)
-    os.replace(target + ".tmp", target)
-    return raw
-
-
-def cached(path):
-    """The raw results saved for `path`, when neither side of its twin has
-    changed since."""
-    try:
-        with open(raw_path(path)) as fh:
-            raw = json.load(fh)
-    except (OSError, ValueError):
-        return None
-    current = raw.get("twin_sha") == twin_sha(path) and raw.get("frozen_sha") == corpus_sha(path)
-    return raw if current else None
-
-
-def render(raw, triple):
-    """The record's lines for one program's raw results."""
-    d = expect.read(oracle.v0_twin(raw["path"]))
-    lines = ["program\t" + raw["path"], "triple\t" + triple, "twin\t" + raw["twin"], "expect\t" + raw["expect"]]
-    code, log, kind = raw["build_exit"], raw["log"], raw["expect"]
-    if code is None:
-        lines.append("build\ttimeout")
-    elif code == 0:
-        lines.append("build\tok")
-    else:
-        error = oracle.naming_error(d, log) if kind == "error" else oracle.first_error(log)
-        lines.append("build\trefused\t" + (error.strip() or "-"))
-    if code == 0 and kind in RUN_KINDS:
-        lines.extend(oracle.render_run(raw["runs"]))
-    if kind in RUN_KINDS:
-        meets = oracle.meets_expect(d, code == 0, raw["runs"])
-    elif kind == "error":
-        meets = oracle.refusal_meets_expect(d, 1 if code is None else code, log)
-    elif code != 0:
-        meets = "no: Stage 0 does not build it"
-    elif kind == "docs":
-        got = [l.strip() for l in log.split("\n") if l.strip() and not l.startswith("Compiled ")]
-        meets = "yes" if got == [l.strip() for l in d.output if l.strip()] else "no: the documentation differs"
-    else:
-        meets = "yes"
-    lines.append("meets_expect\t" + meets.replace("\t", " ").strip())
-    if code != 0 or kind == "docs":
-        lines.extend(oracle.render_log(log))
-    return lines
-
-
-def write_snapshot(args):
-    corpus = programs()
-    unknown = [p for p in args.paths if p not in corpus]
-    if unknown:
-        raise SystemExit("corpusdiff: no corpus program %s" % ", ".join(unknown))
-    named = {r["path"]: r for r in read_index()} if os.path.exists(INDEX) else {}
-    state = {p: oracle.writer_state(p, named.get(p)) for p in corpus}
-    unjudged = [p for p in args.paths if state[p] in oracle.UNJUDGED]
-    if unjudged:
-        raise SystemExit("corpusdiff: %s %s no twin Stage 0 compiles as its oracle, so it has no record to "
-                         "write" % (", ".join("%s (%s)" % (p, state[p]) for p in unjudged),
-                                    "has" if len(unjudged) == 1 else "have"))
-    # A detached program's row and record stay as they are, unused.
-    writable = [p for p in corpus if state[p] not in oracle.UNJUDGED]
-    wanted = args.paths or writable
-    triple = build.host_triple()
-    raws = {}
-    if args.reuse:
-        raws = {p: r for p in writable for r in [cached(p)] if r is not None}
-    todo = [p for p in wanted if p not in raws]
-    print("corpusdiff snapshot: Stage 0 over %d programs, %d at a time" % (len(todo), args.jobs), flush=True)
-    start = time.monotonic()
-    done = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        for raw in pool.map(collect, todo):
-            raws[raw["path"]] = raw
-            done += 1
-            if done % 100 == 0:
-                print("corpusdiff snapshot: %d of %d, %.0fs" % (done, len(todo), time.monotonic() - start), flush=True)
-    keep = {}
-    if os.path.exists(INDEX):
-        keep = {r["path"]: r for r in read_index() if r["path"] in corpus and r["path"] not in raws}
-    rows = []
-    for path in corpus:
-        if path in keep:
-            rows.append(keep[path])
-            continue
-        if path not in raws:
-            continue
-        out = record_path(path, triple)
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        with open(out, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(render(raws[path], triple)) + "\n")
-        row = summary(oracle.read_record(out, oracle.Record(path)))
-        row["twin_sha"] = raws[path]["twin_sha"]
-        row["frozen_sha"] = raws[path]["frozen_sha"]
-        rows.append(row)
-    listed = {os.path.normpath(record_path(r["path"], r["triple"])) for r in rows}
-    for root, _, names in os.walk(SNAPSHOT):
-        for name in names:
-            path = os.path.normpath(os.path.join(root, name))
-            if name.endswith(".stage0") and path not in listed:
-                os.remove(path)
-    with open(INDEX, "w", encoding="utf-8") as fh:
-        fh.write("\t".join(INDEX_COLUMNS) + "\n")
-        fh.write("".join("\t".join(r[c] for c in INDEX_COLUMNS) + "\n" for r in rows))
-    seconds = sum(r["build_seconds"] + sum(x["seconds"] for x in r["runs"]) for p, r in raws.items() if p in todo)
-    print("corpusdiff snapshot: %d records, %d written in %.0fs (%.0fs of Stage 0 and its runs)"
-          % (len(rows), len(todo), time.monotonic() - start, seconds))
-    return 0
-
-
-# --- annotations ----------------------------------------------------------------
-
-def read_annotations():
-    """{path: (kind, reason)} from annotations.tsv."""
-    if not os.path.exists(ANNOTATIONS):
-        return {}
-    rows = sawc_run.read_tsv(ANNOTATIONS, ANNOTATION_COLUMNS)
-    out = {}
-    for row in rows:
-        if row["kind"] not in ANNOTATION_KINDS:
-            raise SystemExit("corpusdiff: annotations.tsv: %s has kind %s, not one of %s"
-                             % (row["path"], row["kind"], ", ".join(ANNOTATION_KINDS)))
-        if row["kind"] == "stage0-wrong" and not _CITATION.search(row["reason"]):
-            raise SystemExit("corpusdiff: annotations.tsv: %s is stage0-wrong with no DF, SL or SL:hazards "
-                             "citation" % row["path"])
-        out[row["path"]] = (row["kind"], row["reason"])
-    return out
-
-
-def header(src):
-    lines = []
-    with open(src, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.rstrip("\n")
-            if line and not line.strip().startswith("//"):
-                break
-            lines.append(line)
-    return lines
-
-
-def known_wrong(path, annotations):
-    """(citation, the lines sawc must print or None) when the program
-    carries a known Stage 0 bug: an `XFAIL:` pin, the run lane's
-    `// differs:` citing SL:hazards with its `// prints:` lines, an `oracle
-    known wrong: SL-nnn`, or a `stage0-wrong` row of annotations.tsv."""
-    lines = header(os.path.join(CORPUS, path))
-    prints = [m.group(1) for m in map(_PRINTS.match, lines) if m] or None
-    for line in lines:
-        m = _XFAIL.match(line)
-        if m:
-            cite = _CITATION.search(m.group(1))
-            return "XFAIL " + (cite.group(1) if cite else "uncited"), prints
-        m = _DIFFERS.match(line)
-        if m and "SL:hazards" in m.group(1):
-            return "differs " + _CITATION.search(m.group(1)).group(1), prints
-        m = _KNOWN_WRONG.search(line)
-        if m:
-            return "oracle known wrong " + m.group(1), prints
-    kind, reason = annotations.get(path, (None, None))
-    if kind == "stage0-wrong":
-        return "annotated " + _CITATION.search(reason).group(1), prints
-    return None
 
 
 # --- measuring ------------------------------------------------------------------
@@ -564,38 +214,21 @@ def own_refusal_verdict(src, d, code, found, log):
     return None
 
 
-def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
+def build_verdict(src, d, code, found, log):
     """(bucket, key, detail) when the build decides the program's bucket,
-    None when it built a program that is run. A refusal test whose refusal
-    annotations.tsv marks wrong is judged as any other program is, so one
-    sawc builds is run. A program with no record (`rec` None) is judged by its
-    own directives alone."""
+    None when it built a program that is run."""
     problems = sawc_run.invariants(log)
     if problems:
         return "crash", "INVARIANT", one_line(problems[0].split("\t")[-1])
-    if d.expect == "error" and not wrong_refusal and rec is None:
+    if d.expect == "error":
         verdict = own_refusal_verdict(src, d, code, found, log)
         if verdict is not None:
             return verdict
-    elif d.expect == "error" and not wrong_refusal:
-        stage0_error = (rec.build_error or "") if rec is not None and rec.expect == "error" else ""
-        outcome, detail = oracle.judge_refusal(stage0_error, code, found)
-        if outcome == "pass":
-            message = next(m for r, _, m in found if r == detail)
-            return "pass", "-", one_line("%s: %s" % (detail, message))
-        if outcome == "accepted":
-            return "wrong", "accepts a refusal test", one_line(
-                stage0_error or ("Stage 0 builds it too" if rec is not None else "its directives expect a refusal"))
-        if outcome == "other":
-            return "wrong", "refused by another rule", one_line(detail)
-        if outcome == "blocked":
-            rule, where, message = next(e for e in found if e[0] in sawc_run.GAP_RULES)
-            return "refused", "%s %s" % (refusing_stage(src, d.flags, rule, where), rule), one_line(message)
     if found:
         rule, where, message = found[0]
         return "refused", "%s %s" % (refusing_stage(src, d.flags, rule, where), rule), one_line(message)
     if code == 0:
-        return None if d.expect in RUN_KINDS or wrong_refusal else ("pass", "-", "built")
+        return None if d.expect in RUN_KINDS else ("pass", "-", "built")
     if code == 2 and log.startswith("usage:"):
         unknown = [f for f in sawc_run.sawc_flags(d.flags) if f.startswith("-") and f not in usage_flags(log)]
         return "refused", "driver driver.usage", "sawc build takes no %s" % (" ".join(unknown) or "such arguments")
@@ -615,67 +248,28 @@ def build_verdict(src, d, rec, code, found, log, wrong_refusal=False):
     return "crash", "sawc exit %d" % code, one_line(lines[0] if lines else "no output")
 
 
-def run_verdict(path, d, rec, code, stdout, stderr, annotations, state=None):
-    """(bucket, key, detail) for a program sawc built and ran; `rec` is None
-    for a detached or native program (`state`), which its directives alone
-    judge."""
+def run_verdict(d, code, stdout, stderr):
+    """(bucket, key, detail) for a program sawc built and ran, judged by its
+    directives alone."""
     own = expect.judge(d, code, stdout, stderr)
-    met = "sawc meets its directives" if own is None else "sawc: " + own
     panicked = code == -signal.SIGABRT and _PANIC.search(stdout + stderr) is not None
-    if code is not None and code < 0 and not panicked and code != (rec.exit if rec is not None else None):
+    if code is not None and code < 0 and not panicked:
         return "crash", "run %s" % sawc_run.exit_text(code), one_line(stdout + stderr or "no output")
-    if rec is None:
-        return ("pass", UNJUDGED_KEYS[state], "-") if own is None else \
-            ("wrong", "fails its own directives (%s)" % UNJUDGED_WHY[state], one_line(own))
-    if d.expect == "error":
-        # A refusal test states no run, so the detail is what the run did.
-        met = "sawc builds it, and its run " + (
-            "panics: " + _PANIC.search(stdout + stderr).group(0) if panicked else "exits %s" % sawc_run.exit_text(code))
-        met = one_line(met)
-    known = known_wrong(path, annotations)
-    if known is not None:
-        cite, prints = known
-        if prints is not None:
-            met = "sawc prints the stated lines" if stdout.rstrip("\n").split("\n") == prints else \
-                "sawc does not print the stated lines"
-        return "stage0-wrong", cite, met
-    if rec.expect != d.expect:
-        return ("pass", "-", "judged by its own directives") if own is None else \
-            ("wrong", "fails its own directives, whose EXPECT is not the twin's", one_line(own))
-    if annotations.get(path, (None,))[0] == "nondeterministic":
-        return ("pass", "-", "judged by its directives") if own is None else \
-            ("wrong", "fails its directives (nondeterministic)", one_line(own))
-    varies = [k for k in ("exit", "stdout", "stderr") if getattr(rec, k) == "varies"]
-    if varies:
-        return "nondeterministic", "Stage 0's %s varies" % " and ".join(varies), met
-    if rec.build != "ok" or not rec.ran:
-        return "stage0-wrong", "Stage 0 does not build it (unannotated)", met
-    if rec.meets_expect != "yes":
-        return "stage0-wrong", "Stage 0 fails its directives (unannotated)", one_line(rec.meets_expect)
-    diff = oracle.compare_run(rec, code, stdout, stderr, state)
-    if diff is None:
-        return "pass", "-", "-"
-    what, detail = diff
-    if what == "exit" and panicked and not (isinstance(rec.exit, int) and rec.exit < 0):
-        return "wrong", "sawc's binary panics", one_line(_PANIC.search(stdout + stderr).group(0))
-    return "wrong", "%s differs" % what, one_line(detail)
+    if own is None:
+        return "pass", PASS_KEY, "-"
+    return "wrong", "fails its own directives", one_line(own)
 
 
-def measure(path, rec, annotations, state=None, scale=1):
+def measure(path, scale=1):
     """One program's result: its bucket, key and detail, or `timeout` with
-    the phase and seconds, and the seconds each phase took. A detached or
-    native program (`state`) is judged with no record and no annotation, and
-    passes under its own key."""
-    unjudged = state in oracle.UNJUDGED
-    if unjudged:
-        rec = None
+    the phase and seconds, and the seconds each phase took."""
     src = os.path.join(CORPUS, path)
     d = expect.read(src)
     binary = os.path.join(OUT, "bin", flat(path))
     for stale in (binary, binary + ".o"):
         if os.path.exists(stale):
             os.remove(stale)
-    static = own_judge.static_verdict(d) if unjudged else None
+    static = own_judge.static_verdict(d)
     if static is not None:
         # What the directives alone decide is decided before anything is built.
         return dict({"path": path, "build_seconds": 0.0, "run_seconds": 0.0}, bucket=static[0], key=static[1],
@@ -684,9 +278,8 @@ def measure(path, rec, annotations, state=None, scale=1):
     result = {"path": path, "build_seconds": build_seconds, "run_seconds": 0.0}
     if code is None:
         return dict(result, bucket="timeout", phase="build", seconds=build_seconds)
-    wrong_refusal = not unjudged and annotations.get(path, (None,))[0] == "stage0-wrong"
-    verdict = build_verdict(src, d, rec, code, found, log, wrong_refusal)
-    if unjudged and verdict in (None, ("pass", "-", "built")):
+    verdict = build_verdict(src, d, code, found, log)
+    if verdict in (None, ("pass", "-", "built")):
         checked = own_build_checks(src, d, binary, log, scale)
         verdict = checked if checked is not None else verdict
     if verdict is None:
@@ -694,19 +287,17 @@ def measure(path, rec, annotations, state=None, scale=1):
         result["run_seconds"] = run_seconds
         if rc is None:
             return dict(result, bucket="timeout", phase="run", seconds=run_seconds)
-        verdict = run_verdict(path, d, rec, rc, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"),
-                              annotations, state)
+        verdict = run_verdict(d, rc, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"))
         if verdict[0] == "wrong":
-            # A run that differs from Stage 0's is run again: one that differs
-            # from itself says the program decides less than its output shows.
+            # A failing run is run again: one that differs from itself says
+            # the program decides less than its output shows.
             again = sawc_run.run_binary(binary, sawc_run.RUN_TIMEOUT * scale)
             if again[:3] != (rc, out, err):
                 verdict = ("nondeterministic", "sawc's two runs differ", verdict[2])
-    if unjudged:
-        verdict = own_judge.invert_xfail(d, verdict)
+    verdict = own_judge.invert_xfail(d, verdict)
     bucket, key, detail = verdict
-    if unjudged and bucket == "pass":
-        key = UNJUDGED_KEYS[state]
+    if bucket == "pass":
+        key = PASS_KEY
     return dict(result, bucket=bucket, key=key, detail=detail)
 
 
@@ -739,10 +330,10 @@ def own_build_checks(src, d, binary, log, scale=1):
     return None
 
 
-def retried(first, path, rec, annotations, state=None):
+def retried(first, path):
     """A timed-out program's result after one more try at twice the
     timeouts: `slow` when it finishes, a hang when it does not."""
-    again = measure(path, rec, annotations, state, scale=2)
+    again = measure(path, scale=2)
     seconds = again["build_seconds"] + again["run_seconds"]
     if again["bucket"] == "timeout":
         return dict(again, bucket="crash", key="hang in %s" % again["phase"],
@@ -794,32 +385,18 @@ def measure_all(args):
     if args.baseline and (args.paths or args.quick):
         raise SystemExit("corpusdiff: --baseline is written from a run over the whole corpus only")
     if args.quick:
-        failures, _ = check()
-        args.paths = [] if failures else quick_sample()
-    elif args.paths:
-        rows = {r["path"]: r for r in read_index()}
-        failures = ["corpusdiff snapshot %s: no current record" % p for p in args.paths
-                    if p in rows and oracle.twin_sha(p) not in (None, rows[p]["twin_sha"])]
-    else:
-        failures, _ = check()
-    if failures:
-        for f in failures[:20]:
-            print(f)
-        print("corpusdiff: the snapshot is not whole (%d problems), so nothing is measured" % len(failures))
-        return 1
+        args.paths = quick_sample()
     if not args.no_build and not build.handed_down():
         ok, output = build.build_sawc()
         if not ok:
             print(output)
             print("corpusdiff: sawc did not build")
             return 1
-    records = load()
-    annotations = read_annotations()
-    paths = args.paths or programs()
-    state = states(paths)
-    unknown = [p for p in paths if p not in records and state[p] != "native"]
+    corpus = programs()
+    unknown = [p for p in args.paths if p not in corpus]
     if unknown:
-        raise SystemExit("corpusdiff: no record for %s" % ", ".join(unknown))
+        raise SystemExit("corpusdiff: no corpus program %s" % ", ".join(unknown))
+    paths = args.paths or corpus
     head, base = commit()
     jobs = min(args.jobs, gate_jobs.jobs())
     print("corpusdiff: sawc over %d programs, %d at a time; HEAD %s, main %s" % (len(paths), jobs, head, base),
@@ -829,7 +406,7 @@ def measure_all(args):
     done = [0]
 
     def one(path):
-        result = measure(path, records.get(path), annotations, state[path])
+        result = measure(path)
         with lock:
             done[0] += 1
             if done[0] % 250 == 0:
@@ -839,7 +416,7 @@ def measure_all(args):
     results = {r["path"]: r for r in gate_jobs.map_ordered(one, paths, most=jobs)}
     late = [p for p in paths if results[p]["bucket"] == "timeout"]
     for path in late:
-        results[path] = retried(results[path], path, records.get(path), annotations, state[path])
+        results[path] = retried(results[path], path)
     wall = time.monotonic() - start
     rows = [results[p] for p in paths]
     os.makedirs(OUT, exist_ok=True)
@@ -849,7 +426,7 @@ def measure_all(args):
     write_results(os.path.join(OUT, "results%s.tsv" % suffix), rows)
     if args.baseline:
         write_results(BASELINE, [settled(r) for r in rows])
-    lines = report(rows, head, base, wall, records)
+    lines = report(rows, head, base, wall)
     if args.gate:
         found = regressions([settled(r) for r in rows], sawc_run.read_tsv(BASELINE, RESULT_COLUMNS))
         with open(os.path.join(OUT, "report.md"), "w", encoding="utf-8") as fh:
@@ -877,10 +454,9 @@ def measure_all(args):
 
 def regressions(rows, baseline):
     """A line per program whose verdict moved from the baseline's: a new
-    bucket or key, a new detail inside `stage0-wrong` (whose detail is the
-    oracle's answer), a program the baseline lacks, and a baseline row
-    naming no measured program. Improvements count too, so the baseline
-    always says what main does."""
+    bucket or key, a program the baseline lacks, and a baseline row naming no
+    measured program. Improvements count too, so the baseline always says
+    what main does."""
     old = {r["path"]: r for r in baseline}
     out = []
     for r in rows:
@@ -891,9 +467,6 @@ def regressions(rows, baseline):
         elif (was["bucket"], was["key"]) != (r["bucket"], r["key"]):
             out.append("corpusdiff gate: %s moved: `%s %s` -> `%s %s` (%s)"
                        % (r["path"], was["bucket"], was["key"], r["bucket"], r["key"], r["detail"]))
-        elif r["bucket"] == "stage0-wrong" and was["detail"] != r["detail"]:
-            out.append("corpusdiff gate: %s moved inside `stage0-wrong %s`: `%s` -> `%s`"
-                       % (r["path"], r["key"], was["detail"], r["detail"]))
     for path in sorted(old):
         out.append("corpusdiff gate: %s is in the baseline but was not measured" % path)
     return out
@@ -919,7 +492,7 @@ def counts(rows, head, base, wall):
     """The report's head, Markdown: what was measured, and the counts per
     bucket."""
     by_bucket = collections.Counter(r["bucket"] for r in rows)
-    lines = ["# corpusdiff: %d corpus programs through sawc, against Stage 0" % len(rows), "",
+    lines = ["# corpusdiff: %d corpus programs through sawc" % len(rows), "",
              "HEAD `%s`, main `%s`; %.0fs of sawc builds, %.0fs of runs, %.0fs wall." % (
                  head, base, sum(r["build_seconds"] for r in rows), sum(r["run_seconds"] for r in rows), wall), "",
              "| bucket | programs |", "|---|---:|"]
@@ -928,7 +501,7 @@ def counts(rows, head, base, wall):
     return lines
 
 
-def report(rows, head, base, wall, records):
+def report(rows, head, base, wall):
     """The report's lines, Markdown: the counts per bucket, then each
     bucket's keys by program count, three example paths each, and for each
     key its most common details."""
@@ -961,9 +534,9 @@ def report(rows, head, base, wall, records):
             if len(ranked) > 8:
                 lines.append("  - and %d more details, %d programs"
                              % (len(ranked) - 8, sum(len(m) for _, m in ranked[8:])))
-    kinds = collections.Counter((records[r["path"]].expect if r["path"] in records else "(no twin)", r["bucket"])
+    kinds = collections.Counter((expect.read(os.path.join(CORPUS, r["path"])).expect or "(none)", r["bucket"])
                                 for r in rows)
-    lines += ["", "## by kind", "", "| twin's EXPECT | " + " | ".join(BUCKETS) + " |",
+    lines += ["", "## by kind", "", "| EXPECT | " + " | ".join(BUCKETS) + " |",
               "|---|" + "---:|" * len(BUCKETS)]
     for kind in sorted({k for k, _ in kinds}):
         lines.append("| %s | %s |" % (kind, " | ".join(str(kinds.get((kind, b), 0)) for b in BUCKETS)))
@@ -994,12 +567,7 @@ def main():
     patch_gate.gate_cache()
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check")
-    snap = sub.add_parser("snapshot")
-    snap.add_argument("--reuse", action="store_true")
-    snap.add_argument("--jobs", type=int, default=1)
-    snap.add_argument("paths", nargs="*")
-    run = sub.add_parser("run")
+    run =sub.add_parser("run")
     run.add_argument("--jobs", type=int, default=1)
     run.add_argument("--no-build", action="store_true")
     run.add_argument("--baseline", action="store_true")
@@ -1009,22 +577,14 @@ def main():
     gate = sub.add_parser("gate")
     gate.add_argument("--no-build", action="store_true")
     args = parser.parse_args()
-    if args.command == "snapshot":
-        return write_snapshot(args)
     if args.command == "run":
         args.gate = False
         return measure_all(args)
-    if args.command == "gate":
-        args.gate, args.jobs, args.baseline, args.quick, args.paths, args.report = \
-            True, gate_jobs.jobs(), False, False, [], None
-        return measure_all(args)
-    failures, counts = check()
-    for failure in failures:
-        print(failure)
-    print("corpusdiff snapshot: %s: %s" % ("FAIL (%d)" % len(failures) if failures else "ok",
-                                          ", ".join("%d %s" % (n, k) for k, n in sorted(counts.items()))))
-    return 1 if failures else 0
+    args.gate, args.jobs, args.baseline, args.quick, args.paths, args.report = \
+        True, gate_jobs.jobs(), False, False, [], None
+    return measure_all(args)
 
 
 if __name__ == "__main__":
     sys.exit(main())
+

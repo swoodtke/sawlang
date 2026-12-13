@@ -1,7 +1,0 @@
-program	errors/capture_borrow_escaping.saw
-triple	arm64-apple-darwin
-twin	same
-expect	error
-build	refused	Parse error at 11:34: two statements on one line need a `;` between them: the first begins with `let`, the second with `{` — write `;` where they meet
-meets_expect	no: no error contains 'borrow capture `&var sum` is legal only'
-log	"error: Parse error at 11:34: two statements on one line need a `;` between them: the first begins with `let`, the second with `{` — write `;` where they meet"

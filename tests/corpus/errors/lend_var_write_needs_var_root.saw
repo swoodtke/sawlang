@@ -11,6 +11,7 @@
 // declarations, not the use site, decide each mode.
 //
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 
 struct Grid { cells: [Int; 4], gates: Int }
 

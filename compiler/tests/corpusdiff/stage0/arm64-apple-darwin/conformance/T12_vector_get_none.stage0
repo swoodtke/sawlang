@@ -1,9 +1,0 @@
-program	conformance/T12_vector_get_none.saw
-triple	arm64-apple-darwin
-twin	same
-expect	success
-build	ok
-exit	0
-stdout	"ok"
-stdout	""
-meets_expect	yes

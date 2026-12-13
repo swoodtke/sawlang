@@ -240,16 +240,9 @@ names (`SAWLANG_V0_ROOT`, else v0.18.0 fetched and cached under
   already covers, which is what makes the ledger auditable. Its programs are
   measured by the corpusdiff gate, and a brief touching a safety guarantee
   updates its rows FIRST (obligation 3).
-- **The corpus programs are `tests/corpus/`.** The Stage 0 snapshots recorded
-  v0.18.0 compiling each program's twin in v0.18.0's `examples/`, which lives
-  only in that release's checkout (`tools/toolchain.py v0-root`). Each snapshot
-  row records the program's relation to its twin, so `oracle.twin_state(path,
-  row)` judges with no checkout. A program edited after the freeze is
-  DETACHED (its sha differs from the row's `frozen_sha`) and judged by its own
-  directives, a program with no row is NATIVE and judged the same way, and
-  either one's verdict move is recorded with `corpusdiff.py run --baseline`.
-  Every test is moving to judgment by its own directives alone (user, Nov 11;
-  SL-1061).
+- **The corpus programs are `tests/corpus/`.** Every program is judged by the
+  directives in its own header (user, Nov 11; SL-1061), and a verdict move is
+  recorded with `corpusdiff.py run --baseline`.
 - Never run two suite invocations at once.
 - Tests support a `// COMPILE-FLAGS:` directive (`{TESTDIR}`
   placeholder), and — for warnings, which are reported on the SUCCESS

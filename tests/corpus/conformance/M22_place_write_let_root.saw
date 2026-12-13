@@ -6,6 +6,7 @@
 // is the one refusal. The existing pins reach the root through
 // `Vector`/`Map`/an enum method; this is the hand-written accessor.
 // EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
 
 struct Grid { cells: [Int; 4] }
 extension Grid {

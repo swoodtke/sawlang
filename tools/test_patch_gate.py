@@ -13,12 +13,10 @@ Checks, with nothing built or run:
 - every script a part runs exists, every directory sawc is built from is an
   input of the corpus differential, and every freestanding input exists;
 - `corpusdiff.regressions`, the baseline's rule, over synthetic rows: a new
-  bucket or key fails, an improvement included, as does a new detail inside
-  `stage0-wrong`, a program the baseline lacks and a baseline row nothing
-  measured; a detail outside `stage0-wrong` does not, and a `slow` program is
-  compared by the verdict its second try reached;
-- a refusal test that annotations.tsv marks `stage0-wrong` is built and run
-  rather than judged as a refusal, and its detail says what the run did;
+  bucket or key fails, an improvement included, as does a program the
+  baseline lacks and a baseline row nothing measured; a changed detail does
+  not, and a `slow` program is compared by the verdict its second try reached;
+- a refusal test that sawc builds, or refuses by another rule, is `wrong`;
 - an unknown target is a driver refusal, and a usage refusal names a flag by
   the spelling `sawc build` is given;
 - measuring threads that key refusals at once agree on the stage, since a
@@ -95,7 +93,8 @@ CASES = (
     ({"tests/corpus/hello.saw"}, ("compiler tests", "corpusdiff", GRAMMAR_FILES)),
     ({"tests/float_vectors/shortest.tsv"}, ("compiler tests", "corpusdiff")),
     ({"compiler/tests/corpusdiff/corpus_diff.tsv"}, ("compiler tests", "fixpoint", "corpusdiff")),
-    ({"compiler/tests/oracle.py"}, ("compiler tests", "fixpoint", "corpusdiff")),
+    ({"compiler/tests/oracle.py"}, ("compiler tests", "fixpoint")),
+    ({"compiler/tests/corpusdiff/own_judge.py"}, ("compiler tests", "fixpoint", "corpusdiff")),
     ({"compiler/tests/sawc_run.py"}, ("compiler tests", "fixpoint", "corpusdiff")),
     ({"GRAMMAR.md"}, ("compiler tests", "grammar corpus")),
     ({"compiler/tests/parse/cases/expr.saw"}, ("compiler tests", "fixpoint")),
@@ -167,7 +166,7 @@ def row(path, bucket, key="-", detail="-", **extra):
 
 def check_regressions():
     base = [row("a.saw", "pass"), row("b.saw", "refused", "resolve name.undefined", "`x` is not defined"),
-            row("c.saw", "stage0-wrong", "annotated SL-283", "sawc meets its directives"),
+            row("c.saw", "xfail", "XFAIL SL-283", "stdout differs: line 1"),
             row("d.saw", "wrong", "stdout differs", "line 3")]
     same = [dict(r) for r in base]
     check(corpusdiff.regressions(same, base) == [], "an unmoved run reports moves")
@@ -186,8 +185,9 @@ def check_regressions():
     moved({1: dict(bucket="pass", key="-")}, 1)
     moved({1: dict(detail="`y` is not defined")}, 0)
     moved({3: dict(detail="line 4")}, 0)
-    got = moved({2: dict(detail="sawc: exit 1")}, 1)
-    check(got and "inside `stage0-wrong" in got[0], "a stage0-wrong detail move is not named as one: %s" % got)
+    moved({2: dict(detail="sawc: exit 1")}, 0)
+    got = moved({2: dict(key="XFAIL SL-284")}, 1)
+    check(got and "c.saw" in got[0], "an xfail program changing its citation is not named: %s" % got)
     got = corpusdiff.regressions(same + [row("e.saw", "pass")], base)
     check(len(got) == 1 and "e.saw is not in the baseline" in got[0], "a new program is not reported: %s" % got)
     got = corpusdiff.regressions(same[1:], base)
@@ -201,20 +201,18 @@ def check_regressions():
 
 
 def check_wrong_refusal():
-    path = "while_let_tuple_over_suspension_refused.saw"
-    d = corpusdiff.expect.read(os.path.join(corpusdiff.CORPUS, path))
-    d.expect = "error"  # the program's twin is a refusal test; no corpus refusal test is annotated now
-    rec = corpusdiff.load()[path]
-    annotations = corpusdiff.read_annotations()
-    check(annotations.get(path, (None,))[0] == "stage0-wrong", "%s is not annotated stage0-wrong" % path)
+    """A refusal test sawc builds is `wrong`, and so is one it refuses by
+    another rule than the one stated."""
+    path = "errors/lend_outside_borrows_body.saw"
     src = os.path.join(corpusdiff.CORPUS, path)
-    check(corpusdiff.build_verdict(src, d, rec, 0, [], "", wrong_refusal=False)[:2] == ("wrong", "accepts a refusal test"),
-          "an unannotated refusal test that builds is not `wrong`")
-    check(corpusdiff.build_verdict(src, d, rec, 0, [], "", wrong_refusal=True) is None,
-          "an annotated refusal test that builds is not run")
-    got = corpusdiff.run_verdict(path, d, rec, 0, "66\n", "", annotations)
-    check(got == ("stage0-wrong", "annotated SL-566", "sawc builds it, and its run exits 0"),
-          "an annotated refusal test's run: %s" % (got,))
+    d = corpusdiff.expect.read(src)
+    check(d.expect == "error", "%s is no refusal test" % path)
+    got = corpusdiff.build_verdict(src, d, 0, [], "")
+    check(got[:2] == ("wrong", "accepts a refusal test"), "a refusal test that builds is not `wrong`: %s" % (got,))
+    other = [("type.mismatch", "f.saw:3:1", "expected Int, found String")]
+    got = corpusdiff.build_verdict(src, parsed("// EXPECT: error\n// EXPECT-ERROR-RULE: type.bound"), 1, other,
+                                   error_log(other))
+    check(got[:2] == ("wrong", "refused by another rule"), "a refusal by another rule is not `wrong`: %s" % (got,))
 
 
 def parsed(header):
@@ -241,20 +239,16 @@ def refusal(header, found, code=1):
 
 
 def check_directive_refusals():
-    """A directive-judged refusal (no Stage 0 record) passes only when every
-    EXPECT-ERROR-CONTAINS text is in sawc's output; a twin-judged one keeps
-    the rule route."""
-    import types
+    """A refusal passes only when every EXPECT-ERROR-CONTAINS text is in
+    sawc's output."""
     d = parsed("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: first text\n// EXPECT-ERROR-CONTAINS: second text")
     found = [("borrowck.x", "f.saw:1:1", "first text here")]
     log = "ERROR\tborrowck.x\tf.saw:1:1\tfirst text here\n"
-    got = corpusdiff.build_verdict("f.saw", d, None, 1, found, log)
+    got = corpusdiff.build_verdict("f.saw", d, 1, found, log)
     check(got[:2] == ("wrong", "refusal lacks its expected text"), "a missing second text passes: %s" % (got,))
     log2 = log + "ERROR\tborrowck.x\tf.saw:2:1\tsecond text here\n"
-    got = corpusdiff.build_verdict("f.saw", d, None, 1, found, log2)
+    got = corpusdiff.build_verdict("f.saw", d, 1, found, log2)
     check(got[0] == "pass", "every text present does not pass: %s" % (got,))
-    got = corpusdiff.build_verdict("f.saw", d, types.SimpleNamespace(expect="error", build_error=""), 1, found, log)
-    check(got[0] == "pass", "a twin-judged refusal is held to the directives: %s" % (got,))
 
 
 def check_refusal_rule():
@@ -269,9 +263,9 @@ def check_refusal_rule():
     check(got[0] == "other" and "type.bound" in got[1], "a refusal by another rule passes: %s" % (got,))
     got = refusal(head + "\n// EXPECT-ERROR-RULE: type.bound", ERR)
     check(got[0] == "other", "a second rule that is nowhere passes: %s" % (got,))
-    got = corpusdiff.build_verdict("f.saw", parsed(head), None, 1, ERR, error_log(ERR))
+    got = corpusdiff.build_verdict("f.saw", parsed(head), 1, ERR, error_log(ERR))
     check(got[0] == "pass" and got[2].startswith("type.mismatch"), "build_verdict does not pass a rule match: %s" % (got,))
-    got = corpusdiff.build_verdict("f.saw", parsed("// EXPECT: error\n// EXPECT-ERROR-RULE: type.bound"), None, 1, ERR,
+    got = corpusdiff.build_verdict("f.saw", parsed("// EXPECT: error\n// EXPECT-ERROR-RULE: type.bound"), 1, ERR,
                                    error_log(ERR))
     check(got[:2] == ("wrong", "refused by another rule"), "build_verdict passes the wrong rule: %s" % (got,))
 
@@ -288,6 +282,34 @@ def check_refusal_outcomes():
     check(refusal(head + "\n// EXPECT-ERROR-ABSENT: no such text", ERR)[0] == "pass", "an absent text fails a refusal")
     check(refusal("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: nowhere", ERR)[0] == "lacks", "a text in no output passes")
     check(own_judge.judge_refusal(parsed(head), 1, [], "boom")[0] == "crash", "a refusal with no ERROR line passes")
+
+
+def check_path_is_no_text():
+    """The program's own path is no text a directive is met by: an
+    EXPECT-ERROR-CONTAINS or -ABSENT text is matched against the ERROR
+    records' rule, position and message, and an EXPECT-PANIC-CONTAINS text
+    that names no location is matched with the locations left out."""
+    path = "tests/corpus/errors/lend_outside_borrows_body.saw"
+    found = [("type.mismatch", path + ":12:42", "this body produces no value")]
+    log = "FILE\t%s\n%s" % (path, error_log(found))
+    got = own_judge.judge_refusal(parsed("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: borrows"), 1, found, log)
+    check(got[0] == "lacks", "a text found only in the path is met: %s" % (got,))
+    got = own_judge.judge_refusal(parsed("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: borrows_body.saw:12:42"), 1,
+                                  found, log)
+    check(got[0] == "pass", "a text that pins its location is not met: %s" % (got,))
+    got = own_judge.judge_refusal(parsed("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: produces no value"), 1, found, log)
+    check(got[0] == "pass", "a text in the message is not met: %s" % (got,))
+    got = own_judge.judge_refusal(parsed("// EXPECT: error\n// EXPECT-ERROR-CONTAINS: type.mismatch\n"
+                                         "// EXPECT-ERROR-ABSENT: borrows"), 1, found, log)
+    check(got[0] == "pass", "an absent text found only in the path is forbidden: %s" % (got,))
+    d = parsed("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: borrows")
+    line = "panic at borrows_case.saw:3: index out of range\n"
+    got = expect.judge(d, -signal.SIGABRT, "", line)
+    check(got is not None and "borrows" in got, "a panic text found only in the path is met: %s" % (got,))
+    pinned = parsed("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: borrows_case.saw:3: index")
+    check(expect.judge(pinned, -signal.SIGABRT, "", line) is None, "a panic text that pins its location is not met")
+    check(expect.judge(parsed("// EXPECT: panic\n// EXPECT-PANIC-CONTAINS: out of range"), -signal.SIGABRT, "", line)
+          is None, "a panic text in the message is not met")
 
 
 def check_static_verdicts():
@@ -345,8 +367,8 @@ def check_ir_and_object():
     check(got is not None and "__saw_rt_alloc" in got, "a symbol that is not undefined passes: %s" % (got,))
     check(own_judge.judge_symbols(sym, set()) is not None, "an empty object passes")
     absent = parsed("// EXPECT: success\n// EXPECT-ERROR-ABSENT: boom")
-    check(own_judge.judge_absent(absent, "it went boom") is not None, "EXPECT-ERROR-ABSENT passes output holding the text")
-    check(own_judge.judge_absent(absent, "fine") is None, "EXPECT-ERROR-ABSENT fails clean output")
+    check(own_judge.judge_absent(absent, "ERROR\tx.y\tf.saw:1:1\tit went boom") is not None, "EXPECT-ERROR-ABSENT passes output holding the text")
+    check(own_judge.judge_absent(absent, "ERROR\tx.y\tf.saw:1:1\tfine") is None, "EXPECT-ERROR-ABSENT fails clean output")
 
 
 def check_panic_runs():
@@ -393,7 +415,7 @@ def check_xfail():
     inverted: failing them is `xfail`, passing them is `wrong`."""
     d = parsed("// EXPECT: success\n// XFAIL: SL-77 the capture is lost")
     check(own_judge.xfail_citation(d) == "SL-77", "the citation is not read")
-    got = own_judge.invert_xfail(d, ("wrong", "fails its own directives (no oracle)", "output line 1"))
+    got = own_judge.invert_xfail(d, ("wrong", "fails its own directives", "output line 1"))
     check(got[0] == "xfail" and got[1] == "XFAIL SL-77", "a failing XFAIL is not `xfail`: %s" % (got,))
     got = own_judge.invert_xfail(d, ("pass", "-", "-"))
     check(got[:2] == ("wrong", "XPASS: remove the marker") and "SL-77" in got[2], "a passing XFAIL is not `wrong`: %s" % (got,))
@@ -425,20 +447,18 @@ def check_driver_refusals():
     spells them."""
     path = "static_zero_bss.saw"
     d = corpusdiff.expect.read(os.path.join(corpusdiff.CORPUS, path))
-    rec = corpusdiff.load()[path]
     src = os.path.join(corpusdiff.CORPUS, path)
-    got = corpusdiff.build_verdict(src, d, rec, 2, [], "sawc: unknown target riscv32-unknown-none-elf\n")
+    got = corpusdiff.build_verdict(src, d, 2, [], "sawc: unknown target riscv32-unknown-none-elf\n")
     check(got == ("refused", "driver driver.unknown-target", "sawc: unknown target riscv32-unknown-none-elf"),
           "an unknown target's exit: %s" % (got,))
     check("driver.unknown-target" in corpusdiff._NAMED_DETAILS, "an unknown target's details are grouped by shape")
     path = "runtime_build_suspending_body_error.saw"
     d = corpusdiff.expect.read(os.path.join(corpusdiff.CORPUS, path))
-    rec = corpusdiff.load()[path]
     src = os.path.join(corpusdiff.CORPUS, path)
     usage = "usage: sawc lex [--docs] <file.saw>\n       sawc build [--runtime] (FILE [-o OUT])\n"
-    got = corpusdiff.build_verdict(src, d, rec, 2, [], usage)
+    got = corpusdiff.build_verdict(src, d, 2, [], usage)
     check(got == ("refused", "driver driver.usage", "sawc build takes no such arguments"),
-          "a usage refusal names a Stage 0 spelling sawc maps: %s" % (got,))
+          "a usage refusal names a flag sawc takes: %s" % (got,))
 
 
 def check_stage_table_threads():
@@ -519,6 +539,7 @@ def main():
     check_gate_cache()
     check_regressions()
     check_wrong_refusal()
+    check_path_is_no_text()
     check_directive_refusals()
     check_refusal_rule()
     check_refusal_outcomes()

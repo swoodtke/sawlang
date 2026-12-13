@@ -4,6 +4,7 @@
 // charges the root shared (SL:borrowing §3, §4), and `push` needs it exclusively.
 // The `try!` keeps the `push` itself legal, so the borrow is the one refusal.
 // EXPECT: error
+// EXPECT-ERROR-RULE: loan.window-root
 
 func main() {
     var v: Vector<Int> = [1, 2, 3]
