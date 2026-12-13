@@ -6522,14 +6522,14 @@ binding of one with `borrow` after its keyword (`if borrow let x = …`,
 `for borrow var x in …`, `case Some(borrow var x)`). v0.19.0 still accepts each
 of those spellings with the meaning it had;
 they are GRAMMAR.md's `deprecated` rows, and a later release refuses them.
-Under `-W borrow-prefix`, each prefix these rules make redundant draws the
-`borrows.redundant-prefix` warning with a fix-it naming the spelling that
+Each prefix these rules make redundant is a finding of the `borrow-prefix`
+[lint category](#lint-categories), with a fix-it naming the spelling that
 replaces it: the prefix dropped, or, at a by-reference argument, the
-argument's sigil. Warnings are off by default and never change the exit
-status. `sawc fix FILE...` applies those fix-its in place. It runs the same
-decision itself, so it does not depend on the warning being on, and `--check`
-reports without writing. It prints a `FIX` line per rewrite and a `KEEP` line,
-with the reason, per prefix whose meaning the unprefixed spelling lacks:
+argument's sigil. `sawc lint` reports it and exits 1; `sawc build -W
+borrow-prefix` refuses the program over it. `sawc fix FILE...` applies those
+fix-its in place, and `--check` reports without writing. It prints a `FIX`
+line per rewrite and a `KEEP` line, with the reason, per prefix whose meaning
+the unprefixed spelling lacks:
 
 - a prefix that copies a conditional lend out of an `if let`, `while let` or
   `guard let` head, where the unprefixed head binds the place or is refused;
@@ -6542,8 +6542,9 @@ with the reason, per prefix whose meaning the unprefixed spelling lacks:
 - a prefix over a member that stands beside a plain one of the same name and
   parameters, which an unprefixed read would take.
 
-Those sites keep the prefix in v0.19.0, and the warning never names them. The
-standard library keeps the old spelling in v0.19.0 too, and draws no warning.
+Those sites keep the prefix in v0.19.0, and the lint never names them. The
+standard library keeps the old spelling in v0.19.0 too, and no command
+reports it.
 
 **A lend may stay open across a suspension**: a named window, an unnamed one,
 a `for` loop and a lent argument alike. A lend held across a suspension lives
@@ -16846,8 +16847,9 @@ hint: `data` here is the binding declared on line 4, which shadows the module
       directly (`import std.data.{Data}`)
 ```
 
-`-W shadowed-qualifier` flags the declaration instead of waiting for the
-use (not yet in `sawc`, SL-879). See [Compiler warnings](#compiler-warnings).
+A `shadowed-qualifier` lint category would flag the declaration instead of
+waiting for the use. It is not one of the [lint categories](#lint-categories)
+`sawc` has yet (SL-1292).
 
 #### Qualifier collisions
 
@@ -16948,42 +16950,87 @@ refused by its tier rather than by scope. Where the widened scope puts two
 indistinguishable signatures in one overload set, the call-site ambiguity error
 above covers it.
 
-### Compiler warnings
+### Lint categories
 
-**Status:** `sawc` has `-W borrow-prefix`; the other categories and `-W all`
-are not yet in `sawc` (SL-879).
+**Status:** `sawc` has the `borrow-prefix` category. The other categories
+and the `@lint` attribute are specified in SL-1292 and are not in `sawc` yet.
 
-`-W <name>` enables a warning category; `-W all` enables every one.
-Warnings are off by default and never affect the exit code — there is no
-`-Werror`. An unrecognized category is an error, so a misspelled flag cannot
-quietly disable itself and read as a clean build.
-
-| Category | Reports |
-|---|---|
-| `shadowed-qualifier` | a declaration takes the name of a module qualifier bound by an import, so qualified access is unavailable in its scope |
-| `borrow-prefix` | a v0.18.0 `borrow` prefix that the lend rules make redundant, with the fix-it `sawc fix` applies (see [Lends and their windows](#lends-and-their-windows)); quiet for the standard library |
-
-`sawc` prints each warning as a tab-separated record beside its errors:
+A lint category names one kind of finding in a program that compiles.
+`sawc lint` reports findings. `sawc build` reports none unless asked, and
+then refuses the program over them.
 
 ```
-$ sawc build -W borrow-prefix app.saw
+sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
+sawc lint --categories
+```
+
+`sawc lint` lints each FILE as the entry of its own program, taking the build
+flags that shape the front end (`--std-root`, `--target`, `--module-path`, and
+the rest). It prints the file, a `WARNING` record per finding and a `LINT`
+line with their count. Its exit status is 0 when no file has a finding, 1 when
+some file has one, 2 for a usage error, and 3 when some file does not
+typecheck: its `ERROR` records print and nothing is linted. `sawc lint` runs
+the front end through type checking only, so a program that typechecks but
+fails a later pass (the borrow check, drop elaboration) is linted, and `sawc
+build` reports those errors. `sawc lint --categories`
+prints one `CATEGORY` record per category: its name, group, default (`on` or
+`off`), whether it has a fix-it (`fix` or `none`) and a one-line summary.
+
+#### Categories and groups
+
+Every category belongs to one group. A group's name, or `all`, is accepted
+wherever a category's is.
+
+| Category | Group | Reports | Fix-it | In `sawc lint` |
+|---|---|---|---|---|
+| `borrow-prefix` | migration | a v0.18.0 `borrow` prefix that the lend rules make redundant (see [Lends and their windows](#lends-and-their-windows)) | yes | on |
+
+The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
+`migration`. No category's name starts with `no-`.
+
+#### Turning categories on and off
+
+`-W NAME` and `-WNAME` turn a category or group on, and `-W no-NAME` and
+`-Wno-NAME` turn it off. Flags apply left to right, so the last one to name a
+category decides it. A name that is no category, group or `all` is a usage
+error that names the nearest key, so a misspelt flag cannot read as a clean
+run.
+
+`sawc lint` and `sawc fix` start with each category at its default, the last
+column of the table. `sawc build` starts with every category off, and a
+category `-W` turns on makes its findings errors of the build. The build prints
+each as an `ERROR` record carrying the category, before it generates code, and
+exits 1:
+
+```
+$ sawc lint app.saw
 FILE	app.saw
-WARNING	borrows.redundant-prefix	app.saw:17:5	this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `v[0].n`
+WARNING	borrow-prefix	app.saw:17:5	this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `v[0].n`
+LINT	1
+
+$ sawc build app.saw                       # findings are ignored
+$ sawc build -W borrow-prefix app.saw      # and here they refuse the build
+FILE	app.saw
+ERROR	borrow-prefix	app.saw:17:5	this `borrow` prefix is redundant: ...
+$ sawc lint -Wno-all -W migration app.saw  # one group, nothing else
 ```
 
-```
-$ sawc app.saw -W shadowed-qualifier
-warning [-W shadowed-qualifier]: `data` shadows the module qualifier bound by `import std.data`
-  --> app.saw:5:5
-   |
- 5 |     var data = fresh()
-   |     ^
-   hint: qualified access is unavailable while this binding is in scope —
-         rename it, or write `import std.data as <name>`
-```
+`sawc typecheck -W NAME` prints the `WARNING` records of the categories it
+turns on and leaves the exit status alone.
 
-The warning fires at the declaration. The use-site error it anticipates is
-unconditional.
+Findings are reported for the entry file, for the modules the program loads
+from beside it, and for each `--module-path` module that `--lint-module NAME`
+names, with every module below `NAME`. The standard library and every other
+`--module-path` module are never reported, `-W all` included.
+
+#### Fix-its
+
+`sawc fix [--check] [-W NAME | -Wno-NAME]... FILE...` applies the fix-its of the
+categories `sawc lint` would report for each FILE, and rewrites only that
+file; `--check` rewrites nothing. A fix-it removes or replaces tokens and does
+not change what the program does. A category whose remedy needs someone to
+write something reports its findings and has no fix-it. `-Wno-all -W
+borrow-prefix` is the fix of old `borrow` prefixes alone.
 
 ### Package Structure
 
@@ -19495,14 +19542,17 @@ builds on first use.
 sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR]
            [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]
            [--sanitize address] [--freestanding] [--runtime] [--no-hidden-alloc]
-           [-W borrow-prefix]
+           [-W NAME | -Wno-NAME]... [--lint-module NAME]...
            [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none]
            [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE]
            [--module-path NAME=DIR]... [--link-object FILE]... [--link-archive FILE]...
            [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]...
            (FILE [-o OUT] | --emit-ll FILE)
 sawc [BUILD-FLAG]... FILE.saw [-o OUT]     the same as `sawc build`
-sawc fix [--check] [--std-root DIR] [--module-path NAME=DIR]... FILE...
+sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
+sawc lint --categories
+sawc fix [--check] [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR]
+         [--module-path NAME=DIR]... FILE...
 sawc runtime [--std-root DIR] [--rt-root DIR] [--target TRIPLE] [--clang PATH]
              (--out DIR | --emit-ll FILE)
 sawc tools [--target TRIPLE] [--target-cpu NAME]
@@ -19655,10 +19705,8 @@ The inputs are not part of `--build-id`, the object cache or the ThinLTO cache:
 none of them reaches a module's compile. A build tool that reuses an
 executable must watch the files itself.
 
-**Not yet in `sawc`.** The spec documents warning categories that `sawc` does
-not take yet: `-W all` and `-W shadowed-qualifier` (SL-879, SL-1292).
-`-W borrow-prefix` is the one category it accepts, and any other name is
-refused. Blade and `libs/` build with `sawc`.
+**Not yet in `sawc`.** The lint categories other than `borrow-prefix`, and the
+`@lint` attribute (SL-1292). Blade and `libs/` build with `sawc`.
 
 ### Optimization levels
 

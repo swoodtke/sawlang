@@ -2,8 +2,8 @@
 // v0.19.0 transition (SL:borrowing §12.8): a redundant prefix compiles as the
 // unprefixed spelling does, and one whose meaning §12 does not give unmarked,
 // a copy out of a conditional lend at an `if let` head, still copies, so the
-// body may write the root. `-W borrow-prefix` warns on the first kind with a
-// fix-it and never on the second (`compiler/tests/typecheck/warn/kept.saw`).
+// body may write the root. `sawc lint` reports the first kind as `borrow-prefix`
+// with a fix-it and never the second (`compiler/tests/typecheck/warn/kept.saw`).
 // EXPECT: success
 // EXPECT-OUTPUT:
 // 11

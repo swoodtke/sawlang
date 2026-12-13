@@ -1,4 +1,5 @@
 // warns: 3
+// lint: borrow-prefix
 // a prefix in argument position: passed by reference, the fix-it writes the
 // parameter's sigil; passed by value, it drops the prefix (SL:borrowing §12.1)
 // message: write `&var g[0]`

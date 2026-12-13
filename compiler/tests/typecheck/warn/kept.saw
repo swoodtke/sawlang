@@ -1,4 +1,5 @@
 // warns: 1
+// lint: borrow-prefix
 // prefixes whose meaning the unprefixed spelling lacks draw no warning and
 // are left as written: a copy out of a conditional lend at an `if let` head,
 // an exclusive read through an accessor with a shared form, a read through a

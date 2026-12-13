@@ -29,11 +29,15 @@ directory specifies:
   (`compiler/tools/fixture_headers.py`, which every lane's header check
   shares);
 - no golden or refusal record holds one `ERROR` line twice;
-- each warning fixture, `warn/NAME.saw`, draws the `-W borrow-prefix`
-  warnings its `// warns: N` header counts, holding each `// message:`
-  line, and `sawc fix` rewrites it to `warn/NAME.fixed`, which warns no
-  more (`--write` records the `.fixed` files);
-- every rule typecheck refuses or warns by has a fixture;
+- each lint fixture, `warn/NAME.saw`, names its category on the second
+  row (`// lint: CATEGORY`) and draws the findings of that category alone
+  (`-Wno-all -W CATEGORY`) its `// warns: N` header counts, holding each
+  `// message:` line, and `sawc fix` rewrites it to `warn/NAME.fixed`, which
+  draws none more (`--write` records the `.fixed` files); a `// fix: none`
+  on the third row says the category has no fix-it, and `sawc fix` leaves
+  the file as it is;
+- every rule typecheck refuses has a fixture, and so has every lint
+  category `sawc lint --categories` lists;
 - the compiler's own source, the sawc build and each unit program, checks
   with no refusal;
 - no record anywhere carries an `INVARIANT` line from either verifier.
@@ -67,6 +71,8 @@ _FLAGS = re.compile(r"^// flags: (.*)$")
 _ERRORS = re.compile(r"^// errors: (\d+)$")
 _MESSAGE = re.compile(r"^// message: (.+)$")
 _WARNS = re.compile(r"^// warns: (\d+)$")
+_LINT = re.compile(r"^// lint: ([a-z]+(?:-[a-z]+)*)$")
+_FIX_NONE = re.compile(r"^// fix: none$")
 _RULE_ID = re.compile(r'"((?:for|type|conformance|synthesize|copy|unsafe|slice|member|call|infer|'
                       r'transfer|subscript|pattern|format|extension|implicit-member|operator|'
                       r'init|deinit|effect|match|result|borrowing|borrows|consumes|static|'
@@ -364,13 +370,15 @@ HEADER_RULE = fixture_headers.Rule(
      fixture_headers.Header("flags", _FLAGS.pattern, "// flags: FLAGS"),
      fixture_headers.Header("errors", _ERRORS.pattern, "// errors: N"),
      fixture_headers.Header("message", _MESSAGE.pattern, "// message: TEXT", repeat=True),
-     fixture_headers.Header("warns", _WARNS.pattern, "// warns: N")],
+     fixture_headers.Header("warns", _WARNS.pattern, "// warns: N"),
+     fixture_headers.Header("lint", _LINT.pattern, "// lint: CATEGORY", detect="lint(?!-)"),
+     fixture_headers.Header("fix", _FIX_NONE.pattern, "// fix: none", detect="fix(?!-)")],
     misspelt={"error": "errors", "messages": "message"},
     before=[("errors", "message")])
 HEADER_KINDS = {
     "golden": HEADER_RULE.with_rows({"flags": (1,)}),
     "refuse": HEADER_RULE.with_rows({"refuses": (1,), "flags": (2,)}),
-    "warn": HEADER_RULE.with_rows({"warns": (1,)}),
+    "warn": HEADER_RULE.with_rows({"warns": (1,), "lint": (2,), "fix": (3,)}),
 }
 
 
@@ -582,39 +590,57 @@ def warning_cases():
     return sorted(glob.glob(os.path.join(WARN, "*.saw")))
 
 
-def warning_lines(path):
-    """The WARNING lines `sawc typecheck -W borrow-prefix` prints for `path`."""
-    code, out = sawc(["--check", "-W", "borrow-prefix", path])
+def warning_lines(path, category):
+    """The WARNING lines `sawc typecheck -Wno-all -W CATEGORY` prints for `path`."""
+    code, out = sawc(["--check", "-Wno-all", "-W", category, path])
     return [l for l in out.split("\n") if l.startswith("WARNING\t")]
 
 
-def warning_lines_or_died(failures, path):
+def warning_lines_or_died(failures, path, category):
     """`warning_lines`, or None after one failure when sawc died on `path`."""
     try:
-        return warning_lines(path)
+        return warning_lines(path, category)
     except build.SawcDied as died:
         failures.append("typecheck warning %s: %s" % (path, died))
         return None
 
 
+def lint_categories():
+    """The category names `sawc lint --categories` lists, in registry order."""
+    r = build.run_sawc([build.SAWC, "lint", "--categories"], cwd=REPO, timeout=TIMEOUT)
+    return [l.split("\t")[1] for l in r.stdout.split("\n") if l.startswith("CATEGORY\t")]
+
+
 def check_warnings(failures, counts, write):
-    """Each `warn/NAME.saw` draws the warnings its `// warns: N` header
-    counts, each `// message:` text among them, and `sawc fix` rewrites it
-    to `warn/NAME.fixed` exactly, which draws none (the fix is idempotent).
-    `--write` records the `.fixed` files."""
+    """Each `warn/NAME.saw` draws the findings of its `// lint:` category that
+    its `// warns: N` header counts, each `// message:` text among them, and
+    `sawc fix` rewrites it to `warn/NAME.fixed` exactly, which draws none
+    (the fix is idempotent); under `// fix: none` it rewrites nothing.
+    `--write` records the `.fixed` files. Returns the categories the fixtures
+    draw findings of."""
     named = set()
     for path in warning_cases():
         with open(path) as fh:
             text = fh.read()
-        m = _WARNS.match(text.split("\n", 1)[0])
+        head = text.split("\n", 3)
+        m = _WARNS.match(head[0])
         if m is None:
             failures.append("typecheck warning %s: no `// warns: N` header" % rel(path))
             continue
-        lines = warning_lines_or_died(failures, rel(path))
+        c = _LINT.match(head[1])
+        if c is None:
+            failures.append("typecheck warning %s: no `// lint: CATEGORY` header on the second row" % rel(path))
+            continue
+        category = c.group(1)
+        no_fix = _FIX_NONE.match(head[2]) is not None
+        lines = warning_lines_or_died(failures, rel(path), category)
         if lines is None:
             continue
         for line in lines:
-            named.add(line.split("\t")[1])
+            if line.split("\t")[1] != category:
+                failures.append("typecheck warning %s: a finding of another category: %s" % (rel(path), line[:120]))
+        if lines:
+            named.add(category)
         if len(lines) != int(m.group(1)):
             failures.append("typecheck warning %s: %d warnings, expected %s: %s"
                             % (rel(path), len(lines), m.group(1), lines[:3]))
@@ -625,16 +651,22 @@ def check_warnings(failures, counts, write):
             copy = os.path.join(scratch, os.path.basename(path))
             with open(copy, "w") as fh:
                 fh.write(text)
-            r = subprocess.run([build.SAWC, "fix"] + with_std_root([copy]), cwd=REPO, capture_output=True,
-                               text=True, timeout=TIMEOUT)
+            r = subprocess.run([build.SAWC, "fix", "-Wno-all", "-W", category] + with_std_root([copy]), cwd=REPO,
+                               capture_output=True, text=True, timeout=TIMEOUT)
             with open(copy) as fh:
                 fixed = fh.read()
             if r.returncode != 0:
                 failures.append("typecheck warning %s: `sawc fix` exited %d: %s"
                                 % (rel(path), r.returncode, r.stdout[-300:]))
-            again = warning_lines_or_died(failures, copy)
-            if again:
+            again = warning_lines_or_died(failures, copy, category)
+            if no_fix:
+                if fixed != text:
+                    failures.append("typecheck warning %s: `// fix: none`, and `sawc fix` rewrote the file" % rel(path))
+            elif again:
                 failures.append("typecheck warning %s: the fixed file still warns: %s" % (rel(path), again[:2]))
+        if no_fix:
+            counts["typecheck warning fixtures"] = counts.get("typecheck warning fixtures", 0) + 1
+            continue
         expected = os.path.splitext(path)[0] + ".fixed"
         if write:
             with open(expected, "w") as fh:
@@ -657,7 +689,7 @@ def run(write=False, fill=False, nonsync=None):
     check_headers(failures)
     check_golden(failures, counts, write)
     named = check_refusals(failures, counts, fill)
-    named |= check_warnings(failures, counts, write)
+    drawn = check_warnings(failures, counts, write)
     try:
         code, out = sawc_files(["--check"], [rel(p) for p in refusal_cases()]
                                + [rel(src) for src, _ in golden_cases()])
@@ -665,6 +697,9 @@ def run(write=False, fill=False, nonsync=None):
     except build.SawcDied as died:
         failures.append("typecheck invariants: %s" % died)
     check_catalog(failures, counts, named)
+    for category in lint_categories():
+        if category not in drawn:
+            failures.append("typecheck lint category %s has no warning fixture" % category)
     check_acceptance(failures, counts, nonsync)
     return failures, counts
 

@@ -11,7 +11,9 @@
 //   sawc resolve --check FILE...   each entry file's program resolved, refusals only
 //   sawc typecheck --dump FILE...  each entry file's signatures checked, and its dump
 //   sawc typecheck --check FILE... each entry file's signatures checked, refusals only
-//   sawc fix FILE...               each file's redundant old `borrow` prefixes dropped (SL:borrowing §12)
+//   sawc fix FILE...               each file's fix-its applied, for the lint categories on by default
+//   sawc lint FILE...              each entry file's lint findings, and an exit status of 1 when there are any
+//   sawc lint --categories         the lint categories, one `CATEGORY` line each
 //   sawc mir --dump FILE...        each entry file's program lowered to MIR, and its dump
 //   sawc mir --check FILE...       each entry file's program lowered, refusals and invariants only
 //   sawc eval --dump FILE...       each entry file's constants evaluated, and their values
@@ -98,7 +100,9 @@ import sawtarget.layout.{TargetFeatureState, target_bare_metal, target_clang_tri
                          target_effective_features, target_feature_state, target_front_end, target_known,
                          target_mach_o, target_object_machine, target_triples, target_word_bytes}
 import sawtypecheck.program.{TcProgram, TcTarget}
-import sawtypecheck.api.{TypecheckOptions, append_tc_warnings, tc_module_is_std, typecheck_record_from}
+import sawtypecheck.api.{TypecheckOptions, typecheck_record_from}
+import sawtypecheck.lint.{Lint, LintConfig, LintMode, lint_config_apply, lint_config_start}
+import sawtypecheck.lintselect.{append_lint_findings, lint_select, tc_module_is_std}
 import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_shim_seams, tc_runtime_sources}
 import std.data.{Data}
 import std.directory.{Directory}
@@ -126,10 +130,17 @@ func driver_usage() -> Int {
     print("       sawc resolve (--dump | --check) [--notes] [--lowerings] [--std-root DIR]")
     print("                    [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc typecheck (--dump | --check) [--notes] [--interfaces] [--summaries] [--runtime]")
-    print("                      [--freestanding] [--no-hidden-alloc] [--lowerings] [-W borrow-prefix] [--std-root DIR]")
-    print("                      [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
+    print("                      [--freestanding] [--no-hidden-alloc] [--lowerings] [-W NAME | -Wno-NAME]... [--lint-module NAME]...")
+    print("                      [--std-root DIR] [--target TRIPLE] [--target-features FEATURES] [--target-cpu NAME]")
     print("                      [--module-path NAME=DIR]... [FILE | @LIST]...")
-    print("       sawc fix [--check] [--std-root DIR] [--module-path NAME=DIR]... [FILE | @LIST]...")
+    print("       sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR] [--target TRIPLE]")
+    print("                 [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime] [--no-hidden-alloc]")
+    print("                 [--no-front-cache] [--module-path NAME=DIR]... [BUILD-FLAG]... (FILE | @LIST)...")
+    print("       sawc lint --categories")
+    print("       (lint exits 0 clean, 1 on a finding, 2 for usage, 3 when a file does not typecheck; errors of the")
+    print("        passes after typecheck are `sawc build`'s)")
+    print("       sawc fix [--check] [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR]")
+    print("                [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc mir (--dump | --check) [--notes] [--spans] [--lowerings] [--std-root DIR] [--target TRIPLE]")
     print("                [--target-features FEATURES] [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc eval (--dump | --check) [--notes] [--lowerings] [--std-root DIR] [--target TRIPLE]")
@@ -149,7 +160,8 @@ func driver_usage() -> Int {
     print("       sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR] [--target TRIPLE]")
     print("                  [--target-features FEATURES] [--target-cpu NAME] [--sanitize address] [--freestanding]")
     print("                  [--runtime] [--no-hidden-alloc]")
-    print("                  [-W borrow-prefix] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none]")
+    print("                  [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--time-stages] [--codegen-units=1|module]")
+    print("                  [--lto=thin|full|none]")
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
     print("                  [--optimize-functions LEVEL=FILE]...")
     print("                  [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...")
@@ -171,6 +183,11 @@ func driver_usage() -> Int {
     print("                               `-lNAME` and `-LDIR`; --link-framework NAME is a Mach-O framework")
     print("       --max-task-frame=SIZE   the most bytes a task's frame may take, in bytes or with a `KiB`, `MiB` or")
     print("                               `GiB` suffix; the default is 1MiB hosted and 4KiB freestanding")
+    print("       -W NAME, -WNAME         turn on the lint category or group NAME (`all` is every one); -W no-NAME and")
+    print("                               -Wno-NAME turn it off. Flags apply left to right. `sawc lint` and `sawc fix`")
+    print("                               start with each category at its default, `sawc build` with all off, and a")
+    print("                               build refuses a program that has a finding of a category it turned on")
+    print("       --lint-module NAME      report the findings of the --module-path module NAME and every module below it")
     print("       (resolve through coro, and fix, each also take --no-front-cache)")
     print("       sawc runtime [--std-root DIR] [--rt-root DIR] [--target TRIPLE] [--clang PATH]")
     print("                    (--out DIR | --emit-ll FILE)")
@@ -276,7 +293,9 @@ func driver_add_function_list(spec: String, lists: &var Vector<LlLevelEntry>, ra
 // `--link-library`, `--link-library-path` and `--link-framework` add C objects,
 // static archives and libraries to the executable's link, in `driver_link_tail`'s
 // order; each takes the next word, repeats, and is checked before anything
-// compiles (`driver_check_link_inputs`). Its
+// compiles (`driver_check_link_inputs`). `-W` and `--lint-module` name the lint
+// categories the build refuses a program for (`driver_build_lint_gate`); with
+// none, findings are not looked at. Its
 // arguments start at `args[first]`: 2 after `build`, and 1 for the implicit
 // form `sawc [FLAG]... FILE.saw`, the command line a Stage 0 consumer already
 // writes.
@@ -294,7 +313,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var provider = false
     var hidden = false
     var debug = true
-    var warn = false
+    var lint = lint_config_start(LintMode.Build)
     var object = false
     var features = ""
     var cpu = ""
@@ -335,12 +354,12 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
             debug = true
         } else if arg.equals("-g0") {
             debug = false
-        } else if arg.equals("-W") {
-            if not driver_warning_category(args.get(i + 1) ?? "") {
+        } else if arg.equals("--lint-module") || arg.starts_with("-W") {
+            let taken = driver_lint_arg(&args, i, &var lint, "sawc build")
+            if taken < 0 {
                 return DRIVER_EXIT_USAGE
             }
-            warn = true
-            i = i + 1
+            i = i + taken - 1
         } else if arg.equals("--emit-docs") {
             docs = true
         } else if arg.equals("--emit-docs-all") {
@@ -436,7 +455,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     if path.len() == 0 || (emit && out.len() > 0) {
         return driver_usage()
     }
-    let codegen = driver_codegen_choice(units, lto, speed, object || freestanding)
+    driver_lint_scope(&var lint, path, &names)
+    let codegen =driver_codegen_choice(units, lto, speed, object || freestanding)
     if codegen.0.len() == 0 {
         return DRIVER_EXIT_USAGE
     }
@@ -516,7 +536,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                                     freestanding: freestanding, provider: provider, no_hidden_alloc: hidden,
                                     sanitize_address: sanitize, debug_info: debug, features: features, cpu: cpu,
                                     object: object, max_task_frame: task_frame, base: base, listed: move lists)
-        return driver_emit(path, &var front, &plan, &emitting, warn)
+        return driver_emit(path, &var front, &plan, &emitting, &lint)
     }
     // Another target links against its own runtime, which a manifest of its
     // own names once build.py's clang check has passed for it; the host's
@@ -575,8 +595,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         }
     }
     let whole = driver_front_chain(&var front, &plan, true, hidden)
-    if warn {
-        driver_print_warnings(path, &whole.drops.bc.mir.tc)
+    if driver_build_lint_gate(path, &whole.drops.bc.mir.tc, &lint) {
+        return 1
     }
     var exports = Vector<String>()
     var unit_plan = LlUnitPlan()
@@ -655,12 +675,12 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
 // `sawc build --emit-ll FILE`: the program's `.ll` on standard output, or
 // the record of what refused it and its status.
 func driver_emit(path: String, front: &var DriverFront, plan: &ResLayerPlan, options: &BuildOptions,
-                 warn: Bool) -> Int {
+                 lint: &LintConfig) -> Int {
     var record = StringBuilder()
     var ir = StringBuilder()
     let whole = driver_front_chain(&var front, &plan, true, options.no_hidden_alloc)
-    if warn {
-        driver_print_warnings(path, &whole.drops.bc.mir.tc)
+    if driver_build_lint_gate(path, &whole.drops.bc.mir.tc, &lint) {
+        return 1
     }
     var exports = Vector<String>()
     var units = LlUnitPlan()
@@ -704,34 +724,80 @@ func driver_refuse_mach_o(path: String, triple: String) -> Int {
     1
 }
 
-// Whether `category`, the operand of `-W`, names a warning category sawc
-// has; one it lacks is a usage error, the usage printed first as for any
-// other. `borrow-prefix` is the one so far (SL-879 adds the rest).
-func driver_warning_category(category: String) -> Bool {
-    if category.equals("borrow-prefix") {
-        return true
+// THE LINT FLAGS OF A COMMAND: reads `args[i]` as a lint flag (`-W NAME`,
+// `-WNAME`, or `--lint-module NAME`) into `config` and returns how many
+// arguments it took, 0 when it is none, and -1 after printing why the flag is
+// refused: an unknown name, or a flag with no operand. `command` names the
+// command in that message.
+// ENTRY POINTS:
+//     driver_build
+//     driver_resolve
+//     driver_fix
+//     driver_lint
+func driver_lint_arg(args: &Vector<String>, i: Int, config: &var LintConfig, command: String) -> Int {
+    let arg = args.get(i) ?? ""
+    if arg.equals("--lint-module") {
+        let value = args.get(i + 1) ?? ""
+        if value.len() == 0 {
+            print("{}: --lint-module takes the name of a --module-path module", command)
+            return -1
+        }
+        try! config.modules.push(value)
+        return 2
     }
-    let _ = driver_usage()
-    print("sawc: -W takes a warning category, and `borrow-prefix` is the one sawc has, not `{}`", category)
-    false
+    var operand = ""
+    var taken = 1
+    if arg.equals("-W") {
+        operand = args.get(i + 1) ?? ""
+        if operand.len() == 0 {
+            print("{}: -W takes a lint category, a group or `all`", command)
+            return -1
+        }
+        taken = 2
+    } else if arg.starts_with("-W") {
+        operand = arg.substring(2, arg.len())
+    } else {
+        return 0
+    }
+    match lint_config_apply(&var config, operand) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            print("{}: {}", command, e)
+            return -1
+        }
+    }
+    taken
 }
 
-// The warnings `-W borrow-prefix` asks a build of `path` for, from `p`, the
-// program the build checked, headed by the file, printed when there are any.
-// They never change the exit status.
-func driver_print_warnings(path: String, p: &TcProgram) {
-    var found = StringBuilder()
-    append_tc_warnings(out: &var found, p: &p)
-    let text = found.build()
-    if text.len() == 0 {
-        return
+// Records the entry file and the `--module-path` names in `config`, which
+// decide whose findings are loud (`lint_select`).
+func driver_lint_scope(config: &var LintConfig, path: String, names: &Vector<String>) {
+    config.entry = path
+    config.mapped = names.copy()
+}
+
+// THE BUILD GATE: prints the findings `config` enables for the program `p`
+// that a build of `path` checked, each as an `ERROR` record headed by the
+// file, and returns true, so the build stops before it generates code. A
+// program with a refusal of its own is left to the build, which reports it.
+// ENTRY POINTS:
+//     driver_build
+//     driver_emit
+func driver_build_lint_gate(path: String, p: &TcProgram, config: &LintConfig) -> Bool {
+    if p.error_count() > 0 {
+        return false
+    }
+    let selection = lint_select(&p, &config)
+    if selection.found.len() == 0 {
+        return false
     }
     var record = StringBuilder()
     try! record.append("FILE\t")
     try! record.append(path)
     try! record.append("\n")
-    try! record.append(text)
+    append_lint_findings(out: &var record, p: &p, selection: &selection, kind: "ERROR")
     print(record.build())
+    true
 }
 
 // Prints the record `sawc mono --check` would, headed by its file.
@@ -2627,9 +2693,10 @@ func driver_front(std_root: String, target: TcTarget, runtime: Bool, freestandin
 //     driver_build
 //     driver_emit
 //     driver_runtime
-//     driver_print_warnings
+//     driver_build_lint_gate
 //     driver_resolve
 //     driver_fix_file
+//     driver_lint_file
 //     driver_mono
 //     driver_coro
 func driver_front_cut(front: &var DriverFront) unsafe -> FrontCut {
@@ -2752,6 +2819,7 @@ func driver_entry_dirs(plan: &ResLayerPlan) -> Vector<String> {
 //     driver_runtime
 //     driver_resolve
 //     driver_fix_file
+//     driver_lint_file
 //     driver_mono
 //     driver_coro
 func driver_front_chain(front: &var DriverFront, plan: &ResLayerPlan, through_entry: Bool,
@@ -5065,6 +5133,9 @@ func main() -> Int {
     if command.equals("fix") {
         return driver_fix(&args)
     }
+    if command.equals("lint") {
+        return driver_lint(&args)
+    }
     if command.equals("mir") {
         return driver_resolve(&args, DRIVER_STAGE_MIR)
     }
@@ -5151,7 +5222,7 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     var freestanding = false
     var hidden = false
     var counted = false
-    var warn = false
+    var lint = lint_config_start(LintMode.Build)
     var no_front = false
     var std_root = ""
     var triple = driver_check_triple()
@@ -5165,12 +5236,12 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
         let arg = args.get(i) ?? ""
         if arg.equals("--no-front-cache") {
             no_front = true
-        } else if arg.equals("-W") && typecheck {
-            if not driver_warning_category(args.get(i + 1) ?? "") {
+        } else if typecheck && (arg.equals("--lint-module") || arg.starts_with("-W")) {
+            let taken = driver_lint_arg(&args, i, &var lint, "sawc typecheck")
+            if taken < 0 {
                 return DRIVER_EXIT_USAGE
             }
-            warn = true
-            i = i + 1
+            i = i + taken - 1
         } else if arg.equals("--dump") {
             dump = true
         } else if arg.equals("--dump-skip-std") && (stage == DRIVER_STAGE_BORROWCK || stage == DRIVER_STAGE_DROPS) {
@@ -5247,8 +5318,9 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
     // give every record the same program.
     var front = driver_front(std_root, checked_for, false, freestanding, provider, front_on == 1, false)
     let options = ResolveOptions(std_root: std_root, dump: dump, notes: notes)
-    let checking = TypecheckOptions(std_root: std_root, dump: dump, notes: notes,
-                                    interfaces: interfaces, summaries: summaries, warn_borrow_prefix: warn)
+    driver_lint_scope(&var lint, "", &names)
+    var checking = TypecheckOptions(std_root: std_root, dump: dump, notes: notes,
+                                    interfaces: interfaces, summaries: summaries, lint: move lint)
     let lowering = MirOptions(std_root: std_root, dump: dump, notes: notes, spans: spans, target: checked_for)
     let evaluating = EvalOptions(std_root: std_root, dump: dump, notes: notes, target: checked_for)
     let borrowing = BorrowckOptions(std_root: std_root, dump: dump, skip_std: skip_std, notes: notes,
@@ -5300,6 +5372,7 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
                                          verified_std: true, path: input.path, options: &lowering,
                                          names: &entry_names, dirs: &entry_dirs, lowerings: &var lowerings)
             } else if typecheck {
+                checking.lint.entry = input.path
                 let first = cut.drops.bc.mir.tc.res.module_count()
                 asserts_program_layer(&var cut.drops.bc.mir.tc, input.path, &entry_names, &entry_dirs, hidden)
                 result = typecheck_record_from(out: &var out, p: &cut.drops.bc.mir.tc, options: &checking,
@@ -5349,7 +5422,7 @@ func driver_emit_docs(path: String, out: String, std_root_given: String, triple:
     let first = cut.drops.bc.mir.tc.res.module_count()
     asserts_program_layer(&var cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, hidden)
     let checking = TypecheckOptions(std_root: std_root, dump: false, notes: false, interfaces: false,
-                                    summaries: false, warn_borrow_prefix: false)
+                                    summaries: false, lint: lint_config_start(LintMode.Build))
     var record = StringBuilder()
     let result = typecheck_record_from(out: &var record, p: &cut.drops.bc.mir.tc, options: &checking, first: first)
     if result != 0 {
@@ -5370,16 +5443,16 @@ func driver_emit_docs(path: String, out: String, std_root_given: String, triple:
     0
 }
 
-// `sawc fix`: in each FILE, every old `borrow` prefix SL:borrowing §12 makes
-// redundant is dropped where it stands, or replaced with the sigil of the
-// reference argument it passes. Each FILE is typechecked as an entry, and the
-// fix-its are the `borrows.redundant-prefix` warnings' (`-W borrow-prefix`),
-// so the tool needs no warning shown. A record per file lists `FIX` per site
-// rewritten and `KEEP` per prefix left, with why; `--check` rewrites nothing.
-// A file the parser or resolve refuses is listed `SKIP`, since its tree and
-// its names' types are what decide.
+// `sawc fix`: in each FILE, the fix-its of the lint categories `sawc lint`
+// would report are applied where they stand. Each FILE is typechecked as an
+// entry; the categories are lint's defaults, as `-W` and `-Wno-` change them
+// (`-Wno-all -W borrow-prefix` is the old prefix fix alone). A record per
+// file lists `FIX` per site rewritten and `KEEP` per old prefix left, with
+// why; `--check` rewrites nothing. A file the parser or resolve refuses is
+// listed `SKIP`, since its tree and its names' types are what decide.
 func driver_fix(args: &Vector<String>) -> Int {
     var check = false
+    var lint = lint_config_start(LintMode.Fix)
     var no_front = false
     var std_root = ""
     var names = Vector<String>()
@@ -5392,6 +5465,12 @@ func driver_fix(args: &Vector<String>) -> Int {
             check = true
         } else if arg.equals("--no-front-cache") {
             no_front = true
+        } else if arg.equals("--lint-module") || arg.starts_with("-W") {
+            let taken = driver_lint_arg(&args, i, &var lint, "sawc fix")
+            if taken < 0 {
+                return DRIVER_EXIT_USAGE
+            }
+            i = i + taken - 1
         } else if arg.equals("--std-root") || arg.equals("--module-path") {
             let value = args.get(i + 1) ?? ""
             if value.len() == 0 {
@@ -5433,7 +5512,8 @@ func driver_fix(args: &Vector<String>) -> Int {
     var k = 0
     while k < inputs.len() {
         if let input = inputs.get(k) {
-            if not driver_fix_file(input.path, &var front, check, &names, &dirs) {
+            driver_lint_scope(&var lint, input.path, &names)
+            if not driver_fix_file(input.path, &var front, check, &names, &dirs, &lint) {
                 status = 1
             }
         }
@@ -5445,18 +5525,18 @@ func driver_fix(args: &Vector<String>) -> Int {
 // One file of `sawc fix`, its program's layer typechecked from std's cut for
 // `front`; false when it could not be written.
 func driver_fix_file(path: String, front: &var DriverFront, check: Bool, names: &Vector<String>,
-                     dirs: &Vector<String>) -> Bool {
+                     dirs: &Vector<String>, lint: &LintConfig) -> Bool {
     let plan = driver_plan(&front, path, &names, &dirs)
     let entry_names = driver_entry_names(&plan)
     let entry_dirs = driver_entry_dirs(&plan)
     var cut = driver_front_chain(&var front, &plan, false, false)
     asserts_program_layer(&var cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, false)
-    driver_fix_checked(path, &cut.drops.bc.mir.tc, check)
+    driver_fix_checked(path, &cut.drops.bc.mir.tc, check, &lint)
 }
 
 // `sawc fix`'s record of `path` from its checked program `p`, and the file
 // rewritten unless `check`; false when it could not be written.
-func driver_fix_checked(path: String, p: &TcProgram, check: Bool) -> Bool {
+func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintConfig) -> Bool {
     var record = StringBuilder()
     try! record.append("FILE\t")
     try! record.append(path)
@@ -5494,18 +5574,20 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool) -> Bool {
     }
     // The fix-its, latest first, so each edit leaves the offsets of those
     // before it standing; one that overlaps an edit already taken is left.
+    let selection = lint_select(&p, &lint)
     var order = Vector<Int>()
     k = 0
-    while k < p.warnings.len() {
-        let w = p.warnings[k]
-        if w.module == m && not w.kept && w.fix_start >= 0 {
+    while k < selection.found.len() {
+        let index = selection.found[k]
+        let w = p.warnings[index]
+        if w.module == m && w.fix_start >= 0 {
             var at = order.len()
-            try! order.push(k)
+            try! order.push(index)
             while at > 0 && p.warnings[order[at - 1]].fix_start < w.fix_start {
                 order[at] = order[at - 1]
                 at = at - 1
             }
-            order[at] = k
+            order[at] = index
         }
         k = k + 1
     }
@@ -5537,10 +5619,10 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool) -> Bool {
     }
     var kept = 0
     k = 0
-    while k < p.warnings.len() {
-        let w = p.warnings[k]
+    while k < selection.kept.len() {
+        let w = p.warnings[selection.kept[k]]
         k = k + 1
-        if w.module != m || not w.kept {
+        if w.module != m {
             continue
         }
         kept = kept + 1
@@ -5564,6 +5646,179 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool) -> Bool {
         return true
     }
     driver_write_file(path, out)
+}
+
+// `sawc lint`: each FILE typechecked as the entry of its own program and its
+// lint findings printed, a `FILE` line, a `WARNING` line per finding and a
+// `LINT<TAB>N` line closing the record. The build flags that shape the front
+// end (`--std-root`, `--target`, `--module-path` and the rest) are taken as
+// `sawc typecheck` takes them; the ones that only shape code generation are
+// accepted and ignored, so a build's flags serve a lint of the same program.
+// The exit status is 0 when no file has a finding, 1 when some has, 2 for a
+// usage error, and 3 when some file does not typecheck, its `ERROR` lines
+// printed and nothing linted (`driver_lint_file`). A program that typechecks
+// but fails a later pass is linted; `sawc build` reports those errors. `--categories` prints the
+// registry and checks no file.
+func driver_lint(args: &Vector<String>) -> Int {
+    var lint = lint_config_start(LintMode.Lint)
+    var categories = false
+    var no_front = false
+    var provider = false
+    var freestanding = false
+    var hidden = false
+    var std_root = ""
+    var triple = driver_check_triple()
+    var features = ""
+    var cpu = ""
+    var names = Vector<String>()
+    var dirs = Vector<String>()
+    var inputs = Vector<DriverInput>()
+    var i = 2
+    while i < args.len() {
+        let arg = args.get(i) ?? ""
+        if arg.equals("--categories") {
+            categories = true
+        } else if arg.equals("--no-front-cache") {
+            no_front = true
+        } else if arg.equals("--lint-module") || arg.starts_with("-W") {
+            let taken = driver_lint_arg(&args, i, &var lint, "sawc lint")
+            if taken < 0 {
+                return DRIVER_EXIT_USAGE
+            }
+            i = i + taken - 1
+        } else if arg.equals("--runtime") || arg.equals("--runtime-provider") {
+            provider = true
+        } else if arg.equals("--freestanding") {
+            freestanding = true
+        } else if arg.equals("--no-hidden-alloc") {
+            hidden = true
+        } else if (driver_speed_level(arg).len() > 0 || arg.equals("-g") || arg.equals("-g0")
+                   || arg.equals("--no-object-cache") || arg.starts_with("--codegen-units=")
+                   || arg.starts_with("--lto=") || arg.starts_with("--max-task-frame=")) {
+            // Code generation flags: a lint reads the front end alone.
+        } else if (arg.equals("--std-root") || arg.equals("--module-path") || arg.equals("--target")
+                   || arg.equals("--target-features") || arg.equals("--target-cpu") || arg.equals("--sanitize")
+                   || arg.equals("--optimize-functions") || driver_link_flag(arg)) {
+            let value = args.get(i + 1) ?? ""
+            if value.len() == 0 {
+                return driver_usage()
+            }
+            if arg.equals("--std-root") {
+                std_root = value
+            } else if arg.equals("--target") {
+                triple = value
+            } else if arg.equals("--target-features") {
+                features = value
+            } else if arg.equals("--target-cpu") {
+                cpu = value
+            } else if arg.equals("--module-path") && not driver_add_mapping(&var names, &var dirs, value) {
+                return driver_usage()
+            }
+            i = i + 1
+        } else if arg.starts_with("-") && arg.len() > 1 {
+            return driver_usage()
+        } else if arg.len() > 1 && (arg.byte_at(0) as Int) == DRIVER_AT {
+            let list = arg.substring(1, arg.len())
+            if not driver_add_list(&var inputs, list) {
+                return DRIVER_EXIT_USAGE
+            }
+        } else {
+            try! inputs.push(DriverInput(path: arg, unit: false))
+        }
+        i = i + 1
+    }
+    if categories {
+        driver_print_categories()
+        return 0
+    }
+    if inputs.len() == 0 {
+        return driver_usage()
+    }
+    guard let checked_for = driver_check_target("sawc lint", triple, cpu, features, freestanding) else {
+        return DRIVER_EXIT_USAGE
+    }
+    std_root = driver_std_root("sawc lint", std_root)
+    if std_root.len() == 0 {
+        return DRIVER_EXIT_USAGE
+    }
+    let front_on = driver_front_choice("sawc lint", no_front)
+    if front_on < 0 {
+        return DRIVER_EXIT_USAGE
+    }
+    var front = driver_front(std_root, checked_for, false, freestanding, provider, front_on == 1, false)
+    var status = 0
+    var k = 0
+    while k < inputs.len() {
+        if let input = inputs.get(k) {
+            driver_lint_scope(&var lint, input.path, &names)
+            let found = driver_lint_file(input.path, &var front, &names, &dirs, &lint, std_root, hidden)
+            if found == 3 || (found == 1 && status != 3) {
+                status = found
+            }
+        }
+        k = k + 1
+    }
+    status
+}
+
+// One file of `sawc lint`: 0 when it has no finding, 1 when it has some, and
+// 3 after printing its refusals when the program does not typecheck.
+func driver_lint_file(path: String, front: &var DriverFront, names: &Vector<String>, dirs: &Vector<String>,
+                      lint: &LintConfig, std_root: String, hidden: Bool) -> Int {
+    let plan = driver_plan(&front, path, &names, &dirs)
+    let entry_names = driver_entry_names(&plan)
+    let entry_dirs = driver_entry_dirs(&plan)
+    var cut = driver_front_chain(&var front, &plan, false, hidden)
+    let first = cut.drops.bc.mir.tc.res.module_count()
+    asserts_program_layer(&var cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, hidden)
+    let checking = TypecheckOptions(std_root: std_root, dump: false, notes: false, interfaces: false,
+                                    summaries: false, lint: lint_config_start(LintMode.Build))
+    var record = StringBuilder()
+    try! record.append("FILE\t")
+    try! record.append(path)
+    try! record.append("\n")
+    let result = typecheck_record_from(out: &var record, p: &cut.drops.bc.mir.tc, options: &checking, first: first)
+    if drops_record_status(record.build(), result) != 0 {
+        print(record.build())
+        return 3
+    }
+    let selection = lint_select(&cut.drops.bc.mir.tc, &lint)
+    append_lint_findings(out: &var record, p: &cut.drops.bc.mir.tc, selection: &selection, kind: "WARNING")
+    try! record.append("LINT\t")
+    try! record.append(selection.found.len())
+    try! record.append("\n")
+    print(record.build())
+    if selection.found.len() > 0 {
+        return 1
+    }
+    0
+}
+
+// `sawc lint --categories`: one `CATEGORY<TAB>NAME<TAB>GROUP<TAB>on|off<TAB>
+// fix|none<TAB>SUMMARY` line per lint category, in registry order; `on` is
+// the default of `sawc lint` and `sawc fix`.
+func driver_print_categories() {
+    let every = Lint.all()
+    var record = StringBuilder()
+    var k = 0
+    while k < every.len() {
+        let lint = every[k]
+        try! record.append("CATEGORY\t")
+        try! record.append(lint.name())
+        try! record.append("\t")
+        try! record.append(lint.group().name())
+        try! record.append("\t")
+        let default_word = if lint.on_by_default() { "on" } else { "off" }
+        let fix_word = if lint.has_fix() { "fix" } else { "none" }
+        try! record.append(default_word)
+        try! record.append("\t")
+        try! record.append(fix_word)
+        try! record.append("\t")
+        try! record.append(lint.summary())
+        try! record.append("\n")
+        k = k + 1
+    }
+    print(record.build())
 }
 
 // The `LOWERINGS<TAB>N` line `--lowerings` ends a record with: how many times

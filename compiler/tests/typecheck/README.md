@@ -1703,9 +1703,17 @@ any `// message:`) requires the record to hold exactly N `ERROR` lines, which
 is how a fixture pins "one error per case"; without it only the first is
 held, and `--fill` never writes it. A leading comment line that begins with a
 header word (`// refuses`, `// flags`, `// errors`, `// error`, `// message`,
-`// messages`, `// warns`) and is not that header's exact form fails the lane,
-as does a second `// errors:` or one after a `// message:`; a prose comment
-must not start with one of those words.
+`// messages`, `// warns`, `// lint`, `// fix`) and is not that header's exact
+form fails the lane, as does a second `// errors:` or one after a
+`// message:`; a prose comment must not start with one of those words.
+
+A lint fixture, `warn/NAME.saw`, states `// warns: N` on its first row and
+`// lint: CATEGORY` on its second. The lane draws the findings of that
+category alone (`typecheck -Wno-all -W CATEGORY`), requires N of them and each
+`// message:` text among them, and holds `sawc fix -Wno-all -W CATEGORY` to
+`warn/NAME.fixed`, which draws none. `// fix: none` on the third row marks a
+category with no fix-it, and `sawc fix` must leave the file as it is. Every
+category `sawc lint --categories` lists needs a fixture.
 
 | rule | refuses |
 |---|---|

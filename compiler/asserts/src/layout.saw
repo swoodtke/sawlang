@@ -39,8 +39,9 @@ public func asserts_typecheck_program(path: String, std_root: String, names: &Ve
 // ENTRY POINTS:
 //     asserts_typecheck_program
 //     driver_resolve
-//     driver_print_warnings
+//     driver_build_lint_gate
 //     driver_fix_file
+//     driver_lint_file
 public func asserts_program_layer(p: &var TcProgram, path: String, names: &Vector<String>, dirs: &Vector<String>,
                                   no_hidden_alloc: Bool) {
     p.no_hidden_alloc = no_hidden_alloc

@@ -1,0 +1,107 @@
+// Which recorded lint findings a command shows, gates or fixes: the one
+// selection every printing, gating and fixing path goes through (SL-1292).
+
+import sawtypecheck.lint.{LintConfig, lint_enabled}
+import sawtypecheck.program.{TcProgram}
+
+// The findings of a program a command acts on, as indexes into
+// `TcProgram.warnings`. `kept` holds the old prefixes left as written, which
+// `sawc fix` lists beside its fixes and no other command reports.
+public struct LintSelection {
+    found: Vector<Int>
+    kept: Vector<Int>
+}
+
+extension LintSelection: NoCopy {}
+
+// THE LINT CHOKEPOINT: the findings program `p` recorded that `config` shows.
+// In order, a finding is set apart when it is a `kept` entry (reported by no
+// category), dropped when its module is not loud, and dropped when its
+// category is off. A module is loud when it is the entry file, or neither
+// std's, the builtin module's, nor one a `--module-path` mapping supplies; a
+// mapped module is loud only when a `--lint-module` names it or an ancestor.
+// `@lint` regions apply between the loudness and the enablement tests.
+// ENTRY POINTS:
+//     typecheck_record_from
+//     driver_build_lint_gate
+//     driver_lint_file
+//     driver_fix_checked
+public func lint_select(p: &TcProgram, config: &LintConfig) -> LintSelection {
+    var found = Vector<Int>()
+    var kept = Vector<Int>()
+    var k = 0
+    while k < p.warnings.len() {
+        let w = p.warnings[k]
+        if lint_module_loud(&p, &config, w.module) && lint_enabled(&config, w.lint) {
+            if w.kept {
+                try! kept.push(k)
+            } else {
+                try! found.push(k)
+            }
+        }
+        k = k + 1
+    }
+    LintSelection(found: move found, kept: move kept)
+}
+
+// Whether findings in module `m` are reported under `config`.
+func lint_module_loud(p: &TcProgram, config: &LintConfig, m: Int) -> Bool {
+    if tc_module_is_std(&p, m) {
+        return false
+    }
+    if config.entry.len() > 0 && p.res.module_file(m).equals(config.entry) {
+        return true
+    }
+    let name = p.res.module_name(m)
+    var mapped = false
+    var k = 0
+    while k < config.mapped.len() {
+        if lint_under(name, config.mapped[k]) {
+            mapped = true
+        }
+        k = k + 1
+    }
+    if not mapped {
+        return true
+    }
+    k = 0
+    while k < config.modules.len() {
+        if lint_under(name, config.modules[k]) {
+            return true
+        }
+        k = k + 1
+    }
+    false
+}
+
+// Whether module `name` is `root` or below it.
+func lint_under(name: String, root: String) -> Bool {
+    name.equals(root) || (name.starts_with(root) && name.byte_at(root.len()) == 46)
+}
+
+// Whether module `m` is std's or the builtin module.
+public func tc_module_is_std(p: &TcProgram, m: Int) -> Bool {
+    let name = p.res.module_name(m)
+    name.starts_with("std.") || name.equals("std") || m == p.res.builtin
+}
+
+// One `KIND<TAB>CATEGORY<TAB>file:line:col<TAB>message` line per finding of
+// `selection`: `WARNING` where the command reports them and `ERROR` where a
+// build refuses on them.
+public func append_lint_findings(out: &var StringBuilder, p: &TcProgram, selection: &LintSelection, kind: String) {
+    var k = 0
+    while k < selection.found.len() {
+        let w = p.warnings[selection.found[k]]
+        k = k + 1
+        try! out.append(kind)
+        try! out.append("\t")
+        try! out.append(w.lint.name())
+        try! out.append("\t")
+        try! out.append(p.res.module_file(w.module))
+        try! out.append(":")
+        try! out.append(p.res.position_text(w.module, w.start))
+        try! out.append("\t")
+        try! out.append(w.message)
+        try! out.append("\n")
+    }
+}

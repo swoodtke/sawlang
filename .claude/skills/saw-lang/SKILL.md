@@ -1008,7 +1008,7 @@ var u = w.copy()       // explicit duplicate
   with a `borrow` prefix (`borrow var v[i] += 1`, `bump(borrow var g[4])`,
   `if borrow let`, `for borrow var`, `case Some(borrow var x)`): still
   accepted in v0.19.0 with its old meaning (GRAMMAR `deprecated`),
-  `-W borrow-prefix` warns where redundant, and `sawc fix FILE...` drops it
+  `sawc lint` reports it as `borrow-prefix` where redundant, and `sawc fix FILE...` drops it
   (KEEPing the prefixes that still mean a copy). std keeps the old spelling
   for v0.19.0; never write it in new code. Any lend may span a SUSPENSION unless the accessor is declared
   `borrows(sync)` (locks): then a suspension inside the window is a compile
@@ -4833,6 +4833,18 @@ transitive), so it passes through safe code freely and only the methods touching
 construct in the owner and lend `&driver` down.
 
 ## Gotchas
+- **LINT: `sawc lint FILE...` reports findings of the lint categories, and exits 1 when
+  it finds any** (3 when a file does not typecheck, 2 for a usage error;
+  `sawc lint --categories` lists them, today `borrow-prefix` alone).
+  `-W NAME`/`-WNAME` turn a category or group on, `-W no-NAME`/`-Wno-NAME` off, `all` is
+  every one, and flags apply left to right; an unknown name is a usage error naming the
+  nearest key. `sawc lint` and `sawc fix` start each category at its default (`sawc fix`
+  applies the fix-its of the ones lint reports; `-Wno-all -W borrow-prefix` is the prefix
+  fix alone), while `sawc build` starts with all off: it ignores findings until `-W NAME`
+  names a category, and then prints each as `ERROR<TAB>NAME<TAB>…` and exits 1 before
+  generating code. The record's key is the category's name everywhere. std is never
+  reported and a `--module-path` package only under `--lint-module NAME`, so a test that
+  expects a finding in a package passes that flag.
 - **HEAP FRAMES: four constructs allocate, and `--no-hidden-alloc` refuses
   them.** A frame the compiler cannot size runs in a block allocated at the
   call and freed on return: (1) a suspending RECURSION, one block per level;

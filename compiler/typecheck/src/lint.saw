@@ -1,0 +1,290 @@
+// The lint registry and the `-W` configuration: the categories sawc reports,
+// the groups they belong to, and the one parser of the flags that turn them on
+// and off. A category's name is the key shared by the record, the flags and
+// the tests, so a new category is one case of `Lint` and one row of each
+// method below. (SL-1292)
+
+// One kind of finding in a program that compiles. The raw value is the
+// category's index in `LintConfig.enabled` and in a cached layer's findings.
+public enum Lint: UInt8 {
+    case BorrowPrefix = 0
+}
+
+@synthesize
+extension Lint: Serialize {}
+@synthesize
+extension Lint: Deserialize {}
+
+// The set a category belongs to; `-W NAME` and `-Wno-NAME` take a group's name
+// wherever a category's is accepted.
+public enum LintGroup: UInt8 {
+    case Redundant = 0,
+    case Unused = 1,
+    case Suspicious = 2,
+    case Style = 3,
+    case Docs = 4,
+    case Migration = 5
+}
+
+// How many categories and groups the registry holds.
+public static LINT_COUNT: Int = 1
+public static LINT_GROUP_COUNT: Int = 6
+
+extension Lint {
+    // The key of the category in records, flags and tests.
+    public func name(&self) -> String {
+        match self {
+            case BorrowPrefix -> "borrow-prefix"
+        }
+    }
+
+    public func group(&self) -> LintGroup {
+        match self {
+            case BorrowPrefix -> LintGroup.Migration
+        }
+    }
+
+    // Whether `sawc lint` and `sawc fix` start with the category on.
+    public func on_by_default(&self) -> Bool {
+        match self {
+            case BorrowPrefix -> true
+        }
+    }
+
+    // Whether a finding of the category carries a fix-it `sawc fix` applies.
+    public func has_fix(&self) -> Bool {
+        match self {
+            case BorrowPrefix -> true
+        }
+    }
+
+    // What the category reports, in one line.
+    public func summary(&self) -> String {
+        match self {
+            case BorrowPrefix -> "an old `borrow` prefix the unprefixed spelling makes redundant"
+        }
+    }
+
+    // Every category, in registry order.
+    public static func all() -> Vector<Lint> {
+        var found = Vector<Lint>()
+        var k = 0
+        while k < LINT_COUNT {
+            if let lint = Lint.from(raw: k as UInt8) {
+                try! found.push(lint)
+            }
+            k = k + 1
+        }
+        move found
+    }
+
+    // The category whose key is `text`.
+    public static func named(text: String) -> Lint? {
+        let every = Lint.all()
+        var k = 0
+        while k < every.len() {
+            if every[k].name().equals(text) {
+                return every[k]
+            }
+            k = k + 1
+        }
+        None
+    }
+}
+
+extension LintGroup {
+    // The key of the group in flags.
+    public func name(&self) -> String {
+        match self {
+            case Redundant -> "redundant",
+            case Unused -> "unused",
+            case Suspicious -> "suspicious",
+            case Style -> "style",
+            case Docs -> "docs",
+            case Migration -> "migration"
+        }
+    }
+
+    public static func all() -> Vector<LintGroup> {
+        var found = Vector<LintGroup>()
+        var k = 0
+        while k < LINT_GROUP_COUNT {
+            if let group = LintGroup.from(raw: k as UInt8) {
+                try! found.push(group)
+            }
+            k = k + 1
+        }
+        move found
+    }
+
+    public static func named(text: String) -> LintGroup? {
+        let every = LintGroup.all()
+        var k = 0
+        while k < every.len() {
+            if every[k].name().equals(text) {
+                return every[k]
+            }
+            k = k + 1
+        }
+        None
+    }
+}
+
+// Which command's defaults a configuration starts from: `sawc lint` and
+// `sawc fix` begin with each category at its default, `sawc build` with every
+// category off.
+public enum LintMode: UInt8 {
+    case Lint = 0,
+    case Build = 1,
+    case Fix = 2
+}
+
+// The `-W` flags of one command, applied. `enabled` holds a flag per
+// category, indexed by its raw value.
+public struct LintConfig {
+    enabled: Vector<Bool>
+    // The `--module-path` names: the modules they supply are quiet.
+    mapped: Vector<String>
+    // The `--lint-module` names: each makes the mapped module it names, and
+    // every module below it, loud.
+    modules: Vector<String>
+    // The entry file, which is always loud.
+    entry: String
+}
+
+extension LintConfig: NoCopy {}
+
+// A `-W` operand that names no category, group or `all`.
+public struct LintFlagError {
+    name: String
+    nearest: String
+}
+
+extension LintFlagError: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append("unknown lint name `")
+        try! into.append(self.name)
+        try! into.append("`; the nearest is `")
+        try! into.append(self.nearest)
+        try! into.append("`")
+    }
+}
+
+extension LintFlagError: Error {}
+
+// The configuration `mode` starts from, before any flag applies.
+public func lint_config_start(mode: LintMode) -> LintConfig {
+    var enabled = Vector<Bool>()
+    let every = Lint.all()
+    var k = 0
+    while k < every.len() {
+        try! enabled.push(mode != LintMode.Build && every[k].on_by_default())
+        k = k + 1
+    }
+    LintConfig(enabled: move enabled, mapped: Vector<String>(), modules: Vector<String>(), entry: "")
+}
+
+// THE `-W` PARSER: applies one flag operand, `NAME` or `no-NAME`, to `cfg`.
+// NAME is a category, a group or `all`; flags apply left to right, so the last
+// to name a category decides it. An unknown name is an error naming the
+// nearest key. No category's name starts with `no-`, which a unit program
+// holds.
+// ENTRY POINTS:
+//     driver_lint_arg
+public func lint_config_apply(cfg: &var LintConfig, flag: String) -> Result<Void, LintFlagError> {
+    var name = flag
+    var on = true
+    if name.starts_with("no-") {
+        on = false
+        name = flag.substring(3, flag.len())
+    }
+    if name.equals("all") {
+        var k = 0
+        while k < cfg.enabled.len() {
+            cfg.enabled[k] = on
+            k = k + 1
+        }
+        return
+    }
+    if let group = LintGroup.named(name) {
+        let every = Lint.all()
+        var k = 0
+        while k < every.len() {
+            if every[k].group() == group {
+                cfg.enabled[every[k] as Int] = on
+            }
+            k = k + 1
+        }
+        return
+    }
+    if let lint = Lint.named(name) {
+        cfg.enabled[lint as Int] = on
+        return
+    }
+    return LintFlagError(name: flag, nearest: lint_nearest(name))
+}
+
+// Whether category `lint` is on in `cfg`.
+public func lint_enabled(cfg: &LintConfig, lint: Lint) -> Bool {
+    cfg.enabled[lint as Int]
+}
+
+// The registry's key closest to `text` by edit distance: a category, a group
+// or `all`.
+func lint_nearest(text: String) -> String {
+    var best = "all"
+    var best_distance = lint_distance(text, "all")
+    let every = Lint.all()
+    var k = 0
+    while k < every.len() {
+        let d = lint_distance(text, every[k].name())
+        if d < best_distance {
+            best = every[k].name()
+            best_distance = d
+        }
+        k = k + 1
+    }
+    let groups = LintGroup.all()
+    k = 0
+    while k < groups.len() {
+        let d = lint_distance(text, groups[k].name())
+        if d < best_distance {
+            best = groups[k].name()
+            best_distance = d
+        }
+        k = k + 1
+    }
+    best
+}
+
+// The edit distance between `a` and `b`: insertions, deletions and
+// substitutions of one byte.
+func lint_distance(a: String, b: String) -> Int {
+    var previous = Vector<Int>()
+    var j = 0
+    while j <= b.len() {
+        try! previous.push(j)
+        j = j + 1
+    }
+    var i = 1
+    while i <= a.len() {
+        var row = Vector<Int>()
+        try! row.push(i)
+        j = 1
+        while j <= b.len() {
+            let same = a.byte_at(i - 1) == b.byte_at(j - 1)
+            var best = previous[j - 1] + (if same { 0 } else { 1 })
+            if previous[j] + 1 < best {
+                best = previous[j] + 1
+            }
+            if row[j - 1] + 1 < best {
+                best = row[j - 1] + 1
+            }
+            try! row.push(best)
+            j = j + 1
+        }
+        previous = move row
+        i = i + 1
+    }
+    previous[b.len()]
+}

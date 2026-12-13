@@ -8,6 +8,7 @@ import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResModule, ResModuleKind}
 import sawresolve.names.{ResIndex}
 import sawresolve.program.{ResProgram, res_twin_message}
+import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_EFFECT_BLOCKING, TcAdjust, TcAllowance, TcAtom, TcCall, TcCapture, TcConformance, TcDefault, TcDiag,
                                TcGeneric, TcItem, TcMember, TcObligation, TcParam, TcPendingConstant, TcSig,
                                TcConstPosition, TcStaticTyping, TcStaticVerdict, TcStatus, TcSummary, TcRelocation, TcRootKey, TcTier, TcUnit, TcUse, TcWarning}
@@ -1116,23 +1117,28 @@ extension TcProgram {
         self.refuse_in(m, id, rule, message)
     }
 
-    // A warning at node `id` of module `m`, whose fix-it replaces the bytes
-    // `fix_start..<fix_end` with `fix_text`; or, `kept`, the record of a
-    // spelling left as written, which no category prints.
-    public func warn_in(&var self, m: Int, id: Int, rule: String, form: String, message: String,
-                        fix_start: Int, fix_end: Int, fix_text: String, kept: Bool) {
+    // THE LINT RECORDER: a finding of category `lint` at node `id` of module
+    // `m`, whose fix-it replaces the bytes `fix_start..<fix_end` with
+    // `fix_text`; or, `kept`, the record of a spelling left as written, which
+    // no category reports. Findings are recorded whatever the flags say;
+    // `lint_select` decides which of them any command shows.
+    // ENTRY POINTS:
+    //     warn_prefix
+    //     keep_prefix
+    public func lint_record(&var self, m: Int, id: Int, lint: Lint, form: String, message: String,
+                            fix_start: Int, fix_end: Int, fix_text: String, kept: Bool) {
         let n = self.res.nodes[id]
         // A body checked twice, as a `@synthesize(shared)` twin's is, judges
-        // each prefix twice.
+        // each site twice.
         var k = 0
         while k < self.warnings.len() {
             let w = self.warnings[k]
-            if w.module == m && w.start == n.start && w.id.equals(rule) {
+            if w.module == m && w.start == n.start && w.lint == lint {
                 return
             }
             k = k + 1
         }
-        try! self.warnings.push(TcWarning(module: m, start: n.start, id: rule, message: message, form: form,
+        try! self.warnings.push(TcWarning(module: m, start: n.start, lint: lint, message: message, form: form,
                                           fix_start: fix_start, fix_end: fix_end, fix_text: fix_text,
                                           kept: kept))
     }

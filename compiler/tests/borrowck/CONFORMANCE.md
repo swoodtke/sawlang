@@ -384,7 +384,7 @@ INDEX.md, or when an owner is not one of the words below.
 | P29 | U6d2 | accepted: `compiler/tests/borrowck/golden/arguments_first.saw` and the run probe `compiler/tests/run/probes/lend_window_opens_after_its_arguments.saw`; an argument writing the root, `compiler/tests/borrowck/refuse/loan.nested-call.place-window.saw` |
 | P30 | typecheck | the role and member by position: the run probe `compiler/tests/run/probes/lend_window_roles_by_position.saw` (SL-684) |
 | P31 | U6d2 | `loan.window-root` with the trap's text: `compiler/tests/borrowck/refuse/loan.window-root.if-let-block.saw` |
-| P32 | typecheck | `borrows.redundant-prefix` and the kept prefixes: `compiler/tests/typecheck/warn/kept.saw` |
+| P32 | typecheck | `borrow-prefix` and the kept prefixes: `compiler/tests/typecheck/warn/kept.saw` |
 | P33 | typecheck | `mutability.immutable` through the slice accessor's shared twin (SL-988): `compiler/tests/typecheck/refuse/mutability.immutable.slice-twin-let-root.saw` and `mutability.immutable.slice-twin-shared-param.saw`; both halves, the run probe `compiler/tests/run/probes/range_view_accessor.saw` |
 | P34 | U6d2 | the callee's `lendable_root` accepts the declared root, golden `compiler/tests/borrowck/golden/static_roots.saw`, and the caller's window, run probe `compiler/tests/run/probes/lend_static_root.saw` |
 | P35 | U6d2 | `lend.root` outside the declared root: `compiler/tests/borrowck/refuse/lend.root.outside-declared-root.saw`, `.local.saw` and `.parameter.saw`, beside the `lend.root.free-*` fixtures; a sibling field or the bare static is refused earlier, by `compiler/tests/typecheck/refuse/borrows.root-named-outside.sibling-path.saw` |

@@ -483,7 +483,7 @@ extension Document {
 ```
 
 `sawc` still accepts the `borrow` prefix v0.18.0 wrote on every unnamed lend.
-`-W borrow-prefix` warns where it is redundant, and `sawc fix FILE...` drops
+`sawc lint` reports it where it is redundant, and `sawc fix FILE...` drops
 it. A `borrows struct` holds a lent place for one `for` statement or one
 `borrow` block, so the loop borrows the collection for its whole run. The
 standard collections lend each element read-only, so a move-only element needs
@@ -793,10 +793,12 @@ and flag, including one subcommand per compiler stage (`lex`, `parse`,
 ```bash
 sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--target TRIPLE]
            [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime]
-           [--max-task-frame=SIZE] [--module-path NAME=DIR]...
+           [--max-task-frame=SIZE] [--module-path NAME=DIR]... [-W NAME | -Wno-NAME]...
            [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...
            [--link-library-path DIR]... [--link-framework NAME]... (FILE [-o OUT] | --emit-ll FILE)
-sawc fix [--check] FILE...
+sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
+sawc lint --categories
+sawc fix [--check] [-W NAME | -Wno-NAME]... FILE...
 sawc runtime (--out DIR | --emit-ll FILE)
 sawc tools [--target TRIPLE] [--target-cpu NAME]
 sawc --version
@@ -820,8 +822,16 @@ a target, one `NAME PATH` line each, then a `triple` line with the clang triple
 sawc compiles that target for. `sawc --build-id` prints one line that
 identifies the compiler binary, the std it compiles against and its runtime
 records, which Blade uses to tell a rebuilt toolchain from the one that made
-the last build. The spec documents some flags `sawc` does not take yet: the `-W`
-categories other than `borrow-prefix` (SL-879).
+the last build.
+
+`sawc lint FILE...` reports lint findings and exits 1 when it finds any, 3 when
+a file does not typecheck (a later pass's errors are `build`'s). `sawc build` ignores findings unless `-W NAME` turns
+their category on, and then refuses the program over them; `-Wno-NAME` turns a
+category off, and flags apply left to right. `sawc fix` applies the fix-its of
+the categories `sawc lint` reports. `sawc lint --categories` lists them: for now
+`borrow-prefix`, the old `borrow` prefix. The standard library and
+`--module-path` packages are never reported unless `--lint-module NAME` names a
+package.
 
 ## API documentation
 
@@ -960,8 +970,8 @@ Saw is in active development. Implemented so far:
   C-ABI exports, `--no-hidden-alloc`.
 - **Tooling**: checked doc comments, a dead-stripped link, and the self-hosting
   Blade package manager, and API docs as HTML or PDF (`tools/sawdoc.py`). The
-  `-W` warning categories other than `borrow-prefix` are not yet in `sawc`
-  (SL-879).
+  linter, `sawc lint`, has one category so far, `borrow-prefix`; the rest are
+  planned (SL-1292).
 
 LANGUAGE_SPEC.md is the authoritative language reference. Where `sawc` doesn't
 yet do what it says, the spec marks the gap with its tracker issue.

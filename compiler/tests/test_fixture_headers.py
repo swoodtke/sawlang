@@ -40,6 +40,8 @@ SAMPLES = {
     "message": "// message: some text",
     "no-message": "// no-message: some text",
     "warns": "// warns: 1",
+    "lint": "// lint: borrow-prefix",
+    "fix": "// fix: none",
     "stage 0": "// stage 0: cannot parse it",
     "stage0": "// stage0: name.saw",
     "std-root": "// std-root: park",

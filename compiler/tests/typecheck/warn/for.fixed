@@ -1,4 +1,5 @@
 // warns: 2
+// lint: borrow-prefix
 // a `for` head's prefix: `for borrow let x` becomes `for x` and
 // `for borrow var x` becomes `for var x`, whose lending walk is planned
 // (SL:borrowing §12.2; SL-871)

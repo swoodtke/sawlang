@@ -1,6 +1,7 @@
 // warns: 7
+// lint: borrow-prefix
 // the statement form's prefix at each unnamed-lend position draws
-// `borrows.redundant-prefix`, and its fix-it drops it (SL:borrowing §12.1)
+// `borrow-prefix`, and its fix-it drops it (SL:borrowing §12.1)
 // message: write `v[0].n`
 // message: write `m.find(&"a")?.hits`
 // message: write `q[0].push(5)`

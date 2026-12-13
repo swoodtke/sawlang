@@ -694,7 +694,7 @@ test-panics ::= 'panics' ":" STRING test-at?  @syntax.test.panics.rule
 # syntax.test.panics-text  status=lockdown  spec="Attributes (design 58)"  node=-  ref="SL-400 c6"
 panics-text ::= 'panics' ":" STRING test-text test-at?
 
-# syntax.test.warns  status=lockdown  spec="Compiler warnings"  node=-  ref="SL:testing §5"
+# syntax.test.warns  status=lockdown  spec="Lint categories"  node=-  ref="SL:testing §5"
 test-warns ::= 'warns' ":" STRING  @syntax.test.warns.key
     | 'warns' ":" 'none'  @syntax.test.warns.none
 

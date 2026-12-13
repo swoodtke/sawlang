@@ -26,7 +26,7 @@ depth-funnel lane with its fixtures in `funnel/`, runs the parse lane, which
 holds `sawc parse` to the parser corpus as far as `compiler/parse/CLAIMS.tsv`
 claims, and times the line-length cells, which hold a parse to linear time on
 one very long line; and runs the resolve lane over `resolve/`, the typecheck
-lane over `typecheck/`, the MIR lane over `mir/` and the evaluator lane over
+lane over `typecheck/`, the lint lane over `lint/`, the MIR lane over `mir/` and the evaluator lane over
 `eval/`, whose golden dumps, refusal fixtures and the compiler's own source
 hold `sawc resolve`, `sawc typecheck`, `sawc mir` and `sawc eval` to their
 specifications, the evaluator lane also holding the evaluator and typecheck's
@@ -127,6 +127,9 @@ import drops_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "mono"))
 import mono_lane  # noqa: E402
+
+sys.path.insert(0, os.path.join(HERE, "lint"))
+import lint_lane  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "coro"))
 import child_groups  # noqa: E402
@@ -610,6 +613,14 @@ def run_drops(run):
         run.count(key, n)
 
 
+def run_lint(run):
+    """The lint lane (compiler/tests/lint/lint_lane.py): `sawc lint`'s exit
+    codes, the `-W` flags of `build`, `typecheck` and `fix` and their
+    precedence, which modules are reported, `--categories` against the spec's
+    table, and a `sawc fix` round trip."""
+    _run_module(run, lint_lane)
+
+
 def run_mono(run):
     """The mono lane (compiler/tests/mono/mono_lane.py): the golden item dumps
     and layout tables, and the refusal fixtures and their rule coverage."""
@@ -764,6 +775,7 @@ STEPS = (
     Step("parser", "built", calls_overlap=True),
     Step("resolver", "built"),
     Step("typechecker", "built"),
+    Step("lint", "built"),
     Step("mir", "built"),
     Step("eval", "built"),
     Step("std", "built", calls_overlap=True),

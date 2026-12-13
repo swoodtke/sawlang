@@ -76,7 +76,6 @@ compiler/coro/src/spawn.saw	refs.position	1	Spawn sites (SL:coroutines §3.1, co
 compiler/coro/src/verify.saw	refs.position	1	body's own accesses (SL:architecture §3.9). A lifetime is the one
 compiler/coro/src/verify.saw	refs.position	1	record (SL-355). The record holds its reason's value: 0 ready, 1 a timer,
 compiler/coro/src/verify.saw	refs.position	1	than once per place (SL-970): the allowed places, by offset the offload
-compiler/driver/src/main.saw	refs.position	1	`sawc fix`: in each FILE, every old `borrow` prefix SL:borrowing §12 makes
 compiler/driver/src/main.saw	refs.position	1	and every name its output reports is a usage error (SL-995). Returns 0
 compiler/drops/src/elaborate.saw	refs.position	1	Drop elaboration (SL:architecture §3.7): every `drop(p)` of borrow-checked
 compiler/drops/src/program.saw	refs.position	1	Drop elaboration's program (SL:architecture §3.7): the borrow-checked MIR,

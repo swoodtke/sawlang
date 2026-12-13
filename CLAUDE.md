@@ -106,12 +106,14 @@ use and after any change to their sources, then execs `.build/sawc-stage2`.
 ```bash
 bin/sawc build [-O0|-O1|-O2|-Os|-Oz] [-g|-g0] [-c] [--std-root DIR] [--target TRIPLE]
     [--target-features FEATURES] [--target-cpu NAME] [--sanitize address] [--freestanding] [--runtime]
-    [-W borrow-prefix] [--max-task-frame=SIZE] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none] [--no-object-cache]
+    [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--max-task-frame=SIZE] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none] [--no-object-cache]
     [--no-front-cache] [--module-path NAME=DIR]... [--optimize-functions LEVEL=FILE]...
     [--link-object FILE]... [--link-archive FILE]...
     [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]... (FILE [-o OUT] | --emit-ll FILE)
 bin/sawc [build flags] FILE.saw [-o OUT]   # the same, `build` left out
-bin/sawc fix [--check] FILE...  # drops `borrow` prefixes SL:borrowing §12 makes redundant
+bin/sawc fix [--check] [-W NAME | -Wno-NAME]... FILE...  # applies the fix-its of the lint categories `lint` reports
+bin/sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...  # exits 1 on a finding, 3 when
+                           # a file does not typecheck; `lint --categories` lists them
 bin/sawc lex|parse|resolve|typecheck|mir|eval|borrowck|drops|mono|coro ...
 bin/sawc runtime ...       # `bin/sawc --help` lists every form
 bin/sawc tools [--target TRIPLE]   # the clang, ld.lld, objcopy and llvm-ar recorded for a target, `NAME PATH` lines
@@ -128,8 +130,7 @@ run the stage binaries directly (`build.SAWC`; `SAWC_STAGE=1` selects Stage
 `SAWC2_*` spelling is refused, naming its new name.
 
 `--module-path` maps a package name to a module dir (Blade uses this per
-dependency). Not in `sawc` yet, though the spec documents them: the `-W`
-warnings (SL-879). `--emit-docs` writes the API JSON (schema 5), which
+dependency). `--emit-docs` writes the API JSON (schema 5), which
 `tools/sawdoc.py html|page|pdf` renders (SL-880).
 
 `--optimize-functions LEVEL=FILE` (repeatable; LEVEL is `size`, `speed` or
@@ -634,10 +635,10 @@ Qualifier bindings are WEAK — locals -> module decls -> imported bare
 names -> qualifiers last — so a local `data`/`path`/`time` shadows one
 lexically with no error, and the member-lookup failure names the
 shadowing decl + three outs. Two imports on one qualifier error at the
-import. Every form is a design-142 direct import. Warnings (design 150 4b,
-`-W <name>` / `-W all`; not in `sawc` yet, SL-879): OFF by default, never
-affect exit code, no -Werror; first category `shadowed-qualifier`, emitted at
-the declaration. Unsafe surface (design 130 + 136, superseding 81's marking rules):
+import. Every form is a design-142 direct import. Lint categories (SL-1292;
+`-W NAME` / `-Wno-NAME`, groups, `all`): `sawc lint` reports and exits 1 on a
+finding, `sawc build` ignores findings until `-W` names their category and
+then refuses the program; `borrow-prefix` is the one category so far. Unsafe surface (design 130 + 136, superseding 81's marking rules):
 unsafety is type-carried and DECLARED per declaration — `unsafe struct` marks a
 type (compiler-enforced `Unsafe*` name; a plain `struct UnsafeDefaults` gets no
 semantics); a function whose body or signature NAMES, BINDS, RECEIVES or

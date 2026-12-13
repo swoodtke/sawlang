@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""The lint lane: `sawc lint`, the `-W` flags of `sawc build`, `typecheck` and
+`sawc fix`, and the registry they share, over programs the lane writes under
+`.build/lint-lane/`.
+
+    python compiler/tests/lint/lint_lane.py
+
+`compiler/tests/run.py` runs `run()` as its `lint` step. Per-category
+fixtures (positive, quiet, fixed) are the typecheck lane's `warn/`; this lane
+holds what a category does not decide:
+
+- `sawc lint` exits 0 with no finding, 1 with one, 2 for a usage error and 3
+  when the program does not typecheck (a later pass's refusal is `build`'s), whose `ERROR` lines print and which is
+  linted no further;
+- `sawc build` and `--emit-ll` ignore a finding until `-W` turns its category
+  on, and then print it as an `ERROR` record of that category and exit 1
+  with no output file written;
+- flags apply left to right, and `-W NAME`, `-WNAME`, `-W no-NAME`,
+  `-Wno-NAME`, a group's name and `all` all mean what the spec says; an
+  unknown name exits 2 naming the nearest key;
+- std and a `--module-path` package are quiet, the package until
+  `--lint-module` names it or a module above it, even under `-W all`;
+- `sawc typecheck -W` prints the finding and leaves the status alone;
+- `sawc lint --categories` is the table in LANGUAGE_SPEC.md, "Lint
+  categories";
+- `sawc fix` rewrites exactly what `sawc lint` reports as fixable, after
+  which `sawc lint` is clean, and `-Wno-` keeps it from touching a category.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = os.path.dirname(HERE)
+COMPILER = os.path.dirname(TESTS)
+REPO = os.path.dirname(COMPILER)
+sys.path.insert(0, os.path.join(COMPILER, "tools"))
+
+import build  # noqa: E402
+
+WORK = os.path.join(REPO, ".build", "lint-lane")
+SPEC = os.path.join(REPO, "LANGUAGE_SPEC.md")
+KEPT = os.path.join(COMPILER, "tests", "typecheck", "warn", "kept.saw")
+TIMEOUT = 300
+
+CLEAN = """func main() {
+    print(1)
+}
+"""
+
+# One redundant `borrow` prefix: a statement-position lend (SL:borrowing §12.1).
+PREFIXED = """struct Cell { n: Int }
+
+func main() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    borrow var v[0].n = 10
+    print(v[0].n)
+}
+"""
+
+BROKEN = """func main() {
+    let x: Int = "text"
+    print(x)
+}
+"""
+
+DEP_LIB = """struct Cell { n: Int }
+
+public func touch() -> Int {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    borrow var v[0].n = 10
+    v[0].n
+}
+"""
+
+DEP_INNER = """struct Cell { n: Int }
+
+public func poke() -> Int {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    borrow var v[0].n = 12
+    v[0].n
+}
+"""
+
+USES_DEP = """import dep
+import dep.inner
+
+func main() {
+    print(dep.touch())
+    print(inner.poke())
+}
+"""
+
+# A program and a module beside it: the module is the program's own.
+BESIDE_MAIN = """import helper
+
+func main() {
+    print(helper.touch())
+}
+"""
+
+# The program of PREFIXED, spelled the way `sawc fix` leaves it.
+PREFIXED_FIXED = PREFIXED.replace("borrow var v[0].n", "v[0].n")
+
+
+def write(name, text):
+    path = os.path.join(WORK, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(text)
+    return os.path.relpath(path, REPO)
+
+
+def sawc(args):
+    """(exit status, standard output, standard error) of `sawc ARGS` with the
+    repository's std. Unlike `build.run_sawc`, every status is data: exits 2
+    and 3 are what this lane tests."""
+    r = subprocess.run([build.SAWC, args[0], "--std-root", "std"] + args[1:], cwd=REPO, capture_output=True,
+                       text=True, timeout=TIMEOUT)
+    return r.returncode, r.stdout, r.stderr
+
+
+def lines(out, word):
+    return [l for l in out.split("\n") if l.startswith(word + "\t")]
+
+
+class Lane:
+    def __init__(self):
+        self.failures = []
+        self.checked = 0
+
+    def check(self, ok, what):
+        self.checked += 1
+        if not ok:
+            self.failures.append("lint %s" % what)
+
+    def lint(self, name, args, status, findings=None, text=None):
+        """Runs `sawc lint ARGS`; its exit status is `status`, it prints
+        `findings` WARNING lines when told, and holds `text`."""
+        code, out, err = sawc(["lint"] + args)
+        label = "`sawc lint %s`" % " ".join(args)
+        self.check(code == status, "%s (%s): exits %d, not %d: %s" % (name, label, code, status, (out + err)[-300:]))
+        if findings is not None:
+            got = len(lines(out, "WARNING"))
+            self.check(got == findings, "%s (%s): %d WARNING lines, not %d" % (name, label, got, findings))
+            if status in (0, 1):
+                self.check("LINT\t%d" % findings in lines(out, "LINT"),
+                           "%s (%s): no `LINT\t%d` line" % (name, label, findings))
+        if text is not None:
+            self.check(text in out + err, "%s (%s): no %r in %r" % (name, label, text, (out + err)[-300:]))
+        return code, out, err
+
+
+def check_exit_codes(lane, clean, prefixed, broken):
+    lane.lint("clean program", [clean], 0, findings=0)
+    code, out, err = lane.lint("a finding", [prefixed], 1, findings=1)
+    lane.check(lines(out, "WARNING")[0].split("\t")[1] == "borrow-prefix",
+               "a finding names its category: %s" % out[:200])
+    lane.lint("two files, one with a finding", [clean, prefixed], 1, findings=1)
+    code, out, err = lane.lint("a program that does not typecheck", [broken], 3)
+    lane.check(lines(out, "ERROR") and not lines(out, "LINT"),
+               "a refused program prints its ERROR and no LINT line: %s" % out[:200])
+    lane.lint("a refused file beside one with a finding", [prefixed, broken], 3)
+    lane.lint("no file", [], 2)
+    lane.lint("an unknown option", ["--no-such-option", clean], 2)
+    lane.lint("an unknown category", ["-W", "borow-prefix", clean], 2, text="borrow-prefix")
+    lane.lint("an unknown category after no-", ["-Wno-nonsense", clean], 2, text="unknown lint name")
+    lane.lint("-W with no operand", [clean, "-W"], 2)
+    lane.lint("--lint-module with no operand", [clean, "--lint-module"], 2)
+    # An unreadable path is not a program that compiles.
+    code, out, err = sawc(["lint", os.path.join(WORK, "no-such-file.saw")])
+    lane.check(code == 3, "a missing file exits 3, not %d: %s" % (code, (out + err)[-200:]))
+
+
+def check_flags(lane, clean, prefixed):
+    """Precedence: flags apply left to right on the command's own start."""
+    cases = [
+        ([], 1), (["-Wno-all"], 0), (["-W", "no-all"], 0), (["-Wno-borrow-prefix"], 0),
+        (["-W", "no-borrow-prefix"], 0), (["-Wno-all", "-W", "borrow-prefix"], 1),
+        (["-Wno-all", "-Wborrow-prefix"], 1), (["-W", "borrow-prefix", "-Wno-borrow-prefix"], 0),
+        (["-Wno-borrow-prefix", "-W", "borrow-prefix"], 1), (["-Wno-all", "-W", "migration"], 1),
+        (["-Wno-all", "-Wall"], 1), (["-W", "all", "-Wno-migration"], 0), (["-Wno-migration", "-Wall"], 1),
+        (["-Wno-migration", "-Wno-all", "-Wmigration"], 1),
+    ]
+    for flags, want in cases:
+        lane.lint("flags %s" % " ".join(flags), flags + [prefixed], 1 if want else 0, findings=want)
+    # `sawc build` starts with everything off.
+    builds = [
+        ([], 0), (["-W", "borrow-prefix"], 1), (["-Wborrow-prefix"], 1), (["-Wall"], 1), (["-W", "migration"], 1),
+        (["-W", "borrow-prefix", "-Wno-borrow-prefix"], 0), (["-W", "all", "-W", "no-all"], 0),
+        (["-Wno-all"], 0), (["-Wno-borrow-prefix"], 0), (["-Wno-all", "-Wborrow-prefix"], 1),
+    ]
+    for flags, want in builds:
+        code, out, err = sawc(["build", "--emit-ll"] + flags + [prefixed])
+        label = "`sawc build --emit-ll %s`" % " ".join(flags)
+        lane.check(code == want, "%s exits %d, not %d: %s" % (label, code, want, (out + err)[-200:]))
+        errors = lines(out, "ERROR")
+        if want:
+            lane.check(len(errors) == 1 and errors[0].split("\t")[1] == "borrow-prefix"
+                       and out.startswith("FILE\t"), "%s: one ERROR of borrow-prefix, headed by FILE: %s"
+                       % (label, out[:200]))
+            lane.check("define " not in out, "%s: prints no module after a refusal" % label)
+        else:
+            lane.check(not errors and "define " in out, "%s: the module, no ERROR: %s" % (label, out[:100]))
+    # An unknown name is a usage error in every command that takes the flags.
+    for command in (["build", "--emit-ll"], ["typecheck", "--check"], ["fix", "--check"]):
+        code, out, err = sawc(command + ["-Wno-nonsense", prefixed])
+        lane.check(code == 2, "`sawc %s -Wno-nonsense` exits %d, not 2" % (" ".join(command), code))
+    # A program that does not compile is refused as it always was, flags or not.
+    code, out, err = sawc(["build", "--emit-ll", "-Wall", os.path.relpath(os.path.join(WORK, "broken.saw"), REPO)])
+    lane.check(code == 1 and "ERROR\t" in out and "borrow-prefix" not in out,
+               "a refused program under -Wall is refused by its own rule: %s" % out[:200])
+
+
+def check_build(lane, clean, prefixed):
+    """A real build, linked: findings stop it before the link."""
+    exe = os.path.join(WORK, "prefixed-exe")
+
+    def clear():
+        for path in (exe, exe + ".ll", exe + ".dSYM"):
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            elif os.path.exists(path):
+                os.remove(path)
+
+    clear()
+    code, out, err = sawc(["build", "-O0", prefixed, "-o", exe])
+    lane.check(code == 0 and os.path.exists(exe) and "ERROR" not in out,
+               "a build without -W links the prefixed program: %s" % (out + err)[-200:])
+    clear()
+    code, out, err = sawc(["build", "-O0", "-W", "borrow-prefix", prefixed, "-o", exe])
+    lane.check(code == 1 and not os.path.exists(exe) and not os.path.exists(exe + ".ll")
+               and lines(out, "ERROR"), "a build under -W borrow-prefix stops before codegen: %s" % (out + err)[-200:])
+    code, out, err = sawc(["build", "-O0", "-W", "borrow-prefix", clean, "-o", exe])
+    lane.check(code == 0 and os.path.exists(exe), "a build under -W borrow-prefix links a clean program")
+
+
+def check_typecheck(lane, prefixed):
+    code, out, err = sawc(["typecheck", "--check", "-W", "borrow-prefix", prefixed])
+    lane.check(code == 0 and len(lines(out, "WARNING")) == 1,
+               "`typecheck -W` prints the finding and leaves the status alone: %d, %s" % (code, out[:200]))
+    code, out, err = sawc(["typecheck", "--check", prefixed])
+    lane.check(code == 0 and not lines(out, "WARNING"), "`typecheck` without -W prints no finding")
+
+
+def check_quiet(lane, clean, uses_dep):
+    """std, then a `--module-path` package."""
+    mapping = ["--module-path", "dep=" + os.path.relpath(os.path.join(WORK, "dep"), REPO)]
+    lane.lint("std is quiet under -W all", ["-W", "all", clean], 0, findings=0)
+    code, out, err = sawc(["build", "--emit-ll", "-W", "all", clean])
+    lane.check(code == 0 and not lines(out, "ERROR"), "std is quiet to a build under -W all: %s" % out[:200])
+    lane.lint("a package is quiet", mapping + [uses_dep], 0, findings=0)
+    lane.lint("a package is quiet under -W all", mapping + ["-W", "all", uses_dep], 0, findings=0)
+    code, out, err = lane.lint("--lint-module names the package", mapping + ["--lint-module", "dep", uses_dep], 1,
+                               findings=2)
+    lane.check("dep/lib.saw" in out and "dep/inner.saw" in out, "both package files are reported: %s" % out[:300])
+    code, out, err = lane.lint("--lint-module names a module below the package",
+                               mapping + ["--lint-module", "dep.inner", uses_dep], 1, findings=1)
+    lane.check("dep/inner.saw" in out and "dep/lib.saw" not in out, "only the named module is reported: %s" % out[:300])
+    lane.lint("--lint-module names no mapped module", mapping + ["--lint-module", "other", uses_dep], 0, findings=0)
+    lane.lint("a name that only starts like the package", mapping + ["--lint-module", "de", uses_dep], 0, findings=0)
+    lane.lint("--lint-module under -Wno-all", mapping + ["--lint-module", "dep", "-Wno-all", uses_dep], 0, findings=0)
+    code, out, err = sawc(["build", "--emit-ll", "-W", "borrow-prefix"] + mapping + [uses_dep])
+    lane.check(code == 0 and not lines(out, "ERROR"), "a build is not stopped by a quiet package: %s" % out[:200])
+    code, out, err = sawc(["build", "--emit-ll", "-W", "borrow-prefix", "--lint-module", "dep"] + mapping + [uses_dep])
+    lane.check(code == 1 and len(lines(out, "ERROR")) == 2, "a build is stopped by a named package: %d, %s"
+               % (code, out[:200]))
+    code, out, err = sawc(["typecheck", "--check", "-W", "borrow-prefix"] + mapping + [uses_dep])
+    lane.check(code == 0 and not lines(out, "WARNING"), "typecheck -W leaves a package quiet")
+    code, out, err = sawc(["typecheck", "--check", "-W", "borrow-prefix", "--lint-module", "dep"] + mapping + [uses_dep])
+    lane.check(code == 0 and len(lines(out, "WARNING")) == 2, "typecheck -W --lint-module reports the package")
+    code, out, err = sawc(["fix", "--check"] + mapping + [uses_dep])
+    lane.check(code == 0 and "FIXED\t0" in out, "fix leaves a package's files alone: %s" % out[:200])
+    # A module beside the entry file, mapped by no `--module-path`, is the program's own.
+    beside = write("beside/main.saw", BESIDE_MAIN)
+    write("beside/helper.saw", DEP_LIB)
+    code, out, err = lane.lint("a module beside the entry is loud", [beside], 1, findings=1)
+    lane.check("beside/helper.saw" in out, "the finding is in the module beside: %s" % out[:200])
+
+
+def spec_table():
+    """{category: (group, fixable, default)} from the spec's "Lint categories"
+    table: rows `| `name` | group | reports | yes/no | on/off |`."""
+    with open(SPEC) as fh:
+        text = fh.read()
+    head = re.search(r"^### Lint categories\n", text, re.M)
+    if head is None:
+        return None
+    section = text[head.end():]
+    end = re.search(r"^#{1,3} ", section, re.M)
+    section = section[:end.start()] if end else section
+    table = {}
+    for line in section.split("\n"):
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 5 and re.fullmatch(r"`[a-z-]+`", cells[0]):
+            table[cells[0].strip("`")] = (cells[1], cells[3] == "yes", cells[4] == "on")
+    return table
+
+
+def check_categories(lane):
+    code, out, err = sawc(["lint", "--categories"])
+    rows = [l.split("\t") for l in lines(out, "CATEGORY")]
+    lane.check(code == 0 and rows, "`sawc lint --categories` lists the registry: %d, %s" % (code, (out + err)[:200]))
+    lane.check(all(len(r) == 6 for r in rows), "each CATEGORY line has six fields: %s" % rows[:2])
+    listed = {r[1]: (r[2], r[4] == "fix", r[3] == "on") for r in rows if len(r) == 6}
+    lane.check(len(listed) == len(rows), "no category is listed twice")
+    lane.check(all(not name.startswith("no-") for name in listed), "no category starts with `no-`")
+    table = spec_table()
+    if table is None:
+        lane.failures.append("lint LANGUAGE_SPEC.md has no `### Lint categories` section")
+        return
+    lane.check(table == listed, "the spec's Lint categories table is the registry: spec %r, sawc %r"
+               % (sorted(table.items()), sorted(listed.items())))
+
+
+def check_fix(lane, prefixed):
+    """A round trip over a copy of the prefixed program."""
+    copy = write("roundtrip/prefixed.saw", PREFIXED)
+    code, out, err = sawc(["fix", "--check", copy])
+    lane.check(code == 0 and "FIXED\t1" in out and open(os.path.join(REPO, copy)).read() == PREFIXED,
+               "fix --check reports one fix and writes nothing: %s" % out[:200])
+    code, out, err = sawc(["fix", "-Wno-all", copy])
+    lane.check(code == 0 and "FIXED\t0" in out and open(os.path.join(REPO, copy)).read() == PREFIXED,
+               "fix -Wno-all fixes nothing: %s" % out[:200])
+    code, out, err = sawc(["fix", "-Wno-borrow-prefix", copy])
+    lane.check("FIXED\t0" in out and open(os.path.join(REPO, copy)).read() == PREFIXED,
+               "fix -Wno-borrow-prefix fixes nothing")
+    code, out, err = sawc(["fix", "-Wno-all", "-W", "borrow-prefix", copy])
+    lane.check(code == 0 and "FIXED\t1" in out and open(os.path.join(REPO, copy)).read() == PREFIXED_FIXED,
+               "fix -Wno-all -W borrow-prefix is the old fix: %s" % out[:200])
+    lane.lint("the fixed file is clean", [copy], 0, findings=0)
+    code, out, err = sawc(["fix", copy])
+    lane.check(code == 0 and "FIXED\t0" in out, "fixing the fixed file again changes nothing")
+    # A kept prefix is no finding and stays.
+    code, out, err = sawc(["lint", os.path.relpath(KEPT, REPO)])
+    found = len(lines(out, "WARNING"))
+    code, out, err = sawc(["fix", "--check", os.path.relpath(KEPT, REPO)])
+    lane.check(found == 1 and "FIXED\t1" in out and re.search(r"KEPT\t[1-9]", out) is not None,
+               "kept prefixes are listed by fix and are no finding: %d findings, %s" % (found, out[-200:]))
+    code, out, err = sawc(["fix", "-Wno-all", "--check", os.path.relpath(KEPT, REPO)])
+    lane.check("KEPT\t0" in out, "-Wno-all hides the kept prefixes too")
+
+
+def run():
+    """(failures, counts) for `compiler/tests/run.py`."""
+    shutil.rmtree(WORK, ignore_errors=True)
+    os.makedirs(WORK)
+    lane = Lane()
+    clean = write("clean.saw", CLEAN)
+    prefixed = write("prefixed.saw", PREFIXED)
+    broken = write("broken.saw", BROKEN)
+    write("dep/lib.saw", DEP_LIB)
+    write("dep/inner.saw", DEP_INNER)
+    uses_dep = write("uses_dep.saw", USES_DEP)
+    try:
+        check_exit_codes(lane, clean, prefixed, broken)
+        check_flags(lane, clean, prefixed)
+        check_build(lane, clean, prefixed)
+        check_typecheck(lane, prefixed)
+        check_quiet(lane, clean, uses_dep)
+        check_categories(lane)
+        check_fix(lane, prefixed)
+    except subprocess.TimeoutExpired as expired:
+        lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
+    return lane.failures, {"lint checks": lane.checked}
+
+
+def main():
+    failures, counts = run()
+    for failure in failures:
+        print(failure)
+    summary = ", ".join("%d %s" % (n, key) for key, n in sorted(counts.items()))
+    print("lint lane: %s: %s" % ("FAIL (%d)" % len(failures) if failures else "ok", summary))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

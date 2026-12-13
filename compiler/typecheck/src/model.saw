@@ -5,6 +5,7 @@
 // arena id, a type by its interner id.
 
 import sawresolve.model.{ResVis}
+import sawtypecheck.lint.{Lint}
 import std.serialize.{DecodeError, DecodeFault, Decoder, EncodeError, Encoder}
 
 // The effect slot's words, as bits (syntax.rule.effect-slot).
@@ -718,14 +719,14 @@ public struct TcDiag {
     note: Bool
 }
 
-// A warning, which refuses nothing, and its fix-it: the source bytes
+// A lint finding, which refuses nothing, and its fix-it: the source bytes
 // `fix_start..<fix_end` of `module` replaced by `fix_text`. A `kept` entry
 // records an old `borrow` prefix whose meaning the unprefixed spelling does
-// not have, so it draws no warning and no fix-it; `message` says why.
+// not have, so it draws no finding and no fix-it; `message` says why.
 public struct TcWarning {
     module: Int
     start: Int
-    id: String
+    lint: Lint
     message: String
     form: String
     fix_start: Int

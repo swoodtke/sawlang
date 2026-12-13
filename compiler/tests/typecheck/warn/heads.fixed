@@ -1,4 +1,5 @@
 // warns: 5
+// lint: borrow-prefix
 // the binding heads' prefixes: `if borrow let|var` becomes `if let|var`,
 // `while borrow var` becomes `while var`, and a payload's `borrow let x` and
 // `borrow var x` become `x` and `var x` over a lent scrutinee

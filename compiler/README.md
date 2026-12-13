@@ -109,6 +109,10 @@ compiler/
                       parse's checks (interface_pin.py)
     typecheck/        the typecheck lane (typecheck_lane.py): the dump's
                       specification (README.md), golden dumps and refusal fixtures
+    lint/             the lint lane (lint_lane.py): `sawc lint`'s exit codes, the
+                      `-W` flags of `build`, `typecheck` and `fix` and their
+                      precedence, which modules are reported, `--categories`
+                      against the spec's table, and a `sawc fix` round trip
     mir/              the MIR lane (mir_lane.py): the dump's specification
                       (README.md), golden dumps, refusal fixtures, and how much
                       of tests/corpus/ lowers (corpus_info.py, for information)

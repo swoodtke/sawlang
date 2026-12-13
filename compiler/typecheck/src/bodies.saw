@@ -36,6 +36,7 @@ import sawtypecheck.arith.{TcFault, tc_arith_convert, tc_arith_fits, tc_arith_ma
 import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text}
 import sawtypecheck.fold.{TcFold}
 import sawtypecheck.infer.{TcSolve, tc_solve}
+import sawtypecheck.lint.{Lint}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT, TC_FLAG_STATIC, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
                                TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjust, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend, TcMember, TcParam,
@@ -16881,7 +16882,7 @@ extension TcProgram {
     }
 
     // Each old `borrow` prefix SL:borrowing §12 makes redundant draws the
-    // `borrows.redundant-prefix` warning with a fix-it that drops it, or
+    // `borrow-prefix` finding with a fix-it that drops it, or
     // replaces it with the argument's sigil; one whose meaning the unprefixed
     // spelling lacks is recorded as kept, with why. A payload pattern's
     // prefix is judged where its pattern is checked (`judge_prefix_pattern`).
@@ -17069,7 +17070,7 @@ extension TcProgram {
         at
     }
 
-    // Records the `borrows.redundant-prefix` warning at node `b` of module
+    // Records the `borrow-prefix` finding at node `b` of module
     // `m`, whose fix-it replaces the bytes `at..<end` with `with`.
     func warn_prefix(&var self, m: Int, b: Int, form: String, at: Int, end: Int, with: String, note: String) {
         let text = self.res.module_text(m)
@@ -17083,11 +17084,11 @@ extension TcProgram {
         try! msg.append(fixed.build())
         try! msg.append("`")
         try! msg.append(note)
-        self.warn_in(m, b, "borrows.redundant-prefix", form, msg.build(), at, end, with, false)
+        self.lint_record(m, b, Lint.BorrowPrefix, form, msg.build(), at, end, with, false)
     }
 
     func keep_prefix(&var self, m: Int, b: Int, form: String, why: String) {
-        self.warn_in(m, b, "borrows.redundant-prefix", form, why, -1, -1, "", true)
+        self.lint_record(m, b, Lint.BorrowPrefix, form, why, -1, -1, "", true)
     }
 
     // Whether `e` is a `match`'s scrutinee and some arm's pattern binds a

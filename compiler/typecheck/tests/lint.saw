@@ -1,0 +1,93 @@
+// The lint registry's names, and the `-W` parser over them: every key is
+// unique across categories, groups and `all`, none starts with `no-`, and
+// flags apply left to right.
+import sawtypecheck.lint.{Lint, LintGroup, LintMode, lint_config_apply, lint_config_start, lint_enabled}
+
+func on(flags: Vector<String>, mode: LintMode, lint: Lint) -> Bool {
+    var cfg = lint_config_start(mode)
+    var k = 0
+    while k < flags.len() {
+        match lint_config_apply(&var cfg, flags[k]) {
+            case Ok(_) -> {},
+            case Err(e) -> { panic("flag `{}` was refused: {}", flags[k], e) }
+        }
+        k = k + 1
+    }
+    lint_enabled(&cfg, lint)
+}
+
+func flags_of(first: String, second: String = "") -> Vector<String> {
+    var found = Vector<String>()
+    try! found.push(first)
+    if second.len() > 0 {
+        try! found.push(second)
+    }
+    move found
+}
+
+func main() {
+    let every = Lint.all()
+    let groups = LintGroup.all()
+    assert(every.len() > 0, "the registry holds a category")
+
+    // Keys are unique, and none can be read as the negation of another.
+    var keys = Vector<String>()
+    var k = 0
+    while k < every.len() {
+        try! keys.push(every[k].name())
+        k = k + 1
+    }
+    k = 0
+    while k < groups.len() {
+        try! keys.push(groups[k].name())
+        k = k + 1
+    }
+    try! keys.push("all")
+    k = 0
+    while k < keys.len() {
+        assert(not keys[k].starts_with("no-"), "`{}` starts with `no-`", keys[k])
+        var j = k + 1
+        while j < keys.len() {
+            assert(not keys[k].equals(keys[j]), "`{}` names two things", keys[k])
+            j = j + 1
+        }
+        k = k + 1
+    }
+
+    // `named` reads back what `name` writes.
+    k = 0
+    while k < every.len() {
+        let found = Lint.named(every[k].name())
+        assert(found != None && found! == every[k], "`{}` does not read back", every[k].name())
+        k = k + 1
+    }
+    assert(Lint.named("no-such-category") == None, "an unknown category is none")
+
+    // Each mode starts where it says, and flags apply left to right.
+    k = 0
+    while k < every.len() {
+        let lint = every[k]
+        let name = lint.name()
+        let group = lint.group().name()
+        assert(on(Vector<String>(), LintMode.Lint, lint) == lint.on_by_default(), "`{}` starts at its default in lint", name)
+        assert(on(Vector<String>(), LintMode.Fix, lint) == lint.on_by_default(), "`{}` starts at its default in fix", name)
+        assert(not on(Vector<String>(), LintMode.Build, lint), "`{}` starts off in build", name)
+        assert(on(flags_of(name), LintMode.Build, lint), "`-W {}` turns it on", name)
+        assert(not on(flags_of("no-{name}"), LintMode.Lint, lint), "`-W no-{}` turns it off", name)
+        assert(on(flags_of("no-all", name), LintMode.Lint, lint), "`-Wno-all -W {}` leaves it on", name)
+        assert(not on(flags_of(name, "no-all"), LintMode.Lint, lint), "`-W {} -Wno-all` leaves it off", name)
+        assert(on(flags_of(group), LintMode.Build, lint), "its group turns it on")
+        assert(not on(flags_of("no-{group}"), LintMode.Lint, lint), "its group turns it off")
+        assert(on(flags_of("all"), LintMode.Build, lint), "`all` turns it on")
+        k = k + 1
+    }
+
+    // An unknown name is refused, and the error names the nearest key.
+    var cfg = lint_config_start(LintMode.Lint)
+    match lint_config_apply(&var cfg, "no-borow-prefix") {
+        case Ok(_) -> { panic("a misspelt category was accepted") },
+        case Err(e) -> {
+            assert(e.nearest.equals("borrow-prefix"), "the nearest key is `{}`", e.nearest)
+        }
+    }
+}
