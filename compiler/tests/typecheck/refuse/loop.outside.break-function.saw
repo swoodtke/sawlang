@@ -1,0 +1,10 @@
+// refuses: loop.outside at 8:9
+// errors: 1
+// message: `break` is outside any loop of this function
+// a `break` at function level, under an `if`, with no loop around it
+
+func main() {
+    if 5 > 3 {
+        break
+    }
+}

@@ -1,7 +1,7 @@
 // A `continue` belongs to the innermost loop that encloses it in the same
 // function body, and one with no such loop is a compile error (spec: Loops).
-// XFAIL: SL-1276
 // EXPECT: error
+// EXPECT-ERROR-RULE: loop.outside
 // EXPECT-ERROR-CONTAINS: continue
 
 func main() {

@@ -1,0 +1,12 @@
+// refuses: loop.outside at 11:5
+// errors: 1
+// message: `break` is outside any loop of this function
+// a loop closes at its `}`, so a `break` after it has no loop
+
+func main() {
+    var i = 0
+    while i < 3 {
+        i += 1
+    }
+    break
+}

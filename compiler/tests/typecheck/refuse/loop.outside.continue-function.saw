@@ -1,0 +1,10 @@
+// refuses: loop.outside at 8:9
+// errors: 1
+// message: `continue` is outside any loop of this function
+// a `continue` at function level, under an `if`, with no loop around it
+
+func main() {
+    if 5 > 3 {
+        continue
+    }
+}

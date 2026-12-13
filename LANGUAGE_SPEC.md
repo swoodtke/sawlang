@@ -1048,8 +1048,7 @@ contributes no type to the branch join.
 `break` and `continue` belong to the innermost loop that encloses them in the
 same function body. One with no such loop is a compile error. A closure body is
 a function body of its own, so a `break` or `continue` inside a closure can't
-leave or restart a loop outside it; that is the same error (`sawc` does not
-refuse it yet, SL-1276).
+leave or restart a loop outside it; that is the same error.
 
 Two boundaries decide whether a loop diverges.
 

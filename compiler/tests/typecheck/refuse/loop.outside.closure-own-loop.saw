@@ -1,0 +1,17 @@
+// refuses: loop.outside at 14:13
+// errors: 1
+// message: a closure body is a function of its own
+// a loop inside the closure closes before the `break` after it, which then
+// has no loop of the closure's own
+
+func run(f: () -> Int) -> Int { f() }
+
+func main() {
+    var i = 0
+    while i < 3 {
+        i += run({
+            while i < 0 { break }
+            break
+        })
+    }
+}

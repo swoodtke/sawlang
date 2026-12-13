@@ -1484,8 +1484,8 @@ errors/vector_iter_requires_copy.saw	pass	judged by its own directives	transfer.
 errors/vector_ref_at_removed.saw	refused	typecheck member.unknown	`std.vector.Vector<Int, std.alloc.GlobalAllocator>` has no method `ref_at` this module can see
 errors/weak_export_signature_disagree.saw	pass	judged by its own directives	export.signature-disagree: `hook` is exported here as `(Int32) -> Int32`, and again, by `default_hook` in `weak_export_signature_disagree`, as `(Int) -> Int`: a weak definition and the one that replac
 errors/while_break_not_never.saw	pass	judged by its own directives	type.mismatch: expected `Never`, the type of the function's result, which the body's last expression is, and found `Void`
-errors/while_break_outside_loop.saw	xfail	XFAIL SL-1276	accepts a refusal test: its directives expect a refusal
-errors/while_continue_outside_loop.saw	xfail	XFAIL SL-1276	accepts a refusal test: its directives expect a refusal
+errors/while_break_outside_loop.saw	pass	judged by its own directives	loop.outside: `break` is outside any loop of this function
+errors/while_continue_outside_loop.saw	pass	judged by its own directives	loop.outside: `continue` is outside any loop of this function
 errors/while_expr_incompatible_break_types.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
 errors/while_never_unreachable_after.saw	pass	judged by its own directives	type.mismatch: expected `Never`, the type of the function's result, which the body's last expression is, and found `Void`
 errors/while_true_not_never.saw	pass	judged by its own directives	type.mismatch: expected `Never`, the type of the function's result, which the body's last expression is, and found `Void`

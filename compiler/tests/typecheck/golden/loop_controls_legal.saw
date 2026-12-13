@@ -1,0 +1,32 @@
+// `break` and `continue` where a loop of the same function body encloses them:
+// through a `match` arm, an `if let` body and a nested `for`, and inside a
+// closure that has a loop of its own.
+
+func run(f: () -> Int) -> Int { f() }
+
+func main() {
+    var n = 0
+    while n < 5 {
+        n += 1
+        match n {
+            case 2 -> { continue },
+            case 4 -> { break },
+            case _ -> {}
+        }
+        let o: Int? = n
+        if let v = o {
+            if v == 3 { continue }
+        }
+        for j in 0..3 { if j == 1 { break } }
+        n += run({
+            var k = 0
+            while k < 9 {
+                k += 1
+                if k == 2 { continue }
+                if k == 5 { break }
+            }
+            k
+        })
+    }
+    print(n)
+}

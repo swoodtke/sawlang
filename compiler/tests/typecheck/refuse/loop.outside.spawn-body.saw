@@ -1,0 +1,18 @@
+// refuses: loop.outside at 12:17
+// errors: 1
+// message: `break` is outside any loop of this function
+// a `Thread.spawn` brace is a body of its own, so a `break` in it cannot leave
+// the loop that starts the thread
+
+func main() {
+    var i = 0
+    while i < 3 {
+        var t = try! Thread.spawn { [i] in
+            if i > 100 {
+                break
+            }
+        }
+        t.join()
+        i += 1
+    }
+}

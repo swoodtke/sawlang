@@ -1,0 +1,12 @@
+// refuses: loop.outside at 8:9
+// errors: 2
+// message: `break` is outside any loop of this function
+// the blocks of a `try { } catch { }` open no loop
+
+func main() {
+    try {
+        break
+    } catch {
+        continue
+    }
+}

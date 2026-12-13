@@ -1094,8 +1094,8 @@ extension MirProgram {
             case Stmt_OptionalAssign_BorrowPlain -> self.lower_optional_assign(s, false),
             case Stmt_OptionalAssign_BorrowCompound -> self.lower_optional_assign(s, true),
             case Stmt_Return -> self.lower_return(s),
-            case Stmt_Break -> self.lower_break(),
-            case Stmt_Continue -> self.lower_continue(),
+            case Stmt_Break -> self.lower_break(s),
+            case Stmt_Continue -> self.lower_continue(s),
             case Stmt_Lend -> self.lower_lend(s),
             case Stmt_Guard_Let -> self.lower_guard_let(s),
             case Stmt_Guard_Var -> self.lower_guard_let(s),
@@ -1636,9 +1636,10 @@ extension MirProgram {
         (s.effects & TC_EFFECT_BORROWS) != 0 && s.lending != TcLend.BorrowingStruct
     }
 
-    func lower_break(&var self) {
+    func lower_break(&var self, s: Int) {
         let n = self.loops.len()
         if n == 0 {
+            self.missing(s, "a `break` outside any loop reached lowering; typecheck refuses it")
             return
         }
         let loop = self.loops[n - 1]
@@ -1648,9 +1649,10 @@ extension MirProgram {
 
     // `continue`: the scopes of the body exit, and the next iteration's body
     // charges the op budget at its top.
-    func lower_continue(&var self) {
+    func lower_continue(&var self, s: Int) {
         let n = self.loops.len()
         if n == 0 {
+            self.missing(s, "a `continue` outside any loop reached lowering; typecheck refuses it")
             return
         }
         let loop = self.loops[n - 1]

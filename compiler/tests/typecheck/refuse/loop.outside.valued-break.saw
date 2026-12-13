@@ -1,0 +1,8 @@
+// refuses: loop.outside at 7:5
+// errors: 1
+// message: `break` is outside any loop of this function
+// a valued `break` at depth 0 is refused for its place before its value
+
+func main() {
+    break 5
+}

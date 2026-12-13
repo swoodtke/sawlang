@@ -1,0 +1,13 @@
+// refuses: loop.outside at 11:20
+// errors: 1
+// message: `continue` is outside any loop of this function: a closure body
+// a closure body cannot restart a loop outside it
+
+func run(f: () -> Int) -> Int { f() }
+
+func main() {
+    var i = 0
+    while i < 3 {
+        i += run({ continue; 1 })
+    }
+}

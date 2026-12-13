@@ -803,7 +803,10 @@ extension TcProgram {
                 self.check_break(s)
                 true
             },
-            case Stmt_Continue -> true,
+            case Stmt_Continue -> {
+                self.check_continue(s)
+                true
+            },
             case Stmt_Lend -> {
                 self.check_lend(s)
                 false
@@ -1747,14 +1750,56 @@ extension TcProgram {
     // `break`, which counts toward its loop; a value is outside the slice.
     func check_break(&var self, s: Int) {
         let e = self.res.first_node_child(s)
+        if not self.in_loop(s, "break") {
+            // The value is checked as written, so the walk leaves no
+            // expression untyped.
+            if e >= 0 {
+                let _ = self.expr(e, TC_WANT_NONE)
+                self.set_use(e, TcUse.Borrow)
+            }
+            return
+        }
         if e >= 0 {
             self.not_in_slice(s, Alt.Stmt_Break)
             return
         }
         let depth = self.loop_breaks.len()
-        if depth > 0 {
-            self.loop_breaks[depth - 1] += 1
+        self.loop_breaks[depth - 1] += 1
+    }
+
+    // `continue`, which restarts the innermost loop of its function body.
+    func check_continue(&var self, s: Int) {
+        let _ = self.in_loop(s, "continue")
+    }
+
+    // The one place a `break` or `continue` meets the loop rule: it belongs to
+    // the innermost loop of its own function body, and with none it is refused
+    // (`loop.outside`). A closure body begins with a -1 barrier on the loop
+    // stack, so a loop outside it is out of reach, and a function, a spawn
+    // brace and every other body start with an empty stack. ENTRY POINTS:
+    // check_break, check_continue (SL-1276).
+    func in_loop(&var self, s: Int, word: String) -> Bool {
+        let depth = self.loop_breaks.len()
+        if depth > 0 && self.loop_breaks[depth - 1] >= 0 {
+            return true
         }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(word)
+        try! msg.append("` is outside any loop of this function")
+        var k = 0
+        var beyond = false
+        while k < depth {
+            if self.loop_breaks[k] >= 0 {
+                beyond = true
+            }
+            k = k + 1
+        }
+        if beyond {
+            try! msg.append(": a closure body is a function of its own, so it cannot leave or restart a loop outside it")
+        }
+        self.refuse(s, "loop.outside", msg.build())
+        false
     }
 
     // `lend place`: the place a `borrows` body lends, of the lent type.
@@ -7967,7 +8012,9 @@ extension TcProgram {
         let saved_errors = tc_copy_ints(&self.catch_errors)
         let saved_captures = self.borrow_captures.len()
         self.note_borrow_captures(e)
-        self.loop_breaks = Vector<Int>()
+        // The -1 barrier hides the loops outside the closure from `in_loop`.
+        self.loop_breaks = tc_copy_ints(&saved_loops)
+        try! self.loop_breaks.push(-1)
         self.catch_frames = Vector<Int>()
         self.catch_errors = Vector<Int>()
         self.body_result = result
