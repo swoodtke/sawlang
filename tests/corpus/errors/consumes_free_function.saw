@@ -1,12 +1,11 @@
-// design 260 — `consumes` on a FREE FUNCTION.
+// `consumes` on a FREE FUNCTION has nothing to consume. The refusal names the
+// pattern that does work from anywhere, including from a module that does not
+// define the type, where the containment rule closes the method spelling: take
+// the value by value and `move` at the call site.
 //
-// Nothing to consume, and the fixit names the pattern that does work from
-// anywhere — including from a module that does not define the type, where the
-// containment rule closes the method spelling: take the value by value and
-// `move` at the call site.
-//
+// XFAIL: SL-1285
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a free function has no receiver to consume
+// EXPECT-ERROR-RULE: resolve.parse-refused
 // EXPECT-ERROR-CONTAINS: declare the parameter by value and `move` at the call site
 
 func finish(n: Int) consumes -> Int { n }

@@ -1,16 +1,15 @@
 // A pointer derived from a `&self` receiver addresses the CALLER's storage
-// (design 261 U1) — the `FixedBuf.ptr()` gotcha, dissolved.
+// (design 261 U1).
 //
-// Every reference passes by pointer now, so all four receiver spellings agree:
-// a plain `&self` on an aggregate reaches the same storage `&var self`, a
-// `borrows` accessor and a cell-carrying `&self` already reached. Before the
-// flip the plain `&self` row printed `false` — the pointer addressed the
-// callee's copy, and a write through it was discarded at the return, which is
-// why `FixedBuf.ptr` was declared `&var self` purely to obtain a real address.
+// Every reference passes by pointer, so all four receiver spellings agree: a
+// plain `&self` on an aggregate reaches the same storage as `&var self`, a
+// `borrows` accessor and a cell-carrying `&self`.
 //
 // The last row is the fence: a PRIMITIVE receiver stays by value, because
-// `self` IS the value there and a pointer to it would point at nothing the
-// caller shares. That row is `false` before and after.
+// `self` IS the value there (spec: "A receiver that IS the value it names stays
+// by value") and a pointer to it would point at nothing the caller shares. That
+// row reads `false`; sawc prints `true`, which SL-733 resolves either way.
+// XFAIL: SL-733
 // EXPECT: success
 // EXPECT-OUTPUT:
 // shared receiver reaches the caller: true

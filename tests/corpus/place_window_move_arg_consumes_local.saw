@@ -10,8 +10,8 @@
 // as it starts.
 //
 // Found by design 218 stage 1: a frame local is a `Slot` now, so
-// `pending.push(move h)` in a driven body became a window call and irdet
-// stopped compiling. The `_migrated_enc` hold-back that answered it is still in
+// `pending.push(move h)` in a driven body became a window call and a tool
+// built on that shape stopped compiling. The `_migrated_enc` hold-back that answered it is still in
 // place (retiring it is a design-218 staging decision), so the driven row below
 // exercises the legacy encoding and the two below it the window.
 //

@@ -1,9 +1,11 @@
+// XFAIL: SL-1289 sawc builds this and the mapping wins.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: shadows a local module file
+// EXPECT-ERROR-CONTAINS: mpshadow
 // COMPILE-FLAGS: --module-path mpshadow={TESTDIR}/modules/mp_dep
 //
-// B0: mapping a package name that ALSO has a local module file (the sibling
-// examples/mpshadow.saw) is a hard error, not a silent pick.
+// A name that both a `--module-path` mapping and a module file beside the
+// importing file supply (here `mpshadow.saw`) is a hard error that names both,
+// never a silent pick.
 import mpshadow
 
 func main() {

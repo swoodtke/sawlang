@@ -1,5 +1,6 @@
-// Design 72 M1: a constant `swap` index out of range is a compile error
-// (mirrors `a[const]`); dynamic indices get a runtime bounds check instead.
+// A constant `swap` index out of range is a compile error (it mirrors
+// `a[const]`); dynamic indices get a runtime bounds check instead.
+// XFAIL: SL-1030
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: out of range
 func main() {

@@ -1,0 +1,8 @@
+// A lone `panic` argument that is not a `String` is formatted the way `print`
+// formats one: `panic(42)` panics with the text `42`.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: : 42
+
+func main() {
+    panic(42)
+}

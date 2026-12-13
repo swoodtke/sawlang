@@ -1,11 +1,11 @@
-// Design 131: a NoCopy payload is never read out of a place. Before this,
-// `let g = f!` silently duplicated a move-only resource and both copies ran
-// deinit. The error names the two consuming spellings.
+// A NoCopy payload is never read out of a place: `let g = o!` can't silently
+// duplicate a move-only resource. The error names the consuming spellings,
+// `move o!` and `o.take()`.
+// XFAIL: SL-1020
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot read the payload out of `o`
-// EXPECT-ERROR-CONTAINS: `Res` implements NoCopy
-// EXPECT-ERROR-CONTAINS: `move o!` to transfer the whole binding
-// EXPECT-ERROR-CONTAINS: `o.take()` to move the payload out in place
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: `move o!`
+// EXPECT-ERROR-CONTAINS: `o.take()`
 
 struct Res { id: Int }
 

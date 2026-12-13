@@ -13,8 +13,8 @@
 // into a `let` first all worked, because none of them puts the name inside a
 // tuple-shaped field. `MapLiteral.entries` is the same shape and is pinned
 // beside it here. Found by design 187 unit 11, which made `Command.output()`
-// suspending — `devtools/irdet`'s `check_one` is exactly this shape, so the
-// devtool stopped compiling. DF-187b.
+// suspending — a checker that runs a command and reads its output is exactly
+// this shape, so it stopped compiling. DF-187b.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // [6]

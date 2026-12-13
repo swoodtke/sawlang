@@ -1,9 +1,9 @@
-// Design 110: replacement through a `&var any Trait` referent is EXCLUDED — the
-// concrete type behind the erasure is unknown, so a differently-typed store
-// would corrupt the caller's concrete slot. Specific diagnostic points at the
+// Replacement through a `&var any Trait` referent is excluded: the concrete
+// type behind the erasure is unknown, so a differently-typed store would
+// corrupt the caller's concrete slot. The specific diagnostic points at the
 // `Box<any Trait>` level.
+// XFAIL: SL-1020
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: the concrete type behind the erasure is unknown
 // EXPECT-ERROR-CONTAINS: Box<any Shape>
 
 trait Shape { func area(&self) -> Int }

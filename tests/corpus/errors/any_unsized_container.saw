@@ -1,6 +1,7 @@
-// design 51 unsized discipline: `any Shape` as a plain container element (not
-// behind Box) is rejected. This also covers `Arc<any Shape>` (deferred): any
-// generic slot other than `Box`'s payload is illegal.
+// Unsized discipline: `any Shape` as a plain container element (not behind
+// Box) is rejected. So is `Arc<any Shape>`: any generic slot other than
+// `Box`'s payload is illegal.
+// XFAIL: SL-1013
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: unsized
 

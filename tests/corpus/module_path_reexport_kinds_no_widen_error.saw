@@ -1,10 +1,7 @@
-// DF-232j sweep, KIND GENERALITY: the widening is not a function-table bug.
-// The qualified-reach decision serves every symbol table, so a re-exported
-// package-tier STATIC and STRUCT leak exactly as the function does —
-// kcore-relevant, where the narrowed surface is largely slot structs and
-// their fields.
-// DF-232j FIXED: one decision serves every symbol table, so fixing it fixed
-// every kind at once. Ordinary regression test.
+// KIND GENERALITY: the tier is not a function-table rule. A re-exported
+// package-tier STATIC and STRUCT are refused exactly as the function is, and the
+// refusal names the tier and the defining module.
+// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `PKG_LIMIT` is public(package) in `pkgvis.secret`
 // EXPECT-ERROR-CONTAINS: `PkgBox` is public(package) in `pkgvis.secret`

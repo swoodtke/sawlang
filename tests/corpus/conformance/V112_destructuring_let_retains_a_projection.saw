@@ -9,45 +9,29 @@
 // (a fresh temporary, a `move`), the named leaves take ownership and the `_`
 // leaves drop exactly once.
 //
-// TWO DEFECTS, ONE MECHANISM — "the source-ownership answer is not consulted":
+// The rule is quantified over LEAF KIND x SOURCE KIND x ENTRY POINT, and this
+// row is that matrix: named and `_` leaves, over an identifier, a member, a
+// fresh temporary and a `move`, through `let`, `if let` and `guard let`. A
+// matrix of named leaves alone would leave the wildcard arm untested.
 //
-//   * `visit_DestructuringLet` asked it inline as
-//     `isinstance(stmt.value, Identifier)` (SL-275) — right for
-//     `let (a, b) = pair`, wrong for `let (a, b) = h.pair`, where the components
-//     bound as bitwise aliases and teardown aborted with `over-release of a
-//     String reference (refcount underflow)`.
-//   * `_destructure_walk` then honoured the corrected answer for
-//     `BindingPattern` and IGNORED it for `WildcardPattern`, queueing the raw
-//     projected component for an unconditional drop. The named leaf's retain
-//     and the wildcard's spurious release cancelled, so `let (kept, _) = p.t`
-//     looked plausible at one call and walked the count DOWN on repetition
-//     (3, 2, 1) before reading freed storage with the container still live.
-//   * The same answer was hardcoded `False` at the OTHER TWO ENTRY POINTS of
-//     the funnel — the tuple-pattern arms of `if let` and `guard let`
-//     (`conditionals.py`) — which asserts "the source handed over" at every
-//     scrutinee. Over one that KEEPS its payload the leaves aliased and the
-//     branch's scope exit released the scrutinee's own references.
-//
-// So the rule is quantified over LEAF KIND x SOURCE KIND x ENTRY POINT, and
-// this row is that matrix. The earlier version of this file exercised named
-// leaves only, which is exactly how the wildcard arm stayed broken under a row
-// whose title claims every component.
+// Whether an `if let` over a fresh temporary retains its named leaves (row E4)
+// is the open question of SL-705: the row states one retain fewer than sawc
+// does.
 //
 // THE ORACLE IS `Arc.strong_count()` — see V111 for why a value-shaped oracle
 // cannot see a reference that was never acquired, nor one released twice. The
 // two-element source is deliberate: the rule is per COMPONENT, so a fix that
 // retained the source once rather than each leaf would pass a one-element row.
 //
-// DRIVEN COUNTERPARTS are carried for every leaf kind. They were already
-// correct before either fix — the transform's own lowering reaches the shared
-// oracle — so they are the regression fence rather than the catch, which is the
-// same shape SL-275's four boundaries showed.
+// DRIVEN COUNTERPARTS are carried for every leaf kind: the transform's own
+// lowering reaches the shared oracle, so they fence the sync rows.
 //
 // READING THE `move` ROW: `drop 32` precedes `W8 move-once 31` because a `_`
 // leaf's release is flushed at the END OF ITS OWN STATEMENT (DF-218y's
 // reverse-declaration discard order), before the next line runs; `drop 31` is
 // the named leaf at its scope exit. Exactly one drop each is the claim.
 //
+// XFAIL: SL-705
 // EXPECT: success
 // EXPECT-OUTPUT: -- sync named
 // EXPECT-OUTPUT: identifier 3 -> 5

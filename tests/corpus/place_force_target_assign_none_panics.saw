@@ -1,0 +1,10 @@
+// `o! = 5` writes the payload, so on an optional holding none it panics like
+// any force-unwrap.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: force unwrap of None
+
+func main() {
+    var o: Int? = None
+    o! = 5
+    print("{o ?? -1}")
+}

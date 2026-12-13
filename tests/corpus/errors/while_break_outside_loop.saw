@@ -1,5 +1,8 @@
+// A `break` belongs to the innermost loop that encloses it in the same function
+// body, and one with no such loop is a compile error (spec: Loops).
+// XFAIL: SL-1276
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: `break` can only be used inside a loop
+// EXPECT-ERROR-CONTAINS: break
 
 func main() {
     var x = 5

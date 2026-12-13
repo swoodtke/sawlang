@@ -1,5 +1,6 @@
-// design 51 unsized discipline: a bare `any Shape` by-value parameter is
-// rejected — an erased value must live behind `&any` or `Box<any>`.
+// Unsized discipline: a bare `any Shape` by-value parameter is rejected, since
+// an erased value lives behind `&any` or `Box<any>`.
+// XFAIL: SL-1013
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: unsized
 

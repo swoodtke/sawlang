@@ -1224,7 +1224,6 @@ errors/partial_move_nested_field.saw	arm64-apple-darwin	same	7917f9ab3529	7917f9
 errors/place_abstract_value_read_unbounded.saw	arm64-apple-darwin	same	3174c55df573	3174c55df573	error	refused	-	-	-	637:093e867b135e	yes	`self.slots[…]` lends a place of type `Slot<K>`, whose copy policy depends on the type parameter `K` — reading it out as a value would be a copy for some instantiations and an alias for others
 errors/place_assign_wrong_element_type.saw	arm64-apple-darwin	same	2ca6d9a9dc8b	2ca6d9a9dc8b	error	refused	-	-	-	502:a3b1a16d28d6	yes	cannot assign `String` to element of type `Int?`
 errors/place_exclusive_window_immutable_root.saw	arm64-apple-darwin	differs	048af6e7b2e8	772e71985b6e	error	refused	-	-	-	270:199d7b3b985a	yes	cannot open an exclusive place window on immutable variable `v`
-errors/place_force_target_not_a_place.saw	arm64-apple-darwin	same	3eabc6cb6746	3eabc6cb6746	error	refused	-	-	-	337:c0eb1f24e5ef	yes	`!` is an assignment target only on a place — a `borrows` accessor's conditional lend, such as `m[k]! = v`
 errors/place_nested_window_let_root.saw	arm64-apple-darwin	differs	e1f86bebe2c2	3e0cbc1f4c62	error	refused	-	-	-	285:8dd63d379b09	yes	cannot open an exclusive place window on immutable variable `frozen`
 errors/place_target_not_a_place.saw	arm64-apple-darwin	same	5ba84b0ec1f7	5ba84b0ec1f7	error	refused	-	-	-	571:ced1e6f6c692	yes	`len` does not lend a place, so it cannot be assigned to
 errors/place_window_beside_var_root.saw	arm64-apple-darwin	differs	f016287da2d7	cb6aedaf567a	error	refused	-	-	-	1059:f3d8ab32b9c9	yes	exclusive access violation: the place `p.at(…)` borrows `p` for the whole window, and `p` is accessed by reference a second time in the same call
@@ -2110,7 +2109,6 @@ panic_location_overflow.saw	arm64-apple-darwin	same	69c391e34668	69c391e34668	pa
 panic_location_shift.saw	arm64-apple-darwin	same	4927c6a16426	4927c6a16426	panic	ok	-6	0:e3b0c44298fc	57:6a1a4cdd60e5	-	yes	-
 panic_message_truncated.saw	arm64-apple-darwin	same	d00c1ca8bbb1	d00c1ca8bbb1	panic	ok	-6	6:56f6e6304d02	512:382b7710c077	-	yes	-
 panic_never_diverges.saw	arm64-apple-darwin	same	95930351bd3f	95930351bd3f	success	ok	0	6:aa0c4d644b86	0:e3b0c44298fc	-	yes	-
-panic_non_string_error.saw	arm64-apple-darwin	same	784012661b1a	784012661b1a	error	refused	-	-	-	162:a41c7648937e	yes	`panic` expects a String message, got `Int`
 panic_source_location.saw	arm64-apple-darwin	same	5ed9cb53c15e	5ed9cb53c15e	panic	ok	-6	0:e3b0c44298fc	43:c71b5ad1534c	-	yes	-
 parse_recovery_two_errors.saw	arm64-apple-darwin	same	e8bc6d22a5d9	e8bc6d22a5d9	error	refused	-	-	-	113:37765a7f6b46	yes	Parse error at 10:7: Expected type, got NEWLINE
 path_simple.saw	arm64-apple-darwin	same	b5f39370b371	b5f39370b371	success	ok	0	150:c240e8507407	0:e3b0c44298fc	-	yes	-

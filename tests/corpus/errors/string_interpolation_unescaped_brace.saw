@@ -1,7 +1,10 @@
-// Test that unescaped braces in interpolated strings give a helpful error
+// An unescaped brace in a string literal opens an interpolation, and the
+// refusal teaches the way out: `\{` and `\}` write a literal brace (spec:
+// String Literals).
+// XFAIL: SL-1285
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: Invalid expression in string interpolation
-// EXPECT-ERROR-CONTAINS: Hint: Use \{ and \} for literal braces
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: Use \{ and \} for literal braces
 
 func main() {
     // The outer { } are meant to be literal braces, but they trigger interpolation

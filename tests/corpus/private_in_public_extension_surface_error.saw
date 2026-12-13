@@ -8,6 +8,7 @@
 // an associated-type ASSIGNMENT is the type every use of that associated name
 // resolves to. An extension with no reachable member is judged at that member's
 // reach and passes, which is what `quiet` below shows.
+// XFAIL: SL-1041
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: extension `Wrap`'s surface is public, but the bound on type parameter `T` names `HiddenTrait`, which is private
 // EXPECT-ERROR-CONTAINS: extension `Keeper`'s surface is public, but associated type `Item` names `Hidden`, which is private

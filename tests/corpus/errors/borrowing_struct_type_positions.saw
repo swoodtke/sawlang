@@ -1,72 +1,82 @@
-// K143 (design 275 U3): NOTHING ERASES IT — the IMPOSSIBLE SPELLINGS.
+// K143 (design 275 U3): NOTHING ERASES IT. The position matrix for a borrowing
+// struct: it can't be named where its value would outlive its window, so no
+// helper can launder one and the refusal lands at the declaration that names it.
 //
-// A helper forwarding a borrowing struct and a generic identity wrapper are
-// not value-position rows: a borrowing struct cannot BE a plain function's
-// parameter or return type, nor a type argument, nor an existential, so no
-// helper can name one and the refusal lands at the HELPER's declaration, where
-// the author can act on it. That is what makes "a generic identity wrapper
-// launders the value" unwritable rather than caught.
+// Rows: a by-value parameter, a plain return, a field, a type argument, an
+// enum payload, an associated type (`Item`), a function type's parameter or
+// return nested to any depth, a generic default, and a trait requirement. Each
+// is pinned by rule `borrowing.containment` and the line:col it is refused at.
 //
-// The `Item` row is the NO-SECOND-ITEM-LIFETIME rule at its declaration
-// position: a borrowing struct's `Iterator.Item` may be neither a reference
-// nor a borrowing struct, so the loop variable OWNS what it is handed.
+// The `Item` row is the no-second-item-lifetime rule: a borrowing struct's
+// `Iterator.Item` may be neither a reference nor a borrowing struct, so the
+// loop variable owns what it is handed.
 //
-// A DISTINCT ALIAS of a borrowing struct (`type Alias = BagIterator`) IS the
-// borrowing struct at every one of these positions (codex r1 #2): the walk
-// resolves the alias to its underlying before it asks, because an alias adds
-// a name and never a home for a borrow. For one revision the walk read the
-// nominal name, so `type Item = Alias` and `-> Alias?` both passed and the
-// iterator stored its own value past the window. The alias rows below repeat
-// the parameter, return, field, type-argument, static and `Item` positions
-// through the alias.
+// A DISTINCT ALIAS of a borrowing struct (`type Alias = BagIterator`) is the
+// borrowing struct at every position: the walk resolves the alias first,
+// because an alias adds a name and never a home for a borrow. The alias rows
+// repeat the parameter, return, field, type-argument and `Item` positions
+// through the alias, and the callable rows repeat each position with the bare
+// callable, the nested callable, and a distinct alias of the callable (`Mk`,
+// `Take`).
 //
-// A FUNCTION TYPE IS A COMPOSITION TOO (codex r4 #1): `() -> BagIterator`
-// and `(BagIterator) -> Int` name the struct exactly as `Vector<BagIterator>`
-// does — a value handed OUT of a closure's return or INTO its parameter is
-// bound in a frame the window cannot see — so the walk descends a function
-// type's return and parameters, nested to any depth, and refuses the callable
-// spelling at every position above. For one revision the walk answered
-// "safe" for the whole of a function type, so `func bad() -> () -> It`
-// compiled. The callable rows repeat each position with the bare callable,
-// the nested callable, and a distinct alias of the callable (`Mk`, `Take`).
+// The `static` rows are in `borrowing_struct_static_type.saw`, which pins the
+// gap SL-1282. The callable static `KEPT_CALLABLE` is refused by
+// `borrowing.containment` at its function type and by the static rules; the
+// `Mk` static `KEPT_MK` is refused by the static rules alone (`static.immortal`,
+// a closure environment in an immortal), so it is pinned by that rule here.
+//
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: may not name a borrowing struct
-// EXPECT-ERROR-CONTAINS: parameter `it` of `hold`
-// EXPECT-ERROR-CONTAINS: the return type of `hand_back`
-// EXPECT-ERROR-CONTAINS: field `it` of `Holder`
-// EXPECT-ERROR-CONTAINS: static `KEPT`
-// EXPECT-ERROR-CONTAINS: associated type `Item` of `Chain`
-// EXPECT-ERROR-CONTAINS: A type argument, an existential, a field, a parameter and a plain return each outlive the window
-// EXPECT-ERROR-CONTAINS: parameter `it` of `hold_alias` may not name a borrowing struct: `Alias` is a `borrows struct`
-// EXPECT-ERROR-CONTAINS: the return type of `hand_back_alias` may not name a borrowing struct: `Alias` is a `borrows struct`
-// EXPECT-ERROR-CONTAINS: field `it` of `AliasHolder` may not name a borrowing struct: `Alias` is a `borrows struct`
-// EXPECT-ERROR-CONTAINS: parameter `v` of `stash_alias` may not name a borrowing struct: `Vector<Alias>` names a `borrows struct` (`Alias`)
-// EXPECT-ERROR-CONTAINS: static `KEPT_ALIAS` may not name a borrowing struct: `Alias` is a `borrows struct`
-// EXPECT-ERROR-CONTAINS: associated type `Item` of `AliasChain` may not name a borrowing struct: `Alias` is a `borrows struct`
-// EXPECT-ERROR-CONTAINS: parameter `f` of `hold_callable` may not name a borrowing struct: `() -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `f` of `hold_take` may not name a borrowing struct: `(BagIterator) -> Int` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: the return type of `hand_back_callable` may not name a borrowing struct: `() -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: the return type of `hand_back_take` may not name a borrowing struct: `(BagIterator) -> Int` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: the return type of `hand_back_nested` may not name a borrowing struct: `() -> () -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: the return type of `hand_back_nested_param` may not name a borrowing struct: `((BagIterator) -> Int) -> Int` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: field `f` of `CallableHolder` may not name a borrowing struct: `() escaping -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: payload `f` of case `Make` in enum `CallablePayload` may not name a borrowing struct: `() escaping -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `v` of `stash_callable` may not name a borrowing struct: `Vector<() -> BagIterator>` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `b` of `box_callable` may not name a borrowing struct: `Box<() -> BagIterator>` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `o` of `opt_callable` may not name a borrowing struct: `Optional<() -> BagIterator>` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `p` of `pointer_callable` may not name a borrowing struct: `FuncPointer<() sync -> BagIterator>` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: static `KEPT_CALLABLE` may not name a borrowing struct: `() -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: associated type `Item` of `CallableChain` may not name a borrowing struct: `() -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: the default of type parameter `T` may not name a borrowing struct: `() -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: the return type of `CallableMaker.make` may not name a borrowing struct: `() -> BagIterator` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `f` of `hold_mk` may not name a borrowing struct: `Mk` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `f` of `hold_take_alias` may not name a borrowing struct: `Take` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: the return type of `hand_back_mk` may not name a borrowing struct: `Mk` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: field `f` of `MkHolder` may not name a borrowing struct: `Mk` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: payload `f` of case `Make` in enum `MkPayload` may not name a borrowing struct: `Mk` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: parameter `v` of `stash_mk` may not name a borrowing struct: `Vector<Mk>` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: static `KEPT_MK` may not name a borrowing struct: `Mk` names a `borrows struct` (`BagIterator`)
-// EXPECT-ERROR-CONTAINS: associated type `Item` of `MkChain` may not name a borrowing struct: `Mk` names a `borrows struct` (`BagIterator`)
+// EXPECT-ERROR-RULE: borrowing.containment
+// EXPECT-ERROR-RULE: static.immortal
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:116:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:120:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:124:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:130:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:147:17
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:154:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:155:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:157:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:159:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:165:17
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:181:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:184:10
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:187:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:188:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:189:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:190:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:197:17
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:215:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:218:10
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:221:6
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:228:17
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:146:10
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:164:10
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:196:10
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:227:10
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:174:23
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:175:19
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:176:30
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:177:26
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:178:34
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:178:28
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:179:35
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:179:34
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:181:16
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:184:18
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:187:31
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:188:26
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:189:31
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:190:38
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:191:23
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:196:17
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:197:37
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:199:28
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:203:25
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:208:11
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:209:13
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:120:42
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:155:48
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:222:8
 // EXPECT-ERROR-ABSENT: internal compiler error
 
 struct Bag {
@@ -119,9 +129,6 @@ struct Holder {
 // `Result<It, E>`, `Box<It>` and a generic `T` with it.
 func stash(v: Vector<BagIterator>) -> Int { 0 }
 
-// ROW: a STATIC.
-static KEPT: BagIterator
-
 // ROW: an `Item` LIFETIME — an associated-type assignment naming one.
 borrows struct ChainIterator {
     private bag: &Bag
@@ -150,7 +157,6 @@ struct AliasHolder {
     private it: Alias                                  // ROW: a FIELD
 }
 func stash_alias(v: Vector<Alias>) -> Int { 0 }       // ROW: a TYPE ARGUMENT
-static KEPT_ALIAS: Alias                               // ROW: a STATIC
 struct AliasChain {
     private n: Int
 }

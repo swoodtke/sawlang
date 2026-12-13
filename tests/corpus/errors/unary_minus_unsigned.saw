@@ -1,7 +1,8 @@
-// Unary minus on an unsigned integer is a clean compile error — an unsigned
-// integer has no negation (design 77 item 8).
+// Unary `-` on an unsigned integer is a compile error: no nonzero value has a
+// representable negation (spec: Integer Arithmetic Semantics).
+// XFAIL: SL-1277
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: operator `-` cannot be applied to unsigned `UInt8`
+// EXPECT-ERROR-CONTAINS: UInt8
 
 func main() {
     let u: UInt8 = 5

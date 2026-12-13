@@ -21,8 +21,8 @@
 
 import std.data.*
 
-// The `same_bytes` shape: two `&Data` parameters, indexed. This is
-// devtools/irdet's function, and it is the site DF-165c broke first.
+// The `same_bytes` shape: two `&Data` parameters, indexed. It is a byte-compare
+// helper's shape, and the site DF-165c broke first.
 func same_bytes(a: &Data, b: &Data) sync -> Bool {
     let n = a.len()
     if n != b.len() {

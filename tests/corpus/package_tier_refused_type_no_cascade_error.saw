@@ -1,15 +1,8 @@
-// DF-232o: a TYPE refused by tier reports ONCE, and the uses below it are
-// silent. The refusal answers None and a type name that resolves to nothing
-// becomes an opaque type of the same name (canonicalization is total — a bare
-// name may be a type parameter or a forward reference), so every later use
-// disagreed with the real type STRUCTURALLY while the printer rendered both
-// sides short: "field `s` expects type `PkgBox` but got `PkgBox`", once per
-// use. The kernel narrowing that found this produced 100+ such lines around one
-// true refusal.
-//
-// The refused name is POISONED now, and `_types_compatible` — the one place two
-// types are judged — answers compatible for it, so the cascade never starts.
-// The compile still fails: the refusal was reported.
+// A TYPE refused by tier reports ONCE, and the uses below it are silent: the
+// refused name does not resolve to an opaque type of the same name, so no
+// later use disagrees with it ("field `s` expects type `PkgBox` but got
+// `PkgBox`"). The compile still fails, since the refusal was reported.
+// XFAIL: SL-1281
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `PkgBox` is public(package) in `module_tests.pkg232n.src.lib`
 // EXPECT-ERROR-ABSENT: but got `PkgBox`

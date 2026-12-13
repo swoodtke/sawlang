@@ -5,8 +5,8 @@
 // scratch is therefore a frame-resident `[Int8; N]` and the accumulator a `Data`
 // (Send since design 187 unit 9) — a hand-rolled realloc buffer would have left
 // a raw `UnsafePointer` in the frame, and `output()` would have been refused at
-// every `threads: N` spawn site instead. `devtools/irdet` is the caller that
-// needs this; this is the small version of it.
+// every `threads: N` spawn site instead. A tool that captures many commands'
+// output in parallel needs this; this is the small version of it.
 //
 // Each handle joins its OWN task's result, so the two lines are deterministic
 // whatever order the workers ran in — no interleaving is asserted.

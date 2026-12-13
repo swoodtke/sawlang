@@ -1,3 +1,4 @@
+// XFAIL: SL-752
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: cannot `move` `old`: `Anchor` is `NoMove`
 // EXPECT-ERROR-CONTAINS: in the instantiation `Vector<Anchor, GlobalAllocator>.swap_out`

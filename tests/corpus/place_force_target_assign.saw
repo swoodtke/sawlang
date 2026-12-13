@@ -1,0 +1,10 @@
+// `o!` denotes a place, so `o! = 5` on a plain optional local writes the
+// payload in place.
+// EXPECT: success
+// EXPECT-OUTPUT: 5
+
+func main() {
+    var o: Int? = 1
+    o! = 5
+    print("{o ?? -1}")
+}

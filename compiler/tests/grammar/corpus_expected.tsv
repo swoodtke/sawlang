@@ -109,12 +109,12 @@ tests/corpus/errors/align_on_struct_field.saw	FAIL	a-error: 8:5 near AT '@'
 tests/corpus/errors/borrows_effect_slot_order.saw	FAIL	a-error: 15:43 refused by syntax.rule.effect-slot
 tests/corpus/errors/capture_self_move_requires_borrow_sigil.saw	FAIL	a-removed: syntax.expr.refused-capture-self
 tests/corpus/errors/capture_self_requires_borrow_sigil.saw	FAIL	a-removed: syntax.expr.refused-capture-self
-tests/corpus/errors/consumes_free_function.saw	FAIL	a-error: 12:21 refused by syntax.rule.effect-slot
+tests/corpus/errors/consumes_free_function.saw	FAIL	a-error: 11:21 refused by syntax.rule.effect-slot
 tests/corpus/errors/consumes_function_type.saw	FAIL	a-removed: syntax.type.refused-func-consumes
 tests/corpus/errors/consumes_needs_a_receiver.saw	FAIL	a-error: 15:32 refused by syntax.rule.effect-slot
 tests/corpus/errors/consumes_needs_var_self.saw	FAIL	a-error: 14:24 refused by syntax.rule.effect-slot
 tests/corpus/errors/consumes_trait_requirement.saw	FAIL	a-error: 14:28 refused by syntax.rule.requirement-borrows
-tests/corpus/errors/semicolon_at_end_of_file.saw	FAIL	a-error: 12:22 refused by syntax.rule.declaration-separator
+tests/corpus/errors/semicolon_at_end_of_file.saw	FAIL	a-error: 13:22 refused by syntax.rule.declaration-separator
 tests/corpus/errors/semicolon_at_line_start.saw	FAIL	a-error: 14:5 refused by syntax.rule.statement-separator
 tests/corpus/errors/semicolon_before_closing_brace.saw	FAIL	a-error: 13:21 refused by syntax.rule.statement-separator
 tests/corpus/errors/semicolon_before_newline.saw	FAIL	a-error: 12:15 refused by syntax.rule.statement-separator
@@ -134,7 +134,7 @@ tests/corpus/errors/static236_trait_default_no_receiver.saw	FAIL	a-error: 14:5 r
 tests/corpus/errors/static236_trait_requirement_no_receiver.saw	FAIL	a-error: 12:5 refused by syntax.rule.receiver-and-static
 tests/corpus/errors/static_in_function.saw	FAIL	a-error: 8:5 near STATIC 'static'
 tests/corpus/errors/static_var_without_unsafe.saw	FAIL	a-removed: syntax.decl.refused-static
-tests/corpus/errors/string_interpolation_unescaped_brace.saw	SEGLEX	a-error: 8:27 Lexer error at 1:1: Unexpected character
+tests/corpus/errors/string_interpolation_unescaped_brace.saw	SEGLEX	a-error: 11:27 Lexer error at 1:1: Unexpected character
 tests/corpus/errors/string_unknown_escape.saw	LEXERR	a-error: 9:14 refused by syntax.lex.escape: unknown escape in a string literal
 tests/corpus/errors/trailing_dot_float.saw	FAIL	a-error: 9:13 refused by syntax.lex.float-point
 tests/corpus/errors/unknown_directive.saw	LEXERR	a-error: 9:13 refused by syntax.lex.directive: unknown directive after `#`

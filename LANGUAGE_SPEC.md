@@ -799,7 +799,9 @@ A handful of functions are compiler-known (no import needed):
   its type is `Never`, so a function ending in `panic(...)` needs no return
   value, and `guard let x = … else { panic(…) }` is a valid diverging exit. The
   abort message carries the source location — `panic at FILE:LINE: {message}`
-  (design 69). Every panic writes its message to standard error, and a
+  (design 69). A lone argument that is not a `String` is formatted the way
+  `print` formats one, so it must be `Printable`: `panic(42)` panics with the
+  text `42`. Every panic writes its message to standard error, and a
   program's own `print` output stays on standard output, so the two can be
   redirected apart. A conditionless `while { }` with no `break` diverges on the same
   terms and needs no abort ([Diverging loops](#diverging-loops)).
@@ -1042,6 +1044,12 @@ Everything that follows from divergence follows the way it does for
 where it stands. A diverging loop is a valid `guard` exit
 (`guard let v = o else { while { } }`). A `match`/`if` branch that is one
 contributes no type to the branch join.
+
+`break` and `continue` belong to the innermost loop that encloses them in the
+same function body. One with no such loop is a compile error. A closure body is
+a function body of its own, so a `break` or `continue` inside a closure can't
+leave or restart a loop outside it; that is the same error (`sawc` does not
+refuse it yet, SL-1276).
 
 Two boundaries decide whether a loop diverges.
 
@@ -5297,8 +5305,9 @@ process(original)  // original is copied, unchanged
   against `var x: T = v`: the RHS goes through the ordinary value-transfer
   checkpoint (a fresh temporary needs nothing; a `Copy` binding copies
   implicitly; an `ExplicitCopy`/`NoCopy` binding needs `move v` / `.copy()`, and
-  the `move` consumes the *callee's* local). The old referent value deinits
-  exactly once, then the new value installs; the caller's binding is never
+  the `move` consumes the *callee's* local). The right-hand side is evaluated
+  and copied first, a hand-written `copy()` included; then the old referent
+  value deinits, exactly once; then the new value installs. The caller's binding is never
   invalidated and still owns a valid `T`. This unifies functions/methods with
   closures, which already permitted `n = v` through a `&var`/`[&var]` parameter.
   Two exclusions keep their own diagnostics: (1)
@@ -9071,6 +9080,10 @@ branch only. A passing assert costs the condition test.
   Their cast-shaped sibling is `T.from(truncating:)`, below: the same intent
   (defined two's-complement wrap, stated rather than implied) applied to a
   conversion rather than to an operator.
+- Unary `-` applies to signed integer types and `Float`. On an unsigned integer
+  type it is a compile error: no nonzero value has a representable negation.
+  Write `0 - u` when a checked subtraction is meant; it panics on any nonzero
+  `u` (`sawc` does not refuse `-u` yet, SL-1277).
 - **Float arithmetic** is untouched: IEEE semantics (inf/nan), no overflow trap.
 
 ### Integer Conversions
@@ -17030,6 +17043,10 @@ identity or a second meaning:
 - a path other than `std.` that reaches a std file;
 - an import segment that a case-insensitive file system matches in another
   case: `import my_project.Parser` when the file is `parser.saw`.
+
+A name that both a `--module-path` mapping and a module file beside the
+importing file supply is refused too, and the error names both (`sawc` does not
+refuse it yet, SL-1289).
 
 A package's tests import it by name, as any client does:
 `import my_project.parser`, the way a Rust integration test writes

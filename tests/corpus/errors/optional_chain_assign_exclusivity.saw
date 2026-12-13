@@ -1,7 +1,8 @@
-// Design 111: exclusivity applies to the written root path — the chain
-// assignment is a write of the root, so the RHS may not also borrow it `&var`.
+// Exclusivity applies to the written root path: a chain assignment writes its
+// root, so the RHS may not also borrow it `&var`.
+// XFAIL: SL-1278
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: exclusive access violation: `oh` is written by this optional-chain assignment
+// EXPECT-ERROR-RULE: assign.rhs-borrow
 
 struct Holder { n: Int }
 

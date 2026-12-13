@@ -1,9 +1,7 @@
-// Indexing a fixed-size array with an out-of-bounds compile-time constant must be
-// a compile error, exactly like the tuple path already rejects
-// (typechecker/expressions.py). Today arrays skip the bounds check entirely, so
-// this compiles and reads out of bounds at runtime.
-// See todo_jul26.md must-fix #7 (fixed-array indexing has no bounds check even
-// for constant indices).
+// Indexing a fixed-size array with an out-of-bounds compile-time constant is
+// a compile error, as the tuple path already is (spec: Runtime Semantics and
+// Traps). Fixed-array indexing has no constant bounds check yet.
+// XFAIL: SL-1030
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: out of range
 

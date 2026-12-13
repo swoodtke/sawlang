@@ -1,11 +1,12 @@
-// SL-347 R2 — a `;` at END OF FILE.
+// A `;` at END OF FILE (SL-347 R2).
 //
 // A block always closes with `}`, so the only place a `;` can sit with nothing
-// at all after it is module scope, at the end of the file. It separates
-// nothing there either, and gets the same answer.
+// at all after it is module scope, at the end of the file. Module scope takes
+// newlines only, so the declaration-separator rule answers it.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: a `;` joins two statements on one line; it does not end one — remove it
+// EXPECT-ERROR-RULE: resolve.parse-refused
+// EXPECT-ERROR-CONTAINS: (syntax.rule.declaration-separator)
 
 func main() { print("{}", LIMIT) }
 

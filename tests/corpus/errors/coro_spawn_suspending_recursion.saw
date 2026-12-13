@@ -1,11 +1,10 @@
 // SL-227: `Task.spawn` of a self-recursive suspending function is the same clean
 // cycle rejection the `__saw_drive` spelling gives.
 // COMPILE-FLAGS: --no-hidden-alloc
-// NO XFAIL PRECEDED THIS FILE, and could not have: the shape CRASHED the
-// compiler with a Python `RecursionError` (~981 nested `_build_frame_init`
-// frames), and a corpus file that crashes sawc would destabilize the irdet and
-// reemit lanes, which byte-compare compiler output over the whole corpus. The
-// pin lands with the fix.
+// The shape crashes a compiler that recurses without a bound, and a corpus
+// file that crashes the compiler would destabilize the lanes that byte-compare
+// compiler output over the whole corpus, so no XFAIL marker can stand in for a
+// refusal here.
 //
 // MECHANISM: `_analyze_nesting` is the check, and the suspending-call graph was
 // already SEEDED from the spawn roots (`seed_names`) — only the asking was
