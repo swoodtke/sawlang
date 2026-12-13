@@ -5,12 +5,11 @@
 # Default target
 all: compiler-test
 
-# The install story (design 238 unit 3, D-b1): put `sawc`, `sawc0` and `blade`
-# on a $PATH. There is nothing to package — `sawc` is the self-hosted compiler,
+# The install story (design 238 unit 3, D-b1): put `sawc` and `blade` on a
+# $PATH. There is nothing to package — `sawc` is the self-hosted compiler,
 # which its shim builds from this tree on first use (compiler/tools/build.py),
-# `sawc0` forwards to v0.18.0's compiler in the v0 checkout (`SAWLANG_V0_ROOT`,
-# else the pinned tag, fetched and cached), and Blade is built from Saw source —
-# so `bin/` holds three shims and `install` symlinks them onto a prefix. An
+# and Blade is built from Saw source — so `bin/` holds two shims and `install`
+# symlinks them onto a prefix. An
 # installed name therefore always means THIS tree, and re-installing after a
 # `git pull` is unnecessary.
 #
@@ -33,9 +32,8 @@ blade:
 install: blade
 	@mkdir -p $(PREFIX)
 	@ln -sf $(abspath bin/sawc) $(PREFIX)/sawc
-	@ln -sf $(abspath bin/sawc0) $(PREFIX)/sawc0
 	@ln -sf $(abspath bin/blade) $(PREFIX)/blade
-	@echo "Installed sawc, sawc0 and blade -> $(PREFIX)"
+	@echo "Installed sawc and blade -> $(PREFIX)"
 	@echo "  (add it to your PATH if it is not already there)"
 
 # The self-hosted compiler's tests (compiler/README.md): its unit programs, the
@@ -87,7 +85,7 @@ help:
 	@echo "Available targets:"
 	@echo "  make compiler-test   - The self-hosted compiler's tests (the default)"
 	@echo "  make blade           - Build the package manager into .build/blade (through sawc)"
-	@echo "  make install         - Put sawc, sawc0 + blade on a PATH (PREFIX=~/.local/bin)"
+	@echo "  make install         - Put sawc + blade on a PATH (PREFIX=~/.local/bin)"
 	@echo "  make gmgate          - Ownership + concurrency oracles under Guard Malloc (macOS)"
 	@echo "  make abidoc          - runtime/ABI.md describes exactly the frozen seam set"
 	@echo "  make toolchain       - The toolchain resolver: four steps, version check, refusal"

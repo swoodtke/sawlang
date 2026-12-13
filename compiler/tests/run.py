@@ -48,8 +48,7 @@ shape; and checks that a serial and a parallel run print the same
 LANGUAGE_SPEC.md and the saw-lang skill as its fence and output pins claim
 (`tools/docverify.py`); renders the API-docs fixture with `tools/sawdoc.py` and
 checks the pages (`sawdoc`, no sawc); and checks LANGUAGE_SPEC.md's std module table against
-resolve's prelude list, with its fixtures (`prelude_doc/`). The lanes' oracles are Stage 0's recorded snapshots
-(`oracle.py`); no step runs Stage 0 over the compiler's own source.
+resolve's prelude list, with its fixtures (`prelude_doc/`). No step runs Stage 0.
 The census lines print first, then each failure as
 one line in a fixed order; the summary comes last, and any failure exits 1.
 

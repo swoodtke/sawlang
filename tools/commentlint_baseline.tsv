@@ -483,6 +483,5 @@ tools/toolchain.py	refs.position	1	Design 238 unit 6 tests this text: a consumer
 tools/toolchain.py	refs.position	1	One table, so a package that moves — as `imgformat` just did, design 238
 tools/toolchain.py	refs.position	1	RESOLUTION ORDER (design 238 D-b, ruled Aug 19): explicit intent first, then
 tools/toolchain.py	refs.position	1	and the wording lives in one place — which is what design 238 unit 6's
-tools/toolchain.py	refs.position	1	llvmlite cannot change a consumer's pinned build (SL-539). The
 tools/toolchain.py	refs.position	1	sawlang artifact" is a position-quantified rule, and design 238 splits the SOS
 tools/toolchain.py	refs.position	1	two — accepted and documented, design 238 D-b2 option (b). The driver's

@@ -7,8 +7,7 @@
 # run first has build.py bring the stages up to date (a cached check when
 # nothing changed), so an installed `sawc` is always this tree's compiler, and
 # editing or pulling the compiler changes what the name means immediately. A
-# tree that cannot build its compiler fails here, naming why; Stage 0 is
-# `sawc0`, and nothing reaches it through this name.
+# tree that cannot build its compiler fails here, naming why.
 #
 # It is also usable without installing anything: put `<checkout>/bin` on $PATH.
 set -eu

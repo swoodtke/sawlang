@@ -55,8 +55,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "compiler", "tests"))
 sys.path.insert(0, os.path.join(REPO, "compiler", "tests", "run"))
 
-import oracle  # noqa: E402  (puts coro/, compiler/tools and tools/ on the path)
-import sawc_run  # noqa: E402
+import sawc_run  # noqa: E402  (puts coro/, compiler/tools and tools/ on the path)
 import build  # noqa: E402
 import child_groups  # noqa: E402
 import expect  # noqa: E402
