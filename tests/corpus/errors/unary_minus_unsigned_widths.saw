@@ -1,0 +1,23 @@
+// Every unsigned width, the platform `UInt`, an alias of one, a typed zero and
+// a suffixed literal are refused alike; the rule is on the operand's type.
+// EXPECT: error
+// EXPECT-ERROR-RULE: operator.unsigned-negation
+// EXPECT-ERROR-CONTAINS: does not apply to `UInt16`
+
+type Small = UInt8
+
+func main() {
+    let a: UInt16 = 5
+    let b: UInt32 = 5
+    let c: UInt64 = 5
+    let d: UInt = 5
+    let e = Small(5)
+    let z: UInt8 = 0
+    print(-a)
+    print(-b)
+    print(-c)
+    print(-d)
+    print(-e)
+    print(-z)
+    print(-5u8)
+}

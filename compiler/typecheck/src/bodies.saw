@@ -5076,6 +5076,38 @@ extension TcProgram {
         self.set_type(e, payload, place)
     }
 
+    // Whether `operand` is a bare nonzero integer literal: `-5` at an unsigned
+    // slot keeps the literal's own range message, while `-0` and a folded
+    // `-(expr)` are the negation of an unsigned value and are refused.
+    func names_nonzero_literal(&self, operand: Int) -> Bool {
+        if not self.has_alt(operand, Alt.Expr_Int) {
+            return false
+        }
+        let text = self.text(self.current, operand)
+        var k = 0
+        if text.len() > 2 && text.byte_at(0) == 0x30 && (text.byte_at(1) == 0x78 || text.byte_at(1) == 0x62 || text.byte_at(1) == 0x6F) {
+            k = 2
+        }
+        while k < text.len() {
+            let c = text.byte_at(k)
+            if c != 0x30 && c != 0x5F {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    // Unary `-` on an unsigned integer: no nonzero value has a negation, so
+    // the operand's type is refused, zero included.
+    func refuse_unsigned_negation(&var self, e: Int, t: Int) {
+        var msg = StringBuilder()
+        try! msg.append("unary `-` does not apply to `")
+        try! msg.append(self.type_text(t))
+        try! msg.append("`, an unsigned integer; write `0 - u` for the checked subtraction")
+        self.refuse(e, "operator.unsigned-negation", msg.build())
+    }
+
     // `-x`, `not b`, `~x`: `which` is 0, 1 or 2.
     func unary_expr(&var self, e: Int, want: Int, which: Int) -> Int {
         let operand = self.res.first_node_child(e)
@@ -5085,7 +5117,9 @@ extension TcProgram {
             self.negated_literal = operand
             self.negation = e
         }
+        var adopted = false
         if which != 1 && self.is_constant_expr(e) && self.adopts_integer(want) {
+            adopted = true
             self.constant_part(operand, want)
         } else {
             // A negated literal is one literal, so it sees its slot even
@@ -5116,6 +5150,8 @@ extension TcProgram {
         if which == 0 {
             if not self.is_numeric(t) && not self.adopts_integer(t) {
                 self.refuse_operand(e, "`-` negates a number", t)
+            } else if not (adopted && self.names_nonzero_literal(operand)) && self.is_integer(t) && self.is_unsigned(t) {
+                self.refuse_unsigned_negation(e, t)
             }
             self.record_builtin(e, -1, TcRole.BuiltinOperator, "-")
         } else {

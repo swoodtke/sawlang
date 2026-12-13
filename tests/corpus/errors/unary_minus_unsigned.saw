@@ -1,7 +1,8 @@
 // Unary `-` on an unsigned integer is a compile error: no nonzero value has a
 // representable negation (spec: Integer Arithmetic Semantics).
-// XFAIL: SL-1277
 // EXPECT: error
+// EXPECT-ERROR-RULE: operator.unsigned-negation
+// EXPECT-ERROR-CONTAINS: write `0 - u` for the checked subtraction
 // EXPECT-ERROR-CONTAINS: UInt8
 
 func main() {

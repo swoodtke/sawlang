@@ -1,0 +1,23 @@
+// A unary `-` in a constant expression that adopts an unsigned slot is the
+// negation of an unsigned value whatever it folds to, so `-0` and `-(2 - 2)`
+// are refused in a static, a local and a repeat count. A bare negative
+// literal keeps its range message (`let c: UInt8 = -5`).
+// EXPECT: error
+// EXPECT-ERROR-RULE: operator.unsigned-negation
+// EXPECT-ERROR-CONTAINS: write `0 - u` for the checked subtraction
+
+static S: UInt = -0
+static T: UInt = -(2 - 2)
+
+func counted<const K: UInt64>() -> Int {
+    let a = [0u8; -(K - K)]
+    let b = [0u8; -(K << 40)]
+    a.len() + b.len()
+}
+
+func main() {
+    let a: UInt8 = -0
+    let b: UInt = -(2 - 2)
+    print(a as Int + b as Int)
+    print(counted<1>())
+}

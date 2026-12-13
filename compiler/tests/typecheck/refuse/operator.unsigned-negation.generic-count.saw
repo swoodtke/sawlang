@@ -1,0 +1,13 @@
+// refuses: operator.unsigned-negation at 7:19
+// message: unary `-` does not apply to `UInt64`, an unsigned integer; write `0 - u` for the checked subtraction
+// `K << 40` is a `UInt64`, and unary `-` refuses every unsigned operand, so the
+// generic body is refused before any instance's fold could overflow.
+
+func negated<const K: UInt64>() -> Int {
+    let a = [0u8; -(K << 40)]
+    a.len()
+}
+
+func main() {
+    print(negated<8388608>())
+}

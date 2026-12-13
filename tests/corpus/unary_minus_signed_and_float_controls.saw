@@ -1,0 +1,27 @@
+// Unary `-` stays legal on every signed width and on Float, and `0 - u` is the
+// checked subtraction on an unsigned value.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// -5
+// -5
+// -5
+// -5
+// -5
+// -2.5
+// 0
+func main() {
+    let a: Int8 = 5
+    let b: Int16 = 5
+    let c: Int32 = 5
+    let d: Int64 = 5
+    let e: Int = 5
+    let f = 2.5
+    let z: UInt = 0
+    print(-a)
+    print(-b)
+    print(-c)
+    print(-d)
+    print(-e)
+    print(-f)
+    print(0 - z)
+}

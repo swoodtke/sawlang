@@ -9083,7 +9083,7 @@ branch only. A passing assert costs the condition test.
 - Unary `-` applies to signed integer types and `Float`. On an unsigned integer
   type it is a compile error: no nonzero value has a representable negation.
   Write `0 - u` when a checked subtraction is meant; it panics on any nonzero
-  `u` (`sawc` does not refuse `-u` yet, SL-1277).
+  `u`.
 - **Float arithmetic** is untouched: IEEE semantics (inf/nan), no overflow trap.
 
 ### Integer Conversions

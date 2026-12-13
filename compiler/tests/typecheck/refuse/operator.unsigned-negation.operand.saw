@@ -1,0 +1,9 @@
+// refuses: operator.unsigned-negation at 7:13
+// message: unary `-` does not apply to `UInt8`, an unsigned integer; write `0 - u` for the checked subtraction
+// no nonzero unsigned value has a negation, and a typed zero is refused too
+
+func main() {
+    let u: UInt8 = 0
+    let x = -u
+    print(x as Int)
+}

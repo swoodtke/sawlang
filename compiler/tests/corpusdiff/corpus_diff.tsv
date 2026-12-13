@@ -1433,7 +1433,9 @@ errors/type_mismatch.saw	pass	judged by its own directives	type.mismatch: expect
 errors/typealias_ref_construction.saw	pass	judged by its own directives	type.reference-position: a binding may not name a reference: `typealias_ref_construction.R` is one, and references are parameters only: a reference borrows storage for the duration of one call and may
 errors/typealias_ref_generic_argument.saw	pass	judged by its own directives	type.reference-position: a binding's annotation may not name a reference: `std.vector.Vector<typealias_ref_generic_argument.R, std.alloc.GlobalAllocator>` holds `typealias_ref_generic_argument.R` as a
 errors/unary_minus_literal_out_of_range.saw	pass	judged by its own directives	type.mismatch: integer literal 200i8 does not fit in `Int8` (range -128..=127): a signed suffix holds its literal to the signed range, and only a unary minus reaches its minimum
-errors/unary_minus_unsigned.saw	xfail	XFAIL SL-1277	accepts a refusal test: its directives expect a refusal
+errors/unary_minus_unsigned.saw	pass	judged by its own directives	operator.unsigned-negation: unary `-` does not apply to `UInt8`, an unsigned integer; write `0 - u` for the checked subtraction
+errors/unary_minus_unsigned_constants.saw	pass	judged by its own directives	operator.unsigned-negation: unary `-` does not apply to `UInt`, an unsigned integer; write `0 - u` for the checked subtraction
+errors/unary_minus_unsigned_widths.saw	pass	judged by its own directives	operator.unsigned-negation: unary `-` does not apply to `UInt16`, an unsigned integer; write `0 - u` for the checked subtraction
 errors/undefined_enum.saw	refused	resolve name.undefined	cannot find `Undefined` in scope
 errors/undefined_var.saw	refused	resolve name.undefined	cannot find `x` in scope
 errors/undefined_variant.saw	refused	typecheck member.unknown	`undefined_variant.Status` has no member `Unknown` this module can see
@@ -2610,6 +2612,7 @@ uint_division_signedness.saw	pass	judged by its own directives	-
 uint_modulo_signedness.saw	pass	judged by its own directives	-
 unary_minus_fixed_width.saw	pass	judged by its own directives	-
 unary_minus_int8_min_panics.saw	pass	judged by its own directives	-
+unary_minus_signed_and_float_controls.saw	pass	judged by its own directives	-
 unicode_escape_basic.saw	pass	judged by its own directives	-
 unicode_escape_malformed_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape must contain 1-6 hexadecimal digits (syntax.lex.escape); the parser refuses `tests/corpus/unicode_escape_malformed_error.saw`, so its declarations are not availab
 unicode_escape_oversized_error.saw	pass	judged by its own directives	resolve.parse-refused: Unicode escape is greater than the maximum scalar 0x10FFFF (syntax.lex.escape); the parser refuses `tests/corpus/unicode_escape_oversized_error.saw`, so its declarations are not
