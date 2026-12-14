@@ -25,7 +25,7 @@ import sawcoro.lifetimes.{coro_lifetime_across}
 import sawcoro.lower.{coro_is_teardown_park}
 import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.suspends.{coro_lock_wait_text}
-import sawmir.model.{MirAggregate, MirCallKind, MirRvalueKind, MirSpawnForm, MirStmtKind, MirTermKind, mir_spawn_leading}
+import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirRvalueKind, MirSpawnForm, MirStmtKind, MirTermKind, mir_spawn_leading}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.captures.{tc_check_closure_traits}
 import sawtypecheck.model.{TcCaptureBlock}
@@ -36,7 +36,8 @@ import sawtypecheck.types.{TcKind}
 
 // Refuses, once per task root, the first value of a spawned root's frame
 // that is not `Send` (`coro.spawn-not-send`), at the declaration holding the
-// value, for every `group.spawn` and `Task.spawn` site.
+// value, for every `group.spawn` and `Task.spawn` site, and a `Thread.spawn`
+// site whose result is not `Send` in its instantiation, at the site.
 public func coro_check_frame_send(coro: &var CoroProgram) {
     var checked = Vector<Bool>()
     var k = 0
@@ -62,6 +63,10 @@ public func coro_check_frame_send(coro: &var CoroProgram) {
                 continue
             }
             let site = coro.mono.dp.bc.mir.calls[block.call]
+            if site.kind == MirCallKind.Builtin && site.spawn == MirSpawnForm.Thread {
+                coro_check_thread_result(&var coro, item, &site, info.module)
+                continue
+            }
             if site.kind != MirCallKind.Spawn || (site.spawn != MirSpawnForm.Group && site.spawn != MirSpawnForm.Singleton) {
                 continue
             }
@@ -81,6 +86,29 @@ public func coro_check_frame_send(coro: &var CoroProgram) {
             }
         }
     }
+}
+
+// Refuses a `Thread.spawn` site, in item `item`, whose result is not `Send` in
+// this instantiation: the value is made on the spawned thread and `join()`
+// hands it to another. Typecheck judges a concrete result and defers one that
+// names a type parameter to here (`refuse_unsent_result`). The brace's captures
+// are judged at typecheck, so only the result is read.
+func coro_check_thread_result(coro: &var CoroProgram, item: Int, site: &MirCall, viewer: Int) {
+    if site.dest < 0 {
+        return
+    }
+    let handle = coro.mono.dp.bc.mir.tc.arg_of(coro.mono.dp.bc.mir.places[site.dest].ty, 0)
+    let result = coro.mono.dp.bc.mir.tc.arg_of(handle, 0)
+    if coro_crosses(&var coro, result, viewer) {
+        return
+    }
+    var msg = StringBuilder()
+    try! msg.append("cannot `Thread.spawn`: the closure's result type `")
+    try! msg.append(coro.mono.dp.bc.mir.tc.type_text(result))
+    try! msg.append("` is not `Send`")
+    try! msg.append(coro.mono.dp.bc.mir.tc.thread_safety_note(result, coro.mono.dp.bc.mir.tc.known.send, viewer))
+    try! msg.append(", so it cannot travel back from the spawned thread to `join()`.")
+    coro.refuse(item, site.node, "coro.spawn-not-send", msg.build())
 }
 
 // The closures call `c` in MIR function `f` passes its callee, by the

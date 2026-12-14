@@ -1,0 +1,27 @@
+// accepts: coro.spawn-not-send
+// The refusal's control (refuse/coro.spawn-not-send.thread-generic-result.saw):
+// the same generic `Thread.spawn`, instantiated at a `Send` result.
+
+struct Plain {
+    n: Int
+}
+
+trait Make {
+    static func make() -> Self
+}
+
+extension Plain: Make {
+    static func make() -> Plain {
+        Plain(n: 41)
+    }
+}
+
+func on_thread<T: Make>() -> T {
+    var t = try! Thread.spawn { T.make() }
+    t.join()
+}
+
+func main() {
+    let p = on_thread<Plain>()
+    print(p.n)
+}

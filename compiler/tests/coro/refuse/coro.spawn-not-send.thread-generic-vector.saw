@@ -1,0 +1,32 @@
+// refuses: coro.spawn-not-send at 21:18
+// message: cannot `Thread.spawn`: the closure's result type `std.vector.Vector<coro.spawn-not-send.thread-generic-vector.Holder, std.alloc.GlobalAllocator>` is not `Send`
+// message: (in the instantiation `on_thread<coro.spawn-not-send.thread-generic-vector.Holder>`)
+// A `Thread.spawn` whose result holds the type parameter inside a `Vector`.
+
+struct Holder {
+    f: () -> Int
+}
+
+trait Make {
+    static func make() -> Self
+}
+
+extension Holder: Make {
+    static func make() -> Holder {
+        Holder(f: { 41 })
+    }
+}
+
+func on_thread<T: Make>() -> Vector<T> {
+    var t = try! Thread.spawn {
+        var v = Vector<T>()
+        try! v.push(T.make())
+        move v
+    }
+    t.join()
+}
+
+func main() {
+    let v = on_thread<Holder>()
+    print(v[0].f())
+}

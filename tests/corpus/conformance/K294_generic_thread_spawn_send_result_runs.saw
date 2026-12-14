@@ -1,0 +1,69 @@
+// Conformance row K294 — control: a generic `Thread.spawn` whose instantiation is
+// `Send` compiles and runs
+//
+// Typecheck defers the Send check of a result that names a type parameter to
+// each instantiation (`coro.spawn-not-send`). The control instantiates the same
+// generic functions at `Send` results, a bare `T`, a `Vector<T>` and a projection
+// `T.Out`, and the values come back from the thread whole.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 41
+// 42
+// 43
+
+struct Plain {
+    n: Int
+}
+
+trait Make {
+    static func make() -> Self
+}
+
+extension Plain: Make {
+    static func make() -> Plain {
+        Plain(n: 41)
+    }
+}
+
+trait Produce {
+    type Out
+    static func produce() -> Out
+}
+
+struct Maker {}
+
+extension Maker: Produce {
+    type Out = Plain
+    static func produce() -> Plain {
+        Plain(n: 43)
+    }
+}
+
+func on_thread<T: Make>() -> T {
+    var t = try! Thread.spawn { T.make() }
+    t.join()
+}
+
+func on_thread_vector<T: Make>() -> Vector<T> {
+    var t = try! Thread.spawn {
+        var v = Vector<T>()
+        try! v.push(T.make())
+        move v
+    }
+    t.join()
+}
+
+func on_thread_projection<T: Produce>() -> T.Out {
+    var t = try! Thread.spawn { T.produce() }
+    t.join()
+}
+
+func main() {
+    let a = on_thread<Plain>()
+    print(a.n)
+    let v = on_thread_vector<Plain>()
+    print(v[0].n + 1)
+    let p = on_thread_projection<Maker>()
+    print(p.n)
+}

@@ -1,0 +1,44 @@
+// refuses: coro.spawn-not-send at 34:18
+// message: cannot `Thread.spawn`: the closure's result type `coro.spawn-not-send.thread-generic-group-box.GH` is not `Send`
+// message: (in the instantiation `on_thread<coro.spawn-not-send.thread-generic-group-box.GH>`)
+// A `Thread.spawn` whose result holds a `Box<TaskGroup>`, which is thread-bound
+// and not `Send`, through a type parameter.
+import std.task.*
+
+struct GH {
+    g: Box<TaskGroup>
+}
+extension GH: NoCopy {}
+
+trait Make {
+    static func make() -> Self
+}
+
+func work(n: Int) -> Int {
+    yield_now()
+    n * 2
+}
+
+extension GH: Make {
+    static func make() -> GH {
+        var g = try! Box<TaskGroup>.make(TaskGroup())
+        borrow var gr = g.value() {
+            let h = gr.spawn(work(1))
+            print(h.join())
+        }
+        GH(g: move g)
+    }
+}
+
+func on_thread<T: Make>() -> T {
+    var t = try! Thread.spawn { T.make() }
+    t.join()
+}
+
+func main() {
+    var gh = on_thread<GH>()
+    borrow var gr = gh.g.value() {
+        let h = gr.spawn(work(21))
+        print(h.join())
+    }
+}

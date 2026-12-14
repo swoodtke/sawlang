@@ -1,0 +1,32 @@
+// refuses: coro.spawn-not-send at 25:18
+// message: cannot `Thread.spawn`: the closure's result type `coro.spawn-not-send.thread-generic-projection.Holder` is not `Send`
+// message: (in the instantiation `on_thread<coro.spawn-not-send.thread-generic-projection.Maker>`)
+// A `Thread.spawn` whose result is an associated-type projection of the type
+// parameter.
+
+struct Holder {
+    f: () -> Int
+}
+
+trait Produce {
+    type Out
+    static func produce() -> Out
+}
+
+struct Maker {}
+extension Maker: Produce {
+    type Out = Holder
+    static func produce() -> Holder {
+        Holder(f: { 41 })
+    }
+}
+
+func on_thread<T: Produce>() -> T.Out {
+    var t = try! Thread.spawn { T.produce() }
+    t.join()
+}
+
+func main() {
+    let h = on_thread<Maker>()
+    print(h.f())
+}

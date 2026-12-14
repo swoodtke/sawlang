@@ -1,0 +1,29 @@
+// refuses: coro.spawn-not-send at 22:18
+// message: cannot `Thread.spawn`: the closure's result type `coro.spawn-not-send.thread-generic-result.Holder` is not `Send`
+// message: (in the instantiation `on_thread<coro.spawn-not-send.thread-generic-result.Holder>`)
+// A `Thread.spawn` whose result is a bare type parameter: typecheck defers
+// the Send check to the instantiation, which is not `Send`.
+
+struct Holder {
+    f: () -> Int
+}
+
+trait Make {
+    static func make() -> Self
+}
+
+extension Holder: Make {
+    static func make() -> Holder {
+        Holder(f: { 41 })
+    }
+}
+
+func on_thread<T: Make>() -> T {
+    var t = try! Thread.spawn { T.make() }
+    t.join()
+}
+
+func main() {
+    let h = on_thread<Holder>()
+    print(h.f())
+}
