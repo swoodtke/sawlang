@@ -17028,9 +17028,15 @@ names, with every module below `NAME`. The standard library and every other
 
 #### Fix-its
 
-`sawc fix [--check] [-W NAME | -Wno-NAME]... FILE...` applies the fix-its of the
-categories `sawc lint` would report for each FILE, and rewrites only that
-file; `--check` rewrites nothing. A fix-it removes or replaces tokens and does
+`sawc fix [--check] [-W NAME | -Wno-NAME]... [BUILD-FLAG]... FILE...` applies
+the fix-its of the categories `sawc lint` would report for each FILE, and takes
+`sawc lint`'s flags, so `--target`, `--freestanding`, `--module-path` and
+`--lint-module` shape the program it checks as they do for `sawc lint`. It
+rewrites every file `sawc lint` with the same flags reports on: the entry file,
+the modules beside it, and the `--module-path` modules `--lint-module` names,
+never std or another package. Each file is written once; `--check` rewrites
+none. Its `FIX` and `KEEP` lines name their file, and the `FIXED` and `KEPT`
+counts at the end of a record cover all of them. A fix-it removes or replaces tokens and does
 not change what the program does. A category whose remedy needs someone to
 write something reports its findings and has no fix-it. `-Wno-all -W
 borrow-prefix` is the fix of old `borrow` prefixes alone.
@@ -19554,8 +19560,7 @@ sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR]
 sawc [BUILD-FLAG]... FILE.saw [-o OUT]     the same as `sawc build`
 sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
 sawc lint --categories
-sawc fix [--check] [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR]
-         [--module-path NAME=DIR]... FILE...
+sawc fix [--check] [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
 sawc runtime [--std-root DIR] [--rt-root DIR] [--target TRIPLE] [--clang PATH]
              (--out DIR | --emit-ll FILE)
 sawc tools [--target TRIPLE] [--target-cpu NAME]

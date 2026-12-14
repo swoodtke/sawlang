@@ -24,7 +24,10 @@ holds what a category does not decide:
 - `sawc lint --categories` is the table in LANGUAGE_SPEC.md, "Lint
   categories";
 - `sawc fix` rewrites exactly what `sawc lint` reports as fixable, after
-  which `sawc lint` is clean, and `-Wno-` keeps it from touching a category.
+  which `sawc lint` is clean, and `-Wno-` keeps it from touching a category;
+  it takes `sawc lint`'s flags and rewrites every file `sawc lint` would
+  report on (the modules beside the entry, a `--lint-module` package) and no
+  other.
 """
 import os
 import re
@@ -102,6 +105,40 @@ BESIDE_MAIN = """import helper
 
 func main() {
     print(helper.touch())
+}
+"""
+
+# The entry of the fix-scope program: a module beside it, a package named
+# loud and a package left quiet, each with one finding.
+SCOPE_MAIN = """import helper
+import dep
+import quiet
+
+func main() {
+    print(helper.touch())
+    print(dep.touch())
+    print(quiet.touch())
+}
+"""
+
+# A module with one redundant field `public`, for the same program shape.
+VIS_LIB = """public struct Holder {
+    public n: Int
+}
+
+public func make() -> Int {
+    Holder(n: 1).n
+}
+"""
+
+VIS_MAIN = """import helper
+import dep
+import quiet
+
+func main() {
+    print(helper.make())
+    print(dep.make())
+    print(quiet.make())
 }
 """
 
@@ -371,6 +408,84 @@ def check_visibility(lane):
     lane.check(docs[0] == docs[1] and docs[0] != "", "the fixed program's --emit-docs JSON equals the original's")
 
 
+def read(rel):
+    with open(os.path.join(REPO, rel), "rb") as fh:
+        return fh.read()
+
+
+def check_fix_scope(lane):
+    """`sawc fix` rewrites each file `sawc lint` reports on, with its flags."""
+    fixed_lib = DEP_LIB.replace("borrow var v[0].n", "v[0].n")
+    files = {"main": write("fixscope/main.saw", SCOPE_MAIN), "helper": write("fixscope/helper.saw", DEP_LIB),
+             "dep": write("fixscope/dep/lib.saw", DEP_LIB), "quiet": write("fixscope/quiet/lib.saw", DEP_LIB)}
+    flags = ["--module-path", "dep=" + os.path.dirname(files["dep"]),
+             "--module-path", "quiet=" + os.path.dirname(files["quiet"]), "--lint-module", "dep"]
+    before = {k: read(v) for k, v in files.items()}
+    code, out, err = lane.lint("scope: lint names the beside module and the loud package", flags + [files["main"]], 1,
+                               findings=2)
+    code, out, err = sawc(["fix", "--check"] + flags + [files["main"]])
+    lane.check(code == 0 and "FIXED\t2" in out and len(lines(out, "FIX")) == 2
+               and all(read(v) == before[k] for k, v in files.items()),
+               "scope: fix --check reports both findings and writes no file: %s" % out[:300])
+    code, out, err = sawc(["fix"] + flags + [files["main"]])
+    fix_lines = lines(out, "FIX")
+    lane.check(code == 0 and "FIXED\t2" in out and len(fix_lines) == 2
+               and any("fixscope/helper.saw" in l for l in fix_lines) and any("fixscope/dep/lib.saw" in l for l in fix_lines),
+               "scope: one fix run rewrites the beside module and the loud package: %s" % out[:300])
+    lane.check(read(files["helper"]) == fixed_lib.encode() and read(files["dep"]) == fixed_lib.encode(),
+               "scope: both files hold the fixed text")
+    lane.check(read(files["quiet"]) == before["quiet"] and read(files["main"]) == before["main"],
+               "scope: a package not named loud and a file with no finding are byte-identical")
+    lane.lint("scope: the re-lint is clean", flags + [files["main"]], 0, findings=0)
+    after = {k: read(v) for k, v in files.items()}
+    code, out, err = sawc(["fix"] + flags + [files["main"]])
+    lane.check(code == 0 and "FIXED\t0" in out and all(read(v) == after[k] for k, v in files.items()),
+               "scope: fixing again changes nothing: %s" % out[:200])
+    # Without --lint-module the package stays quiet and the beside module alone is fixed.
+    write("fixscope/helper.saw", DEP_LIB)
+    write("fixscope/dep/lib.saw", DEP_LIB)
+    code, out, err = sawc(["fix"] + flags[:4] + [files["main"]])
+    lane.check(code == 0 and "FIXED\t1" in out and read(files["helper"]) == fixed_lib.encode()
+               and read(files["dep"]) == DEP_LIB.encode(),
+               "scope: a package no flag names is left alone: %s" % out[:200])
+    # The lint flags of `sawc build` are accepted, the code generation ones ignored.
+    code, out, err = sawc(["fix", "--check", "-O2", "-g", "--no-object-cache", "--codegen-units=module"] + flags
+                          + [files["main"]])
+    lane.check(code == 0 and "FIXED\t1" in out, "scope: fix takes lint's code generation flags: %s" % (out + err)[:200])
+    code, out, err = sawc(["fix", "--bogus", files["main"]])
+    lane.check(code == 2, "scope: an unknown flag is a usage error: %d" % code)
+    # The same shape under `redundant-visibility`.
+    fixed_vis = VIS_LIB.replace("public n:", "n:")
+    vis = {"main": write("fixvis/main.saw", VIS_MAIN), "helper": write("fixvis/helper.saw", VIS_LIB),
+           "dep": write("fixvis/dep/lib.saw", VIS_LIB), "quiet": write("fixvis/quiet/lib.saw", VIS_LIB)}
+    vflags = ["--module-path", "dep=" + os.path.dirname(vis["dep"]),
+              "--module-path", "quiet=" + os.path.dirname(vis["quiet"]), "--lint-module", "dep",
+              "-Wno-all", "-W", "redundant-visibility"]
+    vbefore = {k: read(v) for k, v in vis.items()}
+    lane.lint("scope: redundant-visibility in the beside module and the loud package", vflags + [vis["main"]], 1,
+              findings=2)
+    code, out, err = sawc(["fix", "--check"] + vflags + [vis["main"]])
+    lane.check(code == 0 and "FIXED\t2" in out and all(read(v) == vbefore[k] for k, v in vis.items()),
+               "scope: visibility fix --check writes nothing: %s" % out[:300])
+    code, out, err = sawc(["fix"] + vflags + [vis["main"]])
+    lane.check(code == 0 and "FIXED\t2" in out and read(vis["helper"]) == fixed_vis.encode()
+               and read(vis["dep"]) == fixed_vis.encode(),
+               "scope: one fix run fixes the beside module and the loud package: %s" % out[:300])
+    lane.check(read(vis["quiet"]) == vbefore["quiet"] and read(vis["main"]) == vbefore["main"],
+               "scope: the quiet package and the finding-free entry are byte-identical")
+    lane.lint("scope: the visibility re-lint is clean", vflags + [vis["main"]], 0, findings=0)
+    # A freestanding target.
+    free = write("freestanding/prefixed.saw", PREFIXED)
+    target = ["--freestanding", "--target", "riscv32-unknown-none-elf"]
+    lane.lint("scope: lint under the freestanding flags", target + [free], 1, findings=1)
+    code, out, err = sawc(["fix"] + target + [free])
+    lane.check(code == 0 and "FIXED\t1" in out and read(free) == PREFIXED_FIXED.encode(),
+               "scope: fix under --freestanding --target fixes the program: %s" % (out + err)[:300])
+    lane.lint("scope: the freestanding program is clean", target + [free], 0, findings=0)
+    code, out, err = sawc(["fix"] + target + [free])
+    lane.check(code == 0 and "FIXED\t0" in out, "scope: the freestanding fix is idempotent")
+
+
 def run():
     """(failures, counts) for `compiler/tests/run.py`."""
     shutil.rmtree(WORK, ignore_errors=True)
@@ -391,6 +506,7 @@ def run():
         check_categories(lane)
         check_fix(lane, prefixed)
         check_visibility(lane)
+        check_fix_scope(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}
