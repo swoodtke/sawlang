@@ -1040,7 +1040,7 @@ fn -> Void {
     let _3: Int;  // i
     let _4: Bool;
     let _5: Int;
-    let _6: &Int;
+    let _6: &var Int;
     let _7: UnsafePointer<Int>;
     let _8: Int;
     let _9: UnsafePointer<Int8>;  // raw
@@ -1089,7 +1089,7 @@ fn -> Void {
 
     bb7: {
         _5 = copy _3;
-        _6 = ref(shared, _2[_5]);
+        _6 = ref(exclusive, _2[_5]);
         _7 = cast(move _6 as UnsafePointer<Int>);
         call std.mem.drop_in_place(at: UnsafePointer<T>) (inst Int) [move _7] -> [return: bb8]; => #39
     }
@@ -2041,7 +2041,7 @@ fn -> Void {
     let _3: UnsafePointer<Int>;
     let _4: UnsafePointer<Int>;  // count
     let _5: Int;
-    let _6: &Int;
+    let _6: &var Int;
     let _7: UnsafePointer<Int>;
     let _8: Int;
     let _9: Bool;
@@ -2065,7 +2065,7 @@ fn -> Void {
         _3 = cast(copy (*_1).bytes as UnsafePointer<Int>);
         _2 = move _3;
         _5 = copy static std.string.REFCOUNT_SLOT;
-        _6 = ref(shared, _2[_5]);
+        _6 = ref(exclusive, _2[_5]);
         _7 = cast(move _6 as UnsafePointer<Int>);
         _4 = move _7;
         _8 = call builtin __saw_atomic_load_i64_relaxed [copy _4] -> [return: bb2];

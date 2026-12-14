@@ -4,6 +4,7 @@
 &String: size 4 align 4 pointer
 &UnsafeMutableInterior<Int>: size 4 align 4 pointer
 &var (String, String): size 4 align 4 pointer
+&var Int: size 4 align 4 pointer
 &var Result<Int, Int>: size 4 align 4 pointer
 &var String: size 4 align 4 pointer
 (Int, Bool): size 8 align 4 record offsets 0 4

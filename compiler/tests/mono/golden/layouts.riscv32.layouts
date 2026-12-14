@@ -7,6 +7,7 @@
 &std.alloc.GlobalAllocator: size 4 align 4 pointer
 &std.stringbuilder.StringBuilder: size 4 align 4 pointer
 &std.vector.Vector<Int, std.alloc.GlobalAllocator>: size 4 align 4 pointer
+&var Int: size 4 align 4 pointer
 &var Result<Int, Int>: size 4 align 4 pointer
 &var Result<Int32, Int8>: size 4 align 4 pointer
 &var Result<Void, std.alloc.AllocError>: size 4 align 4 pointer

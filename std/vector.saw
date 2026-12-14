@@ -290,8 +290,8 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
         }
         if let buf = self.buffer {
             let size = sizeof<T>()
-            let first = (&buf[i]) as UnsafePointer<Int8>
-            let second = (&buf[j]) as UnsafePointer<Int8>
+            let first = (&var buf[i]) as UnsafePointer<Int8>
+            let second = (&var buf[j]) as UnsafePointer<Int8>
             var k = 0
             while k < size {
                 let held = first[k]
@@ -782,7 +782,7 @@ extension Vector<T: ExplicitCopy, A: Allocator = GlobalAllocator>: ExplicitCopy 
         if let buf = self.buffer {
             var i = 0
             while i < self.length {
-                drop_in_place((&buf[i]) as UnsafePointer<T>)
+                drop_in_place((&var buf[i]) as UnsafePointer<T>)
                 i = i + 1
             }
             let raw = buf as UnsafePointer<Int8>

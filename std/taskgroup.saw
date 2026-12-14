@@ -974,11 +974,11 @@ extension TaskGroup: NoCopy {
         discharge_thread_bound(self.maker)
         let pool = self.engine()
         if pool != 0 {
-            let at = (&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
+            let at = (&var self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
             let retire = pool_engine(pool)[0].retire
             retire(at)
         } else if self.registered {
-            let me = (&self) as UnsafePointer<TaskGroup> as Int
+            let me = (&var self) as UnsafePointer<TaskGroup> as Int
             if group_on_this_stack(me as UnsafePointer<TaskGroup>, -1) {
                 panic("TaskGroup: the group is torn down while one of its tasks is running further up this thread's stack")
             }
@@ -1181,7 +1181,7 @@ static WALK_NAP_NANOS: UInt64 = 100_000
 //   register
 //   TaskGroup.unregister
 func latch_take(record: UnsafePointer<ExecutorRecord>) unsafe {
-    let word = (&record[0].latch) as UnsafePointer<Int>
+    let word = (&var record[0].latch) as UnsafePointer<Int>
     let mark = record as Int
     var tries = 0
     while not __saw_atomic_cmpxchg_i64_seq_cst(word, 0, mark) {
@@ -1194,7 +1194,7 @@ func latch_take(record: UnsafePointer<ExecutorRecord>) unsafe {
 }
 
 func latch_give(record: UnsafePointer<ExecutorRecord>) unsafe {
-    store_word((&record[0].latch) as UnsafePointer<Int>, 0)
+    store_word((&var record[0].latch) as UnsafePointer<Int>, 0)
 }
 
 // The outcome of a walk's attempt at a lock.
@@ -1218,7 +1218,7 @@ enum WalkLock {
 //   quiescent_now
 //   dump_walk
 func walk_take(record: UnsafePointer<ExecutorRecord>) unsafe -> WalkLock {
-    let word = (&record[0].latch) as UnsafePointer<Int>
+    let word = (&var record[0].latch) as UnsafePointer<Int>
     let me = __saw_rt_thread_executor()
     var naps = 0
     while naps <= WALK_NAPS {
@@ -1241,7 +1241,7 @@ func walk_take(record: UnsafePointer<ExecutorRecord>) unsafe -> WalkLock {
 }
 
 func walk_give(record: UnsafePointer<ExecutorRecord>) unsafe {
-    store_word((&record[0].latch) as UnsafePointer<Int>, 0)
+    store_word((&var record[0].latch) as UnsafePointer<Int>, 0)
 }
 
 // A walk's try at the lock of the pool at `g`, made while it holds the latch
@@ -1272,7 +1272,7 @@ func walk_give_pool(g: UnsafePointer<TaskGroup>) unsafe {
 
 // Counts one finished resume on `record`, the resuming thread's own.
 func count_turn(record: UnsafePointer<ExecutorRecord>) unsafe {
-    let word = (&record[0].turns) as UnsafePointer<Int>
+    let word = (&var record[0].turns) as UnsafePointer<Int>
     store_word(word, load_word(word) + 1)
 }
 
@@ -1426,14 +1426,14 @@ public(package) func __saw_exec_record_count() unsafe -> Int {
 // pool teardown), and `leave_executor` ends it. The outermost of each counts
 // the thread in `WAITING_THREADS`.
 func enter_executor(record: UnsafePointer<ExecutorRecord>) unsafe {
-    let before = __saw_atomic_add_i64_seq_cst((&record[0].waiting) as UnsafePointer<Int>, 1)
+    let before = __saw_atomic_add_i64_seq_cst((&var record[0].waiting) as UnsafePointer<Int>, 1)
     if before == 0 {
         let _ = WAITING_THREADS.fetch_add(1)
     }
 }
 
 func leave_executor(record: UnsafePointer<ExecutorRecord>) unsafe {
-    let before = __saw_atomic_add_i64_seq_cst((&record[0].waiting) as UnsafePointer<Int>, -1)
+    let before = __saw_atomic_add_i64_seq_cst((&var record[0].waiting) as UnsafePointer<Int>, -1)
     if before == 1 {
         let _ = WAITING_THREADS.fetch_add(-1)
     }
@@ -1545,8 +1545,8 @@ func new_cell(descriptor: UnsafePointer<FrameDescriptor>, turn: UInt64) unsafe -
     cell[0] = TaskCell(context: context, park: PARK_READY, cancel: false, unclaimed: false,
                        holding: false, finished: 0, slept: 0, turn: turn, descriptor: descriptor, result: result,
                        bytes: bytes, align: align, holds: 0)
-    let park = (&cell[0].park) as UnsafePointer<Int>
-    let cancel = (&cell[0].cancel) as UnsafePointer<Bool>
+    let park = (&var cell[0].park) as UnsafePointer<Int>
+    let cancel = (&var cell[0].cancel) as UnsafePointer<Bool>
     cell[0].context.park = park
     cell[0].context.cancel = cancel
     cell
@@ -1625,7 +1625,7 @@ extension TaskGroup {
             return false
         }
         let cell = self.cell_at(slot)
-        park_wakes((&cell[0].context) as UnsafePointer<TaskContext>)
+        park_wakes((&var cell[0].context) as UnsafePointer<TaskContext>)
     }
 
     func has_live(&self) -> Bool {
@@ -1711,7 +1711,7 @@ extension TaskGroup {
         register(&var self)
         let owner = self.owner as UnsafePointer<ExecutorRecord>
         let cell = new_cell(descriptor, owner[0].drives)
-        let at = (&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
+        let at = (&var self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
         let pool = self.engine()
         if pool == 0 {
             // Under the latch: a growth frees the old `slots` buffer, which a
@@ -1839,7 +1839,7 @@ extension TaskGroup {
         // Ahead of `done`, which the deadlock walk reads first: a walk that finds
         // the slot done finds the word set when it reads the driving join's park
         // again (`quiescent_now`).
-        let _ = __saw_atomic_add_i64_seq_cst((&cell[0].finished) as UnsafePointer<Int>, -1)
+        let _ = __saw_atomic_add_i64_seq_cst((&var cell[0].finished) as UnsafePointer<Int>, -1)
         borrow var self.slots[slot].done = true
         var live = self.live_slots()
         live[0].remove(slot)
@@ -2005,7 +2005,7 @@ func register(group: &var TaskGroup) unsafe {
         return
     }
     let record = this_executor()
-    let head = (&record[0].groups) as UnsafePointer<Int>
+    let head = (&var record[0].groups) as UnsafePointer<Int>
     latch_take(record)
     group.owner = record as Int
     group.next = load_word(head)
@@ -2025,9 +2025,9 @@ extension TaskGroup {
         let record = self.owner as UnsafePointer<ExecutorRecord>
         latch_take(record)
         self.registered = false
-        let me = (&self) as UnsafePointer<TaskGroup> as Int
+        let me = (&var self) as UnsafePointer<TaskGroup> as Int
         unlink_group(record, me, self.next)
-        let regroups = (&record[0].regroups) as UnsafePointer<Int>
+        let regroups = (&var record[0].regroups) as UnsafePointer<Int>
         store_word(regroups, load_word(regroups) + 1)
         move_walks_past(record, me, self.next)
         latch_give(record)
@@ -2056,7 +2056,7 @@ func move_walks_past(record: UnsafePointer<ExecutorRecord>, me: Int, after_me: I
 // Removes the group at `me`, whose successor is `after_me`, from `record`'s
 // list, with its latch held.
 func unlink_group(record: UnsafePointer<ExecutorRecord>, me: Int, after_me: Int) unsafe {
-    let list = (&record[0].groups) as UnsafePointer<Int>
+    let list = (&var record[0].groups) as UnsafePointer<Int>
     let head = load_word(list)
     if head == me {
         store_word(list, after_me)
@@ -2168,7 +2168,7 @@ func resume_slot(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointer<
     cell[0].park = PARK_UNSET
     cell[0].turn = record[0].drives
     unlock_queue(at)
-    let context = (&cell[0].context) as UnsafePointer<TaskContext>
+    let context = (&var cell[0].context) as UnsafePointer<TaskContext>
     var link = TurnLink(context: 0, outer: 0)
     let link_at = (&link) as UnsafePointer<TurnLink>
     let outer = begin_turn(record, context, link_at)
@@ -2194,7 +2194,7 @@ func resume_slot(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointer<
                 panic("executor: a task reported Pending without recording a park")
             }
             if reason == ParkReason.Timer {
-                cell[0].slept = take_sleep_order((&record[0].sleeps) as UnsafePointer<UInt64>)
+                cell[0].slept = take_sleep_order((&var record[0].sleeps) as UnsafePointer<UInt64>)
                 parked = true
             }
         }
@@ -2222,7 +2222,7 @@ func should_stop(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int,
         }
         return not g[0].has_live()
     }
-    var cur = load_word((&record[0].groups) as UnsafePointer<Int>)
+    var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
         let g = cur as UnsafePointer<TaskGroup>
         if g[0].engine() == 0 && g[0].has_live() {
@@ -2261,9 +2261,9 @@ func sweep(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int, waiter_o
     let record = this_executor()
     enter_executor(record)
     record[0].sweeps += 1
-    let queue = (&record[0].wake) as UnsafePointer<SleepQueue>
+    let queue = (&var record[0].wake) as UnsafePointer<SleepQueue>
     var cursor = WalkCursor(group: 0, slot: WALK_ENTER, outer: record[0].walks)
-    let at = (&cursor) as UnsafePointer<WalkCursor>
+    let at = (&var cursor) as UnsafePointer<WalkCursor>
     record[0].walks = at as Int
     sweep_passes(term_group, term_slot, term_gen, waiter, waiter_order, queue, record, at)
     record[0].walks = cursor.outer
@@ -2348,7 +2348,7 @@ func groups_pass(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int, wa
                  queue: UnsafePointer<SleepQueue>, record: UnsafePointer<ExecutorRecord>,
                  cursor: UnsafePointer<WalkCursor>, drive: UInt64) unsafe -> PassEnd {
     var resumed = false
-    cursor[0].group = load_word((&record[0].groups) as UnsafePointer<Int>)
+    cursor[0].group = load_word((&var record[0].groups) as UnsafePointer<Int>)
     cursor[0].slot = WALK_ENTER
     while cursor[0].group != 0 {
         let g = cursor[0].group as UnsafePointer<TaskGroup>
@@ -2404,9 +2404,9 @@ func groups_pass(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int, wa
 // `Task.spawn`) runs on that worker alone, so without this turn a pool frame
 // parked waiting on such a task would never resume.
 func own_pass(record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
-    let queue = (&record[0].wake) as UnsafePointer<SleepQueue>
+    let queue = (&var record[0].wake) as UnsafePointer<SleepQueue>
     var cursor = WalkCursor(group: 0, slot: WALK_ENTER, outer: record[0].walks)
-    let at = (&cursor) as UnsafePointer<WalkCursor>
+    let at = (&var cursor) as UnsafePointer<WalkCursor>
     record[0].walks = at as Int
     let end = groups_pass(0, -1, 0, 0, 0, queue, record, at, 0)
     record[0].walks = cursor.outer
@@ -2440,7 +2440,7 @@ func resume_bound(at: UnsafePointer<TaskGroup>, from: Int, record: UnsafePointer
         let s = at[0].slots[i]
         if not s.done && not s.active && s.bound == me {
             let cell = at[0].cell_at(i)
-            if park_wakes((&cell[0].context) as UnsafePointer<TaskContext>) {
+            if park_wakes((&var cell[0].context) as UnsafePointer<TaskContext>) {
                 var pick = pool_turn(at, i)
                 if at[0].slots[pick].bound != me {
                     pick = i
@@ -2499,7 +2499,7 @@ func timer_parked(g: UnsafePointer<TaskGroup>, slot: Int) unsafe -> SleepEntry? 
     guard let cell = s.cell else {
         return None
     }
-    if park_reason(park_word((&cell[0].context) as UnsafePointer<TaskContext>)) != ParkReason.Timer {
+    if park_reason(park_word((&var cell[0].context) as UnsafePointer<TaskContext>)) != ParkReason.Timer {
         return None
     }
     SleepEntry(group: g as Int, slot: slot, cell: cell as Int,
@@ -2510,8 +2510,8 @@ func timer_parked(g: UnsafePointer<TaskGroup>, slot: Int) unsafe -> SleepEntry? 
 // cooperative groups of `record`'s thread (`next_sleeper`).
 func cooperative_sleeper(queue: UnsafePointer<SleepQueue>, bound: SleepKey, now: UInt64,
                          record: UnsafePointer<ExecutorRecord>) unsafe -> SleeperPick {
-    let first = load_word((&record[0].groups) as UnsafePointer<Int>)
-    let epoch = load_word((&record[0].regroups) as UnsafePointer<Int>)
+    let first = load_word((&var record[0].groups) as UnsafePointer<Int>)
+    let epoch = load_word((&var record[0].regroups) as UnsafePointer<Int>)
     var q = queue
     next_sleeper(&var q[0], first, true, bound, now, record[0].sleeps, epoch)
 }
@@ -2527,7 +2527,7 @@ func walk_turn(g: UnsafePointer<TaskGroup>, slot: Int, waiter: Int, waiter_order
                queue: UnsafePointer<SleepQueue>, record: UnsafePointer<ExecutorRecord>,
                turn: UInt64) unsafe -> SleeperPick {
     let cell = g[0].cell_at(slot)
-    let cx = (&cell[0].context) as UnsafePointer<TaskContext>
+    let cx = (&var cell[0].context) as UnsafePointer<TaskContext>
     let own = SleepKey(deadline: cell[0].context.deadline, order: cell[0].slept)
     let here = SleeperPick(group: g as Int, slot: slot, key: own)
     let now = monotonic_now()
@@ -2710,7 +2710,7 @@ extension SleepEntry {
         if cell as Int != self.cell {
             return false
         }
-        let cx = (&cell[0].context) as UnsafePointer<TaskContext>
+        let cx = (&var cell[0].context) as UnsafePointer<TaskContext>
         if park_reason(park_word(cx)) != ParkReason.Timer || cx[0].cancel[0] {
             return false
         }
@@ -2944,7 +2944,7 @@ func note_park(look: &var IdleLook, cx: UnsafePointer<TaskContext>, lead: &Strin
 // the record's own thread writes those groups' slots, so they are read with
 // no lock.
 func own_parks(record: UnsafePointer<ExecutorRecord>, look: &var IdleLook, lead: &String) unsafe -> Bool {
-    var cur = load_word((&record[0].groups) as UnsafePointer<Int>)
+    var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
         let g = cur as UnsafePointer<TaskGroup>
         var i = -1
@@ -2955,7 +2955,7 @@ func own_parks(record: UnsafePointer<ExecutorRecord>, look: &var IdleLook, lead:
             let s = g[0].slots[i]
             if not s.done && not s.active {
                 let cell = g[0].cell_at(i)
-                if note_park(&var look, (&cell[0].context) as UnsafePointer<TaskContext>, &lead) {
+                if note_park(&var look, (&var cell[0].context) as UnsafePointer<TaskContext>, &lead) {
                     return true
                 }
             }
@@ -2982,7 +2982,7 @@ func bound_parks(at: UnsafePointer<TaskGroup>, record: UnsafePointer<ExecutorRec
         let s = at[0].slots[i]
         if not s.done && not s.active && s.bound == me {
             let cell = at[0].cell_at(i)
-            if note_park(&var look[0], (&cell[0].context) as UnsafePointer<TaskContext>, &lead) {
+            if note_park(&var look[0], (&var cell[0].context) as UnsafePointer<TaskContext>, &lead) {
                 unlock_queue(at)
                 return true
             }
@@ -3140,7 +3140,7 @@ enum RecordParks {
 // thread whose executor record is `walker`.
 func record_parks(record: UnsafePointer<ExecutorRecord>, walker: Int) unsafe -> RecordParks {
     var parked = false
-    var cur = load_word((&record[0].groups) as UnsafePointer<Int>)
+    var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
         let g = cur as UnsafePointer<TaskGroup>
         let pool = g[0].engine()
@@ -3183,7 +3183,7 @@ func group_parks(g: UnsafePointer<TaskGroup>, walker: Int) unsafe -> RecordParks
             }
             if not s.active {
                 let cell = g[0].cell_at(i)
-                let cx = (&cell[0].context) as UnsafePointer<TaskContext>
+                let cx = (&var cell[0].context) as UnsafePointer<TaskContext>
                 // Every reason but a channel's or an unwoken join's is a wait
                 // that ends without a send (a timer, an offload's call), so it
                 // counts as code that can run, and its object is never read.
@@ -3207,8 +3207,8 @@ func some_thread_runs() unsafe -> Bool {
     var at = EXEC_RECORDS.load()
     while at != 0 {
         let record = at as UnsafePointer<ExecutorRecord>
-        let live = load_word((&record[0].live) as UnsafePointer<Int>) != 0
-        if live && load_word((&record[0].waiting) as UnsafePointer<Int>) == 0 {
+        let live = load_word((&var record[0].live) as UnsafePointer<Int>) != 0
+        if live && load_word((&var record[0].waiting) as UnsafePointer<Int>) == 0 {
             return true
         }
         at = record[0].next
@@ -3615,7 +3615,7 @@ func waits_drive(record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
 // task, a parked one included. Only that thread writes those groups' slots,
 // so they are read with no lock, as `should_stop` reads them.
 func has_own_tasks(record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
-    var cur = load_word((&record[0].groups) as UnsafePointer<Int>)
+    var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
         let g = cur as UnsafePointer<TaskGroup>
         if g[0].engine() == 0 && g[0].has_live() {
@@ -3814,7 +3814,7 @@ func join_word(at: UnsafePointer<TaskGroup>, slot: Int, generation: Int) unsafe 
     var word = 0
     if not at[0].stale(slot, generation) && not at[0].is_done(slot) {
         let cell = at[0].cell_at(slot)
-        word = (&cell[0].finished) as UnsafePointer<Int> as Int
+        word = (&var cell[0].finished) as UnsafePointer<Int> as Int
     }
     unlock_queue(at)
     word
@@ -3898,7 +3898,7 @@ func worker_turn(at: UnsafePointer<TaskGroup>, record: UnsafePointer<ExecutorRec
                 busy = true
             } else {
                 let cell = g[0].cell_at(i)
-                let cx = (&cell[0].context) as UnsafePointer<TaskContext>
+                let cx = (&var cell[0].context) as UnsafePointer<TaskContext>
                 if note_park(&var look, cx, &lead) {
                     if s.bound == 0 || s.bound == me {
                         var pick = pool_turn(at, i)
@@ -3950,7 +3950,7 @@ func worker_turn(at: UnsafePointer<TaskGroup>, record: UnsafePointer<ExecutorRec
 // (`next_sleeper`).
 func pool_turn(at: UnsafePointer<TaskGroup>, slot: Int) unsafe -> Int {
     let cell = at[0].cell_at(slot)
-    let cx = (&cell[0].context) as UnsafePointer<TaskContext>
+    let cx = (&var cell[0].context) as UnsafePointer<TaskContext>
     let now = monotonic_now()
     if not expired_sleep(cx, now) {
         return slot
@@ -3975,7 +3975,7 @@ func worker_resume(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointe
         borrow var g[0].slots[slot].active = true
         borrow var g[0].slots[slot].runner = record as Int
         cell[0].park = PARK_UNSET
-        let context = (&cell[0].context) as UnsafePointer<TaskContext>
+        let context = (&var cell[0].context) as UnsafePointer<TaskContext>
         let descriptor = cell[0].descriptor
         unlock_queue(at)
         var link = TurnLink(context: 0, outer: 0)
@@ -4296,9 +4296,9 @@ public(package) func __saw_exec_runtime_drive_background() unsafe -> Int64 {
     record[0].sweeps += 1
     record[0].drives += 1
     let turn = record[0].drives
-    let queue = (&record[0].wake) as UnsafePointer<SleepQueue>
+    let queue = (&var record[0].wake) as UnsafePointer<SleepQueue>
     var cursor = WalkCursor(group: 0, slot: WALK_ENTER, outer: record[0].walks)
-    let at = (&cursor) as UnsafePointer<WalkCursor>
+    let at = (&var cursor) as UnsafePointer<WalkCursor>
     record[0].walks = at as Int
     let _ = groups_pass(0, -1, 0, 0, 0, queue, record, at, turn)
     record[0].walks = cursor.outer
@@ -4310,7 +4310,7 @@ public(package) func __saw_exec_runtime_drive_background() unsafe -> Int64 {
 // How many tasks are live on `record`'s cooperative groups.
 func cooperative_live(record: UnsafePointer<ExecutorRecord>) unsafe -> Int {
     var n = 0
-    var cur = load_word((&record[0].groups) as UnsafePointer<Int>)
+    var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
         let g = cur as UnsafePointer<TaskGroup>
         if g[0].engine() == 0 {
@@ -4327,7 +4327,7 @@ func cooperative_live(record: UnsafePointer<ExecutorRecord>) unsafe -> Int {
 func next_drive(record: UnsafePointer<ExecutorRecord>) unsafe -> Int64 {
     var live = false
     var earliest = UInt64.max
-    var cur = load_word((&record[0].groups) as UnsafePointer<Int>)
+    var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
         let g = cur as UnsafePointer<TaskGroup>
         var i = -1
@@ -4340,7 +4340,7 @@ func next_drive(record: UnsafePointer<ExecutorRecord>) unsafe -> Int64 {
                 live = true
                 if not s.active {
                     let cell = g[0].cell_at(i)
-                    let cx = (&cell[0].context) as UnsafePointer<TaskContext>
+                    let cx = (&var cell[0].context) as UnsafePointer<TaskContext>
                     if park_wakes(cx) {
                         return 0
                     }
@@ -4485,7 +4485,7 @@ func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointe
             // are recorded in, so the sweep wakes it among theirs.
             var order: UInt64 = 0
             if reason == ParkReason.Timer {
-                order = take_sleep_order((&record[0].sleeps) as UnsafePointer<UInt64>)
+                order = take_sleep_order((&var record[0].sleeps) as UnsafePointer<UInt64>)
             }
             sweep(0, -1, 0, cx as Int, order)
         }
@@ -4729,7 +4729,7 @@ extension Task<T> {
         borrow var g[0].slots[self.slot].pinned = true
         let cell = g[0].cell_at(self.slot)
         unlock_queue(g)
-        (&cell[0].cancel) as UnsafePointer<Bool> as Int
+        (&var cell[0].cancel) as UnsafePointer<Bool> as Int
     }
 
     /// Asks the task to stop.
@@ -5040,7 +5040,7 @@ func dump_record(sink: &var DumpSink, table: UnsafePointer<UInt8>, record: Unsaf
         let retry = sink.buffered && naps < WALK_NAPS
         var live = 0
         var again = false
-        var cur = load_word((&record[0].groups) as UnsafePointer<Int>)
+        var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
         while not again && cur != 0 && visited < BT_MAX_GROUPS {
             visited = visited + 1
             let g = cur as UnsafePointer<TaskGroup>
@@ -5161,7 +5161,7 @@ func dump_status(sink: &var DumpSink, active: Bool, cell: UnsafePointer<TaskCell
         dump_text(&var sink, "running")
         return
     }
-    let park = park_word((&cell[0].context) as UnsafePointer<TaskContext>)
+    let park = park_word((&var cell[0].context) as UnsafePointer<TaskContext>)
     match park_reason(park) {
         case Ready -> dump_text(&var sink, "ready"),
         case Timer -> dump_text(&var sink, "sleeping"),

@@ -5,6 +5,7 @@
 &UnsafeMutableInterior<Int>: size 8 align 8 pointer
 &copy_hooks.Counted: size 8 align 8 pointer
 &copy_hooks.Named: size 8 align 8 pointer
+&var Int: size 8 align 8 pointer
 &var Result<Int, Int>: size 8 align 8 pointer
 &var String: size 8 align 8 pointer
 &var copy_hooks.Counted: size 8 align 8 pointer

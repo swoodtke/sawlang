@@ -5,6 +5,7 @@
 &UnsafeMutableInterior<Int>: size 4 align 4 pointer
 &copy_hooks.Counted: size 4 align 4 pointer
 &copy_hooks.Named: size 4 align 4 pointer
+&var Int: size 4 align 4 pointer
 &var Result<Int, Int>: size 4 align 4 pointer
 &var String: size 4 align 4 pointer
 &var copy_hooks.Counted: size 4 align 4 pointer

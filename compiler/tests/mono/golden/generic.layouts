@@ -5,6 +5,7 @@
 &UnsafeMutableInterior<Int>: size 8 align 8 pointer
 &generic.Crate: size 8 align 8 pointer
 &generic.Pair<Int>: size 8 align 8 pointer
+&var Int: size 8 align 8 pointer
 &var Result<Int, Int>: size 8 align 8 pointer
 &var String: size 8 align 8 pointer
 &var generic.Crate: size 8 align 8 pointer
