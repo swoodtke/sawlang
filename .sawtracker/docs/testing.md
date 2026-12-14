@@ -26,18 +26,18 @@ What follows `@test` decides the form:
     …
 }
 
-@test(panics: "index.out-of-range") "indexing past the end panics" {
+@test(panics: index.out-of-range) "indexing past the end panics" {
     let v: Vector<Int> = [1, 2, 3]              // passes only if the body panics,
     let x = v[10]                               // with that panic
 }
 
-@test(refuses: "move.use-after-move") "a moved value cannot be used again"
+@test(refuses: move.use-after-move) "a moved value cannot be used again"
 let x = Res()                                   // passes only if the compiler
 let a = move x                                  // refuses these lines, and their
 let b = move x                                  // first error has that ID
 @test(end: refuses)
 
-@test(warns: "default.ignored-on-store") "a pure store ignores the default" {
+@test(warns: ignored-default) "a pure store ignores the default" {
     var counts: Map<String, Int> = {:}          // passes only if the block compiles
     counts["a", default: 0] = 1                 // and emits that warning
 }
@@ -86,17 +86,21 @@ let b = move x                                  // first error has that ID
 - **A case body is driven like `main`.** It may suspend, spawn tasks and use
   `TaskGroup`. In a test build, the runner's entry drives each case, and a
   file's own `main` is not the entry.
-- **One key per diagnostic** (Air t12). A refusal's ID, a panic's ID and a
-  warning's ID are the rule's stable name (§6): `@test(refuses: "borrow.root-charge")`.
-  There is no second catalog of `E_…` codes. The error text shows the name, as
-  Rust shows `E0499`. The same key serves `refuses:`, `panics:`, `warns:` and
-  `// rule:` citations.
-- **A key is written as a string literal** (Air t16):
-  `@test(refuses: "move.use-after-move")`. Rule names are dotted and
-  hyphenated, so a bare `move.use-after-move` would lex as a keyword and
-  subtractions. The optional `text:` and `at:` arguments are separate labelled
-  slots, so the parser always knows which one it is reading, and a text alone
-  is still not accepted.
+- **One key per diagnostic** (Air t12). A refusal's ID and a panic's ID are the
+  rule's stable name (§6): `@test(refuses: borrow.root-charge)`. A warning's ID
+  is its lint category (LANGUAGE_SPEC.md "Lint categories"), the same name
+  `-W`, `@lint` and the `WARNING` record use. There is no second catalog of
+  `E_…` codes. The error text shows the name, as Rust shows `E0499`. The same
+  keys serve `refuses:`, `panics:`, `warns:` and `// rule:` citations.
+- **A key is written bare** (owner, Dec 13; SL-1292 U3, replacing Air t16's
+  string form): `@test(refuses: move.use-after-move)`,
+  `@test(warns: shadowed-qualifier)`. A key's words may be keywords, and dots
+  and hyphens join them, so `move.use-after-move` is one name, not a keyword
+  and subtractions (GRAMMAR.md `syntax.test.rule-name`). This matches
+  `@lint(allow=NAME)`. The optional `text:` and `at:` arguments are separate
+  labelled slots, so the parser always knows which one it is reading; `text:`
+  keeps a string, since it is message text, and a text alone is still not
+  accepted.
 - **`panics:` names which panic** (Air t10; Ruled). A bare `@test(panics)`
   would pass on an unrelated panic, such as a bounds check in the setup or a
   `try!` on a fixture, and silently stop testing its subject. So the form takes
@@ -105,7 +109,7 @@ let b = move x                                  // first error has that ID
     `try!`) has an ID from the same rule-named catalog;
   - a user `panic("…")` has one ID of its own, `panic.explicit`. The optional
     `text:` slot, the same slot `refuses:` has, checks its message:
-    `@test(panics: "panic.explicit", text: "queue drained") "…" { … }`. So
+    `@test(panics: panic.explicit, text: "queue drained") "…" { … }`. So
     every panic test names an ID, and a key is never mistaken for a message
     (SL:grammar, SL-400 c6 Q16);
   - a failed `assert(cond, "…")` is `panic.assert`, and `text:` checks its
@@ -286,7 +290,7 @@ let b = move x                                  // first error has that ID
   `refusal-unit` (GRAMMAR.md §4), so it may contain declarations, because many
   refusals are about declarations:
   ```saw
-  @test(refuses: "field.no-reference") "a struct field cannot hold a reference"
+  @test(refuses: field.no-reference) "a struct field cannot hold a reference"
   struct Holder { r: &Int }
   @test(end: refuses)
   ```
@@ -299,7 +303,7 @@ let b = move x                                  // first error has that ID
 - **Matching is on a stable diagnostic ID** (Ruled: yes, provided the expected
   errors form a finite, enumerable set, which they do). The ID is the rule's
   name (§4, "One key per diagnostic"), for example
-  `@test(refuses: "closure.exclusive-capture") "…"`, a body, and `@test(end: refuses)`. **The ID is required**
+  `@test(refuses: closure.exclusive-capture) "…"`, a body, and `@test(end: refuses)`. **The ID is required**
   (Air t9). An optional `text:` argument adds a substring check on the message.
   A text alone is not accepted, since it would bring back the churn that IDs
   remove. The block must produce errors, and its *first* error must carry that
