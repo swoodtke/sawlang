@@ -518,8 +518,11 @@ syntax.attr.attribute.align	U4g
 syntax.attr.attribute.weak	U4g
 syntax.attr.attribute.inline-always	U4g
 syntax.attr.attribute.inline-never	U4g
+syntax.attr.attribute.lint	U4g
 syntax.attr.attribute.synthesize-shared	U4g
 syntax.attr.synthesize-shared	U4g
+syntax.attr.lint-name	U4g
+syntax.attr.name-word	U4g
 syntax.stmt.non-expr.attributed-local	U4g
 syntax.stmt.attributed-local	U4g
 syntax.decl.refused-effect-prefix	U4g
@@ -536,6 +539,7 @@ syntax.rule.static-head	U4g
 syntax.rule.contextual-words	U4g
 syntax.rule.effect-slot	U4g
 syntax.rule.attribute-position	U4g
+syntax.rule.lint-name	U4g
 syntax.rule.receiver-and-static	U4g
 syntax.rule.extern-abi	U4g
 syntax.rule.requirement-borrows	U4g
@@ -612,6 +616,7 @@ syntax.test.panics-text	U4h
 syntax.test.warns.key	U4h
 syntax.test.warns.none	U4h
 syntax.test.refuses	U4h
+syntax.test.rule-name	U4h
 syntax.test.text	U4h
 syntax.test.at	U4h
 syntax.test.group	U4h

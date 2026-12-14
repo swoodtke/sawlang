@@ -889,8 +889,35 @@ func clause_ends_at(tokens: &Vector<Token>, k: Int, value: TokenKind, word: Stri
     pair && word_at(&tokens, k - 2, word) && kind_at(&tokens, k - 3, TokenKind.Comma)
 }
 
+// Whether token `k` is a word of a name: an identifier or a keyword, which
+// the keyword table maps to its own kind.
+func name_word_at(tokens: &Vector<Token>, k: Int) -> Bool {
+    if k < 0 || k >= tokens.len() {
+        return false
+    }
+    let t = tokens[k]
+    keyword_kind(t.value) == t.kind
+}
+
+// The index of the first word of the name that ends at token `k`, words
+// joined by `.` or `-`, or -1 when no name ends there.
+func name_start_at(tokens: &Vector<Token>, k: Int) -> Int {
+    if not name_word_at(&tokens, k) {
+        return -1
+    }
+    var first = k
+    while name_word_at(&tokens, first - 2) {
+        let joined = kind_at(&tokens, first - 1, TokenKind.Dot) || kind_at(&tokens, first - 1, TokenKind.Minus)
+        if not joined {
+            break
+        }
+        first = first - 2
+    }
+    first
+}
+
 // The index of the `@` when the last tokens are a refusal case's header,
-// `@test(refuses: "rule", text: "…", at: N) "name"` with the two optional
+// `@test(refuses: rule.name, text: "…", at: N) "name"` with the two optional
 // slots in that order, or -1. The parser reads the same header, so a token
 // sequence it would not take as one never starts a body.
 func refusal_header_at(tokens: &Vector<Token>) -> Int {
@@ -905,7 +932,12 @@ func refusal_header_at(tokens: &Vector<Token>) -> Int {
     if clause_ends_at(&tokens, k, TokenKind.StringLit, "text") {
         k = k - 4
     }
-    let rule = kind_at(&tokens, k, TokenKind.StringLit) && kind_at(&tokens, k - 1, TokenKind.Colon)
+    let first = name_start_at(&tokens, k)
+    if first < 0 {
+        return -1
+    }
+    k = first
+    let rule = kind_at(&tokens, k - 1, TokenKind.Colon)
     let opens = word_at(&tokens, k - 2, "refuses") && kind_at(&tokens, k - 3, TokenKind.LParen)
     if rule && opens && word_at(&tokens, k - 4, "test") && kind_at(&tokens, k - 5, TokenKind.At) {
         return k - 5

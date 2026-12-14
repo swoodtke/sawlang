@@ -199,6 +199,7 @@ func attribute_bit(alt: Alt) -> Int {
         case Attr_Attribute_Weak -> 32,
         case Attr_Attribute_InlineAlways -> 64,
         case Attr_Attribute_InlineNever -> 64,
+        case Attr_Attribute_Lint -> 128,
         case _ -> 1
     }
 }
@@ -207,15 +208,64 @@ func attribute_bit(alt: Alt) -> Int {
 // for one that takes no attribute list (syntax.rule.attribute-position).
 func attribute_hosts(host: Alt) -> Int {
     match host {
-        case Decl_Item_Func -> 99,
-        case Decl_Item_Static -> 11,
-        case Decl_Item_Extension -> 4,
-        case Stmt_AttributedLocal -> 8,
-        case Decl_ExtensionMember_Method -> 64,
-        case Decl_ExtensionMember_SynthesizedMethod -> 64,
-        case Decl_ExtensionMember_Init -> 64,
-        case Decl_Requirement -> 64,
+        case Decl_Item_Func -> 227,
+        case Decl_Item_Static -> 139,
+        case Decl_Item_Extension -> 132,
+        case Decl_Item_Struct -> 128,
+        case Decl_Item_Enum -> 128,
+        case Decl_Item_Trait -> 128,
+        case Decl_Item_TypeAlias -> 128,
+        case Stmt_AttributedLocal -> 136,
+        case Decl_ExtensionMember_Method -> 192,
+        case Decl_ExtensionMember_SynthesizedMethod -> 192,
+        case Decl_ExtensionMember_Init -> 192,
+        case Decl_Requirement -> 192,
         case _ -> 0
+    }
+}
+
+// Whether a token of `kind` is a word of a name: an identifier or a keyword,
+// since a lint or a rule may be named `borrow-prefix` or `move.use-after-move`
+// (syntax.attr.name-word).
+func is_word_kind(kind: TokenKind) -> Bool {
+    match kind {
+        case Ident -> true,
+        case Func -> true,
+        case Let -> true,
+        case Var -> true,
+        case If -> true,
+        case Else -> true,
+        case Guard -> true,
+        case Return -> true,
+        case True_ -> true,
+        case False_ -> true,
+        case Struct -> true,
+        case Extension -> true,
+        case SelfKw -> true,
+        case Init -> true,
+        case NoneKw -> true,
+        case Enum -> true,
+        case Case -> true,
+        case Match -> true,
+        case While -> true,
+        case Break -> true,
+        case Continue -> true,
+        case Trait -> true,
+        case For -> true,
+        case In -> true,
+        case Extern -> true,
+        case As -> true,
+        case Try -> true,
+        case Catch -> true,
+        case Static -> true,
+        case Public -> true,
+        case Not_ -> true,
+        case Move_ -> true,
+        case Unsafe_ -> true,
+        case Borrow -> true,
+        case Borrows -> true,
+        case Lend -> true,
+        case _ -> false
     }
 }
 
@@ -244,7 +294,8 @@ enum CommaList {
     case ExternParams,
     case TraitParents,
     case Conformances,
-    case BorrowBindings
+    case BorrowBindings,
+    case LintNames
 }
 
 // What ends a list. A generic list's `>` may be the first half of a `>=` or
@@ -382,7 +433,10 @@ func list_shape(list: CommaList) -> ListShape {
                                        breaks: LineBreaks.Settled, empty: false),
         case BorrowBindings -> ListShape(list: list, closer: ListCloser.Body,
                                          trailing: TrailingComma.Plain, refusal: None,
-                                         breaks: LineBreaks.Settled, empty: false)
+                                         breaks: LineBreaks.Settled, empty: false),
+        case LintNames -> ListShape(list: list, closer: ListCloser.RParen,
+                                    trailing: TrailingComma.Allowed, refusal: None,
+                                    breaks: LineBreaks.Settled, empty: false)
     }
 }
 
@@ -1740,7 +1794,7 @@ extension Parser {
             let at = self.pos
             return self.refuse(Rule.Test_RefusedStrayEnd, at,
                                "`@test(end: refuses)` ends a refusal case's body, and no body is open here",
-                               "delete it, or write the case's header, `@test(refuses: \"rule\") \"name\"`, on the line before the body")
+                               "delete it, or write the case's header, `@test(refuses: rule) \"name\"`, on the line before the body")
         }
         let next = self.kind_at(2)
         if next == TokenKind.StringLit || next == TokenKind.LParen {
@@ -1849,11 +1903,13 @@ extension Parser {
     // or None once it has reported an error.
     func parse_test_clause(&var self) -> Alt? {
         let keyed = self.kind_at(1) == TokenKind.Colon
-        let named = keyed && self.kind_at(2) == TokenKind.StringLit
+        let named = keyed && is_word_kind(self.kind_at(2))
         if self.word_at(0, "panics") && named {
             self.take_leaf()
             self.advance()
-            self.take_leaf()
+            if not self.parse_name(true, Alt.Test_RuleName) {
+                return None
+            }
             let text = self.parse_test_text()
             self.parse_test_at()
             if text {
@@ -1864,25 +1920,30 @@ extension Parser {
             }
             return Alt.Test_Case_Panics
         }
-        if self.word_at(0, "warns") && keyed && (self.kind_at(2) == TokenKind.StringLit
-                                                  || self.word_at(2, "none")) {
-            let alt = if self.kind_at(2) == TokenKind.StringLit { Alt.Test_Warns_Key } else { Alt.Test_Warns_None }
-            self.see(alt)
+        if self.word_at(0, "warns") && named {
+            let none = self.word_at(2, "none") && self.kind_at(3) != TokenKind.Minus
+            self.see(if none { Alt.Test_Warns_None } else { Alt.Test_Warns_Key })
             self.take_leaf()
             self.advance()
-            self.take_leaf()
+            if none {
+                self.take_leaf()
+            } else if not self.parse_name(false, Alt.Attr_LintName) {
+                return None
+            }
             return Alt.Test_Case_Warns
         }
         if self.word_at(0, "refuses") && named {
             self.see(Alt.Test_Refuses)
             self.take_leaf()
             self.advance()
-            self.take_leaf()
+            if not self.parse_name(true, Alt.Test_RuleName) {
+                return None
+            }
             let _ = self.parse_test_text()
             self.parse_test_at()
             return Alt.Test_Case_Refuses
         }
-        let _ = self.error("expected `panics:`, `warns:` or `refuses:` and its string")
+        let _ = self.error("expected `panics:`, `warns:` or `refuses:` and the name it takes")
         None
     }
 
@@ -2157,6 +2218,19 @@ extension Parser {
         k
     }
 
+    // Whether the `count` tokens from here, an attribute list, hold an
+    // attribute other than `@lint`.
+    func attributes_beyond_lint(&self, count: Int) -> Bool {
+        var k = 0
+        while k < count {
+            if self.kind_at(k) == TokenKind.At && not self.word_at(k + 1, "lint") {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
     // How many tokens on the visibility that begins `ahead` tokens on ends,
     // or `ahead` when none stands there.
     func after_visibility(&self, ahead: Int) -> Int {
@@ -2242,14 +2316,25 @@ extension Parser {
                 if bit == attribute_bit(Alt.Attr_Attribute_InlineAlways) {
                     return self.report_plain(at, "this declaration takes no attribute: `@inline` goes on a function, a method or an `init` with a body")
                 }
+                if bit == attribute_bit(Alt.Attr_Attribute_Lint) {
+                    return self.report_plain(at, "this declaration takes no attribute: `@lint` goes on a declaration, an extension's member, a trait requirement or a local")
+                }
                 return self.report_plain(at, "this declaration takes no attribute")
             }
-            if (allowed / bit) % 2 == 0 || (seen / bit) % 2 == 1 {
+            let repeated = (seen / bit) % 2 == 1 && bit != attribute_bit(Alt.Attr_Attribute_Lint)
+            if allowed == attribute_bit(Alt.Attr_Attribute_Lint) && bit != allowed {
+                return self.refuse(Rule.Rule_AttributePosition, at,
+                                   "this declaration takes no attribute but `@lint`",
+                                   "delete the attribute, or put `@lint(allow=name)` here")
+            }
+            if (allowed / bit) % 2 == 0 || repeated {
                 return self.refuse(Rule.Rule_AttributePosition, at,
                                    "this attribute does not stand here, or stands here twice",
-                                   "`@export` and `@section` go on a function or a static, `@weak` on a function beside `@export`, `@align` on a static or a local, `@synthesize` on an extension, `@inline` on a function, a method or an `init` with a body, once")
+                                   "`@export` and `@section` go on a function or a static, `@weak` on a function beside `@export`, `@align` on a static or a local, `@synthesize` on an extension, `@inline` on a function, a method or an `init` with a body, once, and `@lint` on a declaration or a local")
             }
-            seen = seen + bit
+            if (seen / bit) % 2 == 0 {
+                seen = seen + bit
+            }
         }
         true
     }
@@ -2290,12 +2375,14 @@ extension Parser {
             alt = Alt.Attr_Attribute_Weak
         } else if self.word_at(0, "inline") {
             return self.parse_inline_attribute(start, mark)
+        } else if self.word_at(0, "lint") {
+            return self.parse_lint_attribute(start, mark)
         } else if self.word_at(0, "test") {
             return self.refuse_misplaced_test()
         } else if self.kind() == TokenKind.Ident {
             return self.refuse_attribute_shape()
         } else {
-            return self.error("expected `export`, `section`, `synthesize`, `align`, `weak` or `inline` after `@`")
+            return self.error("expected `export`, `section`, `synthesize`, `align`, `weak`, `inline` or `lint` after `@`")
         }
         self.advance()
         if argument {
@@ -2353,12 +2440,79 @@ extension Parser {
         true
     }
 
+    // `"@" 'lint' "(" 'allow' "=" lint-name ( "," lint-name )* ","? ")"`,
+    // entered at the word `lint`: its words and `=` are implied by the
+    // alternative, so the names are its only leaves (syntax.rule.attribute-position).
+    func parse_lint_attribute(&var self, start: Int, mark: Int) -> Bool {
+        let opened = self.kind_at(1) == TokenKind.LParen && self.word_at(2, "allow")
+        if not opened || self.kind_at(3) != TokenKind.Assign {
+            return self.error_by(Rule.Rule_AttributePosition,
+                                 "`@lint` takes `allow=` and the names of the lints to allow: write `@lint(allow=while-true)`",
+                                 "")
+        }
+        self.advance()
+        let open = self.pos
+        self.advance()
+        self.advance()
+        self.advance()
+        self.see(Alt.Attr_Attribute_Lint)
+        var count = no_elements()
+        if not self.parse_comma_list(list_shape(CommaList.LintNames), open, false, &var count) {
+            return false
+        }
+        self.advance()
+        self.close(mark, Alt.Attr_Attribute_Lint, start)
+        self.skip_newlines()
+        true
+    }
+
+    // `name-word ( "-" name-word )*`, or with `dotted` `name-word ( ( "." | "-" )
+    // name-word )*`, as ONE leaf: its tokens touch (syntax.rule.lint-name), so
+    // the leaf's span is the name as written. `alt` is the production that
+    // names it, `lint-name` or `rule-name`.
+    func parse_name(&var self, dotted: Bool, alt: Alt) -> Bool {
+        if not is_word_kind(self.kind()) {
+            return self.error("expected a name")
+        }
+        self.see(alt)
+        self.see(Alt.Attr_NameWord)
+        let first = self.current()
+        var last_end = first.end
+        self.advance()
+        while true {
+            let kind = self.kind()
+            if kind != TokenKind.Minus && not (dotted && kind == TokenKind.Dot) {
+                break
+            }
+            let separator = self.current()
+            if separator.start != last_end {
+                return self.refuse(Rule.Rule_LintName, self.pos,
+                                   "the words of a name touch: no space stands before this separator",
+                                   "write the name without spaces, as `redundant-visibility`")
+            }
+            self.advance()
+            if not is_word_kind(self.kind()) {
+                return self.error("expected a word after the separator in the name")
+            }
+            let word = self.current()
+            if word.start != separator.end {
+                return self.refuse(Rule.Rule_LintName, self.pos,
+                                   "the words of a name touch: no space stands before this word",
+                                   "write the name without spaces, as `redundant-visibility`")
+            }
+            last_end = word.end
+            self.advance()
+        }
+        let _ = self.builder.leaf(NodeShape.Token, first.start, last_end)
+        true
+    }
+
     // An attribute's name that is none, or an argument of the wrong shape: a
     // missing one, or one that is not a string where a string stands
     // (syntax.rule.attribute-position).
     func refuse_attribute_shape(&var self) -> Bool {
         self.error_by(Rule.Rule_AttributePosition,
-                      "an attribute is `@export`, `@export(\"name\")`, `@section(\"name\")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)`",
+                      "an attribute is `@export`, `@export(\"name\")`, `@section(\"name\")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)`, `@inline(never)` or `@lint(allow=name)`",
                       "")
     }
 
@@ -2768,7 +2922,7 @@ extension Parser {
             let is_requirement = head == TokenKind.Func || (head == TokenKind.Static && self.kind_at(attrs + 1) == TokenKind.Func)
             if not is_requirement {
                 return self.error_by(Rule.Rule_AttributePosition,
-                                     "this attribute does not stand here: `@inline` goes on a requirement that has a default body",
+                                     "this attribute does not stand here: `@inline` goes on a requirement that has a default body, and `@lint` on a requirement",
                                      "")
             }
             self.see(Alt.Decl_TraitMember_Requirement)
@@ -2870,6 +3024,7 @@ extension Parser {
         let mark = self.builder.mark()
         let start = self.attach_docs(head)
         let attrs = self.after_attributes(0)
+        let beyond = self.attributes_beyond_lint(attrs)
         if attrs > 0 {
             self.mark_after_attributes(head, head + attrs)
             if not self.parse_attributes(Alt.Decl_Requirement) {
@@ -2895,9 +3050,9 @@ extension Parser {
             if not read {
                 return false
             }
-        } else if attrs > 0 {
+        } else if beyond {
             return self.refuse(Rule.Rule_AttributePosition, head,
-                               "a requirement with no body takes no attribute",
+                               "a requirement with no body takes no attribute but `@lint`",
                                "`@inline` goes on a requirement's default body, a method or an `init` of an extension, or a function")
         }
         self.close(mark, Alt.Decl_Requirement, start)
@@ -2935,7 +3090,8 @@ extension Parser {
             return true
         }
         let synthesized = self.synthesize_shared_ahead()
-        if self.kind() == TokenKind.At && not synthesized && not self.word_at(1, "inline") {
+        let allowed = self.word_at(1, "inline") || self.word_at(1, "lint")
+        if self.kind() == TokenKind.At && not synthesized && not allowed {
             return self.refuse_member_attribute()
         }
         let named = self.after_visibility(attrs)
@@ -2996,7 +3152,7 @@ extension Parser {
             }
             return self.refuse_attribute_shape()
         }
-        self.error("a member takes no attribute but `@synthesize(shared)` and `@inline(always)` or `@inline(never)`")
+        self.error("a member takes no attribute but `@synthesize(shared)`, `@inline(always)`, `@inline(never)` and `@lint(allow=name)`")
     }
 
     // `type-assign-decl ::= 'type' IDENT "=" type`
@@ -8399,6 +8555,7 @@ extension Parser {
     //     parse_trait
     //     parse_extension
     //     parse_borrow_block
+    //     parse_lint_attribute
     // COMMA LEDGER:
     //     parse_match: an arm separator is a comma, a line break or nothing (syntax.expr.arm-sep), and separates arms, which no bracket closes
     //     refuse_for_names: the names of a `for` head listed with commas are read to their `in` and refused, never an element list (syntax.expr.refused-for-names)
@@ -8599,7 +8756,8 @@ extension Parser {
             case ExternParams -> self.parse_extern_param(open),
             case TraitParents -> self.parse_path(),
             case Conformances -> self.parse_path(),
-            case BorrowBindings -> self.parse_borrow_binding()
+            case BorrowBindings -> self.parse_borrow_binding(),
+            case LintNames -> self.parse_name(false, Alt.Attr_LintName)
         }
     }
 

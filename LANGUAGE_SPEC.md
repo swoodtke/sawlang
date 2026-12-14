@@ -16987,6 +16987,7 @@ wherever a category's is.
 |---|---|---|---|---|
 | `borrow-prefix` | migration | a v0.18.0 `borrow` prefix that the lend rules make redundant (see [Lends and their windows](#lends-and-their-windows)) | yes | on |
 | `redundant-visibility` | redundant | a modifier that adds nothing: a field's at or above its struct's tier, or an extension method's, static method's or `init`'s above its receiver's tier, which caps it (see [Member visibility](#member-visibility)) | yes | on |
+| `unused-lint` | unused | a name of an `@lint(allow=…)` that suppresses no finding (see [`@lint`](#lint)) | yes | on |
 
 The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
 `migration`. No category's name starts with `no-`.
@@ -17025,6 +17026,46 @@ Findings are reported for the entry file, for the modules the program loads
 from beside it, and for each `--module-path` module that `--lint-module NAME`
 names, with every module below `NAME`. The standard library and every other
 `--module-path` module are never reported, `-W all` included.
+
+#### `@lint`
+
+`@lint(allow=NAME, …)` suppresses the findings of the categories it names
+inside the declaration it stands on. A name is a category, a group or `all`,
+written bare and hyphenated, with no spaces inside it:
+
+```saw
+struct Cell { n: Int }
+
+@lint(allow=borrow-prefix)
+func legacy() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    borrow var v[0].n = 10
+}
+```
+
+The attribute stands on a declaration (`func`, `static`, `struct`, `enum`,
+`trait`, `extension`, `type`), on a method or `init` of an extension, on a
+trait requirement with or without a body, and on a local `let` or `var`. It
+does not stand on a field, an enum case, an import or a whole file. Several
+`@lint` attributes on one declaration add up. Its region runs from the
+attribute to the end of the declaration, bodies, closures and every member of
+an extension included, and a finding is suppressed when the byte it is
+reported at lies in a region that names its category, its group or `all`.
+
+`@lint` beats every flag: `-W borrow-prefix` does not bring back a finding a
+region suppresses, and `sawc fix` leaves it alone.
+
+`allow` is audited. A name that suppresses nothing is an `unused-lint`
+finding, judged on every finding the program draws whether or not its category
+is on, so a flag does not make an `allow` stale. The fix-it deletes the name
+and a comma beside it, or the whole attribute when no name of it stays. An
+enclosing `@lint(allow=unused-lint)` covers the findings of the attributes
+inside it, and so counts as used.
+
+A name that is no category, group or `all` is a compile error,
+`lint.unknown-category`, in every command, `sawc build` included. The message
+names the nearest key.
 
 #### Fix-its
 
@@ -18152,16 +18193,19 @@ the same rule every function type follows. The `FuncPointer` itself stays safe.
 or `@name(<constant>)` lines placed immediately before a declaration. They are
 legal on top-level `func` and `static` declarations (`@export`, `@section`), on
 `extension` declarations (`@synthesize`), on a local `let`/`var` (`@align`,
-which a `static` also takes), and, for `@inline`, on a top-level function, a
+which a `static` also takes), for `@inline`, on a top-level function, a
 method or `init` of an extension, and a trait requirement that has a default
-body. An attribute on a struct, enum, trait, type alias, extern block, struct
+body, and for `@lint`, on every declaration, an extension's method or `init`,
+a trait requirement and a local `let` or `var`
+([`@lint`](#lint)). An attribute on an extern block, struct
 field, or parameter is a clean "attributes are not supported on X" error
 (`sawc` refuses each at the parser, but the message does not name the position
 yet, and a field or parameter gets a generic parse error, SL-1020); an
 attribute in the wrong one of the accepting positions names what is legal
-there instead. An unknown attribute name, a repeated attribute, or the wrong
-argument shape is a compile error. The set is `@export`, `@section`,
-`@synthesize`, `@align`, `@weak` and `@inline`.
+there instead. An unknown attribute name, a repeated attribute (`@lint`
+excepted), or the wrong argument shape is a compile error. The set is
+`@export`, `@section`, `@synthesize`, `@align`, `@weak`, `@inline` and
+`@lint`.
 
 **`@export` / `@export("sym")`** makes a function or static callable from C. It
 is one unified attribute whose meaning is inseparable: **C calling convention +
@@ -18536,7 +18580,12 @@ owns something, with no marker and no declaration; see
 whether a declaration exists in a given build. A string after it makes a test
 case, `{` makes a group of test-only declarations, and a declaration after it
 becomes test-only. A case may carry one clause, `panics:`, `warns:` or
-`refuses:`, naming the rule it expects (SL:testing has the full rules).
+`refuses:`, naming the rule or lint category it expects, written bare:
+`@test(refuses: type.mismatch)`, `@test(panics: panic.explicit)`,
+`@test(warns: shadowed-qualifier)`, or `@test(warns: none)` to require no
+warning. A rule's name is dotted and a category's hyphenated, with no spaces
+inside the name. Only an optional `text:` clause takes a string, since it holds
+message text (SL:testing has the full rules).
 Test code counts as a file of its own, so it cannot declare a policy
 conformance for a production type (see [Policy conformances: declared beside
 the type](#policy-conformances-declared-beside-the-type)).
@@ -18546,7 +18595,7 @@ the case's name, ends its line; the body is the lines after it, up to a line
 that starts with the end marker `@test(end: refuses)`:
 
 ```saw
-@test(refuses: "type.mismatch") "a String is not an Int"
+@test(refuses: type.mismatch) "a String is not an Int"
 let x: Int = "a"
 @test(end: refuses)
 ```

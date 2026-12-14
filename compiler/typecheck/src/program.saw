@@ -11,7 +11,7 @@ import sawresolve.program.{ResProgram, res_twin_message}
 import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_EFFECT_BLOCKING, TcAdjust, TcAllowance, TcAtom, TcCall, TcCapture, TcConformance, TcDefault, TcDiag,
                                TcGeneric, TcItem, TcMember, TcObligation, TcParam, TcPendingConstant, TcSig,
-                               TcConstPosition, TcStaticTyping, TcStaticVerdict, TcStatus, TcSummary, TcRelocation, TcRootKey, TcTier, TcUnit, TcUse, TcWarning}
+                               TcConstPosition, TcStaticTyping, TcStaticVerdict, TcStatus, TcSummary, TcLintAllow, TcRelocation, TcRootKey, TcTier, TcUnit, TcUse, TcWarning}
 import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, TcType, TcTypes, tc_types}
 import sawtypecheck.walks.{TcMemo, tc_memo}
 import std.serialize.{DecodeError, Decoder, EncodeError, Encoder}
@@ -364,6 +364,9 @@ public struct TcProgram {
     // The warnings and the kept old `borrow` prefixes, in the order made;
     // the driver prints the warnings a `-W` category asks for.
     warnings: Vector<TcWarning>
+    // The names of every `@lint(allow=…)` of the modules checked in full, each
+    // with the region it covers (`tc_lint_attributes`).
+    lint_allows: Vector<TcLintAllow>
     // Per node: the window an unnamed lend's chain top opens, 0 for none, 1
     // shared, 2 exclusive, which MIR lowers as the `borrow` place form
     // (`lend_window`).
@@ -829,7 +832,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       member_count: Vector<Int>(), tiers: Vector<TcTier>(),
                       obligations: Vector<TcObligation>(), obligations_checked: 0, obligations_open: false,
                       func_nodes: Vector<Int>(), keep_escaping: false,
-                      diags: Vector<TcDiag>(), warnings: Vector<TcWarning>(), lend_tops: Vector<Int>(),
+                      diags: Vector<TcDiag>(), warnings: Vector<TcWarning>(), lint_allows: Vector<TcLintAllow>(), lend_tops: Vector<Int>(),
                       lend_heads: Vector<Bool>(), chosen_pair: -1, unfit_handed: false, lend_head: -1, place_wanted: -1, exclusive_head: -1, presence_chain: -1, known: known, current: -1, current_decl: -1,
                       current_trait: -1, current_ext: -1, current_self: -1, current_test: false,
                       error_type: -1,

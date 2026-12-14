@@ -5,10 +5,10 @@ refuses syntax.test.refused-stray-end
 refuses syntax.test.refused-stray-end
 
 // case: syntax.test.case.refuses/a-brace-body-is-not-a-body
-refuses parse-error at 1:32
+refuses parse-error at 1:30
 
 // case: syntax.test.case.refuses/the-body-starts-on-the-next-line
-refuses parse-error at 1:33
+refuses parse-error at 1:31
 
 // case from refusal-unit: syntax.rule.refusal-body/unclosed-paren-in-a-test-build
 refuses syntax.lex.unclosed-bracket at 2:9

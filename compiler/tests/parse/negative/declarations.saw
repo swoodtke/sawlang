@@ -503,3 +503,103 @@ func f() {
     for borrow var _ in v {
     }
 }
+
+// case: syntax.rule.attribute-position/lint-bare
+@lint
+func f() {
+}
+
+// case: syntax.rule.attribute-position/lint-disable
+@lint(disable=a)
+func f() {
+}
+
+// case: syntax.rule.attribute-position/lint-with-a-string
+@lint(allow="a")
+func f() {
+}
+
+// case: syntax.rule.attribute-position/lint-on-a-field
+struct P {
+    @lint(allow=a)
+    x: Int
+}
+
+// case: syntax.rule.attribute-position/lint-on-an-enum-case
+enum E {
+    @lint(allow=a)
+    case One
+}
+
+// case: syntax.rule.attribute-position/lint-on-an-import
+@lint(allow=a)
+import m
+
+// case: syntax.rule.attribute-position/lint-on-an-extern-block
+@lint(allow=a)
+extern "C" {
+    func c_hook()
+}
+
+// case: syntax.rule.attribute-position/lint-on-an-extern-function
+extern "C" {
+    @lint(allow=a)
+    func c_hook()
+}
+
+// case: syntax.rule.attribute-position/lint-on-an-associated-type
+trait T {
+    @lint(allow=a)
+    type Item
+}
+
+// case: syntax.rule.attribute-position/lint-on-a-type-assignment
+extension P: T {
+    @lint(allow=a)
+    type Item = Int
+}
+
+// case: syntax.rule.attribute-position/lint-on-a-statement
+func f() {
+    @lint(allow=a)
+    print(1)
+}
+
+// case: syntax.rule.attribute-position/lint-on-a-requirement-with-inline-and-no-body
+trait T {
+    @lint(allow=a)
+    @inline(always)
+    func r(&self)
+}
+
+// case: syntax.rule.attribute-position/lint-after-test-case
+func f() {
+    @lint(allow=a)
+    @test
+    let x = 1
+}
+
+// case: syntax.rule.lint-name/space-before-the-hyphen
+@lint(allow=redundant -visibility)
+func f() {
+}
+
+// case: syntax.rule.lint-name/space-after-the-hyphen
+@lint(allow=redundant- visibility)
+func f() {
+}
+
+// case: syntax.rule.lint-name/spaces-around-the-hyphen
+@lint(allow=redundant - visibility)
+func f() {
+}
+
+// case: syntax.rule.lint-name/trailing-hyphen
+@lint(allow=redundant-)
+func f() {
+}
+
+// case: syntax.rule.lint-name/a-dotted-name
+@lint(allow=a.b)
+func f() {
+}

@@ -89,7 +89,7 @@ func a() { guard b else { } }
 func a() { static_assert (b, "C") }
 
 // case: syntax.stmt.non-expr.attributed-local/alt
-func a() { @align (b) let c = d }
+func a() { @lint (allow = b) let c = d }
 
 // case: syntax.stmt.let.immutable/alt
 func a() { let b = c }
@@ -128,7 +128,7 @@ func a() { for b in c { } }
 func a() { for () in b { } }
 
 // case: syntax.stmt.attributed-local/alt
-func a() { @align (b) let c = d }
+func a() { @lint (allow = b) let c = d }
 
 // case: syntax.stmt.assign/alt
 func a() { b = c }

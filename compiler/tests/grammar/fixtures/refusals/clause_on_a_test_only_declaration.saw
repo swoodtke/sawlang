@@ -1,4 +1,4 @@
 // stops: syntax.rule.test-form
-// verdict: FAIL 3:31 refused by syntax.rule.test-form
-@test(panics: "index.bounds") func f() {
+// verdict: FAIL 3:29 refused by syntax.rule.test-form
+@test(panics: index.bounds) func f() {
 }

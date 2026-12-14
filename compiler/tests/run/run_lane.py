@@ -3427,7 +3427,7 @@ SCAN_TEXT_SHAPES = (
     ("a string literal",
      "\npublic func notes() -> String {\n    \"the first line\nimport geometry.extra\nthe last line\"\n}\n"),
     ("a refusal case's body",
-     "\n@test(refuses: \"type.mismatch\") \"an import in a refusal body\"\nimport geometry.extra\n"
+     "\n@test(refuses: type.mismatch) \"an import in a refusal body\"\nimport geometry.extra\n"
      "    let x: Int = \"s\"\n@test(end: refuses)\n"),
 )
 

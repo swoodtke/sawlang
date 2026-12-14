@@ -202,7 +202,7 @@
 
 // case: SL-400-c6-Q16/panics-test-with-a-text-check
 (File
-  (TestCase.panics panics "panic.explicit" text "boom" "a user panic"
+  (TestCase.panics panics panic.explicit text "boom" "a user panic"
     (Block
       (ExprStmt
         (Call.paren

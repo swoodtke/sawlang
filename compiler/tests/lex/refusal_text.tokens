@@ -5,17 +5,23 @@ IDENT	3:2	test
 LPAREN	3:6	(
 IDENT	3:7	refuses
 COLON	3:14	:
-STRING	3:16	syntax.lex.unclosed-bracket
-COMMA	3:45	,
-IDENT	3:47	text
-COLON	3:51	:
-STRING	3:53	never closed
-COMMA	3:67	,
-IDENT	3:69	at
-COLON	3:71	:
-INT	3:73	1
-RPAREN	3:74	)
-STRING	3:76	a body
+IDENT	3:16	syntax
+DOT	3:22	.
+IDENT	3:23	lex
+DOT	3:26	.
+IDENT	3:27	unclosed
+MINUS	3:35	-
+IDENT	3:36	bracket
+COMMA	3:43	,
+IDENT	3:45	text
+COLON	3:49	:
+STRING	3:51	never closed
+COMMA	3:65	,
+IDENT	3:67	at
+COLON	3:69	:
+INT	3:71	1
+RPAREN	3:72	)
+STRING	3:74	a body
 REFUSAL_TEXT	4:1	    let x = (1 }\n    let s = "open\n@test(end: refusal)\n
 AT	7:3	@
 IDENT	7:4	test
@@ -30,9 +36,9 @@ IDENT	8:2	test
 LPAREN	8:6	(
 IDENT	8:7	refuses
 COLON	8:14	:
-STRING	8:16	x
-RPAREN	8:19	)
-STRING	8:21	empty
+IDENT	8:16	x
+RPAREN	8:17	)
+STRING	8:19	empty
 REFUSAL_TEXT	9:1
 AT	9:1	@
 IDENT	9:2	test
@@ -55,8 +61,8 @@ IDENT	11:2	test
 LPAREN	11:6	(
 IDENT	11:7	refuses
 COLON	11:14	:
-STRING	11:16	x
-RPAREN	11:19	)
-STRING	11:21	at the end
-REFUSAL_TEXT	11:33
-EOF	11:33
+IDENT	11:16	x
+RPAREN	11:17	)
+STRING	11:19	at the end
+REFUSAL_TEXT	11:31
+EOF	11:31

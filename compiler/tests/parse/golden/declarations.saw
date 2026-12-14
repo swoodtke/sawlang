@@ -338,3 +338,86 @@ trait Walkable {
     type Item
     func iter(&self) borrows -> Iter
 }
+
+// case: syntax.rule.attribute-position/lint-on-every-declaration
+@lint(allow=a)
+func f() {
+}
+
+@lint(allow=a)
+static S: Int = 0
+
+@lint(allow=a)
+struct P {
+    x: Int
+}
+
+@lint(allow=a) @lint(allow=b, c)
+public enum E {
+    case One
+}
+
+@lint(allow=a)
+trait T {
+    @lint(allow=a)
+    func r(&self)
+    @lint(allow=a)
+    func d(&self) -> Int {
+        1
+    }
+    @lint(allow=a)
+    static func s() -> Int {
+        2
+    }
+}
+
+@lint(allow=a)
+type N = Int
+
+@lint(allow=a)
+extension P {
+    @lint(allow=a)
+    func m(&self) {
+    }
+    @lint(allow=a)
+    @inline(always)
+    public func i(&self) {
+    }
+    @lint(allow=a)
+    init(b: Int) {
+    }
+}
+
+// case: syntax.rule.attribute-position/lint-on-a-local
+func f() {
+    @lint(allow=a)
+    let x = 1
+    @lint(allow=a) var y = 2
+    @lint(allow=a) @align(8) let z = 3
+}
+
+// case: syntax.rule.lint-name/keywords-and-hyphens-as-words
+@lint(allow=borrow-prefix, while-true, move-self, if, as-is-in)
+func f() {
+}
+
+// case: syntax.rule.attribute-position/lint-with-other-attributes
+@lint(allow=a)
+@export
+@lint(allow=b)
+func f() {
+}
+
+@test
+@lint(allow=a)
+struct Q {
+}
+
+// case: syntax.rule.attribute-position/lint-with-synthesize-shared
+extension P {
+    @synthesize(shared)
+    @lint(allow=a)
+    func [](&var self, i: Int) borrows -> &var Int {
+        lend self.x[i]
+    }
+}

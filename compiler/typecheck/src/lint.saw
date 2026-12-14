@@ -8,7 +8,8 @@
 // category's index in `LintConfig.enabled` and in a cached layer's findings.
 public enum Lint: UInt8 {
     case BorrowPrefix = 0,
-    case RedundantVisibility = 1
+    case RedundantVisibility = 1,
+    case UnusedLint = 2
 }
 
 @synthesize
@@ -28,7 +29,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 2
+public static LINT_COUNT: Int = 3
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -36,14 +37,16 @@ extension Lint {
     public func name(&self) -> String {
         match self {
             case BorrowPrefix -> "borrow-prefix",
-            case RedundantVisibility -> "redundant-visibility"
+            case RedundantVisibility -> "redundant-visibility",
+            case UnusedLint -> "unused-lint"
         }
     }
 
     public func group(&self) -> LintGroup {
         match self {
             case BorrowPrefix -> LintGroup.Migration,
-            case RedundantVisibility -> LintGroup.Redundant
+            case RedundantVisibility -> LintGroup.Redundant,
+            case UnusedLint -> LintGroup.Unused
         }
     }
 
@@ -51,7 +54,8 @@ extension Lint {
     public func on_by_default(&self) -> Bool {
         match self {
             case BorrowPrefix -> true,
-            case RedundantVisibility -> true
+            case RedundantVisibility -> true,
+            case UnusedLint -> true
         }
     }
 
@@ -59,7 +63,8 @@ extension Lint {
     public func has_fix(&self) -> Bool {
         match self {
             case BorrowPrefix -> true,
-            case RedundantVisibility -> true
+            case RedundantVisibility -> true,
+            case UnusedLint -> true
         }
     }
 
@@ -67,7 +72,8 @@ extension Lint {
     public func summary(&self) -> String {
         match self {
             case BorrowPrefix -> "an old `borrow` prefix the unprefixed spelling makes redundant",
-            case RedundantVisibility -> "a visibility modifier its type's tier already gives or caps"
+            case RedundantVisibility -> "a visibility modifier its type's tier already gives or caps",
+            case UnusedLint -> "a name of an `@lint(allow=…)` that suppresses no finding"
         }
     }
 
@@ -236,8 +242,8 @@ public func lint_enabled(cfg: &LintConfig, lint: Lint) -> Bool {
 }
 
 // The registry's key closest to `text` by edit distance: a category, a group
-// or `all`.
-func lint_nearest(text: String) -> String {
+// or `all`. A flag operand and an `@lint` name are both held to it.
+public func lint_nearest(text: String) -> String {
     var best = "all"
     var best_distance = lint_distance(text, "all")
     let every = Lint.all()

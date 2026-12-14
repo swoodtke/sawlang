@@ -79,8 +79,8 @@
 // case: syntax.decl.item.func/opt:0:attribute-list?=present
 (File
   (Declaration.func
-    (Attribute.export)
-    (Func a (Block))))
+    (Attribute.lint a)
+    (Func b (Block))))
 
 // case: syntax.decl.item.func/opt:1:visibility?=absent
 (File
@@ -108,9 +108,9 @@
 // case: syntax.decl.item.static/opt:0:attribute-list?=present
 (File
   (Declaration.static
-    (Attribute.export)
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Attribute.lint a)
+    (Static.immutable b
+      (NamedType (Path c)))))
 
 // case: syntax.decl.item.static/opt:1:visibility?=absent
 (File
@@ -138,18 +138,26 @@
 // case: syntax.decl.item.extension/opt:0:attribute-list?=present
 (File
   (Declaration.extension
-    (Attribute.synthesize)
-    (Extension (Path a))))
+    (Attribute.lint a)
+    (Extension (Path b))))
 
 // case: syntax.decl.item.struct/alt
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.item.struct/opt:0:visibility?=absent
+// case: syntax.decl.item.struct/opt:0:attribute-list?=absent
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.item.struct/opt:0:visibility?=present
+// case: syntax.decl.item.struct/opt:0:attribute-list?=present
+(File
+  (Declaration.struct (Attribute.lint a) (Struct b)))
+
+// case: syntax.decl.item.struct/opt:1:visibility?=absent
+(File
+  (Declaration.struct (Struct a)))
+
+// case: syntax.decl.item.struct/opt:1:visibility?=present
 (File
   (Declaration.struct (Visibility.public) (Struct a)))
 
@@ -157,11 +165,19 @@
 (File
   (Declaration.enum (Enum a)))
 
-// case: syntax.decl.item.enum/opt:0:visibility?=absent
+// case: syntax.decl.item.enum/opt:0:attribute-list?=absent
 (File
   (Declaration.enum (Enum a)))
 
-// case: syntax.decl.item.enum/opt:0:visibility?=present
+// case: syntax.decl.item.enum/opt:0:attribute-list?=present
+(File
+  (Declaration.enum (Attribute.lint a) (Enum b)))
+
+// case: syntax.decl.item.enum/opt:1:visibility?=absent
+(File
+  (Declaration.enum (Enum a)))
+
+// case: syntax.decl.item.enum/opt:1:visibility?=present
 (File
   (Declaration.enum (Visibility.public) (Enum a)))
 
@@ -169,11 +185,19 @@
 (File
   (Declaration.trait (Trait a)))
 
-// case: syntax.decl.item.trait/opt:0:visibility?=absent
+// case: syntax.decl.item.trait/opt:0:attribute-list?=absent
 (File
   (Declaration.trait (Trait a)))
 
-// case: syntax.decl.item.trait/opt:0:visibility?=present
+// case: syntax.decl.item.trait/opt:0:attribute-list?=present
+(File
+  (Declaration.trait (Attribute.lint a) (Trait b)))
+
+// case: syntax.decl.item.trait/opt:1:visibility?=absent
+(File
+  (Declaration.trait (Trait a)))
+
+// case: syntax.decl.item.trait/opt:1:visibility?=present
 (File
   (Declaration.trait (Visibility.public) (Trait a)))
 
@@ -183,13 +207,26 @@
     (TypeAlias a
       (NamedType (Path b)))))
 
-// case: syntax.decl.item.type-alias/opt:0:visibility?=absent
+// case: syntax.decl.item.type-alias/opt:0:attribute-list?=absent
 (File
   (Declaration.type-alias
     (TypeAlias a
       (NamedType (Path b)))))
 
-// case: syntax.decl.item.type-alias/opt:0:visibility?=present
+// case: syntax.decl.item.type-alias/opt:0:attribute-list?=present
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.decl.item.type-alias/opt:1:visibility?=absent
+(File
+  (Declaration.type-alias
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.decl.item.type-alias/opt:1:visibility?=present
 (File
   (Declaration.type-alias
     (Visibility.public)
@@ -203,37 +240,57 @@
 // case: syntax.decl.item.func/pair:0:attribute-list?=present,1:visibility?=present
 (File
   (Declaration.func
-    (Attribute.export)
+    (Attribute.lint a)
     (Visibility.public)
-    (Func a (Block))))
+    (Func b (Block))))
 
 // case: syntax.decl.item.static/pair:0:attribute-list?=present,1:visibility?=present
 (File
   (Declaration.static
-    (Attribute.export)
+    (Attribute.lint a)
+    (Visibility.public)
+    (Static.immutable b
+      (NamedType (Path c)))))
+
+// case: syntax.decl.item.struct/pair:0:attribute-list?=present,1:visibility?=present
+(File
+  (Declaration.struct (Attribute.lint a) (Visibility.public) (Struct b)))
+
+// case: syntax.decl.item.enum/pair:0:attribute-list?=present,1:visibility?=present
+(File
+  (Declaration.enum (Attribute.lint a) (Visibility.public) (Enum b)))
+
+// case: syntax.decl.item.trait/pair:0:attribute-list?=present,1:visibility?=present
+(File
+  (Declaration.trait (Attribute.lint a) (Visibility.public) (Trait b)))
+
+// case: syntax.decl.item.type-alias/pair:0:attribute-list?=present,1:visibility?=present
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (Visibility.public)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.decl.visibility.public/alt
+(File
+  (Declaration.static
     (Visibility.public)
     (Static.immutable a
       (NamedType (Path b)))))
 
-// case: syntax.decl.visibility.public/alt
-(File
-  (Declaration.type-alias
-    (Visibility.public)
-    (TypeAlias a
-      (NamedType (Path b)))))
-
 // case: syntax.decl.visibility.package/alt
 (File
-  (Declaration.type-alias
+  (Declaration.static
     (Visibility.package)
-    (TypeAlias a
+    (Static.immutable a
       (NamedType (Path b)))))
 
 // case: syntax.decl.visibility.parent/alt
 (File
-  (Declaration.type-alias
+  (Declaration.static
     (Visibility.parent)
-    (TypeAlias a
+    (Static.immutable a
       (NamedType (Path b)))))
 
 // case: syntax.decl.import.private/alt
@@ -618,33 +675,24 @@
 
 // case: syntax.decl.param.receiver/alt
 (File
-  (Declaration.extension
-    (Extension
-      (Path a)
-      (ExtensionMember.method
-        (Method b
-          (Param.receiver (Receiver.shared))
-          (Block))))))
+  (Declaration.trait
+    (Trait a
+      (Requirement b
+        (Param.receiver (Receiver.shared))))))
 
 // case: syntax.decl.receiver.shared/alt
 (File
-  (Declaration.extension
-    (Extension
-      (Path a)
-      (ExtensionMember.method
-        (Method b
-          (Param.receiver (Receiver.shared))
-          (Block))))))
+  (Declaration.trait
+    (Trait a
+      (Requirement b
+        (Param.receiver (Receiver.shared))))))
 
 // case: syntax.decl.receiver.exclusive/alt
 (File
-  (Declaration.extension
-    (Extension
-      (Path a)
-      (ExtensionMember.method
-        (Method b
-          (Param.receiver (Receiver.exclusive))
-          (Block))))))
+  (Declaration.trait
+    (Trait a
+      (Requirement b
+        (Param.receiver (Receiver.exclusive))))))
 
 // case: syntax.decl.return/alt
 (File
@@ -1728,13 +1776,13 @@
 (File
   (Declaration.trait
     (Trait a
-      (Requirement (Attribute.inline-always) static b (Block)))))
+      (Requirement (Attribute.lint b) static c))))
 
 // case: syntax.decl.requirement/pair:0:attribute-list?=present,10:default-body?=present
 (File
   (Declaration.trait
     (Trait a
-      (Requirement (Attribute.inline-always) static b (Block)))))
+      (Requirement (Attribute.lint b) static c (Block)))))
 
 // case: syntax.decl.requirement/pair:1:"static"?=present,4:generic-params?=present
 (File
@@ -2156,8 +2204,8 @@
     (Extension
       (Path a)
       (ExtensionMember.method
-        (Attribute.inline-always)
-        (Method static b (Block))))))
+        (Attribute.lint b)
+        (Method static c (Block))))))
 
 // case: syntax.decl.extension-member.method/opt:1:visibility?=absent
 (File
@@ -2198,8 +2246,8 @@
     (Extension
       (Path a)
       (ExtensionMember.synthesized-method synthesize shared
-        (Attribute.inline-always)
-        (Method static b (Block))))))
+        (Attribute.lint b)
+        (Method static c (Block))))))
 
 // case: syntax.decl.extension-member.synthesized-method/opt:2:visibility?=absent
 (File
@@ -2240,7 +2288,7 @@
     (Extension
       (Path a)
       (ExtensionMember.init
-        (Attribute.inline-always)
+        (Attribute.lint b)
         (Init (Block))))))
 
 // case: syntax.decl.extension-member.init/opt:1:visibility?=absent
@@ -2266,9 +2314,9 @@
     (Extension
       (Path a)
       (ExtensionMember.method
-        (Attribute.inline-always)
+        (Attribute.lint b)
         (Visibility.public)
-        (Method static b (Block))))))
+        (Method static c (Block))))))
 
 // case: syntax.decl.extension-member.synthesized-method/pair:1:attribute-list?=present,2:visibility?=present
 (File
@@ -2276,9 +2324,9 @@
     (Extension
       (Path a)
       (ExtensionMember.synthesized-method synthesize shared
-        (Attribute.inline-always)
+        (Attribute.lint b)
         (Visibility.public)
-        (Method static b (Block))))))
+        (Method static c (Block))))))
 
 // case: syntax.decl.extension-member.init/pair:0:attribute-list?=present,1:visibility?=present
 (File
@@ -2286,7 +2334,7 @@
     (Extension
       (Path a)
       (ExtensionMember.init
-        (Attribute.inline-always)
+        (Attribute.lint b)
         (Visibility.public)
         (Init (Block))))))
 

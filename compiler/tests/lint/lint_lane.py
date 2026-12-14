@@ -28,6 +28,9 @@ holds what a category does not decide:
   it takes `sawc lint`'s flags and rewrites every file `sawc lint` would
   report on (the modules beside the entry, a `--lint-module` package) and no
   other.
+- `@lint(allow=…)` beats every flag, a build and `sawc fix` included, a name
+  that suppresses nothing is an `unused-lint` finding that fails `sawc lint`,
+  and an unknown name is a compile error in every command.
 """
 import os
 import re
@@ -64,6 +67,12 @@ func main() {
     print(v[0].n)
 }
 """
+
+# The prefixed program with its one finding allowed, and with an allowance that
+# suppresses nothing.
+ALLOWED = PREFIXED.replace("func main() {", "@lint(allow=borrow-prefix)\nfunc main() {")
+STALE = CLEAN.replace("func main() {", "@lint(allow=borrow-prefix, style)\nfunc main() {")
+MISNAMED = CLEAN.replace("func main() {", "@lint(allow=borow-prefix)\nfunc main() {")
 
 BROKEN = """func main() {
     let x: Int = "text"
@@ -484,6 +493,52 @@ def check_fix_scope(lane):
     lane.lint("scope: the freestanding program is clean", target + [free], 0, findings=0)
     code, out, err = sawc(["fix"] + target + [free])
     lane.check(code == 0 and "FIXED\t0" in out, "scope: the freestanding fix is idempotent")
+def check_allow(lane):
+    """`@lint(allow=…)` over `sawc lint`, `build`, `fix` and `typecheck`."""
+    allowed = write("allow/allowed.saw", ALLOWED)
+    lane.lint("an allowed finding", [allowed], 0, findings=0)
+    lane.lint("an allowed finding under -W borrow-prefix", ["-Wno-all", "-W", "borrow-prefix", allowed], 0, findings=0)
+    lane.lint("an allowed finding under -Wall", ["-Wall", allowed], 0, findings=0)
+    code, out, err = sawc(["build", "--emit-ll", "-W", "borrow-prefix", allowed])
+    lane.check(code == 0 and not lines(out, "ERROR"), "`@lint` beats -W in a build: %d, %s" % (code, out[:200]))
+    code, out, err = sawc(["typecheck", "--check", "-W", "borrow-prefix", allowed])
+    lane.check(code == 0 and not lines(out, "WARNING"), "`@lint` beats -W in typecheck: %s" % out[:200])
+    copy = write("allow/allowed_copy.saw", ALLOWED)
+    code, out, err = sawc(["fix", "--check", copy])
+    lane.check(code == 0 and "FIXED\t0" in out, "fix leaves an allowed finding: %s" % out[:200])
+    stale = write("allow/stale.saw", STALE)
+    code, out, err = lane.lint("an allowance that suppresses nothing", [stale], 1, findings=2)
+    rows = lines(out, "WARNING")
+    lane.check(all(r.split("\t")[1] == "unused-lint" for r in rows), "both findings are unused-lint: %s" % out[:300])
+    lane.lint("unused-lint off by name", ["-Wno-unused-lint", stale], 0, findings=0)
+    lane.lint("unused-lint off by group", ["-Wno-unused", stale], 0, findings=0)
+    lane.lint("unused-lint off by all", ["-Wno-all", stale], 0, findings=0)
+    lane.lint("unused-lint back on", ["-Wno-all", "-W", "unused-lint", stale], 1, findings=2)
+    code, out, err = sawc(["build", "--emit-ll", stale])
+    lane.check(code == 0 and not lines(out, "ERROR"), "a build ignores an unused allowance until -W: %s" % out[:200])
+    code, out, err = sawc(["build", "--emit-ll", "-W", "unused-lint", stale])
+    lane.check(code == 1 and len(lines(out, "ERROR")) == 2, "a build under -W unused-lint refuses it: %d, %s" % (code, out[:200]))
+    # The allowance that is used is not reported, the name beside it is.
+    code, out, err = sawc(["fix", "--check", stale])
+    lane.check(code == 0 and "FIXED\t1" in out, "fix reports one fix per attribute: %s" % out[:200])
+    copy = write("allow/stale_copy.saw", STALE)
+    code, out, err = sawc(["fix", copy])
+    lane.check(code == 0 and "@lint" not in open(os.path.join(REPO, copy)).read(), "fix deletes the attribute: %s" % out[:200])
+    lane.lint("the fixed file is clean", [copy], 0, findings=0)
+    # Across files: the module beside the entry holds an allowed finding, the
+    # entry an ordinary one; fix rewrites the entry only.
+    main = write("allow/multi/main.saw", PREFIXED.replace("func main() {", "func main() {\n    print(helper.touch())")
+                 .replace("struct Cell", "import helper\n\nstruct Cell", 1))
+    helper = write("allow/multi/helper.saw", DEP_LIB.replace("public func touch", "@lint(allow=borrow-prefix)\npublic func touch"))
+    code, out, err = sawc(["fix", main])
+    lane.check(code == 0 and "FIXED\t1" in out, "fix across files takes the entry's finding: %s" % out[:300])
+    lane.check("borrow var" in open(os.path.join(REPO, helper)).read(), "fix honours `@lint` in a module beside the entry")
+    lane.lint("the fixed program is clean", [main], 0, findings=0)
+    misnamed = write("allow/misnamed.saw", MISNAMED)
+    code, out, err = lane.lint("an unknown name", [misnamed], 3, text="lint.unknown-category")
+    lane.check("borrow-prefix" in out, "the error names the nearest key: %s" % out[:300])
+    code, out, err = sawc(["build", "--emit-ll", misnamed])
+    lane.check(code == 1 and "lint.unknown-category" in out, "a build refuses an unknown name: %d, %s" % (code, out[:200]))
 
 
 def run():
@@ -507,6 +562,7 @@ def run():
         check_fix(lane, prefixed)
         check_visibility(lane)
         check_fix_scope(lane)
+        check_allow(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

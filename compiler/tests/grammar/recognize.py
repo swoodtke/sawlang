@@ -113,6 +113,9 @@ FILTERS = [
     ("attributed-local", "_attribute_position", "syntax.rule.attribute-position"),
     ("extension-member", "_attribute_position", "syntax.rule.attribute-position"),
     ("requirement", "_attribute_position", "syntax.rule.attribute-position"),
+    ("lint-name", "_name_touch", "syntax.rule.lint-name"),
+    ("rule-name", "_name_touch", "syntax.rule.lint-name"),
+    ("test-warns", "_warns_none", "syntax.rule.test-form"),
     ("func-decl", "_receiver_and_static", "syntax.rule.receiver-and-static"),
     ("init-decl", "_receiver_and_static", "syntax.rule.receiver-and-static"),
     ("method-decl", "_receiver_and_static", "syntax.rule.receiver-and-static"),
@@ -215,21 +218,30 @@ ATTRIBUTE_NAMES = {
     "syntax.attr.attribute.weak": "weak",
     "syntax.attr.attribute.inline-always": "inline",
     "syntax.attr.attribute.inline-never": "inline",
+    "syntax.attr.attribute.lint": "lint",
     "syntax.attr.attribute.synthesize-shared": "synthesize-shared",
 }
 ATTRIBUTE_HOSTS = {
-    "syntax.decl.item.func": ("export", "section", "weak", "inline"),
-    "syntax.decl.item.static": ("export", "section", "align"),
-    "syntax.decl.item.extension": ("synthesize",),
-    "syntax.stmt.attributed-local": ("align",),
-    "syntax.decl.extension-member.method": ("inline",),
-    "syntax.decl.extension-member.synthesized-method": ("inline",),
-    "syntax.decl.extension-member.init": ("inline",),
-    "syntax.decl.requirement": ("inline",),
+    "syntax.decl.item.func": ("export", "section", "weak", "inline", "lint"),
+    "syntax.decl.item.static": ("export", "section", "align", "lint"),
+    "syntax.decl.item.extension": ("synthesize", "lint"),
+    "syntax.decl.item.struct": ("lint",),
+    "syntax.decl.item.enum": ("lint",),
+    "syntax.decl.item.trait": ("lint",),
+    "syntax.decl.item.type-alias": ("lint",),
+    "syntax.stmt.attributed-local": ("align", "lint"),
+    "syntax.decl.extension-member.method": ("inline", "lint"),
+    "syntax.decl.extension-member.synthesized-method": ("inline", "lint"),
+    "syntax.decl.extension-member.init": ("inline", "lint"),
+    "syntax.decl.requirement": ("inline", "lint"),
 }
 # The hosts whose attributes stand only on a declaration that has a body, and
-# the child that is the body.
+# the child that is the body; `@lint` stands on one with none.
 ATTRIBUTE_NEEDS_BODY = {"syntax.decl.requirement": "default-body"}
+# The attributes that may stand more than once; their names union.
+ATTRIBUTE_REPEATS = ("lint",)
+# The productions whose tokens are one name, a single leaf of the tree.
+JOINED_NAMES = ("syntax.attr.lint-name", "syntax.test.rule-name")
 # A refused receiver is still receiver-shaped, so that the rule on where
 # receivers stand leaves its own refusal to it.
 RECEIVERS = ("syntax.decl.param.receiver", "syntax.decl.param.refused-receiver")
@@ -1382,14 +1394,31 @@ class Forest:
         if allowed is None or not lists:
             return None
         needs = ATTRIBUTE_NEEDS_BODY.get(self._alt(d))
-        if needs is not None and not self._descendants(d, needs):
-            return lists[0].i
+        bodiless = needs is not None and not self._descendants(d, needs)
         seen = set()
         for attr in self._kids_named(lists[0], "attribute"):
             name = ATTRIBUTE_NAMES[self._alt(attr)]
-            if name not in allowed or name in seen:
+            if bodiless and name not in ATTRIBUTE_REPEATS:
+                return lists[0].i
+            if name not in allowed or (name in seen and name not in ATTRIBUTE_REPEATS):
                 return attr.i
             seen.add(name)
+        return None
+
+    def _name_touch(self, d):
+        """The words and separators of a name touch (syntax.rule.lint-name)."""
+        toks = self.c.tokens
+        for k in range(d.i + 1, d.j):
+            if not adjacent(toks[k - 1], toks[k]):
+                return k
+        return None
+
+    def _warns_none(self, d):
+        """After `warns:`, `none` alone is the none form, never a category's
+        name (syntax.rule.test-form)."""
+        if self._alt(d) == "syntax.test.warns.key" and d.j == d.i + 3 \
+                and self.c.tokens[d.i + 2].value == "none":
+            return d.i + 2
         return None
 
     def _receiver_and_static(self, d):
@@ -1516,6 +1545,9 @@ class Forest:
             return ("splice", tuple(flat))
         p = g.info[nt]
         name, node = p.name, p.node
+        if name in JOINED_NAMES:
+            first = flat[0]
+            return ("splice", (("tok", "".join(t[1] for t in flat), first[2], True),))
         if name in SUFFIXED and flat and not is_tok(flat[0]):
             # Each `?` wraps the type once and a `??` twice (section 5), so a
             # layer is an OptionalType node whatever token wrote it.
@@ -1781,7 +1813,7 @@ EFFECT_WORDS = ("consumes", "unsafe", "sync", "constexpr", "escaping", "sendable
 # it stands (syntax.decl.refused-escaping, syntax.type.refused-func-consumes).
 EFFECT_SLOTS = {"effect-slot": "escaping", "func-type-effects": "consumes"}
 # The names an attribute may have; `test` is the test form's.
-ATTRIBUTE_WORDS = ("export", "section", "synthesize", "align", "test")
+ATTRIBUTE_WORDS = ("export", "section", "synthesize", "align", "lint", "test")
 # The attributes that always take a parenthesized argument.
 ARGUMENT_ATTRIBUTES = ("section", "align")
 ATTRIBUTE_PRODUCTIONS = ("attribute", "synthesize-shared-attr")

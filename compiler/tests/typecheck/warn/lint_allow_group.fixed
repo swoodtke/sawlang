@@ -1,0 +1,35 @@
+// warns: 1
+// lint: borrow-prefix
+// an `allow` by group (`migration`) and by `all` each cover the findings of
+// the categories they name, a repeated `@lint` unions its names, and the
+// function with no attribute draws its finding (SL-1292)
+// message: write `w[0].n`
+
+struct Cell { n: Int }
+
+@lint(allow=migration)
+func by_group() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    print(borrow v[0].n)
+}
+
+@lint(allow=docs)
+@lint(allow=all)
+func by_all() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    print(borrow v[0].n)
+}
+
+func loud() {
+    var w = Vector<Cell>()
+    try! w.push(Cell(n: 1))
+    print(w[0].n)
+}
+
+func main() {
+    by_group()
+    by_all()
+    loud()
+}

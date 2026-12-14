@@ -15,7 +15,7 @@ holds.
 
 Tests cite a construct by its stable name, for example
 `// rule: syntax.expr.trailing-call` or
-`@test(refuses: "syntax.stmt.refused-var-discard")`. A name is never reused or
+`@test(refuses: syntax.stmt.refused-var-discard)`. A name is never reused or
 renumbered.
 
 ## 1. Notation
@@ -203,8 +203,9 @@ everywhere else:
 | `static_assert` | followed by `(` | syntax.decl.static-assert |
 | `sizeof` `alignof` | in a const-generic argument | syntax.const.layout-query |
 | `_` | a pattern or a discarded binding | syntax.pat.wildcard, syntax.stmt.refused-var-discard |
-| `export` `section` `synthesize` `align` `weak` `inline` `test` | after `@` | syntax.attr.attribute, syntax.test.case |
+| `export` `section` `synthesize` `align` `weak` `inline` `lint` `test` | after `@` | syntax.attr.attribute, syntax.test.case |
 | `always` `never` | inside `@inline(…)` | syntax.attr.attribute |
+| `allow` | inside `@lint(…)` | syntax.attr.attribute |
 | `shared` | inside `@synthesize(…)` | syntax.attr.synthesize-shared |
 | `panics` `refuses` `warns` `text` `at` `none` `end` | inside `@test(…)` | syntax.test.panics, syntax.test.refuses, syntax.test.warns, syntax.test.text, syntax.test.at, syntax.test.case |
 
@@ -355,10 +356,10 @@ syntax.rule.attribute-position).
 declaration-item ::= attribute-list? visibility? func-decl  @syntax.decl.item.func
     | attribute-list? visibility? static-decl  @syntax.decl.item.static
     | attribute-list? extension-decl  @syntax.decl.item.extension
-    | visibility? struct-decl  @syntax.decl.item.struct
-    | visibility? enum-decl  @syntax.decl.item.enum
-    | visibility? trait-decl  @syntax.decl.item.trait
-    | visibility? type-alias-decl  @syntax.decl.item.type-alias
+    | attribute-list? visibility? struct-decl  @syntax.decl.item.struct
+    | attribute-list? visibility? enum-decl  @syntax.decl.item.enum
+    | attribute-list? visibility? trait-decl  @syntax.decl.item.trait
+    | attribute-list? visibility? type-alias-decl  @syntax.decl.item.type-alias
     | extern-block  @syntax.decl.item.extern
     | refused-static  @syntax.decl.item.refused-static
     | refused-array-extension  @syntax.decl.item.refused-array-extension
@@ -661,17 +662,32 @@ attribute ::= "@" 'export' NEWLINE*  @syntax.attr.attribute.export
     | "@" 'weak' NEWLINE*  @syntax.attr.attribute.weak
     | "@" 'inline' "(" 'always' ")" NEWLINE*  @syntax.attr.attribute.inline-always
     | "@" 'inline' "(" 'never' ")" NEWLINE*  @syntax.attr.attribute.inline-never
+    | "@" 'lint' "(" 'allow' "=" lint-name ( "," lint-name )* ","? ")" NEWLINE*  @syntax.attr.attribute.lint
     | synthesize-shared-attr  @syntax.attr.attribute.synthesize-shared
 
 # syntax.attr.synthesize-shared  status=lockdown  spec="Synthesized conformances"  node=-  ref="SL:borrowing §4"
 synthesize-shared-attr ::= "@" 'synthesize' "(" 'shared' ")" NEWLINE*
+
+# syntax.attr.lint-name  status=lockdown  spec="Lint categories"  node=-  ref="SL-1292"
+lint-name ::= name-word ( "-" name-word )*
+
+# syntax.attr.name-word  status=lockdown  spec="Lint categories"  node=-  ref="SL-1292"
+name-word ::= ( IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while" )
 ```
+
+A lint name is a category, a group or `all`, written bare and hyphenated, so a
+word may be a keyword (`borrow-prefix`, `while-true`). Its words and hyphens
+touch (syntax.rule.lint-name), and the tree holds the name as one leaf, its
+source spelling.
 
 `@test` decides whether a declaration exists in a given build. What follows it
 decides the form: a string makes a case, `{` makes a group, and a declaration
-makes that declaration test-only. The string after `panics:` always names a
-panic's rule, and a user `panic("…")` has a rule of its own. An optional
-`text:` adds a check on the panic's message, as it does for `refuses:`.
+makes that declaration test-only. The name after `panics:` or `refuses:` is a
+rule's stable name, written bare and dotted (`type.mismatch`), and a user
+`panic("…")` has a rule of its own. The name after `warns:` is a lint category,
+written bare and hyphenated (`shadowed-qualifier`). Only `text:` takes a
+string, since it holds message text. An optional `text:` adds a check on the
+message, for a panic as for `refuses:`.
 
 ```ebnf
 # syntax.test.item  status=lockdown  spec="Attributes (design 58)"  node=-  ref="SL:testing §2"
@@ -688,18 +704,21 @@ test-case ::= "@" 'test' STRING NEWLINE* block  @syntax.test.case.run
     | "@" 'test' "(" test-refuses ")" STRING REFUSAL_TEXT "@" 'test' "(" 'end' ":" 'refuses' ")"  @syntax.test.case.refuses
 
 # syntax.test.panics  status=lockdown  spec="Attributes (design 58)"  node=-  ref="SL:testing §4"
-test-panics ::= 'panics' ":" STRING test-at?  @syntax.test.panics.rule
+test-panics ::= 'panics' ":" rule-name test-at?  @syntax.test.panics.rule
     | panics-text  @syntax.test.panics.text
 
 # syntax.test.panics-text  status=lockdown  spec="Attributes (design 58)"  node=-  ref="SL-400 c6"
-panics-text ::= 'panics' ":" STRING test-text test-at?
+panics-text ::= 'panics' ":" rule-name test-text test-at?
 
 # syntax.test.warns  status=lockdown  spec="Lint categories"  node=-  ref="SL:testing §5"
-test-warns ::= 'warns' ":" STRING  @syntax.test.warns.key
+test-warns ::= 'warns' ":" lint-name  @syntax.test.warns.key
     | 'warns' ":" 'none'  @syntax.test.warns.none
 
 # syntax.test.refuses  status=lockdown  spec="Attributes (design 58)"  node=-  ref="SL:testing §5"
-test-refuses ::= 'refuses' ":" STRING test-text? test-at?
+test-refuses ::= 'refuses' ":" rule-name test-text? test-at?
+
+# syntax.test.rule-name  status=lockdown  spec="Attributes (design 58)"  node=-  ref="SL-1292"
+rule-name ::= name-word ( ( "." | "-" ) name-word )*
 
 # syntax.test.text  status=lockdown  spec="Attributes (design 58)"  node=-  ref="SL:testing §5"
 test-text ::= "," 'text' ":" STRING
@@ -2232,13 +2251,14 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.range-open-end | syntax.expr.range-from, syntax.expr.range-upto, syntax.expr.range | A range's upper bound is omitted, as in `buf[4..]` and `buf[..]`, only when the token after `..` is `]`, `)`, `,`, `;`, a line break, `}` or the end of input. A line break after `..` or `..=` always ends the range, as an exception to syntax.rule.operator-continuation: `let v = a..` followed by another line is an open range and then a new statement, and a line ending in `..=` is an error, since `..=` takes an upper bound. Inside `(` and `[` the line break is insignificant (§2.4), so there `a..` at a line end takes the next line's operand as its upper bound. | Composite Types; SL:borrowing §6; SL-406 c11 | lockdown |
 | syntax.rule.move-place | syntax.expr.move, syntax.expr.move-hop | `move` takes a place path and stops at the first token that is not a field, tuple-index or subscript hop, so `move x.f()` does not call `f`. | Move-Only Types | current |
 | syntax.rule.assignment-target | syntax.stmt.assign, syntax.stmt.compound-assign, syntax.stmt.assign-target, syntax.stmt.compound-target | The target is parsed as an expression, then checked against the place shapes. `a = b = c` and `(a, b) = t` are refused, and `self` is not a compound-assignment target. | Reference passing | current |
-| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, `@synthesize(shared)` on a method, and `@inline(always)` or `@inline(never)`, one of the two, on a top-level `func`, on a method or an `init` of an extension (after any `@synthesize(shared)`), and on a trait requirement that has a default body. An attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused. | Attributes (design 58) | current |
+| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member, syntax.decl.requirement | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, `@synthesize(shared)` on a method, and `@inline(always)` or `@inline(never)`, one of the two, on a top-level `func`, on a method or an `init` of an extension (after any `@synthesize(shared)`), and on a trait requirement that has a default body. `@lint` stands on every declaration item (a `func`, `static`, `extension`, `struct`, `enum`, `trait`, type alias), on an extension's method or `init`, on a trait requirement with or without a body, and on a local `let` or `var`, and any number of `@lint` attributes may stand together. Any other attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused, and so is `@lint` on a field, an enum case, an import or a whole file. | Attributes (design 58); Lint categories | current |
+| syntax.rule.lint-name | syntax.attr.lint-name, syntax.test.rule-name | The words and separators of a lint name touch, with no space or line break between them, so `redundant-visibility` is one name and `redundant - visibility` is refused. The same holds for a test clause's rule name (`type.mismatch`). A name is a category, a group or `all` (Lint categories), or in a test clause a rule's stable name. | Lint categories; SL-1292 | lockdown |
 | syntax.rule.receiver-and-static | syntax.decl.param, syntax.decl.method, syntax.decl.requirement, syntax.decl.init-requirement | A receiver may only be a method's first parameter. A method or requirement without a receiver is declared `static`, and one declared `static` has no receiver. An `init`, an init requirement's included, takes no receiver and is never `static`. | Static methods | current |
 | syntax.rule.extern-abi | syntax.decl.extern-block | The ABI string is `"C"`. | C FFI | current |
 | syntax.rule.module-inline | syntax.decl.module | `module name` followed by `{`, on its line or the next, is an inline module. | Module Declaration | current |
 | syntax.rule.try-block | syntax.expr.try-block, syntax.expr.try | `try` directly followed by `{` is a try block, never a `try` applied to a closure. | Block Try-Catch | current |
 | syntax.rule.infinite-loop | syntax.expr.while, syntax.expr.refused-brace-condition | A `{` right after `while` begins the infinite loop's body, never a condition, so a condition that starts with a closure, map or set literal is the refused form syntax.expr.refused-brace-condition. A token on the line after the loop's `}` is refused at that token, wherever the loop stands, when the refused form, reading on through it, reaches a body: `while { check() }() { step() }` is refused at its `(`, `while { a } { }` at its second `{`, and `while { a }.x { }`, `while { a }[0] { }` and `while { a } + b { }` at the `.`, the `[` and the `+`. Write `while ({ check() }()) { step() }`. A loop after which the refused form reaches no body is an operand as before, as in `let n = while { break 1 } + 2`. A line break after the `}` ends the loop, so `while { a }` followed by a line break and `{ }` is the loop and then a closure statement. | Control Flow; SL-440 | current |
-| syntax.rule.test-form | syntax.test.item, syntax.test.case, syntax.test.group, syntax.test.declaration | After `@test`, a string makes a case, `{` makes a group, and anything else makes the declaration that follows test-only. `refuses:`, `panics:` and `warns:` go only on a case. A group holds declarations and cases, never statements. `@test` items stand at top level or in a group, never in an ordinary extension. On a declaration, `@test` comes before its other attributes, and a later stage refuses a combination that means nothing. | Attributes (design 58); SL:testing §2 | lockdown |
+| syntax.rule.test-form | syntax.test.item, syntax.test.case, syntax.test.group, syntax.test.declaration | After `@test`, a string makes a case, `{` makes a group, and anything else makes the declaration that follows test-only. `refuses:`, `panics:` and `warns:` go only on a case. After `warns:`, `none` alone is the none form, never a category's name. A group holds declarations and cases, never statements. `@test` items stand at top level or in a group, never in an ordinary extension. On a declaration, `@test` comes before its other attributes, and a later stage refuses a combination that means nothing. | Attributes (design 58); SL:testing §2 | lockdown |
 | syntax.rule.refusal-body | syntax.test.case, syntax.test.refusal-unit | A refusal case's body is one REFUSAL_TEXT token (syntax.lex.refusal-text), and a normal build reads nothing in it. In a test build its text is lexed and parsed as a unit of its own, and its errors belong to the case. | Attributes (design 58); SL:testing §5; SL-614 | lockdown |
 | syntax.rule.borrows-root | syntax.decl.borrows-effect, syntax.decl.borrows-sync, syntax.decl.borrows-root, syntax.decl.root-path | Inside `borrows(`, a lone `sync` is the window effect and never a root, so `borrows(sync)` keeps its meaning. With a root, `sync` comes first and a comma follows: `borrows(sync, ROOT)`. A static named `sync` cannot be a root. The root form stands where `borrows` stands, so the effect order is unchanged. A function type takes no root, so `(Int) borrows(X) -> T` is refused. | Lending a static; SL-1156 | pending |
 | syntax.rule.requirement-borrows | syntax.decl.requirement, syntax.decl.borrows-effect | A trait requirement may be `borrows` or `borrows(sync)`. It may not be `consumes`. | Traits; SL:borrowing §5.4 | lockdown |

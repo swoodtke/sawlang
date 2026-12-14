@@ -2,18 +2,18 @@
 @test(end: refuses)
 
 // case: syntax.test.refused-stray-end/a-second-end-marker
-@test(refuses: "x") "one"
+@test(refuses: x) "one"
     let a = 1
 @test(end: refuses)
 @test(end: refuses)
 
 // case: syntax.test.case.refuses/a-brace-body-is-not-a-body
-@test(refuses: "x") "old form" {
+@test(refuses: x) "old form" {
     let a = 1
 }
 
 // case: syntax.test.case.refuses/the-body-starts-on-the-next-line
-@test(refuses: "x") "same line" let a = 1
+@test(refuses: x) "same line" let a = 1
 @test(end: refuses)
 
 // case from refusal-unit: syntax.rule.refusal-body/unclosed-paren-in-a-test-build
@@ -36,8 +36,8 @@ let b = 2
 let s = "abc
 
 // case: syntax.test.refused-unterminated/missing-end-marker
-@test(refuses: "x") "no end"
+@test(refuses: x) "no end"
     let a = 1
 
 // case: syntax.test.refused-unterminated/header-at-the-end-of-input
-@test(refuses: "x") "nothing after"
+@test(refuses: x) "nothing after"

@@ -735,6 +735,33 @@ public struct TcWarning {
     kept: Bool
 }
 
+// What a name of an `@lint(allow=…)` selects: one category, a group, or
+// every category.
+public enum TcLintTarget: UInt8 {
+    case Category = 0,
+    case Group = 1,
+    case Everything = 2
+}
+
+// One name of an `@lint(allow=…)` attribute and the source it covers: the
+// bytes `region_start..<region_end` of `module`, from the attribute to the end
+// of the declaration it stands on. `name_*` and `attribute_*` are the name's
+// and the whole attribute's bytes, where `unused-lint` reports and what its
+// fix-it deletes; `clear_end` is where the text after the attribute starts,
+// past its line break. `value` is a category's or a group's raw value.
+public struct TcLintAllow {
+    module: Int
+    target: TcLintTarget
+    value: Int
+    name_start: Int
+    name_end: Int
+    attribute_start: Int
+    attribute_end: Int
+    clear_end: Int
+    region_start: Int
+    region_end: Int
+}
+
 // The front-end image writes these types (sawmono.frontimage). They are
 // derived, so a field added later is in the image by construction; only
 // TcPendingConstant, whose cases carry payloads, is written by hand below.
@@ -787,6 +814,16 @@ extension TcDiag: Deserialize {}
 extension TcWarning: Serialize {}
 @synthesize
 extension TcWarning: Deserialize {}
+
+@synthesize
+extension TcLintTarget: Serialize {}
+@synthesize
+extension TcLintTarget: Deserialize {}
+
+@synthesize
+extension TcLintAllow: Serialize {}
+@synthesize
+extension TcLintAllow: Deserialize {}
 
 @synthesize
 extension TcUse: Serialize {}

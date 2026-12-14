@@ -137,3 +137,18 @@ func f() {
         var b = y {
     }
 }
+
+// case: syntax.attr.attribute.lint/no-name
+@lint(allow=)
+func f() {
+}
+
+// case: syntax.attr.attribute.lint/two-names-without-a-comma
+@lint(allow=a b)
+func f() {
+}
+
+// case: syntax.attr.attribute.lint/unclosed
+@lint(allow=a
+func f() {
+}

@@ -158,7 +158,7 @@ refuses syntax.rule.attribute-position at 2:1
 refuses syntax.rule.attribute-position at 1:1
 
 // case: syntax.rule.attribute-position/inline-on-a-struct
-refuses parse-error at 2:1
+refuses syntax.rule.attribute-position at 1:1
 
 // case: syntax.rule.attribute-position/inline-on-an-extension
 refuses syntax.rule.attribute-position at 1:1
@@ -273,3 +273,57 @@ refuses syntax.rule.discard-binding at 2:13
 
 // case: syntax.rule.discard-binding/for-borrow-var
 refuses syntax.rule.discard-binding at 2:20
+
+// case: syntax.rule.attribute-position/lint-bare
+refuses parse-error at 1:6
+
+// case: syntax.rule.attribute-position/lint-disable
+refuses parse-error at 1:7
+
+// case: syntax.rule.attribute-position/lint-with-a-string
+refuses parse-error at 1:13
+
+// case: syntax.rule.attribute-position/lint-on-a-field
+refuses parse-error at 2:5
+
+// case: syntax.rule.attribute-position/lint-on-an-enum-case
+refuses parse-error at 2:5
+
+// case: syntax.rule.attribute-position/lint-on-an-import
+refuses parse-error at 2:1
+
+// case: syntax.rule.attribute-position/lint-on-an-extern-block
+refuses parse-error at 2:1
+
+// case: syntax.rule.attribute-position/lint-on-an-extern-function
+refuses parse-error at 2:5
+
+// case: syntax.rule.attribute-position/lint-on-an-associated-type
+refuses parse-error at 3:5
+
+// case: syntax.rule.attribute-position/lint-on-a-type-assignment
+refuses parse-error at 3:5
+
+// case: syntax.rule.attribute-position/lint-on-a-statement
+refuses syntax.rule.attribute-position at 3:5
+
+// case: syntax.rule.attribute-position/lint-on-a-requirement-with-inline-and-no-body
+refuses syntax.rule.attribute-position at 2:5
+
+// case: syntax.rule.attribute-position/lint-after-test-case
+refuses syntax.rule.test-form at 3:6
+
+// case: syntax.rule.lint-name/space-before-the-hyphen
+refuses syntax.rule.lint-name at 1:23
+
+// case: syntax.rule.lint-name/space-after-the-hyphen
+refuses syntax.rule.lint-name at 1:24
+
+// case: syntax.rule.lint-name/spaces-around-the-hyphen
+refuses syntax.rule.lint-name at 1:23
+
+// case: syntax.rule.lint-name/trailing-hyphen
+refuses parse-error at 1:23
+
+// case: syntax.rule.lint-name/a-dotted-name
+refuses parse-error at 1:14

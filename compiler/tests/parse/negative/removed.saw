@@ -23,7 +23,7 @@ unsafe init ()
 public (a) import b
 
 // case: syntax.decl.param.refused-receiver
-extension a { func b(self) { } }
+trait a { func b(self) }
 
 // case: syntax.decl.trait-member.refused-effect-prefix
 trait a { unsafe init () }
@@ -41,26 +41,26 @@ extension a { static init () { } }
 extension a { private static func b() }
 
 // case: syntax.test.item.refused-unterminated
-@test (refuses: "C") "C"
+@test (refuses: a) "C"
 x
 
 // case: syntax.test.item.refused-stray-end
 @test (end: refuses)
 
 // case: syntax.type.type.refused-func-consumes
-type a = () consumes -> b
+static a: () consumes -> b
 
 // case: syntax.type.type.refused-func-blocking
-type a = () blocking -> b
+static a: () blocking -> b
 
 // case: syntax.type.atom.refused-partial-named
-type a = (b: c, d)
+static a: (b: c, d)
 
 // case: syntax.generic.params.refused-comma
 extension a < b, > { }
 
 // case: syntax.generic.args.refused-comma
-type a = b < c, >
+static a: b < c, >
 
 // case: syntax.stmt.non-expr.refused-var-discard
 func a() { var _ = b }
@@ -164,7 +164,7 @@ private type a = b
 public extension a { }
 
 // case: syntax.decl.refused-visibility-prefix.attributed-extension
-@export public extension a { }
+@lint (allow = a) public extension b { }
 
 // case: syntax.decl.refused-static.var-without-unsafe
 static var a: b
@@ -191,37 +191,37 @@ extension a { private static func []() { } }
 extension a { private static func b() }
 
 // case: syntax.decl.refused-receiver.var-self
-extension a { func b(var self) { } }
+trait a { func b(var self) }
 
 // case: syntax.decl.refused-receiver.by-value
-extension a { func b(self) { } }
+trait a { func b(self) }
 
 // case: syntax.decl.refused-receiver.ref-name
-extension a { func b(& c: d) { } }
+trait a { func b(& c: d) }
 
 // case: syntax.decl.refused-receiver.ref-var-name
-extension a { func b(& var c: d) { } }
+trait a { func b(& var c: d) }
 
 // case: syntax.decl.refused-escaping
 func a() escaping { }
 
 // case: syntax.type.refused-func-consumes
-type a = () consumes -> b
+static a: () consumes -> b
 
 // case: syntax.type.refused-func-blocking
-type a = () blocking -> b
+static a: () blocking -> b
 
 // case: syntax.type.refused-partial-named-tuple.named-first
-type a = (b: c, d)
+static a: (b: c, d)
 
 // case: syntax.type.refused-partial-named-tuple.positional-first
-type a = (b, c: d)
+static a: (b, c: d)
 
 // case: syntax.generic.refused-param-comma
 extension a < b, > { }
 
 // case: syntax.generic.refused-arg-comma
-type a = b < c, >
+static a: b < c, >
 
 // case: syntax.expr.refused-unsafe
 func a() { unsafe b }
@@ -310,7 +310,7 @@ func a() { match b { case c.d -> e } }
 func a() { match b { case.c -> d } }
 
 // case: syntax.test.refused-unterminated
-@test (refuses: "C") "C"
+@test (refuses: a) "C"
 x
 
 // case: syntax.test.refused-stray-end

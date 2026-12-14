@@ -1,0 +1,9 @@
+// refuses: lint.unknown-category at 6:13
+// a name that is no lint category, group or `all` is a compile error in every command, and names the nearest key
+// message: the nearest is `borrow-prefix`
+
+@lint(allow=borrow-prefix)
+@lint(allow=borow-prefix)
+func main() {
+    print(1)
+}

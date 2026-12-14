@@ -1,0 +1,60 @@
+// warns: 8
+// lint: unused-lint
+// a name of `@lint(allow=…)` that suppresses no finding draws `unused-lint`,
+// judged on every recorded finding whatever is enabled; the fix-it deletes the
+// name with its comma, or the whole attribute when no name of it stays
+// message: `@lint(allow=style)` suppresses no finding
+// message: `@lint(allow=docs)` suppresses no finding
+
+struct Cell { n: Int }
+
+func alone() {
+    print(1)
+}
+
+func both() {
+    print(2)
+}
+
+@lint(allow=borrow-prefix)
+func last() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    print(borrow v[0].n)
+}
+
+@lint(allow=borrow-prefix)
+func first() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    print(borrow v[0].n)
+}
+
+@lint(allow=borrow-prefix)
+func run() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    print(borrow v[0].n)
+}
+
+@lint(allow=unused-lint)
+func covered() {
+    @lint(allow=suspicious)
+    let x = 1
+    print(x)
+}
+
+func local() {
+    let y = 1
+    print(y)
+}
+
+func main() {
+    alone()
+    both()
+    last()
+    first()
+    run()
+    covered()
+    local()
+}

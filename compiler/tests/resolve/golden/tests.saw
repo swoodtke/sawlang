@@ -32,6 +32,6 @@ func sample() -> Clock {
     assert(elapsed(&c) == 5, "five")
 }
 
-@test(refuses: "name.undefined") "an unknown name"
+@test(refuses: name.undefined) "an unknown name"
     let x = nowhere
 @test(end: refuses)

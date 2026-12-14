@@ -1,5 +1,5 @@
 // case: syntax.rule.test-form/refuses-on-a-declaration
-refuses syntax.rule.test-form at 1:33
+refuses syntax.rule.test-form at 1:31
 
 // case: syntax.rule.test-form/group-holding-a-statement
 refuses syntax.rule.test-form at 2:5
@@ -23,7 +23,22 @@ refuses syntax.stmt.refused-var-discard
 refuses syntax.rule.head-restriction at 1:13
 
 // case: syntax.rule.test-form/panics-on-a-declaration
-refuses syntax.rule.test-form at 1:31
+refuses syntax.rule.test-form at 1:29
 
 // case: syntax.rule.test-form/warns-on-a-declaration
 refuses syntax.rule.test-form at 1:20
+
+// case: syntax.rule.lint-name/refuses-name-with-a-space
+refuses syntax.rule.lint-name at 1:21
+
+// case: syntax.rule.lint-name/panics-name-with-a-space
+refuses syntax.rule.lint-name at 1:22
+
+// case: syntax.rule.lint-name/warns-name-with-a-space
+refuses syntax.rule.lint-name at 1:23
+
+// case: syntax.rule.test-form/a-string-name-in-a-clause
+refuses parse-error at 1:16
+
+// case: syntax.rule.test-form/warns-with-a-dotted-name
+refuses parse-error at 1:15

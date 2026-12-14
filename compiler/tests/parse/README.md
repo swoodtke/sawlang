@@ -135,6 +135,11 @@ A leaf is a token. Which tokens print:
    `\\` and `\"`, beside the escapes every leaf takes below:
    `"    let s = \"a\(\x0a"`. The end marker after it prints nothing.
 
+6. A name, a `lint-name` or a `rule-name`, is one leaf, its words and the
+   separators between them as written, so `@lint(allow=while-true)` holds the
+   leaf `while-true` and `@test(refuses: type.mismatch)` the leaf
+   `type.mismatch`. The words touch (syntax.rule.lint-name).
+
 Leaves are spelled as written. A literal prints its source spelling, with its
 underscores, base prefix, suffix and escapes: `1_000`, `0xFF`, `0xFF_FF`,
 `2u8`, `2_u8`, `1_0.5` and `"tab\there"`.

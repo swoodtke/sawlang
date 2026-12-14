@@ -92,7 +92,7 @@ public import m.{f as g}
 public import m.*
 
 // case: SL-400-c6-Q16/panics-test-with-a-text-check
-@test(panics: "panic.explicit", text: "boom") "a user panic" {
+@test(panics: panic.explicit, text: "boom") "a user panic" {
     panic("boom")
 }
 

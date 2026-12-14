@@ -23,18 +23,18 @@ func helper() -> Int {
 @test import helpers
 
 // case: syntax.rule.test-form/panics-warns-and-refuses-on-a-case
-@test(panics: "index.bounds") "out of range" {
+@test(panics: index.bounds) "out of range" {
     let v = [1]
     v[2]
 }
 
-@test(warns: "shadowed-qualifier") "warns" {
+@test(warns: shadowed-qualifier) "warns" {
 }
 
 @test(warns: none) "warns nothing" {
 }
 
-@test(refuses: "syntax.rule.juxtaposition", text: "two statements", at: 2) "refused"
+@test(refuses: syntax.rule.juxtaposition, text: "two statements", at: 2) "refused"
     x = 1 y
 @test(end: refuses)
 
@@ -51,13 +51,13 @@ func f() {
 }
 
 // case: syntax.rule.refusal-body/body-is-one-token
-@test(refuses: "syntax.rule.statement-separator") "a stray semicolon"
+@test(refuses: syntax.rule.statement-separator) "a stray semicolon"
     let x = 1;
     { nested { } }
 @test(end: refuses)
 
 // case: syntax.rule.refusal-body/shifts-and-brackets-as-written
-@test(refuses: "syntax.lex.shift-adjacent", at: 2) "shifts"
+@test(refuses: syntax.lex.shift-adjacent, at: 2) "shifts"
     a << b < < c >> d > > e <<= f
     g(a,
       b)
@@ -96,3 +96,17 @@ import m
 return a
 
 // case from refusal-unit: syntax.rule.refusal-body/empty-body
+
+// case: syntax.rule.lint-name/bare-names-in-clauses
+@test(refuses: move.use-after-move, text: "t", at: 2) "keyword words"
+    q
+@test(end: refuses)
+
+@test(warns: borrow-prefix) "a category" {
+}
+
+@test(panics: while.never, text: "boom") "keyword first word" {
+}
+
+@test(warns: none-such) "a category that starts with none" {
+}

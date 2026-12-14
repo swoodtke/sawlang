@@ -178,3 +178,15 @@ func f() {
         cell.weight += n
     }
 }
+
+// case: syntax.attr.attribute.lint/names-trailing-comma-and-line-breaks
+@lint(allow=a, b-c,)
+func f() {
+}
+
+@lint(allow=
+    a,
+    b
+)
+func g() {
+}

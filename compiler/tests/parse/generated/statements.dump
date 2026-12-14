@@ -177,7 +177,7 @@
     (Func a
       (Block
         (AttributedLocal
-          (Attribute.align (Name b))
+          (Attribute.lint b)
           (Let.immutable (BindingName c) (Name d)))))))
 
 // case: syntax.stmt.let.immutable/alt
@@ -281,7 +281,7 @@
     (Func a
       (Block
         (AttributedLocal
-          (Attribute.align (Name b))
+          (Attribute.lint b)
           (Let.immutable (BindingName c) (Name d)))))))
 
 // case: syntax.stmt.assign/alt

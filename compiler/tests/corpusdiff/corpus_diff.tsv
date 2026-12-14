@@ -88,16 +88,16 @@ async_main_sleep_yield.saw	pass	judged by its own directives	-
 atomic_field_self_method.saw	pass	judged by its own directives	-
 atomic_nocopy_cell_clause.saw	pass	judged by its own directives	-
 atomic_pointer_aliases_storage.saw	pass	judged by its own directives	-
-attr_bad_arity_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.
+attr_bad_arity_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)`, `@inline(never)` or `@lint(allow
 attr_duplicate_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_export_on_extension_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_on_local_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
-attr_on_method_error.saw	pass	judged by its own directives	resolve.parse-refused: a member takes no attribute but `@synthesize(shared)` and `@inline(always)` or `@inline(never)` (parse-error); the parser refuses `tests/corpus/attr_on_method_error.saw`, so its
-attr_on_struct_error.saw	pass	judged by its own directives	resolve.parse-refused: this declaration takes no attribute (parse-error); the parser refuses `tests/corpus/attr_on_struct_error.saw`, so its declarations are not available
-attr_synthesize_arg_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.
+attr_on_method_error.saw	pass	judged by its own directives	resolve.parse-refused: a member takes no attribute but `@synthesize(shared)`, `@inline(always)`, `@inline(never)` and `@lint(allow=name)` (parse-error); the parser refuses `tests/corpus/attr_on_method
+attr_on_struct_error.saw	pass	judged by its own directives	resolve.parse-refused: this declaration takes no attribute but `@lint` (syntax.rule.attribute-position): delete the attribute, or put `@lint(allow=name)` here; the parser refuses `tests/corpus/attr_on
+attr_synthesize_arg_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)`, `@inline(never)` or `@lint(allow
 attr_synthesize_on_func_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_synthesize_parses.saw	pass	judged by its own directives	-
-attr_unknown_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)` or `@inline(never)` (syntax.rule.
+attr_unknown_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)`, `@inline(never)` or `@lint(allow
 autowrap_diverging_arm.saw	pass	judged by its own directives	-
 autowrap_err_no_premature_free.saw	pass	judged by its own directives	-
 autowrap_ok_no_premature_free.saw	pass	judged by its own directives	-

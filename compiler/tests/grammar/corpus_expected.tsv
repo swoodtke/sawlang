@@ -13,7 +13,7 @@ compiler/tests/grammar/fixtures/refusals/call_after_a_move.saw	FAIL	a-error: 4:1
 compiler/tests/grammar/fixtures/refusals/cast_target_then_coalesce.saw	FAIL	a-error: 4:22 refused by syntax.rule.cast-target-question
 compiler/tests/grammar/fixtures/refusals/catch_after_a_cast.saw	FAIL	a-error: 4:28 refused by syntax.rule.try-extent
 compiler/tests/grammar/fixtures/refusals/chained_assignment.saw	FAIL	a-error: 4:11 refused by syntax.rule.assignment-target
-compiler/tests/grammar/fixtures/refusals/clause_on_a_test_only_declaration.saw	FAIL	a-error: 3:31 refused by syntax.rule.test-form
+compiler/tests/grammar/fixtures/refusals/clause_on_a_test_only_declaration.saw	FAIL	a-error: 3:29 refused by syntax.rule.test-form
 compiler/tests/grammar/fixtures/refusals/consumes_on_a_free_function.saw	FAIL	a-error: 3:16 refused by syntax.rule.effect-slot
 compiler/tests/grammar/fixtures/refusals/consumes_on_a_requirement.saw	FAIL	a-error: 4:23 refused by syntax.rule.requirement-borrows
 compiler/tests/grammar/fixtures/refusals/doc_comment_documents_nothing.saw	FAIL	a-error: 3:1 refused by syntax.lex.doc-attach
@@ -23,6 +23,7 @@ compiler/tests/grammar/fixtures/refusals/float_with_no_digit_after_its_point.saw
 compiler/tests/grammar/fixtures/refusals/generic_list_without_a_call.saw	FAIL	a-error: 4:14 refused by syntax.rule.generic-or-less
 compiler/tests/grammar/fixtures/refusals/head_restriction_over_a_trailing_closure.saw	FAIL	a-error: 4:14 refused by syntax.rule.head-restriction
 compiler/tests/grammar/fixtures/refusals/import_binds_a_name_twice.saw	FAIL	a-error: 3:14 refused by syntax.rule.import-names
+compiler/tests/grammar/fixtures/refusals/lint_name_with_spaces.saw	FAIL	a-error: 3:23 refused by syntax.rule.lint-name
 compiler/tests/grammar/fixtures/refusals/loop_continuing_as_an_operand.saw	FAIL	a-error: 4:17 refused by syntax.rule.block-tail
 compiler/tests/grammar/fixtures/refusals/map_key_colon_on_the_next_line.saw	FAIL	a-error: 5:9 refused by syntax.rule.brace
 compiler/tests/grammar/fixtures/refusals/method_without_a_receiver.saw	FAIL	a-error: 4:5 refused by syntax.rule.receiver-and-static
@@ -96,7 +97,7 @@ tests/corpus/attr_duplicate_error.saw	FAIL	a-error: 7:1 refused by syntax.rule.a
 tests/corpus/attr_export_on_extension_error.saw	FAIL	a-error: 9:1 refused by syntax.rule.attribute-position
 tests/corpus/attr_on_local_error.saw	FAIL	a-error: 10:5 refused by syntax.rule.attribute-position
 tests/corpus/attr_on_method_error.saw	FAIL	a-error: 9:5 refused by syntax.rule.attribute-position
-tests/corpus/attr_on_struct_error.saw	FAIL	a-error: 8:1 near STRUCT 'struct'
+tests/corpus/attr_on_struct_error.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
 tests/corpus/attr_synthesize_arg_error.saw	FAIL	a-error: 8:13 refused by syntax.rule.attribute-position
 tests/corpus/attr_synthesize_on_func_error.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
 tests/corpus/attr_unknown_error.saw	FAIL	a-error: 7:2 refused by syntax.rule.attribute-position

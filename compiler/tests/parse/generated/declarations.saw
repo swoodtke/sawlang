@@ -81,7 +81,7 @@ func a() { }
 func a() { }
 
 // case: syntax.decl.item.func/opt:0:attribute-list?=present
-@export func a() { }
+@lint (allow = a) func b() { }
 
 // case: syntax.decl.item.func/opt:1:visibility?=absent
 func a() { }
@@ -96,7 +96,7 @@ static a: b
 static a: b
 
 // case: syntax.decl.item.static/opt:0:attribute-list?=present
-@export static a: b
+@lint (allow = a) static b: c
 
 // case: syntax.decl.item.static/opt:1:visibility?=absent
 static a: b
@@ -111,61 +111,97 @@ extension a { }
 extension a { }
 
 // case: syntax.decl.item.extension/opt:0:attribute-list?=present
-@synthesize extension a { }
+@lint (allow = a) extension b { }
 
 // case: syntax.decl.item.struct/alt
 struct a { }
 
-// case: syntax.decl.item.struct/opt:0:visibility?=absent
+// case: syntax.decl.item.struct/opt:0:attribute-list?=absent
 struct a { }
 
-// case: syntax.decl.item.struct/opt:0:visibility?=present
+// case: syntax.decl.item.struct/opt:0:attribute-list?=present
+@lint (allow = a) struct b { }
+
+// case: syntax.decl.item.struct/opt:1:visibility?=absent
+struct a { }
+
+// case: syntax.decl.item.struct/opt:1:visibility?=present
 public struct a { }
 
 // case: syntax.decl.item.enum/alt
 enum a { }
 
-// case: syntax.decl.item.enum/opt:0:visibility?=absent
+// case: syntax.decl.item.enum/opt:0:attribute-list?=absent
 enum a { }
 
-// case: syntax.decl.item.enum/opt:0:visibility?=present
+// case: syntax.decl.item.enum/opt:0:attribute-list?=present
+@lint (allow = a) enum b { }
+
+// case: syntax.decl.item.enum/opt:1:visibility?=absent
+enum a { }
+
+// case: syntax.decl.item.enum/opt:1:visibility?=present
 public enum a { }
 
 // case: syntax.decl.item.trait/alt
 trait a { }
 
-// case: syntax.decl.item.trait/opt:0:visibility?=absent
+// case: syntax.decl.item.trait/opt:0:attribute-list?=absent
 trait a { }
 
-// case: syntax.decl.item.trait/opt:0:visibility?=present
+// case: syntax.decl.item.trait/opt:0:attribute-list?=present
+@lint (allow = a) trait b { }
+
+// case: syntax.decl.item.trait/opt:1:visibility?=absent
+trait a { }
+
+// case: syntax.decl.item.trait/opt:1:visibility?=present
 public trait a { }
 
 // case: syntax.decl.item.type-alias/alt
 type a = b
 
-// case: syntax.decl.item.type-alias/opt:0:visibility?=absent
+// case: syntax.decl.item.type-alias/opt:0:attribute-list?=absent
 type a = b
 
-// case: syntax.decl.item.type-alias/opt:0:visibility?=present
+// case: syntax.decl.item.type-alias/opt:0:attribute-list?=present
+@lint (allow = a) type b = c
+
+// case: syntax.decl.item.type-alias/opt:1:visibility?=absent
+type a = b
+
+// case: syntax.decl.item.type-alias/opt:1:visibility?=present
 public type a = b
 
 // case: syntax.decl.item.extern/alt
 extern "C" { }
 
 // case: syntax.decl.item.func/pair:0:attribute-list?=present,1:visibility?=present
-@export public func a() { }
+@lint (allow = a) public func b() { }
 
 // case: syntax.decl.item.static/pair:0:attribute-list?=present,1:visibility?=present
-@export public static a: b
+@lint (allow = a) public static b: c
+
+// case: syntax.decl.item.struct/pair:0:attribute-list?=present,1:visibility?=present
+@lint (allow = a) public struct b { }
+
+// case: syntax.decl.item.enum/pair:0:attribute-list?=present,1:visibility?=present
+@lint (allow = a) public enum b { }
+
+// case: syntax.decl.item.trait/pair:0:attribute-list?=present,1:visibility?=present
+@lint (allow = a) public trait b { }
+
+// case: syntax.decl.item.type-alias/pair:0:attribute-list?=present,1:visibility?=present
+@lint (allow = a) public type b = c
 
 // case: syntax.decl.visibility.public/alt
-public type a = b
+public static a: b
 
 // case: syntax.decl.visibility.package/alt
-public (package) type a = b
+public (package) static a: b
 
 // case: syntax.decl.visibility.parent/alt
-public (parent) type a = b
+public (parent) static a: b
 
 // case: syntax.decl.import.private/alt
 import a
@@ -453,13 +489,13 @@ func a(b: c) { }
 func a(b: c = d) { }
 
 // case: syntax.decl.param.receiver/alt
-extension a { func b(& self) { } }
+trait a { func b(& self) }
 
 // case: syntax.decl.receiver.shared/alt
-extension a { func b(& self) { } }
+trait a { func b(& self) }
 
 // case: syntax.decl.receiver.exclusive/alt
-extension a { func b(& var self) { } }
+trait a { func b(& var self) }
 
 // case: syntax.decl.return/alt
 func a() -> b { }
@@ -1184,10 +1220,10 @@ trait a { static func b() }
 trait a { static func b() { } }
 
 // case: syntax.decl.requirement/pair:0:attribute-list?=present,1:"static"?=present
-trait a { @inline (always) static func b() { } }
+trait a { @lint (allow = b) static func c() }
 
 // case: syntax.decl.requirement/pair:0:attribute-list?=present,10:default-body?=present
-trait a { @inline (always) static func b() { } }
+trait a { @lint (allow = b) static func c() { } }
 
 // case: syntax.decl.requirement/pair:1:"static"?=present,4:generic-params?=present
 trait a { static func b < c > () }
@@ -1414,7 +1450,7 @@ extension a { static func b() { } }
 extension a { static func b() { } }
 
 // case: syntax.decl.extension-member.method/opt:0:attribute-list?=present
-extension a { @inline (always) static func b() { } }
+extension a { @lint (allow = b) static func c() { } }
 
 // case: syntax.decl.extension-member.method/opt:1:visibility?=absent
 extension a { static func b() { } }
@@ -1429,7 +1465,7 @@ extension a { @synthesize (shared) static func b() { } }
 extension a { @synthesize (shared) static func b() { } }
 
 // case: syntax.decl.extension-member.synthesized-method/opt:1:attribute-list?=present
-extension a { @synthesize (shared) @inline (always) static func b() { } }
+extension a { @synthesize (shared) @lint (allow = b) static func c() { } }
 
 // case: syntax.decl.extension-member.synthesized-method/opt:2:visibility?=absent
 extension a { @synthesize (shared) static func b() { } }
@@ -1444,7 +1480,7 @@ extension a { init () { } }
 extension a { init () { } }
 
 // case: syntax.decl.extension-member.init/opt:0:attribute-list?=present
-extension a { @inline (always) init () { } }
+extension a { @lint (allow = b) init () { } }
 
 // case: syntax.decl.extension-member.init/opt:1:visibility?=absent
 extension a { init () { } }
@@ -1453,13 +1489,13 @@ extension a { init () { } }
 extension a { public init () { } }
 
 // case: syntax.decl.extension-member.method/pair:0:attribute-list?=present,1:visibility?=present
-extension a { @inline (always) public static func b() { } }
+extension a { @lint (allow = b) public static func c() { } }
 
 // case: syntax.decl.extension-member.synthesized-method/pair:1:attribute-list?=present,2:visibility?=present
-extension a { @synthesize (shared) @inline (always) public static func b() { } }
+extension a { @synthesize (shared) @lint (allow = b) public static func c() { } }
 
 // case: syntax.decl.extension-member.init/pair:0:attribute-list?=present,1:visibility?=present
-extension a { @inline (always) public init () { } }
+extension a { @lint (allow = b) public init () { } }
 
 // case: syntax.decl.type-assign/alt
 extension a { type b = c }

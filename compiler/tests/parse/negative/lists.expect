@@ -81,3 +81,12 @@ refuses parse-error at 2:23
 
 // case: syntax.borrow.block/a-line-break-after-a-comma
 refuses parse-error at 2:22
+
+// case: syntax.attr.attribute.lint/no-name
+refuses parse-error at 1:13
+
+// case: syntax.attr.attribute.lint/two-names-without-a-comma
+refuses parse-error at 1:15
+
+// case: syntax.attr.attribute.lint/unclosed
+refuses syntax.lex.unclosed-bracket at 1:6

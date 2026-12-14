@@ -30,6 +30,7 @@ import sawtypecheck.exhaust.{tc_check_exhaustive}
 import sawtypecheck.exports.{tc_check_exports, tc_check_inline}
 import sawtypecheck.lang.{tc_check_lang_shapes}
 import sawtypecheck.lint.{LintConfig}
+import sawtypecheck.lintattributes.{tc_lint_attributes}
 import sawtypecheck.lintselect.{append_lint_findings, lint_select}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.mutability.{tc_check_mutability}
@@ -162,6 +163,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_target_atomics(&var p, &layer)
     tc_check_exports(&var p, &layer)
     tc_check_inline(&var p, &layer)
+    tc_lint_attributes(&var p, &layer)
     tc_check_background_owner(&var p, &layer)
     // A pass after the bodies that forms a type leaves no bound unanswered.
     tc_check_obligations(&var p)

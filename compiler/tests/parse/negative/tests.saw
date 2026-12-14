@@ -1,5 +1,5 @@
 // case: syntax.rule.test-form/refuses-on-a-declaration
-@test(refuses: "syntax.rule.x") func f() {
+@test(refuses: syntax.rule.x) func f() {
 }
 
 // case: syntax.rule.test-form/group-holding-a-statement
@@ -34,9 +34,30 @@ guard v.any { $0 } else {
 }
 
 // case: syntax.rule.test-form/panics-on-a-declaration
-@test(panics: "index.bounds") func f() {
+@test(panics: index.bounds) func f() {
 }
 
 // case: syntax.rule.test-form/warns-on-a-declaration
 @test(warns: none) func f() {
+}
+
+// case: syntax.rule.lint-name/refuses-name-with-a-space
+@test(refuses: type .mismatch) "x"
+    q
+@test(end: refuses)
+
+// case: syntax.rule.lint-name/panics-name-with-a-space
+@test(panics: index. bounds) "x" {
+}
+
+// case: syntax.rule.lint-name/warns-name-with-a-space
+@test(warns: shadowed -qualifier) "x" {
+}
+
+// case: syntax.rule.test-form/a-string-name-in-a-clause
+@test(refuses: "type.mismatch") "x" {
+}
+
+// case: syntax.rule.test-form/warns-with-a-dotted-name
+@test(warns: a.b) "x" {
 }

@@ -1,109 +1,97 @@
 // case: syntax.attr.list/alt
 (File
-  (Declaration.static
-    (Attribute.export)
-    (Static.immutable a
-      (NamedType (Path b)))))
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
 
 // case: syntax.attr.list/rep:0:attribute+=1
 (File
-  (Declaration.static
-    (Attribute.export)
-    (Static.immutable a
-      (NamedType (Path b)))))
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
 
 // case: syntax.attr.list/rep:0:attribute+=many
 (File
-  (Declaration.static
-    (Attribute.section "C")
-    (Attribute.align (Name a))
-    (Attribute.export)
-    (Static.immutable b
-      (NamedType (Path c)))))
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (Attribute.lint b)
+    (Attribute.lint c)
+    (TypeAlias d
+      (NamedType (Path e)))))
 
 // case: syntax.attr.attribute.export/alt
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export)
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.export/rep:2:NEWLINE*=0
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export)
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.export/rep:2:NEWLINE*=1
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export)
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.export/rep:2:NEWLINE*=many
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export)
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.export-symbol/alt
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export-symbol "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=0
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export-symbol "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=1
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export-symbol "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=many
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.export-symbol "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.section/alt
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.section "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=0
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.section "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=1
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.section "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=many
 (File
-  (Declaration.static
+  (Declaration.func
     (Attribute.section "C")
-    (Static.immutable a
-      (NamedType (Path b)))))
+    (Func a (Block))))
 
 // case: syntax.attr.attribute.synthesize/alt
 (File
@@ -253,6 +241,90 @@
         (Attribute.inline-never)
         (Method static b (Block))))))
 
+// case: syntax.attr.attribute.lint/alt
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.attribute.lint/rep:6:("," lint-name)*=0
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.attribute.lint/rep:6:("," lint-name)*=1
+(File
+  (Declaration.type-alias
+    (Attribute.lint a b)
+    (TypeAlias c
+      (NamedType (Path d)))))
+
+// case: syntax.attr.attribute.lint/rep:6:("," lint-name)*=many
+(File
+  (Declaration.type-alias
+    (Attribute.lint a b c d)
+    (TypeAlias e
+      (NamedType (Path f)))))
+
+// case: syntax.attr.attribute.lint/opt:7:","?=absent
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.attribute.lint/opt:7:","?=present
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.attribute.lint/rep:9:NEWLINE*=0
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.attribute.lint/rep:9:NEWLINE*=1
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.attribute.lint/rep:9:NEWLINE*=many
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.attribute.lint/pair:6:("," lint-name)*=many,7:","?=present
+(File
+  (Declaration.type-alias
+    (Attribute.lint a b c d)
+    (TypeAlias e
+      (NamedType (Path f)))))
+
+// case: syntax.attr.attribute.lint/pair:6:("," lint-name)*=many,9:NEWLINE*=many
+(File
+  (Declaration.type-alias
+    (Attribute.lint a b c d)
+    (TypeAlias e
+      (NamedType (Path f)))))
+
+// case: syntax.attr.attribute.lint/pair:7:","?=present,9:NEWLINE*=many
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
 // case: syntax.attr.synthesize-shared/alt
 (File
   (Declaration.extension
@@ -285,6 +357,293 @@
       (ExtensionMember.synthesized-method synthesize shared
         (Method static b (Block))))))
 
+// case: syntax.attr.lint-name/alt
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.lint-name/rep:1:("-" name-word)*=0
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.lint-name/rep:1:("-" name-word)*=1
+(File
+  (Declaration.type-alias
+    (Attribute.lint a-b)
+    (TypeAlias c
+      (NamedType (Path d)))))
+
+// case: syntax.attr.lint-name/rep:1:("-" name-word)*=many
+(File
+  (Declaration.type-alias
+    (Attribute.lint a-b-c-d)
+    (TypeAlias e
+      (NamedType (Path f)))))
+
+// case: syntax.attr.name-word/alt
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=1
+(File
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias b
+      (NamedType (Path c)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=2
+(File
+  (Declaration.type-alias
+    (Attribute.lint as)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=3
+(File
+  (Declaration.type-alias
+    (Attribute.lint borrow)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=4
+(File
+  (Declaration.type-alias
+    (Attribute.lint borrows)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=5
+(File
+  (Declaration.type-alias
+    (Attribute.lint break)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=6
+(File
+  (Declaration.type-alias
+    (Attribute.lint case)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=7
+(File
+  (Declaration.type-alias
+    (Attribute.lint catch)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=8
+(File
+  (Declaration.type-alias
+    (Attribute.lint continue)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=9
+(File
+  (Declaration.type-alias
+    (Attribute.lint else)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=10
+(File
+  (Declaration.type-alias
+    (Attribute.lint enum)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=11
+(File
+  (Declaration.type-alias
+    (Attribute.lint extension)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=12
+(File
+  (Declaration.type-alias
+    (Attribute.lint extern)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=13
+(File
+  (Declaration.type-alias
+    (Attribute.lint false)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=14
+(File
+  (Declaration.type-alias
+    (Attribute.lint for)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=15
+(File
+  (Declaration.type-alias
+    (Attribute.lint func)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=16
+(File
+  (Declaration.type-alias
+    (Attribute.lint guard)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=17
+(File
+  (Declaration.type-alias
+    (Attribute.lint if)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=18
+(File
+  (Declaration.type-alias
+    (Attribute.lint in)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=19
+(File
+  (Declaration.type-alias
+    (Attribute.lint init)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=20
+(File
+  (Declaration.type-alias
+    (Attribute.lint lend)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=21
+(File
+  (Declaration.type-alias
+    (Attribute.lint let)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=22
+(File
+  (Declaration.type-alias
+    (Attribute.lint match)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=23
+(File
+  (Declaration.type-alias
+    (Attribute.lint move)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=24
+(File
+  (Declaration.type-alias
+    (Attribute.lint None)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=25
+(File
+  (Declaration.type-alias
+    (Attribute.lint not)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=26
+(File
+  (Declaration.type-alias
+    (Attribute.lint public)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=27
+(File
+  (Declaration.type-alias
+    (Attribute.lint return)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=28
+(File
+  (Declaration.type-alias
+    (Attribute.lint self)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=29
+(File
+  (Declaration.type-alias
+    (Attribute.lint static)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=30
+(File
+  (Declaration.type-alias
+    (Attribute.lint struct)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=31
+(File
+  (Declaration.type-alias
+    (Attribute.lint trait)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=32
+(File
+  (Declaration.type-alias
+    (Attribute.lint true)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=33
+(File
+  (Declaration.type-alias
+    (Attribute.lint try)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=34
+(File
+  (Declaration.type-alias
+    (Attribute.lint unsafe)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=35
+(File
+  (Declaration.type-alias
+    (Attribute.lint var)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=36
+(File
+  (Declaration.type-alias
+    (Attribute.lint while)
+    (TypeAlias a
+      (NamedType (Path b)))))
+
 // case: syntax.test.item.case/alt
 (File
   (TestCase.run "C" (Block)))
@@ -315,100 +674,116 @@
 
 // case: syntax.test.case.panics/alt
 (File
-  (TestCase.panics panics "C" "C" (Block)))
+  (TestCase.panics panics a "C" (Block)))
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=0
 (File
-  (TestCase.panics panics "C" "C" (Block)))
+  (TestCase.panics panics a "C" (Block)))
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=1
 (File
-  (TestCase.panics panics "C" "C" (Block)))
+  (TestCase.panics panics a "C" (Block)))
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=many
 (File
-  (TestCase.panics panics "C" "C" (Block)))
+  (TestCase.panics panics a "C" (Block)))
 
 // case: syntax.test.case.warns/alt
 (File
-  (TestCase.warns warns none "C" (Block)))
+  (TestCase.warns warns a "C" (Block)))
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=0
 (File
-  (TestCase.warns warns none "C" (Block)))
+  (TestCase.warns warns a "C" (Block)))
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=1
 (File
-  (TestCase.warns warns none "C" (Block)))
+  (TestCase.warns warns a "C" (Block)))
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=many
 (File
-  (TestCase.warns warns none "C" (Block)))
+  (TestCase.warns warns a "C" (Block)))
 
 // case: syntax.test.case.refuses/alt
-(File (TestCase.refuses refuses "C" "C" "x\x0a"))
+(File (TestCase.refuses refuses a "C" "x\x0a"))
 
 // case: syntax.test.panics.rule/alt
 (File
-  (TestCase.panics panics "C" "C" (Block)))
+  (TestCase.panics panics a "C" (Block)))
 
 // case: syntax.test.panics.rule/opt:3:test-at?=absent
 (File
-  (TestCase.panics panics "C" "C" (Block)))
+  (TestCase.panics panics a "C" (Block)))
 
 // case: syntax.test.panics.rule/opt:3:test-at?=present
 (File
-  (TestCase.panics panics "C" at 1 "C" (Block)))
+  (TestCase.panics panics a at 1 "C" (Block)))
 
 // case: syntax.test.panics.text/alt
 (File
-  (TestCase.panics panics "C" text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" "C" (Block)))
 
 // case: syntax.test.panics-text/alt
 (File
-  (TestCase.panics panics "C" text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" "C" (Block)))
 
 // case: syntax.test.panics-text/opt:4:test-at?=absent
 (File
-  (TestCase.panics panics "C" text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" "C" (Block)))
 
 // case: syntax.test.panics-text/opt:4:test-at?=present
 (File
-  (TestCase.panics panics "C" text "C" at 1 "C" (Block)))
+  (TestCase.panics panics a text "C" at 1 "C" (Block)))
 
 // case: syntax.test.warns.key/alt
 (File
-  (TestCase.warns warns "C" "C" (Block)))
+  (TestCase.warns warns a "C" (Block)))
 
 // case: syntax.test.warns.none/alt
 (File
   (TestCase.warns warns none "C" (Block)))
 
 // case: syntax.test.refuses/alt
-(File (TestCase.refuses refuses "C" "C" "x\x0a"))
+(File (TestCase.refuses refuses a "C" "x\x0a"))
 
 // case: syntax.test.refuses/opt:3:test-text?=absent
-(File (TestCase.refuses refuses "C" "C" "x\x0a"))
+(File (TestCase.refuses refuses a "C" "x\x0a"))
 
 // case: syntax.test.refuses/opt:3:test-text?=present
-(File (TestCase.refuses refuses "C" text "C" "C" "x\x0a"))
+(File (TestCase.refuses refuses a text "C" "C" "x\x0a"))
 
 // case: syntax.test.refuses/opt:4:test-at?=absent
-(File (TestCase.refuses refuses "C" "C" "x\x0a"))
+(File (TestCase.refuses refuses a "C" "x\x0a"))
 
 // case: syntax.test.refuses/opt:4:test-at?=present
-(File (TestCase.refuses refuses "C" at 1 "C" "x\x0a"))
+(File (TestCase.refuses refuses a at 1 "C" "x\x0a"))
 
 // case: syntax.test.refuses/pair:3:test-text?=present,4:test-at?=present
-(File (TestCase.refuses refuses "C" text "C" at 1 "C" "x\x0a"))
+(File (TestCase.refuses refuses a text "C" at 1 "C" "x\x0a"))
+
+// case: syntax.test.rule-name/alt
+(File
+  (TestCase.panics panics a "C" (Block)))
+
+// case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=0
+(File
+  (TestCase.panics panics a "C" (Block)))
+
+// case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=1
+(File
+  (TestCase.panics panics a.b "C" (Block)))
+
+// case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=many
+(File
+  (TestCase.panics panics a.b.c.d "C" (Block)))
 
 // case: syntax.test.text/alt
 (File
-  (TestCase.panics panics "C" text "C" "C" (Block)))
+  (TestCase.panics panics a text "C" "C" (Block)))
 
 // case: syntax.test.at/alt
 (File
-  (TestCase.panics panics "C" at 1 "C" (Block)))
+  (TestCase.panics panics a at 1 "C" (Block)))
 
 // case: syntax.test.group/alt
 (File (TestGroup))

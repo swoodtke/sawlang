@@ -1780,8 +1780,8 @@
 
 // case: syntax.expr.int/alt
 (File
-  (Declaration.type-alias
-    (TypeAlias a
+  (Declaration.static
+    (Static.immutable a
       (NamedType (Path b) (IntLit 1)))))
 
 // case: syntax.expr.float/alt

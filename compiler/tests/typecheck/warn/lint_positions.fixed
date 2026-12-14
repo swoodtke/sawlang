@@ -1,0 +1,79 @@
+// warns: 1
+// lint: borrow-prefix
+// `@lint` stands on every declaration item, on an extension's method and
+// `init`, on a trait requirement with and without a body, and on a local
+// `let` and `var`; each that holds code covers the prefixes in it and none
+// beside it, and the rest only have to be accepted (SL-1292)
+// message: write `loud[0].n`
+
+struct Cell { n: Int }
+
+@lint(allow=borrow-prefix)
+struct Plain {
+    a: Int
+}
+
+@lint(allow=borrow-prefix)
+enum Kind {
+    case One
+}
+
+@lint(allow=borrow-prefix)
+type Number = Int
+
+@lint(allow=borrow-prefix)
+trait Shape {
+    @lint(allow=borrow-prefix)
+    func sides(&self) -> Int
+
+    @lint(allow=borrow-prefix)
+    func corners(&self) -> Int {
+        var v = Vector<Cell>()
+        try! v.push(Cell(n: 4))
+        return borrow v[0].n
+    }
+}
+
+@lint(allow=borrow-prefix)
+extension Plain: Shape {
+    @lint(allow=borrow-prefix)
+    func sides(&self) -> Int {
+        var v = Vector<Cell>()
+        try! v.push(Cell(n: 3))
+        return borrow v[0].n
+    }
+
+    @lint(allow=borrow-prefix)
+    init(twice: Int) {
+        var v = Vector<Cell>()
+        try! v.push(Cell(n: twice))
+        return Plain(a: borrow v[0].n)
+    }
+}
+
+@lint(allow=borrow-prefix)
+static LIMIT: Int = 3
+
+@lint(allow=borrow-prefix)
+func covered() -> Int {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    return borrow v[0].n
+}
+
+func locals() -> Int {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    @lint(allow=borrow-prefix)
+    let a = borrow v[0].n
+    @lint(allow=borrow-prefix) var b = borrow v[0].n
+    b = b + a
+    return b
+}
+
+func main() {
+    var loud = Vector<Cell>()
+    try! loud.push(Cell(n: 1))
+    print(loud[0].n)
+    print(covered() + locals() + LIMIT + Plain(twice: 1).sides())
+}

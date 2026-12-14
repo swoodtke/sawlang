@@ -1,0 +1,140 @@
+// `@lint(allow=…)`: each name is checked against the lint registry, and the
+// source its attribute covers is recorded for `lint_select`, which suppresses
+// the findings inside it (SL-1292).
+
+import sawparse.grammar.{Alt}
+import sawresolve.layer.{FrontLayer}
+import sawresolve.model.{ResModuleKind}
+import sawtypecheck.lint.{Lint, LintGroup, lint_nearest}
+import sawtypecheck.model.{TcLintAllow, TcLintTarget}
+import sawtypecheck.program.{TcProgram}
+
+// THE LINT ATTRIBUTE FUNNEL: each `@lint` of a module of `layer` checked in
+// full, on a declaration, an extension's member, a trait requirement or a
+// local. A name that is no category, group or `all` is refused
+// (`lint.unknown-category`) in every command, a build included; each other
+// name is recorded with the region from its attribute to the end of the node
+// the attribute stands in, bodies and closures included.
+// ENTRY POINTS:
+//     tc_run_layer
+public func tc_lint_attributes(p: &var TcProgram, layer: &FrontLayer) {
+    var m = layer.module_first
+    while m < p.res.module_count() {
+        let info = p.res.module(m)
+        let this = m
+        m = m + 1
+        if not info.available || info.interface_only || info.kind == ResModuleKind.Std || this == p.res.builtin {
+            continue
+        }
+        var n = info.node_base
+        while n < info.node_base + info.node_count {
+            if lint_host(&p, n) {
+                p.record_lint_attributes(this, n)
+            }
+            n = n + 1
+        }
+    }
+}
+
+// Whether node `id` is one an attribute list stands in: a declaration, an
+// extension's member, a trait requirement or an attributed local.
+func lint_host(p: &TcProgram, id: Int) -> Bool {
+    guard let alt = p.res.alt_of(id) else {
+        return false
+    }
+    match alt {
+        case Decl_Item_Func -> true,
+        case Decl_Item_Static -> true,
+        case Decl_Item_Extension -> true,
+        case Decl_Item_Struct -> true,
+        case Decl_Item_Enum -> true,
+        case Decl_Item_Trait -> true,
+        case Decl_Item_TypeAlias -> true,
+        case Decl_ExtensionMember_Method -> true,
+        case Decl_ExtensionMember_SynthesizedMethod -> true,
+        case Decl_ExtensionMember_Init -> true,
+        case Decl_Requirement -> true,
+        case Stmt_AttributedLocal -> true,
+        case _ -> false
+    }
+}
+
+extension TcProgram {
+    // The `@lint` attributes among the children of `host`, a node of module `m`.
+    func record_lint_attributes(&var self, m: Int, host: Int) {
+        let n = self.res.child_count(host)
+        var k = 0
+        while k < n {
+            let c = self.res.child(host, k)
+            if self.res.is_alt(c, Alt.Attr_Attribute_Lint) {
+                self.record_lint_attribute(m, host, c)
+            }
+            k = k + 1
+        }
+    }
+
+    // One attribute `attribute`, whose region ends where `host` does.
+    func record_lint_attribute(&var self, m: Int, host: Int, attribute: Int) {
+        let node = self.res.nodes[attribute]
+        let region_end = self.res.nodes[host].end
+        let text = self.res.module_text(m)
+        var clear = node.end
+        while clear < text.len() && lint_blank(text.byte_at(clear) as Int) {
+            clear = clear + 1
+        }
+        let count = self.res.child_count(attribute)
+        var k = 0
+        while k < count {
+            let leaf = self.res.child(attribute, k)
+            k = k + 1
+            let name_node = self.res.nodes[leaf]
+            let name = text.substring(name_node.start, name_node.end)
+            var target = TcLintTarget.Everything
+            var value = 0
+            if name.equals("all") {
+                target = TcLintTarget.Everything
+            } else if let group = LintGroup.named(name) {
+                target = TcLintTarget.Group
+                value = group as Int
+            } else if let lint = Lint.named(name) {
+                target = TcLintTarget.Category
+                value = lint as Int
+            } else {
+                var msg = StringBuilder()
+                try! msg.append("unknown lint name `")
+                try! msg.append(name)
+                try! msg.append("`; the nearest is `")
+                try! msg.append(lint_nearest(name))
+                try! msg.append("`: `@lint(allow=…)` names a lint category, a group or `all`")
+                self.refuse_in(m, leaf, "lint.unknown-category", msg.build())
+                continue
+            }
+            // A `@synthesize(shared)` twin carries the same attribute nodes.
+            if self.lint_allow_recorded(m, name_node.start) {
+                continue
+            }
+            try! self.lint_allows.push(TcLintAllow(module: m, target: target, value: value,
+                                                   name_start: name_node.start, name_end: name_node.end,
+                                                   attribute_start: node.start, attribute_end: node.end,
+                                                   clear_end: clear, region_start: node.start,
+                                                   region_end: region_end))
+        }
+    }
+
+    func lint_allow_recorded(&self, m: Int, name_start: Int) -> Bool {
+        var k = 0
+        while k < self.lint_allows.len() {
+            let a = self.lint_allows[k]
+            if a.module == m && a.name_start == name_start {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+}
+
+// Whether `byte` is a space, a tab or a line break.
+func lint_blank(byte: Int) -> Bool {
+    byte == 32 || byte == 9 || byte == 10 || byte == 13
+}

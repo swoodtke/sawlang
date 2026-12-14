@@ -1,59 +1,59 @@
 // case: syntax.attr.list/alt
-@export static a: b
+@lint (allow = a) type b = c
 
 // case: syntax.attr.list/rep:0:attribute+=1
-@export static a: b
+@lint (allow = a) type b = c
 
 // case: syntax.attr.list/rep:0:attribute+=many
-@section ("C") @align (a) @export static b: c
+@lint (allow = a) @lint (allow = b) @lint (allow = c) type d = e
 
 // case: syntax.attr.attribute.export/alt
-@export static a: b
+@export func a() { }
 
 // case: syntax.attr.attribute.export/rep:2:NEWLINE*=0
-@export static a: b
+@export func a() { }
 
 // case: syntax.attr.attribute.export/rep:2:NEWLINE*=1
 @export
-static a: b
+func a() { }
 
 // case: syntax.attr.attribute.export/rep:2:NEWLINE*=many
 @export
 
 
-static a: b
+func a() { }
 
 // case: syntax.attr.attribute.export-symbol/alt
-@export ("C") static a: b
+@export ("C") func a() { }
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=0
-@export ("C") static a: b
+@export ("C") func a() { }
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=1
 @export ("C")
-static a: b
+func a() { }
 
 // case: syntax.attr.attribute.export-symbol/rep:5:NEWLINE*=many
 @export ("C")
 
 
-static a: b
+func a() { }
 
 // case: syntax.attr.attribute.section/alt
-@section ("C") static a: b
+@section ("C") func a() { }
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=0
-@section ("C") static a: b
+@section ("C") func a() { }
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=1
 @section ("C")
-static a: b
+func a() { }
 
 // case: syntax.attr.attribute.section/rep:5:NEWLINE*=many
 @section ("C")
 
 
-static a: b
+func a() { }
 
 // case: syntax.attr.attribute.synthesize/alt
 @synthesize extension a { }
@@ -135,6 +135,52 @@ extension a { @inline (never)
 
     static func b() { } }
 
+// case: syntax.attr.attribute.lint/alt
+@lint (allow = a) type b = c
+
+// case: syntax.attr.attribute.lint/rep:6:("," lint-name)*=0
+@lint (allow = a) type b = c
+
+// case: syntax.attr.attribute.lint/rep:6:("," lint-name)*=1
+@lint (allow = a, b) type c = d
+
+// case: syntax.attr.attribute.lint/rep:6:("," lint-name)*=many
+@lint (allow = a, b, c, d) type e = f
+
+// case: syntax.attr.attribute.lint/opt:7:","?=absent
+@lint (allow = a) type b = c
+
+// case: syntax.attr.attribute.lint/opt:7:","?=present
+@lint (allow = a,) type b = c
+
+// case: syntax.attr.attribute.lint/rep:9:NEWLINE*=0
+@lint (allow = a) type b = c
+
+// case: syntax.attr.attribute.lint/rep:9:NEWLINE*=1
+@lint (allow = a)
+type b = c
+
+// case: syntax.attr.attribute.lint/rep:9:NEWLINE*=many
+@lint (allow = a)
+
+
+type b = c
+
+// case: syntax.attr.attribute.lint/pair:6:("," lint-name)*=many,7:","?=present
+@lint (allow = a, b, c, d,) type e = f
+
+// case: syntax.attr.attribute.lint/pair:6:("," lint-name)*=many,9:NEWLINE*=many
+@lint (allow = a, b, c, d)
+
+
+type e = f
+
+// case: syntax.attr.attribute.lint/pair:7:","?=present,9:NEWLINE*=many
+@lint (allow = a,)
+
+
+type b = c
+
 // case: syntax.attr.synthesize-shared/alt
 extension a { @synthesize (shared) static func b() { } }
 
@@ -150,6 +196,129 @@ extension a { @synthesize (shared)
 
 
     static func b() { } }
+
+// case: syntax.attr.lint-name/alt
+@lint (allow = a) type b = c
+
+// case: syntax.attr.lint-name/rep:1:("-" name-word)*=0
+@lint (allow = a) type b = c
+
+// case: syntax.attr.lint-name/rep:1:("-" name-word)*=1
+@lint (allow = a-b) type c = d
+
+// case: syntax.attr.lint-name/rep:1:("-" name-word)*=many
+@lint (allow = a-b-c-d) type e = f
+
+// case: syntax.attr.name-word/alt
+@lint (allow = a) type b = c
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=1
+@lint (allow = a) type b = c
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=2
+@lint (allow = as) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=3
+@lint (allow = borrow) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=4
+@lint (allow = borrows) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=5
+@lint (allow = break) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=6
+@lint (allow = case) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=7
+@lint (allow = catch) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=8
+@lint (allow = continue) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=9
+@lint (allow = else) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=10
+@lint (allow = enum) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=11
+@lint (allow = extension) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=12
+@lint (allow = extern) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=13
+@lint (allow = false) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=14
+@lint (allow = for) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=15
+@lint (allow = func) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=16
+@lint (allow = guard) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=17
+@lint (allow = if) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=18
+@lint (allow = in) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=19
+@lint (allow = init) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=20
+@lint (allow = lend) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=21
+@lint (allow = let) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=22
+@lint (allow = match) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=23
+@lint (allow = move) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=24
+@lint (allow = None) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=25
+@lint (allow = not) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=26
+@lint (allow = public) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=27
+@lint (allow = return) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=28
+@lint (allow = self) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=29
+@lint (allow = static) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=30
+@lint (allow = struct) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=31
+@lint (allow = trait) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=32
+@lint (allow = true) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=33
+@lint (allow = try) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=34
+@lint (allow = unsafe) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=35
+@lint (allow = var) type a = b
+
+// case: syntax.attr.name-word/choice:0:(IDENT | "as" | "borrow" | "borrows" | "break" | "case" | "catch" | "continue" | "else" | "enum" | "extension" | "extern" | "false" | "for" | "func" | "guard" | "if" | "in" | "init" | "lend" | "let" | "match" | "move" | "None" | "not" | "public" | "return" | "self" | "static" | "struct" | "trait" | "true" | "try" | "unsafe" | "var" | "while")=36
+@lint (allow = while) type a = b
 
 // case: syntax.test.item.case/alt
 @test "C" { }
@@ -177,104 +346,116 @@ extension a { @synthesize (shared)
 { }
 
 // case: syntax.test.case.panics/alt
-@test (panics: "C") "C" { }
+@test (panics: a) "C" { }
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=0
-@test (panics: "C") "C" { }
+@test (panics: a) "C" { }
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=1
-@test (panics: "C") "C"
+@test (panics: a) "C"
 { }
 
 // case: syntax.test.case.panics/rep:6:NEWLINE*=many
-@test (panics: "C") "C"
+@test (panics: a) "C"
 
 
 { }
 
 // case: syntax.test.case.warns/alt
-@test (warns: none) "C" { }
+@test (warns: a) "C" { }
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=0
-@test (warns: none) "C" { }
+@test (warns: a) "C" { }
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=1
-@test (warns: none) "C"
+@test (warns: a) "C"
 { }
 
 // case: syntax.test.case.warns/rep:6:NEWLINE*=many
-@test (warns: none) "C"
+@test (warns: a) "C"
 
 
 { }
 
 // case: syntax.test.case.refuses/alt
-@test (refuses: "C") "C"
+@test (refuses: a) "C"
 x
 @test (end: refuses)
 
 // case: syntax.test.panics.rule/alt
-@test (panics: "C") "C" { }
+@test (panics: a) "C" { }
 
 // case: syntax.test.panics.rule/opt:3:test-at?=absent
-@test (panics: "C") "C" { }
+@test (panics: a) "C" { }
 
 // case: syntax.test.panics.rule/opt:3:test-at?=present
-@test (panics: "C", at: 1) "C" { }
+@test (panics: a, at: 1) "C" { }
 
 // case: syntax.test.panics.text/alt
-@test (panics: "C", text: "C") "C" { }
+@test (panics: a, text: "C") "C" { }
 
 // case: syntax.test.panics-text/alt
-@test (panics: "C", text: "C") "C" { }
+@test (panics: a, text: "C") "C" { }
 
 // case: syntax.test.panics-text/opt:4:test-at?=absent
-@test (panics: "C", text: "C") "C" { }
+@test (panics: a, text: "C") "C" { }
 
 // case: syntax.test.panics-text/opt:4:test-at?=present
-@test (panics: "C", text: "C", at: 1) "C" { }
+@test (panics: a, text: "C", at: 1) "C" { }
 
 // case: syntax.test.warns.key/alt
-@test (warns: "C") "C" { }
+@test (warns: a) "C" { }
 
 // case: syntax.test.warns.none/alt
 @test (warns: none) "C" { }
 
 // case: syntax.test.refuses/alt
-@test (refuses: "C") "C"
+@test (refuses: a) "C"
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:3:test-text?=absent
-@test (refuses: "C") "C"
+@test (refuses: a) "C"
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:3:test-text?=present
-@test (refuses: "C", text: "C") "C"
+@test (refuses: a, text: "C") "C"
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:4:test-at?=absent
-@test (refuses: "C") "C"
+@test (refuses: a) "C"
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/opt:4:test-at?=present
-@test (refuses: "C", at: 1) "C"
+@test (refuses: a, at: 1) "C"
 x
 @test (end: refuses)
 
 // case: syntax.test.refuses/pair:3:test-text?=present,4:test-at?=present
-@test (refuses: "C", text: "C", at: 1) "C"
+@test (refuses: a, text: "C", at: 1) "C"
 x
 @test (end: refuses)
 
+// case: syntax.test.rule-name/alt
+@test (panics: a) "C" { }
+
+// case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=0
+@test (panics: a) "C" { }
+
+// case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=1
+@test (panics: a.b) "C" { }
+
+// case: syntax.test.rule-name/rep:1:(("." | "-") name-word)*=many
+@test (panics: a.b.c.d) "C" { }
+
 // case: syntax.test.text/alt
-@test (panics: "C", text: "C") "C" { }
+@test (panics: a, text: "C") "C" { }
 
 // case: syntax.test.at/alt
-@test (panics: "C", at: 1) "C" { }
+@test (panics: a, at: 1) "C" { }
 
 // case: syntax.test.group/alt
 @test { }

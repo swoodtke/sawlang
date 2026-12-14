@@ -1,15 +1,16 @@
 // Which recorded lint findings a command shows, gates or fixes: the one
 // selection every printing, gating and fixing path goes through (SL-1292).
 
-import sawtypecheck.lint.{LintConfig, lint_enabled}
+import sawtypecheck.lint.{Lint, LintConfig, lint_enabled}
+import sawtypecheck.model.{TcLintAllow, TcWarning}
 import sawtypecheck.program.{TcProgram}
 
-// The findings of a program a command acts on, as indexes into
-// `TcProgram.warnings`. `kept` holds the old prefixes left as written, which
-// `sawc fix` lists beside its fixes and no other command reports.
+// The findings of a program a command acts on, in the order shown. `kept`
+// holds the old prefixes left as written, which `sawc fix` lists beside its
+// fixes and no other command reports.
 public struct LintSelection {
-    found: Vector<Int>
-    kept: Vector<Int>
+    found: Vector<TcWarning>
+    kept: Vector<TcWarning>
 }
 
 extension LintSelection: NoCopy {}
@@ -20,28 +21,195 @@ extension LintSelection: NoCopy {}
 // category is off. A module is loud when it is the entry file, or neither
 // std's, the builtin module's, nor one a `--module-path` mapping supplies; a
 // mapped module is loud only when a `--lint-module` names it or an ancestor.
-// `@lint` regions apply between the loudness and the enablement tests.
+// A finding whose anchor lies in the region of an `@lint(allow=…)` that names
+// its category, its group or `all` is dropped before the enablement test, so
+// `@lint` beats every flag. Each name of such an attribute that suppressed no
+// recorded finding, whatever is enabled, is itself an `unused-lint` finding
+// (`lint_unused`).
 // ENTRY POINTS:
 //     typecheck_record_from
 //     driver_build_lint_gate
 //     driver_lint_file
 //     driver_fix_checked
 public func lint_select(p: &TcProgram, config: &LintConfig) -> LintSelection {
-    var found = Vector<Int>()
-    var kept = Vector<Int>()
+    var found = Vector<TcWarning>()
+    var kept = Vector<TcWarning>()
+    var used = Vector<Bool>()
+    var a = 0
+    while a < p.lint_allows.len() {
+        try! used.push(false)
+        a = a + 1
+    }
     var k = 0
     while k < p.warnings.len() {
         let w = p.warnings[k]
-        if lint_module_loud(&p, &config, w.module) && lint_enabled(&config, w.lint) {
-            if w.kept {
-                try! kept.push(k)
-            } else {
-                try! found.push(k)
+        k = k + 1
+        if w.kept {
+            if lint_module_loud(&p, &config, w.module) && lint_enabled(&config, w.lint) {
+                try! kept.push(w)
+            }
+            continue
+        }
+        let suppressed = lint_suppress(&p, w.module, w.start, w.lint, -1, &var used)
+        if lint_module_loud(&p, &config, w.module) && not suppressed && lint_enabled(&config, w.lint) {
+            try! found.push(w)
+        }
+    }
+    if lint_enabled(&config, Lint.UnusedLint) {
+        lint_unused(&p, &config, &var used, &var found)
+    }
+    LintSelection(found: move found, kept: move kept)
+}
+
+// Whether `allow` names category `lint`, through its group or as `all`.
+func lint_allow_names(allow: &TcLintAllow, lint: Lint) -> Bool {
+    match allow.target {
+        case Everything -> true,
+        case Group -> allow.value == (lint.group() as Int),
+        case Category -> allow.value == (lint as Int)
+    }
+}
+
+// Whether a name of some `@lint` covers a finding of category `lint` anchored
+// at byte `start` of module `m`; each name that does is marked in `used`. An
+// attribute starting at `except` is not asked: a finding at a name is never
+// covered by its own attribute.
+func lint_suppress(p: &TcProgram, m: Int, start: Int, lint: Lint, except: Int, used: &var Vector<Bool>) -> Bool {
+    var covered = false
+    var k = 0
+    while k < p.lint_allows.len() {
+        let a = p.lint_allows[k]
+        let inside = a.module == m && a.region_start <= start && start < a.region_end
+        if inside && a.attribute_start != except && lint_allow_names(&a, lint) {
+            used[k] = true
+            covered = true
+        }
+        k = k + 1
+    }
+    covered
+}
+
+// THE UNUSED-LINT PASS: appends to `found` one `unused-lint` finding for each
+// name of an `@lint(allow=…)` in a loud module that no recorded finding used,
+// unless an enclosing attribute allows `unused-lint` itself, which that
+// attribute then used. The names are judged from the last attribute in the
+// file to the first, so an inner attribute's finding is settled before the
+// outer one that might cover it. The fix-it deletes the name with a comma, or
+// the whole attribute when no name of it stays.
+func lint_unused(p: &TcProgram, config: &LintConfig, used: &var Vector<Bool>, found: &var Vector<TcWarning>) {
+    var order = Vector<Int>()
+    var k = 0
+    while k < p.lint_allows.len() {
+        var at = order.len()
+        try! order.push(k)
+        while at > 0 && p.lint_allows[order[at - 1]].attribute_start < p.lint_allows[k].attribute_start {
+            order[at] = order[at - 1]
+            at = at - 1
+        }
+        order[at] = k
+        k = k + 1
+    }
+    var reported = Vector<Bool>()
+    k = 0
+    while k < p.lint_allows.len() {
+        try! reported.push(false)
+        k = k + 1
+    }
+    var o = 0
+    while o < order.len() {
+        let e = order[o]
+        o = o + 1
+        let a = p.lint_allows[e]
+        if used[e] || not lint_module_loud(&p, &config, a.module) {
+            continue
+        }
+        if not lint_suppress(&p, a.module, a.name_start, Lint.UnusedLint, a.attribute_start, &var used) {
+            reported[e] = true
+        }
+    }
+    // In source order: by module, then by position.
+    var shown = Vector<Int>()
+    k = 0
+    while k < p.lint_allows.len() {
+        if reported[k] {
+            var at = shown.len()
+            try! shown.push(k)
+            while at > 0 && lint_before(&p, k, shown[at - 1]) {
+                shown[at] = shown[at - 1]
+                at = at - 1
+            }
+            shown[at] = k
+        }
+        k = k + 1
+    }
+    k = 0
+    while k < shown.len() {
+        let e = shown[k]
+        k = k + 1
+        let a = p.lint_allows[e]
+        let name = p.res.module_text(a.module).substring(a.name_start, a.name_end)
+        var msg = StringBuilder()
+        try! msg.append("`@lint(allow=")
+        try! msg.append(name)
+        try! msg.append(")` suppresses no finding: delete the name")
+        var form = StringBuilder()
+        try! form.append("allow=")
+        try! form.append(name)
+        let fix = lint_unused_fix(&p, &reported, e)
+        try! found.push(TcWarning(module: a.module, start: a.name_start, lint: Lint.UnusedLint, message: msg.build(),
+                                  form: form.build(), fix_start: fix.0, fix_end: fix.1, fix_text: "", kept: false))
+    }
+}
+
+// Whether name `x` of the allowances precedes name `y` in source order.
+func lint_before(p: &TcProgram, x: Int, y: Int) -> Bool {
+    let a = p.lint_allows[x]
+    let b = p.lint_allows[y]
+    a.module < b.module || (a.module == b.module && a.name_start < b.name_start)
+}
+
+// The bytes the fix-it of the unused name `e` deletes: the whole attribute
+// when every name of it is reported; otherwise the name and the comma after
+// it, or, for a name that no kept name follows, everything from the end of
+// the last kept name before it to the end of the attribute's last name, so the
+// reported names of that run each delete the same bytes and one pass fixes the
+// file.
+func lint_unused_fix(p: &TcProgram, reported: &Vector<Bool>, e: Int) -> (Int, Int) {
+    let me = p.lint_allows[e]
+    var names = Vector<Int>()
+    var k = 0
+    var at = 0
+    while k < p.lint_allows.len() {
+        let a = p.lint_allows[k]
+        if a.module == me.module && a.attribute_start == me.attribute_start {
+            if k == e {
+                at = names.len()
+            }
+            try! names.push(k)
+        }
+        k = k + 1
+    }
+    var later_kept = false
+    var last_kept_before = -1
+    var any_kept = false
+    k = 0
+    while k < names.len() {
+        if not reported[names[k]] {
+            any_kept = true
+            later_kept = later_kept || k > at
+            if k < at {
+                last_kept_before = k
             }
         }
         k = k + 1
     }
-    LintSelection(found: move found, kept: move kept)
+    if not any_kept {
+        return (me.attribute_start, me.clear_end)
+    }
+    if later_kept {
+        return (me.name_start, p.lint_allows[names[at + 1]].name_start)
+    }
+    (p.lint_allows[names[last_kept_before]].name_end, p.lint_allows[names[names.len() - 1]].name_end)
 }
 
 // Whether findings in module `m` are reported under `config`.
@@ -91,7 +259,7 @@ public func tc_module_is_std(p: &TcProgram, m: Int) -> Bool {
 public func append_lint_findings(out: &var StringBuilder, p: &TcProgram, selection: &LintSelection, kind: String) {
     var k = 0
     while k < selection.found.len() {
-        let w = p.warnings[selection.found[k]]
+        let w = selection.found[k]
         k = k + 1
         try! out.append(kind)
         try! out.append("\t")

@@ -705,7 +705,7 @@ func a() { true }
 func a() { None }
 
 // case: syntax.expr.int/alt
-type a = b < 1 >
+static a: b < 1 >
 
 // case: syntax.expr.float/alt
 func a() { 1.5 }

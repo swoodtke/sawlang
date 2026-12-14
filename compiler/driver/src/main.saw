@@ -99,6 +99,7 @@ import sawresolve.api.{ResolveOptions, ResolveStart, resolve_record_from}
 import sawtarget.layout.{TargetFeatureState, target_bare_metal, target_clang_triple, target_cpu, target_cpu_refusal,
                          target_effective_features, target_feature_state, target_front_end, target_known,
                          target_mach_o, target_object_machine, target_triples, target_word_bytes}
+import sawtypecheck.model.{TcWarning}
 import sawtypecheck.program.{TcProgram, TcTarget}
 import sawtypecheck.api.{TypecheckOptions, typecheck_record_from}
 import sawtypecheck.lint.{Lint, LintConfig, LintMode, lint_config_apply, lint_config_start}
@@ -5615,11 +5616,11 @@ func driver_fix_unresolved(p: &TcProgram, m: Int) -> String {
     ""
 }
 
-// Marks in `loud` each module `indexes` (into `p.warnings`) has a finding in.
-func driver_fix_mark(p: &TcProgram, indexes: &Vector<Int>, loud: &var Vector<Bool>) {
+// Marks in `loud` each module `found` has a finding in.
+func driver_fix_mark(found: &Vector<TcWarning>, loud: &var Vector<Bool>) {
     var k = 0
-    while k < indexes.len() {
-        loud[p.warnings[indexes[k]].module] = true
+    while k < found.len() {
+        loud[found[k].module] = true
         k = k + 1
     }
 }
@@ -5669,8 +5670,8 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintCon
         try! loud.push(k == entry)
         k = k + 1
     }
-    driver_fix_mark(&p, &selection.found, &var loud)
-    driver_fix_mark(&p, &selection.kept, &var loud)
+    driver_fix_mark(&selection.found, &var loud)
+    driver_fix_mark(&selection.kept, &var loud)
     // The entry stays first; the rest follow in module order.
     var sorted = Vector<Int>()
     try! sorted.push(entry)
@@ -5724,16 +5725,15 @@ func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: 
     var order = Vector<Int>()
     var k = 0
     while k < selection.found.len() {
-        let index = selection.found[k]
-        let w = p.warnings[index]
+        let w = selection.found[k]
         if w.module == m && w.fix_start >= 0 {
             var at = order.len()
-            try! order.push(index)
-            while at > 0 && p.warnings[order[at - 1]].fix_start < w.fix_start {
+            try! order.push(k)
+            while at > 0 && selection.found[order[at - 1]].fix_start < w.fix_start {
                 order[at] = order[at - 1]
                 at = at - 1
             }
-            order[at] = index
+            order[at] = k
         }
         k = k + 1
     }
@@ -5743,7 +5743,7 @@ func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: 
     var count = 0
     k = 0
     while k < order.len() {
-        let w = p.warnings[order[k]]
+        let w = selection.found[order[k]]
         k = k + 1
         if w.fix_end > limit {
             continue
@@ -5765,7 +5765,7 @@ func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: 
     }
     k = 0
     while k < selection.kept.len() {
-        let w = p.warnings[selection.kept[k]]
+        let w = selection.kept[k]
         k = k + 1
         if w.module != m {
             continue

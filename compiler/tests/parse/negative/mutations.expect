@@ -134,19 +134,19 @@ refuses parse-error at 1:9
 refuses syntax.lex.unclosed-bracket at 1:12
 
 // case: syntax.decl.visibility.public/alt/drop:3
-refuses parse-error at 1:15
+refuses parse-error at 1:16
 
 // case: syntax.decl.visibility.public/alt/dup:3
-refuses parse-error at 1:15
+refuses parse-error at 1:17
 
 // case: syntax.decl.visibility.public/alt/swap:2
 refuses parse-error at 1:9
 
 // case: syntax.decl.visibility.package/alt/drop:7
-refuses parse-error at 1:27
+refuses parse-error at 1:28
 
 // case: syntax.decl.visibility.package/alt/dup:8
-refuses parse-error at 1:29
+refuses parse-error at 1:30
 
 // case: syntax.decl.visibility.package/alt/swap:2
 refuses parse-error at 1:9
@@ -158,7 +158,7 @@ refuses syntax.lex.unclosed-bracket at 1:8
 refuses parse-error at 1:19
 
 // case: syntax.decl.visibility.parent/alt/dup:8
-refuses parse-error at 1:28
+refuses parse-error at 1:29
 
 // case: syntax.decl.visibility.parent/alt/swap:5
 refuses parse-error at 1:18
@@ -304,38 +304,32 @@ refuses parse-error at 1:10
 // case: syntax.decl.param.default/alt/close:11
 refuses syntax.lex.unclosed-bracket at 1:18
 
-// case: syntax.decl.param.receiver/alt/drop:9
-refuses syntax.lex.unclosed-bracket at 1:21
+// case: syntax.decl.param.receiver/alt/drop:7
+refuses syntax.decl.refused-receiver
 
-// case: syntax.decl.param.receiver/alt/dup:6
-refuses syntax.lex.unclosed-bracket at 1:21
+// case: syntax.decl.param.receiver/alt/dup:4
+refuses parse-error at 1:16
 
 // case: syntax.decl.param.receiver/alt/swap:6
-refuses parse-error at 1:22
+refuses parse-error at 1:18
 
-// case: syntax.decl.receiver.shared/alt/drop:4
-refuses parse-error at 1:17
+// case: syntax.decl.param.receiver/alt/close:9
+refuses syntax.lex.unclosed-bracket at 1:17
 
-// case: syntax.decl.receiver.shared/alt/dup:10
-refuses syntax.lex.unclosed-bracket at 1:13
+// case: syntax.decl.receiver.shared/alt/drop:10
+refuses syntax.lex.unclosed-bracket at 1:9
 
-// case: syntax.decl.receiver.shared/alt/swap:5
-refuses parse-error at 1:21
+// case: syntax.decl.receiver.exclusive/alt/drop:4
+refuses parse-error at 1:13
 
-// case: syntax.decl.receiver.shared/alt/close:11
-refuses syntax.lex.unclosed-bracket at 1:13
+// case: syntax.decl.receiver.exclusive/alt/dup:10
+refuses parse-error at 1:30
 
-// case: syntax.decl.receiver.exclusive/alt/drop:1
-refuses parse-error at 1:3
+// case: syntax.decl.receiver.exclusive/alt/swap:6
+refuses parse-error at 1:18
 
-// case: syntax.decl.receiver.exclusive/alt/dup:1
-refuses parse-error at 1:11
-
-// case: syntax.decl.receiver.exclusive/alt/swap:9
-refuses parse-error at 1:29
-
-// case: syntax.decl.receiver.exclusive/alt/close:10
-refuses syntax.lex.unclosed-bracket at 1:21
+// case: syntax.decl.receiver.exclusive/alt/close:11
+refuses syntax.lex.unclosed-bracket at 1:9
 
 // case: syntax.decl.return/alt/drop:7
 refuses parse-error at 1:17
@@ -916,44 +910,50 @@ refuses parse-error at 1:19
 // case: syntax.decl.extern-param/alt/swap:4
 refuses parse-error at 1:15
 
-// case: syntax.attr.list/alt/drop:1
-refuses parse-error at 1:2
+// case: syntax.attr.list/alt/drop:7
+refuses syntax.lex.unclosed-bracket at 1:7
 
-// case: syntax.attr.list/alt/dup:3
+// case: syntax.attr.list/alt/dup:5
 refuses parse-error at 1:16
 
-// case: syntax.attr.list/alt/swap:1
-refuses parse-error at 1:2
+// case: syntax.attr.list/alt/swap:6
+refuses parse-error at 1:17
 
-// case: syntax.attr.attribute.export/alt/drop:2
+// case: syntax.attr.attribute.export/alt/drop:6
+refuses syntax.lex.unclosed-bracket at 1:15
+
+// case: syntax.attr.attribute.export/alt/dup:5
+refuses syntax.lex.unclosed-bracket at 1:15
+
+// case: syntax.attr.attribute.export/alt/swap:7
+refuses syntax.lex.unclosed-bracket at 1:23
+
+// case: syntax.attr.attribute.export/alt/close:8
+refuses syntax.lex.unclosed-bracket at 1:18
+
+// case: syntax.attr.attribute.export-symbol/alt/drop:2
 refuses parse-error at 1:4
 
-// case: syntax.attr.attribute.export/alt/dup:1
-refuses parse-error at 1:3
+// case: syntax.attr.attribute.export-symbol/alt/dup:6
+refuses parse-error at 1:20
 
-// case: syntax.attr.attribute.export/alt/swap:5
-refuses parse-error at 1:18
+// case: syntax.attr.attribute.export-symbol/alt/swap:1
+refuses parse-error at 1:2
 
-// case: syntax.attr.attribute.export-symbol/alt/drop:3
-refuses parse-error at 1:10
+// case: syntax.attr.attribute.export-symbol/alt/close:11
+refuses syntax.lex.unclosed-bracket at 1:24
 
-// case: syntax.attr.attribute.export-symbol/alt/dup:1
-refuses parse-error at 1:3
+// case: syntax.attr.attribute.section/alt/drop:10
+refuses parse-error at 1:27
 
-// case: syntax.attr.attribute.export-symbol/alt/swap:5
-refuses syntax.rule.attribute-position at 1:14
-
-// case: syntax.attr.attribute.export-symbol/alt/close:5
-refuses syntax.lex.unclosed-bracket at 1:9
-
-// case: syntax.attr.attribute.section/alt/drop:5
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.attr.attribute.section/alt/dup:5
-refuses parse-error at 1:16
+// case: syntax.attr.attribute.section/alt/dup:8
+refuses syntax.lex.unclosed-bracket at 1:22
 
 // case: syntax.attr.attribute.section/alt/swap:8
-refuses parse-error at 1:25
+refuses syntax.lex.unclosed-bracket at 1:26
+
+// case: syntax.attr.attribute.section/alt/close:9
+refuses syntax.lex.unclosed-bracket at 1:22
 
 // case: syntax.attr.attribute.synthesize/alt/drop:6
 refuses syntax.lex.unclosed-bracket at 1:25
@@ -1012,6 +1012,12 @@ refuses parse-error at 1:48
 // case: syntax.attr.attribute.inline-never/alt/close:8
 refuses syntax.lex.unclosed-bracket at 1:23
 
+// case: syntax.attr.attribute.lint/alt/drop:10
+refuses parse-error at 1:28
+
+// case: syntax.attr.attribute.lint/alt/swap:3
+refuses parse-error at 1:8
+
 // case: syntax.attr.synthesize-shared/alt/dup:14
 refuses syntax.lex.unclosed-bracket at 1:13
 
@@ -1020,6 +1026,15 @@ refuses syntax.rule.static-head at 1:44
 
 // case: syntax.attr.synthesize-shared/alt/close:16
 refuses syntax.lex.unclosed-bracket at 1:13
+
+// case: syntax.attr.lint-name/alt/dup:3
+refuses syntax.lex.unclosed-bracket at 1:7
+
+// case: syntax.attr.name-word/alt/drop:8
+refuses parse-error at 1:21
+
+// case: syntax.attr.name-word/alt/swap:4
+refuses parse-error at 1:9
 
 // case: syntax.test.item.case/alt/dup:3
 refuses parse-error at 1:11
@@ -1061,13 +1076,13 @@ refuses parse-error at 1:3
 refuses parse-error at 1:16
 
 // case: syntax.test.case.panics/alt/dup:9
-refuses syntax.lex.unclosed-bracket at 1:25
+refuses syntax.lex.unclosed-bracket at 1:23
 
 // case: syntax.test.case.panics/alt/swap:6
 refuses parse-error at 1:17
 
 // case: syntax.test.case.panics/alt/close:10
-refuses syntax.lex.unclosed-bracket at 1:25
+refuses syntax.lex.unclosed-bracket at 1:23
 
 // case: syntax.test.case.warns/alt/drop:3
 refuses parse-error at 1:8
@@ -1085,7 +1100,7 @@ refuses syntax.lex.unclosed-bracket at 1:7
 refuses parse-error at 1:17
 
 // case: syntax.test.panics.rule/alt/dup:6
-refuses parse-error at 1:20
+refuses parse-error at 1:18
 
 // case: syntax.test.panics.rule/alt/close:7
 refuses syntax.lex.unclosed-bracket at 1:7
@@ -1094,40 +1109,46 @@ refuses syntax.lex.unclosed-bracket at 1:7
 refuses parse-error at 1:4
 
 // case: syntax.test.panics.text/alt/dup:11
-refuses parse-error at 1:32
+refuses parse-error at 1:30
 
 // case: syntax.test.panics.text/alt/swap:12
-refuses parse-error at 1:33
+refuses parse-error at 1:31
 
 // case: syntax.test.panics.text/alt/close:11
 refuses syntax.lex.unclosed-bracket at 1:7
 
 // case: syntax.test.panics-text/alt/drop:13
-refuses parse-error at 1:38
+refuses parse-error at 1:36
 
 // case: syntax.test.panics-text/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.test.panics-text/alt/close:14
-refuses syntax.lex.unclosed-bracket at 1:36
+refuses syntax.lex.unclosed-bracket at 1:34
 
 // case: syntax.test.warns.key/alt/drop:6
 refuses parse-error at 1:16
-
-// case: syntax.test.warns.key/alt/dup:4
-refuses parse-error at 1:14
 
 // case: syntax.test.warns.key/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.test.warns.key/alt/close:10
-refuses syntax.lex.unclosed-bracket at 1:24
+refuses syntax.lex.unclosed-bracket at 1:22
 
 // case: syntax.test.warns.none/alt/drop:10
 refuses syntax.lex.unclosed-bracket at 1:25
 
 // case: syntax.test.warns.none/alt/dup:10
 refuses parse-error at 1:29
+
+// case: syntax.test.warns.none/alt/swap:6
+refuses parse-error at 1:16
+
+// case: syntax.test.rule-name/alt/dup:4
+refuses parse-error at 1:15
+
+// case: syntax.test.rule-name/alt/swap:4
+refuses parse-error at 1:9
 
 // case: syntax.test.text/alt/drop:1
 refuses parse-error at 1:2
@@ -1136,10 +1157,10 @@ refuses parse-error at 1:2
 refuses parse-error at 1:8
 
 // case: syntax.test.at/alt/drop:7
-refuses parse-error at 1:21
+refuses parse-error at 1:19
 
 // case: syntax.test.at/alt/dup:9
-refuses parse-error at 1:25
+refuses parse-error at 1:23
 
 // case: syntax.test.at/alt/swap:5
 refuses parse-error at 1:15
@@ -1175,106 +1196,109 @@ refuses parse-error at 1:7
 refuses parse-error at 1:3
 
 // case: syntax.type.type.ref/alt/dup:1
-refuses parse-error at 1:11
-
-// case: syntax.type.type.ref/alt/swap:2
-refuses parse-error at 1:7
-
-// case: syntax.type.type.func/alt/drop:5
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.type.func/alt/dup:4
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.type.func/alt/swap:5
-refuses parse-error at 1:12
-
-// case: syntax.type.type.suffixed/alt/drop:2
 refuses parse-error at 1:8
 
+// case: syntax.type.type.ref/alt/swap:2
+refuses parse-error at 1:9
+
+// case: syntax.type.type.func/alt/drop:5
+refuses syntax.lex.unclosed-bracket at 1:11
+
+// case: syntax.type.type.func/alt/dup:4
+refuses syntax.lex.unclosed-bracket at 1:11
+
+// case: syntax.type.type.func/alt/swap:5
+refuses parse-error at 1:13
+
 // case: syntax.type.suffix.optional/alt/drop:4
-refuses parse-error at 1:11
+refuses parse-error at 1:12
 
 // case: syntax.type.suffix.optional/alt/dup:3
-refuses parse-error at 1:10
+refuses parse-error at 1:11
 
 // case: syntax.type.suffix.optional/alt/swap:4
-refuses parse-error at 1:11
+refuses parse-error at 1:12
 
 // case: syntax.type.suffix.double-optional/alt/drop:1
 refuses parse-error at 1:3
 
 // case: syntax.type.suffix.double-optional/alt/dup:3
-refuses parse-error at 1:10
+refuses parse-error at 1:11
 
 // case: syntax.type.suffix.double-optional/alt/swap:2
-refuses parse-error at 1:7
+refuses parse-error at 1:9
 
-// case: syntax.type.atom.slice/alt/drop:3
+// case: syntax.type.atom.named/alt/drop:1
+refuses parse-error at 1:3
+
+// case: syntax.type.atom.named/alt/dup:2
 refuses parse-error at 1:10
 
-// case: syntax.type.atom.slice/alt/dup:1
+// case: syntax.type.atom.slice/alt/drop:3
 refuses parse-error at 1:11
+
+// case: syntax.type.atom.slice/alt/dup:1
+refuses parse-error at 1:8
 
 // case: syntax.type.atom.slice/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.type.atom.slice/alt/close:7
-refuses syntax.lex.unclosed-bracket at 1:12
+refuses syntax.lex.unclosed-bracket at 1:13
 
 // case: syntax.type.atom.array/alt/drop:2
-refuses parse-error at 1:8
-
-// case: syntax.type.atom.array/alt/dup:6
-refuses parse-error at 1:14
-
-// case: syntax.type.atom.array/alt/swap:7
-refuses parse-error at 1:15
-
-// case: syntax.type.atom.array/alt/close:8
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.atom.tuple/alt/drop:5
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.atom.tuple/alt/dup:4
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.atom.tuple/alt/swap:2
-refuses parse-error at 1:7
-
-// case: syntax.type.atom.single-tuple/alt/drop:3
-refuses parse-error at 1:10
-
-// case: syntax.type.atom.single-tuple/alt/dup:1
-refuses parse-error at 1:11
-
-// case: syntax.type.atom.single-tuple/alt/swap:6
-refuses parse-error at 1:16
-
-// case: syntax.type.atom.single-tuple/alt/close:7
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.atom.paren/alt/dup:1
-refuses parse-error at 1:11
-
-// case: syntax.type.atom.paren/alt/swap:3
 refuses parse-error at 1:9
 
+// case: syntax.type.atom.array/alt/dup:6
+refuses parse-error at 1:15
+
+// case: syntax.type.atom.array/alt/swap:7
+refuses parse-error at 1:16
+
+// case: syntax.type.atom.array/alt/close:8
+refuses syntax.lex.unclosed-bracket at 1:11
+
+// case: syntax.type.atom.tuple/alt/drop:5
+refuses syntax.lex.unclosed-bracket at 1:11
+
+// case: syntax.type.atom.tuple/alt/dup:4
+refuses syntax.lex.unclosed-bracket at 1:11
+
+// case: syntax.type.atom.tuple/alt/swap:2
+refuses parse-error at 1:9
+
+// case: syntax.type.atom.single-tuple/alt/drop:3
+refuses parse-error at 1:11
+
+// case: syntax.type.atom.single-tuple/alt/dup:1
+refuses parse-error at 1:8
+
+// case: syntax.type.atom.single-tuple/alt/swap:6
+refuses parse-error at 1:17
+
+// case: syntax.type.atom.single-tuple/alt/close:7
+refuses syntax.lex.unclosed-bracket at 1:11
+
+// case: syntax.type.atom.paren/alt/dup:1
+refuses parse-error at 1:8
+
+// case: syntax.type.atom.paren/alt/swap:3
+refuses parse-error at 1:10
+
 // case: syntax.type.atom.paren/alt/close:6
-refuses syntax.lex.unclosed-bracket at 1:10
+refuses syntax.lex.unclosed-bracket at 1:11
 
 // case: syntax.type.atom.any/alt/dup:1
-refuses parse-error at 1:11
+refuses parse-error at 1:8
 
 // case: syntax.type.atom.any/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.type.ref.shared/alt/dup:5
-refuses parse-error at 1:14
+refuses parse-error at 1:15
 
 // case: syntax.type.ref.exclusive/alt/dup:6
-refuses parse-error at 1:18
+refuses parse-error at 1:19
 
 // case: syntax.type.ref.exclusive/alt/swap:1
 refuses parse-error at 1:2
@@ -1283,130 +1307,130 @@ refuses parse-error at 1:2
 refuses parse-error at 1:3
 
 // case: syntax.type.slice.shared/alt/dup:2
-refuses parse-error at 1:8
+refuses parse-error at 1:10
 
 // case: syntax.type.slice.shared/alt/swap:6
-refuses parse-error at 1:14
+refuses parse-error at 1:15
 
 // case: syntax.type.slice.exclusive/alt/drop:1
 refuses parse-error at 1:3
 
 // case: syntax.type.slice.exclusive/alt/dup:5
-refuses parse-error at 1:16
+refuses parse-error at 1:17
 
 // case: syntax.type.slice.exclusive/alt/swap:5
-refuses parse-error at 1:17
+refuses parse-error at 1:18
 
 // case: syntax.type.slice.exclusive/alt/close:8
-refuses syntax.lex.unclosed-bracket at 1:16
+refuses syntax.lex.unclosed-bracket at 1:17
 
 // case: syntax.type.array/alt/drop:5
-refuses parse-error at 1:12
+refuses parse-error at 1:13
 
 // case: syntax.type.array/alt/dup:8
-refuses parse-error at 1:17
+refuses parse-error at 1:18
 
 // case: syntax.type.tuple.unit/alt/drop:2
-refuses parse-error at 1:8
-
-// case: syntax.type.tuple.unit/alt/dup:3
-refuses parse-error at 1:10
-
-// case: syntax.type.tuple.unit/alt/swap:3
 refuses parse-error at 1:9
 
+// case: syntax.type.tuple.unit/alt/dup:3
+refuses parse-error at 1:11
+
+// case: syntax.type.tuple.unit/alt/swap:3
+refuses parse-error at 1:10
+
 // case: syntax.type.tuple.positional/alt/drop:5
-refuses parse-error at 1:12
+refuses parse-error at 1:13
 
 // case: syntax.type.tuple.positional/alt/dup:1
-refuses parse-error at 1:11
+refuses parse-error at 1:8
 
 // case: syntax.type.tuple.positional/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.type.tuple.positional/alt/close:8
-refuses syntax.lex.unclosed-bracket at 1:10
+refuses syntax.lex.unclosed-bracket at 1:11
 
 // case: syntax.type.tuple.named/alt/drop:8
-refuses syntax.lex.unclosed-bracket at 1:10
+refuses syntax.lex.unclosed-bracket at 1:11
 
 // case: syntax.type.tuple.named/alt/dup:6
-refuses parse-error at 1:14
+refuses parse-error at 1:15
 
 // case: syntax.type.tuple.named/alt/swap:6
-refuses parse-error at 1:13
-
-// case: syntax.type.tuple-field/alt/drop:7
-refuses parse-error at 1:15
-
-// case: syntax.type.tuple-field/alt/dup:3
-refuses parse-error at 1:10
-
-// case: syntax.type.single-tuple/alt/dup:7
-refuses parse-error at 1:15
-
-// case: syntax.type.single-tuple/alt/swap:2
-refuses parse-error at 1:7
-
-// case: syntax.type.paren/alt/drop:2
-refuses parse-error at 1:8
-
-// case: syntax.type.paren/alt/swap:4
 refuses parse-error at 1:14
 
+// case: syntax.type.tuple-field/alt/drop:7
+refuses parse-error at 1:16
+
+// case: syntax.type.tuple-field/alt/dup:3
+refuses parse-error at 1:11
+
+// case: syntax.type.single-tuple/alt/dup:7
+refuses parse-error at 1:16
+
+// case: syntax.type.single-tuple/alt/swap:2
+refuses parse-error at 1:9
+
+// case: syntax.type.paren/alt/drop:2
+refuses parse-error at 1:9
+
+// case: syntax.type.paren/alt/swap:4
+refuses parse-error at 1:15
+
 // case: syntax.type.func/alt/drop:2
-refuses parse-error at 1:8
+refuses parse-error at 1:9
 
 // case: syntax.type.func/alt/dup:2
-refuses parse-error at 1:8
+refuses parse-error at 1:10
 
 // case: syntax.type.func/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.type.func-params/alt/drop:8
-refuses parse-error at 1:16
+refuses parse-error at 1:17
 
 // case: syntax.type.func-params/alt/dup:3
-refuses parse-error at 1:10
-
-// case: syntax.type.func-params/alt/swap:6
-refuses parse-error at 1:13
-
-// case: syntax.type.func-params/alt/close:6
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.func-effects/alt/drop:7
-refuses parse-error at 1:15
-
-// case: syntax.type.func-effects/alt/dup:5
-refuses parse-error at 1:13
-
-// case: syntax.type.func-borrows.plain/alt/dup:2
-refuses parse-error at 1:8
-
-// case: syntax.type.func-borrows.plain/alt/swap:4
-refuses syntax.lex.unclosed-bracket at 1:14
-
-// case: syntax.type.func-borrows.plain/alt/close:5
-refuses syntax.lex.unclosed-bracket at 1:10
-
-// case: syntax.type.func-borrows.sync/alt/drop:4
 refuses parse-error at 1:11
 
-// case: syntax.type.func-borrows.sync/alt/dup:8
-refuses parse-error at 1:27
-
-// case: syntax.type.func-borrows.sync/alt/swap:6
+// case: syntax.type.func-params/alt/swap:6
 refuses parse-error at 1:14
 
-// case: syntax.type.func-borrows.sync/alt/close:9
-refuses syntax.lex.unclosed-bracket at 1:21
+// case: syntax.type.func-params/alt/close:6
+refuses syntax.lex.unclosed-bracket at 1:11
 
-// case: syntax.type.any/alt/dup:3
+// case: syntax.type.func-effects/alt/drop:7
+refuses parse-error at 1:16
+
+// case: syntax.type.func-effects/alt/dup:5
+refuses parse-error at 1:14
+
+// case: syntax.type.func-borrows.plain/alt/dup:2
 refuses parse-error at 1:10
 
-// case: syntax.type.any/alt/swap:4
+// case: syntax.type.func-borrows.plain/alt/swap:4
+refuses syntax.lex.unclosed-bracket at 1:15
+
+// case: syntax.type.func-borrows.plain/alt/close:5
+refuses syntax.lex.unclosed-bracket at 1:11
+
+// case: syntax.type.func-borrows.sync/alt/drop:4
+refuses parse-error at 1:12
+
+// case: syntax.type.func-borrows.sync/alt/dup:8
+refuses parse-error at 1:28
+
+// case: syntax.type.func-borrows.sync/alt/swap:6
 refuses parse-error at 1:15
+
+// case: syntax.type.func-borrows.sync/alt/close:9
+refuses syntax.lex.unclosed-bracket at 1:22
+
+// case: syntax.type.any/alt/dup:3
+refuses parse-error at 1:11
+
+// case: syntax.type.any/alt/swap:4
+refuses parse-error at 1:16
 
 // case: syntax.type.cast-target.plain/alt/drop:6
 refuses parse-error at 1:14
@@ -1490,178 +1514,178 @@ refuses parse-error at 1:8
 refuses syntax.lex.unclosed-bracket at 1:9
 
 // case: syntax.generic.args.list/alt/drop:7
-refuses parse-error at 1:15
-
-// case: syntax.generic.args.list/alt/dup:7
-refuses syntax.lex.shift-adjacent at 1:18
-
-// case: syntax.generic.args.list/alt/swap:4
-refuses parse-error at 1:11
-
-// case: syntax.generic.arg.type/alt/drop:3
-refuses parse-error at 1:10
-
-// case: syntax.generic.arg.type/alt/dup:6
 refuses parse-error at 1:16
 
+// case: syntax.generic.args.list/alt/dup:7
+refuses syntax.lex.shift-adjacent at 1:19
+
+// case: syntax.generic.args.list/alt/swap:4
+refuses parse-error at 1:12
+
+// case: syntax.generic.arg.type/alt/drop:3
+refuses parse-error at 1:11
+
+// case: syntax.generic.arg.type/alt/dup:6
+refuses parse-error at 1:17
+
 // case: syntax.generic.arg.type/alt/swap:3
-refuses parse-error at 1:9
+refuses parse-error at 1:10
 
 // case: syntax.generic.arg.value/alt/drop:1
 refuses parse-error at 1:3
 
 // case: syntax.generic.arg.value/alt/dup:4
-refuses parse-error at 1:12
+refuses parse-error at 1:13
 
 // case: syntax.generic.arg.value/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.const.expr/alt/dup:3
-refuses parse-error at 1:10
+refuses parse-error at 1:11
 
 // case: syntax.const.expr/alt/swap:7
-refuses parse-error at 1:17
+refuses parse-error at 1:18
 
 // case: syntax.const.add-op.plus/alt/drop:8
-refuses parse-error at 1:20
+refuses parse-error at 1:21
 
 // case: syntax.const.add-op.plus/alt/dup:6
-refuses parse-error at 1:16
+refuses parse-error at 1:17
 
 // case: syntax.const.add-op.plus/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.const.add-op.minus/alt/drop:5
-refuses parse-error at 1:14
+refuses parse-error at 1:15
 
 // case: syntax.const.add-op.minus/alt/dup:5
-refuses syntax.lex.shift-adjacent at 1:14
+refuses syntax.lex.shift-adjacent at 1:15
 
 // case: syntax.const.add-op.minus/alt/swap:5
-refuses parse-error at 1:13
-
-// case: syntax.const.term/alt/drop:5
 refuses parse-error at 1:14
 
+// case: syntax.const.term/alt/drop:5
+refuses parse-error at 1:15
+
 // case: syntax.const.term/alt/dup:1
-refuses parse-error at 1:11
+refuses parse-error at 1:8
 
 // case: syntax.const.term/alt/swap:5
-refuses parse-error at 1:13
+refuses parse-error at 1:14
 
 // case: syntax.const.mul-op.times/alt/drop:8
-refuses parse-error at 1:20
+refuses parse-error at 1:21
 
 // case: syntax.const.mul-op.times/alt/dup:5
-refuses syntax.lex.shift-adjacent at 1:14
+refuses syntax.lex.shift-adjacent at 1:15
 
 // case: syntax.const.mul-op.times/alt/swap:1
 refuses parse-error at 1:2
 
 // case: syntax.const.mul-op.divide/alt/drop:4
-refuses parse-error at 1:12
+refuses parse-error at 1:13
 
 // case: syntax.const.mul-op.divide/alt/dup:4
-refuses parse-error at 1:12
+refuses parse-error at 1:13
 
 // case: syntax.const.mul-op.divide/alt/swap:6
-refuses parse-error at 1:15
-
-// case: syntax.const.mul-op.remainder/alt/drop:7
-refuses parse-error at 1:18
-
-// case: syntax.const.mul-op.remainder/alt/dup:5
-refuses syntax.lex.shift-adjacent at 1:14
-
-// case: syntax.const.mul-op.remainder/alt/swap:8
-refuses parse-error at 1:19
-
-// case: syntax.const.unary.negate/alt/drop:4
-refuses parse-error at 1:12
-
-// case: syntax.const.unary.negate/alt/dup:5
-refuses syntax.lex.shift-adjacent at 1:14
-
-// case: syntax.const.unary.negate/alt/swap:2
-refuses parse-error at 1:7
-
-// case: syntax.const.unary.atom/alt/drop:3
-refuses parse-error at 1:10
-
-// case: syntax.const.unary.atom/alt/dup:6
 refuses parse-error at 1:16
 
-// case: syntax.const.unary.atom/alt/swap:4
+// case: syntax.const.mul-op.remainder/alt/drop:7
+refuses parse-error at 1:19
+
+// case: syntax.const.mul-op.remainder/alt/dup:5
+refuses syntax.lex.shift-adjacent at 1:15
+
+// case: syntax.const.mul-op.remainder/alt/swap:8
+refuses parse-error at 1:20
+
+// case: syntax.const.unary.negate/alt/drop:4
+refuses parse-error at 1:13
+
+// case: syntax.const.unary.negate/alt/dup:5
+refuses syntax.lex.shift-adjacent at 1:15
+
+// case: syntax.const.unary.negate/alt/swap:2
+refuses parse-error at 1:9
+
+// case: syntax.const.unary.atom/alt/drop:3
 refuses parse-error at 1:11
+
+// case: syntax.const.unary.atom/alt/dup:6
+refuses parse-error at 1:17
+
+// case: syntax.const.unary.atom/alt/swap:4
+refuses parse-error at 1:12
 
 // case: syntax.const.negate/alt/drop:2
-refuses parse-error at 1:8
+refuses parse-error at 1:9
 
 // case: syntax.const.negate/alt/dup:2
-refuses parse-error at 1:8
+refuses parse-error at 1:10
 
 // case: syntax.const.negate/alt/swap:4
-refuses parse-error at 1:11
+refuses parse-error at 1:12
 
 // case: syntax.const.atom.int/alt/drop:1
 refuses parse-error at 1:3
 
 // case: syntax.const.atom.int/alt/dup:7
-refuses syntax.lex.shift-adjacent at 1:18
+refuses syntax.lex.shift-adjacent at 1:19
 
 // case: syntax.const.atom.int/alt/swap:3
-refuses parse-error at 1:9
+refuses parse-error at 1:10
 
 // case: syntax.const.atom.name/alt/dup:7
-refuses parse-error at 1:18
-
-// case: syntax.const.atom.name/alt/swap:3
-refuses parse-error at 1:9
-
-// case: syntax.const.atom.group/alt/drop:6
-refuses parse-error at 1:18
-
-// case: syntax.const.atom.group/alt/dup:4
-refuses parse-error at 1:12
-
-// case: syntax.const.atom.group/alt/swap:9
 refuses parse-error at 1:19
 
+// case: syntax.const.atom.name/alt/swap:3
+refuses parse-error at 1:10
+
+// case: syntax.const.atom.group/alt/drop:6
+refuses parse-error at 1:19
+
+// case: syntax.const.atom.group/alt/dup:4
+refuses parse-error at 1:13
+
+// case: syntax.const.atom.group/alt/swap:9
+refuses parse-error at 1:20
+
 // case: syntax.const.atom.group/alt/close:9
-refuses syntax.lex.unclosed-bracket at 1:14
+refuses syntax.lex.unclosed-bracket at 1:15
 
 // case: syntax.const.atom.layout/alt/drop:2
-refuses parse-error at 1:8
+refuses parse-error at 1:9
 
 // case: syntax.const.atom.layout/alt/dup:3
-refuses parse-error at 1:10
+refuses parse-error at 1:11
 
 // case: syntax.const.atom.layout/alt/swap:11
-refuses parse-error at 1:29
+refuses parse-error at 1:30
 
 // case: syntax.const.atom.layout/alt/close:11
-refuses syntax.lex.unclosed-bracket at 1:27
+refuses syntax.lex.unclosed-bracket at 1:28
 
 // case: syntax.const.layout-query.size/alt/drop:3
-refuses parse-error at 1:10
+refuses parse-error at 1:11
 
 // case: syntax.const.layout-query.size/alt/dup:2
-refuses parse-error at 1:8
+refuses parse-error at 1:10
 
 // case: syntax.const.layout-query.size/alt/swap:4
-refuses parse-error at 1:11
+refuses parse-error at 1:12
 
 // case: syntax.const.layout-query.align/alt/drop:1
 refuses parse-error at 1:3
 
 // case: syntax.const.layout-query.align/alt/dup:11
-refuses parse-error at 1:31
+refuses parse-error at 1:32
 
 // case: syntax.const.layout-query.align/alt/swap:8
-refuses parse-error at 1:25
+refuses parse-error at 1:26
 
 // case: syntax.const.layout-query.align/alt/close:11
-refuses syntax.lex.unclosed-bracket at 1:28
+refuses syntax.lex.unclosed-bracket at 1:29
 
 // case: syntax.stmt.block/alt/drop:2
 refuses parse-error at 1:7
@@ -1852,11 +1876,11 @@ refuses syntax.lex.unclosed-bracket at 1:26
 // case: syntax.stmt.non-expr.static-assert/alt/close:4
 refuses syntax.lex.unclosed-bracket at 1:7
 
-// case: syntax.stmt.non-expr.attributed-local/alt/drop:2
-refuses parse-error at 1:7
+// case: syntax.stmt.non-expr.attributed-local/alt/drop:13
+refuses syntax.rule.attribute-position at 1:32
 
-// case: syntax.stmt.non-expr.attributed-local/alt/dup:14
-refuses syntax.rule.juxtaposition at 1:33
+// case: syntax.stmt.non-expr.attributed-local/alt/dup:4
+refuses parse-error at 1:10
 
 // case: syntax.stmt.non-expr.attributed-local/alt/swap:3
 refuses syntax.lex.unclosed-bracket at 1:11
@@ -1948,14 +1972,14 @@ refuses parse-error at 1:11
 // case: syntax.stmt.binding-target.tuple/alt/close:4
 refuses syntax.lex.unclosed-bracket at 1:7
 
-// case: syntax.stmt.attributed-local/alt/drop:1
-refuses parse-error at 1:3
+// case: syntax.stmt.attributed-local/alt/drop:10
+refuses parse-error at 1:27
 
-// case: syntax.stmt.attributed-local/alt/dup:9
-refuses parse-error at 1:22
+// case: syntax.stmt.attributed-local/alt/dup:1
+refuses parse-error at 1:6
 
-// case: syntax.stmt.attributed-local/alt/swap:10
-refuses parse-error at 1:22
+// case: syntax.stmt.attributed-local/alt/swap:14
+refuses syntax.rule.attribute-position at 1:35
 
 // case: syntax.stmt.assign/alt/drop:2
 refuses parse-error at 1:7
@@ -3569,7 +3593,7 @@ refuses parse-error at 1:7
 refuses syntax.lex.unclosed-bracket at 1:10
 
 // case: syntax.expr.int/alt/drop:6
-refuses parse-error at 1:16
+refuses parse-error at 1:17
 
 // case: syntax.expr.float/alt/drop:3
 refuses parse-error at 1:8

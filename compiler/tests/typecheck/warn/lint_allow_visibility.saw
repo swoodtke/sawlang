@@ -1,0 +1,16 @@
+// warns: 1
+// lint: redundant-visibility
+// `@lint(allow=redundant-visibility)` on a struct suppresses the redundant
+// modifiers of its fields, under `-W` and for `sawc fix`; the struct beside it
+// draws its finding and is fixed (SL-1292)
+// message: this `public` is redundant: a field is no more visible than its struct
+
+@lint(allow=redundant-visibility)
+public struct Quiet {
+    public a: Int
+    public(package) b: Int
+}
+
+public struct Loud {
+    public a: Int
+}

@@ -58,8 +58,9 @@ HOST_CHAINS = 40
 CHECKED_KEPT = 32
 # The rule the cheapest expansion of a nonterminal takes, where the cheapest by
 # length breaks a section-13 rule wherever it stands: a receiver is only a
-# method's first parameter (syntax.rule.receiver-and-static).
-PREFER = {"param": "syntax.decl.param.plain"}
+# method's first parameter (syntax.rule.receiver-and-static), and a repeated
+# attribute is refused except `@lint` (syntax.rule.attribute-position).
+PREFER = {"param": "syntax.decl.param.plain", "attribute": "syntax.attr.attribute.lint"}
 # Parents a host avoids, by what standing in them adds to its cost; every
 # production of the test area adds 100 (Generator._penalty).
 HOST_PENALTY = {"destructure-stmt": 10.0, "static-init": 10.0, "static-assert": 10.0}
@@ -72,6 +73,10 @@ AREAS = {"3": "declarations", "4": "attributes", "5": "types", "6": "statements"
 # afresh: a selective import must not bind a name twice
 # (syntax.rule.import-names).
 IDENT = "\x00ident"
+# The productions whose tokens touch, and the hyphen between a name's words,
+# which a case writes with no space on either side.
+NAME_SYMBOLS = ("lint-name", "rule-name")
+NAME_HYPHEN = "\x00name-hyphen"
 # A refusal case's body until a case is formatted, which ends the header's line
 # with it and writes REFUSAL_LINE as the body's one line (syntax.lex.refusal-text).
 REFUSAL_TEXT = "\x00refusal"
@@ -107,7 +112,11 @@ class Tree:
     def tokens(self):
         if self.fixed is not None:
             return list(self.fixed)
-        return [t for k in self.kids for t in k.tokens()]
+        toks = [t for k in self.kids for t in k.tokens()]
+        if self.sym in NAME_SYMBOLS:
+            # A name's words and separators touch (syntax.rule.lint-name).
+            toks = [NAME_HYPHEN if t == "-" else t for t in toks]
+        return toks
 
 
 class Item:
@@ -417,6 +426,8 @@ class Generator:
     def program(self, nt, core, host):
         """Source text for `core`, trees of what nt stands for, in `host`."""
         toks = [t for c in core for t in c.tokens()]
+        if nt in NAME_SYMBOLS:
+            toks = [NAME_HYPHEN if t == "-" else t for t in toks]
         for _, before, after in host:
             toks = ([t for b in before for t in b.tokens()] + toks
                     + [t for a in after for t in a.tokens()])
@@ -1008,6 +1019,8 @@ def format_tokens(tokens):
         callee = prev == IDENT or prev in (")", "]")
         if tok == IDENT:
             text = next(fresh)
+        elif tok == NAME_HYPHEN:
+            text = "-"
         else:
             text = tok
         # The lexer has no shift token; a shift is two touching halves.
@@ -1016,11 +1029,11 @@ def format_tokens(tokens):
             depth = max(0, depth - 1)
         # A `.` after `{` starts an implicit member, and a `?` after a `?`
         # would join it into `??`.
-        glued = (tok in NO_SPACE_BEFORE and not (tok == "." and prev == "{")
-                 and not (tok == "?" and prev == "?"))
+        glued = ((tok in NO_SPACE_BEFORE and not (tok == "." and prev == "{")
+                  and not (tok == "?" and prev == "?")) or tok == NAME_HYPHEN)
         if not line:
             line = "    " * depth + text
-        elif prev in NO_SPACE_AFTER or glued or (tok in ("(", "[") and callee):
+        elif prev in NO_SPACE_AFTER or prev == NAME_HYPHEN or glued or (tok in ("(", "[") and callee):
             line += text
         else:
             line += " " + text

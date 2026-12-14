@@ -703,3 +703,124 @@
         (Param.receiver (Receiver.shared))
         borrows
         (NamedType (Path Iter))))))
+
+// case: syntax.rule.attribute-position/lint-on-every-declaration
+(File
+  (Declaration.func
+    (Attribute.lint a)
+    (Func f (Block)))
+  (Declaration.static
+    (Attribute.lint a)
+    (Static.immutable S
+      (NamedType (Path Int))
+      =
+      (IntLit 0)))
+  (Declaration.struct
+    (Attribute.lint a)
+    (Struct P
+      (Field x
+        (NamedType (Path Int)))))
+  (Declaration.enum
+    (Attribute.lint a)
+    (Attribute.lint b c)
+    (Visibility.public)
+    (Enum E (Case One)))
+  (Declaration.trait
+    (Attribute.lint a)
+    (Trait T
+      (Requirement
+        (Attribute.lint a)
+        r
+        (Param.receiver (Receiver.shared)))
+      (Requirement
+        (Attribute.lint a)
+        d
+        (Param.receiver (Receiver.shared))
+        (NamedType (Path Int))
+        (Block
+          (ExprStmt (IntLit 1))))
+      (Requirement
+        (Attribute.lint a)
+        static
+        s
+        (NamedType (Path Int))
+        (Block
+          (ExprStmt (IntLit 2))))))
+  (Declaration.type-alias
+    (Attribute.lint a)
+    (TypeAlias N
+      (NamedType (Path Int))))
+  (Declaration.extension
+    (Attribute.lint a)
+    (Extension
+      (Path P)
+      (ExtensionMember.method
+        (Attribute.lint a)
+        (Method m
+          (Param.receiver (Receiver.shared))
+          (Block)))
+      (ExtensionMember.method
+        (Attribute.lint a)
+        (Attribute.inline-always)
+        (Visibility.public)
+        (Method i
+          (Param.receiver (Receiver.shared))
+          (Block)))
+      (ExtensionMember.init
+        (Attribute.lint a)
+        (Init
+          (Param.plain b
+            (NamedType (Path Int)))
+          (Block))))))
+
+// case: syntax.rule.attribute-position/lint-on-a-local
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (AttributedLocal
+          (Attribute.lint a)
+          (Let.immutable (BindingName x) (IntLit 1)))
+        (AttributedLocal
+          (Attribute.lint a)
+          (Let.mutable (BindingName y) (IntLit 2)))
+        (AttributedLocal
+          (Attribute.lint a)
+          (Attribute.align (IntLit 8))
+          (Let.immutable (BindingName z) (IntLit 3)))))))
+
+// case: syntax.rule.lint-name/keywords-and-hyphens-as-words
+(File
+  (Declaration.func
+    (Attribute.lint borrow-prefix while-true move-self if as-is-in)
+    (Func f (Block))))
+
+// case: syntax.rule.attribute-position/lint-with-other-attributes
+(File
+  (Declaration.func
+    (Attribute.lint a)
+    (Attribute.export)
+    (Attribute.lint b)
+    (Func f (Block)))
+  (TestOnly.item
+    (Declaration.struct (Attribute.lint a) (Struct Q))))
+
+// case: syntax.rule.attribute-position/lint-with-synthesize-shared
+(File
+  (Declaration.extension
+    (Extension
+      (Path P)
+      (ExtensionMember.synthesized-method synthesize shared
+        (Attribute.lint a)
+        (Method [ ]
+          (Param.receiver (Receiver.exclusive))
+          (Param.plain i
+            (NamedType (Path Int)))
+          borrows
+          (RefType.exclusive
+            (NamedType (Path Int)))
+          (Block
+            (Lend
+              (Subscript.single
+                (Member (SelfExpr) x)
+                (Name i)))))))))

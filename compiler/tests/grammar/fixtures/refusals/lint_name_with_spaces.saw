@@ -1,0 +1,5 @@
+// refuses: syntax.rule.lint-name
+// verdict: FAIL 3:23 refused by syntax.rule.lint-name
+@lint(allow=redundant - visibility)
+func f() {
+}

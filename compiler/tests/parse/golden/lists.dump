@@ -359,3 +359,12 @@
                 (Member (Name cell) weight)
                 +=
                 (Name n)))))))))
+
+// case: syntax.attr.attribute.lint/names-trailing-comma-and-line-breaks
+(File
+  (Declaration.func
+    (Attribute.lint a b-c)
+    (Func f (Block)))
+  (Declaration.func
+    (Attribute.lint a b)
+    (Func g (Block))))

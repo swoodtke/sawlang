@@ -1,0 +1,27 @@
+// warns: 1
+// lint: borrow-prefix
+// `@lint(allow=borrow-prefix)` suppresses the findings inside its function,
+// under `-W borrow-prefix` and for `sawc fix` too; the function beside it
+// draws its finding and is fixed (SL-1292)
+// message: write `w[0].n`
+
+struct Cell { n: Int }
+
+@lint(allow=borrow-prefix)
+func quiet() {
+    var v = Vector<Cell>()
+    try! v.push(Cell(n: 1))
+    borrow var v[0].n = 10
+    print(borrow v[0].n)
+}
+
+func loud() {
+    var w = Vector<Cell>()
+    try! w.push(Cell(n: 1))
+    print(w[0].n)
+}
+
+func main() {
+    quiet()
+    loud()
+}
