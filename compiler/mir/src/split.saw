@@ -14,20 +14,17 @@
 
 import sawmir.build.{mir_func_local}
 import sawmir.initialisation.{MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MIR_RECORD_ABSENT, MIR_RECORD_GONE,
-                              MIR_RECORD_MAYBE, MIR_RECORD_WHOLE, MirInit, mir_record_field_shared,
+                              MIR_RECORD_MAYBE, MIR_RECORD_WHOLE, mir_record_field_shared,
                               mir_record_kind_held}
-import sawmir.model.{MirAccessor, MirAggregate, MirArm, MirBlock, MirCall, MirCallKind, MirConstKind,
-                         MirFunc, MirFuncKind, MirLocal, MirLocalKind, MirOperand, MirOperandKind, MirPlace,
-                         MirProj, MirProjKind, MirRvalue, MirRvalueKind, MirStmt, MirStmtKind, MirSuspend,
-                         MirSwitchKind, MirTermKind, MirWindow}
-import sawmir.program.{MirLoop, MirProgram, MirScopeEntry}
+import sawmir.model.{MirAccessor, MirAggregate, MirBlock, MirCallKind, MirConstKind,
+                         MirFunc, MirFuncKind, MirLocalKind, MirOperandKind, MirProjKind, MirRvalueKind, MirStmtKind, MirSuspend,
+                         MirSwitchKind, MirTermKind}
+import sawmir.program.{MirProgram}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.model.{TcLend}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind}
 
 // One half under construction: the source function's locals, blocks and
 // windows it keeps, each mapped to its own numbering, or -1.

@@ -8,7 +8,7 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.kinds.{res_is_statement_alt, res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResModule, ResVis}
+import sawresolve.model.{ResBindKind, ResDeclKind, ResVis}
 import sawtypecheck.adjust.{TC_FIT_EXACT}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.candidates.{tc_contains}
@@ -19,8 +19,7 @@ import sawtypecheck.fold.{TcFold}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE,
-                               TC_FLAG_BORROWS_STRUCT, TC_FLAG_UNSAFE_VAR, TcAdjust, TcAdjustKind,
-                               TcCall, TcLend, TcParam, TcReceiver, TcRole, TcSig, TcUse}
+                               TC_FLAG_BORROWS_STRUCT, TC_FLAG_UNSAFE_VAR, TcLend, TcParam, TcReceiver, TcRole, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
@@ -28,7 +27,7 @@ import sawtypecheck.summaries.{TcAcc}
 // For the extension writing `satisfies`.
 import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TcMemo, tc_memo}
 
 // Runs every check of this file over `layer`'s part.

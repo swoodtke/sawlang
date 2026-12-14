@@ -6,12 +6,9 @@
 
 import sawdrops.program.{DropsProgram}
 import sawmir.build.{mir_func_local}
-import sawmir.program.{MirProgram}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.lang.{ResLang}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.bodydump.{tc_dump_bodies}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}

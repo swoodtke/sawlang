@@ -6,9 +6,9 @@
 
 import sawresolve.imports.{res_decl_binding}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDecl, ResDeclKind, ResVis}
+import sawresolve.model.{ResDeclKind, ResVis}
 import sawtypecheck.conform.{TcSubst}
-import sawtypecheck.model.{TcConformance, TcMember, TcSource, TcStatus, TcStatusKind}
+import sawtypecheck.model.{TcConformance, TcMember, TcSource, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
 // For the extension writing `ext_target`.
 import sawtypecheck.signatures.{TcContext}

@@ -27,7 +27,6 @@ import sawmono.program.{MONO_KEY_DROP, MonoItemKind}
 import sawresolve.model.{ResDeclKind}
 // For `TcProgram.node_module`, an extension of that module's.
 import sawtypecheck.checks.{tc_check_unsafe}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}

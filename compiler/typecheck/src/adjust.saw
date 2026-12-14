@@ -6,7 +6,6 @@
 // position allows; a receiver's borrow is recorded where a call is resolved.
 
 import sawresolve.dump.{res_sort_strings}
-import sawresolve.model.{ResDeclKind}
 import sawtypecheck.model.{TcAdjust, TcAdjustKind, TcAllowance}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
@@ -14,7 +13,7 @@ import sawtypecheck.spell.{tc_effects_text}
 // For the extension writing `satisfies`.
 import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{TcMemo}
 
 // How a conversion fits: not at all, through an adjustment, or exactly.

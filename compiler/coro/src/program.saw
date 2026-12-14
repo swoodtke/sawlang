@@ -2,17 +2,12 @@
 // what this stage decides about each of its items. Every decision is keyed by
 // mono's item ids; the items and their concrete MIR stay mono's.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirCall, MirDiag, MirPlace}
-import sawmir.program.{MirProgram, mir_diag_message}
-import sawmono.dump.{mono_dump_layouts}
+import sawmir.program.{mir_diag_message}
 import sawmono.program.{MonoItemKind, MonoProgram}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.model.{ResModuleKind}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.checks.{tc_check_unsafe}
-import sawtypecheck.program.{TcProgram}
 
 public struct CoroProgram {
     mono: MonoProgram

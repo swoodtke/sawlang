@@ -19,24 +19,16 @@
 //   coro_lower_drive_sites
 //   coro_check_drive_sites
 
-import sawborrowck.program.{BorrowckProgram}
 import sawcoro.frames.{coro_frame_of}
 import sawcoro.lower.{coro_add_block, coro_add_local, coro_append_owed, coro_append_stmt, coro_child_offset,
                       coro_frame_lowered, coro_frame_place, coro_is_frame_slot, coro_slot_writes, coro_use_rvalue}
 import sawcoro.program.{CoroDriveSite, CoroFrame, CoroProgram, CoroValueKind}
 import sawcoro.spawn.{coro_add_call_block, coro_local_place, coro_new_call, coro_param_type, coro_push_local_arg,
                       coro_set_next, coro_write_frame}
-import sawdrops.program.{DropsProgram}
-import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirDriveForm, MirOperand, MirOperandKind,
+import sawmir.model.{MirBlock, MirCallKind, MirConstKind, MirDriveForm, MirOperand, MirOperandKind,
                      MirRvalueKind, MirStmtKind, MirSwitchKind, MirTermKind}
-import sawmir.program.{MirProgram}
-import sawmono.dump.{mono_dump_layouts}
-import sawmono.program.{MonoProgram}
 import sawresolve.dump.{res_sort_strings}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.checks.{tc_check_unsafe}
-import sawtypecheck.program.{TcProgram}
-import sawtypecheck.typeops.{TcClient}
 
 // Refuses each drive site in an item that has a frame: one that suspends,
 // or a task root, which runs inside an executor already. Stage 0 refuses it

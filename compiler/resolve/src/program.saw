@@ -3,10 +3,8 @@
 // all, so each phase is a set of methods on it.
 
 import sawparse.grammar.{Alt}
-import sawparse.tree.{AstNode, AstTree, NodeShape, is_leaf_shape}
-import sawresolve.model.{ResBinding, ResBindKind, ResCall, ResConformance, ResDecl,
-                             ResDeclKind, ResDiag, ResExport, ResImport, ResLocal, ResModule,
-                             ResModuleKind, ResName, ResPending, ResSymbol, ResTwin, ResVis}
+import sawparse.tree.{AstNode, AstTree, is_leaf_shape}
+import sawresolve.model.{ResBinding, ResCall, ResConformance, ResDecl, ResDiag, ResExport, ResImport, ResLocal, ResModule, ResName, ResPending, ResQualifierShadow, ResSymbol, ResTwin}
 import sawresolve.names.{ResIndex, ResNames}
 import sawresolve.realpath.{ResRealMemo, res_real_memo}
 
@@ -96,6 +94,9 @@ public struct ResProgram {
     record_of: Vector<Int>
     // The `&self` twins `@synthesize(shared)` derives, in arena order.
     twins: Vector<ResTwin>
+    // The local bindings that took a visible module qualifier's name, in the
+    // order the walk met them (`bind_local`).
+    qualifier_shadows: Vector<ResQualifierShadow>
     // The names `settle_pending` decides after every module is walked, and
     // the type parameter leaves their bare entries list.
     pending: Vector<ResPending>
@@ -151,7 +152,8 @@ public func res_program(std_root: String) -> ResProgram {
                        by_file: ResIndex(), std_dir_real: "", real_memo: res_real_memo(),
                        mapping_refusals: Vector<String>(),
                        param_nodes: ResIndex(),
-                       record_of: Vector<Int>(), twins: Vector<ResTwin>(), pending: Vector<ResPending>(),
+                       record_of: Vector<Int>(), twins: Vector<ResTwin>(),
+                       qualifier_shadows: Vector<ResQualifierShadow>(), pending: Vector<ResPending>(),
                        pending_params: Vector<Int>(), locals: Vector<ResLocal>(), local_top: 0,
                        scope_marks: Vector<Int>(), scope_top: 0, name_newest: Vector<Int>(),
                        local_prev: Vector<Int>(), current: -1,
@@ -384,9 +386,82 @@ extension ResProgram {
     }
 
     // `has_case_in_closure` for the module being resolved.
-    public func sees_case(&self, name: Int, payload_free: Bool) -> Bool {
+    // The imports that bring such a case into the closure count as used.
+    public func sees_case(&var self, name: Int, payload_free: Bool) -> Bool {
         let m = self.current
-        self.has_case_in_closure(m, name, payload_free)
+        let found = self.has_case_in_closure(m, name, payload_free)
+        if found {
+            self.mark_case_imports(m, name, payload_free)
+        }
+        found
+    }
+
+    // Marks as used each import of module `m` whose closure reaches a module
+    // declaring a case `name` that `m`'s case selectors consult
+    // (`has_case_in_closure`): the import is what puts that enum in view. A
+    // module every closure holds, the builtin module and the prelude's
+    // suppliers, depends on no import.
+    public func mark_case_imports(&var self, m: Int, name: Int, payload_free: Bool) {
+        var at = self.cases.first(0, name)
+        while at >= 0 {
+            let d = self.decls[self.cases.value(at)]
+            at = self.cases.following(at)
+            if not self.in_closure(m, d.module) || (payload_free && d.flag) {
+                continue
+            }
+            if d.module == m || d.module == self.builtin || self.supplies_prelude(d.module) {
+                continue
+            }
+            var i = 0
+            while i < self.imports.len() {
+                let imp = self.imports[i]
+                if imp.module == m && imp.target >= 0 && self.in_closure(imp.target, d.module) {
+                    self.mark_import(i)
+                }
+                i = i + 1
+            }
+        }
+    }
+
+    // Records that a lookup of module `i`'s importer found something through
+    // import `i`.
+    public func mark_import(&var self, i: Int) {
+        let imp = self.imports[i]
+        if not imp.used {
+            var updated = imp
+            updated.used = true
+            self.imports[i] = updated
+        }
+    }
+
+    // `mark_import` for a selective import's symbol `s`.
+    public func mark_symbol(&var self, s: Int) {
+        let sym = self.symbols[s]
+        if not sym.used {
+            var updated = sym
+            updated.used = true
+            self.symbols[s] = updated
+        }
+    }
+
+    // Whether the prelude names a declaration of module `m`.
+    public func supplies_prelude(&self, m: Int) -> Bool {
+        let info = self.modules[m]
+        var d = info.decl_first
+        while d < info.decl_first + info.decl_count {
+            let decl = self.decls[d]
+            if decl.parent < 0 && decl.name >= 0 {
+                var at = self.prelude.first(0, decl.name)
+                while at >= 0 {
+                    if self.prelude.value(at) == d {
+                        return true
+                    }
+                    at = self.prelude.following(at)
+                }
+            }
+            d = d + 1
+        }
+        false
     }
 
     public func decl(&self, d: Int) -> ResDecl { self.decls[d] }

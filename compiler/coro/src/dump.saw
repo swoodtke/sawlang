@@ -5,15 +5,13 @@
 
 import sawcoro.layout.{coro_lower_bound}
 import sawcoro.lifetimes.{CoroPointLabel, CoroPointRole, coro_lifetime_across, coro_lifetime_at, coro_point_labels}
-import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroFrame, CoroPoint, CoroPointKind, CoroProgram, CoroResume, CoroValue,
+import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroFrame, CoroPointKind, CoroProgram, CoroValue,
                         CoroValueKind}
 import sawcoro.suspends.{coro_cause_chain, coro_source_label}
 // For `decl_path`, an extension of that module's.
 import sawresolve.dump.{res_sort_strings}
 import sawmir.dump.{mir_dump_module}
 import sawmir.model.{MirLocal}
-import sawmono.dump.{mono_dump_layouts}
-import sawmono.program.{MonoProgram}
 
 // `item #K: NAME  (frame yes (via CHAIN))` or `item #K: NAME  (frame no)`,
 // one line per item; a task root says so, before its chain when it also

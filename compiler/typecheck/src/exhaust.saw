@@ -14,7 +14,7 @@ import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind}
+import sawresolve.model.{ResBindKind, ResDeclKind}
 import sawtypecheck.adjust.{TC_FIT_EXACT}
 import sawtypecheck.arith.{tc_arith_text}
 import sawtypecheck.bodies.{TcCand, TcCandKind}
@@ -22,12 +22,11 @@ import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.fold.{TcPatternKind, tc_same_values_key}
 import sawtypecheck.program.{TcProgram}
-import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.summaries.{TcAcc}
 import sawtypecheck.tier.{tc_bit}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 
 // A pattern cell that matches anything: a wildcard, a binding, or the
 // wildcard a constructor's expansion fills in.

@@ -6,7 +6,7 @@
 // vocabulary's, so the check over `sawc/builtin.saw` pins the table to it.
 
 import sawresolve.lang.{ResLang, res_lang_roles, res_lang_row}
-import sawresolve.model.{ResDecl, ResDeclKind}
+import sawresolve.model.{ResDeclKind}
 import sawtypecheck.conform.{tc_extension_sets}
 import sawtypecheck.dump.{tc_vis_text}
 import sawtypecheck.members.{tc_build_members}

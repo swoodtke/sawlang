@@ -25,19 +25,15 @@ import sawparse.grammar.{Alt, alt_name}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResModule}
+import sawresolve.model.{ResBindKind, ResDeclKind}
 import sawtypecheck.arith.{TcFault, TcValue, tc_arith_binary, tc_arith_convert, tc_arith_fits, tc_arith_shift,
                                tc_arith_text, tc_arith_unary}
 import sawtypecheck.model.{TC_EFFECT_BLOCKING, TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_CONSTEXPR,
                                TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC,
-                               TC_EFFECT_UNSAFE, TC_FLAG_ALIAS_BUILDING, TC_FLAG_BLOCKING,
-                               TC_FLAG_BORROWS_STRUCT, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE,
-                               TC_FLAG_SYNTHESIZE_SHARED, TC_FLAG_UNSAFE_STRUCT, TC_FLAG_UNSAFE_VAR,
-                               TC_FLAG_VARIADIC, TC_FLAG_WRITTEN_RETURN, TC_LENGTH_PENDING, TcConstPosition, TcGeneric, TcHeadKind,
-                               TcLend, TcObligation, TcParam, TcReceiver, TcSig, TcStaticTyping, TcStaticVerdict}
+                               TC_EFFECT_UNSAFE, TC_FLAG_ALIAS_BUILDING, TC_LENGTH_PENDING, TcConstPosition, TcGeneric, TcHeadKind, TcObligation, TcStaticTyping, TcStaticVerdict}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.types.{TC_CONST_ADOPT, TC_CONST_CAST, TC_CONST_NEG, TC_CONST_NOT, TC_CONST_SHL, TC_CONST_SHR,
-                               TC_HOLDS_PARAM, TcKind, TcType, tc_const_op_text}
+                               TC_HOLDS_PARAM, TcKind, tc_const_op_text}
 import sawtypecheck.walks.{TC_WALK_EXT_SELF, TC_WALK_NESTING}
 
 // The generic parameters of every declaration, keyed by where each is declared.

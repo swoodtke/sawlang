@@ -4,15 +4,14 @@
 
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
-import sawresolve.model.{ResDecl, ResDeclKind}
+import sawresolve.model.{ResDeclKind}
 import sawtypecheck.conform.{TcSubst}
-import sawtypecheck.declarations.{tc_build_signatures}
-import sawtypecheck.model.{TC_TIER_COPY, TcRole, TcTier}
-import sawtypecheck.program.{TcKnown, TcProgram}
+import sawtypecheck.model.{TC_TIER_COPY, TcRole}
+import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 // For the extension writing `tier_of_decl`.
 import sawtypecheck.tier.{tc_max}
-import sawtypecheck.types.{TC_HOLDS_ERROR, TcKind, TcType, tc_kind_wraps}
+import sawtypecheck.types.{TC_HOLDS_ERROR, TcKind, tc_kind_wraps}
 import sawtypecheck.walks.{TC_WALK_COPIES, TC_WALK_REPRESENTATION}
 
 // What asks an expected type to be peeled: each takes some types as they are

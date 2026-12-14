@@ -3,7 +3,7 @@
 // `sawc drops` prints for it.
 
 import sawborrowck.check.{borrowck_rules}
-import sawborrowck.program.{BorrowckProgram, borrowck_program}
+import sawborrowck.program.{borrowck_program}
 import sawborrowck.verify.{borrowck_verify_module}
 import sawdrops.dump.{drops_dump_module}
 import sawdrops.elaborate.{drops_rules}
@@ -13,11 +13,9 @@ import sawasserts.layout.{asserts_inputs}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawmir.api.{mir_append_diag, mir_append_invariants, mir_append_module_checks, mir_append_refusals,
                        mir_empty_front, mir_run_layer, mir_status}
-import sawmir.program.{MirProgram}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_layer}
 import sawresolve.model.{ResModuleKind}
-import sawresolve.program.{ResProgram}
-import sawtypecheck.program.{TcProgram, TcTarget}
+import sawtypecheck.program.{TcTarget}
 
 // How `sawc drops` treats one entry file.
 public struct DropsOptions {

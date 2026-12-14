@@ -6,7 +6,6 @@
 // compiler/tests/typecheck/README.md's mutability matrix.
 
 import sawparse.grammar.{Alt}
-import sawparse.tree.{AstNode}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer}

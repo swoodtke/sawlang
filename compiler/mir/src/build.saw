@@ -4,15 +4,13 @@
 // is a no-op once control cannot reach the current block, so code after a
 // diverging expression leaves nothing behind.
 
-import sawmir.model.{MirAccessor, MirAggregate, MirArm, MirBlock, MirCall, MirCallKind, MirConstKind, MirDiag,
+import sawmir.model.{MirAggregate, MirArm, MirBlock, MirCall, MirCallKind, MirConstKind, MirDiag,
                          MirDriveForm, MirFuncKind, MirLocal, MirLocalKind, MirOperand, MirOperandKind, MirPlace, MirProj,
                          MirProjKind, MirRvalue, MirRvalueKind, MirSpawnForm, MirStmt, MirStmtKind, MirSuspend,
                          MirSwitchKind, MirTermKind, MirWindow}
-import sawmir.program.{MirLoop, MirProgram, MirScopeEntry, mir_diag_message}
-import sawresolve.collect.{res_is_top_level}
+import sawmir.program.{MirProgram, MirScopeEntry, mir_diag_message}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.model.{ResDeclKind}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.checks.{tc_check_unsafe}
@@ -24,7 +22,7 @@ import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.summaries.{TcAcc, tc_thread_struck}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 
 // Local `l` of function `f`.
 public func mir_func_local(p: &MirProgram, f: Int, l: Int) -> MirLocal {

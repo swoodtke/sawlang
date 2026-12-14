@@ -541,6 +541,130 @@ def check_allow(lane):
     lane.check(code == 1 and "lint.unknown-category" in out, "a build refuses an unknown name: %d, %s" % (code, out[:200]))
 
 
+# Modules for the import lints: an extension on `Int`, and a module that
+# declares an `@export` item, which a program links though no code names it.
+IMPORT_EXT = """extension Int {
+    public func twice(&self) -> Int { self * 2 }
+}
+"""
+
+IMPORT_EXPORT = """@export
+public func exported_hook(x: Int32) -> Int32 { x + 1 }
+"""
+
+# `ext` is used only for the method `twice`, which it adds to `Int`.
+IMPORT_ONLY_EXTENSION = """import ext
+
+func main() {
+    print(3.twice())
+}
+"""
+
+# `exp` is the program's only route to the exported item.
+IMPORT_ONLY_ROUTE = """import exp
+import ext
+
+func main() {
+    print(1)
+}
+"""
+
+# A second import of `exp` keeps the module in the program.
+IMPORT_ANOTHER_ROUTE = """import exp
+import exp.*
+import ext
+
+func main() {
+    print(exp.exported_hook(1))
+}
+"""
+
+# Two unused routes to `exp`, which `sawc fix` removes together or not at all.
+IMPORT_BOTH_ROUTES = """import exp
+import exp.*
+
+func main() {
+    print(1)
+}
+"""
+
+IMPORT_CHAIN_LIB = """public import exp
+
+public func marker() -> Int { 1 }
+"""
+
+# `chain` re-exports `exp`: importing it reaches `exp`'s name, so it is used.
+IMPORT_CHAIN_USE = """import chain
+
+func main() {
+    print(chain.exp.exported_hook(1) as Int + chain.marker())
+}
+"""
+
+# One file per module, each with an import nothing uses.
+IMPORT_TWO_A = """import std.file
+import std.time.{unix_timestamp}
+
+func main() {
+    print(unix_timestamp())
+}
+"""
+
+IMPORT_TWO_B = """import std.path.{Path}
+
+public func touch() -> Int { 1 }
+"""
+
+
+def check_imports(lane):
+    """The import lints across modules: an import kept for an extension, an
+    import that keeps an `@export` module in the program, a re-export, a build
+    that refuses on `-W unused-import`, and `sawc fix` over two files."""
+    write("imports/ext.saw", IMPORT_EXT)
+    write("imports/exp.saw", IMPORT_EXPORT)
+    write("imports/chain.saw", IMPORT_CHAIN_LIB)
+    only_ext = write("imports/only_ext.saw", IMPORT_ONLY_EXTENSION)
+    only_route = write("imports/only_route.saw", IMPORT_ONLY_ROUTE)
+    another = write("imports/another_route.saw", IMPORT_ANOTHER_ROUTE)
+    both = write("imports/both_routes.saw", IMPORT_BOTH_ROUTES)
+    chain = write("imports/chain_use.saw", IMPORT_CHAIN_USE)
+    flags = ["-Wno-all", "-W", "unused-import"]
+    lane.lint("an import used only for its extension is quiet", flags + [only_ext], 0, findings=0)
+    code, out, err = lane.lint("an import that keeps an @export module is reported", flags + [only_route], 1,
+                               findings=2)
+    lane.check("stays because deleting it would drop module" in out, "the report says why it stays: %s" % out[:300])
+    code, out, err = sawc(["fix", "--check"] + flags + [only_route])
+    lane.check(code == 0 and "FIXED\t1" in out, "fix removes the unused extension import and keeps the @export one: %s"
+               % out[:300])
+    code, out, err = lane.lint("a second route lets the glob go", flags + [another], 1, findings=2)
+    code, out, err = sawc(["fix", "--check"] + flags + [another])
+    lane.check(code == 0 and "FIXED\t2" in out, "fix removes the glob and the unused extension import: %s" % out[:300])
+    code, out, err = lane.lint("two routes that both go keep the module", flags + [both], 1, findings=2)
+    code, out, err = sawc(["fix", "--check"] + flags + [both])
+    lane.check(code == 0 and "FIXED\t0" in out, "fix removes neither of two unused routes to an @export module: %s"
+               % out[:300])
+    lane.lint("a re-export reaches the module it forwards", flags + [chain], 0, findings=0)
+    # A build refuses on the category once -W turns it on, and not before.
+    exe = os.path.join(WORK, "imports", "exe")
+    code, out, err = sawc(["build", "--emit-ll"] + [only_route])
+    lane.check(code == 0 and not lines(out, "ERROR"), "a build ignores an unused import: %s" % out[:200])
+    code, out, err = sawc(["build", "--emit-ll", "-W", "unused-import", only_route])
+    errors = lines(out, "ERROR")
+    lane.check(code == 1 and len(errors) == 2 and all(e.split("\t")[1] == "unused-import" for e in errors),
+               "a build under -W unused-import refuses with its ERROR record: %d, %s" % (code, out[:300]))
+    code, out, err = sawc(["build", "-O0", "-W", "unused-import", only_route, "-o", exe])
+    lane.check(code == 1 and not os.path.exists(exe), "a linking build under -W unused-import stops before the link")
+    # Two files, each its own program: both are rewritten.
+    first = write("imports/two/a.saw", IMPORT_TWO_A)
+    second = write("imports/two/b.saw", IMPORT_TWO_B)
+    code, out, err = sawc(["fix", "-Wno-all", "-W", "unused-import", first, second])
+    lane.check(code == 0 and "FIXED\t1" in out and out.count("FIXED\t1") == 2, "fix over two files: %s" % out[:300])
+    lane.check("import std.file" not in open(os.path.join(REPO, first)).read()
+               and "import std.path" not in open(os.path.join(REPO, second)).read(),
+               "each file lost its unused import")
+    lane.lint("both fixed files are clean", flags + [first, second], 0, findings=0)
+
+
 def run():
     """(failures, counts) for `compiler/tests/run.py`."""
     shutil.rmtree(WORK, ignore_errors=True)
@@ -563,6 +687,9 @@ def run():
         check_visibility(lane)
         check_fix_scope(lane)
         check_allow(lane)
+
+
+        check_imports(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

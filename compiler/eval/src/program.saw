@@ -6,9 +6,7 @@
 
 import sawmir.model.{MirDiag, MirFuncKind}
 import sawmir.program.{MirProgram}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.arith.{TcFault}
-import sawtypecheck.program.{TcProgram}
 
 // What an evaluated value is: an integer of type `ty`, a `Bool`, a
 // payload-free case `decl` of an enum, `()`, an `Atomic(<int>)` or an

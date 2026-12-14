@@ -1,0 +1,15 @@
+// warns: 0
+// lint: shadowed-qualifier
+// `shadowed-qualifier` stays quiet for a name no qualifier of this module
+// owns, for a qualifier used as a qualifier, and for a selective import, which
+// binds no qualifier (SL-1292)
+
+import std.data
+import std.time.{Instant}
+
+func main() {
+    let stamp = Instant.now()
+    var bytes = data.Data()
+    try! bytes.push(1)
+    print(bytes.len())
+}

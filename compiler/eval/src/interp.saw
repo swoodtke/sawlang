@@ -14,20 +14,16 @@
 // evaluation went through; a static whose value depends on itself is a cycle,
 // and a step budget bounds every evaluation besides.
 
-import sawmir.dump.{mir_operator_name}
-import sawmir.model.{MirAggregate, MirBlock, MirCallKind, MirConstKind, MirDiag, MirFuncKind, MirOperand,
-                         MirOperandKind, MirPlace, MirRvalue, MirRvalueKind, MirStmt, MirStmtKind, MirSwitchKind,
-                         MirTermKind}
+import sawmir.model.{MirBlock, MirCallKind, MirConstKind, MirFuncKind, MirOperand,
+                         MirOperandKind, MirRvalue, MirStmtKind, MirSwitchKind}
 import sawmir.program.{MirProgram}
 import sawresolve.layer.{FrontLayer}
 import saweval.program.{EvalEnd, EvalKind, EvalProgram, EvalValue, eval_is_constant_kind}
 import saweval.report.{eval_rules}
 import sawtypecheck.arith.{TcFault, TcValue, tc_arith_binary, tc_arith_compare, tc_arith_convert,
                                tc_arith_literal, tc_arith_max, tc_arith_min, tc_arith_negative_literal,
-                               tc_arith_shift, tc_arith_text, tc_arith_unary}
+                               tc_arith_shift, tc_arith_unary}
 import sawtypecheck.model.{TC_FLAG_UNSAFE_VAR}
-import sawtypecheck.program.{TcProgram}
-import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.typeops.{TcClient}
 
 // How many blocks one constant's evaluation may enter, the statics it reads

@@ -32,7 +32,6 @@ import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtarget.layout.{target_enum_cases, target_member_type, target_struct_fields}
 // For `TcProgram.dispatched_existential`, an extension of that module's.
 import sawtypecheck.bodies.{tc_check_bodies}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.runtimeabi.{tc_runtime_abi_rows}
 // For `TcProgram.type_text`, an extension of that module's.
 import sawtypecheck.spell.{tc_effects_text}

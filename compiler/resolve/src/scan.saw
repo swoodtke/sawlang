@@ -3,7 +3,7 @@
 
 import sawlex.{Token, TokenKind, lex}
 import sawresolve.layer.{FrontLayerKind, FrontStep, front_package_inputs, front_program_step}
-import sawresolve.loader.{ResMapping, ResPlaceKind, res_base_name, res_dir_of, res_import_place,
+import sawresolve.loader.{ResMapping, res_base_name, res_dir_of, res_import_place,
                               res_is_within, res_join, res_loose_module_name, res_mapped_module_name, res_mapping,
                               res_mapping_holding, res_read_file, res_std_modules, res_stored_case}
 import sawresolve.realpath.{res_real_memo}

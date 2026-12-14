@@ -7,9 +7,8 @@
 import sawborrowck.check.{borrowck_label_name, borrowck_label_of}
 import sawborrowck.program.{BORROWCK_LABEL_NONE, BORROWCK_LABEL_STATIC, BorrowckProgram}
 import sawmir.dump.{mir_module_functions}
-import sawmir.initialisation.{MirAccessKind, MirInit}
+import sawmir.initialisation.{MirAccessKind}
 import sawmir.model.{MirStmtKind}
-import sawmir.program.{MirProgram}
 
 // Every problem the verifier finds in module `m`'s functions, one line each.
 public func borrowck_verify_module(p: &var BorrowckProgram, m: Int) -> Vector<String> {

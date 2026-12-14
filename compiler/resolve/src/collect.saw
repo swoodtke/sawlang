@@ -8,7 +8,7 @@ import sawparse.grammar.{Alt, alt_name}
 import sawparse.tree.{NodeShape}
 import sawresolve.kinds.{res_is_decl_item}
 import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResImport,
-                             ResImportForm, ResModule, ResModuleKind, ResSymbol, ResVis}
+                             ResImportForm, ResModuleKind, ResSymbol, ResVis}
 import sawresolve.program.{ResProgram}
 
 extension ResProgram {
@@ -567,7 +567,7 @@ extension ResProgram {
         let at = self.imports.len()
         try! self.imports.push(ResImport(module: m, node: item, path: path, leaf: leaf, target: -1,
                                          form: form, reexport: reexport, test_only: test_only,
-                                         qualifier: qualifier, qualifier_leaf: qualifier_leaf))
+                                         qualifier: qualifier, qualifier_leaf: qualifier_leaf, used: false))
         if not select {
             return
         }
@@ -583,7 +583,8 @@ extension ResProgram {
                                                  leaf: first, bound_leaf: last,
                                                  binding: ResBinding(kind: ResBindKind.Unbound,
                                                                      module: -1, decl: -1,
-                                                                     name: -1, node: -1)))
+                                                                     name: -1, node: -1),
+                                                 used: false))
             }
             k = k + 1
         }

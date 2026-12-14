@@ -8,9 +8,8 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.imports.{res_vis_text}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.lang.{ResLang}
-import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResDecl,
-                             ResDeclKind, ResExport, ResImport, ResImportForm, ResModule,
-                             ResName, ResSymbol, ResVis}
+import sawresolve.model.{ResBinding, ResCallClass,
+                             ResDeclKind, ResImportForm, ResVis}
 import sawresolve.program.{ResProgram}
 
 public func res_call_class_text(c: ResCallClass) -> String {

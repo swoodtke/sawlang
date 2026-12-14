@@ -15,9 +15,8 @@ import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDecl, ResDeclKind, ResModule, ResVis}
+import sawresolve.model.{ResDeclKind, ResVis}
 import sawresolve.lang.{res_is_park_point}
-import sawresolve.names.{ResIndex}
 import sawresolve.prelude.{res_is_test_intrinsic}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.candidates.{tc_contains}
@@ -30,15 +29,15 @@ import sawtypecheck.model.{TC_BIND_DEFAULT, TC_EFFECT_BORROWS_SYNC, TC_CAUSE_BLO
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW,
                                TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY,
                                TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY, TC_SUMMARY_DECLARED, TC_SUMMARY_NONE,
-                               TC_TIER_COPY, TcAdjust, TcAdjustKind, TcAtom,
-                               TcCall, TcConformance, TcDefault, TcItem, TcParam, TcReceiver, TcRole, TcRootKey, TcSig, TcStatus,
-                               TcStatusKind, TcSummary, TcTier, TcUnit, TcUse}
+                               TC_TIER_COPY, TcAdjustKind, TcAtom,
+                               TcCall, TcDefault, TcItem, TcReceiver, TcRole, TcRootKey, TcSig,
+                               TcStatusKind, TcSummary, TcUnit, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.tier.{tc_bit}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, TcType}
+import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind}
 import sawtypecheck.walks.{TcMemo, tc_memo}
 
 // What evaluating a body's items gathers.

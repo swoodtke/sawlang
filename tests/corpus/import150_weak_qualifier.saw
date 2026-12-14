@@ -4,10 +4,9 @@
 // the most natural local names in the language, which is exactly why design 82
 // declined to create the alias at all.
 //
-// EXPECT-NO-WARNINGS pins the other half of section 4b: the
-// `shadowed-qualifier` category says nothing unless `-W` asks for it.
+// `sawc build` says nothing about the shadows; `sawc lint` reports them under
+// `shadowed-qualifier` (`import150_warn_shadowed_qualifier`).
 // EXPECT: success
-// EXPECT-NO-WARNINGS
 // EXPECT-OUTPUT: qualifier 1
 // EXPECT-OUTPUT: local 2
 // EXPECT-OUTPUT: inner 2

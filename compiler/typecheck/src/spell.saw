@@ -12,7 +12,7 @@ import sawtypecheck.program.{TcProgram}
 import sawtypecheck.types.{TC_CONST_ADD, TC_CONST_ADOPT, TC_CONST_AND, TC_CONST_CAST, TC_CONST_DIV, TC_CONST_MUL,
                                TC_CONST_NEG, TC_CONST_NOT, TC_CONST_OR, TC_CONST_REM, TC_CONST_SHL, TC_CONST_SHR,
                                TC_CONST_SUB, TC_CONST_WRAP_ADD, TC_CONST_WRAP_MUL, TC_CONST_WRAP_SUB, TC_CONST_XOR,
-                               TcKind, TcType, tc_const_op_text}
+                               TcKind, tc_const_op_text}
 
 // The effect words of `effects`, in the slot's order, each after a space.
 public func tc_effects_text(effects: Int) -> String {

@@ -5,11 +5,9 @@
 import sawdrops.glue.{DropsGlue}
 import sawdrops.program.{DropsProgram}
 import sawmir.dump.{mir_module_functions}
-import sawmir.model.{MirLocal, MirLocalKind, MirStmtKind}
-import sawmir.program.{MirProgram}
+import sawmir.model.{MirLocal, MirStmtKind}
 import sawresolve.dump.{res_sort_strings}
 import sawtypecheck.bodydump.{tc_dump_bodies}
-import sawtypecheck.program.{TcProgram}
 
 // Module `m`'s dump: every elaborated function, in the MIR dump's order.
 public func drops_dump_module(p: &var DropsProgram, out: &var StringBuilder, m: Int) {

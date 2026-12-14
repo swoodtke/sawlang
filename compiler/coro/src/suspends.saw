@@ -14,20 +14,14 @@
 //   coro_first_suspending_member
 //   coro_item_suspends
 
-import sawborrowck.program.{BorrowckProgram}
 import sawcoro.program.{CoroProgram}
-import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirCallKind, MirFuncKind, MirSuspend, MirTermKind}
-import sawmir.program.{MirProgram}
-import sawmono.dump.{mono_dump_layouts}
-import sawmono.program.{MonoItemKind, MonoProgram}
+import sawmono.program.{MonoItemKind}
 import sawresolve.dump.{res_sort_strings}
-import sawresolve.program.{ResProgram}
 // For the extension writing `members_of`.
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.effects.{tc_format_sync_reason}
-import sawtypecheck.model.{TC_FLAG_BLOCKING, TC_SUMMARY_BODY, TC_SUMMARY_NONE, TcStatusKind}
-import sawtypecheck.program.{TcProgram}
+import sawtypecheck.model.{TC_FLAG_BLOCKING, TC_SUMMARY_BODY, TC_SUMMARY_NONE}
 // For the extension writing `type_text`.
 import sawtypecheck.spell.{tc_effects_text}
 // For the extension writing `is_park_point`.

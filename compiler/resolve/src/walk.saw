@@ -16,8 +16,7 @@ import sawresolve.kinds.{res_is_capture, res_is_closure_param, res_is_decl_item,
                              res_is_head_binding, res_is_plain_expr, res_is_plain_statement,
                              res_is_statement_alt, res_is_type_alt, res_names_type}
 import sawresolve.lookup.{ResShadow, ResSpace}
-import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResConformance,
-                             ResDecl, ResDeclKind, ResModule}
+import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResConformance, ResDeclKind}
 import sawresolve.program.{ResProgram}
 
 // Phase 3 over `layer`'s modules.

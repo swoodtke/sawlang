@@ -828,8 +828,8 @@ the last build.
 a file does not typecheck (a later pass's errors are `build`'s). `sawc build` ignores findings unless `-W NAME` turns
 their category on, and then refuses the program over them; `-Wno-NAME` turns a
 category off, and flags apply left to right. `sawc fix` applies the fix-its of
-the categories `sawc lint` reports. `sawc lint --categories` lists them: for now
-`borrow-prefix`, the old `borrow` prefix. The standard library and
+the categories `sawc lint` reports. `sawc lint --categories` lists them, among them
+`unused-import`, `prelude-import` and `shadowed-qualifier`. The standard library and
 `--module-path` packages are never reported unless `--lint-module NAME` names a
 package.
 
@@ -970,7 +970,7 @@ Saw is in active development. Implemented so far:
   C-ABI exports, `--no-hidden-alloc`.
 - **Tooling**: checked doc comments, a dead-stripped link, and the self-hosting
   Blade package manager, and API docs as HTML or PDF (`tools/sawdoc.py`). The
-  linter, `sawc lint`, has one category so far, `borrow-prefix`; the rest are
+  linter, `sawc lint`, has five categories so far, among them `unused-import`; the rest are
   planned (SL-1292).
 
 LANGUAGE_SPEC.md is the authoritative language reference. Where `sawc` doesn't

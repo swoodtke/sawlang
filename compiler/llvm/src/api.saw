@@ -4,16 +4,13 @@
 // backend's input is coroutine lowering's program.
 
 import sawcoro.api.{coro_append_findings, coro_lower_for, coro_lower_front}
-import sawcoro.program.{CoroProgram}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
-import sawllvm.module.{LlLowering, ll_export_symbol, ll_lowering}
+import sawllvm.module.{ll_export_symbol, ll_lowering}
 import sawllvm.levels.{LlLevelEntry}
 import sawllvm.listing.{ll_resolve_levels}
 import sawllvm.program.{llvm_emit_leveled}
 import sawllvm.units.{LlUnitPlan, ll_unit_plan}
 import sawmono.frontimage.{FrontCut}
-import sawmono.program.{MonoProgram}
-import sawtarget.layout.{Target}
 
 // How `sawc build` treats its entry file.
 public struct BuildOptions {

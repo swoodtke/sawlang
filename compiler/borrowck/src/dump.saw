@@ -10,10 +10,8 @@ import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_MOVED, MIR_INIT_PARTIAL, MIR_INIT_UNASSIGNED,
                                   MIR_INIT_WHOLE, MirInit, mir_init_apply_all}
 import sawmir.model.{MirProjKind, MirStmtKind}
-import sawmir.program.{MirProgram}
 import sawmir.states.{mir_cursor}
 import sawresolve.dump.{res_sort_strings}
-import sawresolve.program.{ResProgram}
 
 // The letters of conditions `own`, in a fixed order: `U` unassigned, `W`
 // whole, `P` partial, `M` moved, `D` dropped; `-` for a block no path reaches.

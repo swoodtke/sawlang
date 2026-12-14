@@ -5,8 +5,7 @@ import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawresolve.api.{append_res_diag, res_run_layer}
 import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layers}
-import sawresolve.model.{ResDiag, ResModule}
-import sawresolve.program.{ResProgram, res_program}
+import sawresolve.program.{res_program}
 import sawresolve.verify.{res_verify_module}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.bodychecks.{tc_check_body_rules, tc_record_root_paths}
@@ -34,6 +33,7 @@ import sawtypecheck.lintattributes.{tc_lint_attributes}
 import sawtypecheck.lintselect.{append_lint_findings, lint_select}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.mutability.{tc_check_mutability}
+import sawtypecheck.importlints.{tc_check_import_lints}
 import sawtypecheck.redundantvis.{tc_check_redundant_visibility}
 import sawtypecheck.overloads.{tc_check_redeclarations}
 import sawtypecheck.model.{TcDiag}
@@ -147,6 +147,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_object_safety(&var p, &layer)
     tc_check_mutability(&var p, &layer)
     tc_check_redundant_visibility(&var p, &layer)
+    tc_check_import_lints(&var p, &layer)
     tc_check_escaping_consumes(&var p, &layer)
     tc_check_closure_traits(&var p, &layer)
     tc_check_reference_positions(&var p, &layer)

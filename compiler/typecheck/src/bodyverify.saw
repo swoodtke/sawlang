@@ -22,17 +22,16 @@
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.kinds.{res_is_type_alt}
-import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResDecl, ResDeclKind,
-                             ResModule}
+import sawresolve.model.{ResBindKind, ResCallClass, ResDeclKind}
 import sawtypecheck.adjust.{TC_FIT_NONE}
 import sawtypecheck.bodies.{tc_closure_mentions}
 import sawtypecheck.conform.{tc_extension_sets}
-import sawtypecheck.model.{TC_BIND_DEFAULT, TcAdjust, TcAdjustKind, TcCall, TcRole, TcUse}
+import sawtypecheck.model.{TC_BIND_DEFAULT, TcAdjustKind, TcCall, TcRole, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.strings.{TcStringPosition}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, TcType, tc_kind_wraps}
+import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, tc_kind_wraps}
 import sawtypecheck.walks.{TcMemo}
 
 // Every problem the body verifier finds in module `m`, one line each.

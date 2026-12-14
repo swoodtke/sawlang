@@ -1,0 +1,524 @@
+// The import lint categories: `unused-import`, `prelude-import` and
+// `shadowed-qualifier`. Resolve records which imports a name lookup found
+// something through (`ResImport.used`, `ResSymbol.used`) and which local
+// bindings took a module qualifier's name; this pass adds the extension
+// members each module's calls resolved to and judges each import of a layer's
+// modules. (SL-1292)
+
+import sawparse.grammar.{Alt}
+import sawresolve.imports.{res_same_binding}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+import sawresolve.model.{ResBindKind, ResDeclKind, ResImport, ResImportForm, ResModuleKind, ResSymbol}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.program.{TcProgram}
+// For `node_module`, `follows_trait`, `std_extends_builtin` and `ext_target`.
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.conform.{tc_collect_conformances}
+import sawtypecheck.members.{tc_build_members}
+import sawtypecheck.signatures.{TcContext}
+
+// What `line_keeps` answers while no entry module is loaded, as in a package's
+// layer: the removal cannot be judged, so the finding carries no fix-it.
+func line_unjudged() -> String { "-" }
+
+// Records the import findings of `layer`'s modules.
+public func tc_check_import_lints(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_import_lints(&layer)
+}
+
+extension TcProgram {
+    // THE IMPORT RULES, one pass over `layer`'s imports once every body is
+    // checked:
+    //   `unused-import`: nothing an import binds is found by a lookup of its
+    //     module, no extension member the module's calls resolved to came in
+    //     only through it, and it is no `public import`. A selective import
+    //     with some names used reports each unused name instead.
+    //   `prelude-import`: a name taken bare from a std module that the
+    //     prelude binds the same way.
+    //   `shadowed-qualifier`: a local binding that took a visible module
+    //     qualifier's name.
+    func check_import_lints(&var self, layer: &FrontLayer) {
+        self.check_qualifier_shadows(&layer)
+        let needs = self.extension_needs(&layer)
+        // The symbols of one import are one run of the table, in order.
+        var first_symbol = Vector<Int>()
+        var symbol_count = Vector<Int>()
+        var i = layer.import_first
+        while i < self.res.imports.len() {
+            try! first_symbol.push(-1)
+            try! symbol_count.push(0)
+            i = i + 1
+        }
+        var s = layer.symbol_first
+        while s < self.res.symbols.len() {
+            let at = self.res.symbols[s].import_at - layer.import_first
+            if at >= 0 && at < first_symbol.len() {
+                if first_symbol[at] < 0 {
+                    first_symbol[at] = s
+                }
+                symbol_count[at] = symbol_count[at] + 1
+            }
+            s = s + 1
+        }
+        // The lines that go whole, which a removal's reach is judged against.
+        var dead_line = Vector<Bool>()
+        i = layer.import_first
+        while i < self.res.imports.len() {
+            let at = i - layer.import_first
+            try! dead_line.push(self.line_is_dead(i, first_symbol[at], symbol_count[at], &needs))
+            i = i + 1
+        }
+        i = layer.import_first
+        while i < self.res.imports.len() {
+            let at = i - layer.import_first
+            self.judge_import(i, first_symbol[at], symbol_count[at], &needs, &dead_line, layer.import_first)
+            i = i + 1
+        }
+    }
+
+    // `shadowed-qualifier`: each binding resolve filed under a qualifier.
+    func check_qualifier_shadows(&var self, layer: &FrontLayer) {
+        var k = 0
+        while k < self.res.qualifier_shadows.len() {
+            let sh = self.res.qualifier_shadows[k]
+            k = k + 1
+            if sh.module < layer.module_first {
+                continue
+            }
+            let imp = self.res.imports[sh.import_at]
+            var msg = StringBuilder()
+            try! msg.append("`")
+            try! msg.append(self.res.text_of(sh.module, sh.leaf))
+            try! msg.append("` shadows the module qualifier bound by `import ")
+            try! msg.append(self.res.text_of(imp.module, imp.path))
+            if imp.qualifier_leaf != imp.leaf {
+                try! msg.append(" as ")
+                try! msg.append(self.res.text_of(imp.module, imp.qualifier_leaf))
+            }
+            try! msg.append("`: qualified access is unavailable while this binding is in scope")
+            self.lint_record(sh.module, sh.leaf, Lint.ShadowedQualifier, "binding", msg.build(), -1, -1, "", false)
+        }
+    }
+
+    // THE EXTENSION NEEDS: the (viewer, extension module) pairs, flattened,
+    // for each call of `layer` that resolved to a member of an extension the
+    // viewer sees only because it imports the extension's module: the
+    // extension is neither the viewer's own, nor its receiver type's defining
+    // module's, nor one that follows a trait, which is global (design 142).
+    func extension_needs(&self, layer: &FrontLayer) -> Vector<Int> {
+        var out = Vector<Int>()
+        var last = -1
+        var k = layer.tc_call_first
+        while k < self.calls.len() {
+            let c = self.calls[k]
+            k = k + 1
+            if c.target < 0 {
+                continue
+            }
+            let member = self.res.decls[c.target]
+            if member.parent < 0 {
+                continue
+            }
+            let parent = self.res.decls[member.parent]
+            if parent.kind != ResDeclKind.Extension {
+                continue
+            }
+            var v = last
+            if v < 0 || c.node < self.res.modules[v].node_base || c.node >= self.res.modules[v].node_base + self.res.modules[v].node_count {
+                v = self.node_module(c.node)
+            }
+            last = v
+            let x = member.module
+            let target = self.ext_target(member.parent)
+            if v < 0 || target < 0 {
+                continue
+            }
+            let owner = self.res.decls[target].module
+            if x == v || x == owner || self.std_extends_builtin(x, owner) || self.follows_trait(c.target, v) == 1 {
+                continue
+            }
+            var seen = false
+            var j = 0
+            while j < out.len() {
+                if out[j] == v && out[j + 1] == x {
+                    seen = true
+                }
+                j = j + 2
+            }
+            if not seen {
+                try! out.push(v)
+                try! out.push(x)
+            }
+        }
+        move out
+    }
+
+    // Whether module `viewer` imported `via` for an extension its calls
+    // used: `via`, or a module `via` re-exports, holds one of its needs.
+    func import_supplies_extension(&self, viewer: Int, via: Int, needs: &Vector<Int>) -> Bool {
+        var j = 0
+        while j < needs.len() {
+            if needs[j] == viewer && self.reexport_reaches(via, needs[j + 1]) {
+                return true
+            }
+            j = j + 2
+        }
+        false
+    }
+
+    // Whether module `to` is `from` or one that `from`'s `public import`s
+    // reach, transitively.
+    func reexport_reaches(&self, from: Int, to: Int) -> Bool {
+        if from == to {
+            return true
+        }
+        var seen = Vector<Int>()
+        try! seen.push(from)
+        var at = 0
+        while at < seen.len() {
+            let m = seen[at]
+            at = at + 1
+            var i = 0
+            while i < self.res.imports.len() {
+                let imp = self.res.imports[i]
+                i = i + 1
+                if imp.module != m || not imp.reexport || imp.target < 0 {
+                    continue
+                }
+                if imp.target == to {
+                    return true
+                }
+                var known = false
+                var j = 0
+                while j < seen.len() {
+                    if seen[j] == imp.target {
+                        known = true
+                    }
+                    j = j + 1
+                }
+                if not known {
+                    try! seen.push(imp.target)
+                }
+            }
+        }
+        false
+    }
+
+    // Whether import `i` goes as a whole line: no public re-export, no
+    // extension the module's calls took from it, and nothing it names that a
+    // lookup found and the prelude would not bind anyway.
+    func line_is_dead(&self, i: Int, first: Int, count: Int, needs: &Vector<Int>) -> Bool {
+        let imp = self.res.imports[i]
+        if imp.reexport || imp.target < 0 || imp.target == imp.module {
+            return false
+        }
+        if self.import_supplies_extension(imp.module, imp.target, &needs) {
+            return false
+        }
+        if imp.form != ResImportForm.Select {
+            return not imp.used
+        }
+        if count == 0 {
+            return false
+        }
+        var k = 0
+        while k < count {
+            let sym = self.res.symbols[first + k]
+            if sym.used && not self.is_prelude_item(&imp, &sym) {
+                return false
+            }
+            k = k + 1
+        }
+        true
+    }
+
+    // Whether the name `sym` takes from import `imp` is one the prelude
+    // already binds, bare and to the same declaration, from a std module.
+    func is_prelude_item(&self, imp: &ResImport, sym: &ResSymbol) -> Bool {
+        let from_std = self.res.modules[imp.target].kind == ResModuleKind.Std
+        sym.name == sym.bound && from_std && self.res.prelude.first(0, sym.bound) >= 0 && self.prelude_matches(&sym)
+    }
+
+    func judge_import(&var self, i: Int, first: Int, count: Int, needs: &Vector<Int>, dead_line: &Vector<Bool>,
+                      base: Int) {
+        let imp = self.res.imports[i]
+        if imp.reexport || imp.target < 0 || imp.target == imp.module {
+            return
+        }
+        let needed = self.import_supplies_extension(imp.module, imp.target, &needs)
+        if imp.form != ResImportForm.Select {
+            if imp.used || needed {
+                return
+            }
+            self.report_dead_line(i, "this import is unused: nothing it binds is used in this file", &dead_line, base)
+            return
+        }
+        if count == 0 {
+            return
+        }
+        var used = Vector<Bool>()
+        var prelude = Vector<Bool>()
+        var dead = Vector<Bool>()
+        var every_unused = true
+        var every_dead = true
+        var any_prelude = false
+        var k = 0
+        while k < count {
+            let sym = self.res.symbols[first + k]
+            let reserved = self.is_prelude_item(&imp, &sym)
+            try! used.push(sym.used)
+            try! prelude.push(reserved)
+            try! dead.push(reserved || not sym.used)
+            if reserved {
+                any_prelude = true
+            }
+            if sym.used {
+                every_unused = false
+            }
+            if not (reserved || not sym.used) {
+                every_dead = false
+            }
+            k = k + 1
+        }
+        // A line of names that nothing uses is one finding, unless one of the
+        // names is the prelude's, which `prelude-import` reports on its own.
+        if every_unused && not any_prelude {
+            if not needed {
+                self.report_dead_line(i, "this import is unused: nothing it takes is used in this file", &dead_line,
+                                      base)
+            }
+            return
+        }
+        let line_goes = every_dead && not needed
+        let line_why = if line_goes { self.line_keeps(i, &dead_line, base) } else { "" }
+        let m = imp.module
+        k = 0
+        while k < count {
+            let sym = self.res.symbols[first + k]
+            let name = self.res.text_of(m, sym.leaf)
+            let found = if prelude[k] { Lint.PreludeImport } else { Lint.UnusedImport }
+            if not prelude[k] && (used[k] || (every_unused && needed)) {
+                k = k + 1
+                continue
+            }
+            var msg = StringBuilder()
+            try! msg.append("`")
+            try! msg.append(name)
+            if prelude[k] {
+                try! msg.append("` is in the prelude, so importing it adds nothing; delete it from the import")
+            } else {
+                try! msg.append("` is imported and never used in this file; delete it from the import")
+            }
+            var fix_start = -1
+            var fix_end = -1
+            if line_goes {
+                if line_why.len() == 0 {
+                    fix_start = self.line_start(m, imp.node)
+                    fix_end = self.line_end(m, imp.node)
+                }
+            } else {
+                let (a, b) = self.item_range(first, count, k, &dead)
+                fix_start = a
+                fix_end = b
+            }
+            self.lint_record(m, sym.leaf, found, "name", msg.build(), fix_start, fix_end, "", false)
+            k = k + 1
+        }
+    }
+
+    // Whether the std binding `sym` takes is the prelude's own.
+    func prelude_matches(&self, sym: &ResSymbol) -> Bool {
+        if sym.binding.kind == ResBindKind.Error {
+            return false
+        }
+        let reserved = self.res.prelude_binding(sym.bound)
+        res_same_binding(&reserved, &sym.binding)
+    }
+
+    // The finding for an import line nothing uses, with the line's removal
+    // as its fix-it unless the removal would drop a module that links
+    // something, or no entry yet says what it would drop.
+    func report_dead_line(&var self, i: Int, message: String, dead_line: &Vector<Bool>, base: Int) {
+        let imp = self.res.imports[i]
+        let why = self.line_keeps(i, &dead_line, base)
+        var msg = StringBuilder()
+        try! msg.append(message)
+        if why.len() == 0 {
+            try! msg.append("; delete it")
+            self.lint_record(imp.module, imp.node, Lint.UnusedImport, "line", msg.build(),
+                             self.line_start(imp.module, imp.node), self.line_end(imp.module, imp.node), "", false)
+            return
+        }
+        if why.equals(line_unjudged()) {
+            try! msg.append("; delete it")
+        } else {
+            try! msg.append("; it stays because ")
+            try! msg.append(why)
+        }
+        self.lint_record(imp.module, imp.node, Lint.UnusedImport, "line", msg.build(), -1, -1, "", false)
+    }
+
+    // THE LINE-REMOVAL TEST: "" when deleting import `i` drops nothing that
+    // links, else why it must stay. The modules the entry reaches over
+    // imports are counted with and without `i` and the other whole-line
+    // imports of its module that go with it, which `sawc fix` removes
+    // together; a module the removal loses that declares `@export`,
+    // `@section` or `@weak` is what a program's link depends on, since
+    // nothing else names it. Std is never lost (its layer loads whole), and a
+    // program with no entry yet is not judged.
+    func line_keeps(&self, i: Int, dead_line: &Vector<Bool>, base: Int) -> String {
+        let entry = self.res.entry
+        if entry < 0 {
+            return line_unjudged()
+        }
+        var skipped = Vector<Bool>()
+        let target = self.res.imports[i].target
+        var e = 0
+        while e < self.res.imports.len() {
+            let imp = self.res.imports[e]
+            let together = e >= base && e - base < dead_line.len() && dead_line[e - base] && imp.target == target
+            try! skipped.push(e == i || together)
+            e = e + 1
+        }
+        let before = self.reach_over_imports(entry, &Vector<Bool>())
+        let after = self.reach_over_imports(entry, &skipped)
+        var m = 0
+        while m < before.len() {
+            let info = self.res.modules[m]
+            if before[m] && not after[m] && info.kind != ResModuleKind.Std && info.kind != ResModuleKind.Builtin {
+                if self.links_something(m) {
+                    var msg = StringBuilder()
+                    try! msg.append("deleting it would drop module `")
+                    try! msg.append(self.res.module_name(m))
+                    try! msg.append("`, which declares an `@export`, `@section` or `@weak` item")
+                    return msg.build()
+                }
+            }
+            m = m + 1
+        }
+        ""
+    }
+
+    // The modules reachable from `root` over the program's imports, leaving
+    // out each import `skipped` marks.
+    func reach_over_imports(&self, root: Int, skipped: &Vector<Bool>) -> Vector<Bool> {
+        let n = self.res.modules.len()
+        var seen = Vector<Bool>()
+        var head = Vector<Int>()
+        var k = 0
+        while k < n {
+            try! seen.push(false)
+            try! head.push(-1)
+            k = k + 1
+        }
+        var next = Vector<Int>()
+        k = 0
+        while k < self.res.imports.len() {
+            let owner = self.res.imports[k].module
+            try! next.push(head[owner])
+            head[owner] = k
+            k = k + 1
+        }
+        var work = Vector<Int>()
+        seen[root] = true
+        try! work.push(root)
+        var at = 0
+        while at < work.len() {
+            let m = work[at]
+            at = at + 1
+            var e = head[m]
+            while e >= 0 {
+                let imp = self.res.imports[e]
+                let out = e < skipped.len() && skipped[e]
+                if not out && imp.target >= 0 && not seen[imp.target] {
+                    seen[imp.target] = true
+                    try! work.push(imp.target)
+                }
+                e = next[e]
+            }
+        }
+        move seen
+    }
+
+    // Whether module `m` declares something the linker or the target needs
+    // whether or not code names it.
+    func links_something(&self, m: Int) -> Bool {
+        let info = self.res.modules[m]
+        var d = info.decl_first
+        while d < info.decl_first + info.decl_count {
+            let exported = self.res.decl_attribute(d, Alt.Attr_Attribute_Export) >= 0 ||
+                self.res.decl_attribute(d, Alt.Attr_Attribute_ExportSymbol) >= 0
+            let placed = self.res.decl_attribute(d, Alt.Attr_Attribute_Section) >= 0 ||
+                self.res.decl_attribute(d, Alt.Attr_Attribute_Weak) >= 0
+            if exported || placed {
+                return true
+            }
+            d = d + 1
+        }
+        false
+    }
+
+    // The byte range that deletes the whole line of the import node: its
+    // indentation before and its newline after. Text after the import on the
+    // line goes with it.
+    func line_start(&self, m: Int, node: Int) -> Int {
+        let text = self.res.module_text(m)
+        var at = self.res.nodes[node].start
+        while at > 0 && (text.byte_at(at - 1) == 32 || text.byte_at(at - 1) == 9) {
+            at = at - 1
+        }
+        at
+    }
+
+    func line_end(&self, m: Int, node: Int) -> Int {
+        let text = self.res.module_text(m)
+        var at = self.res.nodes[node].end
+        while at < text.len() && text.byte_at(at) != 10 {
+            at = at + 1
+        }
+        if at < text.len() {
+            at = at + 1
+        }
+        at
+    }
+
+    // THE ITEM RANGE: the bytes whose removal drops item `k` of a selective
+    // import's `count` names starting at symbol `first`, given which items
+    // go together (`dead`). A leading run of dead items takes each its
+    // following comma; any other dead item takes the comma before it, so the
+    // ranges of several items never overlap and each leaves a valid list.
+    func item_range(&self, first: Int, count: Int, k: Int, dead: &Vector<Bool>) -> (Int, Int) {
+        let sym = self.res.symbols[first + k]
+        let m = sym.module
+        let start = self.res.nodes[sym.leaf].start
+        let end = self.res.nodes[sym.bound_leaf].end
+        var leading = true
+        var j = 0
+        while j < k {
+            if not dead[j] {
+                leading = false
+            }
+            j = j + 1
+        }
+        if not leading {
+            let before = self.res.symbols[first + k - 1]
+            return (self.res.nodes[before.bound_leaf].end, end)
+        }
+        if k + 1 < count {
+            let after = self.res.symbols[first + k + 1]
+            return (start, self.res.nodes[after.leaf].start)
+        }
+        let text = self.res.module_text(m)
+        var stop = end
+        while stop < text.len() && (text.byte_at(stop) == 32 || text.byte_at(stop) == 9) {
+            stop = stop + 1
+        }
+        if stop < text.len() && text.byte_at(stop) == 44 {
+            return (start, stop + 1)
+        }
+        (start, end)
+    }
+}

@@ -11,39 +11,33 @@
 // height, which the parser's depth funnel bounds.
 
 import sawmir.build.{mir_func_local}
-import sawmir.model.{MirAggregate, MirArm, MirBlock, MirCall, MirCallKind, MirConstKind, MirDriveForm, MirFunc,
-                         MirFuncKind, MirLocal, MirLocalKind, MirOperand, MirOperandKind, MirPlace,
-                         MirProj, MirProjKind, MirRvalue, MirRvalueKind, MirSpawnForm, MirStmt, MirStmtKind,
-                         MirSuspend, MirTermKind, MirWindow, mir_mint_obligation}
+import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirConstKind, MirDriveForm, MirFunc,
+                         MirFuncKind, MirLocalKind, MirOperandKind, MirProjKind, MirRvalueKind, MirSpawnForm, MirTermKind, mir_mint_obligation}
 import sawmir.program.{MirCatch, MirChain, MirLoop, MirProgram, MirScopeEntry}
 import sawmir.split.{MirHalf}
 import sawparse.grammar.{Alt, alt_name}
-import sawparse.tree.{AstNode, NodeShape}
+import sawparse.tree.{NodeShape}
 import sawresolve.collect.{res_is_top_level}
-import sawresolve.dump.{res_sort_strings}
-import sawresolve.kinds.{res_is_statement_alt, res_is_type_alt}
+import sawresolve.kinds.{res_is_statement_alt}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResBindKind, ResBinding, ResCallClass, ResDecl, ResDeclKind, ResModule}
-import sawresolve.program.{ResProgram}
+import sawresolve.model.{ResBindKind, ResCallClass, ResDeclKind}
 import sawtypecheck.adjust.{TC_FIT_NONE}
-import sawtypecheck.bodies.{TcCand, TcCandKind, tc_check_bodies}
+import sawtypecheck.bodies.{TcCand, TcCandKind}
 import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.candidates.{tc_contains}
-import sawtypecheck.conform.{TcSubst, tc_extension_sets}
+import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.fold.{TcPatternKind, TcPatternValue, TcSameTest}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
-import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC,
-                               TC_EFFECT_CONSUMES, TC_FLAG_BORROWS_STRUCT, TC_TIER_COPY, TcAdjust,
-                               TcAdjustKind, TcCall, TcCapture, TcLend, TcParam, TcReceiver, TcRole, TcSig,
+                               TC_EFFECT_CONSUMES, TC_FLAG_BORROWS_STRUCT, TcAdjust,
+                               TcAdjustKind, TcCall, TcCapture, TcLend, TcReceiver, TcRole,
                                TcUse}
-import sawtypecheck.summaries.{TcAcc, tc_solve_summaries}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.summaries.{TcAcc}
+import sawtypecheck.types.{TcKind}
 
 // Lowers every body of each of `layer`'s modules checked in full,
 // refusal-free.

@@ -13,7 +13,7 @@
 
 import blade.manifest.*
 import blade.git.*
-import semver.{Version, VersionReq, parse_version, parse_req}
+import semver.{Version, parse_version, parse_req}
 import std.data.{Data}
 import std.directory.{Directory}
 import std.file.{File}

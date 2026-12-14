@@ -9,17 +9,12 @@
 // written `copy()` when its conformance writes one, else a memberwise rebuild
 // whose parts copy by their own glue.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawmir.build.{mir_func_local}
-import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirConstKind, MirFunc, MirFuncKind, MirLocalKind,
-                         MirOperandKind, MirProjKind, MirRvalueKind, MirSuspend}
-import sawmir.program.{MirProgram}
-import sawmono.program.{MONO_KEY_COPY, MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram}
+import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirConstKind, MirFunc, MirFuncKind, MirLocalKind, MirProjKind, MirRvalueKind, MirSuspend}
+import sawmono.program.{MonoProgram}
 import sawresolve.model.{ResDeclKind}
 import sawtypecheck.model.{TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TcSide}
 import sawtypecheck.summaries.{TcAcc}
-import sawresolve.program.{ResProgram}
 import sawtarget.layout.{target_enum_cases, target_member_type, target_struct_fields}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}

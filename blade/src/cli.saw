@@ -7,7 +7,6 @@
 
 import blade.manifest.{c_optimize_known}
 import std.env.{Env}
-import std.process.{Command}
 
 /// One `--module-path NAME=DIR` as written: sawc's own flag, passed on.
 public struct ModulePath {

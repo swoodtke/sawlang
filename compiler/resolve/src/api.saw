@@ -6,7 +6,7 @@ import sawresolve.imports.{res_same_binding}
 import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layer, front_layers}
 import sawresolve.loader.{res_read_file}
-import sawresolve.model.{ResDiag, ResModule, ResModuleKind}
+import sawresolve.model.{ResDiag, ResModuleKind}
 import sawresolve.prelude.{res_declare_prelude}
 import sawresolve.program.{ResProgram, res_program}
 import sawresolve.rules.{res_conformance_decl}

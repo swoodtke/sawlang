@@ -7,21 +7,17 @@
 // rows are compiler/tests/typecheck/README.md's reference-position matrix.
 
 import sawparse.grammar.{Alt}
-import sawparse.tree.{AstNode}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDeclKind, ResModule}
-import sawtypecheck.adjust.{TC_FIT_EXACT}
+import sawresolve.model.{ResDeclKind}
 import sawtypecheck.checks.{tc_check_unsafe}
-import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_FLAG_BORROWS_STRUCT, TcCall, TcRole, TcUse}
-import sawtypecheck.mutability.{tc_check_mutability}
+import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_FLAG_BORROWS_STRUCT, TcRole, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{TC_WALK_REFERENCE}
 
 // Runs every reference-position check over the modules checked in full.

@@ -7,17 +7,11 @@
 // that names no absolute path, and Apple's linker writes no debug map for a
 // compile unit without a directory.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawllvm.module.{LlEmitter}
 import sawllvm.text.{ll_quoted}
-import sawmir.program.{MirProgram}
-import sawmono.dump.{mono_dump_layouts}
 import sawmono.program.{MonoItemKind, MonoProgram}
-import sawresolve.program.{ResProgram}
 // For the extension writing `node_module`.
 import sawtypecheck.checks.{tc_check_unsafe}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.types.{TcKind}
 
 static LL_DEBUG_SLASH: Int = 47

@@ -5,13 +5,10 @@
 // cycles are found with an explicit stack (principle 6), and each module's
 // import closure bounds the cases its patterns consult.
 
-import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResExport,
-                             ResImport, ResImportForm, ResModule, ResModuleKind, ResName,
-                             ResSymbol, ResVis}
-import sawresolve.loader.{ResPlaceKind, res_after_first_segment, res_base_name, res_import_place, res_is_within,
+import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResExport, ResImportForm, ResModuleKind, ResName, ResVis}
+import sawresolve.loader.{res_after_first_segment, res_base_name, res_import_place, res_is_within,
                               res_join, res_manifest_dir, res_read_file, res_package_root, res_stored_case}
 import sawresolve.names.{ResIndex}
 import sawresolve.program.{ResProgram}
@@ -166,26 +163,6 @@ extension ResProgram {
             }
             m = m + 1
         }
-    }
-
-    // Whether the prelude names a declaration of module `m`.
-    func supplies_prelude(&self, m: Int) -> Bool {
-        let info = self.modules[m]
-        var d = info.decl_first
-        while d < info.decl_first + info.decl_count {
-            let decl = self.decls[d]
-            if decl.parent < 0 && decl.name >= 0 {
-                var at = self.prelude.first(0, decl.name)
-                while at >= 0 {
-                    if self.prelude.value(at) == d {
-                        return true
-                    }
-                    at = self.prelude.following(at)
-                }
-            }
-            d = d + 1
-        }
-        false
     }
 
     // The module an import path names, or -1 after refusing it.

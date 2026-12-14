@@ -3,19 +3,11 @@
 // body, each call terminator followed by the item it reaches; and the layout
 // table of every concrete type the items reach.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawmir.dump.{mir_module_functions}
-import sawmir.model.{MirBlock, MirLocal, MirLocalKind, MirStmt, MirTermKind}
-import sawmir.program.{MirProgram}
-import sawmono.program.{MonoItem, MonoItemKind, MonoProgram}
+import sawmir.model.{MirLocal, MirTermKind}
+import sawmono.program.{MonoProgram}
 import sawresolve.dump.{res_sort_strings}
-import sawresolve.lang.{ResLang}
-import sawresolve.program.{ResProgram}
-import sawtypecheck.program.{TcProgram}
 import sawtarget.layout.{Target}
-import sawtypecheck.bodydump.{tc_dump_bodies}
-import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 // For the extension writing `same_representation`.
 import sawtypecheck.typeops.{TcClient}

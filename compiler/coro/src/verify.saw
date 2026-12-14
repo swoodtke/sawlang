@@ -25,7 +25,6 @@
 //   coro_verify_snapshot
 //   coro_verify_lowering
 
-import sawborrowck.program.{BorrowckProgram}
 import sawcoro.frames.{coro_driven_child, coro_frame_of, coro_heap_child, coro_offloaded_extern}
 import sawcoro.lifetimes.{CoroSpans, coro_windows_open}
 import sawcoro.lower.{CORO_PARK_FD, CORO_PARK_READY, CORO_PARK_TIMER, CoroContext, coro_call_decl, coro_cancel_read,
@@ -34,20 +33,14 @@ import sawcoro.lower.{CORO_PARK_FD, CORO_PARK_READY, CORO_PARK_TIMER, CoroContex
 import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroBefore, CoroBeforeBody, CoroBeforePoint, CoroFrame, CoroPoison,
                         CoroPoisonAt, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.suspends.{coro_call_suspends, coro_dynamic_drive}
-import sawdrops.program.{DropsProgram}
 import sawmir.dump.{mir_dump_module}
 import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_MOVED, MIR_INIT_PARTIAL, MIR_INIT_UNASSIGNED,
                               MIR_INIT_WHOLE, MirAccess, MirAccessKind, MirInit}
 import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirFuncKind, MirOperandKind, MirPlace, MirProj,
                      MirProjKind, MirRvalueKind, MirStmtKind, MirSwitchKind, MirTermKind, mir_spawn_leading}
-import sawmir.program.{MirProgram}
 import sawmir.states.{MirCursor}
-import sawmono.dump.{mono_dump_layouts}
-import sawmono.program.{MonoProgram}
 import sawresolve.lang.{ResLang}
-import sawresolve.program.{ResProgram}
 import sawtarget.layout.{Target}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.typeops.{TcClient}
 
 // A local's entry in a run of conditions: the conditions of its own move path,

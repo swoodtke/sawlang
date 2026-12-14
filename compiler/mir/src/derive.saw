@@ -12,23 +12,17 @@
 
 import sawmir.build.{mir_func_local}
 import sawmir.lower.{MirVal}
-import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirConstKind, MirFuncKind, MirLocalKind, MirProjKind,
+import sawmir.model.{MirAggregate, MirCallKind, MirConstKind, MirFuncKind, MirLocalKind, MirProjKind,
                          MirRvalueKind}
 import sawmir.program.{MirProgram}
-import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDeclKind}
-import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawtypecheck.candidates.{tc_contains}
-import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind}
 
 // Lowers the derived bodies of `layer`'s conformances in modules checked in
 // full, refusal-free.

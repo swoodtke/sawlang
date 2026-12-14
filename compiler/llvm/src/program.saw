@@ -3,8 +3,6 @@
 // item order, the program entry and the compiler's own helpers. Nothing is
 // iterated in hash order, so the text is a function of the program alone.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawllvm.attributes.{ll_builtin_items, ll_function_attribute_group, ll_function_attributes}
 import sawllvm.levels.{LlLevel}
 import sawllvm.bodies.{ll_param_name}
@@ -17,8 +15,7 @@ import sawllvm.prims.{LL_FAIL_KINDS, LL_FAIL_PART_SIZE, LL_MESSAGE_LIMIT, LL_PAR
                           ll_fail_symbol}
 import sawcoro.lower.{CORO_STATE_START}
 import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, LlLowering, ll_bt_table_address, ll_descriptor_symbol, ll_dfr_symbol, ll_dfv_symbol,
-                       ll_export_symbol, ll_is_scalar, ll_reaches_extern, ll_resume_symbol, ll_static_symbol,
-                       ll_symbol, ll_used_global, ll_value_thunk_symbol, ll_value_type}
+                       ll_export_symbol, ll_is_scalar, ll_reaches_extern, ll_resume_symbol, ll_static_symbol, ll_used_global, ll_value_thunk_symbol, ll_value_type}
 // For the extension writing `static_global`.
 import sawllvm.places.{ll_local_slot}
 import sawllvm.render.{ll_spelled}
@@ -28,15 +25,13 @@ import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.model.{ResDeclKind}
 import sawmir.model.{MirFuncKind}
-import sawmir.program.{MirProgram}
-import sawmono.dump.{mono_dump_layouts}
-import sawmono.program.{MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram}
+import sawmono.program.{MONO_KEY_DROP, MonoItemKind, MonoProgram}
 import sawtarget.layout.{Target, TargetKind, TargetLayout, target_mach_o}
 // For the extensions giving the placement funnel's fold and judge.
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.fold.{TcFold}
-import sawtypecheck.program.{TcProgram, TcSeams, tc_background_close_symbol, tc_background_drive_symbol}
+import sawtypecheck.program.{TcSeams, tc_background_close_symbol, tc_background_drive_symbol}
 import sawtypecheck.typeops.{TcClient}
 
 // The program's `.ll`, or "" when the backend refused something, which the

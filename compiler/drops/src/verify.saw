@@ -24,11 +24,10 @@ import sawdrops.program.{DROPS_KEEP, DROPS_NOT_A_DROP, DROPS_PLAIN, DROPS_SET, D
                              drops_flag_effect}
 import sawmir.build.{mir_func_local}
 import sawmir.dump.{mir_module_functions}
-import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MirAccess, MirAccessKind,
+import sawmir.initialisation.{MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MirAccess, MirAccessKind,
                                   MirInit, mir_init_apply_all_to}
 import sawmir.model.{MirFuncKind, MirOperandKind, MirProjKind, MirRvalueKind, MirStmt, MirStmtKind,
                          MirSwitchKind, MirTermKind}
-import sawmir.program.{MirProgram}
 import sawmir.states.{MirStates, mir_cursor, mir_states}
 import sawresolve.model.{ResDeclKind}
 import sawtypecheck.typeops.{TcClient}

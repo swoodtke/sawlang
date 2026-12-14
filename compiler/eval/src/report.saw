@@ -6,9 +6,8 @@
 import sawmir.dump.{mir_operator_name}
 import sawmir.model.{MirDiag, MirFuncKind}
 import sawmir.program.{MirProgram, mir_diag_message}
-import saweval.program.{EvalEnd, EvalKind, EvalProgram, EvalValue}
+import saweval.program.{EvalEnd, EvalProgram, EvalValue}
 import sawtypecheck.arith.{TcFault, tc_arith_max, tc_arith_min, tc_arith_text}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 

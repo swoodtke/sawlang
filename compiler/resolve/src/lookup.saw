@@ -17,8 +17,8 @@ import sawparse.grammar.{Alt}
 import sawresolve.imports.{res_decl_binding, res_is_function, res_same_binding}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.prelude.{res_is_std_intrinsic, res_is_test_driver, res_is_test_intrinsic}
-import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResImport, ResImportForm, ResLocal,
-                         ResModuleKind, ResName, ResPending, ResPendingKind, ResSymbol}
+import sawresolve.model.{ResBindKind, ResBinding, ResDeclKind, ResLocal,
+                         ResModuleKind, ResPending, ResPendingKind, ResQualifierShadow}
 import sawresolve.program.{ResProgram}
 
 // Adds `b` to `out` unless a binding denoting the same thing is there.
@@ -259,6 +259,11 @@ extension ResProgram {
         let qualifier = self.qualifiers.first(m, name)
         if qualifier >= 0 {
             let imp = self.imports[self.qualifiers.value(qualifier)]
+            var again = qualifier
+            while again >= 0 {
+                self.mark_import(self.qualifiers.value(again))
+                again = self.qualifiers.following(again)
+            }
             return ResBinding(kind: ResBindKind.Module, module: imp.target, decl: -1, name: -1,
                               node: -1)
         }
@@ -800,6 +805,7 @@ extension ResProgram {
                 hidden = true
             } else if sym.binding.kind != ResBindKind.Error {
                 res_add_distinct(&var out, sym.binding)
+                self.mark_symbol(self.bare.value(at))
             }
             at = self.bare.following(at)
         }
@@ -812,6 +818,7 @@ extension ResProgram {
                 let b = self.surface_lookup(imp.target, name, leaf, false)
                 if b.kind != ResBindKind.Error && b.kind != ResBindKind.Unbound {
                     res_add_distinct(&var out, b)
+                    self.mark_import(self.qualifiers.value(g))
                 }
             }
             g = self.qualifiers.following(g)
@@ -928,8 +935,22 @@ extension ResProgram {
         let depth = self.scope_top
         if shadow != ResShadow.Capture {
             self.check_shadow(name, leaf, shadow, mentions_from, depth)
+            self.note_qualifier_shadow(name, leaf)
         }
         self.push_local(ResLocal(name: name, binding: binding, depth: depth, type_level: false))
+    }
+
+    // Files a binding named `name` at `leaf` under the module qualifier of
+    // that name it hides, for the `shadowed-qualifier` lint. A capture is the
+    // enclosing binding itself and declares nothing new, so it is not asked.
+    func note_qualifier_shadow(&var self, name: Int, leaf: Int) {
+        let m = self.current
+        let q = self.qualifiers.first(m, name)
+        if q < 0 {
+            return
+        }
+        try! self.qualifier_shadows.push(ResQualifierShadow(module: m, leaf: leaf,
+                                                            import_at: self.qualifiers.value(q)))
     }
 
     func check_shadow(&var self, name: Int, leaf: Int, shadow: ResShadow, mentions_from: Int,

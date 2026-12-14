@@ -12,7 +12,7 @@
 
 import sawcoro.frames.{coro_frame_of}
 import sawcoro.lifetimes.{coro_lifetime_neighbours, coro_lifetime_spans}
-import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
+import sawcoro.program.{CoroProgram, CoroValueKind}
 import sawtarget.layout.{Target, TargetKind, target_overflow_subject}
 
 // What one frame value needs of its bytes; `pinned` holds it at offset 0.

@@ -8,19 +8,13 @@
 // ENTRY POINTS of the frame-alignment rule:
 //   coro_check_frame_alignment
 
-import sawborrowck.program.{BorrowckProgram}
 import sawcoro.program.{CoroProgram, CoroValueKind}
 import sawcoro.send.{coro_lock_wait_clause}
-import sawdrops.program.{DropsProgram}
-import sawmir.program.{MirProgram}
-import sawmono.program.{MonoProgram}
 import sawparse.grammar.{Alt}
 // For the extension walking a binding statement's children.
 import sawresolve.collect.{res_is_top_level}
-import sawresolve.program.{ResProgram}
 // For the extension giving `node_module`.
 import sawtypecheck.checks.{tc_check_unsafe}
-import sawtypecheck.program.{TcProgram}
 
 // Refuses each frame-resident local of every frame whose `let` or `var`
 // carries `@align` (`coro.align-frame-resident`), at its binding statement,

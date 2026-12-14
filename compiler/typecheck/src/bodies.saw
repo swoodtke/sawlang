@@ -16,15 +16,15 @@
 // height, which the parser's depth funnel bounds.
 
 import sawparse.grammar.{Alt, alt_name}
-import sawparse.tree.{AstNode, NodeShape}
+import sawparse.tree.{NodeShape}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
 import sawresolve.kinds.{res_is_statement_alt, res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.prelude.{res_is_test_driver, res_is_test_intrinsic, res_is_word_division}
-import sawresolve.model.{ResBindKind, ResBinding, ResCall, ResCallClass, ResDecl, ResDeclKind,
-                             ResImportForm, ResModule, ResModuleKind}
+import sawresolve.model.{ResBindKind, ResBinding, ResCallClass, ResDeclKind,
+                             ResImportForm, ResModuleKind}
 import sawtypecheck.adjust.{TC_FIT_AMBIGUOUS, TC_FIT_CONVERTED, TC_FIT_EXACT, TC_FIT_NONE,
                                 TC_PEEL_AMBIGUOUS, TC_PEEL_NONE}
 import sawtypecheck.candidates.{tc_contains}
@@ -37,21 +37,20 @@ import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text}
 import sawtypecheck.fold.{TcFold}
 import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.lint.{Lint}
-import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT, TC_FLAG_STATIC, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
-                               TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjust, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend, TcMember, TcParam,
+                               TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend,
                                TcPendingConstant, TcReceiver, TcRelocation, TcRole, TcSig, TcSource, TcStaticTyping, TcStatusKind, TcStaticVerdict, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.overloads.{tc_check_redeclarations}
 import sawtypecheck.program.{TcProgram}
-import sawtypecheck.signatures.{TcArgSlot, TcConstFold, TcContext, tc_const_use_phrase, tc_unbacked_case_reason}
+import sawtypecheck.signatures.{TcArgSlot, TcConstFold, tc_const_use_phrase, tc_unbacked_case_reason}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.strings.{TcStringPosition}
 // For the extension writing `satisfies`.
 import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TC_CONST_ADOPT, TC_CONST_CAST, TC_CONST_NEG, TC_CONST_NOT, TC_CONST_SHL, TC_CONST_SHR,
-                               TC_HOLDS_PARAM, TC_HOLDS_UNFOLDED, TcKind, TcType, tc_const_op_of, tc_kind_wraps}
+                               TC_HOLDS_PARAM, TC_HOLDS_UNFOLDED, TcKind, tc_const_op_of, tc_kind_wraps}
 import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TcMemo, tc_memo}
 
 // A constant over const parameters as typecheck's type for it, `t`, and the

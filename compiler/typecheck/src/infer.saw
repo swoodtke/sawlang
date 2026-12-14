@@ -5,11 +5,11 @@
 // unsolved parameter is never recorded.
 
 import sawtypecheck.adjust.{TC_FIT_NONE}
-import sawtypecheck.conform.{TcSubst, tc_copy_ints}
+import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, TcType, tc_kind_wraps}
+import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, tc_kind_wraps}
 import sawtypecheck.walks.{TcMemo}
 
 // The solutions for the type parameters of `owner`: -1 where unsolved. The

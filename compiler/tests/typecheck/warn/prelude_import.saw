@@ -1,0 +1,21 @@
+// warns: 4
+// lint: prelude-import
+// a name taken bare from a std module that the prelude already binds draws
+// `prelude-import`; the fix-it deletes the name, and the line when it was the
+// import's only content (SL-1292)
+// message: `Vector` is in the prelude, so importing it adds nothing
+// message: `Duration` is in the prelude, so importing it adds nothing
+// message: `sleep` is in the prelude, so importing it adds nothing
+
+import std.vector.{Vector}
+import std.duration.{Duration}
+import std.task.{sleep, yield_now}
+import std.stringbuilder.{StringBuilder}
+import std.time.{unix_timestamp}
+
+func main() {
+    var v = Vector<Int>()
+    try! v.push(unix_timestamp() as Int)
+    yield_now()
+    print(v.len())
+}

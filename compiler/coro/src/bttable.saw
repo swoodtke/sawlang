@@ -24,9 +24,7 @@
 import sawcoro.api.{CoroOptions, coro_append_findings, coro_lower_cut, coro_lower_for}
 import sawcoro.dynamic.{coro_dfr_members}
 import sawcoro.program.{CoroPointKind, CoroProgram, CoroValueKind}
-import sawmono.dump.{mono_dump_layouts}
 import sawmono.frontimage.{FrontCut}
-import sawmono.program.{MonoProgram}
 
 static CORO_BT_MAGIC: Int = 0x4257_4153
 static CORO_BT_VERSION: Int = 1

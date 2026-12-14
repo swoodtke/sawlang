@@ -5,25 +5,22 @@
 // leading `sret` pointer, and a memory argument is passed by the address of a
 // value the callee copies on entry.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawllvm.attributes.{ll_address_attributes, ll_inline_attribute, ll_leveled_attributes, ll_param_attributes, ll_weak_definition}
 import sawllvm.prims.{LL_MESSAGE_LIMIT}
 import sawllvm.calls.{ll_block}
 // For the extension writing `debug_begin`.
 import sawllvm.debug.{LL_DEBUG_FIRST}
 import sawcoro.lower.{CORO_POLL_PENDING, CORO_POLL_READY, CORO_STATE_DONE, CORO_STATE_START}
-import sawcoro.program.{CoroPoint, CoroPointKind, CoroPoisonAt, CoroResume}
+import sawcoro.program.{CoroPoint, CoroPoisonAt, CoroResume}
 import sawllvm.module.{LL_DFR_ALIGN, LL_DFR_PARAMS, LL_DFR_PLAIN, LL_DFR_RESULT, LL_DFR_SIZE, LlEmitter, ll_bare_code,
                        ll_descriptor_symbol, ll_export_symbol, ll_is_scalar, ll_resume_symbol, ll_symbol, ll_value_type}
 import sawllvm.render.{ll_spelled}
 import sawllvm.ops.{ll_lossless}
 import sawllvm.places.{ll_local_slot}
-import sawmir.model.{MirBlock, MirCall, MirCallKind, MirFuncKind, MirOperandKind, MirStmt, MirStmtKind, MirTermKind}
-import sawmir.program.{MirProgram}
-import sawmono.program.{MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram}
+import sawmir.model.{MirBlock, MirCall, MirCallKind, MirFuncKind, MirOperandKind, MirStmt, MirTermKind}
+import sawmono.program.{MONO_KEY_DROP, MonoItemKind, MonoProgram}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
-import sawtarget.layout.{Target, TargetFloatMethod, TargetKind, TargetLayout, target_float_instruction}
+import sawtarget.layout.{Target, TargetFloatMethod, TargetKind, target_float_instruction}
 import sawtypecheck.program.{TcProgram}
 // For `TcProgram.ext_head_decl`, which names the type a Float method extends.
 import sawtypecheck.signatures.{TcContext}

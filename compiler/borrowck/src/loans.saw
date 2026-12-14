@@ -43,7 +43,6 @@ import sawmir.model.{MirAggregate, MirCallKind, MirConstKind, MirFuncKind, MirLo
 import sawmir.program.{MirProgram}
 import sawmir.states.{MirCursor, MirStates, mir_cursor, mir_states}
 import sawtypecheck.model.{TC_EFFECT_ESCAPING, TcReceiver}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
 

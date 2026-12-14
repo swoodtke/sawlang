@@ -10,8 +10,6 @@
 // null. The environment word points at the captures whichever kind holds
 // them, so a closure body reads its environment one way.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawllvm.attributes.{ll_function_attributes}
 // For the extension writing `debug_artificial`.
 import sawllvm.debug.{LL_DEBUG_FIRST}
@@ -20,14 +18,9 @@ import sawllvm.places.{ll_local_slot}
 import sawllvm.prims.{LL_MESSAGE_LIMIT}
 import sawllvm.render.{ll_spelled}
 import sawmir.build.{mir_func_local}
-import sawmir.program.{MirProgram}
-import sawmono.dump.{mono_dump_layouts}
 import sawmono.program.{MONO_KEY_DROP, MonoProgram}
-import sawresolve.program.{ResProgram}
 import sawtarget.layout.{Target, TargetLayout}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind}
 
 extension LlEmitter {
     // THE CLOSURE CONSTRUCTION: closure value `r` written into `dest`, its

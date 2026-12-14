@@ -1,0 +1,31 @@
+// warns: 4
+// lint: shadowed-qualifier
+// fix: none
+// a local binding that takes the name of a module qualifier in scope, whether
+// a `let`, a parameter, a loop variable or a pattern, draws
+// `shadowed-qualifier` at the declaration; the finding has no fix-it, since
+// the remedy is a rename the author chooses (SL-1292)
+// message: `data` shadows the module qualifier bound by `import std.data`
+// message: `path` shadows the module qualifier bound by `import std.path as path`
+// message: `time` shadows the module qualifier bound by `import std.time`
+// message: qualified access is unavailable while this binding is in scope
+
+import std.data
+import std.path as path
+import std.time
+
+func width(data: Int) -> Int { data + 1 }
+
+func main() {
+    let path = 1
+    var total = 0
+    for time in 0..3 {
+        total = total + time
+    }
+    let maybe: Int? = 2
+    if let data = maybe {
+        total = total + data
+    }
+    let fresh = data.Data()
+    print(total + width(path) + fresh.len())
+}

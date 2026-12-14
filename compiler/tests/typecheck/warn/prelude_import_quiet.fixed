@@ -1,0 +1,18 @@
+// warns: 0
+// lint: prelude-import
+// `prelude-import` stays quiet for a name the prelude does not bind, for a
+// renamed prelude name, which binds a second spelling, and for a whole-module
+// import of a std module, which binds a qualifier (SL-1292)
+
+import std.vector as vectors
+import std.duration.{Duration as Span}
+import std.task.{yield_now}
+import std.time.{unix_timestamp}
+
+func main() {
+    var v = vectors.Vector<Int>()
+    try! v.push(unix_timestamp() as Int)
+    yield_now()
+    let s: Span = Duration.secs(1)
+    print(v.len())
+}

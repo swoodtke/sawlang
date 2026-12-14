@@ -2,25 +2,19 @@
 // name, each projection at the target's offset; an operand is a scalar's SSA
 // value, or a value written into, or read from, an address.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
-import sawllvm.prims.{LL_FAIL_TRY, LL_FAIL_UNWRAP, LL_MESSAGE_LIMIT, LL_PART_RUN, LL_PART_SIGNED, LlParts,
+import sawllvm.prims.{LL_FAIL_TRY, LL_FAIL_UNWRAP, LL_PART_RUN, LL_PART_SIGNED, LlParts,
                          ll_parts_push}
 import sawllvm.module.{LlEmitter, ll_bare_code, ll_code_thunk_symbol, ll_dfv_symbol, ll_export_symbol, ll_is_scalar,
-                          ll_static_symbol, ll_symbol, ll_value_thunk_symbol, ll_value_type}
-import sawllvm.text.{ll_double_constant, ll_fit_signed, ll_integer_value, ll_quoted, ll_string_bytes}
+                          ll_static_symbol, ll_value_thunk_symbol, ll_value_type}
+import sawllvm.text.{ll_double_constant, ll_fit_signed, ll_integer_value, ll_string_bytes}
 import sawmir.build.{mir_func_local}
-import sawmir.model.{MirConstKind, MirOperand, MirOperandKind, MirProjKind, MirRvalue}
-import sawmir.program.{MirProgram}
+import sawmir.model.{MirConstKind, MirOperand, MirOperandKind, MirRvalue}
 import sawmono.program.{MONO_KEY_COPY, MonoItemKind, MonoProgram}
-import sawresolve.dump.{res_sort_strings}
-import sawresolve.program.{ResProgram}
 import saweval.program.{EvalKind, EvalValue}
 import sawtarget.layout.{Target, TargetKind, TargetLayout, TargetShape, target_member_type, target_struct_fields}
 import sawtypecheck.arith.{tc_arith_max, tc_arith_min, tc_float_bits}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.fold.{TcFold}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}

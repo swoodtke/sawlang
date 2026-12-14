@@ -1,0 +1,21 @@
+// warns: 0
+// lint: unused-import
+// `unused-import` stays quiet for a glob whose names are used, a qualifier
+// used only in a type position, a selective import whose names are all used,
+// and a `public import`, which re-exports whether or not this file uses it
+// (SL-1292)
+
+import std.path.*
+import std.data
+import std.time.{Instant, unix_timestamp}
+public import std.file
+
+func length(d: &data.Data) -> Int { d.len() }
+
+func main() {
+    let here = Path("a")
+    let d = data.Data()
+    let t = Instant.now()
+    print(unix_timestamp())
+    print(length(&d))
+}

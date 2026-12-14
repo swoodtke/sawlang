@@ -17,16 +17,12 @@
 //   coro_has_dynamic_drive
 //   coro_offloaded_extern
 
-import sawborrowck.program.{BorrowckProgram}
 import sawcoro.lifetimes.{CoroLifetimes, coro_lifetime_append, coro_lifetime_resident, coro_lifetimes_of}
 import sawcoro.program.{CORO_VALUE_CALL_SLOT, CoroFrame, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.suspends.{coro_dynamic_drive}
-import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirCallKind}
-import sawmir.program.{MirProgram}
-import sawmono.program.{MonoItemKind, MonoProgram}
+import sawmono.program.{MonoItemKind}
 import sawtypecheck.model.{TC_FLAG_BLOCKING}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.typeops.{TcClient}
 

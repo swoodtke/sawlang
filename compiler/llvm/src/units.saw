@@ -8,17 +8,13 @@
 // instance, which lives with its template. The splitter (split.saw) places
 // what the plan does not name.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import sawcoro.program.{CoroPoint}
 import sawllvm.module.{ll_closure_release_symbol, ll_code_thunk_symbol, ll_descriptor_symbol, ll_heap_called,
                        ll_offload_thunk_symbol, ll_resume_symbol, ll_static_symbol, ll_symbol,
                        ll_thread_trampoline_symbol, ll_value_thunk_symbol}
 import sawllvm.prims.{ll_try_failure_symbol}
-import sawmir.program.{MirProgram}
 import sawmono.program.{MonoItemKind, MonoProgram}
 import sawresolve.model.{ResDeclKind}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.typeops.{TcClient}
 
 // The plan's unit for a definition copied into each unit that uses it, as

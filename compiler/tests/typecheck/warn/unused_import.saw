@@ -1,0 +1,18 @@
+// warns: 5
+// lint: unused-import
+// an import line nothing uses, in each form, and the unused names of a
+// selective import that has others in use, draw `unused-import`; the fix-it
+// deletes the line or the name (SL-1292)
+// message: this import is unused: nothing it binds is used in this file
+// message: this import is unused: nothing it takes is used in this file
+// message: `Instant` is imported and never used in this file
+
+import std.file
+import std.data.*
+import std.path.{Path}
+import std.env as environment
+import std.time.{Instant, unix_timestamp}
+
+func main() {
+    print(unix_timestamp())
+}

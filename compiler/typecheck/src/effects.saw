@@ -11,7 +11,7 @@ import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer, FrontLayerKind}
-import sawresolve.model.{ResDecl, ResDeclKind, ResModule, ResModuleKind, ResVis}
+import sawresolve.model.{ResDeclKind, ResModuleKind, ResVis}
 import sawtypecheck.candidates.{tc_contains}
 // For the extension writing `generic_grants`.
 import sawtypecheck.tier.{tc_max}
@@ -27,14 +27,13 @@ import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAIRED, TC_EFFECT_BLOCKING, TC_EFFECT_BORROWS,
                                TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_WRITTEN_RETURN,
                                TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
-                               TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide,
-                               TcReceiver, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY,
-                               TcAtom, TcCall, TcConformance, TcItem, TcRole, TcStatus, TcStatusKind,
+                               TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY,
+                               TcAtom, TcCall, TcItem, TcRole, TcStatusKind,
                                TcSummary, TcUnit, TcUse}
 import sawtypecheck.program.{TcProgram, tc_background_close_symbol, tc_background_drive_symbol}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.summaries.{TcAcc, tc_forbid_over_built, tc_thread_struck}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 
 // Runs every check that reads the summaries (phase 3), over `layer`'s part.
 public func tc_check_effects(p: &var TcProgram, layer: &FrontLayer) {

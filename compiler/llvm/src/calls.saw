@@ -5,32 +5,25 @@
 // and rendered argument through the write seam, `panic` and `assert` hand
 // their message's parts to the failure funnel (design 137).
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
-import sawllvm.prims.{LL_MESSAGE_LIMIT, LL_PART_BOOL, LL_PART_RENDER, LL_PART_RUN, LL_PART_SIGNED,
+import sawllvm.prims.{LL_PART_BOOL, LL_PART_RENDER, LL_PART_RUN, LL_PART_SIGNED,
                       LL_PART_SIGNED_WIDE, LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, LlParts, ll_part_wide,
                       ll_parts_keep, ll_parts_push, ll_parts_push_render}
-import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, ll_code_thunk_symbol, ll_is_scalar, ll_offload_thunk_symbol, ll_symbol,
+import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, ll_code_thunk_symbol, ll_is_scalar, ll_offload_thunk_symbol,
                        ll_thread_trampoline_symbol, ll_value_thunk_symbol, ll_value_type}
 import sawllvm.closures.{ll_dealloc_declaration}
 // For the extension writing `debug_artificial`.
 import sawllvm.debug.{LL_DEBUG_FIRST}
-import sawllvm.ops.{ll_lossless, ll_pointer_cast}
+import sawllvm.ops.{ll_pointer_cast}
 import sawllvm.places.{ll_local_slot}
 import sawllvm.render.{ll_spelled}
-import sawllvm.text.{LlPieces, ll_format_pieces, ll_integer_value, ll_string_bytes}
+import sawllvm.text.{ll_format_pieces, ll_integer_value, ll_string_bytes}
 import sawllvm.attributes.{ll_address_attributes, ll_function_attributes}
 import sawcoro.program.{CoroPoint}
-import sawmono.dump.{mono_dump_layouts}
-import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirOperand, MirOperandKind, MirSwitchKind,
-                         MirTermKind}
-import sawmir.program.{MirProgram}
-import sawmono.program.{MONO_KEY_DROP, MonoItem, MonoItemKind, MonoProgram, MonoThreadSpawn}
-import sawresolve.program.{ResProgram}
-import sawtarget.layout.{Target, TargetCClass, TargetCase, TargetKind, TargetLayout, TargetShape,
+import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirOperandKind, MirSwitchKind}
+import sawmono.program.{MONO_KEY_DROP, MonoItemKind, MonoProgram, MonoThreadSpawn}
+import sawtarget.layout.{Target, TargetCClass, TargetKind, TargetLayout, TargetShape,
                          target_atomic_rmw_loop}
 import sawtypecheck.model.{TC_FLAG_VARIADIC}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}

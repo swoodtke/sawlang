@@ -2,26 +2,21 @@
 // checked and elaborated, its constants evaluated, then monomorphized from
 // its roots; and the record `sawc mono` prints for it.
 
-import sawborrowck.check.{borrowck_rules}
-import sawborrowck.program.{BorrowckProgram, borrowck_program}
-import sawdrops.elaborate.{drops_rules}
-import sawborrowck.verify.{borrowck_verify_module}
+import sawborrowck.program.{borrowck_program}
 import sawdrops.api.{drops_append_elaboration, drops_append_front, drops_has_invariant, drops_layer_elaborate,
                          drops_layer_front}
 import sawdrops.program.{DropsProgram, drops_program}
-import sawdrops.verify.{drops_verify_module}
 import saweval.check
-import saweval.program.{EvalEnd, EvalKind, EvalProgram, eval_program}
+import saweval.program.{EvalEnd, EvalProgram, eval_program}
 import saweval.interp.{eval_step_budget}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawmir.api.{mir_append_diag, mir_append_invariants, mir_empty_front, mir_status}
-import sawmir.program.{MirProgram}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, FrontStep, front_inputs, front_layer}
 import sawmono.dump.{mono_dump_layouts}
 import sawmono.frontimage.{FrontCut}
 import sawmono.program.{MonoItemKind, MonoProgram, mono_program}
 import sawmono.worklist.{mono_rules}
-import sawasserts.layout.{AssertsVerdict, asserts_inputs, asserts_verdict}
+import sawasserts.layout.{asserts_inputs, asserts_verdict}
 import sawtarget.layout.{Target}
 import sawtypecheck.arith.{TcFault}
 import sawtypecheck.bodies.{tc_check_bodies}

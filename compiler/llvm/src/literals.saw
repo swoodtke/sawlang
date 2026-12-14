@@ -4,21 +4,14 @@
 // written order; a `Map` or `Set` literal is MIR calls. A literal has nowhere
 // to report a refused push, so it panics naming the error (design 234).
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
-import sawllvm.module.{LlEmitter, ll_is_scalar, ll_symbol, ll_value_type}
+import sawllvm.module.{LlEmitter, ll_is_scalar, ll_value_type}
 import sawllvm.places.{ll_local_slot}
 import sawllvm.prims.{LL_MESSAGE_LIMIT}
 import sawllvm.render.{ll_spelled}
 import sawllvm.text.{ll_integer_value}
-import sawmir.build.{mir_func_local}
-import sawmir.model.{MirAggregate, MirConstKind, MirOperandKind, MirRvalue}
-import sawmir.program.{MirProgram}
+import sawmir.model.{MirConstKind, MirOperandKind, MirRvalue}
 import sawmono.program.{MonoProgram}
 import sawtarget.layout.{Target, TargetKind}
-import sawtypecheck.program.{TcProgram}
-import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.typeops.{TcClient}
 
 extension LlEmitter {
     // THE COLLECTION-LITERAL FUNNEL: concrete literal `r` written into

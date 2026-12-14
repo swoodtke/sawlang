@@ -2,14 +2,13 @@
 // evaluated, and the record `sawc eval` prints for it.
 
 import sawasserts.layout.{asserts_inputs}
-import sawmir.api.{mir_append_diag, mir_append_dumps, mir_append_invariants, mir_append_module_checks,
+import sawmir.api.{mir_append_diag, mir_append_invariants, mir_append_module_checks,
                        mir_append_refusals, mir_empty_front, mir_run_layer, mir_status}
 import sawmir.program.{MirProgram}
-import sawresolve.layer.{FrontLayer, FrontLayerKind, front_layer}
+import sawresolve.layer.{FrontLayerKind, front_layer}
 import saweval.check.{eval_fault_name}
 import saweval.interp.{eval_step_budget}
 import saweval.program.{EvalProgram, eval_program}
-import saweval.report.{eval_rules}
 import sawtypecheck.program.{TcTarget}
 
 // How `sawc eval` treats one entry file.

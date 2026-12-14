@@ -1752,7 +1752,7 @@ import150_qualifier_collision_error.saw	xfail	XFAIL SL-1284	refusal lacks its ex
 import150_shadowed_qualifier_error.saw	refused	typecheck member.unknown	`Int` has no method `Data` this module can see
 import150_std_forms.saw	pass	judged by its own directives	-
 import150_std_qualified_positions.saw	pass	judged by its own directives	-
-import150_warn_shadowed_qualifier.saw	refused	driver directive.lint-category	LINT-FLAGS names shadowed-qualifier, no category `sawc lint --categories` lists (SL-1292)
+import150_warn_shadowed_qualifier.saw	pass	judged by its own directives	-
 import150_weak_qualifier.saw	pass	judged by its own directives	-
 import225e_bare_std_leaf_not_found.saw	refused	resolve import.unknown-module	no module `data` (looked for `tests/corpus/data.saw`)
 import247b_glob_pair_one_identity.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`

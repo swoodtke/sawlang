@@ -8,9 +8,9 @@ import sawparse.tree.{NodeShape}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.lang.{ResLang}
-import sawresolve.model.{ResDecl, ResDeclKind, ResModule}
+import sawresolve.model.{ResDeclKind}
 import sawtypecheck.conform.{tc_extension_sets}
-import sawtypecheck.model.{TC_BIND_DEFAULT, TcAdjust, TcAdjustKind, TcCall, TcRole, TcUse}
+import sawtypecheck.model.{TC_BIND_DEFAULT, TcAdjustKind, TcCall, TcRole, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 

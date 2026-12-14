@@ -265,6 +265,10 @@ public struct ResImport {
     // The qualifier a whole-module import binds, interned; -1 otherwise.
     qualifier: Int
     qualifier_leaf: Int
+    // Whether a name lookup of the importing module found something through
+    // this import: its qualifier, or, for a glob, a name it supplies. Only the
+    // lookup funnel sets it, once the module's bodies are walked.
+    used: Bool
 }
 
 // One name a selective import takes.
@@ -277,6 +281,19 @@ public struct ResSymbol {
     leaf: Int
     bound_leaf: Int
     binding: ResBinding
+    // Whether a name lookup of the importing module found `bound` through it.
+    used: Bool
+}
+
+// A local binding that took the name of a module qualifier in scope: the
+// qualifier is unreachable by its short name while the binding lives (design
+// 150, qualifier bindings are weak).
+public struct ResQualifierShadow {
+    module: Int
+    // The leaf that declares the binding.
+    leaf: Int
+    // The import that binds the qualifier.
+    import_at: Int
 }
 
 // One name on a module's surface: its own public declarations and what it
@@ -351,6 +368,11 @@ extension ResDecl: Deserialize {}
 extension ResImport: Serialize {}
 @synthesize
 extension ResImport: Deserialize {}
+
+@synthesize
+extension ResQualifierShadow: Serialize {}
+@synthesize
+extension ResQualifierShadow: Deserialize {}
 
 @synthesize
 extension ResSymbol: Serialize {}

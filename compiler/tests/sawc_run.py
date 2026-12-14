@@ -10,7 +10,6 @@ ENTRY POINTS
     sawc_build
     sawc_emit_ll
     sawc_lint
-    lint_categories
     run_binary
     first_error
     exit_text
@@ -172,25 +171,6 @@ def sawc_lint(src, lint_flags, flags, timeout=SAWC_TIMEOUT):
     finally:
         child_groups.forget(proc)
     return code, text_of(so) + text_of(se)
-
-
-def lint_categories(timeout=SAWC_TIMEOUT):
-    """The names `-W` accepts by `sawc lint --categories`: each category and its
-    group, or None when it cannot say."""
-    proc = child_groups.start([build.SAWC, "lint", "--categories"], cwd=REPO, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        so, _ = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        child_groups.kill(proc)
-        proc.communicate()
-        return None
-    finally:
-        child_groups.forget(proc)
-    if proc.returncode != 0:
-        return None
-    rows = [f for f in (l.split("\t") for l in text_of(so).split("\n")) if len(f) > 2 and f[0] == "CATEGORY"]
-    return {f[1] for f in rows} | {f[2] for f in rows}
 
 
 def first_error(log):

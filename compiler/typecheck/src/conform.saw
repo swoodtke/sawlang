@@ -3,21 +3,20 @@
 // completeness, signature agreement, and the rule that a declared derivation
 // is asked for with `@synthesize` (SL:architecture §3.4, "Traits").
 
-import sawparse.grammar.{Alt}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResBindKind, ResConformance, ResDecl, ResDeclKind, ResModule,
+import sawresolve.model.{ResBindKind, ResDeclKind,
                              ResModuleKind, ResVis}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_CONSUMES,
                                TC_EFFECT_UNSAFE, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC,
-                               TC_FLAG_SYNTHESIZE, TcConformance, TcHeadKind, TcParam, TcReceiver,
+                               TC_FLAG_SYNTHESIZE, TcConformance, TcHeadKind,
                                TcLend, TcSig, TcStatus, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind, TcType}
+import sawtypecheck.types.{TC_HOLDS_PARAM, TcKind}
 
 // The conformance table's entries, `layer`'s appended.
 public func tc_collect_conformances(p: &var TcProgram, layer: &FrontLayer) {

@@ -22,7 +22,6 @@ import blade.sosimg.*
 import toml.{TomlDoc, TomlPosition, key_literal, string_literal}
 import std.data.{Data}
 import std.directory.{Directory}
-import std.env.{Env}
 import std.file.{File}
 import std.path.{Path}
 import std.process.{Command}

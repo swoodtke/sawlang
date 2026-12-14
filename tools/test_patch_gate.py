@@ -348,7 +348,7 @@ def check_static_verdicts():
 def check_lint_directives():
     """The warning directives are judged by a `sawc lint` run: a text must be
     in a WARNING record, never the path; EXPECT-NO-WARNINGS needs `LINT 0`;
-    LINT-FLAGS naming a category sawc lacks is the named gap."""
+    an unknown LINT-FLAGS category is sawc lint's usage error (exit 2)."""
     warned = ("FILE\tx/nowarn_case.saw\n"
               "WARNING\tborrow-prefix\tx/nowarn_case.saw:4:5\tthis `borrow` prefix is redundant\n"
               "LINT\t1\n")
@@ -374,24 +374,6 @@ def check_lint_directives():
     check(own_judge.judge_lint(d, 3, "ERROR\tx\ty\tz\n") is not None, "a lint exit 3 on a success program is met")
     err = parsed("// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch\n// EXPECT-NO-WARNINGS")
     check(own_judge.judge_lint(err, 3, "") is None, "a lint exit 3 on an error program is a miss")
-    flags = parsed("// EXPECT: success\n// LINT-FLAGS: -Wno-all -W shadowed-qualifier -Wno-borrow-prefix {TESTDIR}\n"
-                   "// EXPECT-NO-WARNINGS")
-    check(own_judge.lint_flag_names(flags.lint_flags) == ["shadowed-qualifier", "borrow-prefix"],
-          "lint flag names: %s" % (own_judge.lint_flag_names(flags.lint_flags),))
-    got = own_judge.static_verdict(flags, {"borrow-prefix"})
-    check(got and got[:2] == ("refused", "driver directive.lint-category") and "SL-1292" in got[2]
-          and "shadowed-qualifier" in got[2], "a category sawc lacks is not the named gap: %s" % (got,))
-    check(own_judge.static_verdict(flags, {"borrow-prefix", "shadowed-qualifier"}) is None,
-          "a category sawc lists is a gap")
-    check(own_judge.static_verdict(parsed("// EXPECT: success\n// LINT-FLAGS: -Wno-all"), set()) is None,
-          "`all` is taken for a category")
-    # Every spelling sawc accepts names the category or group itself.
-    spelled = parsed("// EXPECT: success\n// LINT-FLAGS: -W no-borrow-prefix -Wmigration -W no-all\n"
-                     "// EXPECT-NO-WARNINGS")
-    check(own_judge.lint_flag_names(spelled.lint_flags) == ["borrow-prefix", "migration"],
-          "-W no-NAME, -WNAME and no-all: %s" % (own_judge.lint_flag_names(spelled.lint_flags),))
-    check(own_judge.static_verdict(spelled, {"borrow-prefix", "migration"}) is None,
-          "a group name or a `-W no-NAME` is taken for a missing category")
 
 
 def check_ir_and_object():

@@ -10,19 +10,19 @@ import sawparse.grammar.{Alt}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.layer.{FrontLayer, FrontLayerKind}
-import sawresolve.model.{ResBindKind, ResDecl, ResDeclKind, ResModuleKind}
+import sawresolve.model.{ResBindKind, ResDeclKind, ResModuleKind}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_EFFECT_CONSUMES, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_UNSAFE_STRUCT,
-                               TC_FLAG_WRITTEN_RETURN, TcParam, TcReceiver, TcSig, TcStatus, TcStatusKind}
+                               TC_FLAG_WRITTEN_RETURN, TcReceiver, TcStatus, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.tier.{tc_bit}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{TcMemo, tc_memo}
 
 // Finite struct size.

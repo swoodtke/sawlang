@@ -5,15 +5,10 @@
 // block by block, statement by statement, so the order is a function of the
 // program alone.
 
-import sawborrowck.program.{BorrowckProgram}
-import sawdrops.program.{DropsProgram}
 import saweval.program.{EvalKind, EvalValue}
-import sawmir.model.{MirAggregate, MirDiag, MirBlock, MirCall, MirCallKind, MirConstKind, MirDriveForm, MirFunc, MirFuncKind,
-                         MirLocal, MirOperand, MirOperandKind, MirPlace, MirProj, MirProjKind, MirRvalue,
-                         MirRvalueKind, MirStmt, MirStmtKind, MirSuspend, MirSwitchKind, MirTermKind, MirWindow}
-import sawmir.program.{MirProgram}
+import sawmir.model.{MirAggregate, MirDiag, MirBlock, MirCall, MirCallKind, MirConstKind, MirDriveForm, MirFunc, MirFuncKind, MirOperand, MirOperandKind, MirPlace, MirProjKind, MirRvalue,
+                         MirRvalueKind, MirStmt, MirStmtKind, MirSuspend, MirSwitchKind, MirTermKind}
 import sawmir.build.{mir_func_local}
-import sawmono.dump.{mono_dump_layouts}
 import sawparse.grammar.{Alt}
 import sawmono.glue.{mono_copies_bitwise}
 import sawtarget.layout.{Target, target_enum_cases, target_member_type, target_overflow_message, target_struct_fields}
@@ -31,19 +26,17 @@ import sawtypecheck.fold.{TcFold}
 import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.checks.{tc_check_unsafe}
-import sawtypecheck.signatures.{TcContext, tc_const_use_phrase}
+import sawtypecheck.signatures.{tc_const_use_phrase}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 import sawresolve.lang.{ResLang}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.effects
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.model.{TC_CAUSE_BLOCKING, TC_CAUSE_PAIRED, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_DEFAULT_BODY, TC_FORBID_ROOT_ERASED,
                                TC_FORBID_ROOT_VALUE, TC_SUMMARY_BODY, TcConstPosition, TcSide, TcStatus, TcStatusKind, TcUnmetBound}
 import sawtypecheck.summaries.{TcAcc, tc_thread_struck}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.types.{TC_HOLDS_UNFOLDED, TcKind, tc_kind_wraps}
 

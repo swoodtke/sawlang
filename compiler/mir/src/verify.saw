@@ -49,12 +49,11 @@
 //     a construct drop its leftovers when its body completes.
 
 import sawmir.build.{mir_func_local}
-import sawmir.dump.{mir_dump_module, mir_module_functions}
+import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_MOVED, MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MIR_RECORD_ABSENT,
                         MIR_RECORD_GONE, MIR_RECORD_MAYBE, MIR_RECORD_WHOLE, MirAccess, MirAccessKind, MirInit,
                         mir_record_field_shared, mir_record_kind_held}
-import sawmir.model.{MirAccessor, MirArm, MirBlock, MirCall, MirCallKind, MirFunc, MirFuncKind, MirLocal, MirLocalKind,
-                         MirOperand, MirOperandKind, MirPlace, MirProj, MirProjKind, MirRvalue, MirRvalueKind,
+import sawmir.model.{MirAccessor, MirBlock, MirCall, MirCallKind, MirFuncKind, MirLocalKind, MirOperandKind, MirProjKind, MirRvalue, MirRvalueKind,
                          MirDriveForm, MirSpawnForm, MirStmt, MirStmtKind, MirSuspend, MirSwitchKind,
                          MirTermKind, mir_spawn_leading}
 import sawmir.program.{MirProgram}
@@ -62,14 +61,11 @@ import sawmir.split.{MirHalf}
 import sawmir.states.{MirCursor}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.model.{ResDeclKind}
-import sawresolve.program.{ResProgram}
 // For the extension writing `casts_backing`.
-import sawtypecheck.bodies.{TcCand, TcCandKind, tc_check_bodies}
-import sawtypecheck.bodydump.{tc_dump_bodies}
+import sawtypecheck.bodies.{TcCand, TcCandKind}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TcLend, TcReceiver}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.summaries.{TcAcc}

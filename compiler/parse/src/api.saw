@@ -1,12 +1,12 @@
 // The parse stage's entry points: a source text in, a tree and its
 // diagnostics out, and the record `sawc parse` prints for one file.
 
-import sawlex.{DocComment, LexResult, lex}
-import sawparse.diag.{Diagnostic, append_diagnostic}
+import sawlex.{DocComment, lex}
+import sawparse.diag.{append_diagnostic}
 import sawparse.grammar.{alt_name}
 import sawparse.parser.{Parser, new_parser}
 import sawparse.render.{render_tree}
-import sawparse.source.{SourceFile, source_file}
+import sawparse.source.{source_file}
 import sawparse.tokens.{InterpPiece, ParseToken, parser_tokens}
 import sawparse.tree.{tree_builder, tree_problem}
 

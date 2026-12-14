@@ -3,7 +3,7 @@
 // trait at most once in the program (design 142).
 
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResBindKind, ResBinding, ResConformance, ResDecl, ResDeclKind}
+import sawresolve.model.{ResBindKind, ResBinding, ResConformance}
 import sawresolve.program.{ResProgram}
 
 extension ResProgram {

@@ -5,13 +5,11 @@
 // keyed by the concrete arenas' ids say which item each call and each closure
 // reaches and which glue each drop and copy runs.
 
-import sawborrowck.program.{BorrowckProgram}
 import sawdrops.program.{DropsProgram}
 import saweval.program.{EvalKind, EvalValue}
 import sawmir.build.{mir_func_local}
-import sawmir.program.{MirProgram, mir_diag_message}
+import sawmir.program.{mir_diag_message}
 import sawtypecheck.arith.{TcFault}
-import sawtypecheck.program.{TcProgram}
 import sawmir.model.{MirDiag, MirFuncKind, MirSuspend}
 import sawtypecheck.model.{TcLend}
 import sawtypecheck.spell.{tc_effects_text}
@@ -20,11 +18,9 @@ import sawresolve.lang.{ResLang}
 import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawmir.dump.{mir_module_functions}
 import sawtypecheck.types.{TcKind}
-import sawparse.tree.{AstNode}
 import sawresolve.names.{ResIndex}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtarget.layout.{Target}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.typeops.{TcClient}
 

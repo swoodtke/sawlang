@@ -3,19 +3,15 @@
 // its statements and its one terminator. Types print in their canonical
 // spelling, so no dump depends on interning order.
 
-import sawmir.model.{MirAggregate, MirArm, MirBlock, MirCall, MirCallKind, MirConstKind, MirDriveForm, MirFunc,
-                         MirFuncKind, MirLocal, MirLocalKind, MirOperand, MirOperandKind, MirPlace,
-                         MirProj, MirProjKind, MirRvalue, MirRvalueKind, MirSpawnForm, MirStmt, MirStmtKind,
-                         MirSuspend, MirSwitchKind, MirTermKind, MirWindow}
+import sawmir.model.{MirBlock, MirCallKind, MirConstKind, MirDriveForm, MirLocal, MirRvalue, MirSpawnForm, MirStmt,
+                         MirSuspend, MirSwitchKind}
 import sawmir.build.{mir_range_slice}
 import sawmir.program.{MirProgram}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.model.{ResDeclKind}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{tc_extension_sets}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 
 // Module `m`'s dump: every function lowered from its bodies, in order; with

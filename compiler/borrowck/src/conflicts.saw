@@ -15,19 +15,17 @@ import sawborrowck.program.{BorrowckProgram}
 import sawmir.build.{mir_func_local}
 import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MirInit, mir_init_apply_all}
-import sawmir.model.{MirAggregate, MirCall, MirCallKind, MirDiag, MirFuncKind, MirLocalKind, MirProj, MirProjKind, MirRvalueKind, MirStmtKind,
+import sawmir.model.{MirAggregate, MirCallKind, MirDiag, MirFuncKind, MirLocalKind, MirProj, MirProjKind, MirRvalueKind, MirStmtKind,
                          MirSuspend, MirTermKind}
-import sawmir.program.{MirProgram, mir_diag_message}
+import sawmir.program.{mir_diag_message}
 import sawmir.states.{MirCursor, mir_cursor}
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.model.{ResCallClass}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.effects.{tc_check_effects}
 import sawtypecheck.model.{TC_EFFECT_BORROWS_SYNC, TcLend, TcReceiver}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell
 import sawtypecheck.summaries.{tc_sorted_unique}
 import sawtypecheck.typeops.{TcClient}

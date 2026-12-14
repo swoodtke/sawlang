@@ -8,11 +8,9 @@ import sawborrowck.verify.{borrowck_verify_module}
 import sawasserts.layout.{asserts_inputs}
 import sawmir.api.{mir_append_diag, mir_append_invariants, mir_append_module_checks, mir_append_refusals,
                        mir_empty_front, mir_run_layer, mir_status}
-import sawmir.program.{MirProgram}
-import sawresolve.layer.{FrontLayer, FrontLayerKind, front_layer}
+import sawresolve.layer.{FrontLayerKind, front_layer}
 import sawresolve.model.{ResModuleKind}
-import sawresolve.program.{ResProgram}
-import sawtypecheck.program.{TcProgram, TcTarget}
+import sawtypecheck.program.{TcTarget}
 
 // How `sawc borrowck` treats one entry file.
 public struct BorrowckOptions {

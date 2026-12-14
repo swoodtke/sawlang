@@ -6,15 +6,15 @@
 
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDecl, ResDeclKind}
+import sawresolve.model.{ResDeclKind}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
-import sawtypecheck.model.{TC_FLAG_STATIC, TcParam, TcSig}
+import sawtypecheck.model.{TC_FLAG_STATIC}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{TC_WALK_NAMES_SELF}
 
 // Every written `any Trait` whose trait is not object-safe, refused at it.

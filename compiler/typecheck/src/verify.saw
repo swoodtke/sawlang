@@ -10,11 +10,11 @@
 
 import sawparse.grammar.{Alt}
 import sawresolve.kinds.{res_is_type_alt}
-import sawresolve.model.{ResBindKind, ResDecl, ResDeclKind, ResModule}
+import sawresolve.model.{ResBindKind, ResDeclKind}
 import sawtypecheck.conform.{TcSubst}
-import sawtypecheck.model.{TcConformance, TcSig, TcStatus, TcStatusKind, TcTier}
+import sawtypecheck.model.{TcConformance, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 
 static TC_VERIFY_TIER_DONE: Int = 2
 static TC_VERIFY_BUILT: Int = 4

@@ -7,7 +7,6 @@
 import sawborrowck.program.{BorrowckProgram}
 import sawmir.initialisation.{MIR_INIT_UNASSIGNED, MIR_INIT_WHOLE, MirAccess, MirAccessKind, MirInit}
 import sawmir.model.{MirDiag}
-import sawmir.program.{MirProgram}
 
 // An output statement's guard: no drop, a plain drop, or (any value from 0
 // up) a drop guarded by the drop flag held in that local.

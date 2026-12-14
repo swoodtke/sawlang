@@ -3883,10 +3883,9 @@ public import wire.{Header}  // RE-EXPORT: `Header` joins THIS module's surface
   }
   ```
   If member lookup then fails on the shadowing value, the error names the
-  declaration that took the name and the three ways out. `-W
-  shadowed-qualifier` flags the DECLARATION instead of waiting for the use
-  (warnings are off by default and never affect the exit code; not yet in
-  `sawc`, SL-879).
+  declaration that took the name and the three ways out. The
+  `shadowed-qualifier` lint category (`sawc lint`) flags the DECLARATION
+  instead of waiting for the use; it has no fix-it.
   **THE GATED-STD TIER IS WHY `import mine.{Thread}` MEANS YOURS (design 255).**
   `Thread` is `std.thread`'s and is merged into every program, but no program may
   write the name before `import std.thread` — so a file that names its own,
@@ -4838,7 +4837,11 @@ construct in the owner and lend `&driver` down.
   it finds any** (3 when a file does not typecheck, 2 for a usage error;
   `sawc lint --categories` lists them: `borrow-prefix`, and `redundant-visibility`, a modifier
   on a field at or above its struct's tier or on a method above its type's, which caps it;
-  `sawc fix` deletes it, or rewrites it to the type's tier).
+  `sawc fix` deletes it, or rewrites it to the type's tier; `unused-import`, an import or a
+  selected name nothing in the file uses (an import kept for the extension methods it adds
+  is in use, and a line that is the only route to an `@export`/`@section`/`@weak` module is
+  reported without a fix-it); `prelude-import`, a selected std name the prelude binds
+  already; `shadowed-qualifier`, a local that takes a module qualifier's name, report-only).
   `-W NAME`/`-WNAME` turn a category or group on, `-W no-NAME`/`-Wno-NAME` off, `all` is
   every one, and flags apply left to right; an unknown name is a usage error naming the
   nearest key. `sawc lint` and `sawc fix` start each category at its default (`sawc fix`

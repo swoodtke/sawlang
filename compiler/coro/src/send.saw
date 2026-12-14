@@ -20,24 +20,15 @@
 //   coro_check_frame_send
 
 import sawborrowck.loans.{borrowck_forwards_value}
-import sawborrowck.program.{BorrowckProgram}
-import sawresolve.collect.{res_is_top_level}
 import sawcoro.frames.{coro_driven_child, coro_frame_of, coro_heap_child}
 import sawcoro.lifetimes.{coro_lifetime_across}
 import sawcoro.lower.{coro_is_teardown_park}
 import sawcoro.program.{CoroFrame, CoroProgram, CoroValue, CoroValueKind}
 import sawcoro.suspends.{coro_lock_wait_text}
-import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirAggregate, MirCallKind, MirRvalueKind, MirSpawnForm, MirStmtKind, MirTermKind, mir_spawn_leading}
-import sawmir.program.{MirProgram}
-import sawmono.program.{MonoProgram}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.bodies.{tc_check_bodies}
-import sawtypecheck.bodychecks.{tc_check_body_rules}
 import sawtypecheck.captures.{tc_check_closure_traits}
-import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.model.{TcCaptureBlock}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.tier.{tc_compute_tiers}
 import sawtypecheck.typeops.{TcClient}

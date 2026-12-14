@@ -19,7 +19,6 @@ import sawcoro.verify.{coro_verify_lowering, coro_verify_snapshot}
 import sawcoro.windowdrives.{coro_check_window_drives}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawmir.api.{mir_append_diag}
-import sawmir.program.{MirProgram}
 import sawmono.api.{mono_append_findings, mono_from_front, mono_lower_cut, mono_lower_file}
 import sawmono.frontimage.{FrontCut}
 import sawmono.program.{MonoProgram}

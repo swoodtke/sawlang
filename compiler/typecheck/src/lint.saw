@@ -9,7 +9,10 @@
 public enum Lint: UInt8 {
     case BorrowPrefix = 0,
     case RedundantVisibility = 1,
-    case UnusedLint = 2
+    case UnusedLint = 2,
+    case PreludeImport = 3,
+    case UnusedImport = 4,
+    case ShadowedQualifier = 5
 }
 
 @synthesize
@@ -29,7 +32,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 3
+public static LINT_COUNT: Int = 6
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -38,7 +41,10 @@ extension Lint {
         match self {
             case BorrowPrefix -> "borrow-prefix",
             case RedundantVisibility -> "redundant-visibility",
-            case UnusedLint -> "unused-lint"
+            case UnusedLint -> "unused-lint",
+            case PreludeImport -> "prelude-import",
+            case UnusedImport -> "unused-import",
+            case ShadowedQualifier -> "shadowed-qualifier"
         }
     }
 
@@ -46,7 +52,10 @@ extension Lint {
         match self {
             case BorrowPrefix -> LintGroup.Migration,
             case RedundantVisibility -> LintGroup.Redundant,
-            case UnusedLint -> LintGroup.Unused
+            case UnusedLint -> LintGroup.Unused,
+            case PreludeImport -> LintGroup.Redundant,
+            case UnusedImport -> LintGroup.Unused,
+            case ShadowedQualifier -> LintGroup.Suspicious
         }
     }
 
@@ -55,7 +64,10 @@ extension Lint {
         match self {
             case BorrowPrefix -> true,
             case RedundantVisibility -> true,
-            case UnusedLint -> true
+            case UnusedLint -> true,
+            case PreludeImport -> true,
+            case UnusedImport -> true,
+            case ShadowedQualifier -> true
         }
     }
 
@@ -64,7 +76,10 @@ extension Lint {
         match self {
             case BorrowPrefix -> true,
             case RedundantVisibility -> true,
-            case UnusedLint -> true
+            case UnusedLint -> true,
+            case PreludeImport -> true,
+            case UnusedImport -> true,
+            case ShadowedQualifier -> false
         }
     }
 
@@ -73,7 +88,10 @@ extension Lint {
         match self {
             case BorrowPrefix -> "an old `borrow` prefix the unprefixed spelling makes redundant",
             case RedundantVisibility -> "a visibility modifier its type's tier already gives or caps",
-            case UnusedLint -> "a name of an `@lint(allow=…)` that suppresses no finding"
+            case UnusedLint -> "a name of an `@lint(allow=…)` that suppresses no finding",
+            case PreludeImport -> "an import of a std name the prelude already binds",
+            case UnusedImport -> "an import, or a name an import takes, that nothing in the file uses",
+            case ShadowedQualifier -> "a local binding that takes the name of a module qualifier in scope"
         }
     }
 

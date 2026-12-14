@@ -15,21 +15,14 @@
 //   coro_lower_spawn_sites
 //   coro_check_spawns
 
-import sawborrowck.program.{BorrowckProgram}
 import sawcoro.frames.{coro_frame_of}
 import sawcoro.lower.{coro_add_block, coro_add_local, coro_append_owed, coro_append_stmt, coro_child_offset,
                       coro_frame_lowered, coro_frame_place, coro_slot_writes, coro_use_rvalue}
 import sawcoro.program.{CoroFrame, CoroProgram, CoroSpawn, CoroValueKind}
-import sawdrops.program.{DropsProgram}
 import sawmir.model.{MirAggregate, MirBlock, MirCall, MirCallKind, MirConstKind, MirOperand, MirOperandKind,
-                     MirPlace, MirRvalue, MirRvalueKind, MirSpawnForm, MirSwitchKind, MirTermKind,
+                     MirPlace, MirRvalue, MirRvalueKind, MirSwitchKind, MirTermKind,
                      mir_spawn_leading}
-import sawmir.program.{MirProgram}
 import sawmir.build.{mir_func_local}
-import sawmono.dump.{mono_dump_layouts}
-import sawmono.program.{MonoProgram}
-import sawresolve.program.{ResProgram}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.typeops.{TcClient}
 
 // Lowers every spawn site of every item, in item and block order, whose task

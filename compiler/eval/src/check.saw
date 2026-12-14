@@ -8,16 +8,13 @@
 // value that is an enum case, an atomic or an aggregate.
 
 import sawmir.dump.{mir_module_functions}
-import sawmir.model.{MirFuncKind}
 import sawmir.program.{MirProgram}
 import saweval.program.{EvalEnd, EvalKind, EvalProgram, EvalValue, eval_is_constant_kind}
 import sawresolve.dump.{res_sort_strings}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.arith.{TcFault, tc_arith_text}
 // For the extension spelling `target_text`.
 import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawtypecheck.fold.{TcFold}
-import sawtypecheck.program.{TcProgram}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 

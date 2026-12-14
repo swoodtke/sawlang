@@ -16849,9 +16849,11 @@ hint: `data` here is the binding declared on line 4, which shadows the module
       directly (`import std.data.{Data}`)
 ```
 
-A `shadowed-qualifier` lint category would flag the declaration instead of
-waiting for the use. It is not one of the [lint categories](#lint-categories)
-`sawc` has yet (SL-1292).
+The `shadowed-qualifier` [lint category](#lint-categories) flags the
+declaration instead of waiting for the use: each local binding (a `let`, a
+parameter, a loop variable or a pattern) that takes the name of a module
+qualifier in scope. It reports and has no fix-it, since the remedy is a rename
+the author picks.
 
 #### Qualifier collisions
 
@@ -16954,8 +16956,10 @@ above covers it.
 
 ### Lint categories
 
-**Status:** `sawc` has the `borrow-prefix` category. The other categories
-and the `@lint` attribute are specified in SL-1292 and are not in `sawc` yet.
+**Status:** `sawc` has the `borrow-prefix`, `redundant-visibility`,
+`prelude-import`, `unused-import` and `shadowed-qualifier` categories. The
+other categories and the `@lint` attribute are specified in SL-1292 and are
+not in `sawc` yet.
 
 A lint category names one kind of finding in a program that compiles.
 `sawc lint` reports findings. `sawc build` reports none unless asked, and
@@ -16988,9 +16992,25 @@ wherever a category's is.
 | `borrow-prefix` | migration | a v0.18.0 `borrow` prefix that the lend rules make redundant (see [Lends and their windows](#lends-and-their-windows)) | yes | on |
 | `redundant-visibility` | redundant | a modifier that adds nothing: a field's at or above its struct's tier, or an extension method's, static method's or `init`'s above its receiver's tier, which caps it (see [Member visibility](#member-visibility)) | yes | on |
 | `unused-lint` | unused | a name of an `@lint(allow=…)` that suppresses no finding (see [`@lint`](#lint)) | yes | on |
+| `prelude-import` | redundant | a name taken bare from a std module that the prelude already binds, as in `import std.vector.{Vector}` | yes | on |
+| `unused-import` | unused | an import, or a name a selective import takes, that nothing in the file uses (see below) | yes | on |
+| `shadowed-qualifier` | suspicious | a local binding that takes the name of a module qualifier in scope (see [Qualifier bindings are weak](#qualifier-bindings-are-weak)) | no | on |
 
 The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
 `migration`. No category's name starts with `no-`.
+
+An import is unused when no name it binds is found by a lookup in its file (its
+qualifier, a name a glob supplies, or a selected name), it is no `public
+import`, and no extension member the file's calls resolved to came in only
+through it: a module imported just for the methods it adds to a type is in use
+([Type Extensions](#type-extensions)). When some names of a selective import
+are in use, `unused-import` reports each unused name; otherwise it reports the
+line. The fix-it deletes the name or the line. It deletes a line only when the
+program keeps every module the line leaves out of reach that declares an
+`@export`, `@section` or `@weak` item, so an unused import that is the only
+route to such a module is reported without a fix-it. `prelude-import` takes a
+prelude name out of a selective import, and the line when nothing else is left
+in it and it supplies no extension the file uses.
 
 #### Turning categories on and off
 

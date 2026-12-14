@@ -11,7 +11,6 @@
 // environment pointer.
 
 import sawresolve.model.{ResDeclKind}
-import sawresolve.program.{ResProgram}
 import sawtypecheck.arith.{tc_arith_max}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.program.{TcProgram, TcTarget}

@@ -6,17 +6,17 @@
 
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
-import sawresolve.model.{ResBinding, ResBindKind, ResDecl, ResDeclKind}
+import sawresolve.model.{ResBinding, ResBindKind, ResDeclKind}
 import sawtypecheck.conform.{TcSubst, tc_copy_ints}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.members.{tc_build_members}
-import sawtypecheck.model.{TC_FLAG_STATIC, TcHeadKind, TcMember, TcSig, TcSource, TcUnmetBound}
+import sawtypecheck.model.{TC_FLAG_STATIC, TcHeadKind, TcSig, TcUnmetBound}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 // For the extension writing `satisfies`.
 import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
-import sawtypecheck.types.{TcKind, TcType}
+import sawtypecheck.types.{TcKind}
 
 // Whether an `init` matching its struct's fields may override the memberwise
 // construction, and why not (`override_fault`).

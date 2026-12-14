@@ -9,15 +9,14 @@
 
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.model.{ResDecl, ResDeclKind, ResModuleKind}
+import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
-import sawtypecheck.model.{TC_EFFECT_SENDABLE, TC_TIER_COPY, TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcConformance,
-                               TcGeneric, TcObligation, TcSig, TcTier, TcUse}
+import sawtypecheck.model.{TC_EFFECT_SENDABLE, TC_TIER_COPY, TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcConformance, TcObligation, TcTier, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
-import sawtypecheck.types.{TC_HOLDS_ERROR, TcKind, TcType}
+import sawtypecheck.types.{TC_HOLDS_ERROR, TcKind}
 import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TC_WALK_CELL, TC_WALK_DEPTH_REFUSED, TC_WALK_ENUM,
                            TC_WALK_NO_MOVE, TC_WALK_RULE_BASE, TC_WALK_TRIVIAL, TcMemo, tc_memo}
 
