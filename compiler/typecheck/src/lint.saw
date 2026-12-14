@@ -7,7 +7,8 @@
 // One kind of finding in a program that compiles. The raw value is the
 // category's index in `LintConfig.enabled` and in a cached layer's findings.
 public enum Lint: UInt8 {
-    case BorrowPrefix = 0
+    case BorrowPrefix = 0,
+    case RedundantVisibility = 1
 }
 
 @synthesize
@@ -27,41 +28,46 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 1
+public static LINT_COUNT: Int = 2
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
     // The key of the category in records, flags and tests.
     public func name(&self) -> String {
         match self {
-            case BorrowPrefix -> "borrow-prefix"
+            case BorrowPrefix -> "borrow-prefix",
+            case RedundantVisibility -> "redundant-visibility"
         }
     }
 
     public func group(&self) -> LintGroup {
         match self {
-            case BorrowPrefix -> LintGroup.Migration
+            case BorrowPrefix -> LintGroup.Migration,
+            case RedundantVisibility -> LintGroup.Redundant
         }
     }
 
     // Whether `sawc lint` and `sawc fix` start with the category on.
     public func on_by_default(&self) -> Bool {
         match self {
-            case BorrowPrefix -> true
+            case BorrowPrefix -> true,
+            case RedundantVisibility -> true
         }
     }
 
     // Whether a finding of the category carries a fix-it `sawc fix` applies.
     public func has_fix(&self) -> Bool {
         match self {
-            case BorrowPrefix -> true
+            case BorrowPrefix -> true,
+            case RedundantVisibility -> true
         }
     }
 
     // What the category reports, in one line.
     public func summary(&self) -> String {
         match self {
-            case BorrowPrefix -> "an old `borrow` prefix the unprefixed spelling makes redundant"
+            case BorrowPrefix -> "an old `borrow` prefix the unprefixed spelling makes redundant",
+            case RedundantVisibility -> "a visibility modifier its type's tier already gives or caps"
         }
     }
 

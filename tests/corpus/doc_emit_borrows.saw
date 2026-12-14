@@ -64,7 +64,7 @@
 //                 "sync": false
 //               },
 //               "doc": "The element at `i`, as a place.",
-//               "line": 171
+//               "line": 186
 //             },
 //             {
 //               "kind": "method",
@@ -89,7 +89,7 @@
 //                 "sync": false
 //               },
 //               "doc": "The element at `i` if it exists -- an optional place.",
-//               "line": 179
+//               "line": 194
 //             },
 //             {
 //               "kind": "method",
@@ -114,7 +114,7 @@
 //                 "sync": false
 //               },
 //               "doc": "The element at `i`, READ-ONLY -- a shared lend.",
-//               "line": 187
+//               "line": 202
 //             },
 //             {
 //               "kind": "method",
@@ -139,24 +139,39 @@
 //                 "sync": false
 //               },
 //               "doc": "The element at `i`, counting the visit -- EXCLUSIVE-ONLY.",
-//               "line": 195
+//               "line": 210
 //             }
 //           ],
 //           "doc": null,
-//           "line": 169,
+//           "line": 184,
 //           "module": "doc_emit_borrows"
 //         },
 //         {
 //           "kind": "struct",
 //           "name": "Bag",
-//           "signature": "struct Bag",
-//           "visibility": "private",
+//           "signature": "public struct Bag",
+//           "visibility": "public",
 //           "unsafe": false,
 //           "generics": [],
 //           "conformances": [],
-//           "fields": [],
+//           "fields": [
+//             {
+//               "name": "items",
+//               "type": "[Int; 4]",
+//               "visibility": "public",
+//               "doc": null,
+//               "line": 182
+//             },
+//             {
+//               "name": "visits",
+//               "type": "Int",
+//               "visibility": "public",
+//               "doc": null,
+//               "line": 182
+//             }
+//           ],
 //           "doc": null,
-//           "line": 167,
+//           "line": 182,
 //           "module": "doc_emit_borrows"
 //         }
 //       ]
@@ -164,7 +179,7 @@
 //   ]
 // }
 
-struct Bag { items: [Int; 4], visits: Int }
+public struct Bag { items: [Int; 4], visits: Int }
 
 extension Bag {
     /// The element at `i`, as a place.

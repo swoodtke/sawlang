@@ -1,0 +1,54 @@
+// warns: 0
+// lint: redundant-visibility
+// `redundant-visibility` stays quiet for a modifier that narrows a field, a
+// `public(package)` method on a `public(package)` type, a conformance member,
+// and a field of a private struct with no modifier (SL-1300)
+
+public struct Wide {
+    private a: Int
+    public(package) b: Int
+    public(parent) c: Int
+    d: Int
+}
+
+public(package) struct Shared {
+    public(parent) a: Int
+    private b: Int
+}
+
+struct Plain {
+    a: Int
+    b: Int
+}
+
+extension Shared {
+    public(package) func exact(&self) -> Int { self.a }
+    public(parent) func inner(&self) -> Int { self.a }
+    func bare(&self) -> Int { self.a }
+}
+
+extension Wide {
+    public func wide(&self) -> Int { self.d }
+    public(package) func mid(&self) -> Int { self.d }
+}
+
+extension Plain {
+    func hidden(&self) -> Int { self.a }
+}
+
+trait Shout {
+    func shout(&self) -> Int
+}
+
+// A `public` conformance member of a private type is held back: removing it
+// drops the method from `--emit-docs`.
+extension Plain: Shout {
+    public func shout(&self) -> Int { self.a }
+}
+
+func main() {
+    let w = Wide(a: 1, b: 2, c: 3, d: 4)
+    let s = Shared(a: 1, b: 2)
+    let p = Plain(a: 1, b: 2)
+    print(w.wide() + w.mid() + s.exact() + s.inner() + s.bare() + p.hidden() + p.shout())
+}

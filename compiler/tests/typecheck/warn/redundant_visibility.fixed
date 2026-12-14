@@ -1,0 +1,61 @@
+// warns: 15
+// lint: redundant-visibility
+// a field marked as far as its struct reaches, and a member marked beyond its
+// receiver's tier, draw `redundant-visibility`; the fix-it deletes a field's
+// modifier and gives a member its receiver's spelling (SL-1300)
+// message: this `public` is redundant: a field is no more visible than its struct
+// message: this `public(package)` is redundant: a field is no more visible than its struct
+// message: this `public(parent)` is redundant: a field is no more visible than its struct
+// message: this `private` is redundant: a field is no more visible than its struct
+// message: write `public(package)`
+// message: write `public(parent)`
+// message: delete it
+
+public struct Open {
+    a: Int
+    public(package) b: Int
+    public(parent) c: Int
+}
+
+public(package) struct Shared {
+    a: Int
+    public(parent) b: Int
+    c: Int
+}
+
+public(parent) struct Near {
+    a: Int
+}
+
+struct Local {
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+}
+
+extension Shared {
+    public(package) func wide(&self) -> Int { self.a }
+    public(package) func exact(&self) -> Int { self.b }
+}
+
+extension Near {
+    public(parent) func wide(&self) -> Int { self.a }
+    public(parent) func mid(&self) -> Int { self.a }
+}
+
+extension Local {
+    func wide(&self) -> Int { self.a }
+    static func make() -> Local { Local(a: 1, b: 2, c: 3, d: 4) }
+    func inner(&self) -> Int { self.c }
+    init(both: Int) {
+        Local(a: both, b: both, c: both, d: both)
+    }
+}
+
+func main() {
+    let l = Local(both: 1)
+    let o = Open(a: 1, b: 2, c: 3)
+    let s = Shared(a: 1, b: 2, c: 3)
+    print(l.wide() + l.inner() + Local.make().a + o.a + s.wide() + s.exact() + Near(a: 4).mid() + Near(a: 5).wide())
+}

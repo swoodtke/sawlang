@@ -43,6 +43,7 @@ import build  # noqa: E402
 WORK = os.path.join(REPO, ".build", "lint-lane")
 SPEC = os.path.join(REPO, "LANGUAGE_SPEC.md")
 KEPT = os.path.join(COMPILER, "tests", "typecheck", "warn", "kept.saw")
+VISIBILITY = os.path.join(COMPILER, "tests", "typecheck", "warn", "redundant_visibility.saw")
 TIMEOUT = 300
 
 CLEAN = """func main() {
@@ -337,13 +338,37 @@ def check_fix(lane, prefixed):
     code, out, err = sawc(["fix", copy])
     lane.check(code == 0 and "FIXED\t0" in out, "fixing the fixed file again changes nothing")
     # A kept prefix is no finding and stays.
-    code, out, err = sawc(["lint", os.path.relpath(KEPT, REPO)])
+    code, out, err = sawc(["lint", "-Wno-all", "-W", "borrow-prefix", os.path.relpath(KEPT, REPO)])
     found = len(lines(out, "WARNING"))
-    code, out, err = sawc(["fix", "--check", os.path.relpath(KEPT, REPO)])
+    code, out, err = sawc(["fix", "--check", "-Wno-all", "-W", "borrow-prefix", os.path.relpath(KEPT, REPO)])
     lane.check(found == 1 and "FIXED\t1" in out and re.search(r"KEPT\t[1-9]", out) is not None,
                "kept prefixes are listed by fix and are no finding: %d findings, %s" % (found, out[-200:]))
     code, out, err = sawc(["fix", "-Wno-all", "--check", os.path.relpath(KEPT, REPO)])
     lane.check("KEPT\t0" in out, "-Wno-all hides the kept prefixes too")
+
+
+def check_visibility(lane):
+    """`redundant-visibility`: a build under `-W` fails with its ERROR record,
+    and `sawc fix` leaves the program's `--emit-docs` JSON as it was, since the
+    fix-it changes no reach."""
+    with open(VISIBILITY) as fh:
+        text = fh.read()
+    original = write("visibility/original/main.saw", text)
+    copy = write("visibility/fixed/main.saw", text)
+    exe = os.path.join(WORK, "visibility", "exe")
+    code, out, err = sawc(["build", "-O0", "-W", "redundant-visibility", original, "-o", exe])
+    lane.check(code == 1 and any("redundant-visibility" in l for l in lines(out, "ERROR")) and not os.path.exists(exe),
+               "a build under -W redundant-visibility fails with its ERROR record: %d, %s" % (code, (out + err)[:200]))
+    code, out, err = sawc(["fix", "-Wno-all", "-W", "redundant-visibility", copy])
+    lane.check(code == 0 and "FIXED\t15" in out, "fix applies each finding: %s" % out[-120:])
+    docs = []
+    for path in (original, copy):
+        out_path = os.path.join(WORK, "visibility", os.path.basename(os.path.dirname(path)) + ".json")
+        code, out, err = sawc(["build", "--emit-docs", path, "-o", out_path])
+        lane.check(code == 0, "--emit-docs of %s: %s" % (path, (out + err)[:200]))
+        with open(out_path) as fh:
+            docs.append(fh.read())
+    lane.check(docs[0] == docs[1] and docs[0] != "", "the fixed program's --emit-docs JSON equals the original's")
 
 
 def run():
@@ -365,6 +390,7 @@ def run():
         check_quiet(lane, clean, uses_dep)
         check_categories(lane)
         check_fix(lane, prefixed)
+        check_visibility(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

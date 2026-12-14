@@ -43,6 +43,7 @@ import sawtypecheck.arith.{tc_arith_text}
 import sawtypecheck.model.{TC_EFFECT_BORROWS_SYNC, TC_EFFECT_CONSUMES, TC_EFFECT_UNSAFE, TC_FLAG_DERIVED_TWIN,
                                TC_FLAG_STATIC, TC_FLAG_UNSAFE_STRUCT, TC_FLAG_UNSAFE_VAR, TcGeneric, TcLend, TcReceiver}
 import sawtypecheck.program.{TcProgram}
+import sawtypecheck.redundantvis.{tc_effective_visibility}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.summaries
 import sawtypecheck.types.{TcKind}
@@ -196,6 +197,12 @@ func docs_vis_text(v: ResVis) -> String {
         return "public(parent)"
     }
     "private"
+}
+
+// The visibility a field, method or `init` reports: the written tier capped by
+// its type's, as access sees it (`tc_effective_visibility`).
+func docs_member_visibility(p: &TcProgram, d: Int) -> ResVis {
+    tc_effective_visibility(&p, d)
 }
 
 func docs_vis_prefix(v: ResVis) -> String {
@@ -818,7 +825,7 @@ func docs_methods(p: &TcProgram, owner: Int, trait_member: Bool, vis: ResVis, al
         } else {
             info.kind == ResDeclKind.Method || info.kind == ResDeclKind.Init
         }
-        if info.parent == owner && member && docs_listed_member(&p, k, if trait_member { vis } else { info.vis }, all) {
+        if info.parent == owner && member && docs_listed_member(&p, k, if trait_member { vis } else { docs_member_visibility(&p, k) }, all) {
             try! found.push(k)
         }
         k = k + 1
@@ -869,7 +876,7 @@ func docs_write_methods(w: &var DocWriter, p: &TcProgram, members: &Vector<Int>,
     while k < members.len() {
         let d = members[k]
         w.sep()
-        docs_write_callable(&var w, &p, d, if trait_member { trait_vis } else { p.res.decls[d].vis })
+        docs_write_callable(&var w, &p, d, if trait_member { trait_vis } else { docs_member_visibility(&p, d) })
         k = k + 1
     }
     w.close("]")
@@ -910,14 +917,15 @@ func docs_struct_item(w: &var DocWriter, p: &TcProgram, d: Int, all: Bool) {
         if f.parent != d || f.kind != ResDeclKind.Field {
             continue
         }
-        if f.vis == ResVis.Private && not all {
+        let field_vis = docs_member_visibility(&p, k - 1)
+        if field_vis == ResVis.Private && not all {
             continue
         }
         w.sep()
         w.open("\{")
         w.str_field("name", p.name_text(f.name))
         w.str_field("type", docs_type(&p, p.sigs[k - 1].result))
-        w.str_field("visibility", docs_vis_text(f.vis))
+        w.str_field("visibility", docs_vis_text(field_vis))
         w.opt_field("doc", docs_doc(&p, f.module, f.outer, f.node))
         w.int_field("line", docs_line(&p, f.module, f.outer, f.node))
         w.close("\}")

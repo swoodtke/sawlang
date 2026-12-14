@@ -1,0 +1,227 @@
+// The `redundant-visibility` lint category: a visibility modifier that adds
+// nothing, because the type it sits in already caps the member's reach
+// (LANGUAGE_SPEC, Member visibility). (SL-1292)
+
+import sawparse.grammar.{Alt}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+import sawresolve.collect
+import sawresolve.model.{ResDeclKind, ResVis}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.program.{TcProgram}
+// For the extension writing `ext_target`.
+import sawtypecheck.signatures.{TcContext}
+
+// Records a finding for each redundant modifier of `layer`'s declarations.
+public func tc_check_redundant_visibility(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_redundant_visibility(&layer)
+}
+
+// How far a tier reaches: private, then `public(parent)`, `public(package)`,
+// `public`.
+func tc_vis_reach(v: ResVis) -> Int {
+    match v {
+        case Private -> 0,
+        case Parent -> 1,
+        case Package -> 2,
+        case Public -> 3
+    }
+}
+
+// The modifier as it is written; empty for private, which no modifier spells.
+func tc_vis_spelling(v: ResVis) -> String {
+    match v {
+        case Private -> "",
+        case Parent -> "public(parent)",
+        case Package -> "public(package)",
+        case Public -> "public"
+    }
+}
+
+// THE CAPPED TIER: the reach declaration `d` has once its type caps it. A
+// field holds at most its struct's tier, and an extension's method, static
+// method or `init` at most its receiver's, so a modifier written beyond the
+// cap is inert. Every other declaration reports its own tier. Both the
+// `redundant-visibility` rule and the `--emit-docs` JSON read it, so what the
+// lint calls redundant is what the docs leave unsaid.
+// ENTRY POINTS:
+//     docs_member_visibility (compiler/driver/src/docs.saw)
+public func tc_effective_visibility(p: &TcProgram, d: Int) -> ResVis {
+    let info = p.res.decls[d]
+    if info.parent < 0 {
+        return info.vis
+    }
+    let parent = p.res.decls[info.parent]
+    var cap = info.vis
+    if info.kind == ResDeclKind.Field && parent.kind == ResDeclKind.Struct {
+        cap = parent.vis
+    } else if (info.kind == ResDeclKind.Method || info.kind == ResDeclKind.Init) && parent.kind == ResDeclKind.Extension {
+        let target = p.ext_target(info.parent)
+        if target < 0 {
+            return info.vis
+        }
+        cap = p.res.decls[target].vis
+    } else {
+        return info.vis
+    }
+    if tc_vis_reach(cap) < tc_vis_reach(info.vis) {
+        return cap
+    }
+    info.vis
+}
+
+extension TcProgram {
+    // THE `redundant-visibility` rule, one pass over `layer`'s declarations
+    // once every tier is known:
+    //   (a) a field's modifier reaches at least as far as its struct's tier;
+    //       the field inherits that tier bare, so the fix-it deletes it;
+    //   (b) an extension method's, static method's or `init`'s modifier
+    //       reaches further than its receiver's tier, which caps it. A
+    //       member has no inherited tier, so the fix-it writes the receiver's
+    //       spelling, and deletes the modifier only for a private receiver.
+    // A member of a conformance extension is exempt: removing its modifier
+    // drops it from the extension's `--emit-docs` methods.
+    func check_redundant_visibility(&var self, layer: &FrontLayer) {
+        var conforming = Vector<Bool>()
+        var k = 0
+        while k < self.res.decls.len() {
+            try! conforming.push(false)
+            k = k + 1
+        }
+        k = 0
+        while k < self.res.conformances.len() {
+            let c = self.res.conformances[k]
+            if c.ext >= 0 {
+                conforming[c.ext] = true
+            }
+            k = k + 1
+        }
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let info = self.res.decls[d]
+            let at = d
+            d = d + 1
+            if info.parent < 0 {
+                continue
+            }
+            let parent = self.res.decls[info.parent]
+            if info.kind == ResDeclKind.Field {
+                if parent.kind == ResDeclKind.Struct {
+                    self.judge_modifier(info.module, info.outer, parent.vis, true)
+                    if parent.vis == ResVis.Private {
+                        self.judge_private_field(info.module, info.outer)
+                    }
+                }
+            } else if info.kind == ResDeclKind.Method || info.kind == ResDeclKind.Init {
+                let declared = conforming[info.parent]
+                if parent.kind != ResDeclKind.Extension || declared || self.res.twin_accessor(at) >= 0 {
+                    continue
+                }
+                let target = self.ext_target(info.parent)
+                if target >= 0 {
+                    self.judge_modifier(info.module, info.outer, self.res.decls[target].vis, false)
+                }
+            }
+        }
+    }
+
+    // Judges the modifier written on `outer`, if any, against `tier`: a field
+    // is redundant at or above its struct's tier, a member above its
+    // receiver's.
+    func judge_modifier(&var self, m: Int, outer: Int, tier: ResVis, field: Bool) {
+        let modifier = self.modifier_node(outer)
+        if modifier < 0 {
+            return
+        }
+        let written = self.modifier_tier(modifier)
+        let reach = tc_vis_reach(written)
+        let cap = tc_vis_reach(tier)
+        if reach < cap || (reach == cap && not field) {
+            return
+        }
+        let text = self.res.module_text(m)
+        let n = self.res.nodes[modifier]
+        var end = n.end
+        var replacement = tc_vis_spelling(tier)
+        if field || replacement.len() == 0 {
+            replacement = ""
+            while end < text.len() && (text.byte_at(end) == 32 || text.byte_at(end) == 9) {
+                end = end + 1
+            }
+        }
+        var msg = StringBuilder()
+        try! msg.append("this `")
+        try! msg.append(text.substring(n.start, n.end))
+        try! msg.append("` is redundant: ")
+        if field {
+            try! msg.append("a field is no more visible than its struct, and a field without a modifier already has the struct's tier; delete it")
+        } else {
+            try! msg.append("a method is no more visible than its type, so the type's tier caps it; ")
+            if replacement.len() == 0 {
+                try! msg.append("delete it")
+            } else {
+                try! msg.append("write `")
+                try! msg.append(replacement)
+                try! msg.append("`")
+            }
+        }
+        self.lint_record(m, modifier, Lint.RedundantVisibility, if field { "field" } else { "member" },
+                         msg.build(), n.start, end, replacement, false)
+    }
+
+    // A `private` written on a field of a private struct: the first leaf of
+    // the field when it is not the field's name.
+    func judge_private_field(&var self, m: Int, f: Int) {
+        let name = self.res.field_name_leaf(f)
+        let n = self.res.child_count(f)
+        var k = 0
+        while k < n {
+            let c = self.res.child(f, k)
+            k = k + 1
+            if not self.res.is_leaf(c) {
+                continue
+            }
+            if c == name || not self.res.text_of(m, c).equals("private") {
+                return
+            }
+            let text = self.res.module_text(m)
+            let leaf = self.res.nodes[c]
+            var end = leaf.end
+            while end < text.len() && (text.byte_at(end) == 32 || text.byte_at(end) == 9) {
+                end = end + 1
+            }
+            self.lint_record(m, c, Lint.RedundantVisibility, "field",
+                             "this `private` is redundant: a field is no more visible than its struct, and a field without a modifier already has the struct's tier; delete it",
+                             leaf.start, end, "", false)
+            return
+        }
+    }
+
+    // The visibility node among `outer`'s children, or -1.
+    func modifier_node(&self, outer: Int) -> Int {
+        let n = self.res.child_count(outer)
+        var k = 0
+        while k < n {
+            let c = self.res.child(outer, k)
+            let plain = self.res.is_alt(c, Alt.Decl_Visibility_Public)
+            let scoped = self.res.is_alt(c, Alt.Decl_Visibility_Package) || self.res.is_alt(c, Alt.Decl_Visibility_Parent)
+            if plain || scoped {
+                return c
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    func modifier_tier(&self, modifier: Int) -> ResVis {
+        if self.res.is_alt(modifier, Alt.Decl_Visibility_Package) {
+            return ResVis.Package
+        }
+        if self.res.is_alt(modifier, Alt.Decl_Visibility_Parent) {
+            return ResVis.Parent
+        }
+        ResVis.Public
+    }
+}

@@ -16144,7 +16144,9 @@ error: an extension cannot carry a visibility modifier — an extension is not a
 
 Consequences:
 - A member marked `public` on a member of a non-public struct is legal but
-  inert — the struct itself gates reachability.
+  inert — the struct itself gates reachability. `--emit-docs` reports the
+  effective visibility, the written one capped by the type's, and
+  `sawc lint` reports the written modifier as `redundant-visibility`.
 - **Cross-module memberwise construction** (`Account(name:, balance:)`) requires
   ALL fields visible, because construction visibility is field visibility. A
   `public struct` whose fields are all bare is therefore memberwise-constructible
@@ -16984,6 +16986,7 @@ wherever a category's is.
 | Category | Group | Reports | Fix-it | In `sawc lint` |
 |---|---|---|---|---|
 | `borrow-prefix` | migration | a v0.18.0 `borrow` prefix that the lend rules make redundant (see [Lends and their windows](#lends-and-their-windows)) | yes | on |
+| `redundant-visibility` | redundant | a modifier that adds nothing: a field's at or above its struct's tier, or an extension method's, static method's or `init`'s above its receiver's tier, which caps it (see [Member visibility](#member-visibility)) | yes | on |
 
 The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
 `migration`. No category's name starts with `no-`.

@@ -4835,7 +4835,9 @@ construct in the owner and lend `&driver` down.
 ## Gotchas
 - **LINT: `sawc lint FILE...` reports findings of the lint categories, and exits 1 when
   it finds any** (3 when a file does not typecheck, 2 for a usage error;
-  `sawc lint --categories` lists them, today `borrow-prefix` alone).
+  `sawc lint --categories` lists them: `borrow-prefix`, and `redundant-visibility`, a modifier
+  on a field at or above its struct's tier or on a method above its type's, which caps it;
+  `sawc fix` deletes it, or rewrites it to the type's tier).
   `-W NAME`/`-WNAME` turn a category or group on, `-W no-NAME`/`-Wno-NAME` off, `all` is
   every one, and flags apply left to right; an unknown name is a usage error naming the
   nearest key. `sawc lint` and `sawc fix` start each category at its default (`sawc fix`

@@ -144,19 +144,19 @@ struct ReqList {
 extension ReqList: NoCopy {}
 
 extension ReqList {
-    public init() -> ReqList {
+    init() -> ReqList {
         let a = Vector<String>()
         let b = Vector<String>()
         let c = Vector<String>()
         ReqList(names: move a, constraints: move b, requirers: move c)
     }
 
-    public func len(&self) -> Int { self.names.len() }
-    public func name(&self, i: Int) -> String { self.names.get(i) ?? "" }
-    public func constraint(&self, i: Int) -> String { self.constraints.get(i) ?? "" }
-    public func requirer(&self, i: Int) -> String { self.requirers.get(i) ?? "" }
+    func len(&self) -> Int { self.names.len() }
+    func name(&self, i: Int) -> String { self.names.get(i) ?? "" }
+    func constraint(&self, i: Int) -> String { self.constraints.get(i) ?? "" }
+    func requirer(&self, i: Int) -> String { self.requirers.get(i) ?? "" }
 
-    public func add(&var self, name: String, constraint: String, requirer: String) {
+    func add(&var self, name: String, constraint: String, requirer: String) {
         try! self.names.push(name)
         try! self.constraints.push(constraint)
         try! self.requirers.push(requirer)
