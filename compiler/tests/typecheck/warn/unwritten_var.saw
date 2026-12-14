@@ -1,0 +1,41 @@
+// warns: 5
+// lint: unwritten-var
+// a `var` statement that nothing writes is reported, a tuple destructuring too
+// when none of its names is written, and its fix-it spells the keyword `let`;
+// a shared receiver, a field read, a method of `&self` and an address taken
+// read-only (`UnsafeConstPointer`) are no write (SL-1292)
+// message: `plain` is declared `var` but nothing writes it
+// message: `first` and the names bound with it are declared `var` but nothing writes them
+// message: `shape` is declared `var` but nothing writes it
+// message: `items` is declared `var` but nothing writes it
+// message: `look` is declared `var` but nothing writes it
+
+struct Shape {
+    n: Int
+}
+
+extension Shape {
+    func area(&self) -> Int {
+        self.n
+    }
+}
+
+func values() -> Int {
+    var plain = 1
+    var (first, second) = (2, 3)
+    var shape = Shape(n: 4)
+    var items = Vector<Int>()
+    print(items.len())
+    plain + first + second + shape.n + shape.area()
+}
+
+func addressed() unsafe -> Int {
+    var look = 5
+    let p = (&look) as UnsafeConstPointer<Int>
+    *p
+}
+
+func main() {
+    print(values())
+    print(addressed())
+}

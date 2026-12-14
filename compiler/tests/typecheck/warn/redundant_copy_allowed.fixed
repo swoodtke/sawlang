@@ -1,0 +1,24 @@
+// warns: 1
+// lint: redundant-copy
+// `@lint(allow=redundant-copy)` suppresses the finding inside the function it
+// stands on; the function beside it draws its finding (SL-1292)
+// message: `b` is copied silently here
+
+struct Point {
+    x: Int
+}
+
+@lint(allow=redundant-copy)
+func allowed(a: Point) -> Point {
+    let held = a.copy()
+    held
+}
+
+func beside(b: Point) -> Point {
+    let loose = b
+    loose
+}
+
+func main() {
+    print(allowed(Point(x: 1)).x + beside(Point(x: 2)).x)
+}

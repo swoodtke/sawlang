@@ -1,0 +1,281 @@
+// The `redundant-copy` and `redundant-unsafe` lint categories: a `.copy()` of
+// a place that an implicit copy spells the same, and an `unsafe` on a function
+// whose signature and body touch no unsafe type. Both fix-its only delete
+// tokens. (SL-1292)
+
+import sawparse.grammar.{Alt}
+import sawresolve.collect.{res_is_top_level}
+import sawresolve.dump.{res_sort_strings}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+import sawresolve.model.{ResDeclKind}
+import sawtypecheck.bodies.{tc_check_bodies}
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.conform.{TcSubst}
+import sawtypecheck.model.{TC_EFFECT_UNSAFE, TcCall, TcRole, TcUse}
+import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
+import sawtypecheck.program.{TcProgram}
+import sawtypecheck.signatures.{TcContext}
+import sawtypecheck.typeops.{TcClient}
+
+// What the body walk learns of a function declared `unsafe`: not a
+// candidate, a candidate whose body has been entered, one whose body touched
+// an unsafe type.
+public static TC_UNSAFE_NOT_CANDIDATE: Int = 0
+public static TC_UNSAFE_CANDIDATE: Int = 1
+public static TC_UNSAFE_BODY_SEEN: Int = 2
+public static TC_UNSAFE_CONTACT: Int = 3
+
+// Records a finding for each `.copy()` of `layer` whose result lands where an
+// implicit copy does the same.
+public func tc_check_redundant_copy(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_redundant_copy(&layer)
+}
+
+// The `unsafe` functions of `layer` whose signature makes no contact and that
+// no exemption keeps, as `TC_UNSAFE_CANDIDATE`, indexed by declaration; the
+// body walk (`check_body_rules`) decides the rest.
+public func tc_unsafe_candidates(p: &var TcProgram, layer: &FrontLayer) -> TcNodeTable<Int> {
+    var state = tc_node_table(layer.decl_first, p.res.decls.len(), TC_UNSAFE_NOT_CANDIDATE)
+    if layer.kind == FrontLayerKind.Std {
+        return move state
+    }
+    var d = layer.decl_first
+    while d < p.res.decls.len() {
+        if p.unsafe_candidate(d) {
+            state[d] = TC_UNSAFE_CANDIDATE
+        }
+        d = d + 1
+    }
+    move state
+}
+
+// Records a finding for each candidate whose body was walked and touched no
+// unsafe type.
+public func tc_record_redundant_unsafe(p: &var TcProgram, state: &TcNodeTable<Int>, layer: &FrontLayer) {
+    var d = layer.decl_first
+    while d < p.res.decls.len() {
+        if state[d] == TC_UNSAFE_BODY_SEEN {
+            p.record_redundant_unsafe(d)
+        }
+        d = d + 1
+    }
+}
+
+extension TcProgram {
+    // THE `redundant-copy` rule: a builtin `e.copy()` where `e` is a place of
+    // a value (not a reference) whose type copies silently, in a generic body
+    // as far as a bound proves `Copy`, and whose result is handed on whole,
+    // as a `let`'s initializer, a call argument, an assignment's right side
+    // or a `return`'s value, with no conversion and no borrow. Where the
+    // result is a receiver, a `&` or `&var` operand or a `move` operand, or
+    // `e` is a temporary, dropping the call changes what runs.
+    func check_redundant_copy(&var self, layer: &FrontLayer) {
+        let skipped = self.layer_outside_marks(layer.node_first)
+        let parents = self.layer_parents(&layer)
+        var owners = tc_node_table(layer.node_first, self.res.nodes.len(), -1)
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let node = self.res.decls[d].node
+            if node >= layer.node_first {
+                owners[node] = d
+            }
+            d = d + 1
+        }
+        var k = layer.tc_call_first
+        while k < self.calls.len() {
+            let c = self.calls[k]
+            k = k + 1
+            if skipped[c.node] || not self.is_copy_call(&c) {
+                continue
+            }
+            let e = c.node
+            let base = self.call_receiver(e)
+            if base < 0 || not self.expr_place[base] || self.has_alt(base, Alt.Expr_Move_Place) {
+                continue
+            }
+            let t = self.expr_types[e]
+            if t < 0 || self.expr_types[base] != t || self.is_reference(self.expr_types[base]) {
+                continue
+            }
+            if self.expr_use[e] != TcUse.Temp || self.adj_head[e] >= 0 || not self.hands_on_whole(e, &parents) {
+                continue
+            }
+            if not self.copies_here(e, t, &parents, &owners) {
+                continue
+            }
+            self.record_redundant_copy(e, base)
+        }
+    }
+
+    // Whether call `c` is the `copy()` no declaration writes, or, on a type
+    // parameter, the `ExplicitCopy` requirement's.
+    func is_copy_call(&self, c: &TcCall) -> Bool {
+        if c.role == TcRole.Builtin {
+            return self.name_text(c.spelling).equals("copy")
+        }
+        if c.role != TcRole.Call || c.target < 0 {
+            return false
+        }
+        let info = self.res.decls[c.target]
+        info.kind == ResDeclKind.Requirement && info.parent >= 0 &&
+            (info.parent == self.known.explicit_copy || info.parent == self.known.copy) &&
+            self.name_text(info.name).equals("copy")
+    }
+
+    // Whether call `e`'s value is the whole of a `let`'s initializer, a
+    // call argument, an assignment's right side or a `return`'s value.
+    func hands_on_whole(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
+        let up = parents[e]
+        if up < 0 {
+            return false
+        }
+        if self.has_alt(up, Alt.Stmt_Let_Mutable) || self.has_alt(up, Alt.Stmt_Let_Immutable) || self.has_alt(up, Alt.Stmt_Assign) {
+            return self.res.first_node_child(up) != e
+        }
+        self.has_alt(up, Alt.Expr_Argument_Positional) || self.has_alt(up, Alt.Expr_Argument_Labelled) || self.has_alt(up, Alt.Stmt_Return)
+    }
+
+    // Whether a value of type `t` copies silently where node `e` stands: its
+    // tier says so, or, for a type naming a parameter, the bounds of the
+    // declaration around `e` do. `owners` holds each declaration at its node.
+    func copies_here(&var self, e: Int, t: Int, parents: &TcNodeTable<Int>, owners: &TcNodeTable<Int>) -> Bool {
+        if not self.open_tier(t) {
+            return self.copies_silently(t)
+        }
+        var at = e
+        var owner = -1
+        while at >= 0 && owner < 0 {
+            owner = owners[at]
+            at = parents[at]
+        }
+        if owner < 0 {
+            return false
+        }
+        let saved = self.save_context()
+        self.enter_decl(owner)
+        let copies = self.head_copies(t)
+        self.restore_context(saved)
+        copies
+    }
+
+    func record_redundant_copy(&var self, e: Int, base: Int) {
+        let m = self.node_module(e)
+        let text = self.res.module_text(m)
+        let b = self.res.nodes[base]
+        let n = self.res.nodes[e]
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(text.substring(b.start, b.end))
+        try! msg.append("` is copied silently here, so `.copy()` adds nothing: write `")
+        try! msg.append(text.substring(b.start, b.end))
+        try! msg.append("`")
+        var start = -1
+        var end = -1
+        if b.end < n.end && text.substring(b.end, n.end).equals(".copy()") {
+            start = b.end
+            end = n.end
+        }
+        self.lint_record(m, e, Lint.RedundantCopy, "copy", msg.build(), start, end, "", false)
+    }
+
+    // Whether `d` is an `unsafe` function whose signature touches no unsafe
+    // type and that no exemption keeps: a requirement or a trait's default
+    // body, a conformer of an `unsafe` requirement (the conformance demands
+    // it), a `@synthesize(shared)` twin (a twin repeats its default's effects),
+    // and a function whose signature names a type parameter, which a caller
+    // may instantiate with an unsafe type.
+    func unsafe_candidate(&var self, d: Int) -> Bool {
+        let info = self.res.decls[d]
+        let callable = info.kind == ResDeclKind.Func || info.kind == ResDeclKind.Method || info.kind == ResDeclKind.Init
+        if not callable || info.node < 0 || (self.sigs[d].effects & TC_EFFECT_UNSAFE) == 0 {
+            return false
+        }
+        if info.parent >= 0 && self.res.decls[info.parent].kind == ResDeclKind.Trait {
+            return false
+        }
+        if self.res.twin_accessor(d) >= 0 || self.meets_unsafe_requirement(d) {
+            return false
+        }
+        if self.signature_unsafe_named(d) >= 0 || self.signature_mentions_parameter(d) {
+            return false
+        }
+        true
+    }
+
+    // Whether `d` meets a trait requirement that is declared `unsafe`.
+    func meets_unsafe_requirement(&self, d: Int) -> Bool {
+        if d >= self.meets_trait.len() || self.meets_trait[d] < 0 {
+            return false
+        }
+        let name = self.res.decls[d].name
+        let members = self.members_of(self.meets_trait[d])
+        var k = 0
+        while k < members.len() {
+            let r = members[k]
+            k = k + 1
+            let req = self.res.decls[r]
+            if (req.kind == ResDeclKind.Requirement || req.kind == ResDeclKind.InitRequirement) && req.name == name &&
+                (self.sigs[r].effects & TC_EFFECT_UNSAFE) != 0 {
+                return true
+            }
+        }
+        false
+    }
+
+    // Whether the signature of `d`, or the receiver type of the extension it
+    // stands in, names a type parameter.
+    func signature_mentions_parameter(&var self, d: Int) -> Bool {
+        let s = self.sigs[d]
+        var k = 0
+        while k < s.param_count {
+            if self.mentions_param(self.params[s.param_first + k].ty) {
+                return true
+            }
+            k = k + 1
+        }
+        if s.result >= 0 && self.mentions_param(s.result) {
+            return true
+        }
+        let parent = self.res.decls[d].parent
+        if parent >= 0 && self.res.decls[parent].kind == ResDeclKind.Extension {
+            let target = self.ext_target(parent)
+            if target >= 0 && self.mentions_param(self.self_type_of(target)) {
+                return true
+            }
+        }
+        false
+    }
+
+    // Records the finding for `unsafe` function `d`, whose fix-it deletes the
+    // keyword and the space before it.
+    func record_redundant_unsafe(&var self, d: Int) {
+        let info = self.res.decls[d]
+        let m = info.module
+        let text = self.res.module_text(m)
+        var leaf = -1
+        let count = self.res.child_count(info.node)
+        var j = 0
+        while j < count && leaf < 0 {
+            let c = self.res.child(info.node, j)
+            j = j + 1
+            if self.res.is_leaf(c) && self.text(m, c).equals("unsafe") {
+                leaf = c
+            }
+        }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.res.decl_path(d))
+        try! msg.append("` is declared `unsafe`, but nothing in its signature or body touches an unsafe type: drop `unsafe`")
+        if leaf < 0 {
+            self.lint_record(m, self.decl_site(d), Lint.RedundantUnsafe, "function", msg.build(), -1, -1, "", false)
+            return
+        }
+        let at = self.res.nodes[leaf]
+        let start = if at.start > 0 && text.byte_at(at.start - 1) == 32 { at.start - 1 } else { at.start }
+        self.lint_record(m, leaf, Lint.RedundantUnsafe, "function", msg.build(), start, at.end, "", false)
+    }
+}

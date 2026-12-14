@@ -1,0 +1,20 @@
+// warns: 1
+// lint: unwritten-var
+// `@lint(allow=unwritten-var)` suppresses the finding inside the function it
+// stands on; the function beside it draws its finding (SL-1292)
+// message: `loose` is declared `var` but nothing writes it
+
+@lint(allow=unwritten-var)
+func allowed() -> Int {
+    var held = 1
+    held
+}
+
+func beside() -> Int {
+    let loose = 2
+    loose
+}
+
+func main() {
+    print(allowed() + beside())
+}

@@ -21,6 +21,8 @@ import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE,
                                TC_FLAG_BORROWS_STRUCT, TC_FLAG_UNSAFE_VAR, TcLend, TcParam, TcReceiver, TcRole, TcUse}
 import sawtypecheck.program.{TcProgram}
+import sawtypecheck.redundantuse.{TC_UNSAFE_BODY_SEEN, TC_UNSAFE_CANDIDATE, TC_UNSAFE_CONTACT, TC_UNSAFE_NOT_CANDIDATE,
+                                  tc_record_redundant_unsafe, tc_unsafe_candidates}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.summaries.{TcAcc}
@@ -1268,6 +1270,7 @@ extension TcProgram {
 extension TcProgram {
     func check_body_rules(&var self, layer: &FrontLayer) {
         var unsafe_noted = Vector<Int>()
+        var redundant = tc_unsafe_candidates(&var self, &layer)
         var k = layer.body_root_first
         while k < self.body_roots.len() {
             let root = self.body_roots[k]
@@ -1277,6 +1280,10 @@ extension TcProgram {
                 continue
             }
             var watch_unsafe = d >= 0 && self.needs_unsafe_watch(d) && not tc_contains(&unsafe_noted, d)
+            let watch_redundant = d >= layer.decl_first && redundant[d] != TC_UNSAFE_NOT_CANDIDATE
+            if watch_redundant && redundant[d] == TC_UNSAFE_CANDIDATE {
+                redundant[d] = TC_UNSAFE_BODY_SEEN
+            }
             var stack = Vector<Int>()
             var local = Vector<Bool>()
             try! stack.push(root)
@@ -1287,6 +1294,10 @@ extension TcProgram {
                 let id = stack[depth]
                 var contained = local[depth]
                 if tc_contains(&self.skipped, id) {
+                    // A construct left out of this build may hold the contact.
+                    if watch_redundant {
+                        redundant[d] = TC_UNSAFE_CONTACT
+                    }
                     continue
                 }
                 self.check_node_containment(id)
@@ -1299,9 +1310,12 @@ extension TcProgram {
                         contained = true
                     }
                 }
-                if watch_unsafe && not contained && self.touches_unsafe(d, id) {
+                if watch_unsafe && not contained && self.touches_unsafe(d, id, true) {
                     try! unsafe_noted.push(d)
                     watch_unsafe = false
+                }
+                if watch_redundant && redundant[d] == TC_UNSAFE_BODY_SEEN && not contained && self.touches_unsafe(d, id, false) {
+                    redundant[d] = TC_UNSAFE_CONTACT
                 }
                 self.check_sync_window(id, d)
                 var c = self.child_count(id) - 1
@@ -1321,6 +1335,7 @@ extension TcProgram {
                 }
             }
         }
+        tc_record_redundant_unsafe(&var self, &redundant, &layer)
     }
 
     // A binding of a borrowing struct outside a `borrow` head, an erasure of
@@ -1458,8 +1473,12 @@ extension TcProgram {
     // The body half of `unsafe` (designs 130 and 136): node `id` of function
     // `d`'s body names, binds, receives or returns a value of an unsafe type,
     // or names an `unsafe static var`, so `d` must be declared `unsafe`.
-    // Returns whether it refused.
-    func touches_unsafe(&var self, d: Int, id: Int) -> Bool {
+    // Returns whether it touched one, and refused when `report` says so:
+    // `redundant-unsafe` asks the question of a function that does declare
+    // `unsafe`, with no refusal.
+    // ENTRY POINTS:
+    //     check_body_rules
+    public func touches_unsafe(&var self, d: Int, id: Int, report: Bool) -> Bool {
         let t = self.expr_types[id]
         if t < 0 {
             return false
@@ -1483,7 +1502,9 @@ extension TcProgram {
             let m = self.node_in_module(id)
             try! msg.append(self.res.node_position(m, id))
             try! msg.append(": write `unsafe` after its parameter list, where every caller can see it")
-            self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+            if report {
+                self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+            }
             return true
         }
         if not self.has_alt(id, Alt.Expr_Name) {
@@ -1504,7 +1525,9 @@ extension TcProgram {
         try! msg.append("` is not declared `unsafe`, but its body names an unsafe static (`")
         try! msg.append(self.res.decl_path(b.decl))
         try! msg.append("`): write `unsafe` after its parameter list, where every caller can see it")
-        self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+        if report {
+            self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+        }
         true
     }
 

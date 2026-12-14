@@ -1463,7 +1463,7 @@ extension Builder {
         let plan = try self.link_plan(&res, cfg.target, &layout)
         // A framework is refused before any C compiles.
         if plan.frameworks.len() > 0 {
-            var none = Vector<String>()
+            let none = Vector<String>()
             match sos_link_arguments(script, "", &none, &plan) {
                 case Ok(_) -> {},
                 case Err(refusal) -> { return BuildError(msg: "blade build: {refusal.text()}") }

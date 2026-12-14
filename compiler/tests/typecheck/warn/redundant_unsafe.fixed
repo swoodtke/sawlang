@@ -1,0 +1,35 @@
+// warns: 4
+// lint: redundant-unsafe
+// an `unsafe` function whose signature and body touch no unsafe type is
+// reported, a method included, and its fix-it deletes the keyword and the
+// space before it (SL-1292)
+// message: `plain` is declared `unsafe`
+// message: `scaled` is declared `unsafe`
+// message: `Shape.area` is declared `unsafe`
+// message: `Shape.make` is declared `unsafe`
+
+struct Shape {
+    n: Int
+}
+
+extension Shape {
+    func area(&self) -> Int {
+        self.n
+    }
+
+    static func make(n: Int) sync -> Shape {
+        Shape(n: n)
+    }
+}
+
+func plain() -> Int {
+    1
+}
+
+func scaled(x: Int) -> Int {
+    x * 2
+}
+
+func main() {
+    print(plain() + scaled(3) + Shape.make(4).area())
+}

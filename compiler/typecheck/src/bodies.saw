@@ -9381,7 +9381,7 @@ extension TcProgram {
 
     // Whether a read-only head of type `t` may be copied for the loop: a
     // Copy type, or a type parameter some bound makes `Copy`.
-    func head_copies(&var self, t: Int) -> Bool {
+    public func head_copies(&var self, t: Int) -> Bool {
         if not self.open_tier(t) {
             return self.copies_silently(t)
         }
@@ -18647,7 +18647,7 @@ extension TcProgram {
     }
 
     // Whether `t` mentions a type parameter, `Self` or a projection.
-    func open_tier(&self, t: Int) -> Bool {
+    public func open_tier(&self, t: Int) -> Bool {
         var seen = TcMemo.empty()
         self.open_tier_in(t, &var seen)
     }

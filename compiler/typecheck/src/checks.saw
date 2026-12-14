@@ -1718,6 +1718,29 @@ extension TcProgram {
         if (s.effects & TC_EFFECT_UNSAFE) != 0 {
             return
         }
+        let found = self.signature_unsafe_named(d)
+        if found < 0 {
+            return
+        }
+        let info = self.res.decls[d]
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.res.decl_path(d))
+        try! msg.append("` is not declared `unsafe`, but its signature names a value of unsafe type (`")
+        try! msg.append(self.type_text(found))
+        try! msg.append("`): write `unsafe` after its parameter list, where every caller can see it")
+        let site = self.decl_site(d)
+        self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+    }
+
+    // THE signature half of the unsafe trigger rule: the unsafe type function
+    // `d`'s parameters, result or receiver name, or -1. `redundant-unsafe`
+    // asks the same question of a function that does declare `unsafe`.
+    // ENTRY POINTS:
+    //     check_declared_unsafe
+    //     check_redundant_unsafe
+    public func signature_unsafe_named(&var self, d: Int) -> Int {
+        let s = self.sigs[d]
         var found = -1
         var k = 0
         while k < s.param_count && found < 0 {
@@ -1738,17 +1761,7 @@ extension TcProgram {
                 found = self.self_type_of(target)
             }
         }
-        if found < 0 {
-            return
-        }
-        var msg = StringBuilder()
-        try! msg.append("`")
-        try! msg.append(self.res.decl_path(d))
-        try! msg.append("` is not declared `unsafe`, but its signature names a value of unsafe type (`")
-        try! msg.append(self.type_text(found))
-        try! msg.append("`): write `unsafe` after its parameter list, where every caller can see it")
-        let site = self.decl_site(d)
-        self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+        found
     }
 
     // A function type says `unsafe` exactly when a parameter or its result

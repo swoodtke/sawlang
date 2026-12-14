@@ -56,7 +56,7 @@ extension LockData: NoCopy {}
 
 extension LockData {
     public init() -> LockData {
-        var entries = Vector<LockEntry>()
+        let entries = Vector<LockEntry>()
         LockData(manifest_hash: "", entries: move entries)
     }
 

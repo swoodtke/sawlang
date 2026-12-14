@@ -72,6 +72,8 @@ enum TcWriteRefusal {
 struct TcMutTables {
     parents: TcNodeTable<Int>
     decl_of_node: TcNodeTable<Int>
+    // The binding leaves a write-shaped use reaches the root of.
+    written: TcNodeTable<Bool>
 }
 
 extension TcMutTables: NoCopy {}
@@ -112,7 +114,8 @@ extension TcProgram {
     public func check_mutability(&var self, layer: &FrontLayer) {
         let n = self.res.nodes.len()
         var tables = TcMutTables(parents: self.layer_parents(&layer),
-                                 decl_of_node: tc_node_table(layer.node_first, n, -1))
+                                 decl_of_node: tc_node_table(layer.node_first, n, -1),
+                                 written: tc_node_table(layer.node_first, n, false))
         // A declaration's node lies in its own module, so only the layer's
         // declarations name the layer's nodes.
         var k = layer.decl_first
@@ -182,6 +185,130 @@ extension TcProgram {
         }
         self.check_exclusive_windows(&skipped, &var tables, &layer)
         self.check_pointer_casts(&skipped, &var tables, &layer)
+        self.check_unwritten_vars(&skipped, &var tables, &layer)
+    }
+
+    // THE `unwritten-var` rule: a `var` statement whose every binding no
+    // write-shaped use reaches the root of, so `let` says the same. A write is
+    // whatever the funnel above judged: every `place_verdict` walk ends at the
+    // root binding's `binding_verdict`, which marks it, the pointer-from-shared
+    // casts' included (the pointer writes). A `for` head advances an iterator
+    // place in place and counts too. `if var`, `while var`, `case var`, `for
+    // var` and `borrow var` are left alone: over a lend, `var` picks a
+    // different accessor body than `let`.
+    // ENTRY POINTS:
+    //     check_mutability
+    func check_unwritten_vars(&var self, skipped: &TcNodeTable<Bool>, tables: &var TcMutTables, layer: &FrontLayer) {
+        let n = self.res.nodes.len()
+        var k = layer.node_first
+        while k < n {
+            let e = k
+            k = k + 1
+            if skipped[e] {
+                continue
+            }
+            let plain = self.has_alt(e, Alt.Expr_For_Plain) || self.has_alt(e, Alt.Expr_For_Var)
+            if plain || self.has_alt(e, Alt.Borrow_For_Let) || self.has_alt(e, Alt.Borrow_For_Var) {
+                let count = self.res.child_count(e)
+                var j = 1
+                while j + 1 < count {
+                    let c = self.res.child(e, j)
+                    j = j + 1
+                    self.mark_place_root(c, &var tables, &layer)
+                }
+            }
+        }
+        k = layer.node_first
+        while k < n {
+            let stmt = k
+            k = k + 1
+            if skipped[stmt] || not (self.has_alt(stmt, Alt.Stmt_Let_Mutable) || self.has_alt(stmt, Alt.Stmt_Destructure_Mutable)) {
+                continue
+            }
+            var names = Vector<Int>()
+            var stack = Vector<Int>()
+            try! stack.push(self.res.first_node_child(stmt))
+            while stack.len() > 0 {
+                let at = stack.pop() ?? -1
+                if at < 0 {
+                    continue
+                }
+                if self.res.is_leaf(at) {
+                    if at < self.local_types.len() && self.local_types[at] >= 0 {
+                        try! names.push(at)
+                    }
+                    continue
+                }
+                let count = self.res.child_count(at)
+                var j = 0
+                j = count
+                while j > 0 {
+                    j = j - 1
+                    try! stack.push(self.res.child(at, j))
+                }
+            }
+            if names.len() == 0 {
+                continue
+            }
+            var any_written = false
+            var j = 0
+            while j < names.len() {
+                if names[j] < layer.node_first || tables.written[names[j]] {
+                    any_written = true
+                }
+                j = j + 1
+            }
+            if not any_written {
+                self.record_unwritten_var(stmt, &names)
+            }
+        }
+    }
+
+    // Marks the binding that place expression `e` is rooted in, through the
+    // projections that keep one binding's storage.
+    func mark_place_root(&self, e: Int, tables: &var TcMutTables, layer: &FrontLayer) {
+        var at = e
+        var steps = 0
+        while at >= 0 && steps < 1_000 {
+            steps = steps + 1
+            if self.has_alt(at, Alt.Expr_Name) || self.has_alt(at, Alt.Expr_NameRef) {
+                let b = self.binding_at(self.res.first_leaf(at))
+                if b.kind == ResBindKind.Local && b.node >= layer.node_first {
+                    tables.written[b.node] = true
+                }
+                return
+            }
+            if self.has_alt(at, Alt.Expr_Member) || self.has_alt(at, Alt.Expr_TupleIndex) || self.has_alt(at, Alt.Expr_Paren) ||
+                self.has_alt(at, Alt.Expr_Subscript_Single) || self.has_alt(at, Alt.Expr_Subscript_Multi) {
+                at = self.res.first_node_child(at)
+            } else {
+                return
+            }
+        }
+    }
+
+    // Records the finding for `var` statement `stmt` binding `names`, whose
+    // fix-it spells the keyword `let`.
+    func record_unwritten_var(&var self, stmt: Int, names: &Vector<Int>) {
+        let m = self.node_module(stmt)
+        let text = self.res.module_text(m)
+        let at = self.res.nodes[stmt]
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.text(m, names[0]))
+        try! msg.append(if names.len() > 1 { "` and the names bound with it are" } else { "` is" })
+        try! msg.append(" declared `var` but nothing writes ")
+        try! msg.append(if names.len() > 1 { "them" } else { "it" })
+        try! msg.append(": declare ")
+        try! msg.append(if names.len() > 1 { "them" } else { "it" })
+        try! msg.append(" with `let`")
+        var start = -1
+        var end = -1
+        if at.start + 3 < text.len() && text.substring(at.start, at.start + 3).equals("var") && text.byte_at(at.start + 3) == 32 {
+            start = at.start
+            end = at.start + 3
+        }
+        self.lint_record(m, names[0], Lint.UnwrittenVar, "var", msg.build(), start, end, "let", false)
     }
 
     // THE `pointer-from-shared` rule: a shared reference converted to a
@@ -567,6 +694,9 @@ extension TcProgram {
     // write would land in a heap buffer the closure shares with its copies
     // (SL-472), and a shared one, `self`'s included, never either (SL-483).
     func binding_verdict(&var self, binding: Int, site: Int, tables: &var TcMutTables) -> TcWriteVerdict {
+        if binding >= tables.written.base {
+            tables.written[binding] = true
+        }
         let declared = self.res.nodes[binding]
         var at = site
         while at >= 0 {

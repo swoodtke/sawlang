@@ -1,0 +1,58 @@
+// warns: 0
+// lint: redundant-copy
+// `redundant-copy` stays quiet where dropping `.copy()` changes what runs: a
+// call's result (a temporary, so one more copy is one more hook and drop), a
+// receiver, a `&` operand, a place read through a reference, a value that is
+// not handed on whole (a discarded statement, a block's tail, a tuple
+// element), a type that is only ExplicitCopy, and a generic whose bound is
+// only `ExplicitCopy` (SL-1292)
+
+struct Point {
+    x: Int
+    y: Int
+}
+
+extension Point {
+    func sum(&self) -> Int {
+        self.x + self.y
+    }
+}
+
+func make() -> Point {
+    Point(x: 1, y: 2)
+}
+
+func peek(p: &Point) -> Int {
+    p.x
+}
+
+func through(p: &Point) -> Point {
+    let q = p.copy()
+    q
+}
+
+func tail(a: Point) -> Point {
+    a.copy()
+}
+
+func pair(a: Point) -> Int {
+    let t = (a.copy(), 1)
+    t.1
+}
+
+func explicit<T: ExplicitCopy>(x: T) -> T {
+    let y = x.copy()
+    y
+}
+
+func main() {
+    let a = make()
+    let from_call = make().copy()
+    let receiver = a.copy().sum()
+    let borrowed = peek(&a.copy())
+    a.copy()
+    var v = Vector<Int>()
+    try! v.push(1)
+    let w = v.copy()
+    print(from_call.x + receiver + borrowed + w.len() + through(&a).x + tail(a).y + pair(a) + explicit(2))
+}

@@ -28,6 +28,10 @@ holds what a category does not decide:
   it takes `sawc lint`'s flags and rewrites every file `sawc lint` would
   report on (the modules beside the entry, a `--lint-module` package) and no
   other.
+- the three `redundant` categories `unwritten-var`, `redundant-copy` and
+  `redundant-unsafe` each refuse a build under their own `-W` (or their
+  group's), and `sawc fix` rewrites a program that uses all three into one that
+  prints what it printed at -O0 and -O2;
 - the three `unused` dead-code categories are on for `sawc lint`, refuse a
   build only under their own `-W` (or the group's), and have no fix-it;
 - `@lint(allow=…)` beats every flag, a build and `sawc fix` included, a name
@@ -469,6 +473,63 @@ def check_pointer_from_shared(lane):
     lane.lint("the fixed program is clean", ["-Wno-all", "-W", "pointer-from-shared", copy], 0, findings=0)
 
 
+# One finding of each `redundant` category: a `var` nothing writes, a `.copy()`
+# of a place of a Copy type, and an `unsafe` function touching no unsafe type.
+REDUNDANT_RUN = """struct Point {
+    x: Int
+    y: Int
+}
+
+func forty() unsafe -> Int {
+    40
+}
+
+func main() {
+    var base = 2
+    let p = Point(x: 1, y: 2)
+    let q = p.copy()
+    print("{} {} {}", base + forty(), q.x, q.y)
+}
+"""
+
+REDUNDANT_CATEGORIES = ("unwritten-var", "redundant-copy", "redundant-unsafe")
+
+
+def check_redundant(lane):
+    """The `redundant` categories: a build refuses each under its own `-W` and
+    all three under the group's, and `sawc fix` rewrites each finding with
+    the program printing what it printed before, at -O0 and -O2."""
+    original = write("redundant/original/main.saw", REDUNDANT_RUN)
+    copy = write("redundant/fixed/main.saw", REDUNDANT_RUN)
+    exe = os.path.join(WORK, "redundant", "exe")
+    for category in REDUNDANT_CATEGORIES:
+        code, out, err = sawc(["build", "--emit-ll", "-W", category, original])
+        errors = lines(out, "ERROR")
+        lane.check(code == 1 and len(errors) == 1 and errors[0].split("\t")[1] == category,
+                   "a build under -W %s refuses with one ERROR of it: %d, %s" % (category, code, out[:300]))
+        lane.lint("only %s" % category, ["-Wno-all", "-W", category, original], 1, findings=1)
+    code, out, err = sawc(["build", "--emit-ll", "-W", "redundant", original])
+    lane.check(code == 1 and len(lines(out, "ERROR")) == 3, "a build under -W redundant refuses with three ERRORs: %d, %s"
+               % (code, out[:300]))
+    code, out, err = sawc(["build", "--emit-ll", original])
+    lane.check(code == 0 and not lines(out, "ERROR"), "a build without -W ignores them: %d, %s" % (code, out[:200]))
+    printed = []
+    for path in (original, None):
+        if path is None:
+            code, out, err = sawc(["fix", "-Wno-all", "-W", "redundant", copy])
+            text = read(copy).decode()
+            lane.check(code == 0 and "FIXED\t3" in out and "let base = 2" in text and ".copy()" not in text and
+                       "unsafe" not in text, "fix rewrites each finding: %s %s" % ((out + err)[-200:], text))
+            path = copy
+        for opt in ("-O0", "-O2"):
+            code, out, err = sawc(["build", opt, path, "-o", exe])
+            lane.check(code == 0, "%s builds at %s: %s" % (path, opt, (out + err)[:300]))
+            printed.append(run_output(exe))
+    lane.check(printed[0] == (0, "42 1 2\n") and len(set(printed)) == 1,
+               "the program prints the same before and after the fix, at -O0 and -O2: %r" % printed)
+    lane.lint("the fixed program is clean", ["-Wno-all", "-W", "redundant", copy], 0, findings=0)
+
+
 def check_visibility(lane):
     """`redundant-visibility`: a build under `-W` fails with its ERROR record,
     and `sawc fix` leaves the program's `--emit-docs` JSON as it was, since the
@@ -870,6 +931,7 @@ def run():
         check_fix(lane, prefixed)
         check_visibility(lane)
         check_pointer_from_shared(lane)
+        check_redundant(lane)
         check_fix_scope(lane)
         check_allow(lane)
         check_imports(lane)

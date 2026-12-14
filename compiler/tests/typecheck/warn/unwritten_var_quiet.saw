@@ -1,0 +1,94 @@
+// warns: 0
+// lint: unwritten-var
+// `unwritten-var` stays quiet for a `var` that anything writes: an assignment,
+// a compound assignment, an optional-chain assignment, a field assignment,
+// `&var`, a `&var self` method, `take()`, `swap`, a `[&var x]` capture, a read
+// through an exclusive-only accessor, a `for` head, and a pointer cast of the
+// shared (`(&x) as UnsafePointer`) or the exclusive spelling; and for the
+// binders it leaves alone: `if var` and a `case` pattern's `var`.
+// A destructuring with one written name keeps all of them (SL-1292)
+
+struct Cell {
+    n: Int
+}
+
+struct Row {
+    cells: [Cell; 2]
+}
+
+extension Row {
+    public func [](&var self, i: Int) borrows -> &var Cell {
+        if i < 0 || i >= 2 {
+            panic("Row.[]: index out of range")
+        }
+        lend self.cells[i]
+    }
+}
+
+func poke(p: UnsafePointer<Int>) unsafe {
+    *p = 7
+}
+
+func bump(c: &var Cell) {
+    c.n = c.n + 1
+}
+
+func writes() {
+    var assigned = 1
+    assigned = 2
+    var compound = 1
+    compound += 2
+    var chained: Cell? = Cell(n: 1)
+    chained?.n = 3
+    var field = Cell(n: 1)
+    field.n = 4
+    var lent = Cell(n: 1)
+    bump(&var lent)
+    var items = Vector<Int>()
+    try! items.push(1)
+    var taken: Int? = 5
+    let _ = taken.take()
+    var swapped = Vector<Int>()
+    try! swapped.push(1)
+    try! swapped.push(2)
+    swapped.swap(0, 1)
+    var sum = 0
+    items.each({ [&var sum] x in sum = sum + x })
+    var row = Row(cells: [Cell(n: 1), Cell(n: 2)])
+    print(row[0].n)
+    var (left, right) = (1, 2)
+    left = 3
+    print(assigned + compound + sum + left + right + field.n + lent.n + swapped.len())
+}
+
+func iterates() {
+    var seen = Vector<Int>()
+    try! seen.push(1)
+    for x in seen {
+        print(x)
+    }
+}
+
+func pointers() unsafe {
+    var shared = 0
+    poke((&shared) as UnsafePointer<Int>)
+    var exclusive = 0
+    poke((&var exclusive) as UnsafePointer<Int>)
+    print(shared + exclusive)
+}
+
+func binders(maybe: Int?) {
+    if var k = maybe {
+        print(k)
+    }
+    match maybe {
+        case Some(var p) -> print(p),
+        case None -> print(0)
+    }
+}
+
+func main() {
+    writes()
+    iterates()
+    binders(1)
+}

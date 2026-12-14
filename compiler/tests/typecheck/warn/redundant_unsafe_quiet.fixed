@@ -1,0 +1,66 @@
+// warns: 0
+// lint: redundant-unsafe
+// `redundant-unsafe` stays quiet where `unsafe` is earned or fixed by
+// something else: an unsafe type in the signature or the body, an `unsafe
+// static var`, a closure's contact, a conformer of an `unsafe` requirement, a
+// requirement and a default body, and a generic whose signature names a type
+// parameter (SL-1292)
+
+unsafe static var COUNTER: Int = 0
+
+trait Raw {
+    func peek(&self) unsafe -> Int
+    func twice(&self) unsafe -> Int {
+        1
+    }
+}
+
+struct Slot {
+    n: Int
+}
+
+extension Slot: Raw {
+    func peek(&self) unsafe -> Int {
+        self.n
+    }
+}
+
+func in_signature(p: UnsafePointer<Int>) unsafe -> Int {
+    *p
+}
+
+func in_body() unsafe -> Int {
+    var cell = 0
+    let p = (&var cell) as UnsafePointer<Int>
+    *p = 5
+    cell
+}
+
+func in_static() unsafe -> Int {
+    COUNTER = COUNTER + 1
+    COUNTER
+}
+
+func in_closure(values: &Vector<Int>) unsafe {
+    values.each({ x in
+        let p = (&var COUNTER) as UnsafePointer<Int>
+        *p = x
+    })
+}
+
+func generic<T>(x: T) unsafe -> T {
+    x
+}
+
+func drive() unsafe {
+    let s = Slot(n: 1)
+    var cell = 2
+    var values = Vector<Int>()
+    try! values.push(1)
+    print(in_signature((&var cell) as UnsafePointer<Int>) + in_body() + in_static() + s.peek() + s.twice() + generic(1))
+    in_closure(&values)
+}
+
+func main() {
+    drive()
+}

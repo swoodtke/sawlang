@@ -20,7 +20,10 @@ public enum Lint: UInt8 {
     case UnusedPrivate = 10,
     case UnusedBinding = 11,
     case UnreachableCode = 12,
-    case PointerFromShared = 13
+    case PointerFromShared = 13,
+    case UnwrittenVar = 14,
+    case RedundantCopy = 15,
+    case RedundantUnsafe = 16
 }
 
 @synthesize
@@ -40,7 +43,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 14
+public static LINT_COUNT: Int = 17
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -60,7 +63,10 @@ extension Lint {
             case UnusedPrivate -> "unused-private",
             case UnusedBinding -> "unused-binding",
             case UnreachableCode -> "unreachable-code",
-            case PointerFromShared -> "pointer-from-shared"
+            case PointerFromShared -> "pointer-from-shared",
+            case UnwrittenVar -> "unwritten-var",
+            case RedundantCopy -> "redundant-copy",
+            case RedundantUnsafe -> "redundant-unsafe"
         }
     }
 
@@ -79,7 +85,10 @@ extension Lint {
             case UnusedPrivate -> LintGroup.Unused,
             case UnusedBinding -> LintGroup.Unused,
             case UnreachableCode -> LintGroup.Unused,
-            case PointerFromShared -> LintGroup.Migration
+            case PointerFromShared -> LintGroup.Migration,
+            case UnwrittenVar -> LintGroup.Redundant,
+            case RedundantCopy -> LintGroup.Redundant,
+            case RedundantUnsafe -> LintGroup.Redundant
         }
     }
 
@@ -99,7 +108,10 @@ extension Lint {
             case UnusedPrivate -> true,
             case UnusedBinding -> true,
             case UnreachableCode -> true,
-            case PointerFromShared -> true
+            case PointerFromShared -> true,
+            case UnwrittenVar -> true,
+            case RedundantCopy -> true,
+            case RedundantUnsafe -> true
         }
     }
 
@@ -119,7 +131,10 @@ extension Lint {
             case UnusedPrivate -> false,
             case UnusedBinding -> false,
             case UnreachableCode -> false,
-            case PointerFromShared -> true
+            case PointerFromShared -> true,
+            case UnwrittenVar -> true,
+            case RedundantCopy -> true,
+            case RedundantUnsafe -> true
         }
     }
 
@@ -139,7 +154,10 @@ extension Lint {
             case UnusedPrivate -> "a module-private declaration nothing in its module names",
             case UnusedBinding -> "a local, parameter or pattern binding whose value is never read",
             case UnreachableCode -> "the first statement after one that never completes",
-            case PointerFromShared -> "a shared reference turned into a writable pointer, which `&var` spells"
+            case PointerFromShared -> "a shared reference turned into a writable pointer, which `&var` spells",
+            case UnwrittenVar -> "a `var` binding that nothing writes, which `let` spells",
+            case RedundantCopy -> "a `.copy()` of a place of a Copy type where an implicit copy does the same",
+            case RedundantUnsafe -> "an `unsafe` function whose signature and body touch no unsafe type"
         }
     }
 

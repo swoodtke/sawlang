@@ -1,0 +1,18 @@
+// warns: 1
+// lint: redundant-unsafe
+// `@lint(allow=redundant-unsafe)` suppresses the finding on the function it
+// stands on; the function beside it draws its finding (SL-1292)
+// message: `loose` is declared `unsafe`
+
+@lint(allow=redundant-unsafe)
+func allowed() unsafe -> Int {
+    1
+}
+
+func loose() unsafe -> Int {
+    2
+}
+
+func main() {
+    print(allowed() + loose())
+}
