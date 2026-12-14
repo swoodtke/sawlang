@@ -1,0 +1,31 @@
+// warns: 1
+// lint: unused-private
+// fix: none
+// `@lint(allow=unused-private)` suppresses the finding on the declaration it
+// stands on, a method of an allowed extension included; the declaration beside
+// it draws its finding (SL-1292)
+// message: the function `dead_beside` is private
+
+@lint(allow=unused-private)
+func dead_allowed() {
+    print(1)
+}
+
+func dead_beside() {
+    print(2)
+}
+
+struct Holder {
+    n: Int
+}
+
+@lint(allow=unused-private)
+extension Holder {
+    func dead_method(&self) -> Int {
+        self.n
+    }
+}
+
+func main() {
+    print(Holder(n: 1).n)
+}

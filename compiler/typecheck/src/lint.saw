@@ -16,7 +16,10 @@ public enum Lint: UInt8 {
     case WhileTrue = 6,
     case LiteralGrouping = 7,
     case NamingCase = 8,
-    case MissingDocs = 9
+    case MissingDocs = 9,
+    case UnusedPrivate = 10,
+    case UnusedBinding = 11,
+    case UnreachableCode = 12
 }
 
 @synthesize
@@ -36,7 +39,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 10
+public static LINT_COUNT: Int = 13
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -52,7 +55,10 @@ extension Lint {
             case WhileTrue -> "while-true",
             case LiteralGrouping -> "literal-grouping",
             case NamingCase -> "naming-case",
-            case MissingDocs -> "missing-docs"
+            case MissingDocs -> "missing-docs",
+            case UnusedPrivate -> "unused-private",
+            case UnusedBinding -> "unused-binding",
+            case UnreachableCode -> "unreachable-code"
         }
     }
 
@@ -67,7 +73,10 @@ extension Lint {
             case WhileTrue -> LintGroup.Style,
             case LiteralGrouping -> LintGroup.Style,
             case NamingCase -> LintGroup.Style,
-            case MissingDocs -> LintGroup.Docs
+            case MissingDocs -> LintGroup.Docs,
+            case UnusedPrivate -> LintGroup.Unused,
+            case UnusedBinding -> LintGroup.Unused,
+            case UnreachableCode -> LintGroup.Unused
         }
     }
 
@@ -83,7 +92,10 @@ extension Lint {
             case WhileTrue -> true,
             case LiteralGrouping -> true,
             case NamingCase -> true,
-            case MissingDocs -> false
+            case MissingDocs -> false,
+            case UnusedPrivate -> true,
+            case UnusedBinding -> true,
+            case UnreachableCode -> true
         }
     }
 
@@ -99,7 +111,10 @@ extension Lint {
             case WhileTrue -> true,
             case LiteralGrouping -> true,
             case NamingCase -> false,
-            case MissingDocs -> false
+            case MissingDocs -> false,
+            case UnusedPrivate -> false,
+            case UnusedBinding -> false,
+            case UnreachableCode -> false
         }
     }
 
@@ -115,7 +130,10 @@ extension Lint {
             case WhileTrue -> "a `while true` loop, which the conditionless `while` spells",
             case LiteralGrouping -> "an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex)",
             case NamingCase -> "a name outside its kind's case: UpperCamelCase types and cases, SCREAMING_SNAKE_CASE statics, snake_case the rest",
-            case MissingDocs -> "a public declaration, public member or public field with no `///` doc comment"
+            case MissingDocs -> "a public declaration, public member or public field with no `///` doc comment",
+            case UnusedPrivate -> "a module-private declaration nothing in its module names",
+            case UnusedBinding -> "a local, parameter or pattern binding whose value is never read",
+            case UnreachableCode -> "the first statement after one that never completes"
         }
     }
 

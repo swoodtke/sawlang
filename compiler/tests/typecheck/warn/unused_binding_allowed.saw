@@ -1,0 +1,23 @@
+// warns: 1
+// lint: unused-binding
+// fix: none
+// `@lint(allow=unused-binding)` suppresses the findings inside the function it
+// stands on, a parameter included; the function beside it draws its finding
+// (SL-1292)
+// message: the binding `loose` is never read
+
+@lint(allow=unused-binding)
+func allowed(extra: Int) {
+    let unread = 1
+    print(2)
+}
+
+func beside() {
+    let loose = 3
+    print(4)
+}
+
+func main() {
+    allowed(extra: 1)
+    beside()
+}

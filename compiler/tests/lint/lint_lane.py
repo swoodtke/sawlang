@@ -28,6 +28,8 @@ holds what a category does not decide:
   it takes `sawc lint`'s flags and rewrites every file `sawc lint` would
   report on (the modules beside the entry, a `--lint-module` package) and no
   other.
+- the three `unused` dead-code categories are on for `sawc lint`, refuse a
+  build only under their own `-W` (or the group's), and have no fix-it;
 - `@lint(allow=…)` beats every flag, a build and `sawc fix` included, a name
   that suppresses nothing is an `unused-lint` finding that fails `sawc lint`,
   and an unknown name is a compile error in every command.
@@ -148,6 +150,19 @@ func main() {
     print(helper.make())
     print(dep.make())
     print(quiet.make())
+}
+"""
+
+# One finding of each `unused` category: a private function nothing calls, a
+# binding nothing reads, and a statement after a `return`.
+DEAD = """func dead() {
+    print(1)
+}
+
+func main() {
+    let unread = 1
+    return
+    print(2)
 }
 """
 
@@ -749,6 +764,30 @@ def check_style(lane):
                    "the fixed program prints what the original did: %r" % (run_output(after),))
 
 
+def check_dead_code(lane):
+    """The three `unused` categories: each is on for `sawc lint`, refused by a
+    build only under its own `-W`, and the group `unused` names them all."""
+    dead = write("dead/dead.saw", DEAD)
+    lane.lint("dead code under the defaults", [dead], 1, findings=3)
+    code, out, err = lane.lint("dead code, every category named", ["-Wno-all", "-W", "unused", dead], 1, findings=3)
+    got = sorted(r.split("\t")[1] for r in lines(out, "WARNING"))
+    lane.check(got == ["unreachable-code", "unused-binding", "unused-private"], "the group names all three: %s" % got)
+    for category in ("unused-private", "unused-binding", "unreachable-code"):
+        lane.lint("only %s" % category, ["-Wno-all", "-W", category, dead], 1, findings=1)
+        code, out, err = sawc(["build", "--emit-ll", "-W", category, dead])
+        errors = lines(out, "ERROR")
+        lane.check(code == 1 and len(errors) == 1 and errors[0].split("\t")[1] == category,
+                   "a build under -W %s refuses with one ERROR of it: %d, %s" % (category, code, out[:200]))
+    code, out, err = sawc(["build", "--emit-ll", "-W", "unused", dead])
+    lane.check(code == 1 and len(lines(out, "ERROR")) == 3, "a build under -W unused refuses with three ERRORs: %d, %s"
+               % (code, out[:200]))
+    code, out, err = sawc(["build", "--emit-ll", dead])
+    lane.check(code == 0 and not lines(out, "ERROR"), "a build without -W ignores dead code: %d, %s" % (code, out[:200]))
+    lane.lint("-Wno-unused turns them off", ["-Wno-unused", dead], 0, findings=0)
+    code, out, err = sawc(["fix", "--check", dead])
+    lane.check(code == 0 and "FIXED\t0" in out, "fix has nothing to rewrite for a report-only category: %s" % out[:200])
+
+
 def run():
     """(failures, counts) for `compiler/tests/run.py`."""
     shutil.rmtree(WORK, ignore_errors=True)
@@ -773,6 +812,7 @@ def run():
         check_allow(lane)
         check_imports(lane)
         check_style(lane)
+        check_dead_code(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

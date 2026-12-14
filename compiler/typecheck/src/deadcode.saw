@@ -1,0 +1,548 @@
+// The dead-code lint categories: `unused-private` (a module-private
+// declaration nothing in its module names), `unused-binding` (a local,
+// parameter or pattern binding never read) and `unreachable-code` (the first
+// statement after one that never completes). All three are report-only, since
+// deleting code is a person's call. (SL-1292)
+
+import sawparse.grammar.{Alt}
+import sawresolve.collect.{res_is_top_level}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+import sawresolve.model.{ResBindKind, ResBinding, ResDeclKind, ResVis}
+import sawtypecheck.conform.{TcSubst}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.lintselect.{tc_module_is_std}
+import sawtypecheck.members.{tc_build_members}
+import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
+import sawtypecheck.program.{TcProgram}
+import sawtypecheck.tier.{tc_compute_tiers}
+import sawtypecheck.typeops.{TcClient}
+import sawtypecheck.types.{TcKind}
+import sawtypecheck.walks.{TcMemo}
+
+// Records a finding for each module-private declaration of `layer` that
+// nothing in its module names.
+public func tc_check_unused_private(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_unused_private(&layer)
+}
+
+// Records a finding for each local, parameter and pattern binding of `layer`
+// whose value nothing reads.
+public func tc_check_unused_binding(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_unused_binding(&layer)
+}
+
+// Whether the byte `b` can start an identifier.
+func tc_starts_name(b: Int) -> Bool {
+    (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || b == 95
+}
+
+// The std containers whose `deinit` only releases storage: a value of one
+// runs a hand-written `deinit` of interest only through what it holds.
+func tc_plain_container(name: String) -> Bool {
+    name.equals("Vector") || name.equals("Map") || name.equals("Set") || name.equals("Box") ||
+        name.equals("Arc") || name.equals("Data") || name.equals("String") || name.equals("StringBuilder") ||
+        name.equals("FixedBuf") || name.equals("Optional") || name.equals("Result")
+}
+
+extension TcProgram {
+    // THE `unused-private` rule. A declaration is named when a resolved name
+    // binds it (`records`, `calls`, a conformance's target and trait), a call
+    // resolves to it (`calls`), or, for a member typecheck finds on a value,
+    // its name is spelled anywhere in the module besides where it is declared.
+    // Exempt: `main`, an `@export`, `@section` or `@weak` declaration, a test
+    // declaration, a member that meets a trait requirement or sits in a
+    // conformance extension (`deinit` and `copy` hooks among them), and a
+    // field a `@synthesize`d conformance of its struct reads.
+    func check_unused_private(&var self, layer: &FrontLayer) {
+        let first = layer.decl_first
+        let end = self.res.decls.len()
+        if end <= first {
+            return
+        }
+        var named = tc_node_table(first, end, false)
+        var overloads = TcMemo.empty()
+        var conforming = tc_node_table(first, end, false)
+        self.collect_named(&layer, &var named, &var overloads, &var conforming)
+        var spelled = TcMemo.empty()
+        var spelled_ready = false
+        let main_name = self.res.names.find("main")
+        var d = first
+        while d < end {
+            let at = d
+            d = d + 1
+            let info = self.res.decls[at]
+            if info.test_only || info.vis != ResVis.Private || info.leaf < 0 || info.name < 0 || info.node < 0 {
+                continue
+            }
+            if self.res.decl_attribute(at, Alt.Attr_Attribute_Export) >= 0 ||
+                self.res.decl_attribute(at, Alt.Attr_Attribute_ExportSymbol) >= 0 ||
+                self.res.decl_attribute(at, Alt.Attr_Attribute_Section) >= 0 ||
+                self.res.decl_attribute(at, Alt.Attr_Attribute_Weak) >= 0 {
+                continue
+            }
+            let kind = info.kind
+            var used = true
+            var form = ""
+            if info.parent < 0 {
+                if kind == ResDeclKind.Func || kind == ResDeclKind.Extern {
+                    if info.name == main_name {
+                        continue
+                    }
+                    used = named[at] || overloads.get(info.module, info.name) >= 0
+                    form = "function"
+                } else if kind == ResDeclKind.Struct || kind == ResDeclKind.Enum || kind == ResDeclKind.Trait ||
+                    kind == ResDeclKind.Alias || kind == ResDeclKind.Static {
+                    used = named[at]
+                    form = match kind {
+                        case Struct -> "struct",
+                        case Enum -> "enum",
+                        case Trait -> "trait",
+                        case Alias -> "type alias",
+                        case _ -> "static"
+                    }
+                } else {
+                    continue
+                }
+            } else {
+                let parent = self.res.decls[info.parent]
+                if kind == ResDeclKind.Field && parent.kind == ResDeclKind.Struct {
+                    if self.struct_synthesizes(info.parent) {
+                        continue
+                    }
+                    if not spelled_ready {
+                        spelled = self.collect_spelled(&layer)
+                        spelled_ready = true
+                    }
+                    used = spelled.get(info.module, info.name) >= 0
+                    form = "field"
+                } else if (kind == ResDeclKind.Method || kind == ResDeclKind.Init) && parent.kind == ResDeclKind.Extension {
+                    if conforming[info.parent] || self.meets_requirement(at) || self.res.twin_accessor(at) >= 0 {
+                        continue
+                    }
+                    let text = self.res.name_text(info.name)
+                    if text.equals("deinit") || text.equals("copy") {
+                        continue
+                    }
+                    used = named[at]
+                    if not used && kind == ResDeclKind.Method {
+                        if not spelled_ready {
+                            spelled = self.collect_spelled(&layer)
+                            spelled_ready = true
+                        }
+                        used = spelled.get(info.module, info.name) >= 0
+                    }
+                    form = if kind == ResDeclKind.Init { "initializer" } else { "method" }
+                } else {
+                    continue
+                }
+            }
+            if used {
+                continue
+            }
+            var msg = StringBuilder()
+            try! msg.append("the ")
+            try! msg.append(form)
+            try! msg.append(" `")
+            try! msg.append(self.res.name_text(info.name))
+            try! msg.append("` is private to its module and nothing in the module names it")
+            self.lint_record(info.module, info.leaf, Lint.UnusedPrivate, form, msg.build(), -1, -1, "", false)
+        }
+    }
+
+    // Whether member `d` is written to meet a trait's requirement.
+    func meets_requirement(&self, d: Int) -> Bool {
+        d < self.meets_trait.len() && self.meets_trait[d] >= 0
+    }
+
+    // Whether an extension of struct `s` is `@synthesize`d: the derived body
+    // reads every field.
+    func struct_synthesizes(&self, s: Int) -> Bool {
+        var at = self.extensions_of.first(s, 0)
+        while at >= 0 {
+            let ext = self.extensions_of.value(at)
+            if self.res.decl_attribute(ext, Alt.Attr_Attribute_Synthesize) >= 0 ||
+                self.res.decl_attribute(ext, Alt.Attr_Attribute_SynthesizeShared) >= 0 {
+                return true
+            }
+            at = self.extensions_of.following(at)
+        }
+        false
+    }
+
+    // Marks what `layer`'s resolved names, calls and conformances bind:
+    // `named` by declaration, `overloads` by (module, function name), and
+    // `conforming` for each conformance extension.
+    func collect_named(&self, layer: &FrontLayer, named: &var TcNodeTable<Bool>, overloads: &var TcMemo,
+                       conforming: &var TcNodeTable<Bool>) {
+        let first = layer.decl_first
+        var k = layer.name_first
+        while k < self.res.records.len() {
+            let r = self.res.records[k]
+            k = k + 1
+            self.note_binding(r.module, &r.binding, first, &var named, &var overloads)
+        }
+        k = layer.call_first
+        while k < self.res.calls.len() {
+            let c = self.res.calls[k]
+            k = k + 1
+            self.note_binding(c.module, &c.binding, first, &var named, &var overloads)
+        }
+        k = layer.conformance_first
+        while k < self.res.conformances.len() {
+            let c = self.res.conformances[k]
+            k = k + 1
+            self.note_binding(c.module, &c.target, first, &var named, &var overloads)
+            self.note_binding(c.module, &c.trait_binding, first, &var named, &var overloads)
+            if c.ext >= first {
+                conforming[c.ext] = true
+            }
+        }
+        k = layer.tc_call_first
+        while k < self.calls.len() {
+            let c = self.calls[k]
+            k = k + 1
+            if c.target >= first {
+                named[c.target] = true
+            }
+            if c.twin >= first {
+                named[c.twin] = true
+            }
+            if c.pair >= first {
+                named[c.pair] = true
+            }
+        }
+    }
+
+    // Marks what one name occurrence in module `m` denotes.
+    func note_binding(&self, m: Int, b: &ResBinding, first: Int, named: &var TcNodeTable<Bool>, overloads: &var TcMemo) {
+        if b.kind == ResBindKind.Decl || b.kind == ResBindKind.Case || b.kind == ResBindKind.SelfType {
+            if b.decl >= first {
+                named[b.decl] = true
+                if b.kind == ResBindKind.Case {
+                    let parent = self.res.decls[b.decl].parent
+                    if parent >= first {
+                        named[parent] = true
+                    }
+                }
+            }
+        } else if b.kind == ResBindKind.Overload {
+            if b.module >= 0 && b.name >= 0 {
+                overloads.set(b.module, b.name, 1)
+            }
+        } else if b.kind == ResBindKind.Overloads {
+            if b.name >= 0 {
+                overloads.set(m, b.name, 1)
+                var count = self.res.merges[b.decl]
+                var j = 1
+                while j <= count {
+                    overloads.set(self.res.merges[b.decl + j], b.name, 1)
+                    j = j + 1
+                }
+            }
+        }
+    }
+
+    // Each (module, name) of `layer` spelled by a token that declares nothing:
+    // a member typecheck finds on a value, and a memberwise label, leave no
+    // resolved name behind, so the spelling stands for the use.
+    func collect_spelled(&self, layer: &FrontLayer) -> TcMemo {
+        var declared = tc_node_table(layer.node_first, self.res.nodes.len(), false)
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let leaf = self.res.decls[d].leaf
+            if leaf >= layer.node_first {
+                declared[leaf] = true
+            }
+            d = d + 1
+        }
+        var out = TcMemo.empty()
+        var m = layer.module_first
+        while m < self.res.modules.len() {
+            let info = self.res.modules[m]
+            let text = self.res.module_text(m)
+            var id = info.node_base
+            let stop = info.node_base + info.node_count
+            while id < stop {
+                let at = id
+                id = id + 1
+                if not self.res.is_leaf(at) || declared[at] {
+                    continue
+                }
+                if at < self.local_types.len() && self.local_types[at] >= 0 {
+                    continue
+                }
+                let node = self.res.nodes[at]
+                if node.start >= text.len() || not tc_starts_name(text.byte_at(node.start) as Int) {
+                    continue
+                }
+                let name = self.res.names.find(text.substring(node.start, node.end))
+                if name >= 0 {
+                    out.set(m, name, 1)
+                }
+            }
+            m = m + 1
+        }
+        move out
+    }
+
+    // THE `unused-binding` rule: a binding's declaring leaf (`local_types`
+    // holds one per binding) that no resolved name reads. An assignment's
+    // target does not read, so a `var` only assigned is reported too. Exempt:
+    // `_`-prefixed names, a value whose drop runs a hand-written `deinit` (a
+    // guard exists for its drop), the parameters of a member that meets a
+    // trait requirement, a trait's default body, an `@export` function, and
+    // every closure parameter, whose function type fixes it.
+    func check_unused_binding(&var self, layer: &FrontLayer) {
+        let n = self.res.nodes.len()
+        let parents = self.layer_parents(&layer)
+        var read = tc_node_table(layer.node_first, n, false)
+        var assigned = tc_node_table(layer.node_first, n, false)
+        var k = layer.name_first
+        while k < self.res.records.len() {
+            let r = self.res.records[k]
+            k = k + 1
+            if r.binding.kind != ResBindKind.Local || r.binding.node < layer.node_first {
+                continue
+            }
+            if self.is_assignment_target(&parents, r.leaf) {
+                assigned[r.binding.node] = true
+            } else {
+                read[r.binding.node] = true
+            }
+        }
+        k = layer.call_first
+        while k < self.res.calls.len() {
+            let c = self.res.calls[k]
+            k = k + 1
+            if c.binding.kind == ResBindKind.Local && c.binding.node >= layer.node_first {
+                read[c.binding.node] = true
+            }
+        }
+        let fixed = self.fixed_parameters(&layer)
+        var m = layer.module_first
+        while m < self.res.modules.len() {
+            let info = self.res.modules[m]
+            let module = m
+            m = m + 1
+            var id = info.node_base
+            let stop = info.node_base + info.node_count
+            while id < stop {
+                let leaf = id
+                id = id + 1
+                if leaf >= self.local_types.len() || self.local_types[leaf] < 0 || not self.res.is_leaf(leaf) {
+                    continue
+                }
+                if read[leaf] || fixed[leaf] {
+                    continue
+                }
+                let text = self.res.text_of(module, leaf)
+                if text.starts_with("_") || text.equals("self") {
+                    continue
+                }
+                let parent = parents[leaf]
+                var parameter = false
+                if parent >= 0 {
+                    if self.res.is_alt(parent, Alt.Expr_ClosureParam_Value) ||
+                        self.res.is_alt(parent, Alt.Expr_ClosureParam_Ref) ||
+                        self.res.is_alt(parent, Alt.Expr_ClosureParam_RefExclusive) {
+                        continue
+                    }
+                    parameter = self.res.is_alt(parent, Alt.Decl_Param_Plain) || self.res.is_alt(parent, Alt.Decl_Param_Default)
+                }
+                // Assigning through an `&var` parameter hands the value to the
+                // caller.
+                if assigned[leaf] && self.kind_of(self.local_types[leaf]) == TcKind.Ref {
+                    continue
+                }
+                var seen = Vector<Int>()
+                if self.drop_runs_written_deinit(self.local_types[leaf], &var seen) {
+                    continue
+                }
+                var msg = StringBuilder()
+                try! msg.append(if parameter { "the parameter `" } else { "the binding `" })
+                try! msg.append(text)
+                if assigned[leaf] {
+                    try! msg.append("` is assigned but its value is never read")
+                } else {
+                    try! msg.append("` is never read; name it `_")
+                    try! msg.append(text)
+                    try! msg.append("` or `_` to say so")
+                }
+                self.lint_record(module, leaf, Lint.UnusedBinding, if parameter { "parameter" } else { "binding" },
+                                 msg.build(), -1, -1, "", false)
+            }
+        }
+    }
+
+    // Whether name leaf `leaf` is the whole target of a plain assignment,
+    // `x = v`, which writes the binding and reads nothing of it.
+    func is_assignment_target(&self, parents: &TcNodeTable<Int>, leaf: Int) -> Bool {
+        let name = parents[leaf]
+        if name < 0 || not self.res.is_alt(name, Alt.Expr_Name) {
+            return false
+        }
+        let stmt = parents[name]
+        stmt >= 0 && self.res.is_alt(stmt, Alt.Stmt_Assign) && self.res.first_node_child(stmt) == name
+    }
+
+    // The parameter leaves of `layer`'s functions whose signature something
+    // else decides: a member meeting a requirement or in a conformance
+    // extension, a member of a trait (its default body), and an `@export`.
+    func fixed_parameters(&self, layer: &FrontLayer) -> TcNodeTable<Bool> {
+        var fixed = tc_node_table(layer.node_first, self.res.nodes.len(), false)
+        var conforming = tc_node_table(layer.decl_first, self.res.decls.len(), false)
+        var k = layer.conformance_first
+        while k < self.res.conformances.len() {
+            let c = self.res.conformances[k]
+            k = k + 1
+            if c.ext >= layer.decl_first {
+                conforming[c.ext] = true
+            }
+        }
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let at = d
+            d = d + 1
+            let info = self.res.decls[at]
+            let function = info.kind == ResDeclKind.Func || info.kind == ResDeclKind.Method ||
+                info.kind == ResDeclKind.Init || info.kind == ResDeclKind.Requirement ||
+                info.kind == ResDeclKind.InitRequirement
+            if not function || info.node < 0 {
+                continue
+            }
+            var pinned = self.meets_requirement(at) ||
+                self.res.decl_attribute(at, Alt.Attr_Attribute_Export) >= 0 ||
+                self.res.decl_attribute(at, Alt.Attr_Attribute_ExportSymbol) >= 0
+            if info.parent >= 0 {
+                let parent = self.res.decls[info.parent]
+                if parent.kind == ResDeclKind.Trait || (parent.kind == ResDeclKind.Extension && conforming[info.parent]) {
+                    pinned = true
+                }
+            }
+            if not pinned {
+                continue
+            }
+            let count = self.res.child_count(info.node)
+            var j = 0
+            while j < count {
+                let c = self.res.child(info.node, j)
+                j = j + 1
+                if self.res.is_alt(c, Alt.Decl_Param_Plain) || self.res.is_alt(c, Alt.Decl_Param_Default) {
+                    let leaf = self.res.first_leaf(c)
+                    if leaf >= layer.node_first {
+                        fixed[leaf] = true
+                    }
+                }
+            }
+        }
+        move fixed
+    }
+
+    // Whether dropping a value of type `t` runs a `deinit` someone wrote, which
+    // a value that is only held and dropped is for. A std container's own
+    // `deinit` frees storage, so it counts through what it holds; a generic
+    // type's arguments are taken as held. `seen` holds the nominal types on
+    // the way, so a recursive type ends.
+    func drop_runs_written_deinit(&var self, t: Int, seen: &var Vector<Int>) -> Bool {
+        if t < 0 {
+            return false
+        }
+        let info = self.types.ty(t)
+        if info.kind == TcKind.Any {
+            return true
+        }
+        if info.kind == TcKind.Tuple {
+            var k = 0
+            while k < info.count {
+                if self.drop_runs_written_deinit(self.types.arg(t, k), &var seen) {
+                    return true
+                }
+                k = k + 1
+            }
+            return false
+        }
+        if info.kind == TcKind.Array {
+            return self.drop_runs_written_deinit(info.b, &var seen)
+        }
+        if info.kind != TcKind.Nominal {
+            return false
+        }
+        var k = 0
+        while k < seen.len() {
+            if seen[k] == t {
+                return false
+            }
+            k = k + 1
+        }
+        try! seen.push(t)
+        let d = info.decl
+        let name = self.res.names.find("deinit")
+        let written = name >= 0 && self.has_written_deinit(d, name)
+        let decl = self.res.decls[d]
+        if written && not (tc_module_is_std(&self, decl.module) && tc_plain_container(self.res.name_text(decl.name))) {
+            return true
+        }
+        let sub = TcSubst(owner: d, args: self.nominal_args(t))
+        let parts = self.held_part_types(d)
+        k = 0
+        while k < parts.len() {
+            let part = self.subst(parts[k], &sub)
+            if self.drop_runs_written_deinit(part, &var seen) {
+                return true
+            }
+            k = k + 1
+        }
+        if not written {
+            return false
+        }
+        k = 0
+        while k < info.count {
+            if self.drop_runs_written_deinit(self.types.arg(t, k), &var seen) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    // The written types of type declaration `d`'s parts: each field's and
+    // each case's payload types.
+    func held_part_types(&self, d: Int) -> Vector<Int> {
+        var out = Vector<Int>()
+        let members = self.members_of(d)
+        var k = 0
+        while k < members.len() {
+            let m = members[k]
+            k = k + 1
+            let kind = self.res.decls[m].kind
+            if kind == ResDeclKind.Field {
+                try! out.push(self.sigs[m].result)
+            } else if kind == ResDeclKind.Case {
+                let s = self.sigs[m]
+                var p = 0
+                while p < s.param_count {
+                    try! out.push(self.params[s.param_first + p].ty)
+                    p = p + 1
+                }
+            }
+        }
+        move out
+    }
+
+    // THE `unreachable-code` rule, recorded where `check_block` meets the
+    // first statement `s` after one that diverges: `return`, `break`,
+    // `continue`, or an expression typed `Never` (`panic`, a `-> Never`
+    // call, a `while` with no `break`). Once per block.
+    // ENTRY POINTS:
+    //     check_block
+    public func record_unreachable(&var self, s: Int) {
+        self.lint_record(self.current, s, Lint.UnreachableCode, "statement",
+                         "this statement is unreachable: the statement before it never completes", -1, -1, "", false)
+    }
+}

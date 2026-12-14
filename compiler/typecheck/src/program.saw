@@ -364,6 +364,9 @@ public struct TcProgram {
     // The warnings and the kept old `borrow` prefixes, in the order made;
     // the driver prints the warnings a `-W` category asks for.
     warnings: Vector<TcWarning>
+    // The sites `lint_record` has recorded, by (module, start and category),
+    // so a site judged twice is recorded once without a scan of `warnings`.
+    lint_sites: TcLintSites  // front: process-local
     // The names of every `@lint(allow=…)` of the modules checked in full, each
     // with the region it covers (`tc_lint_attributes`).
     lint_allows: Vector<TcLintAllow>
@@ -774,6 +777,34 @@ extension TcFieldMemo: Deserialize {
     }
 }
 
+// THE LINT SITES: the (module, start, category) of each finding recorded, so
+// a site judged twice is recorded once without a scan of every finding. A
+// layer's findings are complete when it is cached and no later layer judges
+// its sites, so it serializes as nothing and loads empty.
+public struct TcLintSites {
+    seen: TcMemo
+}
+
+extension TcLintSites: NoCopy {}
+
+public func tc_lint_sites() -> TcLintSites {
+    TcLintSites(seen: TcMemo.empty())
+}
+
+extension TcLintSites: Serialize {
+    public func serialize(&self, to: &var any Encoder) sync -> Result<Void, EncodeError> {
+        try to.begin_array(0)
+        return
+    }
+}
+
+extension TcLintSites: Deserialize {
+    public static func deserialize(from: &var any Decoder) sync -> Result<TcLintSites, DecodeError> {
+        try from.expect_array(0)
+        return tc_lint_sites()
+    }
+}
+
 // THE EVALUATION HOOK: the entry the pre-signature pass hands to signatures
 // while it runs. It is a function value, so it serializes as nothing and
 // loads as the idle one.
@@ -832,7 +863,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       member_count: Vector<Int>(), tiers: Vector<TcTier>(),
                       obligations: Vector<TcObligation>(), obligations_checked: 0, obligations_open: false,
                       func_nodes: Vector<Int>(), keep_escaping: false,
-                      diags: Vector<TcDiag>(), warnings: Vector<TcWarning>(), lint_allows: Vector<TcLintAllow>(), lend_tops: Vector<Int>(),
+                      diags: Vector<TcDiag>(), warnings: Vector<TcWarning>(), lint_sites: tc_lint_sites(), lint_allows: Vector<TcLintAllow>(), lend_tops: Vector<Int>(),
                       lend_heads: Vector<Bool>(), chosen_pair: -1, unfit_handed: false, lend_head: -1, place_wanted: -1, exclusive_head: -1, presence_chain: -1, known: known, current: -1, current_decl: -1,
                       current_trait: -1, current_ext: -1, current_self: -1, current_test: false,
                       error_type: -1,
@@ -1132,14 +1163,9 @@ extension TcProgram {
                             fix_start: Int, fix_end: Int, fix_text: String, kept: Bool) {
         let n = self.res.nodes[id]
         // A body checked twice, as a `@synthesize(shared)` twin's is, judges
-        // each site twice.
-        var k = 0
-        while k < self.warnings.len() {
-            let w = self.warnings[k]
-            if w.module == m && w.start == n.start && w.lint == lint {
-                return
-            }
-            k = k + 1
+        // each site twice; the set keeps the cost of a finding constant.
+        if not self.lint_sites.seen.mark(m, n.start * 64 + (lint as Int)) {
+            return
         }
         try! self.warnings.push(TcWarning(module: m, start: n.start, lint: lint, message: message, form: form,
                                           fix_start: fix_start, fix_end: fix_end, fix_text: fix_text,

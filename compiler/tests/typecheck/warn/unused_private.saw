@@ -1,0 +1,49 @@
+// warns: 8
+// lint: unused-private
+// fix: none
+// a module-private declaration nothing in its module names is reported once:
+// a function, a static, a struct, a trait, a type alias, an extension method,
+// and a field no spelling reaches; the report has no fix-it, since deleting
+// code is a person's call. `peek` is a function nothing calls, which names
+// `Holder` only to keep it from being reported itself (SL-1292)
+// message: the function `peek` is private
+// message: the function `dead_func` is private
+// message: the static `DEAD_LIMIT` is private
+// message: the struct `DeadMarker` is private
+// message: the trait `DeadTrait` is private
+// message: the type alias `DeadAlias` is private
+// message: the method `dead_method` is private
+// message: the field `spare` is private
+
+func dead_func() {
+    print(1)
+}
+
+static DEAD_LIMIT: Int = 4
+
+struct DeadMarker {}
+
+trait DeadTrait {
+    func shape(&self) -> Int
+}
+
+type DeadAlias = Int
+
+struct Holder {
+    used: Int
+    spare: Int
+}
+
+extension Holder {
+    func dead_method(&self) -> Int {
+        self.used
+    }
+}
+
+func peek(h: &Holder) -> Int {
+    h.used
+}
+
+func main() {
+    print(1)
+}

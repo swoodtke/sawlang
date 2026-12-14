@@ -1,0 +1,54 @@
+// warns: 7
+// lint: unused-binding
+// fix: none
+// a local, a parameter and a pattern binding never read is reported, and so is
+// a `var` that is only assigned; the report has no fix-it, since `let _ =`
+// would move the value's drop time (SL-1292)
+// message: the binding `unread` is never read
+// message: the parameter `extra` is never read
+// message: the binding `written` is assigned but its value is never read
+// message: the binding `item` is never read
+// message: the binding `payload` is never read
+// message: the binding `first` is never read
+// message: the binding `held` is never read
+
+func take(extra: Int) -> Int {
+    let unread = 3
+    var written = 0
+    written = 4
+    return 1
+}
+
+func loops(values: &Vector<Int>) {
+    for item in values {
+        print(1)
+    }
+}
+
+func matching(r: Result<Int, String>) {
+    match r {
+        case Ok(payload) -> print(1),
+        case Err(_) -> print(2)
+    }
+}
+
+func destructure() {
+    let (first, second) = (1, 2)
+    print(second)
+}
+
+func optional(o: Int?) {
+    if let held = o {
+        print(1)
+    }
+}
+
+func main() {
+    var v = Vector<Int>()
+    try! v.push(1)
+    print(take(extra: 1))
+    loops(&v)
+    matching(.Ok(1))
+    destructure()
+    optional(2)
+}

@@ -30,6 +30,7 @@ import sawtypecheck.adjust.{TC_FIT_AMBIGUOUS, TC_FIT_CONVERTED, TC_FIT_EXACT, TC
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{TcSubst, tc_copy_ints, tc_extension_sets_from}
+import sawtypecheck.deadcode.{tc_check_unused_private}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.arith.{TcFault, tc_arith_convert, tc_arith_fits, tc_arith_max, tc_arith_min, tc_arith_text, tc_float_bits}
@@ -682,12 +683,17 @@ extension TcProgram {
             k = k + 1
         }
         var diverges = false
+        var reported = false
         k = 0
         while k < n {
             let s = self.child(b, k)
             k = k + 1
             if self.is_leaf(s) {
                 continue
+            }
+            if diverges && not reported {
+                self.record_unreachable(s)
+                reported = true
             }
             if s == last && want != TC_WANT_STMT && self.has_alt(s, Alt.Stmt_Expr) {
                 let e = self.res.first_node_child(s)

@@ -1,0 +1,117 @@
+// warns: 0
+// lint: unused-private
+// fix: none
+// `unused-private` stays quiet for a declaration the module names in any
+// position (a call, a pattern, a construction, a subscript, a const position,
+// a method call), and for the exempt ones: `main`, an `@export`, a trait
+// requirement's member, a `deinit`, a field a `@synthesize`d body reads, and a
+// public declaration (SL-1292)
+
+enum Mode {
+    case Fast,
+    case Slow
+}
+
+struct Pair {
+    left: Int
+    right: Int
+}
+
+@synthesize
+extension Pair: Equatable {}
+
+struct Cell {
+    value: Int
+}
+
+struct Guard {
+    n: Int
+}
+
+extension Guard {
+    func helper(&self) -> Int {
+        self.n
+    }
+}
+
+extension Guard: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append("guard")
+    }
+}
+
+extension Cell {
+    func read(&self) -> Int {
+        self.value
+    }
+
+    init(first: Int) -> Cell {
+        Cell(value: first)
+    }
+
+    static func zero() -> Cell {
+        Cell(value: 0)
+    }
+}
+
+static LIMIT: Int = 3
+
+type Count = Int
+
+trait Shape {
+    func area(&self) -> Int
+}
+
+extension Cell: Shape {
+    func area(&self) -> Int {
+        self.value
+    }
+}
+
+func by_name(m: Mode) -> Int {
+    match m {
+        case Fast -> 1,
+        case Slow -> 2
+    }
+}
+
+func widen(_n: Count) -> Int {
+    LIMIT
+}
+
+struct Sealed {
+    seal: Int
+}
+
+@synthesize
+extension Sealed: Equatable {}
+
+func probe(a: &Sealed, b: &Sealed) -> Bool {
+    a == b
+}
+
+@export("unused_private_quiet_hook")
+func exported() -> Int {
+    1
+}
+
+public func api() -> Int {
+    2
+}
+
+func main() {
+    let c = Cell(first: 1)
+    print(c.read())
+    print(Cell.zero().read())
+    print(by_name(Mode.Fast))
+    print(widen(Count(1)))
+    let p = Pair(left: 1, right: 2)
+    print(p == Pair(left: 1, right: 2))
+    let g = Guard(n: 1)
+    print(g.helper())
+    print(g)
+    let none: Sealed? = None
+    if let s = none {
+        print(probe(&s, &s))
+    }
+}
