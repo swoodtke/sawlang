@@ -9,6 +9,8 @@ text and TSV readers the lanes share. Importing the module puts `coro/`,
 ENTRY POINTS
     sawc_build
     sawc_emit_ll
+    sawc_lint
+    lint_categories
     run_binary
     first_error
     exit_text
@@ -153,6 +155,42 @@ def sawc_emit_ll(src, flags, timeout=SAWC_TIMEOUT):
     so, se = text_of(so), text_of(se)
     found = [m.groups() for m in map(_SAWC_ERROR.match, so.split("\n")) if m]
     return code, so, found, so + se
+
+
+def sawc_lint(src, lint_flags, flags, timeout=SAWC_TIMEOUT):
+    """`sawc lint [LINT-FLAGS] [COMPILE-FLAGS] src` against the new std:
+    (exit status, or None on a timeout; what it printed)."""
+    proc = child_groups.start([build.SAWC, "lint", "--std-root", "std"] + list(lint_flags) + sawc_flags(flags) + [rel(src)],
+                              cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        so, se = proc.communicate(timeout=timeout)
+        code = proc.returncode
+    except subprocess.TimeoutExpired:
+        child_groups.kill(proc)
+        so, se = proc.communicate()
+        code = None
+    finally:
+        child_groups.forget(proc)
+    return code, text_of(so) + text_of(se)
+
+
+def lint_categories(timeout=SAWC_TIMEOUT):
+    """The names `-W` accepts by `sawc lint --categories`: each category and its
+    group, or None when it cannot say."""
+    proc = child_groups.start([build.SAWC, "lint", "--categories"], cwd=REPO, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        so, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        child_groups.kill(proc)
+        proc.communicate()
+        return None
+    finally:
+        child_groups.forget(proc)
+    if proc.returncode != 0:
+        return None
+    rows = [f for f in (l.split("\t") for l in text_of(so).split("\n")) if len(f) > 2 and f[0] == "CATEGORY"]
+    return {f[1] for f in rows} | {f[2] for f in rows}
 
 
 def first_error(log):

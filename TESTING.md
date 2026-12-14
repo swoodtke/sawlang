@@ -108,7 +108,7 @@ The rest constrain what the run must show:
 | `// EXPECT-ERROR-RULE: rule` | Some refusal sawc prints carries this rule id, as sawc spells it (`type.mismatch`). Repeatable; each rule must be carried. Prefer it to a text that quotes a message: the rule id is stable when the wording changes |
 | `// EXPECT-ERROR-ABSENT: text` | …and must NOT contain "text". A diagnostic fix is often about the lines that are GONE — DF-232o's refusal used to bury itself under a cascade of its own consequences, and nothing else can pin the cascade away |
 | `// EXPECT-PANIC-CONTAINS: text` | Panic message must contain "text". A panic test requires a `panic at` line and the abort (exit -6): a nonzero exit alone is no panic |
-| `// EXPECT-WARNING-CONTAINS: text` | A warning must contain "text" (warnings ride the SUCCESS path and never change the exit code, so they need their own directive; `sawc` has no warnings yet, SL-879) |
+| `// EXPECT-WARNING-CONTAINS: text` | A warning must contain "text" (warnings ride the SUCCESS path and never change the exit code, so they need their own directive; the corpus judge reads them from a `sawc lint` run, flags from `// LINT-FLAGS:`) |
 | `// EXPECT-NO-WARNINGS` | The compile must emit no warning at all |
 | `// EXPECT-SYMBOL-UNDEFINED: sym` | `nm` must report `sym` as undefined in the object |
 | `// EXPECT-OBJECT-MAX-BYTES: n` | The emitted object must be at most `n` bytes |

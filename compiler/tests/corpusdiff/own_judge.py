@@ -11,6 +11,9 @@ of directives, how each is read and what a miss is called, is README.md's
 ENTRY POINTS
     static_verdict
     error_text
+    lint_text
+    judge_lint
+    lint_flag_names
     judge_refusal
     judge_ir
     judge_symbols
@@ -35,12 +38,15 @@ import expect  # noqa: E402
 GAP_DIRECTIVES = {
     "EXPECT-OBJECT-MAX-BYTES": ("directive.object-max-bytes", "SL-918",
                                 "which object it measures, and at which flags, is undetermined"),
-    "EXPECT-WARNING-CONTAINS": ("directive.warnings", "SL-879", "sawc has no warnings yet"),
-    "EXPECT-NO-WARNINGS": ("directive.warnings", "SL-879", "sawc has no warnings yet"),
 }
-GAP_DIRECTIVE_RULES = tuple(sorted({rule for rule, _, _ in GAP_DIRECTIVES.values()}))
+# A `LINT-FLAGS` naming a category `sawc lint --categories` lacks: the program
+# waits for the category (SL-1292).
+LINT_CATEGORY_GAP = ("directive.lint-category", "SL-1292")
+GAP_DIRECTIVE_RULES = tuple(sorted({rule for rule, _, _ in GAP_DIRECTIVES.values()} | {LINT_CATEGORY_GAP[0]}))
 
 _ERROR_RECORD = re.compile(r"^ERROR\t(\S+)\t(\S+)\t(.*)$")
+_WARNING_RECORD = re.compile(r"^WARNING\t(\S+)\t(\S+)\t(.*)$")
+_categories_cache = []
 
 # What a marker must cite: a filed finding, an `SL-` issue or an older `DF-`.
 _CITATION = re.compile(r"\b(SL-\d+|DF-\d+[a-z]*)\b")
@@ -55,12 +61,34 @@ def xfail_citation(d):
     return m.group(1) if m else None
 
 
-def static_verdict(d):
+def lint_flag_names(flags):
+    """The lint names a `LINT-FLAGS` list switches, as sawc reads them: `-W NAME`,
+    `-WNAME`, `-W no-NAME` and `-Wno-NAME` all name NAME; `all` names none."""
+    names = []
+    flags = list(flags)
+    for i, flag in enumerate(flags):
+        if flag == "-W" and i + 1 < len(flags):
+            names.append(flags[i + 1])
+        elif flag.startswith("-W") and flag != "-W":
+            names.append(flag[2:])
+    names = [n[len("no-"):] if n.startswith("no-") else n for n in names]
+    return [n for n in names if n != "all"]
+
+
+def known_categories():
+    """The category names `sawc lint --categories` lists, asked once."""
+    if not _categories_cache:
+        _categories_cache.append(sawc_run.lint_categories())
+    return _categories_cache[0]
+
+
+def static_verdict(d, categories=None):
     """(bucket, key, detail) for what the directives alone decide, before
     anything is built, else None. The first of: an unknown directive, an
     `XFAIL` citing no issue, an empty IR text, a directive no judge can read
-    yet, a refusal test naming nothing it is refused for, a panic test
-    naming nothing it panics for."""
+    yet, a `LINT-FLAGS` naming a category sawc lacks (`categories`, else
+    sawc's own list), a refusal test naming nothing it is refused for, a
+    panic test naming nothing it panics for."""
     if d.unknown:
         return "wrong", "unknown directive %s" % d.unknown[0], \
             "%s is no directive the judge reads" % ", ".join(sorted(set(d.unknown)))
@@ -71,6 +99,14 @@ def static_verdict(d):
     for name, (rule, issue, why) in GAP_DIRECTIVES.items():
         if _states(d, name):
             return "refused", "driver %s" % rule, "%s: %s (%s)" % (name, why, issue)
+    named = lint_flag_names(d.lint_flags)
+    if named:
+        known = categories if categories is not None else known_categories()
+        missing = [n for n in named if known is not None and n not in known]
+        if missing:
+            rule, issue = LINT_CATEGORY_GAP
+            return "refused", "driver %s" % rule, \
+                "LINT-FLAGS names %s, no category `sawc lint --categories` lists (%s)" % (missing[0], issue)
     if d.expect == "error" and not d.error_rule and not d.error_contains:
         return "wrong", "states nothing it is refused for", \
             "an error test states EXPECT-ERROR-RULE or EXPECT-ERROR-CONTAINS"
@@ -80,8 +116,7 @@ def static_verdict(d):
 
 
 def _states(d, name):
-    return {"EXPECT-OBJECT-MAX-BYTES": d.object_max_bytes, "EXPECT-WARNING-CONTAINS": d.warning_contains,
-            "EXPECT-NO-WARNINGS": d.no_warnings}[name]
+    return {"EXPECT-OBJECT-MAX-BYTES": d.object_max_bytes}[name]
 
 
 def error_text(log, text):
@@ -97,6 +132,41 @@ def error_text(log, text):
             position = m.group(2) if ".saw:" in text else m.group(2).rsplit(".saw:", 1)[-1]
             out.append("%s %s %s" % (m.group(1), position, m.group(3)))
     return "\n".join(out)
+
+
+def lint_text(log, text):
+    """The output an `EXPECT-WARNING-CONTAINS` `text` is matched against: each
+    `WARNING` record of `sawc lint`'s output `log` as its category, its
+    position and its message, never the `FILE` header. A text that names a
+    location (`FILE.saw:LINE`) sees the whole position; any other sees only
+    line and column, so the program's own path cannot satisfy it."""
+    out = []
+    for line in sawc_run.unrooted(log).split("\n"):
+        m = _WARNING_RECORD.match(line)
+        if m:
+            position = m.group(2) if ".saw:" in text else m.group(2).rsplit(".saw:", 1)[-1]
+            out.append("%s %s %s" % (m.group(1), position, m.group(3)))
+    return "\n".join(out)
+
+
+def judge_lint(d, code, log):
+    """None when a `sawc lint` run that exited `code` (None for a timeout) and
+    printed `log` meets every `EXPECT-WARNING-CONTAINS` text and, for
+    `EXPECT-NO-WARNINGS`, printed `LINT<TAB>0`, else the first way it does not.
+    Exit 3 (the program does not typecheck) is no lint miss on an
+    `EXPECT: error` program, which the build refuses first."""
+    if code is None:
+        return "sawc lint timed out"
+    if code == 3 and d.expect == "error":
+        return None
+    if code not in (0, 1):
+        return "sawc lint exits %d: %s" % (code, sawc_run.first_error(log))
+    for text in d.warning_contains:
+        if text not in lint_text(log, text):
+            return "EXPECT-WARNING-CONTAINS %r is in no warning" % text
+    if d.no_warnings and "\nLINT\t0\n" not in "\n" + log:
+        return "EXPECT-NO-WARNINGS: sawc lint reports findings"
+    return None
 
 
 def judge_refusal(d, code, found, log, gap_rules=sawc_run.GAP_RULES):

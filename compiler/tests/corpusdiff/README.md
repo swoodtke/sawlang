@@ -113,10 +113,13 @@ must fail; `check_directive_matrix` holds this table to `expect.KNOWN`.
 | `EXPECT-IR-ABSENT` | the text is not in that IR | `wrong`, `fails an IR directive` | `check_ir_and_object` |
 | `EXPECT-SYMBOL-UNDEFINED` | `nm -u` of the object the build wrote lists the symbol (a Mach-O `_` prefix allowed) | `wrong`, `fails an object directive` | `check_ir_and_object` |
 | `EXPECT-OBJECT-MAX-BYTES` | not read: which object it measures, at which flags, is undetermined | `refused`, `driver directive.object-max-bytes` (SL-918) | `check_static_verdicts` |
-| `EXPECT-WARNING-CONTAINS` | not read: sawc has no warnings | `refused`, `driver directive.warnings` (SL-879) | `check_static_verdicts` |
-| `EXPECT-NO-WARNINGS` | not read, as above | `refused`, `driver directive.warnings` (SL-879) | `check_static_verdicts` |
+| `EXPECT-WARNING-CONTAINS` | one extra `sawc lint [LINT-FLAGS] [COMPILE-FLAGS] FILE` run of a built program; each text is in some `WARNING` record (category, position, message; a text naming no `FILE.saw:` location sees only line and column, never the path) | `wrong`, `fails a lint directive` | `check_lint_directives` |
+| `EXPECT-NO-WARNINGS` | the same run prints `LINT<TAB>0` | `wrong`, `fails a lint directive` | `check_lint_directives` |
+| `LINT-FLAGS` | the `-W` and `-Wno-` flags of that lint run, `{TESTDIR}` expanded; with none the run uses sawc's defaults. A flag naming a category `sawc lint --categories` lacks | `refused`, `driver directive.lint-category` (SL-1292) | `check_lint_directives`, `check_static_verdicts` |
 | `COMPILE-FLAGS` | the flags of every sawc build of the program, `{TESTDIR}` expanded | the build's own verdicts | `check_run_directives` |
 | `XFAIL` | the program is judged by the rest with the result inverted; the marker must cite `SL-N` or `DF-N` | failing them is `xfail`, keyed `XFAIL SL-N`; passing is `wrong`, `XPASS: remove the marker`; no citation is `wrong`, `XFAIL cites no issue` | `check_xfail`, `check_static_verdicts` |
+
+The lint run follows a successful build, so an `EXPECT: error` program (refused by the build) is never linted, and a lint exit of 3 on one is no miss. Any other exit than 0 or 1 on a built program is a miss.
 
 A refusal test (`EXPECT: error`) states `EXPECT-ERROR-RULE` or
 `EXPECT-ERROR-CONTAINS`; one that states neither is `wrong`, `states nothing

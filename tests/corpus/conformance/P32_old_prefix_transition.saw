@@ -4,7 +4,10 @@
 // a copy out of a conditional lend at an `if let` head, still copies, so the
 // body may write the root. `sawc lint` reports the first kind as `borrow-prefix`
 // with a fix-it and never the second (`compiler/tests/typecheck/warn/kept.saw`).
+// LINT-FLAGS: -Wno-all -W borrow-prefix
 // EXPECT: success
+// EXPECT-WARNING-CONTAINS: borrow-prefix
+// EXPECT-WARNING-CONTAINS: this `borrow` prefix is redundant
 // EXPECT-OUTPUT:
 // 11
 // 2

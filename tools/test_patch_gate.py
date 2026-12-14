@@ -337,15 +337,61 @@ def check_static_verdicts():
     got = static("// EXPECT: object\n// EXPECT-OBJECT-MAX-BYTES: 32768")
     check(got and got[:2] == ("refused", "driver directive.object-max-bytes") and "SL-918" in got[2],
           "the object size is not a named gap: %s" % (got,))
-    got = static("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: warning")
-    check(got and got[:2] == ("refused", "driver directive.warnings") and "SL-879" in got[2],
-          "a warning text is not a named gap: %s" % (got,))
-    got = static("// EXPECT: success\n// EXPECT-NO-WARNINGS")
-    check(got and got[:2] == ("refused", "driver directive.warnings"), "EXPECT-NO-WARNINGS is not a named gap: %s" % (got,))
+    check(static("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: warning") is None, "a warning text is a gap")
+    check(static("// EXPECT: success\n// EXPECT-NO-WARNINGS") is None, "EXPECT-NO-WARNINGS is a gap")
     check(static("// EXPECT: success\n// EXPECT-NO-WARNINGS pins the other half of a section") is None,
           "prose that begins with a directive's name is read as the directive")
     for rule in own_judge.GAP_DIRECTIVE_RULES:
         check(rule in corpusdiff._NAMED_DETAILS, "%s's details are grouped by shape, not as written" % rule)
+
+
+def check_lint_directives():
+    """The warning directives are judged by a `sawc lint` run: a text must be
+    in a WARNING record, never the path; EXPECT-NO-WARNINGS needs `LINT 0`;
+    LINT-FLAGS naming a category sawc lacks is the named gap."""
+    warned = ("FILE\tx/nowarn_case.saw\n"
+              "WARNING\tborrow-prefix\tx/nowarn_case.saw:4:5\tthis `borrow` prefix is redundant\n"
+              "LINT\t1\n")
+    clean = "FILE\tx/nowarn_case.saw\nLINT\t0\n"
+    d = parsed("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: borrow-prefix\n// EXPECT-WARNING-CONTAINS: is redundant")
+    check(own_judge.judge_lint(d, 1, warned) is None, "a lint run holding both texts fails")
+    got = own_judge.judge_lint(d, 0, clean)
+    check(got is not None and "borrow-prefix" in got, "a clean lint run meets a warning text: %s" % (got,))
+    d = parsed("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: other text")
+    got = own_judge.judge_lint(d, 1, warned)
+    check(got is not None and "other text" in got, "a text in no warning is met: %s" % (got,))
+    d = parsed("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: nowarn_case")
+    check(own_judge.judge_lint(d, 1, warned) is not None, "a warning text found only in the path is met")
+    d = parsed("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: nowarn_case.saw:4:5")
+    check(own_judge.judge_lint(d, 1, warned) is None, "a text that pins the location is not met")
+    d = parsed("// EXPECT: success\n// EXPECT-WARNING-CONTAINS: x/nowarn_case")
+    check(own_judge.judge_lint(d, 1, "FILE\tx/nowarn_case.saw\nLINT\t0\n") is not None, "the FILE header meets a warning text")
+    d = parsed("// EXPECT: success\n// EXPECT-NO-WARNINGS")
+    check(own_judge.judge_lint(d, 0, clean) is None, "a clean lint run fails EXPECT-NO-WARNINGS")
+    got = own_judge.judge_lint(d, 1, warned)
+    check(got is not None and "EXPECT-NO-WARNINGS" in got, "a lint run with findings meets EXPECT-NO-WARNINGS: %s" % (got,))
+    check(own_judge.judge_lint(d, None, "") is not None, "a lint timeout is met")
+    check(own_judge.judge_lint(d, 3, "ERROR\tx\ty\tz\n") is not None, "a lint exit 3 on a success program is met")
+    err = parsed("// EXPECT: error\n// EXPECT-ERROR-RULE: type.mismatch\n// EXPECT-NO-WARNINGS")
+    check(own_judge.judge_lint(err, 3, "") is None, "a lint exit 3 on an error program is a miss")
+    flags = parsed("// EXPECT: success\n// LINT-FLAGS: -Wno-all -W shadowed-qualifier -Wno-borrow-prefix {TESTDIR}\n"
+                   "// EXPECT-NO-WARNINGS")
+    check(own_judge.lint_flag_names(flags.lint_flags) == ["shadowed-qualifier", "borrow-prefix"],
+          "lint flag names: %s" % (own_judge.lint_flag_names(flags.lint_flags),))
+    got = own_judge.static_verdict(flags, {"borrow-prefix"})
+    check(got and got[:2] == ("refused", "driver directive.lint-category") and "SL-1292" in got[2]
+          and "shadowed-qualifier" in got[2], "a category sawc lacks is not the named gap: %s" % (got,))
+    check(own_judge.static_verdict(flags, {"borrow-prefix", "shadowed-qualifier"}) is None,
+          "a category sawc lists is a gap")
+    check(own_judge.static_verdict(parsed("// EXPECT: success\n// LINT-FLAGS: -Wno-all"), set()) is None,
+          "`all` is taken for a category")
+    # Every spelling sawc accepts names the category or group itself.
+    spelled = parsed("// EXPECT: success\n// LINT-FLAGS: -W no-borrow-prefix -Wmigration -W no-all\n"
+                     "// EXPECT-NO-WARNINGS")
+    check(own_judge.lint_flag_names(spelled.lint_flags) == ["borrow-prefix", "migration"],
+          "-W no-NAME, -WNAME and no-all: %s" % (own_judge.lint_flag_names(spelled.lint_flags),))
+    check(own_judge.static_verdict(spelled, {"borrow-prefix", "migration"}) is None,
+          "a group name or a `-W no-NAME` is taken for a missing category")
 
 
 def check_ir_and_object():
@@ -543,6 +589,7 @@ def main():
     check_refusal_rule()
     check_refusal_outcomes()
     check_static_verdicts()
+    check_lint_directives()
     check_ir_and_object()
     check_panic_runs()
     check_run_directives()

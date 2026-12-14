@@ -241,7 +241,8 @@ instance takes its function's level (SL-1253, SL-1256).
 - Tests support a `// COMPILE-FLAGS:` directive (`{TESTDIR}`
   placeholder), and — for warnings, which are reported on the SUCCESS
   path and never affect the exit code — `// EXPECT-WARNING-CONTAINS:`
-  and `// EXPECT-NO-WARNINGS` (design 150).
+  and `// EXPECT-NO-WARNINGS` (design 150), judged by one extra `sawc lint`
+  run with the program's `// LINT-FLAGS:` (SL-1292).
 - **THE GATE BATTERY is `tools/battery.sh`** (design 192 unit 5) — tracked,
   so a lane cannot quietly go missing the way it did while the battery was
   an untracked scratch file each session rewrote from this prose:

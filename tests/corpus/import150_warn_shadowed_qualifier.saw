@@ -4,7 +4,7 @@
 // qualifiers weak — so this compiles and runs, and the warning never touches
 // the exit code. Its silence without the flag is pinned by
 // `import150_weak_qualifier`.
-// COMPILE-FLAGS: -W shadowed-qualifier
+// LINT-FLAGS: -Wno-all -W shadowed-qualifier
 // EXPECT: success
 // EXPECT-WARNING-CONTAINS: warning [-W shadowed-qualifier]
 // EXPECT-WARNING-CONTAINS: `data` shadows the module qualifier bound by `import std.data`

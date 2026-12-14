@@ -305,7 +305,8 @@ def own_build_checks(src, d, binary, log, scale=1):
     """(bucket, key, detail) when a program judged by its own directives that
     sawc built fails one that reads the build: `EXPECT-ERROR-ABSENT` against
     its output, `EXPECT-IR-*` against `--emit-ll`, `EXPECT-SYMBOL-UNDEFINED`
-    against the object it wrote; None when it holds them all."""
+    against the object it wrote, the warning directives against `sawc lint`;
+    None when it holds them all."""
     absent = own_judge.judge_absent(d, log)
     if absent is not None:
         return "wrong", "output holds forbidden text", one_line(absent)
@@ -318,6 +319,11 @@ def own_build_checks(src, d, binary, log, scale=1):
         problem = own_judge.judge_ir(d, ir)
         if problem is not None:
             return "wrong", "fails an IR directive", one_line(problem)
+    if d.warning_contains or d.no_warnings:
+        lint_code, lint_log = sawc_run.sawc_lint(src, d.lint_flags, d.flags, sawc_run.SAWC_TIMEOUT * scale)
+        problem = own_judge.judge_lint(d, lint_code, lint_log)
+        if problem is not None:
+            return "wrong", "fails a lint directive", one_line(problem)
     if d.symbol_undefined:
         # A freestanding build writes `OUT.o`, a hosted one `OUT`.
         objects = [o for o in (binary + ".o", binary) if os.path.exists(o)]

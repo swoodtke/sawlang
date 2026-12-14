@@ -7,7 +7,7 @@ header line spelling another `EXPECT-...:` or `XFAIL...:` directive is kept in
 `Directives.unknown` for the judge to refuse by name. The header ends at the
 first line that is neither blank nor a comment. `judge` holds a run to the
 directives that state one; the build-side directives (`EXPECT-ERROR-*`,
-`EXPECT-IR-*`, the object and warning ones) are judged by corpusdiff's
+`EXPECT-IR-*`, the object and warning ones, `LINT-FLAGS`) are judged by corpusdiff's
 own-directive route (corpusdiff/README.md has the table).
 `EXPECT-STDERR-CONTAINS:` is this lane's own: a line a successful run writes
 to standard error, as a failing `main`'s error is (SL-874).
@@ -21,7 +21,7 @@ import signal
 KNOWN = ("EXPECT", "EXPECT-EXIT", "EXPECT-OUTPUT", "EXPECT-OUTPUT-CONTAINS", "EXPECT-STDERR-CONTAINS",
          "EXPECT-PANIC-CONTAINS", "EXPECT-ERROR-CONTAINS", "EXPECT-ERROR-RULE", "EXPECT-ERROR-ABSENT",
          "EXPECT-IR-CONTAINS", "EXPECT-IR-ABSENT", "EXPECT-SYMBOL-UNDEFINED", "EXPECT-OBJECT-MAX-BYTES",
-         "EXPECT-WARNING-CONTAINS", "EXPECT-NO-WARNINGS", "COMPILE-FLAGS", "XFAIL")
+         "EXPECT-WARNING-CONTAINS", "EXPECT-NO-WARNINGS", "LINT-FLAGS", "COMPILE-FLAGS", "XFAIL")
 
 # A line that spells a directive: `// NAME:`, or the bare `// NAME`. Prose that
 # begins with a directive's name and goes on is no directive.
@@ -52,6 +52,7 @@ class Directives:
         self.unknown = []
         self.exit = None
         self.flags = []
+        self.lint_flags = []
 
 
 def read(path):
@@ -122,6 +123,10 @@ def read(path):
                 in_output = False
             elif _XFAIL.match(line):
                 d.xfail = _XFAIL.match(line).group(1).strip()
+                in_output = False
+            elif "// LINT-FLAGS:" in line:
+                raw = line.split("// LINT-FLAGS:")[1].strip()
+                d.lint_flags = raw.replace("{TESTDIR}", os.path.dirname(path)).split()
                 in_output = False
             elif "// COMPILE-FLAGS:" in line:
                 raw = line.split("// COMPILE-FLAGS:")[1].strip()
