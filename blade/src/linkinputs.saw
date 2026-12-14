@@ -63,7 +63,8 @@ extension CSource: ExplicitCopy {}
 // that need it, which is the package order `link_order` gives. `sources` are
 // the C sources whose objects `files` names, still to be compiled.
 // `root_optimize` and `root_flags` are the level and the `c-flags` of the root
-// package's own C, which an image's `[sos] native` units follow.
+// package's own C, which an image's `[sos] native` units follow. `link_flags`
+// are the root package's `link-flags`, which end the link line on every route.
 public struct NativePlan {
     files: Vector<LinkEntry>
     library_paths: Vector<String>
@@ -72,6 +73,7 @@ public struct NativePlan {
     sources: Vector<CSource>
     root_optimize: String
     root_flags: Vector<String>
+    link_flags: Vector<String>
 }
 
 extension NativePlan: NoCopy {}
@@ -84,9 +86,10 @@ extension NativePlan {
         let frameworks = Vector<String>()
         let sources = Vector<CSource>()
         let flags = Vector<String>()
+        let link_flags = Vector<String>()
         NativePlan(files: move files, library_paths: move paths, libraries: move libraries,
                    frameworks: move frameworks, sources: move sources,
-                   root_optimize: c_optimize_default(), root_flags: move flags)
+                   root_optimize: c_optimize_default(), root_flags: move flags, link_flags: move link_flags)
     }
 
     public func is_empty(&self) -> Bool {
@@ -94,7 +97,8 @@ extension NativePlan {
     }
 
     // The flags sawc takes, in plan order: the files, then the directories,
-    // the libraries and the frameworks.
+    // the libraries and the frameworks, then the linker flags, which sawc
+    // checks and ends the link line with.
     public func sawc_arguments(&self) -> Vector<String> {
         var args = Vector<String>()
         var i = 0
@@ -121,6 +125,12 @@ extension NativePlan {
         while i < self.frameworks.len() {
             try! args.push("--link-framework")
             try! args.push(self.frameworks.get(i) ?? "")
+            i = i + 1
+        }
+        i = 0
+        while i < self.link_flags.len() {
+            try! args.push("--link-flag")
+            try! args.push(self.link_flags.get(i) ?? "")
             i = i + 1
         }
         move args
@@ -155,8 +165,9 @@ extension NativePlan {
 
 // The `ld.lld` argument list of an image: the script, `--gc-sections`, the
 // output, `own` (the Saw object, then the `[sos]` native units), then the
-// plan's objects and archives, `-L` and `-l`. A framework names a Mach-O
-// library, which no image links, so a plan holding one is refused.
+// plan's objects and archives, `-L` and `-l`, then the plan's `link_flags`
+// verbatim. A framework names a Mach-O library, which no image links, so a
+// plan holding one is refused.
 public func sos_link_arguments(script: String, output: String, own: &Vector<String>,
                                plan: &NativePlan) -> Result<Vector<String>, NativeError> {
     if plan.frameworks.len() > 0 {
@@ -180,7 +191,18 @@ public func sos_link_arguments(script: String, output: String, own: &Vector<Stri
         try! args.push(linked.get(n) ?? "")
         n = n + 1
     }
+    var f = 0
+    while f < plan.link_flags.len() {
+        try! args.push(plan.link_flags.get(f) ?? "")
+        f = f + 1
+    }
     return move args
+}
+
+// The line Blade prints for a dependency `package` whose `link-flags` `flags`
+// are ignored: only the root package's reach the link.
+public func link_flags_ignored_note(package: String, flags: &Vector<String>) -> String {
+    "    note: package `{package}`: [native] link-flags `{flags.join("`, `")}` ignored: link flags apply to the root package only"
 }
 
 // The order packages reach the link: `names[0]` is the root, then each package

@@ -109,7 +109,7 @@ bin/sawc build [-O0|-O1|-O2|-Os|-Oz] [-g|-g0] [-c] [--std-root DIR] [--target TR
     [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--max-task-frame=SIZE] [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none] [--no-object-cache]
     [--no-front-cache] [--module-path NAME=DIR]... [--optimize-functions LEVEL=FILE]...
     [--link-object FILE]... [--link-archive FILE]...
-    [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]... (FILE [-o OUT] | --emit-ll FILE)
+    [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]... [--link-flag FLAG]... (FILE [-o OUT] | --emit-ll FILE)
 bin/sawc [build flags] FILE.saw [-o OUT]   # the same, `build` left out
 bin/sawc fix [--check] [-W NAME | -Wno-NAME]... [BUILD-FLAG]... FILE...  # fix-its of every file `lint` reports on, with lint's flags
 bin/sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...  # exits 1 on a finding, 3 when

@@ -1,0 +1,61 @@
+// `[native] link-flags` reaches the link of the ROOT package alone: a
+// dependency's own are ignored, and the note for them names the package. The
+// plan hands the flags to sawc as `--link-flag`, last on its list, and to an
+// image's `ld.lld` verbatim, last; the flags are part of the build hash input.
+
+import blade.builder.{Builder}
+import blade.layout.*
+import blade.linkinputs.*
+import blade.manifest.*
+import blade.resolver.*
+import std.path.{Path}
+
+func words(items: &Vector<String>) -> String {
+    var b = StringBuilder()
+    var i = 0
+    while i < items.len() {
+        if i > 0 {
+            try! b.append(" ")
+        }
+        try! b.append(items.get(i) ?? "")
+        i = i + 1
+    }
+    b.build()
+}
+
+func main() {
+    match Manifest.load_from(Path(s: "tests/fixtures/native_link_flags_plan/app")) {
+        case Ok(m) -> {
+            match resolve(m) {
+                case Ok(res) -> {
+                    let plan = match Builder(m: m).link_plan(&res, "", &BuildLayout()) {
+                        case Ok(found) -> move found,
+                        case Err(e) -> panic("the plan should build: {e.message}")
+                    }
+                    assert(words(&plan.link_flags).equals("-z norelro"),
+                           "only the root's link flags apply: {words(&plan.link_flags)}")
+                    assert(words(&plan.sawc_arguments()).equals("--link-flag -z --link-flag norelro"),
+                           "sawc takes each as --link-flag, last: {words(&plan.sawc_arguments())}")
+                    var own = Vector<String>()
+                    try! own.push("/b/app.o")
+                    let args = match sos_link_arguments("link.ld", "/b/app.elf", &own, &plan) {
+                        case Ok(found) -> move found,
+                        case Err(e) -> panic("an image plan links: {e.text()}")
+                    }
+                    assert(words(&args).equals("-T link.ld --gc-sections -o /b/app.elf /b/app.o -z norelro"),
+                           "ld.lld takes them verbatim, last: {words(&args)}")
+                },
+                case Err(e) -> panic("the plan should resolve: {e.text()}")
+            }
+        },
+        case Err(e) -> panic("native_link_flags_plan/app should load: {e}")
+    }
+
+    var ignored = Vector<String>()
+    try! ignored.push("--gc-sections")
+    try! ignored.push("--print-gc-sections")
+    let note = link_flags_ignored_note("dep", &ignored)
+    assert(note.equals("    note: package `dep`: [native] link-flags `--gc-sections`, `--print-gc-sections` ignored: link flags apply to the root package only"),
+           "the dependency's note: {note}")
+    print("native_link_flags: ok")
+}

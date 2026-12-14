@@ -1888,7 +1888,12 @@ def check_link_arguments(failures, counts):
              ("program", [hello], "object %s\n" % part, None),
              ("provider_input", ["--runtime", rel(os.path.join(PROBES, "runtime_provider.saw")),
                                  "--link-object", inputs["object"]], "", ["-x", "none", inputs["object"], "-lm"]),
-             ("order", order_args, "object %s\n" % part, order_tail))
+             ("order", order_args, "object %s\n" % part, order_tail),
+             ("flags", [hello, "--link-flag", "-z", "--link-flag", "norelro", "--link-object", inputs["object"],
+                        "--link-flag", "--defsym=answer=42"], "object %s\n" % part,
+              ["-x", "none", part, inputs["object"], "-lm"]))
+    # The `--link-flag` words end the link line, each as `-Wl,FLAG`, after the output.
+    after = {"flags": ["-Wl,-z", "-Wl,norelro", "-Wl,--defsym=answer=42"]}
     for name, args, objects, tail in cases:
         with open(record, "w") as fh:
             fh.write("target %s\nclang %s\n%s" % (triple, stub, objects))
@@ -1925,7 +1930,7 @@ def check_link_arguments(failures, counts):
             # The link's end: the inputs as `driver_link_tail` orders them,
             # then the output, which is the last word.
             argv = links[0]
-            want = tail + ["-o", out]
+            want = tail + ["-o", out] + after.get(name, [])
             at = argv.index("-x", argv.index("ir")) if "ir" in argv else -1
             if argv[at:] != want:
                 failures.append("run link arguments: the %s build's link ends %s, not %s"
@@ -1952,7 +1957,8 @@ def check_link_order_mach_o(failures, counts, work, stub, log, copied):
     out = os.path.join(work, "frameworks")
     r = subprocess.run([copied, "build", "-g0", "--codegen-units=1", "--std-root", "std", hello,
                         "--link-framework", "CoreFoundation", "--link-object", inputs["object"],
-                        "--link-library", "first", "--link-framework", "Security", "-o", out],
+                        "--link-library", "first", "--link-framework", "Security", "--link-flag", "-dead_strip_dylibs",
+                        "-o", out],
                        cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
     if r.returncode != 0 or not os.path.exists(log):
         failures.append("run link arguments: the Mach-O framework build exits %d: %s"
@@ -1961,7 +1967,7 @@ def check_link_order_mach_o(failures, counts, work, stub, log, copied):
     with open(log) as fh:
         runs = [line.split() for line in fh.read().splitlines()]
     want = ["-x", "none", part, inputs["object"], "-l", "first", "-framework", "CoreFoundation", "-framework",
-            "Security", "-o", out]
+            "Security", "-o", out, "-Wl,-dead_strip_dylibs"]
     argv = runs[-1] if runs else []
     at = argv.index("-x", argv.index("ir")) if "ir" in argv else -1
     if len(runs) != 1 or argv[at:] != want:
@@ -2173,6 +2179,42 @@ def check_link_refusals(failures, counts):
          "--link-library z.dylib: a library is named without"),
         ("a library given as a path", ["--link-library", "dir/z"], "--link-library dir/z: a library is named,"),
     ]
+    # One row per family `driver_link_flag_problem` refuses, each naming the
+    # setting that controls it, in the separate, attached and `=` spellings.
+    owned = "the output is named by `-o`"
+    libraries = "libraries and frameworks are named by `--link-library`"
+    kind = "the kind of output is decided by sawc"
+    entry = "the entry point and the startup files are the runtime's"
+    lto = "link-time optimization is chosen by `--lto`"
+    target = "the target and the linker are set by `--target`"
+    for flag, said in (("-o", owned), ("-ofoo", owned), ("--output=x", owned), ("-output", owned),
+                       ("-l", libraries), ("-lfoo", libraries), ("-L", libraries), ("-Lpath", libraries),
+                       ("--library-path=x", libraries), ("-framework", libraries),
+                       ("-static", kind), ("-shared", kind), ("-pie", kind), ("--no-pie", kind),
+                       ("-e", entry), ("--entry=main", entry), ("-nostdlib", entry), ("-nostartfiles", entry),
+                       ("-flto", lto), ("-flto=thin", lto), ("--lto=full", lto), ("--lto-O2", lto),
+                       ("-O2", lto), ("-O", lto), ("-Oz", lto),
+                       ("-target", target), ("--target=x", target), ("-march=rv32", target),
+                       ("-fuse-ld=gold", target), ("--defsym=a=1,b=2", "a flag holds no comma"),
+                       # ld64's output kinds and the ld.lld aliases of --shared, --static, --pie and -r.
+                       ("-dylib", kind), ("-bundle", kind), ("-execute", kind), ("-preload", kind), ("-kext", kind),
+                       ("-dylinker", kind), ("-no_pie", kind), ("-r", kind), ("--relocatable", kind),
+                       ("--Bshareable", kind), ("-Bshareable", kind), ("--pic-executable", kind),
+                       ("-pic-executable", kind), ("-Bstatic", kind), ("--Bstatic", kind), ("-dn", kind),
+                       ("--dn", kind), ("-non_shared", kind), ("--non_shared", kind), ("--static", kind),
+                       ("--shared", kind), ("--pie", kind),
+                       # An attached entry symbol, and lld's long spellings.
+                       ("-efoo", entry), ("-entry=x", entry), ("--nostdlib", entry), ("--nodefaultlibs", entry),
+                       # ld64's library families, `-F`, and the joined library directory.
+                       ("-F", libraries), ("-Fdir", libraries), ("-weak-lz", libraries), ("-needed-lz", libraries),
+                       ("-reexport-lz", libraries), ("-weak_library", libraries), ("-needed_framework", libraries),
+                       ("-lazy-lz", libraries), ("--library=x", libraries), ("--library", libraries),
+                       ("--library-path", libraries),
+                       # Target settings of ld64 and lld, and their LTO options.
+                       ("-arch", target), ("-m", target), ("-platform_version", target), ("-macos_version_min", target),
+                       ("-lto_library", lto), ("-object_path_lto", lto), ("-cache_path_lto", lto),
+                       ("--thinlto-jobs=2", lto), ("--lto-partitions=2", lto), ("-O3", lto), ("-Os", lto)):
+        rows.append(("--link-flag %s" % flag, ["--link-flag", flag], "--link-flag %s: %s" % (flag, said)))
     hello = rel(os.path.join(HERE, "hello.saw"))
     out = os.path.join(work, "refused")
     outputs = (out, out + ".ll", out + ".o")
@@ -2197,6 +2239,34 @@ def check_link_refusals(failures, counts):
         failures.append("run link input refusals (a flag with no operand): sawc exits %d with %r, not 2 and the usage"
                         % (r.returncode, (r.stdout + r.stderr)[:200]))
     else:
+        checked += 1
+    # A flag that is not sawc's is accepted, and so is one beside `-c`, which
+    # checks it and leaves it to whoever links.
+    for label, args in (("a linker option", ["--link-flag", "-z", "--link-flag", "norelro", "--link-flag", "--defsym=a=1"]),
+                        ("the ld64 option -ObjC", ["--link-flag", "-ObjC", "--link-flag", "-order_file"]),
+                        ("a flag beside -c", ["-c", "--link-flag", "-z", "--link-flag", "norelro"]),
+                        # Options that share a prefix with an owned one and mean something else.
+                        ("options beginning with -e", sum((["--link-flag", f] for f in (
+                            "-export_dynamic", "-exported_symbol", "-exported_symbols_list", "-export-dynamic",
+                            "-eh-frame-hdr", "--eh-frame-hdr", "--emit-relocs", "-emit-relocs", "--end-group",
+                            "-end-group", "--export-dynamic", "--exclude-libs=ALL", "--enable-new-dtags")), [])),
+                        ("options beginning with -l, -o and -d", sum((["--link-flag", f] for f in (
+                            "-lazy_library-x", "-ld_classic", "-ld_new", "-load_hidden", "-order_file",
+                            "-oformat", "-objc_abi_version", "-oso_prefix", "-omagic", "--oformat=binary",
+                            "-dylib_file", "-dylib_current_version", "-dylinker_install_name", "-dead_strip",
+                            "-dead_strip_dylibs", "-bundle_loader", "-ObjC", "-mllvm", "-rpath", "-map", "-Map=x",
+                            "--gc-sections", "-s", "-S", "-pagezero_size", "-install_name")), []))):
+        for stale in outputs:
+            if os.path.exists(stale):
+                os.remove(stale)
+        command = [build.SAWC, "build", "--std-root", "std"] + target_flags() + args + [hello, "-o", out]
+        r = subprocess.run(command, cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        said = (r.stdout + r.stderr).strip()
+        # Only the `-c` build is held to success: the host's linker may not take a flag a row
+        # accepts, and what a row asks is that sawc does not refuse it.
+        if "sawc build: --link-flag" in said or ("-c" in args and (r.returncode != 0 or not os.path.exists(out + ".o"))):
+            failures.append("run link flag acceptance (%s): sawc exits %d with %r" % (label, r.returncode, said[:300]))
+            continue
         checked += 1
     counts["run link input refusals checked"] = checked
 

@@ -42,6 +42,8 @@
 //                                  object reused from the object cache unless `--no-object-cache`
 //   sawc build --link-object FILE --link-archive FILE --link-library NAME --link-library-path DIR --link-framework NAME FILE
 //                                  the executable linked with those C objects, archives and libraries
+//   sawc build --link-flag FLAG FILE  the executable's link ends with `-Wl,FLAG`; with -c or --freestanding
+//                                  the flag is only checked (`driver_link_flag_problem`)
 //   sawc build --freestanding FILE the entry file's program compiled under the freestanding profile to an ELF object
 //   sawc build --runtime FILE      the entry file built as its own runtime, linked with none of sawc's
 //   sawc runtime --out DIR         the host's, or --target's, runtime objects built into DIR
@@ -168,7 +170,7 @@ func driver_usage() -> Int {
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
     print("                  [--optimize-functions LEVEL=FILE]...")
     print("                  [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...")
-    print("                  [--link-library-path DIR]... [--link-framework NAME]...")
+    print("                  [--link-library-path DIR]... [--link-framework NAME]... [--link-flag FLAG]...")
     print("                  (FILE [-o OUT] | --emit-ll FILE | (--emit-docs | --emit-docs-all) FILE [-o OUT])")
     print("       --optimize-functions LEVEL=FILE   compile the functions FILE lists at LEVEL, `size`, `speed` or `none`, and")
     print("                               the rest at the -O level; it repeats. A line is a symbol as `nm` prints it, a qualified")
@@ -184,6 +186,9 @@ func driver_usage() -> Int {
     print("       --link-object FILE      a C object the executable links, after the runtime's; --link-archive FILE a static")
     print("                               archive, after every object; --link-library NAME and --link-library-path DIR are")
     print("                               `-lNAME` and `-LDIR`; --link-framework NAME is a Mach-O framework")
+    print("       --link-flag FLAG        a linker flag, last on the link line as `-Wl,FLAG`; it repeats, and a flag sawc owns")
+    print("                               (-o, -l, -L, -framework, -static, -shared, -pie, -e, -O, -flto, -target, ...) is")
+    print("                               refused. With -c or --freestanding it is checked and passed on to the caller's link")
     print("       --max-task-frame=SIZE   the most bytes a task's frame may take, in bytes or with a `KiB`, `MiB` or")
     print("                               `GiB` suffix; the default is 1MiB hosted and 4KiB freestanding")
     print("       -W NAME, -WNAME         turn on the lint category or group NAME (`all` is every one); -W no-NAME and")
@@ -394,7 +399,9 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
             if not driver_add_link_input(&var inputs, arg, value) {
                 return DRIVER_EXIT_USAGE
             }
-            if link_flag.len() == 0 {
+            // Link flags only describe the link, so a build that links nothing
+            // validates them and hands them to whoever links.
+            if link_flag.len() == 0 && not arg.equals("--link-flag") {
                 link_flag = arg
             }
             i = i + 1
@@ -3946,11 +3953,18 @@ func driver_link_tail(arguments: &var Vector<String>, link: &DriverLink, objects
     }
     try! arguments.push("-o")
     try! arguments.push(link.out)
+    // The linker flags go last, each as a clang-driver pass-through.
+    i = 0
+    while i < inputs.flags.len() {
+        try! arguments.push("-Wl,{inputs.flags.get(i) ?? ""}")
+        i = i + 1
+    }
 }
 
-// What the five `--link-*` flags of `sawc build` collected. `files` holds the
+// What the `--link-*` flags of `sawc build` collected. `files` holds the
 // objects and the archives together, in the order given, which the link keeps;
-// `objects` and `archives` hold each kind alone for its check.
+// `objects` and `archives` hold each kind alone for its check. `flags` holds
+// the `--link-flag` words, already past `driver_link_flag_problem`.
 struct DriverLinkInputs {
     files: Vector<String>
     objects: Vector<String>
@@ -3958,6 +3972,7 @@ struct DriverLinkInputs {
     library_paths: Vector<String>
     libraries: Vector<String>
     frameworks: Vector<String>
+    flags: Vector<String>
 }
 
 extension DriverLinkInputs: NoCopy {}
@@ -3965,12 +3980,13 @@ extension DriverLinkInputs: NoCopy {}
 // No link inputs.
 func driver_link_inputs() -> DriverLinkInputs {
     DriverLinkInputs(files: Vector<String>(), objects: Vector<String>(), archives: Vector<String>(),
-                     library_paths: Vector<String>(), libraries: Vector<String>(), frameworks: Vector<String>())
+                     library_paths: Vector<String>(), libraries: Vector<String>(), frameworks: Vector<String>(),
+                     flags: Vector<String>())
 }
 
-// Whether `arg` is one of the five flags that add a link input.
+// Whether `arg` is one of the six flags that add a link input.
 func driver_link_flag(arg: String) -> Bool {
-    if arg.equals("--link-object") || arg.equals("--link-archive") || arg.equals("--link-library") ||
+    if arg.equals("--link-flag") || arg.equals("--link-object") || arg.equals("--link-archive") || arg.equals("--link-library") ||
         arg.equals("--link-library-path") || arg.equals("--link-framework") {
         return true
     }
@@ -3980,7 +3996,14 @@ func driver_link_flag(arg: String) -> Bool {
 // Adds `value`, the operand of the link flag `flag`, to `inputs`; false once
 // the reason a library name is refused is printed.
 func driver_add_link_input(inputs: &var DriverLinkInputs, flag: String, value: String) -> Bool {
-    if flag.equals("--link-object") {
+    if flag.equals("--link-flag") {
+        let problem = driver_link_flag_problem(value)
+        if problem.len() > 0 {
+            print("sawc build: --link-flag {}: {}", value, problem)
+            return false
+        }
+        try! inputs.flags.push(value)
+    } else if flag.equals("--link-object") {
         try! inputs.files.push(value)
         try! inputs.objects.push(value)
     } else if flag.equals("--link-archive") {
@@ -3999,6 +4022,116 @@ func driver_add_link_input(inputs: &var DriverLinkInputs, flag: String, value: S
         try! inputs.frameworks.push(value)
     }
     true
+}
+
+// The option's name: its leading dashes and any `=VALUE` cut off.
+func driver_link_flag_name(flag: String) -> String {
+    let bare = if flag.starts_with("--") {
+        flag.substring(2, flag.len())
+    } else if flag.starts_with("-") {
+        flag.substring(1, flag.len())
+    } else {
+        flag
+    }
+    let at = bare.index_of(61) ?? -1
+    if at >= 0 {
+        return bare.substring(0, at)
+    }
+    bare
+}
+
+// THE LINK FLAG FUNNEL: why `flag`, a `--link-flag` word, is refused, or "".
+// A flag sawc owns names the setting that controls it, in every spelling the
+// two linkers a link reaches accept: ld64 (a Mach-O host) and ld.lld (an
+// image, and a Linux host). Both read a long option with one dash or two, so
+// the name is matched without its dashes and its `=VALUE`. The list is the
+// known spellings, and a flag that breaks the link beyond it is the package's.
+// A comma is refused because the hosted link passes each flag as `-Wl,FLAG`,
+// which clang splits at commas.
+// ENTRY POINTS:
+//     driver_add_link_input
+func driver_link_flag_problem(flag: String) -> String {
+    let name = driver_link_flag_name(flag)
+    let single = flag.starts_with("-") && not flag.starts_with("--")
+    if flag.contains(",") {
+        return "a flag holds no comma, which the hosted link's `-Wl,` would split into two arguments"
+    }
+    // Link-time optimization (ld64's `-lto_library` and `-*_lto` cache options,
+    // lld's `--lto*` and `--thinlto*`) and the level (`-O`, ld64's `-Olevel`).
+    if name.starts_with("flto") || name.starts_with("lto") || name.starts_with("thinlto") || name.ends_with("_lto") ||
+        (single && flag.starts_with("-O") && not flag.starts_with("-ObjC")) {
+        return "link-time optimization is chosen by `--lto`, and the optimization level by `-O` (`optimize` in a manifest)"
+    }
+    if name.equals("o") || name.equals("output") ||
+        (single && flag.starts_with("-o") && flag.len() > 2 && not driver_link_flag_o_word(name)) {
+        return "the output is named by `-o`"
+    }
+    if driver_link_flag_names_library(flag, name, single) {
+        return "libraries and frameworks are named by `--link-library`, `--link-library-path` and `--link-framework` (the `libraries`, `library-paths` and `frameworks` keys of `[native]`)"
+    }
+    // The kind of output: lld's `--shared` (`--Bshareable`), `--static`
+    // (`--Bstatic`, `--dn`, `--non_shared`), `--pie` (`--pic-executable`),
+    // `--no-pie` and `-r`, and ld64's `-dylib`, `-bundle`, `-execute`,
+    // `-static`, `-preload`, `-kext`, `-dylinker`, `-r` and `-no_pie`.
+    if driver_link_flag_in(name, "static Bstatic dn non_shared shared Bshareable pie no-pie no_pie pic-executable r relocatable dylib bundle execute preload kext dylinker") {
+        return "the kind of output is decided by sawc"
+    }
+    // The entry point: `-e` is joined or separate in lld, so `-efoo` is the
+    // entry too, while the options that begin with `-e` keep their meaning.
+    if driver_link_flag_in(name, "e entry nostdlib nostartfiles nodefaultlibs") ||
+        (single && flag.starts_with("-e") && flag.len() > 2 && not driver_link_flag_e_word(name)) {
+        return "the entry point and the startup files are the runtime's"
+    }
+    if driver_link_flag_in(name, "target march mcpu fuse-ld arch m platform_version macos_version_min") {
+        return "the target and the linker are set by `--target`, `--target-cpu` and `--target-features`"
+    }
+    ""
+}
+
+// Whether `name` is one of the space-separated `words`.
+func driver_link_flag_in(name: String, words: String) -> Bool {
+    " {words} ".contains(" {name} ")
+}
+
+// Whether the flag with this `name` names a library, a library directory or a
+// framework: `-l`, `-L` and `-framework` (and lld's `--library`,
+// `--library-path`), ld64's `-F`, its `-weak-lx` family and the `_library` and
+// `_framework` options, and the joined `-lfoo`, `-Lpath` and `-Fpath`. The
+// options that merely begin with `-l` (ld64's `-lazy_*`, `-ld_classic`,
+// `-load_hidden`) are not libraries.
+func driver_link_flag_names_library(flag: String, name: String, single: Bool) -> Bool {
+    if driver_link_flag_in(name, "l L F library library-path framework") {
+        return true
+    }
+    if driver_link_flag_in(name, "weak_library weak_framework needed_library needed_framework reexport_library reexport_framework delay_library delay_framework merge_library merge_framework lazy_library lazy_framework") {
+        return true
+    }
+    if name.starts_with("weak-l") || name.starts_with("needed-l") || name.starts_with("reexport-l") ||
+        name.starts_with("delay-l") || name.starts_with("merge-l") || name.starts_with("lazy-l") {
+        return true
+    }
+    if not single {
+        return false
+    }
+    if flag.starts_with("-l") {
+        return not (name.starts_with("lazy") || name.starts_with("ld_") || name.starts_with("load_"))
+    }
+    flag.starts_with("-L") || flag.starts_with("-F")
+}
+
+// Whether `name`, of a single-dash flag that begins with `-o`, is an option of
+// that name and not `-o` with the output joined to it.
+func driver_link_flag_o_word(name: String) -> Bool {
+    name.starts_with("oformat") || name.starts_with("order_file") || name.starts_with("objc") ||
+        name.starts_with("oso_prefix") || name.starts_with("omagic") || name.starts_with("opt-") ||
+        name.starts_with("optimize-") || name.starts_with("orphan-") || name.starts_with("out-implib")
+}
+
+// Whether `name`, of a single-dash flag that begins with `-e`, is an option
+// of that name and not `-e` with the entry symbol joined to it: the ones lld
+// reads with one dash, and ld64's.
+func driver_link_flag_e_word(name: String) -> Bool {
+    driver_link_flag_in(name, "eh-frame-hdr emit-relocs enable-new-dtags end-group end-lib exclude-libs export-dynamic error-unresolved-symbols export_dynamic exported_symbol exported_symbols_list")
 }
 
 // Why `name` is no `--link-library` name, or "": it is what follows `-l`, so

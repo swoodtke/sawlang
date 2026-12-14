@@ -1865,6 +1865,142 @@ def check_blade_native_c_flags(binary=None):
         blade_refused(binary, ["build"], app, "[native] c-flags: `%s` %s" % (joined, said))
 
 
+def map_file_flags(host_triple, path):
+    """The `[native] link-flags` words that make the linker of `host_triple` write a map file at
+    `path`: ld64's `-map`, and lld's and GNU ld's `-Map=`."""
+    if "-apple-" in host_triple:
+        return ['"-map"', '"%s"' % path]
+    return ['"-Map=%s"' % path]
+
+
+def check_blade_native_link_flags(binary=None):
+    """`[native] link-flags` reach the root package's hosted link on `blade build`, `blade run` and
+    `blade test`: a flag that makes the linker write a map file leaves the file, a changed list rebuilds
+    and an unchanged one is up to date. A dependency's `link-flags` are ignored with one line naming the
+    package (the flag it states would fail the link). A flag sawc owns is refused by sawc, naming the
+    setting."""
+    binary = binary or SELF_BUILT
+    host = sawc_host_target()
+    if host is None:
+        print("blade: no host record beside sawc: `link-flags` are not checked", flush=True)
+        return
+    work = os.path.join(WORK_DIR, "native_link_flags")
+    shutil.rmtree(work, ignore_errors=True)
+    dep = os.path.join(work, "dep")
+    app = os.path.join(work, "app")
+    mapped = os.path.join(work, "link.map")
+    write_text(os.path.join(dep, "Saw.toml"),
+               '[package]\nname = "dep"\nversion = "0.1.0"\n\n[native]\nlink-flags = ["--no-such-linker-flag"]\n')
+    write_text(os.path.join(dep, "src", "lib.saw"), "public func value() -> Int {\n    7\n}\n")
+    write_text(os.path.join(app, "src", "main.saw"),
+               'import dep\n\nfunc main() {\n    print("dep {dep.value()}")\n}\n')
+    write_text(os.path.join(app, "tests", "plain.saw"), PLAIN_MAIN)
+
+    def configure(words):
+        write_text(os.path.join(app, "Saw.toml"),
+                   '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\ndep = { path = "../dep" }\n\n'
+                   '[native]\nlink-flags = [%s]\n' % ", ".join(words))
+
+    def forget_map():
+        if os.path.exists(mapped):
+            os.remove(mapped)
+
+    print("blade: a root's link-flags reach the hosted link (a map file appears); a dependency's are ignored once", flush=True)
+    configure(map_file_flags(host, mapped))
+    out = blade_ok(binary, ["build"], app, "Finished")
+    if not os.path.exists(mapped):
+        raise Failure("the root's link-flags left no map file at %s\n%s" % (mapped, out))
+    notes = [line for line in out.splitlines() if "package `dep`: [native] link-flags" in line]
+    if len(notes) != 1 or "`--no-such-linker-flag`" not in notes[0] or "package `app`" in out:
+        raise Failure("the dependency's flags should be ignored in one line naming it\n%s" % out)
+    blade_ok(binary, ["build"], app, "(up to date)")
+    forget_map()
+    blade_ok(binary, ["run"], app, "dep 7")
+    forget_map()
+    blade_ok(binary, ["test"], app, "test result: ok")
+    if not os.path.exists(mapped):
+        raise Failure("`blade test` linked without the root's link-flags")
+
+    print("blade: a changed link-flags list rebuilds", flush=True)
+    configure(map_file_flags(host, mapped) + ['"-v"' if "-apple-" in host else '"--no-gc-sections"'])
+    out = blade_ok(binary, ["build"], app, "Compiling")
+    if "(up to date)" in out:
+        raise Failure("a changed link-flags list left the build up to date\n%s" % out)
+
+    print("blade: a flag sawc owns is refused, naming the setting", flush=True)
+    for flag, said in (("-o", "the output is named by `-o`"),
+                       ("-lz", "libraries and frameworks are named by `--link-library`"),
+                       ("-static", "the kind of output is decided by sawc"),
+                       ("--entry=main", "the entry point and the startup files are the runtime's"),
+                       ("-flto", "link-time optimization is chosen by `--lto`"),
+                       ("-target", "the target and the linker are set by `--target`")):
+        configure(['"%s"' % flag])
+        blade_refused(binary, ["build"], app, "--link-flag %s: %s" % (flag, said))
+        blade_refused(binary, ["test"], app, "--link-flag %s: %s" % (flag, said))
+
+
+def readelf_for(ld):
+    """`llvm-readelf` beside the tool at `ld` (`ld.lld`, else the clang), else the first on PATH, else None."""
+    beside = os.path.join(os.path.dirname(ld), "llvm-readelf")
+    if os.path.exists(beside):
+        return beside
+    return shutil.which("llvm-readelf")
+
+
+def check_blade_image_link_flags(binary=None):
+    """`[native] link-flags` reach an `[sos]` image's `ld.lld` verbatim: `-Map=` leaves a map file and
+    `-z norelro` leaves the image with no `GNU_RELRO` program header (`llvm-readelf -l`). A flag sawc owns is
+    refused by the sawc call that builds the image's Saw half."""
+    binary = binary or SELF_BUILT
+    triple = "riscv32-unknown-none-elf"
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: `link-flags` on an image are not checked" % triple, flush=True)
+        return
+    package, root = image_package()
+    manifest = os.path.join(package, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        original = f.read()
+    unset = blade_environment()
+    for name in ("SOS_CLANG", "SOS_LD"):
+        unset.pop(name, None)
+    args = ["build", "--target", triple, "--force"]
+    mapped = os.path.join(root, "image.map")
+    elf = os.path.join(package, ".build", triple, "fsblade.elf")
+
+    def build_with(words):
+        write_text(manifest, original + '\n[native]\nlink-flags = [%s]\n' % ", ".join(words))
+        if os.path.exists(mapped):
+            os.remove(mapped)
+        return blade_ok(binary, args, package, "Finished", unset)
+
+    print("blade: a root's link-flags reach an image's ld.lld (a map file appears)", flush=True)
+    build_with(['"-Map=%s"' % mapped])
+    if not os.path.exists(mapped):
+        raise Failure("the image's link-flags left no map file at %s" % mapped)
+    tools = run([build.SAWC, "tools", "--target", triple], SMOKE_TIMEOUT_S)[1]
+    found = re.search(r"^(?:ld\.lld|clang) (.+)$", tools, re.M)
+    readelf = readelf_for(found.group(1)) if found else None
+    if readelf is None or not os.path.exists(elf):
+        print("blade: OPEN: no llvm-readelf beside ld.lld or on PATH (or no %s): `-z norelro` is not shown" % elf, flush=True)
+    else:
+        def relro():
+            code, headers = run([readelf, "-l", elf], SMOKE_TIMEOUT_S)
+            if code != 0:
+                raise Failure("%s -l %s failed\n%s" % (readelf, elf, headers))
+            return "GNU_RELRO" in headers
+
+        before = relro()
+        build_with(['"-z"', '"norelro"'])
+        after = relro()
+        print("blade: GNU_RELRO in the image: without -z norelro %s, with it %s" % (before, after), flush=True)
+        if after:
+            raise Failure("`-z norelro` left a GNU_RELRO program header in the image")
+    print("blade: a flag sawc owns is refused on the image route too", flush=True)
+    write_text(manifest, original + '\n[native]\nlink-flags = ["-o"]\n')
+    blade_refused(binary, args, package, "--link-flag -o: the output is named by `-o`", unset)
+    write_text(manifest, original)
+
+
 def image_c_objects(package, triple):
     """The objects an image build of `package` for `triple` left for the lane's two units: "native", the
     third `[sos] native` unit (`optwork.c`, after boot.S and support.c), and "source", the `[native]` C
@@ -2276,6 +2412,8 @@ def lane():
         check_blade_image_optimize()
         check_blade_package_optimize()
         check_blade_native_c_flags()
+        check_blade_native_link_flags()
+        check_blade_image_link_flags()
         check_blade_lint()
         check_lz4_image()
         check_blade_test_diagnostics()

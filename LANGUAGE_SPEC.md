@@ -17416,6 +17416,7 @@ and the key.
 | `libraries` | Library names, as `-lNAME`. | `--link-library` |
 | `library-paths` | Directories the names are searched in. | `--link-library-path` |
 | `frameworks` | Mach-O frameworks. Only in the table of an `-apple-` triple. | `--link-framework` |
+| `link-flags` | Linker flags, one word per entry (`["-z", "norelro"]`), at the end of the link line. Only the root package's list is used. A flag sawc owns is an error naming the setting that controls it. | `--link-flag` |
 | `optimize` | The optimization level of the package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Without it the C follows the root's level (see [Optimization level](#optimization-level-package-optimize)). It also sets the level of an image's `[sos] native` units when it is the root's. Another word, or a value that is not a string, is an error naming the key, the value and the three words. | none |
 | `archive` | `true` archives the package's compiled `c-sources` into one archive (`llvm-ar`, the one `sawc tools` names) and links it in place of their objects, so the linker pulls only the members something references. A symbol an earlier object defines is taken from that object, and the archive's copy is not pulled. A member nothing references is dropped, so a file that only registers a constructor or fills a static table should stay out of an archived package. Default `false`: the objects link whole. Without an `ar` line in `sawc tools`, the build stops naming the package. A value that is not a boolean is an error. In a `[native.<triple>]` table the triple's value replaces the base table's. `objects` and `archives` are linked as given. | `--link-archive` |
 
@@ -17459,8 +17460,7 @@ directories to its dependents.
 `c-flags` reach the package's own C compiles only, not `sawc` or the link, and an
 image's `[sos] native` units take the root package's. A `[native.<triple>]`
 table's flags follow the base table's. They come last on the compile line, so a
-later `-Wno-x` wins, and they are part of each object's key. There are no link
-flags. Two kinds of flag are errors at manifest load, naming the manifest, the
+later `-Wno-x` wins, and they are part of each object's key. Two kinds of flag are errors at manifest load, naming the manifest, the
 table and the flag. A flag Blade owns names the key that replaces it: `-O*`
 (`optimize`), `-target`, `--target` and `--target=*` (the build's target),
 `-mcpu=*` and `-march=*` (the target's CPU: `--target-cpu`, `--target-features`),
@@ -17477,6 +17477,19 @@ make warnings errors, `-Werror`, `-Werror=*`, `-Werror-*` and `-pedantic-errors`
 apply only when the package is the root: in a dependency they are dropped, and
 Blade prints one line per such package naming it and the flags. `-Wno-error` and
 `-Wno-error=*` only relax, and are kept.
+
+`link-flags` are linker flags, and only the root package's list is used: a
+dependency's is ignored, and Blade prints one line per such package naming it
+and the flags. A `[native.<triple>]` table's flags follow the base table's.
+Blade passes each entry to `sawc` as `--link-flag`, so `sawc` refuses a flag it
+owns and the message names the setting that controls it (see
+[Native inputs](#native-inputs-in-sawc)). Every link a root reaches gets them:
+`blade build`, `blade run`, `blade test` and an `[sos]` image. The hosted link
+goes through clang, which receives each entry as `-Wl,FLAG`; an image is linked
+by `ld.lld` directly, which receives each entry as written, after every other
+argument. `-z norelro` is `["-z", "norelro"]`. The flags are part of the build
+hash. The refusal list is not complete, and a flag that breaks the link is the
+package's responsibility.
 
 An object is reused when its `.o`, depfile and key all exist and the key matches.
 The key covers clang's path and version, the arguments, the source's bytes and
@@ -19694,7 +19707,7 @@ sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR]
            [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE]
            [--module-path NAME=DIR]... [--link-object FILE]... [--link-archive FILE]...
            [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]...
-           (FILE [-o OUT] | --emit-ll FILE)
+           [--link-flag FLAG]... (FILE [-o OUT] | --emit-ll FILE)
 sawc [BUILD-FLAG]... FILE.saw [-o OUT]     the same as `sawc build`
 sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
 sawc lint --categories
@@ -19755,7 +19768,8 @@ sawc --build-id [--std-root DIR]
 - `--sanitize address` builds under AddressSanitizer.
 - `--link-object FILE`, `--link-archive FILE`, `--link-library NAME`,
   `--link-library-path DIR` and `--link-framework NAME` add native inputs to the
-  executable's link (see [Native inputs](#native-inputs-in-sawc)).
+  executable's link, and `--link-flag FLAG` adds a linker flag (see
+  [Native inputs](#native-inputs-in-sawc)).
 - `--max-task-frame=SIZE` sets the most bytes a spawned task's frame may take
   (see Suspension and the coroutine transform). SIZE is a whole number of
   bytes, or a whole number then `KiB`, `MiB` or `GiB` (binary): `65536`,
@@ -19820,7 +19834,8 @@ sawc --build-id [--std-root DIR]
 ### Native inputs in `sawc`
 
 Five flags add C objects, static archives and libraries to the link of an
-executable. Each takes the next word as its operand and repeats.
+executable, and a sixth, `--link-flag`, adds a linker flag (below). Each takes
+the next word as its operand and repeats.
 
 - `--link-object FILE` is an object file (`.o`).
 - `--link-archive FILE` is a static archive (`.a`).
@@ -19846,6 +19861,36 @@ but an archive given as an archive. sawc reads an object's header for this (the
 Mach-O `cputype` and file type, the ELF class, `e_machine` and `e_type`) and
 names the file in the message. An archive's first bytes are checked and its
 members are left to the linker.
+
+`--link-flag FLAG` is a linker flag, a separate flag for each word: `-z` and
+`norelro` are two. It repeats, and the flags end the link line, after `-o`, each
+as `-Wl,FLAG` for clang (the linker receives them as written). A flag sawc owns
+is refused with status 2, naming the setting that controls it: `-o` (the
+output); `-l`, `-L` and `-framework`, joined or not (`--link-library`,
+`--link-library-path`, `--link-framework`); `-static`, `-shared`, `-pie`,
+`-no-pie` and `-r` (sawc decides the kind of output); `-e`, `--entry`,
+`-nostdlib`, `-nostartfiles` and `-nodefaultlibs` (the runtime's entry and
+startup files); `-flto`, `--lto*` and `-O*` (`--lto` and the optimization
+level); `-target`, `-march`, `-mcpu` and `-fuse-ld` (the target settings).
+Each is refused in every spelling the two linkers a link reaches accept, ld64
+(a Mach-O host) and `ld.lld` (an image, and a Linux host): with one dash or
+two, with a `=` value, joined (`-lfoo`, `-Lpath`, `-Fdir`, `-efoo`, `-ofoo`) and
+under the aliases they read. The aliases are `--Bshareable` for `--shared`;
+`--Bstatic`, `--dn` and `--non_shared` for `--static`; `--pic-executable` for
+`--pie`; `--relocatable` for `-r`; ld64's `-dylib`, `-bundle`, `-execute`,
+`-preload`, `-kext`, `-dylinker` and `-no_pie` (output kinds); ld64's `-F`,
+`-weak-lx`, `-needed-lx`, `-reexport-lx`, `-delay-lx`, `-merge-lx`, `-lazy-lx`
+and the `-weak_library`, `-needed_framework` family (libraries and frameworks);
+ld64's `-arch`, `-platform_version` and `-macos_version_min`, and lld's `-m`
+(the target); `--thinlto*` and ld64's `-lto_library` and `-*_lto` options
+(link-time optimization). An option that merely begins with an owned one is
+kept (`-export-dynamic`, `-eh-frame-hdr`, `-exported_symbol`, `-lazy_library`,
+`-ld_classic`, `-order_file`, `-ObjC`). A flag holding a comma is refused,
+since `-Wl,` splits at commas. The list is not complete: a flag that breaks the
+link is the caller's responsibility. A flag has no link to join
+beside `-c`, `--freestanding` or a bare-metal target, so it is checked there
+and left to whoever links; Blade passes the flags of an `[sos]` image so, and
+links the image with `ld.lld` itself.
 
 The inputs are not part of `--build-id`, the object cache or the ThinLTO cache:
 none of them reaches a module's compile. A build tool that reuses an

@@ -1,0 +1,10 @@
+[package]
+name = "native_link_flags"
+version = "0.1.0"
+
+[native]
+objects = ["a.o"]
+link-flags = ["-z", "norelro"]
+
+[native.aarch64-unknown-linux-gnu]
+link-flags = ["--gc-sections"]

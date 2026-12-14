@@ -244,7 +244,7 @@ func read_dependencies(deps: &TomlTable, manifest: String) -> Result<DepList, Bo
 // =============================================================================
 
 // One link input a package declares: its `kind` (`object`, `archive`,
-// `library`, `library-path` or `framework`; `c-archive` carries the boolean
+// `library`, `library-path`, `framework` or `link-flag`; `c-archive` carries the boolean
 // `archive`), its value as written, and the
 // `table` it came from, "" for `[native]` and the triple for `[native.<triple>]`.
 public struct NativeEntry {
@@ -268,6 +268,7 @@ func native_list_keys() -> Vector<String> {
     try! keys.push("libraries")
     try! keys.push("library-paths")
     try! keys.push("frameworks")
+    try! keys.push("link-flags")
     move keys
 }
 
@@ -340,6 +341,7 @@ func native_kind_of(key: String) -> String {
     if key.equals("archives") { return "archive" }
     if key.equals("libraries") { return "library" }
     if key.equals("library-paths") { return "library-path" }
+    if key.equals("link-flags") { return "link-flag" }
     "framework"
 }
 
@@ -450,7 +452,7 @@ func native_value_problem(key: String, value: String) -> String {
     if key.equals("c-flags") {
         return c_flag_problem(value)
     }
-    if not value.contains("*") {
+    if key.equals("link-flags") || not value.contains("*") {
         return ""
     }
     if key.equals("c-sources") || key.equals("objects") || key.equals("archives") {
@@ -496,7 +498,7 @@ func check_native_table(t: &TomlTable, manifest: String, table: String) -> Resul
             continue
         }
         if not native_key_known(key) {
-            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, c-flags, objects, archives, libraries, library-paths, frameworks, optimize and archive")
+            return ManifestError(msg: "{manifest}: [{label}] has an unknown key `{key}`: the keys are c-sources, include-dirs, defines, c-flags, objects, archives, libraries, library-paths, frameworks, link-flags, optimize and archive")
         }
         if key.equals(native_optimize_key()) {
             if let word = try in_manifest(manifest, t.optional_string(key)) {

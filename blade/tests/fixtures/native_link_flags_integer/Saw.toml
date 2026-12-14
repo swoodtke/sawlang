@@ -1,0 +1,6 @@
+[package]
+name = "native_link_flags_integer"
+version = "0.1.0"
+
+[native.aarch64-unknown-linux-gnu]
+link-flags = ["-z", 1]

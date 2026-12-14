@@ -613,7 +613,8 @@ extension Builder {
     //     content; a header a unit includes is not tracked
     //   - `plan`, the link inputs of the `[native]` tables (nothing when there are
     //     none): each object's and archive's path and BYTES, then the library
-    //     directories, libraries and frameworks by name; a named system
+    //     directories, libraries and frameworks by name, then the root's link
+    //     flags; a named system
     //     library's contents are not tracked
     //   - `tools`, the C compiler and linker an image build will run, and the CPU
     //     both halves compile for, whichever of the manifest or `--target-cpu`
@@ -704,6 +705,11 @@ extension Builder {
         while w < plan.frameworks.len() {
             try! b.append("\nnative-framework={plan.frameworks.get(w) ?? ""}\n")
             w = w + 1
+        }
+        var lf = 0
+        while lf < plan.link_flags.len() {
+            try! b.append("\nnative-link-flag={plan.link_flags.get(lf) ?? ""}\n")
+            lf = lf + 1
         }
         try! b.append("\ntools={tools}\n")
         if let named = environment_value("SAWC") {
@@ -839,6 +845,10 @@ extension Builder {
         // and the flags dropped.
         var werror_dropped = Vector<String>()
         var werror_flags = Vector<LinkEntry>()
+        // The `link-flags` of the root, and the packages whose own were ignored.
+        var link_flag_rows = Vector<String>()
+        var link_dropped = Vector<String>()
+        var link_dropped_flags = Vector<LinkEntry>()
         let root_level = self.effective_optimize()
         var r = 0
         while r < entries.len() {
@@ -865,6 +875,17 @@ extension Builder {
             }
             if entry.kind.equals("c-archive") {
                 try! archive_words.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
+                continue
+            }
+            if entry.kind.equals("link-flag") {
+                if at == 0 {
+                    try! link_flag_rows.push(entry.value)
+                } else {
+                    if not contains_name(&link_dropped, package) {
+                        try! link_dropped.push(package)
+                    }
+                    try! link_dropped_flags.push(LinkEntry(package: package, kind: entry.kind, value: entry.value))
+                }
                 continue
             }
             if entry.kind.equals("c-flag") {
@@ -968,6 +989,14 @@ extension Builder {
         var plan = native_plan(&names, &order, &linked)
         plan.root_optimize = optimize_of(&levels, names.get(0) ?? "", root_level)
         plan.root_flags = values_of(&cflags, names.get(0) ?? "")
+        plan.link_flags = move link_flag_rows
+        var q = 0
+        while q < link_dropped.len() {
+            let package = link_dropped.get(q) ?? ""
+            let ignored = values_of(&link_dropped_flags, package)
+            print("{link_flags_ignored_note(package, &ignored)}")
+            q = q + 1
+        }
         var w = 0
         while w < werror_dropped.len() {
             let package = werror_dropped.get(w) ?? ""
@@ -1495,6 +1524,14 @@ extension Builder {
         try! saw.arg(self.optimize_flag())
         try! saw.arg("--target")
         try! saw.arg(cfg.target)
+        // The image links with `ld.lld` below, so sawc only checks the root's
+        // link flags here.
+        var lflag = 0
+        while lflag < plan.link_flags.len() {
+            try! saw.arg("--link-flag")
+            try! saw.arg(plan.link_flags.get(lflag) ?? "")
+            lflag = lflag + 1
+        }
         // design 149, reaching the SOS image path (design 172 part 2): a
         // freestanding image that carries its own `__saw_rt_*` bodies says so
         // with `[package] runtime = true`, exactly as a host runtime package

@@ -5799,3 +5799,6 @@ construct in the owner and lend `&driver` down.
   drops a dependency's `-Werror*` and `-pedantic-errors`. A header edit is tracked but a named system library's
   contents are not (`--force`). Under `sawc` the same inputs are `--link-object`,
   `--link-archive`, `--link-library`, `--link-library-path` and `--link-framework`.
+  `[native] link-flags = ["-z", "norelro"]` (root package only) is `--link-flag`,
+  one word per flag, last on the link line (`-Wl,FLAG` hosted, verbatim to an image's
+  `ld.lld`); sawc refuses the flags it owns (`-o`, `-l`, `-static`, `-e`, `-flto`, `-target`, ...).

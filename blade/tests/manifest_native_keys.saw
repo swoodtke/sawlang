@@ -103,7 +103,21 @@ func main() {
     shows(&flags, 2, "c-flag", "-Wno-unused-parameter", "")
     shows(&flags, 3, "c-flag", "-Wextra", "arm64-apple-darwin")
 
-    var said = refusal("native_c_flags_owned")
+    // `link-flags` reads as entries of kind `link-flag`, last of the list keys,
+    // a triple's after the base table's. Which flags are refused is sawc's.
+    let linked = entries_of("native_link_flags")
+    assert(linked.len() == 4, "an object and three link flags: {linked.len()}")
+    shows(&linked, 0, "object", "a.o", "")
+    shows(&linked, 1, "link-flag", "-z", "")
+    shows(&linked, 2, "link-flag", "norelro", "")
+    shows(&linked, 3, "link-flag", "--gc-sections", "aarch64-unknown-linux-gnu")
+    var said = refusal("native_link_flags_string")
+    assert(said.contains("native_link_flags_string/Saw.toml") && said.contains("`link-flags` in [native] is a string, not an array"),
+           "link-flags is a list: {said}")
+    said = refusal("native_link_flags_integer")
+    assert(said.contains("native_link_flags_integer/Saw.toml"), "a non-string element names the manifest: {said}")
+
+    said = refusal("native_c_flags_owned")
     assert(said.contains("native_c_flags_owned/Saw.toml") && said.contains("[native] c-flags: `-O2` is the optimization level, which `optimize` chooses"),
            "a flag Blade owns names the key: {said}")
     said = refusal("native_c_flags_abi_in_triple")
@@ -189,7 +203,7 @@ func main() {
     said = refusal("native_unknown_key")
     assert(said.contains("native_unknown_key/Saw.toml") && said.contains("[native] has an unknown key `sources`"),
            "an unknown key names the file, the table and the key: {said}")
-    assert(said.contains("frameworks, optimize and archive"), "the unknown-key message lists `archive`: {said}")
+    assert(said.contains("frameworks, link-flags, optimize and archive"), "the unknown-key message lists `archive`: {said}")
 
     // `archive` is one boolean, read as an entry of kind `c-archive` after the
     // list kinds and `optimize`, `[native]`'s before each triple table's.

@@ -53,6 +53,16 @@ func main() {
     assert(words(&bare).equals("-T link.ld --gc-sections -o /b/app.elf /b/app.o /b/app.native0.o"),
            "a plan with nothing adds nothing: {words(&bare)}")
 
+    // The root's link flags end the argument list verbatim, after `-l`.
+    var flagged = native_plan(&names, &order, &rows)
+    try! flagged.link_flags.push("-z")
+    try! flagged.link_flags.push("norelro")
+    let with_flags = match sos_link_arguments("link.ld", "/b/app.elf", &own, &flagged) {
+        case Ok(found) -> move found,
+        case Err(e) -> panic("a plan with link flags links: {e.text()}")
+    }
+    assert(words(&with_flags).ends_with("-L /d/lib -l d -z norelro"), "the flags come last: {words(&with_flags)}")
+
     // A framework is refused, naming it.
     var framed = Vector<LinkEntry>()
     try! framed.push(LinkEntry(package: "dep", kind: "framework", value: "Security"))

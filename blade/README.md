@@ -194,6 +194,7 @@ Every value is a list of strings except `optimize`, which is one string, and `ar
 | `library-paths` | Directories the names are searched in. |
 | `frameworks` | Mach-O frameworks, in a `[native.<triple>]` table of an `-apple-` triple only. |
 | `c-flags` | Extra arguments of this package's own C compiles, one per entry, after every argument Blade gives (so a later `-Wno-x` wins). Not for `sawc` or the link. A flag Blade owns and a flag known to change the C ABI are errors (below). |
+| `link-flags` | Linker flags, one word per entry, at the end of the link line. Only the root package's list is used. `sawc` refuses a flag it owns (below). |
 | `optimize` | The optimization level of this package's C: `"size"` (`-Oz`), `"speed"` (`-O2`) or `"none"` (`-O0`). Without it the C follows the root's level (`[package] optimize`, `--optimize`, else `"speed"`). It also sets the level of an image's `[sos] native` units when it is the root's. Any other value, or a value that is not a string, is an error. |
 | `archive` | `true` links this package's compiled `c-sources` as one archive instead of as separate objects, so the linker takes only the members something references. Use it when another object may define a symbol this package's C also defines: that object's definition wins and the archive's copy is never pulled, where linked objects would be a duplicate-symbol error. An unreferenced member is dropped, so a file that only registers a constructor or fills a static table should not be archived. Default `false`. The archive is made with the `llvm-ar` that `sawc tools` names (an error naming the package if it names none), and it follows the package's own objects on the link line, for a hosted build and an image alike. It does not cover `objects` or `archives`, which link as given. A value that is not a boolean is an error. |
 
@@ -205,8 +206,8 @@ depend on it.
 "-Wno-unused-parameter"]` adds arguments to the compiles of the package's own C
 sources, and to an image's `[sos] native` units when the package is the root. A
 `[native.<triple>]` table appends its flags after the base table's, as the other
-lists do. The flags are part of each object's key, so a change recompiles. There
-are no link flags.
+lists do. The flags are part of each object's key, so a change recompiles. Link
+flags are `link-flags`, below.
 
 - Flags Blade owns are errors that name the key to use: `-O*` (`optimize`),
   `-target`, `--target` and `--target=*` (the build's target), `-mcpu=*` and
@@ -227,6 +228,28 @@ are no link flags.
   package and the flags dropped, so a newer clang's new warning in a dependency
   cannot break its consumer's build. `-Wno-error` and `-Wno-error=*` only relax,
   and are kept.
+
+**Linker flags (`link-flags`).** `link-flags = ["-z", "norelro"]` ends the link
+line of the root package's build. Each word is its own entry. A
+`[native.<triple>]` table appends its flags after the base table's. Only the
+root's list is used: a dependency's is ignored, and Blade prints one line naming
+the package and the flags. Blade passes each entry to `sawc` as `--link-flag`,
+so the refusals are `sawc`'s and the message names the setting that controls the
+flag: the output (`-o`), libraries and frameworks (`-l`, `-L`, `-framework`),
+the kind of output (`-static`, `-shared`, `-pie`, `-no-pie`, `-r` and ld64's
+`-dylib`, `-bundle`, `-execute`, and the aliases of each linker), the entry point
+and startup files (`-e`, `--entry`, `-nostdlib`, `-nostartfiles`), link-time
+optimization and the level (`-flto`, `--lto`, `-O*`), and the target (`-target`,
+`-march`, `-fuse-ld`). The list is not complete, and a flag that breaks the link
+is the package's responsibility. A flag holding a comma is refused.
+
+The two routes name the linker differently. A hosted link goes through clang, so
+`sawc` passes each entry as `-Wl,FLAG`. An `[sos]` image is linked by `ld.lld`
+directly, and each entry is passed as written, after every other argument.
+`blade build`, `blade run`, `blade test` and an image all pass them, and they
+are part of the build hash. For example, `["-Map=link.map"]` makes `ld.lld`
+write a map file for an image, and `["-z", "norelro"]` leaves it with no
+`GNU_RELRO` segment.
 
 **Per-target tables.** `[native.<triple>]` holds the same keys for one target
 and appends to the base table. `optimize` is one word, so a triple's word
