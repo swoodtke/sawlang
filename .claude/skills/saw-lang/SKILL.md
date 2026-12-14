@@ -4841,7 +4841,16 @@ construct in the owner and lend `&driver` down.
   selected name nothing in the file uses (an import kept for the extension methods it adds
   is in use, and a line that is the only route to an `@export`/`@section`/`@weak` module is
   reported without a fix-it); `prelude-import`, a selected std name the prelude binds
-  already; `shadowed-qualifier`, a local that takes a module qualifier's name, report-only).
+  already; `shadowed-qualifier`, a local that takes a module qualifier's name, report-only). The style group is on:
+  `while-true` (a `while true` that `while` spells; the fix-it needs a plain `break`, or no
+  `break` and no closure or spawn-brace tail, since `while { }` with no `break` is `Never`
+  and a valued `break` would turn `T?` into `T`), `literal-grouping` (five or more digits
+  grouped by thousands, hex by fours, from the right; the fix-it moves the `_`) and
+  `naming-case` (UpperCamelCase types and cases, SCREAMING_SNAKE_CASE statics, snake_case
+  the rest; one trailing `_` escapes a keyword; `@export`, `extern` and conformance members
+  are exempt; report only). `missing-docs` (group `docs`) is OFF by default: a `public`
+  declaration, public member or non-`private` field of a public struct with no `///`; turn it
+  on with `-W docs`. A module that declares `main` is exempt.
   `-W NAME`/`-WNAME` turn a category or group on, `-W no-NAME`/`-Wno-NAME` off, `all` is
   every one, and flags apply left to right; an unknown name is a usage error naming the
   nearest key. `sawc lint` and `sawc fix` start each category at its default (`sawc fix`

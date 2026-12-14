@@ -1,0 +1,39 @@
+// warns: 0
+// lint: naming-case
+// the right case for each kind is quiet, and so are a keyword-escaping
+// trailing `_` (`True_`), leading underscores, an `@export` function, an
+// `extern` one, a member of a conformance extension and a const generic
+// parameter named in capitals (SL-1292)
+
+enum Flag {
+    case True_
+    case Off
+}
+
+struct Holder<T, const N: Int> {
+    item_count: Int
+    _hidden: Int
+}
+
+static MAX_ITEMS: Int = 8
+
+trait Speak {
+    func say_it(&self) -> Int
+}
+
+extension Flag: Speak {
+    func say_it(&self) -> Int { 1 }
+}
+
+@export
+func Exported_Entry(RawArg: Int) -> Int { RawArg }
+
+extern "C" {
+    func putchar(C: Int) -> Int
+}
+
+func main() {
+    let _unused = 1
+    let h = Holder<Int, 2>(item_count: MAX_ITEMS, _hidden: 0)
+    print(h.item_count + Flag.True_.say_it() + Exported_Entry(RawArg: 1))
+}

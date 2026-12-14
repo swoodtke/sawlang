@@ -2857,7 +2857,7 @@ public func borrowck_parse_int(text: String) -> Int {
         if b == 95 {
             continue
         }
-        if b < 48 || b > 57 || value > 100000000 {
+        if b < 48 || b > 57 || value > 100_000_000 {
             return -1
         }
         value = value * 10 + (b - 48)

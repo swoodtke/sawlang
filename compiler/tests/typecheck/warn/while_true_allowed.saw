@@ -1,0 +1,32 @@
+// warns: 1
+// lint: while-true
+// `@lint(allow=while-true)` suppresses the finding inside its function, for
+// `sawc fix` too; the function beside it draws its finding (SL-1292)
+// message: `while true` is spelled `while`
+
+@lint(allow=while-true)
+func quiet() -> Int {
+    var n = 0
+    while true {
+        n = n + 1
+        if n > 2 {
+            break
+        }
+    }
+    n
+}
+
+func loud() -> Int {
+    var n = 0
+    while true {
+        n = n + 2
+        if n > 3 {
+            break
+        }
+    }
+    n
+}
+
+func main() {
+    print(quiet() + loud())
+}

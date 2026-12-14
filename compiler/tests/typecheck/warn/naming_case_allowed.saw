@@ -1,0 +1,20 @@
+// warns: 1
+// lint: naming-case
+// fix: none
+// `@lint(allow=naming-case)` on an enum suppresses the finding of its cases,
+// the way a generated enum opts out; the function beside it draws its finding
+// (SL-1292)
+// message: the function name `loudName` is not snake_case
+
+@lint(allow=naming-case)
+enum Generated {
+    case Expr_Primary
+    case Expr_Other
+}
+
+func loudName() -> Int { 1 }
+
+func main() {
+    let _ = Generated.Expr_Primary
+    print(loudName())
+}

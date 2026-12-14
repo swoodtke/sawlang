@@ -119,7 +119,7 @@ static PF_R: UInt = 4
 /// The largest value a sosimg OFFSET or LENGTH field can carry. Addresses are
 /// 64-bit since v3; these describe the image file and stay 32-bit, so a link
 /// that produced a segment longer than 4 GiB is refused rather than wrapped.
-static SOSIMG_SIZE_MAX: UInt = 0xFFFFFFFF
+static SOSIMG_SIZE_MAX: UInt = 0xFFFF_FFFF
 
 // Segment payloads are placed on this boundary so the kernel's word-granular
 // copy never straddles one. Not required by the format; kindness to the loader.

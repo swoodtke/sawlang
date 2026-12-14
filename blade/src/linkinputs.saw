@@ -447,10 +447,10 @@ public func file_digest(path: String) -> String {
         case Err(_) -> { return "unreadable" }
     }
     var first = 5381
-    var second = 1469598103934665603
+    var second = 1_469_598_103_934_665_603
     for byte in data.iter() {
         first = (first &* 33) &+ (byte as Int)
-        second = (second &* 1099511628211) &+ (byte as Int)
+        second = (second &* 1_099_511_628_211) &+ (byte as Int)
     }
     "{data.len()}:{first}:{second}"
 }
@@ -458,10 +458,10 @@ public func file_digest(path: String) -> String {
 // The same digest of a string's bytes.
 public func text_digest(text: String) -> String {
     var first = 5381
-    var second = 1469598103934665603
+    var second = 1_469_598_103_934_665_603
     for byte in text.bytes() {
         first = (first &* 33) &+ (byte as Int)
-        second = (second &* 1099511628211) &+ (byte as Int)
+        second = (second &* 1_099_511_628_211) &+ (byte as Int)
     }
     "{text.len()}:{first}:{second}"
 }

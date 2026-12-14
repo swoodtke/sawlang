@@ -36,7 +36,7 @@
 
 // The most cells, blocks times paths, a function keeps as dense rows: about
 // where the trees start to cost less, measured on generated long functions.
-static MIR_STATES_DENSE_CELLS: Int = 16384
+static MIR_STATES_DENSE_CELLS: Int = 16_384
 
 public struct MirStates {
     width: Int

@@ -1654,7 +1654,7 @@ extension Parser {
     // (syntax.rule.test-form).
     func parse_items(&var self, inline: Bool, group: Bool) {
         var any = false
-        while true {
+        while {
             let kind = self.kind()
             if kind == TokenKind.Eof || (inline && kind == TokenKind.RBrace) {
                 break
@@ -2265,7 +2265,7 @@ extension Parser {
     func effect_prefix_at(&self, ahead: Int) -> Int {
         var k = ahead
         var found = -1
-        while true {
+        while {
             let kind = self.kind_at(k)
             if kind == TokenKind.Public {
                 k = self.after_visibility(k)
@@ -2479,7 +2479,7 @@ extension Parser {
         let first = self.current()
         var last_end = first.end
         self.advance()
-        while true {
+        while {
             let kind = self.kind()
             if kind != TokenKind.Minus && not (dotted && kind == TokenKind.Dot) {
                 break
@@ -4250,7 +4250,7 @@ extension Parser {
     // ends one (syntax.rule.statement-separator), and two statements on one
     // line need one (syntax.rule.juxtaposition).
     func next_item(&var self, unit: Bool, list: &var ListState) -> Bool {
-        while true {
+        while {
             let kind = self.kind()
             if kind == TokenKind.Eof || (not unit && kind == TokenKind.RBrace) {
                 if list.need {
@@ -5133,7 +5133,7 @@ extension Parser {
             k = k + 1
         } else if self.kind_at(k) == TokenKind.LParen {
             var depth = 0
-            while true {
+            while {
                 let kind = self.kind_at(k)
                 if kind == TokenKind.Eof {
                     return -1
@@ -5809,7 +5809,7 @@ extension Parser {
             return false
         }
         var nested = 0
-        while true {
+        while {
             let kind = self.kind_at(k)
             if kind == TokenKind.Eof {
                 return false
@@ -6161,7 +6161,7 @@ extension Parser {
             return false
         }
         var open = 0
-        while true {
+        while {
             let kind = self.kind_at(k)
             if kind == TokenKind.Eof || kind == TokenKind.LBrace || kind == TokenKind.RBrace {
                 return true
@@ -6643,7 +6643,7 @@ extension Parser {
         }
         var parens = 0
         var nested = 0
-        while true {
+        while {
             let at = self.kind_at(k)
             if at == TokenKind.Eof || at == TokenKind.LBrace || at == TokenKind.RBrace {
                 return false
@@ -7620,7 +7620,7 @@ extension Parser {
         if deref {
             self.close(base, alt, base_start)
         }
-        while true {
+        while {
             let hop = self.kind()
             let after = self.kind_at(1)
             let member = hop == TokenKind.Dot && (after == TokenKind.Ident || after == TokenKind.IntLit)
@@ -7872,7 +7872,7 @@ extension Parser {
         var callee = lead == TokenKind.Ident || lead == TokenKind.Dot
         var hops = 0
         var run = false
-        while true {
+        while {
             let kind = self.kind()
             let after = self.kind_at(1)
             if kind == TokenKind.LBrace {
@@ -9005,7 +9005,7 @@ extension Parser {
         }
         let first = k
         var nested = 0
-        while true {
+        while {
             let kind = self.kind_at(k)
             if kind == TokenKind.Eof {
                 return false
@@ -9061,7 +9061,7 @@ extension Parser {
     func assertion_is_element(&self, ahead: Int) -> Bool {
         var k = ahead + 1
         var nested = 0
-        while true {
+        while {
             let kind = self.kind_at(k)
             if kind == TokenKind.Eof {
                 return false

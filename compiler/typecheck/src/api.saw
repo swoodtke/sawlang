@@ -35,6 +35,8 @@ import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.mutability.{tc_check_mutability}
 import sawtypecheck.importlints.{tc_check_import_lints}
 import sawtypecheck.redundantvis.{tc_check_redundant_visibility}
+import sawtypecheck.lintstyle.{tc_check_style_lints}
+import sawtypecheck.missingdocs.{tc_check_missing_docs}
 import sawtypecheck.overloads.{tc_check_redeclarations}
 import sawtypecheck.model.{TcDiag}
 import sawtypecheck.paths.{tc_settle_path_uses}
@@ -148,6 +150,8 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_mutability(&var p, &layer)
     tc_check_redundant_visibility(&var p, &layer)
     tc_check_import_lints(&var p, &layer)
+    tc_check_style_lints(&var p, &layer)
+    tc_check_missing_docs(&var p, &layer)
     tc_check_escaping_consumes(&var p, &layer)
     tc_check_closure_traits(&var p, &layer)
     tc_check_reference_positions(&var p, &layer)

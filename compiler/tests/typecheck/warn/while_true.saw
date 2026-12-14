@@ -1,0 +1,51 @@
+// warns: 4
+// lint: while-true
+// a `while true` whose type does not change takes the fix-it: one with a plain
+// `break` (both loops are `Void`, a nested loop's `break` is not its outer
+// loop's), and one with no `break` that is a statement or a function's tail
+// (SL-1292)
+// message: `while true` is spelled `while`
+
+func counted() -> Int {
+    var n = 0
+    while true {
+        n = n + 1
+        if n > 4 {
+            break
+        }
+    }
+    n
+}
+
+func nested() -> Int {
+    var n = 0
+    while true {
+        while n < 3 {
+            n = n + 1
+            break
+        }
+        if n > 0 {
+            return n
+        }
+    }
+    0
+}
+
+func statement(flag: Bool) -> Int {
+    if flag {
+        while true {
+            return 1
+        }
+    }
+    2
+}
+
+func tail() {
+    while true {
+        let _ = counted()
+    }
+}
+
+func main() {
+    print(counted() + nested() + statement(true))
+}

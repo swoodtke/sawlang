@@ -1416,7 +1416,7 @@ func coro_append_window_path(coro: &CoroProgram, facts: &CoroDropFacts, graph: &
     var reason = why
     var value_ty = ty
     var steps = 0
-    while true {
+    while {
         if node == graph.sweep {
             if steps == 0 {
                 try! msg.append(coro_sweep_reason(&coro, reason, value_ty))

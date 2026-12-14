@@ -665,6 +665,90 @@ def check_imports(lane):
     lane.lint("both fixed files are clean", flags + [first, second], 0, findings=0)
 
 
+# A library module whose one `public` function has no `///`.
+UNDOCUMENTED = """public func shown() -> Int {
+    1
+}
+"""
+
+# A program whose three `while true` loops all take the fix-it, and whose
+# output is the same either way.
+SPINNING = """func counted() -> Int {
+    var n = 0
+    while true {
+        n = n + 1
+        if n > 4 {
+            break
+        }
+    }
+    n
+}
+
+func early(limit: Int) -> Int {
+    var n = 0
+    while true {
+        n = n + 3
+        if n > limit {
+            return n
+        }
+    }
+    0
+}
+
+func main() {
+    print(counted())
+    print(early(limit: 10))
+    var k = 0
+    while true {
+        k = k + 1
+        if k == 2 {
+            break
+        }
+    }
+    print(k)
+}
+"""
+
+
+def run_output(exe):
+    r = subprocess.run([exe], capture_output=True, text=True, timeout=TIMEOUT)
+    return r.returncode, r.stdout
+
+
+def check_style(lane):
+    """`missing-docs` is off in `sawc lint` until a flag turns it on, and the
+    `while-true` fix-it leaves a program's behaviour as it was."""
+    docs = write("docs/undocumented.saw", UNDOCUMENTED)
+    lane.lint("missing-docs is off by default", [docs], 0, findings=0)
+    lane.lint("missing-docs under its own name", ["-W", "missing-docs", docs], 1, findings=1)
+    lane.lint("missing-docs under its group", ["-W", "docs", docs], 1, findings=1)
+    lane.lint("missing-docs under -Wall", ["-Wall", docs], 1, findings=1)
+    lane.lint("missing-docs turned off again", ["-W", "docs", "-Wno-missing-docs", docs], 0, findings=0)
+    # A build needs an entry: a program whose module beside it holds the finding.
+    write("docs/shown.saw", UNDOCUMENTED)
+    entry = write("docs/entry.saw", "import shown\n\nfunc main() {\n    print(shown.shown())\n}\n")
+    code, out, err = sawc(["build", "--emit-ll", entry])
+    lane.check(code == 0 and not lines(out, "ERROR"), "a build ignores missing-docs without -W: %s" % out[:200])
+    code, out, err = sawc(["build", "--emit-ll", "-W", "docs", entry])
+    lane.check(code == 1 and len(lines(out, "ERROR")) == 1, "a build under -W docs refuses it: %d, %s" % (code, out[:200]))
+    # The fix leaves the output alone.
+    spin = write("style/spinning.saw", SPINNING)
+    before = os.path.join(WORK, "style", "spinning-before")
+    after = os.path.join(WORK, "style", "spinning-after")
+    code, out, err = sawc(["build", "-O0", spin, "-o", before])
+    lane.check(code == 0, "the spinning program builds: %s" % (out + err)[-200:])
+    lane.lint("three while-true findings", ["-Wno-all", "-W", "while-true", spin], 1, findings=3)
+    code, out, err = sawc(["fix", spin])
+    lane.check(code == 0 and "FIXED\t3" in out, "fix rewrites the three loops: %s" % out[:200])
+    lane.check("while true" not in open(os.path.join(REPO, spin)).read(), "no `while true` is left")
+    lane.lint("the fixed program is clean", ["-Wno-all", "-W", "while-true", spin], 0, findings=0)
+    code, out, err = sawc(["build", "-O0", spin, "-o", after])
+    lane.check(code == 0, "the fixed program builds: %s" % (out + err)[-200:])
+    if code == 0 and os.path.exists(before):
+        lane.check(run_output(before) == run_output(after) and run_output(after) == (0, "5\n12\n2\n"),
+                   "the fixed program prints what the original did: %r" % (run_output(after),))
+
+
 def run():
     """(failures, counts) for `compiler/tests/run.py`."""
     shutil.rmtree(WORK, ignore_errors=True)
@@ -687,9 +771,8 @@ def run():
         check_visibility(lane)
         check_fix_scope(lane)
         check_allow(lane)
-
-
         check_imports(lane)
+        check_style(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

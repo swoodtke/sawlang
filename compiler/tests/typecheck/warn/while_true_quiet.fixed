@@ -1,0 +1,23 @@
+// warns: 0
+// lint: while-true
+// `while true` is the only spelling the category reports: the conditionless
+// `while`, a real condition and `while let` are quiet (SL-1292)
+
+func main() {
+    var n = 0
+    while {
+        n = n + 1
+        if n > 3 {
+            break
+        }
+    }
+    while n < 10 {
+        n = n + 1
+    }
+    var pending: Vector<Int> = [1, 2]
+    while let k = pending.get(0) {
+        pending = Vector<Int>()
+        n = n + k
+    }
+    print(n)
+}

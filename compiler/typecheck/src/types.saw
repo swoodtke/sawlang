@@ -7,9 +7,9 @@
 
 import sawtypecheck.model.{TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC}
 
-static TC_TYPE_BUCKETS: Int = 16384
-static TC_TYPE_BASIS: Int = 2166136261
-static TC_TYPE_PRIME: Int = 16777619
+static TC_TYPE_BUCKETS: Int = 16_384
+static TC_TYPE_BASIS: Int = 2_166_136_261
+static TC_TYPE_PRIME: Int = 16_777_619
 static TC_TYPE_MASK: Int = 0xFFFF_FFFF
 
 // The kinds a type holds anywhere in it, itself and every part: an error

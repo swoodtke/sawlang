@@ -28,7 +28,7 @@ import sawtypecheck.typeops.{TcClient}
 
 // How many blocks one constant's evaluation may enter, the statics it reads
 // included.
-static EVAL_STEP_BUDGET: Int = 100000
+static EVAL_STEP_BUDGET: Int = 100_000
 // What `next_block` answers besides a block: the function returns, or its
 // evaluation stops.
 static EVAL_RETURNS: Int = -2

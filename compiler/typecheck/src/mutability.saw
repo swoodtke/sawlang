@@ -222,7 +222,7 @@ extension TcProgram {
     func window_use_writes(&self, e: Int, tables: &TcMutTables) -> Bool {
         var node = e
         var steps = 0
-        while node >= 0 && steps < 10000 {
+        while node >= 0 && steps < 10_000 {
             let u = self.expr_use[node]
             if u != TcUse.Project {
                 return u == TcUse.Write || u == TcUse.Update || u == TcUse.BorrowVar

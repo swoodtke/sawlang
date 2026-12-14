@@ -1546,7 +1546,7 @@ extension MirProgram {
     func above_optional_hop(&self, e: Int) -> Bool {
         var at = e
         var steps = 0
-        while at >= 0 && steps < 10000 {
+        while at >= 0 && steps < 10_000 {
             if self.tc.has_alt(at, Alt.Expr_OptionalMember) {
                 return true
             }

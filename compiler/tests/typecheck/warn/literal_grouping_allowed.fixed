@@ -1,0 +1,14 @@
+// warns: 1
+// lint: literal-grouping
+// `@lint(allow=literal-grouping)` suppresses the finding on its declaration,
+// for `sawc fix` too; the static beside it draws its finding (SL-1292)
+// message: write `100_000`
+
+@lint(allow=literal-grouping)
+static QUIET: Int = 100000
+
+static LOUD: Int = 100_000
+
+func main() {
+    print(QUIET + LOUD)
+}

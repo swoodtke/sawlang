@@ -1095,11 +1095,11 @@ extension Lexer {
             cp = cp * 16 + hex_value(ubyte(&hex_str, i))
             i = i + 1
         }
-        if cp > 1114111 {
+        if cp > 1_114_111 {
             return self.err_at("Unicode escape is greater than the maximum scalar 0x10FFFF",
                                "syntax.lex.escape", "", l, c)
         }
-        if cp >= 55296 && cp <= 57343 {
+        if cp >= 55_296 && cp <= 57_343 {
             return self.err_at("Unicode escape is a surrogate code point", "syntax.lex.escape", "", l, c)
         }
         // `cp` is already validated (<= 0x10FFFF, not a surrogate) above, so the

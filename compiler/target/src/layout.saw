@@ -411,7 +411,7 @@ public func target_mach_o(triple: String) -> Bool {
 // triple set it must cover. 0 for a triple this module does not describe.
 public func target_object_machine(triple: String) -> Int {
     if triple.starts_with("arm64-apple-") {
-        return 16777228
+        return 16_777_228
     }
     if triple.starts_with("x86_64-") {
         return 62
@@ -587,7 +587,7 @@ extension Target {
 // The most bytes a type, a static or a coroutine frame may hold, on every
 // target (SL-1163).
 public func target_size_cap() -> Int {
-    2147483647
+    2_147_483_647
 }
 
 // The message of the `type.too-large` refusal, from every consumer of a

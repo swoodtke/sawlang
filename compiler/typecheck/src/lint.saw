@@ -12,7 +12,11 @@ public enum Lint: UInt8 {
     case UnusedLint = 2,
     case PreludeImport = 3,
     case UnusedImport = 4,
-    case ShadowedQualifier = 5
+    case ShadowedQualifier = 5,
+    case WhileTrue = 6,
+    case LiteralGrouping = 7,
+    case NamingCase = 8,
+    case MissingDocs = 9
 }
 
 @synthesize
@@ -32,7 +36,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 6
+public static LINT_COUNT: Int = 10
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -44,7 +48,11 @@ extension Lint {
             case UnusedLint -> "unused-lint",
             case PreludeImport -> "prelude-import",
             case UnusedImport -> "unused-import",
-            case ShadowedQualifier -> "shadowed-qualifier"
+            case ShadowedQualifier -> "shadowed-qualifier",
+            case WhileTrue -> "while-true",
+            case LiteralGrouping -> "literal-grouping",
+            case NamingCase -> "naming-case",
+            case MissingDocs -> "missing-docs"
         }
     }
 
@@ -55,7 +63,11 @@ extension Lint {
             case UnusedLint -> LintGroup.Unused,
             case PreludeImport -> LintGroup.Redundant,
             case UnusedImport -> LintGroup.Unused,
-            case ShadowedQualifier -> LintGroup.Suspicious
+            case ShadowedQualifier -> LintGroup.Suspicious,
+            case WhileTrue -> LintGroup.Style,
+            case LiteralGrouping -> LintGroup.Style,
+            case NamingCase -> LintGroup.Style,
+            case MissingDocs -> LintGroup.Docs
         }
     }
 
@@ -67,7 +79,11 @@ extension Lint {
             case UnusedLint -> true,
             case PreludeImport -> true,
             case UnusedImport -> true,
-            case ShadowedQualifier -> true
+            case ShadowedQualifier -> true,
+            case WhileTrue -> true,
+            case LiteralGrouping -> true,
+            case NamingCase -> true,
+            case MissingDocs -> false
         }
     }
 
@@ -79,7 +95,11 @@ extension Lint {
             case UnusedLint -> true,
             case PreludeImport -> true,
             case UnusedImport -> true,
-            case ShadowedQualifier -> false
+            case ShadowedQualifier -> false,
+            case WhileTrue -> true,
+            case LiteralGrouping -> true,
+            case NamingCase -> false,
+            case MissingDocs -> false
         }
     }
 
@@ -91,7 +111,11 @@ extension Lint {
             case UnusedLint -> "a name of an `@lint(allow=…)` that suppresses no finding",
             case PreludeImport -> "an import of a std name the prelude already binds",
             case UnusedImport -> "an import, or a name an import takes, that nothing in the file uses",
-            case ShadowedQualifier -> "a local binding that takes the name of a module qualifier in scope"
+            case ShadowedQualifier -> "a local binding that takes the name of a module qualifier in scope",
+            case WhileTrue -> "a `while true` loop, which the conditionless `while` spells",
+            case LiteralGrouping -> "an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex)",
+            case NamingCase -> "a name outside its kind's case: UpperCamelCase types and cases, SCREAMING_SNAKE_CASE statics, snake_case the rest",
+            case MissingDocs -> "a public declaration, public member or public field with no `///` doc comment"
         }
     }
 

@@ -1,0 +1,23 @@
+// warns: 7
+// lint: literal-grouping
+// an integer literal of five or more digits groups its decimal digits by
+// thousands and its hex digits by fours, from the right; the fix-it rewrites
+// the `_` placement and keeps a type suffix (SL-1292)
+// message: write `100_000`
+// message: write `0x123_4567`
+// message: write `0xDEAD_BEEF`
+// message: write `1_000_000`
+
+static PLAIN: Int = 100_000
+static HEX: Int = 0x123_4567
+static MISPLACED: Int = 100_000
+static MANY: Int = 100_000_000
+static WORD: Int = 0xDEAD_BEEF
+static SUFFIXED: UInt64 = 1_000_000u64
+static LOW: Int = 0x1_2345
+static PATTERN: Int = 12_345
+
+func main() {
+    print(PLAIN + HEX + MISPLACED + MANY + WORD + LOW + PATTERN)
+    print(SUFFIXED as Int)
+}

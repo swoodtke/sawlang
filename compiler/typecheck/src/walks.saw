@@ -74,7 +74,7 @@ extension TcMemo {
 }
 
 func tc_memo_slot(a: Int, b: Int, slots: Int) -> Int {
-    let h = (((a & TC_MEMO_HASH_MASK) * 1000003) ^ ((b & TC_MEMO_HASH_MASK) * 92821)) & TC_MEMO_HASH_MASK
+    let h = (((a & TC_MEMO_HASH_MASK) * 1_000_003) ^ ((b & TC_MEMO_HASH_MASK) * 92_821)) & TC_MEMO_HASH_MASK
     h & (slots - 1)
 }
 

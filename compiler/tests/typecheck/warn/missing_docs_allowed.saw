@@ -1,0 +1,15 @@
+// warns: 1
+// lint: missing-docs
+// fix: none
+// `@lint(allow=docs)` suppresses the finding inside its declaration, fields
+// included; the declaration beside it draws its finding (SL-1292)
+// message: the public struct `Loud` has no `///` doc comment
+
+@lint(allow=docs)
+public struct Quiet {
+    count: Int
+}
+
+public struct Loud {
+    private count: Int
+}

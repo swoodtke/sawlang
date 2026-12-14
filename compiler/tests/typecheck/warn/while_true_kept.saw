@@ -1,0 +1,29 @@
+// warns: 2
+// lint: while-true
+// fix: none
+// a `while true` whose type `while` would change is reported with no fix-it:
+// a valued `break` (`T` against `T?`), and a loop that ends a closure or a
+// spawn brace, where `Never` would change the result type (SL-1292)
+// message: its `break` carries a value
+// message: last expression of a closure
+
+func valued() -> Int {
+    let found = while true {
+        break 7
+    }
+    found
+}
+
+func spawned() {
+    let t = Thread.spawn {
+        while true {
+            let _ = valued()
+        }
+    }
+    t.detach()
+}
+
+func main() {
+    print(valued())
+    spawned()
+}

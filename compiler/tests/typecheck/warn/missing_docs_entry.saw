@@ -1,0 +1,16 @@
+// warns: 0
+// lint: missing-docs
+// fix: none
+// a module that declares `main` is a program's entry, not a library's
+// surface, so its undocumented `public` declarations are quiet (SL-1292)
+
+public struct Undocumented {
+    count: Int
+}
+
+public func helper() -> Int { 1 }
+
+func main() {
+    let u = Undocumented(count: helper())
+    print(u.count)
+}

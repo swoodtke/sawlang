@@ -7,9 +7,9 @@ import std.serialize.{DecodeError, Decoder, EncodeError, Encoder}
 
 static RES_MEMO_BUCKETS: Int = 1024
 static RES_MEMO_SLASH: Int = 47
-static RES_FNV_OFFSET: Int = 2166136261
-static RES_FNV_PRIME: Int = 16777619
-static RES_FNV_MASK: Int = 4294967295
+static RES_FNV_OFFSET: Int = 2_166_136_261
+static RES_FNV_PRIME: Int = 16_777_619
+static RES_FNV_MASK: Int = 4_294_967_295
 
 // THE REAL PATH MEMO: each path's real path, every symbolic link, `.` and
 // `..` resolved, asked of the system once per process. A key is the path made

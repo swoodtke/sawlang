@@ -157,7 +157,7 @@ func ll_push_utf8(out: &var Vector<Int>, scalar: Int) {
     } else if scalar < 0x800 {
         try! out.push(0xC0 | (scalar >> 6))
         try! out.push(0x80 | (scalar & 0x3F))
-    } else if scalar < 0x10000 {
+    } else if scalar < 0x1_0000 {
         try! out.push(0xE0 | (scalar >> 12))
         try! out.push(0x80 | ((scalar >> 6) & 0x3F))
         try! out.push(0x80 | (scalar & 0x3F))

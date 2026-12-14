@@ -4,9 +4,9 @@
 // since the bootstrap subset has no `Map` (SL:architecture §4).
 
 static RES_NAME_BUCKETS: Int = 8192
-static RES_INDEX_BUCKETS: Int = 16384
-static RES_HASH_BASIS: Int = 2166136261
-static RES_HASH_PRIME: Int = 16777619
+static RES_INDEX_BUCKETS: Int = 16_384
+static RES_HASH_BASIS: Int = 2_166_136_261
+static RES_HASH_PRIME: Int = 16_777_619
 static RES_HASH_MASK: Int = 0xFFFF_FFFF
 
 // Every spelling a resolution met, each once. An id is an index into `texts`.

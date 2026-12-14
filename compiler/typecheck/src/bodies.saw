@@ -118,7 +118,7 @@ static TC_HEAD_CONDITIONAL: Int = 1
 static TC_HEAD_UNCONDITIONAL: Int = 2
 // An argument's rank against a parameter (`arg_rank`): its fit category
 // (0 none, 1 converted, 2 adopted, 3 exact) times the step.
-static TC_RANK_STEP: Int = 65536
+static TC_RANK_STEP: Int = 65_536
 
 // What a `match`'s arm patterns bind (`arm_bindings`): no name, only names
 // that read, or at least one `var` or `borrow var` that may write.
@@ -1002,7 +1002,7 @@ extension TcProgram {
     func lend_in_chain(&self, e: Int) -> Int {
         var node = self.unparen(e)
         var steps = 0
-        while node >= 0 && steps < 10000 {
+        while node >= 0 && steps < 10_000 {
             steps = steps + 1
             let c = self.call_at[node]
             // A getitem's, a plain call's or a builtin method's result
@@ -1601,7 +1601,7 @@ extension TcProgram {
         }
         // The head's own `payload` step is the innermost hop written through.
         var steps = 0
-        while at >= 0 && steps < 10000 && self.chain_step(at) {
+        while at >= 0 && steps < 10_000 && self.chain_step(at) {
             at = self.res.first_node_child(at)
             if at >= 0 && self.reads_payload(at) {
                 self.not_yet(at, "an optional assignment whose head reads through a `?.` hop of its own, which would be tested before the right side runs (SL-919),")
@@ -1672,7 +1672,7 @@ extension TcProgram {
     func above_optional_hop(&self, e: Int) -> Bool {
         var at = e
         var steps = 0
-        while at >= 0 && steps < 10000 {
+        while at >= 0 && steps < 10_000 {
             if self.has_alt(at, Alt.Expr_OptionalMember) {
                 return true
             }
@@ -8757,7 +8757,7 @@ extension TcProgram {
     func lent_place(&self, e: Int) -> Bool {
         var at = self.unparen(e)
         var steps = 0
-        while at >= 0 && steps < 10000 {
+        while at >= 0 && steps < 10_000 {
             steps = steps + 1
             if self.has_alt(at, Alt.Expr_Member) || self.has_alt(at, Alt.Expr_TupleIndex) || self.has_alt(at, Alt.Expr_Paren) {
                 at = self.res.first_node_child(at)
@@ -14308,7 +14308,7 @@ extension TcProgram {
     func on_spine(&self, top: Int, e: Int) -> Bool {
         var node = top
         var steps = 0
-        while node >= 0 && steps < 10000 {
+        while node >= 0 && steps < 10_000 {
             steps = steps + 1
             if node == e {
                 return true
@@ -16772,7 +16772,7 @@ extension TcProgram {
     func borrow_chain_top(&self, e: Int, parents: &TcNodeTable<Int>) -> Int {
         var node = e
         var steps = 0
-        while steps < 10000 {
+        while steps < 10_000 {
             let up = parents[node]
             if up < 0 || self.res.first_node_child(up) != node || not self.chain_step(up) {
                 return node
@@ -16845,7 +16845,7 @@ extension TcProgram {
     func chain_writes(&self, e: Int, top: Int, parents: &TcNodeTable<Int>) -> Bool {
         var node = e
         var steps = 0
-        while steps < 10000 {
+        while steps < 10_000 {
             steps = steps + 1
             if node == top {
                 let u = self.expr_use[node]
@@ -16984,7 +16984,7 @@ extension TcProgram {
         var shared_twin = false
         var node = inner
         var steps = 0
-        while node >= 0 && steps < 10000 {
+        while node >= 0 && steps < 10_000 {
             steps = steps + 1
             let c = self.call_at[node]
             if c >= 0 && self.calls[c].target >= 0 {
@@ -17197,7 +17197,7 @@ extension TcProgram {
     func projection_top(&self, e: Int, parents: &TcNodeTable<Int>) -> Int {
         var node = e
         var steps = 0
-        while steps < 10000 {
+        while steps < 10_000 {
             let up = parents[node]
             if up < 0 || self.res.first_node_child(up) != node {
                 return node
@@ -17403,7 +17403,7 @@ extension TcProgram {
     func use_writes(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
         var node = e
         var guard_steps = 0
-        while guard_steps < 10000 {
+        while guard_steps < 10_000 {
             let u = self.expr_use[node]
             if u != TcUse.Project {
                 return u == TcUse.Write || u == TcUse.Update || u == TcUse.BorrowVar
@@ -18884,7 +18884,7 @@ extension TcProgram {
         let goal = self.res.nodes[target]
         var at = self.res.decls[d].node
         var steps = 0
-        while at >= 0 && steps < 100000 {
+        while at >= 0 && steps < 100_000 {
             steps = steps + 1
             try! out.push(at)
             let n = self.child_count(at)

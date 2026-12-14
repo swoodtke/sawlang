@@ -1,0 +1,143 @@
+// The `missing-docs` lint category: a public declaration, a public member of a
+// public type, or a field of a public struct that no `///` comment documents
+// (LANGUAGE_SPEC, Lint categories). (SL-1292)
+
+import sawparse.tree.{NodeShape}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+import sawresolve.model.{ResDeclKind, ResVis}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.program.{TcProgram}
+import sawtypecheck.redundantvis.{tc_effective_visibility}
+
+// Records a finding for each undocumented public declaration of `layer`.
+public func tc_check_missing_docs(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_missing_docs(&layer)
+}
+
+extension TcProgram {
+    // THE `missing-docs` rule, one pass over `layer`'s declarations. What
+    // needs a doc is each declaration whose own tier is `public` (a function,
+    // struct, enum, trait, alias, static or extern function), each enum case
+    // and trait member of a public type, and each method, `init` and field
+    // whose tier, once its type caps it, is `public`. Exempt: a member of a
+    // conformance extension (the trait documents it), `main`, and every
+    // declaration of a module that declares `main`, which is a program's
+    // entry, not a library's surface.
+    func check_missing_docs(&var self, layer: &FrontLayer) {
+        var conforming = Vector<Bool>()
+        var k = 0
+        while k < self.res.decls.len() {
+            try! conforming.push(false)
+            k = k + 1
+        }
+        k = 0
+        while k < self.res.conformances.len() {
+            let c = self.res.conformances[k]
+            if c.ext >= 0 {
+                conforming[c.ext] = true
+            }
+            k = k + 1
+        }
+        var entries = Vector<Bool>()
+        k = 0
+        while k < self.res.modules.len() {
+            try! entries.push(false)
+            k = k + 1
+        }
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let info = self.res.decls[d]
+            if info.parent < 0 && info.kind == ResDeclKind.Func && info.leaf >= 0 &&
+               self.res.text_of(info.module, info.leaf).equals("main") {
+                entries[info.module] = true
+            }
+            d = d + 1
+        }
+        d = layer.decl_first
+        while d < self.res.decls.len() {
+            let info = self.res.decls[d]
+            let at = d
+            d = d + 1
+            if info.node < 0 || info.leaf < 0 || info.test_only || entries[info.module] {
+                continue
+            }
+            let what = self.documented_kind(at, &conforming)
+            if what.len() == 0 || self.has_doc(info.outer, info.node) {
+                continue
+            }
+            var msg = StringBuilder()
+            try! msg.append("the public ")
+            try! msg.append(what)
+            try! msg.append(" `")
+            try! msg.append(self.res.text_of(info.module, info.leaf))
+            try! msg.append("` has no `///` doc comment")
+            self.lint_record(info.module, info.leaf, Lint.MissingDocs, what, msg.build(), -1, -1, "", false)
+        }
+    }
+
+    // The word for declaration `d` when it is public and owes a doc, else "".
+    func documented_kind(&self, d: Int, conforming: &Vector<Bool>) -> String {
+        let info = self.res.decls[d]
+        let k = info.kind
+        if info.parent < 0 {
+            if info.vis != ResVis.Public {
+                return ""
+            }
+            if k == ResDeclKind.Struct {
+                return "struct"
+            } else if k == ResDeclKind.Enum {
+                return "enum"
+            } else if k == ResDeclKind.Trait {
+                return "trait"
+            } else if k == ResDeclKind.Alias {
+                return "type alias"
+            } else if k == ResDeclKind.Static {
+                return "static"
+            } else if k == ResDeclKind.Func || k == ResDeclKind.Extern {
+                return "function"
+            }
+            return ""
+        }
+        let parent = self.res.decls[info.parent]
+        if k == ResDeclKind.Case {
+            return if parent.vis == ResVis.Public { "enum case" } else { "" }
+        }
+        if k == ResDeclKind.Requirement || k == ResDeclKind.AssocType || k == ResDeclKind.InitRequirement {
+            return if parent.kind == ResDeclKind.Trait && parent.vis == ResVis.Public { "trait member" } else { "" }
+        }
+        if k == ResDeclKind.Field {
+            let exposed = parent.kind == ResDeclKind.Struct && tc_effective_visibility(&self, d) == ResVis.Public
+            return if exposed { "field" } else { "" }
+        }
+        if k == ResDeclKind.Method || k == ResDeclKind.Init {
+            if parent.kind != ResDeclKind.Extension || conforming[info.parent] || self.res.twin_accessor(d) >= 0 {
+                return ""
+            }
+            return if tc_effective_visibility(&self, d) == ResVis.Public { "method" } else { "" }
+        }
+        ""
+    }
+
+    // Whether a `///` doc comment is a child of `outer` or of `node`.
+    func has_doc(&self, outer: Int, node: Int) -> Bool {
+        return self.doc_child(outer) || self.doc_child(node)
+    }
+
+    func doc_child(&self, id: Int) -> Bool {
+        if id < 0 {
+            return false
+        }
+        let n = self.res.child_count(id)
+        var k = 0
+        while k < n {
+            if self.res.nodes[self.res.child(id, k)].shape == NodeShape.Doc {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+}

@@ -1,0 +1,30 @@
+// warns: 7
+// lint: missing-docs
+// fix: none
+// a `public` declaration, a case of a public enum, a member of a public trait,
+// a public method and a non-`private` field of a public struct each need a
+// `///`; the category is off in `sawc lint` until `-W missing-docs` or `-W docs`
+// turns it on, and it has no fix-it. This file declares no `main`, which
+// would exempt its whole module (SL-1292)
+// message: the public struct `Bare` has no `///` doc comment
+// message: the public field `shown` has no `///` doc comment
+// message: the public enum case `Loose` has no `///` doc comment
+// message: the public trait member `bare_req` has no `///` doc comment
+// message: the public method `bare_method` has no `///` doc comment
+
+public struct Bare {
+    shown: Int
+    private hidden: Int
+}
+
+public enum Choice {
+    case Loose
+}
+
+public trait Rule {
+    func bare_req(&self) -> Int
+}
+
+extension Bare {
+    public func bare_method(&self) -> Int { self.shown }
+}

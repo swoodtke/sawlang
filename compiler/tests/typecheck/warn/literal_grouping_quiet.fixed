@@ -1,0 +1,16 @@
+// warns: 0
+// lint: literal-grouping
+// a literal of four digits or fewer, a grouped one, a binary or octal one and
+// a tuple index are quiet (SL-1292)
+
+static SHORT: Int = 4096
+static GROUPED: Int = 1_000_000
+static HEX: Int = 0xFFFF_FFFF
+static LOW: Int = 0x1_2345
+static BINARY: Int = 0b1010_1010_1010
+static OCTAL: Int = 0o1234567
+
+func main() {
+    let t = (SHORT, GROUPED)
+    print(t.0 + t.1 + HEX + LOW + BINARY + OCTAL)
+}

@@ -1238,7 +1238,7 @@ extension MonoProgram {
     // included, each digit `(l / 10^k) % 10`.
     func append_nine(&var self, digits: Int, builder: Int, l: Int) {
         let int_type = self.dp.bc.mir.tc.int_type()
-        var power = 100000000
+        var power = 100_000_000
         while power >= 1 {
             var div = Vector<Int>()
             let p = self.dp.bc.mir.place_local(l)

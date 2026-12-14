@@ -16995,6 +16995,10 @@ wherever a category's is.
 | `prelude-import` | redundant | a name taken bare from a std module that the prelude already binds, as in `import std.vector.{Vector}` | yes | on |
 | `unused-import` | unused | an import, or a name a selective import takes, that nothing in the file uses (see below) | yes | on |
 | `shadowed-qualifier` | suspicious | a local binding that takes the name of a module qualifier in scope (see [Qualifier bindings are weak](#qualifier-bindings-are-weak)) | no | on |
+| `while-true` | style | a `while true` loop, which the conditionless `while` spells (see [Diverging loops](#diverging-loops)). The fix-it applies only where the loop's type does not change: its body holds a plain `break`, or holds none and the loop is not the last expression of a closure or spawn brace. A valued `break` reports with no fix-it | yes | on |
+| `literal-grouping` | style | an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex), counted from the right; binary and octal literals and a type suffix are left alone | yes | on |
+| `naming-case` | style | a type, associated type or enum case that is not UpperCamelCase (one trailing `_` that escapes a keyword, as in `True_`, is ignored), a static that is not SCREAMING_SNAKE_CASE, or a function, method, requirement, field, parameter, `let`/`var` binding or generic parameter that is not snake_case (a const generic parameter is SCREAMING_SNAKE_CASE); leading `_` is ignored. Exempt: `@export` and `extern` declarations and members of a conformance extension, whose names something else fixes. Pattern bindings, `for` variables and closure parameters are not checked | no | on |
+| `missing-docs` | docs | a `public` declaration, a case of a public enum, a member of a public trait, a method or `init` whose tier is `public`, or a field of a public struct that is not `private`, with no `///` doc comment. Exempt: conformance members, `main`, and every declaration of a module that declares `main` | no | off |
 
 The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
 `migration`. No category's name starts with `no-`.

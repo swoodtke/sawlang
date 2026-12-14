@@ -1,0 +1,38 @@
+// warns: 0
+// lint: missing-docs
+// fix: none
+// a documented public declaration, an undocumented one that is not `public`,
+// a `private` field, a conformance member and a member of a type that is not
+// public are quiet (SL-1292)
+
+/// A documented struct.
+public struct Shown {
+    /// A documented field.
+    public count: Int
+    private hidden: Int
+}
+
+public(package) struct Narrow {
+    count: Int
+}
+
+struct Plain {
+    count: Int
+}
+
+/// A documented trait.
+public trait Rule {
+    /// A documented requirement.
+    func rule_value(&self) -> Int
+}
+
+/// The conformance documents nothing of its own: the trait does.
+extension Shown: Rule {
+    func rule_value(&self) -> Int { self.count }
+}
+
+extension Plain {
+    public func helper(&self) -> Int { self.count }
+}
+
+func internal_helper() -> Int { 1 }

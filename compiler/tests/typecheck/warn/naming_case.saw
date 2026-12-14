@@ -1,0 +1,40 @@
+// warns: 8
+// lint: naming-case
+// fix: none
+// a type or an enum case that is not UpperCamelCase, a static that is not
+// SCREAMING_SNAKE_CASE, and any other name (function, method, field,
+// parameter, binding, requirement) that is not snake_case; it reports and
+// has no fix-it, since a rename crosses files (SL-1292)
+// message: the struct name `my_struct` is not UpperCamelCase
+// message: the enum case name `Not_Camel` is not UpperCamelCase
+// message: the static name `limit` is not SCREAMING_SNAKE_CASE
+// message: the function name `doWork` is not snake_case
+// message: the parameter name `someArg` is not snake_case
+// message: the binding name `localValue` is not snake_case
+// message: the field name `fieldName` is not snake_case
+// message: the method name `getValue` is not snake_case
+
+struct my_struct {
+    fieldName: Int
+}
+
+enum Shape {
+    case Round
+    case Not_Camel
+}
+
+static limit: Int = 3
+
+extension my_struct {
+    func getValue(&self) -> Int { self.fieldName }
+}
+
+func doWork(someArg: Int) -> Int {
+    let localValue = someArg
+    localValue
+}
+
+func main() {
+    let s = my_struct(fieldName: 1)
+    print(doWork(someArg: s.getValue() + limit))
+}

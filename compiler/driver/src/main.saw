@@ -3768,9 +3768,9 @@ func driver_task_frame_size(command: String, value: String) -> Int? {
     if suffix.equals("KiB") {
         scale = 1024
     } else if suffix.equals("MiB") {
-        scale = 1048576
+        scale = 1_048_576
     } else if suffix.equals("GiB") {
-        scale = 1073741824
+        scale = 1_073_741_824
     }
     if digits == 0 || (suffix.len() > 0 && scale == 1) {
         print("{}: --max-task-frame takes a size in bytes, or a whole number then `KiB`, `MiB` or `GiB`, such as `--max-task-frame=65536` or `--max-task-frame=64KiB`, not `{}`", command, value)
@@ -4160,17 +4160,17 @@ func driver_head_starts(head: &Data, text: String) unsafe -> Bool {
 // Whether `head` starts as a Mach-O or an ELF file does.
 func driver_head_is_object(head: &Data) unsafe -> Bool {
     let first = driver_head_number(&head, 0, 4)
-    first == 0xFEEDFACF || first == 0x464C457F
+    first == 0xFEED_FACF || first == 0x464C_457F
 }
 
 // The machine `code` names in an object header: a Mach-O `cputype` when
 // `mach_o`, else an ELF `e_machine`.
 func driver_machine_name(mach_o: Bool, code: Int) -> String {
     if mach_o {
-        if code == 16777228 {
+        if code == 16_777_228 {
             return "arm64"
         }
-        if code == 16777223 {
+        if code == 16_777_223 {
             return "x86_64"
         }
         return "cputype {code}"
@@ -4196,7 +4196,7 @@ func driver_machine_name(mach_o: Bool, code: Int) -> String {
 func driver_object_problem(flag: String, path: String, triple: String, head: &Data) unsafe -> String {
     let target = driver_target_description(triple)
     let first = driver_head_number(&head, 0, 4)
-    if first == 0xFEEDFACF && head.len() >= 16 {
+    if first == 0xFEED_FACF && head.len() >= 16 {
         let machine = driver_head_number(&head, 4, 4)
         let kind = driver_head_number(&head, 12, 4)
         if kind == 6 || kind == 8 {
@@ -4211,7 +4211,7 @@ func driver_object_problem(flag: String, path: String, triple: String, head: &Da
         }
         return ""
     }
-    if first == 0x464C457F && head.len() >= 20 {
+    if first == 0x464C_457F && head.len() >= 20 {
         let class = driver_head_byte(&head, 4)
         let kind = driver_head_number(&head, 16, 2)
         let machine = driver_head_number(&head, 18, 2)
@@ -4229,7 +4229,7 @@ func driver_object_problem(flag: String, path: String, triple: String, head: &Da
         }
         return ""
     }
-    if first == 0xDEC04342 || first == 0x0B17C0DE {
+    if first == 0xDEC0_4342 || first == 0x0B17_C0DE {
         return "{flag} {path} is LLVM bitcode: compile it without -flto"
     }
     if driver_head_starts(&head, "!<arch>\n") || driver_head_starts(&head, "!<thin>\n") {

@@ -712,7 +712,7 @@ extension TcFloatDecimal {
     // number floor(shift * log10(2)) or one more; the upper bound is written
     // and the leading zero it may leave is stripped.
     func scale_up(&var self, shift: Int) {
-        let delta = ((shift * 30103) / 100000) + 1
+        let delta = ((shift * 30_103) / 100_000) + 1
         var read = self.count - 1
         var write = self.count + delta
         var n = 0

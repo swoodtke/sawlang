@@ -1,0 +1,521 @@
+// The style lint categories: `while-true`, `literal-grouping` and
+// `naming-case`, each judged from the syntax tree of a layer's modules
+// (LANGUAGE_SPEC, Lint categories). (SL-1292)
+
+import sawparse.grammar.{Alt}
+import sawresolve.layer.{FrontLayer, FrontLayerKind}
+import sawresolve.model.{ResDeclKind, ResModule}
+import sawtypecheck.lint.{Lint}
+import sawtypecheck.program.{TcProgram}
+
+// How a name is spelled: the case a kind of declaration holds.
+enum NameCase: UInt8 {
+    case Snake = 0,
+    case UpperCamel = 1,
+    case Screaming = 2
+}
+
+// An integer literal's digits as `literal-grouping` spells them: the byte
+// range of the digits inside the literal's text and the grouped digits.
+struct Regroup {
+    start: Int
+    end: Int
+    text: String
+}
+
+// Records the `while-true`, `literal-grouping` and `naming-case` findings of
+// `layer`'s modules.
+public func tc_check_style_lints(p: &var TcProgram, layer: &FrontLayer) {
+    if layer.kind == FrontLayerKind.Std {
+        return
+    }
+    p.check_style_lints(&layer)
+}
+
+// The expected spelling of the digits of integer literal `text`, or None when
+// the literal is short (fewer than five digits), written in binary or octal,
+// or already grouped as the spec asks: decimal by thousands, hex by fours,
+// from the right. A type suffix, and the `_` before it, stay as written.
+func lint_regroup(text: String) -> Regroup? {
+    var i = 0
+    if text.len() > 0 && text.byte_at(0) == 45 {
+        i = 1
+    }
+    var hex = false
+    if i + 1 < text.len() && text.byte_at(i) == 48 {
+        let base = text.byte_at(i + 1)
+        if base == 98 || base == 111 {
+            return None
+        }
+        if base == 120 {
+            hex = true
+            i = i + 2
+        }
+    }
+    let begin = i
+    var end = begin
+    var digits = 0
+    while end < text.len() {
+        let c = text.byte_at(end)
+        let digit = (c >= 48 && c <= 57) || (hex && ((c >= 97 && c <= 102) || (c >= 65 && c <= 70)))
+        if not digit && c != 95 {
+            break
+        }
+        if digit {
+            digits = digits + 1
+        }
+        end = end + 1
+    }
+    // A `_` that ends the run separates the suffix.
+    while end > begin && text.byte_at(end - 1) == 95 {
+        end = end - 1
+    }
+    if digits < 5 {
+        return None
+    }
+    let size = if hex { 4 } else { 3 }
+    var body = StringBuilder()
+    var left = digits
+    var k = begin
+    while k < end {
+        let c = text.byte_at(k)
+        k = k + 1
+        if c == 95 {
+            continue
+        }
+        try! body.append(text.substring(k - 1, k))
+        left = left - 1
+        if left > 0 && left % size == 0 {
+            try! body.append("_")
+        }
+    }
+    let grouped = body.build()
+    if grouped.equals(text.substring(begin, end)) {
+        return None
+    }
+    Regroup(start: begin, end: end, text: grouped)
+}
+
+func lint_is_lower(c: Int) -> Bool { c >= 97 && c <= 122 }
+
+func lint_is_upper(c: Int) -> Bool { c >= 65 && c <= 90 }
+
+// Whether `name` is spelled in `spelling`. A leading `_` marks an unused or
+// internal name and is ignored, and so is one trailing `_`, which escapes a
+// keyword (`True_`). Snake case and screaming case only forbid the other's
+// letters, so a name with no letter at all (`_`) is held to neither.
+func lint_name_fits(name: String, spelling: NameCase) -> Bool {
+    var k = 0
+    while k < name.len() && name.byte_at(k) == 95 {
+        k = k + 1
+    }
+    if k >= name.len() {
+        return true
+    }
+    var stop = name.len()
+    if stop > k + 1 && name.byte_at(stop - 1) == 95 {
+        stop = stop - 1
+    }
+    if spelling == NameCase.UpperCamel {
+        if not lint_is_upper(name.byte_at(k)) {
+            return false
+        }
+        while k < stop {
+            if name.byte_at(k) == 95 {
+                return false
+            }
+            k = k + 1
+        }
+        return true
+    }
+    while k < stop {
+        let c = name.byte_at(k)
+        k = k + 1
+        if spelling == NameCase.Snake && lint_is_upper(c) {
+            return false
+        }
+        if spelling == NameCase.Screaming && lint_is_lower(c) {
+            return false
+        }
+    }
+    true
+}
+
+func lint_spelling_name(spelling: NameCase) -> String {
+    match spelling {
+        case Snake -> "snake_case",
+        case UpperCamel -> "UpperCamelCase",
+        case Screaming -> "SCREAMING_SNAKE_CASE"
+    }
+}
+
+extension TcProgram {
+    // One pass over each module of `layer`: the declarations' names first,
+    // then every node that is a loop, a literal, a parameter or a binding.
+    func check_style_lints(&var self, layer: &FrontLayer) {
+        var exempt = Vector<Bool>()
+        var k = layer.node_first
+        while k < self.res.nodes.len() {
+            try! exempt.push(false)
+            k = k + 1
+        }
+        self.check_declaration_names(&layer, &var exempt)
+        var m = layer.module_first
+        while m < self.res.modules.len() {
+            let info = self.res.modules[m]
+            let at = m
+            m = m + 1
+            if not info.available || info.node_count == 0 {
+                continue
+            }
+            let parents = self.node_parents(&info)
+            k = 0
+            while k < info.node_count {
+                let id = info.node_base + k
+                k = k + 1
+                guard let alt = self.res.alt_of(id) else {
+                    continue
+                }
+                if alt == Alt.Expr_While_Conditional {
+                    self.judge_while(at, &info, &parents, id)
+                } else if alt == Alt.Expr_Int || alt == Alt.Pat_Literal_Int || alt == Alt.Pat_Literal_NegativeInt || alt == Alt.Const_Atom_Int {
+                    self.judge_literal(at, id)
+                } else if alt == Alt.Decl_Param_Plain || alt == Alt.Decl_Param_Default {
+                    self.judge_parameter(at, &layer, &exempt, &parents, &info, id)
+                } else if alt == Alt.Stmt_BindingName {
+                    self.judge_name(at, id, "binding", NameCase.Snake)
+                } else if alt == Alt.Generic_Param_Type {
+                    self.judge_leading_name(at, id, "generic parameter", NameCase.UpperCamel)
+                } else if alt == Alt.Generic_Param_Const {
+                    self.judge_leading_name(at, id, "const generic parameter", NameCase.Screaming)
+                }
+            }
+        }
+    }
+
+    // The parent of each node of module `info`, indexed from its first node;
+    // -1 for the root.
+    func node_parents(&self, info: &ResModule) -> Vector<Int> {
+        var parents = Vector<Int>()
+        var k = 0
+        while k < info.node_count {
+            try! parents.push(-1)
+            k = k + 1
+        }
+        k = 0
+        while k < info.node_count {
+            let id = info.node_base + k
+            k = k + 1
+            let n = self.res.child_count(id)
+            var c = 0
+            while c < n {
+                let child = self.res.child(id, c)
+                c = c + 1
+                if child >= info.node_base && child < info.node_base + info.node_count {
+                    parents[child - info.node_base] = id
+                }
+            }
+        }
+        move parents
+    }
+
+    // THE `naming-case` rule for declarations: the declared name of each
+    // struct, enum, trait, alias, associated type and enum case is
+    // UpperCamelCase, each static SCREAMING_SNAKE_CASE, each function, method,
+    // requirement and field snake_case. Exempt: an `@export` declaration, an
+    // `extern` one, a member of a conformance extension (its trait fixes the
+    // name) and a declaration nothing in the source spells. `exempt` marks
+    // the function nodes whose parameters are exempt with them.
+    func check_declaration_names(&var self, layer: &FrontLayer, exempt: &var Vector<Bool>) {
+        var conforming = Vector<Bool>()
+        var k = 0
+        while k < self.res.decls.len() {
+            try! conforming.push(false)
+            k = k + 1
+        }
+        k = 0
+        while k < self.res.conformances.len() {
+            let c = self.res.conformances[k]
+            if c.ext >= 0 {
+                conforming[c.ext] = true
+            }
+            k = k + 1
+        }
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let info = self.res.decls[d]
+            let at = d
+            d = d + 1
+            if info.node < 0 || info.leaf < 0 {
+                continue
+            }
+            var fixed = self.res.decl_attribute(at, Alt.Attr_Attribute_Export) >= 0 ||
+                        self.res.decl_attribute(at, Alt.Attr_Attribute_ExportSymbol) >= 0 ||
+                        info.kind == ResDeclKind.Extern
+            if info.parent >= 0 && conforming[info.parent] {
+                fixed = true
+            }
+            if fixed {
+                if info.node >= layer.node_first {
+                    exempt[info.node - layer.node_first] = true
+                }
+                continue
+            }
+            var spelling = NameCase.Snake
+            var what = ""
+            if info.kind == ResDeclKind.Struct {
+                what = "struct"
+            } else if info.kind == ResDeclKind.Enum {
+                what = "enum"
+            } else if info.kind == ResDeclKind.Trait {
+                what = "trait"
+            } else if info.kind == ResDeclKind.Alias {
+                what = "type alias"
+            } else if info.kind == ResDeclKind.AssocType {
+                what = "associated type"
+            } else if info.kind == ResDeclKind.Case {
+                what = "enum case"
+            } else if info.kind == ResDeclKind.Static {
+                what = "static"
+            } else if info.kind == ResDeclKind.Func {
+                what = "function"
+            } else if info.kind == ResDeclKind.Method {
+                what = "method"
+            } else if info.kind == ResDeclKind.Requirement {
+                what = "requirement"
+            } else if info.kind == ResDeclKind.Field {
+                what = "field"
+            }
+            if what.len() == 0 {
+                continue
+            }
+            if info.kind == ResDeclKind.Struct || info.kind == ResDeclKind.Enum || info.kind == ResDeclKind.Trait ||
+               info.kind == ResDeclKind.Alias || info.kind == ResDeclKind.AssocType || info.kind == ResDeclKind.Case {
+                spelling = NameCase.UpperCamel
+            } else if info.kind == ResDeclKind.Static {
+                spelling = NameCase.Screaming
+            }
+            self.judge_name(info.module, info.leaf, what, spelling)
+        }
+    }
+
+    // Records a `naming-case` finding when the name written at leaf `id` is
+    // not in `spelling`.
+    func judge_name(&var self, m: Int, id: Int, what: String, spelling: NameCase) {
+        let name = self.res.text_of(m, id)
+        if lint_name_fits(name, spelling) {
+            return
+        }
+        var msg = StringBuilder()
+        try! msg.append("the ")
+        try! msg.append(what)
+        try! msg.append(" name `")
+        try! msg.append(name)
+        try! msg.append("` is not ")
+        try! msg.append(lint_spelling_name(spelling))
+        self.lint_record(m, id, Lint.NamingCase, what, msg.build(), -1, -1, "", false)
+    }
+
+    // `judge_name` for the name that is the first leaf of node `id`.
+    func judge_leading_name(&var self, m: Int, id: Int, what: String, spelling: NameCase) {
+        let n = self.res.child_count(id)
+        var k = 0
+        while k < n {
+            let c = self.res.child(id, k)
+            k = k + 1
+            if self.res.is_leaf(c) {
+                self.judge_name(m, c, what, spelling)
+                return
+            }
+        }
+    }
+
+    // A parameter's name, unless the function that declares it is exempt.
+    func judge_parameter(&var self, m: Int, layer: &FrontLayer, exempt: &Vector<Bool>, parents: &Vector<Int>,
+                         info: &ResModule, id: Int) {
+        // The parameter list may or may not be a node of its own.
+        var up = id
+        var steps = 0
+        while steps < 3 {
+            up = parents[up - info.node_base]
+            if up < 0 {
+                break
+            }
+            if up >= layer.node_first && exempt[up - layer.node_first] {
+                return
+            }
+            steps = steps + 1
+        }
+        self.judge_leading_name(m, id, "parameter", NameCase.Snake)
+    }
+
+    // THE `literal-grouping` rule for the integer literal at node `id`.
+    func judge_literal(&var self, m: Int, id: Int) {
+        let text = self.res.text_of(m, id)
+        guard let found = lint_regroup(text) else {
+            return
+        }
+        let n = self.res.nodes[id]
+        var msg = StringBuilder()
+        try! msg.append("this integer literal's `_` groups are not by thousands (decimal) or fours (hex) from the right; write `")
+        try! msg.append(text.substring(0, found.start))
+        try! msg.append(found.text)
+        try! msg.append("`")
+        self.lint_record(m, id, Lint.LiteralGrouping, "literal", msg.build(), n.start + found.start, n.start + found.end,
+                         found.text, false)
+    }
+
+    // THE `while-true` rule for the loop at node `w`. A `while true { }`
+    // spells what the conditionless `while { }` does, but the two differ in
+    // type, so the fix-it applies only where the type does not matter: the
+    // body holds a plain `break` (both loops are `Void`), or it holds none and
+    // the loop is not the tail of a closure or spawn brace, where `Never`
+    // would change the inferred result. A valued `break` makes `T?` of one and
+    // `T` of the other, so that finding has no fix-it.
+    func judge_while(&var self, m: Int, info: &ResModule, parents: &Vector<Int>, w: Int) {
+        let count = self.res.child_count(w)
+        var cond = -1
+        var body = -1
+        var k = 0
+        while k < count {
+            let c = self.res.child(w, k)
+            k = k + 1
+            if self.res.is_leaf(c) {
+                continue
+            }
+            if cond < 0 {
+                cond = c
+            }
+            body = c
+        }
+        if cond < 0 || cond == body || not self.res.text_of(m, cond).equals("true") {
+            return
+        }
+        let breaks = self.loop_breaks(body)
+        let head = self.res.nodes[cond]
+        let block = self.res.nodes[body]
+        var fixable = true
+        var why = ""
+        if breaks.1 {
+            fixable = false
+            why = "; its `break` carries a value, which the conditionless `while` would type as `T` rather than `T?`"
+        } else if not breaks.0 && self.tail_takes_type(&info, &parents, w) {
+            fixable = false
+            why = "; as the last expression of a closure it would change the closure's result type to `Never`"
+        }
+        var fix_start = -1
+        var fix_end = -1
+        if fixable {
+            fix_start = head.start
+            fix_end = block.start
+        }
+        var msg = StringBuilder()
+        try! msg.append("`while true` is spelled `while`, with no condition")
+        try! msg.append(why)
+        self.lint_record(m, w, Lint.WhileTrue, if fixable { "fixable" } else { "kept" }, msg.build(), fix_start, fix_end,
+                         "", false)
+    }
+
+    // What the `break`s of the loop whose body is `body` say: whether one is
+    // plain, and whether one carries a value. A `break` of a nested loop or of
+    // a closure belongs to it, not to this loop.
+    func loop_breaks(&self, body: Int) -> (Bool, Bool) {
+        var plain = false
+        var valued = false
+        var pending = Vector<Int>()
+        try! pending.push(body)
+        var head = 0
+        while head < pending.len() {
+            let id = pending[head]
+            head = head + 1
+            if self.res.is_leaf(id) {
+                continue
+            }
+            if self.res.is_alt(id, Alt.Stmt_Break) {
+                var carries = false
+                let n = self.res.child_count(id)
+                var k = 0
+                while k < n {
+                    if not self.res.is_leaf(self.res.child(id, k)) {
+                        carries = true
+                    }
+                    k = k + 1
+                }
+                if carries {
+                    valued = true
+                } else {
+                    plain = true
+                }
+                continue
+            }
+            if self.is_loop_or_closure(id) {
+                continue
+            }
+            let n = self.res.child_count(id)
+            var k = 0
+            while k < n {
+                try! pending.push(self.res.child(id, k))
+                k = k + 1
+            }
+        }
+        (plain, valued)
+    }
+
+    func is_loop_or_closure(&self, id: Int) -> Bool {
+        self.res.is_alt(id, Alt.Expr_Closure) || self.res.is_alt(id, Alt.Expr_While_Conditional) ||
+            self.res.is_alt(id, Alt.Expr_While_Borrow) || self.res.is_alt(id, Alt.Expr_While_Infinite) ||
+            self.res.is_alt(id, Alt.Expr_WhileLet_Let) || self.res.is_alt(id, Alt.Expr_WhileLet_Var) ||
+            self.res.is_alt(id, Alt.Expr_For_Plain) || self.res.is_alt(id, Alt.Expr_For_Var) ||
+            self.res.is_alt(id, Alt.Expr_For_Borrow)
+    }
+
+    // Whether the value of node `w` can flow somewhere its type matters: out
+    // through the tail of a closure or a brace, or into anything this walk
+    // does not recognize. A loop in statement position, or at the tail of a
+    // function or loop body, only ends its statement.
+    func tail_takes_type(&self, info: &ResModule, parents: &Vector<Int>, w: Int) -> Bool {
+        var cur = w
+        while {
+            let p = parents[cur - info.node_base]
+            if p < 0 {
+                return false
+            }
+            if self.res.is_alt(p, Alt.Stmt_Block) {
+                let n = self.res.child_count(p)
+                var seen = false
+                var k = 0
+                while k < n {
+                    let c = self.res.child(p, k)
+                    k = k + 1
+                    if c == cur {
+                        seen = true
+                    } else if seen && not self.res.is_leaf(c) && not self.is_separator(c) {
+                        return false
+                    }
+                }
+                cur = p
+            } else if self.res.is_alt(p, Alt.Decl_Func) || self.res.is_alt(p, Alt.Decl_Method) || self.res.is_alt(p, Alt.Decl_Init) ||
+                      self.res.is_alt(p, Alt.Decl_DefaultBody) || (self.is_loop_or_closure(p) && not self.res.is_alt(p, Alt.Expr_Closure)) {
+                return false
+            } else if self.is_value_transparent(p) {
+                cur = p
+            } else {
+                return true
+            }
+        }
+    }
+
+    func is_separator(&self, id: Int) -> Bool {
+        self.res.is_alt(id, Alt.Stmt_Sep_Newline) || self.res.is_alt(id, Alt.Stmt_Sep_Semicolon)
+    }
+
+    // A node whose value is its single tail child's.
+    func is_value_transparent(&self, id: Int) -> Bool {
+        self.res.is_alt(id, Alt.Stmt_Body) || self.res.is_alt(id, Alt.Stmt_Statement_Expr) || self.res.is_alt(id, Alt.Stmt_Expr) ||
+            self.res.is_alt(id, Alt.Expr_Expr) || self.res.is_alt(id, Alt.Expr_Primary_If) || self.res.is_alt(id, Alt.Expr_If) ||
+            self.res.is_alt(id, Alt.Expr_ElseIf) || self.res.is_alt(id, Alt.Expr_Else) || self.res.is_alt(id, Alt.Expr_Primary_Match) ||
+            self.res.is_alt(id, Alt.Expr_Match) || self.res.is_alt(id, Alt.Expr_MatchArms) || self.res.is_alt(id, Alt.Expr_MatchArm) ||
+            self.res.is_alt(id, Alt.Expr_ArmBody_Block) || self.res.is_alt(id, Alt.Expr_ArmBody_Expr) ||
+            self.res.is_alt(id, Alt.Expr_ArmBody_Statement)
+    }
+}
