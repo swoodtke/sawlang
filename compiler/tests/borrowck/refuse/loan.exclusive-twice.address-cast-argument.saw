@@ -1,0 +1,13 @@
+// refuses: loan.exclusive-twice at 9:21
+// a reference through a raw pointer that is a call argument keeps its loan:
+// only an address cast of it is exempt (conformance X67)
+
+func both(a: &var Int, b: &var Int) {
+}
+
+func twice(p: UnsafePointer<Int>, i: Int, j: Int) unsafe {
+    both(&var p[i], &var p[j])
+}
+
+func main() {
+}

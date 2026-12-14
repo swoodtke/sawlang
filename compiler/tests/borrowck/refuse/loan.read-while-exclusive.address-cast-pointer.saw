@@ -1,0 +1,13 @@
+// refuses: loan.read-while-exclusive at 8:16
+// a pointer-to-pointer cast carries the loans of its operand, so the
+// converted pointer keeps the local locked (conformance X68)
+
+func converted(n: &var Int) unsafe -> Int {
+    let p = (&var n) as UnsafePointer<Int>
+    let q = p as UnsafePointer<Int8>
+    let seen = n
+    q[0] as Int + seen
+}
+
+func main() {
+}

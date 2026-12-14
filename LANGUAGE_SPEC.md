@@ -19175,6 +19175,16 @@ A pointer made this way does not suspend the Law of Exclusivity: while a
 may reach it, and while a shared borrow of cell-free storage is live, nothing
 may write it ([Reference passing](#reference-passing)).
 
+Two cases take no loan. A reference to a place that reaches through a raw
+pointer, such as `&var buf[i]` over an `UnsafePointer`, makes no loan when its
+only use is the cast to a raw pointer: the borrow checker cannot see who else
+holds that memory, so a loan there protects nothing. The pointer it yields
+still carries the loans of the pointer it was derived from, so a pointer
+derived from `(&var x) as UnsafePointer<T>` keeps `x` locked. The same
+reference passed to a call, or opening a window, keeps its loan. A cast to an
+integer type carries no loans into the integer, so `ptr as Int`, and the round
+trip `as Int as UnsafePointer<T>`, leave the place free.
+
 ### `UnsafeMemory<T, Use>` — typed memory at a fixed address
 
 **Status: implemented (design 46).** `UnsafeMemory<T, Use>` is a compiler-known one-word wrapper over a

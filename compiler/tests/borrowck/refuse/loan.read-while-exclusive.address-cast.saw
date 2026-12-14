@@ -1,0 +1,13 @@
+// refuses: loan.read-while-exclusive at 8:13
+// a pointer made with `&var` of a local keeps the exclusive loan until its
+// last use, so a read of the local while the pointer is still used is
+// refused (conformance X66)
+
+func before(buf: &var Vector<UInt8>) unsafe -> Int {
+    let p = (&var buf) as UnsafePointer<Vector<UInt8>>
+    let n = buf.len()
+    p[0].len() + n
+}
+
+func main() {
+}

@@ -1,0 +1,16 @@
+// refuses: loan.read-while-exclusive at 11:16
+// a pointer derived through a raw pointer takes no loan of its own but
+// carries its base's: `q` keeps `x` locked while it is used (conformance X67)
+
+struct Pair { a: Int, b: Int }
+
+func derived() unsafe -> Int {
+    var x = Pair(a: 1, b: 2)
+    let p = (&var x) as UnsafePointer<Pair>
+    let q = (&var p[0].a) as UnsafePointer<Int>
+    let seen = x.b
+    q[0] + seen
+}
+
+func main() {
+}

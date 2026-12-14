@@ -72,15 +72,15 @@ func drop_nothing(at: UnsafePointer<UInt8>) unsafe {
 func main_offset() unsafe -> Int {
     var probe = MainFrame(state: 0, child: 0 as UnsafePointer<FrameDescriptor>, group: TaskGroup(),
                           result: 0)
-    let base = (&probe) as UnsafePointer<MainFrame>
-    let field = (&probe.result) as UnsafePointer<Int>
+    let base = (&probe) as UnsafeConstPointer<MainFrame>
+    let field = (&probe.result) as UnsafeConstPointer<Int>
     field as Int - base as Int
 }
 
 func child_offset() unsafe -> Int {
     var probe = Child(state: 0, name: 0, result: 0)
-    let base = (&probe) as UnsafePointer<Child>
-    let field = (&probe.result) as UnsafePointer<Int>
+    let base = (&probe) as UnsafeConstPointer<Child>
+    let field = (&probe.result) as UnsafeConstPointer<Int>
     field as Int - base as Int
 }
 

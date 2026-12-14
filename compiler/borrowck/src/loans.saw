@@ -1011,9 +1011,13 @@ extension BorrowckProgram {
         rv.place
     }
 
-    // Every loan the function creates, in block and statement order.
+    // Every loan the function creates, in block and statement order. A `ref`
+    // of a place through a raw pointer whose only use is an address cast
+    // makes none (`raw_address_refs`).
     func loan_collect(&self, f: Int, facts: &var BorrowckLoans) {
         let info = self.mir.funcs[f]
+        var addresses = Vector<Bool>()
+        var counted = false
         var b = 0
         while b < info.block_count {
             let block = self.mir.blocks[info.block_first + b]
@@ -1023,7 +1027,15 @@ extension BorrowckProgram {
                 if stmt.kind == MirStmtKind.Assign && stmt.rvalue >= 0 && stmt.place >= 0 {
                     let rv = self.mir.rvalues[stmt.rvalue]
                     let dest = self.mir.places[stmt.place].local
-                    if rv.kind == MirRvalueKind.Ref && rv.place >= 0 && not self.record_place(f, rv.place) {
+                    var unseen = false
+                    if rv.kind == MirRvalueKind.Ref && rv.place >= 0 && dest >= 0 && self.through_raw_pointer(f, rv.place) {
+                        if not counted {
+                            addresses = self.raw_address_refs(f, &facts)
+                            counted = true
+                        }
+                        unseen = addresses[dest]
+                    }
+                    if not unseen && rv.kind == MirRvalueKind.Ref && rv.place >= 0 && not self.record_place(f, rv.place) {
                         let path = self.path_of(rv.place, &var facts)
                         self.add_loan(&var facts, BorrowckLoanKind.Ref, path, rv.exclusive, stmt.node, stmt.closing, b,
                                       s, -1, dest)
@@ -1046,6 +1058,128 @@ extension BorrowckProgram {
                 }
             }
             b = b + 1
+        }
+    }
+
+    // THE RAW-ADDRESS FUNNEL: per local of function `f`, whether it holds a
+    // `ref` of a place that reaches through a raw pointer (`through_raw_pointer`)
+    // and that value is read exactly once, as the operand of an address cast
+    // to a raw pointer. Borrowck cannot see who else holds a raw pointer's
+    // memory, so such a `ref` protects nothing and makes no loan; the pointer
+    // it becomes still carries every loan its base pointer carries. A `ref`
+    // that is a call argument, opens a window or is read any other way keeps
+    // its loan, since `noalias` codegen relies on it (SL-1317).
+    //
+    // ENTRY POINTS:
+    //     loan_collect
+    func raw_address_refs(&self, f: Int, facts: &BorrowckLoans) -> Vector<Bool> {
+        let info = self.mir.funcs[f]
+        var mentions = borrowck_zeros(info.local_count)
+        var casts = borrowck_zeros(info.local_count)
+        var b = 0
+        while b < info.block_count {
+            let block = self.mir.blocks[info.block_first + b]
+            var s = block.first
+            while s >= 0 {
+                let stmt = self.mir.stmts[s]
+                if stmt.kind != MirStmtKind.Budget {
+                    self.mention_place(stmt.place, &var mentions)
+                }
+                if stmt.kind == MirStmtKind.Assign && stmt.rvalue >= 0 {
+                    let rv = self.mir.rvalues[stmt.rvalue]
+                    if rv.kind == MirRvalueKind.Ref || rv.kind == MirRvalueKind.Take {
+                        self.mention_place(rv.place, &var mentions)
+                    }
+                    if rv.kind == MirRvalueKind.Take {
+                        self.mention_place(rv.flag, &var mentions)
+                    }
+                    let address = rv.kind == MirRvalueKind.Cast && rv.count == 1 && self.mir.raw_pointer(rv.ty)
+                    var k = 0
+                    while k < rv.count {
+                        let o = self.mir.operands[self.mir.lists[rv.first + k]]
+                        k = k + 1
+                        if o.kind != MirOperandKind.Const && o.place >= 0 {
+                            self.mention_place(o.place, &var mentions)
+                            let l = self.mir.places[o.place].local
+                            if address && l >= 0 {
+                                casts[l] = casts[l] + 1
+                            }
+                        }
+                    }
+                }
+                s = stmt.next
+            }
+            if block.term == MirTermKind.Switch {
+                if block.switch_kind == MirSwitchKind.Bool {
+                    self.mention_operand(block.operand, &var mentions)
+                } else {
+                    self.mention_place(block.place, &var mentions)
+                }
+            }
+            if block.term == MirTermKind.Call {
+                let c = self.mir.calls[block.call]
+                self.mention_place(c.dest, &var mentions)
+                if c.kind == MirCallKind.Value {
+                    self.mention_operand(c.callee, &var mentions)
+                }
+                var k = 0
+                while k < c.arg_count {
+                    self.mention_operand(self.mir.lists[c.arg_first + k], &var mentions)
+                    k = k + 1
+                }
+            }
+            b = b + 1
+        }
+        var out = borrowck_falses(info.local_count)
+        var l = 0
+        while l < info.local_count {
+            out[l] = mentions[l] == 2 && casts[l] == 1 && facts.def_count[l] == 1 && facts.def_stmt[l] >= 0
+            l = l + 1
+        }
+        move out
+    }
+
+    // Whether place `p` of function `f` has an index or a deref step whose
+    // base is a raw pointer.
+    func through_raw_pointer(&self, f: Int, p: Int) -> Bool {
+        let place = self.mir.places[p]
+        var before = -1
+        if place.local >= 0 {
+            before = mir_func_local(&self.mir, f, place.local).ty
+        } else if place.static_decl >= 0 {
+            before = self.mir.tc.sigs[place.static_decl].result
+        }
+        var k = 0
+        while k < place.count {
+            let step = self.mir.projs[place.first + k]
+            let through = step.kind == MirProjKind.Index || step.kind == MirProjKind.Deref
+            if through && before >= 0 && self.mir.raw_pointer(before) {
+                return true
+            }
+            before = step.ty
+            k = k + 1
+        }
+        false
+    }
+
+    // Counts one mention of the local place `p` is rooted in.
+    func mention_place(&self, p: Int, counts: &var Vector<Int>) {
+        if p < 0 {
+            return
+        }
+        let l = self.mir.places[p].local
+        if l >= 0 {
+            counts[l] = counts[l] + 1
+        }
+    }
+
+    func mention_operand(&self, o: Int, counts: &var Vector<Int>) {
+        if o < 0 {
+            return
+        }
+        let operand = self.mir.operands[o]
+        if operand.kind != MirOperandKind.Const {
+            self.mention_place(operand.place, &var counts)
         }
     }
 
@@ -1276,6 +1410,13 @@ extension BorrowckProgram {
                                            refused: false))
     }
 
+    // Whether `rv` casts to an integer type: an address kept as an integer
+    // holds no loan, so the round trip `as Int as UnsafePointer<T>` is the
+    // way out of tracking, visible in the source (SL-1317).
+    func integer_address(&self, rv: &MirRvalue) -> Bool {
+        rv.kind == MirRvalueKind.Cast && self.mir.tc.is_integer(rv.ty)
+    }
+
     // Each loan's carriers: its holder, then every local a value carrying it
     // is assigned into, closed over the function's assignments. A reborrow
     // through a reference carries that reference's loans.
@@ -1293,7 +1434,8 @@ extension BorrowckProgram {
                 if stmt.kind == MirStmtKind.Assign && stmt.rvalue >= 0 && stmt.place >= 0 {
                     let dest = self.mir.places[stmt.place].local
                     let rv = self.mir.rvalues[stmt.rvalue]
-                    if dest >= 0 && (borrowck_carrying_rvalue(rv.kind) || borrowck_forwards_value(&self.mir, &rv)) {
+                    if dest >= 0 && not self.integer_address(&rv) &&
+                       (borrowck_carrying_rvalue(rv.kind) || borrowck_forwards_value(&self.mir, &rv)) {
                         var k = 0
                         while k < rv.count {
                             let o = self.mir.operands[self.mir.lists[rv.first + k]]

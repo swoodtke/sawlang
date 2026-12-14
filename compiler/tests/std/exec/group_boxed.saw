@@ -41,8 +41,8 @@ func drop_int(at: UnsafePointer<UInt8>) unsafe {
 
 func counter_offset() unsafe -> Int {
     var probe = Counter(state: 0, name: 0, steps: 0, result: 0)
-    let base = (&probe) as UnsafePointer<Counter>
-    let field = (&probe.result) as UnsafePointer<Int>
+    let base = (&probe) as UnsafeConstPointer<Counter>
+    let field = (&probe.result) as UnsafeConstPointer<Int>
     field as Int - base as Int
 }
 

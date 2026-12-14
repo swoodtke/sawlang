@@ -183,6 +183,9 @@ INDEX.md, or when an owner is not one of the words below.
 | X63 | U6d2 | `loan.window-root` (SL-956): `compiler/tests/borrowck/refuse/loan.window-root.match-bound-arm.saw`, `.match-bound-arm-synthesized`, `.match-bound-arm-temporary`; the arms that bind nothing, `compiler/tests/run/probes/match_place_window_per_arm.saw` |
 | X64 | U6d2 | `loan.write-while-shared` (SL-1137): `compiler/tests/borrowck/refuse/loan.write-while-shared.in-place-closure.saw`; `loan.window-root`: `compiler/tests/borrowck/refuse/loan.window-root.in-place-closure.saw` |
 | X65 | U6d2 | `assign.rhs-borrow` (SL-1278): `compiler/tests/borrowck/refuse/assign.rhs-borrow.chain.saw`, `.chain-compound`, `.chain-two-hop`, `.chain-struct-literal`, `.chain-tuple`, `.chain-reference-parameter`; the accepted disjoint path and other variable, `compiler/tests/run/probes/chain_assign_disjoint_borrow.saw` |
+| X66 | U6d2 | `loan.read-while-exclusive` and `loan.exclusive-twice` (SL-1317): `compiler/tests/borrowck/refuse/loan.read-while-exclusive.address-cast.saw`, `compiler/tests/borrowck/refuse/loan.exclusive-twice.address-cast.saw`; the accepted order, golden `compiler/tests/borrowck/golden/address_casts.saw` |
+| X67 | U6d2 | `loan.read-while-exclusive` and `loan.exclusive-twice` (SL-1317): `compiler/tests/borrowck/refuse/loan.read-while-exclusive.address-cast-derived.saw`, `compiler/tests/borrowck/refuse/loan.exclusive-twice.address-cast-argument.saw`; the accepted casts, golden `compiler/tests/borrowck/golden/address_casts.saw` |
+| X68 | U6d2 | `loan.read-while-exclusive` (SL-1317): `compiler/tests/borrowck/refuse/loan.read-while-exclusive.address-cast-pointer.saw`; the accepted integer addresses, golden `compiler/tests/borrowck/golden/address_casts.saw` |
 ## Moves and use-after-move
 
 | Row | Owner | Covered by, or why not |

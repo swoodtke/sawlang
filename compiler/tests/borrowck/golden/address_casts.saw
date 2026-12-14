@@ -1,0 +1,51 @@
+// Address casts the loan half accepts (SL-1317): a `&var` of a place reached
+// through a raw pointer takes no loan when its only use is an address cast,
+// and an address cast to an integer carries no loan into the integer.
+
+struct Pair { a: Int, b: Int }
+
+// `Vector.swap`'s shape: two pointers into one buffer.
+func swap_bytes(buf: UnsafePointer<Int8>, i: Int, j: Int) unsafe {
+    let first = (&var buf[i]) as UnsafePointer<Int8>
+    let second = (&var buf[j]) as UnsafePointer<Int8>
+    let held = first[0]
+    first[0] = second[0]
+    second[0] = held
+}
+
+// Fields of one record, reached through its base pointer.
+func fields(record: UnsafePointer<Pair>) unsafe -> Int {
+    let a = (&var record[0].a) as UnsafePointer<Int>
+    let b = (&var record[0].b) as UnsafePointer<Int>
+    a[0] = 1
+    b[0] = 2
+    record[0].a + record[0].b
+}
+
+// A pointer derived from a local's pointer, used while the local is untouched.
+func derived() unsafe -> Int {
+    var x = Pair(a: 1, b: 2)
+    let p = (&var x) as UnsafePointer<Pair>
+    let q = (&var p[0].a) as UnsafePointer<Int>
+    q[0] = 5
+    p[0].b
+}
+
+// An address kept as an integer holds no loan on its place.
+func kept(n: &var Int) unsafe -> Int {
+    let address = ((&var n) as UnsafePointer<Int>) as Int
+    let seen = n
+    let back = address as UnsafePointer<Int>
+    back[0] + seen
+}
+
+// The round trip through an integer is the way out of tracking.
+func round_trip() unsafe -> Int {
+    var x = 3
+    let p = ((&var x) as UnsafePointer<Int> as Int) as UnsafePointer<Int>
+    let seen = x
+    p[0] + seen
+}
+
+func main() {
+}

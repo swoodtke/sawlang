@@ -37,8 +37,8 @@ func work() -> Int {
 
 func user() unsafe -> Int {
     var buf: [UInt8; 8] = [0; 8]
-    let at = (&buf) as UnsafePointer<UInt8>
-    let cx = (&buf) as UnsafePointer<TaskContext>
+    let at = (&var buf) as UnsafePointer<UInt8>
+    let cx = at as UnsafePointer<TaskContext>
     print("resume-like {}", call_resume(resume_like, at, cx))
     print("drop-like {}", call_drop(drop_like, at))
     return 0
