@@ -17,7 +17,7 @@ holds.
 
 Tests cite a construct by its stable name, for example
 `// rule: syntax.expr.trailing-call` or
-`@test(refuses: "syntax.stmt.refused-var-discard")`. A name is never reused or
+`@test(refuses: syntax.stmt.refused-var-discard)`. A name is never reused or
 renumbered.
 
 ## 1. Notation
