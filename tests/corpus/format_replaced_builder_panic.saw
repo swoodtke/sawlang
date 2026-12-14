@@ -1,0 +1,29 @@
+// SL-1314: a `panic` format argument whose `format` replaces its builder
+// reports the replacement's text, not the stack scratch. A panic message is
+// bounded and cut with `…`, so the 600-byte replacement shows its first 400.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: panic at format_replaced_builder_panic.saw:28: boom [0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+
+struct Replacer {
+    n: Int
+}
+
+// Replaces the whole builder it was handed, which the compiler gave it over
+// fixed stack scratch, with a growable one holding 600 bytes: more than the
+// scratch holds, in heap storage the scratch never touched.
+extension Replacer: Printable {
+    func format(&self, into: &var StringBuilder) {
+        var fresh = StringBuilder()
+        var i = 0
+        while i < 60 {
+            try! fresh.append("0123456789")
+            i = i + 1
+        }
+        into = move fresh
+    }
+}
+
+func main() {
+    let r = Replacer(n: 1)
+    panic("boom [{}]", r)
+}

@@ -1,0 +1,35 @@
+// SL-1314: `try!` on an `Err` renders the error through the fixed builder, so a
+// user error whose `format` replaces its builder reports the replacement's text,
+// cut at the message bound.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: try! failed: 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+
+struct Replacer {
+    n: Int
+}
+
+// Replaces the whole builder it was handed, which the compiler gave it over
+// fixed stack scratch, with a growable one holding 600 bytes: more than the
+// scratch holds, in heap storage the scratch never touched.
+extension Replacer: Printable {
+    func format(&self, into: &var StringBuilder) {
+        var fresh = StringBuilder()
+        var i = 0
+        while i < 60 {
+            try! fresh.append("0123456789")
+            i = i + 1
+        }
+        into = move fresh
+    }
+}
+
+extension Replacer: Error {}
+
+func fails() -> Result<Int, Replacer> {
+    return Replacer(n: 1)
+}
+
+func main() {
+    let x = try! fails()
+    print("unreachable {x}")
+}

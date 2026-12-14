@@ -8,11 +8,11 @@ import sawllvm.places.{ll_local_slot}
 import sawllvm.attributes.{ll_function_attributes}
 import sawllvm.prims.{LL_FAIL_TRY, LL_PART_BOOL, LL_PART_RENDER, LL_PART_RUN, LL_PART_SIGNED,
                           LlParts, ll_fail_reason, ll_part_wide, ll_parts_helper_symbol, ll_parts_keep,
-                          ll_parts_push, ll_parts_push_render, ll_try_failure_symbol}
+                          ll_parts_own, ll_parts_push, ll_parts_push_render, ll_try_failure_symbol}
 import sawmir.build.{mir_func_local}
 import sawmir.model.{MirOperandKind, MirRvalue}
 import sawmono.program.{MONO_KEY_DROP, MonoProgram}
-import sawtarget.layout.{Target, TargetKind, TargetLayout}
+import sawtarget.layout.{Target, TargetKind, TargetLayout, target_member_type, target_struct_fields}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
 
@@ -100,9 +100,23 @@ extension LlEmitter {
     // into a fixed builder over stack scratch, as Stage 0 renders a format
     // argument: text past the scratch is cut and marked `…`. The rendered
     // bytes become one run part.
+    // The part is the bytes of the builder the slot holds after `format`
+    // returns, never `(scratch, len)` on trust: `format` may replace its
+    // builder through `&var`, and a replacement's bytes live in its own
+    // buffer. The slot's buffer is the run's address and its `len()` the
+    // length, so an unreplaced builder reads as the scratch. The builder is
+    // not dropped here, since the run may point into its heap buffer: it is
+    // handed to `parts.owned` and the consumer drops it after the message's
+    // last use (`ll_parts_own`).
     // With `marked`, the slots' lifetimes are marked so a print site's slots
-    // overlap another's: the builder's ends here and the scratch's, which a
-    // run part points into, is kept in `parts.live` for the site to end (SL-1243).
+    // overlap another's: the builder's slot ends with its drop and the
+    // scratch's, which a run part points into, is kept in `parts.live` for
+    // the site to end (SL-1243).
+    // ENTRY POINTS:
+    //     prepare (a print site's format argument, `marked`)
+    //     parts_helper_define (a parts helper's rendered part)
+    //     try_failure_helper (`try!` on an `Err`)
+    //     main_status (`main`'s `Err` under `--no-hidden-alloc`)
     public func render_fixed(&var self, mono: &var MonoProgram, target: &var Target, at: String, t: Int, node: Int,
                              parts: &var LlParts, marked: Bool = false) {
         if not self.render_resolved(&mono, t) {
@@ -134,12 +148,65 @@ extension LlEmitter {
         var asked = Vector<String>()
         try! asked.push(ll_spelled("ptr", sb))
         let len = self.call_item_direct(&var mono, &var target, length, &asked, "", node)
-        self.drop_at(&var mono, builder, sb)
+        let run = self.builder_run(&var mono, &var target, builder, sb, scratch, node)
         if marked {
-            self.slot_end(sb, bl.size)
             ll_parts_keep(&var parts, scratch, LL_RENDER_SCRATCH)
+            ll_parts_own(&var parts, sb, builder, bl.size)
+        } else {
+            ll_parts_own(&var parts, sb, builder, 0)
         }
-        ll_parts_push(&var parts, LL_PART_RUN, scratch, len)
+        ll_parts_push(&var parts, LL_PART_RUN, run, len)
+    }
+
+    // The address of the bytes of the builder at `sb`, of type `builder`: the
+    // address its buffer field holds, or `scratch` when the field is empty.
+    // The builder's first field is that buffer, an `Optional` raw pointer
+    // (std/stringbuilder.saw).
+    func builder_run(&var self, mono: &var MonoProgram, target: &var Target, builder: Int, sb: String,
+                     scratch: String, node: Int) -> String {
+        let d = mono.dp.bc.mir.tc.nominal_decl(builder)
+        let fields = target_struct_fields(&mono.dp.bc.mir.tc, d)
+        if fields.len() == 0 {
+            self.refuse_here(&var mono, node, "the builder role has no buffer field")
+            return scratch
+        }
+        let written = mono.dp.bc.mir.tc.sigs[fields[0]].result
+        let held = target_member_type(&var mono.dp.bc.mir.tc, builder, written)
+        let field = target.member_offset(&var mono.dp.bc.mir.tc, builder, 0)
+        let present = target.present_case(&var mono.dp.bc.mir.tc, held)
+        let payload = target.payload_offset(&var mono.dp.bc.mir.tc, held, present.decl, 0)
+        if field < 0 || present.decl < 0 || payload < 0 {
+            self.refuse_here(&var mono, node, "the builder role's buffer field has no layout")
+            return scratch
+        }
+        let flag = self.load("i8", self.offset_addr(sb, field))
+        let address = self.load("ptr", self.offset_addr(sb, field + payload))
+        var some = StringBuilder()
+        try! some.append("icmp ne i8 ")
+        try! some.append(flag)
+        try! some.append(", 0")
+        let has = self.assign(some.build())
+        var pick = StringBuilder()
+        try! pick.append("select i1 ")
+        try! pick.append(has)
+        try! pick.append(", ptr ")
+        try! pick.append(address)
+        try! pick.append(", ptr ")
+        try! pick.append(scratch)
+        self.assign(pick.build())
+    }
+
+    // The builders `parts` owns, dropped once the message is used, each
+    // slot's marked lifetime ended after its drop.
+    public func parts_release(&var self, mono: &var MonoProgram, parts: &LlParts) {
+        var k = 0
+        while k < parts.owned.len() {
+            self.drop_at(&var mono, parts.owned_types[k], parts.owned[k])
+            if parts.owned_sizes[k] > 0 {
+                self.slot_end(parts.owned[k], parts.owned_sizes[k])
+            }
+            k = k + 1
+        }
     }
 
     // Whether a value of type `t` can be rendered as a format argument: its
@@ -483,6 +550,7 @@ extension LlEmitter {
         if mono.dp.bc.mir.tc.no_hidden_alloc {
             self.render_fixed(&var mono, &var target, payload, error, node, &var parts)
             self.write_error_line("error: ", &parts)
+            self.parts_release(&var mono, &parts)
         } else {
             let string = mono.dp.bc.mir.tc.string_type()
             let sl = self.lay_at(&var mono, &var target, string, node)

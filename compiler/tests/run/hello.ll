@@ -4355,17 +4355,21 @@ define internal void @"saw try failure std.alloc.AllocError"(ptr %file, i64 %fil
 entry:
   %t0 = alloca [512 x i8], align 1
   %t1 = alloca [40 x i8], align 8
-  %t3 = alloca [24 x i8], align 8
+  %t8 = alloca [24 x i8], align 8
   call void @"saw std.stringbuilder.StringBuilder.init(bytes: UnsafePointer<Int8>, capacity: Int)"(ptr %t1, ptr %t0, i64 512)
   call void @"saw std.alloc.AllocError.format(into: &var std.stringbuilder.StringBuilder)"(ptr %error, ptr %t1)
   %t2 = call i64 @"saw std.stringbuilder.StringBuilder.len()"(ptr %t1)
-  call void @"saw drop glue std.stringbuilder.StringBuilder"(ptr %t1)
-  store i64 0, ptr %t3
-  %t4 = getelementptr i8, ptr %t3, i64 8
-  store ptr %t0, ptr %t4
-  %t5 = getelementptr i8, ptr %t3, i64 16
-  store i64 %t2, ptr %t5
-  call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr @.bytes.51, i64 13, ptr %t3, i64 1)
+  %t3 = load i8, ptr %t1
+  %t4 = getelementptr i8, ptr %t1, i64 8
+  %t5 = load ptr, ptr %t4
+  %t6 = icmp ne i8 %t3, 0
+  %t7 = select i1 %t6, ptr %t5, ptr %t0
+  store i64 0, ptr %t8
+  %t9 = getelementptr i8, ptr %t8, i64 8
+  store ptr %t7, ptr %t9
+  %t10 = getelementptr i8, ptr %t8, i64 16
+  store i64 %t2, ptr %t10
+  call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr @.bytes.51, i64 13, ptr %t8, i64 1)
   unreachable
 }
 

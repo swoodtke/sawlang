@@ -6466,6 +6466,38 @@ def check_main_error_bounded(failures, counts):
                     failures.extend(found)
 
 
+def check_main_error_replaced_builder(failures, counts):
+    """`probes/main_error_replaced_builder_no_hidden_alloc.saw` returns an
+    `Err` whose `format` replaces the builder it was handed with a growable
+    one of 600 bytes, past the 512 of scratch: built with and without
+    `--no-hidden-alloc`, at both speeds, its standard error is `error: `, the
+    replacement and a line break, its exit status 1 and its output `start`;
+    the build without the flag is leak-free (SL-1314)."""
+    probe = os.path.join(PROBES, "main_error_replaced_builder_no_hidden_alloc.saw")
+    want = b"error: " + b"0123456789" * 60 + b"\n"
+    for flags, name in (([], "whole"), (["--no-hidden-alloc"], "bounded")):
+        for speed in ("-O0", "-O2"):
+            where = "run %s %s %s" % (rel(probe), " ".join(flags), speed)
+            binary = os.path.join(OUT, "main_error_replaced_" + name + speed[1:])
+            r = subprocess.run([build.SAWC, "build", speed, "--std-root", "std"] + flags + target_flags()
+                               + [rel(probe), "-o", binary], cwd=REPO, capture_output=True, text=True,
+                               timeout=BUILD_TIMEOUT)
+            said = (r.stdout + r.stderr).strip()
+            if r.returncode != 0 or said:
+                failures.append("%s: sawc exits %d: %s" % (where, r.returncode, said[:300]))
+                continue
+            code, out, err = execute(binary)
+            if code != 1 or out != b"start\n" or err != want:
+                failures.append("%s: exit %s, standard output %r, %d bytes on standard error ending %r"
+                                % (where, code, out[:40], len(err), err[-24:]))
+                continue
+            counts["run main errors with a replaced builder"] = counts.get(
+                "run main errors with a replaced builder", 0) + 1
+            found = leak_problems(where, binary)
+            if found:
+                failures.extend(found)
+
+
 NONBLOCKING_ERROR_DIGITS = 1000000
 NONBLOCKING_ERROR_LATE = 1.0
 
@@ -6869,6 +6901,7 @@ CUSTOM_PROBES = {
     RELEND_PROBE: check_relend_accessor_inlined,
     "main_error_bounded_no_hidden_alloc.saw": check_main_error_bounded,
     "main_error_whole_to_nonblocking_pipe.saw": check_main_error_whole_to_nonblocking_pipe,
+    "main_error_replaced_builder_no_hidden_alloc.saw": check_main_error_replaced_builder,
     OBJECT_PROBE: check_object_output,
     ATTRIBUTE_PROBE: check_attribute_groups,
     VOLATILE_PROBE: check_volatile_accesses,

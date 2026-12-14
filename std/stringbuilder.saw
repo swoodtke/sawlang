@@ -47,7 +47,7 @@ static EIGHTEEN_BITS: Int = 262144
 
 /// A buffer of UTF-8 text, growable or over fixed storage.
 public struct StringBuilder {
-    private buffer: UnsafePointer<Int8>?
+    private buffer: UnsafePointer<Int8>?  // `render_fixed` reads this as field 0; moving it changes codegen
     private length: Int
     private capacity: Int
     // The buffer is caller storage, never grown and never freed; overflow

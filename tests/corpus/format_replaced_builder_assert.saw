@@ -1,0 +1,28 @@
+// SL-1314: an `assert` message whose `format` replaces its builder reports the
+// replacement's text, cut at the message bound as a panic's is.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: panic at format_replaced_builder_assert.saw:27: assertion failed: assert [0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+
+struct Replacer {
+    n: Int
+}
+
+// Replaces the whole builder it was handed, which the compiler gave it over
+// fixed stack scratch, with a growable one holding 600 bytes: more than the
+// scratch holds, in heap storage the scratch never touched.
+extension Replacer: Printable {
+    func format(&self, into: &var StringBuilder) {
+        var fresh = StringBuilder()
+        var i = 0
+        while i < 60 {
+            try! fresh.append("0123456789")
+            i = i + 1
+        }
+        into = move fresh
+    }
+}
+
+func main() {
+    let r = Replacer(n: 1)
+    assert(r.n == 2, "assert [{}]", r)
+}

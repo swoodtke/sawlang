@@ -1660,6 +1660,12 @@ format_args_placeholder_error.saw	refused	mono mono.not-yet	a `{}` slot in an in
 format_args_print.saw	pass	judged by its own directives	-
 format_args_too_many_error.saw	pass	judged by its own directives	format.slot-count: the format string has 1 `{}` slots, and 2 arguments follow it; each slot takes one argument
 format_into_builtin_alloc_free.saw	pass	judged by its own directives	-
+format_replaced_builder_assert.saw	pass	judged by its own directives	-
+format_replaced_builder_erased.saw	pass	judged by its own directives	-
+format_replaced_builder_forced_error.saw	pass	judged by its own directives	-
+format_replaced_builder_panic.saw	pass	judged by its own directives	-
+format_replaced_builder_print.saw	pass	judged by its own directives	-
+format_replaced_builder_single_argument.saw	pass	judged by its own directives	-
 forwarding_nonescaping_ok.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
 forwarding_transfer_drops_once_driven.saw	pass	judged by its own directives	-
 free_function_never_shadows_a_runtime_symbol.saw	pass	judged by its own directives	-

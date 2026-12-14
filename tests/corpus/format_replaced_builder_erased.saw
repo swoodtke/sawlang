@@ -1,0 +1,33 @@
+// SL-1314: the replaced builder is rendered through an erased `&any Printable`
+// too, where the render goes through the vtable slot instead of a direct call.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// [012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789]
+
+struct Replacer {
+    n: Int
+}
+
+// Replaces the whole builder it was handed, which the compiler gave it over
+// fixed stack scratch, with a growable one holding 600 bytes: more than the
+// scratch holds, in heap storage the scratch never touched.
+extension Replacer: Printable {
+    func format(&self, into: &var StringBuilder) {
+        var fresh = StringBuilder()
+        var i = 0
+        while i < 60 {
+            try! fresh.append("0123456789")
+            i = i + 1
+        }
+        into = move fresh
+    }
+}
+
+func show(p: &any Printable) {
+    print("[{}]", p)
+}
+
+func main() {
+    let r = Replacer(n: 1)
+    show(&r)
+}

@@ -1,0 +1,29 @@
+// SL-1314: single-argument `print(x)` of a user `Printable` renders it through
+// the same fixed builder, so a replaced builder must be read there too.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+
+struct Replacer {
+    n: Int
+}
+
+// Replaces the whole builder it was handed, which the compiler gave it over
+// fixed stack scratch, with a growable one holding 600 bytes: more than the
+// scratch holds, in heap storage the scratch never touched.
+extension Replacer: Printable {
+    func format(&self, into: &var StringBuilder) {
+        var fresh = StringBuilder()
+        var i = 0
+        while i < 60 {
+            try! fresh.append("0123456789")
+            i = i + 1
+        }
+        into = move fresh
+    }
+}
+
+func main() {
+    let r = Replacer(n: 1)
+    print(r)
+}

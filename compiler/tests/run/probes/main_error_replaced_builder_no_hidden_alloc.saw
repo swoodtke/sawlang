@@ -1,0 +1,25 @@
+// probe: custom
+// about: built with `--no-hidden-alloc`, a `main() -> Result<Void, Failure>` returning an `Err` whose `format` replaces its builder with a 600-byte growable one writes `error: ` and that replacement, not the stack scratch it was handed, and built without the flag writes the same line (SL-1314)
+
+struct Failure {
+    n: Int
+}
+
+extension Failure: Printable {
+    func format(&self, into: &var StringBuilder) {
+        var fresh = StringBuilder()
+        var i = 0
+        while i < 60 {
+            try! fresh.append("0123456789")
+            i = i + 1
+        }
+        into = move fresh
+    }
+}
+
+extension Failure: Error {}
+
+func main() -> Result<Void, Failure> {
+    print("start")
+    return Failure(n: 1)
+}

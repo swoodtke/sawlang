@@ -7,7 +7,7 @@
 
 import sawllvm.prims.{LL_PART_BOOL, LL_PART_RENDER, LL_PART_RUN, LL_PART_SIGNED,
                       LL_PART_SIGNED_WIDE, LL_PART_UNSIGNED, LL_PART_UNSIGNED_WIDE, LlParts, ll_part_wide,
-                      ll_parts_keep, ll_parts_push, ll_parts_push_render}
+                      ll_parts_keep, ll_parts_own, ll_parts_push, ll_parts_push_render}
 import sawllvm.module.{LL_DFR_PLAIN, LlEmitter, ll_code_thunk_symbol, ll_is_scalar, ll_offload_thunk_symbol,
                        ll_thread_trampoline_symbol, ll_value_thunk_symbol, ll_value_type}
 import sawllvm.closures.{ll_dealloc_declaration}
@@ -1956,6 +1956,7 @@ extension LlEmitter {
         self.put_label(fail)
         self.fail_print(&var mono, node, status)
         self.put_label(written)
+        self.parts_release(&var mono, &parts)
         k = 0
         while k < parts.live.len() {
             self.slot_end(parts.live[k], parts.live_sizes[k])
@@ -2059,6 +2060,11 @@ extension LlEmitter {
         k = 0
         while k < values.live.len() {
             ll_parts_keep(&var parts, values.live[k], values.live_sizes[k])
+            k = k + 1
+        }
+        k = 0
+        while k < values.owned.len() {
+            ll_parts_own(&var parts, values.owned[k], values.owned_types[k], values.owned_sizes[k])
             k = k + 1
         }
         let pieces = ll_format_pieces(mono.dp.bc.mir.tc.name_text(op.text))

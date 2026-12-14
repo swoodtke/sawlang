@@ -910,7 +910,10 @@ public func ll_part_wide(kind: Int) -> Bool {
 
 // A message's parts, in order. `types` is a render part's type, else -1.
 // `live` are the slots whose lifetime ends where the message's last use does
-// (print sites), each with its size in `live_sizes`.
+// (print sites), each with its size in `live_sizes`. `owned` are the fixed
+// builders (with their type) whose buffer a run part may point into, so the
+// consumer drops them after the message's last use; a size above zero in
+// `owned_sizes` also ends the builder's slot lifetime there.
 public struct LlParts {
     kinds: Vector<Int>
     firsts: Vector<String>
@@ -918,6 +921,9 @@ public struct LlParts {
     types: Vector<Int>
     live: Vector<String>
     live_sizes: Vector<Int>
+    owned: Vector<String>
+    owned_types: Vector<Int>
+    owned_sizes: Vector<Int>
 }
 
 extension LlParts: NoCopy {}
@@ -925,8 +931,17 @@ extension LlParts: NoCopy {}
 extension LlParts {
     public init() -> LlParts {
         LlParts(kinds: Vector<Int>(), firsts: Vector<String>(), seconds: Vector<String>(), types: Vector<Int>(),
-                live: Vector<String>(), live_sizes: Vector<Int>())
+                live: Vector<String>(), live_sizes: Vector<Int>(), owned: Vector<String>(),
+                owned_types: Vector<Int>(), owned_sizes: Vector<Int>())
     }
+}
+
+// Builder `name` of type `t`, `size` bytes when its slot's lifetime is marked
+// and 0 when it is not, is dropped by the consumer once the message is used.
+public func ll_parts_own(parts: &var LlParts, name: String, t: Int, size: Int) {
+    try! parts.owned.push(name)
+    try! parts.owned_types.push(t)
+    try! parts.owned_sizes.push(size)
 }
 
 public func ll_parts_push(parts: &var LlParts, kind: Int, first: String, second: String) {

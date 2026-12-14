@@ -945,6 +945,10 @@ frames name lines of std (SL-1202).
 `main`: built without a flag its standard error is `error: ` and the whole
 error, and built with `--no-hidden-alloc` it is `error: ` and the error cut
 within 512 bytes and ending in `…` (a header line cannot give a build flag).
+`main_error_replaced_builder_no_hidden_alloc.saw` returns an `Err` whose
+`format` replaces its builder with a 600-byte growable one: built with and
+without `--no-hidden-alloc` its standard error is `error: ` and those 600
+bytes, not the stack scratch the builder was handed (SL-1314).
 `main_error_whole_to_nonblocking_pipe.saw` returns a 1,000,004-byte `Err`
 from `main`: run with standard error the write end of a pipe set `O_NONBLOCK`
 and read a second late, at both speeds, its standard error is `error: `, the
