@@ -1,0 +1,6 @@
+[package]
+name = "lint_bad_entry"
+version = "0.1.0"
+
+[lint]
+warn = ["docs", 7]

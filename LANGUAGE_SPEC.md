@@ -17054,6 +17054,13 @@ from beside it, and for each `--module-path` module that `--lint-module NAME`
 names, with every module below `NAME`. The standard library and every other
 `--module-path` module are never reported, `-W all` included.
 
+Blade passes a package's `[lint]` table to `sawc` as these flags (see [Lint
+tables](#lint-tables-lint)). Its `-W` words come after the machine flags and
+the `--module-path` entries and before any `-W` the user gave `blade lint` or
+`blade fix`, with every group before every category, so a category entry beats
+its group. It adds `--lint-module` for the package's own name, because Blade
+maps that name with `--module-path`.
+
 #### `@lint`
 
 `@lint(allow=NAME, …)` suppresses the findings of the categories it names
@@ -17207,6 +17214,51 @@ Blade's own words. The effective level is part of the up-to-date check.
 `SAWC` names the compiler and its non-level flags. A word of it that starts with
 `-O` is refused before anything builds, naming `[package] optimize` and
 `--optimize`, so the level has one source.
+
+### Lint tables (`[lint]`)
+
+A `[lint]` table sets which [lint categories](#lint-categories) the package's
+commands report. It has three keys, each a list of category or group names
+(`all` is a group name):
+
+| Key | Effect |
+|---|---|
+| `deny` | `blade lint` reports the name, and `blade build` and `blade run` refuse the package over its findings. |
+| `warn` | `blade lint` reports the name. No build fails over it. It is how a package turns on a category that is off by default, such as `docs`. |
+| `allow` | The name is off everywhere. |
+
+```toml
+[lint]
+deny  = ["unused", "while-true"]
+warn  = ["docs"]
+allow = ["naming-case"]
+```
+
+A name in two lists is an error, as is a key other than these three, a value
+that is not a list, and an entry that is not a string. A name that is no
+category, group or `all` is an error that quotes `sawc`'s refusal, which
+names the nearest key. Each error names `Saw.toml` and the table. Only the
+root package's table is read: a dependency's `[lint]` is ignored, and a
+dependency's code is never reported.
+
+`blade lint` runs `sawc lint` over the package's entry files (`src/main.saw`,
+`src/lib.saw` and a root `main.saw`, whichever exist) and each `tests/*.saw`,
+with `allow` as `-Wno-` flags and `warn` and `deny` as `-W` flags, then
+`--lint-module` with the package's name, then any `-W` or `-Wno-` words given on
+the command line. Its exit status is `sawc`'s: 0 for no findings, 1 for findings,
+2 for a usage error, 3 when a file does not compile. `blade fix [--check]` runs
+`sawc fix` with the same flags over the same files, and applies only the
+fix-its `sawc` has (see [Fix-its](#fix-its)); `--check` writes nothing.
+
+`blade build` and `blade run` pass `deny` as `-W` flags and `warn` and `allow`
+as `-Wno-` flags, with `--lint-module`, on the hosted route and the `[sos]`
+image route alike. A finding in a denied category prints as an `ERROR` record
+and fails the build. A package with nothing denied builds with no lint flags.
+`blade test` passes none, so a denied finding does not fail a test run.
+
+Every group's flags come before every category's, so a category in one list
+beats its group in another: `allow = ["style"]` with `deny = ["while-true"]`
+reports `while-true` and nothing else of `style`.
 
 ### Image manifests (`[sos]`)
 

@@ -1,0 +1,104 @@
+// `[lint]` is read from a manifest: `deny`, `warn` and `allow`, each a list of
+// names, and a manifest without it has three empty lists. A key of another
+// name, a value that is not a list of strings, and a name in two lists are
+// refused naming the file and the table. Whether a name is one sawc knows is
+// judged where sawc is asked (the blade lane).
+
+import blade.lint.*
+import blade.manifest.*
+import std.path.{Path}
+
+func config_of(dir: String) -> LintConfig {
+    match Manifest.load_from(Path(s: "tests/fixtures/{dir}")) {
+        case Ok(m) -> {
+            match load_lint(&m) {
+                case Ok(found) -> { return move found },
+                case Err(e) -> panic("{dir}/Saw.toml should read: {e}")
+            }
+        },
+        case Err(e) -> panic("{dir}/Saw.toml should load: {e}")
+    }
+}
+
+func refusal(dir: String) -> String {
+    match Manifest.load_from(Path(s: "tests/fixtures/{dir}")) {
+        case Ok(m) -> {
+            match load_lint(&m) {
+                case Ok(_) -> panic("{dir}/Saw.toml should be refused"),
+                case Err(e) -> { return "{e}" }
+            }
+        },
+        case Err(e) -> panic("{dir}/Saw.toml should load: {e}")
+    }
+}
+
+func says(text: String, part: String) {
+    assert(text.contains(part), "`{part}` is not in `{text}`")
+}
+
+func words(flags: &Vector<String>) -> String {
+    var out = ""
+    var i = 0
+    while i < flags.len() {
+        out = "{out}{flags.get(i) ?? ""} "
+        i = i + 1
+    }
+    out
+}
+
+func names_text() -> String {
+    "CATEGORY\tborrow-prefix\tmigration\ton\tfix\tx\nCATEGORY\twhile-true\tstyle\ton\tfix\ty\nCATEGORY\tnaming-case\tstyle\ton\tnone\tz\nCATEGORY\tmissing-docs\tdocs\toff\tnone\tw\n"
+}
+
+func main() {
+    let none = config_of("native_none")
+    assert(none.is_empty(), "a manifest with no [lint] has empty lists")
+
+    let ok = config_of("lint_ok")
+    assert(ok.deny.len() == 2 && ok.warn.len() == 1 && ok.allow.len() == 2, "the three lists read")
+    assert((ok.deny.get(1) ?? "").equals("while-true"), "a list keeps its order")
+    assert((ok.allow.get(0) ?? "").equals("naming-case"), "allow reads")
+
+    says(refusal("lint_twice_warn"), "[lint] `docs` is in both deny and warn")
+    says(refusal("lint_twice_warn"), "lint_twice_warn/Saw.toml")
+    says(refusal("lint_twice_allow"), "[lint] `docs` is in both warn and allow")
+    says(refusal("lint_bad_key"), "[lint] has an unknown key `forbid`")
+    says(refusal("lint_not_list"), "deny")
+    says(refusal("lint_bad_entry"), "lint_bad_entry/Saw.toml")
+    says(refusal("lint_not_table"), "lint")
+
+    // The names sawc reports.
+    let known = parse_lint_names(names_text())
+    assert(known.categories.len() == 4, "four categories")
+    assert(known.groups.len() == 3, "three groups, each once: {known.groups.len()}")
+
+    // `blade lint`: allow is off, warn and deny are on; the groups come first,
+    // then the categories, so the category `naming-case` (allow) follows the
+    // group `style` (deny).
+    let mixed = LintConfig(deny: ["style"], warn: ["docs"], allow: ["naming-case"])
+    let lint = lint_flags(&mixed, &known, false)
+    assert(words(&lint).equals("-W style -W docs -W no-naming-case "), "lint: {words(&lint)}")
+
+    // `blade build`: only deny is on, warn and allow are off.
+    let build = lint_flags(&mixed, &known, true)
+    assert(words(&build).equals("-W style -W no-docs -W no-naming-case "), "build: {words(&build)}")
+
+    // A denied category follows an allowed group, whichever list is first.
+    let late = LintConfig(deny: ["while-true"], warn: [], allow: ["style"])
+    let late_flags = lint_flags(&late, &known, false)
+    assert(words(&late_flags).equals("-W no-style -W while-true "), "category after group: {words(&late_flags)}")
+
+    // `all` is the least specific word.
+    let everything = LintConfig(deny: ["while-true"], warn: ["all"], allow: [])
+    let everything_flags = lint_flags(&everything, &known, false)
+    assert(words(&everything_flags).equals("-W all -W while-true "), "all first: {words(&everything_flags)}")
+
+    // A name sawc does not hold is found, with its list.
+    let typo = LintConfig(deny: [], warn: ["docs"], allow: ["docz"])
+    if let found = first_unknown(&typo, &known) {
+        assert(found.list.equals("allow") && found.name.equals("docz"), "the unknown name: {found.name}")
+    } else {
+        panic("docz is no lint name")
+    }
+    assert(first_unknown(&mixed, &known) == None, "every name of `mixed` is known")
+}

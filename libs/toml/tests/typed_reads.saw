@@ -175,7 +175,7 @@ func scalar_reads(root: &TomlTable) -> Int {
                     "`stamp` in the top-level table is a date-time, not a float")
     // date_time
     failed += same_when("offset", try! root.date_time("stamp"), TomlDateTimeKind.OffsetDateTime, 1979, 5, 27, 7, 32, 0,
-                        500000000, -420)
+                        500_000_000, -420)
     failed += same_when("date", try! root.date_time("day"), TomlDateTimeKind.LocalDate, 1979, 5, 27, 0, 0, 0, 0, 0)
     failed += same_when("time", try! root.date_time("clock"), TomlDateTimeKind.LocalTime, 0, 0, 0, 7, 32, 0, 0, 0)
     failed += same_when("local", try! root.date_time("local"), TomlDateTimeKind.LocalDateTime, 1979, 5, 27, 7, 32, 0, 0, 0)
@@ -292,7 +292,7 @@ func array_reads(root: &TomlTable) -> Int {
     failed += same_int("array integer", try! root.array("items")!.integer(0) as Int, 1)
     failed += same_text("array string", try! root.array("items")!.string(1), "a")
     failed += is_true("array boolean", try! root.array("items")!.boolean(2))
-    failed += is_true("array unsigned", (try! root.array("items")!.unsigned(3)) == 9223372036854775808)
+    failed += is_true("array unsigned", (try! root.array("items")!.unsigned(3)) == 9_223_372_036_854_775_808)
     failed += is_true("array unsigned of an integer", (try! root.array("items")!.unsigned(0)) == 1)
     failed += is_true("array kind", root.array("items")!.kind(2) == TomlKind.Boolean)
     failed += is_true("array kind out of range", root.array("items")!.kind(5) == None)

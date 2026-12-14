@@ -1,0 +1,8 @@
+[package]
+name = "lint_ok"
+version = "0.1.0"
+
+[lint]
+deny = ["unused", "while-true"]
+warn = ["docs"]
+allow = ["naming-case", "literal-grouping"]

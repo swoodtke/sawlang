@@ -466,7 +466,7 @@ func native_value_problem(key: String, value: String) -> String {
 
 // The strings of `key` in `t`, none when it is absent; a value that is not an
 // array of strings is an error naming the manifest, the table and the key.
-func read_string_list(t: &TomlTable, manifest: String, key: String) -> Result<Vector<String>, Box<any Error>> {
+public func read_string_list(t: &TomlTable, manifest: String, key: String) -> Result<Vector<String>, Box<any Error>> {
     var out = Vector<String>()
     let has = try in_manifest(manifest, t.expect(key, TomlKind.Array))
     if has {

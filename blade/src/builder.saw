@@ -13,6 +13,7 @@
 
 import blade.cli.{BuildOptions, ModulePath}
 import blade.layout.*
+import blade.lint.*
 import blade.linkinputs.*
 import blade.manifest.*
 import blade.nativec.*
@@ -1104,6 +1105,137 @@ extension Builder {
         }
     }
 
+    // The lint names sawc holds, from `sawc lint --categories`.
+    func lint_names(&self) -> Result<LintNames, BuildError> {
+        var ask = self.compiler_query()
+        try! ask.arg("lint")
+        try! ask.arg("--categories")
+        guard let out = try? ask.output() else {
+            return BuildError(msg: "could not run `sawc lint --categories` to read the lint names of Saw.toml")
+        }
+        if not out.success() {
+            return BuildError(msg: "`sawc lint --categories` failed, so the lint names of Saw.toml are unknown: {out.stdout}")
+        }
+        return parse_lint_names(out.stdout)
+    }
+
+    // The refusal of `unknown`, a `[lint]` name sawc does not hold: sawc's own
+    // account of it (which names the nearest name), behind the manifest's path.
+    func unknown_lint_message(&self, unknown: &UnknownLintName) -> String {
+        let named = self.manifest.root_dir.join("Saw.toml").as_string()
+        var ask = self.compiler_query()
+        try! ask.arg("lint")
+        try! ask.arg("-W")
+        try! ask.arg(unknown.name)
+        try! ask.arg("--categories")
+        var said = "unknown lint name `{unknown.name}`"
+        if let out = try? ask.output() {
+            if not out.success() {
+                let line = try! out.stdout.split("\n")
+                said = (line.get(0) ?? said).replace("sawc lint: ", "")
+            }
+        }
+        "{named}: [lint] {unknown.list}: {said}"
+    }
+
+    // The words the root's `[lint]` table adds to a sawc call: its `-W` flags
+    // (`build` says whether the call is `sawc build`, where only `deny` is on),
+    // then `--lint-module` for the package's own name, which Blade maps with
+    // `--module-path` and which sawc therefore reports only when asked. A
+    // build with nothing denied gets no words, since every category is off in
+    // `sawc build` already. The caller puts them after the machine flags and
+    // module paths, and before any flag the user gave.
+    func lint_arguments(&self, build: Bool) -> Result<Vector<String>, BuildError> {
+        var words = Vector<String>()
+        let config = match load_lint(&self.manifest) {
+            case Ok(found) -> move found,
+            case Err(e) -> { return BuildError(msg: "{e}") }
+        }
+        if build && config.deny.len() == 0 {
+            return move words
+        }
+        if not config.is_empty() {
+            let names = try self.lint_names()
+            if let unknown = first_unknown(&config, &names) {
+                return BuildError(msg: self.unknown_lint_message(&unknown))
+            }
+            words = lint_flags(&config, &names, build)
+        }
+        try! words.push("--lint-module")
+        try! words.push(self.manifest.name())
+        return move words
+    }
+
+    // The files `blade lint` and `blade fix` hand sawc: the package's entry
+    // files, then each `tests/*.saw`. A library with a binary beside it has both.
+    func lint_entries(&self) -> Vector<String> {
+        var files = Vector<String>()
+        let candidates = ["src/main.saw", "src/lib.saw", "main.saw"]
+        var c = 0
+        while c < 3 {
+            let one = candidates[c]
+            c = c + 1
+            if File.exists(Path(s: one)) {
+                try! files.push(one)
+            }
+        }
+        let tests = sorted_entries("tests")
+        var t = 0
+        while t < tests.len() {
+            let entry = tests.get(t) ?? ""
+            t = t + 1
+            if entry.ends_with(".saw") {
+                try! files.push(entry)
+            }
+        }
+        move files
+    }
+
+    /// `blade lint` (`fix` false) and `blade fix`: `sawc lint` or `sawc fix`
+    /// over the package's entry and test files, with the `[lint]` flags and
+    /// then `flags`, the `-W` words the user gave, one argument each. The
+    /// answer is sawc's exit status, its report already printed.
+    public func lint(&self, fix: Bool, check: Bool, flags: &Vector<String>) -> Result<Int, BuildError> {
+        let files = self.lint_entries()
+        if files.len() == 0 {
+            return BuildError(msg: "No main.saw or lib.saw found")
+        }
+        let res = try self.resolve_deps()
+        var cmd = self.compiler_query()
+        try! cmd.arg(if fix { "fix" } else { "lint" })
+        if fix && check {
+            try! cmd.arg("--check")
+        }
+        try! cmd.arg("--module-path")
+        try! cmd.arg(self.manifest.own_module_path())
+        var i = 0
+        while i < res.len() {
+            try! cmd.arg("--module-path")
+            try! cmd.arg("{res.name(i)}={self.dep_dir(&res, i)}/src")
+            i = i + 1
+        }
+        let words = try self.lint_arguments(false)
+        var w = 0
+        while w < words.len() {
+            try! cmd.arg(words.get(w) ?? "")
+            w = w + 1
+        }
+        var f = 0
+        while f < flags.len() {
+            try! cmd.arg(flags.get(f) ?? "")
+            f = f + 1
+        }
+        var n = 0
+        while n < files.len() {
+            try! cmd.arg(files.get(n) ?? "")
+            n = n + 1
+        }
+        match cmd.wait() {
+            case Ok(code) -> code as Int,
+            case Err(e) -> BuildError(msg: "could not launch compiler: {e}")
+        }
+    }
+
     // Resolve dependencies for a BUILD, honoring Saw.lock (design 64 B4).
     //
     // - No lock (or an unparseable one): resolve fresh and WRITE the lock.
@@ -1396,6 +1528,12 @@ extension Builder {
             i = i + 1
         }
         self.add_module_paths(&var saw)
+        let lint_words = try self.lint_arguments(true)
+        var lw = 0
+        while lw < lint_words.len() {
+            try! saw.arg(lint_words.get(lw) ?? "")
+            lw = lw + 1
+        }
         try self.run_tool(&saw, "sawc")
 
         var objects = Vector<String>()
@@ -1571,6 +1709,12 @@ extension Builder {
             i = i + 1
         }
         self.add_module_paths(&var cmd)
+        let lint_words = try self.lint_arguments(true)
+        var lw = 0
+        while lw < lint_words.len() {
+            try! cmd.arg(lint_words.get(lw) ?? "")
+            lw = lw + 1
+        }
         let linked = plan.sawc_arguments()
         var n = 0
         while n < linked.len() {

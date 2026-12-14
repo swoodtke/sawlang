@@ -397,10 +397,10 @@ func board_reads(failed: Int) -> Int {
     var n = failed
     let doc = read("board", board_text())
     n += expect_equal("board format", try! doc.root().integer("format"), 1)
-    n += expect_equal("UART0 base", try! doc.root().table("devices")!.table("UART0")!.integer("base"), 1610612736)
-    n += expect_equal("kernel len", try! doc.root().table("ram")!.table("kernel")!.integer("len"), 147456)
+    n += expect_equal("UART0 base", try! doc.root().table("devices")!.table("UART0")!.integer("base"), 1_610_612_736)
+    n += expect_equal("kernel len", try! doc.root().table("ram")!.table("kernel")!.integer("len"), 147_456)
     n += expect_equal("slots count", try! doc.root().table("flash")!.table("slots")!.integer("count"), 4)
-    n += expect_equal("ibus len", try! doc.root().table("flash")!.table("ibus")!.integer("len"), 16777216)
+    n += expect_equal("ibus len", try! doc.root().table("flash")!.table("ibus")!.integer("len"), 16_777_216)
     n += expect_equal("reserved[0]", try! doc.root().table("lines")!.array("reserved")!.integer(0), 57)
     n += expect_text("uart input", try! doc.root().table("types")!.table("esp32s3-uart")!.array("inputs")!.string(0),
                      "uartpins")
@@ -444,7 +444,7 @@ func image_reads(failed: Int) -> Int {
     let service = read("uart-service image", uart_service_image_text())
     n += expect_equal("service process count", service.root().array("process")!.len() as Int64, 2)
     let psram = read("psram board", board_psram_text())
-    n += expect_equal("psram len", try! psram.root().table("ram")!.table("psram")!.integer("len"), 8388608)
+    n += expect_equal("psram len", try! psram.root().table("ram")!.table("psram")!.integer("len"), 8_388_608)
     return n
 }
 

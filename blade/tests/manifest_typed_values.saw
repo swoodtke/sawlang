@@ -40,7 +40,7 @@ func main() {
             guard let cfg = found else {
                 panic("the [sos] section should be found")
             }
-            assert(cfg.device_base == 268435456, "device-window = 0x1000_0000 reads as 268435456")
+            assert(cfg.device_base == 268_435_456, "device-window = 0x1000_0000 reads as 268435456")
             assert(cfg.device_len == 8192, "device-window-size = 0x2000 reads as 8192")
         },
         case Err(e) -> panic("integer window keys should load: {e}")

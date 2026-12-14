@@ -102,6 +102,32 @@ dependency's key applies when that package is itself the one being built or
 tested. Blade refuses a value that is not a string of that shape, naming the key;
 sawc judges the size (zero, or past an `Int`). Changing the key rebuilds.
 
+## Linting
+
+`blade lint` runs `sawc lint` over the package's entry files and `tests/*.saw`
+and reports each finding. It exits 1 when there is one, so a script or CI job
+notices. `blade fix` applies the fix-its of the same findings, and `blade fix
+--check` lists them without writing. A category whose remedy needs writing
+reports and has no fix-it. The categories and groups are in the spec's
+Lint categories section, and `sawc lint --categories` lists them.
+
+A `[lint]` table in `Saw.toml` chooses the categories:
+
+```toml
+[lint]
+deny  = ["unused", "while-true"]   # reported by `blade lint`, and `blade build` fails
+warn  = ["docs"]                   # reported by `blade lint`, never fails a build
+allow = ["naming-case"]            # off
+```
+
+Each list holds category or group names, and a name takes one list. A category
+beats its group, so `allow = ["style"]` with `deny = ["while-true"]` still
+reports `while-true`. `blade build` and `blade run` refuse a package over a
+finding in a `deny` category and print it as an `ERROR` record; `blade test`
+ignores the table. Pass `-W NAME` or `-Wno-NAME` to `blade lint` or `blade
+fix` to override the table for one run; those flags come last, so they win.
+Only the root package's table counts, and a dependency is never reported.
+
 ## Git dependencies
 
 A dependency names a `git` URL where a path dependency names a `path`:

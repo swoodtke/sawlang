@@ -153,10 +153,10 @@ func main() {
     failed += accept("N24", "[flash]\nbase = 0x0\n", "\{flash = \{base = 0\}\}")
     // N25 to N34: the unsigned extension
     failed += accept("N25", "[t]\nn = 0x8000_0000_0000_0000\n", "\{t = \{n = 0x8000000000000000\}\}")
-    failed += unsigned("N25", "[t]\nn = 0x8000_0000_0000_0000\n", 9223372036854775808)
+    failed += unsigned("N25", "[t]\nn = 0x8000_0000_0000_0000\n", 9_223_372_036_854_775_808)
     failed += accept("N26", "[t]\nn = 0x7FFF_FFFF_FFFF_FFFF\n", "\{t = \{n = 9223372036854775807\}\}")
     failed += signed("N26", "[t]\nn = 0x7FFF_FFFF_FFFF_FFFF\n", Int64.max)
-    failed += unsigned("N26", "[t]\nn = 0x7FFF_FFFF_FFFF_FFFF\n", 9223372036854775807)
+    failed += unsigned("N26", "[t]\nn = 0x7FFF_FFFF_FFFF_FFFF\n", 9_223_372_036_854_775_807)
     failed += refuse("N27", "[t]\nn = 0x1_0000_0000_0000_0000\n", TomlErrorKind.InvalidNumber, 2, 5)
     failed += accept("N28", "[t]\nn = 0o1777777777777777777777\n", "\{t = \{n = 0xFFFFFFFFFFFFFFFF\}\}")
     failed += unsigned("N28", "[t]\nn = 0o1777777777777777777777\n", UInt64.max)
@@ -167,7 +167,7 @@ func main() {
     failed += refuse("N31", "[t]\nn = 0b{ones}{ones}{ones}{ones}1\n", TomlErrorKind.InvalidNumber, 2, 5)
     failed += read_refused("N32", "[t]\nn = -17\n", true, TomlErrorKind.OutOfRange, 2, 5)
     failed += read_refused("N33", "[t]\nn = \"42\"\n", true, TomlErrorKind.WrongType, 2, 5)
-    failed += unsigned("N34", "[t]\nn = 0xFFFF_FF80_0000_0000\n", 18446743523953737728)
+    failed += unsigned("N34", "[t]\nn = 0xFFFF_FF80_0000_0000\n", 18_446_743_523_953_737_728)
     assert(failed == 0, "{failed} rows failed")
     print("reads_integers: ok")
 }

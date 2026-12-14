@@ -1,0 +1,6 @@
+[package]
+name = "lint_bad_key"
+version = "0.1.0"
+
+[lint]
+forbid = ["docs"]

@@ -68,6 +68,11 @@ func print_help() {
     print("              own arguments; a leading -- ends Blade's words)")
     print("  test        Compile and run the project's tests/ (--optimize <level>)")
     print("  clean       Remove build output (--target <triple> for just one)")
+    print("  lint        Report lint findings in the package's entry and test files")
+    print("              ([lint] deny, warn and allow in Saw.toml set the categories; -W NAME and")
+    print("              -Wno-NAME follow them; exits 1 when it reports a finding)")
+    print("  fix         Apply the fix-its of the findings `lint` reports (--check reports")
+    print("              what would change and writes nothing; takes -W like lint)")
     print("  tree        Print the resolved dependency graph")
     print("  add <name>  Add a dependency (--path <dir> | --git <url> [--version <req>])")
     print("  new <name>  Create a new Saw project")
@@ -166,6 +171,25 @@ func create_new_project(name: String) -> Int {
 // Main Entry Point
 // =============================================================================
 
+// `blade lint` and `blade fix`: sawc's exit status is Blade's, so a finding (1)
+// or a program that does not compile (3) fails a script that runs this.
+func run_lint(fix: Bool, check: Bool, flags: &Vector<String>) {
+    match manifest.Manifest.load() {
+        case Ok(m) -> {
+            let b = builder.Builder(m: m)
+            match b.lint(fix, check, &flags) {
+                case Ok(code) -> {
+                    if code != 0 {
+                        exit(code as Int32)
+                    }
+                },
+                case Err(e) -> fail(e.message, e.exit_code)
+            }
+        },
+        case Err(e) -> fail("{e}", EXIT_FAILURE)
+    }
+}
+
 func main() {
     match cli.Cli.parse() {
         case Ok(parsed_cli) -> {
@@ -235,6 +259,12 @@ func main() {
                             exit(1 as Int32)
                         }
                     }
+                },
+                case Lint(flags) -> {
+                    run_lint(false, false, &flags)
+                },
+                case Fix(check, flags) -> {
+                    run_lint(true, check, &flags)
                 },
                 case Tree -> {
                     match manifest.Manifest.load() {

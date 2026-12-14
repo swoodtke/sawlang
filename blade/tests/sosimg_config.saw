@@ -54,11 +54,11 @@ func main() {
             assert(cfg.mabi.equals("ilp32"), "mabi default")
             // background 0, low 2, normal 3, high 7 -> low byte first.
             assert(cfg.prio_map == pack_priorities(0, 2, 3, 7), "prio_map packing")
-            assert(cfg.prio_map == 0x07030200, "prio_map wire layout")
+            assert(cfg.prio_map == 0x0703_0200, "prio_map wire layout")
             // The declared device window, both keys, parsed as HEX (design 178
             // M2 unit 4). An address written in decimal would be a manifest
             // nobody could check against a datasheet.
-            assert(cfg.device_base == 0x10000000, "device-window base")
+            assert(cfg.device_base == 0x1000_0000, "device-window base")
             assert(cfg.device_len == 0x2000, "device-window size")
         },
         case Err(e) -> panic("sosapp [sos] should parse: {e}")

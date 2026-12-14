@@ -4,7 +4,6 @@
 // no rule that refuses such a name, so it is written, not refused.
 import blade.manifest.*
 import std.data.{Data}
-import std.directory.{Directory}
 import std.file.{File}
 import std.path.{Path}
 

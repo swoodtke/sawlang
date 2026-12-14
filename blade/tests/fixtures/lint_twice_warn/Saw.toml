@@ -1,0 +1,7 @@
+[package]
+name = "lint_twice_warn"
+version = "0.1.0"
+
+[lint]
+deny = ["docs", "unused"]
+warn = ["style", "docs"]

@@ -1,0 +1,210 @@
+// Lint - the `[lint]` manifest table and the flags Blade gives sawc for it.
+// `deny`, `warn` and `allow` each list category or group names; whether a
+// name is one sawc knows is sawc's to say, so this file reads the category
+// rows `sawc lint --categories` prints and judges nothing else (SL-1292).
+
+import blade.manifest.{Manifest, ManifestError, in_manifest, read_manifest, read_string_list}
+import toml.{TomlDoc, TomlKind, TomlTable}
+
+/// The three lists of a package's `[lint]` table, each a list of category or
+/// group names as written.
+public struct LintConfig {
+    deny: Vector<String>
+    warn: Vector<String>
+    allow: Vector<String>
+}
+
+@synthesize
+extension LintConfig: ExplicitCopy {}
+
+extension LintConfig {
+    public func is_empty(&self) -> Bool {
+        self.deny.len() == 0 && self.warn.len() == 0 && self.allow.len() == 0
+    }
+}
+
+func has_name(names: &Vector<String>, name: String) -> Bool {
+    var i = 0
+    while i < names.len() {
+        if (names.get(i) ?? "").equals(name) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// The first name of `a` that `b` also holds, or "".
+func shared_name(a: &Vector<String>, b: &Vector<String>) -> String {
+    var i = 0
+    while i < a.len() {
+        let name = a.get(i) ?? ""
+        if has_name(&b, name) {
+            return name
+        }
+        i = i + 1
+    }
+    ""
+}
+
+// The `[lint]` table `lint`, read from the manifest at `path`: only the keys
+// `deny`, `warn` and `allow`, each a list of strings, and no name in two lists.
+func read_lint_table(lint: &TomlTable, path: String) -> Result<LintConfig, Box<any Error>> {
+    let keys = try lint.keys()
+    var i = 0
+    while i < keys.len() {
+        let key = keys.get(i) ?? ""
+        i = i + 1
+        if not (key.equals("deny") || key.equals("warn") || key.equals("allow")) {
+            return ManifestError(msg: "{path}: [lint] has an unknown key `{key}`: the keys are deny, warn and allow")
+        }
+    }
+    let deny = try read_string_list(&lint, path, "deny")
+    let warn = try read_string_list(&lint, path, "warn")
+    let allow = try read_string_list(&lint, path, "allow")
+    let twice_dw = shared_name(&deny, &warn)
+    if not twice_dw.is_empty() {
+        return ManifestError(msg: "{path}: [lint] `{twice_dw}` is in both deny and warn; a name takes one list")
+    }
+    let twice_da = shared_name(&deny, &allow)
+    if not twice_da.is_empty() {
+        return ManifestError(msg: "{path}: [lint] `{twice_da}` is in both deny and allow; a name takes one list")
+    }
+    let twice_wa = shared_name(&warn, &allow)
+    if not twice_wa.is_empty() {
+        return ManifestError(msg: "{path}: [lint] `{twice_wa}` is in both warn and allow; a name takes one list")
+    }
+    return LintConfig(deny: move deny, warn: move warn, allow: move allow)
+}
+
+/// The `[lint]` table of the manifest `doc` read from `path`; a manifest
+/// without one has three empty lists. A key that is not `deny`, `warn` or
+/// `allow`, a value that is not a list of strings, and a name in two lists are
+/// refused naming the file.
+public func read_lint(doc: &TomlDoc, path: String) -> Result<LintConfig, Box<any Error>> {
+    let has = try in_manifest(path, doc.root().expect("lint", TomlKind.Table))
+    if has {
+        if let lint = doc.root().table("lint") {
+            return read_lint_table(&lint, path)
+        }
+    }
+    return LintConfig(deny: Vector<String>(), warn: Vector<String>(), allow: Vector<String>())
+}
+
+/// The root package's `[lint]` table. A dependency's table is never read: only
+/// the package a command runs in states its own lint policy.
+public func load_lint(m: &Manifest) -> Result<LintConfig, Box<any Error>> {
+    let manifest_path = m.root_dir.join("Saw.toml")
+    let doc = try read_manifest(manifest_path)
+    return read_lint(&doc, manifest_path.as_string())
+}
+
+/// The names sawc's lint registry holds: every category, and every group its
+/// categories belong to.
+public struct LintNames {
+    categories: Vector<String>
+    groups: Vector<String>
+}
+
+@synthesize
+extension LintNames: ExplicitCopy {}
+
+/// The names in `text`, the output of `sawc lint --categories`: one
+/// `CATEGORY<TAB>name<TAB>group<TAB>...` row per category.
+public func parse_lint_names(text: String) -> LintNames {
+    var categories = Vector<String>()
+    var groups = Vector<String>()
+    let lines = try! text.split("\n")
+    var i = 0
+    while i < lines.len() {
+        let columns = try! (lines.get(i) ?? "").split("\t")
+        i = i + 1
+        if columns.len() < 3 || not (columns.get(0) ?? "").equals("CATEGORY") {
+            continue
+        }
+        try! categories.push(columns.get(1) ?? "")
+        let group = columns.get(2) ?? ""
+        if not has_name(&groups, group) {
+            try! groups.push(group)
+        }
+    }
+    LintNames(categories: move categories, groups: move groups)
+}
+
+// How specific a name is: `all` is 0, a group 1, a category 2.
+func name_rank(name: String, known: &LintNames) -> Int {
+    if name.equals("all") {
+        return 0
+    }
+    if has_name(&known.categories, name) {
+        return 2
+    }
+    1
+}
+
+// Appends the `-W` words for the names of `names` at `rank`, enabling them
+// when `on` and disabling them otherwise.
+func append_rank(out: &var Vector<String>, names: &Vector<String>, known: &LintNames, rank: Int, on: Bool) {
+    var i = 0
+    while i < names.len() {
+        let name = names.get(i) ?? ""
+        i = i + 1
+        if name_rank(name, &known) != rank {
+            continue
+        }
+        try! out.push("-W")
+        try! out.push(if on { name } else { "no-{name}" })
+    }
+}
+
+/// The `-W` words of `config`, for `sawc lint` and `sawc fix` when `build` is
+/// false (`allow` turns a name off, `warn` and `deny` on) and for `sawc build`
+/// when it is true (only `deny` turns a name on; the others are off). Every
+/// word of a less specific kind comes before the more specific ones, `all`,
+/// then groups, then categories, so a category beats its group whichever list
+/// each is in; sawc applies flags left to right.
+public func lint_flags(config: &LintConfig, known: &LintNames, build: Bool) -> Vector<String> {
+    var out = Vector<String>()
+    var rank = 0
+    while rank < 3 {
+        append_rank(&var out, &config.deny, &known, rank, true)
+        append_rank(&var out, &config.warn, &known, rank, not build)
+        append_rank(&var out, &config.allow, &known, rank, false)
+        rank = rank + 1
+    }
+    move out
+}
+
+/// A name of `[lint]` that sawc's registry does not hold: the list it is in and
+/// the name.
+public struct UnknownLintName {
+    list: String
+    name: String
+}
+
+// The first name of `names` that is neither a category, a group nor `all`.
+func first_missing(names: &Vector<String>, known: &LintNames) -> String? {
+    var i = 0
+    while i < names.len() {
+        let name = names.get(i) ?? ""
+        i = i + 1
+        if not (name.equals("all") || has_name(&known.categories, name) || has_name(&known.groups, name)) {
+            return name
+        }
+    }
+    None
+}
+
+/// The first name of `config` that is neither a category, a group nor `all`.
+public func first_unknown(config: &LintConfig, known: &LintNames) -> UnknownLintName? {
+    if let name = first_missing(&config.deny, &known) {
+        return UnknownLintName(list: "deny", name: name)
+    }
+    if let name = first_missing(&config.warn, &known) {
+        return UnknownLintName(list: "warn", name: name)
+    }
+    if let name = first_missing(&config.allow, &known) {
+        return UnknownLintName(list: "allow", name: name)
+    }
+    None
+}

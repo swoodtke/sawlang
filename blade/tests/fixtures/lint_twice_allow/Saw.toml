@@ -1,0 +1,7 @@
+[package]
+name = "lint_twice_allow"
+version = "0.1.0"
+
+[lint]
+warn = ["docs"]
+allow = ["docs"]

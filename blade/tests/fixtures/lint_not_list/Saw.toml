@@ -1,0 +1,6 @@
+[package]
+name = "lint_not_list"
+version = "0.1.0"
+
+[lint]
+deny = "docs"

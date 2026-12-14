@@ -47,6 +47,11 @@ Steps, each printed, the first failure ending the run:
      beside an object that defines the same symbol the link succeeds, that symbol comes from the
      object and the archive's other symbol from the archive; without the key the duplicate symbol
      is refused; flipping the key relinks; a non-boolean is refused; an image links the archive too.
+  5j. A package's `[lint]` table (`deny`, `warn`, `allow`) reaches sawc: `blade lint` reports with it
+     applied (a category beats its group, a later `-W` beats the table) and exits 1 on a finding;
+     `blade fix` rewrites what it reports and `--check` writes nothing; `deny` fails `blade build`
+     (hosted and image) and not `blade test`; a dependency's `[lint]` is not read; a name in two
+     lists, an unknown name and a wrong type are refused.
   6. `blade new` and `blade run` make and run a package in a directory under
      `.build/`.
 
@@ -2008,6 +2013,184 @@ def check_lz4_image(binary=None):
 NATIVE_OWN_LIBRARY_SOURCE = 'extern "C" {\n    func own_c() -> Int32\n}\n\npublic func value() -> Int {\n    own_c() as Int\n}\n'
 
 
+LINT_MAIN = ('import lp.util\n\nfunc Shout() -> Int {\n    var n = 0\n    while true {\n        n = n + 1\n'
+             '        if n > 3 {\n            break\n        }\n    }\n    n\n}\n\n'
+             'func main() {\n    print(Shout())\n    print(util.twice(2))\n}\n')
+LINT_UTIL = ('public func twice(n: Int) -> Int {\n    var m = 0\n    while true {\n        m = m + n\n'
+             '        if m > 100 {\n            break\n        }\n    }\n    n * 2\n}\n')
+LINT_FIXABLE_MAIN = ('func main() {\n    var n = 0\n    while true {\n        n = n + 1\n'
+                     '        if n > 3 {\n            break\n        }\n    }\n    print(n)\n}\n')
+
+
+def lint_manifest(lines="", name="lp", extra=""):
+    """A Saw.toml for a package `name`; `lines` is its `[lint]` table body ("" for no table)."""
+    table = "\n[lint]\n%s" % lines if lines else ""
+    return '[package]\nname = "%s"\nversion = "0.1.0"\n%s%s' % (name, extra, table)
+
+
+def check_blade_lint(binary=None):
+    """A package's `[lint]` table reaches sawc: `blade lint` reports with `deny`, `warn` and `allow`
+    applied (a category beats its group; `-W` and `-Wno-` after them win), exits 1 on a finding
+    and 0 on none; `blade fix` rewrites what `lint` reports and `--check` writes nothing; `deny`
+    fails `blade build` and not `blade test`, `warn` and `allow` do not; a dependency's own
+    `[lint]` is not read and a dependency is never reported; a name in two lists, an unknown
+    name and a value of the wrong type are refused."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "lint")
+    shutil.rmtree(work, ignore_errors=True)
+    package = os.path.join(work, "lp")
+    manifest = os.path.join(package, "Saw.toml")
+    write_text(os.path.join(package, "src", "main.saw"), LINT_MAIN)
+    write_text(os.path.join(package, "src", "util.saw"), LINT_UTIL)
+    write_text(os.path.join(package, "tests", "ok.saw"), PLAIN_MAIN)
+
+    def lint(lines, args=("lint",), expect_code=None):
+        write_text(manifest, lint_manifest(lines))
+        code, out = run_blade(binary, args, package)
+        if expect_code is not None and code != expect_code:
+            raise Failure("blade %s with [lint] %r exited %s, not %s\n%s" % (" ".join(args), lines, code, expect_code, out))
+        return code, out
+
+    def reports(out, category, where=None):
+        row = "WARNING\t%s\t" % category
+        return row in out and (where is None or any(l.startswith(row) and where in l for l in out.splitlines()))
+
+    print("blade: blade lint reports the findings of the package and its own submodules, and exits 1", flush=True)
+    _, out = lint("", expect_code=1)
+    for category in ("while-true", "naming-case"):
+        if not reports(out, category, "main.saw"):
+            raise Failure("blade lint did not report %s in src/main.saw\n%s" % (category, out))
+    if not reports(out, "while-true", "util.saw"):
+        raise Failure("blade lint did not report the own module src/util.saw (--lint-module)\n%s" % out)
+    print("blade: allow turns a category or group off, and `blade lint` exits 0 with nothing left", flush=True)
+    _, out = lint('allow = ["style"]\n', expect_code=0)
+    if "WARNING" in out:
+        raise Failure("allow = [\"style\"] left a finding\n%s" % out)
+    _, out = lint('allow = ["while-true", "naming-case"]\n', expect_code=0)
+    print("blade: a warn entry turns on `docs`, which is off by default", flush=True)
+    _, out = lint('warn = ["docs"]\nallow = ["style"]\n', expect_code=1)
+    if not reports(out, "missing-docs", "util.saw"):
+        raise Failure("warn = [\"docs\"] did not report missing-docs\n%s" % out)
+    print("blade: a category entry beats its group, whichever list each is in", flush=True)
+    _, out = lint('allow = ["style"]\ndeny = ["while-true"]\n', expect_code=1)
+    if not reports(out, "while-true") or reports(out, "naming-case"):
+        raise Failure("deny of a category inside an allowed group should report only the category\n%s" % out)
+    _, out = lint('deny = ["style"]\nallow = ["naming-case"]\n', expect_code=1)
+    if not reports(out, "while-true") or reports(out, "naming-case"):
+        raise Failure("allow of a category inside a denied group should silence only the category\n%s" % out)
+    print("blade: a -W flag after the manifest's wins, spelled either way", flush=True)
+    _, out = lint('allow = ["style"]\n', ("lint", "-W", "while-true"), expect_code=1)
+    if not reports(out, "while-true") or reports(out, "naming-case"):
+        raise Failure("-W while-true should override allow = [\"style\"] for that category only\n%s" % out)
+    lint('deny = ["while-true", "naming-case"]\n', ("lint", "-Wno-all"), expect_code=0)
+    lint('deny = ["while-true"]\n', ("lint", "-Wno-style"), expect_code=0)
+
+    print("blade: deny fails blade build with sawc's ERROR records, and blade test still passes", flush=True)
+    write_text(manifest, lint_manifest('deny = ["while-true"]\n'))
+    code, out = run_blade(binary, ["build"], package)
+    if code == 0 or "ERROR\twhile-true\t" not in out:
+        raise Failure("deny = [\"while-true\"] did not fail blade build with an ERROR record (exit %s)\n%s" % (code, out))
+    if "util.saw" not in out:
+        raise Failure("blade build did not name the own module's finding (--lint-module)\n%s" % out)
+    blade_ok(binary, ["test"], package, "test result: ok")
+    print("blade: warn and allow, and a build with no [lint], do not fail blade build", flush=True)
+    for lines in ('warn = ["while-true"]\n', 'allow = ["while-true"]\n', 'deny = ["style"]\nallow = ["while-true", "naming-case"]\n', ""):
+        write_text(manifest, lint_manifest(lines))
+        blade_ok(binary, ["build", "--force"], package, "Finished .build/host/lp")
+    write_text(manifest, lint_manifest('deny = ["naming-case"]\nwarn = ["while-true"]\n'))
+    blade_refused(binary, ["build", "--force"], package, "ERROR\tnaming-case\t")
+    print("blade: an up-to-date build is rebuilt, and refused, when deny is added", flush=True)
+    write_text(manifest, lint_manifest(""))
+    blade_ok(binary, ["build"], package, "Finished .build/host/lp")
+    write_text(manifest, lint_manifest('deny = ["while-true"]\n'))
+    blade_refused(binary, ["build"], package, "ERROR\twhile-true\t")
+
+    print("blade: a dependency's [lint] is not read and a dependency is never reported", flush=True)
+    root = os.path.join(work, "root")
+    write_text(os.path.join(root, "Saw.toml"),
+               '[package]\nname = "root"\nversion = "0.1.0"\n\n[dependencies]\nlib = { path = "../strictlib" }\n')
+    write_text(os.path.join(root, "src", "main.saw"), 'import lib\n\nfunc main() {\n    print(lib.twice(2))\n}\n')
+    write_text(os.path.join(work, "strictlib", "Saw.toml"),
+               '[package]\nname = "lib"\nversion = "0.1.0"\n\n[lint]\ndeny = ["while-true"]\n')
+    write_text(os.path.join(work, "strictlib", "src", "lib.saw"), LINT_UTIL)
+    blade_ok(binary, ["build"], root, "Finished .build/host/root")
+    code, out = run_blade(binary, ["lint"], root)
+    if code != 0 or "WARNING" in out:
+        raise Failure("blade lint reported a dependency (exit %s)\n%s" % (code, out))
+    write_text(os.path.join(root, "Saw.toml"),
+               '[package]\nname = "root"\nversion = "0.1.0"\n\n[dependencies]\nlib = { path = "../strictlib" }\n\n'
+               '[lint]\ndeny = ["while-true"]\n')
+    blade_ok(binary, ["build", "--force"], root, "Finished .build/host/root")
+
+    print("blade: blade fix rewrites what blade lint reports; --check writes nothing; lint then exits 0", flush=True)
+    fixme = os.path.join(work, "fixme")
+    write_text(os.path.join(fixme, "Saw.toml"), lint_manifest("", name="fixme"))
+    write_text(os.path.join(fixme, "src", "main.saw"), LINT_FIXABLE_MAIN)
+    write_text(os.path.join(fixme, "tests", "t.saw"), LINT_FIXABLE_MAIN)
+    code, out = run_blade(binary, ["lint"], fixme)
+    if code != 1 or out.count("WARNING\twhile-true\t") != 2:
+        raise Failure("blade lint should report the entry and the test (exit %s)\n%s" % (code, out))
+    blade_ok(binary, ["fix", "--check"], fixme, "FIX\t")
+    for name in ("src/main.saw", "tests/t.saw"):
+        with open(os.path.join(fixme, name), encoding="utf-8") as f:
+            if f.read() != LINT_FIXABLE_MAIN:
+                raise Failure("blade fix --check wrote %s" % name)
+    out = blade_ok(binary, ["fix"], fixme, "FIXED\t1")
+    if out.count("FIXED\t1") != 2:
+        raise Failure("blade fix should rewrite the entry and the test\n%s" % out)
+    blade_ok(binary, ["lint"], fixme, "LINT\t0")
+    with open(os.path.join(fixme, "src", "main.saw"), encoding="utf-8") as f:
+        if "while true" in f.read():
+            raise Failure("blade fix left `while true` in src/main.saw")
+    write_text(os.path.join(fixme, "Saw.toml"), lint_manifest('allow = ["while-true"]\n', name="fixme"))
+    write_text(os.path.join(fixme, "src", "main.saw"), LINT_FIXABLE_MAIN)
+    blade_ok(binary, ["fix"], fixme, "FIXED\t0")
+
+    print("blade: a name in two lists, an unknown name and a value of the wrong type are refused", flush=True)
+    for command in ("lint", "build", "fix"):
+        for lines, text in (('deny = ["docs"]\nwarn = ["docs"]\n', "[lint] `docs` is in both deny and warn"),
+                            ('warn = ["docs"]\nallow = ["docs"]\n', "[lint] `docs` is in both warn and allow"),
+                            ('deny = ["doks"]\n', "[lint] deny: unknown lint name `doks`; the nearest is `docs`"),
+                            ('deny = "docs"\n', "deny"),
+                            ('allow = ["docs", 3]\n', "allow"),
+                            ('forbid = ["docs"]\n', "[lint] has an unknown key `forbid`")):
+            write_text(manifest, lint_manifest(lines))
+            blade_refused(binary, [command] if command != "fix" else ["fix", "--check"], package, text)
+    write_text(manifest, lint_manifest('deny = ["docs"]\nwarn = ["docs"]\n'))
+    blade_ok(binary, ["test"], package, "test result: ok")
+    check_blade_lint_image(binary)
+
+
+def check_blade_lint_image(binary):
+    """The `[sos]` image build passes the same flags: a `deny` entry refuses the image, and
+    `warn` builds it."""
+    triple = "riscv32-unknown-none-elf"
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: the image build's [lint] table is not checked" % triple, flush=True)
+        return
+    package, _root = image_package()
+    env = blade_environment()
+    for name in ("SOS_CLANG", "SOS_LD"):
+        env.pop(name, None)
+    main = os.path.join(package, "src", "main.saw")
+    with open(main, encoding="utf-8") as f:
+        source = f.read()
+    marker = '    print("fs: hello from a Blade-built image")\n'
+    if marker not in source:
+        raise Failure("%s no longer holds the line the lint image row extends" % main)
+    write_text(main, source.replace(marker, marker + '    var spin = 0\n    while true {\n        spin = spin + 1\n        if spin > 2 {\n            break\n        }\n    }\n', 1))
+    manifest = os.path.join(package, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        original = f.read()
+    args = ["build", "--target", triple]
+    write_text(manifest, original + '\n[lint]\nwarn = ["while-true"]\n')
+    print("blade: an image with [lint] warn builds", flush=True)
+    blade_ok(binary, args, package, "Finished", env)
+    write_text(manifest, original + '\n[lint]\ndeny = ["while-true"]\n')
+    print("blade: an image with [lint] deny is refused with sawc's ERROR record", flush=True)
+    blade_refused(binary, args, package, "ERROR\twhile-true\t", env)
+
+
 def check_blade_test_diagnostics(binary=None):
     """`blade test` of a test that does not compile prints sawc's diagnostic once, whole, and fails;
     the other test is reported ok."""
@@ -2093,6 +2276,7 @@ def lane():
         check_blade_image_optimize()
         check_blade_package_optimize()
         check_blade_native_c_flags()
+        check_blade_lint()
         check_lz4_image()
         check_blade_test_diagnostics()
         check_blade_test_debug_map()

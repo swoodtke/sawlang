@@ -41,6 +41,8 @@ public enum BladeCommand {
     case Update,
     case Run(optimize: String, args: Vector<String>),
     case Test(optimize: String),
+    case Lint(flags: Vector<String>),
+    case Fix(check: Bool, flags: Vector<String>),
     case Clean(target: String),
     case New(name: String),
     case Tree,
@@ -155,6 +157,19 @@ public func command_spec(command: String) -> CommandSpec? {
         spec.flag("--target", true, false)
         return move spec
     }
+    // `-W NAME`, `-WNAME`, `-W no-NAME` and `-Wno-NAME` are sawc's lint flags,
+    // read in the order given.
+    if command.equals("lint") {
+        var spec = CommandSpec(command: command, positionals: 0)
+        spec.flag("-W", true, true)
+        return move spec
+    }
+    if command.equals("fix") {
+        var spec = CommandSpec(command: command, positionals: 0)
+        spec.flag("--check", false, false)
+        spec.flag("-W", true, true)
+        return move spec
+    }
     if command.equals("add") {
         var spec = CommandSpec(command: command, positionals: 1)
         spec.flag("--path", true, false)
@@ -255,7 +270,10 @@ public func scan_args(spec: &CommandSpec, args: &Vector<String>, start: Int) -> 
         }
         var name = word
         var attached: String? = None
-        if word.starts_with("--") {
+        if word.starts_with("-W") && word.len() > 2 && spec.find("-W") != None {
+            name = "-W"
+            attached = word.substring(2, word.len())
+        } else if word.starts_with("--") {
             if let at = word.index_of(EQUALS_SIGN) {
                 name = word.substring(0, at)
                 attached = word.substring(at + 1, word.len())
@@ -376,6 +394,21 @@ func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
     return Cli(command: BladeCommand.Build(options: move options))
 }
 
+// The lint words of `scanned`, each `-W` flag as the two arguments sawc takes
+// (`-W`, then the name, `no-` first when it turns one off), in the order given.
+func lint_words(scanned: &ScanResult) -> Vector<String> {
+    var words = Vector<String>()
+    var i = 0
+    while i < scanned.names.len() {
+        if (scanned.names.get(i) ?? "").equals("-W") {
+            try! words.push("-W")
+            try! words.push(scanned.values.get(i) ?? "")
+        }
+        i = i + 1
+    }
+    move words
+}
+
 // The `add` words, scanned: the dependency's source and what the manifest line
 // says.
 func add_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
@@ -494,6 +527,12 @@ extension Cli {
         if cmd.equals("test") {
             let optimize = try optimize_of_scan("test", &scanned)
             return Cli(command: BladeCommand.Test(optimize: optimize))
+        }
+        if cmd.equals("lint") {
+            return Cli(command: BladeCommand.Lint(flags: lint_words(&scanned)))
+        }
+        if cmd.equals("fix") {
+            return Cli(command: BladeCommand.Fix(check: scanned.has("--check"), flags: lint_words(&scanned)))
         }
         if cmd.equals("help") {
             if let topic = scanned.positional.get(0) {

@@ -48,7 +48,7 @@ func main() {
     match TomlDoc.parse("[dev]\nbase = 0x6000_0000\n") {
         case Ok(doc) -> {
             let base = try! doc.root().table("dev")!.integer("base")
-            if base != 1610612736 {
+            if base != 1_610_612_736 {
                 print("FAIL I3: integer(base) is {base}")
                 failed += 1
             }

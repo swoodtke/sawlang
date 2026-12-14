@@ -43,7 +43,48 @@ func expect_accepted(line: String) {
     assert(got.is_empty(), "`blade {line}` was refused: {got}")
 }
 
+// The `-W` words a `lint` or `fix` line carries, joined by spaces.
+func lint_flag_words(line: String) -> String {
+    var flags = Vector<String>()
+    match parsed(line) {
+        case Lint(given) -> { flags = given.copy() },
+        case Fix(_, given) -> { flags = given.copy() },
+        case _ -> panic("`blade {line}` is no lint or fix")
+    }
+    var out = ""
+    for f in flags.iter() {
+        out = "{out}{f} "
+    }
+    out
+}
+
 func main() {
+    // ------------------------------------------------------------ lint and fix
+    expect_accepted("lint")
+    expect_accepted("fix --check")
+    assert(lint_flag_words("lint").equals(""), "no flags")
+    // Every spelling of a flag reaches sawc as `-W NAME`, in the order given.
+    let spelled = lint_flag_words("lint -W docs -Wno-naming-case -Wstyle -W no-while-true")
+    assert(spelled.equals("-W docs -W no-naming-case -W style -W no-while-true "), "spellings: {spelled}")
+    let fixing = lint_flag_words("fix --check -Wno-all -W borrow-prefix")
+    assert(fixing.equals("-W no-all -W borrow-prefix "), "fix flags: {fixing}")
+    match parsed("fix --check") {
+        case Fix(check, _) -> assert(check, "--check reaches fix"),
+        case _ -> panic("fix is Fix")
+    }
+    match parsed("fix") {
+        case Fix(check, _) -> assert(not check, "no --check"),
+        case _ -> panic("fix is Fix")
+    }
+    expect_refused("lint -W", "blade lint: `-W` requires a value")
+    expect_refused("lint --check", "blade lint: unknown flag `--check`")
+    expect_refused("lint -X", "blade lint: unknown flag `-X`")
+    expect_refused("lint file.saw", "blade lint takes no arguments, got `file.saw`")
+    expect_refused("fix --check --check", "blade fix: `--check` was given twice")
+    expect_refused("build -Wdocs", "blade build: unknown flag `-Wdocs`")
+    expect_accepted("help lint")
+    expect_accepted("help fix")
+
     // ----------------------------------------------------------------- build
     expect_accepted("build")
     expect_accepted("build --force --target riscv32-unknown-none-elf")
