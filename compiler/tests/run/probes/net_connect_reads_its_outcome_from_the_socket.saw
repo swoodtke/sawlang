@@ -43,7 +43,7 @@ func ipv4(a: Int, b: Int, c: Int, d: Int) -> Int {
 func peer_is(fd: Int, addr_be: Int, port: Int) unsafe -> Bool {
     var sa = SockAddrIn(family: 0 as UInt16, port: 0 as UInt16, addr: 0 as UInt32, zero: 0 as UInt64)
     var len: Int32 = 16
-    if getpeername(fd as Int32, (&sa) as UnsafePointer<Int8>, (&len) as UnsafePointer<Int32>) != (0 as Int32) {
+    if getpeername(fd as Int32, (&var sa) as UnsafePointer<Int8>, (&var len) as UnsafePointer<Int32>) != (0 as Int32) {
         return false
     }
     let wire = sa.port as Int

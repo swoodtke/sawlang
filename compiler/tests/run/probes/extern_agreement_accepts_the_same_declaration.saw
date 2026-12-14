@@ -21,7 +21,7 @@ extern "C" {
 func root_exists() unsafe -> Bool {
     // "/", NUL-terminated.
     var path: [UInt8; 2] = [47, 0]
-    access((&path) as UnsafePointer<UInt8>, 0 as Int32) == (0 as Int32)
+    access((&var path) as UnsafePointer<UInt8>, 0 as Int32) == (0 as Int32)
 }
 
 struct TaskHandle {

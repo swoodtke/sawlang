@@ -43,7 +43,7 @@ func write_through(c: &var Counter, v: Int) unsafe {
 
 // The chained cast: address as a number, the `std.taskgroup` identity idiom.
 func token(c: &var Counter) unsafe -> Int {
-    (&var c.n) as UnsafePointer<Int> as Int
+    (&c.n) as UnsafeConstPointer<Int> as Int
 }
 
 func main() {

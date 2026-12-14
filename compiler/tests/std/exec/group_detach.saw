@@ -29,7 +29,7 @@ func run() unsafe {
     let frame = __saw_exec_task_box(d)
     let f = frame as UnsafePointer<Answer>
     f[0] = Answer(result: 0)
-    let task = Task<Int>.__saw_spawn((&group) as UnsafePointer<TaskGroup>, d, frame,
+    let task = Task<Int>.__saw_spawn((&var group) as UnsafePointer<TaskGroup>, d, frame,
                                      TaskProvenance.Group)
     task.detach()
     print("unreached")

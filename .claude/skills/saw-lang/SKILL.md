@@ -855,7 +855,13 @@ var u = w.copy()       // explicit duplicate
   rather than escaping: a pointer survives the expression, not a reference, and
   the `unsafe` effect it forces onto every signature naming it is the fence. The
   target must BE a pointer type — `(&x) as Int` is refused like any other bare
-  `&`.
+  `&`. A WRITABLE pointer comes from a writable reference: `(&var x) as
+  UnsafePointer<T>`; a read-only one from `(&x) as UnsafeConstPointer<T>`
+  (an `extern`/helper that only reads takes `UnsafeConstPointer`).
+  `(&x) as UnsafePointer<T>` draws the `pointer-from-shared` lint (a compile
+  error later, SL-1296); an atomic's writable pointer from `&self` is
+  `Atomic.pointer()`. A cast from `UnsafeConstPointer` to `UnsafePointer` draws the
+  same lint (no fix-it); `p as Int as UnsafePointer<T>` is the explicit escape.
   Call sites mirror the sigil: `f(&x)` / `f(&var x)` (and `x`
   must be `var`). Mutate through `&var` via compound assignment, methods, or
   whole-referent REPLACEMENT `x = v` (design 110 — uniform across functions,
@@ -2649,8 +2655,8 @@ try! v.map<String>({ $0.to_string() })  // the closure's return; explicit still 
   accessor wants:
   ```saw-fragment
   extension FixedBuf<N> {
-      public func ptr(&self) unsafe -> UnsafePointer<Int8> {
-          (&self.data) as UnsafePointer<Int8>
+      public func ptr(&var self) unsafe -> UnsafePointer<Int8> {
+          (&var self.data) as UnsafePointer<Int8>
       }
   }
   ```
@@ -3422,7 +3428,7 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   }
   func drain(fd: Int32) unsafe -> Int {
       var chunk: [Int8; 4096] = [0; 4096]        // frame-owned: survives the park
-      read(fd, (&chunk) as UnsafePointer<Int8>, 4096)
+      read(fd, (&var chunk) as UnsafePointer<Int8>, 4096)
   }
   ```
   Any signature the C-ABI whitelist admits offloads — fixed-width integers,

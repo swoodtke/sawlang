@@ -29,9 +29,9 @@ func store(p: UnsafePointer<Int>, i: Int) unsafe -> Int {
 
 func run() unsafe {
     var q = Quad(a: 1, b: 2, c: 3, d: 4)
-    let qp = (&q) as UnsafePointer<Int>
+    let qp = (&var q) as UnsafePointer<Int>
     print(__saw_drive(store(qp, 1)))
-    print("{} {} {} {}", q.a, q.b, q.c, q.d)
+    print("{} {} {} {}", qp[0], qp[1], qp[2], qp[3])
     print(__saw_drive_steps(store(qp, 2)))
 }
 

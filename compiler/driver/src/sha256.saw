@@ -56,7 +56,7 @@ extension Sha256 {
         while k < count {
             var one: [UInt8; 1] = [0; 1]
             one[0] = text.byte_at(k) as UInt8
-            self.absorb((&one) as UnsafePointer<UInt8>, 1)
+            self.absorb((&var one) as UnsafePointer<UInt8>, 1)
             k = k + 1
         }
     }
@@ -84,7 +84,7 @@ extension Sha256 {
             tail[length_at + j] = UInt8.from(truncating: bits >> ((56 - j * 8) as UInt64))
             j = j + 1
         }
-        self.absorb((&tail) as UnsafePointer<UInt8>, length_at + 8)
+        self.absorb((&var tail) as UnsafePointer<UInt8>, length_at + 8)
         var out = StringBuilder()
         var i = 0
         while i < 8 {
@@ -117,7 +117,7 @@ extension Sha256 {
             // A copy, since the block is read through a pointer while the
             // compression writes `self`.
             var block = self.pending
-            self.compress((&block) as UnsafePointer<UInt8>)
+            self.compress((&var block) as UnsafePointer<UInt8>)
             self.pending_len = 0
         }
         while at + SHA256_BLOCK <= count {

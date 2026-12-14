@@ -17,19 +17,19 @@
 func aligned_8() unsafe -> Int {
     @align(8)
     var body: [UInt8; 24] = [0; 24]
-    ((&body) as UnsafePointer<UInt8> as Int) % 8
+    ((&body) as UnsafeConstPointer<UInt8> as Int) % 8
 }
 
 func aligned_64() unsafe -> Int {
     @align(64)
     var body: [UInt8; 24] = [0; 24]
-    ((&body) as UnsafePointer<UInt8> as Int) % 64
+    ((&body) as UnsafeConstPointer<UInt8> as Int) % 64
 }
 
 // The alignment travels with the storage, so passing the buffer on by
 // reference does not lose it: the callee is looking at the same slot.
 func offset_of(buf: &[UInt8; 24]) unsafe -> Int {
-    ((&buf) as UnsafePointer<UInt8> as Int) % 8
+    ((&buf) as UnsafeConstPointer<UInt8> as Int) % 8
 }
 
 func through_a_reference() unsafe -> Int {

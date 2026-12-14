@@ -1,0 +1,44 @@
+// warns: 6
+// lint: pointer-from-shared
+// a shared `&x` turned into a writable `UnsafePointer` draws
+// `pointer-from-shared` wherever `x` is writable today, and its fix-it writes
+// `&var x`: a `var` local, a `&var` parameter, a field of a `var` struct, a
+// place through a pointer, `self` in a `&var self` method and a chain of casts
+// message: write `&var count`
+// message: write `&var out`
+// message: write `&var box.n`
+// message: write `&var block[0].n`
+// message: write `&var self.n`
+// message: write `&var self`
+
+struct Slot { n: Int }
+
+extension Slot {
+    func cell(&var self) unsafe -> UnsafePointer<Int> {
+        (&var self.n) as UnsafePointer<Int>
+    }
+
+    func whole(&var self) unsafe -> UnsafePointer<Slot> {
+        (&var self) as UnsafePointer<Slot>
+    }
+}
+
+func local() unsafe -> UnsafePointer<Int> {
+    var count = 0
+    (&var count) as UnsafePointer<Int>
+}
+
+func parameter(out: &var Int) unsafe -> UnsafePointer<Int> {
+    (&var out) as UnsafePointer<Int>
+}
+
+func field(box: &var Slot) unsafe -> UnsafePointer<Int> {
+    (&var box.n) as UnsafePointer<Int>
+}
+
+func through(block: UnsafePointer<Slot>) unsafe -> UnsafePointer<Int> {
+    (&var block[0].n) as UnsafePointer<Int>
+}
+
+func main() {
+}

@@ -43,13 +43,13 @@ func on_linux() unsafe -> Bool {
         path[i] = text.byte_at(i)
         i = i + 1
     }
-    access((&path) as UnsafePointer<UInt8>, 0 as Int32) == (0 as Int32)
+    access((&var path) as UnsafePointer<UInt8>, 0 as Int32) == (0 as Int32)
 }
 
 // Reads one byte, blocking until it arrives; returns how many were read.
 func blocked(fd: Int32) unsafe -> Int {
     var byte: UInt8 = 0
-    read(fd, (&byte) as UnsafePointer<UInt8>, 1)
+    read(fd, (&var byte) as UnsafePointer<UInt8>, 1)
 }
 
 func work(n: Int) -> Int {
@@ -58,12 +58,12 @@ func work(n: Int) -> Int {
 
 func main() unsafe {
     var ends = Ends(read: 0 as Int32, write: 0 as Int32)
-    if pipe((&ends) as UnsafePointer<Int32>) != (0 as Int32) {
+    if pipe((&var ends) as UnsafePointer<Int32>) != (0 as Int32) {
         panic("pipe failed")
     }
     if on_linux() {
         var one = Limit(soft: 1, hard: 1)
-        let _ = setrlimit(LINUX_RLIMIT_NPROC, (&one) as UnsafePointer<Limit>)
+        let _ = setrlimit(LINUX_RLIMIT_NPROC, (&var one) as UnsafePointer<Limit>)
     }
     let fd = ends.read
     var started = Vector<Thread<Int>>()

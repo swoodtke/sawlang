@@ -39,7 +39,7 @@ func cut_on_scalar(p: UnsafePointer<Int8>) unsafe {
 func main() unsafe {
     var store: [Int8; 16] = [0, 0, 0, 0, 0, 0, 0, 0,
                              0, 0, 0, 0, 0, 0, 0, 0]
-    let p = (&store) as UnsafePointer<Int8>
+    let p = (&var store) as UnsafePointer<Int8>
 
     var fits = StringBuilder(bytes: p, capacity: 16)
     try! fits.append("n = ")

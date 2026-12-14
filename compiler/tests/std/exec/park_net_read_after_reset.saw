@@ -33,7 +33,7 @@ func open_listener() unsafe -> Int32 {
 func listener_port(fd: Int32) unsafe -> Int {
     var address = Address(low: 0, high: 0)
     var length = 16 as UInt32
-    if getsockname(fd, (&address) as UnsafePointer<Int8>, (&length) as UnsafePointer<UInt32>) != (0 as Int32) {
+    if getsockname(fd, (&var address) as UnsafePointer<Int8>, (&var length) as UnsafePointer<UInt32>) != (0 as Int32) {
         panic("getsockname failed")
     }
     ((address.low >> 16) & 255) * 256 + ((address.low >> 24) & 255)

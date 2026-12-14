@@ -14,7 +14,7 @@ struct Sensor { reading: ReadOnly<UInt32> }
 static BACKING: [UInt8; 4]
 
 func main() unsafe {
-    let base = ((&BACKING) as UnsafePointer<Int8>) as Int
+    let base = ((&BACKING) as UnsafeConstPointer<Int8>) as Int
     let dev = UnsafeMemory<Sensor, Device>(base)
 
     // Seed the backing register through a Normal alias.

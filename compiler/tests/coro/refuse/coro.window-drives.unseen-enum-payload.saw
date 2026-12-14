@@ -58,8 +58,8 @@ func fill(hook: &var Hook<Int>) unsafe {
         text[i] = name.byte_at(i)
         i = i + 1
     }
-    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&text) as UnsafePointer<UInt8>)
-    let _ = memcpy((&hook) as UnsafePointer<Hook<Int>>, (&addr) as UnsafePointer<UInt8>, 8)
+    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&var text) as UnsafePointer<UInt8>)
+    let _ = memcpy((&var hook) as UnsafePointer<Hook<Int>>, (&var addr) as UnsafePointer<UInt8>, 8)
 }
 
 func bump() -> Int {

@@ -23,5 +23,5 @@ static UNREAD: Int = 9
 func main() unsafe {
     print("{}", BUILD_ID)
     print("{}", VECTORS[2])
-    print("{}", ((&VECTORS) as UnsafePointer<UInt32> as Int) % 64)
+    print("{}", ((&VECTORS) as UnsafeConstPointer<UInt32> as Int) % 64)
 }

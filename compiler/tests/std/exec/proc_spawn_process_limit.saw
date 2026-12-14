@@ -17,9 +17,9 @@ static NPROC: Int32 = 7
 
 func main() unsafe {
     var l = Limit(cur: 0, max: 0)
-    let _ = getrlimit(NPROC, (&l) as UnsafePointer<Int8>)
+    let _ = getrlimit(NPROC, (&var l) as UnsafePointer<Int8>)
     l.cur = 1
-    print("setrlimit ok: {}", setrlimit(NPROC, (&l) as UnsafePointer<Int8>) == (0 as Int32))
+    print("setrlimit ok: {}", setrlimit(NPROC, (&var l) as UnsafePointer<Int8>) == (0 as Int32))
     let c = Command(program: "true")
     match c.wait() {
         case Ok(code) -> print("Ok({})", code),

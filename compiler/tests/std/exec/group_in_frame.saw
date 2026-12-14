@@ -38,7 +38,7 @@ func main_resume(frame: UnsafePointer<UInt8>, cx: UnsafePointer<TaskContext>) un
     let state = f[0].state
     f[0].state = state + 1
     if state == 0 {
-        let g = (&f[0].group) as UnsafePointer<TaskGroup>
+        let g = (&var f[0].group) as UnsafePointer<TaskGroup>
         let a = spawn_child(g, f[0].child, 1)
         let b = spawn_child(g, f[0].child, 2)
         print("main spawned, and its group holds {}", f[0].group.count())
@@ -95,7 +95,7 @@ func spawn_child(group: UnsafePointer<TaskGroup>, d: UnsafePointer<FrameDescript
 // when the function ends, as a lowered frame's own exit destroys it.
 func drive(entry: UnsafePointer<FrameDescriptor>, child: UnsafePointer<FrameDescriptor>) unsafe {
     var frame = MainFrame(state: 0, child: child, group: TaskGroup(), result: 0)
-    let at = (&frame) as UnsafePointer<MainFrame>
+    let at = (&var frame) as UnsafePointer<MainFrame>
     __saw_exec_drive_main(entry, at as UnsafePointer<UInt8>)
     print("main's result {}", at[0].result)
 }

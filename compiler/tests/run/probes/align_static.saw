@@ -9,5 +9,5 @@ static WIDE: Int = 3
 
 func main() unsafe {
     print("{}", WIDE)
-    print("{}", ((&WIDE) as UnsafePointer<Int> as Int) % 64)
+    print("{}", ((&WIDE) as UnsafeConstPointer<Int> as Int) % 64)
 }

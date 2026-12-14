@@ -44,7 +44,7 @@ static BACKING: [UInt32; 4]
 
 @export("probe_views")
 func probe_views(n: Int) unsafe -> Int {
-    let base = ((&BACKING) as UnsafePointer<UInt32>) as Int
+    let base = ((&BACKING) as UnsafeConstPointer<UInt32>) as Int
     var total = touch(base, n)
     if let l = Level.from(raw: n as Int32) {
         total = total + (l as Int32) as Int

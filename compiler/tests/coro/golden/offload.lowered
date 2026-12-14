@@ -11,7 +11,7 @@ fn offload.main() -> Void {
     let _1: [Int8; 8];  // buf
     let _2: [Int8; 8];
     let _3: Int32;  // got
-    let _4: &[Int8; 8];
+    let _4: &var [Int8; 8];
     let _5: UnsafePointer<Int8>;
     let _6: Int32;
     let _7: Int32;
@@ -40,7 +40,7 @@ fn offload.main() -> Void {
     bb1: {
         _2 = [const 0: Int8; const 8: Int];
         (*_9).[40: [Int8; 8]] = move _2;
-        _4 = ref(shared, (*_9).[40: [Int8; 8]]);
+        _4 = ref(exclusive, (*_9).[40: [Int8; 8]]);
         _5 = cast(move _4 as UnsafePointer<Int8>);
         call offload.fill(buf: UnsafePointer<Int8>, n: Int32, scale: Float) [move _5, const 8: Int32, const 0.5: Float] -> [return: bb11];
     }

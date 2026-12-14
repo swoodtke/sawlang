@@ -15,7 +15,7 @@ func join_from(addr: Int) unsafe -> Int {
 }
 
 func address_of(h: &Task<Int>) unsafe -> Int {
-    (&h) as UnsafePointer<Task<Int>> as Int
+    (&h) as UnsafeConstPointer<Task<Int>> as Int
 }
 
 func main() {

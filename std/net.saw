@@ -87,7 +87,7 @@ struct FdPair {
 // runtime gave for refusing one.
 func socket_pair() unsafe -> Result<FdPair, IoError> {
     var fds = FdPair(a: 0, b: 0)
-    let status = __saw_rt_tcp_socketpair((&fds) as UnsafePointer<Int>)
+    let status = __saw_rt_tcp_socketpair((&var fds) as UnsafePointer<Int>)
     if status != 0 {
         return IoError.of(syscall: "socketpair", tag: 0 - status)
     }
@@ -529,7 +529,7 @@ func resolve_first(host: String) unsafe -> Result<Int, IoError> {
         i = i + 1
     }
     var found: UInt32 = 0
-    let n = __saw_rt_resolve_ipv4(host.c_bytes(), (&found) as UnsafePointer<UInt32>, 1)
+    let n = __saw_rt_resolve_ipv4(host.c_bytes(), (&var found) as UnsafePointer<UInt32>, 1)
     if n < 0 {
         return resolve_error(host, IoErrorKind.of(0 - n))
     }

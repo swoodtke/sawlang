@@ -26,6 +26,6 @@ func run(p: UnsafePointer<Int>) unsafe {
 
 func main() unsafe {
     var a: [Int; 4] = [1, 2, 3, 4]
-    run((&a) as UnsafePointer<Int>)
+    run((&var a) as UnsafePointer<Int>)
     print(a[3])
 }

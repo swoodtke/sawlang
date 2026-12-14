@@ -162,7 +162,7 @@ func ntohs(net: UInt16) -> Int {
 // and `__saw_rt_resolve_ipv4` produce it.
 func ipv4_sockaddr(addr: UInt32, port: Int) unsafe -> SockAddrIn {
     var sa = SockAddrIn(family: 0 as UInt16, port: htons(port), addr: addr, zero: 0 as UInt64)
-    __saw_rt_sin_set_family((&sa) as UnsafePointer<Int8>)
+    __saw_rt_sin_set_family((&var sa) as UnsafePointer<Int8>)
     sa
 }
 
@@ -211,7 +211,7 @@ func rt_tcp_listen_with(addr_be: Int, port: Int, reuse_address: Int,
         }
     }
     var sa = ipv4_sockaddr(addr_be as UInt32, port)
-    let ap = (&sa) as UnsafePointer<Int8>
+    let ap = (&var sa) as UnsafePointer<Int8>
     if bind(fd, ap, SOCKADDR_IN_LEN) != (0 as Int32) {
         let e = __saw_rt_last_syserror()
         let _ = close(fd)
@@ -239,7 +239,7 @@ func rt_socket_set_option(fd: Int, option: Int, value: Int) unsafe -> Int {
     }
     var v: Int32 = value as Int32
     if setsockopt(fd as Int32, level as Int32, name as Int32,
-                  (&v) as UnsafePointer<Int8>, 4 as Int32) != (0 as Int32) {
+                  (&var v) as UnsafePointer<Int8>, 4 as Int32) != (0 as Int32) {
         return 0 - __saw_rt_last_syserror()
     }
     0
@@ -272,9 +272,9 @@ func stream_type() unsafe -> Int32 {
 @export("__saw_rt_tcp_local_port")
 func rt_tcp_local_port(fd: Int) unsafe -> Int {
     var sa = SockAddrIn(family: 0 as UInt16, port: 0 as UInt16, addr: 0 as UInt32, zero: 0 as UInt64)
-    let ap = (&sa) as UnsafePointer<Int8>
+    let ap = (&var sa) as UnsafePointer<Int8>
     var len: Int32 = SOCKADDR_IN_LEN
-    let lp = (&len) as UnsafePointer<Int32>
+    let lp = (&var len) as UnsafePointer<Int32>
     if getsockname(fd as Int32, ap, lp) != (0 as Int32) {
         return 0 - __saw_rt_last_syserror()
     }
@@ -286,9 +286,9 @@ func rt_tcp_local_port(fd: Int) unsafe -> Int {
 @export("__saw_rt_tcp_accept")
 func rt_tcp_accept(listen_fd: Int) unsafe -> Int {
     var sa = SockAddrIn(family: 0 as UInt16, port: 0 as UInt16, addr: 0 as UInt32, zero: 0 as UInt64)
-    let ap = (&sa) as UnsafePointer<Int8>
+    let ap = (&var sa) as UnsafePointer<Int8>
     var len: Int32 = SOCKADDR_IN_LEN
-    let lp = (&len) as UnsafePointer<Int32>
+    let lp = (&var len) as UnsafePointer<Int32>
     let c = __saw_accept_cloexec(listen_fd, ap, lp) as Int32
     if c >= (0 as Int32) {
         let nb = make_nonblocking(c)
@@ -322,7 +322,7 @@ func rt_tcp_connect_start(addr_be: Int, port: Int) unsafe -> Int {
     __saw_socket_suppress_sigpipe(fd as Int)
     let _ = rt_socket_set_option(fd as Int, OPT_NO_DELAY, 1)
     var sa = ipv4_sockaddr(addr_be as UInt32, port)
-    let ap = (&sa) as UnsafePointer<Int8>
+    let ap = (&var sa) as UnsafePointer<Int8>
     let r = connect(fd, ap, SOCKADDR_IN_LEN)
     if r == (0 as Int32) {
         return fd as Int
@@ -349,9 +349,9 @@ func rt_tcp_connect_start(addr_be: Int, port: Int) unsafe -> Int {
 @export("__saw_rt_tcp_connect_check")
 func rt_tcp_connect_check(fd: Int, addr_be: Int, port: Int) unsafe -> Int {
     var sa = SockAddrIn(family: 0 as UInt16, port: 0 as UInt16, addr: 0 as UInt32, zero: 0 as UInt64)
-    let ap = (&sa) as UnsafePointer<Int8>
+    let ap = (&var sa) as UnsafePointer<Int8>
     var len: Int32 = SOCKADDR_IN_LEN
-    let lp = (&len) as UnsafePointer<Int32>
+    let lp = (&var len) as UnsafePointer<Int32>
     if getpeername(fd as Int32, ap, lp) == (0 as Int32) {
         return 0
     }
@@ -406,7 +406,7 @@ struct SocketPairFds {
 @export("__saw_rt_tcp_socketpair")
 func rt_tcp_socketpair(fds_out: UnsafePointer<Int>) unsafe -> Int {
     var fds = SocketPairFds(a: 0, b: 0)
-    if socketpair(AF_UNIX, stream_type(), PROTO_DEFAULT, (&fds) as UnsafePointer<Int32>) != (0 as Int32) {
+    if socketpair(AF_UNIX, stream_type(), PROTO_DEFAULT, (&var fds) as UnsafePointer<Int32>) != (0 as Int32) {
         return 0 - __saw_rt_last_syserror()
     }
     var status = __saw_rt_set_nonblocking(fds.a as Int)
@@ -454,8 +454,8 @@ func rt_resolve_ipv4(host: UnsafePointer<Int8>, out: UnsafePointer<UInt32>, max:
                               next: 0 as UInt64)
     var head = 0 as UnsafePointer<Int8>
     let rc = getaddrinfo(host, 0 as UnsafePointer<Int8>,
-                         (&hints) as UnsafePointer<Int8>,
-                         (&head) as UnsafePointer<Int8>)
+                         (&var hints) as UnsafePointer<Int8>,
+                         (&var head) as UnsafePointer<Int8>)
     if rc != (0 as Int32) {
         // EAI_SYSTEM answers 0: its cause is in errno, read on the next line
         // with nothing in between.
@@ -475,7 +475,7 @@ func rt_resolve_ipv4(host: UnsafePointer<Int8>, out: UnsafePointer<UInt32>, max:
     while found < max {
         guard let entry = cur else { break }
         var one = 0 as UInt32
-        if __saw_ai_ipv4(entry, (&one) as UnsafePointer<UInt32>) != 0 {
+        if __saw_ai_ipv4(entry, (&var one) as UnsafePointer<UInt32>) != 0 {
             out[found] = one
             found = found + 1
         }

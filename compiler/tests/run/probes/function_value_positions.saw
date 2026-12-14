@@ -153,7 +153,7 @@ func signatures() unsafe {
     let prompt: (Int32) sync -> Int32 = abs
     let clock: (UnsafePointer<Int>?) unsafe -> Int = time
     var slot = 0
-    let now = clock((&slot) as UnsafePointer<Int>)
+    let now = clock((&var slot) as UnsafePointer<Int>)
     let lookup: (UnsafePointer<UInt8>) unsafe -> UnsafePointer<UInt8>? = getenv
     let unset = "SAW_SURELY_UNSET_VARIABLE_950"
     var absent = false
@@ -171,7 +171,7 @@ func signatures() unsafe {
     print("escaping {}", kept(6))
     var x = 41
     let rd: (UnsafePointer<Int>) unsafe sync -> Int = first
-    print("unsafe {}", rd((&x) as UnsafePointer<Int>) + 1)
+    print("unsafe {}", rd((&var x) as UnsafePointer<Int>) + 1)
 }
 
 func apply_narrow(f: (UInt8, Int16) sync -> Int32) -> Int32 { f(200, -300) }

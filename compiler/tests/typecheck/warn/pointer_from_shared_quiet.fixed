@@ -1,0 +1,40 @@
+// warns: 0
+// lint: pointer-from-shared
+// `pointer-from-shared` stays quiet for a read-only pointer taken from `&x`, a
+// writable one taken from `&var x`, a pointer converted to another pointer,
+// and an address converted to a pointer, a read-only pointer's included when
+// it passes through `Int`, the explicit escape
+
+struct Slot { n: Int }
+
+func read(box: &Slot) unsafe -> UnsafeConstPointer<Int> {
+    (&box.n) as UnsafeConstPointer<Int>
+}
+
+func let_binding() unsafe -> UnsafeConstPointer<Int> {
+    let count = 0
+    (&count) as UnsafeConstPointer<Int>
+}
+
+func write(box: &var Slot) unsafe -> UnsafePointer<Int> {
+    (&var box.n) as UnsafePointer<Int>
+}
+
+func owned_reference(box: &var Slot) unsafe -> UnsafePointer<Slot> {
+    box as UnsafePointer<Slot>
+}
+
+func retype(p: UnsafePointer<Slot>) unsafe -> UnsafePointer<Int> {
+    p as UnsafePointer<Int>
+}
+
+func address(a: Int) unsafe -> UnsafePointer<Int> {
+    a as UnsafePointer<Int>
+}
+
+func escape(p: UnsafeConstPointer<Int>) unsafe -> UnsafePointer<Int> {
+    (p as Int) as UnsafePointer<Int>
+}
+
+func main() {
+}

@@ -40,6 +40,6 @@ func normal_twice(address: Int) unsafe -> UInt32 {
 }
 
 func main() unsafe {
-    let base = ((&BACKING) as UnsafePointer<UInt32>) as Int
+    let base = ((&BACKING) as UnsafeConstPointer<UInt32>) as Int
     print("{} {} {}", device_twice(base), projected_twice(base), normal_twice(base))
 }

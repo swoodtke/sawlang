@@ -22,11 +22,11 @@ struct Buf { data: [Int8; 8], mark: Int }
 
 extension Buf {
     func shared_addr(&self) unsafe -> Int {
-        (&self.data) as UnsafePointer<Int8> as Int
+        (&self.data) as UnsafeConstPointer<Int8> as Int
     }
 
     func mutable_addr(&var self) unsafe -> Int {
-        (&self.data) as UnsafePointer<Int8> as Int
+        (&self.data) as UnsafeConstPointer<Int8> as Int
     }
 
     func mark_ptr(&self) unsafe -> UnsafePointer<Int> {
@@ -41,16 +41,16 @@ extension Buf {
 
 extension Int {
     func self_addr(&self) unsafe -> Int {
-        (&self) as UnsafePointer<Int> as Int
+        (&self) as UnsafeConstPointer<Int> as Int
     }
 }
 
 func data_addr(b: &Buf) unsafe -> Int {
-    (&b.data) as UnsafePointer<Int8> as Int
+    (&b.data) as UnsafeConstPointer<Int8> as Int
 }
 
 func mark_addr(b: &Buf) unsafe -> Int {
-    (&b.mark) as UnsafePointer<Int> as Int
+    (&b.mark) as UnsafeConstPointer<Int> as Int
 }
 
 func main() unsafe {
@@ -68,6 +68,6 @@ func main() unsafe {
     // The fence: a primitive receiver is the value, so its address is the
     // callee's spill slot and never the caller's binding.
     var n = 5
-    let n_addr = (&n) as UnsafePointer<Int> as Int
+    let n_addr = (&n) as UnsafeConstPointer<Int> as Int
     print("primitive receiver stays by value: {}", n.self_addr() == n_addr)
 }

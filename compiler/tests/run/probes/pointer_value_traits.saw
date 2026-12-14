@@ -41,7 +41,7 @@ func shown<T: Printable>(x: &T) -> String {
 
 func main() unsafe {
     var cells: [Int; 4] = [5, 6, 7, 8]
-    let base = (&cells) as UnsafePointer<Int>
+    let base = (&var cells) as UnsafePointer<Int>
     let next = base + 1
     let last = base + 3
     print("{} {} {} {}", base == base, base == next, base != next, same(base, next))
@@ -49,7 +49,7 @@ func main() unsafe {
     print("{} {} {}", order_name(base.compare(&next)), order_name(last.compare(&next)), order_name(next.compare(&next)))
     let again = next - 1
     print("{} {}", hashed(&base) == hashed(&again), hashed(&base) != hashed(&next))
-    let other = (&cells) as UnsafeConstPointer<Int>
+    let other = base as UnsafeConstPointer<Int>
     print("{} {}", same(other, other + 0), order(other, other + 2))
     print("{} {}", same((base, 1), (again, 1)), same((base, 1), (next, 1)) == false)
     var seen = Set<UnsafePointer<Int>>()

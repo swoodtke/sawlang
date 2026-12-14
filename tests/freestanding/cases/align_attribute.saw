@@ -41,21 +41,21 @@ func local_offset() unsafe -> UInt {
     @align(8)
     var body: [UInt8; 24] = [0; 24]
     body[0] = 65
-    ((&body) as UnsafePointer<UInt8> as UInt) % 8
+    ((&body) as UnsafeConstPointer<UInt8> as UInt) % 8
 }
 
 func local_offset_wide() unsafe -> UInt {
     @align(64)
     var body: [UInt8; 24] = [0; 24]
     body[0] = 66
-    ((&body) as UnsafePointer<UInt8> as UInt) % 64
+    ((&body) as UnsafeConstPointer<UInt8> as UInt) % 64
 }
 
 // The alignment belongs to the storage, so handing the buffer on by reference
 // does not lose it — this is the sos shape, where the callee is the one that
 // needs the guarantee.
 func offset_through(buf: &[UInt8; 24]) unsafe -> UInt {
-    ((&buf) as UnsafePointer<UInt8> as UInt) % 8
+    ((&buf) as UnsafeConstPointer<UInt8> as UInt) % 8
 }
 
 func local_offset_by_reference() unsafe -> UInt {
@@ -71,9 +71,9 @@ func fs_main() unsafe {
     check_unsigned("local_align_by_ref", local_offset_by_reference(), 0)
 
     check_unsigned("static_align_64",
-                   ((&ARENA) as UnsafePointer<UInt8> as UInt) % 64, 0)
+                   ((&ARENA) as UnsafeConstPointer<UInt8> as UInt) % 64, 0)
     check_unsigned("static_align_16",
-                   ((&SEEDED) as UnsafePointer<UInt8> as UInt) % 16, 0)
+                   ((&SEEDED) as UnsafeConstPointer<UInt8> as UInt) % 16, 0)
 
     // The aligned buffers still hold what was written into them — an
     // alignment that moved the storage out from under the writes would show

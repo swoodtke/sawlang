@@ -37,7 +37,7 @@ extern "C" {
 
 func bits(f: Float) unsafe -> UInt64 {
     let v: Float = f
-    ((&v) as UnsafePointer<UInt64>)[0]
+    ((&v) as UnsafeConstPointer<UInt64>)[0]
 }
 
 func pass(f: Float) -> Float {

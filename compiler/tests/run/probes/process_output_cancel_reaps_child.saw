@@ -56,7 +56,7 @@ static PARTIAL: Atomic<Int> = Atomic(0)
 
 func pipe_ends() unsafe -> (Int32, Int32) {
     var ends: [Int32; 2] = [0; 2]
-    if pipe((&ends) as UnsafePointer<Int32>) != 0 {
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 {
         panic("pipe(2) failed")
     }
     (ends[0], ends[1])
@@ -89,11 +89,11 @@ enum Look { case Bytes, case Ended, case Empty }
 // Reads what the children wrote, and appends each completed pid line to `pids`.
 func look(pids: &var Vector<Int32>) unsafe -> Look {
     var watched = PollFd(fd: ALIVE_READ.load() as Int32, events: POLLIN, revents: 0)
-    if poll((&watched) as UnsafePointer<PollFd>, 1, 0) == 0 {
+    if poll((&var watched) as UnsafePointer<PollFd>, 1, 0) == 0 {
         return Look.Empty
     }
     var got: [UInt8; 64] = [0; 64]
-    let n = read(ALIVE_READ.load() as Int32, (&got) as UnsafePointer<UInt8>, 64)
+    let n = read(ALIVE_READ.load() as Int32, (&var got) as UnsafePointer<UInt8>, 64)
     if n <= 0 {
         return Look.Ended
     }
@@ -193,7 +193,7 @@ func sweep_until_reaped(pids: &Vector<Int32>) unsafe {
 func leftovers() unsafe -> Int {
     var count = 0
     var status: Int32 = 0
-    while waitpid(-1, (&status) as UnsafePointer<Int32>, 1) > 0 {
+    while waitpid(-1, (&var status) as UnsafePointer<Int32>, 1) > 0 {
         count = count + 1
     }
     count

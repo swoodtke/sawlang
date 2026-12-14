@@ -133,7 +133,7 @@ public(package) func string_from_bytes(source: UnsafePointer<Int8>, count: Int) 
     let words = block as UnsafePointer<Int>
     words[0] = 1
     words[1] = count
-    let bytes = (&block[header_bytes]) as UnsafePointer<Int8>
+    let bytes = (&var block[header_bytes]) as UnsafePointer<Int8>
     var i = 0
     while i < count {
         bytes[i] = source[i]
@@ -162,7 +162,7 @@ func string_from_scratch(scratch: UnsafePointer<Int8>, count: Int) unsafe -> Str
 // Copies `count` bytes of `source` from `from` into `target` at `at`; returns
 // the offset after them.
 func copy_into_scratch(target: UnsafePointer<Int8>, at: Int, source: UnsafePointer<Int8>, from: Int, count: Int) unsafe -> Int {
-    copy_bytes((&source[from]) as UnsafePointer<Int8>, (&target[at]) as UnsafePointer<Int8>, count)
+    copy_bytes((&var source[from]) as UnsafePointer<Int8>, (&var target[at]) as UnsafePointer<Int8>, count)
     at + count
 }
 
@@ -546,7 +546,7 @@ extension String {
     // A new String of the `count` bytes from `start`, which the caller has
     // bounds-checked.
     func copy_range(&self, start: Int, count: Int) unsafe -> String {
-        string_from_bytes((&self.bytes[start]) as UnsafePointer<Int8>, count)
+        string_from_bytes((&var self.bytes[start]) as UnsafePointer<Int8>, count)
     }
 
     /// Returns the string with each ASCII letter in uppercase.

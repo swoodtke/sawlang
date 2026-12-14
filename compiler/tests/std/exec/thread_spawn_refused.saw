@@ -40,7 +40,7 @@ func entry_point(name: String) unsafe -> UnsafePointer<UInt8> {
         text[i] = name.byte_at(i)
         i = i + 1
     }
-    let found = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&text) as UnsafePointer<UInt8>)
+    let found = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&var text) as UnsafePointer<UInt8>)
     if found as Int == 0 {
         panic("dlsym found no `{}`", name)
     }
@@ -50,13 +50,13 @@ func entry_point(name: String) unsafe -> UnsafePointer<UInt8> {
 @export("p768_blocked_body")
 func blocked_body(raw: UnsafePointer<UInt8>) unsafe -> UnsafePointer<UInt8> {
     var byte: UInt8 = 0
-    let _ = read(BLOCK_FD.load() as Int32, (&byte) as UnsafePointer<UInt8>, 1)
+    let _ = read(BLOCK_FD.load() as Int32, (&var byte) as UnsafePointer<UInt8>, 1)
     0 as UnsafePointer<UInt8>
 }
 
 func main() unsafe {
     var ends = Ends(read: 0 as Int32, write: 0 as Int32)
-    if pipe((&ends) as UnsafePointer<Int32>) != (0 as Int32) {
+    if pipe((&var ends) as UnsafePointer<Int32>) != (0 as Int32) {
         panic("pipe failed")
     }
     BLOCK_FD.store(ends.read as Int)
@@ -66,7 +66,7 @@ func main() unsafe {
     var handle = UNWRITTEN
     while status == 0 && started < MOST_THREADS {
         handle = UNWRITTEN
-        status = __saw_rt_thread_spawn(entry, 0 as UnsafePointer<UInt8>, (&handle) as UnsafePointer<Int>)
+        status = __saw_rt_thread_spawn(entry, 0 as UnsafePointer<UInt8>, (&var handle) as UnsafePointer<Int>)
         if status == 0 {
             started = started + 1
         }

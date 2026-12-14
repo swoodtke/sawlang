@@ -42,11 +42,11 @@ func byte_distance(p: UnsafePointer<Int>) unsafe -> Int {
 
 func probe() unsafe {
     var q = Quad(a: 10, b: 20, c: 30, d: 40)
-    let qp = (&q) as UnsafePointer<Int32>
+    let qp = (&var q) as UnsafePointer<Int32>
     print(third(qp))
     print(back_one(qp))
     var pair = Pair(first: 7, second: 9)
-    let pp = (&pair) as UnsafePointer<Int>
+    let pp = (&var pair) as UnsafePointer<Int>
     print(second_word(pp))
     print(byte_distance(pp))
 }

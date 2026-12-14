@@ -19,7 +19,7 @@ struct Pair { a: Int, b: Int }
 
 func run() unsafe {
     var q = Pair(a: 1, b: 2)
-    let qp = (&q) as UnsafePointer<Int>
+    let qp = (&var q) as UnsafePointer<Int>
     print(__saw_drive(store(qp, 1)))
 }
 

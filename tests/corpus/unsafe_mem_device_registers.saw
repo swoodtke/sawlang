@@ -23,7 +23,7 @@ struct Timer {
 static BACKING: [UInt8; 16]
 
 func main() unsafe {
-    let base = ((&BACKING) as UnsafePointer<Int8>) as Int
+    let base = ((&BACKING) as UnsafeConstPointer<Int8>) as Int
     let t = UnsafeMemory<Timer, Device>(base)
 
     t.load.write(100)          // volatile store, offset 0

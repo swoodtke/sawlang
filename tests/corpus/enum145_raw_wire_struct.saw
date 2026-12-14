@@ -31,7 +31,7 @@ static_assert(sizeof<SegHeader>() == 12, "SegHeader must stay 12 bytes")
 static BUF: [UInt8; 32]
 
 func main() unsafe {
-    let base = ((&BUF) as UnsafePointer<Int8>) as Int
+    let base = ((&BUF) as UnsafeConstPointer<Int8>) as Int
     let view = UnsafeMemory<SegHeader, Normal>(base)
 
     view.kind.write(7)

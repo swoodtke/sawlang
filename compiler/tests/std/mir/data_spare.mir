@@ -13,7 +13,7 @@ fn std.data.Data.spare() -> UnsafePointer<Int8> {
     let _5: Bool;
     let _6: UnsafePointer<Int8>;
     let _7: Int;
-    let _8: &Int8;
+    let _8: &var Int8;
     let _9: UnsafePointer<Int8>;
 
     bb0: {
@@ -56,7 +56,7 @@ fn std.data.Data.spare() -> UnsafePointer<Int8> {
 
     bb9: {
         _7 = Add(copy (*_1).offset, copy (*_1).length);
-        _8 = ref(shared, _6[_7]);
+        _8 = ref(exclusive, _6[_7]);
         _9 = cast(move _8 as UnsafePointer<Int8>);
         _0 = move _9;
         return;

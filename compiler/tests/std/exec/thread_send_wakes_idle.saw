@@ -53,7 +53,7 @@ func usage() unsafe -> Usage {
                   minor_faults: 0, major_faults: 0, swaps: 0, blocks_in: 0, blocks_out: 0,
                   messages_sent: 0, messages_received: 0, signals: 0,
                   voluntary_switches: 0, involuntary_switches: 0)
-    let _ = getrusage(RUSAGE_SELF, (&u) as UnsafePointer<Usage>)
+    let _ = getrusage(RUSAGE_SELF, (&var u) as UnsafePointer<Usage>)
     u
 }
 

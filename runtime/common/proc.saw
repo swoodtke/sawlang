@@ -172,11 +172,11 @@ enum RedirectFlag: UInt8 {
 unsafe static var ENV_LOCK_STATE: Int = 0
 
 func env_lock_take() unsafe sync {
-    __saw_rt_lock_acquire((&ENV_LOCK_STATE) as UnsafePointer<Int>)
+    __saw_rt_lock_acquire((&var ENV_LOCK_STATE) as UnsafePointer<Int>)
 }
 
 func env_lock_give() unsafe sync {
-    __saw_rt_lock_release((&ENV_LOCK_STATE) as UnsafePointer<Int>)
+    __saw_rt_lock_release((&var ENV_LOCK_STATE) as UnsafePointer<Int>)
 }
 
 // pipe() writes fds[0]=read, fds[1]=write into two adjacent Int32s.
@@ -315,7 +315,7 @@ func exec_search(candidates: UnsafePointer<UnsafePointer<Int8>>, argv: UnsafePoi
 // to the child's wait status.
 func exec_errno(fd: Int32) unsafe sync -> Int {
     var code: Int32 = 0
-    let buf = (&code) as UnsafePointer<Int8>
+    let buf = (&var code) as UnsafePointer<Int8>
     let want = sizeof<Int32>()
     var got = 0
     while got < want {
@@ -335,7 +335,7 @@ func exec_errno(fd: Int32) unsafe sync -> Int {
 // has. Only an exec-failed child is reaped this way.
 func reap_exited(pid: Int32) unsafe sync {
     var status: Int32 = 0
-    let sp = (&status) as UnsafePointer<Int32>
+    let sp = (&var status) as UnsafePointer<Int32>
     while waitpid(pid, sp, 0 as Int32) < (0 as Int32) {
         if __saw_rt_last_syserror() != ((SysError.Interrupted as UInt8) as Int) {
             return
@@ -508,7 +508,7 @@ func proc_spawn_impl(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp:
     }
     var fds = PipeFds(r: NO_FD, w: NO_FD)
     if capture != 0 {
-        let e = __saw_pipe_cloexec((&fds) as UnsafePointer<Int8>)
+        let e = __saw_pipe_cloexec((&var fds) as UnsafePointer<Int8>)
         if e != 0 {
             env_lock_give()
             free(candidates as UnsafePointer<Int8>)
@@ -519,7 +519,7 @@ func proc_spawn_impl(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp:
     // The launch pipe: a child whose exec fails writes the errno on it, and
     // one whose exec succeeds closes it by exec, so the parent learns which.
     var launch = PipeFds(r: NO_FD, w: NO_FD)
-    let launch_failed = __saw_pipe_cloexec((&launch) as UnsafePointer<Int8>)
+    let launch_failed = __saw_pipe_cloexec((&var launch) as UnsafePointer<Int8>)
     if launch_failed != 0 {
         env_lock_give()
         if capture != 0 {
@@ -580,7 +580,7 @@ func proc_spawn_impl(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp:
         // classifying it here would stamp thread-specific data, which is not
         // async-signal-safe.
         var code = failed as Int32
-        let _ = write(launch.w, (&code) as UnsafePointer<Int8>, sizeof<Int32>())
+        let _ = write(launch.w, (&var code) as UnsafePointer<Int8>, sizeof<Int32>())
         _exit(EXEC_FAILED_STATUS)
         return 0
     }
@@ -706,7 +706,7 @@ func rt_proc_wait_fd(job: Int) unsafe -> Int {
 func rt_proc_try_wait(job: Int) unsafe -> Int {
     let p = job as UnsafePointer<ProcJob>
     var status: Int32 = 0
-    let sp = (&status) as UnsafePointer<Int32>
+    let sp = (&var status) as UnsafePointer<Int32>
     var tag = 0
     var running = false
     var waiting = true
@@ -746,7 +746,7 @@ func rt_proc_try_wait(job: Int) unsafe -> Int {
 func rt_proc_release(job: Int) unsafe {
     let p = job as UnsafePointer<ProcJob>
     var status: Int32 = 0
-    let _ = waitpid(p[0].pid, (&status) as UnsafePointer<Int32>, WNOHANG)
+    let _ = waitpid(p[0].pid, (&var status) as UnsafePointer<Int32>, WNOHANG)
     proc_job_close(p)
     free(job as UnsafePointer<Int8>)
 }

@@ -57,7 +57,7 @@ func spawn_counter(group: UnsafePointer<TaskGroup>, d: UnsafePointer<FrameDescri
 // The address of the group a box holds, where `Box.make` placed it.
 func home(b: &var Box<TaskGroup>) unsafe -> UnsafePointer<TaskGroup> {
     borrow var g = b.value() {
-        return (&g) as UnsafePointer<TaskGroup>
+        return (&var g) as UnsafePointer<TaskGroup>
     }
 }
 
@@ -77,7 +77,7 @@ func boxed(d: UnsafePointer<FrameDescriptor>) unsafe {
 
 func later(d: UnsafePointer<FrameDescriptor>) unsafe {
     var group = TaskGroup()
-    let g = (&group) as UnsafePointer<TaskGroup>
+    let g = (&var group) as UnsafePointer<TaskGroup>
     let a = spawn_counter(g, d, 3, 2)
     print("joined {}", a.join())
     print("the later group holds {}", group.count())

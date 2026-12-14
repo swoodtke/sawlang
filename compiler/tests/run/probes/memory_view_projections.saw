@@ -56,7 +56,7 @@ extension Uart {
 static BACKING: [UInt32; 16]
 
 func main() unsafe {
-    let base = ((&BACKING) as UnsafePointer<UInt32>) as Int
+    let base = ((&BACKING) as UnsafeConstPointer<UInt32>) as Int
     let words = UnsafeMemory<[UInt32; 16], Normal>(base)
     let block = UnsafeMemory<Block, Normal>(base)
 

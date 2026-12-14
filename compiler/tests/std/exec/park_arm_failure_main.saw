@@ -23,7 +23,7 @@ struct Ends {
 
 func make_pipe() unsafe -> Ends {
     var ends = Ends(read: 0 as Int32, write: 0 as Int32)
-    if pipe((&ends) as UnsafePointer<Int32>) != (0 as Int32) {
+    if pipe((&var ends) as UnsafePointer<Int32>) != (0 as Int32) {
         panic("pipe failed")
     }
     ends

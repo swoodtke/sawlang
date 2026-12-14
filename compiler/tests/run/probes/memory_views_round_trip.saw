@@ -48,7 +48,7 @@ func peek<T>(address: Int) unsafe -> T {
 }
 
 func main() unsafe {
-    let base = ((&BACKING) as UnsafePointer<UInt64>) as Int
+    let base = ((&BACKING) as UnsafeConstPointer<UInt64>) as Int
 
     let int_view = UnsafeMemory<Int, Normal>(base)
     int_view.write(7)

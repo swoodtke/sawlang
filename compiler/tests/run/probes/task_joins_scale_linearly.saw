@@ -81,7 +81,7 @@ func c_text(text: String, buf: UnsafePointer<UInt8>) unsafe {
 
 func on_linux() unsafe -> Bool {
     var path: [UInt8; 32] = [0; 32]
-    let p = (&path) as UnsafePointer<UInt8>
+    let p = (&var path) as UnsafePointer<UInt8>
     c_text("/proc/self/exe", p)
     access(p, 0) == 0
 }
@@ -90,7 +90,7 @@ func on_linux() unsafe -> Bool {
 // this probe does not know.
 func perf_event_open_number() unsafe -> Int {
     var names: [UInt8; 512] = [0; 512]
-    let p = (&names) as UnsafePointer<UInt8>
+    let p = (&var names) as UnsafePointer<UInt8>
     if uname(p) != 0 {
         return 0
     }
@@ -120,7 +120,7 @@ func open_perf() unsafe -> Int {
     attr[0] = PERF_ATTR_SIZE_VER0 << 32
     attr[1] = PERF_COUNT_HW_INSTRUCTIONS
     attr[PERF_ATTR_FLAGS_WORD] = PERF_EXCLUDE_KERNEL_AND_HV
-    syscall(number, (&attr) as UnsafePointer<UInt64>, 0, -1, -1, 0)
+    syscall(number, (&var attr) as UnsafePointer<UInt64>, 0, -1, -1, 0)
 }
 
 func choose_counter() unsafe -> Counter {
@@ -133,7 +133,7 @@ func choose_counter() unsafe -> Counter {
         return Counter.CpuTime
     }
     var name: [UInt8; 32] = [0; 32]
-    let p = (&name) as UnsafePointer<UInt8>
+    let p = (&var name) as UnsafePointer<UInt8>
     c_text("proc_pid_rusage", p)
     if let at = dlsym(MACOS_RTLD_DEFAULT as UnsafePointer<UInt8>, p) {
         RUSAGE_AT.store(at as Int)
@@ -146,7 +146,7 @@ func rusage_instructions() unsafe -> Int {
     let rusage = FuncPointer<(Int32, Int32, UnsafePointer<UInt64>) unsafe sync -> Int32>.from_raw(
         RUSAGE_AT.load() as UnsafePointer<UInt8>)
     var info: [UInt64; RUSAGE_INFO_V4_WORDS] = [0; RUSAGE_INFO_V4_WORDS]
-    let p = (&info) as UnsafePointer<UInt64>
+    let p = (&var info) as UnsafePointer<UInt64>
     if rusage(getpid(), MACOS_RUSAGE_INFO_V4, p) != 0 {
         panic("proc_pid_rusage failed")
     }
@@ -155,7 +155,7 @@ func rusage_instructions() unsafe -> Int {
 
 func perf_instructions() unsafe -> Int {
     var value: UInt64 = 0
-    if read(PERF_FD.load() as Int32, (&value) as UnsafePointer<UInt64>, 8) != 8 {
+    if read(PERF_FD.load() as Int32, (&var value) as UnsafePointer<UInt64>, 8) != 8 {
         panic("reading the perf counter failed")
     }
     value as Int
@@ -167,7 +167,7 @@ func cpu_nanos() unsafe -> Int {
         clock = LINUX_CLOCK_THREAD_CPUTIME_ID
     }
     var now = Timespec(seconds: 0, nanos: 0)
-    if clock_gettime(clock, (&now) as UnsafePointer<Timespec>) != 0 {
+    if clock_gettime(clock, (&var now) as UnsafePointer<Timespec>) != 0 {
         panic("clock_gettime failed")
     }
     now.seconds * 1_000_000_000 + now.nanos

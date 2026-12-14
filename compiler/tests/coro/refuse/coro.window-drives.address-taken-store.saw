@@ -64,8 +64,8 @@ func fill(slot: &var SlotN) unsafe {
         text[i] = name.byte_at(i)
         i = i + 1
     }
-    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&text) as UnsafePointer<UInt8>)
-    let at = (&slot) as UnsafePointer<UnsafePointer<UInt8>>
+    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&var text) as UnsafePointer<UInt8>)
+    let at = (&var slot) as UnsafePointer<UnsafePointer<UInt8>>
     at[0] = addr
 }
 

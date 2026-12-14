@@ -52,7 +52,7 @@ func find(name: String) unsafe -> FuncPointer<(Int8, Int16) sync -> Int8> {
         text[i] = name.byte_at(i)
         i = i + 1
     }
-    dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&text) as UnsafePointer<UInt8>)
+    dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&var text) as UnsafePointer<UInt8>)
 }
 
 func bump() -> Int {

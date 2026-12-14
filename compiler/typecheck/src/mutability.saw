@@ -14,7 +14,9 @@ import sawtypecheck.adjust.{TC_FIT_EXACT}
 import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_FLAG_UNSAFE_VAR, TcLend, TcReceiver, TcRole, TcUse}
+import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.typeops.{TcClient}
@@ -179,6 +181,93 @@ extension TcProgram {
             }
         }
         self.check_exclusive_windows(&skipped, &var tables, &layer)
+        self.check_pointer_casts(&skipped, &var tables, &layer)
+    }
+
+    // THE `pointer-from-shared` rule: a shared reference converted to a
+    // writable pointer. `cast_expr` is the one place a reference becomes a
+    // pointer (`UnsafePointer<T>` is the only writable pointer type, and `as`
+    // the only conversion), so this pass reads each cast it typed, once
+    // captures are settled and the writability funnel can judge the place.
+    // A cast from `UnsafeConstPointer<T>` is the same finding with no fix-it.
+    // The fix-it `&x` to `&var x` is offered only where an exclusive borrow of
+    // `x` passes `place_verdict` today, and keeps the address the cast yields.
+    // ENTRY POINTS:
+    //     check_mutability
+    func check_pointer_casts(&var self, skipped: &TcNodeTable<Bool>, tables: &var TcMutTables, layer: &FrontLayer) {
+        var k = layer.node_first
+        let n = self.res.nodes.len()
+        while k < n {
+            let e = k
+            k = k + 1
+            if skipped[e] || not self.has_alt(e, Alt.Expr_Cast) {
+                continue
+            }
+            let to = self.expr_types[e]
+            if to < 0 || self.nominal_decl(to) != self.known.unsafe_pointer {
+                continue
+            }
+            let operand = self.res.first_node_child(e)
+            let own = self.final_type(operand)
+            if own < 0 {
+                continue
+            }
+            // A cast from a read-only pointer, named through any alias chain,
+            // is the same conversion one step later.
+            var source = own
+            while self.is_alias(source) {
+                source = self.alias_parent(source)
+            }
+            if source >= 0 && self.nominal_decl(source) == self.known.unsafe_const_pointer {
+                self.record_pointer_from_const(e, to)
+                continue
+            }
+            if self.kind_of(own) != TcKind.Ref || self.types.ty(own).a == 1 {
+                continue
+            }
+            self.record_pointer_from_shared(e, operand, to, &var tables)
+        }
+    }
+
+    // Records the finding, with no fix-it, for cast `e` from a read-only
+    // pointer to writable pointer type `to`. A cast through `Int` is the
+    // explicit escape and never reaches here.
+    func record_pointer_from_const(&var self, e: Int, to: Int) {
+        let m = self.node_module(e)
+        var msg = StringBuilder()
+        try! msg.append("a read-only pointer is converted to the writable pointer `")
+        try! msg.append(self.type_text(to))
+        try! msg.append("`: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge one casts through `Int`, `p as Int as UnsafePointer<T>`")
+        self.lint_record(m, e, Lint.PointerFromShared, "const-pointer", msg.build(), -1, -1, "", false)
+    }
+
+    // Records the finding for cast `e`, whose shared-reference `operand` is
+    // turned into pointer type `to`.
+    func record_pointer_from_shared(&var self, e: Int, operand: Int, to: Int, tables: &var TcMutTables) {
+        var head = operand
+        while self.has_alt(head, Alt.Expr_Paren) {
+            head = self.res.first_node_child(head)
+        }
+        let m = self.node_module(e)
+        var msg = StringBuilder()
+        try! msg.append("a shared reference is converted to the writable pointer `")
+        try! msg.append(self.type_text(to))
+        try! msg.append("`: a writable pointer comes from a writable reference")
+        if self.has_alt(head, Alt.Expr_Ref_Shared) {
+            let place = self.res.first_node_child(head)
+            if place >= 0 && self.expr_place[place] && self.place_verdict(place, &var tables).ok {
+                let text = self.res.module_text(m)
+                let r = self.res.nodes[head]
+                let at = self.res.nodes[place]
+                try! msg.append("; write `&var ")
+                try! msg.append(text.substring(at.start, at.end))
+                try! msg.append("`")
+                self.lint_record(m, head, Lint.PointerFromShared, "writable", msg.build(), r.start, at.start, "&var ", false)
+                return
+            }
+        }
+        try! msg.append("; use `UnsafeConstPointer` where the pointer is only read, or make the place writable (a `var`, or a `&var` parameter) and write `&var`")
+        self.lint_record(m, head, Lint.PointerFromShared, "read-only", msg.build(), -1, -1, "", false)
     }
 
     // Every window through an accessor that borrows its receiver

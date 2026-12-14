@@ -189,7 +189,7 @@ extension File {
         }
         var done = 0
         while done < total {
-            let from = (&bytes[done]) as UnsafePointer<Int8>
+            let from = (&var bytes[done]) as UnsafePointer<Int8>
             let n = __saw_rt_fs_write(self.descriptor, from, total - done)
             if n > 0 {
                 done = done + n

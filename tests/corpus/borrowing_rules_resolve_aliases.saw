@@ -117,7 +117,7 @@ func alias_field_driven(o: &Owner) {
 
 func pointer_write() unsafe {
     var slot = 0
-    let c = Cell(n: 3, p: (&slot) as UnsafePointer<Int>)
+    let c = Cell(n: 3, p: (&var slot) as UnsafePointer<Int>)
     for n in c.pter() { print("pt {n}") }
     print("poked {slot}")
 }

@@ -65,13 +65,13 @@ func symbol(name: String) unsafe -> UnsafePointer<UInt8> {
         text[i] = name.byte_at(i)
         i = i + 1
     }
-    dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&text) as UnsafePointer<UInt8>)
+    dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&var text) as UnsafePointer<UInt8>)
 }
 
 func fill() unsafe {
     var addr = symbol("sl1161_probe_tear_v7a")
     let slot = symbol("sl1161_probe_slot_v7a")
-    copy_bytes((&addr) as UnsafePointer<Int8>, slot as UnsafePointer<Int8>, 8)
+    copy_bytes((&var addr) as UnsafePointer<Int8>, slot as UnsafePointer<Int8>, 8)
 }
 
 func bump() unsafe -> Int {

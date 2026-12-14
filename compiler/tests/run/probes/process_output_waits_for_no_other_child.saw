@@ -34,7 +34,7 @@ static CAPTURES_DONE: Atomic<Int> = Atomic(0)
 
 func open_gate() unsafe {
     var ends: [Int32; 2] = [0; 2]
-    if pipe((&ends) as UnsafePointer<Int32>) != 0 {
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 {
         panic("pipe(2) failed")
     }
     if dup2(ends[0], STANDARD_INPUT) < 0 {

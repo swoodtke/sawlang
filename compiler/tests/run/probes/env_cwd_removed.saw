@@ -36,13 +36,13 @@ func fill(buffer: &var [Int8; 4096], path: Path) {
 func make_directory(path: Path) unsafe -> Bool {
     var buffer: [Int8; 4096] = [0; 4096]
     fill(&var buffer, path)
-    mkdir((&buffer) as UnsafePointer<Int8>, DIRECTORY_MODE) == 0
+    mkdir((&var buffer) as UnsafePointer<Int8>, DIRECTORY_MODE) == 0
 }
 
 func remove_directory(path: Path) unsafe -> Bool {
     var buffer: [Int8; 4096] = [0; 4096]
     fill(&var buffer, path)
-    rmdir((&buffer) as UnsafePointer<Int8>) == 0
+    rmdir((&var buffer) as UnsafePointer<Int8>) == 0
 }
 
 func process_id() unsafe -> Int32 {

@@ -126,7 +126,7 @@ extension Thread<T> {
         // seam cannot name `T`. Otherwise the thread's exit does both.
         let block = self.block
         if __saw_rt_thread_detach(block as UnsafePointer<Int8>) != 0 {
-            drop_in_place((&block[0].result) as UnsafePointer<T>)
+            drop_in_place((&var block[0].result) as UnsafePointer<T>)
             free_thread_block(block)
         }
         self.joined = true
@@ -188,7 +188,7 @@ extension Thread<T> {
         notify_observer(ThreadEvent.ExitPublished, 0)
         var freed = false
         if previous == 0 {
-            drop_in_place((&block[0].result) as UnsafePointer<T>)
+            drop_in_place((&var block[0].result) as UnsafePointer<T>)
             free_thread_block(block)
             freed = true
         }
@@ -405,7 +405,7 @@ func alloc_thread_block<T>() unsafe -> UnsafePointer<ThreadControlBlock<T>> {
 // The handshake word of the block at `block`, which the thread's exit leaves
 // negative once the result is stored: what a join waits on before the reap.
 public(package) func thread_exit_word<T>(block: UnsafePointer<ThreadControlBlock<T>>) unsafe -> UnsafePointer<Int> {
-    (&block[0].state) as UnsafePointer<Int>
+    (&var block[0].state) as UnsafePointer<Int>
 }
 
 // Joins the OS thread of the block at `block` and takes its result, freeing
@@ -416,7 +416,7 @@ public(package) func thread_exit_word<T>(block: UnsafePointer<ThreadControlBlock
 //   PoolThread.reap
 public(package) func reap_thread_block<T>(block: UnsafePointer<ThreadControlBlock<T>>) unsafe -> T {
     PosixThread(handle: block[0].tid).wait_for_exit()
-    let at = (&block[0].result) as UnsafePointer<T>
+    let at = (&var block[0].result) as UnsafePointer<T>
     // The block is freed next, so the result is moved out of it first.
     let result = move at[0]
     free_thread_block(block)
@@ -427,7 +427,7 @@ public(package) func reap_thread_block<T>(block: UnsafePointer<ThreadControlBloc
 // what the word held. Sequentially consistent, which is at least the
 // acquire-release runtime/ABI.md asks of each side's exchange.
 func exchange_state<T>(block: UnsafePointer<ThreadControlBlock<T>>, value: Int) unsafe -> Int {
-    let word = (&block[0].state) as UnsafePointer<Int>
+    let word = (&var block[0].state) as UnsafePointer<Int>
     var seen = __saw_atomic_load_i64_seq_cst(word)
     while not __saw_atomic_cmpxchg_i64_seq_cst(word, seen, value) {
         seen = __saw_atomic_load_i64_seq_cst(word)

@@ -34,7 +34,7 @@ static DONE: Atomic<Int> = Atomic(0)
 
 func make_pipe() unsafe {
     var ends: [Int32; 2] = [0; 2]
-    if pipe((&ends) as UnsafePointer<Int32>) != 0 {
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 {
         panic("pipe(2) failed")
     }
     READ_END.store(ends[0] as Int)
@@ -43,7 +43,7 @@ func make_pipe() unsafe {
 
 func feed() unsafe {
     var byte: [UInt8; 1] = [1; 1]
-    if write(WRITE_END.load() as Int32, (&byte) as UnsafePointer<UInt8>, 1) != 1 {
+    if write(WRITE_END.load() as Int32, (&var byte) as UnsafePointer<UInt8>, 1) != 1 {
         panic("write(2) to the pipe failed")
     }
 }
@@ -72,7 +72,7 @@ func caller() unsafe -> Int {
     var watched = PollFd(fd: READ_END.load() as Int32, events: POLLIN, revents: 0)
     // Nothing suspends between this store and the call's park.
     IN_CALL.store(1)
-    let r = poll((&watched) as UnsafePointer<PollFd>, 1, CALL_TIMEOUT_MS)
+    let r = poll((&var watched) as UnsafePointer<PollFd>, 1, CALL_TIMEOUT_MS)
     if r == 0 {
         panic("the sibling's byte never reached the call within 10 s")
     }

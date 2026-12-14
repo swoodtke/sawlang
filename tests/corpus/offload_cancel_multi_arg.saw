@@ -31,7 +31,7 @@ func worker() unsafe -> Int {
     let _held = Res(id: 1)           // deinit oracle: drops exactly once on exit
     var req = TimeSpec(secs: 0, nanos: NAP_NANOS)
     var rem = TimeSpec(secs: 0, nanos: 0)
-    let rc = nanosleep((&req) as UnsafePointer<Int8>, (&rem) as UnsafePointer<Int8>)
+    let rc = nanosleep((&var req) as UnsafePointer<Int8>, (&var rem) as UnsafePointer<Int8>)
     if req.nanos != NAP_NANOS {
         return 0 - 2                 // the frame lost the storage the call read
     }

@@ -103,7 +103,7 @@ func rt_offload_start(fn: Int, argp: Int, argc: Int, job_out: UnsafePointer<Int>
         return 0 - e
     }
     var fds = PipeFds(r: 0, w: 0)
-    let piped = __saw_pipe_cloexec((&fds) as UnsafePointer<Int8>)
+    let piped = __saw_pipe_cloexec((&var fds) as UnsafePointer<Int8>)
     if piped != 0 {
         free_arg_slots(args)
         free(raw)
@@ -119,7 +119,7 @@ func rt_offload_start(fn: Int, argp: Int, argc: Int, job_out: UnsafePointer<Int>
     // `take` joins the thread through the handle stored here.
     let thunk = __saw_offload_thread_ptr()
     var handle: Int = 0
-    let status = __saw_rt_thread_spawn(thunk, raw, (&handle) as UnsafePointer<Int>)
+    let status = __saw_rt_thread_spawn(thunk, raw, (&var handle) as UnsafePointer<Int>)
     if status != 0 {
         let _ = close(fds.r)
         let _ = close(fds.w)

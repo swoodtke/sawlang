@@ -28,8 +28,8 @@ static SEEDED: [UInt8; 8] = [7; 8]
 static PLACED: [UInt8; 16] = [1; 16]
 
 func main() unsafe {
-    print(((&ARENA) as UnsafePointer<UInt8> as Int) % 64)
-    print(((&SEEDED) as UnsafePointer<UInt8> as Int) % 16)
-    print(((&PLACED) as UnsafePointer<UInt8> as Int) % 32)
+    print(((&ARENA) as UnsafeConstPointer<UInt8> as Int) % 64)
+    print(((&SEEDED) as UnsafeConstPointer<UInt8> as Int) % 16)
+    print(((&PLACED) as UnsafeConstPointer<UInt8> as Int) % 32)
     print(SEEDED[0] as Int)
 }

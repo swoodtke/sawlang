@@ -633,7 +633,7 @@ extension Map<K: ExplicitCopy, V: ExplicitCopy, A: Allocator = GlobalAllocator>:
         let buf = self.table()
         var i = 0
         while i < self.capacity {
-            drop_in_place((&buf[i]) as UnsafePointer<MapSlot<K, V>>)
+            drop_in_place((&var buf[i]) as UnsafePointer<MapSlot<K, V>>)
             i = i + 1
         }
         let raw = buf as UnsafePointer<Int8>

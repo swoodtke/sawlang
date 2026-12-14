@@ -167,7 +167,7 @@ extension Path {
         }
         let spelled = self.realpath_text()
         var status = 0
-        guard let resolved = __saw_rt_fs_realpath(spelled.c_bytes(), (&status) as UnsafePointer<Int>) else {
+        guard let resolved = __saw_rt_fs_realpath(spelled.c_bytes(), (&var status) as UnsafePointer<Int>) else {
             return SystemError.of("realpath", status, self.text)
         }
         var length = 0
@@ -189,7 +189,7 @@ extension Path {
             return self.text
         }
         var status = 0
-        guard let cwd = __saw_rt_fs_getcwd((&status) as UnsafePointer<Int>) else {
+        guard let cwd = __saw_rt_fs_getcwd((&var status) as UnsafePointer<Int>) else {
             return self.text
         }
         var length = 0

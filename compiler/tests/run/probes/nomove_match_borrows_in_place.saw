@@ -41,7 +41,7 @@ struct Pinned {
 
 extension Pinned: NoCopy {
     func deinit(&var self) unsafe {
-        let here = (&self) as UnsafePointer<Pinned> as Int
+        let here = (&self) as UnsafeConstPointer<Pinned> as Int
         print("deinit {} where the arm saw it: {}", self.id, here == seen(self.id))
     }
 }
@@ -64,11 +64,11 @@ enum Wrap<T> {
 extension Wrap<T>: NoCopy {}
 
 func address(p: &Pinned) unsafe -> Int {
-    (&p) as UnsafePointer<Pinned> as Int
+    (&p) as UnsafeConstPointer<Pinned> as Int
 }
 
 func look(h: &Holder) unsafe {
-    let start = (&h) as UnsafePointer<Holder> as Int
+    let start = (&h) as UnsafeConstPointer<Holder> as Int
     match h {
         case Has(p) -> {
             let at = address(&p)
@@ -82,7 +82,7 @@ func look(h: &Holder) unsafe {
 func look_generic<T>(w: &Wrap<T>, id: Int) unsafe -> Int {
     match w {
         case Full(v) -> {
-            note(id, (&v) as UnsafePointer<T> as Int)
+            note(id, (&v) as UnsafeConstPointer<T> as Int)
             1
         },
         case Blank -> 0

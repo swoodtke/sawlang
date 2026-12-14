@@ -35,7 +35,7 @@ func store(name: String, value: String, invalid: Bool) unsafe {
     var text: [Int8; 64] = [0; 64]
     fill(&var key, name, false)
     fill(&var text, value, invalid)
-    assert(setenv((&key) as UnsafePointer<Int8>, (&text) as UnsafePointer<Int8>, 1) == 0, "setenv refused")
+    assert(setenv((&var key) as UnsafePointer<Int8>, (&var text) as UnsafePointer<Int8>, 1) == 0, "setenv refused")
 }
 
 func main() unsafe {

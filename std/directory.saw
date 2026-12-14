@@ -57,7 +57,7 @@ extension Directory {
         var status = 0
         var opened: UnsafePointer<Int8>? = None
         if borrow let name = text.c_string() {
-            opened = __saw_rt_fs_opendir(name, (&status) as UnsafePointer<Int>)
+            opened = __saw_rt_fs_opendir(name, (&var status) as UnsafePointer<Int>)
         } else {
             return SystemError.raised("opendir", SystemErrorKind.InvalidArgument, text)
         }
@@ -140,7 +140,7 @@ extension Directory {
     /// not valid UTF-8, which no `Path` can hold yet (SL-902).
     public static func current() unsafe -> Result<Path, SystemError> {
         var status = 0
-        guard let found = __saw_rt_fs_getcwd((&status) as UnsafePointer<Int>) else {
+        guard let found = __saw_rt_fs_getcwd((&var status) as UnsafePointer<Int>) else {
             return SystemError.of("getcwd", status)
         }
         let decoded = system_text("getcwd", found, c_string_length(found))

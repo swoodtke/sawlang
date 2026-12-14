@@ -16,6 +16,6 @@ extern "C" {
 func main() unsafe {
     pause()
     var buf: [Int8; 8] = [0; 8]
-    let got = fill((&buf) as UnsafePointer<Int8>, 8, 0.5)
+    let got = fill((&var buf) as UnsafePointer<Int8>, 8, 0.5)
     print("{} {}", got, buf[0])
 }

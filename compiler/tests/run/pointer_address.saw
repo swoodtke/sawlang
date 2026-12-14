@@ -30,11 +30,11 @@ func pair_right(address: Int) unsafe -> Int {
 
 func probe() unsafe {
     var n = 37
-    print(through_address((&n) as UnsafePointer<Int>))
+    print(through_address((&var n) as UnsafePointer<Int>))
     print(n)
     print(null_address())
     var pair = Pair(left: 1, right: 2)
-    let address = ((&pair) as UnsafePointer<Pair>) as Int
+    let address = ((&var pair) as UnsafePointer<Pair>) as Int
     print(pair_right(address))
 }
 

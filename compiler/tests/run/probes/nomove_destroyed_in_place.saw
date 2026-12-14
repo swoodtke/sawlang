@@ -29,7 +29,7 @@ struct Pinned {
 
 extension Pinned: NoCopy {
     func deinit(&var self) unsafe {
-        let here = (&self) as UnsafePointer<Pinned> as Int
+        let here = (&self) as UnsafeConstPointer<Pinned> as Int
         print("{}: deinit {} where it lives: {}", label(self.id), self.id, here == EXPECTED)
     }
 }
@@ -54,7 +54,7 @@ struct Tracked {
 
 extension Tracked: NoCopy {
     func deinit(&var self) unsafe {
-        let here = (&self) as UnsafePointer<Tracked> as Int
+        let here = (&self) as UnsafeConstPointer<Tracked> as Int
         print("element {} where it lives: {}", self.id, here == self.home)
     }
 }
@@ -71,7 +71,7 @@ struct Entry {
 
 extension Entry: NoCopy {
     func deinit(&var self) unsafe {
-        let here = (&self) as UnsafePointer<Entry> as Int
+        let here = (&self) as UnsafeConstPointer<Entry> as Int
         print("entry {} where it lives: {}", self.id, here == EXPECTED)
     }
 }
@@ -109,7 +109,7 @@ func raw_slot() unsafe {
 
 func home_of(b: &var Box<Pinned>) unsafe -> Int {
     borrow var p = b.value() {
-        return (&p) as UnsafePointer<Pinned> as Int
+        return (&p) as UnsafeConstPointer<Pinned> as Int
     }
 }
 
@@ -147,7 +147,7 @@ func entries() unsafe {
     var m = Map<Key, Entry>()
     let _ = try! m.insert(Key(n: 1), Entry(id: 20))
     borrow let e = m[Key(n: 1)] {
-        EXPECTED = (&e) as UnsafePointer<Entry> as Int
+        EXPECTED = (&e) as UnsafeConstPointer<Entry> as Int
     }
     print("map holds {}", m.len())
 }

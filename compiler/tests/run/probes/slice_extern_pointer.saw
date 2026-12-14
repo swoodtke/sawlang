@@ -8,15 +8,15 @@
 import std.data.{Data}
 
 extern "C" {
-    func write(fd: Int32, buf: UnsafePointer<UInt8>, n: Int) -> Int
+    func write(fd: Int32, buf: UnsafeConstPointer<UInt8>, n: Int) -> Int
 }
 
 func emit(s: &[UInt8]) unsafe -> Int {
-    write(1, (&s[0]) as UnsafePointer<UInt8>, s.len())
+    write(1, (&s[0]) as UnsafeConstPointer<UInt8>, s.len())
 }
 
 func second(s: &[Int]) unsafe -> Int {
-    let p = (&s[0]) as UnsafePointer<Int>
+    let p = (&s[0]) as UnsafeConstPointer<Int>
     p[1]
 }
 

@@ -1385,7 +1385,7 @@ extension Float {
         // optimization level, and sawc emits no aliasing metadata for one to
         // fall foul of.
         let value: Float = self
-        ((&value) as UnsafePointer<UInt64>)[0]
+        ((&value) as UnsafeConstPointer<UInt64>)[0]
     }
 
     /// The `Float` with exactly this bit pattern — `to_bits`'s inverse.
@@ -1394,7 +1394,7 @@ extension Float {
     /// infinities included, so there is nothing to report.
     public static func from(bits: UInt64) unsafe -> Float {
         let value: UInt64 = bits
-        ((&value) as UnsafePointer<Float>)[0]
+        ((&value) as UnsafeConstPointer<Float>)[0]
     }
 
     /// Whether `self` is a NaN — the one value that is not equal to itself.

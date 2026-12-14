@@ -14,7 +14,7 @@ extern "C" {
 
 func run() unsafe {
     var bytes: [UInt8; 1] = [7]
-    let p = (&bytes) as UnsafePointer<UInt8>
+    let p = (&var bytes) as UnsafePointer<UInt8>
     let some: UnsafePointer<UInt8>? = p
     let none: UnsafeConstPointer<UInt8>? = None
     print(probe_null_digits(3, some, none, p))

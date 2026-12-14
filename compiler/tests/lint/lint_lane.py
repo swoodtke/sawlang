@@ -408,6 +408,67 @@ def check_fix(lane, prefixed):
     lane.check("KEPT\t0" in out, "-Wno-all hides the kept prefixes too")
 
 
+# Writes through a pointer taken from a shared spelling of every place the
+# fix-it reaches: a local, a `&var` parameter, a field and a `&var self`.
+POINTER_RUN = """struct Pair { a: Int, b: Int }
+
+func poke(p: UnsafePointer<Int>, v: Int) unsafe {
+    *p = v
+}
+
+extension Pair {
+    func store(&var self, v: Int) unsafe {
+        poke((&self.b) as UnsafePointer<Int>, v)
+    }
+}
+
+func fill(out: &var Int, v: Int) unsafe {
+    poke((&out) as UnsafePointer<Int>, v)
+}
+
+func drive() unsafe {
+    var local = 0
+    var other = 0
+    var pair = Pair(a: 1, b: 2)
+    poke((&local) as UnsafePointer<Int>, 5)
+    fill(&var other, 6)
+    pair.store(7)
+    print("{} {} {} {}", local, other, pair.a, pair.b)
+}
+
+func main() {
+    drive()
+}
+"""
+
+
+def check_pointer_from_shared(lane):
+    """`pointer-from-shared`: a build under `-W` refuses the shared spelling,
+    and `sawc fix` rewrites it to `&var` with the program printing what it
+    printed before."""
+    original = write("pointer/original/main.saw", POINTER_RUN)
+    copy = write("pointer/fixed/main.saw", POINTER_RUN)
+    exe = os.path.join(WORK, "pointer", "exe")
+    code, out, err = sawc(["build", "-O0", "-W", "pointer-from-shared", original, "-o", exe])
+    lane.check(code == 1 and any("pointer-from-shared" in l for l in lines(out, "ERROR")) and not os.path.exists(exe),
+               "a build under -W pointer-from-shared fails with its ERROR record: %d, %s" % (code, (out + err)[:300]))
+    printed = []
+    for path in (original, None):
+        if path is None:
+            code, out, err = sawc(["fix", "-Wno-all", "-W", "pointer-from-shared", copy])
+            lane.check(code == 0 and "FIXED\t3" in out and "&var" in read(copy).decode(),
+                       "fix rewrites each shared spelling: %s" % (out + err)[-200:])
+            path = copy
+        for opt in ("-O0", "-O2"):
+            code, out, err = sawc(["build", opt, path, "-o", exe])
+            lane.check(code == 0, "%s builds at %s: %s" % (path, opt, (out + err)[:300]))
+            run_out = subprocess.run([exe], capture_output=True, text=True, timeout=TIMEOUT).stdout
+            printed.append(run_out)
+    lane.check(printed[0].strip() == "5 6 1 7" and len(set(printed)) == 1,
+               "the program prints the same before and after the fix, at -O0 and -O2: %r" % printed)
+    lane.lint("the fixed program is clean", ["-Wno-all", "-W", "pointer-from-shared", copy], 0, findings=0)
+
+
 def check_visibility(lane):
     """`redundant-visibility`: a build under `-W` fails with its ERROR record,
     and `sawc fix` leaves the program's `--emit-docs` JSON as it was, since the
@@ -808,6 +869,7 @@ def run():
         check_categories(lane)
         check_fix(lane, prefixed)
         check_visibility(lane)
+        check_pointer_from_shared(lane)
         check_fix_scope(lane)
         check_allow(lane)
         check_imports(lane)

@@ -127,17 +127,17 @@ func lock_identity() unsafe sync -> Int {
 // The side table's bucket for the lock whose state word is at `key`.
 func lock_bucket(key: Int) unsafe sync -> UnsafePointer<LockBucket> {
     let index = (key >> LOCK_KEY_SHIFT) & LOCK_BUCKET_MASK
-    (&LOCK_WAITS[index]) as UnsafePointer<LockBucket>
+    (&var LOCK_WAITS[index]) as UnsafePointer<LockBucket>
 }
 
 func lock_node_address(node: &var LockWaiter) unsafe sync -> Int {
-    ((&node) as UnsafePointer<LockWaiter>) as Int
+    ((&node) as UnsafeConstPointer<LockWaiter>) as Int
 }
 
 // The park word of `node`: its ready word's address with the lock tag, made
 // by the executor's one encoding.
 func lock_park_word(node: &var LockWaiter) unsafe sync -> Int {
-    __saw_exec_lock_park((&node.ready) as UnsafePointer<Int>)
+    __saw_exec_lock_park((&var node.ready) as UnsafePointer<Int>)
 }
 
 // Links `node` at the head of its lock's bucket and counts it. The ready word
@@ -145,15 +145,15 @@ func lock_park_word(node: &var LockWaiter) unsafe sync -> Int {
 func lock_enqueue(key: Int, owner: Int, node: &var LockWaiter) unsafe sync {
     let bucket = lock_bucket(key)
     let mine = lock_node_address(&var node)
-    __saw_rt_lock_acquire((&bucket[0].lock) as UnsafePointer<Int>)
-    __saw_atomic_store_i64_seq_cst((&node.ready) as UnsafePointer<Int>, 0)
+    __saw_rt_lock_acquire((&var bucket[0].lock) as UnsafePointer<Int>)
+    __saw_atomic_store_i64_seq_cst((&var node.ready) as UnsafePointer<Int>, 0)
     node.key = key
     node.owner = owner
     node.linked = 1
     node.next = bucket[0].head
     bucket[0].head = mine
     let _ = LOCK_PARKED.fetch_add(1)
-    __saw_rt_lock_release((&bucket[0].lock) as UnsafePointer<Int>)
+    __saw_rt_lock_release((&var bucket[0].lock) as UnsafePointer<Int>)
 }
 
 // Unlinks `node` when a waker has not already, and counts it out: the waiter
@@ -163,7 +163,7 @@ func lock_enqueue(key: Int, owner: Int, node: &var LockWaiter) unsafe sync {
 func lock_dequeue_self(key: Int, node: &var LockWaiter) unsafe sync {
     let bucket = lock_bucket(key)
     let mine = lock_node_address(&var node)
-    __saw_rt_lock_acquire((&bucket[0].lock) as UnsafePointer<Int>)
+    __saw_rt_lock_acquire((&var bucket[0].lock) as UnsafePointer<Int>)
     if node.linked == 1 {
         var at = bucket[0].head
         if at == mine {
@@ -181,7 +181,7 @@ func lock_dequeue_self(key: Int, node: &var LockWaiter) unsafe sync {
         node.linked = 0
         let _ = LOCK_PARKED.fetch_add(-1)
     }
-    __saw_rt_lock_release((&bucket[0].lock) as UnsafePointer<Int>)
+    __saw_rt_lock_release((&var bucket[0].lock) as UnsafePointer<Int>)
 }
 
 // Wakes the first waiter parked on the lock at `key`. The waker unlinks the
@@ -193,7 +193,7 @@ func lock_dequeue_self(key: Int, node: &var LockWaiter) unsafe sync {
 func lock_wake_one(key: Int) unsafe sync {
     let bucket = lock_bucket(key)
     var woke = false
-    __saw_rt_lock_acquire((&bucket[0].lock) as UnsafePointer<Int>)
+    __saw_rt_lock_acquire((&var bucket[0].lock) as UnsafePointer<Int>)
     var before = 0
     var at = bucket[0].head
     while at != 0 {
@@ -207,14 +207,14 @@ func lock_wake_one(key: Int) unsafe sync {
             }
             candidate[0].linked = 0
             let _ = LOCK_PARKED.fetch_add(-1)
-            __saw_atomic_store_i64_seq_cst((&candidate[0].ready) as UnsafePointer<Int>, 1)
+            __saw_atomic_store_i64_seq_cst((&var candidate[0].ready) as UnsafePointer<Int>, 1)
             woke = true
             break
         }
         before = at
         at = candidate[0].next
     }
-    __saw_rt_lock_release((&bucket[0].lock) as UnsafePointer<Int>)
+    __saw_rt_lock_release((&var bucket[0].lock) as UnsafePointer<Int>)
     if woke {
         __saw_exec_lock_wake()
     }
@@ -275,7 +275,7 @@ extension Mutex<T> {
     // The owner word's address, which a parked waiter's node carries so the
     // deadlock dump can say what kind of context holds the lock.
     func owner_address(&self) unsafe sync -> Int {
-        ((&self.owner) as UnsafePointer<Int>) as Int
+        ((&self.owner) as UnsafeConstPointer<Int>) as Int
     }
 
     // One attempt at the lock, recording `me` when it wins.

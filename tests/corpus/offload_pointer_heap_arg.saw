@@ -22,7 +22,7 @@ extern "C" {
 
 func make_pipe() unsafe -> PipeFds {
     var fds = PipeFds(r: 0, w: 0)
-    if pipe((&fds) as UnsafePointer<Int8>) != 0 {
+    if pipe((&var fds) as UnsafePointer<Int8>) != 0 {
         panic("pipe(2) failed")
     }
     fds
@@ -51,7 +51,7 @@ func writer(fd: Int32) unsafe -> Int {
     out[0] = 97     // a
     out[1] = 98     // b
     out[2] = 99     // c
-    let n = write(fd, (&out) as UnsafePointer<Int8>, 3)
+    let n = write(fd, (&var out) as UnsafePointer<Int8>, 3)
     print("writer: fed the pipe")
     return n
 }

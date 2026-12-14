@@ -66,16 +66,16 @@ func run() unsafe {
                                      drop_result: { p in drop_nothing(p) }, backtrace: -1, thread_bound: 0)
     let d = (&descriptor) as UnsafePointer<FrameDescriptor>
     var shared = Shared(a: 0, b: 0, c: 0)
-    let sh_ptr = (&shared) as UnsafePointer<Shared>
+    let sh_ptr = (&var shared) as UnsafePointer<Shared>
     let sh = sh_ptr as Int
     var c = Level(which: 2, shared: sh, descriptor: 0, inner: 0)
-    let c_ptr = (&c) as UnsafePointer<Level>
+    let c_ptr = (&var c) as UnsafePointer<Level>
     let c_at = c_ptr as Int
     var b = Level(which: 1, shared: sh, descriptor: d as Int, inner: c_at)
-    let b_ptr = (&b) as UnsafePointer<Level>
+    let b_ptr = (&var b) as UnsafePointer<Level>
     let b_at = b_ptr as Int
     var a = Level(which: 0, shared: sh, descriptor: d as Int, inner: b_at)
-    let a_at = (&a) as UnsafePointer<UInt8>
+    let a_at = (&var a) as UnsafePointer<UInt8>
     let steps = __saw_exec_drive_steps(d, a_at, "the outer drive of A")
     print("{} steps", steps)
     print("outside: identity {} above(A) {} above(B) {} above(C) {}", __saw_exec_task_identity() == 0,

@@ -22,7 +22,7 @@ func places(arr: &var [P; 2], pair: &var Pair, v: &var Vector<P>) -> Int {
 }
 
 func address(buf: UnsafePointer<P>) unsafe -> UnsafePointer<P> {
-    (&buf[1]) as UnsafePointer<P>
+    (&var buf[1]) as UnsafePointer<P>
 }
 
 func main() {

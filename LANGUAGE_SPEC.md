@@ -3496,7 +3496,7 @@ stamped in its place, so a shortened result says it was shortened.
 func main() unsafe {
     var store: [Int8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var b = StringBuilder(bytes: (&store) as UnsafePointer<Int8>, capacity: 32)
+    var b = StringBuilder(bytes: (&var store) as UnsafePointer<Int8>, capacity: 32)
     try! b.append("n = ")
     try! b.append(42)
     print(b.build())          // prints: n = 42
@@ -5224,8 +5224,8 @@ author writing an `unsafe` accessor wants, and it is what they now get:
 
 ```saw-fragment
 extension FixedBuf<N> {
-    public func ptr(&self) unsafe -> UnsafePointer<Int8> {
-        (&self.data) as UnsafePointer<Int8>
+    public func ptr(&var self) unsafe -> UnsafePointer<Int8> {
+        (&var self.data) as UnsafePointer<Int8>
     }
 }
 ```
@@ -13856,7 +13856,7 @@ extern "C" {
 
 func drain(fd: Int32) unsafe -> Int {
     var chunk: [Int8; 4096] = [0; 4096]
-    read(fd, (&chunk) as UnsafePointer<Int8>, 4096)   // siblings keep running
+    read(fd, (&var chunk) as UnsafePointer<Int8>, 4096)   // siblings keep running
 }
 ```
 
@@ -13918,7 +13918,7 @@ extern "C" {
 
 func reader(fd: Int32) unsafe -> Int {
     var buf: [Int8; 64] = [0; 64]          // frame-owned: survives the park
-    read(fd, (&buf) as UnsafePointer<Int8>, 64)
+    read(fd, (&var buf) as UnsafePointer<Int8>, 64)
 }
 ```
 
@@ -17002,6 +17002,7 @@ wherever a category's is.
 | `unused-private` | unused | a module-private declaration (function, static, struct, enum, trait, type alias, extension member or field) that nothing in its module names; `main`, `@export`/`@section`/`@weak` declarations, test declarations, members that meet a trait requirement and fields a `@synthesize`d body reads are exempt | no | on |
 | `unused-binding` | unused | a local, parameter or pattern binding whose value is never read, including a `var` that is only assigned; a `_`-prefixed name, a value whose drop runs a hand-written `deinit`, a closure parameter and the parameters of a conformance member, a trait's default body or an `@export` function are exempt | no | on |
 | `unreachable-code` | unused | the first statement after one that never completes (`return`, `break`, `continue`, `panic`, a call of a `-> Never` function, a `while` with no `break`), once per block | no | on |
+| `pointer-from-shared` | migration | a shared reference `&x` converted to a writable `UnsafePointer<T>`, which the Unsafe Code rule makes `&var x`; the fix-it writes `&var` where `x` is writable today, and a `let` or shared place has none (see [Writable pointers](#writable-pointers-come-from-writable-references)) | yes | on |
 
 The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
 `migration`. No category's name starts with `no-`.
@@ -18738,6 +18739,26 @@ and is itself a safe type: safe to name, hold, pass and store. Only the
 `Vector.len` (`public func len(&self) -> Int`) and `Vector.pop` (`public func
 pop(&var self) unsafe -> T?`) differ, and it is the whole point of putting the
 marker on functions rather than on the types that contain them.
+
+#### Writable pointers come from writable references
+
+A pointer you can write through is made from a reference you could write
+through: `(&var x) as UnsafePointer<T>`. A shared reference converts only to the
+read-only pointer, `(&x) as UnsafeConstPointer<T>`. `(&x) as UnsafePointer<T>`
+is refused, whatever `x`'s type: there is no exception for cells, and a
+writable pointer to an `Atomic` from `&self` comes from `Atomic.pointer()`.
+`x` must be a place `&var x` accepts: a `var`, a place reached through `&var`,
+or a place reached through a raw pointer (`&var block[0].wait` with `block`
+an `UnsafePointer`). A `let` is never written through a pointer, except one
+whose address passed through an integer; take `UnsafeConstPointer`, or make the
+binding `var`. A read-only pointer does not convert to a writable one either:
+`p as UnsafePointer<T>` with `p: UnsafeConstPointer<U>` (through any type alias)
+is refused by the same rule, with no fix-it. The explicit escape for address
+plumbing is the round trip through an integer, `p as Int as UnsafePointer<T>`.
+Where a pointer reaches an
+`extern` or helper that only reads, that parameter is
+`UnsafeConstPointer<T>`, as C's `const`. (`sawc` reports this as the
+`pointer-from-shared` lint; the compile error is SL-1296.)
 
 #### Alignment of a raw pointer's target
 

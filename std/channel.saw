@@ -318,13 +318,13 @@ extension Channel<T: Send> {
     //   Channel.receive
     func wait_ready(&self) unsafe -> Result<Void, ChannelError> {
         let block = self.block
-        let word = (&block[0].ready) as UnsafePointer<Int>
+        let word = (&var block[0].ready) as UnsafePointer<Int>
         if notify_observer(ThreadEvent.AwaitWord, word as Int) {
             return
         }
         let gate = try self.open_gate()
         let cond = ((gate as Int) + CHANNEL_GATE_SLOT) as UnsafePointer<UInt8>
-        let waiters = (&block[0].waiters) as UnsafePointer<Int>
+        let waiters = (&var block[0].waiters) as UnsafePointer<Int>
         __saw_rt_pthread_mutex_lock(gate)
         let _ = __saw_atomic_add_i64_seq_cst(waiters, 1)
         while __saw_atomic_load_i64_seq_cst(word) == 0 {
@@ -387,8 +387,8 @@ extension Channel<T: Send> {
     //   enqueue
     func wake_receivers(&self) unsafe {
         let block = self.block
-        let _ = notify_observer(ThreadEvent.WordSet, (&block[0].ready) as UnsafePointer<Int> as Int)
-        let waiters = (&block[0].waiters) as UnsafePointer<Int>
+        let _ = notify_observer(ThreadEvent.WordSet, (&block[0].ready) as UnsafeConstPointer<Int> as Int)
+        let waiters = (&var block[0].waiters) as UnsafePointer<Int>
         if __saw_atomic_load_i64_seq_cst(waiters) == 0 {
             return
         }
@@ -404,7 +404,7 @@ extension Channel<T: Send> {
     // channel tag, made by the executor's one encoding.
     func park_word(&self) unsafe -> Int {
         let block = self.block
-        __saw_exec_channel_park((&block[0].ready) as UnsafePointer<Int>)
+        __saw_exec_channel_park((&var block[0].ready) as UnsafePointer<Int>)
     }
 
     // The head message, or `None` when the queue is empty. `drained` is set
@@ -419,7 +419,7 @@ extension Channel<T: Send> {
             return None
         }
         let node = block[0].head
-        let at = (&node[0].value) as UnsafePointer<T>
+        let at = (&var node[0].value) as UnsafePointer<T>
         let value = move at[0]
         block[0].count -= 1
         if block[0].count > 0 {
@@ -472,7 +472,7 @@ extension Channel<T: Send> {
     //   take
     func publish_ready(&self) unsafe {
         let block = self.block
-        let word = (&block[0].ready) as UnsafePointer<Int>
+        let word = (&var block[0].ready) as UnsafePointer<Int>
         if block[0].count > 0 || block[0].closed {
             __saw_atomic_store_i64_seq_cst(word, 1)
         } else {
@@ -482,12 +482,12 @@ extension Channel<T: Send> {
 
     func lock_queue(&self) unsafe {
         let block = self.block
-        __saw_rt_lock_acquire((&block[0].lock) as UnsafePointer<Int>)
+        __saw_rt_lock_acquire((&var block[0].lock) as UnsafePointer<Int>)
     }
 
     func unlock_queue(&self) unsafe {
         let block = self.block
-        __saw_rt_lock_release((&block[0].lock) as UnsafePointer<Int>)
+        __saw_rt_lock_release((&var block[0].lock) as UnsafePointer<Int>)
     }
 }
 
@@ -511,7 +511,7 @@ static GATE_ENGINE: Atomic<Int> = Atomic(0)
 // Installs the gate engine once per process. A losing racer installed the
 // same address.
 func install_gate_engine() unsafe {
-    let _ = GATE_ENGINE.compare_exchange(0, (&GATE_CODE) as UnsafePointer<GateEngine> as Int)
+    let _ = GATE_ENGINE.compare_exchange(0, (&GATE_CODE) as UnsafeConstPointer<GateEngine> as Int)
 }
 
 // THE GATE FUNNEL: the address of the `GateEngine` that serves the gate at
@@ -561,7 +561,7 @@ extension Channel<T: Send>: Copy {
     /// queued and frees the queue.
     public func deinit(&var self) unsafe {
         let block = self.block
-        let old = __saw_atomic_sub_i64_release((&block[0].refcount) as UnsafePointer<Int>, 1)
+        let old = __saw_atomic_sub_i64_release((&var block[0].refcount) as UnsafePointer<Int>, 1)
         if old < 1 {
             panic("over-release of a Channel handle (refcount underflow)")
         }
@@ -571,7 +571,7 @@ extension Channel<T: Send>: Copy {
             __saw_atomic_fence_acquire()
             while block[0].count > 0 {
                 let node = block[0].head
-                drop_in_place((&node[0].value) as UnsafePointer<T>)
+                drop_in_place((&var node[0].value) as UnsafePointer<T>)
                 block[0].count -= 1
                 if block[0].count > 0 {
                     block[0].head = node[0].next
@@ -593,7 +593,7 @@ extension Channel<T: Send>: Copy {
     public func copy(&self) unsafe -> Channel<T> {
         let block = self.block
         // A live handle keeps the block alive, so monotonic is enough.
-        let _ = __saw_atomic_add_i64((&block[0].refcount) as UnsafePointer<Int>, 1)
+        let _ = __saw_atomic_add_i64((&var block[0].refcount) as UnsafePointer<Int>, 1)
         Channel<T>(block: block)
     }
 }

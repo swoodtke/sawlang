@@ -20,7 +20,7 @@ extern "C" {
 
 func make_pipe() unsafe -> PipeFds {
     var fds = PipeFds(r: 0, w: 0)
-    if pipe((&fds) as UnsafePointer<Int8>) != 0 {
+    if pipe((&var fds) as UnsafePointer<Int8>) != 0 {
         panic("pipe(2) failed")
     }
     fds
@@ -31,7 +31,7 @@ func reader(fd: Int32) unsafe -> Int {
     // heap-resident frame and the worker thread's write is still addressing it
     // when the task resumes.
     var buf: [Int8; 8] = [0; 8]
-    let n = read(fd, (&buf) as UnsafePointer<Int8>, 4)
+    let n = read(fd, (&var buf) as UnsafePointer<Int8>, 4)
     let b0 = buf[0] as Int
     let b1 = buf[1] as Int
     let b2 = buf[2] as Int
@@ -46,7 +46,7 @@ func writer(fd: Int32) unsafe -> Int {
     out[1] = 97     // a
     out[2] = 119    // w
     out[3] = 33     // !
-    let n = write(fd, (&out) as UnsafePointer<Int8>, 4)
+    let n = write(fd, (&var out) as UnsafePointer<Int8>, 4)
     print("writer: fed the pipe")
     return n
 }

@@ -11,5 +11,5 @@ func count(p: UnsafePointer<Int>) unsafe -> Int {
 
 func main() unsafe {
     var a: [Int; 4] = [1, 2, 3, 4]
-    print(count((&a) as UnsafePointer<Int>))
+    print(count((&var a) as UnsafePointer<Int>))
 }

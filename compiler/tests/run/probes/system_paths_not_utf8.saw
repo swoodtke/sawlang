@@ -101,7 +101,7 @@ func main() unsafe {
 
     var name: [Int8; 4096] = [0; 4096]
     bad_dir(&var name, "")
-    let nameable = mkdir((&name) as UnsafePointer<Int8>, DIRECTORY_MODE) == 0
+    let nameable = mkdir((&var name) as UnsafePointer<Int8>, DIRECTORY_MODE) == 0
 
     match Directory.list(Path(s: ".")) {
         case Ok(v) -> print("list InvalidUtf8 {}", not nameable && v.len() == 0),
@@ -113,9 +113,9 @@ func main() unsafe {
         var copy: [Int8; 4096] = [0; 4096]
         fill(&var existing, binary, false, "")
         bad_dir(&var copy, "/copy")
-        linked = link((&existing) as UnsafePointer<Int8>, (&copy) as UnsafePointer<Int8>) == 0
+        linked = link((&var existing) as UnsafePointer<Int8>, (&var copy) as UnsafePointer<Int8>) == 0
         assert(linked, "link refused")
-        assert(chdir((&name) as UnsafePointer<Int8>) == 0, "chdir refused")
+        assert(chdir((&var name) as UnsafePointer<Int8>) == 0, "chdir refused")
     }
     match Directory.current() {
         case Ok(_) -> print("cwd InvalidUtf8 {}", not nameable),
@@ -141,8 +141,8 @@ func main() unsafe {
     if nameable {
         var copy: [Int8; 4096] = [0; 4096]
         bad_dir(&var copy, "/copy")
-        cleaned = unlink((&copy) as UnsafePointer<Int8>) == 0
-        cleaned = cleaned && rmdir((&name) as UnsafePointer<Int8>) == 0
+        cleaned = unlink((&var copy) as UnsafePointer<Int8>) == 0
+        cleaned = cleaned && rmdir((&var name) as UnsafePointer<Int8>) == 0
     }
     try! Directory.set_current(base)
     match Directory.remove(work) {

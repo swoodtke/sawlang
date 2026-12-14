@@ -26,7 +26,7 @@ extern "C" {
 
 func run() unsafe {
     var bytes: [UInt8; 2] = [65, 66]
-    let p = (&bytes) as UnsafePointer<UInt8>
+    let p = (&var bytes) as UnsafePointer<UInt8>
     print(probe_first_byte(None))
     print(probe_first_byte(p))
     let none: UnsafePointer<UInt8>? = None

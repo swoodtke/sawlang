@@ -59,8 +59,8 @@ func find() unsafe -> SlotN {
         text[i] = name.byte_at(i)
         i = i + 1
     }
-    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&text) as UnsafePointer<UInt8>)
-    let at = (&addr) as UnsafePointer<UnsafePointer<UInt8>> as Int
+    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&var text) as UnsafePointer<UInt8>)
+    let at = (&var addr) as UnsafePointer<UnsafePointer<UInt8>> as Int
     UnsafeMemory<SlotN, Normal>(at).read()
 }
 

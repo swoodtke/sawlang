@@ -21,7 +21,7 @@ struct Pinned {
 
 extension Pinned: NoCopy {
     func deinit(&var self) unsafe {
-        let here = (&self) as UnsafePointer<Pinned> as Int
+        let here = (&self) as UnsafeConstPointer<Pinned> as Int
         print("placed {}, destroyed where it lives: {}", self.id, here == EXPECTED)
     }
 }

@@ -84,7 +84,7 @@ struct Pair {
 
 func indexed() unsafe {
     var q = Pair(a: 1, b: 2)
-    let qp = (&q) as UnsafePointer<Int>
+    let qp = (&var q) as UnsafePointer<Int>
     print(__saw_drive(before_index(qp)))
 }
 

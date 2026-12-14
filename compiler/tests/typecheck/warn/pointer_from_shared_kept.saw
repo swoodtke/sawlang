@@ -1,0 +1,55 @@
+// warns: 8
+// lint: pointer-from-shared
+// fix: none
+// a shared `&x` turned into a writable `UnsafePointer` draws
+// `pointer-from-shared` with no fix-it where an exclusive borrow of `x` would
+// be refused today: a `let`, a by-value parameter, `self` in a `&self` method
+// and a shared reference; the message names `UnsafeConstPointer` and `&var`
+// message: use `UnsafeConstPointer` where the pointer is only read
+// a cast from a read-only pointer to a writable one draws the same category,
+// whatever spells the read-only pointer: a parameter, a chained cast of `&x`
+// or an alias of the type; no fix-it, and the message names the `Int` round trip
+// message: casts through `Int`
+
+struct Slot { n: Int }
+
+extension Slot {
+    func cell(&self) unsafe -> UnsafePointer<Int> {
+        (&self.n) as UnsafePointer<Int>
+    }
+}
+
+func binding() unsafe -> UnsafePointer<Int> {
+    let count = 0
+    (&count) as UnsafePointer<Int>
+}
+
+func by_value(n: Int) unsafe -> UnsafePointer<Int> {
+    (&n) as UnsafePointer<Int>
+}
+
+func shared(box: &Slot) unsafe -> UnsafePointer<Slot> {
+    box as UnsafePointer<Slot>
+}
+
+func forged(p: UnsafeConstPointer<Int>) unsafe -> UnsafePointer<Int> {
+    p as UnsafePointer<Int>
+}
+
+func chained() unsafe -> UnsafePointer<Int> {
+    let count = 0
+    ((&count) as UnsafeConstPointer<Int>) as UnsafePointer<Int>
+}
+
+type ConstWord = UnsafeConstPointer<Int>
+
+func aliased(p: ConstWord) unsafe -> UnsafePointer<Int> {
+    p as UnsafePointer<Int>
+}
+
+func through(p: UnsafeConstPointer<Slot>) unsafe -> UnsafePointer<Int> {
+    (p as UnsafeConstPointer<Int>) as UnsafePointer<Int>
+}
+
+func main() {
+}

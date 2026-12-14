@@ -16,7 +16,7 @@ static SLOT: Pair
 static HEAP: [Int; 4]
 
 func main() unsafe {
-    let sbase = ((&SLOT) as UnsafePointer<Int8>) as Int
+    let sbase = ((&SLOT) as UnsafeConstPointer<Int8>) as Int
     let view = UnsafeMemory<Pair, Normal>(sbase)
 
     view.write(Pair(x: 11, y: 22))   // whole-struct write (Normal allows it)
@@ -27,7 +27,7 @@ func main() unsafe {
     print(view.x.read())             // 11 : field projection on a Normal view
 
     // Region accessors over a [Int; 4] handoff region.
-    let hbase = ((&HEAP) as UnsafePointer<Int8>) as Int
+    let hbase = ((&HEAP) as UnsafeConstPointer<Int8>) as Int
     let region = UnsafeMemory<[Int; 4], Normal>(hbase)
     print(region.len())                          // 32 : 4 * 8 bytes
     print((region.end() as Int) - (region.ptr() as Int))  // 32

@@ -20,7 +20,7 @@ func worker() unsafe -> Int {
         @align(64)
         var scratch: [UInt8; 32] = [0; 32]
         scratch[0] = 7
-        seen = ((&scratch) as UnsafePointer<UInt8> as Int) % 64
+        seen = ((&var scratch) as UnsafePointer<UInt8> as Int) % 64
     }
     yield_now()
     seen

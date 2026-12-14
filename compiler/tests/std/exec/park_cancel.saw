@@ -36,7 +36,7 @@ struct Pipe {
 
 func make_pipe() unsafe -> Pipe {
     var ends = Ends(read: 0 as Int32, write: 0 as Int32)
-    if pipe((&ends) as UnsafePointer<Int32>) != (0 as Int32) {
+    if pipe((&var ends) as UnsafePointer<Int32>) != (0 as Int32) {
         panic("pipe failed")
     }
     Pipe(read: ends.read as Int, write: ends.write as Int)
@@ -44,14 +44,14 @@ func make_pipe() unsafe -> Pipe {
 
 func put_byte(fd: Int, byte: Int) unsafe {
     var b = byte as Int8
-    if write(fd as Int32, (&b) as UnsafePointer<Int8>, 1) != 1 {
+    if write(fd as Int32, (&var b) as UnsafePointer<Int8>, 1) != 1 {
         panic("write failed")
     }
 }
 
 func take_byte(fd: Int) unsafe -> Int {
     var b: Int8 = 0
-    if read(fd as Int32, (&b) as UnsafePointer<Int8>, 1) != 1 {
+    if read(fd as Int32, (&var b) as UnsafePointer<Int8>, 1) != 1 {
         panic("read failed")
     }
     b as Int

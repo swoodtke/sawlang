@@ -66,9 +66,9 @@ func fill(n: &var Int) unsafe {
         text[i] = name.byte_at(i)
         i = i + 1
     }
-    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&text) as UnsafePointer<UInt8>)
+    var addr = dlsym(dlopen(0 as UnsafePointer<UInt8>, RTLD_LAZY), (&var text) as UnsafePointer<UInt8>)
     let next = ((n as UnsafePointer<Int8>) as Int + 8) as UnsafePointer<Int8>
-    copy_bytes((&addr) as UnsafePointer<Int8>, next, 8)
+    copy_bytes((&var addr) as UnsafePointer<Int8>, next, 8)
 }
 
 func bump() -> Int {

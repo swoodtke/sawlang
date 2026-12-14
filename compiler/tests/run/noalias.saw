@@ -62,7 +62,7 @@ func apply(f: (Int) -> Int, x: Int) -> Int {
 
 func probe() unsafe {
     var pair = Tally(total: 3, count: 4)
-    print(first((&pair) as UnsafePointer<Int>))
+    print(first((&var pair) as UnsafePointer<Int>))
 }
 
 func main() {

@@ -18,7 +18,7 @@ func exhaust_keys() unsafe -> Int {
     var failed = false
     while not failed {
         var k: Int = 0
-        let rc = pthread_key_create((&k) as UnsafePointer<Int8>, 0 as UnsafePointer<Int8>)
+        let rc = pthread_key_create((&var k) as UnsafePointer<Int8>, 0 as UnsafePointer<Int8>)
         if rc != (0 as Int32) {
             failed = true
         } else {
@@ -32,7 +32,7 @@ func main() unsafe {
     let made = exhaust_keys()
     print("keys exhausted: {}", made > 0)
     var path = MISSING_PATH
-    let tag = __saw_rt_fs_open((&path) as UnsafePointer<Int8>, 0, 0)
+    let tag = __saw_rt_fs_open((&var path) as UnsafePointer<Int8>, 0, 0)
     print("fs_open(missing) = {}", tag)
     print("last_raw_code() = {}", __saw_rt_last_raw_code())
     var yields = 0

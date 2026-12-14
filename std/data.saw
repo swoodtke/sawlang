@@ -92,7 +92,7 @@ public struct Data {
 // The address of a block's refcount word.
 func data_refcount(block: UnsafePointer<Int8>) unsafe -> UnsafePointer<Int> {
     let words = block as UnsafePointer<Int>
-    (&words[DATA_REFCOUNT_SLOT]) as UnsafePointer<Int>
+    (&var words[DATA_REFCOUNT_SLOT]) as UnsafePointer<Int>
 }
 
 // The block's capacity in bytes, from its header.
@@ -103,7 +103,7 @@ func data_capacity(block: UnsafePointer<Int8>) unsafe -> Int {
 
 // The address of a block's first byte.
 func data_bytes(block: UnsafePointer<Int8>) unsafe -> UnsafePointer<Int8> {
-    (&block[DATA_HEADER_WORDS * sizeof<Int>()]) as UnsafePointer<Int8>
+    (&var block[DATA_HEADER_WORDS * sizeof<Int>()]) as UnsafePointer<Int8>
 }
 
 // The error for a refused block of `capacity` bytes. It names the request the
@@ -145,7 +145,7 @@ extension Data {
         // orders nothing, so this fence pairs with that release's subtract, as
         // the last owner's fence in `deinit` does.
         __saw_atomic_fence_acquire()
-        (&data_bytes(block)[self.offset + self.length]) as UnsafePointer<Int8>
+        (&var data_bytes(block)[self.offset + self.length]) as UnsafePointer<Int8>
     }
 
     // How many bytes fit after the last one before the block is full.
@@ -176,7 +176,7 @@ extension Data {
         guard let block = self.block else {
             return None
         }
-        (&data_bytes(block)[self.offset]) as UnsafePointer<Int8>
+        (&var data_bytes(block)[self.offset]) as UnsafePointer<Int8>
     }
 
     /// An empty `Data`. It allocates nothing; a block arrives with the first
@@ -673,7 +673,7 @@ extension Data {
         guard let block = self.block else {
             return ""
         }
-        let bytes = (&data_bytes(block)[self.offset]) as UnsafePointer<Int8>
+        let bytes = (&var data_bytes(block)[self.offset]) as UnsafePointer<Int8>
         if let offset = utf8_error_offset(bytes, self.length) {
             return Utf8Error(offset: offset)
         }

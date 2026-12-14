@@ -24,13 +24,13 @@ static UNWRITTEN: Int = -1
 
 func poll_now(r: Int, count: &var Int) unsafe -> Int {
     count = UNWRITTEN
-    __saw_rt_reactor_poll(r, 0, (&count) as UnsafePointer<Int>)
+    __saw_rt_reactor_poll(r, 0, (&var count) as UnsafePointer<Int>)
 }
 
 func main() unsafe {
     var r = 0
     print("create: status {}, an instance: {}",
-          __saw_rt_reactor_create((&r) as UnsafePointer<Int>), r != 0)
+          __saw_rt_reactor_create((&var r) as UnsafePointer<Int>), r != 0)
     var count = 0
     let idle = poll_now(r, &var count)
     print("idle poll: status {}, count {}", idle, count)

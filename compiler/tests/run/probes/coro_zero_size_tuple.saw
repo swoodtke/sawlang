@@ -86,7 +86,7 @@ func root(e: (), n: Int) -> Int {
 
 func indexed() unsafe {
     var q = Triple(a: 5, b: 6, c: 7)
-    let qp = (&q) as UnsafePointer<Int>
+    let qp = (&var q) as UnsafePointer<Int>
     print(__saw_drive(before_index(qp)))
 }
 

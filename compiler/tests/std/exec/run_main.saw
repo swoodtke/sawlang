@@ -77,7 +77,7 @@ func run() unsafe {
                                 result_size: sizeof<Int>(), result_align: alignof<Int>(),
                                 drop_result: { p in drop_nothing(p) }, backtrace: -1, thread_bound: 0)
     var frame = MainFrame(state: 0, looper: (&looper) as UnsafePointer<FrameDescriptor>, result: 0)
-    let at = (&frame) as UnsafePointer<MainFrame>
+    let at = (&var frame) as UnsafePointer<MainFrame>
     __saw_exec_drive_main((&entry) as UnsafePointer<FrameDescriptor>, at as UnsafePointer<UInt8>)
     print("main's result {}", at[0].result)
 }

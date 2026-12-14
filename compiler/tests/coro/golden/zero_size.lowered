@@ -623,7 +623,7 @@ fn zero_size.indexed() -> Void {
     let _1: zero_size.Pair;  // q
     let _2: zero_size.Pair;
     let _3: UnsafePointer<Int>;  // qp
-    let _4: &zero_size.Pair;
+    let _4: &var zero_size.Pair;
     let _5: UnsafePointer<Int>;
     let _6: Int;
     let _7: UnsafePointer<std.taskgroup.FrameDescriptor>;
@@ -632,7 +632,7 @@ fn zero_size.indexed() -> Void {
     bb0: {
         _2 = zero_size.Pair { a: const 1: Int, b: const 2: Int };
         _1 = move _2;
-        _4 = ref(shared, _1);
+        _4 = ref(exclusive, _1);
         _5 = cast(move _4 as UnsafePointer<Int>);
         _3 = move _5;
         (*_8).[0: Int] = const 0: Int;

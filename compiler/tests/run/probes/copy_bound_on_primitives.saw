@@ -25,7 +25,7 @@ func spelled<T: ExplicitCopy>(x: &T) -> T {
 func pointers() unsafe {
     var x = 5
     var y = 6
-    let p = (&x) as UnsafePointer<Int>
+    let p = (&var x) as UnsafePointer<Int>
     let q = (&y) as UnsafeConstPointer<Int>
     let a = dup(&p)
     let b = dup(&q)

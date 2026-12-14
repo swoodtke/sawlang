@@ -26,7 +26,7 @@ func sum(a: UInt, b: UInt) -> UInt {
 
 func main() unsafe {
     var cell: [Int; 1] = [7]
-    let at = (&cell) as UnsafePointer<Int>
+    let at = (&var cell) as UnsafePointer<Int>
     guard let got = sl1175_pick(at) else {
         return
     }

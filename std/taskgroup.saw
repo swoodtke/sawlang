@@ -834,7 +834,7 @@ static POOL_ENGINE: Atomic<Int> = Atomic(0)
 // Installs the pool engine once per process. A losing racer installed the
 // same address.
 func install_pool_engine() unsafe {
-    let _ = POOL_ENGINE.compare_exchange(0, (&POOL_CODE) as UnsafePointer<PoolEngine> as Int)
+    let _ = POOL_ENGINE.compare_exchange(0, (&POOL_CODE) as UnsafeConstPointer<PoolEngine> as Int)
 }
 
 // The pool engine record at `at`, which `TaskGroup.engine` answered.
@@ -945,11 +945,11 @@ func unlock_queue(at: UnsafePointer<TaskGroup>) unsafe {
 // word the panic path's dump reads.
 func pool_lock(at: UnsafePointer<TaskGroup>) unsafe {
     __saw_rt_pthread_mutex_lock(queue_mutex(at))
-    store_word((&at[0].holder) as UnsafePointer<Int>, __saw_rt_thread_executor())
+    store_word((&var at[0].holder) as UnsafePointer<Int>, __saw_rt_thread_executor())
 }
 
 func pool_unlock(at: UnsafePointer<TaskGroup>) unsafe {
-    store_word((&at[0].holder) as UnsafePointer<Int>, 0)
+    store_word((&var at[0].holder) as UnsafePointer<Int>, 0)
     __saw_rt_pthread_mutex_unlock(queue_mutex(at))
 }
 
@@ -1047,7 +1047,7 @@ func check_no_outstanding(group: &TaskGroup) unsafe {
 // ENTRY POINTS:
 //   Task.__saw_spawn
 func handle_minted(group: UnsafePointer<TaskGroup>) unsafe {
-    let _ = __saw_atomic_add_i64_seq_cst((&group[0].outstanding) as UnsafePointer<Int>, 1)
+    let _ = __saw_atomic_add_i64_seq_cst((&var group[0].outstanding) as UnsafePointer<Int>, 1)
 }
 
 // A `group.spawn` handle to the group at `group` let go of its task's result.
@@ -1057,7 +1057,7 @@ func handle_minted(group: UnsafePointer<TaskGroup>) unsafe {
 // ENTRY POINTS:
 //   Task.let_go
 func handle_released(group: UnsafePointer<TaskGroup>) unsafe {
-    let _ = __saw_atomic_add_i64_seq_cst((&group[0].outstanding) as UnsafePointer<Int>, -1)
+    let _ = __saw_atomic_add_i64_seq_cst((&var group[0].outstanding) as UnsafePointer<Int>, -1)
 }
 
 // A group is a scope whose tasks hold its address, so it lives where its
@@ -1253,20 +1253,20 @@ func walk_take_pool(g: UnsafePointer<TaskGroup>) unsafe -> WalkLock {
     var tries = 0
     while tries < WALK_SPINS {
         if __saw_rt_pthread_mutex_try_lock(queue_mutex(g)) == 1 {
-            store_word((&g[0].holder) as UnsafePointer<Int>, __saw_rt_thread_executor())
+            store_word((&var g[0].holder) as UnsafePointer<Int>, __saw_rt_thread_executor())
             return WalkLock.Taken
         }
         tries = tries + 1
     }
     let me = __saw_rt_thread_executor()
-    if me != 0 && load_word((&g[0].holder) as UnsafePointer<Int>) == me {
+    if me != 0 && load_word((&var g[0].holder) as UnsafePointer<Int>) == me {
         return WalkLock.Mine
     }
     WalkLock.Busy
 }
 
 func walk_give_pool(g: UnsafePointer<TaskGroup>) unsafe {
-    store_word((&g[0].holder) as UnsafePointer<Int>, 0)
+    store_word((&var g[0].holder) as UnsafePointer<Int>, 0)
     __saw_rt_pthread_mutex_unlock(queue_mutex(g))
 }
 
@@ -1282,7 +1282,7 @@ func turns_now() unsafe -> Int {
     var at = EXEC_RECORDS.load()
     while at != 0 {
         let r = at as UnsafePointer<ExecutorRecord>
-        n = n + load_word((&r[0].turns) as UnsafePointer<Int>)
+        n = n + load_word((&var r[0].turns) as UnsafePointer<Int>)
         at = r[0].next
     }
     n
@@ -1366,8 +1366,8 @@ func claim_record() unsafe -> UnsafePointer<ExecutorRecord> {
     var cur = EXEC_RECORDS.load()
     while cur != 0 {
         let r = cur as UnsafePointer<ExecutorRecord>
-        let live = (&r[0].live) as UnsafePointer<Int>
-        let empty = load_word((&r[0].groups) as UnsafePointer<Int>) == 0
+        let live = (&var r[0].live) as UnsafePointer<Int>
+        let empty = load_word((&var r[0].groups) as UnsafePointer<Int>) == 0
         if empty && __saw_atomic_cmpxchg_i64_seq_cst(live, 0, 1) {
             return r
         }
@@ -1402,10 +1402,10 @@ func __saw_exec_thread_exiting() unsafe {
         return
     }
     let r = current as UnsafePointer<ExecutorRecord>
-    store_word((&r[0].waiting) as UnsafePointer<Int>, 0)
+    store_word((&var r[0].waiting) as UnsafePointer<Int>, 0)
     r[0].sweeps = 0
     r[0].worker = 0
-    store_word((&r[0].live) as UnsafePointer<Int>, 0)
+    store_word((&var r[0].live) as UnsafePointer<Int>, 0)
 }
 
 /// Returns how many executor records the process has made: at most one per
@@ -1787,7 +1787,7 @@ extension TaskGroup {
         }
         var live = self.live_slots()
         live[0].insert(slot)
-        store_word((&self.quiet) as UnsafePointer<Int>, live[0].count - 1)
+        store_word((&var self.quiet) as UnsafePointer<Int>, live[0].count - 1)
         self.slots[slot] = entry
         TaskTicket(slot: slot, generation: generation)
     }
@@ -1843,7 +1843,7 @@ extension TaskGroup {
         borrow var self.slots[slot].done = true
         var live = self.live_slots()
         live[0].remove(slot)
-        store_word((&self.quiet) as UnsafePointer<Int>, live[0].count - 1)
+        store_word((&var self.quiet) as UnsafePointer<Int>, live[0].count - 1)
         if cell[0].unclaimed || not cell[0].holding {
             return self.recycle(slot)
         }
@@ -2009,7 +2009,7 @@ func register(group: &var TaskGroup) unsafe {
     latch_take(record)
     group.owner = record as Int
     group.next = load_word(head)
-    store_word(head, (&group) as UnsafePointer<TaskGroup> as Int)
+    store_word(head, (&group) as UnsafeConstPointer<TaskGroup> as Int)
     group.registered = true
     latch_give(record)
 }
@@ -2170,7 +2170,7 @@ func resume_slot(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointer<
     unlock_queue(at)
     let context = (&var cell[0].context) as UnsafePointer<TaskContext>
     var link = TurnLink(context: 0, outer: 0)
-    let link_at = (&link) as UnsafePointer<TurnLink>
+    let link_at = (&var link) as UnsafePointer<TurnLink>
     let outer = begin_turn(record, context, link_at)
     // A cooperative task's values are its thread's, whatever pool turn this
     // sweep is nested in.
@@ -2872,7 +2872,7 @@ func idle(waiter: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
     let pool = record[0].worker
     if pool != 0 {
         let bound = pool_engine(POOL_ENGINE.load())[0].bound_parks
-        if bound(pool as UnsafePointer<TaskGroup>, record, (&look) as UnsafePointer<IdleLook>) {
+        if bound(pool as UnsafePointer<TaskGroup>, record, (&var look) as UnsafePointer<IdleLook>) {
             return true
         }
     }
@@ -3361,7 +3361,7 @@ func host_reactor() unsafe -> Int {
         return current
     }
     var fresh = 0
-    if __saw_rt_reactor_create((&fresh) as UnsafePointer<Int>) != 0 {
+    if __saw_rt_reactor_create((&var fresh) as UnsafePointer<Int>) != 0 {
         panic("reactor: creating the reactor failed (errno {})", __saw_rt_last_raw_code())
     }
     if REACTOR.compare_exchange(0, fresh).is_ok() {
@@ -3648,7 +3648,7 @@ func drain_pool(at: UnsafePointer<TaskGroup>) unsafe {
         poke_reactor()
     }
     if live {
-        drive_on_word((&g[0].drained) as UnsafePointer<Int>)
+        drive_on_word((&var g[0].drained) as UnsafePointer<Int>)
     }
 }
 
@@ -3683,9 +3683,9 @@ func drive_on_word(word: UnsafePointer<Int>) unsafe {
 func drive_until_set(word: UnsafePointer<Int>) unsafe {
     var park = __saw_exec_channel_park(word)
     var cancel = false
-    var context = TaskContext(park: (&park) as UnsafePointer<Int>, cancel: (&cancel) as UnsafePointer<Bool>,
+    var context = TaskContext(park: (&var park) as UnsafePointer<Int>, cancel: (&var cancel) as UnsafePointer<Bool>,
                               task: 0, deadline: 0)
-    sweep(0, -1, 0, (&context) as UnsafePointer<TaskContext> as Int, 0)
+    sweep(0, -1, 0, (&context) as UnsafeConstPointer<TaskContext> as Int, 0)
 }
 
 // Joins each of a stopping pool's workers. A worker puts itself back in
@@ -3718,10 +3718,10 @@ func join_crew(crew: &var Vector<PoolThread>) unsafe {
 func drive_on_exit(word: UnsafePointer<Int>) unsafe {
     var park = thread_join_park(word)
     var cancel = false
-    var context = TaskContext(park: (&park) as UnsafePointer<Int>, cancel: (&cancel) as UnsafePointer<Bool>,
+    var context = TaskContext(park: (&var park) as UnsafePointer<Int>, cancel: (&var cancel) as UnsafePointer<Bool>,
                               task: 0, deadline: 0)
     while load_word(word) >= 0 {
-        sweep(0, -1, 0, (&context) as UnsafePointer<TaskContext> as Int, 0)
+        sweep(0, -1, 0, (&context) as UnsafeConstPointer<TaskContext> as Int, 0)
     }
 }
 
@@ -3790,7 +3790,7 @@ public(package) func __saw_exec_teardown_park(group: &TaskGroup) unsafe -> Int {
     if pooled {
         let _ = POOL_DRIVES.fetch_add(1)
     }
-    let word = (&at[0].quiet) as UnsafePointer<Int>
+    let word = (&var at[0].quiet) as UnsafePointer<Int>
     if load_word(word) < 0 {
         if pooled {
             let _ = POOL_DRIVES.fetch_add(-1)
@@ -3979,7 +3979,7 @@ func worker_resume(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointe
         let descriptor = cell[0].descriptor
         unlock_queue(at)
         var link = TurnLink(context: 0, outer: 0)
-        let link_at = (&link) as UnsafePointer<TurnLink>
+        let link_at = (&var link) as UnsafePointer<TurnLink>
         let outer = begin_turn(record, context, link_at)
         let outer_task = record[0].pool_task
         record[0].pool_task = cell as Int
@@ -4003,7 +4003,7 @@ func worker_resume(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointe
                 // Ahead of the slot's `done`, as `complete` writes the
                 // task's own word (`quiescent_now`).
                 if g[0].stopping && not g[0].live_besides(slot) {
-                    store_word((&g[0].drained) as UnsafePointer<Int>, 1)
+                    store_word((&var g[0].drained) as UnsafePointer<Int>, 1)
                 }
                 // A pool's walk only tries its lock, so an unclaimed result
                 // may be dropped with it held.
@@ -4020,7 +4020,7 @@ func worker_resume(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointe
                 }
                 if reason == ParkReason.Timer {
                     var timers = pool_timers(at)
-                    cell[0].slept = take_sleep_order((&timers[0].sleeps) as UnsafePointer<UInt64>)
+                    cell[0].slept = take_sleep_order((&var timers[0].sleeps) as UnsafePointer<UInt64>)
                     if let entry = timer_parked(at, slot) {
                         timers[0].wake.note(entry)
                     }
@@ -4096,7 +4096,7 @@ static POLL_INTERRUPTED_TAG: Int = 4
 // it panics with the cause.
 func reactor_poll(millis: Int) unsafe {
     var count = 0
-    let status = __saw_rt_reactor_poll(host_reactor(), millis, (&count) as UnsafePointer<Int>)
+    let status = __saw_rt_reactor_poll(host_reactor(), millis, (&var count) as UnsafePointer<Int>)
     if status != 0 && status != 0 - POLL_INTERRUPTED_TAG {
         panic("reactor: polling the reactor failed (errno {})", __saw_rt_last_raw_code())
     }
@@ -4403,7 +4403,7 @@ public(package) func __saw_exec_drive_main(descriptor: UnsafePointer<FrameDescri
                                            frame: UnsafePointer<UInt8>) unsafe {
     var root = TaskGroup.unmade(0)
     let ticket = root.enqueue(descriptor, frame, false)
-    let at = (&root) as UnsafePointer<TaskGroup> as Int
+    let at = (&root) as UnsafeConstPointer<TaskGroup> as Int
     ENTRY_GROUP.store(at)
     exec_run(at, ticket.slot, ticket.generation)
     if not root.is_done(ticket.slot) {
@@ -4451,14 +4451,14 @@ func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointe
                  site: &String) unsafe -> Int {
     var park = PARK_UNSET
     var cancel = false
-    var context = TaskContext(park: (&park) as UnsafePointer<Int>, cancel: (&cancel) as UnsafePointer<Bool>,
+    var context = TaskContext(park: (&var park) as UnsafePointer<Int>, cancel: (&var cancel) as UnsafePointer<Bool>,
                               task: frame as Int, deadline: 0)
-    let cx = (&context) as UnsafePointer<TaskContext>
+    let cx = (&var context) as UnsafePointer<TaskContext>
     let word = cx[0].park
     let record = this_executor()
     var steps = 0
     var link = TurnLink(context: 0, outer: 0)
-    let link_at = (&link) as UnsafePointer<TurnLink>
+    let link_at = (&var link) as UnsafePointer<TurnLink>
     while true {
         // A turn per resume, so the sweep below runs as the drive's caller,
         // not as the driven frame.

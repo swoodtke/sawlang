@@ -110,7 +110,7 @@ func matches(buf: UnsafePointer<Int8>, length: Int, expected: String) unsafe -> 
 func run() unsafe {
     var table: [UInt8; TABLE_BYTES] = [0; TABLE_BYTES]
     build_table(&var table)
-    let t = (&table) as UnsafePointer<UInt8>
+    let t = (&var table) as UnsafePointer<UInt8>
 
     let callee = FrameDescriptor(resume: { f, c in null_resume(f, c) },
                                  size: 16, align: 8, result_offset: 0, result_size: 0, result_align: 1,
@@ -118,9 +118,9 @@ func run() unsafe {
     var inner: [Int; 2] = [0; 2]
     var outer: [Int; 4] = [1; 4]
     let slot = SLOT_OFFSET / sizeof<Int>()
-    let words = (&outer) as UnsafePointer<Int>
-    words[slot] = ((&inner) as UnsafePointer<Int>) as Int
-    words[slot + 1] = ((&callee) as UnsafePointer<FrameDescriptor>) as Int
+    let words = (&var outer) as UnsafePointer<Int>
+    words[slot] = ((&inner) as UnsafeConstPointer<Int>) as Int
+    words[slot + 1] = ((&callee) as UnsafeConstPointer<FrameDescriptor>) as Int
     let at = words as Int
 
     walk("live heap child", t, at)
@@ -146,7 +146,7 @@ func run() unsafe {
         __saw_exec_frame_free(granted, 96, 8)
     }
     var scratch: [Int8; 160] = [0; 160]
-    let buf = (&scratch) as UnsafePointer<Int8>
+    let buf = (&var scratch) as UnsafePointer<Int8>
     __saw_rt_alloc_deny_after(0)
     let refused = __saw_exec_frame_alloc(96, 8)
     let length = frame_failure_text(t, 1, 96, 8, buf, 160)

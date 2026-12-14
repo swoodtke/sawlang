@@ -57,13 +57,13 @@ func chatty() -> Bool {
 
 func running_children() unsafe -> Bool {
     var status: Int32 = 0
-    waitpid(-1, (&status) as UnsafePointer<Int32>, WNOHANG) == 0
+    waitpid(-1, (&var status) as UnsafePointer<Int32>, WNOHANG) == 0
 }
 
 func leftovers() unsafe -> Int {
     var count = 0
     var status: Int32 = 0
-    while waitpid(-1, (&status) as UnsafePointer<Int32>, WNOHANG) > 0 {
+    while waitpid(-1, (&var status) as UnsafePointer<Int32>, WNOHANG) > 0 {
         count = count + 1
     }
     count
@@ -93,12 +93,12 @@ func choose_wait_flag() -> String {
 // refuses would end the sweep at once; `check_wait_flag` rules that out.
 func has_children() unsafe -> Bool {
     var info: [UInt8; SIGINFO_BYTES] = [0; SIGINFO_BYTES]
-    waitid(P_ALL, 0, (&info) as UnsafePointer<UInt8>, WEXITED | WNOHANG | (WNOWAIT.load() as Int32)) == 0
+    waitid(P_ALL, 0, (&var info) as UnsafePointer<UInt8>, WEXITED | WNOHANG | (WNOWAIT.load() as Int32)) == 0
 }
 
 func pipe_ends() unsafe -> (Int32, Int32) {
     var ends: [Int32; 2] = [0; 2]
-    if pipe((&ends) as UnsafePointer<Int32>) != 0 {
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 {
         panic("pipe(2) failed")
     }
     (ends[0], ends[1])

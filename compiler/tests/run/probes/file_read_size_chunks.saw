@@ -53,7 +53,7 @@ func put(fd: Int32, text: String) unsafe {
 
 func pipe_end() unsafe {
     var fds: [Int32; 2] = [0; 2]
-    assert(pipe((&fds) as UnsafePointer<Int32>) == 0, "pipe failed")
+    assert(pipe((&var fds) as UnsafePointer<Int32>) == 0, "pipe failed")
     var f = try! File.open(Path(s: "/dev/fd/{fds[0]}"))
     let _ = close(fds[0])
     let refused = match f.read() {

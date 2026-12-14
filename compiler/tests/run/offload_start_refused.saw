@@ -39,10 +39,10 @@ static NAP_MS: Int = 5
 // Lowers resource `resource`'s soft limit to `DESCRIPTOR_CAP`.
 func cap(resource: Int32) unsafe {
     var limit = Limit(soft: 0, hard: 0)
-    if getrlimit(resource, (&limit) as UnsafePointer<Limit>) == (0 as Int32) {
+    if getrlimit(resource, (&var limit) as UnsafePointer<Limit>) == (0 as Int32) {
         if limit.soft > DESCRIPTOR_CAP {
             limit.soft = DESCRIPTOR_CAP
-            let _ = setrlimit(resource, (&limit) as UnsafePointer<Limit>)
+            let _ = setrlimit(resource, (&var limit) as UnsafePointer<Limit>)
         }
     }
 }
@@ -52,7 +52,7 @@ func cap(resource: Int32) unsafe {
 func exhaust() unsafe -> Bool {
     var ends = Ends(read: 0 as Int32, write: 0 as Int32)
     var made = 0
-    while pipe((&ends) as UnsafePointer<Int32>) == (0 as Int32) {
+    while pipe((&var ends) as UnsafePointer<Int32>) == (0 as Int32) {
         made = made + 1
     }
     while dup(0 as Int32) >= (0 as Int32) {

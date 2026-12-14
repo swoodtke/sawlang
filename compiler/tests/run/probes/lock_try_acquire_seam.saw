@@ -18,10 +18,10 @@ unsafe static var FREE: Int = 0
 unsafe static var HELD: Int = 0
 
 func main() unsafe {
-    let free = (&FREE) as UnsafePointer<Int>
+    let free = (&var FREE) as UnsafePointer<Int>
     print("free {}", __saw_rt_lock_try_acquire(free))
     print("again {}", __saw_rt_lock_try_acquire(free))
-    let held = (&HELD) as UnsafePointer<Int>
+    let held = (&var HELD) as UnsafePointer<Int>
     __saw_rt_lock_acquire(held)
     print("held {}", __saw_rt_lock_try_acquire(held))
     __saw_rt_lock_release(held)

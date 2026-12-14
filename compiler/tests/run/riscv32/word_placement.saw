@@ -30,8 +30,8 @@ func probe_placement(n: Int) unsafe -> Int {
     @align(32)
     var scratch: [UInt8; 24] = [0; 24]
     scratch[0] = UInt8.from(truncating: n)
-    let arena = ((&ARENA) as UnsafePointer<UInt8> as Int) % 64
-    let seeded = ((&SEEDED) as UnsafePointer<UInt32> as Int) % 16
-    let local = ((&scratch) as UnsafePointer<UInt8> as Int) % 32
+    let arena = ((&ARENA) as UnsafeConstPointer<UInt8> as Int) % 64
+    let seeded = ((&SEEDED) as UnsafeConstPointer<UInt32> as Int) % 16
+    let local = ((&scratch) as UnsafeConstPointer<UInt8> as Int) % 32
     arena + seeded + local + placed(n) + SLOT + (SEEDED[1] as Int) + (scratch[0] as Int)
 }

@@ -104,7 +104,7 @@ func rt_reactor_create(r_out: UnsafePointer<Int>) unsafe -> Int {
     // Arm the wake event once, for the instance's whole life (see the header).
     var kev = KEvent(ident: WAKE_IDENT, filter: EVFILT_USER, flags: EV_ADD_CLEAR, fflags: 0 as UInt32, data: 0, udata: 0)
     let nullp = 0 as UnsafePointer<Int8>
-    if kevent(kfd as Int32, (&kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp) < (0 as Int32) {
+    if kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp) < (0 as Int32) {
         let e = __saw_rt_last_syserror()
         let _ = close(kfd)
         free(raw)
@@ -129,7 +129,7 @@ func rt_reactor_register(r: Int, fd: Int, w: Int, token: Int) unsafe -> Int {
     let filt: Int16 = if w != 0 { -2 } else { -1 }
     var kev = KEvent(ident: fd, filter: filt, flags: EV_ADD_ONESHOT, fflags: 0 as UInt32, data: 0, udata: token)
     let nullp = 0 as UnsafePointer<Int8>
-    let rc = kevent(kfd as Int32, (&kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
+    let rc = kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
     if rc < (0 as Int32) {
         return 0 - __saw_rt_last_syserror()
     }
@@ -156,14 +156,14 @@ func rt_reactor_unregister(r: Int, fd: Int, w: Int) unsafe {
     let filt: Int16 = if w != 0 { -2 } else { -1 }
     var kev = KEvent(ident: fd, filter: filt, flags: EV_DELETE, fflags: 0 as UInt32, data: 0, udata: 0)
     let nullp = 0 as UnsafePointer<Int8>
-    kevent(kfd as Int32, (&kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
+    kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
 }
 
 // Fire the wake event. Both `wake` and the cascade inside `poll` use it.
 func rt_reactor_trigger(kfd: Int) unsafe {
     var kev = KEvent(ident: WAKE_IDENT, filter: EVFILT_USER, flags: 0 as UInt16, fflags: NOTE_TRIGGER, data: 0, udata: 0)
     let nullp = 0 as UnsafePointer<Int8>
-    kevent(kfd as Int32, (&kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
+    kevent(kfd as Int32, (&var kev) as UnsafePointer<Int8>, 1, nullp, 0, nullp)
 }
 
 // Block in kevent up to `timeout_ms` (< 0 = forever), latch each ready event's
@@ -181,7 +181,7 @@ func rt_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) uns
         return 0 - __saw_rt_last_syserror()
     }
     var ts = TimeSpec(sec: timeout_ms / 1000, nsec: (timeout_ms % 1000) * 1000000)
-    let tsp = if timeout_ms < 0 { 0 as UnsafePointer<Int8> } else { (&ts) as UnsafePointer<Int8> }
+    let tsp = if timeout_ms < 0 { 0 as UnsafePointer<Int8> } else { (&var ts) as UnsafePointer<Int8> }
     // Counted around the blocking call only, so the count leaves out threads
     // that are scanning. A thread counted just before it enters `kevent` finds
     // a re-trigger pending and consumes it at once.

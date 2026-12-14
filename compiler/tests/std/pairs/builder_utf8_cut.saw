@@ -5,7 +5,7 @@ static SCRATCH_BYTES: Int = 8
 
 func main() unsafe -> Int {
     var scratch: [Int8; 8] = [0; 8]
-    var b = StringBuilder(bytes: (&scratch) as UnsafePointer<Int8>, capacity: SCRATCH_BYTES)
+    var b = StringBuilder(bytes: (&var scratch) as UnsafePointer<Int8>, capacity: SCRATCH_BYTES)
     let _ = try! b.append("ab")
     assert(not b.is_truncated(), "two bytes fit")
     let _ = try! b.append("c\u{e9}")
