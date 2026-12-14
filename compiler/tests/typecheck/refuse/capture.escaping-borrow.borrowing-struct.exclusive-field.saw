@@ -1,0 +1,38 @@
+// refuses: capture.escaping-borrow at 34:19
+// a borrowing struct holding an `&var` field: a borrowing struct is a value only inside its window,
+// so an escaping closure may not capture it (SL-1315)
+
+struct Bag {
+    private items: Vector<Int>
+}
+extension Bag: NoCopy {}
+
+borrows struct Cursor {
+    private bag: &var Bag
+}
+
+extension Bag {
+    public func cursor(&var self) borrows -> Cursor {
+        Cursor(bag: lends self)
+    }
+}
+
+extension Cursor {
+    public func total(&self) -> Int {
+        self.bag.items.len()
+    }
+}
+
+func bag() -> Bag {
+    var items: Vector<Int> = [1, 2, 3, 5]
+    Bag(items: move items)
+}
+
+func make() -> () -> Int {
+    var b = bag()
+    let f = borrow let w = b.cursor() {
+        let g = { w.total() }
+        g
+    }
+    return f
+}

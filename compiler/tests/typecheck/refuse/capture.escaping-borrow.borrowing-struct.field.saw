@@ -1,0 +1,41 @@
+// refuses: capture.escaping-borrow at 38:21
+// a closure stored in a returned struct's field: a borrowing struct is a value only inside its window,
+// so an escaping closure may not capture it (SL-1315)
+
+struct Bag {
+    private items: Vector<Int>
+}
+extension Bag: NoCopy {}
+
+borrows struct View {
+    private bag: &Bag
+}
+
+extension Bag {
+    public func view(&self) borrows -> View {
+        View(bag: lends self)
+    }
+}
+
+extension View {
+    public func total(&self) -> Int {
+        self.bag.items.len()
+    }
+}
+
+func bag() -> Bag {
+    var items: Vector<Int> = [1, 2, 3, 5]
+    Bag(items: move items)
+}
+
+struct Holder {
+    f: () -> Int
+}
+
+func make() -> Holder {
+    let b = bag()
+    let h = borrow let w = b.view() {
+        Holder(f: { w.total() })
+    }
+    return h
+}

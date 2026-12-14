@@ -1,0 +1,41 @@
+// refuses: capture.escaping-borrow at 36:30
+// a thread brace's capture list: a borrowing struct is a value only inside its window,
+// so an escaping closure may not capture it (SL-1315)
+
+import std.thread.{Thread}
+
+struct Bag {
+    private items: Vector<Int>
+}
+extension Bag: NoCopy {}
+
+borrows struct View {
+    private bag: &Bag
+}
+
+extension Bag {
+    public func view(&self) borrows -> View {
+        View(bag: lends self)
+    }
+}
+
+extension View {
+    public func total(&self) -> Int {
+        self.bag.items.len()
+    }
+}
+
+func bag() -> Bag {
+    var items: Vector<Int> = [1, 2, 3, 5]
+    Bag(items: move items)
+}
+
+func start() {
+    let b = bag()
+    var h = borrow let w = b.view() {
+        try! Thread.spawn { [w] in
+            w.total()
+        }
+    }
+    h.detach()
+}

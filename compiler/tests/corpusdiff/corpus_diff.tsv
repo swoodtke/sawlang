@@ -131,6 +131,7 @@ box_wrapper_tier_error.saw	pass	judged by its own directives	transfer.implicit-c
 byte_append_discrimination.saw	pass	judged by its own directives	-
 byte_data_reads.saw	pass	judged by its own directives	-
 byte_type_flow.saw	pass	judged by its own directives	-
+capture_borrowing_struct_nonescaping.saw	pass	judged by its own directives	-
 capture_exclusivity_disjoint.saw	pass	judged by its own directives	-
 capture_write_allowed_forms.saw	pass	judged by its own directives	-
 cast170_checked_as.saw	refused	resolve name.reserved	`Byte` is a prelude name, so it is reserved and cannot be declared again
@@ -1120,6 +1121,7 @@ errors/byte_never_adopts_a_literal.saw	pass	judged by its own directives	type.mi
 errors/capture_assign_escaping.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `n`, and `n` is captured by value, which makes it a `let` in the closure's body: an escaping closure keeps no state that changes across calls, since every
 errors/capture_assign_non_escaping.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `sum`, and `sum` is captured by value, which makes it a `let` in the closure's body: to write the caller's binding, capture it with `[&var sum]`; to change
 errors/capture_borrow_escaping.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `sum` by borrow, and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or ca
+errors/capture_borrowing_struct_escaping.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `w`: it holds the borrowing struct `capture_borrowing_struct_escaping.View`, which is a value only inside the borrow window that lent it, an
 errors/capture_exclusivity_receiver.saw	pass	judged by its own directives	loan.closure-carrier: `b` is borrowed here while the closure capture at 23:12 holds `b` exclusively until the closure's last call; the closure carries the borrow from its creation to its last call
 errors/capture_self_move_requires_borrow_sigil.saw	pass	judged by its own directives	resolve.parse-refused: `self` is captured only by borrowing it (syntax.expr.refused-capture-self): write `[&self]` or `[&var self]`; the parser refuses `tests/corpus/errors/capture_self_move_requires_
 errors/capture_self_requires_borrow_sigil.saw	pass	judged by its own directives	resolve.parse-refused: `self` is captured only by borrowing it (syntax.expr.refused-capture-self): write `[&self]` or `[&var self]`; the parser refuses `tests/corpus/errors/capture_self_requires_borro

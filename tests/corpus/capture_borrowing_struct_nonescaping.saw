@@ -1,0 +1,73 @@
+// K292 accept twin (SL-1315): a closure that cannot outlive the call it is
+// passed to may capture a borrowing struct, because the window stays open for
+// the whole call. The same closure bound to a local or returned is refused
+// (`errors/capture_borrowing_struct_escaping.saw`).
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 4
+// 8
+// 4
+// 4
+
+struct Bag {
+    private items: Vector<Int>
+}
+extension Bag: NoCopy {}
+
+borrows struct View {
+    private bag: &Bag
+}
+
+extension Bag {
+    public func view(&self) borrows -> View {
+        View(bag: lends self)
+    }
+}
+
+extension View {
+    public func total(&self) -> Int {
+        var s = 0
+        var i = 0
+        while i < self.bag.items.len() {
+            s = s + self.bag.items[i]
+            i = i + 1
+        }
+        s
+    }
+}
+
+func run(f: () -> Int) -> Int {
+    f()
+}
+
+func twice(f: () -> Int) -> Int {
+    f() + f()
+}
+
+func keep(f: () escaping -> Int) -> Int {
+    f()
+}
+
+func main() {
+    var items: Vector<Int> = [1, 1, 2]
+    let b = Bag(items: move items)
+    let once = borrow let w = b.view() {
+        run({ w.total() })
+    }
+    print(once)
+    let both = borrow let w = b.view() {
+        twice({ w.total() })
+    }
+    print(both)
+    let called = borrow let w = b.view() {
+        { w.total() }()
+    }
+    print(called)
+    // What a task needs out of the window is copied out before it spawns.
+    var group = TaskGroup()
+    borrow let w = b.view() {
+        let n = w.total()
+        let h = group.spawn(keep({ [n] in n }))
+        print(h.join())
+    }
+}

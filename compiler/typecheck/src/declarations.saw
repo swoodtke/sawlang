@@ -19,6 +19,7 @@ import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{tc_effect_bit}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.types.{TcKind}
+import sawtypecheck.walks.{TcMemo}
 
 // Every declaration's signature of `layer`'s modules.
 public func tc_build_signatures(p: &var TcProgram, layer: &FrontLayer) {
@@ -495,6 +496,59 @@ extension TcProgram {
             return TcLend.BorrowingStruct
         }
         TcLend.Other
+    }
+
+    // Whether declaration `d` is a borrowing struct (spec, Borrowing structs).
+    public func is_borrowing_struct(&self, d: Int) -> Bool {
+        if d < 0 {
+            return false
+        }
+        let info = self.res.decls[d]
+        info.kind == ResDeclKind.Struct && (self.sigs[d].flags & TC_FLAG_BORROWS_STRUCT) != 0
+    }
+
+    // The borrowing struct type `t` holds by value, directly or inside an
+    // argument, an element, a payload, a reference or a function type; -1
+    // for none.
+    public func borrowing_named(&self, t: Int) -> Int {
+        var seen = TcMemo.empty()
+        self.borrowing_named_in(t, &var seen)
+    }
+
+    // One part of `borrowing_named`. The walk stops at the first borrowing
+    // struct, so a branching part it has seen holds none.
+    func borrowing_named_in(&self, t: Int, seen: &var TcMemo) -> Int {
+        if t < 0 {
+            return -1
+        }
+        let info = self.types.ty(t)
+        if info.kind == TcKind.Nominal && self.is_borrowing_struct(info.decl) {
+            return t
+        }
+        if info.kind == TcKind.Projection && self.is_borrows_type(info.decl) {
+            return t
+        }
+        if self.types.branches(t) && not seen.mark(t, 0) {
+            return -1
+        }
+        if info.kind == TcKind.Ref || info.kind == TcKind.Slice || info.kind == TcKind.Array || info.kind == TcKind.Func {
+            let inner = self.borrowing_named_in(info.b, &var seen)
+            if inner >= 0 {
+                return inner
+            }
+        }
+        if info.kind == TcKind.Nominal || info.kind == TcKind.Tuple || info.kind == TcKind.Func {
+            var k = 0
+            while k < info.count {
+                let arg = self.types.arg(t, k)
+                let found = self.borrowing_named_in(arg, &var seen)
+                if found >= 0 {
+                    return found
+                }
+                k = k + 1
+            }
+        }
+        return -1
     }
 
     // Whether associated type `d` is declared `borrows type`, read off its

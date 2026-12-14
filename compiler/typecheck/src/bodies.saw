@@ -17975,6 +17975,13 @@ extension TcProgram {
         if frame && escapes {
             let sigiled = entry >= 0 && (u == TcUse.Borrow || u == TcUse.BorrowVar)
             self.refuse_escaping_borrow(site, binding, t, sigiled)
+        } else if escapes && t >= 0 && not self.has_error(t) {
+            // A borrowing struct is a window's value, never a value outside
+            // it, so no capture word lets one into an escaping closure (SL-1315).
+            let found = self.borrowing_named(t)
+            if found >= 0 {
+                self.refuse_escaping_borrowing_struct(site, binding, found)
+            }
         }
         // A non-escaping closure may capture a non-escaping function value,
         // which keeps its kind in the body (SL:open-questions D35).
@@ -18209,6 +18216,28 @@ extension TcProgram {
             try! msg.append("` by borrow")
         }
         try! msg.append(", and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or call it where it is written (`\{ ... \}()`), or copy what its body needs into locals and capture those")
+        self.refuse(site, "capture.escaping-borrow", msg.build())
+    }
+
+    // `found`: the borrowing struct type the captured value holds.
+    func refuse_escaping_borrowing_struct(&var self, site: Int, binding: Int, found: Int) {
+        // A capture handed through nested escaping closures reaches here once
+        // per closure; the site is refused once.
+        let n = self.res.nodes[site]
+        var k = 0
+        while k < self.diags.len() {
+            let d = self.diags[k]
+            if d.module == self.current && d.start == n.start && d.end == n.end && d.id.equals("capture.escaping-borrow") {
+                return
+            }
+            k = k + 1
+        }
+        var msg = StringBuilder()
+        try! msg.append("an escaping closure cannot capture `")
+        try! msg.append(self.capture_name(binding))
+        try! msg.append("`: it holds the borrowing struct `")
+        try! msg.append(self.type_text(found))
+        try! msg.append("`, which is a value only inside the borrow window that lent it, and the closure may outlive that window: pass the closure straight to a parameter that does not escape, or copy what its body needs out of the window into locals and capture those")
         self.refuse(site, "capture.escaping-borrow", msg.build())
     }
 }

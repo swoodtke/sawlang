@@ -1,0 +1,198 @@
+// K292 (SL-1315): a borrowing struct is a value only inside the window that
+// lent it, so no capture word lets one into an ESCAPING closure: the implicit
+// capture, `[copy w]`, a thread brace's capture list, a closure argument of an
+// `escaping` parameter (a background task or a group spawn), a closure nested
+// in another escaping closure, and a closure stored in a field, a collection,
+// an `Optional` or through an `&var` parameter. Each row is a hole the
+// reference-only rule (`capture.escaping-borrow` for a `&T`) left open: the
+// closure reads a dead frame once the owner is gone. A non-escaping closure
+// stays legal (`capture_borrowing_struct_nonescaping.saw`).
+// EXPECT: error
+// EXPECT-ERROR-RULE: capture.escaping-borrow
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:92:19
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:101:20
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:110:30
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:120:36
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:129:37
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:138:27
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:149:21
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:158:24
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:166:33
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:175:17
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:182:19
+// EXPECT-ERROR-CONTAINS: capture_borrowing_struct_escaping.saw:191:19
+// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `w`: it holds the borrowing struct
+
+import std.thread.{Thread}
+
+struct Bag {
+    private items: Vector<Int>
+}
+extension Bag: NoCopy {}
+
+borrows struct View {
+    private bag: &Bag
+}
+
+borrows struct Cursor {
+    private bag: &var Bag
+}
+
+borrows struct Walk {
+    private bag: &Bag
+    private index: Int
+}
+
+extension Bag {
+    public func view(&self) borrows -> View {
+        View(bag: lends self)
+    }
+    public func cursor(&var self) borrows -> Cursor {
+        Cursor(bag: lends self)
+    }
+    public func walk(&self) borrows -> Walk {
+        Walk(bag: lends self, index: 0)
+    }
+}
+
+extension View {
+    public func total(&self) -> Int {
+        self.bag.items.len()
+    }
+}
+
+extension Cursor {
+    public func total(&self) -> Int {
+        self.bag.items.len()
+    }
+}
+
+extension Walk {
+    public func peek(&self) -> Int {
+        self.bag.items.len() + self.index
+    }
+}
+
+func work(f: () escaping -> Int) -> Int {
+    f()
+}
+
+struct Holder {
+    f: () -> Int
+}
+
+func bag() -> Bag {
+    var items: Vector<Int> = [1, 2, 3, 5]
+    Bag(items: move items)
+}
+
+func returned() -> () -> Int {
+    let b = bag()
+    let f = borrow let w = b.view() {
+        let g = { w.total() }
+        g
+    }
+    return f
+}
+
+func copy_spelled() -> () -> Int {
+    let b = bag()
+    let f = borrow let w = b.view() {
+        let g = { [copy w] in w.total() }
+        g
+    }
+    return f
+}
+
+func thread_brace() {
+    let b = bag()
+    var h = borrow let w = b.view() {
+        try! Thread.spawn { [w] in
+            w.total()
+        }
+    }
+    h.detach()
+}
+
+func task_spawn() {
+    let b = bag()
+    borrow let w = b.view() {
+        let t = Task.spawn(work({ [w] in w.total() }))
+        t.detach()
+    }
+}
+
+func group_spawn() {
+    var group = TaskGroup()
+    let b = bag()
+    borrow let w = b.view() {
+        let h = group.spawn(work({ [w] in w.total() }))
+        h.join()
+    }
+}
+
+func nested() -> () sendable -> () sendable -> Int {
+    let b = bag()
+    let f = borrow let w = b.view() {
+        let outer = {
+            let inner = { w.total() }
+            inner
+        }
+        outer
+    }
+    return f
+}
+
+func in_field() -> Holder {
+    let b = bag()
+    let h = borrow let w = b.view() {
+        Holder(f: { w.total() })
+    }
+    return h
+}
+
+func in_vector() -> Vector<() -> Int> {
+    var fs = Vector<() -> Int>()
+    let b = bag()
+    borrow let w = b.view() {
+        try! fs.push({ w.total() })
+    }
+    return move fs
+}
+
+func in_optional() -> (() -> Int)? {
+    let b = bag()
+    let o = borrow let w = b.view() {
+        let g: (() -> Int)? = { w.total() }
+        g
+    }
+    return o
+}
+
+func fill(out: &var (() -> Int)?) {
+    let b = bag()
+    borrow let w = b.view() {
+        out = { w.total() }
+    }
+}
+
+func exclusive_field() -> () -> Int {
+    var b = bag()
+    let f = borrow let w = b.cursor() {
+        let g = { w.total() }
+        g
+    }
+    return f
+}
+
+func iterator_binding() -> () -> Int {
+    let b = bag()
+    let f = borrow var w = b.walk() {
+        let g = { w.peek() }
+        g
+    }
+    return f
+}
+
+func main() {
+}
