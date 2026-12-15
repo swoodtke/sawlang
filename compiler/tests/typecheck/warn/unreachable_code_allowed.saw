@@ -1,6 +1,5 @@
 // warns: 1
 // lint: unreachable-code
-// fix: none
 // `@lint(allow=unreachable-code)` suppresses the finding inside the function
 // it stands on; the function beside it draws its finding (SL-1292)
 // message: this statement is unreachable

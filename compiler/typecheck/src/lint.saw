@@ -134,7 +134,7 @@ extension Lint {
             case MissingDocs -> false,
             case UnusedPrivate -> false,
             case UnusedBinding -> false,
-            case UnreachableCode -> false,
+            case UnreachableCode -> true,
             case PointerFromShared -> true,
             case UnwrittenVar -> true,
             case RedundantCopy -> true,

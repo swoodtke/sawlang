@@ -32,8 +32,9 @@ holds what a category does not decide:
   `redundant-unsafe` each refuse a build under their own `-W` (or their
   group's), and `sawc fix` rewrites a program that uses all three into one that
   prints what it printed at -O0 and -O2;
-- the three `unused` dead-code categories are on for `sawc lint`, refuse a
-  build only under their own `-W` (or the group's), and have no fix-it;
+- the three `unused` dead-code categories are on for `sawc lint` and refuse a
+  build only under their own `-W` (or the group's); only `unreachable-code`
+  has a fix-it, and a `while true` program takes two `sawc fix` runs to clean;
 - `@lint(allow=…)` beats every flag, a build and `sawc fix` included, a name
   that suppresses nothing is an `unused-lint` finding that fails `sawc lint`,
   and an unknown name is a compile error in every command.
@@ -167,6 +168,74 @@ func main() {
     let unread = 1
     return
     print(2)
+}
+"""
+
+# `while true` loops closed by the statements their old type needed: a trailing
+# `panic` with a comment, and a value after a `return`.
+WHILE_TRUE_RUN = """func first(n: Int) -> Int {
+    var k = 0
+    while true {
+        k = k + 1
+        if k > n {
+            return k
+        }
+    }
+    panic("unreachable") // the loop returns
+}
+
+func second(n: Int) -> Int {
+    var k = 0
+    while true {
+        k = k + 1
+        if k > n {
+            return k
+        }
+    }
+    0
+}
+
+func main() {
+    var total = 0
+    while true {
+        total = total + 1
+        if total > 2 {
+            break
+        }
+    }
+    print(first(1) * 100 + second(0) * 10 + total)
+}
+"""
+
+WHILE_TRUE_FIXED = """func first(n: Int) -> Int {
+    var k = 0
+    while {
+        k = k + 1
+        if k > n {
+            return k
+        }
+    }
+}
+
+func second(n: Int) -> Int {
+    var k = 0
+    while {
+        k = k + 1
+        if k > n {
+            return k
+        }
+    }
+}
+
+func main() {
+    var total = 0
+    while {
+        total = total + 1
+        if total > 2 {
+            break
+        }
+    }
+    print(first(1) * 100 + second(0) * 10 + total)
 }
 """
 
@@ -982,7 +1051,27 @@ def check_dead_code(lane):
     lane.check(code == 0 and not lines(out, "ERROR"), "a build without -W ignores dead code: %d, %s" % (code, out[:200]))
     lane.lint("-Wno-unused turns them off", ["-Wno-unused", dead], 0, findings=0)
     code, out, err = sawc(["fix", "--check", dead])
-    lane.check(code == 0 and "FIXED\t0" in out, "fix has nothing to rewrite for a report-only category: %s" % out[:200])
+    lane.check(code == 0 and "FIXED\t1" in out, "fix rewrites the unreachable statement alone: %s" % out[:200])
+
+
+def check_while_true_fix(lane):
+    """A `while true` program, spelled as the kernel's loops are: the first
+    `sawc fix` rewrites the loop and the second removes what the rewrite makes
+    unreachable, after which the program is clean and prints what it did."""
+    path = write("whiletrue/main.saw", WHILE_TRUE_RUN)
+    code, out, err = sawc(["fix", path])
+    lane.check(code == 0 and "FIXED\t3" in out, "the first fix rewrites the loops: %d, %s" % (code, out[:300]))
+    code, out, err = sawc(["fix", path])
+    lane.check(code == 0 and "FIXED\t2" in out, "the second fix removes the unreachable statements: %d, %s" % (code, out[:300]))
+    lane.check(read(path) == WHILE_TRUE_FIXED.encode(), "the fixed program is the expected text")
+    lane.lint("the fixed program is clean", [path], 0, findings=0)
+    code, out, err = sawc(["fix", "--check", path])
+    lane.check(code == 0 and "FIXED\t0" in out, "a third fix changes nothing: %s" % out[:200])
+    exe = os.path.join(WORK, "whiletrue", "run")
+    code, out, err = sawc(["build", "-O0", path, "-o", exe])
+    lane.check(code == 0, "the fixed program builds: %s" % (out + err)[-200:])
+    got = subprocess.run([exe], capture_output=True, text=True, timeout=TIMEOUT)
+    lane.check(got.returncode == 0 and got.stdout == "213\n", "the fixed program prints 213: %r" % got.stdout)
 
 
 def run():
@@ -1013,6 +1102,7 @@ def run():
         check_imports(lane)
         check_style(lane)
         check_dead_code(lane)
+        check_while_true_fix(lane)
     except subprocess.TimeoutExpired as expired:
         lane.failures.append("lint: %s timed out" % " ".join(expired.cmd[:3]))
     return lane.failures, {"lint checks": lane.checked}

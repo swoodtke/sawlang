@@ -692,7 +692,7 @@ extension TcProgram {
                 continue
             }
             if diverges && not reported {
-                self.record_unreachable(s)
+                self.record_unreachable(s, b)
                 reported = true
             }
             if s == last && want != TC_WANT_STMT && self.has_alt(s, Alt.Stmt_Expr) {

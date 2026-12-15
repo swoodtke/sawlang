@@ -1,0 +1,25 @@
+// warns: 1
+// lint: while-true
+// fix: none
+// a `while true` in a closure body is reported with no fix-it even when a
+// value follows it: `while` would type the loop `Never`, and deleting the value
+// as unreachable would make the loop the closure's tail (SL-1292)
+// message: last expression of a closure
+
+func closure_value() -> Int {
+    let f = {
+        var k = 0
+        while true {
+            k = k + 1
+            if k > 3 {
+                return k
+            }
+        }
+        0
+    }
+    f()
+}
+
+func main() {
+    print(closure_value())
+}

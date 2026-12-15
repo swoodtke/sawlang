@@ -1,0 +1,81 @@
+// warns: 10
+// lint: unreachable-code
+// the first statement after one that never completes is reported, once per
+// block: after `return`, `break`, `continue`, `panic`, a `-> Never` call and a
+// `while` with no `break`; the fix-it deletes it and every statement after it
+// to the block's end, with the lines they fill and the comment ending each, and
+// leaves a comment of its own and the closing brace (SL-1292)
+// message: this statement is unreachable
+
+func fail() -> Never {
+    panic("fail")
+}
+
+func after_return() {
+    return
+}
+
+func after_break() {
+    while true {
+        break
+    }
+}
+
+func after_continue() {
+    var n = 0
+    while n < 2 {
+        n = n + 1
+        continue
+    }
+}
+
+func after_panic() {
+    panic("stop")
+}
+
+func after_never_call() {
+    fail()
+}
+
+func after_forever() {
+    while {
+        print(7)
+    }
+}
+
+func with_comments() {
+    return // done
+    // a comment of its own stays
+}
+
+func one_line(n: Int) {
+    if n > 0 { return }
+}
+
+func value_tail() -> Int {
+    panic("no value")
+}
+
+func after_nested_break() -> Int {
+    var n = 0
+    while n < 3 {
+        n = n + 1
+        if n == 2 {
+            break
+        }
+    }
+    n
+}
+
+func main() {
+    with_comments()
+    one_line(1)
+    print(value_tail())
+    print(after_nested_break())
+    after_return()
+    after_break()
+    after_continue()
+    after_panic()
+    after_never_call()
+    after_forever()
+}

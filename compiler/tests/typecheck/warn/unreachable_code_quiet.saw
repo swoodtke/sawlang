@@ -1,6 +1,5 @@
 // warns: 0
 // lint: unreachable-code
-// fix: none
 // `unreachable-code` stays quiet where control can still reach the next
 // statement: after an `if` whose other path continues, after a `while` with a
 // `break`, after a `match` with a completing arm, and for a `return` or `panic`

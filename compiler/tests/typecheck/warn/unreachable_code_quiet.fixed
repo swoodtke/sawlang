@@ -1,0 +1,46 @@
+// warns: 0
+// lint: unreachable-code
+// `unreachable-code` stays quiet where control can still reach the next
+// statement: after an `if` whose other path continues, after a `while` with a
+// `break`, after a `match` with a completing arm, and for a `return` or `panic`
+// that ends its block (SL-1292)
+
+func guarded(n: Int) -> Int {
+    if n < 0 {
+        return 0
+    }
+    print(1)
+    return n
+}
+
+func looped() {
+    while {
+        print(2)
+        break
+    }
+    print(3)
+}
+
+func arms(n: Int) {
+    match n {
+        case 0 -> {
+            return
+        },
+        case _ -> print(4)
+    }
+    print(5)
+}
+
+func last_panic(n: Int) {
+    if n > 100 {
+        panic("big")
+    }
+    print(6)
+}
+
+func main() {
+    print(guarded(1))
+    looped()
+    arms(1)
+    last_panic(1)
+}

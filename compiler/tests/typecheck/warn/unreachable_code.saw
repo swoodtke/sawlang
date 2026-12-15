@@ -1,10 +1,10 @@
-// warns: 6
+// warns: 10
 // lint: unreachable-code
-// fix: none
 // the first statement after one that never completes is reported, once per
 // block: after `return`, `break`, `continue`, `panic`, a `-> Never` call and a
-// `while` with no `break`; the report has no fix-it, since deleting the code
-// would hide what is usually a bug (SL-1292)
+// `while` with no `break`; the fix-it deletes it and every statement after it
+// to the block's end, with the lines they fill and the comment ending each, and
+// leaves a comment of its own and the closing brace (SL-1292)
 // message: this statement is unreachable
 
 func fail() -> Never {
@@ -50,7 +50,41 @@ func after_forever() {
     print(8)
 }
 
+func with_comments() {
+    return // done
+    print(9) // gone
+    // a comment between statements goes with them
+    let k = 10
+    print(k)
+    // a comment of its own stays
+}
+
+func one_line(n: Int) {
+    if n > 0 { return; print(11) }
+}
+
+func value_tail() -> Int {
+    panic("no value")
+    12
+}
+
+func after_nested_break() -> Int {
+    var n = 0
+    while n < 3 {
+        n = n + 1
+        if n == 2 {
+            break
+            n = 13
+        }
+    }
+    n
+}
+
 func main() {
+    with_comments()
+    one_line(1)
+    print(value_tail())
+    print(after_nested_break())
     after_return()
     after_break()
     after_continue()
