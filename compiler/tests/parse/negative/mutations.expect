@@ -880,6 +880,30 @@ refuses parse-error at 1:32
 // case: syntax.decl.extern-func.blocking/alt/close:9
 refuses syntax.lex.unclosed-bracket at 1:12
 
+// case: syntax.decl.extern-effect.safe/alt/drop:6
+refuses parse-error at 1:21
+
+// case: syntax.decl.extern-effect.safe/alt/dup:3
+refuses syntax.lex.unclosed-bracket at 1:12
+
+// case: syntax.decl.extern-effect.safe/alt/swap:6
+refuses syntax.lex.unclosed-bracket at 1:24
+
+// case: syntax.decl.extern-effect.safe/alt/close:9
+refuses syntax.lex.unclosed-bracket at 1:12
+
+// case: syntax.decl.extern-effect.unsafe/alt/drop:3
+refuses parse-error at 1:14
+
+// case: syntax.decl.extern-effect.unsafe/alt/dup:3
+refuses syntax.lex.unclosed-bracket at 1:12
+
+// case: syntax.decl.extern-effect.unsafe/alt/swap:2
+refuses parse-error at 1:9
+
+// case: syntax.decl.extern-effect.unsafe/alt/close:9
+refuses syntax.lex.unclosed-bracket at 1:12
+
 // case: syntax.decl.extern-params.fixed/alt/drop:1
 refuses parse-error at 1:3
 

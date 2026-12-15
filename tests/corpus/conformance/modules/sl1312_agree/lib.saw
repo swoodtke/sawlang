@@ -1,0 +1,6 @@
+// Declares the symbol `sl1312_agree_symbol` as an explicit `unsafe` extern.
+extern "C" {
+    func sl1312_agree_symbol(x: Int) unsafe -> Int
+}
+
+public func probe(x: Int) unsafe -> Int { sl1312_agree_symbol(x) }

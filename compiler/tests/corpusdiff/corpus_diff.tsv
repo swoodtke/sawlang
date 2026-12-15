@@ -517,6 +517,20 @@ conformance/U31_funcpointer_zero_capture_coercion.saw	pass	judged by its own dir
 conformance/U32_funcpointer_capture_local_error.saw	pass	judged by its own directives	funcpointer.capture: a closure coerced to `FuncPointer` may capture nothing, but this one captures `bias`: a code address has no environment for a captured value to travel in, so pass the state throug
 conformance/U33_funcpointer_capture_list_error.saw	pass	judged by its own directives	funcpointer.capture: a closure coerced to `FuncPointer` may capture nothing, but this one captures `bias`: a code address has no environment for a captured value to travel in, so pass the state throug
 conformance/U34_funcpointer_capture_self_error.saw	pass	judged by its own directives	funcpointer.capture: a closure coerced to `FuncPointer` may capture nothing, but this one captures `self`: a code address has no environment for a captured value to travel in, so pass the state throug
+conformance/U52_extern_call_needs_unsafe.saw	xfail	XFAIL SL-1312	accepts a refusal test: its directives expect a refusal
+conformance/U53_extern_trigger_positions.saw	xfail	XFAIL SL-1312	accepts a refusal test: its directives expect a refusal
+conformance/U54_extern_value_needs_unsafe.saw	xfail	XFAIL SL-1312	accepts a refusal test: its directives expect a refusal
+conformance/U55_extern_value_type_says_unsafe.saw	xfail	XFAIL SL-1312	accepts a refusal test: its directives expect a refusal
+conformance/U56_unsafe_function_type_over_safe_signature.saw	refused	typecheck unsafe.function-type	the function type `(Int32) unsafe sync -> Int32` declares `unsafe` but its signature names no unsafe type: a function taking only safe types must be sound for every input
+conformance/U57_call_through_unsafe_function_type.saw	xfail	XFAIL SL-1312	refused by another rule: refused by unsafe.function-type, where EXPECT-ERROR-RULE says unsafe.undeclared
+conformance/U58_safe_extern_needs_no_unsafe.saw	pass	judged by its own directives	-
+conformance/U59_explicit_unsafe_extern.saw	pass	judged by its own directives	-
+conformance/U60_extern_safe_agreement.saw	xfail	XFAIL SL-1312	clang or the link: sawc build: clang exited 1
+conformance/U61_extern_safe_agreement_unmarked.saw	xfail	XFAIL SL-1312	clang or the link: sawc build: clang exited 1
+conformance/U62_safe_extern_with_unsafe_type.saw	xfail	XFAIL SL-1312	accepts a refusal test: its directives expect a refusal
+conformance/U63_unsafe_extern_wrapper_not_transitive.saw	pass	judged by its own directives	-
+conformance/U64_static_initializer_closure_extern.saw	xfail	XFAIL SL-1321	accepts a refusal test: its directives expect a refusal
+conformance/U65_contained_closure_extern.saw	xfail	XFAIL SL-1312	accepts a refusal test: its directives expect a refusal
 conformance/V04_move_out_of_ref.saw	pass	judged by its own directives	transfer.move-from-borrow: cannot move out of `x`: it is a reference, which borrows storage its caller owns and ends; read or borrow it instead, or give the owner a move-out (`take()` on an optional,
 conformance/V100_bounded_copy_at_the_auto_tier_retains.saw	pass	judged by its own directives	-
 conformance/V101_copy_family_carries_the_tier.saw	pass	judged by its own directives	-

@@ -13860,6 +13860,10 @@ func drain(fd: Int32) unsafe -> Int {
 }
 ```
 
+`blocking` composes with the effect slot that follows the parameters:
+`blocking func nap(ms: UInt32) safe -> Int32` is a `blocking` extern declared
+`safe` (see [Safe externs](#safe-externs)).
+
 An unannotated extern promises promptness and is `sync`-callable. A `blocking`
 extern call is illegal in a `sync` context, like any other suspension, and
 `blocking` externs are rejected in the freestanding profile, which has no
@@ -13875,7 +13879,7 @@ since the program calls one C function by that name. An `@export` of that
 symbol is held to the same signature, except that a pointer may be optional on
 one side and plain on the other (`UnsafePointer<T>?` against `UnsafePointer<T>`:
 one word, `None` the null address); the effects of an `extern` and of an export
-(`blocking`, `sync`, `unsafe`) are not compared.
+(`blocking`, `sync`, `safe`, `unsafe`) are not compared.
 
 **What the offload does.** Inside a suspending body (a driven or spawned task,
 or a suspending `main`), the call lowers to three steps: start a worker thread
@@ -18093,6 +18097,122 @@ extern "C" {
 //        of one symbol must agree on its parameters and its result
 ```
 
+#### Safe externs
+
+An `extern` function is unsafe unless it is declared `safe`. C gives the
+compiler no way to check a call, so a bare declaration promises nothing, and a
+function that names one must say `unsafe` (see [The trigger
+rule](#the-trigger-rule)). `safe` is written in the effect slot after the
+parameters, where a Saw function writes `unsafe`, and it asserts that the call
+is sound for every argument its signature admits. An explicit `unsafe` is
+accepted and spells what no word means:
+
+```saw-body
+extern "C" {
+    func getpid() safe -> Int32
+    func close(fd: Int32) -> Int32
+    func labs(n: Int) unsafe -> Int
+}
+```
+
+`blocking` stays before `func` and composes with the slot:
+`blocking func read_input(fd: Int32) safe -> Int32`. The slot holds one word. An
+extern takes no `sync` (a non-`blocking` extern is `sync` already), and `safe`
+or `unsafe` in front of `func` is refused with a fix-it that moves it after the
+parameters:
+
+```saw-error
+// error-rule: syntax.decl.refused-extern-prefix
+// error-contains: an extern's `safe` or `unsafe` is written after its parameters
+extern "C" {
+    safe func getpid() -> Int32
+    // error: an extern's `safe` or `unsafe` is written after its parameters:
+    //        `func getpid() safe -> Int32`
+}
+```
+
+Whether an extern is `safe` is a judgment about its C contract, made by the
+person who writes the declaration:
+
+- A function whose contract is undefined for some argument its signature admits
+  is unsafe. `labs` is undefined at the minimum integer, and a shift helper
+  such as `__ashldi3` at a count of 64 or more.
+- A function that creates a resource is safe. Saw promises memory and thread
+  safety, not ownership of file descriptors, and a leaked descriptor is a leak,
+  not undefined behavior. `socket`, `dup`, `eventfd` and `kqueue` are safe.
+- A function that ends the process (`exit`, `_exit`, `abort`) is safe: skipping
+  the deinits that would have run is a leak.
+- A function that destroys a resource another value owns is unsafe. `close` is,
+  because a closed descriptor lets the `File` or socket that owns it reach
+  whatever reuses the number.
+- Clocks, constants, sleeps, lookup tables, `libm` and soft-float helpers are
+  safe.
+- An extern declared in a test gets no special case.
+
+`safe` is not transitive in either direction. A safe function may call an
+`unsafe` wrapper around an unsafe extern with no ceremony, because the wrapper's
+`unsafe` is its author's statement that the body upholds the extern's contract
+for every input its safe parameters admit. A precondition the wrapper cannot
+check is spelled as an unsafe-typed parameter.
+
+```saw-body
+extern "C" {
+    func labs(n: Int) -> Int
+}
+
+// Sound for every `n`: the one input `labs` leaves undefined is refused first.
+func magnitude(n: Int) unsafe -> Int {
+    if n == Int.min {
+        panic("magnitude: Int.min has no magnitude that fits in an Int")
+    }
+    labs(n)
+}
+
+func distance(a: Int, b: Int) -> Int { magnitude(a - b) }
+```
+
+A wrapper that only forwards its argument, such as one that passes any `Int32`
+to `close`, is not sound for every input, so it cannot be offered to safe code
+this way; the descriptor's owner (`File`) is the safe surface instead.
+
+Declarations of one symbol agree on `safe` as they do on `blocking`. A `safe`
+declaration beside an explicit `unsafe` one is refused at the declaration,
+naming the other declaration's module:
+
+```saw-pending SL-1312
+// error-rule: extern.safe-disagree
+// error-contains: but another declaration of the same symbol
+import std.net.{TcpStream}
+
+extern "C" {
+    func close(fd: Int32) safe -> Int32
+}
+// error: `close` is declared here `safe`, but another declaration of the same
+//        symbol, in `std.file`, declares it `unsafe`: every declaration of one
+//        symbol must agree on `safe`
+```
+
+A `safe` declaration beside an unmarked one is the same refusal once the
+migration ends; until then `sawc lint` reports it (see [The trigger
+rule](#the-trigger-rule)). The `@export` of a symbol is not compared with an
+extern's `safe`: an export whose parameters are all safe types is sound for
+every input already, by the soundness rule for `unsafe`.
+
+`safe` is refused on a signature that names an unsafe type. Such a parameter is
+a precondition the caller carries, and `safe` says there is none:
+
+```saw-pending SL-1312
+// error-rule: extern.safe-unsafe-type
+// error-contains: is declared `safe`, but its signature names an unsafe type
+extern "C" {
+    func write_bytes(dst: UnsafePointer<UInt8>, n: Int) safe
+    // error: `write_bytes` is declared `safe`, but its signature names an
+    //        unsafe type (`UnsafePointer<UInt8>`): `safe` says every argument
+    //        is sound, and an unsafe-typed parameter is a precondition; drop
+    //        `safe`
+}
+```
+
 ### Function pointers (`FuncPointer<F>`)
 
 **Status: implemented.** `FuncPointer<F>` is the address of compiled code whose
@@ -18147,8 +18267,10 @@ FuncPointer<Int>
 
 `FuncPointer<F>` is a safe type. Construction is closed — the two forms below
 are the only ways to build one, and both hand over code the compiler has
-checked against `F` — so possession and the call are sound for every input, and
-an API receiving one needs no `unsafe`. Code is immortal, so a function pointer
+checked against `F` — so possession is sound for every input, and the call is
+too unless `F` says `unsafe`. An API receiving one needs no `unsafe`. A call
+through a `FuncPointer` whose `F` says `unsafe` over a safe signature, the type
+of an unsafe `extern` taken as a value, is contact for the trigger rule. Code is immortal, so a function pointer
 cannot dangle. It copies bitwise, and `Send`/`Sync` derive.
 
 **Form 1: a zero-capture closure literal**, coerced wherever a `FuncPointer` is
@@ -18686,6 +18808,10 @@ Test code counts as a file of its own, so it cannot declare a policy
 conformance for a production type (see [Policy conformances: declared beside
 the type](#policy-conformances-declared-beside-the-type)).
 
+A `@test "name" { }` case is exempt from the trigger rule: it has no effect
+slot, and it may name an unsafe extern, an unsafe type or an `unsafe static
+var`. A `@test func` is a function and is charged like one.
+
 A refusal case's body is text, not a block. The case's header, the clause and
 the case's name, ends its line; the body is the lines after it, up to a line
 that starts with the end marker `@test(end: refuses)`:
@@ -18806,6 +18932,36 @@ It fires on one thing that is not a type: **naming an `unsafe static var`**
 belongs to the declaration rather than to the type, and the same rule carries it
 to every function that touches the state.
 
+It fires on a second thing that is not a type: **naming an `extern` function not
+declared `safe`**, by calling it or by taking it as a value (see [Safe
+externs](#safe-externs)). The extern's signature is usually safe types too, and
+the unsafety belongs to the declaration, which C cannot check. The position is
+the function's body, a default parameter value included. It applies in a
+closure, a generic function, a trait requirement's default body, a method, a
+conformance member and an `@export`, and in a `sync` or `blocking` function and
+a `@test func`. It is judged once, syntactically. Naming an extern that is
+`safe`, or an `unsafe` wrapper of one, is not contact.
+
+A closure whose own type names an unsafe type, such as the body handed to
+`with_raw`, excuses contact with unsafe types only. An unsafe extern it calls,
+and an `unsafe static var` it names, are charged to the enclosing function,
+which must be `unsafe`.
+
+A closure in a static's initializer has no enclosing function to charge, so its
+own type must say `unsafe` when its body names an unsafe extern.
+
+```saw-pending SL-1321
+// error-rule: unsafe.static-closure
+// error-contains: its own type must say `unsafe`
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+static CLOSER: FuncPointer<(Int32) sync -> Int32> = { fd in close(fd) }
+// error: this closure names the unsafe extern `close`, and it stands in a
+//        static's initializer, so its own type must say `unsafe`
+```
+
 Failing to declare it is a clean error naming the type and the fix:
 
 ```
@@ -18817,6 +18973,25 @@ error: `peek_owner` is not declared `unsafe`, but its body names an unsafe
        static (`TABLE`): write `unsafe` after its parameter list, where every
        caller can see it
 ```
+
+An unsafe extern gets the same error, naming the extern and where the body
+reaches it:
+
+```saw-pending SL-1312
+// error-rule: unsafe.undeclared
+// error-contains: names the unsafe extern `close`
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+func release(fd: Int32) -> Int32 { close(fd) }
+// error: `release` is not declared `unsafe`, but its body names the unsafe
+//        extern `close` at 5:37: write `unsafe` after its parameter list, or
+//        declare the extern `safe` if it is sound for every argument
+```
+
+(`sawc` reports this as the `extern-in-safe` lint; the compile error is
+SL-1312.)
 
 **Derivation does not propagate.** A value or reference of a *safe* type produced
 inside an unsafe function is safe onward — the place `Vector.[]` lends out of
@@ -18889,33 +19064,54 @@ field and prefixes the `effect` field with `unsafe`.
 
 #### The effect on a function type
 
-On a function type the effect is a property of the **signature**: it is present
-exactly when a parameter or the return names an unsafe type. Both halves are
-compile errors.
+On a function type the effect is a property of the **signature**: a parameter
+or the return that names an unsafe type requires it. A function type may also
+say `unsafe` over a safe signature, because that is the type of an unsafe
+`extern` taken as a value (see [Safe externs](#safe-externs)). The first half is
+a compile error:
 
 ```saw-fragment
 func with_raw<R>(&self, body: (UnsafePointer<T>) unsafe sync -> R) unsafe -> R   // ok
 func run(body: (UnsafeMmioReg) sync -> Int) unsafe -> Int
 // error: the function type `(UnsafeMmioReg) sync -> Int` names an unsafe type
 //        (`UnsafeMmioReg`) but its effect slot does not say `unsafe`
-func apply(body: (Int) unsafe sync -> Int) -> Int
-// error: the function type `(Int) unsafe sync -> Int` declares `unsafe` but its
-//        signature names no unsafe type
-//   hint: a function taking only safe types must be sound for every input;
-//         unsafety enters a signature only through its types
+func apply(body: (Int) unsafe sync -> Int) unsafe -> Int   // ok
 ```
 
-The type-position effect has one job: handing an unsafe value into a function
-nobody named, which is the `with_raw` shape. Tying it to the signature means one
-contract has one spelling, so there is no marked-versus-unmarked pair to define
-variance between. The rule is checked on the type **as written**, which is what
-keeps generics out of it: `Vector.each`'s `(&T) -> Void` is judged once
-against `T`, not again for an instantiation that substitutes a pointer.
+A function type that says `unsafe` is an unsafe type for the trigger rule. A
+signature that names one is contact, so `apply` above is declared `unsafe`, and
+so is a body that names a value of one: calling a `FuncPointer` whose `F` says
+`unsafe` is contact, while possessing it stays safe.
+
+```saw-pending SL-1312
+// error-rule: unsafe.undeclared
+// error-contains: names a value of unsafe type
+func apply(body: (Int) unsafe sync -> Int) -> Int {
+    // error: `apply` is not declared `unsafe`, but its signature names a value
+    //        of unsafe type (`(Int) unsafe sync -> Int`): write `unsafe` after
+    //        its parameter list, where every caller can see it
+    body(1)
+}
+```
+
+The type-position effect has two jobs: handing an unsafe value into a function
+nobody named, which is the `with_raw` shape, and carrying the unsafety of an
+unsafe extern through a function value. The rule is checked on the type **as
+written**, which is what keeps generics out of it: `Vector.each`'s `(&T) ->
+Void` is judged once against `T`, not again for an instantiation that
+substitutes a pointer.
+
+Function types that differ only in `unsafe` are distinct, and a value of one does
+not fit the other between two bindings, as `sync` does not. A named function or
+a closure literal fits either, and takes the effect the expected type writes.
 
 A declaration is judged the other way round, and a redundant `unsafe` on one
 stays legal (above): a declaration's marker is a promise about its **body**.
-Taking such a function as a value yields the plain type, because the value's
-type is read off the signature like any other.
+Taking a Saw function as a value yields a type that says `unsafe` exactly when
+its signature names an unsafe type, so a redundant `unsafe` yields the plain
+type. Taking an `extern` as a value yields a type that says `unsafe` unless the
+extern is `safe`, which is why the value of `abs` is
+`(Int32) unsafe sync -> Int32` and naming it is contact.
 
 A function type takes no `blocking`. A call through a function value carries
 no context to choose a body by, so a `blocking` function cannot be taken as a
@@ -18950,6 +19146,34 @@ error: `read_first` is not declared `unsafe`, but its body names a value of
        unsafe type (`UnsafePointer<Int8>`) at 2:12: write `unsafe` after its
        parameter list, where every caller can see it
 ```
+
+An unsafe `extern` or an `unsafe static var` named in a closure is charged the
+same way, and a closure whose own type says `unsafe` does not excuse it: the
+slot that receives such a closure vouches for the value it hands in, not for
+arbitrary calls in the body.
+
+```saw-pending SL-1312
+// error-rule: unsafe.undeclared
+// error-contains: names the unsafe extern `close`
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+func with_pointer(body: (UnsafePointer<Int8>) unsafe sync -> Int32) unsafe -> Int32 {
+    body(0 as UnsafePointer<Int8>)
+}
+
+func release() -> Int32 {
+    // error: `release` is not declared `unsafe`, but its body names the
+    //        unsafe extern `close`: the closure's own `unsafe` type excuses
+    //        unsafe types only
+    with_pointer({ p in close(3) })
+}
+```
+
+A closure in a static's initializer has no enclosing function. Its own type must
+say `unsafe` when its body names an unsafe extern (see [The trigger
+rule](#the-trigger-rule)).
 
 The two honest spellings for an unsafe closure in a safe function are declaring
 the enclosing function `unsafe`, or hoisting the body into a small named
@@ -19993,7 +20217,7 @@ try      unsafe   var      while
 Contextual (parser- or typechecker-recognized in one position; still valid
 identifiers):
 import   export   module   package  parent   private  type     const
-any      sync     consumes escaping sendable constexpr blocking copy
+any      sync     consumes escaping sendable constexpr blocking safe copy
 lends    static_assert     sizeof   alignof  section  synthesize align
 test     shared   panics   refuses  warns    text     at       none
 end
@@ -20007,7 +20231,8 @@ identifiers (GRAMMAR.md §2.2).
 
 `const` joined the contextual list with const generics (design 148). It is
 recognized only in a generic parameter position, so `let const = 3` still
-compiles.
+compiles. `safe` is recognized only after an extern function's parameter list,
+so `let safe = true` compiles too.
 
 `type` joined it too. It declares an alias only where one can begin — the
 word followed by a NAME, at module level or as a trait/extension member —

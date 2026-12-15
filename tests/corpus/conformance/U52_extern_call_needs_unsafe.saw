@@ -1,0 +1,22 @@
+// Conformance row U52 — a safe function that calls an unsafe extern is refused
+//
+// An extern is unsafe unless it is declared `safe`, so naming one is contact for
+// the trigger rule even when its signature names no unsafe type. `close`'s
+// signature is two `Int32`s, and calling it can still close a descriptor another
+// value owns. The funnel is `unsafe_contact` / `report_unsafe_contact`.
+// XFAIL: SL-1312 the trigger rule reads types only, so a call to an extern with a safe signature compiles
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: names the unsafe extern `close`
+
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+func release(fd: Int32) -> Int32 {
+    close(fd)
+}
+
+func main() {
+    print(release(-1))
+}

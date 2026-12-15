@@ -623,6 +623,24 @@
         ...
         (NamedType (Path Int32))))))
 
+// case: syntax.rule.extern-effect/slot-words
+(File
+  (Declaration.extern
+    (ExternBlock "C"
+      (ExternFunc.prompt getpid safe
+        (NamedType (Path Int32)))
+      (ExternFunc.prompt labs
+        (Param n
+          (NamedType (Path Int)))
+        unsafe
+        (NamedType (Path Int)))
+      (ExternFunc.blocking nap
+        (Param ms
+          (NamedType (Path UInt32)))
+        safe
+        (NamedType (Path Int32)))
+      (ExternFunc.prompt tick safe))))
+
 // case: syntax.rule.requirement-borrows/borrows-requirements
 (File
   (Declaration.trait

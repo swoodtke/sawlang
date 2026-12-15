@@ -1,0 +1,6 @@
+// Declares the symbol `sl1312_unmarked_symbol` with no effect word, so it is unsafe by default.
+extern "C" {
+    func sl1312_unmarked_symbol(x: Int) -> Int
+}
+
+public func probe(x: Int) unsafe -> Int { sl1312_unmarked_symbol(x) }

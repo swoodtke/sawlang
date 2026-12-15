@@ -40,6 +40,9 @@ refuses syntax.decl.refused-member-static
 // case: syntax.decl.extension-member.refused-private
 refuses syntax.decl.refused-member-private
 
+// case: syntax.decl.extern-func.refused-prefix
+refuses syntax.decl.refused-extern-prefix
+
 // case: syntax.test.item.refused-unterminated
 refuses syntax.test.refused-unterminated
 
@@ -132,6 +135,9 @@ refuses syntax.decl.refused-effect-prefix
 
 // case: syntax.decl.refused-effect-prefix.init
 refuses syntax.decl.refused-effect-prefix
+
+// case: syntax.decl.refused-extern-prefix
+refuses syntax.decl.refused-extern-prefix
 
 // case: syntax.decl.refused-unsafe-prefix.enum
 refuses syntax.decl.refused-unsafe-prefix

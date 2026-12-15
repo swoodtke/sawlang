@@ -1,0 +1,26 @@
+// Conformance row U65 — a closure whose own type names an unsafe type still charges its enclosing function
+//
+// The slot handing `body` a pointer vouches for that value, so the closure's
+// contact with `UnsafePointer` stays local. It does not vouch for an unsafe
+// extern the body calls: `release` is charged, and it must be `unsafe`. The same
+// holds for an `unsafe static var` named in such a closure.
+// XFAIL: SL-1312 an extern named in a closure is charged no contact today
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `release` is not declared `unsafe`, but its body names the unsafe extern `close`
+
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+func with_pointer(body: (UnsafePointer<Int8>) unsafe sync -> Int32) unsafe -> Int32 {
+    body(0 as UnsafePointer<Int8>)
+}
+
+func release() -> Int32 {
+    with_pointer({ p in close(3) })
+}
+
+func main() {
+    print(1)
+}

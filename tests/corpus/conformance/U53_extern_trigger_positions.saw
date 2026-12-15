@@ -1,0 +1,76 @@
+// Conformance row U53 — the extern trigger fires at every position of a body
+//
+// One function per position, each calling an unsafe extern with no `unsafe`
+// anywhere: a closure, a closure nested in one, a default value, an `@export`, a
+// `sync` function, a generic, a trait requirement's default body, a method, a
+// conformance `deinit`, a `@test func`, a `Thread.spawn` brace and a `blocking`
+// extern's call. The refusal names the declaring function, so each function
+// carries its own EXPECT line.
+// XFAIL: SL-1312 an extern call is charged no unsafe contact today
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `in_closure` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `in_nested_closure` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `with_default` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `exported` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `in_sync` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `in_generic` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `Probe.fallback` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `Holder.method` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `Holder.deinit` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `in_spawn` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `in_blocking` is not declared `unsafe`, but its body names the unsafe extern `pause_ms`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+    blocking func pause_ms(ms: UInt32) -> Int32
+}
+
+func in_closure() -> Int32 {
+    let f: (Int32) -> Int32 = { n in abs(n) }
+    f(-1)
+}
+
+func in_nested_closure() -> Int32 {
+    let f: (Int32) -> Int32 = { n in
+        let g: (Int32) -> Int32 = { m in abs(m) }
+        g(n)
+    }
+    f(-2)
+}
+
+func with_default(n: Int32 = abs(-3)) -> Int32 { n }
+
+@export
+func exported(n: Int32) -> Int32 { abs(n) }
+
+func in_sync(n: Int32) sync -> Int32 { abs(n) }
+
+func in_generic<T>(value: T, n: Int32) -> Int32 { abs(n) }
+
+trait Probe {
+    func fallback(&self) -> Int32 { abs(-4) }
+}
+
+struct Holder { n: Int32 }
+
+extension Holder {
+    func method(&self) -> Int32 { abs(self.n) }
+}
+
+extension Holder: NoCopy {
+    func deinit(&var self) { let _ = abs(self.n) }
+}
+
+func in_spawn() -> Int32 {
+    var t = try! Thread.spawn { abs(-5) }
+    return t.join()
+}
+
+func in_blocking() -> Int32 {
+    pause_ms(1)
+}
+
+func main() {
+    print(in_closure())
+}

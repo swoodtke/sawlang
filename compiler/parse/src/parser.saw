@@ -3537,10 +3537,19 @@ extension Parser {
         value == PARSE_LETTER_C
     }
 
-    // `extern-func ::= 'blocking'? "func" IDENT "(" extern-param-list? ")" return-clause?`
+    // `extern-func ::= 'blocking'? "func" IDENT "(" extern-param-list? ")" extern-effect? return-clause?`,
+    // or `refused-extern-prefix`, a `safe` or `unsafe` before `func`.
     func parse_extern_func(&var self) -> Bool {
         let start = self.here()
         let mark = self.builder.mark()
+        let effect_head = self.word_at(0, "safe") || self.kind() == TokenKind.Unsafe_
+        let blocked = self.word_at(1, "blocking") && self.kind_at(2) == TokenKind.Func
+        let before_func = self.kind_at(1) == TokenKind.Func || blocked
+        if effect_head && before_func {
+            return self.refuse(Rule.Decl_RefusedExternPrefix, self.pos,
+                               "an extern's `safe` or `unsafe` is written after its parameters",
+                               "move the word after the `)`: `func f(…) safe -> T`, `blocking func f(…) unsafe -> T`")
+        }
         var alt = Alt.Decl_ExternFunc_Prompt
         if self.word_at(0, "blocking") && self.kind_at(1) == TokenKind.Func {
             alt = Alt.Decl_ExternFunc_Blocking
@@ -3570,6 +3579,13 @@ extension Parser {
             self.see(if variadic { Alt.Decl_ExternParams_Variadic } else { Alt.Decl_ExternParams_Fixed })
         }
         self.advance()
+        if self.word_at(0, "safe") {
+            self.see(Alt.Decl_ExternEffect_Safe)
+            self.take_leaf()
+        } else if self.kind() == TokenKind.Unsafe_ {
+            self.see(Alt.Decl_ExternEffect_Unsafe)
+            self.take_leaf()
+        }
         if self.kind() == TokenKind.Arrow {
             self.see(Alt.Decl_Return)
             self.advance()

@@ -2848,12 +2848,22 @@
         (Param b
           (NamedType (Path c)))))))
 
-// case: syntax.decl.extern-func.prompt/opt:5:return-clause?=absent
+// case: syntax.decl.extern-func.prompt/opt:5:extern-effect?=absent
 (File
   (Declaration.extern
     (ExternBlock "C" (ExternFunc.prompt a))))
 
-// case: syntax.decl.extern-func.prompt/opt:5:return-clause?=present
+// case: syntax.decl.extern-func.prompt/opt:5:extern-effect?=present
+(File
+  (Declaration.extern
+    (ExternBlock "C" (ExternFunc.prompt a safe))))
+
+// case: syntax.decl.extern-func.prompt/opt:6:return-clause?=absent
+(File
+  (Declaration.extern
+    (ExternBlock "C" (ExternFunc.prompt a))))
+
+// case: syntax.decl.extern-func.prompt/opt:6:return-clause?=present
 (File
   (Declaration.extern
     (ExternBlock "C"
@@ -2878,19 +2888,38 @@
         (Param b
           (NamedType (Path c)))))))
 
-// case: syntax.decl.extern-func.blocking/opt:6:return-clause?=absent
+// case: syntax.decl.extern-func.blocking/opt:6:extern-effect?=absent
 (File
   (Declaration.extern
     (ExternBlock "C" (ExternFunc.blocking a))))
 
-// case: syntax.decl.extern-func.blocking/opt:6:return-clause?=present
+// case: syntax.decl.extern-func.blocking/opt:6:extern-effect?=present
+(File
+  (Declaration.extern
+    (ExternBlock "C" (ExternFunc.blocking a safe))))
+
+// case: syntax.decl.extern-func.blocking/opt:7:return-clause?=absent
+(File
+  (Declaration.extern
+    (ExternBlock "C" (ExternFunc.blocking a))))
+
+// case: syntax.decl.extern-func.blocking/opt:7:return-clause?=present
 (File
   (Declaration.extern
     (ExternBlock "C"
       (ExternFunc.blocking a
         (NamedType (Path b))))))
 
-// case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,5:return-clause?=present
+// case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,5:extern-effect?=present
+(File
+  (Declaration.extern
+    (ExternBlock "C"
+      (ExternFunc.prompt a
+        (Param b
+          (NamedType (Path c)))
+        safe))))
+
+// case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,6:return-clause?=present
 (File
   (Declaration.extern
     (ExternBlock "C"
@@ -2899,7 +2928,23 @@
           (NamedType (Path c)))
         (NamedType (Path d))))))
 
-// case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,6:return-clause?=present
+// case: syntax.decl.extern-func.prompt/pair:5:extern-effect?=present,6:return-clause?=present
+(File
+  (Declaration.extern
+    (ExternBlock "C"
+      (ExternFunc.prompt a safe
+        (NamedType (Path b))))))
+
+// case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,6:extern-effect?=present
+(File
+  (Declaration.extern
+    (ExternBlock "C"
+      (ExternFunc.blocking a
+        (Param b
+          (NamedType (Path c)))
+        safe))))
+
+// case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,7:return-clause?=present
 (File
   (Declaration.extern
     (ExternBlock "C"
@@ -2907,6 +2952,23 @@
         (Param b
           (NamedType (Path c)))
         (NamedType (Path d))))))
+
+// case: syntax.decl.extern-func.blocking/pair:6:extern-effect?=present,7:return-clause?=present
+(File
+  (Declaration.extern
+    (ExternBlock "C"
+      (ExternFunc.blocking a safe
+        (NamedType (Path b))))))
+
+// case: syntax.decl.extern-effect.safe/alt
+(File
+  (Declaration.extern
+    (ExternBlock "C" (ExternFunc.prompt a safe))))
+
+// case: syntax.decl.extern-effect.unsafe/alt
+(File
+  (Declaration.extern
+    (ExternBlock "C" (ExternFunc.prompt a unsafe))))
 
 // case: syntax.decl.extern-params.fixed/alt
 (File

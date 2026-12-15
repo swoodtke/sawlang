@@ -1,0 +1,45 @@
+// Conformance row U58 — control: a `safe` extern needs no `unsafe` anywhere
+//
+// A `safe` extern is called, called in a closure, taken as a plain function
+// value and as a plain `FuncPointer`, and a `blocking` one declared `safe` is
+// called, all from functions that say nothing about `unsafe`. The rule charges
+// only an extern not declared `safe`.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// true
+// true
+// true
+// true
+// true
+
+extern "C" {
+    func getpid() safe -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
+}
+
+func direct() -> Bool { getpid() > 0 }
+
+func in_closure() -> Bool {
+    let f: () -> Bool = { getpid() > 0 }
+    return f()
+}
+
+func as_value() -> Bool {
+    let f: () -> Int32 = getpid
+    return f() > 0
+}
+
+func as_pointer() -> Bool {
+    let p: FuncPointer<() sync -> Int32> = getpid
+    return p() > 0
+}
+
+func offloaded() -> Bool { usleep(1) == 0 }
+
+func main() {
+    print(direct())
+    print(in_closure())
+    print(as_value())
+    print(as_pointer())
+    print(offloaded())
+}

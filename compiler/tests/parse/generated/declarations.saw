@@ -1764,10 +1764,16 @@ extern "C" { func a() }
 // case: syntax.decl.extern-func.prompt/opt:3:extern-param-list?=present
 extern "C" { func a(b: c) }
 
-// case: syntax.decl.extern-func.prompt/opt:5:return-clause?=absent
+// case: syntax.decl.extern-func.prompt/opt:5:extern-effect?=absent
 extern "C" { func a() }
 
-// case: syntax.decl.extern-func.prompt/opt:5:return-clause?=present
+// case: syntax.decl.extern-func.prompt/opt:5:extern-effect?=present
+extern "C" { func a() safe }
+
+// case: syntax.decl.extern-func.prompt/opt:6:return-clause?=absent
+extern "C" { func a() }
+
+// case: syntax.decl.extern-func.prompt/opt:6:return-clause?=present
 extern "C" { func a() -> b }
 
 // case: syntax.decl.extern-func.blocking/alt
@@ -1779,17 +1785,41 @@ extern "C" { blocking func a() }
 // case: syntax.decl.extern-func.blocking/opt:4:extern-param-list?=present
 extern "C" { blocking func a(b: c) }
 
-// case: syntax.decl.extern-func.blocking/opt:6:return-clause?=absent
+// case: syntax.decl.extern-func.blocking/opt:6:extern-effect?=absent
 extern "C" { blocking func a() }
 
-// case: syntax.decl.extern-func.blocking/opt:6:return-clause?=present
+// case: syntax.decl.extern-func.blocking/opt:6:extern-effect?=present
+extern "C" { blocking func a() safe }
+
+// case: syntax.decl.extern-func.blocking/opt:7:return-clause?=absent
+extern "C" { blocking func a() }
+
+// case: syntax.decl.extern-func.blocking/opt:7:return-clause?=present
 extern "C" { blocking func a() -> b }
 
-// case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,5:return-clause?=present
+// case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,5:extern-effect?=present
+extern "C" { func a(b: c) safe }
+
+// case: syntax.decl.extern-func.prompt/pair:3:extern-param-list?=present,6:return-clause?=present
 extern "C" { func a(b: c) -> d }
 
-// case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,6:return-clause?=present
+// case: syntax.decl.extern-func.prompt/pair:5:extern-effect?=present,6:return-clause?=present
+extern "C" { func a() safe -> b }
+
+// case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,6:extern-effect?=present
+extern "C" { blocking func a(b: c) safe }
+
+// case: syntax.decl.extern-func.blocking/pair:4:extern-param-list?=present,7:return-clause?=present
 extern "C" { blocking func a(b: c) -> d }
+
+// case: syntax.decl.extern-func.blocking/pair:6:extern-effect?=present,7:return-clause?=present
+extern "C" { blocking func a() safe -> b }
+
+// case: syntax.decl.extern-effect.safe/alt
+extern "C" { func a() safe }
+
+// case: syntax.decl.extern-effect.unsafe/alt
+extern "C" { func a() unsafe }
 
 // case: syntax.decl.extern-params.fixed/alt
 extern "C" { func a(b: c) }

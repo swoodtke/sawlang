@@ -297,6 +297,14 @@ extern "C" {
     func printf(fmt: UnsafePointer<UInt8>, ...) -> Int32
 }
 
+// case: syntax.rule.extern-effect/slot-words
+extern "C" {
+    func getpid() safe -> Int32
+    func labs(n: Int) unsafe -> Int
+    blocking func nap(ms: UInt32) safe -> Int32
+    func tick() safe
+}
+
 // case: syntax.rule.requirement-borrows/borrows-requirements
 trait Store {
     func get(&self, k: Int) borrows -> &Int

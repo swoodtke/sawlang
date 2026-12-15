@@ -884,6 +884,30 @@ extern "C" {  func   blocking  a() }
 // case: syntax.decl.extern-func.blocking/alt/close:9
 extern "C" { blocking func a()
 
+// case: syntax.decl.extern-effect.safe/alt/drop:6
+extern "C" { func a ) safe }
+
+// case: syntax.decl.extern-effect.safe/alt/dup:3
+extern "C" { { func a() safe }
+
+// case: syntax.decl.extern-effect.safe/alt/swap:6
+extern "C" { func a )  (  safe }
+
+// case: syntax.decl.extern-effect.safe/alt/close:9
+extern "C" { func a() safe
+
+// case: syntax.decl.extern-effect.unsafe/alt/drop:3
+extern "C"   func a() unsafe }
+
+// case: syntax.decl.extern-effect.unsafe/alt/dup:3
+extern "C" { { func a() unsafe }
+
+// case: syntax.decl.extern-effect.unsafe/alt/swap:2
+extern  {   "C"  func a() unsafe }
+
+// case: syntax.decl.extern-effect.unsafe/alt/close:9
+extern "C" { func a() unsafe
+
 // case: syntax.decl.extern-params.fixed/alt/drop:1
   "C" { func a(b: c) }
 

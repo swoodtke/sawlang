@@ -1,0 +1,23 @@
+// Conformance row U63 — control: the extern rule is not transitive
+//
+// `release` is declared `unsafe` over an unsafe extern, which is its author's
+// statement that the body is sound for every input its safe parameters admit.
+// `shut` calls it with no ceremony, as a safe function calls any unsafe one.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// -1
+
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+func release(fd: Int32) unsafe -> Int32 {
+    if fd < 0 { return -1 }
+    return close(fd)
+}
+
+func shut(fd: Int32) -> Int32 { release(fd) }
+
+func main() {
+    print(shut(-5))
+}

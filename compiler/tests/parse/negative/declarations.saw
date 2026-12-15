@@ -396,6 +396,16 @@ extern "Rust" {
     func f()
 }
 
+// case: syntax.rule.extern-effect/safe-before-func
+extern "C" {
+    safe func getpid() -> Int32
+}
+
+// case: syntax.rule.extern-effect/unsafe-before-blocking
+extern "C" {
+    unsafe blocking func nap(ms: UInt32) -> Int32
+}
+
 // case: syntax.rule.requirement-borrows/consumes-on-a-requirement
 trait T {
     func m(&var self) consumes

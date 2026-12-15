@@ -1,0 +1,20 @@
+// Conformance row U61 — declarations of one symbol agree on `safe`: `safe` against unmarked
+//
+// An unmarked extern is unsafe, so a `safe` declaration of the same symbol
+// disagrees with it. The disagreement is a lint until the migration ends and
+// `extern.safe-disagree` after, so the row stays a pin until then.
+// COMPILE-FLAGS: --module-path sl1312_agree_unmarked={TESTDIR}/modules/sl1312_agree_unmarked
+// XFAIL: SL-1312 `safe` is not compared across declarations yet
+// EXPECT: error
+// EXPECT-ERROR-RULE: extern.safe-disagree
+// EXPECT-ERROR-CONTAINS: but another declaration of the same symbol
+
+import sl1312_agree_unmarked.{probe}
+
+extern "C" {
+    func sl1312_unmarked_symbol(x: Int) safe -> Int
+}
+
+func main() {
+    print(probe(1))
+}

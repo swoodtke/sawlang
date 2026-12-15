@@ -1,0 +1,29 @@
+// Conformance row U54 — an extern taken as a value in a safe function is contact
+//
+// Naming an unsafe extern is contact whether it is called or taken as a function
+// value, as a plain function type or as a `FuncPointer`. `strcmp` and `free` name
+// unsafe types already and were accepted in a safe `main`; `abs` names none.
+// The funnel is `unsafe_contact` / `report_unsafe_contact`.
+// XFAIL: SL-1312 an extern named as a value is charged no contact today
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `as_function` is not declared `unsafe`, but its body names the unsafe extern `abs`
+// EXPECT-ERROR-CONTAINS: `as_pointer` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func as_function() -> Int32 {
+    let f: (Int32) unsafe sync -> Int32 = abs
+    return 1
+}
+
+func as_pointer() -> Int32 {
+    let p: FuncPointer<(Int32) unsafe sync -> Int32> = abs
+    return 2
+}
+
+func main() {
+    print(as_function() + as_pointer())
+}

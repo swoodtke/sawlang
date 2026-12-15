@@ -220,6 +220,12 @@ refuses syntax.decl.refused-receiver
 // case: syntax.rule.extern-abi/abi-other-than-c
 refuses syntax.rule.extern-abi at 1:8
 
+// case: syntax.rule.extern-effect/safe-before-func
+refuses syntax.decl.refused-extern-prefix
+
+// case: syntax.rule.extern-effect/unsafe-before-blocking
+refuses syntax.decl.refused-extern-prefix
+
 // case: syntax.rule.requirement-borrows/consumes-on-a-requirement
 refuses syntax.rule.requirement-borrows at 2:23
 

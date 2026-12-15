@@ -1,0 +1,32 @@
+// Conformance row U56 — a function type may say `unsafe` over a safe signature
+//
+// Design 130's rule 7, amended: `(Int32) unsafe sync -> Int32` is the type of an
+// unsafe extern taken as a value, so it is legal although `Int32` is a safe type.
+// Inside an `unsafe` function it holds `abs` and calls it, as a function value
+// and as a `FuncPointer`.
+// XFAIL: SL-1312 rule 7 still refuses `unsafe` over a safe signature
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 3
+// 4
+// 5
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func through(body: (Int32) unsafe sync -> Int32, n: Int32) unsafe -> Int32 {
+    body(n)
+}
+
+func run() unsafe {
+    let f: (Int32) unsafe sync -> Int32 = abs
+    let p: FuncPointer<(Int32) unsafe sync -> Int32> = abs
+    print(f(-3))
+    print(p(-4))
+    print(through(abs, -5))
+}
+
+func main() unsafe {
+    run()
+}

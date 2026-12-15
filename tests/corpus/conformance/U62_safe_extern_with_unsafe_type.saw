@@ -1,0 +1,17 @@
+// Conformance row U62 — `safe` on a signature that names an unsafe type is refused
+//
+// An unsafe-typed parameter is a precondition the caller carries, and `safe`
+// says there is none: rule 7's first half applied to externs. The refusal is
+// `extern.safe-unsafe-type`, checked beside `extern.c-abi`.
+// XFAIL: SL-1312 `safe` parses and is not checked yet
+// EXPECT: error
+// EXPECT-ERROR-RULE: extern.safe-unsafe-type
+// EXPECT-ERROR-CONTAINS: `fill` is declared `safe`, but its signature names an unsafe type (`UnsafePointer<UInt8>`)
+
+extern "C" {
+    func fill(dst: UnsafePointer<UInt8>, n: Int) safe
+}
+
+func main() {
+    print(1)
+}

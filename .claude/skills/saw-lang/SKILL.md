@@ -4747,9 +4747,10 @@ are unsafe, and `self` is never counted as contact. Derivation doesn't propagate
 either: a `&T` obtained from `buf[i]` inside an unsafe function is safe onward.
 **Function TYPES: the effect is the SIGNATURE (design 136).** `unsafe` on a
 function type is well-formed iff a parameter or the return names an unsafe type —
-BOTH halves error: `(UnsafeMmioReg) sync -> Int` ("does not say `unsafe`") and
-`(Int) unsafe sync -> Int` (rule 7: "a function taking only safe types must be
-sound for every input"). One contract, one spelling, so there is no variance
+the first half errors, `(UnsafeMmioReg) sync -> Int` ("does not say `unsafe`");
+the second half, `(Int) unsafe sync -> Int` (rule 7), is amended by SL-1312 to
+be legal, as the type of an unsafe extern taken as a value, and sawc still
+refuses it until that lands. One contract, one spelling, so there is no variance
 question. Checked on the type AS WRITTEN, so a generic `(&T) sync -> R` slot is
 judged against `T` and never re-judged for a `T = UnsafePointer<Int8>`
 instantiation. A DECLARATION may still carry a redundant `unsafe` (it promises
@@ -4799,6 +4800,25 @@ copy names `T`'s alignment on both ends, so the target copies it by words and a
 misaligned address may fault (or be emulated slowly) and is undefined in LLVM;
 the caller owns the bug and nothing checks it. For a record at an odd byte offset, copy it into
 a local of its type through an `UnsafePointer<UInt8>` first.
+**EXTERNS ARE UNSAFE UNLESS DECLARED `safe` (SL-1312; sawc enforces it in
+stages).** Naming an `extern` function (calling it, or taking it as a value) is
+contact for the trigger rule, even when its signature names no unsafe type, so
+the naming function is declared `unsafe`. `safe` goes in the extern's effect
+slot after the parameters, `func getpid() safe -> Int32`, `blocking func
+nap(ms: UInt32) safe -> Int32`; an explicit `unsafe` spells the default, and
+`safe` or `unsafe` before `func` is a parse error with a fix-it. The slot holds
+one word and `safe` is a contextual word. `safe` asserts the call is sound for
+every argument the signature admits, so it is refused on a signature that names
+an unsafe type, and every declaration of one symbol agrees on it. The policy:
+undefined behavior at some admitted input is unsafe (`abs`, `labs`, the shift
+helpers); creating a resource (`socket`, `dup`) and ending the process (`exit`)
+are safe, since a leak is not unsafety; `close` is unsafe; clocks, sleeps and
+`libm` are safe. An `unsafe` wrapper stays callable from safe code. Until the
+hard error lands, `sawc lint` reports the missing `unsafe` as `extern-in-safe`.
+A function type may say `unsafe` over a safe signature, the type of an unsafe
+extern taken as a value. A closure whose own type names an unsafe type excuses
+unsafe-type contact only, so an unsafe extern it calls charges the enclosing
+function; a `@test "name" { }` block is exempt.
 **Calling an unsafe function from safe code needs no ceremony.** What makes that
 sound: a function whose parameters are all safe types must be sound for EVERY
 input, and a precondition is expressed by taking an unsafe-typed parameter —

@@ -1,0 +1,18 @@
+// Conformance row U59 — control: an explicit `unsafe` extern called from an `unsafe` function
+//
+// `unsafe` in an extern's effect slot spells what no word means. The caller is
+// declared `unsafe`, so the call is accepted under the rule as it stands and as
+// it will be.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 7
+
+extern "C" {
+    func labs(n: Int) unsafe -> Int
+}
+
+func magnitude(n: Int) unsafe -> Int { labs(n) }
+
+func main() unsafe {
+    print(magnitude(-7))
+}

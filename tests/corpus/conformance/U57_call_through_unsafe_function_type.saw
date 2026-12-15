@@ -1,0 +1,26 @@
+// Conformance row U57 — a type that says `unsafe` is an unsafe type
+//
+// A parameter of the function type `(Int32) unsafe sync -> Int32` is signature
+// contact, and a call through a `FuncPointer` whose `F` says `unsafe` is body
+// contact. Possessing the `FuncPointer` stays safe, so `hold` needs no `unsafe`.
+// XFAIL: SL-1312 rule 7 refuses the type before the trigger rule reads it
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `take` is not declared `unsafe`, but its signature names a value of unsafe type
+// EXPECT-ERROR-CONTAINS: `relay` is not declared `unsafe`, but its body names a value of unsafe type
+
+func take(body: (Int32) unsafe sync -> Int32) -> Int32 {
+    return 1
+}
+
+func hold(p: FuncPointer<(Int32) unsafe sync -> Int32>) -> Int32 {
+    return 3
+}
+
+func relay(p: FuncPointer<(Int32) unsafe sync -> Int32>) -> Int32 {
+    return p(4)
+}
+
+func main() {
+    print(1)
+}

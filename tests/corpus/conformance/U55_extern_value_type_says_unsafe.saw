@@ -1,0 +1,30 @@
+// Conformance row U55 — an unsafe extern's value type says `unsafe`
+//
+// The value of `abs` has the type `(Int32) unsafe sync -> Int32`, so it does not
+// fit a slot whose type leaves `unsafe` out: a plain function type, a
+// `FuncPointer` whose `F` is plain, or a static's `FuncPointer`. The refusal is
+// the value-type check, `extern_value_fits`.
+// XFAIL: SL-1312 the value of an extern is typed without `unsafe` today
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.extern-value
+// EXPECT-ERROR-CONTAINS: the value of unsafe extern `abs` has type `(Int32) unsafe sync -> Int32`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+static TABLE: FuncPointer<(Int32) sync -> Int32> = abs
+
+func plain() unsafe -> Int32 {
+    let f: (Int32) -> Int32 = abs
+    return f(-1)
+}
+
+func pointer() unsafe -> Int32 {
+    let p: FuncPointer<(Int32) sync -> Int32> = abs
+    return p(-2)
+}
+
+func main() unsafe {
+    print(plain() + pointer() + TABLE(-3))
+}

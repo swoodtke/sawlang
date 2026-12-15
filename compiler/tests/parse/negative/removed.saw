@@ -40,6 +40,9 @@ extension a { static init () { } }
 // case: syntax.decl.extension-member.refused-private
 extension a { private static func b() }
 
+// case: syntax.decl.extern-func.refused-prefix
+extern "C" { unsafe func a() }
+
 // case: syntax.test.item.refused-unterminated
 @test (refuses: a) "C"
 x
@@ -135,6 +138,9 @@ unsafe func a()
 
 // case: syntax.decl.refused-effect-prefix.init
 unsafe init ()
+
+// case: syntax.decl.refused-extern-prefix
+extern "C" { unsafe func a() }
 
 // case: syntax.decl.refused-unsafe-prefix.enum
 unsafe enum a { }
