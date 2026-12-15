@@ -50,11 +50,11 @@ extern "C" {
     // cannot take the job.
     func __saw_rt_proc_release(job: Int)
     // Parks the calling thread for the given nanoseconds.
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
     // The io budget (runtime/common/op_budget.saw): a tick answers nonzero
     // once a run of operations that never parked has used the budget up.
-    func __saw_rt_op_budget_tick() -> Int
-    func __saw_rt_op_budget_reset()
+    func __saw_rt_op_budget_tick() safe -> Int
+    func __saw_rt_op_budget_reset() safe
 }
 
 // The spawn seam's redirection bits (runtime/ABI.md, "Process spawn"). With

@@ -22,7 +22,7 @@ extern "C" {
     func __saw_rt_thread_detach(ctrl: UnsafePointer<Int8>) -> Int
     // 0, or the negated portable tag of a refused join (runtime/ABI.md).
     func __saw_rt_thread_join(handle: Int) -> Int
-    func __saw_rt_last_raw_code() -> Int
+    func __saw_rt_last_raw_code() safe -> Int
 }
 
 /// The handle to a spawned thread, carrying the result type `T`.
@@ -378,7 +378,7 @@ struct PosixThread {
 // result with no error channel. A join is refused only for a handle naming no
 // joinable thread, or a thread joining itself.
 extension PosixThread: NativeThread {
-    func wait_for_exit(&self) {
+    func wait_for_exit(&self) unsafe {
         if __saw_rt_thread_join(self.handle) != 0 {
             panic("Thread.join: joining the thread failed (errno {})", __saw_rt_last_raw_code())
         }

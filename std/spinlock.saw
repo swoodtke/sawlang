@@ -29,10 +29,10 @@
 extern "C" {
     // The calling context's identity: nonzero, and distinct between any two
     // contexts that can hold a lock at once (runtime/ABI.md).
-    func __saw_rt_lock_owner() -> Int
+    func __saw_rt_lock_owner() safe -> Int
     // Offers the processor to another thread, and returns at once where there
     // is none (runtime/ABI.md).
-    func __saw_rt_thread_yield()
+    func __saw_rt_thread_yield() safe
 }
 
 // Failed attempts to take the lock between yields of the thread. A documented

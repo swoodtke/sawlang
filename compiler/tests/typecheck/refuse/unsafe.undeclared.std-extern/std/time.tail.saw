@@ -1,0 +1,7 @@
+extern "C" {
+    func getpid() -> Int32
+}
+
+func std_pid_probe() -> Int32 {
+    getpid()
+}

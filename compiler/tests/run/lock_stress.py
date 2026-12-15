@@ -69,8 +69,8 @@ func test_after_failed_try() sync {
     }
 }
 '''
-EXTERN_ANCHOR = "    func __saw_rt_lock_owner() -> Int\n"
-EXTERN_ADDED = "    func __saw_rt_thread_yield()\n"
+EXTERN_ANCHOR = "    func __saw_rt_lock_owner() safe -> Int\n"
+EXTERN_ADDED = "    func __saw_rt_thread_yield() safe\n"
 PARK_ANCHOR = "    func park_acquire(&self, me: Int) unsafe {\n"
 PARK_ADDED = "        test_after_failed_try()\n"
 RELEASE_ANCHOR = "            lock_wake_one(self.state.ptr() as Int)\n        }\n"

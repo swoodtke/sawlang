@@ -27,10 +27,10 @@ extern "C" {
 
     // The status-carrying socket seams: each returns a count or a descriptor,
     // `>= 0`, or the negated portable tag of the failure (runtime/ABI.md).
-    func __saw_rt_tcp_listen_with(addr_be: Int, port: Int, reuse_address: Int, backlog: Int) -> Int
-    func __saw_rt_tcp_local_port(fd: Int) -> Int
+    func __saw_rt_tcp_listen_with(addr_be: Int, port: Int, reuse_address: Int, backlog: Int) safe -> Int
+    func __saw_rt_tcp_local_port(fd: Int) safe -> Int
     func __saw_rt_tcp_accept(listen_fd: Int) -> Int
-    func __saw_rt_tcp_connect_start(addr_be: Int, port: Int) -> Int
+    func __saw_rt_tcp_connect_start(addr_be: Int, port: Int) safe -> Int
     func __saw_rt_tcp_connect_check(fd: Int, addr_be: Int, port: Int) -> Int
     func __saw_rt_tcp_read(fd: Int, buf: UnsafePointer<Int8>, len: Int) -> Int
     func __saw_rt_tcp_write(fd: Int, buf: UnsafePointer<Int8>, len: Int) -> Int
@@ -43,16 +43,16 @@ extern "C" {
     func __saw_rt_socket_set_option(fd: Int, option: Int, value: Int) -> Int
 
     // The monotonic clock, in nanoseconds: the one a park's deadline is read on.
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
 
     // The raw platform code behind the tag a failing seam just returned, on
     // this thread; anything that runs in between may replace it.
-    func __saw_rt_last_raw_code() -> Int
+    func __saw_rt_last_raw_code() safe -> Int
 
     // The io budget (runtime/common/op_budget.saw): a tick answers nonzero
     // once a run of operations that never parked has used the budget up.
-    func __saw_rt_op_budget_tick() -> Int
-    func __saw_rt_op_budget_reset()
+    func __saw_rt_op_budget_tick() safe -> Int
+    func __saw_rt_op_budget_reset() safe
 }
 
 // The readiness a park waits for, as `io_wait` numbers it.
@@ -448,7 +448,7 @@ func write_once(fd: Int, bytes: &Data, offset: Int) unsafe -> Int {
     __saw_rt_tcp_write(fd, bytes.byte_ptr() + offset, bytes.len() - offset)
 }
 
-func close_fd(fd: Int) {
+func close_fd(fd: Int) unsafe {
     let _ = close(fd as Int32)
 }
 
@@ -636,7 +636,7 @@ extension TcpListener {
     ///
     /// Returns `Err(IoError)` when the accept fails, and one of kind
     /// `Interrupted` when the task is cancelled while it waits.
-    public func accept(&self) -> Result<TcpStream, IoError> {
+    public func accept(&self) unsafe -> Result<TcpStream, IoError> {
         while not cancelled() {
             let c = __saw_rt_tcp_accept(self.fd)
             if would_block(c) {
@@ -660,7 +660,7 @@ extension TcpListener {
     /// `Interrupted`, never a timeout. The deadline is measured from the call,
     /// so a wake that proves spurious does not extend it, and it rounds up to
     /// the reactor's millisecond: it can arrive late, never early.
-    public func accept(&self, timeout: Duration) -> Result<Timed<TcpStream>, IoError> {
+    public func accept(&self, timeout: Duration) unsafe -> Result<Timed<TcpStream>, IoError> {
         let deadline = deadline_after(timeout)
         while not cancelled() {
             let c = __saw_rt_tcp_accept(self.fd)
@@ -730,7 +730,7 @@ extension TcpStream {
     // Dials `address`:`port`, which `host` named, and parks until the socket
     // is writable, checking the connection again after every wake, since a
     // wake is no proof of it.
-    static func dial(host: String, address: Int, port: Int) -> Result<TcpStream, IoError> {
+    static func dial(host: String, address: Int, port: Int) unsafe -> Result<TcpStream, IoError> {
         let fd = __saw_rt_tcp_connect_start(address, port)
         if fd < 0 {
             return IoError.of(syscall: "connect", subject: host, tag: 0 - fd)
@@ -783,7 +783,7 @@ extension TcpStream {
     // `dial` with its park bounded by `deadline`: the half-open socket is
     // closed on a timeout, as it is on a cancel.
     static func dial_until(host: String, address: Int, port: Int,
-                           deadline: UInt64) -> Result<Timed<TcpStream>, IoError> {
+                           deadline: UInt64) unsafe -> Result<Timed<TcpStream>, IoError> {
         let fd = __saw_rt_tcp_connect_start(address, port)
         if fd < 0 {
             return IoError.of(syscall: "connect", subject: host, tag: 0 - fd)
@@ -837,7 +837,7 @@ extension TcpStream {
 
     // The one place a boolean option reaches the seam, so a refusal is never
     // dropped.
-    func set_option(&self, name: String, option: Int, on: Bool) -> Result<Void, IoError> {
+    func set_option(&self, name: String, option: Int, on: Bool) unsafe -> Result<Void, IoError> {
         let value = if on { 1 } else { 0 }
         let status = __saw_rt_socket_set_option(self.fd, option, value)
         if status < 0 {

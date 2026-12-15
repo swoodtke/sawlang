@@ -35,7 +35,7 @@ extern "C" {
     func __saw_rt_lock_try_acquire(state: UnsafePointer<Int>) -> Int
     // The calling thread's identity: positive (top bit clear), and distinct
     // between any two threads alive at once.
-    func __saw_rt_lock_owner() -> Int
+    func __saw_rt_lock_owner() safe -> Int
 }
 
 // One bucket of the side table that holds the parked waiters: a runtime

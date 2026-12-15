@@ -19,6 +19,7 @@ import sawtypecheck.fold.{TcFold}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.lint.{Lint}
+import sawtypecheck.lintselect.{tc_module_is_std}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE,
                                TC_FLAG_BORROWS_STRUCT, TC_FLAG_UNSAFE_VAR, TcLend, TcParam, TcReceiver, TcRole, TcUse}
 import sawtypecheck.program.{TcProgram}
@@ -1625,11 +1626,11 @@ extension TcProgram {
         if not report {
             return true
         }
-        if c.kind == TcContactKind.Extern {
+        let info = self.res.decls[d]
+        if c.kind == TcContactKind.Extern && not tc_module_is_std(&self, info.module) {
             self.report_extern_contact(d, id, c)
             return true
         }
-        let info = self.res.decls[d]
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.res.decl_path(d))
@@ -1641,7 +1642,7 @@ extension TcProgram {
     }
 
     // An extern contact at node `id` of body owner `d`, not declared `unsafe`:
-    // the `extern-in-safe` finding, std's included (a lint hides std's), whose
+    // the `extern-in-safe` finding outside std (std refuses instead), whose
     // `function` form carries the fix-it that writes `unsafe` (SL-1312).
     func report_extern_contact(&var self, d: Int, id: Int, c: TcContact) {
         let info = self.res.decls[d]
@@ -1751,7 +1752,7 @@ extension TcProgram {
         try! msg.append(self.contact_text(id, c))
         try! msg.append(", and it stands in a static's initializer, so its own type must say `unsafe`: write `unsafe` in the function type the static holds")
         let m = self.node_in_module(closure)
-        if c.kind == TcContactKind.Extern {
+        if c.kind == TcContactKind.Extern && not tc_module_is_std(&self, m) {
             self.lint_record(m, closure, Lint.ExternInSafe, "static-closure", msg.build(), -1, -1, "", false)
             return
         }

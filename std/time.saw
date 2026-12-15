@@ -14,8 +14,8 @@
 // The per-host CLOCK_MONOTONIC value and `struct timespec` layout live in the
 // runtime's clock seams, so this module is host-neutral.
 extern "C" {
-    func __saw_rt_clock_monotonic_nanos() -> Int64
-    func __saw_rt_unix_timestamp_secs() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
+    func __saw_rt_unix_timestamp_secs() safe -> Int64
 }
 
 /// A point on the monotonic clock.

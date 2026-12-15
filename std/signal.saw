@@ -41,7 +41,7 @@ extern "C" {
     // Portable signal tag -> this host's number, -1 for a signal the host
     // lacks. The numbers differ between hosts (SIGUSR1 is 30 on macOS, 10 on
     // Linux).
-    func __saw_signal_number(tag: Int) -> Int
+    func __saw_signal_number(tag: Int) safe -> Int
     // Installs the handler and pipe for `signo` and returns the read end, or a
     // negative refusal: -1 bad signal, -2 already watched, -3 the pipe or the
     // handler could not be installed.
@@ -62,8 +62,8 @@ extern "C" {
 
     // The io budget (runtime/common/op_budget.saw): a tick answers nonzero
     // once a run of operations that never parked has used the budget up.
-    func __saw_rt_op_budget_tick() -> Int
-    func __saw_rt_op_budget_reset()
+    func __saw_rt_op_budget_tick() safe -> Int
+    func __saw_rt_op_budget_reset() safe
 }
 
 // An unbounded park: `io_wait` takes 0 as "no deadline".
@@ -163,7 +163,7 @@ extension SignalWatch {
     ///
     /// Fails with `InvalidArgument` if this host has no such signal, and
     /// `ResourcesExhausted` if the handler or its pipe could not be installed.
-    public static func watch(which: Signal) -> Result<SignalWatch, IoError> {
+    public static func watch(which: Signal) unsafe -> Result<SignalWatch, IoError> {
         let signo = __saw_signal_number(signal_tag(which))
         if signo < 0 {
             return watch_error("watch", which, -1)
@@ -184,7 +184,7 @@ extension SignalWatch {
     ///
     /// Fails with `Interrupted` if the task is cancelled while parked, as every
     /// other cooperative wait does.
-    public func next(&self) -> Result<Void, IoError> {
+    public func next(&self) unsafe -> Result<Void, IoError> {
         while true {
             if cancelled() {
                 return IoError.of(syscall: "next", subject: signal_name(self.which), kind: IoErrorKind.Interrupted)
@@ -218,7 +218,7 @@ extension SignalWatch {
 extension SignalWatch: NoCopy {
     /// Restores the disposition this watch replaced and releases the claim on
     /// the signal.
-    public func deinit(&var self) {
+    public func deinit(&var self) unsafe {
         __saw_signal_unwatch(self.signo)
     }
 }
@@ -236,7 +236,7 @@ extension Signal {
     // A method, not a free `raise`: a free function is emitted under its bare
     // link symbol, so a std `raise` would shadow libc's for the whole program,
     // including the runtime's own C (SL-274).
-    public func send_to_self(&self) -> Result<Void, IoError> {
+    public func send_to_self(&self) unsafe -> Result<Void, IoError> {
         let signo = __saw_signal_number(signal_tag(self))
         if signo < 0 {
             return watch_error("send_to_self", self, -1)

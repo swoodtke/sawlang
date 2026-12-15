@@ -11,7 +11,7 @@
 extern "C" {
     // The raw platform code behind the tag the last failing seam call on this
     // thread returned (runtime/ABI.md, `__saw_rt_last_raw_code`).
-    func __saw_rt_last_raw_code() -> Int
+    func __saw_rt_last_raw_code() safe -> Int
 }
 
 /// What kind of failure an operating-system operation reported.

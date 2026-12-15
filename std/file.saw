@@ -321,7 +321,7 @@ extension File: NoCopy {
     // Releases the descriptor `close` has not. Every write has already reached
     // the file, so a skipped or failed close here loses no data; a caller that
     // needs the status calls `close` (SL:hazards S28).
-    public func deinit(&var self) {
+    public func deinit(&var self) unsafe {
         if self.descriptor >= 0 {
             let _ = close(self.descriptor as Int32)
         }
