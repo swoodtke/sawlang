@@ -1,0 +1,71 @@
+// warns: 0
+// lint: extern-in-safe
+// `extern-in-safe` stays quiet where nothing is owed: a `safe` extern called,
+// taken as a value and offloaded, an `unsafe` function (the rule is not
+// transitive, so its safe callers say nothing), a parameter that shadows an
+// extern's name, a function that allows the category, and an `unsafe`
+// function whose contact is a closure's (SL-1312)
+
+extern "C" {
+    func getpid() safe -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
+    func abs(n: Int32) -> Int32
+}
+
+func safe_call() -> Int32 {
+    getpid()
+}
+
+func safe_closure() -> Int32 {
+    let f = { getpid() }
+    f()
+}
+
+func safe_value() -> Int32 {
+    let f: () sync -> Int32 = getpid
+    f()
+}
+
+func safe_offload() -> Int32 {
+    usleep(1)
+}
+
+func wrapped(n: Int32) unsafe -> Int32 {
+    abs(n)
+}
+
+func calls_wrapper() -> Int32 {
+    wrapped(-4)
+}
+
+func shadowed(abs: Int32) -> Int32 {
+    abs + 1
+}
+
+@lint(allow=extern-in-safe)
+func allowed(n: Int32) -> Int32 {
+    abs(n)
+}
+
+func in_unsafe_closure(values: &Vector<Int32>) unsafe {
+    values.each({ x in
+        let _ = abs(x)
+    })
+}
+
+func main() {
+    var values = Vector<Int32>()
+    try! values.push(1)
+    print(safe_call() > 0)
+    print(safe_closure() > 0)
+    print(safe_value() > 0)
+    print(safe_offload())
+    print(calls_wrapper())
+    print(shadowed(abs: 1))
+    unsafe_driver(&values)
+}
+
+func unsafe_driver(values: &Vector<Int32>) {
+    in_unsafe_closure(&values)
+    print(allowed(-5))
+}

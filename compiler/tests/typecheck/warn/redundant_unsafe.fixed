@@ -1,8 +1,9 @@
-// warns: 4
+// warns: 5
 // lint: redundant-unsafe
 // an `unsafe` function whose signature and body touch no unsafe type is
-// reported, a method included, and its fix-it deletes the keyword and the
-// space before it (SL-1292)
+// reported, a method included, and so is one whose only extern is `safe`;
+// its fix-it deletes the keyword and the space before it (SL-1292)
+// message: `only_safe_extern` is declared `unsafe`
 // message: `plain` is declared `unsafe`
 // message: `scaled` is declared `unsafe`
 // message: `Shape.area` is declared `unsafe`
@@ -30,6 +31,14 @@ func scaled(x: Int) -> Int {
     x * 2
 }
 
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+func only_safe_extern() -> Int32 {
+    getpid()
+}
+
 func main() {
-    print(plain() + scaled(3) + Shape.make(4).area())
+    print(plain() + scaled(3) + Shape.make(4).area() + (only_safe_extern() as Int))
 }

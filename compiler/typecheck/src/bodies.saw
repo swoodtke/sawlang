@@ -4326,6 +4326,7 @@ extension TcProgram {
         }
         let d = matched[0]
         if self.res.decls[d].kind == ResDeclKind.Extern {
+            self.extern_value_fits(e, d, f)
             return self.func_pointer_extern(e, &name, d)
         }
         if (self.sigs[d].effects & TC_EFFECT_SYNC) == 0 {
@@ -4449,6 +4450,7 @@ extension TcProgram {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
+        self.extern_value_fits(e, d, ft)
         let t = self.function_value_type(d, ft)
         let none = Vector<Int>()
         let _ = self.record_call(e, d, TcRole.Value, -1, &none)
@@ -4541,6 +4543,38 @@ extension TcProgram {
             return -1
         }
         d
+    }
+
+    // THE EXTERN-VALUE FUNNEL: an extern not declared `safe`, taken as a
+    // value at `e` where the position expects function type `ft` (-1 for none):
+    // its value type says `unsafe`, so an `ft` that does not is the
+    // `extern-in-safe` finding of form `value-type`, which has no fix-it
+    // (SL-1312).
+    // ENTRY POINTS:
+    //     function_value_among
+    //     func_pointer_source
+    func extern_value_fits(&var self, e: Int, d: Int, ft: Int) {
+        if ft < 0 || not self.is_unsafe_extern(d) || self.kind_of(ft) != TcKind.Func || not self.signature_is(d, ft) {
+            return
+        }
+        let info = self.types.ty(ft)
+        if (info.a & TC_EFFECT_UNSAFE) != 0 {
+            return
+        }
+        var params = Vector<Int>()
+        var k = 0
+        while k < info.count {
+            try! params.push(self.types.arg(ft, k))
+            k = k + 1
+        }
+        let says = self.mk_func(&params, info.b, info.a | TC_EFFECT_UNSAFE)
+        var msg = StringBuilder()
+        try! msg.append("the value of unsafe extern `")
+        try! msg.append(self.name_text(self.res.decls[d].name))
+        try! msg.append("` has type `")
+        try! msg.append(self.type_text(says))
+        try! msg.append("`: write `unsafe` in the expected type, or declare the extern `safe` if it is sound for every argument")
+        self.lint_record(self.current, e, Lint.ExternInSafe, "value-type", msg.build(), -1, -1, "", false)
     }
 
     // The type of function `d`'s value where the position expects function

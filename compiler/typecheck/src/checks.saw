@@ -15,7 +15,7 @@ import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.members.{tc_build_members}
-import sawtypecheck.model.{TC_EFFECT_CONSUMES, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_UNSAFE_STRUCT,
+import sawtypecheck.model.{TC_EFFECT_CONSUMES, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_SAFE, TC_FLAG_UNSAFE_STRUCT,
                                TC_FLAG_WRITTEN_RETURN, TcReceiver, TcStatus, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
@@ -1736,6 +1736,13 @@ extension TcProgram {
         try! msg.append("`): write `unsafe` after its parameter list, where every caller can see it")
         let site = self.decl_site(d)
         self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+    }
+
+    // Whether declaration `d` is an extern that is not declared `safe`: naming
+    // one is contact. The one predicate every check of that contact asks
+    // (SL-1312).
+    public func is_unsafe_extern(&self, d: Int) -> Bool {
+        d >= 0 && self.res.decls[d].kind == ResDeclKind.Extern && (self.sigs[d].flags & TC_FLAG_SAFE) == 0
     }
 
     // THE signature half of the unsafe trigger rule: the unsafe type function

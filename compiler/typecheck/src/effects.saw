@@ -21,6 +21,7 @@ import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.exports.{tc_export_rules}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.members.{tc_build_members}
+import sawtypecheck.lint.{Lint}
 import sawtypecheck.nodetable.{TcNodeTable}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
@@ -1825,6 +1826,7 @@ extension TcProgram {
         let unsafe_here = (flags & TC_FLAG_UNSAFE_WRITTEN) != 0
         let unsafe_there = (theirs & TC_FLAG_UNSAFE_WRITTEN) != 0
         if not ((safe_here && unsafe_there) || (safe_there && unsafe_here)) {
+            self.record_safe_disagreement(d, symbol, other, safe_here)
             return
         }
         var msg = StringBuilder()
@@ -1841,6 +1843,26 @@ extension TcProgram {
         }
         try! msg.append(": every declaration of one symbol must agree on `safe`")
         self.refuse_blocking_decl(d, "extern.safe-disagree", msg.build())
+    }
+
+    // `safe` against an unmarked declaration of the same symbol: the
+    // `extern-in-safe` finding of form `disagree`, at declaration `d`, until
+    // the disagreement is refused (SL-1312).
+    func record_safe_disagreement(&var self, d: Int, symbol: String, other: String, safe_here: Bool) {
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(symbol)
+        if safe_here {
+            try! msg.append("` is declared `safe` here, but another declaration of the same symbol, in `")
+            try! msg.append(other)
+            try! msg.append("`, is not: declare both `safe`, or drop `safe` here")
+        } else {
+            try! msg.append("` is declared without `safe` here, but another declaration of the same symbol, in `")
+            try! msg.append(other)
+            try! msg.append("`, says `safe`: declare both `safe`, or write `unsafe` after the parameter list of the one that is not")
+        }
+        try! msg.append("; every declaration of one symbol must agree")
+        self.lint_record(self.res.decls[d].module, self.decl_site(d), Lint.ExternInSafe, "disagree", msg.build(), -1, -1, "", false)
     }
 
     // `blocking` against the other declaration's absence of it.

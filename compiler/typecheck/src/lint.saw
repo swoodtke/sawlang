@@ -23,7 +23,8 @@ public enum Lint: UInt8 {
     case PointerFromShared = 13,
     case UnwrittenVar = 14,
     case RedundantCopy = 15,
-    case RedundantUnsafe = 16
+    case RedundantUnsafe = 16,
+    case ExternInSafe = 17
 }
 
 @synthesize
@@ -43,7 +44,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 17
+public static LINT_COUNT: Int = 18
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -66,7 +67,8 @@ extension Lint {
             case PointerFromShared -> "pointer-from-shared",
             case UnwrittenVar -> "unwritten-var",
             case RedundantCopy -> "redundant-copy",
-            case RedundantUnsafe -> "redundant-unsafe"
+            case RedundantUnsafe -> "redundant-unsafe",
+            case ExternInSafe -> "extern-in-safe"
         }
     }
 
@@ -88,7 +90,8 @@ extension Lint {
             case PointerFromShared -> LintGroup.Migration,
             case UnwrittenVar -> LintGroup.Redundant,
             case RedundantCopy -> LintGroup.Redundant,
-            case RedundantUnsafe -> LintGroup.Redundant
+            case RedundantUnsafe -> LintGroup.Redundant,
+            case ExternInSafe -> LintGroup.Migration
         }
     }
 
@@ -111,7 +114,8 @@ extension Lint {
             case PointerFromShared -> true,
             case UnwrittenVar -> true,
             case RedundantCopy -> true,
-            case RedundantUnsafe -> true
+            case RedundantUnsafe -> true,
+            case ExternInSafe -> true
         }
     }
 
@@ -134,7 +138,8 @@ extension Lint {
             case PointerFromShared -> true,
             case UnwrittenVar -> true,
             case RedundantCopy -> true,
-            case RedundantUnsafe -> true
+            case RedundantUnsafe -> true,
+            case ExternInSafe -> true
         }
     }
 
@@ -157,7 +162,8 @@ extension Lint {
             case PointerFromShared -> "a shared reference turned into a writable pointer, which `&var` spells",
             case UnwrittenVar -> "a `var` binding that nothing writes, which `let` spells",
             case RedundantCopy -> "a `.copy()` of a place of a Copy type where an implicit copy does the same",
-            case RedundantUnsafe -> "an `unsafe` function whose signature and body touch no unsafe type"
+            case RedundantUnsafe -> "an `unsafe` function whose signature and body touch no unsafe type",
+            case ExternInSafe -> "a function not declared `unsafe` that names an extern not declared `safe`; the fix-it writes `unsafe` in its effect slot"
         }
     }
 

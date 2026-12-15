@@ -77,7 +77,12 @@ func in_contained_closure() unsafe -> Int {
     with_pointer({ p in COUNTER })
 }
 
+func in_contained_extern() unsafe -> Int {
+    with_pointer({ p in abs(7) as Int })
+}
+
 func drive() unsafe {
+    print(in_contained_extern())
     let s = Slot(n: 1)
     var cell = 2
     var values = Vector<Int>()

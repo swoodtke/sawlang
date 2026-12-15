@@ -1,0 +1,13 @@
+// refuses: unsafe.undeclared at 11:6
+// a call of an extern whose result names an unsafe type is Type contact in a
+// function that is not inside a closure of an unsafe type, so it stays the
+// hard refusal, and not the `extern-in-safe` finding (SL-1312)
+// message: its body names a value of unsafe type (`UnsafePointer<UInt8>`)
+
+extern "C" {
+    func malloc(size: UInt) -> UnsafePointer<UInt8>
+}
+
+func grab() {
+    let _ = malloc(1)
+}
