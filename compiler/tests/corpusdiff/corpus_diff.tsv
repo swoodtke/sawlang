@@ -340,13 +340,13 @@ conformance/K141_mutex_guarded_for_is_sync.saw	pass	judged by its own directives
 conformance/K147_inline_catch_splits.saw	refused	typecheck slice.not-yet	`syntax.expr.try.route` is not in the bootstrap slice yet
 conformance/K149_sawtracker_loop_shape.saw	pass	judged by its own directives	-
 conformance/K14_spawn_ref_param_join_releases.saw	pass	judged by its own directives	-
-conformance/K15_spawn_ref_param_exclusion_window.saw	pass	judged by its own directives	loan.read-while-exclusive: exclusive access violation: `n` cannot be read here — the task spawned at 28:30 holds `&var n` until `h.join()` releases it; join the task first — `h.join()` ends the borrow
+conformance/K15_spawn_ref_param_exclusion_window.saw	pass	judged by its own directives	loan.read-while-exclusive: exclusive access violation: `n` cannot be read here — the task spawned at 28:30 holds `&var n` until `h.join()` releases it; join the task first — `h.join()` or the group (`
 conformance/K16_spawn_shared_ref_param_composes.saw	pass	judged by its own directives	-
 conformance/K17_spawn_ref_param_across_iterations.saw	pass	judged by its own directives	loan.exclusive-twice: exclusive access violation: this task's `&var total` argument is still live when the loop body ends, so the next iteration would open a second exclusive borrow of the same root:
 conformance/K18_spawn_ref_param_after_group.saw	pass	judged by its own directives	loan.spawn-unjoined: the task this `group.spawn` makes holds `&var buf` and is not joined on every path to the function's end: `h.join()` does not reach every return. A group's drop does not end the b
 conformance/K19_spawn_ref_param_mt_send.saw	pass	judged by its own directives	-
 conformance/K204_mt_group_stays_live_across_spawns.saw	pass	judged by its own directives	-
-conformance/K20_spawn_ref_param_move_root.saw	pass	judged by its own directives	loan.move-while-borrowed: cannot `move` `buf` while a spawned task borrows it: the task spawned at 33:30 holds `&var buf` until `h.join()` releases it; join the task first — `h.join()` ends the borrow
+conformance/K20_spawn_ref_param_move_root.saw	pass	judged by its own directives	loan.move-while-borrowed: cannot `move` `buf` while a spawned task borrows it: the task spawned at 33:30 holds `&var buf` until `h.join()` releases it; join the task first — `h.join()` or the group (`
 conformance/K21_cross_module_embed_private_sibling.saw	pass	judged by its own directives	-
 conformance/K22_cross_module_generic_embed_private_sibling.saw	pass	judged by its own directives	-
 conformance/K248_iterable_for_spans_a_suspension.saw	pass	judged by its own directives	-
@@ -2417,10 +2417,12 @@ spawn_body_destructuring_let.saw	pass	judged by its own directives	-
 spawn_body_same_scope_redefinition.saw	pass	judged by its own directives	-
 spawn_capture_after_group.saw	pass	judged by its own directives	loan.spawn-unjoined: the task this `group.spawn` makes holds `&var n` and is not joined on every path to the function's end: `h.join()` does not reach every return. A group's drop does not end the bor
 spawn_capture_alias.saw	pass	judged by its own directives	loan.exclusive-twice: exclusive access violation: `n` cannot be captured into another task here — the task spawned at 22:29 holds `&var n` until `a.join()` releases it; join the task first — `a.join()
-spawn_capture_caller_alias.saw	pass	judged by its own directives	loan.exclusive-twice: exclusive access violation: `n` cannot be written here — the task spawned at 26:29 holds `&var n` until `h.join()` releases it; join the task first — `h.join()` ends the borrow,
+spawn_capture_caller_alias.saw	pass	judged by its own directives	loan.exclusive-twice: exclusive access violation: `n` cannot be written here — the task spawned at 26:29 holds `&var n` until `h.join()` releases it; join the task first — `h.join()` or the group (`gr
 spawn_capture_declared_before.saw	pass	judged by its own directives	-
 spawn_capture_join_releases.saw	pass	judged by its own directives	-
-spawn_capture_move_root.saw	pass	judged by its own directives	loan.move-while-borrowed: cannot `move` `buf` while a spawned task borrows it: the task spawned at 27:29 holds `&var buf` until `h.join()` releases it; join the task first — `h.join()` ends the borrow
+spawn_capture_move_root.saw	pass	judged by its own directives	loan.move-while-borrowed: cannot `move` `buf` while a spawned task borrows it: the task spawned at 27:29 holds `&var buf` until `h.join()` releases it; join the task first — `h.join()` or the group (`
+spawn_group_join_named_in_conflict.saw	pass	judged by its own directives	loan.write-while-shared: exclusive access violation: `data` cannot be accessed by reference here — the task spawned at 22:35 holds `&data` until its handle is joined (nothing joins it here, and its gr
+spawn_group_join_named_in_unjoined.saw	pass	judged by its own directives	loan.spawn-unjoined: the task this `group.spawn` makes holds `&data` and is not joined on every path to the function's end: no join of its handle reaches every return, and a handle that is discarded,
 spawn_join.saw	pass	judged by its own directives	-
 spawn_multi.saw	pass	judged by its own directives	-
 spawn_optional_result.saw	pass	judged by its own directives	-

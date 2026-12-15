@@ -1,0 +1,169 @@
+// `group.join()` releases every spawn borrow of its group, through every route
+// that reaches the group: a local, a struct field, a `Box`'s window with the
+// box moved after, an `Arc`'s window (`unique()` and `value()`) with the `Arc`
+// copied after, a `Vector` element, an `Optional` taken from, a user accessor,
+// a reference parameter and a multi-threaded group. The handles are discarded:
+// the group's join is the release, and the owner may move, share or drop in
+// any order afterwards.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+struct Pool {
+    group: TaskGroup
+    n: Int
+}
+extension Pool: NoCopy {}
+extension Pool: NoMove {}
+
+struct Shared {
+    tasks: Arc<TaskGroup>
+}
+extension Shared: NoCopy {}
+
+extension Shared {
+    func group(&self) borrows -> &TaskGroup {
+        borrow let g = self.tasks.value() {
+            lend g
+        }
+    }
+
+    func handle(&self) -> Arc<TaskGroup> {
+        self.tasks.copy()
+    }
+}
+
+func local_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    let _ = group.spawn(reader(&v))
+    group.join()
+    eat(move v)
+}
+
+func loop_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    var i = 0
+    while i < 3 {
+        let _ = group.spawn(reader(&v))
+        i = i + 1
+    }
+    group.join()
+    eat(move v)
+}
+
+func field_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var pool = Pool(group: TaskGroup(), n: 1)
+    let _ = pool.group.spawn(reader(&v))
+    pool.group.join()
+    eat(move v)
+}
+
+func box_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = b.value() {
+        let _ = g.spawn(reader(&v))
+        g.join()
+    }
+    let kept = move b
+    b = try! Box<TaskGroup>.make(TaskGroup())
+    eat(move v)
+}
+
+func arc_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var shared = try! Arc(value: TaskGroup())
+    borrow var u = shared.unique() {
+        if var g = u {
+            let _ = g.spawn(reader(&v))
+            g.join()
+        }
+    }
+    let other = shared.copy()
+    eat(move v)
+}
+
+func arc_value_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var shared = try! Arc(value: TaskGroup())
+    let other = shared.copy()
+    borrow let g = shared.value() {
+        let _ = g.spawn(reader(&v))
+        g.join()
+    }
+    shared = try! Arc(value: TaskGroup())
+    eat(move v)
+}
+
+func vector_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var groups: Vector<Box<TaskGroup>> = []
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    borrow var g = groups[0].value() {
+        let _ = g.spawn(reader(&v))
+        g.join()
+    }
+    let kept = groups.pop()
+    groups = []
+    eat(move v)
+}
+
+func optional_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var slot: Box<TaskGroup>? = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = slot!.value() {
+        let _ = g.spawn(reader(&v))
+        g.join()
+    }
+    let kept = slot.take()
+    slot = None
+    eat(move v)
+}
+
+func accessor_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let pool = Shared(tasks: try! Arc(value: TaskGroup()))
+    borrow let g = pool.group() {
+        let _ = g.spawn(reader(&v))
+        g.join()
+    }
+    let other = pool.handle()
+    eat(move v)
+}
+
+func reference_route(group: &TaskGroup) -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let _ = group.spawn(reader(&v))
+    group.join()
+    eat(move v)
+}
+
+func threads_route() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = try! TaskGroup(threads: 2)
+    let _ = group.spawn(reader(&v))
+    group.join()
+    eat(move v)
+}
+
+func main() {
+    var group = TaskGroup()
+    print("{}", local_route())
+    print("{}", loop_route())
+    print("{}", field_route())
+    print("{}", box_route())
+    print("{}", arc_route())
+    print("{}", arc_value_route())
+    print("{}", vector_route())
+    print("{}", optional_route())
+    print("{}", accessor_route())
+    print("{}", reference_route(&group))
+    print("{}", threads_route())
+}

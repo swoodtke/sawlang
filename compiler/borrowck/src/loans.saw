@@ -1525,8 +1525,10 @@ extension BorrowckProgram {
     // spawn and held by the handle until a `join` of a local holding that
     // handle on every path there: the spawn's destination, or a local each of
     // whose links back to it is one whole move or copy into a local defined
-    // once. No drop of the group releases it, since a drop does not say the
-    // group is destroyed once it sits behind a `Box`, an `Arc` or an accessor.
+    // once; or a `join` of the group it was spawned into, named by the same
+    // traced path (`group_joined`). No drop of the group releases it, since a
+    // drop does not say the group is destroyed once it sits behind a `Box`, an
+    // `Arc` or an accessor.
     // A borrow is a `ref` or capture loan an operand of the root carries; its
     // place is traced to the root it charges, and two borrows of one root in
     // one mode at one site are one loan. A loan a call nested in the root's
@@ -1536,6 +1538,8 @@ extension BorrowckProgram {
     //     argument
     //     capture
     //     function_value_loan
+    //     spawn_releases (a handle join)
+    //     group_joined (a group join)
     func spawn_loans(&self, f: Int, facts: &var BorrowckLoans, from: &Vector<Int>, to: &Vector<Int>) {
         let info = self.mir.funcs[f]
         let made = facts.loans.len()
@@ -1702,6 +1706,14 @@ extension BorrowckProgram {
     // The group spawn call `call` enqueues into: the place of the `ref` it
     // passes first, traced to its root.
     func spawn_group(&self, f: Int, call: Int, facts: &var BorrowckLoans) -> BorrowckPath {
+        self.group_receiver(f, call, &var facts)
+    }
+
+    // The group call `call` passes as its first operand, a `ref` of a place
+    // defined once, traced to its root, or none: how a spawn names its group
+    // and `TaskGroup.join` names the group it waits for, so both are compared
+    // on one path.
+    func group_receiver(&self, f: Int, call: Int, facts: &var BorrowckLoans) -> BorrowckPath {
         let c = self.mir.calls[call]
         let o = self.mir.operands[self.mir.lists[c.arg_first]]
         if o.kind == MirOperandKind.Const || o.place < 0 {
@@ -1719,6 +1731,31 @@ extension BorrowckProgram {
         self.borrowck_trace(f, &raw, &var facts)
     }
 
+    // How spawn loan `n`'s spawn names its group, as a `join` would spell the
+    // receiver (`pool.group`, `g`), or empty when the spawn's group is not one
+    // place defined once (`group_receiver`).
+    public func group_name(&self, f: Int, n: Int, facts: &var BorrowckLoans) -> String {
+        let loan = facts.loans[n]
+        if loan.group.local < 0 {
+            return ""
+        }
+        let c = self.mir.calls[loan.site]
+        let o = self.mir.operands[self.mir.lists[c.arg_first]]
+        if o.kind == MirOperandKind.Const || o.place < 0 {
+            return ""
+        }
+        let r = self.bare_local_of(o.place)
+        if r < 0 || facts.def_count[r] != 1 || facts.def_stmt[r] < 0 {
+            return ""
+        }
+        let rv = self.mir.rvalues[self.mir.stmts[facts.def_stmt[r]].rvalue]
+        if rv.kind != MirRvalueKind.Ref || rv.place < 0 {
+            return ""
+        }
+        let raw = self.path_of(rv.place, &var facts)
+        self.borrowck_path_text(f, &raw, &facts)
+    }
+
     // Whether a spawn loan from `first` on charges `root` in that mode.
     func spawn_loan_made(&self, facts: &BorrowckLoans, first: Int, root: &BorrowckPath, exclusive: Bool) -> Bool {
         var n = first
@@ -1733,7 +1770,8 @@ extension BorrowckProgram {
     }
 
     // Where each spawn loan from `first` on is released: after a `join` of a
-    // local that holds its handle on every path there (`holds_handle`), and
+    // local that holds its handle on every path there (`holds_handle`), or a
+    // `TaskGroup.join` of the group it was spawned into (`group_joined`), and
     // nowhere else. A handle in a field or an element, or in a local assigned
     // more than once, is joined through no binding the check can name, so its
     // loan is never released and `mark_unjoined` refuses it.
@@ -1744,9 +1782,15 @@ extension BorrowckProgram {
             let block = self.mir.blocks[info.block_first + b]
             if block.term == MirTermKind.Call {
                 let h = self.joined_handle(block.call, &facts)
+                let joined = self.group_joined(f, block.call, &var facts)
                 var n = first
-                while n < facts.loans.len() && h >= 0 {
-                    if self.holds_handle(n, h, &facts) {
+                while n < facts.loans.len() {
+                    var released = h >= 0 && self.holds_handle(n, h, &facts)
+                    if not released && joined.local >= 0 {
+                        let spawned = facts.loans[n].group
+                        released = borrowck_same_path(&facts, &spawned, &joined)
+                    }
+                    if released {
                         try! facts.release_loan.push(n)
                         try! facts.release_block.push(b)
                         try! facts.release_stmt.push(-1)
@@ -1756,6 +1800,26 @@ extension BorrowckProgram {
             }
             b = b + 1
         }
+    }
+
+    // The group `TaskGroup.join` waits for when `call` is one, its receiver
+    // traced as a spawn's group is, or none otherwise. A join through another
+    // `Arc` copy or another window traces to a different root and releases
+    // nothing.
+    public func group_joined(&self, f: Int, call: Int, facts: &var BorrowckLoans) -> BorrowckPath {
+        let c = self.mir.calls[call]
+        if c.kind != MirCallKind.Function || c.target < 0 || c.owner < 0 || c.arg_count < 1 {
+            return BorrowckPath.none()
+        }
+        let d = self.mir.tc.nominal_decl(c.owner)
+        if d < 0 || d != self.mir.tc.known.task_group {
+            return BorrowckPath.none()
+        }
+        let name = self.mir.tc.res.decls[c.target].name
+        if not self.mir.tc.name_text(name).equals("join") {
+            return BorrowckPath.none()
+        }
+        self.group_receiver(f, call, &var facts)
     }
 
     // Whether local `l` holds spawn loan `n`'s handle wherever it is read:

@@ -1,0 +1,942 @@
+module spawn_group_joined_routes
+
+fn spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    loan L0: shared (*_1);  // argument at 9:5
+
+    bb0: {
+        [] {} _2 = ref(shared, (*_1));
+        [] {L0} _3 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        [] {} _0 = move _3;
+        [] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    loan L0: shared _1;  // argument at 13:5
+
+    bb0: {
+        [W] {} _2 = ref(shared, _1);
+        [W] {L0} _3 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        [W] {} _0 = move _3;
+        [W] {} drop(_1);  // static
+        [D] {} return;
+    }
+}
+
+fn prologue spawn_group_joined_routes.Shared.group() {
+    loan L0: shared (*_1).tasks;  // ref at 30:9
+    loan L1: shared (*_1).tasks;  // window w0 at 30:9
+    loan L2: shared (*_2);  // ref at 30:20
+    loan L3: shared (*_4);  // ref at 31:13
+
+    bb0: {
+        [] {} _3 = ref(shared, (*_1).tasks);
+        [] {L0} _2 = window_open w0 prologue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _4 = ref(shared, (*_2));
+        [] {L0 L1 L2} _5 = ref(shared, (*_4));
+        [] {L0 L1 L2 L3} _0 = move _5;
+        [] {L0 L1 L2 L3} return;
+    }
+}
+
+fn epilogue spawn_group_joined_routes.Shared.group() {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] window_close w0 epilogue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] return;
+    }
+}
+
+fn spawn_group_joined_routes.Shared.handle() {
+    place _0: std.arc.Arc<std.taskgroup.TaskGroup>;  // _0
+    place _3: std.arc.Arc<std.taskgroup.TaskGroup>;  // _3
+    loan L0: shared (*_1).tasks;  // argument at 36:9
+
+    bb0: {
+        [U U] {} _2 = ref(shared, (*_1).tasks);
+        [U U] {L0} _3 = call std.arc.Arc.copy() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W] {} _0 = move _3;
+        [W M] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.local_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // group
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    loan L0: shared _1;  // argument at 43:32
+    loan L1: shared _3;  // argument at 43:13
+    loan L2: shared _3;  // handle at 43:13
+    loan L3: shared _3;  // argument at 44:5
+    loan L4: shared _1;  // argument at 43:13
+
+    bb0: {
+        [U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U] {} _1 = move _2;
+        [W M U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U] {} _3 = move _4;
+        [W M W M U] {} _5 = ref(shared, _1);
+        [W M W M U] {L0} _6 = ref(shared, _3);
+        [W M W M U] {L0 L1} _7 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W] {L4} drop(_7);  // static
+        [W M W M D] {L4} _8 = ref(shared, _3);
+        [W M W M D] {L3 L4} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _8] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M W M D] {} _9 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M W M D] {} _0 = move _9;
+        [M M W M D] {} drop(_3);  // static
+        [M M D M D] {} drop(_1);  // elided
+        [D M D M D] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.loop_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // group
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _9: std.taskgroup.Task<Int>;  // _9
+    loan L0: shared _3;  // argument at 56:5
+    loan L1: shared _1;  // argument at 53:36
+    loan L2: shared _3;  // argument at 53:17
+    loan L3: shared _3;  // handle at 53:17
+    loan L4: shared _1;  // argument at 53:17
+
+    bb0: {
+        [U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U] {} _1 = move _2;
+        [W M U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U] {} _3 = move _4;
+        [W M W M U] {} _5 = const 0: Int;
+        [W M W M U] {} goto -> bb2;
+    }
+
+    bb2: {
+        [W M W M UD] {L4} _6 = Lt(copy _5, const 3: Int);
+        [W M W M UD] {L4} switch move _6 -> [true: bb4, false: bb3];
+    }
+
+    bb3: {
+        [W M W M UD] {L4} _11 = ref(shared, _3);
+        [W M W M UD] {L0 L4} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _11] -> [return: bb7] suspends;
+    }
+
+    bb4: {
+        [W M W M UD] {L4} budget(yield-capable);
+        [W M W M UD] {L4} goto -> bb5;
+    }
+
+    bb5: {
+        [W M W M UD] {L4} _7 = ref(shared, _1);
+        [W M W M UD] {L1 L4} _8 = ref(shared, _3);
+        [W M W M UD] {L1 L2 L4} _9 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _8, move _7] -> [return: bb6];
+    }
+
+    bb6: {
+        [W M W M W] {L4} drop(_9);  // static
+        [W M W M D] {L4} _10 = Add(copy _5, const 1: Int);
+        [W M W M D] {L4} _5 = move _10;
+        [W M W M D] {L4} goto -> bb2;
+    }
+
+    bb7: {
+        [W M W M UD] {} _12 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb8];
+    }
+
+    bb8: {
+        [M M W M UD] {} _0 = move _12;
+        [M M W M UD] {} drop(_3);  // static
+        [M M D M UD] {} drop(_1);  // elided
+        [D M D M UD] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.field_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: spawn_group_joined_routes.Pool;  // pool
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: spawn_group_joined_routes.Pool;  // _5
+    place _8: std.taskgroup.Task<Int>;  // _8
+    place _3.group: std.taskgroup.TaskGroup;  // pool.group
+    loan L0: shared _1;  // argument at 63:37
+    loan L1: shared _3.group;  // argument at 63:13
+    loan L2: shared _3.group;  // handle at 63:13
+    loan L3: shared _3.group;  // argument at 64:5
+    loan L4: shared _1;  // argument at 63:13
+
+    bb0: {
+        [U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U] {} _1 = move _2;
+        [W M U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U] {} _5 = spawn_group_joined_routes.Pool { group: move _4, n: const 1: Int };
+        [W M U M W U U] {} _3 = move _5;
+        [W M W M M U W] {} _6 = ref(shared, _1);
+        [W M W M M U W] {L0} _7 = ref(shared, _3.group);
+        [W M W M M U W] {L0 L1} _8 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _7, move _6] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M M W W] {L4} drop(_8);  // static
+        [W M W M M D W] {L4} _9 = ref(shared, _3.group);
+        [W M W M M D W] {L3 L4} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _9] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M W M M D W] {} _10 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M W M M D W] {} _0 = move _10;
+        [M M W M M D W] {} drop(_3);  // static
+        [M M D M M D D] {} drop(_1);  // elided
+        [D M D M M D D] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.box_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // b
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: Result<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.AllocError>;  // _5
+    place _6: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // _6
+    place _12: std.taskgroup.Task<Int>;  // _12
+    place _14: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // kept
+    place _15: std.taskgroup.TaskGroup;  // _15
+    place _16: Result<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.AllocError>;  // _16
+    place _17: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // _17
+    place (_5 as Ok).0: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // (_5 as Ok).0
+    place (_16 as Ok).0: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // (_16 as Ok).0
+    loan L0: exclusive _3;  // ref at 71:5
+    loan L1: exclusive _3;  // window w0 at 71:5
+    loan L2: exclusive (*_7);  // ref at 71:16
+    loan L3: shared _1;  // argument at 72:32
+    loan L4: shared (*_9);  // argument at 72:17
+    loan L5: shared (*_9);  // handle at 72:17
+    loan L6: shared (*_9);  // argument at 73:9
+    loan L7: shared _1;  // argument at 72:17
+
+    bb0: {
+        [U U U U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U U U U U] {} _5 = call std.box.Box.make(value: T) (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U M W U U U U U U W U] {} _6 = move (_5 as Ok!).0;
+        [W M U M P W U U U U U M U] {} _3 = move _6;
+        [W M W M P M U U U U U M U] {} _8 = ref(exclusive, _3);
+        [W M W M P M U U U U U M U] {L0} _7 = window_open w0 prologue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _8] -> [present: bb3];
+    }
+
+    bb3: {
+        [W M W M P M U U U U U M U] {L0 L1} _9 = ref(exclusive, (*_7));
+        [W M W M P M U U U U U M U] {L0 L1 L2} _10 = ref(shared, _1);
+        [W M W M P M U U U U U M U] {L0 L1 L2 L3} _11 = ref(shared, (*_9));
+        [W M W M P M U U U U U M U] {L0 L1 L2 L3 L4} _12 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _11, move _10] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M W M P M W U U U U M U] {L0 L1 L2 L7} drop(_12);  // static
+        [W M W M P M D U U U U M U] {L0 L1 L2 L7} _13 = ref(shared, (*_9));
+        [W M W M P M D U U U U M U] {L0 L1 L2 L6 L7} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _13] -> [return: bb5] suspends;
+    }
+
+    bb5: {
+        [W M W M P M D U U U U M U] {L0 L1} window_close w0 epilogue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) -> [return: bb6];
+    }
+
+    bb6: {
+        [W M W M P M D U U U U M U] {} _14 = move _3;
+        [W M M M P M D W U U U M U] {} _15 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb7];
+    }
+
+    bb7: {
+        [W M M M P M D W W U U M U] {} _16 = call std.box.Box.make(value: T) (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _15] -> [return: bb8];
+    }
+
+    bb8: {
+        [W M M M P M D W M W U M W] {} _17 = move (_16 as Ok!).0;
+        [W M M M P M D W M P W M M] {} drop(_3);  // elided
+        [W M D M P M D W M P W M M] {} _3 = move _17;
+        [W M W M P M D W M P M M M] {} _18 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb9];
+    }
+
+    bb9: {
+        [M M W M P M D W M P M M M] {} _0 = move _18;
+        [M M W M P M D W M P M M M] {} drop(_14);  // static
+        [M M W M P M D D M P M M M] {} drop(_3);  // static
+        [M M D M P M D D M P M M M] {} drop(_1);  // elided
+        [D M D M P M D D M P M M M] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.arc_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.arc.Arc<std.taskgroup.TaskGroup>;  // shared
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: Result<std.arc.Arc<std.taskgroup.TaskGroup>, std.alloc.AllocError>;  // _5
+    place _6: std.arc.Arc<std.taskgroup.TaskGroup>;  // _6
+    place _12: std.taskgroup.Task<Int>;  // _12
+    place _14: std.arc.Arc<std.taskgroup.TaskGroup>;  // other
+    place _16: std.arc.Arc<std.taskgroup.TaskGroup>;  // _16
+    place (_5 as Ok).0: std.arc.Arc<std.taskgroup.TaskGroup>;  // (_5 as Ok).0
+    loan L0: exclusive _3;  // ref at 83:5
+    loan L1: exclusive _3;  // window w0 at 83:5
+    loan L2: exclusive (*(_7 as Some).0);  // ref at 84:16
+    loan L3: shared _1;  // argument at 85:36
+    loan L4: shared (*_9);  // argument at 85:21
+    loan L5: shared (*_9);  // handle at 85:21
+    loan L6: shared (*_9);  // argument at 86:13
+    loan L7: shared _3;  // argument at 89:17
+    loan L8: shared _1;  // argument at 85:21
+
+    bb0: {
+        [U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U U] {} _5 = call std.arc.Arc.init(value: T) (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U M W U U U U W] {} _6 = move (_5 as Ok!).0;
+        [W M U M P W U U U M] {} _3 = move _6;
+        [W M W M P M U U U M] {} _8 = ref(exclusive, _3);
+        [W M W M P M U U U M] {L0} _7 = window_open w0 prologue std.arc.Arc.unique() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _8] -> [present: bb3];
+    }
+
+    bb3: {
+        [W M W M P M U U U M] {L0 L1} switch discriminant(_7) -> [Some: bb5, None: bb6];
+    }
+
+    bb4: {
+        [W M W M P M UD U U M] {L0 L1} switch discriminant(_7) -> [Some: bb9, None: bb10];
+    }
+
+    bb5: {
+        [W M W M P M U U U M] {L0 L1} _9 = ref(exclusive, (*(_7 as Some).0));
+        [W M W M P M U U U M] {L0 L1 L2} _10 = ref(shared, _1);
+        [W M W M P M U U U M] {L0 L1 L2 L3} _11 = ref(shared, (*_9));
+        [W M W M P M U U U M] {L0 L1 L2 L3 L4} _12 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _11, move _10] -> [return: bb7];
+    }
+
+    bb6: {
+        [W M W M P M U U U M] {} goto -> bb4;
+    }
+
+    bb7: {
+        [W M W M P M W U U M] {L0 L1 L2 L8} drop(_12);  // static
+        [W M W M P M D U U M] {L0 L1 L2 L8} _13 = ref(shared, (*_9));
+        [W M W M P M D U U M] {L0 L1 L2 L6 L8} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _13] -> [return: bb8] suspends;
+    }
+
+    bb8: {
+        [W M W M P M D U U M] {L0 L1} goto -> bb4;
+    }
+
+    bb9: {
+        [W M W M P M UD U U M] {L0 L1} window_close w0 epilogue std.arc.Arc.unique() (owner std.arc.Arc<std.taskgroup.TaskGroup>) -> [return: bb11];
+    }
+
+    bb10: {
+        [W M W M P M UD U U M] {} _15 = ref(shared, _3);
+        [W M W M P M UD U U M] {L7} _16 = call std.arc.Arc.copy() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _15] -> [return: bb12];
+    }
+
+    bb11: {
+        [W M W M P M UD U U M] {} goto -> bb10;
+    }
+
+    bb12: {
+        [W M W M P M UD U W M] {} _14 = move _16;
+        [W M W M P M UD W M M] {} _17 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb13];
+    }
+
+    bb13: {
+        [M M W M P M UD W M M] {} _0 = move _17;
+        [M M W M P M UD W M M] {} drop(_14);  // static
+        [M M W M P M UD D M M] {} drop(_3);  // static
+        [M M D M P M UD D M M] {} drop(_1);  // elided
+        [D M D M P M UD D M M] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.arc_value_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.arc.Arc<std.taskgroup.TaskGroup>;  // shared
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: Result<std.arc.Arc<std.taskgroup.TaskGroup>, std.alloc.AllocError>;  // _5
+    place _6: std.arc.Arc<std.taskgroup.TaskGroup>;  // _6
+    place _7: std.arc.Arc<std.taskgroup.TaskGroup>;  // other
+    place _9: std.arc.Arc<std.taskgroup.TaskGroup>;  // _9
+    place _15: std.taskgroup.Task<Int>;  // _15
+    place _17: std.taskgroup.TaskGroup;  // _17
+    place _18: Result<std.arc.Arc<std.taskgroup.TaskGroup>, std.alloc.AllocError>;  // _18
+    place _19: std.arc.Arc<std.taskgroup.TaskGroup>;  // _19
+    place (_5 as Ok).0: std.arc.Arc<std.taskgroup.TaskGroup>;  // (_5 as Ok).0
+    place (_18 as Ok).0: std.arc.Arc<std.taskgroup.TaskGroup>;  // (_18 as Ok).0
+    loan L0: shared _3;  // argument at 96:17
+    loan L1: shared _3;  // ref at 97:5
+    loan L2: shared _3;  // window w0 at 97:5
+    loan L3: shared (*_10);  // ref at 97:16
+    loan L4: shared _1;  // argument at 98:32
+    loan L5: shared (*_12);  // argument at 98:17
+    loan L6: shared (*_12);  // handle at 98:17
+    loan L7: shared (*_12);  // argument at 99:9
+    loan L8: shared _1;  // argument at 98:17
+
+    bb0: {
+        [U U U U U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U U U U U U] {} _5 = call std.arc.Arc.init(value: T) (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U M W U U U U U U U W U] {} _6 = move (_5 as Ok!).0;
+        [W M U M P W U U U U U U M U] {} _3 = move _6;
+        [W M W M P M U U U U U U M U] {} _8 = ref(shared, _3);
+        [W M W M P M U U U U U U M U] {L0} _9 = call std.arc.Arc.copy() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _8] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M W M P M U W U U U U M U] {} _7 = move _9;
+        [W M W M P M W M U U U U M U] {} _11 = ref(shared, _3);
+        [W M W M P M W M U U U U M U] {L1} _10 = window_open w0 prologue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _11] -> [present: bb4];
+    }
+
+    bb4: {
+        [W M W M P M W M U U U U M U] {L1 L2} _12 = ref(shared, (*_10));
+        [W M W M P M W M U U U U M U] {L1 L2 L3} _13 = ref(shared, _1);
+        [W M W M P M W M U U U U M U] {L1 L2 L3 L4} _14 = ref(shared, (*_12));
+        [W M W M P M W M U U U U M U] {L1 L2 L3 L4 L5} _15 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _14, move _13] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M W M P M W M W U U U M U] {L1 L2 L3 L8} drop(_15);  // static
+        [W M W M P M W M D U U U M U] {L1 L2 L3 L8} _16 = ref(shared, (*_12));
+        [W M W M P M W M D U U U M U] {L1 L2 L3 L7 L8} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _16] -> [return: bb6] suspends;
+    }
+
+    bb6: {
+        [W M W M P M W M D U U U M U] {L1 L2} window_close w0 epilogue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) -> [return: bb7];
+    }
+
+    bb7: {
+        [W M W M P M W M D U U U M U] {} _17 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb8];
+    }
+
+    bb8: {
+        [W M W M P M W M D W U U M U] {} _18 = call std.arc.Arc.init(value: T) (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _17] -> [return: bb9];
+    }
+
+    bb9: {
+        [W M W M P M W M D M W U M W] {} _19 = move (_18 as Ok!).0;
+        [W M W M P M W M D M P W M M] {} drop(_3);  // static
+        [W M D M P M W M D M P W M M] {} _3 = move _19;
+        [W M W M P M W M D M P M M M] {} _20 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb10];
+    }
+
+    bb10: {
+        [M M W M P M W M D M P M M M] {} _0 = move _20;
+        [M M W M P M W M D M P M M M] {} drop(_7);  // static
+        [M M W M P M D M D M P M M M] {} drop(_3);  // static
+        [M M D M P M D M D M P M M M] {} drop(_1);  // elided
+        [D M D M P M D M D M P M M M] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.vector_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // groups
+    place _4: std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // _4
+    place _5: std.taskgroup.TaskGroup;  // _5
+    place _6: Result<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.AllocError>;  // _6
+    place _7: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // _7
+    place _9: Result<Void, std.alloc.AllocError>;  // _9
+    place _18: std.taskgroup.Task<Int>;  // _18
+    place _20: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?;  // kept
+    place _22: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?;  // _22
+    place _23: std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;  // _23
+    place (_6 as Ok).0: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // (_6 as Ok).0
+    loan L0: exclusive _3;  // argument at 108:10
+    loan L1: exclusive _3;  // ref at 109:5
+    loan L2: exclusive _3;  // window w0 at 109:5
+    loan L3: exclusive (*_11);  // ref at 109:5
+    loan L4: exclusive (*_11);  // window w1 at 109:5
+    loan L5: exclusive (*_13);  // ref at 109:16
+    loan L6: shared _1;  // argument at 110:32
+    loan L7: shared (*_15);  // argument at 110:17
+    loan L8: shared (*_15);  // handle at 110:17
+    loan L9: shared (*_15);  // argument at 111:9
+    loan L10: exclusive _3;  // argument at 113:16
+    loan L11: shared _1;  // argument at 110:17
+
+    bb0: {
+        [U U U U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U U U U] {} _4 = vector []: std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+        [W M U W U U U U U U U U U] {} _3 = move _4;
+        [W M W M U U U U U U U U U] {} _5 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M W M W U U U U U U U U] {} _6 = call std.box.Box.make(value: T) (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M M W U U U U U U W] {} _7 = move (_6 as Ok!).0;
+        [W M W M M P W U U U U U M] {} _8 = ref(exclusive, _3);
+        [W M W M M P W U U U U U M] {L0} _9 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _8, move _7] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M W M M P M W U U U U M] {} _10 = copy (_9 as Ok!).0;
+        [W M W M M P M W U U U U M] {} drop(_9);  // static
+        [W M W M M P M D U U U U M] {} _12 = ref(exclusive, _3);
+        [W M W M M P M D U U U U M] {L1} _11 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _12, const 0: Int] -> [present: bb4];
+    }
+
+    bb4: {
+        [W M W M M P M D U U U U M] {L1 L2} _14 = ref(exclusive, (*_11));
+        [W M W M M P M D U U U U M] {L1 L2 L3} _13 = window_open w1 prologue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _14] -> [present: bb5];
+    }
+
+    bb5: {
+        [W M W M M P M D U U U U M] {L1 L2 L3 L4} _15 = ref(exclusive, (*_13));
+        [W M W M M P M D U U U U M] {L1 L2 L3 L4 L5} _16 = ref(shared, _1);
+        [W M W M M P M D U U U U M] {L1 L2 L3 L4 L5 L6} _17 = ref(shared, (*_15));
+        [W M W M M P M D U U U U M] {L1 L2 L3 L4 L5 L6 L7} _18 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _17, move _16] -> [return: bb6];
+    }
+
+    bb6: {
+        [W M W M M P M D W U U U M] {L1 L2 L3 L4 L5 L11} drop(_18);  // static
+        [W M W M M P M D D U U U M] {L1 L2 L3 L4 L5 L11} _19 = ref(shared, (*_15));
+        [W M W M M P M D D U U U M] {L1 L2 L3 L4 L5 L9 L11} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _19] -> [return: bb7] suspends;
+    }
+
+    bb7: {
+        [W M W M M P M D D U U U M] {L1 L2 L3 L4} window_close w1 epilogue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        [W M W M M P M D D U U U M] {L1 L2} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) -> [return: bb9];
+    }
+
+    bb9: {
+        [W M W M M P M D D U U U M] {} _21 = ref(exclusive, _3);
+        [W M W M M P M D D U U U M] {L10} _22 = call std.vector.Vector.pop() (owner std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>) [move _21] -> [return: bb10];
+    }
+
+    bb10: {
+        [W M W M M P M D D U W U M] {} _20 = move _22;
+        [W M W M M P M D D W M U M] {} _23 = vector []: std.vector.Vector<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.GlobalAllocator>;
+        [W M W M M P M D D W M W M] {} drop(_3);  // static
+        [W M D M M P M D D W M W M] {} _3 = move _23;
+        [W M W M M P M D D W M M M] {} _24 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb11];
+    }
+
+    bb11: {
+        [M M W M M P M D D W M M M] {} _0 = move _24;
+        [M M W M M P M D D W M M M] {} drop(_20);  // static
+        [M M W M M P M D D D M M M] {} drop(_3);  // static
+        [M M D M M P M D D D M M M] {} drop(_1);  // elided
+        [D M D M M P M D D D M M M] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.optional_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?;  // slot
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: Result<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.AllocError>;  // _5
+    place _6: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // _6
+    place _7: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?;  // _7
+    place _13: std.taskgroup.Task<Int>;  // _13
+    place _15: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?;  // kept
+    place _17: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?;  // _17
+    place _18: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?;  // _18
+    place (_5 as Ok).0: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // (_5 as Ok).0
+    place (_3 as Some).0: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // (slot as Some).0
+    loan L0: exclusive (_3 as Some!).0;  // ref at 121:5
+    loan L1: exclusive (_3 as Some!).0;  // window w0 at 121:5
+    loan L2: exclusive (*_8);  // ref at 121:16
+    loan L3: shared _1;  // argument at 122:32
+    loan L4: shared (*_10);  // argument at 122:17
+    loan L5: shared (*_10);  // handle at 122:17
+    loan L6: shared (*_10);  // argument at 123:9
+    loan L7: exclusive _3;  // argument at 125:16
+    loan L8: shared _1;  // argument at 122:17
+
+    bb0: {
+        [U U U U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U U U U U] {} _5 = call std.box.Box.make(value: T) (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U M W U U U U U U W U] {} _6 = move (_5 as Ok!).0;
+        [W M U M P W U U U U U M U] {} _7 = std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?::Some(move _6);
+        [W M U M P M W U U U U M U] {} _3 = move _7;
+        [W M W M P M M U U U U M W] {} _9 = ref(exclusive, (_3 as Some!).0);
+        [W M W M P M M U U U U M W] {L0} _8 = window_open w0 prologue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _9] -> [present: bb3];
+    }
+
+    bb3: {
+        [W M W M P M M U U U U M W] {L0 L1} _10 = ref(exclusive, (*_8));
+        [W M W M P M M U U U U M W] {L0 L1 L2} _11 = ref(shared, _1);
+        [W M W M P M M U U U U M W] {L0 L1 L2 L3} _12 = ref(shared, (*_10));
+        [W M W M P M M U U U U M W] {L0 L1 L2 L3 L4} _13 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _12, move _11] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M W M P M M W U U U M W] {L0 L1 L2 L8} drop(_13);  // static
+        [W M W M P M M D U U U M W] {L0 L1 L2 L8} _14 = ref(shared, (*_10));
+        [W M W M P M M D U U U M W] {L0 L1 L2 L6 L8} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _14] -> [return: bb5] suspends;
+    }
+
+    bb5: {
+        [W M W M P M M D U U U M W] {L0 L1} window_close w0 epilogue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) -> [return: bb6];
+    }
+
+    bb6: {
+        [W M W M P M M D U U U M W] {} _16 = ref(exclusive, _3);
+        [W M W M P M M D U U U M W] {L7} _17 = call Optional.take() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?) [move _16] -> [return: bb7];
+    }
+
+    bb7: {
+        [W M W M P M M D U W U M W] {} _15 = move _17;
+        [W M W M P M M D W M U M W] {} _18 = std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>?::None;
+        [W M W M P M M D W M W M W] {} drop(_3);  // static
+        [W M D M P M M D W M W M D] {} _3 = move _18;
+        [W M W M P M M D W M M M W] {} _19 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb8];
+    }
+
+    bb8: {
+        [M M W M P M M D W M M M W] {} _0 = move _19;
+        [M M W M P M M D W M M M W] {} drop(_15);  // static
+        [M M W M P M M D D M M M W] {} drop(_3);  // static
+        [M M D M P M M D D M M M D] {} drop(_1);  // elided
+        [D M D M P M M D D M M M D] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.accessor_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: spawn_group_joined_routes.Shared;  // pool
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: Result<std.arc.Arc<std.taskgroup.TaskGroup>, std.alloc.AllocError>;  // _5
+    place _6: std.arc.Arc<std.taskgroup.TaskGroup>;  // _6
+    place _7: spawn_group_joined_routes.Shared;  // _7
+    place _13: std.taskgroup.Task<Int>;  // _13
+    place _15: std.arc.Arc<std.taskgroup.TaskGroup>;  // other
+    place _17: std.arc.Arc<std.taskgroup.TaskGroup>;  // _17
+    place (_5 as Ok).0: std.arc.Arc<std.taskgroup.TaskGroup>;  // (_5 as Ok).0
+    loan L0: shared _3;  // ref at 133:5
+    loan L1: shared _3;  // window w0 at 133:5
+    loan L2: shared (*_8);  // ref at 133:16
+    loan L3: shared _1;  // argument at 134:32
+    loan L4: shared (*_10);  // argument at 134:17
+    loan L5: shared (*_10);  // handle at 134:17
+    loan L6: shared (*_10);  // argument at 135:9
+    loan L7: shared _3;  // argument at 137:17
+    loan L8: shared _1;  // argument at 134:17
+
+    bb0: {
+        [U U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U U U] {} _5 = call std.arc.Arc.init(value: T) (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U M W U U U U U W] {} _6 = move (_5 as Ok!).0;
+        [W M U M P W U U U U M] {} _7 = spawn_group_joined_routes.Shared { tasks: move _6 };
+        [W M U M P M W U U U M] {} _3 = move _7;
+        [W M W M P M M U U U M] {} _9 = ref(shared, _3);
+        [W M W M P M M U U U M] {L0} _8 = window_open w0 prologue spawn_group_joined_routes.Shared.group() (owner spawn_group_joined_routes.Shared) [move _9] -> [present: bb3];
+    }
+
+    bb3: {
+        [W M W M P M M U U U M] {L0 L1} _10 = ref(shared, (*_8));
+        [W M W M P M M U U U M] {L0 L1 L2} _11 = ref(shared, _1);
+        [W M W M P M M U U U M] {L0 L1 L2 L3} _12 = ref(shared, (*_10));
+        [W M W M P M M U U U M] {L0 L1 L2 L3 L4} _13 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _12, move _11] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M W M P M M W U U M] {L0 L1 L2 L8} drop(_13);  // static
+        [W M W M P M M D U U M] {L0 L1 L2 L8} _14 = ref(shared, (*_10));
+        [W M W M P M M D U U M] {L0 L1 L2 L6 L8} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _14] -> [return: bb5] suspends;
+    }
+
+    bb5: {
+        [W M W M P M M D U U M] {L0 L1} window_close w0 epilogue spawn_group_joined_routes.Shared.group() (owner spawn_group_joined_routes.Shared) -> [return: bb6];
+    }
+
+    bb6: {
+        [W M W M P M M D U U M] {} _16 = ref(shared, _3);
+        [W M W M P M M D U U M] {L7} _17 = call spawn_group_joined_routes.Shared.handle() (owner spawn_group_joined_routes.Shared) [move _16] -> [return: bb7];
+    }
+
+    bb7: {
+        [W M W M P M M D U W M] {} _15 = move _17;
+        [W M W M P M M D W M M] {} _18 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb8];
+    }
+
+    bb8: {
+        [M M W M P M M D W M M] {} _0 = move _18;
+        [M M W M P M M D W M M] {} drop(_15);  // static
+        [M M W M P M M D D M M] {} drop(_3);  // static
+        [M M D M P M M D D M M] {} drop(_1);  // elided
+        [D M D M P M M D D M M] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.reference_route(group: &std.taskgroup.TaskGroup) {
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _3: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _3
+    place _6: std.taskgroup.Task<Int>;  // _6
+    loan L0: shared _2;  // argument at 143:32
+    loan L1: shared (*_1);  // argument at 143:13
+    loan L2: shared (*_1);  // handle at 143:13
+    loan L3: shared (*_1);  // argument at 144:5
+    loan L4: shared _2;  // argument at 143:13
+
+    bb0: {
+        [U U U] {} _3 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U] {} _2 = move _3;
+        [W M U] {} _4 = ref(shared, _2);
+        [W M U] {L0} _5 = ref(shared, (*_1));
+        [W M U] {L0 L1} _6 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _5, move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M W] {L4} drop(_6);  // static
+        [W M D] {L4} _7 = ref(shared, (*_1));
+        [W M D] {L3 L4} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M D] {} _8 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb3];
+    }
+
+    bb3: {
+        [M M D] {} _0 = move _8;
+        [M M D] {} drop(_2);  // elided
+        [D M D] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.threads_route() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // group
+    place _4: Result<std.taskgroup.TaskGroup, std.alloc.AllocError>;  // _4
+    place _5: std.taskgroup.TaskGroup;  // _5
+    place _8: std.taskgroup.Task<Int>;  // _8
+    place (_4 as Ok).0: std.taskgroup.TaskGroup;  // (_4 as Ok).0
+    loan L0: shared _1;  // argument at 151:32
+    loan L1: shared _3;  // argument at 151:13
+    loan L2: shared _3;  // handle at 151:13
+    loan L3: shared _3;  // argument at 152:5
+    loan L4: shared _1;  // argument at 151:13
+
+    bb0: {
+        [U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U] {} _1 = move _2;
+        [W M U U U U U] {} _4 = call std.taskgroup.TaskGroup.init(threads: Int) (owner std.taskgroup.TaskGroup) [const 2: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U W] {} _5 = move (_4 as Ok!).0;
+        [W M U P W U M] {} _3 = move _5;
+        [W M W P M U M] {} _6 = ref(shared, _1);
+        [W M W P M U M] {L0} _7 = ref(shared, _3);
+        [W M W P M U M] {L0 L1} _8 = spawn group spawn_group_joined_routes.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _7, move _6] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W P M W M] {L4} drop(_8);  // static
+        [W M W P M D M] {L4} _9 = ref(shared, _3);
+        [W M W P M D M] {L3 L4} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _9] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M W P M D M] {} _10 = call spawn_group_joined_routes.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M W P M D M] {} _0 = move _10;
+        [M M W P M D M] {} drop(_3);  // static
+        [M M D P M D M] {} drop(_1);  // elided
+        [D M D P M D M] {} return;
+    }
+}
+
+fn spawn_group_joined_routes.main() {
+    place _1: std.taskgroup.TaskGroup;  // group
+    place _2: std.taskgroup.TaskGroup;  // _2
+    loan L0: shared _1;  // argument at 167:33
+
+    bb0: {
+        [U U] {} _2 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W] {} _1 = move _2;
+        [W M] {} _3 = call spawn_group_joined_routes.local_route() [] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M] {} call builtin print [format "{}", copy _3] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M] {} _4 = call spawn_group_joined_routes.loop_route() [] -> [return: bb4] suspends;
+    }
+
+    bb4: {
+        [W M] {} call builtin print [format "{}", copy _4] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M] {} _5 = call spawn_group_joined_routes.field_route() [] -> [return: bb6] suspends;
+    }
+
+    bb6: {
+        [W M] {} call builtin print [format "{}", copy _5] -> [return: bb7];
+    }
+
+    bb7: {
+        [W M] {} _6 = call spawn_group_joined_routes.box_route() [] -> [return: bb8] suspends;
+    }
+
+    bb8: {
+        [W M] {} call builtin print [format "{}", copy _6] -> [return: bb9];
+    }
+
+    bb9: {
+        [W M] {} _7 = call spawn_group_joined_routes.arc_route() [] -> [return: bb10] suspends;
+    }
+
+    bb10: {
+        [W M] {} call builtin print [format "{}", copy _7] -> [return: bb11];
+    }
+
+    bb11: {
+        [W M] {} _8 = call spawn_group_joined_routes.arc_value_route() [] -> [return: bb12] suspends;
+    }
+
+    bb12: {
+        [W M] {} call builtin print [format "{}", copy _8] -> [return: bb13];
+    }
+
+    bb13: {
+        [W M] {} _9 = call spawn_group_joined_routes.vector_route() [] -> [return: bb14] suspends;
+    }
+
+    bb14: {
+        [W M] {} call builtin print [format "{}", copy _9] -> [return: bb15];
+    }
+
+    bb15: {
+        [W M] {} _10 = call spawn_group_joined_routes.optional_route() [] -> [return: bb16] suspends;
+    }
+
+    bb16: {
+        [W M] {} call builtin print [format "{}", copy _10] -> [return: bb17];
+    }
+
+    bb17: {
+        [W M] {} _11 = call spawn_group_joined_routes.accessor_route() [] -> [return: bb18] suspends;
+    }
+
+    bb18: {
+        [W M] {} call builtin print [format "{}", copy _11] -> [return: bb19];
+    }
+
+    bb19: {
+        [W M] {} _12 = ref(shared, _1);
+        [W M] {L0} _13 = call spawn_group_joined_routes.reference_route(group: &std.taskgroup.TaskGroup) [move _12] -> [return: bb20] suspends;
+    }
+
+    bb20: {
+        [W M] {} call builtin print [format "{}", copy _13] -> [return: bb21];
+    }
+
+    bb21: {
+        [W M] {} _14 = call spawn_group_joined_routes.threads_route() [] -> [return: bb22] suspends;
+    }
+
+    bb22: {
+        [W M] {} call builtin print [format "{}", copy _14] -> [return: bb23];
+    }
+
+    bb23: {
+        [W M] {} drop(_1);  // static
+        [D M] {} return;
+    }
+}

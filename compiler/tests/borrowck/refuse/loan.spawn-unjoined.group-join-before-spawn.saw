@@ -1,0 +1,13 @@
+// refuses: loan.spawn-unjoined at 12:32
+// a `group.join()` before the spawn waits for nothing the spawn makes, so the
+// borrow stays unreleased.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    group.join()
+    let _ = group.spawn(reader(&v))
+}

@@ -1,0 +1,20 @@
+// refuses: loan.spawn-unjoined at 14:36
+// a join through a second `Arc` copy names another root than the one the spawn
+// went through, so it releases nothing.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var shared = try! Arc(value: TaskGroup())
+    var second = shared.copy()
+    borrow var u = shared.unique() {
+        if var g = u {
+            let _ = g.spawn(reader(&v))
+        }
+    }
+    borrow let other = second.value() {
+        other.join()
+    }
+}

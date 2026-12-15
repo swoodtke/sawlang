@@ -1,0 +1,111 @@
+// probe: stated
+// about: `TaskGroup.join()` waits until the group has no live task, on the cooperative engine and a pool, from a task, from `main`, and with several joiners; the group is reusable and its handles still yield (SL-1313)
+// speeds: -O0 -O2
+// leaks: none
+// prints: coop tasks done 3
+// prints: coop handle 10
+// prints: coop reuse 7
+// prints: pool tasks done 3
+// prints: pool handle 20
+// prints: pool reuse 8
+// prints: siblings done 2
+// prints: hosted 3
+import std.task.*
+
+static WORK_ROUNDS: Int = 4
+
+func work(counter: &Atomic<Int>, value: Int) -> Int {
+    var round = 0
+    while round < WORK_ROUNDS {
+        yield_now()
+        round = round + 1
+    }
+    let _ = counter.fetch_add(1)
+    value
+}
+
+func quick(value: Int) -> Int {
+    value
+}
+
+// Spawns a sibling into the group at `address` while the owner is inside
+// `join`, which only a pointer to the group can express.
+func parent(address: Int) unsafe {
+    yield_now()
+    var group = address as UnsafePointer<TaskGroup>
+    let _ = group[0].spawn(sibling())
+    let _ = SIBLINGS.fetch_add(1)
+}
+
+static SIBLINGS: Atomic<Int> = Atomic(0)
+
+func sibling() {
+    var round = 0
+    while round < WORK_ROUNDS {
+        yield_now()
+        round = round + 1
+    }
+    let _ = SIBLINGS.fetch_add(1)
+}
+
+func address_of(group: &var TaskGroup) unsafe -> Int {
+    (&var group) as UnsafePointer<TaskGroup> as Int
+}
+
+static SEEN: Atomic<Int> = Atomic(0)
+
+func counted(value: Int) -> Int {
+    var round = 0
+    while round < WORK_ROUNDS {
+        yield_now()
+        round = round + 1
+    }
+    let _ = SEEN.fetch_add(1)
+    value
+}
+
+// A task that owns a group joins it: it parks until the group is quiet, and the
+// executor runs the group's tasks meanwhile.
+func hosted() -> Int {
+    var inner = TaskGroup()
+    let _ = inner.spawn(counted(1))
+    let _ = inner.spawn(counted(2))
+    let _ = inner.spawn(counted(3))
+    inner.join()
+    SEEN.load()
+}
+
+func main() {
+    let done: Atomic<Int> = Atomic(0)
+    var coop = TaskGroup()
+    let first = coop.spawn(work(&done, 10))
+    let _ = coop.spawn(work(&done, 11))
+    let _ = coop.spawn(work(&done, 12))
+    coop.join()
+    print("coop tasks done {}", done.load())
+    print("coop handle {}", first.join())
+    let again = coop.spawn(quick(7))
+    coop.join()
+    print("coop reuse {}", again.join())
+
+    let pooled: Atomic<Int> = Atomic(0)
+    var pool = try! TaskGroup(threads: 2)
+    let one = pool.spawn(work(&pooled, 20))
+    let _ = pool.spawn(work(&pooled, 21))
+    let _ = pool.spawn(work(&pooled, 22))
+    pool.join()
+    print("pool tasks done {}", pooled.load())
+    print("pool handle {}", one.join())
+    let more = pool.spawn(quick(8))
+    pool.join()
+    print("pool reuse {}", more.join())
+
+    var spawning = TaskGroup()
+    let _ = spawning.spawn(parent(address_of(&var spawning)))
+    spawning.join()
+    print("siblings done {}", SIBLINGS.load())
+
+    var outer = TaskGroup()
+    let host = outer.spawn(hosted())
+    print("hosted {}", host.join())
+}

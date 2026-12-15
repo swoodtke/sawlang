@@ -429,7 +429,7 @@ fn heap_edge_generic.walk(t: &T, n: Int) -> Int {
 }
 resume #62: heap_edge_generic.Slow.step()  (frame size 24 align 8, pointer _2)
     state 0: bb0
-    state 1: bb0 drive #113 std.task.yield_now() at (*frame).[8]
+    state 1: bb0 drive #115 std.task.yield_now() at (*frame).[8]
 fn heap_edge_generic.Slow.step() -> Int {
     let _0: Int;  // return
     let _1: &heap_edge_generic.Slow;  // self
@@ -450,7 +450,7 @@ fn heap_edge_generic.Slow.step() -> Int {
         goto -> bb1;
     }
 }
-resume #113: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+resume #115: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
     state 0: bb0
     state 1: bb0 park ready
 fn std.task.yield_now() -> Void {

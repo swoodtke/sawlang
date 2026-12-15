@@ -3736,10 +3736,15 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   task's OWN values deinit eagerly at completion, a borrowed referent is not
   one of them.
 - **JOIN EVERY BORROWING SPAWN (SL-1313).** A spawn borrow ends at a `join` of
-  the task's handle and nowhere else; a group's drop never ends it (behind a
-  `Box`, an `Arc` or an accessor that drop is not the teardown). It must be
-  joined on every path before the function returns, or it is refused
-  (`loan.spawn-unjoined`). Declaration order no longer matters.
+  the task's handle or a `group.join()` of its group, and nowhere else; a
+  group's drop never ends it (behind a `Box`, an `Arc` or an accessor that drop
+  is not the teardown). It must be joined on every path before the function
+  returns, or it is refused (`loan.spawn-unjoined`). Declaration order no
+  longer matters. `group.join()` waits for every live task (tasks spawned while
+  it waits included), keeps the group and its pool usable, parks in a task and
+  blocks in a thread body; it releases by the group's traced path, so a join
+  through another `Arc` copy releases nothing, and it lets a fan-out loop
+  discard its handles.
 - **AN MT GROUP TAKES NEITHER SPELLING.** A reference is not `Send`
   (``parameter `n` of type `&var Int` is not `Send` ``), and a closure is not
   either, so the capture is refused one indirection out. Share cross-thread

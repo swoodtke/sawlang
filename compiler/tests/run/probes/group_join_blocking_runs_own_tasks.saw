@@ -1,0 +1,70 @@
+// probe: stated
+// about: the `blocking` `TaskGroup.join()` in a `Thread.spawn` body and a `blocking` function waits with its thread, which runs its own cooperative tasks while it has any, so a pool task that waits on one of them is not starved (SL-1313)
+// speeds: -O0 -O2
+// leaks: none
+// prints: thread body done 3
+// prints: blocking pool done 3
+// prints: pool task read 41
+import std.channel.{Channel}
+import std.task.*
+
+static WORK_ROUNDS: Int = 4
+
+func counted(counter: &Atomic<Int>, value: Int) -> Int {
+    var round = 0
+    while round < WORK_ROUNDS {
+        yield_now()
+        round = round + 1
+    }
+    let _ = counter.fetch_add(1)
+    value
+}
+
+func in_thread() -> Int {
+    let done: Atomic<Int> = Atomic(0)
+    var group = TaskGroup()
+    let _ = group.spawn(counted(&done, 1))
+    let _ = group.spawn(counted(&done, 2))
+    let _ = group.spawn(counted(&done, 3))
+    group.join()
+    done.load()
+}
+
+func produce(ch: Channel<Int>) {
+    yield_now()
+    try! ch.send(41)
+}
+
+func consume(ch: Channel<Int>) -> Int {
+    try! ch.receive()
+}
+
+// The owner's cooperative producer runs while it waits for the pool, whose
+// consumer cannot finish without it.
+func pool_waits_on_owner() blocking -> Int {
+    let ch = try! Channel<Int>()
+    var pool = try! TaskGroup(threads: 2)
+    var local = TaskGroup()
+    let reader = pool.spawn(consume(ch.copy()))
+    let sender = local.spawn(produce(ch.copy()))
+    pool.join()
+    sender.join()
+    reader.join()
+}
+
+func blocking_pool() blocking -> Int {
+    let done: Atomic<Int> = Atomic(0)
+    var pool = try! TaskGroup(threads: 2)
+    let _ = pool.spawn(counted(&done, 1))
+    let _ = pool.spawn(counted(&done, 2))
+    let _ = pool.spawn(counted(&done, 3))
+    pool.join()
+    done.load()
+}
+
+func main() blocking {
+    var thread = try! Thread.spawn { in_thread() }
+    print("thread body done {}", thread.join())
+    print("blocking pool done {}", blocking_pool())
+    print("pool task read {}", pool_waits_on_owner())
+}

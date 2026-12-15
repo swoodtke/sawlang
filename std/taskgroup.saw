@@ -761,6 +761,58 @@ extension TaskGroup {
         queue_count(&self)
     }
 
+    /// Waits until the group has no live task, the tasks spawned while it
+    /// waits included, and returns.
+    ///
+    /// The group stays usable: later spawns work, and a handle whose task
+    /// finished still yields its result. Any number of tasks on the owning
+    /// thread may join at once, and all of them return together. A task that
+    /// joins parks until the group is quiet, and its executor's thread runs
+    /// the other tasks meanwhile; a pool's task that joins runs its worker's
+    /// tasks in place. A group made with `TaskGroup(threads: N)` keeps its
+    /// workers running. A `main` that calls it suspends, and so runs the
+    /// executor. In a `Thread.spawn` body or a `blocking` function the call
+    /// waits with the calling thread instead, which runs its own cooperative
+    /// tasks while it has any. A task of the group that joins its own group
+    /// could never finish, so it panics at once.
+    ///
+    /// Joining is what ends the borrows a spawn took from its spawner: the
+    /// borrow checker lets the spawner use or move them again once the join
+    /// has returned on every path.
+    public func join(&self) unsafe {
+        self.__join_refuse()
+        if on_pool_worker() {
+            self.__join_wait()
+        } else {
+            // The park is in this body, so a dump names the joining task at its
+            // join, and no pointer is held across it. Each pass releases the
+            // count the last one raised (`quiet_park`), so the loop leaves with
+            // none held.
+            var park = self.__join_park()
+            while park != 0 {
+                __saw_park_thread(park)
+                park = self.__join_park()
+            }
+        }
+    }
+
+    public func join(&self) unsafe blocking {
+        self.__join_refuse()
+        self.__join_wait()
+    }
+
+    func __join_refuse(&self) unsafe {
+        refuse_self_join((&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>)
+    }
+
+    func __join_wait(&self) unsafe {
+        wait_quiet_in_place((&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>)
+    }
+
+    func __join_park(&self) unsafe -> Int {
+        quiet_park((&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>)
+    }
+
     // THE ENGINE FUNNEL: the address of the `PoolEngine` this group runs on,
     // or 0 for the cooperative engine. Every site that decides between the
     // two engines asks here, and a pool's branch reaches pool code only
@@ -3777,13 +3829,32 @@ func on_pool_worker() unsafe -> Bool {
 /// the worker that finishes its last task pokes the reactor.
 public(package) func __saw_exec_teardown_park(group: &TaskGroup) unsafe -> Int {
     let at = (&group) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
+    if on_pool_worker() {
+        release_poking(at)
+        return 0
+    }
+    quiet_park(at)
+}
+
+// Gives back the count in `POOL_DRIVES` that the owner's last park on the
+// group's quiet word held (`quiet_park`).
+func release_poking(at: UnsafePointer<TaskGroup>) unsafe {
     if at[0].poking {
         let _ = POOL_DRIVES.fetch_add(-1)
         at[0].poking = false
     }
-    if on_pool_worker() {
-        return 0
-    }
+}
+
+// The park word a wait for the group at `at` to have no live task makes, or 0
+// when it has none; the one wait a group's teardown and `TaskGroup.join` share.
+// Each call first gives back the count the previous one raised, so a caller
+// that parks and asks again after each wake leaves holding none.
+//
+// ENTRY POINTS:
+//   __saw_exec_teardown_park
+//   TaskGroup.join
+func quiet_park(at: UnsafePointer<TaskGroup>) unsafe -> Int {
+    release_poking(at)
     // The count is raised before the word is read, and a worker reads the count
     // after it writes the word, so one of the two sees the other.
     let pooled = at[0].engine() != 0
@@ -3799,6 +3870,48 @@ public(package) func __saw_exec_teardown_park(group: &TaskGroup) unsafe -> Int {
     }
     at[0].poking = pooled
     thread_join_park(word)
+}
+
+// Panics when a task of the group at `at` is running further up this thread's
+// stack: it continues only once the join returns, so the group would never be
+// quiet.
+func refuse_self_join(at: UnsafePointer<TaskGroup>) unsafe {
+    if group_on_this_stack(at, -1) {
+        panic("TaskGroup.join: a task of this group is running further up this thread's stack, so the group cannot become quiet while this join waits for it")
+    }
+}
+
+// `TaskGroup.join` in thread context, and on a pool's worker: runs the calling
+// thread's tasks until the group at `at` has no live task, or blocks the thread
+// when it has none of its own to run. A pool's workers keep running, so this
+// is its teardown's drain (`drain_pool`) without `stopping`.
+func wait_quiet_in_place(at: UnsafePointer<TaskGroup>) unsafe {
+    var g = at
+    if g[0].engine() == 0 {
+        if not g[0].registered {
+            return
+        }
+        exec_run(at as Int, -1, 0)
+        if g[0].has_live() {
+            panic("TaskGroup.join: the group cannot become quiet while this join waits for it")
+        }
+        return
+    }
+    let record = this_executor()
+    let word = (&var g[0].quiet) as UnsafePointer<Int>
+    if waits_drive(record) {
+        let _ = POOL_DRIVES.fetch_add(1)
+        drive_on_exit(word)
+        let _ = POOL_DRIVES.fetch_add(-1)
+        return
+    }
+    enter_executor(record)
+    lock_queue(at)
+    while g[0].has_live() {
+        __saw_rt_pthread_cond_wait(queue_cond(at), queue_mutex(at))
+    }
+    unlock_queue(at)
+    leave_executor(record)
 }
 
 // The address of the word a join of task (`slot`, `generation`) of the group

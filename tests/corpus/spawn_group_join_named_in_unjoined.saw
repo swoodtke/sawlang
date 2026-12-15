@@ -1,0 +1,20 @@
+// A spawn whose handle is discarded and whose group is never joined: the
+// refusal says that no join of the handle reaches every return, and that
+// joining the group, spelled with the group's own name, releases the borrow.
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.spawn-unjoined
+// EXPECT-ERROR-CONTAINS: no join of its handle reaches every return
+// EXPECT-ERROR-CONTAINS: `pool.join()` releases every task spawned into it
+
+import std.task.*
+
+func total(data: &Vector<Int>) -> Int {
+    yield_now()
+    data.len()
+}
+
+func main() {
+    var data: Vector<Int> = [1, 2, 3]
+    var pool = TaskGroup()
+    let _ = pool.spawn(total(&data))
+}

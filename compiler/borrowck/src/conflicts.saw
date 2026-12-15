@@ -282,6 +282,9 @@ extension BorrowckProgram {
             if not borrowck_bit(&created, 0, n - 1) {
                 continue
             }
+            if not loan.exclusive && self.released_by_group_join(f, n - 1, &var facts) {
+                continue
+            }
             var msg = StringBuilder()
             if loan.exclusive {
                 try! msg.append("exclusive access violation: ")
@@ -311,6 +314,24 @@ extension BorrowckProgram {
             let rule = if loan.exclusive { "loan.exclusive-twice" } else { "loan.handle-escape" }
             self.report_loan(f, loan.source, rule, msg.build(), &var reported)
         }
+    }
+
+    // Whether a `TaskGroup.join` releases spawn loan `n`. It waits for every
+    // task spawned into the group, so a shared loan that a loop carries from
+    // one iteration to the next is released for all of them at once, which no
+    // join of one handle can do (`check_spawn_iterations`).
+    func released_by_group_join(&self, f: Int, n: Int, facts: &var BorrowckLoans) -> Bool {
+        var r = 0
+        while r < facts.release_loan.len() {
+            if facts.release_loan[r] == n {
+                let block = self.mir.blocks[self.mir.funcs[f].block_first + facts.release_block[r]]
+                if self.group_joined(f, block.call, &var facts).local >= 0 {
+                    return true
+                }
+            }
+            r = r + 1
+        }
+        false
     }
 
     // Marks each spawn loan still held at some `return` of the function: no
@@ -367,6 +388,7 @@ extension BorrowckProgram {
             }
             let none = Vector<Int>()
             let handle = self.spawn_handle(f, n - 1, &facts, &none)
+            let group = self.group_name(f, n - 1, &var facts)
             var msg = StringBuilder()
             try! msg.append("the task this `group.spawn` makes holds ")
             try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
@@ -377,8 +399,19 @@ extension BorrowckProgram {
                 try! msg.append(".join()` does not reach every return")
             } else {
                 try! msg.append("no join of its handle reaches every return, and a handle that is discarded, detached, cancelled, moved into a call or a container, or kept where a join cannot name it releases nothing")
+                if group.len() > 0 {
+                    try! msg.append(", unless the group is joined: `")
+                    try! msg.append(group)
+                    try! msg.append(".join()` releases every task spawned into it")
+                }
             }
-            try! msg.append(". A group's drop does not end the borrow, whether the group is a local, boxed, shared or the caller's, so the task may run on after the borrowed value is gone; join the handle before the function ends")
+            try! msg.append(". A group's drop does not end the borrow, whether the group is a local, boxed, shared or the caller's, so the task may run on after the borrowed value is gone; join the handle")
+            if group.len() > 0 {
+                try! msg.append(" or the group (`")
+                try! msg.append(group)
+                try! msg.append(".join()`)")
+            }
+            try! msg.append(" before the function ends")
             self.report_loan(f, loan.source, "loan.spawn-unjoined", msg.build(), &var reported)
         }
     }
@@ -418,12 +451,18 @@ extension BorrowckProgram {
         }
         try! msg.append(self.spawn_extent(f, n, &var facts, &handle))
         try! msg.append("; join the task first — ")
+        let group = self.group_name(f, n, &var facts)
         if handle.len() > 0 {
             try! msg.append("`")
             try! msg.append(handle)
             try! msg.append(".join()`")
         } else {
             try! msg.append("joining the task's handle")
+        }
+        if group.len() > 0 {
+            try! msg.append(" or the group (`")
+            try! msg.append(group)
+            try! msg.append(".join()`)")
         }
         try! msg.append(" ends the borrow, and the spawn-join-use order stays legal. To watch the value WHILE the task runs, share it through an `Arc<Mutex<T>>` or a `Channel`, where the synchronization is visible in the types")
         self.report_loan(f, a.node, rule, msg.build(), &var reported)
@@ -470,7 +509,7 @@ extension BorrowckProgram {
             try! text.append(".join()` releases it")
             return text.build()
         }
-        try! text.append("its handle is joined (nothing joins it here, and its group's drop does not end the borrow)")
+        try! text.append("its handle is joined (nothing joins it here, and its group's drop does not end the borrow; a `join()` of its group releases it too)")
         text.build()
     }
 

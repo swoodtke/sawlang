@@ -1,0 +1,28 @@
+// A fan-out spawns in a loop and discards each handle, then writes the borrowed
+// root before the group is joined. The refusal cannot tell the user to join a
+// handle that was discarded, so it names the group's own `join()`, which
+// releases every task spawned into the group.
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.write-while-shared
+// EXPECT-ERROR-CONTAINS: join the task first
+// EXPECT-ERROR-CONTAINS: the group (`group.join()`)
+
+import std.task.*
+
+func total(data: &Vector<Int>) -> Int {
+    yield_now()
+    data.len()
+}
+
+func main() {
+    var data: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    var round = 0
+    while round < 3 {
+        let _ = group.spawn(total(&data))
+        round = round + 1
+    }
+    try! data.push(4)
+    group.join()
+    print("{}", data.len())
+}

@@ -1,0 +1,19 @@
+// refuses: loan.spawn-unjoined at 11:32
+// a `group.join()` on one branch only: the other path reaches the end with the
+// task's borrow unreleased.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func work(flag: Bool) {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    let _ = group.spawn(reader(&v))
+    if flag {
+        group.join()
+    }
+}
+
+func main() {
+    work(true)
+}

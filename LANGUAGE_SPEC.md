@@ -11590,6 +11590,16 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   internal run-queue mutex; the user surface stays single-threaded. A task may
   spawn siblings onto its own group while the group is being driven, and no
   `var` binding is required.
+  `group.join()` waits until the group has no live task, the tasks spawned
+  while it waits included, and returns; the group stays usable, and a handle
+  whose task finished still yields its result. It takes `&self`, so any number
+  of tasks on the owning thread may join at once, and all return together. Like
+  `Task.join` it has a suspending and a `blocking` form, chosen by the calling
+  context: a task parks, and its thread runs the other tasks; on a pool's worker
+  it runs the worker's tasks in place; in a `Thread.spawn` body, a `blocking`
+  function or a `main` that never suspends the thread waits, running its own
+  cooperative tasks while it has any. A task of the group that joins its own
+  group could never finish, so it panics at once.
   A group joins its children where its OWNER drops, and the owner may live on
   the heap: `NoMove` forbids relocating an established group, not constructing
   one directly into a `Box` (`try! Box<TaskGroup>.make(TaskGroup())`), and a
@@ -12021,6 +12031,12 @@ threads, no lock).
   group's `Deinit` signals that no more work is coming, lets the workers finish
   every live task, and joins them; that is the structured join, and it is still
   exactly-once and idempotent.
+- **`group.join()` waits for every task and leaves the pool running.** It is the
+  teardown's drain without `stopping` and without joining the workers: the
+  owning thread waits until the group has no live task, running its own
+  cooperative tasks meanwhile (a task parks instead), so a pool's task that
+  waits on a task of the joining thread is not starved. Later spawns reuse the
+  workers.
 - **Inside a task, neither wait blocks the thread.** A `join()` of a pool's
   task made by a cooperative task parks that task until the pool's task
   finishes, and the thread runs its other tasks meanwhile; a pool's `Deinit`
@@ -13336,7 +13352,8 @@ spawning call.
 Only a join releases it. `join()` takes the task's result out of its cell
 exactly once, so the release point is statically known and the spawn-join-use
 order stays legal with nothing written to say so. The borrow is released by a
-`join` of the task's handle and by nothing else: a group's drop never ends it,
+`join` of the task's handle, or by `group.join()` of the group it was spawned
+into, and by nothing else: a group's drop never ends it,
 whether the group is a local, a struct field, held in a `Box` or an `Arc`, or
 the caller's. Such a drop may only release a count or run on a moved-from slot,
 so the compiler cannot tell it from the group's destruction. Between the spawn
@@ -13447,6 +13464,38 @@ one textual spawn would open a second exclusive borrow of the same root on the
 next iteration. Join inside the body and each iteration's borrow is released
 before the next opens. A block inside the function needs no join of its own; the
 deadline is the function's end.
+
+`group.join()` releases every spawn borrow of its group at once, whichever
+handles are kept, so a fan-out spawns with its handles discarded and joins the
+group after the loop. The release is by path: the join's receiver must trace to
+the place the spawn named its group by, so a join through another `Arc` copy or
+another window releases nothing, and a spawn is refused until a join of its
+handle or of its group reaches every return.
+
+```saw-body
+import std.task.*
+
+func total(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+var data: Vector<Int> = [1, 2, 3]
+var group = TaskGroup()
+var round = 0
+while round < 3 {
+    let _ = group.spawn(total(&data))
+    round = round + 1
+}
+group.join()
+let kept = move data
+print(kept.len())      // prints: 3
+```
+
+A borrow a loop carries from one iteration to the next is refused when a join of
+one handle is its only release, since that join cannot tell the iterations'
+tasks apart. `group.join()` can, so a shared borrow it releases is accepted
+there; an exclusive one is still refused, since two tasks would hold it.
 
 `cancel()` does not release. A cancelled task still runs its cancel path, and
 the reference is live until it finishes.
