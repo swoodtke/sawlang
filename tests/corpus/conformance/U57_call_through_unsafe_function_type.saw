@@ -3,7 +3,6 @@
 // A parameter of the function type `(Int32) unsafe sync -> Int32` is signature
 // contact, and a call through a `FuncPointer` whose `F` says `unsafe` is body
 // contact. Possessing the `FuncPointer` stays safe, so `hold` needs no `unsafe`.
-// XFAIL: SL-1312 rule 7 refuses the type before the trigger rule reads it
 // EXPECT: error
 // EXPECT-ERROR-RULE: unsafe.undeclared
 // EXPECT-ERROR-CONTAINS: `take` is not declared `unsafe`, but its signature names a value of unsafe type

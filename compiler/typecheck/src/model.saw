@@ -43,6 +43,9 @@ public static TC_FLAG_ALIAS_BUILDING: Int = 1024
 public static TC_FLAG_DERIVED_TWIN: Int = 2048
 // An associated type declared `borrows type` (SL-1214).
 public static TC_FLAG_BORROWS_TYPE: Int = 4096
+// An extern's effect slot word: `safe`, or an explicit `unsafe` (SL-1312).
+public static TC_FLAG_SAFE: Int = 8192
+public static TC_FLAG_UNSAFE_WRITTEN: Int = 16384
 
 // The three Copy tiers (design 219), strongest last: a composite takes the
 // strongest of its parts.

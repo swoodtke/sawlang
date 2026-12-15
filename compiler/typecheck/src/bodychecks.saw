@@ -19,7 +19,7 @@ import sawtypecheck.fold.{TcFold}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE,
-                               TC_FLAG_BORROWS_STRUCT, TC_FLAG_UNSAFE_VAR, TcLend, TcParam, TcReceiver, TcRole, TcUse}
+                               TC_FLAG_BORROWS_STRUCT, TC_FLAG_SAFE, TC_FLAG_UNSAFE_VAR, TcLend, TcParam, TcReceiver, TcRole, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.redundantuse.{TC_UNSAFE_BODY_SEEN, TC_UNSAFE_CANDIDATE, TC_UNSAFE_CONTACT, TC_UNSAFE_NOT_CANDIDATE,
                                   tc_record_redundant_unsafe, tc_unsafe_candidates}
@@ -31,6 +31,33 @@ import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
 import sawtypecheck.walks.{TC_INSTANTIATION_DEPTH, TcMemo, tc_memo}
+
+// What a node of a body touches that makes its owner `unsafe` (the trigger
+// funnel, `unsafe_contact`).
+public enum TcContactKind: UInt8 {
+    case Nothing = 0,
+    // A value of an unsafe type, or an adjustment to one.
+    case Type = 1,
+    // An `unsafe static var` named.
+    case Static = 2,
+    // An extern not declared `safe`, called or named as a value.
+    case Extern = 3,
+    // A call through a `FuncPointer` whose `F` says `unsafe`.
+    case Indirect = 4
+}
+
+// A contact and its subject: the type, the static, the extern or the function
+// type it names.
+public struct TcContact {
+    kind: TcContactKind
+    subject: Int
+}
+
+// Where a body walk stands under a static's initializer: outside every
+// closure, inside one whose own type says `unsafe`, or (a node id) inside the
+// closure that must say it.
+static TC_AREA_OUTSIDE: Int = -1
+static TC_AREA_EXCUSED: Int = -2
 
 // Runs every check of this file over `layer`'s part.
 public func tc_record_root_paths(p: &var TcProgram, layer: &FrontLayer) {
@@ -1284,15 +1311,22 @@ extension TcProgram {
             if watch_redundant && redundant[d] == TC_UNSAFE_CANDIDATE {
                 redundant[d] = TC_UNSAFE_BODY_SEEN
             }
+            // A static's initializer has no function to charge: its closures
+            // are the unsafe domains, each judged by its own type.
+            let static_root = d >= 0 && self.res.decls[d].kind == ResDeclKind.Static
+            var static_noted = Vector<Int>()
             var stack = Vector<Int>()
             var local = Vector<Bool>()
+            var area = Vector<Int>()
             try! stack.push(root)
             try! local.push(false)
+            try! area.push(TC_AREA_OUTSIDE)
             var depth = 1
             while depth > 0 {
                 depth = depth - 1
                 let id = stack[depth]
                 var contained = local[depth]
+                var within = area[depth]
                 if tc_contains(&self.skipped, id) {
                     // A construct left out of this build may hold the contact.
                     if watch_redundant {
@@ -1310,12 +1344,24 @@ extension TcProgram {
                         contained = true
                     }
                 }
-                if watch_unsafe && not contained && self.touches_unsafe(d, id, true) {
-                    try! unsafe_noted.push(d)
-                    watch_unsafe = false
+                if static_root && within == TC_AREA_OUTSIDE && self.has_alt(id, Alt.Expr_Closure) && self.expr_types[id] >= 0 {
+                    within = if self.closure_says_unsafe(self.expr_types[id]) { TC_AREA_EXCUSED } else { id }
                 }
-                if watch_redundant && redundant[d] == TC_UNSAFE_BODY_SEEN && not contained && self.touches_unsafe(d, id, false) {
-                    redundant[d] = TC_UNSAFE_CONTACT
+                let charges_closure = within >= 0 && not tc_contains(&static_noted, within)
+                let counts = watch_redundant && redundant[d] == TC_UNSAFE_BODY_SEEN
+                if watch_unsafe || counts || charges_closure {
+                    let contact = self.unsafe_contact(id)
+                    if watch_unsafe && contact.kind != TcContactKind.Extern && self.report_unsafe_contact(d, id, contact, contained, true) {
+                        try! unsafe_noted.push(d)
+                        watch_unsafe = false
+                    }
+                    if counts && self.report_unsafe_contact(d, id, contact, contained, false) {
+                        redundant[d] = TC_UNSAFE_CONTACT
+                    }
+                    if charges_closure && contact.kind != TcContactKind.Extern && self.report_unsafe_contact(d, id, contact, contained, false) {
+                        try! static_noted.push(within)
+                        self.refuse_static_closure(within, id, contact)
+                    }
                 }
                 self.check_sync_window(id, d)
                 var c = self.child_count(id) - 1
@@ -1325,9 +1371,11 @@ extension TcProgram {
                         if depth < stack.len() {
                             stack[depth] = child
                             local[depth] = contained
+                            area[depth] = within
                         } else {
                             try! stack.push(child)
                             try! local.push(contained)
+                            try! area.push(within)
                         }
                         depth = depth + 1
                     }
@@ -1470,18 +1518,25 @@ extension TcProgram {
         callable && (self.sigs[d].effects & TC_EFFECT_UNSAFE) == 0
     }
 
-    // The body half of `unsafe` (designs 130 and 136): node `id` of function
-    // `d`'s body names, binds, receives or returns a value of an unsafe type,
-    // or names an `unsafe static var`, so `d` must be declared `unsafe`.
-    // Returns whether it touched one, and refused when `report` says so:
-    // `redundant-unsafe` asks the question of a function that does declare
-    // `unsafe`, with no refusal.
+    // Whether declaration `d` is an extern that is not declared `safe`: naming
+    // one is contact. The one predicate every check of that contact asks
+    // (SL-1312).
+    public func is_unsafe_extern(&self, d: Int) -> Bool {
+        d >= 0 && self.res.decls[d].kind == ResDeclKind.Extern && (self.sigs[d].flags & TC_FLAG_SAFE) == 0
+    }
+
+    // THE unsafe trigger funnel: what node `id` of a body touches, by kind:
+    // Type (a value of an unsafe type, or an adjustment to one), Static (an
+    // `unsafe static var` named), Extern (an extern not declared `safe`,
+    // called or named as a value), Indirect (a call through a `FuncPointer`
+    // whose `F` says `unsafe`), or Nothing. The subject names the type, the
+    // static or the extern (SL-1312).
     // ENTRY POINTS:
     //     check_body_rules
-    public func touches_unsafe(&var self, d: Int, id: Int, report: Bool) -> Bool {
+    public func unsafe_contact(&self, id: Int) -> TcContact {
         let t = self.expr_types[id]
         if t < 0 {
-            return false
+            return TcContact(kind: TcContactKind.Nothing, subject: -1)
         }
         var found = self.unsafe_named(t)
         var a = self.adj_head[id]
@@ -1490,45 +1545,110 @@ extension TcProgram {
             found = self.unsafe_named(adj.to)
             a = adj.next
         }
-        let info = self.res.decls[d]
-        let site = self.decl_site(d)
         if found >= 0 {
-            var msg = StringBuilder()
-            try! msg.append("`")
-            try! msg.append(self.res.decl_path(d))
-            try! msg.append("` is not declared `unsafe`, but its body names a value of unsafe type (`")
-            try! msg.append(self.type_text(found))
-            try! msg.append("`) at ")
-            let m = self.node_in_module(id)
-            try! msg.append(self.res.node_position(m, id))
-            try! msg.append(": write `unsafe` after its parameter list, where every caller can see it")
-            if report {
-                self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
+            return TcContact(kind: TcContactKind.Type, subject: found)
+        }
+        let at = self.call_at[id]
+        if at >= 0 {
+            let c = self.calls[at]
+            if self.is_unsafe_extern(c.target) {
+                return TcContact(kind: TcContactKind.Extern, subject: c.target)
             }
-            return true
+            if c.role == TcRole.Value && c.target < 0 && c.owner >= 0 && self.kind_of(c.owner) == TcKind.Func &&
+                (self.types.ty(c.owner).a & TC_EFFECT_UNSAFE) != 0 {
+                let callee = self.res.first_node_child(id)
+                if callee >= 0 && self.is_nominal_of(self.expr_types[callee], self.known.func_pointer) {
+                    return TcContact(kind: TcContactKind.Indirect, subject: c.owner)
+                }
+            }
         }
         if not self.has_alt(id, Alt.Expr_Name) {
-            return false
+            return TcContact(kind: TcContactKind.Nothing, subject: -1)
         }
         let leaf = self.res.first_leaf(id)
         let b = self.binding_at(leaf)
         if b.kind != ResBindKind.Decl || b.decl < 0 {
-            return false
+            return TcContact(kind: TcContactKind.Nothing, subject: -1)
         }
         let target = self.res.decls[b.decl]
-        if target.kind != ResDeclKind.Static || (self.sigs[b.decl].flags & TC_FLAG_UNSAFE_VAR) == 0 {
+        if target.kind == ResDeclKind.Static && (self.sigs[b.decl].flags & TC_FLAG_UNSAFE_VAR) != 0 {
+            return TcContact(kind: TcContactKind.Static, subject: b.decl)
+        }
+        if self.is_unsafe_extern(b.decl) {
+            return TcContact(kind: TcContactKind.Extern, subject: b.decl)
+        }
+        TcContact(kind: TcContactKind.Nothing, subject: -1)
+    }
+
+    // What contact `c` at node `id` costs body owner `d`: refuses when
+    // `report` says so, and returns whether it counts as contact, which
+    // `redundant-unsafe` asks of a function that does declare `unsafe`.
+    // `contained` (a closure whose own type names an unsafe type) excuses
+    // contact with unsafe types only: the slot that hands the closure its
+    // value vouches for that value, not for an extern or a static it names.
+    // An extern's contact counts and is not yet refused (SL-1312).
+    // ENTRY POINTS:
+    //     check_body_rules
+    func report_unsafe_contact(&var self, d: Int, id: Int, c: TcContact, contained: Bool, report: Bool) -> Bool {
+        if c.kind == TcContactKind.Nothing || (contained && c.kind == TcContactKind.Type) {
             return false
         }
+        if c.kind == TcContactKind.Extern || not report {
+            return true
+        }
+        let info = self.res.decls[d]
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.res.decl_path(d))
-        try! msg.append("` is not declared `unsafe`, but its body names an unsafe static (`")
-        try! msg.append(self.res.decl_path(b.decl))
-        try! msg.append("`): write `unsafe` after its parameter list, where every caller can see it")
-        if report {
-            self.refuse_in(info.module, site, "unsafe.undeclared", msg.build())
-        }
+        try! msg.append("` is not declared `unsafe`, but its body names ")
+        try! msg.append(self.contact_text(id, c))
+        try! msg.append(": write `unsafe` after its parameter list, where every caller can see it")
+        self.refuse_in(info.module, self.decl_site(d), "unsafe.undeclared", msg.build())
         true
+    }
+
+    // Whether closure type `t` says `unsafe`: a function type that does, or
+    // the `FuncPointer` whose `F` does, which is what a closure takes where
+    // one is expected.
+    func closure_says_unsafe(&self, t: Int) -> Bool {
+        var f = t
+        if self.is_nominal_of(t, self.known.func_pointer) {
+            f = self.arg_of(t, 0)
+        }
+        self.kind_of(f) == TcKind.Func && (self.types.ty(f).a & TC_EFFECT_UNSAFE) != 0
+    }
+
+    // A closure in a static's initializer names what makes a function
+    // `unsafe`, and no function stands over it to be charged: its own type
+    // must say `unsafe` (SL-1321).
+    func refuse_static_closure(&var self, closure: Int, id: Int, c: TcContact) {
+        var msg = StringBuilder()
+        try! msg.append("this closure names ")
+        try! msg.append(self.contact_text(id, c))
+        try! msg.append(", and it stands in a static's initializer, so its own type must say `unsafe`: write `unsafe` in the function type the static holds")
+        self.refuse_in(self.node_in_module(closure), closure, "unsafe.static-closure", msg.build())
+    }
+
+    // What contact `c` at node `id` names, as a refusal says it: `a value of
+    // unsafe type (`T`) at 3:5`, or `an unsafe static (`G`)`.
+    func contact_text(&self, id: Int, c: TcContact) -> String {
+        var msg = StringBuilder()
+        if c.kind == TcContactKind.Static {
+            try! msg.append("an unsafe static (`")
+            try! msg.append(self.res.decl_path(c.subject))
+            try! msg.append("`)")
+        } else if c.kind == TcContactKind.Extern {
+            try! msg.append("the unsafe extern `")
+            try! msg.append(self.name_text(self.res.decls[c.subject].name))
+            try! msg.append("` at ")
+            try! msg.append(self.res.node_position(self.node_in_module(id), id))
+        } else {
+            try! msg.append("a value of unsafe type (`")
+            try! msg.append(self.type_text(c.subject))
+            try! msg.append("`) at ")
+            try! msg.append(self.res.node_position(self.node_in_module(id), id))
+        }
+        msg.build()
     }
 
     // A `borrow` block or `for` whose head calls a `borrows(sync)` accessor

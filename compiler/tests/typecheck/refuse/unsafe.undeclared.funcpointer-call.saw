@@ -1,0 +1,12 @@
+// refuses: unsafe.undeclared at 10:6
+// a call through a `FuncPointer` whose `F` says `unsafe` is contact, though
+// `F`'s signature names no unsafe type; possessing the pointer is not
+// message: its body names a value of unsafe type (`(Int32) unsafe sync -> Int32`)
+
+func hold(p: FuncPointer<(Int32) unsafe sync -> Int32>) -> Int32 {
+    3
+}
+
+func relay(p: FuncPointer<(Int32) unsafe sync -> Int32>) -> Int32 {
+    p(4)
+}

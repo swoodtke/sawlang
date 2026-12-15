@@ -11,8 +11,8 @@ import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResDeclKind, ResImportForm}
 import sawtypecheck.model.{TC_EFFECT_BORROWS, TC_EFFECT_BORROWS_SYNC, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT,
-                               TC_FLAG_BORROWS_TYPE, TC_FLAG_DEFAULT_BODY, TC_FLAG_DERIVED_TWIN, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE,
-                               TC_FLAG_SYNTHESIZE_SHARED, TC_FLAG_UNSAFE_STRUCT, TC_FLAG_UNSAFE_VAR,
+                               TC_FLAG_BORROWS_TYPE, TC_FLAG_DEFAULT_BODY, TC_FLAG_DERIVED_TWIN, TC_FLAG_SAFE, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE,
+                               TC_FLAG_SYNTHESIZE_SHARED, TC_FLAG_UNSAFE_STRUCT, TC_FLAG_UNSAFE_VAR, TC_FLAG_UNSAFE_WRITTEN,
                                TC_FLAG_VARIADIC, TC_FLAG_WRITTEN_RETURN, TcHeadKind, TcLend,
                                TcParam, TcReceiver}
 import sawtypecheck.program.{TcProgram}
@@ -646,12 +646,21 @@ extension TcProgram {
         var result = -1
         let n = self.child_count(node)
         var k = 0
+        // The first leaf is the extern's name, which may itself read `safe`;
+        // a later one is `...` or the effect slot's word.
+        var named = false
         while k < n {
             let c = self.child(node, k)
             if self.is_leaf(c) {
                 let word = self.text(m, c)
-                if word.equals("...") {
+                if not named {
+                    named = true
+                } else if word.equals("...") {
                     flags = flags | TC_FLAG_VARIADIC
+                } else if word.equals("safe") {
+                    flags = flags | TC_FLAG_SAFE
+                } else if word.equals("unsafe") {
+                    flags = flags | TC_FLAG_UNSAFE_WRITTEN
                 }
             } else if self.has_alt(c, Alt.Decl_ExternParam) || self.has_alt(c, Alt.Decl_Param_Plain) {
                 let leaf = self.res.first_leaf(c)

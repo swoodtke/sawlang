@@ -6,6 +6,7 @@ either a file in this directory or an existing `tests/corpus/` test that already
 asserts the same rule at the same position — this table is the record of which,
 and the dedup decisions are meant to be audited from it.
 
+**976 rows**, counted from the table when SL-1312 U2 added U66 and U67, a closure in a static's initializer saying `unsafe` in its own type; previously
 **974 rows**, counted from the table when SL-1313 added K295 and K296, a spawn borrow released only by a join of its handle, after SL-1312 U1 added U52-U65 (14 rows, extern `safe`); previously
 **958 rows**, counted from the table when SL-1316 added K294, a generic `Thread.spawn` result Send-checked per instantiation; previously
 **957 rows**, counted from the table when SL-1314 added K293, user formatting never reading the compiler's scratch; previously
@@ -707,7 +708,7 @@ Claim source: spec 10 *Unsafe Code*; designs 130, 136, 149, 188 u6
 | U09 | reversed effect order `sync unsafe` | `errors/unsafe_effect_slot_order.saw` |  |
 | U10 | a line-level `unsafe { ... }` block | `errors/unsafe_expression_marker_removed.saw` |  |
 | U11 | function TYPE naming an unsafe type without the marker | `errors/unsafe_fn_type_missing_effect.saw` |  |
-| U12 | function TYPE declaring `unsafe` over a safe signature (rule 7) | `errors/unsafe_fn_type_safe_signature.saw` |  |
+| U12 | function TYPE declaring `unsafe` over a safe signature: legal, and an unsafe type, so a function that takes or calls one is `unsafe` | `errors/unsafe_fn_type_safe_signature.saw` | SL-1312 (c1-c4): rule 7's second half is gone; `unsafe_named` finds the type, the funnel `unsafe_contact` reads it |
 | U13 | a closure with an unsafe body inside a safe function | `errors/unsafe_closure_in_safe_function.saw` |  |
 | U14 | a closure whose signature names an unsafe type, in an `unsafe` slot | `unsafe_closure_domain.saw` |  |
 | U15 | a safe closure passed into an unsafe function stays safe | `unsafe_closure_domain.saw` |  |
@@ -751,16 +752,18 @@ Claim source: spec 10 *Unsafe Code*; designs 130, 136, 149, 188 u6
 | U53 | the extern trigger at every position of a body: a closure, a closure nested in one, a default value, an `@export`, a `sync` function, a generic, a trait requirement's default body, a method, a conformance `deinit`, a `Thread.spawn` brace and a `blocking` extern's call; each function is charged by name | `U53_extern_trigger_positions.saw` | SL-1312 (c1-c4): one funnel, a position matrix; `@test "name" { }` blocks are exempt (owner, Dec 15); XFAIL until the hard error |
 | U54 | an extern taken as a value, a function type or a `FuncPointer`, in a safe function is contact | `U54_extern_value_needs_unsafe.saw` | SL-1312 (c1-c4): naming an unsafe extern is contact however it is named; XFAIL until the hard error |
 | U55 | the value of an unsafe extern has a type that says `unsafe`, so it is refused into a plain function type, a plain `FuncPointer` and a static's `FuncPointer` | `U55_extern_value_type_says_unsafe.saw` | SL-1312 (c1-c4): `unsafe.extern-value`, the value-type check `extern_value_fits`; XFAIL until the hard error |
-| U56 | a function type may say `unsafe` over a safe signature: inside an `unsafe` function it holds `abs` as a function value, a `FuncPointer` and a parameter, and calls it | `U56_unsafe_function_type_over_safe_signature.saw` | SL-1312 (c1-c4): design 130's rule 7 amended; XFAIL until the rule-7 amendment |
-| U57 | a type that says `unsafe` is an unsafe type: a parameter of one is signature contact, a call through a `FuncPointer` whose `F` says `unsafe` is body contact, and possessing one is safe | `U57_call_through_unsafe_function_type.saw` | SL-1312 (c1-c4): `unsafe_named` amended, `Indirect` contact; XFAIL until the rule-7 amendment |
+| U56 | a function type may say `unsafe` over a safe signature: inside an `unsafe` function it holds `abs` as a function value, a `FuncPointer` and a parameter, and calls it | `U56_unsafe_function_type_over_safe_signature.saw` | SL-1312 (c1-c4): design 130's rule 7 amended in `check_function_type` |
+| U57 | a type that says `unsafe` is an unsafe type: a parameter of one is signature contact, a call through a `FuncPointer` whose `F` says `unsafe` is body contact, and possessing one is safe | `U57_call_through_unsafe_function_type.saw` | SL-1312 (c1-c4): `unsafe_named` amended, `Indirect` contact in the funnel `unsafe_contact` |
 | U58 | control: a `safe` extern is called, called in a closure, taken as a plain function value and as a plain `FuncPointer`, and a `blocking ... safe` one is called, all from functions that say nothing about `unsafe` | `U58_safe_extern_needs_no_unsafe.saw` | SL-1312 (c1-c4): the SAFE policy (c4); passes from the parser slot on |
 | U59 | control: an explicit `unsafe` extern called from an `unsafe` function | `U59_explicit_unsafe_extern.saw` | SL-1312 (c1-c4): `unsafe` in the extern slot spells the default |
-| U60 | declarations of one symbol agree on `safe`: `safe` against an explicit `unsafe` is refused at the declaration | `U60_extern_safe_agreement.saw` and `modules/sl1312_agree/` | SL-1312 (c1-c4): `extern.safe-disagree` beside `extern.blocking-disagree`; XFAIL until U2 |
+| U60 | declarations of one symbol agree on `safe`: `safe` against an explicit `unsafe` is refused at the declaration | `U60_extern_safe_agreement.saw` and `modules/sl1312_agree/` | SL-1312 (c1-c4): `extern.safe-disagree` beside `extern.blocking-disagree`, in `check_extern_agreement` |
 | U61 | the same, `safe` against an unmarked declaration | `U61_extern_safe_agreement_unmarked.saw` and `modules/sl1312_agree_unmarked/` | SL-1312 (c1-c4): a lint through the migration, `extern.safe-disagree` after; XFAIL until the hard error |
-| U62 | `safe` on an extern whose signature names an unsafe type is refused | `U62_safe_extern_with_unsafe_type.saw` | SL-1312 (c1-c4): `extern.safe-unsafe-type`, rule 7's first half applied to externs; XFAIL until U2 |
+| U62 | `safe` on an extern whose signature names an unsafe type is refused | `U62_safe_extern_with_unsafe_type.saw` | SL-1312 (c1-c4): `extern.safe-unsafe-type`, rule 7's first half applied to externs, in `check_extern_safe` |
 | U63 | control: the rule is not transitive; a safe function calls the `unsafe` wrapper of an unsafe extern with no ceremony | `U63_unsafe_extern_wrapper_not_transitive.saw` | SL-1312 (c1-c4): design 130's non-transitivity |
-| U64 | a closure in a static's initializer that names an unsafe extern must say `unsafe` in its own type | `U64_static_initializer_closure_extern.saw` | SL-1321: a static's initializer has no enclosing function to charge; `unsafe.static-closure` |
+| U64 | a closure in a static's initializer that names an unsafe static or a value of an unsafe type must say `unsafe` in its own type | `U64_static_initializer_closure_unsafe.saw` | SL-1321: a static's initializer has no enclosing function to charge; `unsafe.static-closure`, the static-domain watch in `check_body_rules` |
 | U65 | a closure whose own type names an unsafe type, passed to an `unsafe` slot, still charges its enclosing function for an unsafe extern it calls | `U65_contained_closure_extern.saw` | SL-1312 (c1-c4), owner ruling Dec 15: the contained-closure exemption covers unsafe-type contact only; XFAIL until the hard error |
+| U66 | the same for a closure that names an unsafe extern | `U66_static_initializer_closure_extern.saw` | SL-1312 (c1-c4), SL-1321: the funnel's `Extern` kind, refused with the hard error; XFAIL until the hard error |
+| U67 | control: a static's closure whose own type says `unsafe` names an unsafe static, an unsafe type and a nested closure, and a safe function holds the pointer | `U67_static_initializer_closure_says_unsafe.saw` | SL-1321: the spelling U64 asks for |
 
 ## Always-on runtime checks
 
@@ -1533,11 +1536,11 @@ Obligation 3 asks a safety-surface brief for its rows FIRST, so a row that
 states a ruling the compiler has not been taught yet lands as a cited XFAIL and
 the unit that teaches it removes the marker.
 
-Open: **U52-U57, U60-U62, U64, U65** — SL-1312's rows (externs are unsafe
-unless declared `safe`), written ahead of the typechecker as obligation 3 asks.
-U56, U57, U60 and U62 flip with the typechecker unit (the rule-7 amendment and
-the two `extern.safe-*` rules); U52-U55, U61 and U65 flip with the hard error.
-U64 is SL-1321's. U58, U59 and U63 are the controls that pass today and must
+Open: **U52-U55, U61, U65, U66** — SL-1312's rows (externs are unsafe unless
+declared `safe`), written ahead of the typechecker as obligation 3 asks. They
+flip with the hard error. U56, U57, U60, U62 and U64 landed with the
+typechecker unit (the rule-7 amendment, the two `extern.safe-*` rules and
+SL-1321's static-domain watch). U58, U59, U63 and U67 are the controls and must
 keep passing.
 
 Closed: **K270-K279** — SL-1226's atomics rows, each covered by a test its row

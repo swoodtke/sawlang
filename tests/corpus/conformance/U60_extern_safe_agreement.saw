@@ -5,7 +5,6 @@
 // calls one C function by that name. The refusal is `extern.safe-disagree`,
 // checked in `check_extern_agreement`.
 // COMPILE-FLAGS: --module-path sl1312_agree={TESTDIR}/modules/sl1312_agree
-// XFAIL: SL-1312 `safe` is not compared across declarations yet
 // EXPECT: error
 // EXPECT-ERROR-RULE: extern.safe-disagree
 // EXPECT-ERROR-CONTAINS: but another declaration of the same symbol

@@ -7,7 +7,7 @@ import sawresolve.model.{ResDeclKind, ResModuleKind, ResVis}
 import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT,
-                               TC_FLAG_BORROWS_TYPE, TC_FLAG_DEFAULT_BODY, TC_FLAG_DERIVED_TWIN, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE,
+                               TC_FLAG_BORROWS_TYPE, TC_FLAG_DEFAULT_BODY, TC_FLAG_DERIVED_TWIN, TC_FLAG_SAFE, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE,
                                TC_FLAG_SYNTHESIZE_SHARED, TC_FLAG_UNSAFE_STRUCT, TC_FLAG_UNSAFE_VAR,
                                TC_FLAG_VARIADIC, TC_TIER_COPY, TC_TIER_EXPLICIT, TcConformance, TcLend, TcMember, TcSource, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
@@ -402,6 +402,9 @@ extension TcProgram {
         }
         if (s.flags & TC_FLAG_BLOCKING) != 0 {
             try! out.append(" blocking")
+        }
+        if (s.flags & TC_FLAG_SAFE) != 0 {
+            try! out.append(" safe")
         }
         if (s.flags & TC_FLAG_SYNTHESIZE_SHARED) != 0 {
             try! out.append(" synthesize-shared")

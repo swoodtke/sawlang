@@ -1708,6 +1708,11 @@ extension TcProgram {
                 k = k + 1
             }
         }
+        // A function type that says `unsafe` is itself an unsafe type, which
+        // its own parts may not name (spec, The effect on a function type).
+        if info.kind == TcKind.Func && (info.a & TC_EFFECT_UNSAFE) != 0 {
+            return t
+        }
         return -1
     }
 
@@ -1764,8 +1769,9 @@ extension TcProgram {
         found
     }
 
-    // A function type says `unsafe` exactly when a parameter or its result
-    // names an unsafe type, judged on the type as written.
+    // A function type whose parameter or result names an unsafe type says
+    // `unsafe`, judged on the type as written. The converse is legal: `unsafe`
+    // over a safe signature is the type of an unsafe extern taken as a value.
     func check_function_type(&var self, node: Int) {
         let t = self.node_types[node]
         if t < 0 {
@@ -1777,20 +1783,14 @@ extension TcProgram {
         }
         let declared = (info.a & TC_EFFECT_UNSAFE) != 0
         let named = self.unsafe_named(t)
-        let m = self.node_module(node)
         if named >= 0 && not declared {
+            let m = self.node_module(node)
             var msg = StringBuilder()
             try! msg.append("the function type `")
             try! msg.append(self.type_text(t))
             try! msg.append("` names an unsafe type (`")
             try! msg.append(self.type_text(named))
             try! msg.append("`) but its effect slot does not say `unsafe`")
-            self.refuse_in(m, node, "unsafe.function-type", msg.build())
-        } else if named < 0 && declared {
-            var msg = StringBuilder()
-            try! msg.append("the function type `")
-            try! msg.append(self.type_text(t))
-            try! msg.append("` declares `unsafe` but its signature names no unsafe type: a function taking only safe types must be sound for every input")
             self.refuse_in(m, node, "unsafe.function-type", msg.build())
         }
     }

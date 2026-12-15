@@ -1,0 +1,12 @@
+// refuses: extern.safe-unsafe-type at 7:10
+// `safe` on an extern whose signature names an unsafe type: the pointer is a
+// precondition, and `safe` says every argument is sound (SL-1312)
+// message: names an unsafe type (`UnsafePointer<UInt8>`)
+
+extern "C" {
+    func sl1312_fill(dst: UnsafePointer<UInt8>, n: Int) safe
+}
+
+func main() {
+    print(1)
+}

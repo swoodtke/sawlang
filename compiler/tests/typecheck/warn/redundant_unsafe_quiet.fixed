@@ -52,6 +52,31 @@ func generic<T>(x: T) unsafe -> T {
     x
 }
 
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func in_extern() unsafe -> Int32 {
+    abs(-3 as Int32)
+}
+
+func in_extern_value() unsafe -> Int32 {
+    let f: (Int32) unsafe sync -> Int32 = abs
+    f(-4 as Int32)
+}
+
+func in_pointer_call(p: FuncPointer<(Int32) unsafe sync -> Int32>) unsafe -> Int32 {
+    p(5)
+}
+
+func with_pointer(body: (UnsafePointer<Int8>) unsafe sync -> Int) unsafe -> Int {
+    body(0 as UnsafePointer<Int8>)
+}
+
+func in_contained_closure() unsafe -> Int {
+    with_pointer({ p in COUNTER })
+}
+
 func drive() unsafe {
     let s = Slot(n: 1)
     var cell = 2
@@ -59,6 +84,7 @@ func drive() unsafe {
     try! values.push(1)
     print(in_signature((&var cell) as UnsafePointer<Int>) + in_body() + in_static() + s.peek() + s.twice() + generic(1))
     in_closure(&values)
+    print(in_extern() + in_extern_value() + in_pointer_call(abs) + (in_contained_closure() as Int32))
 }
 
 func main() {

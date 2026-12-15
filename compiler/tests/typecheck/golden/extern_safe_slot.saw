@@ -1,0 +1,15 @@
+// flags: --std-root std
+// An extern's effect slot: `safe`, an explicit `unsafe`, none, and a function
+// named `safe`, whose name is not the slot's word (SL-1312).
+
+extern "C" {
+    func sl1312_clock() safe -> Int
+    func sl1312_plain(x: Int) -> Int
+    func sl1312_marked(x: Int) unsafe -> Int
+    blocking func sl1312_nap(ms: Int) safe -> Int
+    func safe(x: Int) -> Int
+}
+
+func main() unsafe {
+    print(sl1312_clock() + sl1312_plain(1) + sl1312_marked(2) + safe(3))
+}

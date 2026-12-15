@@ -1,11 +1,10 @@
-// Design 136 unit B, the other half of the same rule: `unsafe` on a function type
-// whose signature names no unsafe type claims an obligation the types cannot
-// carry. The type-position effect exists to hand an unsafe VALUE into an unnamed
-// function, so a slot taking only safe types has nothing to declare — the error
-// teaches rule 7.
+// Conformance row U12: a function type that says `unsafe` is an unsafe type
+// even over a safe signature (SL-1312 amends design 136's rule 7), so a
+// function that takes one, or calls a value of one, is declared `unsafe`.
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: declares `unsafe` but its signature names no unsafe type
-// EXPECT-ERROR-CONTAINS: a function taking only safe types must be sound for every input
+// EXPECT-ERROR-RULE: unsafe.undeclared
+// EXPECT-ERROR-CONTAINS: `apply` is not declared `unsafe`, but its signature names a value of unsafe type (`(Int) unsafe sync -> Int`)
+// EXPECT-ERROR-CONTAINS: `apply` is not declared `unsafe`, but its body names a value of unsafe type
 
 func apply(body: (Int) unsafe sync -> Int) -> Int { body(1) }
 

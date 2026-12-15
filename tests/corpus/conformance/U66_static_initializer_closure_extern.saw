@@ -1,0 +1,20 @@
+// Conformance row U66 — a closure in a static's initializer that names an unsafe extern owes `unsafe`
+//
+// U64's rule for an unsafe extern: a static's initializer has no enclosing
+// function to charge, so a closure that names one must say `unsafe` in its own
+// function type. The refusal is `unsafe.static-closure`, the static-domain half
+// of the funnel.
+// XFAIL: SL-1312 an extern named in a closure is charged no contact today
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.static-closure
+// EXPECT-ERROR-CONTAINS: its own type must say `unsafe`
+
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+static CLOSER: FuncPointer<(Int32) sync -> Int32> = { fd in close(fd) }
+
+func main() {
+    print(1)
+}

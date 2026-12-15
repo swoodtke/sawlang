@@ -4,7 +4,6 @@
 // unsafe extern taken as a value, so it is legal although `Int32` is a safe type.
 // Inside an `unsafe` function it holds `abs` and calls it, as a function value
 // and as a `FuncPointer`.
-// XFAIL: SL-1312 rule 7 still refuses `unsafe` over a safe signature
 // EXPECT: success
 // EXPECT-OUTPUT:
 // 3

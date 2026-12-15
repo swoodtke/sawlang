@@ -1,0 +1,12 @@
+// refuses: unsafe.undeclared at 10:6
+// a function type that says `unsafe` over a safe signature is an unsafe type,
+// so a function that takes one is declared `unsafe` (SL-1312)
+// message: its signature names a value of unsafe type (`(Int) unsafe sync -> Int`)
+
+func apply(f: (Int) unsafe sync -> Int) unsafe -> Int {
+    f(1)
+}
+
+func take(f: (Int) unsafe sync -> Int) -> Int {
+    0
+}

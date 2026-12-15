@@ -25,7 +25,7 @@ import sawtypecheck.nodetable.{TcNodeTable}
 import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.model.{TC_BIND_DEFAULT, TC_CAUSE_BLOCKS_THREAD, TC_CAUSE_PAIRED, TC_EFFECT_BLOCKING, TC_EFFECT_BORROWS,
-                               TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_STATIC, TC_FLAG_WRITTEN_RETURN,
+                               TC_EFFECT_CONSTEXPR, TC_EFFECT_SYNC, TC_FLAG_BLOCKING, TC_FLAG_VARIADIC, TC_FLAG_DEFAULT_BODY, TC_FLAG_SAFE, TC_FLAG_STATIC, TC_FLAG_UNSAFE_WRITTEN, TC_FLAG_WRITTEN_RETURN,
                                TC_FORBID_CLOSURE, TC_FORBID_ERASE, TC_FORBID_ROOT_ERASED, TC_FORBID_ROOT_VALUE,
                                TC_FORBID_SYNC, TC_FORBID_THREAD, TC_FORBID_WINDOW, TcSide, TC_ITEM_CALL, TC_ITEM_CAPTURE, TC_ITEM_COPY, TC_ITEM_ERASE, TC_ITEM_LITERAL, TC_SUMMARY_BODY,
                                TcAtom, TcCall, TcItem, TcRole, TcStatusKind,
@@ -1345,7 +1345,7 @@ extension TcProgram {
                 let symbol = self.name_text(self.res.decls[d].name)
                 let reference = references[tc_symbol_index(&symbols, symbol)]
                 if (self.check_extern_profile(d) && self.check_offload_signature(d) && self.check_extern_c_abi(d)
-                    && self.check_entry_symbol(d, symbol) && reference != d) {
+                    && self.check_extern_safe(d) && self.check_entry_symbol(d, symbol) && reference != d) {
                     self.check_extern_agreement(d, reference)
                 }
             }
@@ -1696,6 +1696,26 @@ extension TcProgram {
         ok
     }
 
+    // Whether extern `d` may say `safe`: an unsafe-typed parameter or result
+    // is a precondition the caller carries, and `safe` says there is none.
+    func check_extern_safe(&var self, d: Int) -> Bool {
+        if (self.sigs[d].flags & TC_FLAG_SAFE) == 0 {
+            return true
+        }
+        let found = self.signature_unsafe_named(d)
+        if found < 0 {
+            return true
+        }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.name_text(self.res.decls[d].name))
+        try! msg.append("` is declared `safe`, but its signature names an unsafe type (`")
+        try! msg.append(self.type_text(found))
+        try! msg.append("`): `safe` says every argument is sound, and an unsafe-typed parameter is a precondition; drop `safe`")
+        self.refuse_blocking_decl(d, "extern.safe-unsafe-type", msg.build())
+        false
+    }
+
     // Whether type `t` crosses an extern's C convention in one register, the
     // accepted set of `Target.c_class` (an erased pointer is two words, and
     // is refused there too). `result` admits `Void` and `Never`. It is not
@@ -1786,9 +1806,45 @@ extension TcProgram {
             self.refuse_blocking_decl(d, "extern.signature-disagree", msg.build())
         }
         let blocks = (self.sigs[d].flags & TC_FLAG_BLOCKING) != 0
-        if blocks == ((self.sigs[reference].flags & TC_FLAG_BLOCKING) != 0) {
+        if blocks != ((self.sigs[reference].flags & TC_FLAG_BLOCKING) != 0) {
+            self.refuse_blocking_disagree(d, symbol, other, blocks)
+        }
+        self.check_safe_agreement(d, reference, symbol, other)
+    }
+
+    // `safe` against an explicit `unsafe` of another declaration of the same
+    // symbol. `safe` against an unmarked one is the migration's to report.
+    func check_safe_agreement(&var self, d: Int, reference: Int, symbol: String, other: String) {
+        let flags = self.sigs[d].flags
+        let theirs = self.sigs[reference].flags
+        let safe_here = (flags & TC_FLAG_SAFE) != 0
+        let safe_there = (theirs & TC_FLAG_SAFE) != 0
+        if safe_here == safe_there {
             return
         }
+        let unsafe_here = (flags & TC_FLAG_UNSAFE_WRITTEN) != 0
+        let unsafe_there = (theirs & TC_FLAG_UNSAFE_WRITTEN) != 0
+        if not ((safe_here && unsafe_there) || (safe_there && unsafe_here)) {
+            return
+        }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(symbol)
+        if safe_here {
+            try! msg.append("` is declared here `safe`, but another declaration of the same symbol, in `")
+            try! msg.append(other)
+            try! msg.append("`, declares it `unsafe`")
+        } else {
+            try! msg.append("` is declared here `unsafe`, but another declaration of the same symbol, in `")
+            try! msg.append(other)
+            try! msg.append("`, declares it `safe`")
+        }
+        try! msg.append(": every declaration of one symbol must agree on `safe`")
+        self.refuse_blocking_decl(d, "extern.safe-disagree", msg.build())
+    }
+
+    // `blocking` against the other declaration's absence of it.
+    func refuse_blocking_disagree(&var self, d: Int, symbol: String, other: String, blocks: Bool) {
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(symbol)

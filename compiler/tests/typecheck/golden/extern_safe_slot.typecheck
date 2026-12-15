@@ -1,0 +1,23 @@
+(Module extern_safe_slot
+  (declarations
+    (extern sl1312_clock 6:10 private (signature (params) -> Int safe) (summary declared (suspends no) (sync-callable yes)))
+    (extern sl1312_plain 7:10 private (signature (params (x Int owned)) -> Int) (summary declared (suspends no) (sync-callable yes)))
+    (extern sl1312_marked 8:10 private (signature (params (x Int owned)) -> Int) (summary declared (suspends no) (sync-callable yes)))
+    (extern sl1312_nap 9:19 private (signature (params (ms Int owned)) -> Int blocking safe) (summary declared (suspends yes) (sync-callable no)))
+    (extern safe 10:10 private (signature (params (x Int owned)) -> Int) (summary declared (suspends no) (sync-callable yes)))
+    (func main 13:6 private (signature (params) (effects unsafe) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (main 13:6
+      (14:5-14:73 Call.paren Void value temp (builtin print))
+      (14:11-14:72 Binary Int value borrow (op + + +))
+      (14:11-14:25 Call.paren Int value temp (call extern_safe_slot.sl1312_clock()))
+      (14:28-14:43 Call.paren Int value temp (call extern_safe_slot.sl1312_plain(x: Int)))
+      (14:41-14:42 IntLit Int value temp)
+      (14:46-14:62 Call.paren Int value temp (call extern_safe_slot.sl1312_marked(x: Int)))
+      (14:60-14:61 IntLit Int value temp)
+      (14:65-14:72 Call.paren Int value temp (call extern_safe_slot.safe(x: Int)))
+      (14:70-14:71 IntLit Int value temp))))

@@ -4570,7 +4570,13 @@ extension TcProgram {
             try! params.push(p.ty)
             k = k + 1
         }
-        self.mk_func(&params, s.result, effects | TC_EFFECT_SENDABLE)
+        // The value says `unsafe` exactly when the signature names an unsafe
+        // type: a declaration's own marker is a promise about its body.
+        var built = effects & ~TC_EFFECT_UNSAFE
+        if self.signature_unsafe_named(d) >= 0 {
+            built = built | TC_EFFECT_UNSAFE
+        }
+        self.mk_func(&params, s.result, built | TC_EFFECT_SENDABLE)
     }
 
     // `self`: the receiver, a place of the enclosing type.

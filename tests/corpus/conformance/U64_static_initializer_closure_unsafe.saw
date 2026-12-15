@@ -1,0 +1,20 @@
+// Conformance row U64 — a closure in a static's initializer owes `unsafe` in its own type
+//
+// A static's initializer has no enclosing function to charge, so a closure that
+// names an unsafe static or a value of an unsafe type must say `unsafe` in its
+// own function type. The refusal is `unsafe.static-closure`, the static-domain
+// half of the funnel, and it anchors at the closure.
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.static-closure
+// EXPECT-ERROR-CONTAINS: this closure names an unsafe static (`G`), and it stands in a static's initializer, so its own type must say `unsafe`
+// EXPECT-ERROR-CONTAINS: this closure names a value of unsafe type (`UnsafePointer<Int>`)
+
+unsafe static var G: Int = 41
+
+static READ: FuncPointer<(Int) sync -> Int> = { n in G + n }
+
+static PEEK: FuncPointer<(Int) sync -> Int> = { n in (n as UnsafePointer<Int>)[0] }
+
+func main() {
+    print(1)
+}

@@ -1,0 +1,15 @@
+// refuses: unsafe.undeclared at 13:6
+// a closure whose own type names an unsafe type excuses contact with unsafe
+// types only: the `unsafe static var` it names is charged to the enclosing
+// function (SL-1312)
+// message: its body names an unsafe static (`COUNTER`)
+
+unsafe static var COUNTER: Int = 0
+
+func with_pointer(body: (UnsafePointer<Int8>) unsafe sync -> Int) unsafe -> Int {
+    body(0 as UnsafePointer<Int8>)
+}
+
+func peek() -> Int {
+    with_pointer({ p in COUNTER })
+}

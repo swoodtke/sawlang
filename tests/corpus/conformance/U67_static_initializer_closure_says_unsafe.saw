@@ -1,0 +1,28 @@
+// Conformance row U67 — control: a static's closure whose own type says `unsafe`
+//
+// The closure names an unsafe static, an unsafe type and a nested closure, and
+// its own function type says `unsafe`, which is the spelling U64 asks for. A
+// safe function may hold the pointer, and an `unsafe` one calls it.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 42
+// 7
+
+unsafe static var G: Int = 41
+
+static READ: FuncPointer<(Int) unsafe sync -> Int> = { n in G + n }
+
+static PEEK: FuncPointer<(UnsafePointer<Int>) unsafe sync -> Int> = { p in
+    let twice: (Int) -> Int = { x in x * 2 }
+    twice(p[0]) - p[0]
+}
+
+func hold() -> FuncPointer<(Int) unsafe sync -> Int> {
+    READ
+}
+
+func main() unsafe {
+    print(hold()(1))
+    var slot = 7
+    print(PEEK(&var slot as UnsafePointer<Int>))
+}

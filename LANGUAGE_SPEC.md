@@ -18186,7 +18186,29 @@ this way; the descriptor's owner (`File`) is the safe surface instead.
 
 Declarations of one symbol agree on `safe` as they do on `blocking`. A `safe`
 declaration beside an explicit `unsafe` one is refused at the declaration,
-naming the other declaration's module:
+naming the other declaration's module. The two declarations stand in two
+modules, so the example is two files:
+
+```saw-fragment
+// probes.saw
+extern "C" {
+    func probe(x: Int) unsafe -> Int
+}
+
+// main.saw
+import probes.{probe}
+
+extern "C" {
+    func probe(x: Int) safe -> Int
+    // error: `probe` is declared here `safe`, but another declaration of the
+    //        same symbol, in `probes`, declares it `unsafe`: every declaration
+    //        of one symbol must agree on `safe`
+}
+```
+
+A `safe` declaration beside an unmarked one is the same refusal once the
+migration ends; until then `sawc lint` reports it (see [The trigger
+rule](#the-trigger-rule)):
 
 ```saw-pending SL-1312
 // error-rule: extern.safe-disagree
@@ -18201,16 +18223,14 @@ extern "C" {
 //        symbol must agree on `safe`
 ```
 
-A `safe` declaration beside an unmarked one is the same refusal once the
-migration ends; until then `sawc lint` reports it (see [The trigger
-rule](#the-trigger-rule)). The `@export` of a symbol is not compared with an
+The `@export` of a symbol is not compared with an
 extern's `safe`: an export whose parameters are all safe types is sound for
 every input already, by the soundness rule for `unsafe`.
 
 `safe` is refused on a signature that names an unsafe type. Such a parameter is
 a precondition the caller carries, and `safe` says there is none:
 
-```saw-pending SL-1312
+```saw-error
 // error-rule: extern.safe-unsafe-type
 // error-contains: is declared `safe`, but its signature names an unsafe type
 extern "C" {
@@ -18957,9 +18977,22 @@ and an `unsafe static var` it names, are charged to the enclosing function,
 which must be `unsafe`.
 
 A closure in a static's initializer has no enclosing function to charge, so its
-own type must say `unsafe` when its body names an unsafe extern.
+own type must say `unsafe` when its body names a value of an unsafe type, an
+`unsafe static var` or an unsafe extern. The error stands at the closure:
 
-```saw-pending SL-1321
+```saw-error
+// error-rule: unsafe.static-closure
+// error-contains: its own type must say `unsafe`
+unsafe static var COUNTER: Int = 0
+
+static BUMP: FuncPointer<(Int) sync -> Int> = { n in COUNTER + n }
+// error: this closure names an unsafe static (`COUNTER`), and it stands in a
+//        static's initializer, so its own type must say `unsafe`
+```
+
+An unsafe extern is refused the same way:
+
+```saw-pending SL-1312
 // error-rule: unsafe.static-closure
 // error-contains: its own type must say `unsafe`
 extern "C" {
@@ -18970,6 +19003,10 @@ static CLOSER: FuncPointer<(Int32) sync -> Int32> = { fd in close(fd) }
 // error: this closure names the unsafe extern `close`, and it stands in a
 //        static's initializer, so its own type must say `unsafe`
 ```
+
+Saying `unsafe` in the function type the static holds is the fix:
+`FuncPointer<(Int) unsafe sync -> Int>`. A closure whose own type says `unsafe`
+is an unsafe domain from there down, a nested closure included.
 
 Failing to declare it is a clean error naming the type and the fix:
 
@@ -19092,7 +19129,7 @@ signature that names one is contact, so `apply` above is declared `unsafe`, and
 so is a body that names a value of one: calling a `FuncPointer` whose `F` says
 `unsafe` is contact, while possessing it stays safe.
 
-```saw-pending SL-1312
+```saw-error
 // error-rule: unsafe.undeclared
 // error-contains: names a value of unsafe type
 func apply(body: (Int) unsafe sync -> Int) -> Int {
@@ -19100,6 +19137,19 @@ func apply(body: (Int) unsafe sync -> Int) -> Int {
     //        of unsafe type (`(Int) unsafe sync -> Int`): write `unsafe` after
     //        its parameter list, where every caller can see it
     body(1)
+}
+```
+
+```saw-error
+// error-rule: unsafe.undeclared
+// error-contains: its body names a value of unsafe type
+func hold(p: FuncPointer<(Int) unsafe sync -> Int>) -> Int { 0 }   // possession is safe
+
+func relay(p: FuncPointer<(Int) unsafe sync -> Int>) -> Int {
+    p(1)
+    // error: `relay` is not declared `unsafe`, but its body names a value of
+    //        unsafe type (`(Int) unsafe sync -> Int`) at 4:5: write `unsafe`
+    //        after its parameter list, where every caller can see it
 }
 ```
 
@@ -19181,8 +19231,25 @@ func release() -> Int32 {
 ```
 
 A closure in a static's initializer has no enclosing function. Its own type must
-say `unsafe` when its body names an unsafe extern (see [The trigger
-rule](#the-trigger-rule)).
+say `unsafe` when its body names an unsafe type, an `unsafe static var` or an
+unsafe extern (see [The trigger rule](#the-trigger-rule)).
+
+The same holds for an `unsafe static var` named in a closure whose own type
+says `unsafe`; the enclosing function is charged:
+
+```saw-error
+// error-rule: unsafe.undeclared
+// error-contains: names an unsafe static (`COUNTER`)
+unsafe static var COUNTER: Int = 0
+
+func with_pointer(body: (UnsafePointer<Int8>) unsafe sync -> Int) unsafe -> Int {
+    body(0 as UnsafePointer<Int8>)
+}
+
+func peek() -> Int {
+    with_pointer({ p in COUNTER })
+}
+```
 
 The two honest spellings for an unsafe closure in a safe function are declaring
 the enclosing function `unsafe`, or hoisting the body into a small named
