@@ -1,0 +1,11 @@
+// refuses: loan.spawn-unjoined at 10:29
+// a `[&var]` capture of a spawned closure whose handle is never joined.
+func run(f: () -> Int) -> Int {
+    f()
+}
+
+func main() {
+    var n = 0
+    var group = TaskGroup()
+    let h = group.spawn(run({ [&var n] in n = n + 1; n }))
+}

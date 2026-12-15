@@ -1,6 +1,6 @@
 // refuses: loan.read-while-exclusive at 13:5
-// a discarded handle never joins its task, so the borrow lasts until the
-// group's drop at the scope's end, and the read before it is refused.
+// a discarded handle never joins its task, so nothing releases the borrow
+// and the read below the spawn is refused.
 func bump(n: &var Int) -> Int {
     n = n + 1
     n

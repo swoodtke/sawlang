@@ -1,0 +1,20 @@
+// refuses: loan.spawn-unjoined at 11:32
+// an early `return` with the borrow live: the join below it is not reached on
+// that path.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func work(early: Bool) -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    let h = group.spawn(reader(&v))
+    if early {
+        return 0
+    }
+    h.join()
+}
+
+func main() {
+    print("{}", work(true))
+}

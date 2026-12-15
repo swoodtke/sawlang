@@ -1,0 +1,12 @@
+// refuses: loan.spawn-unjoined at 11:32
+// a borrowing spawn into a local group whose handle is never joined: the group's
+// drop at the scope's end does not end the borrow.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    let h = group.spawn(reader(&v))
+}

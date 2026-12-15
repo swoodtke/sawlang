@@ -1,4 +1,4 @@
-// refuses: loan.handle-escape at 12:13
+// refuses: loan.spawn-unjoined at 12:13
 // the same with a borrow capture: the task would also write `n` after
 // `start` has returned, so it is refused in `forward`, where the spawn is.
 import std.task.{yield_now}

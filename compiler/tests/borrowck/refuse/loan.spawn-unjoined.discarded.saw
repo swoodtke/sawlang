@@ -1,0 +1,11 @@
+// refuses: loan.spawn-unjoined at 10:32
+// a discarded handle never joins its task.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    let _ = group.spawn(reader(&v))
+}

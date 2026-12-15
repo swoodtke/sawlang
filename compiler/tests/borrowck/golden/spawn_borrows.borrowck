@@ -106,6 +106,43 @@ fn spawn_borrows.through(v: &var Int, group: &std.taskgroup.TaskGroup) {
     }
 }
 
+fn spawn_borrows.after_group() {
+    place _1: std.taskgroup.TaskGroup;  // group
+    place _2: std.taskgroup.TaskGroup;  // _2
+    place _4: std.taskgroup.Task<Int>;  // h
+    place _7: std.taskgroup.Task<Int>;  // _7
+    loan L0: exclusive _3;  // argument at 38:30
+    loan L1: shared _1;  // argument at 38:13
+    loan L2: shared _1;  // handle at 38:13
+    loan L3: shared _4;  // argument at 39:5
+    loan L4: exclusive _3;  // argument at 38:13
+
+    bb0: {
+        [U U U U] {} _2 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U] {} _1 = move _2;
+        [W M U U] {} _3 = const 0: Int;
+        [W M U U] {} _5 = ref(exclusive, _3);
+        [W M U U] {L0} _6 = ref(shared, _1);
+        [W M U U] {L0 L1} _7 = spawn group spawn_borrows.bump(n: &var Int) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U W] {L2 L4} _4 = move _7;
+        [W M W M] {L2 L4} _8 = ref(shared, _4);
+        [W M W M] {L3 L4} _9 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _8] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M W M] {} _0 = move _9;
+        [W M W M] {} drop(_4);  // static
+        [W M D M] {} drop(_1);  // static
+        [D M D M] {} return;
+    }
+}
+
 fn spawn_borrows.main() {
     place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // buf
     place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
@@ -125,233 +162,249 @@ fn spawn_borrows.main() {
     place _49: std.taskgroup.Task<Int>;  // _49
     place _54: std.taskgroup.TaskGroup;  // inner
     place _55: std.taskgroup.TaskGroup;  // _55
-    place _58: std.taskgroup.Task<Int>;  // _58
-    loan L0: exclusive _1;  // argument at 40:30
-    loan L1: shared _5;  // argument at 40:13
-    loan L2: shared _5;  // handle at 40:13
-    loan L3: shared _7;  // argument at 41:17
-    loan L4: shared _1;  // argument at 42:17
-    loan L5: exclusive _3;  // capture at 43:29
-    loan L6: exclusive (*_16);  // capture at 43:29
-    loan L7: exclusive _17;  // capture at 43:29
-    loan L8: shared _5;  // argument at 43:13
-    loan L9: shared _5;  // handle at 43:13
-    loan L10: shared _15;  // argument at 44:17
-    loan L11: shared _4;  // argument at 46:30
-    loan L12: shared _5;  // argument at 46:13
-    loan L13: shared _5;  // handle at 46:13
-    loan L14: shared _4;  // argument at 47:30
-    loan L15: shared _5;  // argument at 47:13
-    loan L16: shared _5;  // handle at 47:13
-    loan L17: shared _25;  // argument at 48:29
-    loan L18: shared _29;  // argument at 48:39
-    loan L19: exclusive _3;  // argument at 49:30
-    loan L20: shared _5;  // argument at 49:13
-    loan L21: shared _5;  // handle at 49:13
-    loan L22: shared _41;  // argument at 49:13
-    loan L23: exclusive _1;  // argument at 53:34
-    loan L24: shared _5;  // argument at 53:17
-    loan L25: shared _5;  // handle at 53:17
-    loan L26: shared _46;  // argument at 54:21
-    loan L27: exclusive _3;  // argument at 62:25
-    loan L28: shared _5;  // argument at 62:33
-    loan L29: exclusive _3;  // argument at 59:34
-    loan L30: shared _54;  // argument at 59:17
-    loan L31: shared _54;  // handle at 59:17
-    loan L32: exclusive _1;  // argument at 40:13
-    loan L33: exclusive _3;  // capture at 43:13
-    loan L34: exclusive _17;  // capture at 43:13
-    loan L35: shared _4;  // argument at 46:13
-    loan L36: shared _4;  // argument at 47:13
-    loan L37: exclusive _3;  // argument at 49:13
-    loan L38: exclusive _1;  // argument at 53:17
-    loan L39: exclusive _3;  // argument at 59:17
+    place _56: std.taskgroup.Task<Int>;  // t
+    place _59: std.taskgroup.Task<Int>;  // _59
+    loan L0: exclusive _1;  // argument at 47:30
+    loan L1: shared _5;  // argument at 47:13
+    loan L2: shared _5;  // handle at 47:13
+    loan L3: shared _7;  // argument at 48:17
+    loan L4: shared _1;  // argument at 49:17
+    loan L5: exclusive _3;  // capture at 50:29
+    loan L6: exclusive (*_16);  // capture at 50:29
+    loan L7: exclusive _17;  // capture at 50:29
+    loan L8: shared _5;  // argument at 50:13
+    loan L9: shared _5;  // handle at 50:13
+    loan L10: shared _15;  // argument at 51:17
+    loan L11: shared _4;  // argument at 53:30
+    loan L12: shared _5;  // argument at 53:13
+    loan L13: shared _5;  // handle at 53:13
+    loan L14: shared _4;  // argument at 54:30
+    loan L15: shared _5;  // argument at 54:13
+    loan L16: shared _5;  // handle at 54:13
+    loan L17: shared _25;  // argument at 55:29
+    loan L18: shared _29;  // argument at 55:39
+    loan L19: exclusive _3;  // argument at 56:30
+    loan L20: shared _5;  // argument at 56:13
+    loan L21: shared _5;  // handle at 56:13
+    loan L22: shared _41;  // argument at 56:13
+    loan L23: exclusive _1;  // argument at 60:34
+    loan L24: shared _5;  // argument at 60:17
+    loan L25: shared _5;  // handle at 60:17
+    loan L26: shared _46;  // argument at 61:21
+    loan L27: exclusive _3;  // argument at 70:25
+    loan L28: shared _5;  // argument at 70:33
+    loan L29: exclusive _3;  // argument at 66:34
+    loan L30: shared _54;  // argument at 66:17
+    loan L31: shared _54;  // handle at 66:17
+    loan L32: shared _56;  // argument at 67:17
+    loan L33: exclusive _1;  // argument at 47:13
+    loan L34: exclusive _3;  // capture at 50:13
+    loan L35: exclusive _17;  // capture at 50:13
+    loan L36: shared _4;  // argument at 53:13
+    loan L37: shared _4;  // argument at 54:13
+    loan L38: exclusive _3;  // argument at 56:13
+    loan L39: exclusive _1;  // argument at 60:17
+    loan L40: exclusive _3;  // argument at 66:17
 
     bb0: {
-        [U U U U U U U U U U U U U U U U U U U] {} _2 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
-        [U W U U U U U U U U U U U U U U U U U] {} _1 = move _2;
-        [W M U U U U U U U U U U U U U U U U U] {} _3 = const 1: Int;
-        [W M U U U U U U U U U U U U U U U U U] {} _4 = const 7: Int;
-        [W M U U U U U U U U U U U U U U U U U] {} _6 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+        [U U U U U U U U U U U U U U U U U U U U] {} _2 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U U U U U U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U U U U U U U U U U U U] {} _3 = const 1: Int;
+        [W M U U U U U U U U U U U U U U U U U U] {} _4 = const 7: Int;
+        [W M U U U U U U U U U U U U U U U U U U] {} _6 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
     }
 
     bb1: {
-        [W M U W U U U U U U U U U U U U U U U] {} _5 = move _6;
-        [W M W M U U U U U U U U U U U U U U U] {} _8 = ref(exclusive, _1);
-        [W M W M U U U U U U U U U U U U U U U] {L0} _9 = ref(shared, _5);
-        [W M W M U U U U U U U U U U U U U U U] {L0 L1} _10 = spawn group spawn_borrows.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _9, move _8, const 3: Int] -> [return: bb2];
+        [W M U W U U U U U U U U U U U U U U U U] {} _5 = move _6;
+        [W M W M U U U U U U U U U U U U U U U U] {} _8 = ref(exclusive, _1);
+        [W M W M U U U U U U U U U U U U U U U U] {L0} _9 = ref(shared, _5);
+        [W M W M U U U U U U U U U U U U U U U U] {L0 L1} _10 = spawn group spawn_borrows.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _9, move _8, const 3: Int] -> [return: bb2];
     }
 
     bb2: {
-        [W M W M U W U U U U U U U U U U U U U] {L2 L32} _7 = move _10;
-        [W M W M W M U U U U U U U U U U U U U] {L2 L32} _11 = ref(shared, _7);
-        [W M W M W M U U U U U U U U U U U U U] {L3 L32} _12 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _11] -> [return: bb3] suspends;
+        [W M W M U W U U U U U U U U U U U U U U] {L2 L33} _7 = move _10;
+        [W M W M W M U U U U U U U U U U U U U U] {L2 L33} _11 = ref(shared, _7);
+        [W M W M W M U U U U U U U U U U U U U U] {L3 L33} _12 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _11] -> [return: bb3] suspends;
     }
 
     bb3: {
-        [W M W M W M U U U U U U U U U U U U U] {} call builtin print [format "{}", copy _12] -> [return: bb4];
+        [W M W M W M U U U U U U U U U U U U U U] {} call builtin print [format "{}", copy _12] -> [return: bb4];
     }
 
     bb4: {
-        [W M W M W M U U U U U U U U U U U U U] {} _13 = ref(shared, _1);
-        [W M W M W M U U U U U U U U U U U U U] {L4} _14 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _13] -> [return: bb5];
+        [W M W M W M U U U U U U U U U U U U U U] {} _13 = ref(shared, _1);
+        [W M W M W M U U U U U U U U U U U U U U] {L4} _14 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _13] -> [return: bb5];
     }
 
     bb5: {
-        [W M W M W M U U U U U U U U U U U U U] {} call builtin print [format "{}", copy _14] -> [return: bb6];
+        [W M W M W M U U U U U U U U U U U U U U] {} call builtin print [format "{}", copy _14] -> [return: bb6];
     }
 
     bb6: {
-        [W M W M W M U U U U U U U U U U U U U] {} _16 = ref(exclusive, _3);
-        [W M W M W M U U U U U U U U U U U U U] {L5} _17 = (move _16,);
-        [W M W M W M U U U U U U U U U U U U U] {L5 L6} _18 = ref(exclusive, _17);
-        [W M W M W M U U U U U U U U U U U U U] {L5 L6 L7} _19 = closure#0 of spawn_borrows.main() [move _18];
-        [W M W M W M U W U U U U U U U U U U U] {L5 L6 L7} _20 = ref(shared, _5);
-        [W M W M W M U W U U U U U U U U U U U] {L5 L6 L7 L8} _21 = spawn group spawn_borrows.run(f: () -> Int) [move _20, move _19] -> [return: bb7];
+        [W M W M W M U U U U U U U U U U U U U U] {} _16 = ref(exclusive, _3);
+        [W M W M W M U U U U U U U U U U U U U U] {L5} _17 = (move _16,);
+        [W M W M W M U U U U U U U U U U U U U U] {L5 L6} _18 = ref(exclusive, _17);
+        [W M W M W M U U U U U U U U U U U U U U] {L5 L6 L7} _19 = closure#0 of spawn_borrows.main() [move _18];
+        [W M W M W M U W U U U U U U U U U U U U] {L5 L6 L7} _20 = ref(shared, _5);
+        [W M W M W M U W U U U U U U U U U U U U] {L5 L6 L7 L8} _21 = spawn group spawn_borrows.run(f: () -> Int) [move _20, move _19] -> [return: bb7];
     }
 
     bb7: {
-        [W M W M W M U M W U U U U U U U U U U] {L9 L33 L34} _15 = move _21;
-        [W M W M W M W M M U U U U U U U U U U] {L9 L33 L34} _22 = ref(shared, _15);
-        [W M W M W M W M M U U U U U U U U U U] {L10 L33 L34} _23 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _22] -> [return: bb8] suspends;
+        [W M W M W M U M W U U U U U U U U U U U] {L9 L34 L35} _15 = move _21;
+        [W M W M W M W M M U U U U U U U U U U U] {L9 L34 L35} _22 = ref(shared, _15);
+        [W M W M W M W M M U U U U U U U U U U U] {L10 L34 L35} _23 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _22] -> [return: bb8] suspends;
     }
 
     bb8: {
-        [W M W M W M W M M U U U U U U U U U U] {} call builtin print [format "{}", copy _23] -> [return: bb9];
+        [W M W M W M W M M U U U U U U U U U U U] {} call builtin print [format "{}", copy _23] -> [return: bb9];
     }
 
     bb9: {
-        [W M W M W M W M M U U U U U U U U U U] {} _24 = Add(copy _3, const 1: Int);
-        [W M W M W M W M M U U U U U U U U U U] {} _3 = move _24;
-        [W M W M W M W M M U U U U U U U U U U] {} _26 = ref(shared, _4);
-        [W M W M W M W M M U U U U U U U U U U] {L11} _27 = ref(shared, _5);
-        [W M W M W M W M M U U U U U U U U U U] {L11 L12} _28 = spawn group spawn_borrows.look(n: &Int) [move _27, move _26] -> [return: bb10];
+        [W M W M W M W M M U U U U U U U U U U U] {} _24 = Add(copy _3, const 1: Int);
+        [W M W M W M W M M U U U U U U U U U U U] {} _3 = move _24;
+        [W M W M W M W M M U U U U U U U U U U U] {} _26 = ref(shared, _4);
+        [W M W M W M W M M U U U U U U U U U U U] {L11} _27 = ref(shared, _5);
+        [W M W M W M W M M U U U U U U U U U U U] {L11 L12} _28 = spawn group spawn_borrows.look(n: &Int) [move _27, move _26] -> [return: bb10];
     }
 
     bb10: {
-        [W M W M W M W M M U W U U U U U U U U] {L13 L35} _25 = move _28;
-        [W M W M W M W M M W M U U U U U U U U] {L13 L35} _30 = ref(shared, _4);
-        [W M W M W M W M M W M U U U U U U U U] {L13 L14 L35} _31 = ref(shared, _5);
-        [W M W M W M W M M W M U U U U U U U U] {L13 L14 L15 L35} _32 = spawn group spawn_borrows.look(n: &Int) [move _31, move _30] -> [return: bb11];
+        [W M W M W M W M M U W U U U U U U U U U] {L13 L36} _25 = move _28;
+        [W M W M W M W M M W M U U U U U U U U U] {L13 L36} _30 = ref(shared, _4);
+        [W M W M W M W M M W M U U U U U U U U U] {L13 L14 L36} _31 = ref(shared, _5);
+        [W M W M W M W M M W M U U U U U U U U U] {L13 L14 L15 L36} _32 = spawn group spawn_borrows.look(n: &Int) [move _31, move _30] -> [return: bb11];
     }
 
     bb11: {
-        [W M W M W M W M M W M U W U U U U U U] {L13 L16 L35 L36} _29 = move _32;
-        [W M W M W M W M M W M W M U U U U U U] {L13 L16 L35 L36} _33 = copy _4;
-        [W M W M W M W M M W M W M U U U U U U] {L13 L16 L35 L36} _34 = ref(shared, _25);
-        [W M W M W M W M M W M W M U U U U U U] {L16 L17 L35 L36} _35 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _34] -> [return: bb12] suspends;
+        [W M W M W M W M M W M U W U U U U U U U] {L13 L16 L36 L37} _29 = move _32;
+        [W M W M W M W M M W M W M U U U U U U U] {L13 L16 L36 L37} _33 = copy _4;
+        [W M W M W M W M M W M W M U U U U U U U] {L13 L16 L36 L37} _34 = ref(shared, _25);
+        [W M W M W M W M M W M W M U U U U U U U] {L16 L17 L36 L37} _35 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _34] -> [return: bb12] suspends;
     }
 
     bb12: {
-        [W M W M W M W M M W M W M U U U U U U] {L16 L36} _36 = ref(shared, _29);
-        [W M W M W M W M M W M W M U U U U U U] {L18 L36} _37 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _36] -> [return: bb13] suspends;
+        [W M W M W M W M M W M W M U U U U U U U] {L16 L37} _36 = ref(shared, _29);
+        [W M W M W M W M M W M W M U U U U U U U] {L18 L37} _37 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _36] -> [return: bb13] suspends;
     }
 
     bb13: {
-        [W M W M W M W M M W M W M U U U U U U] {} call builtin print [format "{} {} {}", move _33, copy _35, copy _37] -> [return: bb14];
+        [W M W M W M W M M W M W M U U U U U U U] {} call builtin print [format "{} {} {}", move _33, copy _35, copy _37] -> [return: bb14];
     }
 
     bb14: {
-        [W M W M W M W M M W M W M U U U U U U] {} _39 = ref(exclusive, _3);
-        [W M W M W M W M M W M W M U U U U U U] {L19} _40 = ref(shared, _5);
-        [W M W M W M W M M W M W M U U U U U U] {L19 L20} _41 = spawn group spawn_borrows.bump(n: &var Int) [move _40, move _39] -> [return: bb15];
+        [W M W M W M W M M W M W M U U U U U U U] {} _39 = ref(exclusive, _3);
+        [W M W M W M W M M W M W M U U U U U U U] {L19} _40 = ref(shared, _5);
+        [W M W M W M W M M W M W M U U U U U U U] {L19 L20} _41 = spawn group spawn_borrows.bump(n: &var Int) [move _40, move _39] -> [return: bb15];
     }
 
     bb15: {
-        [W M W M W M W M M W M W M W U U U U U] {L21 L37} _42 = ref(shared, _41);
-        [W M W M W M W M M W M W M W U U U U U] {L22 L37} _43 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _42] -> [return: bb16] suspends;
+        [W M W M W M W M M W M W M W U U U U U U] {L21 L38} _42 = ref(shared, _41);
+        [W M W M W M W M M W M W M W U U U U U U] {L22 L38} _43 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _42] -> [return: bb16] suspends;
     }
 
     bb16: {
-        [W M W M W M W M M W M W M W U U U U U] {} _38 = move _43;
-        [W M W M W M W M M W M W M W U U U U U] {} drop(_41);  // static
-        [W M W M W M W M M W M W M D U U U U U] {} call builtin print [format "{}", copy _38] -> [return: bb17];
+        [W M W M W M W M M W M W M W U U U U U U] {} _38 = move _43;
+        [W M W M W M W M M W M W M W U U U U U U] {} drop(_41);  // static
+        [W M W M W M W M M W M W M D U U U U U U] {} call builtin print [format "{}", copy _38] -> [return: bb17];
     }
 
     bb17: {
-        [W M W M W M W M M W M W M D U U U U U] {} _44 = const 0: Int;
-        [W M W M W M W M M W M W M D U U U U U] {} goto -> bb18;
+        [W M W M W M W M M W M W M D U U U U U U] {} _44 = const 0: Int;
+        [W M W M W M W M M W M W M D U U U U U U] {} goto -> bb18;
     }
 
     bb18: {
-        [W M W M W M W M M W M W M D UD UM U U U] {} _45 = Lt(copy _44, const 2: Int);
-        [W M W M W M W M M W M W M D UD UM U U U] {} switch move _45 -> [true: bb20, false: bb19];
+        [W M W M W M W M M W M W M D UD UM U U U U] {} _45 = Lt(copy _44, const 2: Int);
+        [W M W M W M W M M W M W M D UD UM U U U U] {} switch move _45 -> [true: bb20, false: bb19];
     }
 
     bb19: {
-        [W M W M W M W M M W M W M D UD UM U U U] {} _53 = Gt(copy _44, const 0: Int);
-        [W M W M W M W M M W M W M D UD UM U U U] {} switch move _53 -> [true: bb26, false: bb27];
+        [W M W M W M W M M W M W M D UD UM U U U U] {} _53 = Gt(copy _44, const 0: Int);
+        [W M W M W M W M M W M W M D UD UM U U U U] {} switch move _53 -> [true: bb26, false: bb27];
     }
 
     bb20: {
-        [W M W M W M W M M W M W M D UD UM U U U] {} budget(yield-capable);
-        [W M W M W M W M M W M W M D UD UM U U U] {} goto -> bb21;
+        [W M W M W M W M M W M W M D UD UM U U U U] {} budget(yield-capable);
+        [W M W M W M W M M W M W M D UD UM U U U U] {} goto -> bb21;
     }
 
     bb21: {
-        [W M W M W M W M M W M W M D UD UM U U U] {} _47 = ref(exclusive, _1);
-        [W M W M W M W M M W M W M D UD UM U U U] {L23} _48 = ref(shared, _5);
-        [W M W M W M W M M W M W M D UD UM U U U] {L23 L24} _49 = spawn group spawn_borrows.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _48, move _47, const 1: Int] -> [return: bb22];
+        [W M W M W M W M M W M W M D UD UM U U U U] {} _47 = ref(exclusive, _1);
+        [W M W M W M W M M W M W M D UD UM U U U U] {L23} _48 = ref(shared, _5);
+        [W M W M W M W M M W M W M D UD UM U U U U] {L23 L24} _49 = spawn group spawn_borrows.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _48, move _47, const 1: Int] -> [return: bb22];
     }
 
     bb22: {
-        [W M W M W M W M M W M W M D UD W U U U] {L25 L38} _46 = move _49;
-        [W M W M W M W M M W M W M D W M U U U] {L25 L38} _50 = ref(shared, _46);
-        [W M W M W M W M M W M W M D W M U U U] {L26 L38} _51 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _50] -> [return: bb23] suspends;
+        [W M W M W M W M M W M W M D UD W U U U U] {L25 L39} _46 = move _49;
+        [W M W M W M W M M W M W M D W M U U U U] {L25 L39} _50 = ref(shared, _46);
+        [W M W M W M W M M W M W M D W M U U U U] {L26 L39} _51 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _50] -> [return: bb23] suspends;
     }
 
     bb23: {
-        [W M W M W M W M M W M W M D W M U U U] {} call builtin print [format "{}", copy _51] -> [return: bb24];
+        [W M W M W M W M M W M W M D W M U U U U] {} call builtin print [format "{}", copy _51] -> [return: bb24];
     }
 
     bb24: {
-        [W M W M W M W M M W M W M D W M U U U] {} _52 = Add(copy _44, const 1: Int);
-        [W M W M W M W M M W M W M D W M U U U] {} _44 = move _52;
-        [W M W M W M W M M W M W M D W M U U U] {} drop(_46);  // static
-        [W M W M W M W M M W M W M D D M U U U] {} goto -> bb18;
+        [W M W M W M W M M W M W M D W M U U U U] {} _52 = Add(copy _44, const 1: Int);
+        [W M W M W M W M M W M W M D W M U U U U] {} _44 = move _52;
+        [W M W M W M W M M W M W M D W M U U U U] {} drop(_46);  // static
+        [W M W M W M W M M W M W M D D M U U U U] {} goto -> bb18;
     }
 
     bb25: {
-        [W M W M W M W M M W M W M D UD UM UD UM UD] {} _59 = Add(copy _3, const 1: Int);
-        [W M W M W M W M M W M W M D UD UM UD UM UD] {} _3 = move _59;
-        [W M W M W M W M M W M W M D UD UM UD UM UD] {} _60 = ref(exclusive, _3);
-        [W M W M W M W M M W M W M D UD UM UD UM UD] {L27} _61 = ref(shared, _5);
-        [W M W M W M W M M W M W M D UD UM UD UM UD] {L27 L28} _62 = call spawn_borrows.through(v: &var Int, group: &std.taskgroup.TaskGroup) [move _60, move _61] -> [return: bb30] suspends;
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {} _62 = Add(copy _3, const 1: Int);
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {} _3 = move _62;
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {} _63 = ref(exclusive, _3);
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {L27} _64 = ref(shared, _5);
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {L27 L28} _65 = call spawn_borrows.through(v: &var Int, group: &std.taskgroup.TaskGroup) [move _63, move _64] -> [return: bb31] suspends;
     }
 
     bb26: {
-        [W M W M W M W M M W M W M D UD UM U U U] {} _55 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb28];
+        [W M W M W M W M M W M W M D UD UM U U U U] {} _55 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb28];
     }
 
     bb27: {
-        [W M W M W M W M M W M W M D UD UM U U U] {} goto -> bb25;
+        [W M W M W M W M M W M W M D UD UM U U U U] {} goto -> bb25;
     }
 
     bb28: {
-        [W M W M W M W M M W M W M D UD UM U W U] {} _54 = move _55;
-        [W M W M W M W M M W M W M D UD UM W M U] {} _56 = ref(exclusive, _3);
-        [W M W M W M W M M W M W M D UD UM W M U] {L29} _57 = ref(shared, _54);
-        [W M W M W M W M M W M W M D UD UM W M U] {L29 L30} _58 = spawn group spawn_borrows.bump(n: &var Int) [move _57, move _56] -> [return: bb29];
+        [W M W M W M W M M W M W M D UD UM U W U U] {} _54 = move _55;
+        [W M W M W M W M M W M W M D UD UM W M U U] {} _57 = ref(exclusive, _3);
+        [W M W M W M W M M W M W M D UD UM W M U U] {L29} _58 = ref(shared, _54);
+        [W M W M W M W M M W M W M D UD UM W M U U] {L29 L30} _59 = spawn group spawn_borrows.bump(n: &var Int) [move _58, move _57] -> [return: bb29];
     }
 
     bb29: {
-        [W M W M W M W M M W M W M D UD UM W M W] {L39} drop(_58);  // static
-        [W M W M W M W M M W M W M D UD UM W M D] {L39} drop(_54);  // static
-        [W M W M W M W M M W M W M D UD UM D M D] {} goto -> bb25;
+        [W M W M W M W M M W M W M D UD UM W M U W] {L31 L40} _56 = move _59;
+        [W M W M W M W M M W M W M D UD UM W M W M] {L31 L40} _60 = ref(shared, _56);
+        [W M W M W M W M M W M W M D UD UM W M W M] {L32 L40} _61 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _60] -> [return: bb30] suspends;
     }
 
     bb30: {
-        [W M W M W M W M M W M W M D UD UM UD UM UD] {} call builtin print [format "{}", copy _62] -> [return: bb31];
+        [W M W M W M W M M W M W M D UD UM W M W M] {} drop(_56);  // static
+        [W M W M W M W M M W M W M D UD UM W M D M] {} drop(_54);  // static
+        [W M W M W M W M M W M W M D UD UM D M D M] {} goto -> bb25;
     }
 
     bb31: {
-        [W M W M W M W M M W M W M D UD UM UD UM UD] {} drop(_29);  // static
-        [W M W M W M W M M W M D M D UD UM UD UM UD] {} drop(_25);  // static
-        [W M W M W M W M M D M D M D UD UM UD UM UD] {} drop(_15);  // static
-        [W M W M W M D M M D M D M D UD UM UD UM UD] {} drop(_7);  // static
-        [W M W M D M D M M D M D M D UD UM UD UM UD] {} drop(_5);  // static
-        [W M D M D M D M M D M D M D UD UM UD UM UD] {} drop(_1);  // static
-        [D M D M D M D M M D M D M D UD UM UD UM UD] {} return;
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {} call builtin print [format "{}", copy _65] -> [return: bb32];
+    }
+
+    bb32: {
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {} _66 = call spawn_borrows.after_group() [] -> [return: bb33] suspends;
+    }
+
+    bb33: {
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {} call builtin print [format "{}", copy _66] -> [return: bb34];
+    }
+
+    bb34: {
+        [W M W M W M W M M W M W M D UD UM UD UM UD UM] {} drop(_29);  // static
+        [W M W M W M W M M W M D M D UD UM UD UM UD UM] {} drop(_25);  // static
+        [W M W M W M W M M D M D M D UD UM UD UM UD UM] {} drop(_15);  // static
+        [W M W M W M D M M D M D M D UD UM UD UM UD UM] {} drop(_7);  // static
+        [W M W M D M D M M D M D M D UD UM UD UM UD UM] {} drop(_5);  // static
+        [W M D M D M D M M D M D M D UD UM UD UM UD UM] {} drop(_1);  // static
+        [D M D M D M D M M D M D M D UD UM UD UM UD UM] {} return;
     }
 }
 

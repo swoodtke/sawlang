@@ -1,15 +1,11 @@
-// A task may borrow from its spawner — structured concurrency's promise,
-// sound because the group's Deinit joins before anything declared AHEAD
-// of the group dies. This program has the one broken ordering: `n` is
-// declared AFTER `group`, so at scope exit LIFO runs `n`'s deinit before
-// the group joins, and the task's `&var n` reaches a logically dead
-// binding. RULED (user, Aug 9, DF-188c case i): this ordering is a
-// compile error naming the LIFO order and the fix (declare `n` before
-// `group`); the declared-before form stays legal.
+// A task may borrow from its spawner, and only a join of its handle ends the
+// borrow: a group's drop does not. `n` is declared AFTER `group` and the task
+// is never joined, so the task would reach `n` after it is gone. Declaration
+// order is no part of the rule, and the same program with `h.join()` is
+// accepted (golden `spawn_borrows`).
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: is declared AFTER the group `group`
-// EXPECT-ERROR-CONTAINS: destruction is LIFO
-// EXPECT-ERROR-CONTAINS: declare `n` BEFORE `group`
+// EXPECT-ERROR-CONTAINS: the task this `group.spawn` makes holds `&var n`
+// EXPECT-ERROR-CONTAINS: A group's drop does not end the borrow
 
 import std.task.*
 
@@ -22,6 +18,4 @@ func main() {
     var group = TaskGroup()
     var n = 7
     let h = group.spawn(run({ [&var n] in n = n + 1; n }))
-    print("task saw {h.join()}")
-    print("n is now {n}")
 }

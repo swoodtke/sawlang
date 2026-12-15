@@ -2889,7 +2889,7 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   never-completed frame has). A detached TASK keeps running on the scheduler
   and its result drops at ITS completion rather than being kept for a join.
   A `group.spawn` handle takes NO `detach()` — a group task may borrow from its
-  spawner and the group's scope is what releases that borrow, so calling it
+  spawner and only a join releases that borrow, so calling it
   there panics. Drop the handle, or use `Task.spawn`.
   **A `group.spawn` handle borrows its group (SL-683)**, shared, for its whole
   life: it may not outlive the group. Returning it, storing it through a
@@ -3735,11 +3735,11 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   it, so the pushed elements die once, with `buf`, at `buf`'s scope end — a
   task's OWN values deinit eagerly at completion, a borrowed referent is not
   one of them.
-- **DECLARE THE ROOT BEFORE ITS GROUP (design 188).** Sound because destruction
-  is LIFO: the group's Deinit joins before anything declared AHEAD of it dies.
-  Declared AFTER the group, that inverts — the binding is torn down while the
-  tasks are still live — so it is a compile error naming both declaration lines
-  and the fix. Declare the group at the TOP of the scope it governs.
+- **JOIN EVERY BORROWING SPAWN (SL-1313).** A spawn borrow ends at a `join` of
+  the task's handle and nowhere else; a group's drop never ends it (behind a
+  `Box`, an `Arc` or an accessor that drop is not the teardown). It must be
+  joined on every path before the function returns, or it is refused
+  (`loan.spawn-unjoined`). Declaration order no longer matters.
 - **AN MT GROUP TAKES NEITHER SPELLING.** A reference is not `Send`
   (``parameter `n` of type `&var Int` is not `Send` ``), and a closure is not
   either, so the capture is refused one indirection out. Share cross-thread
@@ -3774,11 +3774,12 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   the move vocabulary, and it is the one that made this a SOUNDNESS rule:
   `consume(move buf)` between a spawn and its join used to drop the buffer and
   hand the task freed memory, silently, exit 0.
-  RELEASES LATER THAN THE JOIN, all conservative: a DISCARDED or never-joined
-  handle holds its borrow to the GROUP's death (a `Task`'s Deinit owns
-  nothing and does not join), and so does one stored in a field or an element; a
-  join inside an `if` releases on that path only, so the borrow is live again
-  below the branch (hoist the join out); a borrow still live when a LOOP BODY
+  UNJOINED IS REFUSED (`loan.spawn-unjoined`): a DISCARDED, detached, cancelled,
+  moved-into-a-call or stored handle (a field, an element) releases nothing, a
+  join inside an `if` releases on that path only, a handle picked through an
+  `if` expression names no one task, and an early `return` before the join
+  leaves the borrow live (join in each arm, in the spawning function); a
+  borrow still live when a LOOP BODY
   ends is refused outright, since the next iteration would open a second
   exclusive borrow of one root (join inside the body — that shape is fine).
   `cancel()` does NOT release: the cancelled task still runs its cancel path,

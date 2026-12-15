@@ -1,0 +1,17 @@
+// refuses: loan.spawn-unjoined at 13:36
+// a borrowing spawn through an `Arc`'s `unique()` window into a shared group, the
+// handle never joined: an `Arc`'s drop only decrements the count.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var shared = try! Arc(value: TaskGroup())
+    borrow var u = shared.unique() {
+        if var g = u {
+            let h = g.spawn(reader(&v))
+        }
+    }
+    let other = shared.copy()
+}

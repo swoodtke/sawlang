@@ -103,30 +103,38 @@ fn closure#0 of closure_environments.joined_loop(group: &var std.taskgroup.TaskG
 fn closure_environments.owned_group(base: Int) {
     place _2: std.taskgroup.TaskGroup;  // group
     place _3: std.taskgroup.TaskGroup;  // _3
-    place _6: () -> Int;  // _6
-    place _8: std.taskgroup.Task<Int>;  // _8
-    loan L0: shared _4;  // capture at 29:29
+    place _4: std.taskgroup.Task<Int>;  // h
+    place _7: () -> Int;  // _7
+    place _9: std.taskgroup.Task<Int>;  // _9
+    loan L0: shared _5;  // capture at 29:29
     loan L1: shared _2;  // argument at 29:13
     loan L2: shared _2;  // handle at 29:13
-    loan L3: shared _4;  // capture at 29:13
+    loan L3: shared _4;  // argument at 30:13
+    loan L4: shared _5;  // capture at 29:13
 
     bb0: {
-        [U U U U] {} _3 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+        [U U U U U] {} _3 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
     }
 
     bb1: {
-        [U W U U] {} _2 = move _3;
-        [W M U U] {} _4 = (copy _1,);
-        [W M U U] {} _5 = ref(shared, _4);
-        [W M U U] {L0} _6 = closure#0 of closure_environments.owned_group(base: Int) [move _5];
-        [W M W U] {L0} _7 = ref(shared, _2);
-        [W M W U] {L0 L1} _8 = spawn group closure_environments.run(f: () -> Int) [move _7, move _6] -> [return: bb2];
+        [U W U U U] {} _2 = move _3;
+        [W M U U U] {} _5 = (copy _1,);
+        [W M U U U] {} _6 = ref(shared, _5);
+        [W M U U U] {L0} _7 = closure#0 of closure_environments.owned_group(base: Int) [move _6];
+        [W M U W U] {L0} _8 = ref(shared, _2);
+        [W M U W U] {L0 L1} _9 = spawn group closure_environments.run(f: () -> Int) [move _8, move _7] -> [return: bb2];
     }
 
     bb2: {
-        [W M M W] {L3} drop(_8);  // static
-        [W M M D] {L3} drop(_2);  // static
-        [D M M D] {} return;
+        [W M U M W] {L2 L4} _4 = move _9;
+        [W M W M M] {L2 L4} _10 = ref(shared, _4);
+        [W M W M M] {L3 L4} _11 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _10] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M W M M] {} drop(_4);  // static
+        [W M D M M] {} drop(_2);  // static
+        [D M D M M] {} return;
     }
 }
 
@@ -144,10 +152,10 @@ fn closure_environments.forward_closure(group: &var std.taskgroup.TaskGroup, f: 
     place _2: () -> Int;  // f
     place _3: std.taskgroup.Task<Int>;  // h
     place _5: std.taskgroup.Task<Int>;  // _5
-    loan L0: shared (*_1);  // argument at 33:13
-    loan L1: shared (*_1);  // handle at 33:13
-    loan L2: shared _3;  // argument at 34:5
-    loan L3: shared _2;  // argument at 33:13
+    loan L0: shared (*_1);  // argument at 34:13
+    loan L1: shared (*_1);  // handle at 34:13
+    loan L2: shared _3;  // argument at 35:5
+    loan L3: shared _2;  // argument at 34:13
 
     bb0: {
         [W U U] {} _4 = ref(shared, (*_1));
@@ -171,11 +179,11 @@ fn closure_environments.forward_closure(group: &var std.taskgroup.TaskGroup, f: 
 fn closure_environments.forward_reference(group: &var std.taskgroup.TaskGroup, r: &Int) {
     place _3: std.taskgroup.Task<Int>;  // h
     place _6: std.taskgroup.Task<Int>;  // _6
-    loan L0: shared (*_2);  // argument at 38:30
-    loan L1: shared (*_1);  // argument at 38:13
-    loan L2: shared (*_1);  // handle at 38:13
-    loan L3: shared _3;  // argument at 39:5
-    loan L4: shared (*_2);  // argument at 38:13
+    loan L0: shared (*_2);  // argument at 39:30
+    loan L1: shared (*_1);  // argument at 39:13
+    loan L2: shared (*_1);  // handle at 39:13
+    loan L3: shared _3;  // argument at 40:5
+    loan L4: shared (*_2);  // argument at 39:13
 
     bb0: {
         [U U] {} _4 = ref(shared, (*_2));
@@ -200,13 +208,13 @@ fn closure_environments.main() {
     place _2: std.taskgroup.TaskGroup;  // group
     place _3: std.taskgroup.TaskGroup;  // _3
     place _10: () -> Int;  // _10
-    loan L0: exclusive _2;  // argument at 45:29
-    loan L1: exclusive _2;  // argument at 47:33
-    loan L2: exclusive _1;  // capture at 47:45
-    loan L3: exclusive (*_7);  // capture at 47:45
-    loan L4: exclusive _8;  // capture at 47:45
-    loan L5: exclusive _2;  // argument at 48:35
-    loan L6: shared _1;  // argument at 48:47
+    loan L0: exclusive _2;  // argument at 46:29
+    loan L1: exclusive _2;  // argument at 48:33
+    loan L2: exclusive _1;  // capture at 48:45
+    loan L3: exclusive (*_7);  // capture at 48:45
+    loan L4: exclusive _8;  // capture at 48:45
+    loan L5: exclusive _2;  // argument at 49:35
+    loan L6: shared _1;  // argument at 49:47
 
     bb0: {
         [U U U] {} _1 = const 7: Int;
@@ -224,7 +232,7 @@ fn closure_environments.main() {
     }
 
     bb3: {
-        [W M U] {} call closure_environments.owned_group(base: Int) [const 41: Int] -> [return: bb4];
+        [W M U] {} call closure_environments.owned_group(base: Int) [const 41: Int] -> [return: bb4] suspends;
     }
 
     bb4: {

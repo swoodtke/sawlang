@@ -1,6 +1,6 @@
-// refuses: loan.handle-escape at 14:13
+// refuses: loan.spawn-unjoined at 14:13
 // a closure parameter forwarded into a spawn into the caller's group with no
-// join before the return, as `loan.handle-escape.spawn-borrow` forwards a
+// join before the return, as `loan.spawn-unjoined.caller-group` forwards a
 // reference: the closure's environment is a local of a caller, which `forward`
 // cannot see outlive the task.
 import std.task.{yield_now}

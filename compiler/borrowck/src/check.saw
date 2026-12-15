@@ -40,6 +40,7 @@ public func borrowck_rules() -> Vector<String> {
     try! out.push("loan.move-while-borrowed")
     try! out.push("loan.nested-call")
     try! out.push("loan.read-while-exclusive")
+    try! out.push("loan.spawn-unjoined")
     try! out.push("loan.sync-suspend")
     try! out.push("loan.window-root")
     try! out.push("loan.window-root-call")

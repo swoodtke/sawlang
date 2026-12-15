@@ -1,4 +1,4 @@
-// refuses: loan.handle-escape at 10:30
+// refuses: loan.spawn-unjoined at 10:30
 // a spawn borrow into the caller's group with no join before the return:
 // the task may run on after the caller's `&var` borrow has ended.
 func bump(n: &var Int) -> Int {

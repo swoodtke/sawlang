@@ -102,7 +102,7 @@ extension BorrowckProgram {
     public func check_loans(&var self, f: Int, inits: &MirInit) {
         var facts = self.borrowck_loans(f)
         var reported = Vector<Int>()
-        self.check_spawn_order(f, &var facts, &var reported)
+        self.mark_unjoined(f, &var facts)
         self.check_spawn_iterations(f, &inits, &var facts, &var reported)
         self.check_call_sets(f, &var facts, &var reported)
         self.check_assignments(f, &var facts, &var reported)
@@ -119,7 +119,7 @@ extension BorrowckProgram {
             b = b + 1
         }
         self.check_handle_escapes(f, &var facts, &var reported)
-        self.check_spawn_escapes(f, &var facts, &var reported)
+        self.check_spawn_unjoined(f, &var facts, &var reported)
         if info.kind == MirFuncKind.Prologue {
             self.check_prologue(f, &inits, &var facts, &var reported)
         }
@@ -254,79 +254,6 @@ extension BorrowckProgram {
         false
     }
 
-    // Each spawn loan whose borrow names a binding declared after the group
-    // it is spawned into: destruction is LIFO, so the binding is torn down
-    // before the group's teardown drains the task (design 188). It is
-    // refused at the borrow, joined or not, and the loan is then judged
-    // against no access. A group reached through a reference is the caller's,
-    // whose order this function cannot see; `check_spawn_escapes` holds a
-    // loan into it to a join.
-    func check_spawn_order(&var self, f: Int, facts: &var BorrowckLoans, reported: &var Vector<Int>) {
-        var n = 0
-        while n < facts.loan_count() {
-            let loan = facts.loans[n]
-            n = n + 1
-            if loan.kind != BorrowckLoanKind.Spawn || loan.source_local < 0 {
-                continue
-            }
-            let group = loan.group
-            if group.local < 0 || group.count < 0 || self.through_deref(&group, &facts) {
-                continue
-            }
-            let root = mir_func_local(&self.mir, f, loan.source_local)
-            let owner = mir_func_local(&self.mir, f, group.local)
-            if root.kind != MirLocalKind.User || owner.kind != MirLocalKind.User || root.name < 0 {
-                continue
-            }
-            if root.node < 0 || owner.node < 0 || not self.declared_after(root.node, owner.node) {
-                continue
-            }
-            var refused = facts.loans[n - 1]
-            refused.refused = true
-            facts.loans[n - 1] = refused
-            let name = self.mir.tc.name_text(root.name)
-            let group_name = self.borrowck_path_text(f, &group, &facts)
-            var msg = StringBuilder()
-            if loan.captured {
-                try! msg.append("cannot capture `")
-            } else {
-                try! msg.append("cannot pass `")
-            }
-            try! msg.append(borrowck_sigil(loan.exclusive))
-            try! msg.append(name)
-            try! msg.append("` into a task: `")
-            try! msg.append(name)
-            try! msg.append("` is declared AFTER the group `")
-            try! msg.append(group_name)
-            try! msg.append("` it is spawned into (at ")
-            try! msg.append(self.mir.span_text(root.node, false))
-            try! msg.append(" against ")
-            try! msg.append(self.mir.span_text(owner.node, false))
-            try! msg.append("), and destruction is LIFO — `")
-            try! msg.append(name)
-            try! msg.append("` is torn down BEFORE `")
-            try! msg.append(group_name)
-            try! msg.append("` joins its children, so the task would reach it after it is gone; declare `")
-            try! msg.append(name)
-            try! msg.append("` BEFORE `")
-            try! msg.append(group_name)
-            try! msg.append("` — the group opens the scope it governs, so everything the tasks borrow outlives the join. Or pass the value in by value or through an `Arc` instead of borrowing it")
-            self.report_loan(f, loan.source, "loan.drop-while-borrowed", msg.build(), &var reported)
-        }
-    }
-
-    // Whether the binding declared at node `later` comes after the one at
-    // node `earlier`. Both are in scope at one spawn, so their scopes nest,
-    // and the later declaration is torn down first.
-    func declared_after(&self, later: Int, earlier: Int) -> Bool {
-        if self.mir.tc.node_module(later) != self.mir.tc.node_module(earlier) {
-            return false
-        }
-        let a = self.mir.tc.res.nodes[later]
-        let b = self.mir.tc.res.nodes[earlier]
-        a.start > b.start
-    }
-
     // Each spawn loan, of either mode, still held when its own spawn runs
     // again: a loop body ended with it live on some path, `continue`
     // included (spec: The borrow's extent is the task's life). One textual
@@ -341,8 +268,7 @@ extension BorrowckProgram {
         while n < facts.loan_count() {
             let loan = facts.loans[n]
             n = n + 1
-            let held = loan.kind == BorrowckLoanKind.Spawn && not loan.refused
-            if not held || not facts.reached[loan.block] {
+            if loan.kind != BorrowckLoanKind.Spawn || not facts.reached[loan.block] {
                 continue
             }
             var created = facts.created_at(loan.block)
@@ -387,11 +313,13 @@ extension BorrowckProgram {
         }
     }
 
-    // Each spawn loan still held at a `return`: no join of its handle
-    // reaches it on some path there, and its group is the caller's, so the
-    // task may run on after this function's borrow of the root has ended.
-    // An owned group's drop comes before every return and releases it.
-    func check_spawn_escapes(&var self, f: Int, facts: &var BorrowckLoans, reported: &var Vector<Int>) {
+    // Marks each spawn loan still held at some `return` of the function: no
+    // join of its handle reaches that return on some path. Only a join
+    // releases a spawn loan, so the loan outlives its group's drop, a move or
+    // a share of the group, and its borrowed root's own scope, and the task
+    // may read the root after it is gone. Run before the accesses are judged,
+    // so a drop of the root at its scope's end is reported once, as this.
+    func mark_unjoined(&var self, f: Int, facts: &var BorrowckLoans) {
         if facts.spawn_list.len() == 0 {
             return
         }
@@ -415,22 +343,43 @@ extension BorrowckProgram {
             }
             var n = 0
             while n < facts.loan_count() {
-                let loan = facts.loans[n]
+                var loan = facts.loans[n]
                 n = n + 1
-                if loan.kind != BorrowckLoanKind.Spawn || loan.refused || not borrowck_bit(&created, 0, n - 1) {
-                    continue
+                if loan.kind == BorrowckLoanKind.Spawn && borrowck_bit(&created, 0, n - 1) {
+                    loan.unjoined = true
+                    facts.loans[n - 1] = loan
                 }
-                var msg = StringBuilder()
-                try! msg.append("the task this `group.spawn` makes still holds ")
-                try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
-                try! msg.append(" when the function returns at ")
-                try! msg.append(self.mir.span_text(block.term_node, block.term_closing))
-                try! msg.append(": nothing joins its handle on that path, and its group `")
-                let group = loan.group
-                try! msg.append(self.borrowck_path_text(f, &group, &facts))
-                try! msg.append("` is the caller's, which this function cannot see end, so the task may run on after the borrow it was handed has ended; join the handle before the function returns")
-                self.report_loan(f, loan.source, "loan.handle-escape", msg.build(), &var reported)
             }
+        }
+    }
+
+    // Each spawn loan `mark_unjoined` marked, refused once at its borrow
+    // (`loan.spawn-unjoined`). The rule stands for the one hazard every
+    // unjoined shape shares, so a loop's own refusal (`check_spawn_iterations`)
+    // and an access that conflicts before any join keep their rules.
+    func check_spawn_unjoined(&var self, f: Int, facts: &var BorrowckLoans, reported: &var Vector<Int>) {
+        var n = 0
+        while n < facts.loan_count() {
+            let loan = facts.loans[n]
+            n = n + 1
+            if loan.kind != BorrowckLoanKind.Spawn || not loan.unjoined {
+                continue
+            }
+            let none = Vector<Int>()
+            let handle = self.spawn_handle(f, n - 1, &facts, &none)
+            var msg = StringBuilder()
+            try! msg.append("the task this `group.spawn` makes holds ")
+            try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
+            try! msg.append(" and is not joined on every path to the function's end: ")
+            if handle.len() > 0 {
+                try! msg.append("`")
+                try! msg.append(handle)
+                try! msg.append(".join()` does not reach every return")
+            } else {
+                try! msg.append("no join of its handle reaches every return, and a handle that is discarded, detached, cancelled, moved into a call or a container, or kept where a join cannot name it releases nothing")
+            }
+            try! msg.append(". A group's drop does not end the borrow, whether the group is a local, boxed, shared or the caller's, so the task may run on after the borrowed value is gone; join the handle before the function ends")
+            self.report_loan(f, loan.source, "loan.spawn-unjoined", msg.build(), &var reported)
         }
     }
 
@@ -505,8 +454,8 @@ extension BorrowckProgram {
     }
 
     // `the task spawned at L:C holds `&var x` until ...`: spawn loan `n`'s
-    // borrow and where it is released, through the binding `handle` names,
-    // or at its group's drop when `handle` is empty.
+    // borrow and where a join of the binding `handle` names releases it, or
+    // that nothing here does when `handle` is empty.
     func spawn_extent(&self, f: Int, n: Int, facts: &var BorrowckLoans, handle: &String) -> String {
         let loan = facts.loans[n]
         var text = StringBuilder()
@@ -521,14 +470,7 @@ extension BorrowckProgram {
             try! text.append(".join()` releases it")
             return text.build()
         }
-        let group = loan.group
-        try! text.append("its group `")
-        try! text.append(self.borrowck_path_text(f, &group, &facts))
-        if group.local >= 0 && group.count >= 0 && not self.through_deref(&group, &facts) {
-            try! text.append("` is torn down at the end of this scope (nothing joins its handle)")
-        } else {
-            try! text.append("`, the caller's, drains the task (nothing here joins its handle)")
-        }
+        try! text.append("its handle is joined (nothing joins it here, and its group's drop does not end the borrow)")
         text.build()
     }
 
@@ -833,6 +775,12 @@ extension BorrowckProgram {
         }
         let found = self.first_conflict(&a, skip, &var facts, &live, live_root, &created, &open)
         if found >= 0 && facts.loans[found].kind == BorrowckLoanKind.Spawn {
+            // A root dropped by its scope's end or a `return`, under a task no
+            // join reaches, is `check_spawn_unjoined`'s; an assignment's drop
+            // overwrites the root while the task reads it, a conflict of its own.
+            if a.kind == BorrowckAccessKind.Drop && facts.loans[found].unjoined && not self.is_assignment(a.node) {
+                return
+            }
             self.report_spawn_conflict(f, &a, found, &inits, at, &var facts, &var reported)
         } else if found >= 0 {
             self.report_conflict(f, &a, found, &var facts, &var reported)
@@ -864,9 +812,6 @@ extension BorrowckProgram {
             }
             // An escaping handle is refused once, where it is made.
             if loan.kind == BorrowckLoanKind.Handle && loan.escape != BorrowckEscape.Contained {
-                continue
-            }
-            if loan.kind == BorrowckLoanKind.Spawn && (loan.refused || self.releases_at_drop(&a, &loan, &facts)) {
                 continue
             }
             if not facts.is_live(n - 1, &live, &created, &open) {
@@ -906,15 +851,6 @@ extension BorrowckProgram {
             }
         }
         BorrowckAccess(kind: a.kind, path: a.path, node: a.node, closing: a.closing)
-    }
-
-    // Whether access `a` is the drop of spawn loan `loan`'s group, which
-    // drains the task and so releases the loan, and drops nothing the loan
-    // holds: a value holding both the group and the root, by fields that
-    // drop in either order, conflicts.
-    func releases_at_drop(&self, a: &BorrowckAccess, loan: &BorrowckLoan, facts: &BorrowckLoans) -> Bool {
-        let group = facts.overlaps(&a.path, &loan.group)
-        a.kind == BorrowckAccessKind.Drop && group && not facts.overlaps(&a.path, &loan.path)
     }
 
     // Whether loan `n` is carried by an argument of window call `call`, or

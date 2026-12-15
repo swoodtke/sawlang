@@ -1,7 +1,7 @@
 // A spawned closure borrows its environment, a local of the function that
 // builds it, the closure value holding a `ref` of it (SL-805); the legal
 // shapes beside each refusal's: a spawn joined before the loop body ends, an
-// owned group that drains its task before the function returns, and a
+// owned group whose task is joined before the function returns, and a
 // forwarded closure parameter joined, beside the same with a reference.
 import std.task.{yield_now}
 
@@ -26,7 +26,8 @@ func joined_loop(group: &var TaskGroup) -> Int {
 
 func owned_group(base: Int) {
     var group = TaskGroup()
-    let _ = group.spawn(run({ [base] in base + 1 }))
+    let h = group.spawn(run({ [base] in base + 1 }))
+    let _ = h.join()
 }
 
 func forward_closure(group: &var TaskGroup, f: () -> Int) -> Int {

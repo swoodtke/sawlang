@@ -105,22 +105,37 @@ func c3(h: &var Holder) -> Int {
     h.cells[0]
 }
 
+func report(which: Int, r: Int, start: Instant) {
+    print("C{} {} quick={}", which, r, start.elapsed().as_millis() < 1000)
+}
+
+// Each spawn is joined in its own arm: a join through an `if` expression's
+// handle names no one task, so it would release no borrow of `h`.
 func round(h: &var Holder, which: Int) {
     var group = TaskGroup()
     let start = Instant.now()
-    let t = if which == 1 {
-        group.spawn(c1(&var h))
+    if which == 1 {
+        let t = group.spawn(c1(&var h))
+        yield_now()
+        yield_now()
+        yield_now()
+        t.cancel()
+        report(which, t.join(), start)
     } else if which == 2 {
-        group.spawn(c2(&var h))
+        let t = group.spawn(c2(&var h))
+        yield_now()
+        yield_now()
+        yield_now()
+        t.cancel()
+        report(which, t.join(), start)
     } else {
-        group.spawn(c3(&var h))
+        let t = group.spawn(c3(&var h))
+        yield_now()
+        yield_now()
+        yield_now()
+        t.cancel()
+        report(which, t.join(), start)
     }
-    yield_now()
-    yield_now()
-    yield_now()
-    t.cancel()
-    let r = t.join()
-    print("C{} {} quick={}", which, r, start.elapsed().as_millis() < 1000)
 }
 
 func main() {

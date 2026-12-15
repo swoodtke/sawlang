@@ -1,4 +1,4 @@
-// refuses: loan.handle-escape at 13:29
+// refuses: loan.spawn-unjoined at 13:29
 // a closure capturing by value, spawned into the caller's group with no join
 // before the return: its environment is a local of `start`, which the closure
 // borrows, so the task would read it after `start` is gone.

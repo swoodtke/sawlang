@@ -1,0 +1,17 @@
+// refuses: loan.spawn-unjoined at 15:32
+// a handle moved into a call: the callee's join is no join this function can
+// name.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func finish(t: Task<Int>) -> Int {
+    t.join()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    let h = group.spawn(reader(&v))
+    print("{}", finish(move h))
+}

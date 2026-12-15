@@ -1,0 +1,11 @@
+// refuses: loan.spawn-unjoined at 10:32
+// a borrowing spawn into a multi-threaded group, the handle never joined.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = try! TaskGroup(threads: 2)
+    let h = group.spawn(reader(&v))
+}

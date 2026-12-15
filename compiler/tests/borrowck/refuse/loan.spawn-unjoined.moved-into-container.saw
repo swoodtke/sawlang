@@ -1,0 +1,13 @@
+// refuses: loan.spawn-unjoined at 11:32
+// a handle moved into a container: a join of an element names no one task.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    var handles: Vector<Task<Int>> = []
+    let h = group.spawn(reader(&v))
+    try! handles.push(move h)
+}

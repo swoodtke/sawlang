@@ -2,10 +2,10 @@
 //
 // `discarded` — the handle is thrown away, so nothing ever joins the task.
 // `Task`'s Deinit owns nothing and does not join (design 134 leaves the
-// result in the group's cell), so the task runs until the GROUP's Deinit
-// drains it at scope exit. The borrow lasts exactly that long, and the
-// diagnostic says so instead of naming a handle that does not exist. Same
-// answer for a handle that simply goes out of scope unjoined.
+// result in the group's cell), and a group's drop does not end a spawn
+// borrow, so the borrow is never released and the diagnostic says so
+// instead of naming a handle that does not exist. Same answer for a handle
+// that simply goes out of scope unjoined.
 //
 // `conditional` — the join is real but it is inside an `if`. The other path
 // never joined, so the borrow is live again below the branch. This over-
@@ -13,7 +13,8 @@
 // Hoist the join out of the branch to get the root back.
 //
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: torn down at the end of this scope (nothing joins its handle)
+// EXPECT-ERROR-CONTAINS: nothing joins it here, and its group's drop does not end the borrow
+// EXPECT-ERROR-CONTAINS: the task this `group.spawn` makes holds `&var n`
 // EXPECT-ERROR-CONTAINS: `n` cannot be read here
 // EXPECT-ERROR-CONTAINS: `m` cannot be written here
 // EXPECT-ERROR-CONTAINS: until `h.join()` releases it

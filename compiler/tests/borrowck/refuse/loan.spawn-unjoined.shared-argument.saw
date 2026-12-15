@@ -1,0 +1,11 @@
+// refuses: loan.spawn-unjoined at 10:32
+// a shared `&` argument to a spawn whose handle is never joined.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var group = TaskGroup()
+    let h = group.spawn(reader(&v))
+}

@@ -54,7 +54,6 @@ compiler/asserts/src/layout.saw	refs.position	1	The layout-assert funnel (SL:ope
 compiler/borrowck/src/check.saw	refs.position	1	The borrow check's initialisation half (SL:architecture §3.6): one
 compiler/borrowck/src/conflicts.saw	refs.position	1	An accessor's prologue (SL:borrowing §2.7): each return of a lend that
 compiler/borrowck/src/conflicts.saw	refs.position	1	The borrow check's loan half (SL:architecture §3.6): one function at a
-compiler/borrowck/src/conflicts.saw	refs.position	1	before the group's teardown drains the task (design 188). It is
 compiler/borrowck/src/loans.saw	refs.position	1	Each handle loan's carriers, and its first way out (SL-683): the
 compiler/borrowck/src/loans.saw	refs.position	1	THE SPAWN-BORROW FUNNEL (SL:coroutines A8c): each borrow a group
 compiler/borrowck/src/loans.saw	refs.position	1	The loan analysis (SL:architecture §3.6, "Loans"): one function at a time,

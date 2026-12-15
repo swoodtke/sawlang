@@ -1,0 +1,16 @@
+// refuses: loan.spawn-unjoined at 10:13
+// a non-escaping function parameter forwarded into a spawn into a local group,
+// the handle never joined: the closure's environment belongs to a caller.
+func run(f: () -> Int) -> Int {
+    f()
+}
+
+func start(f: () -> Int) {
+    var group = TaskGroup()
+    let h = group.spawn(run(f))
+}
+
+func main() {
+    var n = 0
+    start({ [&var n] in n = n + 1; n })
+}

@@ -5928,8 +5928,8 @@ changes.
   as the lend that opened it: the block its binding opens, its statement or
   head expression, or the call it is an argument of.
 - A **task capture** borrows its root for the life of the spawned task: `[&var
-  x]` exclusively, `[&x]` shared, released at the task handle's `join()` or at
-  the group's death. The concurrency chapter states the release rules; the point
+  x]` exclusively, `[&x]` shared, released at the task handle's `join()` and
+  nowhere else. The concurrency chapter states the release rules; the point
   here is that a spawn does not create a reference the law cannot see.
 
 ```saw-fragment
@@ -5942,7 +5942,7 @@ let seen = n
 > **Invariant (for future features):** the fully-static guarantee rests on every
 > live reference having a statically known extent. A call argument's extent is
 > the call expression, a place window's is the lend that opened it, a task capture's is the
-> handle's join or its group's death. Returned/stored references or
+> handle's join. Returned/stored references or
 > globally-reachable mutable variables would have none, so they must either be
 > given one or be kept out; otherwise this law weakens from *sound* to
 > *advisory*.
@@ -13274,44 +13274,24 @@ let g = group.spawn(bump(&var n))                        // argument
 print(g.join())                                          // prints: 9
 ```
 
-Both are sound when the borrowed binding is declared **before** its group.
-Destruction is LIFO and the group's `Deinit` joins at scope exit, so everything
-declared ahead of the group is still alive when the join runs:
+Both are sound because the borrow lasts until the task's handle is joined, and
+the join must come before the function returns. Everything the task borrowed is
+then alive when the join runs, wherever it was declared:
 
 ```saw-body
 func run(body: () -> Int) -> Int { body() }
 
-var n = 7
 var group = TaskGroup()
+var n = 7
 let h = group.spawn(run({ [&var n] in n = n + 1; n }))
 print(h.join())        // prints: 8
 // the task's write is visible at the root
 print(n)               // prints: 8
 ```
 
-Declared **after** the group, that argument inverts: LIFO tears the binding down
-first, while the group has not joined, and the task reaches freed storage. It is
-a compile error naming the order, in either spelling:
-
-```saw-error
-// error-rule: loan.drop-while-borrowed
-// error-contains: cannot capture `&var n` into a task: `n` is declared AFTER the group
-func run(body: () -> Int) -> Int { body() }
-func bump(n: &var Int) -> Int { n + 1 }
-
-var group = TaskGroup()
-var n = 7
-let h = group.spawn(run({ [&var n] in n = n + 1; n }))
-// error: cannot capture `&var n` into a task: `n` is declared AFTER the group
-//        `group` it is spawned into …, and destruction is LIFO
-
-let g = group.spawn(bump(&var n))
-// error: cannot pass `&var n` into a task: `n` is declared AFTER the group
-//        `group` it is spawned into …, and destruction is LIFO
-print(h.join() + g.join())
-```
-
-The group opens the scope it governs, so it is declared at the top of it.
+A borrow that nothing joins is a compile error, whatever the group is or where
+the borrowed binding sits. See [The borrow's extent is the task's
+life](#the-borrows-extent-is-the-tasks-life).
 
 **Both spellings take the same test in every group,** since a spawned task's
 frame must be `Send` whatever its group. A reference argument crosses by
@@ -13337,6 +13317,7 @@ let c = group.spawn(run({ [&var m] in m = m + 1; m }))   // crosses
 let p = group.spawn(waiter(&pool))
 // error: cannot spawn `waiter`: parameter `pool` of type
 //        `&std.taskgroup.TaskGroup` is not `Send` …
+print(h.join() + c.join() + p.join())
 ```
 
 The last spawn is refused into a `TaskGroup()` too: a `TaskGroup` is not
@@ -13352,10 +13333,14 @@ borrow**. `&var` opens an exclusive borrow of the root and `&` a shared one,
 judged by the Law of Exclusivity over that whole window rather than over the
 spawning call.
 
-Joining releases. `join()` takes the task's result out of its cell exactly once,
-so the release point is statically known and the spawn-join-use order above
-stays legal with nothing written to say so. Between the spawn and the join the
-root belongs to the task:
+Only a join releases it. `join()` takes the task's result out of its cell
+exactly once, so the release point is statically known and the spawn-join-use
+order stays legal with nothing written to say so. The borrow is released by a
+`join` of the task's handle and by nothing else: a group's drop never ends it,
+whether the group is a local, a struct field, held in a `Box` or an `Arc`, or
+the caller's. Such a drop may only release a count or run on a moved-from slot,
+so the compiler cannot tell it from the group's destruction. Between the spawn
+and the join the root belongs to the task:
 
 ```saw-error
 // error-rule: loan.exclusive-twice
@@ -13428,19 +13413,40 @@ let taken = consume(move buf)
 //        at line 3 holds `&var buf` until `h.join()` releases it
 ```
 
-Three cases release later than the join, each conservatively:
+**The join is required.** A borrow that is not joined on every path before the
+function returns is refused where it is made:
 
-- A handle that is **discarded or never joined** holds its borrow until the
-  group's death. Nothing joins it earlier: dropping a handle gives up the
-  task's result but does not wait for the task, so it is the group's `Deinit`
-  that drains the task. A handle stored in a field or an element is the same case,
-  since there is no binding to recognize a join on.
-- A **join inside a branch** releases only on that path, so the borrow is live
-  again below the branch. Hoist the join out of the branch to get the root back.
-- A borrow still live when a **loop body** ends is refused outright: one textual
-  spawn would open a second exclusive borrow of the same root on the next
-  iteration. Join inside the body and each iteration's borrow is released before
-  the next opens.
+```saw-error
+// error-rule: loan.spawn-unjoined
+// error-contains: A group's drop does not end the borrow
+func run(body: () -> Int) -> Int { body() }
+
+var n = 0
+var group = TaskGroup()
+let h = group.spawn(run({ [&var n] in n = n + 1; n }))
+// error: the task this `group.spawn` makes holds `&var n` and is not joined on
+//        every path to the function's end: `h.join()` does not reach every
+//        return. A group's drop does not end the borrow …
+```
+
+These shapes are all refused for that reason:
+
+- A handle that is **discarded, detached or cancelled** and never joined.
+  Dropping a handle gives up the task's result but does not wait for the task.
+- A handle **moved into a call or a container**, or stored in a field or an
+  element. A join inside the callee, or of an element, names no binding of this
+  function that holds the task's handle.
+- A **join inside a branch**, or an early `return` before the join. The borrow
+  is released on that path only. Hoist the join out of the branch.
+- A handle selected through an `if` or `match` expression, or assigned more
+  than once, since a join of it names no one task. Join in each arm.
+
+A borrow that conflicts before any join keeps the conflict's own error beside
+this one, and a borrow still live when a **loop body** ends is refused outright:
+one textual spawn would open a second exclusive borrow of the same root on the
+next iteration. Join inside the body and each iteration's borrow is released
+before the next opens. A block inside the function needs no join of its own; the
+deadline is the function's end.
 
 `cancel()` does not release. A cancelled task still runs its cancel path, and
 the reference is live until it finishes.
@@ -13504,6 +13510,9 @@ binding, such as `borrow var p = boxed.value() { kept = p.spawn(work(7)) }`.
 That route is checked when the program runs: the group panics at its teardown
 if such a handle is still outstanding, before the handle can reach the
 group's freed storage.
+A task spawned through such a window that borrows from its spawner is judged by
+the spawn-borrow rule above like any other: it must be joined before the
+function returns.
 
 ### Task backtraces (design 158)
 

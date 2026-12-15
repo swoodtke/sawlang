@@ -2,8 +2,8 @@
 // task writes through a `&var` argument and a `[&var]` capture into the
 // spawner's storage, and the root is read after the join; two shared `&`
 // arguments run beside a read of their root; a join chained onto the spawn;
-// a spawn joined in each loop iteration; a discarded handle's task drained by
-// its group's drop at the end of an inner scope; and a reference parameter's
+// a spawn joined in each loop iteration; a handle joined in an inner scope
+// whose group is dropped at its end; and a reference parameter's
 // referent spawned into the caller's group and joined before the return.
 // prints: filled 3
 // prints: root len 3 last 2
@@ -79,7 +79,8 @@ func main() {
 
     if k > 0 {
         var inner = TaskGroup()
-        let _ = inner.spawn(bump(&var n))
+        let t = inner.spawn(bump(&var n))
+        let _ = t.join()
         print("inner scope ends")
     }
     print("n after inner {}", n)
@@ -87,7 +88,7 @@ func main() {
     print("through {}", through(&var n, &group))
     print("n {}", n)
 
-    // Stage 0 holds a chained join's borrow to the group's drop, so nothing
-    // reads `last` after it here.
+    // The chained join releases its borrow; the last statement reads nothing
+    // the task borrowed.
     print("chained {}", group.spawn(bump(&var last)).join())
 }

@@ -1,0 +1,15 @@
+// refuses: loan.spawn-unjoined at 12:32
+// a borrowing spawn through a `Box`'s window into a boxed group, the handle never
+// joined: the box can move before it drops, so its drop is no teardown.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = b.value() {
+        let h = g.spawn(reader(&v))
+    }
+    let kept = move b
+}

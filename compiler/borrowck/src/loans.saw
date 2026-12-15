@@ -11,7 +11,8 @@
 // and by a group spawn, once for each borrow its root takes of the spawner.
 // A window's loan lives until its `window_close`, on the edges it opened on:
 // a conditional lend's absent edge carries none. A spawn loan lives until a
-// `join` of its handle or its group's drop, on the paths that reach neither.
+// `join` of its handle, on the paths that reach one, and is refused where it
+// is made when it is still held at a return (`loan.spawn-unjoined`).
 // Any other loan lives while a
 // local carrying it is live, the backward liveness of locals over the CFG, or
 // while a window it was handed to as an argument is open. A local carries
@@ -57,8 +58,8 @@ public enum BorrowckLoanKind {
     // whole life (SL-683).
     case Handle,
     // A borrow a group spawn's root takes of its spawner, held by the task's
-    // handle from the spawn until a `join` of the handle or the group's drop
-    // (spec: The borrow's extent is the task's life).
+    // handle from the spawn until a `join` of the handle, and no drop of the
+    // group ends it (spec: The borrow's extent is the task's life).
     case Spawn
 }
 
@@ -128,9 +129,9 @@ public struct BorrowckLoan {
     source_local: Int
     site: Int
     group: BorrowckPath
-    // A spawn loan refused where it is made, which no access is then judged
-    // against: one refusal names the borrow that cannot be written at all.
-    refused: Bool
+    // A spawn loan still held at some return of the function: no join of its
+    // handle reaches it on that path (`mark_unjoined`).
+    unjoined: Bool
 }
 
 // One access of a statement or terminator.
@@ -451,7 +452,7 @@ extension BorrowckLoans {
         }
         // A spawn loan is held from its spawn to its release on some path
         // here, whatever its handle's liveness: a handle dropped unjoined
-        // leaves its task running until the group's drop.
+        // leaves its task running.
         if loan.kind == BorrowckLoanKind.Spawn {
             return borrowck_bit(&created, 0, n)
         }
@@ -1407,7 +1408,7 @@ extension BorrowckProgram {
                                            tie_first: 0, tie_count: 0, captured: kind == BorrowckLoanKind.Capture,
                                            argument: false, escape: BorrowckEscape.Contained, escape_local: -1,
                                            source: -1, source_local: -1, site: -1, group: BorrowckPath.none(),
-                                           refused: false))
+                                           unjoined: false))
     }
 
     // Whether `rv` casts to an integer type: an address kept as an integer
@@ -1521,10 +1522,11 @@ extension BorrowckProgram {
 
     // THE SPAWN-BORROW FUNNEL (SL:coroutines A8c): each borrow a group
     // spawn's root takes of its spawner becomes a spawn loan here, made at the
-    // spawn and held by the handle until the group's drop, or until a `join`
-    // of a local holding that handle on every path there: the spawn's
-    // destination, or a local each of whose links back to it is one whole
-    // move or copy into a local defined once.
+    // spawn and held by the handle until a `join` of a local holding that
+    // handle on every path there: the spawn's destination, or a local each of
+    // whose links back to it is one whole move or copy into a local defined
+    // once. No drop of the group releases it, since a drop does not say the
+    // group is destroyed once it sits behind a `Box`, an `Arc` or an accessor.
     // A borrow is a `ref` or capture loan an operand of the root carries; its
     // place is traced to the root it charges, and two borrows of one root in
     // one mode at one site are one loan. A loan a call nested in the root's
@@ -1732,33 +1734,14 @@ extension BorrowckProgram {
 
     // Where each spawn loan from `first` on is released: after a `join` of a
     // local that holds its handle on every path there (`holds_handle`), and
-    // after a drop of its group, whose teardown drains the task. A handle in
-    // a field or an element, or in a local assigned more than once, is
-    // joined through no binding the check can name, so its loan lasts to the
-    // group's drop.
+    // nowhere else. A handle in a field or an element, or in a local assigned
+    // more than once, is joined through no binding the check can name, so its
+    // loan is never released and `mark_unjoined` refuses it.
     func spawn_releases(&self, f: Int, first: Int, facts: &var BorrowckLoans) {
         let info = self.mir.funcs[f]
         var b = 0
         while b < info.block_count {
             let block = self.mir.blocks[info.block_first + b]
-            var s = block.first
-            while s >= 0 {
-                let stmt = self.mir.stmts[s]
-                if stmt.kind == MirStmtKind.Drop && stmt.place >= 0 {
-                    let dropped = self.path_of(stmt.place, &var facts)
-                    var n = first
-                    while n < facts.loans.len() {
-                        let group = facts.loans[n].group
-                        if facts.overlaps(&dropped, &group) {
-                            try! facts.release_loan.push(n)
-                            try! facts.release_block.push(b)
-                            try! facts.release_stmt.push(s)
-                        }
-                        n = n + 1
-                    }
-                }
-                s = stmt.next
-            }
             if block.term == MirTermKind.Call {
                 let h = self.joined_handle(block.call, &facts)
                 var n = first

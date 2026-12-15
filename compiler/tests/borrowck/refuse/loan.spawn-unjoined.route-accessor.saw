@@ -1,0 +1,32 @@
+// refuses: loan.spawn-unjoined at 29:32
+// a borrowing spawn into a group a user accessor lends, the handle never joined:
+// the accessor hides whether the group is inline, boxed or shared.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+struct Pool {
+    shared: Arc<TaskGroup>
+}
+extension Pool: NoCopy {}
+
+extension Pool {
+    func tasks(&self) borrows -> &TaskGroup {
+        borrow let g = self.shared.value() {
+            lend g
+        }
+    }
+
+    func handle(&self) -> Arc<TaskGroup> {
+        self.shared.copy()
+    }
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    let pool = Pool(shared: try! Arc(value: TaskGroup()))
+    borrow let g = pool.tasks() {
+        let h = g.spawn(reader(&v))
+    }
+    let other = pool.handle()
+}

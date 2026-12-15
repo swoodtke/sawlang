@@ -1,0 +1,12 @@
+// refuses: loan.spawn-unjoined at 11:30
+// a `&var` argument to a spawn whose handle is never joined.
+func bump(n: &var Int) -> Int {
+    n = n + 1
+    n
+}
+
+func main() {
+    var n = 0
+    var group = TaskGroup()
+    let h = group.spawn(bump(&var n))
+}

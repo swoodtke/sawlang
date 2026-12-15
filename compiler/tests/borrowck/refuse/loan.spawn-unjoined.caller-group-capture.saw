@@ -1,4 +1,4 @@
-// refuses: loan.handle-escape at 14:29
+// refuses: loan.spawn-unjoined at 14:29
 // a borrow capture spawned into the caller's group with no join before the
 // return: the capture's own borrow of `n` is the one named, ahead of the
 // closure's environment.

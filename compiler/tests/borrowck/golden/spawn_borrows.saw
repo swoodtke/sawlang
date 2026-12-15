@@ -2,9 +2,9 @@
 // carries (SL:coroutines A8c): a `&var` argument joined before the root is
 // touched again; a `[&var]` capture likewise; two shared `&` arguments beside
 // a read of the root; a join chained onto the spawn; a spawn joined inside a
-// loop body; a discarded handle released by its group's drop at the end of
-// an inner scope; and a reference parameter's referent spawned into the
-// caller's group and joined before the return.
+// loop body; a handle joined in an inner scope whose group drops at its end;
+// a root declared after its group, joined; and a reference parameter's
+// referent spawned into the caller's group and joined before the return.
 func fill(v: &var Vector<Int>, n: Int) -> Int {
     var i = 0
     while i < n {
@@ -32,6 +32,13 @@ func through(v: &var Int, group: &TaskGroup) -> Int {
     h.join()
 }
 
+func after_group() -> Int {
+    var group = TaskGroup()
+    var tail = 0
+    let h = group.spawn(bump(&var tail))
+    h.join()
+}
+
 func main() {
     var buf: Vector<Int> = []
     var n = 1
@@ -56,8 +63,10 @@ func main() {
     }
     if k > 0 {
         var inner = TaskGroup()
-        let _ = inner.spawn(bump(&var n))
+        let t = inner.spawn(bump(&var n))
+        let _ = t.join()
     }
     n = n + 1
     print("{}", through(&var n, &group))
+    print("{}", after_group())
 }

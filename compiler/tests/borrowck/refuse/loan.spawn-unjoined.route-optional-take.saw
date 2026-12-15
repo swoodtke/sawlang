@@ -1,0 +1,17 @@
+// refuses: loan.spawn-unjoined at 13:32
+// a borrowing spawn into a boxed group an `Optional` holds, the handle never
+// joined: `take()` moves the box out, so the `None` assignment's drop is no
+// teardown.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var slot: Box<TaskGroup>? = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = slot!.value() {
+        let h = g.spawn(reader(&v))
+    }
+    let kept = slot.take()
+    slot = None
+}
