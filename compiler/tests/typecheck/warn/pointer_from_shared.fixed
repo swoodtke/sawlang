@@ -1,4 +1,4 @@
-// warns: 6
+// warns: 9
 // lint: pointer-from-shared
 // a shared `&x` turned into a writable `UnsafePointer` draws
 // `pointer-from-shared` wherever `x` is writable today, and its fix-it writes
@@ -10,6 +10,9 @@
 // message: write `&var block[0].n`
 // message: write `&var self.n`
 // message: write `&var self`
+// an element lent through an accessor counts when the accessor's receiver is writable
+// message: write `&var self.items[0]`
+// message: write `&var v[0]`
 
 struct Slot { n: Int }
 
@@ -38,6 +41,25 @@ func field(box: &var Slot) unsafe -> UnsafePointer<Int> {
 
 func through(block: UnsafePointer<Slot>) unsafe -> UnsafePointer<Int> {
     (&var block[0].n) as UnsafePointer<Int>
+}
+
+struct Holder { items: Vector<UInt8> }
+
+extension Holder: NoCopy {}
+
+extension Holder {
+    func first(&var self) unsafe -> UnsafePointer<UInt8> {
+        (&var self.items[0]) as UnsafePointer<UInt8>
+    }
+}
+
+func element(v: &var Vector<UInt8>) unsafe -> UnsafePointer<UInt8> {
+    (&var v[0]) as UnsafePointer<UInt8>
+}
+
+func local_element() unsafe -> UnsafePointer<UInt8> {
+    var v = Vector<UInt8>()
+    (&var v[0]) as UnsafePointer<UInt8>
 }
 
 func main() {

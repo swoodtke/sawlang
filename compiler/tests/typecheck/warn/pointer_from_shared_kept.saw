@@ -1,4 +1,4 @@
-// warns: 8
+// warns: 17
 // lint: pointer-from-shared
 // fix: none
 // a shared `&x` turned into a writable `UnsafePointer` draws
@@ -6,12 +6,73 @@
 // be refused today: a `let`, a by-value parameter, `self` in a `&self` method
 // and a shared reference; the message names `UnsafeConstPointer` and `&var`
 // message: use `UnsafeConstPointer` where the pointer is only read
+// a place reached through a shared reference stays unwritable through an
+// accessor, a field, a `for` or pattern binding, a capture and a lend window,
+// so none of those rows has a fix-it either
+// message: use `UnsafeConstPointer` where the pointer is only read
 // a cast from a read-only pointer to a writable one draws the same category,
 // whatever spells the read-only pointer: a parameter, a chained cast of `&x`
 // or an alias of the type; no fix-it, and the message names the `Int` round trip
 // message: casts through `Int`
 
 struct Slot { n: Int }
+
+struct Holder { items: Vector<UInt8> }
+
+extension Holder: NoCopy {}
+
+extension Holder {
+    func first(&self) unsafe -> UnsafePointer<UInt8> {
+        (&self.items[0]) as UnsafePointer<UInt8>
+    }
+}
+
+func shared_element(v: &Vector<UInt8>) unsafe -> UnsafePointer<UInt8> {
+    (&v[0]) as UnsafePointer<UInt8>
+}
+
+func let_element() unsafe -> UnsafePointer<UInt8> {
+    let v = Vector<UInt8>()
+    (&v[0]) as UnsafePointer<UInt8>
+}
+
+func let_field() unsafe -> UnsafePointer<Int> {
+    let s = Slot(n: 1)
+    (&s.n) as UnsafePointer<Int>
+}
+
+func shared_nested(items: &Vector<Slot>) unsafe -> UnsafePointer<Int> {
+    (&items[0].n) as UnsafePointer<Int>
+}
+
+func for_binding(items: &Vector<Slot>) unsafe -> UnsafePointer<Int> {
+    for s in items {
+        return (&s.n) as UnsafePointer<Int>
+    }
+    0 as UnsafePointer<Int>
+}
+
+func pattern_binding(o: Slot?) unsafe -> UnsafePointer<Int> {
+    if let s = o {
+        return (&s.n) as UnsafePointer<Int>
+    }
+    0 as UnsafePointer<Int>
+}
+
+func apply(f: () -> Void) {
+    f()
+}
+
+func captured(r: &Slot) unsafe {
+    apply({ let _p = (&r.n) as UnsafePointer<Int> })
+}
+
+func lend_window(v: &var Vector<UInt8>) unsafe -> UnsafePointer<UInt8> {
+    borrow let w = v[0] {
+        return (&w) as UnsafePointer<UInt8>
+    }
+    0 as UnsafePointer<UInt8>
+}
 
 extension Slot {
     func cell(&self) unsafe -> UnsafePointer<Int> {

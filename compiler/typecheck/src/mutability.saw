@@ -356,6 +356,71 @@ extension TcProgram {
         }
     }
 
+    // Whether `&var place` is accepted where `&place` stands. `place_verdict`
+    // alone is not that judgment here: a place that lends through an accessor
+    // is typed as the lent `&var T` and judged writable at once, and the
+    // exclusive-window check that judges the accessor's receiver runs only
+    // for the uses the program wrote exclusive. So every accessor call and
+    // subscript on the path to the root is judged the way that check judges
+    // it: a read-only lend refuses, and an exclusive one refuses wherever
+    // its receiver does. (SL-1327)
+    func exclusive_borrow_ok(&var self, place: Int, tables: &var TcMutTables) -> Bool {
+        if not self.place_verdict(place, &var tables).ok {
+            return false
+        }
+        var node = place
+        var steps = 0
+        while node >= 0 && steps < 1_000 {
+            steps = steps + 1
+            if self.has_alt(node, Alt.Expr_Member) || self.has_alt(node, Alt.Expr_TupleIndex) || self.has_alt(node, Alt.Expr_Paren) {
+                node = self.res.first_node_child(node)
+                continue
+            }
+            let at = self.call_at[node]
+            if at < 0 {
+                return true
+            }
+            let c = self.calls[at]
+            let subscript = self.has_alt(node, Alt.Expr_Subscript_Single) || self.has_alt(node, Alt.Expr_Subscript_Multi)
+            if c.role == TcRole.BuiltinOperator {
+                node = self.res.first_node_child(node)
+                continue
+            }
+            if c.target < 0 {
+                return true
+            }
+            // A shared use took the shared twin; the exclusive one is what
+            // `&var` would call.
+            var target = c.target
+            if c.twin >= 0 && self.sigs[c.twin].lending_exclusive {
+                target = c.twin
+            }
+            let sig = self.sigs[target]
+            let lending = (sig.effects & TC_EFFECT_BORROWS) != 0
+            if not subscript && not lending {
+                return true
+            }
+            if lending && not sig.lending_exclusive {
+                return false
+            }
+            if lending && sig.receiver == TcReceiver.Shared {
+                return true
+            }
+            let receiver = self.call_receiver(node)
+            if receiver < 0 || self.points(receiver) {
+                return true
+            }
+            if not self.expr_place[receiver] && not self.is_reference(self.expr_types[receiver]) {
+                return true
+            }
+            if not self.place_verdict(receiver, &var tables).ok {
+                return false
+            }
+            node = receiver
+        }
+        true
+    }
+
     // Records the finding, with no fix-it, for cast `e` from a read-only
     // pointer to writable pointer type `to`. A cast through `Int` is the
     // explicit escape and never reaches here.
@@ -382,7 +447,7 @@ extension TcProgram {
         try! msg.append("`: a writable pointer comes from a writable reference")
         if self.has_alt(head, Alt.Expr_Ref_Shared) {
             let place = self.res.first_node_child(head)
-            if place >= 0 && self.expr_place[place] && self.place_verdict(place, &var tables).ok {
+            if place >= 0 && self.expr_place[place] && self.exclusive_borrow_ok(place, &var tables) {
                 let text = self.res.module_text(m)
                 let r = self.res.nodes[head]
                 let at = self.res.nodes[place]
