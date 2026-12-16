@@ -1,0 +1,71 @@
+// case: syntax.decl.struct/header-conformances
+(File
+  (Declaration.struct
+    (Struct Token
+      (Path NoCopy)
+      (Field id
+        (NamedType (Path Int)))))
+  (Declaration.struct
+    (Struct Pair
+      (Path Equatable)
+      (Path Hashable)
+      (Field a
+        (NamedType (Path Int)))
+      (Field b
+        (NamedType (Path Int)))))
+  (Declaration.struct
+    (Struct Wrap
+      (GenericParam.type T)
+      (Path NoCopy)
+      (Field value
+        (NamedType (Path T)))))
+  (Declaration.struct
+    (Struct unsafe Raw
+      (Path NoCopy)
+      (Field p
+        (NamedType (Path Int)))))
+  (Declaration.struct
+    (Attribute.synthesize)
+    (Struct Point
+      (Path Equatable)
+      (Path Hashable)
+      (Path NoCopy)
+      (Field x
+        (NamedType (Path Int))))))
+
+// case: syntax.decl.enum/header-backing-then-conformances
+(File
+  (Declaration.enum
+    (Enum Mode
+      (NamedType (Path UInt8))
+      (Path Hashable)
+      (Path Equatable)
+      (Case Off = (IntLit 0))
+      (Case On = (IntLit 1)))))
+
+// case: syntax.decl.enum/header-conformances-without-backing
+(File
+  (Declaration.enum
+    (Enum Shape
+      (NamedType (Path Equatable))
+      (Case Dot)
+      (Case Line)))
+  (Declaration.enum
+    (Attribute.synthesize)
+    (Enum Level
+      (NamedType (Path Int))
+      (Path Hashable)
+      (Case Low = (IntLit 0))
+      (Case High = (IntLit 1)))))
+
+// case: syntax.rule.enum-heritage/first-entry-backing-or-trait
+(File
+  (Declaration.enum
+    (Enum Mode
+      (NamedType (Path UInt8))
+      (Path Hashable)
+      (Case Off = (IntLit 0))))
+  (Declaration.enum
+    (Enum Shape
+      (NamedType (Path Hashable))
+      (Case Dot))))

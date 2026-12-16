@@ -3,6 +3,7 @@
 // completeness, signature agreement, and the rule that a declared derivation
 // is asked for with `@synthesize` (SL:architecture §3.4, "Traits").
 
+import sawparse.grammar.{Alt}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
 import sawresolve.layer.{FrontLayer}
@@ -706,6 +707,53 @@ extension TcProgram {
             }
             pass = pass + 1
         }
+        self.check_header_inert(&layer)
+    }
+
+    // A `@synthesize` on a struct's or enum's declaration derives each header
+    // trait that has a derivation and leaves the rest as plain conformances,
+    // so it is inert only when it derives nothing across the whole header
+    // (syntax.rule.enum-heritage). Refused at the first conformance, or at the
+    // attribute when the header names none.
+    func check_header_inert(&var self, layer: &FrontLayer) {
+        var d = layer.decl_first
+        while d < self.res.decls.len() {
+            let info = self.res.decls[d]
+            d = d + 1
+            if info.kind != ResDeclKind.Extension || not self.res.is_header_extension(info.node, true) {
+                continue
+            }
+            var first = -1
+            var derives = false
+            var refused = false
+            var k = 0
+            while k < self.conformances.len() {
+                let c = self.conformances[k]
+                if c.ext == d - 1 {
+                    if first < 0 {
+                        first = k
+                    }
+                    var j = 0
+                    while j < c.status_count {
+                        let kind = self.statuses[c.status_first + j].kind
+                        derives = derives || kind == TcStatusKind.Synthesized
+                        refused = refused || kind == TcStatusKind.Missing
+                        j = j + 1
+                    }
+                }
+                k = k + 1
+            }
+            if derives || refused {
+                continue
+            }
+            if first >= 0 {
+                self.refuse_inert(first)
+            } else {
+                let attribute = self.res.decl_attribute(d - 1, Alt.Attr_Attribute_Synthesize)
+                self.refuse_in(info.module, attribute, "synthesize.inert",
+                               "`@synthesize` derives nothing here: the header names no trait it could derive")
+            }
+        }
     }
 
     // Whether conformance `at` exists for code in module `viewer`, test code
@@ -920,7 +968,7 @@ extension TcProgram {
             }
             t = t + 1
         }
-        if synthesize && not derived && not refused {
+        if synthesize && not derived && not refused && not self.res.is_header_extension(self.res.decls[c.ext].node, true) {
             self.refuse_inert(at)
         }
         var done = self.conformances[at]
@@ -1102,7 +1150,7 @@ extension TcProgram {
     }
 
     // The trait of type `d`'s first copy-policy conformance, or -1.
-    func declared_copy_policy(&self, d: Int) -> Int {
+    public func declared_copy_policy(&self, d: Int) -> Int {
         var k = 0
         while k < self.conformances.len() {
             let c = self.conformances[k]

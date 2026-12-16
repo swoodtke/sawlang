@@ -1,0 +1,15 @@
+// refuses: synthesize.deinit at 7:13
+// a derived copy policy in the header beside a `deinit` written in a plain
+// extension: the memberwise copy would make a second value that the `deinit`
+// runs for
+
+@synthesize
+struct Res: ExplicitCopy {
+    id: Int
+}
+
+extension Res {
+    func deinit(&var self) {
+        print("release {}", self.id)
+    }
+}

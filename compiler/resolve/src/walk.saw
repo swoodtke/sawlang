@@ -472,6 +472,15 @@ extension ResProgram {
         let target = self.walk_path(head, ResSpace.Type)
         self.self_type = ResBinding(kind: ResBindKind.SelfType, module: self.current,
                                     decl: target.decl, name: -1, node: -1)
+        // An enum header's first entry, walked with the enum, stands for the
+        // extension's first conformance when it names a trait.
+        let entry = self.header_first_path(x)
+        if entry >= 0 {
+            let trait_binding = self.records[self.record_of[self.child(entry, self.child_count(entry) - 1)]].binding
+            let m = self.current
+            try! self.conformances.push(ResConformance(module: m, ext: ext, path: entry, target: target,
+                                                       trait_binding: trait_binding))
+        }
         let n = self.child_count(x)
         var k = 0
         while k < n {

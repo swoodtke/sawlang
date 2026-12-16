@@ -16,7 +16,7 @@ import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.members.{tc_build_members}
 import sawtypecheck.model.{TC_EFFECT_CONSUMES, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_SAFE, TC_FLAG_UNSAFE_STRUCT,
-                               TC_FLAG_WRITTEN_RETURN, TcReceiver, TcStatus, TcStatusKind}
+                               TC_FLAG_WRITTEN_RETURN, TcHeadKind, TcReceiver, TcStatus, TcStatusKind}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
@@ -1529,9 +1529,10 @@ extension TcProgram {
         info.kind == TcKind.Error
     }
 
-    // A hand-written `deinit` goes in the extension that declares the type's
-    // copy policy (spec, The Deinit trait). Written in any other extension it
-    // would be an ordinary method that no scope exit calls.
+    // A hand-written `deinit` goes in an extension of a type that declares a
+    // copy policy, in the type's defining file (spec, The Deinit trait). Written
+    // for a type with none, or from another file, it would be an ordinary
+    // method that no scope exit calls.
     public func check_deinit_placement(&var self, layer: &FrontLayer) {
         let name = self.res.intern("deinit")
         var d = layer.decl_first
@@ -1542,20 +1543,36 @@ extension TcProgram {
                 continue
             }
             let ext = info.parent
-            if self.res.decls[ext].kind != ResDeclKind.Extension || self.declares_policy(ext) {
+            if self.res.decls[ext].kind != ResDeclKind.Extension {
+                continue
+            }
+            if self.deinit_in_place(ext) {
+                if not self.declares_policy(ext) && self.extension_narrows(ext) {
+                    var narrow = StringBuilder()
+                    try! narrow.append("this `deinit` is written in an extension that narrows its type's parameters, but a type's one `deinit` runs for every instance of it: write it where no extra bound applies, in an extension whose head and bounds are the type's own")
+                    self.refuse_in(info.module, info.leaf, "deinit.constrained-extension", narrow.build())
+                }
                 continue
             }
             let target = self.ext_target(ext)
             var msg = StringBuilder()
-            try! msg.append("this `deinit` is written in an extension that declares no copy policy, where no scope exit calls it: write it inside ")
-            if target >= 0 {
-                try! msg.append("`")
+            if target >= 0 && self.declared_copy_policy(target) >= 0 {
+                try! msg.append("this `deinit` is written outside the file that defines `")
                 try! msg.append(self.res.decl_path(target))
-                try! msg.append("`'s")
+                try! msg.append("`, where no scope exit calls it: write it in an extension of `")
+                try! msg.append(self.res.decl_path(target))
+                try! msg.append("` in that file")
             } else {
-                try! msg.append("the type's")
+                try! msg.append("this `deinit` is written for a type that declares no copy policy, where no scope exit calls it: declare ")
+                if target >= 0 {
+                    try! msg.append("`")
+                    try! msg.append(self.res.decl_path(target))
+                    try! msg.append("`")
+                } else {
+                    try! msg.append("the type")
+                }
+                try! msg.append(" `NoCopy`, `ExplicitCopy` or `Copy`, in its header or an extension, and write the `deinit` in an extension of it")
             }
-            try! msg.append(" `NoCopy`, `ExplicitCopy` or `Copy` conformance")
             self.refuse_in(info.module, info.leaf, "deinit.outside-policy", msg.build())
         }
     }
@@ -1624,6 +1641,58 @@ extension TcProgram {
             hops = hops + 1
         }
         if self.is_nominal(d) { d } else { -1 }
+    }
+
+    // Whether a `deinit` written in extension `ext` is placed where scope
+    // exits call it: the extension declares a copy policy, or it stands in the
+    // defining file of a type that declares one (spec, The Deinit trait).
+    public func deinit_in_place(&var self, ext: Int) -> Bool {
+        if self.declares_policy(ext) {
+            return true
+        }
+        let target = self.ext_target(ext)
+        target >= 0 && self.declared_copy_policy(target) >= 0 && self.in_defining_file(ext, target)
+    }
+
+    // Whether extension `ext` applies to fewer instances than its type has: a
+    // specialized head, or a parameter bound the type's declaration does not
+    // carry. A body checked under that bound is wrong for the instances it is
+    // still run for.
+    func extension_narrows(&var self, ext: Int) -> Bool {
+        let target = self.ext_target(ext)
+        if target < 0 {
+            return false
+        }
+        if self.head_kind(ext) == TcHeadKind.Specialized {
+            return true
+        }
+        self.ensure_generics(target)
+        self.ensure_generics(ext)
+        let s = self.sigs[ext]
+        let wanted = self.sigs[target]
+        var k = 0
+        while k < s.generic_count && k < wanted.generic_count {
+            let g = self.generics[s.generic_first + k]
+            let tg = self.generics[wanted.generic_first + k]
+            var j = 0
+            while j < g.bound_count {
+                let bound = self.traits[g.bound_first + j]
+                var found = false
+                var i = 0
+                while i < tg.bound_count {
+                    if self.traits[tg.bound_first + i] == bound {
+                        found = true
+                    }
+                    i = i + 1
+                }
+                if not found {
+                    return true
+                }
+                j = j + 1
+            }
+            k = k + 1
+        }
+        false
     }
 
     // Whether extension `ext` declares a copy policy, or `Deinit`, which

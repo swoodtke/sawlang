@@ -34,7 +34,8 @@ extension SemverError: Error {
 // Version
 // =============================================================================
 
-public struct Version {
+@synthesize
+public struct Version: Comparable {
     major: Int
     minor: Int
     patch: Int
@@ -43,8 +44,6 @@ public struct Version {
 // Trivial (POD) struct: auto-Equatable. Comparable is opt-in; `@synthesize`
 // derives a lexicographic compare over (major, minor, patch) in declaration
 // order — exactly semantic-version precedence.
-@synthesize
-extension Version: Comparable {}
 
 extension Version: Printable {
     public func format(&self, into: &var StringBuilder) {

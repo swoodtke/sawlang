@@ -160,7 +160,7 @@ extension ResProgram {
     // Copies the subtree at `id` to the end of the arena, children before
     // their parent so every edge still points backward; returns the copy.
     // Every node is copied, leaves included, so no node has two parents.
-    func copy_subtree(&var self, id: Int) -> Int {
+    public func copy_subtree(&var self, id: Int) -> Int {
         let source = self.nodes[id]
         var kids = Vector<Int>()
         var k = 0

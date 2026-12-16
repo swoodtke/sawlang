@@ -141,16 +141,10 @@ extension TcProgram {
 
     // An enum's raw backing type, as its result.
     func build_enum(&var self, d: Int) {
-        let info = self.res.decls[d]
-        let n = self.child_count(info.node)
-        var k = 0
-        while k < n {
-            let c = self.child(info.node, k)
-            if not self.is_leaf(c) && res_is_type_alt(self.node_alt(c)) {
-                let t = self.build_type(c)
-                self.set_result(d, t)
-            }
-            k = k + 1
+        let backing = self.res.enum_backing_node(d)
+        if backing >= 0 {
+            let t = self.build_type(backing)
+            self.set_result(d, t)
         }
     }
 
@@ -709,6 +703,13 @@ extension TcProgram {
             self.check_extension_head(d, head, target)
         }
         let first = self.traits.len()
+        let entry = self.res.header_first_path(node)
+        if entry >= 0 {
+            let t = self.trait_of_path(entry)
+            if t >= 0 {
+                try! self.traits.push(t)
+            }
+        }
         let n = self.child_count(node)
         var k = 0
         while k < n {

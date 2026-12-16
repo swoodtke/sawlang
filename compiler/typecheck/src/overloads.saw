@@ -735,7 +735,7 @@ extension TcProgram {
         let deinit_name = self.res.intern("deinit")
         if info.name == deinit_name {
             let ext = info.parent
-            return self.res.decls[ext].kind == ResDeclKind.Extension && not self.declares_policy(ext)
+            return self.res.decls[ext].kind == ResDeclKind.Extension && not self.deinit_in_place(ext)
         }
         self.is_stray_copy(d)
     }

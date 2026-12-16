@@ -664,6 +664,16 @@ extension Holder: ExplicitCopy {}               // memberwise deep .copy()
 ```
 Both bodies are EMPTY — the `deinit` is synthesized either way. Only the copy
 policy is your call.
+**The header form (SL-1326).** A trivial conformance goes in the declaration's
+header: `struct Holder: NoCopy { v: Vector<Int> }` is the struct plus
+`extension Holder: NoCopy {}`, legal exactly where that empty extension is
+(`NoCopy`, `Copy`, `ZeroInit`, `UnsafeSend`/`UnsafeSync`, traits whose
+requirements all have defaults). `@synthesize struct P: Equatable, Hashable,
+NoCopy { … }` derives what has a derivation and declares the rest plain; it is
+`synthesize.inert` only when it derives nothing. An enum writes its backing
+first: `enum E: UInt8, Hashable`. A conditional conformance, a written member or
+a `deinit` body stays in an `extension`; a `deinit` may sit in any extension of
+a type that declares a policy, in its defining file.
 **THE AUTOMATIC Copy TIER (design 159) — the other half of that rule.**
 A struct or enum whose owning members are all trivial/Copy IS
 Copy, with no declaration written and none owed. Its copy RETAINS each

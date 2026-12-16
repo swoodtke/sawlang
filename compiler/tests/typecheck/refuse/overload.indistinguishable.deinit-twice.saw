@@ -1,6 +1,6 @@
-// refuses: deinit.outside-policy at 18:10
-// a `deinit` in another extension beside the one the policy writes: the
-// placement rule refuses it, and the redeclaration rule leaves it to that
+// refuses: overload.indistinguishable at 18:10
+// a `deinit` in a second extension beside the one the policy writes: the
+// placement rule allows it, and one `deinit` per type refuses the second
 
 struct Token {
     id: Int

@@ -211,8 +211,8 @@ func attribute_hosts(host: Alt) -> Int {
         case Decl_Item_Func -> 227,
         case Decl_Item_Static -> 139,
         case Decl_Item_Extension -> 132,
-        case Decl_Item_Struct -> 128,
-        case Decl_Item_Enum -> 128,
+        case Decl_Item_Struct -> 132,
+        case Decl_Item_Enum -> 132,
         case Decl_Item_Trait -> 128,
         case Decl_Item_TypeAlias -> 128,
         case Stmt_AttributedLocal -> 136,
@@ -2332,7 +2332,7 @@ extension Parser {
             if (allowed / bit) % 2 == 0 || repeated {
                 return self.refuse(Rule.Rule_AttributePosition, at,
                                    "this attribute does not stand here, or stands here twice",
-                                   "`@export` and `@section` go on a function or a static, `@weak` on a function beside `@export`, `@align` on a static or a local, `@synthesize` on an extension, `@inline` on a function, a method or an `init` with a body, once, and `@lint` on a declaration or a local")
+                                   "`@export` and `@section` go on a function or a static, `@weak` on a function beside `@export`, `@align` on a static or a local, `@synthesize` on an extension, a struct or an enum, `@inline` on a function, a method or an `init` with a body, once, and `@lint` on a declaration or a local")
             }
             if (seen / bit) % 2 == 0 {
                 seen = seen + bit
@@ -2597,7 +2597,7 @@ extension Parser {
         open
     }
 
-    // `struct-decl ::= struct-modifier? "struct" IDENT generic-params? NEWLINE* "{" NEWLINE* field-list? "}"`
+    // `struct-decl ::= struct-modifier? "struct" IDENT generic-params? conformance-list? NEWLINE* "{" NEWLINE* field-list? "}"`
     func parse_struct(&var self) -> Bool {
         self.see(Alt.Decl_Struct)
         let start = self.here()
@@ -2616,6 +2616,15 @@ extension Parser {
         self.take_leaf()
         if self.kind() == TokenKind.Lt {
             if not self.parse_generic_params() {
+                return false
+            }
+        }
+        if self.kind() == TokenKind.Colon {
+            self.see(Alt.Decl_Conformances)
+            let colon = self.pos
+            self.advance()
+            var listed = no_elements()
+            if not self.parse_comma_list(list_shape(CommaList.Conformances), colon, false, &var listed) {
                 return false
             }
         }
@@ -2683,7 +2692,10 @@ extension Parser {
         true
     }
 
-    // `enum-decl ::= "enum" IDENT generic-params? raw-backing? NEWLINE* "{" NEWLINE* case-list? "}"`
+    // `enum-decl ::= "enum" IDENT generic-params? raw-backing? NEWLINE* "{" NEWLINE* case-list? "}"`,
+    // with `raw-backing ::= ":" type ( "," path )*`; a later stage reads the
+    // first entry as the backing or, when it names a trait, a conformance
+    // (syntax.rule.enum-heritage).
     func parse_enum(&var self) -> Bool {
         self.see(Alt.Decl_Enum)
         let start = self.here()
@@ -2700,9 +2712,16 @@ extension Parser {
         }
         if self.kind() == TokenKind.Colon {
             self.see(Alt.Decl_RawBacking)
+            let colon = self.pos
             self.advance()
             if not self.parse_type(false) {
                 return false
+            }
+            if self.kind() == TokenKind.Comma {
+                var listed = no_elements()
+                if not self.parse_comma_list(list_shape(CommaList.Conformances), colon, true, &var listed) {
+                    return false
+                }
             }
         }
         let open = self.open_body("expected `\{` to open the enum's cases")

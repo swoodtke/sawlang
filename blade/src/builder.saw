@@ -364,7 +364,8 @@ public func sos_failure_text(manifest_path: String, error: String) -> String {
 // Builder - Compiles Saw projects
 // =============================================================================
 
-public struct Builder {
+@synthesize
+public struct Builder: ExplicitCopy {
     private manifest: Manifest
     private layout: BuildLayout
     // The triple `--target` asked for, kept as WRITTEN rather than only as the
@@ -386,9 +387,6 @@ public struct Builder {
     // `--module-path NAME=DIR`, passed to sawc after the dependencies' own.
     private module_paths: Vector<ModulePath>
 }
-
-@synthesize
-extension Builder: ExplicitCopy {}
 
 extension Builder {
     // A builder for the default hosted build.

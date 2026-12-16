@@ -1,0 +1,11 @@
+// refuses: conformance.incomplete at 9:16
+// a header conformance is an empty extension, so a trait that needs a written
+// member is refused as the empty extension is, at the trait's name in the header
+
+trait Named {
+    func name(&self) -> String
+}
+
+struct Tagged: Named {
+    id: Int
+}

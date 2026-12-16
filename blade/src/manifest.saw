@@ -72,11 +72,9 @@ extension Dependency {
 // selected a same-sized wrong monomorphization — `deps.get(i)` returned a
 // `TomlValue`/`String`-shaped value. With the erased box normalized to one
 // canonical arity across registration and lookup, natural rows work.)
-public struct DepList {
+public struct DepList: NoCopy {
     private deps: Vector<Dependency>
 }
-
-extension DepList: NoCopy {}
 
 extension DepList {
     public init() -> DepList {

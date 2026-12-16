@@ -1,0 +1,7 @@
+// refuses: synthesize.required at 5:15
+// a header trait with a derivation is derived only under `@synthesize`, as an
+// extension's is
+
+struct Point: Equatable {
+    x: Int
+}

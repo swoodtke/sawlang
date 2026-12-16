@@ -1,0 +1,19 @@
+// refuses: deinit.outside-policy at 11:10
+// a `deinit` written by test code for a production type that declares its
+// policy in its header: test code is a file of its own, so it cannot add one
+
+struct Token: NoCopy {
+    id: Int
+}
+
+@test
+extension Token {
+    func deinit(&var self) {
+        print("test-only deinit {}", self.id)
+    }
+}
+
+func main() {
+    let t = Token(id: 7)
+    print("made {}", t.id)
+}

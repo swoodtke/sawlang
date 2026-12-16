@@ -1,0 +1,65 @@
+// SL-1326: a struct's or enum's header lists conformances, each the empty
+// extension it stands for; `@synthesize` on the declaration derives the header
+// traits that have a derivation; a `deinit` may sit in a plain extension of a
+// type that declares a policy.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// true
+// false
+// true
+// false
+// true
+// 5
+// true
+// release 7
+
+struct Token: NoCopy {
+    id: Int
+}
+
+extension Token {
+    func deinit(&var self) {
+        print("release {}", self.id)
+    }
+}
+
+@synthesize
+struct Point: Equatable, Hashable, NoCopy {
+    x: Int
+    y: Int
+}
+
+@synthesize
+enum Color: UInt8, Equatable, Hashable {
+    case Red = 1
+    case Blue = 2
+}
+
+@synthesize
+enum Shade: Equatable {
+    case Light
+    case Dark
+}
+
+unsafe struct UnsafeRaw: NoCopy {
+    address: Int
+}
+
+struct Wrap<T>: NoCopy {
+    value: T
+}
+
+func main() {
+    let a = Point(x: 1, y: 2)
+    let b = Point(x: 1, y: 2)
+    let c = Point(x: 3, y: 2)
+    print("{}", a == b)
+    print("{}", a == c)
+    print("{}", Color.Red == Color.Red)
+    print("{}", Color.Red == Color.Blue)
+    print("{}", Shade.Light != Shade.Dark)
+    let w = Wrap<Int>(value: 5)
+    print("{}", w.value)
+    let t = Token(id: 7)
+    print("{}", t.id == 7)
+}

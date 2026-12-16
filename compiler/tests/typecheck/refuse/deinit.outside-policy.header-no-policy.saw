@@ -1,0 +1,15 @@
+// refuses: deinit.outside-policy at 12:10
+// a `deinit` on a type whose header lists a trait but no copy policy: the
+// type declares none, so the `deinit` would be an ordinary method
+
+trait Tagged {}
+
+struct Token: Tagged {
+    id: Int
+}
+
+extension Token {
+    func deinit(&var self) {
+        print(self.id)
+    }
+}

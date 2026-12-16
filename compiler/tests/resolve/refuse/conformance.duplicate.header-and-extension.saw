@@ -1,0 +1,9 @@
+// refuses: conformance.duplicate at 9:18
+// a conformance written in the header and again in an extension is two
+// conformances to one trait, refused at the later one
+
+struct Token: NoCopy {
+    id: Int
+}
+
+extension Token: NoCopy {}

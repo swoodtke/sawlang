@@ -1,0 +1,13 @@
+// refuses: deinit.constrained-extension at 10:10
+// a `deinit` in a plain extension whose head names a concrete argument: it
+// would cover one instantiation of a type whose `deinit` runs for all of them
+
+struct Wrap<T>: NoCopy {
+    value: T
+}
+
+extension Wrap<Int> {
+    func deinit(&var self) {
+        print("int {}", self.value)
+    }
+}

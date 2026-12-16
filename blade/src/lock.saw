@@ -33,7 +33,8 @@ import std.serialize.{EncodeError, DecodeError}
 // a record per package is what the data is, and it is also what the
 // `@synthesize` derivation walks, so the CBOR form below costs no hand-written
 // wire code.
-public struct LockEntry {
+@synthesize
+public struct LockEntry: Serialize, Deserialize {
     name: String
     version: String
     source: String
@@ -41,18 +42,10 @@ public struct LockEntry {
     rev: String
 }
 
-@synthesize
-extension LockEntry: Serialize {}
-
-@synthesize
-extension LockEntry: Deserialize {}
-
-public struct LockData {
+public struct LockData: NoCopy {
     manifest_hash: String
     private entries: Vector<LockEntry>
 }
-
-extension LockData: NoCopy {}
 
 extension LockData {
     public init() -> LockData {

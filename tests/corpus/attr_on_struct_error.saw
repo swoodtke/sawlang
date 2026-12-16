@@ -2,7 +2,7 @@
 // An attribute on a struct is a clean grammar error.
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
-// EXPECT-ERROR-CONTAINS: this declaration takes no attribute
+// EXPECT-ERROR-CONTAINS: this attribute does not stand here
 
 @export
 struct Foo { x: Int }

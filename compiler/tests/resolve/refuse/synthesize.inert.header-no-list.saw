@@ -1,0 +1,8 @@
+// refuses: synthesize.inert at 5:1
+// `@synthesize` on a declaration with no header list has nothing to derive: it
+// is refused at the attribute
+
+@synthesize
+struct Token {
+    id: Int
+}

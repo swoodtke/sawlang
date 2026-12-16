@@ -206,7 +206,7 @@ public struct TomlDateTime {
 
 /// What a TOML value is. Integers are `Integer` when they fit `Int64`; a
 /// hexadecimal, octal or binary literal above `Int64.max` is `Unsigned`.
-public enum TomlValue {
+public enum TomlValue: NoCopy {
     /// A string, decoded.
     case Text(value: String),
     /// An integer that fits `Int64`, whatever its base.
@@ -225,8 +225,6 @@ public enum TomlValue {
     case Table(table: TomlTable)
 }
 
-extension TomlValue: NoCopy {}
-
 // How a table came to exist. It decides which later definitions may extend
 // it: a header never extends `Dotted` or `Inline`, and a dotted key extends
 // `Dotted` and `Implied` only, an `Implied` one becoming `Dotted`.
@@ -244,21 +242,17 @@ extension TableOrigin: Equatable {
 }
 
 // A value with where it starts.
-struct TomlItem {
+struct TomlItem: NoCopy {
     value: TomlValue
     at: TomlPosition
 }
 
-extension TomlItem: NoCopy {}
-
 // One key of a table: its decoded text, where it was written, and its value.
-struct TomlEntry {
+struct TomlEntry: NoCopy {
     key: String
     key_at: TomlPosition
     item: TomlItem
 }
-
-extension TomlEntry: NoCopy {}
 
 // One part of a key, with where it starts.
 struct KeyPart {
@@ -269,7 +263,7 @@ struct KeyPart {
 /// A table: a header's, an inline one, a dotted key's or an array-of-tables
 /// element. Its keys are in the order each was first defined, and each key is
 /// one part, with no dots.
-public struct TomlTable {
+public struct TomlTable: NoCopy {
     private entries: Vector<TomlEntry>
     private origin: TableOrigin
     private parts: Vector<String>
@@ -278,10 +272,8 @@ public struct TomlTable {
     private made_by: String
 }
 
-extension TomlTable: NoCopy {}
-
 /// An array. Elements may be of different kinds.
-public struct TomlArray {
+public struct TomlArray: NoCopy {
     private items: Vector<TomlItem>
     private of_tables: Bool
     private parts: Vector<String>
@@ -290,14 +282,10 @@ public struct TomlArray {
     private owner: TableOrigin
 }
 
-extension TomlArray: NoCopy {}
-
 /// A parsed document: its root table.
-public struct TomlDoc {
+public struct TomlDoc: NoCopy {
     private root: TomlTable
 }
-
-extension TomlDoc: NoCopy {}
 
 // =============================================================================
 // Errors

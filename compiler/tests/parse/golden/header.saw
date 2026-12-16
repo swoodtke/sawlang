@@ -1,0 +1,47 @@
+// case: syntax.decl.struct/header-conformances
+struct Token: NoCopy {
+    id: Int
+}
+
+struct Pair: Equatable, Hashable {
+    a: Int
+    b: Int
+}
+
+struct Wrap<T>: NoCopy {
+    value: T
+}
+
+unsafe struct Raw: NoCopy {
+    p: Int
+}
+
+@synthesize struct Point: Equatable, Hashable, NoCopy {
+    x: Int
+}
+
+// case: syntax.decl.enum/header-backing-then-conformances
+enum Mode: UInt8, Hashable, Equatable {
+    case Off = 0
+    case On = 1
+}
+
+// case: syntax.decl.enum/header-conformances-without-backing
+enum Shape: Equatable {
+    case Dot
+    case Line
+}
+
+@synthesize enum Level: Int, Hashable {
+    case Low = 0
+    case High = 1
+}
+
+// case: syntax.rule.enum-heritage/first-entry-backing-or-trait
+enum Mode: UInt8, Hashable {
+    case Off = 0
+}
+
+enum Shape: Hashable {
+    case Dot
+}

@@ -1,0 +1,8 @@
+// refuses: synthesize.inert at 6:15
+// `@synthesize` on a declaration whose header lists only marker traits derives
+// nothing: it is refused at the first trait of the list
+
+@synthesize
+struct Token: NoCopy, ZeroInit {
+    id: Int
+}

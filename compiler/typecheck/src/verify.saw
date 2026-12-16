@@ -180,6 +180,24 @@ extension TcProgram {
         move marks
     }
 
+    // An enum header's first entry that names a trait: a conformance, so it
+    // holds no type.
+    func push_header_trait(&self, stack: &var Vector<Int>, enum_node: Int) {
+        let backing = self.res.enum_backing_in(enum_node)
+        let n = self.child_count(enum_node)
+        var k = 0
+        while k < n {
+            let c = self.child(enum_node, k)
+            if not self.is_leaf(c) && res_is_type_alt(self.node_alt(c)) {
+                if c != backing {
+                    try! stack.push(c)
+                }
+                return
+            }
+            k = k + 1
+        }
+    }
+
     func push_unsigned_parts(&self, stack: &var Vector<Int>, id: Int) {
         guard let alt = self.node_alt(id) else {
             return
@@ -187,6 +205,10 @@ extension TcProgram {
         let whole = alt == Alt.Stmt_Block || alt == Alt.Decl_StaticAssert || alt == Alt.Attr_Attribute_Align || alt == Alt.Test_Case_Run || alt == Alt.Test_Case_Panics || alt == Alt.Test_Case_Warns
         if whole {
             try! stack.push(id)
+            return
+        }
+        if alt == Alt.Decl_Enum {
+            self.push_header_trait(&var stack, id)
             return
         }
         let is_static = alt == Alt.Decl_Static_Immutable || alt == Alt.Decl_Static_UnsafeVar

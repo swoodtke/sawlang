@@ -6,7 +6,7 @@
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump.{res_sort_strings}
-import sawresolve.kinds.{res_is_statement_alt, res_is_type_alt}
+import sawresolve.kinds.{res_is_statement_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResDeclKind, ResVis}
 import sawtypecheck.adjust.{TC_FIT_EXACT}
@@ -813,17 +813,7 @@ extension TcProgram {
 
     // The type node enum `d` writes its raw backing with, or -1.
     func backing_node(&self, d: Int) -> Int {
-        let info = self.res.decls[d]
-        let n = self.child_count(info.node)
-        var k = 0
-        while k < n {
-            let c = self.child(info.node, k)
-            if not self.is_leaf(c) && res_is_type_alt(self.node_alt(c)) {
-                return c
-            }
-            k = k + 1
-        }
-        return -1
+        self.res.enum_backing_node(d)
     }
 
     // THE STATIC TYPE FUNNEL: every rule on a static's declared type, each

@@ -44,7 +44,8 @@ public struct LinkEntry {
 // `flags` its `c-flags` that apply, which the compile takes last. `archive` is
 // the archive the object joins when its package sets `[native] archive = true`
 // (the plan's `files` then names the archive in place of the object), else "".
-public struct CSource {
+@synthesize
+public struct CSource: ExplicitCopy {
     package: String
     source: String
     object: String
@@ -55,9 +56,6 @@ public struct CSource {
     flags: Vector<String>
 }
 
-@synthesize
-extension CSource: ExplicitCopy {}
-
 // The link inputs of a build, in the order they reach the link. `files` holds
 // objects and archives in one sequence: an archive is read after the objects
 // that need it, which is the package order `link_order` gives. `sources` are
@@ -65,7 +63,7 @@ extension CSource: ExplicitCopy {}
 // `root_optimize` and `root_flags` are the level and the `c-flags` of the root
 // package's own C, which an image's `[sos] native` units follow. `link_flags`
 // are the root package's `link-flags`, which end the link line on every route.
-public struct NativePlan {
+public struct NativePlan: NoCopy {
     files: Vector<LinkEntry>
     library_paths: Vector<String>
     libraries: Vector<String>
@@ -75,8 +73,6 @@ public struct NativePlan {
     root_flags: Vector<String>
     link_flags: Vector<String>
 }
-
-extension NativePlan: NoCopy {}
 
 extension NativePlan {
     public init() -> NativePlan {

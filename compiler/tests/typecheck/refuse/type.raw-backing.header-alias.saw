@@ -1,0 +1,12 @@
+// refuses: type.raw-backing at 9:12
+// an alias of an integer is read as the backing when traits follow it, and is
+// refused as one
+
+type Byte2 = UInt8
+
+trait Tagged {}
+
+enum Mode: Byte2, Tagged {
+    case Off = 0
+    case On = 1
+}

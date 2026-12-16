@@ -1,0 +1,45 @@
+// SL-1326: a `deinit` in an unconstrained plain extension of a generic type
+// with a header policy runs once per instance, whatever the argument.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// made 1 dropped 0
+// made 1 dropped 1
+
+static MADE: Atomic<Int> = Atomic(0)
+static DROPPED: Atomic<Int> = Atomic(0)
+
+struct Ticket: NoCopy {
+    id: Int
+}
+
+extension Ticket {
+    func deinit(&var self) {
+        DROPPED.store(DROPPED.load() + 1)
+    }
+}
+
+struct Wrap<T>: NoCopy {
+    value: T
+}
+
+extension Wrap {
+    func deinit(&var self) {
+    }
+}
+
+func make(id: Int) -> Ticket {
+    MADE.store(MADE.load() + 1)
+    Ticket(id: id)
+}
+
+func report() {
+    print("made {} dropped {}", MADE.load(), DROPPED.load())
+}
+
+func main() {
+    if true {
+        let w = Wrap<Ticket>(value: make(1))
+        report()
+    }
+    report()
+}

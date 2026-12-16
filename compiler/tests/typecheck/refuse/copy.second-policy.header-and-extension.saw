@@ -1,0 +1,10 @@
+// refuses: copy.second-policy at 10:18
+// a copy policy in the header and another in an extension are two policies
+// for one type, refused at the later one
+
+struct Token: NoCopy {
+    id: Int
+}
+
+@synthesize
+extension Token: ExplicitCopy {}

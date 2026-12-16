@@ -1,0 +1,9 @@
+// refuses: synthesize.inert at 5:1
+// an enum's raw backing is no conformance, so `@synthesize` beside a backing
+// alone derives nothing
+
+@synthesize
+enum Mode: UInt8 {
+    case Off = 0
+    case On = 1
+}

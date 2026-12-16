@@ -57,7 +57,7 @@ extension ResolveError: Error {
 // Resolution table (columnar — see the DepList note in manifest.saw)
 // =============================================================================
 
-public struct Resolution {
+public struct Resolution: NoCopy {
     private names: Vector<String>
     private versions: Vector<String>
     private kinds: Vector<String>       // "path" / "git"
@@ -72,8 +72,6 @@ public struct Resolution {
     private edge_froms: Vector<String>
     private edge_tos: Vector<String>
 }
-
-extension Resolution: NoCopy {}
 
 extension Resolution {
     public init() -> Resolution {
@@ -135,13 +133,11 @@ extension Resolution {
 // Requirement ledger (name, constraint, requirer) for every dependency edge
 // =============================================================================
 
-struct ReqList {
+struct ReqList: NoCopy {
     names: Vector<String>
     constraints: Vector<String>
     requirers: Vector<String>
 }
-
-extension ReqList: NoCopy {}
 
 extension ReqList {
     init() -> ReqList {

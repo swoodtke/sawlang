@@ -12,6 +12,8 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.model.{ResModule, ResModuleKind, ResVis}
 import sawresolve.prelude.{res_declare_synthetic_builtins}
 import sawresolve.program.{ResPackage, ResProgram}
+// For the extension writing `derive_header_extensions`.
+import sawresolve.headers.{res_derive_headers}
 // For the extension writing `derive_shared_twins`.
 import sawresolve.twins.{res_in_twin}
 import sawresolve.realpath.{ResRealMemo}
@@ -711,6 +713,7 @@ extension ResProgram {
         updated.root = root
         self.modules[m] = updated
         self.derive_shared_twins(m)
+        self.derive_header_extensions(m)
         self.collect_module(m)
         self.current = saved
     }

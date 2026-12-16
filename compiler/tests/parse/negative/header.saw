@@ -1,0 +1,19 @@
+// case: syntax.decl.struct/header-empty-list
+struct S: {
+    id: Int
+}
+
+// case: syntax.decl.struct/header-trailing-comma
+struct S: NoCopy, {
+    id: Int
+}
+
+// case: syntax.decl.enum/header-empty-list
+enum E: {
+    case A
+}
+
+// case: syntax.decl.enum/header-trailing-comma
+enum E: UInt8, {
+    case A = 0
+}

@@ -988,35 +988,44 @@
   (Declaration.struct
     (Struct a (GenericParam.type b))))
 
-// case: syntax.decl.struct/rep:4:NEWLINE*=0
+// case: syntax.decl.struct/opt:4:conformance-list?=absent
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/rep:4:NEWLINE*=1
+// case: syntax.decl.struct/opt:4:conformance-list?=present
+(File
+  (Declaration.struct
+    (Struct a (Path b))))
+
+// case: syntax.decl.struct/rep:5:NEWLINE*=0
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/rep:4:NEWLINE*=many
+// case: syntax.decl.struct/rep:5:NEWLINE*=1
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/rep:6:NEWLINE*=0
+// case: syntax.decl.struct/rep:5:NEWLINE*=many
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/rep:6:NEWLINE*=1
+// case: syntax.decl.struct/rep:7:NEWLINE*=0
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/rep:6:NEWLINE*=many
+// case: syntax.decl.struct/rep:7:NEWLINE*=1
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/opt:7:field-list?=absent
+// case: syntax.decl.struct/rep:7:NEWLINE*=many
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/opt:7:field-list?=present
+// case: syntax.decl.struct/opt:8:field-list?=absent
+(File
+  (Declaration.struct (Struct a)))
+
+// case: syntax.decl.struct/opt:8:field-list?=present
 (File
   (Declaration.struct
     (Struct a
@@ -1028,32 +1037,42 @@
   (Declaration.struct
     (Struct unsafe a (GenericParam.type b))))
 
-// case: syntax.decl.struct/pair:0:struct-modifier?=present,4:NEWLINE*=many
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,4:conformance-list?=present
+(File
+  (Declaration.struct
+    (Struct unsafe a (Path b))))
+
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,5:NEWLINE*=many
 (File
   (Declaration.struct (Struct unsafe a)))
 
-// case: syntax.decl.struct/pair:0:struct-modifier?=present,6:NEWLINE*=many
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,7:NEWLINE*=many
 (File
   (Declaration.struct (Struct unsafe a)))
 
-// case: syntax.decl.struct/pair:0:struct-modifier?=present,7:field-list?=present
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,8:field-list?=present
 (File
   (Declaration.struct
     (Struct unsafe a
       (Field b
         (NamedType (Path c))))))
 
-// case: syntax.decl.struct/pair:3:generic-params?=present,4:NEWLINE*=many
+// case: syntax.decl.struct/pair:3:generic-params?=present,4:conformance-list?=present
+(File
+  (Declaration.struct
+    (Struct a (GenericParam.type b) (Path c))))
+
+// case: syntax.decl.struct/pair:3:generic-params?=present,5:NEWLINE*=many
 (File
   (Declaration.struct
     (Struct a (GenericParam.type b))))
 
-// case: syntax.decl.struct/pair:3:generic-params?=present,6:NEWLINE*=many
+// case: syntax.decl.struct/pair:3:generic-params?=present,7:NEWLINE*=many
 (File
   (Declaration.struct
     (Struct a (GenericParam.type b))))
 
-// case: syntax.decl.struct/pair:3:generic-params?=present,7:field-list?=present
+// case: syntax.decl.struct/pair:3:generic-params?=present,8:field-list?=present
 (File
   (Declaration.struct
     (Struct a
@@ -1061,18 +1080,36 @@
       (Field c
         (NamedType (Path d))))))
 
-// case: syntax.decl.struct/pair:4:NEWLINE*=many,6:NEWLINE*=many
+// case: syntax.decl.struct/pair:4:conformance-list?=present,5:NEWLINE*=many
+(File
+  (Declaration.struct
+    (Struct a (Path b))))
+
+// case: syntax.decl.struct/pair:4:conformance-list?=present,7:NEWLINE*=many
+(File
+  (Declaration.struct
+    (Struct a (Path b))))
+
+// case: syntax.decl.struct/pair:4:conformance-list?=present,8:field-list?=present
+(File
+  (Declaration.struct
+    (Struct a
+      (Path b)
+      (Field c
+        (NamedType (Path d))))))
+
+// case: syntax.decl.struct/pair:5:NEWLINE*=many,7:NEWLINE*=many
 (File
   (Declaration.struct (Struct a)))
 
-// case: syntax.decl.struct/pair:4:NEWLINE*=many,7:field-list?=present
+// case: syntax.decl.struct/pair:5:NEWLINE*=many,8:field-list?=present
 (File
   (Declaration.struct
     (Struct a
       (Field b
         (NamedType (Path c))))))
 
-// case: syntax.decl.struct/pair:6:NEWLINE*=many,7:field-list?=present
+// case: syntax.decl.struct/pair:7:NEWLINE*=many,8:field-list?=present
 (File
   (Declaration.struct
     (Struct a
@@ -1399,6 +1436,28 @@
   (Declaration.enum
     (Enum a
       (NamedType (Path b)))))
+
+// case: syntax.decl.raw-backing/rep:2:("," path)*=0
+(File
+  (Declaration.enum
+    (Enum a
+      (NamedType (Path b)))))
+
+// case: syntax.decl.raw-backing/rep:2:("," path)*=1
+(File
+  (Declaration.enum
+    (Enum a
+      (NamedType (Path b))
+      (Path c))))
+
+// case: syntax.decl.raw-backing/rep:2:("," path)*=many
+(File
+  (Declaration.enum
+    (Enum a
+      (NamedType (Path b))
+      (Path c)
+      (Path d)
+      (Path e))))
 
 // case: syntax.decl.cases/alt
 (File

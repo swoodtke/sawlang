@@ -646,7 +646,7 @@ CHOOSING_RULES = (
     "syntax.lex.tuple-index",
     "syntax.rule.arm-statement-end", "syntax.rule.borrow-extent", "syntax.rule.borrows-root",
     "syntax.rule.coalesce-grouping", "syntax.rule.continuation-keywords",
-    "syntax.rule.deref-or-multiply", "syntax.rule.flat-chains", "syntax.rule.flat-else-if",
+    "syntax.rule.deref-or-multiply", "syntax.rule.enum-heritage", "syntax.rule.flat-chains", "syntax.rule.flat-else-if",
     "syntax.rule.generic-arg-value", "syntax.rule.generic-close-split", "syntax.rule.head-reset",
     "syntax.rule.interpolation-segment", "syntax.rule.leading-minus",
     "syntax.rule.module-inline", "syntax.rule.name-pattern", "syntax.rule.one-call-node",

@@ -1,0 +1,242 @@
+// A struct's or enum's header conformance list, made into the extension it
+// stands for (SL-1326).
+
+import sawparse.grammar.{Alt}
+import sawparse.tree.{AstNode, NodeShape}
+// For the extension writing `last_node_child`, `first_leaf` and `leading_name_leaf`.
+import sawresolve.collect.{res_is_top_level}
+import sawresolve.kinds.{res_is_type_alt}
+import sawresolve.model.{ResHeader}
+import sawresolve.program.{ResProgram}
+// For the extension writing `copy_subtree`.
+import sawresolve.twins.{res_in_twin}
+
+// Makes module `m`'s header conformance lists into extensions.
+public func res_derive_headers(p: &var ResProgram, m: Int) {
+    p.derive_header_extensions(m)
+}
+
+// Whether `text` spells a fixed-width integer type or the platform `Int` or
+// `UInt`, which an enum's first header entry names only as its raw backing.
+func res_is_integer_name(text: &String) -> Bool {
+    text.equals("Int") || text.equals("UInt") || text.equals("Int8") || text.equals("Int16") || text.equals("Int32") ||
+        text.equals("Int64") || text.equals("UInt8") || text.equals("UInt16") || text.equals("UInt32") || text.equals("UInt64")
+}
+
+extension ResProgram {
+    // THE HEADER-DESUGARING FUNNEL: `struct S: A, B { … }` is `struct S { … }`
+    // and `extension S: A, B {}`, and `enum E: UInt8, A` is the same for the
+    // entries after its backing. The listed paths move from the declaration
+    // into a new extension item right after the declaration in its container, with
+    // the declaration's own type parameters named bare, and the declaration's
+    // `@synthesize` copied onto it, so every later stage meets an ordinary
+    // extension whose conformance paths keep the positions the header wrote
+    // them at. An enum's first entry is the raw backing unless it names a
+    // trait, which only a name lookup shows: it stays in the enum, and a
+    // header record makes the extension its conformance once the enum is walked
+    // (`header_first_is_trait`). A `@synthesize` with nothing to derive is
+    // refused here.
+    //
+    // ENTRY POINTS:
+    //     parse_module
+    public func derive_header_extensions(&var self, m: Int) {
+        let root = self.modules[m].root
+        self.derive_headers_in(m, root)
+        var info = self.modules[m]
+        info.node_count = self.nodes.len() - info.node_base
+        self.modules[m] = info
+    }
+
+    // The items of `container`, a file or a test group, in order; the
+    // extension an item's header makes follows it, so the conformance table
+    // meets a header's conformances where the source wrote them.
+    func derive_headers_in(&var self, m: Int, container: Int) {
+        let n = self.child_count(container)
+        var items = Vector<Int>()
+        var changed = false
+        var k = 0
+        while k < n {
+            let item = self.child(container, k)
+            k = k + 1
+            try! items.push(item)
+            if self.is_leaf(item) {
+                continue
+            }
+            guard let alt = self.alt_of(item) else {
+                continue
+            }
+            if alt == Alt.Test_Group {
+                self.derive_headers_in(m, item)
+                continue
+            }
+            let wrapped = alt == Alt.Test_Declaration_Item
+            let outer = if wrapped { self.last_node_child(item) } else { item }
+            if outer < 0 {
+                continue
+            }
+            let inner = self.last_node_child(outer)
+            if inner < 0 {
+                continue
+            }
+            let is_struct = self.is_alt(inner, Alt.Decl_Struct)
+            if not is_struct && not self.is_alt(inner, Alt.Decl_Enum) {
+                continue
+            }
+            let at = self.header_extension(m, item, outer, inner, wrapped, is_struct)
+            if at >= 0 {
+                try! items.push(at)
+                changed = true
+            }
+        }
+        if changed {
+            self.set_children(container, &items)
+        }
+    }
+
+    // The extension item for declaration `inner`'s header, whose Declaration
+    // node is `outer` and whose item is `item`, or -1 when its header lists
+    // nothing.
+    func header_extension(&var self, m: Int, item: Int, outer: Int, inner: Int, wrapped: Bool,
+                          is_struct: Bool) -> Int {
+        let name = if is_struct { self.leading_name_leaf(inner) } else { self.first_leaf(inner) }
+        var kept = Vector<Int>()
+        var listed = Vector<Int>()
+        var generics = Vector<Int>()
+        var first_type = -1
+        let n = self.child_count(inner)
+        var k = 0
+        while k < n {
+            let c = self.child(inner, k)
+            k = k + 1
+            if self.is_alt(c, Alt.Type_Path) {
+                try! listed.push(c)
+                continue
+            }
+            if self.is_alt(c, Alt.Generic_Param_Type) || self.is_alt(c, Alt.Generic_Param_Const) {
+                try! generics.push(c)
+            } else if not is_struct && first_type < 0 && not self.is_leaf(c) && res_is_type_alt(self.alt_of(c)) {
+                first_type = c
+            }
+            try! kept.push(c)
+        }
+        let synthesize = self.synthesize_attribute(outer)
+        let candidate = self.header_first_candidate(m, first_type)
+        if name < 0 || (listed.len() == 0 && candidate < 0) {
+            if synthesize >= 0 {
+                self.refuse_in(m, synthesize, "synthesize.inert",
+                               "`@synthesize` derives nothing here: the header lists no conformance for it to derive")
+            }
+            return -1
+        }
+        let leaf = self.nodes[name]
+        var head_kids = Vector<Int>()
+        try! head_kids.push(self.copy_subtree(name))
+        let head = self.push_built(Alt.Type_Path, leaf.start, leaf.end, &head_kids)
+        var kids = Vector<Int>()
+        try! kids.push(head)
+        k = 0
+        while k < generics.len() {
+            try! kids.push(self.bare_parameter(generics[k]))
+            k = k + 1
+        }
+        k = 0
+        while k < listed.len() {
+            try! kids.push(listed[k])
+            k = k + 1
+        }
+        let span = self.nodes[inner]
+        let ext = self.push_built(Alt.Decl_Extension, span.start, span.end, &kids)
+        var decl_kids = Vector<Int>()
+        if synthesize >= 0 {
+            try! decl_kids.push(self.copy_subtree(synthesize))
+        }
+        try! decl_kids.push(ext)
+        let outer_span = self.nodes[outer]
+        var result = self.push_built(Alt.Decl_Item_Extension, outer_span.start, outer_span.end, &decl_kids)
+        if wrapped {
+            var item_kids = Vector<Int>()
+            try! item_kids.push(result)
+            let item_span = self.nodes[item]
+            result = self.push_built(Alt.Test_Declaration_Item, item_span.start, item_span.end, &item_kids)
+        }
+        self.set_children(inner, &kept)
+        try! self.headers.push(ResHeader(module: m, owner: inner, ext: ext, first: candidate,
+                                         synthesized: synthesize >= 0))
+        result
+    }
+
+    // The `@synthesize` attribute of Declaration node `outer`, or -1.
+    func synthesize_attribute(&self, outer: Int) -> Int {
+        let n = self.child_count(outer)
+        var k = 0
+        while k < n {
+            let c = self.child(outer, k)
+            if self.is_alt(c, Alt.Attr_Attribute_Synthesize) {
+                return c
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    // The path of an enum's first header entry `first_type` when it may name a
+    // trait: a plain path that is no integer type's name; else -1.
+    func header_first_candidate(&self, m: Int, first_type: Int) -> Int {
+        if first_type < 0 || not self.is_alt(first_type, Alt.Type_Named) || self.child_count(first_type) != 1 {
+            return -1
+        }
+        let path = self.child(first_type, 0)
+        if not self.is_alt(path, Alt.Type_Path) {
+            return -1
+        }
+        if self.child_count(path) == 1 {
+            let word = self.text_of(m, self.child(path, 0))
+            if res_is_integer_name(&word) {
+                return -1
+            }
+        }
+        path
+    }
+
+    // A generic parameter as an extension head restates it: a type parameter
+    // by its name alone, since the declaration's own bounds and default
+    // apply, and a const parameter whole, since its type is part of it.
+    func bare_parameter(&var self, g: Int) -> Int {
+        if not self.is_alt(g, Alt.Generic_Param_Type) {
+            return self.copy_subtree(g)
+        }
+        let leaf = self.first_leaf(g)
+        let span = self.nodes[leaf]
+        var kids = Vector<Int>()
+        try! kids.push(self.copy_subtree(leaf))
+        self.push_built(Alt.Generic_Param_Type, span.start, span.end, &kids)
+    }
+
+    // A new node of alternative `alt` over `kids`, spanning `start` to `end`.
+    func push_built(&var self, alt: Alt, start: Int, end: Int, kids: &Vector<Int>) -> Int {
+        let first = self.children.len()
+        var k = 0
+        while k < kids.len() {
+            try! self.children.push(kids[k])
+            k = k + 1
+        }
+        let at = self.nodes.len()
+        try! self.nodes.push(AstNode(shape: NodeShape.Built, alt: alt, start: start, end: end,
+                                     first: first, count: kids.len()))
+        try! self.record_of.push(-1)
+        at
+    }
+
+    // Node `id`'s children become `kids`.
+    func set_children(&var self, id: Int, kids: &Vector<Int>) {
+        let node = self.nodes[id]
+        let first = self.children.len()
+        var k = 0
+        while k < kids.len() {
+            try! self.children.push(kids[k])
+            k = k + 1
+        }
+        self.nodes[id] = AstNode(shape: node.shape, alt: node.alt, start: node.start, end: node.end,
+                                 first: first, count: kids.len())
+    }
+}

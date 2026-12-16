@@ -4,7 +4,8 @@
 
 import sawparse.grammar.{Alt}
 import sawparse.tree.{AstNode, AstTree, is_leaf_shape}
-import sawresolve.model.{ResBinding, ResCall, ResConformance, ResDecl, ResDiag, ResExport, ResImport, ResLocal, ResModule, ResName, ResPending, ResQualifierShadow, ResSymbol, ResTwin}
+import sawresolve.kinds.{res_is_type_alt}
+import sawresolve.model.{ResBinding, ResBindKind, ResCall, ResConformance, ResDecl, ResDeclKind, ResDiag, ResExport, ResHeader, ResImport, ResLocal, ResModule, ResName, ResPending, ResQualifierShadow, ResSymbol, ResTwin}
 import sawresolve.names.{ResIndex, ResNames}
 import sawresolve.realpath.{ResRealMemo, res_real_memo}
 
@@ -94,6 +95,9 @@ public struct ResProgram {
     record_of: Vector<Int>
     // The `&self` twins `@synthesize(shared)` derives, in arena order.
     twins: Vector<ResTwin>
+    // The extensions made of struct and enum headers' conformance lists, in
+    // arena order.
+    headers: Vector<ResHeader>
     // The local bindings that took a visible module qualifier's name, in the
     // order the walk met them (`bind_local`).
     qualifier_shadows: Vector<ResQualifierShadow>
@@ -152,7 +156,7 @@ public func res_program(std_root: String) -> ResProgram {
                        by_file: ResIndex(), std_dir_real: "", real_memo: res_real_memo(),
                        mapping_refusals: Vector<String>(),
                        param_nodes: ResIndex(),
-                       record_of: Vector<Int>(), twins: Vector<ResTwin>(),
+                       record_of: Vector<Int>(), twins: Vector<ResTwin>(), headers: Vector<ResHeader>(),
                        qualifier_shadows: Vector<ResQualifierShadow>(), pending: Vector<ResPending>(),
                        pending_params: Vector<Int>(), locals: Vector<ResLocal>(), local_top: 0,
                        scope_marks: Vector<Int>(), scope_top: 0, name_newest: Vector<Int>(),
@@ -502,6 +506,78 @@ extension ResProgram {
             let t = self.twins[k]
             if id >= t.first && id <= t.last {
                 return k
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    // Whether header `h`'s first entry, an enum's, names a trait: a
+    // conformance rather than the raw backing it may also be
+    // (syntax.rule.enum-heritage). Read from the name's record, so it holds
+    // once the enum has been walked.
+    public func header_first_is_trait(&self, h: Int) -> Bool {
+        let first = self.headers[h].first
+        if first < 0 {
+            return false
+        }
+        let at = self.record_of[self.child(first, self.child_count(first) - 1)]
+        if at < 0 {
+            return false
+        }
+        let b = self.records[at].binding
+        b.kind == ResBindKind.Decl && b.decl >= 0 && self.decls[b.decl].kind == ResDeclKind.Trait
+    }
+
+    // The first entry's path of the header that made extension node
+    // `ext_node` when it names a trait, else -1.
+    public func header_first_path(&self, ext_node: Int) -> Int {
+        var k = 0
+        while k < self.headers.len() {
+            if self.headers[k].ext == ext_node && self.header_first_is_trait(k) {
+                return self.headers[k].first
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    // Whether extension node `ext_node` is a struct's or enum's header
+    // conformance list made into an extension, and, when `synthesized`, one
+    // whose declaration carried `@synthesize`.
+    public func is_header_extension(&self, ext_node: Int, synthesized: Bool) -> Bool {
+        var k = 0
+        while k < self.headers.len() {
+            let h = self.headers[k]
+            if h.ext == ext_node && (h.synthesized || not synthesized) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    // The type node enum `d` writes as its raw backing, or -1: its first
+    // type, unless that names a trait, which is a conformance.
+    public func enum_backing_node(&self, d: Int) -> Int {
+        self.enum_backing_in(self.decls[d].node)
+    }
+
+    // `enum_backing_node` of the enum whose node is `node`.
+    public func enum_backing_in(&self, node: Int) -> Int {
+        let n = self.child_count(node)
+        var k = 0
+        while k < n {
+            let c = self.child(node, k)
+            if not self.is_leaf(c) && res_is_type_alt(self.alt_of(c)) {
+                var h = 0
+                while h < self.headers.len() {
+                    if self.headers[h].owner == node && self.header_first_is_trait(h) {
+                        return -1
+                    }
+                    h = h + 1
+                }
+                return c
             }
             k = k + 1
         }

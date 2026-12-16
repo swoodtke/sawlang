@@ -641,72 +641,99 @@ struct a { }
 // case: syntax.decl.struct/opt:3:generic-params?=present
 struct a < b > { }
 
-// case: syntax.decl.struct/rep:4:NEWLINE*=0
+// case: syntax.decl.struct/opt:4:conformance-list?=absent
 struct a { }
 
-// case: syntax.decl.struct/rep:4:NEWLINE*=1
+// case: syntax.decl.struct/opt:4:conformance-list?=present
+struct a: b { }
+
+// case: syntax.decl.struct/rep:5:NEWLINE*=0
+struct a { }
+
+// case: syntax.decl.struct/rep:5:NEWLINE*=1
 struct a
 { }
 
-// case: syntax.decl.struct/rep:4:NEWLINE*=many
+// case: syntax.decl.struct/rep:5:NEWLINE*=many
 struct a
 
 
 { }
 
-// case: syntax.decl.struct/rep:6:NEWLINE*=0
+// case: syntax.decl.struct/rep:7:NEWLINE*=0
 struct a { }
 
-// case: syntax.decl.struct/rep:6:NEWLINE*=1
+// case: syntax.decl.struct/rep:7:NEWLINE*=1
 struct a {
 }
 
-// case: syntax.decl.struct/rep:6:NEWLINE*=many
+// case: syntax.decl.struct/rep:7:NEWLINE*=many
 struct a {
 
 
 }
 
-// case: syntax.decl.struct/opt:7:field-list?=absent
+// case: syntax.decl.struct/opt:8:field-list?=absent
 struct a { }
 
-// case: syntax.decl.struct/opt:7:field-list?=present
+// case: syntax.decl.struct/opt:8:field-list?=present
 struct a { b: c }
 
 // case: syntax.decl.struct/pair:0:struct-modifier?=present,3:generic-params?=present
 unsafe struct a < b > { }
 
-// case: syntax.decl.struct/pair:0:struct-modifier?=present,4:NEWLINE*=many
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,4:conformance-list?=present
+unsafe struct a: b { }
+
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,5:NEWLINE*=many
 unsafe struct a
 
 
 { }
 
-// case: syntax.decl.struct/pair:0:struct-modifier?=present,6:NEWLINE*=many
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,7:NEWLINE*=many
 unsafe struct a {
 
 
 }
 
-// case: syntax.decl.struct/pair:0:struct-modifier?=present,7:field-list?=present
+// case: syntax.decl.struct/pair:0:struct-modifier?=present,8:field-list?=present
 unsafe struct a { b: c }
 
-// case: syntax.decl.struct/pair:3:generic-params?=present,4:NEWLINE*=many
+// case: syntax.decl.struct/pair:3:generic-params?=present,4:conformance-list?=present
+struct a < b >: c { }
+
+// case: syntax.decl.struct/pair:3:generic-params?=present,5:NEWLINE*=many
 struct a < b >
 
 
 { }
 
-// case: syntax.decl.struct/pair:3:generic-params?=present,6:NEWLINE*=many
+// case: syntax.decl.struct/pair:3:generic-params?=present,7:NEWLINE*=many
 struct a < b > {
 
 
 }
 
-// case: syntax.decl.struct/pair:3:generic-params?=present,7:field-list?=present
+// case: syntax.decl.struct/pair:3:generic-params?=present,8:field-list?=present
 struct a < b > { c: d }
 
-// case: syntax.decl.struct/pair:4:NEWLINE*=many,6:NEWLINE*=many
+// case: syntax.decl.struct/pair:4:conformance-list?=present,5:NEWLINE*=many
+struct a: b
+
+
+{ }
+
+// case: syntax.decl.struct/pair:4:conformance-list?=present,7:NEWLINE*=many
+struct a: b {
+
+
+}
+
+// case: syntax.decl.struct/pair:4:conformance-list?=present,8:field-list?=present
+struct a: b { c: d }
+
+// case: syntax.decl.struct/pair:5:NEWLINE*=many,7:NEWLINE*=many
 struct a
 
 
@@ -715,13 +742,13 @@ struct a
 
 }
 
-// case: syntax.decl.struct/pair:4:NEWLINE*=many,7:field-list?=present
+// case: syntax.decl.struct/pair:5:NEWLINE*=many,8:field-list?=present
 struct a
 
 
 { b: c }
 
-// case: syntax.decl.struct/pair:6:NEWLINE*=many,7:field-list?=present
+// case: syntax.decl.struct/pair:7:NEWLINE*=many,8:field-list?=present
 struct a {
 
 
@@ -950,6 +977,15 @@ enum a {
 
 // case: syntax.decl.raw-backing/alt
 enum a: b { }
+
+// case: syntax.decl.raw-backing/rep:2:("," path)*=0
+enum a: b { }
+
+// case: syntax.decl.raw-backing/rep:2:("," path)*=1
+enum a: b, c { }
+
+// case: syntax.decl.raw-backing/rep:2:("," path)*=many
+enum a: b, c, d, e { }
 
 // case: syntax.decl.cases/alt
 enum a { case b }

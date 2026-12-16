@@ -2086,6 +2086,62 @@ register at a fixed offset). Reserved `_pad` fields are the interim idiom for
 deliberate holes. It generalizes the design-46 register-block layout guarantee
 to all structs.
 
+
+#### Header conformances
+
+A struct's or enum's header may list the traits it conforms to:
+`struct Token: NoCopy { … }` means the struct and the empty extension
+`extension Token: NoCopy {}`. A header conformance is legal exactly when that
+empty extension would be, so it suits `NoCopy`, `Copy`, `ZeroInit`,
+`UnsafeSend`, `UnsafeSync` and any trait whose requirements all have default
+bodies. A trait that needs a written member, a conditional bound or a `deinit`
+body goes in an `extension`, and the header refuses it as the empty extension
+does, at the trait's name.
+
+```saw
+struct Token: NoCopy {
+    id: Int
+}
+
+unsafe struct UnsafeRaw: NoCopy {
+    address: Int
+}
+
+struct Wrap<T>: NoCopy {
+    value: T
+}
+```
+
+`unsafe struct` and `borrows struct` take a list, and a generic struct's list
+applies to every instantiation; a conditional conformance
+(`extension Wrap<T: Copy>: Copy {}`) stays an extension. A header and an
+extension that name the same trait are two conformances to it, and a header
+policy beside another policy in an extension is a second copy policy, each
+refused at the later one. A header policy is declared beside the type by
+construction, so [policy placement](#policy-conformances-declared-beside-the-type)
+holds for it.
+
+`@synthesize` on the declaration derives each header trait that has a
+derivation (`Equatable`, `Hashable`, `Comparable`, `Copy`, `ExplicitCopy`,
+`Serialize`, `Deserialize`) and declares the rest as plain conformances:
+
+```saw
+@synthesize
+struct Point: Equatable, Hashable, NoCopy {
+    x: Int
+    y: Int
+}
+```
+
+This is `extension Point: NoCopy {}` plus `@synthesize extension Point:
+Equatable, Hashable {}`. The attribute is refused as inert only when it derives
+nothing from the whole list. Inside one `@synthesize extension`, a trait with
+no derivation is still refused.
+
+An enum lists its raw backing first and its traits after it,
+`enum Mode: UInt8, Hashable`. The first entry is the backing unless it names a
+trait, so `enum Mode: Hashable` has no backing.
+
 ### Enums (Algebraic Data Types)
 
 ```saw-body
@@ -4976,9 +5032,10 @@ allocations no signature announces are listed, and rejected under a flag, in
 
 ### Move-Only Types
 
-Some types represent unique resources that should not be copied. Trait
-conformance is declared through an `extension` (there is no struct-header
-`struct X: Trait` syntax):
+Some types represent unique resources that should not be copied. A trait
+conformance is declared through an `extension`, or for a trivial one in the
+declaration's header (`struct X: NoCopy { … }`, see
+[Header conformances](#header-conformances)):
 
 ```saw-error
 // error-rule: transfer.implicit-copy
@@ -7972,8 +8029,8 @@ custom copy behavior or cleanup when going out of scope. This enables reference
 counting (like `String` and `Arc<T>`), owning types that duplicate their storage
 (like `Vector`), scope-bound cleanup of a raw resource (like file handles), and
 move-only types. `NoCopy`, `ExplicitCopy` and a DECLARED `Copy` are written as
-an `extension` (`extension T: Trait`); there is no struct-header conformance
-syntax, and a derived `Copy` is written nowhere. The family is `Copy` (the
+an `extension` (`extension T: Trait`) or in the declaration's header
+(`struct T: NoCopy`); a derived `Copy` is written nowhere. The family is `Copy` (the
 silent tier),
 `NoCopy` (the move-only opt-out) and `ExplicitCopy` (the duplicable family),
 over `Deinit`; see [The Copy Trait Family](#the-copy-trait-family) above for
@@ -8005,6 +8062,30 @@ trait Closeable: Deinit {}
 A conformance to `Deinit` itself is refused the same way (see
 [The Copy Trait Family](#the-copy-trait-family)). `T: Deinit` stays legal as a
 generic bound.
+
+A hand-written `deinit` goes in an extension of a type that declares a copy
+policy, in the type's defining file. The policy is declared in the header or in
+an extension, and the `deinit` may be in that extension or in any other
+extension of the type in the same file:
+
+```saw
+struct Token: NoCopy {
+    id: Int
+}
+
+extension Token {
+    func deinit(&var self) {
+        print("release {}", self.id)
+    }
+}
+```
+
+A `deinit` for a type that declares no policy, or one test code writes for a
+production type, is refused as `deinit.outside-policy`, since no scope exit
+would call it. A type has one `deinit`, and a `@synthesize`d copy policy is
+refused beside one wherever it is written. A `deinit` in a plain extension
+runs for every instance of the type, so that extension adds no bound and names
+no concrete argument; one that does is refused as `deinit.constrained-extension`.
 
 The compiler inserts `deinit()` calls at every scope exit: falling off the end
 of a block, `return`, `break`, `continue`, and error propagation. Each scope
@@ -16492,6 +16573,9 @@ defines the type can vouch for them, so a conformance to any of these seven is
 declared beside the type, in its defining file. The orphan rule already keeps
 other modules out; this rule also keeps out test code.
 
+A conformance in the type's own header is declared beside the type, so it meets
+this rule by construction.
+
 Test code counts as a file of its own. An `@test` declaration, an
 `@test { … }` group and a test sidecar (`parser.test.saw`) cannot declare a
 policy for a production type, its own module's included:
@@ -18930,9 +19014,14 @@ it: `@synthesize` on a copy policy for a struct with a `NoCopy` field names that
 field, as do `Equatable`/`Comparable`/`Hashable` over a member that does not
 itself conform.
 
-`@synthesize` on a copy policy is also refused when its conformance writes a `deinit`:
+`@synthesize` on a copy policy is also refused when its type writes a `deinit`,
+in the conformance or in any other extension:
 a member-by-member copy would make a second value that the `deinit` runs for,
 so the author writes `copy()` beside it or removes the `deinit`.
+
+`@synthesize` also goes on a `struct` or `enum` declaration, where it derives
+the traits of the declaration's header that have a derivation (see
+[Header conformances](#header-conformances)).
 
 Destruction is not on this list. A `deinit` is synthesized for every type that
 owns something, with no marker and no declaration; see

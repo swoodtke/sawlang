@@ -486,14 +486,20 @@ root-path ::= IDENT ( "." IDENT )*
 A struct's fields, and an enum's cases, are separated by a comma, a line break,
 or both, so two on one line need a comma between them (§14).
 
+A struct's header may carry a conformance list, `struct S: NoCopy { … }`, which
+means the empty extension `extension S: NoCopy {}`. An enum's header holds its
+raw backing first and its conformances after it, `enum E: UInt8, Hashable`, and
+a list whose first entry names a trait has no backing
+(syntax.rule.enum-heritage).
+
 A case may be named `None`, a keyword, so that the std prelude can declare
 `Optional` as an ordinary enum. The grammar takes it in every enum; name
 resolution refuses it in any enum but the one the compiler knows as `Optional`
 (SL:open-questions D22), so `None` keeps its one meaning.
 
 ```ebnf
-# syntax.decl.struct  status=current  spec="Structs"  node=Struct
-struct-decl ::= struct-modifier? "struct" IDENT generic-params? NEWLINE* "{" NEWLINE* field-list? "}"
+# syntax.decl.struct  status=current  spec="Structs"  node=Struct  ref="SL-1326"
+struct-decl ::= struct-modifier? "struct" IDENT generic-params? conformance-list? NEWLINE* "{" NEWLINE* field-list? "}"
 
 # syntax.decl.struct-modifier  status=current  spec="Borrowing structs"  node=-
 struct-modifier ::= "unsafe"  @syntax.decl.struct-modifier.unsafe
@@ -517,8 +523,8 @@ field-visibility ::= visibility  @syntax.decl.field-visibility.public
 # syntax.decl.enum  status=current  spec="Enums (Algebraic Data Types)"  node=Enum
 enum-decl ::= "enum" IDENT generic-params? raw-backing? NEWLINE* "{" NEWLINE* case-list? "}"
 
-# syntax.decl.raw-backing  status=current  spec="Raw-backed enums"  node=-
-raw-backing ::= ":" type
+# syntax.decl.raw-backing  status=current  spec="Raw-backed enums"  node=-  ref="SL-1326"
+raw-backing ::= ":" type ( "," path )*
 
 # syntax.decl.cases  status=current  spec="Enums (Algebraic Data Types)"  node=-
 case-list ::= enum-case ( list-sep enum-case )* list-sep?
@@ -2266,7 +2272,8 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.range-open-end | syntax.expr.range-from, syntax.expr.range-upto, syntax.expr.range | A range's upper bound is omitted, as in `buf[4..]` and `buf[..]`, only when the token after `..` is `]`, `)`, `,`, `;`, a line break, `}` or the end of input. A line break after `..` or `..=` always ends the range, as an exception to syntax.rule.operator-continuation: `let v = a..` followed by another line is an open range and then a new statement, and a line ending in `..=` is an error, since `..=` takes an upper bound. Inside `(` and `[` the line break is insignificant (§2.4), so there `a..` at a line end takes the next line's operand as its upper bound. | Composite Types; SL:borrowing §6; SL-406 c11 | lockdown |
 | syntax.rule.move-place | syntax.expr.move, syntax.expr.move-hop | `move` takes a place path and stops at the first token that is not a field, tuple-index or subscript hop, so `move x.f()` does not call `f`. | Move-Only Types | current |
 | syntax.rule.assignment-target | syntax.stmt.assign, syntax.stmt.compound-assign, syntax.stmt.assign-target, syntax.stmt.compound-target | The target is parsed as an expression, then checked against the place shapes. `a = b = c` and `(a, b) = t` are refused, and `self` is not a compound-assignment target. | Reference passing | current |
-| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member, syntax.decl.requirement, syntax.decl.field | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, `@synthesize(shared)` on a method, and `@inline(always)` or `@inline(never)`, one of the two, on a top-level `func`, on a method or an `init` of an extension (after any `@synthesize(shared)`), and on a trait requirement that has a default body. `@lint` stands on every declaration item (a `func`, `static`, `extension`, `struct`, `enum`, `trait`, type alias), on an extension's method or `init`, on a trait requirement with or without a body, on a struct field, and on a local `let` or `var`, and any number of `@lint` attributes may stand together. A field takes no other attribute. Any other attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused, and so is `@lint` on an enum case, an import or a whole file. | Attributes (design 58); Lint categories | current |
+| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member, syntax.decl.requirement, syntax.decl.field | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, a struct or an enum, `@synthesize(shared)` on a method, and `@inline(always)` or `@inline(never)`, one of the two, on a top-level `func`, on a method or an `init` of an extension (after any `@synthesize(shared)`), and on a trait requirement that has a default body. `@lint` stands on every declaration item (a `func`, `static`, `extension`, `struct`, `enum`, `trait`, type alias), on an extension's method or `init`, on a trait requirement with or without a body, on a struct field, and on a local `let` or `var`, and any number of `@lint` attributes may stand together. A field takes no other attribute. Any other attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused, and so is `@lint` on an enum case, an import or a whole file. | Attributes (design 58); Lint categories | current |
+| syntax.rule.enum-heritage | syntax.decl.enum, syntax.decl.raw-backing | After an enum's `:` the list holds types and paths with no marker between a backing and a conformance. Its first entry is the raw backing unless it names a trait, and every later entry is a conformance, so `enum E: UInt8, Hashable` is a `UInt8` backing and one conformance, `enum E: Hashable` has no backing, and `enum E: Float` is a backing that a later stage refuses as one. The first entry is the only one that may be a type other than a path. | Raw-backed enums; SL-1326 | current |
 | syntax.rule.lint-name | syntax.attr.lint-name, syntax.test.rule-name | The words and separators of a lint name touch, with no space or line break between them, so `redundant-visibility` is one name and `redundant - visibility` is refused. The same holds for a test clause's rule name (`type.mismatch`). A name is a category, a group or `all` (Lint categories), or in a test clause a rule's stable name. | Lint categories; SL-1292 | lockdown |
 | syntax.rule.receiver-and-static | syntax.decl.param, syntax.decl.method, syntax.decl.requirement, syntax.decl.init-requirement | A receiver may only be a method's first parameter. A method or requirement without a receiver is declared `static`, and one declared `static` has no receiver. An `init`, an init requirement's included, takes no receiver and is never `static`. | Static methods | current |
 | syntax.rule.extern-abi | syntax.decl.extern-block | The ABI string is `"C"`. | C FFI | current |
@@ -2302,8 +2309,6 @@ earlier, or are refused by construction, and no production accepts them:
 - The operators `**`, `=>` and `::`: planned or superseded.
 - `async` and `await`: never.
 - `unsafe { }` blocks and a line-level `unsafe` marker: removed (§10).
-- A conformance in a struct header, `struct X: Trait`: conformance is written as
-  an extension.
 - Two struct fields or enum cases on one line with nothing between them, as in
   `struct P { x: Int y: Int }`. A field or case list is separated by a comma or
   a line break (syntax.decl.list-sep), so the second field is a syntax error.

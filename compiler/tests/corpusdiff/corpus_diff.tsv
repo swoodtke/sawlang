@@ -93,7 +93,7 @@ attr_duplicate_error.saw	pass	judged by its own directives	resolve.parse-refused
 attr_export_on_extension_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_on_local_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_on_method_error.saw	pass	judged by its own directives	resolve.parse-refused: a member takes no attribute but `@synthesize(shared)`, `@inline(always)`, `@inline(never)` and `@lint(allow=name)` (parse-error); the parser refuses `tests/corpus/attr_on_method
-attr_on_struct_error.saw	pass	judged by its own directives	resolve.parse-refused: this declaration takes no attribute but `@lint` (syntax.rule.attribute-position): delete the attribute, or put `@lint(allow=name)` here; the parser refuses `tests/corpus/attr_on
+attr_on_struct_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_synthesize_arg_error.saw	pass	judged by its own directives	resolve.parse-refused: an attribute is `@export`, `@export("name")`, `@section("name")`, `@synthesize`, `@synthesize(shared)`, `@align(n)`, `@weak`, `@inline(always)`, `@inline(never)` or `@lint(allow
 attr_synthesize_on_func_error.saw	pass	judged by its own directives	resolve.parse-refused: this attribute does not stand here, or stands here twice (syntax.rule.attribute-position): `@export` and `@section` go on a function or a static, `@weak` on a function beside `@
 attr_synthesize_parses.saw	pass	judged by its own directives	-
@@ -940,6 +940,7 @@ deinit_early_return.saw	pass	judged by its own directives	-
 deinit_in_place_misuse_error.saw	refused	resolve slice.not-yet	the compiler intrinsic `__saw_deinit_in_place` is not in the bootstrap slice yet
 deinit_interface.saw	pass	judged by its own directives	-
 deinit_nested.saw	pass	judged by its own directives	-
+deinit_plain_extension_drops_once.saw	pass	judged by its own directives	-
 deinit_policy_containment.saw	pass	judged by its own directives	-
 deinit_synth_drop_order.saw	pass	judged by its own directives	-
 deinit_synth_enum_payload.saw	pass	judged by its own directives	-
@@ -1754,6 +1755,7 @@ guard_var.saw	pass	judged by its own directives	-
 hashable_auto_struct.saw	pass	judged by its own directives	-
 hashable_requires_equatable_error.saw	pass	judged by its own directives	conformance.requires: `Keyed` conforms to `Hashable` but not to `Equatable`: `Hashable` requires `Equatable`, and a conformance never grants it; declare a conformance to `Equatable` beside it, `@synth
 hashable_synth_struct.saw	pass	judged by its own directives	-
+header_conformances.saw	pass	judged by its own directives	-
 hello.saw	pass	judged by its own directives	-
 hex_binary_octal_literals.saw	pass	judged by its own directives	-
 if_arm_literal_out_of_range_error.saw	pass	judged by its own directives	type.mismatch: integer literal 300 does not fit in `Int8` (range -128..=127)

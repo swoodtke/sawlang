@@ -364,15 +364,13 @@ public func object_key(clang: String, arguments: &Vector<String>, source: String
 
 /// A C compile that is due or reusable: `arguments` is the whole list for
 /// `program`, `object`, `depfile` and `keyfile` the three files it keeps.
-public struct CJob {
+public struct CJob: NoCopy {
     source: String
     object: String
     depfile: String
     keyfile: String
     arguments: Vector<String>
 }
-
-extension CJob: NoCopy {}
 
 extension CJob {
     public init(source: &CSource, arguments: Vector<String>) -> CJob {
@@ -456,13 +454,11 @@ public func clang_identity(clang: String) -> Result<String, NativeError> {
     }
 }
 
-struct RunJob {
+struct RunJob: NoCopy {
     index: Int
     program: String
     arguments: Vector<String>
 }
-
-extension RunJob: NoCopy {}
 
 struct RunDone {
     index: Int

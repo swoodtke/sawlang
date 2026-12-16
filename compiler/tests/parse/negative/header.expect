@@ -1,0 +1,11 @@
+// case: syntax.decl.struct/header-empty-list
+refuses parse-error at 1:11
+
+// case: syntax.decl.struct/header-trailing-comma
+refuses parse-error at 1:19
+
+// case: syntax.decl.enum/header-empty-list
+refuses parse-error at 1:9
+
+// case: syntax.decl.enum/header-trailing-comma
+refuses parse-error at 1:16

@@ -1,0 +1,8 @@
+// refuses: type.not-a-trait at 5:22
+// an enum's raw backing comes first: after a trait, an integer type is a
+// conformance to a type that is no trait
+
+enum Mode: Hashable, UInt8 {
+    case Off = 0
+    case On = 1
+}

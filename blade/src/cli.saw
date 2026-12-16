@@ -20,7 +20,8 @@ public struct ModulePath {
 /// directory and no file name is the empty string, so it cannot be mistaken for
 /// one. `target` is a sawc target triple; empty is the default hosted build
 /// (design 143).
-public struct BuildOptions {
+@synthesize
+public struct BuildOptions: ExplicitCopy {
     force: Bool
     target: String
     out_dir: String
@@ -33,10 +34,9 @@ public struct BuildOptions {
 }
 
 // A `Vector` member owns heap storage, so the struct names its transfer class.
-@synthesize
-extension BuildOptions: ExplicitCopy {}
 
-public enum BladeCommand {
+@synthesize
+public enum BladeCommand: ExplicitCopy {
     case Build(options: BuildOptions),
     case Update,
     case Run(optimize: String, args: Vector<String>),
@@ -56,8 +56,6 @@ public enum BladeCommand {
 // transfer class like any owning type. ExplicitCopy rather than NoCopy because
 // `get_command` hands an owned command out of a borrowed `Cli` — that is a
 // duplication, and it should be a visible one.
-@synthesize
-extension BladeCommand: ExplicitCopy {}
 
 // =============================================================================
 // CLI Parsing
@@ -87,13 +85,11 @@ public struct FlagSpec {
 
 /// Everything one subcommand accepts after its name: its flags, and how many
 /// bare words (positionals) it takes. `scan_args` refuses everything else.
-public struct CommandSpec {
+public struct CommandSpec: NoCopy {
     command: String
     flags: Vector<FlagSpec>
     positionals: Int
 }
-
-extension CommandSpec: NoCopy {}
 
 extension CommandSpec {
     public init(command: String, positionals: Int) -> CommandSpec {
@@ -194,14 +190,12 @@ public func command_spec(command: String) -> CommandSpec? {
 /// What a subcommand's words said: each flag given, in order, beside its value
 /// (empty for a flag with none), the bare words, and whether `--help` or `-h`
 /// asked for the help text instead.
-public struct ScanResult {
+public struct ScanResult: NoCopy {
     names: Vector<String>
     values: Vector<String>
     positional: Vector<String>
     help: Bool
 }
-
-extension ScanResult: NoCopy {}
 
 extension ScanResult {
     public func has(&self, flag: String) -> Bool {
@@ -335,14 +329,13 @@ public func parse_module_path(text: String) -> Result<ModulePath, ParseError> {
     return ModulePath(name: name, dir: dir)
 }
 
-public struct Cli {
+@synthesize
+public struct Cli: ExplicitCopy {
     command: BladeCommand
 }
 
 // The containment cascade: `Cli` holds an ExplicitCopy field, so it picks the
 // same policy its field has.
-@synthesize
-extension Cli: ExplicitCopy {}
 
 /// The refusal of an `--optimize` word that is no level, in the shape of
 /// `--target-features`'s, or "" for one that is. `command` is the subcommand.

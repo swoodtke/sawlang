@@ -24,7 +24,7 @@ static STATE_ALIGN: Int = 8
 public static MAX_INPUT_SIZE: Int = 0x7E00_0000
 
 /// Why a compression or decompression failed.
-public enum Lz4Error {
+public enum Lz4Error: Error {
     /// The input is longer than `MAX_INPUT_SIZE` bytes.
     case InputTooLarge(size: Int),
     /// `max_size` is negative or does not fit in a 32-bit signed integer.
@@ -67,8 +67,6 @@ extension Lz4Error: Printable {
         }
     }
 }
-
-extension Lz4Error: Error {}
 
 /// Compresses `input` into one LZ4 block.
 ///

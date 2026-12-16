@@ -345,6 +345,20 @@ public struct ResTwin {
     twin: Int
 }
 
+// A conformance list a struct's or enum's header writes, which
+// `derive_header_extensions` moves into an extension of its own: the type
+// declaration's node, that extension's node, and an enum's first entry when it
+// may name a trait rather than a raw backing. The entry is a path node of the
+// enum's header, -1 when none can.
+public struct ResHeader {
+    module: Int
+    owner: Int
+    ext: Int
+    first: Int
+    // The header's declaration carries `@synthesize`.
+    synthesized: Bool
+}
+
 // A conformance an extension declares: which type, which trait, where.
 public struct ResConformance {
     module: Int
@@ -405,6 +419,11 @@ extension ResConformance: Deserialize {}
 extension ResDiag: Serialize {}
 @synthesize
 extension ResDiag: Deserialize {}
+
+@synthesize
+extension ResHeader: Serialize {}
+@synthesize
+extension ResHeader: Deserialize {}
 
 @synthesize
 extension ResTwin: Serialize {}

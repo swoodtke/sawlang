@@ -1,12 +1,11 @@
-// refuses: deinit.outside-policy at 12:10
-// a `deinit` in a plain extension beside the type's `NoCopy` conformance: the
-// hand-written body goes inside the policy conformance (spec, The Deinit trait)
+// refuses: deinit.outside-policy at 11:10
+// a `deinit` on a type that declares no copy policy: the body would be an
+// ordinary method that never runs at the end of a value's life (spec, The
+// Deinit trait)
 
 struct Token {
     id: Int
 }
-
-extension Token: NoCopy {}
 
 extension Token {
     func deinit(&var self) {
