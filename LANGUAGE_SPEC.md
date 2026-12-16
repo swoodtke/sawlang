@@ -7528,8 +7528,10 @@ reallocated read freed memory in safe code.
 — not `Optional<It>`, `Result<It, E>`, `Vector<It>`, `Box<It>` or a bare `T`,
 whether the type argument is written or a call infers it — may not sit in a function type's return or parameters (`() -> It`,
 `(It) -> Int`, however deeply nested), may not be erased into an `any Trait`
-existential, and may not be a parameter, a struct field, a plain return type or
-an associated type that is not declared `borrows type`. Each is refused at
+existential, and may not be a parameter, a struct field, a plain return type,
+the type of a `static` or an `unsafe static var` (at any depth: `(Int, It)`,
+`[It; 2]`, `Optional<It>`) or an associated type that is not declared
+`borrows type`. Each is refused at
 the declaration that names the type, so a helper that would forward one cannot
 be written rather than being caught at its call. Inside the struct's own
 methods, a call that infers a type parameter from `self` (`advance(self)` for

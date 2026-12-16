@@ -827,16 +827,23 @@ extension TcProgram {
     }
 
     // THE STATIC TYPE FUNNEL: every rule on a static's declared type, each
-    // refused at the declaration (spec, Module-level statics). Every static
-    // is immortal, so its type is trivially destructible; an `unsafe static
-    // var` is exempt from the rest: it is `Sync` by its author's claim, and
-    // its absence may be real, so it may be optional.
+    // refused at the declaration (spec, Module-level statics). No static,
+    // `unsafe static var` included, names a borrowing struct at any depth:
+    // its loan would outlive every window. Every static is immortal, so its
+    // type is trivially destructible; an `unsafe static var` is exempt from
+    // the rest: it is `Sync` by its author's claim, and its absence may be
+    // real, so it may be optional.
     // ENTRY POINTS:
     //     check_containment_signatures
     func check_static_type(&var self, d: Int) {
         let s = self.sigs[d]
         if s.result < 0 {
             return
+        }
+        let held = self.borrowing_named(s.result)
+        if held >= 0 {
+            let info = self.res.decls[d]
+            self.refuse_containment(info.module, self.decl_site(d), held, "the type of a static", self.static_subject(d), s.result)
         }
         self.check_static_immortal(d)
         if (s.flags & TC_FLAG_UNSAFE_VAR) != 0 {
@@ -1270,6 +1277,15 @@ extension TcProgram {
         try! out.append(self.name_text(self.res.decls[d].name))
         try! out.append("` of `")
         try! out.append(self.name_text(self.res.decls[self.res.decls[d].parent].name))
+        try! out.append("`")
+        out.build()
+    }
+
+    // `static `KEPT``: static `d` by its name.
+    func static_subject(&self, d: Int) -> String {
+        var out = StringBuilder()
+        try! out.append("static `")
+        try! out.append(self.name_text(self.res.decls[d].name))
         try! out.append("`")
         out.build()
     }

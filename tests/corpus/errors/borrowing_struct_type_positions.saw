@@ -19,11 +19,9 @@
 // callable, the nested callable, and a distinct alias of the callable (`Mk`,
 // `Take`).
 //
-// The `static` rows are in `borrowing_struct_static_type.saw`, which pins the
-// gap SL-1282. The callable static `KEPT_CALLABLE` is refused by
-// `borrowing.containment` at its function type and by the static rules; the
-// `Mk` static `KEPT_MK` is refused by the static rules alone (`static.immortal`,
-// a closure environment in an immortal), so it is pinned by that rule here.
+// The bare `static` rows are in `borrowing_struct_static_type.saw`; the
+// callable statics here are refused by `borrowing.containment` as well as
+// by `static.immortal`.
 //
 // EXPECT: error
 // EXPECT-ERROR-RULE: borrowing.containment
@@ -68,6 +66,8 @@
 // EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:189:31
 // EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:190:38
 // EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:191:23
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:191:8
+// EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:222:8
 // EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:196:17
 // EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:197:37
 // EXPECT-ERROR-CONTAINS: borrowing_struct_type_positions.saw:199:28

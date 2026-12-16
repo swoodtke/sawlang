@@ -1,0 +1,13 @@
+// refuses: borrowing.containment at 13:19
+// message: (static `Kept` has type `
+// a borrowing struct as the type of an `unsafe static var`
+
+struct Bag {
+    count: Int
+}
+
+borrows struct Cursor {
+    bag: &Bag
+}
+
+unsafe static var Kept: (Int, Cursor)

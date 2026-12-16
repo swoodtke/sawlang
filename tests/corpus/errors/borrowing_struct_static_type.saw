@@ -1,12 +1,17 @@
 // A borrowing struct is never a value outside its window (spec: Borrowing
 // structs), so it can't be the type of a `static`, the longest-lived storage
 // there is. The refusal is `borrowing.containment`, as at a field or a
-// parameter. A distinct alias of the borrowing struct is the same struct.
-// XFAIL: SL-1282
+// parameter, at any depth: through a distinct alias, a tuple, an array, an
+// `Optional`, a user generic's argument, and for an `unsafe static var`.
 // EXPECT: error
 // EXPECT-ERROR-RULE: borrowing.containment
 // EXPECT-ERROR-CONTAINS: static `KEPT`
 // EXPECT-ERROR-CONTAINS: static `KEPT_ALIAS`
+// EXPECT-ERROR-CONTAINS: static `KEPT_VAR`
+// EXPECT-ERROR-CONTAINS: static `KEPT_TUPLE`
+// EXPECT-ERROR-CONTAINS: static `KEPT_ARRAY`
+// EXPECT-ERROR-CONTAINS: static `KEPT_OPTIONAL`
+// EXPECT-ERROR-CONTAINS: static `KEPT_GENERIC`
 
 struct Bag {
     private items: Vector<Int>
@@ -39,8 +44,17 @@ extension BagIterator: Iterator {
 
 type Alias = BagIterator
 
+struct Wrap<T> {
+    private n: Int
+}
+
 static KEPT: BagIterator
 static KEPT_ALIAS: Alias
+unsafe static var KEPT_VAR: BagIterator
+static KEPT_TUPLE: (Int, BagIterator)
+static KEPT_ARRAY: [BagIterator; 2]
+unsafe static var KEPT_OPTIONAL: Optional<BagIterator>
+static KEPT_GENERIC: Wrap<BagIterator>
 
 func main() {
     print("unreached")
