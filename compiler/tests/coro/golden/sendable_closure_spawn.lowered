@@ -1,7 +1,7 @@
-resume #0: sendable_closure_spawn.main()  (frame size 576 align 8, pointer _23, context _24)
+resume #0: sendable_closure_spawn.main()  (frame size 192 align 8, pointer _23, context _24)
     state 0: bb0
-    state 1: bb2 drive #16 std.task.yield_now() at (*frame).[432]
-    state 2: bb3 drive #17 std.taskgroup.Task.join() args Int at (*frame).[432]
+    state 1: bb2 drive #16 std.task.yield_now() at (*frame).[8]
+    state 2: bb3 drive #17 std.taskgroup.Task.join() args Int at (*frame).[8]
     state 3: bb9 park thread
     spawn bb1 task root #11 sendable_closure_spawn.run(f: () -> Int) task root, descriptor _19, box _20
 fn sendable_closure_spawn.main() -> Void {
@@ -32,52 +32,52 @@ fn sendable_closure_spawn.main() -> Void {
     let _24: &var std.taskgroup.TaskContext;
 
     bb0: {
-        (*_23).[552: Int] = const 7: Int;
-        (*_23).[560: Int] = const 100: Int;
-        (*_23).[8: Result<std.taskgroup.TaskGroup, std.alloc.AllocError>] = call std.taskgroup.TaskGroup.init(threads: Int) (owner std.taskgroup.TaskGroup) [const 2: Int] -> [return: bb1];
+        (*_23).[168: Int] = const 7: Int;
+        (*_23).[176: Int] = const 100: Int;
+        (*_23).[112: Result<std.taskgroup.TaskGroup, std.alloc.AllocError>] = call std.taskgroup.TaskGroup.init(threads: Int) (owner std.taskgroup.TaskGroup) [const 2: Int] -> [return: bb1];
     }
 
     bb1: {
-        _5 = move ((*_23).[8: Result<std.taskgroup.TaskGroup, std.alloc.AllocError>] as Ok!).0;
-        (*_23).[224: std.taskgroup.TaskGroup] = move _5;
-        _7 = ref(shared, (*_23).[552: Int]);
-        _8 = ref(shared, (*_23).[560: Int]);
-        (*_23).[536: (&Int, &Int)] = (move _7, move _8);
-        _10 = ref(shared, (*_23).[536: (&Int, &Int)]);
+        _5 = move ((*_23).[112: Result<std.taskgroup.TaskGroup, std.alloc.AllocError>] as Ok!).0;
+        (*_23).[136: std.taskgroup.TaskGroup] = move _5;
+        _7 = ref(shared, (*_23).[168: Int]);
+        _8 = ref(shared, (*_23).[176: Int]);
+        (*_23).[152: (&Int, &Int)] = (move _7, move _8);
+        _10 = ref(shared, (*_23).[152: (&Int, &Int)]);
         _11 = closure#0 of sendable_closure_spawn.main() [move _10];
-        _12 = ref(shared, (*_23).[224: std.taskgroup.TaskGroup]);
+        _12 = ref(shared, (*_23).[136: std.taskgroup.TaskGroup]);
         _19 = spawn group sendable_closure_spawn.run(f: () -> Int) [] -> [return: bb10];
     }
 
     bb2: {
-        (*_23).[496: std.taskgroup.Task<Int>] = move _13;
+        (*_23).[72: std.taskgroup.Task<Int>] = move _13;
         (*_23).[0: Int] = const 1: Int;
         call std.task.yield_now() [] -> [return: bb12] suspends;
     }
 
     bb3: {
-        _14 = ref(shared, (*_23).[496: std.taskgroup.Task<Int>]);
-        (*_23).[456: &std.taskgroup.Task<Int>] = move _14;
+        _14 = ref(shared, (*_23).[72: std.taskgroup.Task<Int>]);
+        (*_23).[32: &std.taskgroup.Task<Int>] = move _14;
         (*_23).[0: Int] = const 2: Int;
         call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb14] suspends;
     }
 
     bb4: {
-        call builtin print [copy (*_23).[568: Int]] -> [return: bb5];
+        call builtin print [copy (*_23).[184: Int]] -> [return: bb5];
     }
 
     bb5: {
-        drop((*_23).[496: std.taskgroup.Task<Int>]);
+        drop((*_23).[72: std.taskgroup.Task<Int>]);
         goto -> bb7;
     }
 
     bb6: {
-        drop((*_23).[224: std.taskgroup.TaskGroup]);
+        drop((*_23).[136: std.taskgroup.TaskGroup]);
         return;
     }
 
     bb7: {
-        _16 = ref(shared, (*_23).[224: std.taskgroup.TaskGroup]);
+        _16 = ref(shared, (*_23).[136: std.taskgroup.TaskGroup]);
         _17 = call std.taskgroup.__saw_exec_teardown_park(group: &std.taskgroup.TaskGroup) [move _16] -> [return: bb8];
     }
 
@@ -109,7 +109,7 @@ fn sendable_closure_spawn.main() -> Void {
     }
 
     bb13: {
-        (*_23).[568: Int] = move (*_23).[448: Int];
+        (*_23).[184: Int] = move (*_23).[24: Int];
         goto -> bb4;
     }
 
@@ -238,7 +238,7 @@ fn std.taskgroup.Task.join() -> Int {
     }
 
     bb8: {
-        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.TaskGroup>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
+        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
     }
 
     bb9: {

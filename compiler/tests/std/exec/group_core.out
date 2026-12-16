@@ -1,0 +1,15 @@
+handle words 2
+idle count 0
+idle count after join 0
+pool count 0
+pool count after join 0
+counts 1 2
+saw tasks: 3 live (unsynchronized snapshot)
+  task group 1 slot 0 gen 1 ready
+    at group_core.saw:8 in parked
+  task group 1 slot 1 gen 1 ready
+    at group_core.saw:8 in parked
+  task group 2 slot 0 gen 1 ready
+    at group_core.saw:8 in parked
+sum 9
+counts 0 0

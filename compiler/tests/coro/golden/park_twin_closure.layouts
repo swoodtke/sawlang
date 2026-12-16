@@ -1,12 +1,12 @@
-frame #0: park_twin_closure.main()  (size 328 align 8, lower bound 328)
+frame #0: park_twin_closure.main()  (size 136 align 8, lower bound 136)
     suspend 1: bb2 call Task.join
     suspend 2: bb8 call __saw_park_thread
     (*frame).[0: Int]  size 8 align 8  state
-    (*frame).[328: Void]  size 0 align 1  _0 result
-    (*frame).[8: std.taskgroup.TaskGroup]  size 208 align 8  _1 group  (across 1 2)
-    (*frame).[280: std.taskgroup.Task<Int>]  size 40 align 8  _3 t  (across 1)
-    (*frame).[320: Int]  size 8 align 8  _7  (across 2)
-    (*frame).[216: frame std.taskgroup.Task.join() args Int]  size 64 align 8  child  (across 1)
+    (*frame).[136: Void]  size 0 align 1  _0 result
+    (*frame).[112: std.taskgroup.TaskGroup]  size 16 align 8  _1 group  (across 1 2)
+    (*frame).[72: std.taskgroup.Task<Int>]  size 40 align 8  _3 t  (across 1)
+    (*frame).[128: Int]  size 8 align 8  _7  (across 2)
+    (*frame).[8: frame std.taskgroup.Task.join() args Int]  size 64 align 8  child  (across 1)
     stack: _2 _4 _5 _6 _8 _9 _10
 frame #6: park_twin_closure.run() task root  (size 16 align 8, lower bound 16)
     (*frame).[0: Int]  size 8 align 8  state

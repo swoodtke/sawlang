@@ -1,0 +1,37 @@
+// A `TaskGroup` is a two-word handle onto a heap core that its first spawn
+// makes (a pool's is made with the group). A group that never spawned has no
+// core, so `count` is 0 and `join` returns at once; the dump numbers the
+// groups that did spawn, the core's address standing for each.
+
+import std.task.{dump_tasks, yield_now}
+
+func parked(n: Int) -> Int {
+    yield_now()
+    n + 1
+}
+
+func main() {
+    print("handle words {}", sizeof<TaskGroup>() / sizeof<Int>())
+
+    var idle = TaskGroup()
+    print("idle count {}", idle.count())
+    idle.join()
+    print("idle count after join {}", idle.count())
+
+    var pool = try! TaskGroup(threads: 2)
+    print("pool count {}", pool.count())
+    pool.join()
+    print("pool count after join {}", pool.count())
+
+    var first = TaskGroup()
+    var second = TaskGroup()
+    let a = first.spawn(parked(1))
+    let b = second.spawn(parked(2))
+    let c = second.spawn(parked(3))
+    print("counts {} {}", first.count(), second.count())
+    dump_tasks()
+    print("sum {}", a.join() + b.join() + c.join())
+    first.join()
+    second.join()
+    print("counts {} {}", first.count(), second.count())
+}

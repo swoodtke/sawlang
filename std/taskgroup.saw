@@ -472,16 +472,15 @@ struct TaskTicket {
 // in ascending slot order as a walk over every slot would, so it costs what
 // is live rather than every slot the group has held. Bit `i` of `low` is slot
 // `i`; bit `w` of `mid` says `low[w]` is nonzero, and bit `m` of `high` that
-// `mid[m]` is. It lives in a heap block its group's first spawn allocates and
-// its teardown frees, so a group holds one word of it. Written with the run
-// queue's lock held, as `slots` is (SL-985).
+// `mid[m]` is. It is a field of its group's core, so its words are the only
+// storage it allocates, at a spawn. Written with the run queue's lock held, as
+// `slots` is (SL-985).
 //
 // ENTRY POINTS:
-//   TaskGroup.place (allocates it, and inserts)
-//   TaskGroup.complete (removes)
-//   TaskGroup.deinit (frees it)
-//   TaskGroup.live_count (has_live, live_besides)
-//   TaskGroup.next_live (group_on_this_stack, sweep_passes, idle, SleepQueue.rebuild, worker_turn)
+//   GroupCore.place (inserts)
+//   GroupCore.complete (removes)
+//   GroupCore.live_count (has_live, live_besides)
+//   GroupCore.next_live (group_on_this_stack, sweep_passes, idle, SleepQueue.rebuild, worker_turn)
 struct LiveSlots {
     low: Vector<UInt64>
     mid: Vector<UInt64>
@@ -632,83 +631,110 @@ func lowest_bit(word: UInt64) -> Int {
 /// which run alongside the thread that owns the group until the group is
 /// destroyed. A group may live in a
 /// suspending function's frame and stay there across its suspensions. It is
-/// `NoMove`, because its tasks and its workers reach it through its address.
+/// `NoMove` until the borrow checker pins the place of a group that has a
+/// borrowing spawn (SL-1325).
+///
+/// The handle is two words: the address of the group's `GroupCore`, which
+/// holds everything its tasks and workers reach, and the pool task that made
+/// it.
 public struct TaskGroup {
-    private slots: Vector<TaskSlot>
-    private free: Vector<Int>
-    // The address of the group's `LiveSlots`, allocated at its first spawn so
-    // the group itself grows by one word, or 0 before it.
-    private live: Int
+    // The group's `GroupCore`, null until a cooperative group's first spawn
+    // makes it, written from `&self` there, so it is a cell. A raw pointer
+    // keeps the handle off `Send` and `Sync`: a group stays on its thread.
+    private core: UnsafeMutableInterior<UnsafePointer<GroupCore>>
+    // The cell of the pool task that made the group, whose `holds` it counts
+    // in, or 0 (`charge_thread_bound`).
+    private maker: Int
+}
+
+// Everything the executor reaches by a group's address: its tasks' handles,
+// its owner thread's list, a pool's workers and the walks. It lives in a heap
+// block that never moves, so the group's handle can; a pool's lock, condition
+// variable and timers follow it in the same block (`pool_gate_offset`).
+struct GroupCore {
+    slots: Vector<TaskSlot>
+    free: Vector<Int>
+    // The slots that hold a live task, written with the run queue's lock held,
+    // as `slots` is.
+    live: LiveSlots
     // The link in its owner thread's list of groups (`ExecutorRecord.groups`):
     // the next registered group's address, 0 at the end, and whether this
     // group is in the list.
-    private next: Int
-    private registered: Bool
+    next: Int
+    registered: Bool
     // The address of the executor record of the thread that registered the
     // group, whose list holds it; 0 until then.
-    private owner: Int
+    owner: Int
     // The `group.spawn` handles still claiming their task's result, which the
     // teardown requires to be none (`check_no_outstanding`). It goes down only
     // when a handle lets go of the result, at its join or its drop
     // (`Task.let_go`), never at `cancel`: a cancelled handle still reaches the
     // group when it is joined or dropped. Read and written atomically, and
     // read at the teardown after a pool's workers have joined.
-    private outstanding: Int
+    outstanding: Int
     // The pool's worker count; 1 for the cooperative engine.
-    private threads: Int
+    threads: Int
     // The address of the pool's run-queue lock and condition variable, or 0
     // for the cooperative engine, whose run queue its owner record's latch
     // guards instead (`lock_queue`).
-    private lock: Int
+    lock: Int
     // The executor word of the thread holding the pool's lock, 0 while it is
     // free: how the panic path's dump tells a lock its own thread holds from
     // one another thread does. Read and written atomically.
-    private holder: Int
+    holder: Int
     // Set under the lock: `started` by the first spawn, which then starts the
     // workers, and `stopping` once, by the teardown, after which a worker
     // leaves as soon as no task is live.
-    private started: Bool
-    private stopping: Bool
+    started: Bool
+    stopping: Bool
     // The workers blocked in the reactor's poll rather than on the condition
     // variable, under the lock: a spawn and a completion poke the reactor
     // only while one is.
-    private pollers: Int
+    pollers: Int
     // 0, until the worker that finishes a stopping pool's last live task
     // writes 1, ahead of that slot's `done`: the word a teardown driving the
     // executor waits on (`drain_pool`). Read and written atomically.
-    private drained: Int
+    drained: Int
     // The workers' handles, joined at the teardown. Only the owning thread
     // touches them, so they need no lock.
-    private crew: Vector<PoolThread>
-    // The cell of the pool task that made the group, whose `holds` it counts
-    // in, or 0 (`charge_thread_bound`).
-    private maker: Int
+    crew: Vector<PoolThread>
     // How many tasks are live, less one: -1 exactly when none is, the word a
     // teardown park waits on with the join tag (`__saw_exec_teardown_park`).
     // Written with the run-queue lock held, beside `LiveSlots`, and read
     // atomically, since a pool's worker writes it.
-    private quiet: Int
+    quiet: Int
     // Whether the owner's teardown park holds a count in `POOL_DRIVES`, so a
     // pool's worker pokes the reactor at a completion. Only the owning thread
     // touches it.
-    private poking: Bool
+    poking: Bool
+}
+
+extension GroupCore: NoCopy {}
+
+extension GroupCore {
+    // An empty core: cooperative with `lock` 0, or a pool's of `threads`
+    // workers whose gate is at `lock`.
+    static func empty(threads: Int, lock: Int) -> GroupCore {
+        GroupCore(slots: Vector<TaskSlot>(), free: Vector<Int>(), live: LiveSlots(), next: 0, registered: false,
+                  owner: 0, outstanding: 0, threads: threads, lock: lock, holder: 0, started: false,
+                  stopping: false, pollers: 0, drained: 0, crew: Vector<PoolThread>(), quiet: -1,
+                  poking: false)
+    }
 }
 
 extension TaskGroup {
     /// Creates an empty group, whose tasks run on the shared cooperative
     /// scheduler.
-    public init() -> TaskGroup {
+    public init() unsafe -> TaskGroup {
         TaskGroup.unmade(charge_thread_bound())
     }
 
     // An empty cooperative group counted in the `holds` of the pool task
     // whose cell is at `maker`, or in none; the executor's own groups (a
-    // thread's background group, `main`'s root) are made with 0.
-    static func unmade(maker: Int) -> TaskGroup {
-        TaskGroup(slots: Vector<TaskSlot>(), free: Vector<Int>(), next: 0, registered: false, owner: 0,
-                  outstanding: 0, threads: 1, lock: 0, holder: 0, started: false, stopping: false,
-                  pollers: 0, drained: 0, live: 0, crew: Vector<PoolThread>(), maker: maker, quiet: -1,
-                  poking: false)
+    // thread's background group, `main`'s root) are made with 0. It has no
+    // core until its first spawn.
+    static func unmade(maker: Int) unsafe -> TaskGroup {
+        TaskGroup(core: UnsafeMutableInterior(0 as UnsafePointer<GroupCore>), maker: maker)
     }
 
     /// Creates an empty group whose tasks run on a pool of `threads` worker
@@ -727,11 +753,14 @@ extension TaskGroup {
             return TaskGroup()
         }
         install_pool_engine()
-        let size = pool_gate_size()
-        guard let raw = GlobalAllocator().alloc(size, QUEUE_GATE_ALIGN) else {
-            return AllocError(size: size, align: QUEUE_GATE_ALIGN)
+        // One block: the core, then the gate that holds the pool's lock,
+        // condition variable and timers.
+        let size = pool_block_size()
+        let align = pool_block_align()
+        guard let raw = GlobalAllocator().alloc(size, align) else {
+            return AllocError(size: size, align: align)
         }
-        let gate = raw as UnsafePointer<UInt8>
+        let gate = (raw as Int + pool_gate_offset()) as UnsafePointer<UInt8>
         // A refused initialization is no allocation failure, and `AllocError`
         // is all this constructor reports, so it panics with the cause.
         if __saw_rt_pthread_mutex_init_default(gate) != 0 {
@@ -741,24 +770,26 @@ extension TaskGroup {
             panic("TaskGroup(threads:): initializing its condition variable failed (errno {})",
                   __saw_rt_last_raw_code())
         }
-        let timers = (raw as Int + QUEUE_GATE_SLOT * 2) as UnsafePointer<PoolTimers>
+        let timers = (gate as Int + QUEUE_GATE_SLOT * 2) as UnsafePointer<PoolTimers>
         timers[0] = PoolTimers(sleeps: 0, wake: SleepQueue())
-        return TaskGroup(slots: Vector<TaskSlot>(), free: Vector<Int>(), next: 0, registered: false,
-                         owner: 0, outstanding: 0, threads: threads, lock: raw as Int, holder: 0,
-                         started: false, stopping: false, pollers: 0, drained: 0, live: 0,
-                         crew: Vector<PoolThread>(), maker: charge_thread_bound(), quiet: -1,
-                         poking: false)
+        var core = raw as UnsafePointer<GroupCore>
+        core[0] = GroupCore.empty(threads: threads, lock: gate as Int)
+        return TaskGroup(core: UnsafeMutableInterior(core), maker: charge_thread_bound())
     }
 
     /// Returns the number of task slots the group holds: its live tasks, plus
     /// the finished ones whose handle is still waiting to join the result,
     /// plus those whose cancel address `cancel_addr` handed out, which are
     /// never reused.
-    public func count(&self) -> Int {
-        if self.engine() == 0 {
-            return self.slots.len() - self.free.len()
+    public func count(&self) unsafe -> Int {
+        let at = self.core_at()
+        if at as Int == 0 {
+            return 0
         }
-        queue_count(&self)
+        if at[0].engine() == 0 {
+            return at[0].slots.len() - at[0].free.len()
+        }
+        queue_count(at)
     }
 
     /// Waits until the group has no live task, the tasks spawned while it
@@ -780,7 +811,9 @@ extension TaskGroup {
     /// borrow checker lets the spawner use or move them again once the join
     /// has returned on every path.
     public func join(&self) unsafe {
-        self.__join_refuse()
+        if not self.__join_refuse() {
+            return
+        }
         if on_pool_worker() {
             self.__join_wait()
         } else {
@@ -797,21 +830,54 @@ extension TaskGroup {
     }
 
     public func join(&self) unsafe blocking {
-        self.__join_refuse()
+        if not self.__join_refuse() {
+            return
+        }
         self.__join_wait()
     }
 
-    func __join_refuse(&self) unsafe {
-        refuse_self_join((&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>)
+    // Answers whether the group has a core, after refusing a join its own
+    // task makes. A group with none has never spawned, so nothing is live.
+    func __join_refuse(&self) unsafe -> Bool {
+        let at = self.core_at()
+        if at as Int == 0 {
+            return false
+        }
+        refuse_self_join(at)
+        true
     }
 
     func __join_wait(&self) unsafe {
-        wait_quiet_in_place((&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>)
+        wait_quiet_in_place(self.core_at())
     }
 
     func __join_park(&self) unsafe -> Int {
-        quiet_park((&self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>)
+        quiet_park(self.core_at())
     }
+
+    // The address of the group's core, null before a cooperative group's
+    // first spawn. The frame of a suspending caller holds no pointer across a
+    // park, so each step asks again.
+    func core_at(&self) unsafe -> UnsafePointer<GroupCore> {
+        self.core.ptr()[0]
+    }
+
+    // The core a spawn needs, which a cooperative group makes at its first
+    // spawn; a pool's was made with the group.
+    func core_made(&self) unsafe -> UnsafePointer<GroupCore> {
+        let at = self.core_at()
+        if at as Int != 0 {
+            return at
+        }
+        let raw = exec_alloc(sizeof<GroupCore>(), alignof<GroupCore>(), "Task.spawn")
+        var fresh = raw as UnsafePointer<GroupCore>
+        fresh[0] = GroupCore.empty(threads: 1, lock: 0)
+        self.core.ptr()[0] = fresh as UnsafePointer<GroupCore>
+        fresh
+    }
+}
+
+extension GroupCore {
 
     // THE ENGINE FUNNEL: the address of the `PoolEngine` this group runs on,
     // or 0 for the cooperative engine. Every site that decides between the
@@ -824,8 +890,9 @@ extension TaskGroup {
     //   TaskGroup.count
     //   lock_queue
     //   unlock_queue
-    //   TaskGroup.deinit (its retire and its gate's destroy)
-    //   TaskGroup.enqueue
+    //   destroy_core (its retire)
+    //   free_core (its gate's destroy)
+    //   GroupCore.enqueue
     //   should_stop
     //   sweep_passes
     //   SleepQueue.rebuild
@@ -854,16 +921,16 @@ extension TaskGroup {
 // so the thread and gate seams this code reaches are linked only into a
 // program that makes a pool (SL-933).
 struct PoolEngine {
-    lock: FuncPointer<(UnsafePointer<TaskGroup>) unsafe sync -> Void>
-    unlock: FuncPointer<(UnsafePointer<TaskGroup>) unsafe sync -> Void>
-    walk_take: FuncPointer<(UnsafePointer<TaskGroup>) unsafe sync -> WalkLock>
-    walk_give: FuncPointer<(UnsafePointer<TaskGroup>) unsafe sync -> Void>
-    enqueue: FuncPointer<(UnsafePointer<TaskGroup>, UnsafePointer<UInt8>, UnsafePointer<TaskCell>, Bool) unsafe sync -> TaskTicket>
-    await_task: FuncPointer<(UnsafePointer<TaskGroup>, Int, Int) unsafe sync -> Void>
-    retire: FuncPointer<(UnsafePointer<TaskGroup>) unsafe sync -> Void>
+    lock: FuncPointer<(UnsafePointer<GroupCore>) unsafe sync -> Void>
+    unlock: FuncPointer<(UnsafePointer<GroupCore>) unsafe sync -> Void>
+    walk_take: FuncPointer<(UnsafePointer<GroupCore>) unsafe sync -> WalkLock>
+    walk_give: FuncPointer<(UnsafePointer<GroupCore>) unsafe sync -> Void>
+    enqueue: FuncPointer<(UnsafePointer<GroupCore>, UnsafePointer<UInt8>, UnsafePointer<TaskCell>, Bool) unsafe sync -> TaskTicket>
+    await_task: FuncPointer<(UnsafePointer<GroupCore>, Int, Int) unsafe sync -> Void>
+    retire: FuncPointer<(UnsafePointer<GroupCore>) unsafe sync -> Void>
     destroy_gate: FuncPointer<(UnsafePointer<UInt8>) unsafe sync -> Void>
-    resume_bound: FuncPointer<(UnsafePointer<TaskGroup>, Int, UnsafePointer<ExecutorRecord>) unsafe sync -> Int>
-    bound_parks: FuncPointer<(UnsafePointer<TaskGroup>, UnsafePointer<ExecutorRecord>, UnsafePointer<IdleLook>) unsafe sync -> Bool>
+    resume_bound: FuncPointer<(UnsafePointer<GroupCore>, Int, UnsafePointer<ExecutorRecord>) unsafe sync -> Int>
+    bound_parks: FuncPointer<(UnsafePointer<GroupCore>, UnsafePointer<ExecutorRecord>, UnsafePointer<IdleLook>) unsafe sync -> Bool>
 }
 
 // The pool's code, a link-time constant read only by the install below, so
@@ -889,15 +956,14 @@ func install_pool_engine() unsafe {
     let _ = POOL_ENGINE.compare_exchange(0, (&POOL_CODE) as UnsafeConstPointer<PoolEngine> as Int)
 }
 
-// The pool engine record at `at`, which `TaskGroup.engine` answered.
+// The pool engine record at `at`, which `GroupCore.engine` answered.
 func pool_engine(at: Int) unsafe -> UnsafePointer<PoolEngine> {
     at as UnsafePointer<PoolEngine>
 }
 
 // A pool's `count`, read under its lock.
-func queue_count(group: &TaskGroup) unsafe -> Int {
+func queue_count(at: UnsafePointer<GroupCore>) unsafe -> Int {
     // Through an address, since a worker writes the queue while this reads it.
-    let at = (&group) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
     lock_queue(at)
     let n = at[0].slots.len() - at[0].free.len()
     unlock_queue(at)
@@ -906,11 +972,11 @@ func queue_count(group: &TaskGroup) unsafe -> Int {
 
 // The run-queue lock and the condition variable beside it, of the pool at
 // `at`.
-func queue_mutex(at: UnsafePointer<TaskGroup>) unsafe -> UnsafePointer<UInt8> {
+func queue_mutex(at: UnsafePointer<GroupCore>) unsafe -> UnsafePointer<UInt8> {
     at[0].lock as UnsafePointer<UInt8>
 }
 
-func queue_cond(at: UnsafePointer<TaskGroup>) unsafe -> UnsafePointer<UInt8> {
+func queue_cond(at: UnsafePointer<GroupCore>) unsafe -> UnsafePointer<UInt8> {
     (at[0].lock + QUEUE_GATE_SLOT) as UnsafePointer<UInt8>
 }
 
@@ -934,8 +1000,24 @@ func pool_gate_size() -> Int {
     QUEUE_GATE_SLOT * 2 + sizeof<PoolTimers>()
 }
 
+// A pool's one allocation: the core, then the gate at `pool_gate_offset`.
+func pool_gate_offset() -> Int {
+    round_up(sizeof<GroupCore>(), QUEUE_GATE_ALIGN)
+}
+
+func pool_block_size() -> Int {
+    pool_gate_offset() + pool_gate_size()
+}
+
+func pool_block_align() -> Int {
+    if alignof<GroupCore>() > QUEUE_GATE_ALIGN {
+        return alignof<GroupCore>()
+    }
+    QUEUE_GATE_ALIGN
+}
+
 // The timers of the pool at `at`.
-func pool_timers(at: UnsafePointer<TaskGroup>) unsafe -> UnsafePointer<PoolTimers> {
+func pool_timers(at: UnsafePointer<GroupCore>) unsafe -> UnsafePointer<PoolTimers> {
     (at[0].lock + QUEUE_GATE_SLOT * 2) as UnsafePointer<PoolTimers>
 }
 
@@ -953,7 +1035,7 @@ func pool_timers(at: UnsafePointer<TaskGroup>) unsafe -> UnsafePointer<PoolTimer
 // not recursive: no section calls another.
 //
 // A pool's state is reached through the group's address, never through a
-// `&TaskGroup` or `&var TaskGroup` parameter whose call spans a lock: such a
+// `&GroupCore` or `&var GroupCore` parameter whose call spans a lock: such a
 // parameter promises that nothing else writes the group while the call runs,
 // and a worker does. A run-queue write that takes one (`place`, `complete`,
 // `recycle`) is called with the lock already held.
@@ -973,7 +1055,7 @@ func pool_timers(at: UnsafePointer<TaskGroup>) unsafe -> UnsafePointer<PoolTimer
 //   Task.cancel
 //   Task.detach
 //   Task.deinit
-func lock_queue(at: UnsafePointer<TaskGroup>) unsafe {
+func lock_queue(at: UnsafePointer<GroupCore>) unsafe {
     let pool = at[0].engine()
     if pool != 0 {
         let take = pool_engine(pool)[0].lock
@@ -983,7 +1065,7 @@ func lock_queue(at: UnsafePointer<TaskGroup>) unsafe {
     }
 }
 
-func unlock_queue(at: UnsafePointer<TaskGroup>) unsafe {
+func unlock_queue(at: UnsafePointer<GroupCore>) unsafe {
     let pool = at[0].engine()
     if pool != 0 {
         let give = pool_engine(pool)[0].unlock
@@ -995,12 +1077,12 @@ func unlock_queue(at: UnsafePointer<TaskGroup>) unsafe {
 
 // A pool's half of `lock_queue` and `unlock_queue`: its mutex, and the holder
 // word the panic path's dump reads.
-func pool_lock(at: UnsafePointer<TaskGroup>) unsafe {
+func pool_lock(at: UnsafePointer<GroupCore>) unsafe {
     __saw_rt_pthread_mutex_lock(queue_mutex(at))
     store_word((&var at[0].holder) as UnsafePointer<Int>, __saw_rt_thread_executor())
 }
 
-func pool_unlock(at: UnsafePointer<TaskGroup>) unsafe {
+func pool_unlock(at: UnsafePointer<GroupCore>) unsafe {
     store_word((&var at[0].holder) as UnsafePointer<Int>, 0)
     __saw_rt_pthread_mutex_unlock(queue_mutex(at))
 }
@@ -1024,51 +1106,71 @@ func pool_unlock(at: UnsafePointer<TaskGroup>) unsafe {
 extension TaskGroup: NoCopy {
     public func deinit(&var self) unsafe {
         discharge_thread_bound(self.maker)
-        let pool = self.engine()
-        if pool != 0 {
-            let at = (&var self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
-            let retire = pool_engine(pool)[0].retire
-            retire(at)
-        } else if self.registered {
-            let me = (&var self) as UnsafePointer<TaskGroup> as Int
-            if group_on_this_stack(me as UnsafePointer<TaskGroup>, -1) {
-                panic("TaskGroup: the group is torn down while one of its tasks is running further up this thread's stack")
-            }
-            exec_run(me, -1, 0)
-            if self.has_live() {
-                panic("TaskGroup: the group is torn down while one of its tasks is running further up this thread's stack")
-            }
-        }
-        check_no_outstanding(&self)
-        self.unregister()
-        self.release_slots()
-        if self.live != 0 {
-            let live = self.live_slots()
-            drop_in_place(live)
-            GlobalAllocator().dealloc(live as UnsafePointer<Int8>, sizeof<LiveSlots>(), alignof<LiveSlots>())
-            self.live = 0
-        }
-        if pool != 0 {
-            let destroy = pool_engine(pool)[0].destroy_gate
-            destroy(self.lock as UnsafePointer<UInt8>)
+        let at = self.core_at()
+        if at as Int != 0 {
+            destroy_core(at)
         }
     }
 }
 
+// Tears down the group whose core is at `at`, then frees the core: the join
+// above, the outstanding-handle check, the unlink, the slots' release and the
+// pool's gate.
+//
+// ENTRY POINTS:
+//   TaskGroup.deinit
+//   __saw_exec_close_background
+func destroy_core(at: UnsafePointer<GroupCore>) unsafe {
+    var g = at
+    let pool = g[0].engine()
+    if pool != 0 {
+        let retire = pool_engine(pool)[0].retire
+        retire(at)
+    } else if g[0].registered {
+        if group_on_this_stack(at, -1) {
+            panic("TaskGroup: the group is torn down while one of its tasks is running further up this thread's stack")
+        }
+        exec_run(at as Int, -1, 0)
+        if g[0].has_live() {
+            panic("TaskGroup: the group is torn down while one of its tasks is running further up this thread's stack")
+        }
+    }
+    check_no_outstanding(at)
+    g[0].unregister()
+    g[0].release_slots()
+    free_core(at)
+}
+
+// Frees the block of the core at `at`, whose slots are released and whose
+// pool, if it has one, has no worker left: the core's own storage, and a
+// pool's gate beside it.
+func free_core(at: UnsafePointer<GroupCore>) unsafe {
+    var size = sizeof<GroupCore>()
+    var align = alignof<GroupCore>()
+    let pool = at[0].engine()
+    if pool != 0 {
+        let destroy = pool_engine(pool)[0].destroy_gate
+        destroy(at[0].lock as UnsafePointer<UInt8>)
+        size = pool_block_size()
+        align = pool_block_align()
+    }
+    drop_in_place(at)
+    GlobalAllocator().dealloc(at as UnsafePointer<Int8>, size, align)
+}
+
 // A pool's half of its teardown's join: the workers finish every live task,
 // driven for where the wait drives, and are joined.
-func retire_pool(at: UnsafePointer<TaskGroup>) unsafe {
+func retire_pool(at: UnsafePointer<GroupCore>) unsafe {
     drain_pool(at)
     shutdown_crew(at)
 }
 
-// Frees a pool's lock, condition variable and timers, once every worker has
-// joined, so nothing waits on either.
+// Destroys a pool's lock, condition variable and timers, once every worker has
+// joined, so nothing waits on either. Their storage is the core's block.
 func destroy_pool_gate(gate: UnsafePointer<UInt8>) unsafe {
     __saw_rt_pthread_cond_destroy(gate + QUEUE_GATE_SLOT)
     __saw_rt_pthread_mutex_destroy(gate)
     drop_in_place((gate as Int + QUEUE_GATE_SLOT * 2) as UnsafePointer<PoolTimers>)
-    GlobalAllocator().dealloc(gate as UnsafePointer<Int8>, pool_gate_size(), QUEUE_GATE_ALIGN)
 }
 
 // A group may be destroyed only once every `group.spawn` handle to it has let
@@ -1079,9 +1181,9 @@ func destroy_pool_gate(gate: UnsafePointer<UInt8>) unsafe {
 // through a borrow window among them.
 //
 // ENTRY POINTS:
-//   TaskGroup.deinit
-func check_no_outstanding(group: &TaskGroup) unsafe {
-    let n = __saw_atomic_load_i64_seq_cst((&group.outstanding) as UnsafePointer<Int>)
+//   destroy_core
+func check_no_outstanding(at: UnsafePointer<GroupCore>) unsafe {
+    let n = __saw_atomic_load_i64_seq_cst((&var at[0].outstanding) as UnsafePointer<Int>)
     if n < 0 {
         panic("TaskGroup: a task handle's fate was counted more than once")
     }
@@ -1098,7 +1200,7 @@ func check_no_outstanding(group: &TaskGroup) unsafe {
 //
 // ENTRY POINTS:
 //   Task.__saw_spawn
-func handle_minted(group: UnsafePointer<TaskGroup>) unsafe {
+func handle_minted(group: UnsafePointer<GroupCore>) unsafe {
     let _ = __saw_atomic_add_i64_seq_cst((&var group[0].outstanding) as UnsafePointer<Int>, 1)
 }
 
@@ -1108,12 +1210,13 @@ func handle_minted(group: UnsafePointer<TaskGroup>) unsafe {
 //
 // ENTRY POINTS:
 //   Task.let_go
-func handle_released(group: UnsafePointer<TaskGroup>) unsafe {
+func handle_released(group: UnsafePointer<GroupCore>) unsafe {
     let _ = __saw_atomic_add_i64_seq_cst((&var group[0].outstanding) as UnsafePointer<Int>, -1)
 }
 
-// A group is a scope whose tasks hold its address, so it lives where its
-// constructor built it (design 124).
+// A group is a scope that joins where its binding is dropped, and the borrow
+// checker does not yet pin the place of a group with a borrowing spawn, so the
+// handle stays where its constructor built it (design 124).
 extension TaskGroup: NoMove {}
 
 // One thread's executor state. A cooperative group belongs to the thread
@@ -1187,7 +1290,7 @@ struct ExecutorRecord {
     regroups: Int
     // The address of the innermost open sweep's walk cursor (`WalkCursor`),
     // each linked to the one it is nested in, or 0 with no sweep open. Read
-    // and written under the latch by `TaskGroup.unregister`, which moves any
+    // and written under the latch by `GroupCore.unregister`, which moves any
     // cursor standing on the group it unlinks, and otherwise only by the
     // record's own thread, as its sweeps open and close.
     walks: Int
@@ -1231,7 +1334,7 @@ static WALK_NAP_NANOS: UInt64 = 100_000
 // ENTRY POINTS:
 //   lock_queue (a cooperative group's sections)
 //   register
-//   TaskGroup.unregister
+//   GroupCore.unregister
 func latch_take(record: UnsafePointer<ExecutorRecord>) unsafe {
     let word = (&var record[0].latch) as UnsafePointer<Int>
     let mark = record as Int
@@ -1301,7 +1404,7 @@ func walk_give(record: UnsafePointer<ExecutorRecord>) unsafe {
 // held across a result's drop, which may reach a cooperative group's latch.
 // The deadlock walk reads a busy pool as one whose workers are acting; the
 // dump retries the record with no lock held (`dump_record`).
-func walk_take_pool(g: UnsafePointer<TaskGroup>) unsafe -> WalkLock {
+func walk_take_pool(g: UnsafePointer<GroupCore>) unsafe -> WalkLock {
     var tries = 0
     while tries < WALK_SPINS {
         if __saw_rt_pthread_mutex_try_lock(queue_mutex(g)) == 1 {
@@ -1317,7 +1420,7 @@ func walk_take_pool(g: UnsafePointer<TaskGroup>) unsafe -> WalkLock {
     WalkLock.Busy
 }
 
-func walk_give_pool(g: UnsafePointer<TaskGroup>) unsafe {
+func walk_give_pool(g: UnsafePointer<GroupCore>) unsafe {
     store_word((&var g[0].holder) as UnsafePointer<Int>, 0)
     __saw_rt_pthread_mutex_unlock(queue_mutex(g))
 }
@@ -1646,7 +1749,7 @@ func retire(r: Retired) unsafe {
     }
 }
 
-extension TaskGroup {
+extension GroupCore {
     // Whether (`slot`, `generation`) no longer names the task it was minted
     // for. Every handle operation asks first, so a stale handle never reaches
     // a successor's state.
@@ -1692,25 +1795,14 @@ extension TaskGroup {
         self.live_count() > 1
     }
 
-    // The group's live slots (`LiveSlots`), which its first spawn made.
-    func live_slots(&self) unsafe -> UnsafePointer<LiveSlots> {
-        self.live as UnsafePointer<LiveSlots>
-    }
-
     // How many slots hold a live task.
-    func live_count(&self) unsafe -> Int {
-        if self.live == 0 {
-            return 0
-        }
-        self.live_slots()[0].count
+    func live_count(&self) -> Int {
+        self.live.count
     }
 
     // The lowest slot at or above `from` that holds a live task, or -1.
-    func next_live(&self, from: Int) unsafe -> Int {
-        if self.live == 0 {
-            return -1
-        }
-        self.live_slots()[0].next(from)
+    func next_live(&self, from: Int) -> Int {
+        self.live.next(from)
     }
 }
 
@@ -1722,7 +1814,7 @@ extension TaskGroup {
 // rather than as code that can run.
 //
 // ENTRY POINTS:
-//   group_on_this_stack (Task.join, TaskGroup.deinit)
+//   group_on_this_stack (Task.join, destroy_core)
 //   group_parks
 func on_this_stack(s: TaskSlot, me: Int) -> Bool {
     not s.done && s.active && s.runner == me
@@ -1731,7 +1823,7 @@ func on_this_stack(s: TaskSlot, me: Int) -> Bool {
 // Whether slot `slot` of the cooperative group at `at`, or with `slot`
 // negative any of its slots, is further up the calling thread's stack
 // (`on_this_stack`), read under the group's lock.
-func group_on_this_stack(at: UnsafePointer<TaskGroup>, slot: Int) unsafe -> Bool {
+func group_on_this_stack(at: UnsafePointer<GroupCore>, slot: Int) unsafe -> Bool {
     let me = __saw_rt_thread_executor()
     lock_queue(at)
     var found = false
@@ -1748,12 +1840,12 @@ func group_on_this_stack(at: UnsafePointer<TaskGroup>, slot: Int) unsafe -> Bool
     found
 }
 
-// The run queue's writes are `&var self` methods on `TaskGroup`, called on a
+// The run queue's writes are `&var self` methods on `GroupCore`, called on a
 // group reached through its address as `g[0].place(..)`. None is called
 // across a resume: the frame being resumed may reach the same group through
 // its address.
 
-extension TaskGroup {
+extension GroupCore {
     // Puts the frame at `frame` on this group's run queue with a fresh cell.
     // `owned` says the executor frees the frame when its root finishes. The
     // group is in its final storage: its owner thread's list records its
@@ -1763,7 +1855,7 @@ extension TaskGroup {
         register(&var self)
         let owner = self.owner as UnsafePointer<ExecutorRecord>
         let cell = new_cell(descriptor, owner[0].drives)
-        let at = (&var self) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
+        let at = (&var self) as UnsafePointer<GroupCore> as Int as UnsafePointer<GroupCore>
         let pool = self.engine()
         if pool == 0 {
             // Under the latch: a growth frees the old `slots` buffer, which a
@@ -1783,7 +1875,7 @@ extension TaskGroup {
 // and the first spawn starts them, outside the lock. Only the owning thread
 // spawns into a pool, since a handle or a reference to the group is not
 // `Send`, so `started` needs no compare-and-swap.
-func enqueue_pooled(at: UnsafePointer<TaskGroup>, frame: UnsafePointer<UInt8>, cell: UnsafePointer<TaskCell>,
+func enqueue_pooled(at: UnsafePointer<GroupCore>, frame: UnsafePointer<UInt8>, cell: UnsafePointer<TaskCell>,
                     owned: Bool) unsafe -> TaskTicket {
     var g = at
     lock_queue(at)
@@ -1805,12 +1897,12 @@ func enqueue_pooled(at: UnsafePointer<TaskGroup>, frame: UnsafePointer<UInt8>, c
 // held, after a change one of them may act on, and answers whether a worker
 // is blocked in the reactor's poll instead, which the caller then pokes once
 // the lock is released.
-func queue_changed(at: UnsafePointer<TaskGroup>) unsafe -> Bool {
+func queue_changed(at: UnsafePointer<GroupCore>) unsafe -> Bool {
     __saw_rt_pthread_cond_broadcast(queue_cond(at))
     at[0].pollers > 0
 }
 
-extension TaskGroup {
+extension GroupCore {
     // Claims a reclaimed slot, or grows by one. A reused slot keeps the
     // generation its recycle advanced to.
     func place(&var self, frame: UnsafePointer<UInt8>, cell: UnsafePointer<TaskCell>,
@@ -1831,21 +1923,14 @@ extension TaskGroup {
         let generation = self.slots[slot].generation
         let entry = TaskSlot(frame: frame, cell: cell, generation: generation, done: false,
                              active: false, runner: 0, owned: owned, pinned: false, bound: 0)
-        if self.live == 0 {
-            let raw = exec_alloc(sizeof<LiveSlots>(), alignof<LiveSlots>(), "Task.spawn")
-            let fresh = raw as UnsafePointer<LiveSlots>
-            fresh[0] = LiveSlots()
-            self.live = raw as Int
-        }
-        var live = self.live_slots()
-        live[0].insert(slot)
-        store_word((&var self.quiet) as UnsafePointer<Int>, live[0].count - 1)
+        self.live.insert(slot)
+        store_word((&var self.quiet) as UnsafePointer<Int>, self.live.count - 1)
         self.slots[slot] = entry
         TaskTicket(slot: slot, generation: generation)
     }
 }
 
-extension TaskGroup {
+extension GroupCore {
     // Retires `slot`: its generation advances, so every handle to the task that
     // left goes stale, and its cell is unlinked for the caller to free (`retire`)
     // and the slot freed for the next spawn. A pinned slot keeps its cell, whose
@@ -1864,7 +1949,7 @@ extension TaskGroup {
     }
 }
 
-extension TaskGroup {
+extension GroupCore {
     // The root of `slot` returned `Ready`. Its result moves into the cell and the
     // frame's storage is released, the one place a frame is. The cell holds the
     // result while a handle may still join it, whatever its size, `Void` included,
@@ -1893,9 +1978,8 @@ extension TaskGroup {
         // again (`quiescent_now`).
         let _ = __saw_atomic_add_i64_seq_cst((&var cell[0].finished) as UnsafePointer<Int>, -1)
         borrow var self.slots[slot].done = true
-        var live = self.live_slots()
-        live[0].remove(slot)
-        store_word((&var self.quiet) as UnsafePointer<Int>, live[0].count - 1)
+        self.live.remove(slot)
+        store_word((&var self.quiet) as UnsafePointer<Int>, self.live.count - 1)
         if cell[0].unclaimed || not cell[0].holding {
             return self.recycle(slot)
         }
@@ -1903,7 +1987,7 @@ extension TaskGroup {
     }
 }
 
-extension TaskGroup {
+extension GroupCore {
     // The handle to `slot` lets go of the task's result without taking it. A task
     // that has finished gives up its slot now, its result dropped by the caller
     // (`retire`); a live one is marked, and `complete` does both when it
@@ -1925,7 +2009,7 @@ extension TaskGroup {
     }
 }
 
-extension TaskGroup {
+extension GroupCore {
     // Asks every live task in this group to stop.
     func cancel_every_live(&var self) unsafe {
         var i = 0
@@ -1944,7 +2028,7 @@ extension TaskGroup {
 //
 // ENTRY POINTS:
 //   Task.cancel
-//   TaskGroup.cancel_every_live
+//   GroupCore.cancel_every_live
 func request_cancel(cell: UnsafePointer<TaskCell>) unsafe {
     cell[0].cancel = true
 }
@@ -1983,7 +2067,7 @@ func request_cancel(cell: UnsafePointer<TaskCell>) unsafe {
 // held in the parked frame, keeps the word allocated.
 //
 // ENTRY POINTS:
-//   TaskGroup.runnable
+//   GroupCore.runnable
 //   should_stop (a drive point's own park)
 //   idle
 func park_wakes(cx: UnsafePointer<TaskContext>) unsafe -> Bool {
@@ -2023,7 +2107,7 @@ func monotonic_now() -> UInt64 {
     __saw_rt_clock_monotonic_nanos() as UInt64
 }
 
-extension TaskGroup {
+extension GroupCore {
     // Releases every slot's cell, dropping any result nobody took. A slot still
     // holding a frame means a frame would be released before its root returned
     // `Ready`, which would lose that frame's live values unseen. It runs once the
@@ -2031,7 +2115,7 @@ extension TaskGroup {
     // a result's drop runs under no lock.
     //
     // ENTRY POINTS:
-    //   TaskGroup.deinit
+    //   destroy_core
     //   __saw_exec_close_background
     func release_slots(&var self) unsafe {
         var i = 0
@@ -2052,7 +2136,7 @@ extension TaskGroup {
 
 // Links `group` into the calling thread's list, once, which makes the
 // calling thread its owner.
-func register(group: &var TaskGroup) unsafe {
+func register(group: &var GroupCore) unsafe {
     if group.registered {
         return
     }
@@ -2061,12 +2145,12 @@ func register(group: &var TaskGroup) unsafe {
     latch_take(record)
     group.owner = record as Int
     group.next = load_word(head)
-    store_word(head, (&group) as UnsafeConstPointer<TaskGroup> as Int)
+    store_word(head, (&group) as UnsafeConstPointer<GroupCore> as Int)
     group.registered = true
     latch_give(record)
 }
 
-extension TaskGroup {
+extension GroupCore {
     // Unlinks this group from its owner's list, fixing its predecessor's `next`,
     // under the owner's latch: once it returns, no walk is reading the group or
     // can reach it, so its storage may go.
@@ -2077,7 +2161,7 @@ extension TaskGroup {
         let record = self.owner as UnsafePointer<ExecutorRecord>
         latch_take(record)
         self.registered = false
-        let me = (&var self) as UnsafePointer<TaskGroup> as Int
+        let me = (&var self) as UnsafePointer<GroupCore> as Int
         unlink_group(record, me, self.next)
         let regroups = (&var record[0].regroups) as UnsafePointer<Int>
         store_word(regroups, load_word(regroups) + 1)
@@ -2092,7 +2176,7 @@ extension TaskGroup {
 // unlinked, and goes on with the groups that were after it.
 //
 // ENTRY POINTS:
-//   TaskGroup.unregister
+//   GroupCore.unregister
 func move_walks_past(record: UnsafePointer<ExecutorRecord>, me: Int, after_me: Int) unsafe {
     var at = record[0].walks
     while at != 0 {
@@ -2116,7 +2200,7 @@ func unlink_group(record: UnsafePointer<ExecutorRecord>, me: Int, after_me: Int)
     }
     var cur = head
     while cur != 0 {
-        let g = cur as UnsafePointer<TaskGroup>
+        let g = cur as UnsafePointer<GroupCore>
         let after = g[0].next
         if after == me {
             g[0].next = after_me
@@ -2206,7 +2290,7 @@ public(package) func __saw_exec_cancel_requested() unsafe -> Bool {
 // and a finished task's unclaimed result is dropped after the section, by
 // code that may tear the group down; so a caller reads the group again only
 // on a true answer, after which nothing has run.
-func resume_slot(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
+func resume_slot(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
     var g = at
     lock_queue(at)
     let s = g[0].slots[slot]
@@ -2268,7 +2352,7 @@ func should_stop(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int,
         return park_wakes(waiter as UnsafePointer<TaskContext>)
     }
     if term_group != 0 {
-        let g = term_group as UnsafePointer<TaskGroup>
+        let g = term_group as UnsafePointer<GroupCore>
         if term_slot >= 0 {
             return g[0].stale(term_slot, term_gen) || g[0].is_done(term_slot)
         }
@@ -2276,7 +2360,7 @@ func should_stop(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int,
     }
     var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
-        let g = cur as UnsafePointer<TaskGroup>
+        let g = cur as UnsafePointer<GroupCore>
         if g[0].engine() == 0 && g[0].has_live() {
             return false
         }
@@ -2353,13 +2437,13 @@ func sweep_passes(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int, w
         if pool != 0 {
             // A worker's pool installed the engine.
             let resume = pool_engine(POOL_ENGINE.load())[0].resume_bound
-            var next = resume(pool as UnsafePointer<TaskGroup>, 0, record)
+            var next = resume(pool as UnsafePointer<GroupCore>, 0, record)
             while next >= 0 {
                 resumed = true
                 if sweep_finished(term_group, term_slot, term_gen, waiter, waiter_order, queue, record) {
                     return
                 }
-                next = resume(pool as UnsafePointer<TaskGroup>, next, record)
+                next = resume(pool as UnsafePointer<GroupCore>, next, record)
             }
         }
         if not resumed && not idle(waiter, record) {
@@ -2403,7 +2487,7 @@ func groups_pass(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int, wa
     cursor[0].group = load_word((&var record[0].groups) as UnsafePointer<Int>)
     cursor[0].slot = WALK_ENTER
     while cursor[0].group != 0 {
-        let g = cursor[0].group as UnsafePointer<TaskGroup>
+        let g = cursor[0].group as UnsafePointer<GroupCore>
         var i = -1
         // A pool's frames are its workers', so the walk passes it by.
         if g[0].engine() == 0 {
@@ -2484,7 +2568,7 @@ func own_pass(record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
 //
 // ENTRY POINTS:
 //   sweep_passes
-func resume_bound(at: UnsafePointer<TaskGroup>, from: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Int {
+func resume_bound(at: UnsafePointer<GroupCore>, from: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Int {
     let me = record as Int
     lock_queue(at)
     var i = at[0].next_live(from)
@@ -2532,7 +2616,7 @@ func sweep_finished(term_group: Int, term_slot: Int, term_gen: Int, waiter: Int,
 // and gives the queue at `queue` the timer park it made, if it made one.
 func resume_queued(group: Int, slot: Int, queue: UnsafePointer<SleepQueue>,
                    record: UnsafePointer<ExecutorRecord>) unsafe {
-    let g = group as UnsafePointer<TaskGroup>
+    let g = group as UnsafePointer<GroupCore>
     if resume_slot(g, slot, record) {
         if let entry = timer_parked(g, slot) {
             var q = queue
@@ -2543,7 +2627,7 @@ func resume_queued(group: Int, slot: Int, queue: UnsafePointer<SleepQueue>,
 
 // The entry for slot `slot` of the group at `g` when it is parked on a timer
 // it recorded, or None.
-func timer_parked(g: UnsafePointer<TaskGroup>, slot: Int) unsafe -> SleepEntry? {
+func timer_parked(g: UnsafePointer<GroupCore>, slot: Int) unsafe -> SleepEntry? {
     let s = g[0].slots[slot]
     if s.done {
         return None
@@ -2575,7 +2659,7 @@ func cooperative_sleeper(queue: UnsafePointer<SleepQueue>, bound: SleepKey, now:
 // slot. In a background drive's walk (`turn` above 0) the pick is among the
 // sleepers in the drive's turn alone (`turn_sleeper`): one outside it wakes in
 // a later drive (`in_turn`), and the sleepers in it keep the sleep order.
-func walk_turn(g: UnsafePointer<TaskGroup>, slot: Int, waiter: Int, waiter_order: UInt64,
+func walk_turn(g: UnsafePointer<GroupCore>, slot: Int, waiter: Int, waiter_order: UInt64,
                queue: UnsafePointer<SleepQueue>, record: UnsafePointer<ExecutorRecord>,
                turn: UInt64) unsafe -> SleeperPick {
     let cell = g[0].cell_at(slot)
@@ -2587,7 +2671,7 @@ func walk_turn(g: UnsafePointer<TaskGroup>, slot: Int, waiter: Int, waiter_order
         return here
     }
     var pick = cooperative_sleeper(queue, own, now, record)
-    if pick.slot >= 0 && not in_turn(pick.group as UnsafePointer<TaskGroup>, pick.slot, turn) {
+    if pick.slot >= 0 && not in_turn(pick.group as UnsafePointer<GroupCore>, pick.slot, turn) {
         pick = turn_sleeper(queue, own, turn)
     }
     if pick.slot < 0 {
@@ -2614,7 +2698,7 @@ func walk_turn(g: UnsafePointer<TaskGroup>, slot: Int, waiter: Int, waiter_order
 //   groups_pass
 //   walk_turn
 //   turn_sleeper
-func in_turn(g: UnsafePointer<TaskGroup>, slot: Int, turn: UInt64) unsafe -> Bool {
+func in_turn(g: UnsafePointer<GroupCore>, slot: Int, turn: UInt64) unsafe -> Bool {
     if turn == 0 {
         return true
     }
@@ -2632,7 +2716,7 @@ func turn_sleeper(queue: UnsafePointer<SleepQueue>, bound: SleepKey, turn: UInt6
     var i = 0
     while i < queue[0].entries.len() {
         let e = queue[0].entries[i]
-        if precedes(e.key, best.key) && e.live() && in_turn(e.group as UnsafePointer<TaskGroup>, e.slot, turn) {
+        if precedes(e.key, best.key) && e.live() && in_turn(e.group as UnsafePointer<GroupCore>, e.slot, turn) {
             best = SleeperPick(group: e.group, slot: e.slot, key: e.key)
         }
         i = i + 1
@@ -2748,7 +2832,7 @@ extension SleepEntry {
     // reused, so an entry that is not live never becomes live again. The cell
     // is read only once the slot holds it, so a freed cell is never read.
     func live(&self) unsafe -> Bool {
-        let g = self.group as UnsafePointer<TaskGroup>
+        let g = self.group as UnsafePointer<GroupCore>
         if self.slot >= g[0].slots.len() {
             return false
         }
@@ -2811,7 +2895,7 @@ extension SleepQueue {
         self.entries.clear()
         var cur = first
         while cur != 0 {
-            let g = cur as UnsafePointer<TaskGroup>
+            let g = cur as UnsafePointer<GroupCore>
             if not walk || g[0].engine() == 0 {
                 var i = g[0].next_live(0)
                 while i >= 0 {
@@ -2924,7 +3008,7 @@ func idle(waiter: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
     let pool = record[0].worker
     if pool != 0 {
         let bound = pool_engine(POOL_ENGINE.load())[0].bound_parks
-        if bound(pool as UnsafePointer<TaskGroup>, record, (&var look) as UnsafePointer<IdleLook>) {
+        if bound(pool as UnsafePointer<GroupCore>, record, (&var look) as UnsafePointer<IdleLook>) {
             return true
         }
     }
@@ -2998,7 +3082,7 @@ func note_park(look: &var IdleLook, cx: UnsafePointer<TaskContext>, lead: &Strin
 func own_parks(record: UnsafePointer<ExecutorRecord>, look: &var IdleLook, lead: &String) unsafe -> Bool {
     var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
-        let g = cur as UnsafePointer<TaskGroup>
+        let g = cur as UnsafePointer<GroupCore>
         var i = -1
         if g[0].engine() == 0 {
             i = g[0].next_live(0)
@@ -3024,7 +3108,7 @@ func own_parks(record: UnsafePointer<ExecutorRecord>, look: &var IdleLook, lead:
 // that worker waits for them as for its own tasks, since it alone resumes
 // them (`resume_bound`). Reached through the pool engine, as `resume_bound`
 // is.
-func bound_parks(at: UnsafePointer<TaskGroup>, record: UnsafePointer<ExecutorRecord>,
+func bound_parks(at: UnsafePointer<GroupCore>, record: UnsafePointer<ExecutorRecord>,
                  look: UnsafePointer<IdleLook>) unsafe -> Bool {
     let me = record as Int
     let lead = "executor"
@@ -3194,7 +3278,7 @@ func record_parks(record: UnsafePointer<ExecutorRecord>, walker: Int) unsafe -> 
     var parked = false
     var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
-        let g = cur as UnsafePointer<TaskGroup>
+        let g = cur as UnsafePointer<GroupCore>
         let pool = g[0].engine()
         if pool != 0 {
             let take = pool_engine(pool)[0].walk_take
@@ -3224,7 +3308,7 @@ func record_parks(record: UnsafePointer<ExecutorRecord>, walker: Int) unsafe -> 
 // The deadlock walk over the group at `g`, its lock held, made by the thread
 // whose executor record is `walker`. An active slot runs on another thread,
 // unless it is on the walker's own stack.
-func group_parks(g: UnsafePointer<TaskGroup>, walker: Int) unsafe -> RecordParks {
+func group_parks(g: UnsafePointer<GroupCore>, walker: Int) unsafe -> RecordParks {
     var parked = false
     var i = 0
     while i < g[0].slots.len() {
@@ -3585,7 +3669,7 @@ func observe_threads() unsafe {
 //
 // The workers it starts write the group while this runs, so it reads and
 // writes only `threads` and `crew`, which no worker touches.
-func start_crew(group: &var TaskGroup, addr: Int) unsafe {
+func start_crew(group: &var GroupCore, addr: Int) unsafe {
     let n = group.threads
     alloc_or_fault(group.crew.reserve(n), "TaskGroup(threads:)")
     let _ = LIVE_POOLS.fetch_add(1)
@@ -3617,7 +3701,7 @@ func start_crew(group: &var TaskGroup, addr: Int) unsafe {
 // teardown whose wait drives (`waits_drive`) has already run the thread's
 // tasks until the pool drained (`drain_pool`), and runs them on while each
 // worker's exit finishes (`join_crew`).
-func shutdown_crew(at: UnsafePointer<TaskGroup>) unsafe {
+func shutdown_crew(at: UnsafePointer<GroupCore>) unsafe {
     var g = at
     if not g[0].started {
         return
@@ -3669,7 +3753,7 @@ func waits_drive(record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
 func has_own_tasks(record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
     var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
-        let g = cur as UnsafePointer<TaskGroup>
+        let g = cur as UnsafePointer<GroupCore>
         if g[0].engine() == 0 && g[0].has_live() {
             return true
         }
@@ -3683,7 +3767,7 @@ func has_own_tasks(record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
 // has tasks would otherwise block them until the pool's tasks finish, and
 // forever when one of those waits on them. The teardown's first step; where
 // the wait does not drive, the teardown blocks (`shutdown_crew`).
-func drain_pool(at: UnsafePointer<TaskGroup>) unsafe {
+func drain_pool(at: UnsafePointer<GroupCore>) unsafe {
     var g = at
     if not g[0].started {
         return
@@ -3828,7 +3912,10 @@ func on_pool_worker() unsafe -> Bool {
 /// A pool's group keeps a count in `POOL_DRIVES` while its owner is parked, so
 /// the worker that finishes its last task pokes the reactor.
 public(package) func __saw_exec_teardown_park(group: &TaskGroup) unsafe -> Int {
-    let at = (&group) as UnsafePointer<TaskGroup> as Int as UnsafePointer<TaskGroup>
+    let at = group.core_at()
+    if at as Int == 0 {
+        return 0
+    }
     if on_pool_worker() {
         release_poking(at)
         return 0
@@ -3838,7 +3925,7 @@ public(package) func __saw_exec_teardown_park(group: &TaskGroup) unsafe -> Int {
 
 // Gives back the count in `POOL_DRIVES` that the owner's last park on the
 // group's quiet word held (`quiet_park`).
-func release_poking(at: UnsafePointer<TaskGroup>) unsafe {
+func release_poking(at: UnsafePointer<GroupCore>) unsafe {
     if at[0].poking {
         let _ = POOL_DRIVES.fetch_add(-1)
         at[0].poking = false
@@ -3853,7 +3940,7 @@ func release_poking(at: UnsafePointer<TaskGroup>) unsafe {
 // ENTRY POINTS:
 //   __saw_exec_teardown_park
 //   TaskGroup.join
-func quiet_park(at: UnsafePointer<TaskGroup>) unsafe -> Int {
+func quiet_park(at: UnsafePointer<GroupCore>) unsafe -> Int {
     release_poking(at)
     // The count is raised before the word is read, and a worker reads the count
     // after it writes the word, so one of the two sees the other.
@@ -3875,7 +3962,7 @@ func quiet_park(at: UnsafePointer<TaskGroup>) unsafe -> Int {
 // Panics when a task of the group at `at` is running further up this thread's
 // stack: it continues only once the join returns, so the group would never be
 // quiet.
-func refuse_self_join(at: UnsafePointer<TaskGroup>) unsafe {
+func refuse_self_join(at: UnsafePointer<GroupCore>) unsafe {
     if group_on_this_stack(at, -1) {
         panic("TaskGroup.join: a task of this group is running further up this thread's stack, so the group cannot become quiet while this join waits for it")
     }
@@ -3885,7 +3972,7 @@ func refuse_self_join(at: UnsafePointer<TaskGroup>) unsafe {
 // thread's tasks until the group at `at` has no live task, or blocks the thread
 // when it has none of its own to run. A pool's workers keep running, so this
 // is its teardown's drain (`drain_pool`) without `stopping`.
-func wait_quiet_in_place(at: UnsafePointer<TaskGroup>) unsafe {
+func wait_quiet_in_place(at: UnsafePointer<GroupCore>) unsafe {
     var g = at
     if g[0].engine() == 0 {
         if not g[0].registered {
@@ -3922,7 +4009,7 @@ func wait_quiet_in_place(at: UnsafePointer<TaskGroup>) unsafe {
 // ENTRY POINTS:
 //   await_task
 //   Task.join
-func join_word(at: UnsafePointer<TaskGroup>, slot: Int, generation: Int) unsafe -> Int {
+func join_word(at: UnsafePointer<GroupCore>, slot: Int, generation: Int) unsafe -> Int {
     lock_queue(at)
     var word = 0
     if not at[0].stale(slot, generation) && not at[0].is_done(slot) {
@@ -3939,7 +4026,7 @@ func join_word(at: UnsafePointer<TaskGroup>, slot: Int, generation: Int) unsafe 
 // meanwhile, until the task's `finished` word is set (`drive_on_word`), as a
 // join on the cooperative engine does; otherwise it waits inside the
 // executor, on the condition variable every resume's outcome is broadcast on.
-func await_task(at: UnsafePointer<TaskGroup>, slot: Int, generation: Int) unsafe {
+func await_task(at: UnsafePointer<GroupCore>, slot: Int, generation: Int) unsafe {
     let record = this_executor()
     if waits_drive(record) {
         let word = join_word(at, slot, generation)
@@ -3961,7 +4048,7 @@ func await_task(at: UnsafePointer<TaskGroup>, slot: Int, generation: Int) unsafe
 // The lock is held throughout, except across a resume and a wait. The worker
 // counts as waiting inside the executor throughout (`ExecutorRecord.waiting`).
 func exec_worker(addr: Int) unsafe {
-    let at = addr as UnsafePointer<TaskGroup>
+    let at = addr as UnsafePointer<GroupCore>
     let record = this_executor()
     record[0].worker = addr
     enter_executor(record)
@@ -3987,7 +4074,7 @@ func exec_worker(addr: Int) unsafe {
 // resume, but while it is not active its park is read as any other's: parked
 // on a channel it counts as parked, so a deadlock among frames pinned to
 // several workers still reaches the walk.
-func worker_turn(at: UnsafePointer<TaskGroup>, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
+func worker_turn(at: UnsafePointer<GroupCore>, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
     var g = at
     let lead = "TaskGroup(threads:)"
     var ran = false
@@ -4061,7 +4148,7 @@ func worker_turn(at: UnsafePointer<TaskGroup>, record: UnsafePointer<ExecutorRec
 // `slot` of the pool at `at`, with the lock held: that one, unless it is an
 // expired sleep and another of the pool's expired sleepers wakes ahead of it
 // (`next_sleeper`).
-func pool_turn(at: UnsafePointer<TaskGroup>, slot: Int) unsafe -> Int {
+func pool_turn(at: UnsafePointer<GroupCore>, slot: Int) unsafe -> Int {
     let cell = at[0].cell_at(slot)
     let cx = (&var cell[0].context) as UnsafePointer<TaskContext>
     let now = monotonic_now()
@@ -4080,7 +4167,7 @@ func pool_turn(at: UnsafePointer<TaskGroup>, slot: Int) unsafe -> Int {
 // Resumes `slot` of the pool at `at`, claimed under the lock, which is
 // released for the resume and held again when this returns. The worker's own
 // `record` counts the resume, with the lock held again.
-func worker_resume(at: UnsafePointer<TaskGroup>, slot: Int, record: UnsafePointer<ExecutorRecord>) unsafe {
+func worker_resume(at: UnsafePointer<GroupCore>, slot: Int, record: UnsafePointer<ExecutorRecord>) unsafe {
     var g = at
     let s = g[0].slots[slot]
     let cell = g[0].cell_at(slot)
@@ -4319,9 +4406,20 @@ public(package) func __saw_exec_background() unsafe -> UnsafePointer<TaskGroup> 
     if current != 0 {
         return current as UnsafePointer<TaskGroup>
     }
-    let raw = exec_alloc(sizeof<TaskGroup>(), alignof<TaskGroup>(), "Task.spawn")
+    // The handle and its core share one block, which the record keeps for the
+    // thread's life: the group never moves, and a close empties the core
+    // rather than freeing it.
+    let offset = round_up(sizeof<TaskGroup>(), alignof<GroupCore>())
+    var align = alignof<TaskGroup>()
+    if alignof<GroupCore>() > align {
+        align = alignof<GroupCore>()
+    }
+    let raw = exec_alloc(offset + sizeof<GroupCore>(), align, "Task.spawn")
+    let core = (raw as Int + offset) as UnsafePointer<GroupCore>
+    core[0] = GroupCore.empty(threads: 1, lock: 0)
     let g = raw as UnsafePointer<TaskGroup>
     g[0] = TaskGroup.unmade(0)
+    g[0].core.ptr()[0] = core
     record[0].background = raw as Int
     g
 }
@@ -4345,16 +4443,16 @@ public(package) func __saw_exec_close_background() unsafe {
     if addr == 0 {
         return
     }
-    var g = addr as UnsafePointer<TaskGroup>
+    var g = (addr as UnsafePointer<TaskGroup>)[0].core_at()
     g[0].cancel_every_live()
-    exec_run(addr, -1, 0)
+    exec_run(g as Int, -1, 0)
     // Unlinked first, so no walk reads a cell the release frees.
     g[0].unregister()
     g[0].release_slots()
     // Its storage stays with the record (`ExecutorRecord.background`); only
     // its run queue is given back.
     drop_in_place(g)
-    g[0] = TaskGroup.unmade(0)
+    g[0] = GroupCore.empty(threads: 1, lock: 0)
 }
 
 // The answer of a background drive that leaves no task live on the calling
@@ -4425,7 +4523,7 @@ func cooperative_live(record: UnsafePointer<ExecutorRecord>) unsafe -> Int {
     var n = 0
     var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
-        let g = cur as UnsafePointer<TaskGroup>
+        let g = cur as UnsafePointer<GroupCore>
         if g[0].engine() == 0 {
             n = n + g[0].live_count()
         }
@@ -4442,7 +4540,7 @@ func next_drive(record: UnsafePointer<ExecutorRecord>) unsafe -> Int64 {
     var earliest = UInt64.max
     var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
     while cur != 0 {
-        let g = cur as UnsafePointer<TaskGroup>
+        let g = cur as UnsafePointer<GroupCore>
         var i = -1
         if g[0].engine() == 0 {
             i = g[0].next_live(0)
@@ -4514,12 +4612,13 @@ public(package) func __saw_exec_runtime_owns_background() {
 /// the entry the compiler calls.
 public(package) func __saw_exec_drive_main(descriptor: UnsafePointer<FrameDescriptor>,
                                            frame: UnsafePointer<UInt8>) unsafe {
-    var root = TaskGroup.unmade(0)
-    let ticket = root.enqueue(descriptor, frame, false)
-    let at = (&root) as UnsafeConstPointer<TaskGroup> as Int
+    let root = TaskGroup.unmade(0)
+    var core = root.core_made()
+    let ticket = core[0].enqueue(descriptor, frame, false)
+    let at = core as Int
     ENTRY_GROUP.store(at)
     exec_run(at, ticket.slot, ticket.generation)
-    if not root.is_done(ticket.slot) {
+    if not core[0].is_done(ticket.slot) {
         panic("executor: `main` cannot finish: every live task is waiting")
     }
     ENTRY_GROUP.store(0)
@@ -4617,7 +4716,7 @@ func drive_frame(descriptor: UnsafePointer<FrameDescriptor>, frame: UnsafePointe
 /// or at once if it already has. A group destroyed while one of its handles
 /// is neither joined nor dropped panics.
 public struct Task<T> {
-    private group: UnsafePointer<TaskGroup>
+    private group: UnsafePointer<GroupCore>
     private slot: Int
     private generation: Int
     private provenance: TaskProvenance
@@ -4645,16 +4744,17 @@ extension Task<T> {
             panic("Task.spawn: the frame's result is {} bytes, and the task's is {}",
                   descriptor[0].result_size, sizeof<T>())
         }
-        let ticket = group[0].enqueue(descriptor, frame, true)
+        var core = group[0].core_made()
+        let ticket = core[0].enqueue(descriptor, frame, true)
         if provenance == TaskProvenance.Group {
-            handle_minted(group)
+            handle_minted(core)
         }
         // A `group.spawn` handle cannot outlive its group, which is counted.
         var maker = 0
         if provenance == TaskProvenance.Singleton {
             maker = charge_thread_bound()
         }
-        Task<T>(group: group, slot: ticket.slot, generation: ticket.generation,
+        Task<T>(group: core, slot: ticket.slot, generation: ticket.generation,
                 provenance: provenance, consumed: UnsafeMutableInterior(false),
                 released: UnsafeMutableInterior(false), maker: maker)
     }
@@ -5156,7 +5256,7 @@ func dump_record(sink: &var DumpSink, table: UnsafePointer<UInt8>, record: Unsaf
         var cur = load_word((&var record[0].groups) as UnsafePointer<Int>)
         while not again && cur != 0 && visited < BT_MAX_GROUPS {
             visited = visited + 1
-            let g = cur as UnsafePointer<TaskGroup>
+            let g = cur as UnsafePointer<GroupCore>
             if cur != entry {
                 number = number + 1
                 let engine = g[0].engine()
@@ -5205,7 +5305,7 @@ func dump_not_read(sink: &var DumpSink, number: Int, lock: WalkLock) unsafe {
 
 // The live tasks of the group at `g`, numbered `number`, each one's lines
 // written when `emit` is set.
-func dump_group(sink: &var DumpSink, table: UnsafePointer<UInt8>, g: UnsafePointer<TaskGroup>, number: Int,
+func dump_group(sink: &var DumpSink, table: UnsafePointer<UInt8>, g: UnsafePointer<GroupCore>, number: Int,
                 emit: Bool) unsafe -> Int {
     var live = 0
     var i = 0

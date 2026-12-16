@@ -4,7 +4,19 @@ Programs that measure the code `sawc` compiles against the same program in
 other languages. Each benchmark directory holds one implementation per
 language and an `EXPECTED.txt` that every implementation must print exactly.
 
-Today there is one: `warehouse/`.
+Two so far: `warehouse/` (Saw against Rust and Swift) and `scheduler/` (Saw
+only: the cooperative executor and the thread pool, six sections, each
+printing one checksum line; `scheduler N` runs section N alone, which is how
+the runner times them apart).
+
+`--benchmark scheduler` selects it. For an A/B of two compilers or two std
+trees, `--sawc LABEL=PATH` (repeatable) names a compiler per label and
+`--std-root LABEL=DIR` points a label at another std:
+
+```bash
+./.venv/bin/python benchmarks/run.py --benchmark scheduler --rounds 7 \
+    --sawc main=PATH/TO/sawc --std-root main=PATH/TO/std --sawc branch=bin/sawc
+```
 
 ## Running
 

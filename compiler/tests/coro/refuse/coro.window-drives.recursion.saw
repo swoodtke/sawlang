@@ -1,6 +1,6 @@
 // refuses: coro.window-drives at 51:17
 // message: this call reaches the executor's sweep
-// message: `down` → `up` → `drop glue std.taskgroup.TaskGroup` → `TaskGroup.deinit` → `exec_run` → `sweep`
+// message: `down` → `up` → `drop glue std.taskgroup.TaskGroup` → `TaskGroup.deinit` → `destroy_core` → `exec_run` → `sweep`
 // mutual recursion whose far end tears a group down: the path is the shortest and ends at the sweep (K228)
 
 import std.task.{yield_now}

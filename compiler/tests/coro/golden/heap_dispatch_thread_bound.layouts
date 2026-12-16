@@ -1,16 +1,16 @@
-frame #0: heap_dispatch_thread_bound.main()  (size 376 align 8, lower bound 376)
+frame #0: heap_dispatch_thread_bound.main()  (size 184 align 8, lower bound 184)
     suspend 1: bb3 call Task.join
     suspend 2: bb4 call Task.join
     suspend 3: bb10 call __saw_park_thread
     (*frame).[0: Int]  size 8 align 8  state
-    (*frame).[376: Void]  size 0 align 1  _0 result
-    (*frame).[8: std.taskgroup.TaskGroup]  size 208 align 8  _1 group  (across 1 2 3)
-    (*frame).[280: std.taskgroup.Task<Int>]  size 40 align 8  _3 a  (across 1 2)
-    (*frame).[320: std.taskgroup.Task<Int>]  size 40 align 8  _6 b  (across 1 2)
-    (*frame).[360: Int]  size 8 align 8  _10  (across 2 3)
-    (*frame).[368: Int]  size 8 align 8  _12  (across 3)
-    (*frame).[216: frame std.taskgroup.Task.join() args Int]  size 64 align 8  child  (across 1)
-    (*frame).[216: frame std.taskgroup.Task.join() args Int]  size 64 align 8  child  (across 2)
+    (*frame).[184: Void]  size 0 align 1  _0 result
+    (*frame).[152: std.taskgroup.TaskGroup]  size 16 align 8  _1 group  (across 1 2 3)
+    (*frame).[72: std.taskgroup.Task<Int>]  size 40 align 8  _3 a  (across 1 2)
+    (*frame).[112: std.taskgroup.Task<Int>]  size 40 align 8  _6 b  (across 1 2)
+    (*frame).[168: Int]  size 8 align 8  _10  (across 2 3)
+    (*frame).[176: Int]  size 8 align 8  _12  (across 3)
+    (*frame).[8: frame std.taskgroup.Task.join() args Int]  size 64 align 8  child  (across 1)
+    (*frame).[8: frame std.taskgroup.Task.join() args Int]  size 64 align 8  child  (across 2)
     stack: _2 _4 _5 _7 _8 _9 _11 _13 _14 _15
 frame #6: heap_dispatch_thread_bound.bound_root() task root  (size 56 align 8, lower bound 56)
     suspend 1: bb0 call through_bound
@@ -45,30 +45,30 @@ frame #27: heap_dispatch_thread_bound.through_bound(g: &any heap_dispatch_thread
     (*frame).[8: &any heap_dispatch_thread_bound.Bound]  size 16 align 8  _1 param g  (across 1)
     (*frame).[24: heap frame of a dispatch]  size 16 align 8  heap child  (across 1)
     stack: _2 _3
-frame #38: heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Free)  (size 40 align 8, lower bound 40)
+frame #43: heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Free)  (size 40 align 8, lower bound 40)
     suspend 1: bb0 call Free.run
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[24: Int]  size 8 align 8  _0 result
     (*frame).[8: &any heap_dispatch_thread_bound.Free]  size 16 align 8  _1 param g  (across 1)
     (*frame).[24: heap frame of a dispatch]  size 16 align 8  heap child  (across 1)
     stack: _2 _3
-frame #62: heap_dispatch_thread_bound.Holder.run()  (size 232 align 8, lower bound 232)
+frame #62: heap_dispatch_thread_bound.Holder.run()  (size 40 align 8, lower bound 40)
     suspend 1: bb1 call yield_now
     suspend 2: bb6 call __saw_park_thread
     (*frame).[0: Int]  size 8 align 8  state
-    (*frame).[216: Int]  size 8 align 8  _0 result  (across 2)
-    (*frame).[224: &heap_dispatch_thread_bound.Holder]  size 8 align 8  _1 self  (across 1 2)
-    (*frame).[8: std.taskgroup.TaskGroup]  size 208 align 8  _2 inner  (across 1 2)
-    (*frame).[216: frame std.task.yield_now()]  size 8 align 8  child  (across 1)
+    (*frame).[24: Int]  size 8 align 8  _0 result  (across 2)
+    (*frame).[32: &heap_dispatch_thread_bound.Holder]  size 8 align 8  _1 self  (across 1 2)
+    (*frame).[8: std.taskgroup.TaskGroup]  size 16 align 8  _2 inner  (across 1 2)
+    (*frame).[24: frame std.task.yield_now()]  size 8 align 8  child  (across 1)
     stack: _3 _4 _5 _6
-frame #94: heap_dispatch_thread_bound.Plain.run()  (size 24 align 8, lower bound 24)
+frame #99: heap_dispatch_thread_bound.Plain.run()  (size 24 align 8, lower bound 24)
     suspend 1: bb0 call yield_now
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Int]  size 8 align 8  _0 result
     (*frame).[16: &heap_dispatch_thread_bound.Plain]  size 8 align 8  _1 self  (across 1)
     (*frame).[8: frame std.task.yield_now()]  size 8 align 8  child  (across 1)
     stack: none
-frame #116: std.task.yield_now()  (size 8 align 8, lower bound 8)
+frame #114: std.task.yield_now()  (size 8 align 8, lower bound 8)
     suspend 1: bb0 call __saw_park_ready
     (*frame).[0: Int]  size 8 align 8  state
     (*frame).[8: Void]  size 0 align 1  _0 result

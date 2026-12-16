@@ -1,0 +1,157 @@
+// Scheduler benchmark: the cooperative executor and its pool, measured
+// through TaskGroup's public surface. Each section prints one checksum line,
+// and a numeric argument runs only that section so a runner can time them
+// apart; with no argument every section runs in order.
+//
+//   1  spawn and join one task at a time
+//   2  fan-out of discarded handles, then a group join, in rounds
+//   3  yield ping-pong across live tasks
+//   4  group churn: empty groups, then one-task groups
+//   5  a four-thread pool: spawn-join, then fan-out and group join
+//   6  a task that holds a group across a suspension
+
+import std.env.{Env}
+import std.task.{yield_now}
+
+static SPAWN_JOIN_TASKS: Int = 1_000_000
+static FAN_OUT_TASKS: Int = 100_000
+static FAN_OUT_ROUNDS: Int = 40
+static PING_TASKS: Int = 64
+static PING_YIELDS: Int = 100_000
+static EMPTY_GROUPS: Int = 5_000_000
+static ONE_TASK_GROUPS: Int = 500_000
+static POOL_THREADS: Int = 4
+static POOL_TASKS: Int = 100_000
+static HOLDER_TASKS: Int = 500_000
+
+static FAN_TOTAL: Atomic<Int>
+static POOL_TOTAL: Atomic<Int>
+
+func tiny(i: Int) -> Int {
+    i * 3 + 1
+}
+
+func bump(i: Int) {
+    let _ = FAN_TOTAL.fetch_add(i & 7)
+}
+
+func bump_pooled(i: Int) {
+    let _ = POOL_TOTAL.fetch_add(i & 7)
+}
+
+func spinner(id: Int, yields: Int) -> Int {
+    var acc = 0
+    for i in 0..yields {
+        yield_now()
+        acc = acc + ((i + id) & 15)
+    }
+    return acc
+}
+
+func holder(i: Int) -> Int {
+    var inner = TaskGroup()
+    let h = inner.spawn(tiny(i))
+    yield_now()
+    return h.join()
+}
+
+func spawn_join() -> Int {
+    var group = TaskGroup()
+    var sum = 0
+    for i in 0..SPAWN_JOIN_TASKS {
+        let h = group.spawn(tiny(i))
+        sum = sum + h.join()
+    }
+    return sum
+}
+
+func fan_out() -> Int {
+    var group = TaskGroup()
+    for _ in 0..FAN_OUT_ROUNDS {
+        for i in 0..FAN_OUT_TASKS {
+            let _ = group.spawn(bump(i))
+        }
+        group.join()
+    }
+    return FAN_TOTAL.load()
+}
+
+func ping_pong() -> Int {
+    var group = TaskGroup()
+    var handles = Vector<Task<Int>>()
+    for id in 0..PING_TASKS {
+        try! handles.push(group.spawn(spinner(id, PING_YIELDS)))
+    }
+    var sum = 0
+    while handles.len() > 0 {
+        let h = handles.pop()!
+        sum = sum + h.join()
+    }
+    return sum
+}
+
+func churn() -> Int {
+    var seen = 0
+    for _ in 0..EMPTY_GROUPS {
+        let g = TaskGroup()
+        seen = seen + g.count() + 1
+    }
+    var sum = 0
+    for i in 0..ONE_TASK_GROUPS {
+        var g = TaskGroup()
+        let h = g.spawn(tiny(i))
+        sum = sum + h.join()
+    }
+    return seen + sum
+}
+
+func pool() -> Int {
+    var group = try! TaskGroup(threads: POOL_THREADS)
+    var sum = 0
+    for i in 0..POOL_TASKS {
+        let h = group.spawn(tiny(i))
+        sum = sum + h.join()
+    }
+    for i in 0..POOL_TASKS {
+        let _ = group.spawn(bump_pooled(i))
+    }
+    group.join()
+    return sum + POOL_TOTAL.load()
+}
+
+func holders() -> Int {
+    var group = TaskGroup()
+    var sum = 0
+    for i in 0..HOLDER_TASKS {
+        let h = group.spawn(holder(i))
+        sum = sum + h.join()
+    }
+    return sum
+}
+
+func run_section(n: Int) {
+    if n == 1 {
+        print("s1 spawn-join {}", spawn_join())
+    } else if n == 2 {
+        print("s2 fan-out {}", fan_out())
+    } else if n == 3 {
+        print("s3 ping-pong {}", ping_pong())
+    } else if n == 4 {
+        print("s4 churn {}", churn())
+    } else if n == 5 {
+        print("s5 pool {}", pool())
+    } else if n == 6 {
+        print("s6 holders {}", holders())
+    }
+}
+
+func main() unsafe {
+    if Env.argument_count() > 1 {
+        let text = try! Env.argument(1)
+        run_section(text.to_int()!)
+        return
+    }
+    for n in 1..=6 {
+        run_section(n)
+    }
+}

@@ -1,7 +1,7 @@
-resume #0: heap_dispatch_thread_bound.main()  (frame size 376 align 8, pointer _24, context _25)
+resume #0: heap_dispatch_thread_bound.main()  (frame size 184 align 8, pointer _24, context _25)
     state 0: bb0
-    state 1: bb3 drive #12 std.taskgroup.Task.join() args Int at (*frame).[216]
-    state 2: bb4 drive #12 std.taskgroup.Task.join() args Int at (*frame).[216]
+    state 1: bb3 drive #12 std.taskgroup.Task.join() args Int at (*frame).[8]
+    state 2: bb4 drive #12 std.taskgroup.Task.join() args Int at (*frame).[8]
     state 3: bb10 park thread
     spawn bb1 task root #6 heap_dispatch_thread_bound.bound_root() task root, descriptor _16, box _17
     spawn bb2 task root #11 heap_dispatch_thread_bound.free_root() task root, descriptor _20, box _21
@@ -38,49 +38,49 @@ fn heap_dispatch_thread_bound.main() -> Void {
     }
 
     bb1: {
-        (*_24).[8: std.taskgroup.TaskGroup] = move _2;
-        _4 = ref(shared, (*_24).[8: std.taskgroup.TaskGroup]);
+        (*_24).[152: std.taskgroup.TaskGroup] = move _2;
+        _4 = ref(shared, (*_24).[152: std.taskgroup.TaskGroup]);
         _16 = spawn group heap_dispatch_thread_bound.bound_root() [] -> [return: bb11];
     }
 
     bb2: {
-        (*_24).[280: std.taskgroup.Task<Int>] = move _5;
-        _7 = ref(shared, (*_24).[8: std.taskgroup.TaskGroup]);
+        (*_24).[72: std.taskgroup.Task<Int>] = move _5;
+        _7 = ref(shared, (*_24).[152: std.taskgroup.TaskGroup]);
         _20 = spawn group heap_dispatch_thread_bound.free_root() [] -> [return: bb13];
     }
 
     bb3: {
-        (*_24).[320: std.taskgroup.Task<Int>] = move _8;
-        _9 = ref(shared, (*_24).[280: std.taskgroup.Task<Int>]);
-        (*_24).[240: &std.taskgroup.Task<Int>] = move _9;
+        (*_24).[112: std.taskgroup.Task<Int>] = move _8;
+        _9 = ref(shared, (*_24).[72: std.taskgroup.Task<Int>]);
+        (*_24).[32: &std.taskgroup.Task<Int>] = move _9;
         (*_24).[0: Int] = const 1: Int;
         call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb16] suspends;
     }
 
     bb4: {
-        _11 = ref(shared, (*_24).[320: std.taskgroup.Task<Int>]);
-        (*_24).[240: &std.taskgroup.Task<Int>] = move _11;
+        _11 = ref(shared, (*_24).[112: std.taskgroup.Task<Int>]);
+        (*_24).[32: &std.taskgroup.Task<Int>] = move _11;
         (*_24).[0: Int] = const 2: Int;
         call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb18] suspends;
     }
 
     bb5: {
-        call builtin print [format "{} {}", copy (*_24).[360: Int], copy (*_24).[368: Int]] -> [return: bb6];
+        call builtin print [format "{} {}", copy (*_24).[168: Int], copy (*_24).[176: Int]] -> [return: bb6];
     }
 
     bb6: {
-        drop((*_24).[320: std.taskgroup.Task<Int>]);
-        drop((*_24).[280: std.taskgroup.Task<Int>]);
+        drop((*_24).[112: std.taskgroup.Task<Int>]);
+        drop((*_24).[72: std.taskgroup.Task<Int>]);
         goto -> bb8;
     }
 
     bb7: {
-        drop((*_24).[8: std.taskgroup.TaskGroup]);
+        drop((*_24).[152: std.taskgroup.TaskGroup]);
         return;
     }
 
     bb8: {
-        _13 = ref(shared, (*_24).[8: std.taskgroup.TaskGroup]);
+        _13 = ref(shared, (*_24).[152: std.taskgroup.TaskGroup]);
         _14 = call std.taskgroup.__saw_exec_teardown_park(group: &std.taskgroup.TaskGroup) [move _13] -> [return: bb9];
     }
 
@@ -117,7 +117,7 @@ fn heap_dispatch_thread_bound.main() -> Void {
     }
 
     bb15: {
-        (*_24).[360: Int] = move (*_24).[232: Int];
+        (*_24).[168: Int] = move (*_24).[24: Int];
         goto -> bb4;
     }
 
@@ -127,7 +127,7 @@ fn heap_dispatch_thread_bound.main() -> Void {
     }
 
     bb17: {
-        (*_24).[368: Int] = move (*_24).[232: Int];
+        (*_24).[176: Int] = move (*_24).[24: Int];
         goto -> bb5;
     }
 
@@ -175,7 +175,7 @@ fn heap_dispatch_thread_bound.bound_root() -> Int {
 }
 resume #11: heap_dispatch_thread_bound.free_root() task root  (frame size 56 align 8, pointer _6)
     state 0: bb0
-    state 1: bb0 drive #38 heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Free) at (*frame).[8]
+    state 1: bb0 drive #43 heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Free) at (*frame).[8]
 fn heap_dispatch_thread_bound.free_root() -> Int {
     let _0: Int;  // return
     let _1: heap_dispatch_thread_bound.Plain;  // p
@@ -284,7 +284,7 @@ fn std.taskgroup.Task.join() -> Int {
     }
 
     bb8: {
-        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.TaskGroup>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
+        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
     }
 
     bb9: {
@@ -411,7 +411,7 @@ fn heap_dispatch_thread_bound.through_bound(g: &any heap_dispatch_thread_bound.B
         return;
     }
 }
-resume #38: heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Free)  (frame size 40 align 8, pointer _4)
+resume #43: heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Free)  (frame size 40 align 8, pointer _4)
     state 0: bb0
     state 1: bb0 dynamic drive of Free.run at (*frame).[24]
 fn heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Free) -> Int {
@@ -431,9 +431,9 @@ fn heap_dispatch_thread_bound.through_free(g: &any heap_dispatch_thread_bound.Fr
         return;
     }
 }
-resume #62: heap_dispatch_thread_bound.Holder.run()  (frame size 232 align 8, pointer _7, context _8)
+resume #62: heap_dispatch_thread_bound.Holder.run()  (frame size 40 align 8, pointer _7, context _8)
     state 0: bb0
-    state 1: bb1 drive #116 std.task.yield_now() at (*frame).[216]
+    state 1: bb1 drive #114 std.task.yield_now() at (*frame).[24]
     state 2: bb6 park thread
 fn heap_dispatch_thread_bound.Holder.run() -> Int {
     let _0: Int;  // return
@@ -457,7 +457,7 @@ fn heap_dispatch_thread_bound.Holder.run() -> Int {
     }
 
     bb2: {
-        (*_7).[216: Int] = copy (*(*_7).[224: &heap_dispatch_thread_bound.Holder]).n;
+        (*_7).[24: Int] = copy (*(*_7).[32: &heap_dispatch_thread_bound.Holder]).n;
         goto -> bb4;
     }
 
@@ -486,9 +486,9 @@ fn heap_dispatch_thread_bound.Holder.run() -> Int {
         goto -> bb2;
     }
 }
-resume #94: heap_dispatch_thread_bound.Plain.run()  (frame size 24 align 8, pointer _2)
+resume #99: heap_dispatch_thread_bound.Plain.run()  (frame size 24 align 8, pointer _2)
     state 0: bb0
-    state 1: bb0 drive #116 std.task.yield_now() at (*frame).[8]
+    state 1: bb0 drive #114 std.task.yield_now() at (*frame).[8]
 fn heap_dispatch_thread_bound.Plain.run() -> Int {
     let _0: Int;  // return
     let _1: &heap_dispatch_thread_bound.Plain;  // self
@@ -509,7 +509,7 @@ fn heap_dispatch_thread_bound.Plain.run() -> Int {
         goto -> bb1;
     }
 }
-resume #116: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+resume #114: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
     state 0: bb0
     state 1: bb0 park ready
 fn std.task.yield_now() -> Void {

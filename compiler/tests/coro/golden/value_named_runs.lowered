@@ -1,6 +1,6 @@
-resume #0: value_named_runs.main()  (frame size 328 align 8, pointer _15, context _16)
+resume #0: value_named_runs.main()  (frame size 136 align 8, pointer _15, context _16)
     state 0: bb0
-    state 1: bb2 drive #11 std.taskgroup.Task.join() args Int at (*frame).[216]
+    state 1: bb2 drive #11 std.taskgroup.Task.join() args Int at (*frame).[8]
     state 2: bb8 park thread
     spawn bb1 task root #6 value_named_runs.root() task root, descriptor _11, box _12
 fn value_named_runs.main() -> Void {
@@ -27,35 +27,35 @@ fn value_named_runs.main() -> Void {
     }
 
     bb1: {
-        (*_15).[8: std.taskgroup.TaskGroup] = move _2;
-        _4 = ref(shared, (*_15).[8: std.taskgroup.TaskGroup]);
+        (*_15).[112: std.taskgroup.TaskGroup] = move _2;
+        _4 = ref(shared, (*_15).[112: std.taskgroup.TaskGroup]);
         _11 = spawn group value_named_runs.root() [] -> [return: bb9];
     }
 
     bb2: {
-        (*_15).[280: std.taskgroup.Task<Int>] = move _5;
-        _6 = ref(shared, (*_15).[280: std.taskgroup.Task<Int>]);
-        (*_15).[240: &std.taskgroup.Task<Int>] = move _6;
+        (*_15).[72: std.taskgroup.Task<Int>] = move _5;
+        _6 = ref(shared, (*_15).[72: std.taskgroup.Task<Int>]);
+        (*_15).[32: &std.taskgroup.Task<Int>] = move _6;
         (*_15).[0: Int] = const 1: Int;
         call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [] -> [return: bb12] suspends;
     }
 
     bb3: {
-        call builtin print [format "{}", copy (*_15).[320: Int]] -> [return: bb4];
+        call builtin print [format "{}", copy (*_15).[128: Int]] -> [return: bb4];
     }
 
     bb4: {
-        drop((*_15).[280: std.taskgroup.Task<Int>]);
+        drop((*_15).[72: std.taskgroup.Task<Int>]);
         goto -> bb6;
     }
 
     bb5: {
-        drop((*_15).[8: std.taskgroup.TaskGroup]);
+        drop((*_15).[112: std.taskgroup.TaskGroup]);
         return;
     }
 
     bb6: {
-        _8 = ref(shared, (*_15).[8: std.taskgroup.TaskGroup]);
+        _8 = ref(shared, (*_15).[112: std.taskgroup.TaskGroup]);
         _9 = call std.taskgroup.__saw_exec_teardown_park(group: &std.taskgroup.TaskGroup) [move _8] -> [return: bb7];
     }
 
@@ -81,7 +81,7 @@ fn value_named_runs.main() -> Void {
     }
 
     bb11: {
-        (*_15).[320: Int] = move (*_15).[232: Int];
+        (*_15).[128: Int] = move (*_15).[24: Int];
         goto -> bb3;
     }
 
@@ -194,7 +194,7 @@ fn std.taskgroup.Task.join() -> Int {
     }
 
     bb8: {
-        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.TaskGroup>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
+        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
     }
 
     bb9: {

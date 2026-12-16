@@ -231,7 +231,7 @@ fn std.taskgroup.Task.join() -> Int {
     }
 
     bb8: {
-        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.TaskGroup>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
+        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, generation: Int) [copy (*(*_26).[24: &std.taskgroup.Task<Int>]).group, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).slot, copy (*(*_26).[24: &std.taskgroup.Task<Int>]).generation] -> [return: bb13];
     }
 
     bb9: {
@@ -340,7 +340,7 @@ fn std.taskgroup.Task.join() -> Int {
 }
 resume #11: task_root.hello(name: String) task root  (frame size 24 align 8, pointer _3)
     state 0: bb0
-    state 1: bb0 drive #48 std.task.yield_now() at (*frame).[16]
+    state 1: bb0 drive #53 std.task.yield_now() at (*frame).[16]
 fn task_root.hello(name: String) -> Void {
     let _0: Void;  // return
     let _1: String;  // param name
@@ -441,7 +441,7 @@ fn std.taskgroup.Task.join() -> Void {
     }
 
     bb8: {
-        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.TaskGroup>, slot: Int, generation: Int) [copy (*(*_26).[16: &std.taskgroup.Task<Void>]).group, copy (*(*_26).[16: &std.taskgroup.Task<Void>]).slot, copy (*(*_26).[16: &std.taskgroup.Task<Void>]).generation] -> [return: bb13];
+        _12 = call std.taskgroup.join_word(at: UnsafePointer<std.taskgroup.GroupCore>, slot: Int, generation: Int) [copy (*(*_26).[16: &std.taskgroup.Task<Void>]).group, copy (*(*_26).[16: &std.taskgroup.Task<Void>]).slot, copy (*(*_26).[16: &std.taskgroup.Task<Void>]).generation] -> [return: bb13];
     }
 
     bb9: {
@@ -550,7 +550,7 @@ fn std.taskgroup.Task.join() -> Void {
 }
 resume #14: task_root.twice() task root  (frame size 32 align 8, pointer _1)
     state 0: bb0
-    state 1: bb0 drive #54 task_root.hello(name: String) at (*frame).[8]
+    state 1: bb0 drive #59 task_root.hello(name: String) at (*frame).[8]
 fn task_root.twice() -> Void {
     let _0: Void;  // return
     let _1: &var Int;
@@ -570,7 +570,7 @@ fn task_root.twice() -> Void {
         goto -> bb1;
     }
 }
-resume #48: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
+resume #53: std.task.yield_now()  (frame size 8 align 8, pointer _1, context _2)
     state 0: bb0
     state 1: bb0 park ready
 fn std.task.yield_now() -> Void {
@@ -587,9 +587,9 @@ fn std.task.yield_now() -> Void {
         return;
     }
 }
-resume #54: task_root.hello(name: String)  (frame size 24 align 8, pointer _3)
+resume #59: task_root.hello(name: String)  (frame size 24 align 8, pointer _3)
     state 0: bb0
-    state 1: bb0 drive #48 std.task.yield_now() at (*frame).[16]
+    state 1: bb0 drive #53 std.task.yield_now() at (*frame).[16]
 fn task_root.hello(name: String) -> Void {
     let _0: Void;  // return
     let _1: String;  // param name
