@@ -1,0 +1,15 @@
+// refuses: loan.spawn-unjoined at 6:31
+// a join on one branch only: the other path reaches the end with the thread
+// unjoined.
+func work(flag: Bool) -> Int {
+    let x = 3
+    var t = try! Thread.spawn { [&x] in x + 1 }
+    if flag {
+        return t.join()
+    }
+    0
+}
+
+func main() {
+    print(work(true))
+}

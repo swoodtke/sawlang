@@ -1,0 +1,8 @@
+// refuses: loan.spawn-detached at 7:5
+// a detach gives the thread away: nothing joins it, so the borrow it holds is
+// refused at the `detach()`.
+func main() {
+    let x = 3
+    var t = try! Thread.spawn { [&x] in x + 1 }
+    t.detach()
+}

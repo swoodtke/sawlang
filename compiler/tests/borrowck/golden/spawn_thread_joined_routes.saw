@@ -1,0 +1,91 @@
+// A borrow a `Thread.spawn` brace takes of its spawner is a loan its handle
+// carries until a join, reached through the `Result`'s `Ok` payload: `try!`,
+// `try` (its `Err` path returns with no thread to join), a `match` arm, the
+// wait-here `(try! Thread.spawn { ... }).join()`, plus a shared
+// `[&self]`, an exclusive `[&var self]`, a reference parameter's reborrow, a
+// join inside a loop body, and the root used again after the join.
+import std.systemerror.{SystemError}
+
+struct Counter { n: Int }
+
+extension Counter {
+    func read_in_thread(&self) -> Int {
+        var t = try! Thread.spawn { [&self] in self.n }
+        t.join()
+    }
+
+    func bump_in_thread(&var self) -> Int {
+        var t = try! Thread.spawn { [&var self] in
+            self.n = self.n + 1
+            self.n
+        }
+        t.join()
+    }
+}
+
+func by_bang() -> Int {
+    let x = 3
+    var t = try! Thread.spawn { [&x] in x + 1 }
+    t.join()
+}
+
+func by_try() -> Result<Int, SystemError> {
+    let x = 4
+    var t = try Thread.spawn { [&x] in x + 1 }
+    return t.join()
+}
+
+func by_match() -> Int {
+    let x = 7
+    match Thread.spawn({ [&x] in x + 1 }) {
+        case Ok(w) -> {
+            var t = move w
+            return t.join()
+        },
+        case Err(_) -> return 0
+    }
+}
+
+func wait_here() -> Int {
+    var n = 12
+    (try! Thread.spawn { [&var n] in n = n + 1 }).join()
+    n
+}
+
+func through_reference(r: &Int) -> Int {
+    var t = try! Thread.spawn { [r] in r + 1 }
+    t.join()
+}
+
+func in_loop() -> Int {
+    var total = 0
+    var i = 0
+    while i < 3 {
+        var t = try! Thread.spawn { [&var total] in total = total + 1 }
+        t.join()
+        i = i + 1
+    }
+    total
+}
+
+func used_after() -> Int {
+    var n = 1
+    var t = try! Thread.spawn { [&var n] in n = n + 1 }
+    t.join()
+    n = n + 10
+    n
+}
+
+func main() {
+    var c = Counter(n: 1)
+    print(by_bang())
+    print(try! by_try())
+    print(by_match())
+    print(wait_here())
+    let r = 2
+    print(through_reference(&r))
+    print(c.read_in_thread())
+    print(c.bump_in_thread())
+    print(in_loop())
+    print(used_after())
+}

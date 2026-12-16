@@ -24,7 +24,7 @@
 
 import sawmir.build.{mir_func_local}
 import sawmir.dump.{mir_module_functions}
-import sawmir.model.{MirAccessor, MirCallKind, MirFuncKind, MirLocalKind, MirOperandKind, MirProjKind, MirRvalueKind,
+import sawmir.model.{MirAccessor, MirBlock, MirCallKind, MirFuncKind, MirLocalKind, MirOperandKind, MirProjKind, MirRvalueKind,
                          MirStmtKind, MirSwitchKind, MirTermKind}
 import sawmir.program.{MirProgram}
 import sawmir.states.{MirCursor, MirStates, mir_cursor, mir_states}
@@ -783,6 +783,82 @@ extension MirProgram {
             return -1
         }
         p.local
+    }
+
+    // THE THREAD-RESULT PLACE: how a `Result` that holds `Thread.spawn`'s
+    // handle is read. The handle lives in its `Ok` payload until it is bound,
+    // and the `Err` path holds none, so the handle's obligations (the fate
+    // check) and its borrows (the borrow check) both end on that path. The
+    // helpers below are the one reading of it.
+    // ENTRY POINTS:
+    //     thread_result_local (drops' `fate_source` and `fate_call`; borrowck's `holds_handle`)
+    //     result_payload_case (drops' `fate_source`)
+    //     err_edge_local (drops' `check_fates`; borrowck's `loan_forward`)
+
+    // The local place `p` names whole, or whose `Ok` payload it is, which is
+    // where `Thread.spawn`'s handle lives until it is bound; -1 otherwise.
+    public func thread_result_local(&self, p: Int) -> Int {
+        let info = self.places[p]
+        if info.count == 0 {
+            return info.local
+        }
+        let case_name = self.result_payload_case(p)
+        if info.local >= 0 && info.count == 1 && case_name.equals("Ok") {
+            return info.local
+        }
+        return -1
+    }
+
+    // The case whose payload place `p`'s first step reads, `Ok` or `Err`, or
+    // "" when that step reads no payload.
+    public func result_payload_case(&self, p: Int) -> String {
+        let info = self.places[p]
+        if info.count == 0 {
+            return ""
+        }
+        let step = self.projs[info.first]
+        if step.kind != MirProjKind.Payload && step.kind != MirProjKind.Force {
+            return ""
+        }
+        self.result_case_name(step.decl)
+    }
+
+    // `Ok` or `Err` when case declaration `d` is `Result`'s, else "".
+    public func result_case_name(&self, d: Int) -> String {
+        if d < 0 || self.tc.res.decls[d].parent != self.tc.known.result {
+            return ""
+        }
+        self.tc.name_text(self.tc.res.decls[d].name)
+    }
+
+    // The local of a `switch discriminant` terminator `block` whose `Err` arm
+    // targets `s` and no other arm does: on that edge the `Result` holds no
+    // handle; -1.
+    public func err_edge_local(&self, block: &MirBlock, s: Int) -> Int {
+        if block.term != MirTermKind.Switch || block.switch_kind != MirSwitchKind.Discriminant || block.place < 0 {
+            return -1
+        }
+        let l = self.bare_local(block.place)
+        if l < 0 {
+            return -1
+        }
+        var err = false
+        var other = block.otherwise == s
+        var k = 0
+        while k < block.arm_count {
+            let arm = self.arms[block.arm_first + k]
+            k = k + 1
+            if arm.target != s {
+                continue
+            }
+            let case_name = self.result_case_name(arm.value)
+            if case_name.equals("Err") {
+                err = true
+            } else {
+                other = true
+            }
+        }
+        if err && not other { l } else { -1 }
     }
 
     // Whether window `w` may be open entering block `target` of function `f`

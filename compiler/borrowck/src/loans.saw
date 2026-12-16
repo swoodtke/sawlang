@@ -1525,15 +1525,20 @@ extension BorrowckProgram {
     }
 
     // THE SPAWN-BORROW FUNNEL (SL:coroutines A8c): each borrow a group
-    // or `Task.spawn` root takes of its spawner becomes a spawn loan here,
+    // spawn's root, a `Task.spawn` root or a `Thread.spawn` brace takes of
+    // its spawner becomes a spawn loan here,
     // made at the spawn and held by the handle until a `join` of a local
     // holding that handle on every path there: the spawn's destination, or a
     // local each of whose links back to it is one whole move or copy into a
     // local defined once; or, for a group spawn, a `join` of the group it was
     // spawned into, named by the same traced path (`group_joined`). A
-    // `Task.spawn` site has no group, so the group steps (`spawn_group`,
-    // `pin_group`, `group_joined`, `group_name`) skip it, and a `detach()` of
-    // its handle is refused at the detach (`check_spawn_detached`). No drop
+    // `Task.spawn` or `Thread.spawn` site has no group, so the group steps
+    // (`spawn_group`, `pin_group`, `group_joined`, `group_name`) skip it, and
+    // a `detach()` of its handle is refused at the detach
+    // (`check_spawn_detached`). A `Thread.spawn` handle is reached through its
+    // result's `Ok` payload (`thread_result_local`), and the result's `Err`
+    // edge releases the loans, since no thread exists there
+    // (`thread_loans_released`). No drop
     // of the group releases it, since a drop does not say the group is destroyed once it sits behind a `Box`, an
     // `Arc` or an accessor. A spawn that makes a loan also pins its group's
     // traced path with a shared loan released at the same points
@@ -1549,6 +1554,7 @@ extension BorrowckProgram {
     //     function_value_loan
     //     spawn_releases (a handle join, releasing the pin too)
     //     group_joined (a group join, releasing the pin too)
+    //     thread_loans_released (a `Thread.spawn` result's `Err` edge)
     //     pin_group
     func spawn_loans(&self, f: Int, facts: &var BorrowckLoans, from: &Vector<Int>, to: &Vector<Int>) {
         let info = self.mir.funcs[f]
@@ -1873,6 +1879,8 @@ extension BorrowckProgram {
     public func holds_handle(&self, n: Int, l: Int, facts: &BorrowckLoans) -> Bool {
         let site = facts.loans[n].site
         let dest = self.mir.places[self.mir.calls[site].dest].local
+        // A `Thread.spawn` handle moves out of its result's `Ok` payload.
+        let thread = self.mir.calls[site].spawn == MirSpawnForm.Thread
         var at = l
         var steps = 0
         while at >= 0 && steps <= facts.local_count {
@@ -1899,24 +1907,25 @@ extension BorrowckProgram {
             if o.kind == MirOperandKind.Const || o.place < 0 {
                 return false
             }
-            at = self.bare_local_of(o.place)
+            at = if thread { self.mir.thread_result_local(o.place) } else { self.bare_local_of(o.place) }
         }
         false
     }
 
-    // The local call `call` joins when it is `Task.join`, whose receiver is
-    // a `ref` of a whole local; -1 otherwise.
+    // The local call `call` joins when it is `Task.join` or `Thread.join`,
+    // whose receiver is a `ref` of a whole local, or of a `Thread.spawn`
+    // result's `Ok` payload; -1 otherwise.
     func joined_handle(&self, call: Int, facts: &BorrowckLoans) -> Int {
         self.handle_method_receiver(call, "join", &facts)
     }
 
-    // The local call `call` detaches when it is `Task.detach`, by the same
-    // receiver as a join; -1 otherwise.
+    // The local call `call` detaches when it is `Task.detach` or
+    // `Thread.detach`, by the same receiver as a join; -1 otherwise.
     public func detached_handle(&self, call: Int, facts: &BorrowckLoans) -> Int {
         self.handle_method_receiver(call, "detach", &facts)
     }
 
-    // The whole local a call of `Task`'s method `method` takes as its
+    // The local a call of `Task`'s or `Thread`'s method `method` takes as its
     // receiver, a `ref` of a local defined once; -1 otherwise.
     func handle_method_receiver(&self, call: Int, method: String, facts: &BorrowckLoans) -> Int {
         let c = self.mir.calls[call]
@@ -1924,7 +1933,8 @@ extension BorrowckProgram {
             return -1
         }
         let d = self.mir.tc.nominal_decl(c.owner)
-        if d < 0 || d != self.mir.tc.known.task {
+        let thread = d >= 0 && d == self.mir.tc.known.thread
+        if d < 0 || (d != self.mir.tc.known.task && not thread) {
             return -1
         }
         let name = self.mir.tc.res.decls[c.target].name
@@ -1942,6 +1952,11 @@ extension BorrowckProgram {
         let rv = self.mir.rvalues[self.mir.stmts[facts.def_stmt[r]].rvalue]
         if rv.kind != MirRvalueKind.Ref || rv.place < 0 {
             return -1
+        }
+        // A `Thread.spawn` handle is read through its result's `Ok` payload
+        // until it is bound (`thread_result_local`).
+        if thread {
+            return self.mir.thread_result_local(rv.place)
         }
         self.bare_local_of(rv.place)
     }
@@ -2697,10 +2712,28 @@ extension BorrowckProgram {
                 let created = cur.snapshot(&var facts.loan_bits)
                 let succ = self.mir.init_successors(f, b)
                 let switched = self.mir.switched_local(f, b)
+                let block = self.mir.blocks[info.block_first + b]
                 var j = 0
                 while j < succ.len() {
                     let target = succ[j]
                     j = j + 1
+                    // On the `Err` edge of a `Thread.spawn` result no thread
+                    // exists, so the borrows its brace took end there.
+                    var carried = created
+                    let failed = self.thread_loans_released(&facts, self.mir.err_edge_local(&block, target), &cur)
+                    if failed.len() > 0 {
+                        var r = 0
+                        while r < failed.len() {
+                            borrowck_cursor_bit(&var cur, failed[r], false)
+                            r = r + 1
+                        }
+                        carried = cur.snapshot(&var facts.loan_bits)
+                        r = 0
+                        while r < failed.len() {
+                            borrowck_cursor_bit(&var cur, failed[r], true)
+                            r = r + 1
+                        }
+                    }
                     var leaving = borrowck_slice(&open, 0, ww)
                     var w = 0
                     while w < info.window_count {
@@ -2718,7 +2751,7 @@ extension BorrowckProgram {
                         grew = true
                     }
                     let had = facts.created_roots[target]
-                    let joined = facts.loan_bits.join(had, created)
+                    let joined = facts.loan_bits.join(had, carried)
                     if joined != had {
                         facts.created_roots[target] = joined
                         grew = true
@@ -2733,6 +2766,29 @@ extension BorrowckProgram {
                 }
             }
         }
+    }
+
+    // The spawn loans held on `cur` whose site is the `Thread.spawn` that
+    // made the `Result` local `result`: the borrows its `Err` edge releases
+    // (`err_edge_local`). Empty when `result` is -1.
+    func thread_loans_released(&self, facts: &BorrowckLoans, result: Int, cur: &MirCursor) -> Vector<Int> {
+        var out = Vector<Int>()
+        if result < 0 {
+            return move out
+        }
+        var n = 0
+        while n < facts.loans.len() {
+            let loan = facts.loans[n]
+            n = n + 1
+            if loan.kind != BorrowckLoanKind.Spawn || not borrowck_bit(&cur.state, 0, n - 1) {
+                continue
+            }
+            let c = self.mir.calls[loan.site]
+            if c.spawn == MirSpawnForm.Thread && c.dest >= 0 && self.mir.places[c.dest].local == result {
+                try! out.push(n - 1)
+            }
+        }
+        move out
     }
 
     // `created` and `open` after instruction `i` of block `b`: the loans it

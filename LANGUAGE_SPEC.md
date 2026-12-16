@@ -12308,7 +12308,8 @@ semantics (fairness, the op budget) designed for a spelling only tests write.
 import std.channel.{Channel}
 func heavy_computation() -> Int { 6 * 7 }
 
-// Spawn an OS thread (escaping closure; every capture must be Send). The OS
+// Spawn an OS thread (escaping closure; a captured value must be Send, a
+// borrow capture follows Rust's rule, and the join is required). The OS
 // may refuse the thread, so the form hands back a Result
 var worker = try! Thread.spawn {
     heavy_computation()          // returns Int
@@ -12519,6 +12520,41 @@ Ordinary closures are unaffected: their captures are read at the same frame by
 the same thread, and there is no boundary to spell. What the rule buys is that
 everything crossing a concurrency boundary is written at the crossing, where
 the reader of a spawn site is looking.
+
+A brace may also borrow from its spawner. `[&x]` and `[&var x]` take the borrow
+the same way a closure argument of `group.spawn` does, and the thread's handle
+carries it: the borrow lasts until the handle is joined, and the join must reach
+every return of the spawning function (see *A task may borrow from the frame that
+spawned it*). The handle sits in the `Ok` payload of the spawn's `Result`, so
+`try!`, `try`, a `match` arm on `Ok` and the wait-here
+`(try! Thread.spawn { ... }).join()` each reach it, and the `Err` path owes no
+join, since no thread exists there.
+
+```saw-body
+var total = 10
+var t = try! Thread.spawn { [&var total] in total = total + 1 }
+t.join()
+print(total)             // prints: 11
+```
+
+A thread borrow crosses by Rust's rule: `[&x]` needs `x` to be `Sync`, and
+`[&var x]` needs `x` to be `Send`, while a by-value capture needs `Send` alone.
+A `detach()` of a borrowing handle is refused at the detach, and a handle that is
+discarded, returned or stored is unjoined. A borrowing struct and a non-escaping
+function value stay refused in a brace.
+
+```saw-error
+// error-rule: loan.spawn-detached
+// error-contains: the thread this `Thread.spawn` starts holds `&x` and its handle is detached here
+let x = 3
+var t = try! Thread.spawn { [&x] in x + 1 }
+t.detach()
+// error: the thread this `Thread.spawn` starts holds `&x` and its handle is
+//        detached here: a `detach()` gives the work away and nothing joins it ...
+```
+
+Threads cannot fan out over one borrow with a loop joined after it: a thread has
+no group join. Spawn into `TaskGroup(threads: N)` and `group.join()` for that.
 
 #### The thread body
 
@@ -13450,7 +13486,8 @@ life](#the-borrows-extent-is-the-tasks-life).
 
 `Task.spawn` takes both spellings on the same terms, except that it has no
 group: only a join of its handle ends the borrow, and a `detach()` of the
-handle is refused at the detach.
+handle is refused at the detach. A `Thread.spawn` brace borrows on those terms
+too (see [The spawn brace's capture list](#the-spawn-braces-capture-list)).
 
 **Both spellings take the same test in every group,** since a spawned task's
 frame must be `Send` whatever its group. A reference argument crosses by
@@ -14226,7 +14263,8 @@ another owner parks before the window opens.
 surface is safe under true parallelism: more than one thread may hold shared
 access at once") are compiler-derived STRUCTURALLY — a struct or
 enum is `Send`/`Sync` iff every field or payload is, and **explicit
-`extension X: Send` is rejected**. `Thread.spawn` audits every capture for `Send`;
+`extension X: Send` is rejected**. `Thread.spawn` audits every capture, an owned
+value for `Send` and a borrow `[&x]` / `[&var x]` for `Sync` / `Send` of the borrowed value;
 `Channel<T>` requires `T: Send`. `String` is `Send`+`Sync` (immutable buffer,
 atomic refcount); `UnsafePointer` is neither and poisons anything holding one;
 an interior cell blocks `Sync` ([Interior mutability](#interior-mutability)).

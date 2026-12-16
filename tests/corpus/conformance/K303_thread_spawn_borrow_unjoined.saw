@@ -10,7 +10,6 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: loan.spawn-unjoined
 // EXPECT-ERROR-CONTAINS: the thread this `Thread.spawn` starts holds `&x`
-// XFAIL: SL-1324 a thread brace's borrow capture is refused as capture.escaping-borrow until U2
 
 import std.thread.{Thread}
 

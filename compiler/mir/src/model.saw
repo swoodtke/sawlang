@@ -321,8 +321,12 @@ public func mir_spawn_leading(c: &MirCall) -> Int {
 
 // The operand index of spawn site `c`'s first root argument, or -1 when `c`
 // is no spawn whose borrows the borrow checker follows: a group site's roots
-// follow its group, a `Task.spawn` site's start at operand 0.
+// follow its group, a `Task.spawn` site's start at operand 0, and a
+// `Thread.spawn` site's one operand is the brace's closure.
 public func mir_spawn_root_first(c: &MirCall) -> Int {
+    if c.kind == MirCallKind.Builtin && c.spawn == MirSpawnForm.Thread {
+        return 0
+    }
     if c.kind != MirCallKind.Spawn {
         return -1
     }

@@ -1,0 +1,519 @@
+module spawn_thread_joined_routes
+
+fn spawn_thread_joined_routes.Counter.read_in_thread() {
+    place _2: std.thread.Thread<Int>;  // t
+    place _4: () sendable -> Int;  // _4
+    place _5: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // _5
+    place _6: std.thread.Thread<Int>;  // _6
+    place (_5 as Ok).0: std.thread.Thread<Int>;  // (_5 as Ok).0
+    loan L0: shared (*_1);  // capture at 13:35
+    loan L1: shared (*_3);  // capture at 13:35
+    loan L2: exclusive _2;  // argument at 14:9
+    loan L3: shared (*_1);  // capture at 13:22
+
+    bb0: {
+        [U U U U U] {} _3 = ref(shared, (*_1));
+        [U U U U U] {L0} _4 = closure#0 of spawn_thread_joined_routes.Counter.read_in_thread() [move _3];
+        [U W U U U] {L0 L1} _5 = call builtin Thread.spawn (spawn thread) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W U W] {L3} _6 = move (_5 as Ok!).0;
+        [U M P W M] {L3} _2 = move _6;
+        [W M P M M] {L3} _7 = ref(exclusive, _2);
+        [W M P M M] {L2 L3} _8 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M P M M] {} _0 = move _8;
+        [W M P M M] {} drop(_2);  // static
+        [D M P M M] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.Counter.read_in_thread() {
+
+    bb0: {
+        [] _2 = copy _1.0;
+        [] _0 = copy (*_2).n;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.Counter.bump_in_thread() {
+    place _2: std.thread.Thread<Int>;  // t
+    place _4: () sendable -> Int;  // _4
+    place _5: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // _5
+    place _6: std.thread.Thread<Int>;  // _6
+    place (_5 as Ok).0: std.thread.Thread<Int>;  // (_5 as Ok).0
+    loan L0: exclusive (*_1);  // capture at 18:35
+    loan L1: exclusive (*_3);  // capture at 18:35
+    loan L2: exclusive _2;  // argument at 22:9
+    loan L3: exclusive (*_1);  // capture at 18:22
+
+    bb0: {
+        [U U U U U] {} _3 = ref(exclusive, (*_1));
+        [U U U U U] {L0} _4 = closure#0 of spawn_thread_joined_routes.Counter.bump_in_thread() [move _3];
+        [U W U U U] {L0 L1} _5 = call builtin Thread.spawn (spawn thread) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W U W] {L3} _6 = move (_5 as Ok!).0;
+        [U M P W M] {L3} _2 = move _6;
+        [W M P M M] {L3} _7 = ref(exclusive, _2);
+        [W M P M M] {L2 L3} _8 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M P M M] {} _0 = move _8;
+        [W M P M M] {} drop(_2);  // static
+        [D M P M M] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.Counter.bump_in_thread() {
+
+    bb0: {
+        [] _2 = move _1.0;
+        [] _3 = Add(copy (*_2).n, const 1: Int);
+        [] (*_2).n = move _3;
+        [] _0 = copy (*_2).n;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.by_bang() {
+    place _2: std.thread.Thread<Int>;  // t
+    place _4: () sendable -> Int;  // _4
+    place _5: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // _5
+    place _6: std.thread.Thread<Int>;  // _6
+    place (_5 as Ok).0: std.thread.Thread<Int>;  // (_5 as Ok).0
+    loan L0: shared _1;  // capture at 28:31
+    loan L1: shared (*_3);  // capture at 28:31
+    loan L2: exclusive _2;  // argument at 29:5
+    loan L3: shared _1;  // capture at 28:18
+
+    bb0: {
+        [U U U U U] {} _1 = const 3: Int;
+        [U U U U U] {} _3 = ref(shared, _1);
+        [U U U U U] {L0} _4 = closure#0 of spawn_thread_joined_routes.by_bang() [move _3];
+        [U W U U U] {L0 L1} _5 = call builtin Thread.spawn (spawn thread) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W U W] {L3} _6 = move (_5 as Ok!).0;
+        [U M P W M] {L3} _2 = move _6;
+        [W M P M M] {L3} _7 = ref(exclusive, _2);
+        [W M P M M] {L2 L3} _8 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M P M M] {} _0 = move _8;
+        [W M P M M] {} drop(_2);  // static
+        [D M P M M] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.by_bang() {
+
+    bb0: {
+        [] _2 = copy _1.0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] _0 = move _3;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.by_try() {
+    place _0: Result<Int, std.systemerror.SystemError>;  // _0
+    place _2: std.thread.Thread<Int>;  // t
+    place _4: () sendable -> Int;  // _4
+    place _5: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // _5
+    place _6: std.thread.Thread<Int>;  // _6
+    place _9: Result<Int, std.systemerror.SystemError>;  // _9
+    place (_5 as Ok).0: std.thread.Thread<Int>;  // (_5 as Ok).0
+    place (_5 as Err).0: std.systemerror.SystemError;  // (_5 as Err).0
+    loan L0: shared _1;  // capture at 34:30
+    loan L1: shared (*_3);  // capture at 34:30
+    loan L2: exclusive _2;  // argument at 35:12
+    loan L3: shared _1;  // capture at 34:17
+
+    bb0: {
+        [U U U U U U U U] {} _1 = const 4: Int;
+        [U U U U U U U U] {} _3 = ref(shared, _1);
+        [U U U U U U U U] {L0} _4 = closure#0 of spawn_thread_joined_routes.by_try() [move _3];
+        [U U W U U U U U] {L0 L1} _5 = call builtin Thread.spawn (spawn thread) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [U U M W U U W W] {L3} switch discriminant(_5) -> [Ok: bb2, Err: bb3];
+    }
+
+    bb2: {
+        [U U M W U U W W] {L3} _6 = move (_5 as Ok).0;
+        [U U M P W U M W] {L3} _2 = move _6;
+        [U W M P M U M W] {L3} _7 = ref(exclusive, _2);
+        [U W M P M U M W] {L2 L3} _8 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _7] -> [return: bb4] suspends;
+    }
+
+    bb3: {
+        [U U M W U U W W] {} _0 = Result<Int, std.systemerror.SystemError>::Err(move (_5 as Err).0);
+        [W U M P U U W M] {} return;
+    }
+
+    bb4: {
+        [U W M P M U M W] {} _9 = Result<Int, std.systemerror.SystemError>::Ok(move _8);
+        [U W M P M W M W] {} _0 = move _9;
+        [W W M P M M M W] {} drop(_2);  // static
+        [W D M P M M M W] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.by_try() {
+
+    bb0: {
+        [] _2 = copy _1.0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] _0 = move _3;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.by_match() {
+    place _3: () sendable -> Int;  // _3
+    place _4: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // _4
+    place _5: std.thread.Thread<Int>;  // w
+    place _6: std.thread.Thread<Int>;  // t
+    place (_4 as Ok).0: std.thread.Thread<Int>;  // (_4 as Ok).0
+    loan L0: shared _1;  // capture at 40:24
+    loan L1: shared (*_2);  // capture at 40:24
+    loan L2: exclusive _6;  // argument at 43:20
+    loan L3: shared _1;  // capture at 40:11
+
+    bb0: {
+        [U U U U U] {} _1 = const 7: Int;
+        [U U U U U] {} _2 = ref(shared, _1);
+        [U U U U U] {L0} _3 = closure#0 of spawn_thread_joined_routes.by_match() [move _2];
+        [W U U U U] {L0 L1} _4 = call builtin Thread.spawn (spawn thread) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        [M W U U W] {L3} switch discriminant(_4) -> [Ok: bb3, Err: bb4];
+    }
+
+    bb2: unreached
+
+    bb3: {
+        [M W U U W] {L3} _5 = move (_4 as Ok).0;
+        [M P W U M] {L3} goto -> bb5;
+    }
+
+    bb4: {
+        [M W U U W] {} goto -> bb6;
+    }
+
+    bb5: {
+        [M P W U M] {L3} _6 = move _5;
+        [M P M W M] {L3} _7 = ref(exclusive, _6);
+        [M P M W M] {L2 L3} _8 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _7] -> [return: bb7] suspends;
+    }
+
+    bb6: {
+        [M W U U W] {} _0 = const 0: Int;
+        [M W U U W] {} drop(_4);  // static
+        [M D U U D] {} return;
+    }
+
+    bb7: {
+        [M P M W M] {} _0 = move _8;
+        [M P M W M] {} drop(_6);  // static
+        [M P M D M] {} drop(_5);  // elided
+        [M P D D M] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.by_match() {
+
+    bb0: {
+        [] _2 = copy _1.0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] _0 = move _3;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.wait_here() {
+    place _3: () sendable -> Void;  // _3
+    place _4: Result<std.thread.Thread<Void>, std.systemerror.SystemError>;  // _4
+    place (_4 as Ok).0: std.thread.Thread<Void>;  // (_4 as Ok).0
+    loan L0: exclusive _1;  // capture at 51:24
+    loan L1: exclusive (*_2);  // capture at 51:24
+    loan L2: exclusive (_4 as Ok!).0;  // argument at 51:5
+    loan L3: exclusive _1;  // capture at 51:11
+
+    bb0: {
+        [U U U] {} _1 = const 12: Int;
+        [U U U] {} _2 = ref(exclusive, _1);
+        [U U U] {L0} _3 = closure#0 of spawn_thread_joined_routes.wait_here() [move _2];
+        [W U U] {L0 L1} _4 = call builtin Thread.spawn (spawn thread) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        [M W W] {L3} _5 = ref(exclusive, (_4 as Ok!).0);
+        [M W W] {L2 L3} call std.thread.Thread.join() (owner std.thread.Thread<Void>) [move _5] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [M W W] {} drop(_4);  // static
+        [M D D] {} _0 = copy _1;
+        [M D D] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.wait_here() {
+
+    bb0: {
+        [] _2 = move _1.0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] (*_2) = move _3;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.through_reference(r: &Int) {
+    place _2: std.thread.Thread<Int>;  // t
+    place _4: () sendable -> Int;  // _4
+    place _5: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // _5
+    place _6: std.thread.Thread<Int>;  // _6
+    place (_5 as Ok).0: std.thread.Thread<Int>;  // (_5 as Ok).0
+    loan L0: shared (*_1);  // capture at 56:31
+    loan L1: shared (*_3);  // capture at 56:31
+    loan L2: exclusive _2;  // argument at 57:5
+    loan L3: shared (*_1);  // capture at 56:18
+
+    bb0: {
+        [U U U U U] {} _3 = ref(shared, (*_1));
+        [U U U U U] {L0} _4 = closure#0 of spawn_thread_joined_routes.through_reference(r: &Int) [move _3];
+        [U W U U U] {L0 L1} _5 = call builtin Thread.spawn (spawn thread) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W U W] {L3} _6 = move (_5 as Ok!).0;
+        [U M P W M] {L3} _2 = move _6;
+        [W M P M M] {L3} _7 = ref(exclusive, _2);
+        [W M P M M] {L2 L3} _8 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M P M M] {} _0 = move _8;
+        [W M P M M] {} drop(_2);  // static
+        [D M P M M] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.through_reference(r: &Int) {
+
+    bb0: {
+        [] _2 = copy _1.0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] _0 = move _3;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.in_loop() {
+    place _4: std.thread.Thread<Void>;  // t
+    place _6: () sendable -> Void;  // _6
+    place _7: Result<std.thread.Thread<Void>, std.systemerror.SystemError>;  // _7
+    place _8: std.thread.Thread<Void>;  // _8
+    place (_7 as Ok).0: std.thread.Thread<Void>;  // (_7 as Ok).0
+    loan L0: exclusive _1;  // capture at 64:35
+    loan L1: exclusive (*_5);  // capture at 64:35
+    loan L2: exclusive _4;  // argument at 65:9
+    loan L3: exclusive _1;  // capture at 64:22
+
+    bb0: {
+        [U U U U U] {} _1 = const 0: Int;
+        [U U U U U] {} _2 = const 0: Int;
+        [U U U U U] {} goto -> bb1;
+    }
+
+    bb1: {
+        [UD UM UP UM UM] {} _3 = Lt(copy _2, const 3: Int);
+        [UD UM UP UM UM] {} switch move _3 -> [true: bb3, false: bb2];
+    }
+
+    bb2: {
+        [UD UM UP UM UM] {} _0 = copy _1;
+        [UD UM UP UM UM] {} return;
+    }
+
+    bb3: {
+        [UD UM UP UM UM] {} budget(yield-capable);
+        [UD UM UP UM UM] {} goto -> bb4;
+    }
+
+    bb4: {
+        [UD UM UP UM UM] {} _5 = ref(exclusive, _1);
+        [UD UM UP UM UM] {L0} _6 = closure#0 of spawn_thread_joined_routes.in_loop() [move _5];
+        [UD W UP UM UM] {L0 L1} _7 = call builtin Thread.spawn (spawn thread) [move _6] -> [return: bb5];
+    }
+
+    bb5: {
+        [UD M W UM W] {L3} _8 = move (_7 as Ok!).0;
+        [UD M P W M] {L3} _4 = move _8;
+        [W M P M M] {L3} _9 = ref(exclusive, _4);
+        [W M P M M] {L2 L3} call std.thread.Thread.join() (owner std.thread.Thread<Void>) [move _9] -> [return: bb6] suspends;
+    }
+
+    bb6: {
+        [W M P M M] {} _10 = Add(copy _2, const 1: Int);
+        [W M P M M] {} _2 = move _10;
+        [W M P M M] {} drop(_4);  // static
+        [D M P M M] {} goto -> bb1;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.in_loop() {
+
+    bb0: {
+        [] _2 = move _1.0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] (*_2) = move _3;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.used_after() {
+    place _2: std.thread.Thread<Void>;  // t
+    place _4: () sendable -> Void;  // _4
+    place _5: Result<std.thread.Thread<Void>, std.systemerror.SystemError>;  // _5
+    place _6: std.thread.Thread<Void>;  // _6
+    place (_5 as Ok).0: std.thread.Thread<Void>;  // (_5 as Ok).0
+    loan L0: exclusive _1;  // capture at 73:31
+    loan L1: exclusive (*_3);  // capture at 73:31
+    loan L2: exclusive _2;  // argument at 74:5
+    loan L3: exclusive _1;  // capture at 73:18
+
+    bb0: {
+        [U U U U U] {} _1 = const 1: Int;
+        [U U U U U] {} _3 = ref(exclusive, _1);
+        [U U U U U] {L0} _4 = closure#0 of spawn_thread_joined_routes.used_after() [move _3];
+        [U W U U U] {L0 L1} _5 = call builtin Thread.spawn (spawn thread) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W U W] {L3} _6 = move (_5 as Ok!).0;
+        [U M P W M] {L3} _2 = move _6;
+        [W M P M M] {L3} _7 = ref(exclusive, _2);
+        [W M P M M] {L2 L3} call std.thread.Thread.join() (owner std.thread.Thread<Void>) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M P M M] {} _8 = Add(copy _1, const 10: Int);
+        [W M P M M] {} _1 = move _8;
+        [W M P M M] {} _0 = copy _1;
+        [W M P M M] {} drop(_2);  // static
+        [D M P M M] {} return;
+    }
+}
+
+fn closure#0 of spawn_thread_joined_routes.used_after() {
+
+    bb0: {
+        [] _2 = move _1.0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] (*_2) = move _3;
+        [] return;
+    }
+}
+
+fn spawn_thread_joined_routes.main() {
+    place _4: Result<Int, std.systemerror.SystemError>;  // _4
+    loan L0: shared _7;  // argument at 86:29
+    loan L1: shared _1;  // argument at 87:11
+    loan L2: exclusive _1;  // argument at 88:11
+
+    bb0: {
+        [U] {} _2 = spawn_thread_joined_routes.Counter { n: const 1: Int };
+        [U] {} _1 = move _2;
+        [U] {} _3 = call spawn_thread_joined_routes.by_bang() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [U] {} call builtin print [copy _3] -> [return: bb2];
+    }
+
+    bb2: {
+        [U] {} _4 = call spawn_thread_joined_routes.by_try() [] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W] {} call builtin print [copy (_4 as Ok!).0] -> [return: bb4];
+    }
+
+    bb4: {
+        [W] {} drop(_4);  // static
+        [D] {} _5 = call spawn_thread_joined_routes.by_match() [] -> [return: bb5] suspends;
+    }
+
+    bb5: {
+        [D] {} call builtin print [copy _5] -> [return: bb6];
+    }
+
+    bb6: {
+        [D] {} _6 = call spawn_thread_joined_routes.wait_here() [] -> [return: bb7] suspends;
+    }
+
+    bb7: {
+        [D] {} call builtin print [copy _6] -> [return: bb8];
+    }
+
+    bb8: {
+        [D] {} _7 = const 2: Int;
+        [D] {} _8 = ref(shared, _7);
+        [D] {L0} _9 = call spawn_thread_joined_routes.through_reference(r: &Int) [move _8] -> [return: bb9] suspends;
+    }
+
+    bb9: {
+        [D] {} call builtin print [copy _9] -> [return: bb10];
+    }
+
+    bb10: {
+        [D] {} _10 = ref(shared, _1);
+        [D] {L1} _11 = call spawn_thread_joined_routes.Counter.read_in_thread() (owner spawn_thread_joined_routes.Counter) [move _10] -> [return: bb11] suspends;
+    }
+
+    bb11: {
+        [D] {} call builtin print [copy _11] -> [return: bb12];
+    }
+
+    bb12: {
+        [D] {} _12 = ref(exclusive, _1);
+        [D] {L2} _13 = call spawn_thread_joined_routes.Counter.bump_in_thread() (owner spawn_thread_joined_routes.Counter) [move _12] -> [return: bb13] suspends;
+    }
+
+    bb13: {
+        [D] {} call builtin print [copy _13] -> [return: bb14];
+    }
+
+    bb14: {
+        [D] {} _14 = call spawn_thread_joined_routes.in_loop() [] -> [return: bb15] suspends;
+    }
+
+    bb15: {
+        [D] {} call builtin print [copy _14] -> [return: bb16];
+    }
+
+    bb16: {
+        [D] {} _15 = call spawn_thread_joined_routes.used_after() [] -> [return: bb17] suspends;
+    }
+
+    bb17: {
+        [D] {} call builtin print [copy _15] -> [return: bb18];
+    }
+
+    bb18: {
+        [D] {} return;
+    }
+}

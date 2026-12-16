@@ -1,0 +1,8 @@
+// refuses: loan.write-while-shared at 6:5
+// a write of a root a `Thread.spawn` holds `&` borrowed, before its join.
+func main() {
+    var n = 1
+    var t = try! Thread.spawn { [&n] in n + 1 }
+    n = 5
+    print(t.join())
+}

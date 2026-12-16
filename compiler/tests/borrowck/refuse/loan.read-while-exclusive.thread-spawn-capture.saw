@@ -1,0 +1,8 @@
+// refuses: loan.read-while-exclusive at 6:5
+// a read of a root a `Thread.spawn` holds `&var` borrowed, before its join.
+func main() {
+    var n = 1
+    var t = try! Thread.spawn { [&var n] in n = n + 1 }
+    print(n)
+    t.join()
+}

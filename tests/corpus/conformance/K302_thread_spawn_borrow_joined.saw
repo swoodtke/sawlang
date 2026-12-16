@@ -14,7 +14,6 @@
 // propagated 5
 // matched 8
 // chained 13
-// XFAIL: SL-1324 a thread brace's borrow capture is refused as capture.escaping-borrow until U2
 
 import std.thread.{Thread}
 import std.systemerror.{SystemError}

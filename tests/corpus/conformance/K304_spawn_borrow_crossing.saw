@@ -10,8 +10,7 @@
 //
 // EXPECT: error
 // EXPECT-ERROR-RULE: spawn.send
-// EXPECT-ERROR-CONTAINS: `Cellish`
-// XFAIL: SL-1324 a thread brace's borrow capture is refused as capture.escaping-borrow until U2
+// EXPECT-ERROR-CONTAINS: is borrowed, and the borrowed value is not `Sync`
 
 import std.thread.{Thread}
 

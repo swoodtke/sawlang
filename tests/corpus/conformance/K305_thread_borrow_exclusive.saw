@@ -9,7 +9,6 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: loan.read-while-exclusive
 // EXPECT-ERROR-CONTAINS: `n`
-// XFAIL: SL-1324 a thread brace's borrow capture is refused as capture.escaping-borrow until U2
 
 import std.thread.{Thread}
 

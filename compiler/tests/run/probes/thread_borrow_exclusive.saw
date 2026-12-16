@@ -1,0 +1,75 @@
+// probe: stated
+// about: a `Thread.spawn` brace's `[&var x]` writes the spawner's frame before the join, from a suspending spawner (a task parked in the join) and a `blocking` one, and the spawner reads the write after it, conformance row K302 (SL-1324)
+// speeds: -O0 -O2
+// prints: blocking spawner saw 13
+// prints: task spawner saw 25
+// prints: sibling ticked while the spawner waited: true
+// The thread naps before it writes, so the write lands while its spawner's
+// task is parked in `join()`: the spawner's local must stay where the
+// thread's pointer names it, and a sibling task must keep running meanwhile.
+import std.channel.{Channel}
+import std.task.*
+
+extern "C" {
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+}
+
+static NAP_NANOS: UInt64 = 100_000_000
+static TICK_MILLIS: UInt64 = 5
+
+func add_after_nap(total: &var Int, n: Int) {
+    __saw_rt_sleep_ns(NAP_NANOS)
+    total = total + n
+}
+
+func write_here() blocking -> Int {
+    var total = 10
+    var t = try! Thread.spawn { [&var total] in add_after_nap(&var total, 3) }
+    t.join()
+    total
+}
+
+func write_parked(started: Channel<Bool>, done: Channel<Bool>) -> Int {
+    var total = 20
+    var t = try! Thread.spawn { [&var total] in add_after_nap(&var total, 5) }
+    let _ = started.close()
+    t.join()
+    let _ = done.close()
+    total
+}
+
+func is_closed(signal: Channel<Bool>) -> Bool {
+    match signal.try_receive() {
+        case Err(Closed) -> true,
+        case _ -> false
+    }
+}
+
+func tick(started: Channel<Bool>, done: Channel<Bool>) -> Int {
+    var during = 0
+    var finished = false
+    while not finished {
+        let waiting = is_closed(started)
+        if is_closed(done) {
+            finished = true
+        } else {
+            if waiting {
+                during = during + 1
+            }
+            sleep(Duration.ms(TICK_MILLIS))
+        }
+    }
+    during
+}
+
+func main() {
+    var outer = try! Thread.spawn { write_here() }
+    print("blocking spawner saw {}", outer.join())
+    let started = try! Channel<Bool>()
+    let done = try! Channel<Bool>()
+    var group = TaskGroup()
+    let writer = group.spawn(write_parked(started, done))
+    let ticker = group.spawn(tick(started, done))
+    print("task spawner saw {}", writer.join())
+    print("sibling ticked while the spawner waited: {}", ticker.join() > 0)
+}

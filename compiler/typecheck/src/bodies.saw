@@ -17539,8 +17539,10 @@ extension TcProgram {
         self.refuse_in(m, brace, "spawn.implicit-capture", msg.build())
     }
 
-    // Refuses the first capture of brace `brace` whose type is not `Send`,
-    // judged in the declaration that holds the brace.
+    // Refuses the first capture of brace `brace` that may not cross to the
+    // thread, judged in the declaration that holds the brace: an owned value
+    // must be `Send`, and a borrow is judged as the reference it is, `[&x]` by
+    // `x: Sync` and `[&var x]` by `x: Send`.
     func refuse_unsent_capture(&var self, brace: Int, ordinal: Int) {
         let send = self.known.send
         let d = self.closure_decls[ordinal]
@@ -17558,11 +17560,14 @@ extension TcProgram {
         let first = self.capture_first[ordinal]
         let end = first + self.capture_count[ordinal]
         var unsent = -1
+        var needed = -1
         var at = first
         while at < end && unsent < 0 {
             let cap = self.captures[at]
-            if self.capture_blocks_sendable(cap.ty, cap.use, true, env_decl, env_ext, viewer, in_test) >= 0 {
+            let blocked = self.capture_blocks_sendable(cap.ty, cap.use, true, env_decl, env_ext, viewer, in_test)
+            if blocked >= 0 {
                 unsent = at
+                needed = blocked
             }
             at = at + 1
         }
@@ -17576,9 +17581,19 @@ extension TcProgram {
         try! msg.append(self.capture_name(cap.binding))
         try! msg.append("` of type `")
         try! msg.append(self.type_text(cap.ty))
-        try! msg.append("` is not `Send`")
-        try! msg.append(self.thread_safety_note(cap.ty, send, viewer))
-        try! msg.append(". Only Send values may cross to another thread; share through `Arc` (and `Mutex` for mutation)")
+        if needed == send {
+            try! msg.append("` is not `Send`")
+        } else {
+            try! msg.append("` is borrowed, and the borrowed value is not `")
+            try! msg.append(self.res.decl_path(needed))
+            try! msg.append("`")
+        }
+        try! msg.append(self.thread_safety_note(cap.ty, needed, viewer))
+        if needed == send {
+            try! msg.append(". Only Send values may cross to another thread; share through `Arc` (and `Mutex` for mutation)")
+        } else {
+            try! msg.append(". A borrow `[&x]` crosses to another thread when `x` is `Sync`, and `[&var x]` when `x` is `Send`; share through `Arc` (and `Mutex` for mutation)")
+        }
         let m = self.node_module(brace)
         self.refuse_in(m, cap.site, "spawn.send", msg.build())
     }
@@ -17823,8 +17838,10 @@ extension TcProgram {
             // design 219's inferred requirement, checked at each call (D30).
             self.implied_copies[site] = t
         }
-        // A borrow of the enclosing frame lowers to a pointer into it.
-        if frame && escapes {
+        // A borrow of the enclosing frame lowers to a pointer into it. A
+        // `Thread.spawn` brace may hold one: the borrow check keeps the
+        // spawner's frame alive until the thread's join (SL-1324).
+        if frame && escapes && not tc_contains(&self.thread_braces, e) {
             let sigiled = entry >= 0 && (u == TcUse.Borrow || u == TcUse.BorrowVar)
             self.refuse_escaping_borrow(site, binding, t, sigiled)
         } else if escapes && t >= 0 && not self.has_error(t) {

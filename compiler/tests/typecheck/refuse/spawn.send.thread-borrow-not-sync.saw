@@ -1,0 +1,16 @@
+// refuses: spawn.send at 10:34
+// flags: --std-root std
+// a shared borrow `[&x]` crosses to the spawned thread only when `x` is
+// `Sync`: this struct holds an interior cell, so it is `Send` and not `Sync`
+
+struct Cellish { c: UnsafeMutableInterior<Int> }
+extension Cellish: NoCopy {}
+
+func share(b: Cellish) unsafe -> Int {
+    var t = try! Thread.spawn { [&b] in 1 }
+    t.join()
+}
+
+func main() {
+    print(0)
+}

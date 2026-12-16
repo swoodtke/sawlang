@@ -1,0 +1,19 @@
+// refuses: loan.handle-escape at 12:45
+// a `Thread.spawn` borrow still held when a loop body ends: the next
+// iteration's thread would borrow the same root beside it, and a join after
+// the loop cannot tell the threads apart.
+import std.thread.{Thread}
+
+func main() {
+    let x = 3
+    var handles: Vector<Thread<Int>> = []
+    var i = 0
+    while i < 3 {
+        try! handles.push(try! Thread.spawn { [&x] in x + 1 })
+        i = i + 1
+    }
+    while let t = handles.pop() {
+        var h = move t
+        print(h.join())
+    }
+}

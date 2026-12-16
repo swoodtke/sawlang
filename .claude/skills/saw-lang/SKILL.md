@@ -2805,6 +2805,15 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   instead: the value stays with one task and peers name operations on it over a
   `Channel` (remote operation, not shared access), which works for every type
   because the message is what has to be Send.
+- A `Thread.spawn` BRACE MAY BORROW WHEN JOINED (SL-1324): `[&x]`, `[&var x]`,
+  `[&self]`, `[&var self]` and `[r]` of a reference parameter hold the root until
+  the handle is joined on every path (`loan.spawn-unjoined`), reached through the
+  `Result`'s `Ok` payload by `try!`, `try` (its `Err` path owes nothing), a
+  `match` `Ok` arm or `(try! Thread.spawn { … }).join()`. `[&x]` needs `x: Sync`
+  and `[&var x]` `x: Send` (`spawn.send`); `detach()` of a borrowing handle is
+  `loan.spawn-detached`; a loop joined after it cannot fan out (use
+  `TaskGroup(threads: N)`). A borrowing struct `[w]` and a function value stay
+  refused.
 - `Thread.spawn { … } -> Result<Thread<T>, SystemError>`: the OS may refuse a
   thread, and that is the `Err`, never a panic (`try!` where the program
   cannot go on without it, a `match` where the refusal is handled). It checks

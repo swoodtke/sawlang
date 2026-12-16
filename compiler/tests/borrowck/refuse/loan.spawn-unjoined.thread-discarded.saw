@@ -1,0 +1,6 @@
+// refuses: loan.spawn-unjoined at 5:26
+// a `Thread.spawn` result that is discarded releases nothing.
+func main() {
+    var n = 1
+    let _ = Thread.spawn { [&var n] in n = n + 1 }
+}

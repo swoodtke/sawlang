@@ -1,0 +1,17 @@
+// refuses: spawn.send at 11:34
+// flags: --std-root std
+// an exclusive borrow `[&var x]` crosses to the spawned thread only when `x`
+// is `Send`: a struct holding a raw pointer is not
+
+struct Handle {
+    raw: UnsafePointer<Int8>
+}
+
+func hand_over(h: &var Handle) unsafe -> Int {
+    var t = try! Thread.spawn { [&var h] in 1 }
+    t.join()
+}
+
+func main() {
+    print(0)
+}

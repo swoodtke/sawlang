@@ -1434,7 +1434,8 @@ extension TcProgram {
     // capture must be both; a borrow is judged as the reference it is, `&T`
     // by `T: Sync` and `&var T` by `T: Send`, and a capture of reference type
     // reborrows in its own mode. A `Thread.spawn` body takes its environment
-    // once, by value, so there an owned capture needs `Send` alone.
+    // once, by value, so there an owned capture needs `Send` alone, while its
+    // borrows are judged as the references they are.
     // ENTRY POINTS:
     //     closure_blocker
     //     check_closure_traits
@@ -1446,9 +1447,6 @@ extension TcProgram {
         }
         let send = self.known.send
         let sync = self.known.sync
-        if thread_body {
-            return if self.satisfies(t, send, env_decl, env_ext, viewer, in_test) { -1 } else { send }
-        }
         let info = self.types.ty(t)
         var referent = -1
         var exclusive = false
@@ -1465,6 +1463,9 @@ extension TcProgram {
         }
         if not self.satisfies(t, send, env_decl, env_ext, viewer, in_test) {
             return send
+        }
+        if thread_body {
+            return -1
         }
         if not self.satisfies(t, sync, env_decl, env_ext, viewer, in_test) {
             return sync

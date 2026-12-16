@@ -1,0 +1,9 @@
+// refuses: loan.spawn-detached at 7:5
+// a join after the detach would trap at run time (the handle was given away),
+// so the detach is refused although a join follows.
+func main() {
+    let x = 3
+    var t = try! Thread.spawn { [&x] in x + 1 }
+    t.detach()
+    print(t.join())
+}
