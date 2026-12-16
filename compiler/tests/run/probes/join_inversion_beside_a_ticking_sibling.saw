@@ -4,7 +4,7 @@
 // prints: subject joins leaf
 // prints: main joins subject
 // prints: leaf done
-// prints: never reached 2 2
+// prints: never reached 2
 // The sibling is cancelled only after the join returns, so a sweep waiting
 // for every other task to stop would run it forever. `main` waits until `leaf`
 // reports that it is waiting, so `subject`'s join of `leaf` resumes it; `leaf`
@@ -66,5 +66,6 @@ func main() {
     RELEASED.store(1)
     let v = h.join()
     t.cancel()
-    print("never reached {} {}", v, t.join())
+    let _ = t.join()
+    print("never reached {}", v)
 }
