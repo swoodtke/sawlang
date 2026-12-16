@@ -47,8 +47,8 @@ func expect_accepted(line: String) {
 func lint_flag_words(line: String) -> String {
     var flags = Vector<String>()
     match parsed(line) {
-        case Lint(given) -> { flags = given.copy() },
-        case Fix(_, given) -> { flags = given.copy() },
+        case Lint(given, _) -> { flags = given.copy() },
+        case Fix(_, given, _) -> { flags = given.copy() },
         case _ -> panic("`blade {line}` is no lint or fix")
     }
     var out = ""
@@ -69,13 +69,29 @@ func main() {
     let fixing = lint_flag_words("fix --check -Wno-all -W borrow-prefix")
     assert(fixing.equals("-W no-all -W borrow-prefix "), "fix flags: {fixing}")
     match parsed("fix --check") {
-        case Fix(check, _) -> assert(check, "--check reaches fix"),
+        case Fix(check, _, _) -> assert(check, "--check reaches fix"),
         case _ -> panic("fix is Fix")
     }
     match parsed("fix") {
-        case Fix(check, _) -> assert(not check, "no --check"),
+        case Fix(check, _, _) -> assert(not check, "no --check"),
         case _ -> panic("fix is Fix")
     }
+    // The build's compile inputs reach both commands.
+    match parsed("lint --target riscv32-unknown-none-elf --module-path a=x --module-path b=y") {
+        case Lint(_, options) -> {
+            assert(options.target.equals("riscv32-unknown-none-elf"), "--target reaches lint")
+            assert(options.module_paths.len() == 2, "--module-path reaches lint")
+        },
+        case _ -> panic("lint is Lint")
+    }
+    match parsed("fix --module-path a=x") {
+        case Fix(_, _, options) -> {
+            assert(options.target.is_empty(), "no --target")
+            assert(options.module_paths.len() == 1, "--module-path reaches fix")
+        },
+        case _ -> panic("fix is Fix")
+    }
+    expect_refused("lint --module-path a=x --module-path a=y", "blade lint: `--module-path` names `a` twice")
     expect_refused("lint -W", "blade lint: `-W` requires a value")
     expect_refused("lint --check", "blade lint: unknown flag `--check`")
     expect_refused("lint -X", "blade lint: unknown flag `-X`")

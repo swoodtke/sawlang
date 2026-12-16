@@ -17349,7 +17349,10 @@ with `allow` as `-Wno-` flags and `warn` and `deny` as `-W` flags, then
 the command line. Its exit status is `sawc`'s: 0 for no findings, 1 for findings,
 2 for a usage error, 3 when a file does not compile. `blade fix [--check]` runs
 `sawc fix` with the same flags over the same files, and applies only the
-fix-its `sawc` has (see [Fix-its](#fix-its)); `--check` writes nothing.
+fix-its `sawc` has (see [Fix-its](#fix-its)); `--check` writes nothing. Both
+commands pass the compile flags `blade build` passes (`--target`, `--runtime`,
+`--freestanding` for an `[sos]` image, and the `--module-path` entries), and
+take `--target` and `--module-path` themselves.
 
 `blade build` and `blade run` pass `deny` as `-W` flags and `warn` and `allow`
 as `-Wno-` flags, with `--lint-module`, on the hosted route and the `[sos]`

@@ -111,6 +111,14 @@ notices. `blade fix` applies the fix-its of the same findings, and `blade fix
 reports and has no fix-it. The categories and groups are in the spec's
 Lint categories section, and `sawc lint --categories` lists them.
 
+Both commands typecheck the package as `blade build` compiles it: a `runtime =
+true` package with `--runtime`, and an `[sos]` image freestanding for its
+target. A package that builds for several machines takes `--target <triple>`,
+as `blade build` does. A module the build supplies, which the package imports
+but no dependency provides, is given with `--module-path NAME=DIR`; without it
+`blade fix` skips each file that imports it and says which module did not
+resolve.
+
 A `[lint]` table in `Saw.toml` chooses the categories:
 
 ```toml

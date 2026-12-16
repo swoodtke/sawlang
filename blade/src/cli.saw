@@ -41,8 +41,8 @@ public enum BladeCommand {
     case Update,
     case Run(optimize: String, args: Vector<String>),
     case Test(optimize: String),
-    case Lint(flags: Vector<String>),
-    case Fix(check: Bool, flags: Vector<String>),
+    case Lint(flags: Vector<String>, options: BuildOptions),
+    case Fix(check: Bool, flags: Vector<String>, options: BuildOptions),
     case Clean(target: String),
     case New(name: String),
     case Tree,
@@ -162,12 +162,16 @@ public func command_spec(command: String) -> CommandSpec? {
     if command.equals("lint") {
         var spec = CommandSpec(command: command, positionals: 0)
         spec.flag("-W", true, true)
+        spec.flag("--target", true, false)
+        spec.flag("--module-path", true, true)
         return move spec
     }
     if command.equals("fix") {
         var spec = CommandSpec(command: command, positionals: 0)
         spec.flag("--check", false, false)
         spec.flag("-W", true, true)
+        spec.flag("--target", true, false)
+        spec.flag("--module-path", true, true)
         return move spec
     }
     if command.equals("add") {
@@ -362,10 +366,9 @@ func optimize_of_scan(command: String, scanned: &ScanResult) -> Result<String, P
     return word
 }
 
-// The `build` words, scanned: `--module-path` entries parsed, a repeated NAME
-// refused.
-func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
-    let optimize = try optimize_of_scan("build", &scanned)
+// The `--module-path` entries of `scanned`, a repeated NAME refused; `command`
+// is the subcommand the refusal names.
+func module_paths_of(command: String, scanned: &ScanResult) -> Result<Vector<ModulePath>, ParseError> {
     var module_paths = Vector<ModulePath>()
     let given = scanned.all("--module-path")
     var i = 0
@@ -375,7 +378,7 @@ func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
         while j < module_paths.len() {
             if let earlier = module_paths.get(j) {
                 if earlier.name.equals(entry.name) {
-                    return ParseError(msg: "blade build: `--module-path` names `{entry.name}` twice")
+                    return ParseError(msg: "blade {command}: `--module-path` names `{entry.name}` twice")
                 }
             }
             j = j + 1
@@ -383,6 +386,23 @@ func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
         try! module_paths.push(entry)
         i = i + 1
     }
+    return move module_paths
+}
+
+// The compile inputs `lint` and `fix` share with `build`: the target and the
+// `--module-path` entries, which name a module the build supplies.
+func lint_options(command: String, scanned: &ScanResult) -> Result<BuildOptions, ParseError> {
+    let module_paths = try module_paths_of(command, &scanned)
+    return BuildOptions(force: false, target: scanned.value("--target") ?? "", out_dir: "",
+                        linker_script: "", target_cpu: "", target_features: "", optimize: "",
+                        module_paths: move module_paths)
+}
+
+// The `build` words, scanned: `--module-path` entries parsed, a repeated NAME
+// refused.
+func build_command(scanned: &ScanResult) -> Result<Cli, ParseError> {
+    let optimize = try optimize_of_scan("build", &scanned)
+    let module_paths = try module_paths_of("build", &scanned)
     let options = BuildOptions(force: scanned.has("--force"),
                                target: scanned.value("--target") ?? "",
                                out_dir: scanned.value("--out-dir") ?? "",
@@ -529,10 +549,13 @@ extension Cli {
             return Cli(command: BladeCommand.Test(optimize: optimize))
         }
         if cmd.equals("lint") {
-            return Cli(command: BladeCommand.Lint(flags: lint_words(&scanned)))
+            let options = try lint_options("lint", &scanned)
+            return Cli(command: BladeCommand.Lint(flags: lint_words(&scanned), options: move options))
         }
         if cmd.equals("fix") {
-            return Cli(command: BladeCommand.Fix(check: scanned.has("--check"), flags: lint_words(&scanned)))
+            let options = try lint_options("fix", &scanned)
+            return Cli(command: BladeCommand.Fix(check: scanned.has("--check"), flags: lint_words(&scanned),
+                                                 options: move options))
         }
         if cmd.equals("help") {
             if let topic = scanned.positional.get(0) {

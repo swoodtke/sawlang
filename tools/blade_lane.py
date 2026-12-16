@@ -51,7 +51,8 @@ Steps, each printed, the first failure ending the run:
      applied (a category beats its group, a later `-W` beats the table) and exits 1 on a finding;
      `blade fix` rewrites what it reports and `--check` writes nothing; `deny` fails `blade build`
      (hosted and image) and not `blade test`; a dependency's `[lint]` is not read; a name in two
-     lists, an unknown name and a wrong type are refused.
+     lists, an unknown name and a wrong type are refused. `blade lint` and `blade fix` compile as
+     `blade build` does (a runtime package, an `[sos]` image under `--target`, `--module-path`).
   6. `blade new` and `blade run` make and run a package in a directory under
      `.build/`.
 
@@ -2295,6 +2296,47 @@ def check_blade_lint(binary=None):
     write_text(manifest, lint_manifest('deny = ["docs"]\nwarn = ["docs"]\n'))
     blade_ok(binary, ["test"], package, "test result: ok")
     check_blade_lint_image(binary)
+    check_blade_lint_build_inputs(binary)
+
+
+def check_blade_lint_build_inputs(binary):
+    """`blade lint` and `blade fix` compile as `blade build` does: a `runtime = true` package and a
+    freestanding `[sos]` image lint with no `export.reserved` or `extern.entry-hosted` error (the
+    image picks its machine with `--target`), and a module the build supplies (`--module-path`)
+    resolves, where without it `blade fix` names the module it could not find in its SKIP."""
+    work = os.path.join(WORK_DIR, "lint_inputs")
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(os.path.join(BLADE_DIR, "tests", "fixtures", "runtime_pkg"), os.path.join(work, "rt"))
+    print("blade: blade lint of a runtime = true package reports lint findings, not hosted-compile errors", flush=True)
+    for command in (["lint"], ["fix", "--check"]):
+        _, out = run_blade(binary, command, os.path.join(work, "rt"))
+        for refused in ("export.reserved", "extern.entry-hosted"):
+            if refused in out:
+                raise Failure("blade %s typechecked a runtime package as hosted (%s)\n%s" % (command[0], refused, out))
+        if "LINT\t" not in out and "FIXED\t" not in out:
+            raise Failure("blade %s of a runtime package printed no lint record\n%s" % (command[0], out))
+    package, _root = image_package()
+    print("blade: blade lint of an [sos] image typechecks it freestanding for --target", flush=True)
+    blade_refused(binary, ["lint"], package, "pass --target")
+    _, out = run_blade(binary, ["lint", "--target", "riscv32-unknown-none-elf"], package)
+    for refused in ("export.reserved", "extern.entry-hosted"):
+        if refused in out:
+            raise Failure("blade lint typechecked an image as hosted (%s)\n%s" % (refused, out))
+    if "LINT\t" not in out:
+        raise Failure("blade lint of an image printed no lint record\n%s" % out)
+    modpath = os.path.join(work, "modpath")
+    shutil.copytree(os.path.join(BLADE_DIR, "tests", "fixtures", "modpath"), modpath)
+    app = os.path.join(modpath, "app")
+    flag = ["--module-path", "shared=../shared"]
+    print("blade: blade fix names the module it could not resolve, and --module-path supplies it", flush=True)
+    code, out = run_blade(binary, ["fix", "--check"], app)
+    if "SKIP\t" not in out or "import.unknown-module" not in out or "shared" not in out:
+        raise Failure("blade fix did not report why it skipped the file (exit %s)\n%s" % (code, out))
+    code, out = run_blade(binary, ["fix", "--check"] + flag, app)
+    if code != 0 or "SKIP\t" in out or "FIXED\t" not in out:
+        raise Failure("blade fix --module-path shared=../shared still skipped (exit %s)\n%s" % (code, out))
+    blade_ok(binary, ["lint"] + flag, app, "LINT\t0")
+    blade_refused(binary, ["lint", "--module-path", "shared=../nodir"], app, "blade lint: `--module-path shared=../nodir`")
 
 
 def check_blade_lint_image(binary):

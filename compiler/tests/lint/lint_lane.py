@@ -411,6 +411,11 @@ def check_quiet(lane, clean, uses_dep):
     lane.check(code == 0 and len(lines(out, "WARNING")) == 2, "typecheck -W --lint-module reports the package")
     code, out, err = sawc(["fix", "--check"] + mapping + [uses_dep])
     lane.check(code == 0 and "FIXED\t0" in out, "fix leaves a package's files alone: %s" % out[:200])
+    # A file that imports a module nothing supplies is skipped, and the SKIP names the module and the remedy.
+    absent = write("absent/main.saw", "import tablebound\n\nfunc main() {\n    print(tablebound.N)\n}\n")
+    code, out, err = sawc(["fix", "--check", absent])
+    lane.check(code == 0 and "SKIP\t" in out and "import.unknown-module" in out and "tablebound" in out
+               and "--module-path" in out, "fix names the module a skipped file lacks: %s" % out[:300])
     # A module beside the entry file, mapped by no `--module-path`, is the program's own.
     beside = write("beside/main.saw", BESIDE_MAIN)
     write("beside/helper.saw", DEP_LIB)

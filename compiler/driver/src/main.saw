@@ -5735,15 +5735,20 @@ func driver_fix_file(path: String, front: &var DriverFront, check: Bool, names: 
     driver_fix_checked(path, &cut.drops.bc.mir.tc, check, &lint)
 }
 
-// The id of the first resolve refusal in module `m` (any module when `m` is
-// negative), or "" when it resolved.
+// The first resolve refusal in module `m` (any module when `m` is negative) as
+// `id: message`, so a SKIP names the module it could not find, or "" when it
+// resolved.
 func driver_fix_unresolved(p: &TcProgram, m: Int) -> String {
     var k = 0
     while k < p.res.diags.len() {
         let d = p.res.diags[k]
         k = k + 1
         if not d.note && (m < 0 || d.module == m) {
-            return d.id
+            var said = StringBuilder()
+            try! said.append(d.id)
+            try! said.append(": ")
+            try! said.append(d.message)
+            return said.build()
         }
     }
     ""
@@ -5785,7 +5790,7 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintCon
         try! record.append(path)
         try! record.append("\tit does not resolve (")
         try! record.append(refusal)
-        try! record.append("), and the types it would give decide each prefix\n")
+        try! record.append("), and the types it would give decide each prefix; a module the build supplies is given with --module-path NAME=DIR\n")
         print(record.build())
         return true
     }
@@ -5830,7 +5835,7 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintCon
                 try! record.append(file)
                 try! record.append("\tit does not resolve (")
                 try! record.append(other)
-                try! record.append("), and the types it would give decide each prefix\n")
+                try! record.append("), and the types it would give decide each prefix; a module the build supplies is given with --module-path NAME=DIR\n")
                 continue
             }
         }

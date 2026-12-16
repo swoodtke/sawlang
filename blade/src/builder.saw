@@ -1091,34 +1091,80 @@ extension Builder {
     // Refuse a `--module-path` before anything is compiled: a DIR that does not
     // exist, and a NAME a package of this build already has (the package
     // itself or a resolved dependency), naming both sources.
-    func check_module_paths(&self, res: &Resolution) -> Result<Void, BuildError> {
+    // `command` is the subcommand named in the refusal.
+    func check_module_paths(&self, res: &Resolution, command: String) -> Result<Void, BuildError> {
         var m = 0
         while m < self.module_paths.len() {
             guard let entry = self.module_paths.get(m) else {
                 break
             }
             if not Directory.exists(Path(s: entry.dir)) {
-                return BuildError(msg: "blade build: `--module-path {entry.name}={entry.dir}`: no such directory `{entry.dir}`")
+                return BuildError(msg: "blade {command}: `--module-path {entry.name}={entry.dir}`: no such directory `{entry.dir}`")
             }
             match Directory.list(Path(s: entry.dir)) {
                 case Ok(_) -> {},
                 case Err(_) -> {
-                    return BuildError(msg: "blade build: `--module-path {entry.name}={entry.dir}`: `{entry.dir}` is not a directory")
+                    return BuildError(msg: "blade {command}: `--module-path {entry.name}={entry.dir}`: `{entry.dir}` is not a directory")
                 }
             }
             if entry.name.equals(self.manifest.name()) {
-                return BuildError(msg: "blade build: `--module-path {entry.name}={entry.dir}` names this package, which maps `{entry.name}` to its own src")
+                return BuildError(msg: "blade {command}: `--module-path {entry.name}={entry.dir}` names this package, which maps `{entry.name}` to its own src")
             }
             var i = 0
             while i < res.len() {
                 if res.name(i).equals(entry.name) {
-                    return BuildError(msg: "blade build: `--module-path {entry.name}={entry.dir}` names a dependency already: `{entry.name}` is `{self.dep_dir(&res, i)}/src` from Saw.toml")
+                    return BuildError(msg: "blade {command}: `--module-path {entry.name}={entry.dir}` names a dependency already: `{entry.name}` is `{self.dep_dir(&res, i)}/src` from Saw.toml")
                 }
                 i = i + 1
             }
             m = m + 1
         }
         return
+    }
+
+    // THE COMPILE-MODE FUNNEL: the sawc flags that say what KIND of program the
+    // package is (runtime seams, hidden-allocation rule, task-frame cap), so a
+    // command that only typechecks reads the package as the build does.
+    // ENTRY POINTS:
+    //   add_image_arguments
+    //   add_hosted_arguments
+    func add_mode_arguments(&self, cmd: &var Command) {
+        if self.manifest.is_runtime() {
+            try! cmd.arg("--runtime")
+        }
+        if self.manifest.is_no_hidden_alloc() {
+            try! cmd.arg("--no-hidden-alloc")
+        }
+        if not self.manifest.task_frame_flag().is_empty() {
+            try! cmd.arg(self.manifest.task_frame_flag())
+        }
+    }
+
+    // The flags of a `[sos]` image's compile (`build_sos_image`, `lint`):
+    // freestanding, the image's triple, the mode flags and the machine's CPU
+    // and features. The `--runtime` flag describes the whole module graph, so
+    // an image whose seams come from a dependency still passes it.
+    func add_image_arguments(&self, cmd: &var Command, cfg: &SosConfig) {
+        try! cmd.arg("--freestanding")
+        try! cmd.arg("--target")
+        try! cmd.arg(cfg.target)
+        self.add_mode_arguments(&var cmd)
+        let machine = saw_machine_arguments(&cfg)
+        var m = 0
+        while m < machine.len() {
+            try! cmd.arg(machine.get(m) ?? "")
+            m = m + 1
+        }
+    }
+
+    // The flags of a hosted compile (`build`, `lint`): the requested triple, if
+    // any, and the mode flags.
+    func add_hosted_arguments(&self, cmd: &var Command) {
+        if let triple = self.layout.triple() {
+            try! cmd.arg("--target")
+            try! cmd.arg(triple)
+        }
+        self.add_mode_arguments(&var cmd)
     }
 
     // Pass the `--module-path` entries on to sawc, after the package's own and
@@ -1223,17 +1269,35 @@ extension Builder {
     /// `blade lint` (`fix` false) and `blade fix`: `sawc lint` or `sawc fix`
     /// over the package's entry and test files, with the `[lint]` flags and
     /// then `flags`, the `-W` words the user gave, one argument each. The
-    /// answer is sawc's exit status, its report already printed.
+    /// compile flags are the build's (a `[sos]` image's target and
+    /// freestanding mode, `runtime`, `--module-path`), so the package
+    /// typechecks as it builds. The answer is sawc's exit status, its report
+    /// already printed.
     public func lint(&self, fix: Bool, check: Bool, flags: &Vector<String>) -> Result<Int, BuildError> {
         let files = self.lint_entries()
         if files.len() == 0 {
             return BuildError(msg: "No main.saw or lib.saw found")
         }
         let res = try self.resolve_deps()
+        let word = if fix { "fix" } else { "lint" }
+        try self.check_module_paths(&res, word)
+        var sos_cfg: SosConfig? = None
+        match load_sos_config(self.manifest.root_dir, self.requested_target) {
+            case Ok(found) -> { sos_cfg = found },
+            case Err(e) -> {
+                let named = self.manifest.root_dir.join("Saw.toml").as_string()
+                return BuildError(msg: sos_failure_text(named, "{e}"))
+            }
+        }
         var cmd = self.compiler_query()
-        try! cmd.arg(if fix { "fix" } else { "lint" })
+        try! cmd.arg(word)
         if fix && check {
             try! cmd.arg("--check")
+        }
+        if let cfg = sos_cfg {
+            self.add_image_arguments(&var cmd, &cfg)
+        } else {
+            self.add_hosted_arguments(&var cmd)
         }
         try! cmd.arg("--module-path")
         try! cmd.arg(self.manifest.own_module_path())
@@ -1243,6 +1307,7 @@ extension Builder {
             try! cmd.arg("{res.name(i)}={self.dep_dir(&res, i)}/src")
             i = i + 1
         }
+        self.add_module_paths(&var cmd)
         let words = try self.lint_arguments(false)
         var w = 0
         while w < words.len() {
@@ -1453,7 +1518,7 @@ extension Builder {
         }
 
         let res = try self.resolve_deps()
-        try self.check_module_paths(&res)
+        try self.check_module_paths(&res, "build")
 
         // The tools the build will run, resolved once: the hash names them and
         // the compile below runs them.
@@ -1520,10 +1585,7 @@ extension Builder {
         try! saw.arg(source_file)
         try! saw.arg("-o")
         try! saw.arg(obj)
-        try! saw.arg("--freestanding")
         try! saw.arg(self.optimize_flag())
-        try! saw.arg("--target")
-        try! saw.arg(cfg.target)
         // The image links with `ld.lld` below, so sawc only checks the root's
         // link flags here.
         var lflag = 0
@@ -1532,28 +1594,7 @@ extension Builder {
             try! saw.arg(plan.link_flags.get(lflag) ?? "")
             lflag = lflag + 1
         }
-        // design 149, reaching the SOS image path (design 172 part 2): a
-        // freestanding image that carries its own `__saw_rt_*` bodies says so
-        // with `[package] runtime = true`, exactly as a host runtime package
-        // does below in `build`. The seams may come from a DEPENDENCY — SOS
-        // process images get them from `sosrt` — because the flag describes
-        // the COMPILE, and a package build compiles its whole module graph
-        // into one unit.
-        if self.manifest.is_runtime() {
-            try! saw.arg("--runtime")
-        }
-        if self.manifest.is_no_hidden_alloc() {
-            try! saw.arg("--no-hidden-alloc")
-        }
-        if not self.manifest.task_frame_flag().is_empty() {
-            try! saw.arg(self.manifest.task_frame_flag())
-        }
-        let machine = saw_machine_arguments(&cfg)
-        var m = 0
-        while m < machine.len() {
-            try! saw.arg(machine.get(m) ?? "")
-            m = m + 1
-        }
+        self.add_image_arguments(&var saw, &cfg)
         // The package's own name maps to its module root, so its sources may
         // import one another as `<name>.module`.
         try! saw.arg("--module-path")
@@ -1683,7 +1724,7 @@ extension Builder {
 
         // Resolve dependencies + write the lock.
         let res = try self.resolve_deps()
-        try self.check_module_paths(&res)
+        try self.check_module_paths(&res, "build")
 
         // Build avoidance: skip the compile when nothing reachable changed AND
         // this target's artifact is actually there. Both halves are per-target,
@@ -1718,22 +1759,10 @@ extension Builder {
         try! cmd.arg("-o")
         try! cmd.arg(output_path)
         try! cmd.arg(self.optimize_flag())
-        if let triple = self.layout.triple() {
-            try! cmd.arg("--target")
-            try! cmd.arg(triple)
-        }
-        // design 149: `[package] runtime = true` says this package implements
-        // the `__saw_rt_*` seams. sawc then permits those exports, checks each
-        // signature against runtime/ABI.md, and links no runtime of its own beside it.
-        if self.manifest.is_runtime() {
-            try! cmd.arg("--runtime")
-        }
-        if self.manifest.is_no_hidden_alloc() {
-            try! cmd.arg("--no-hidden-alloc")
-        }
-        if not self.manifest.task_frame_flag().is_empty() {
-            try! cmd.arg(self.manifest.task_frame_flag())
-        }
+        // `[package] runtime = true` says this package implements the
+        // `__saw_rt_*` seams: sawc permits those exports, checks each signature
+        // against runtime/ABI.md, and links no runtime of its own beside it.
+        self.add_hosted_arguments(&var cmd)
         // The package's own name maps to its module root, so its sources may
         // import one another as `<name>.module`.
         try! cmd.arg("--module-path")
