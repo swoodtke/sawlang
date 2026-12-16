@@ -1,0 +1,19 @@
+// refuses: loan.drop-while-borrowed at 15:5
+// reassigning an `Arc` whose group a borrowing task was spawned into drops
+// this copy while the task runs, whatever other copies exist.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var shared = try! Arc(value: TaskGroup())
+    let other = shared.copy()
+    borrow let g = shared.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    shared = try! Arc(value: TaskGroup())
+    borrow let joined = shared.value() {
+        joined.join()
+    }
+}

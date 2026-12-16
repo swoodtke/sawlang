@@ -1,0 +1,24 @@
+// refuses: loan.write-while-shared at 16:21
+// a second exclusive window (`unique()`) on an `Arc` pinned by a borrowing
+// spawn is refused before the join.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var shared = try! Arc(value: TaskGroup())
+    borrow var u = shared.unique() {
+        if var g = u {
+            let _ = g.spawn(reader(&v))
+        }
+    }
+    borrow var u2 = shared.unique() {
+        if var g = u2 {
+            g.count()
+        }
+    }
+    borrow let joined = shared.value() {
+        joined.join()
+    }
+}

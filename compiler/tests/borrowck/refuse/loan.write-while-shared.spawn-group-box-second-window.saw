@@ -1,0 +1,17 @@
+// refuses: loan.write-while-shared at 14:21
+// the pin is shared: a second exclusive window on the box before the join is
+// refused, while a `borrow let` window joins (`spawn_group_pin`).
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = b.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    borrow var g2 = b.value() {
+        g2.join()
+    }
+}

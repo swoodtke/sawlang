@@ -43,6 +43,7 @@ fn spawn_loops.main() {
     loan L2: shared _3;  // handle at 17:17
     loan L3: shared _7;  // argument at 18:21
     loan L4: shared _1;  // argument at 17:17
+    loan L5: shared _3;  // argument at 17:17
 
     bb0: {
         [U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
@@ -77,9 +78,9 @@ fn spawn_loops.main() {
     }
 
     bb6: {
-        [W M W M UD W] {L2 L4} _7 = move _10;
-        [W M W M W M] {L2 L4} _11 = ref(shared, _7);
-        [W M W M W M] {L3 L4} _12 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _11] -> [return: bb7] suspends;
+        [W M W M UD W] {L2 L4 L5} _7 = move _10;
+        [W M W M W M] {L2 L4 L5} _11 = ref(shared, _7);
+        [W M W M W M] {L3 L4 L5} _12 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _11] -> [return: bb7] suspends;
     }
 
     bb7: {

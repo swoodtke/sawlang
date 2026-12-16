@@ -1,0 +1,18 @@
+// refuses: loan.write-while-shared at 14:10
+// `push` is an exclusive lend of the pinned vector.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var groups: Vector<Box<TaskGroup>> = []
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    borrow var g = groups[0].value() {
+        let _ = g.spawn(reader(&v))
+    }
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    borrow let joined = groups[0].value() {
+        joined.join()
+    }
+}

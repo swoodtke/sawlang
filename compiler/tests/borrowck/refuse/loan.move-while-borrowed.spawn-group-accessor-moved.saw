@@ -1,0 +1,31 @@
+// refuses: loan.move-while-borrowed at 26:16
+// a group reached through a user accessor pins the accessor's receiver.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+struct Shared {
+    tasks: Arc<TaskGroup>
+}
+extension Shared: NoCopy {}
+
+extension Shared {
+    func group(&self) borrows -> &TaskGroup {
+        borrow let g = self.tasks.value() {
+            lend g
+        }
+    }
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var pool = Shared(tasks: try! Arc(value: TaskGroup()))
+    borrow let g = pool.group() {
+        let _ = g.spawn(reader(&v))
+    }
+    let kept = move pool
+    pool = Shared(tasks: try! Arc(value: TaskGroup()))
+    borrow let joined = pool.group() {
+        joined.join()
+    }
+}

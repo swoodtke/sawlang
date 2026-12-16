@@ -1,0 +1,18 @@
+// refuses: loan.drop-while-borrowed at 11:5
+// a `&var TaskGroup` parameter cannot be assigned over while a borrowing
+// task spawned into it is unjoined.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func refill(group: &var TaskGroup) {
+    var v: Vector<Int> = [1, 2, 3]
+    let _ = group.spawn(reader(&v))
+    group = TaskGroup()
+    group.join()
+}
+
+func main() {
+    var g = TaskGroup()
+    refill(&var g)
+}

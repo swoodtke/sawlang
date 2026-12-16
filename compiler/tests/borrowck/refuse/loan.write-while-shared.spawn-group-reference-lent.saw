@@ -1,0 +1,22 @@
+// refuses: loan.write-while-shared at 15:11
+// re-lending a `&var TaskGroup` parameter exclusively hands the group to a
+// callee that could replace it, so it is refused until the join.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func reset(g: &var TaskGroup) {
+    g.join()
+}
+
+func refill(group: &var TaskGroup) {
+    var v: Vector<Int> = [1, 2, 3]
+    let _ = group.spawn(reader(&v))
+    reset(&var group)
+    group.join()
+}
+
+func main() {
+    var g = TaskGroup()
+    refill(&var g)
+}

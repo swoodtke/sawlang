@@ -1,0 +1,17 @@
+// refuses: loan.drop-while-borrowed at 13:5
+// assigning over an `Optional` that holds a pinned group drops the group.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var slot: Box<TaskGroup>? = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = slot!.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    slot = try! Box<TaskGroup>.make(TaskGroup())
+    borrow let joined = slot!.value() {
+        joined.join()
+    }
+}

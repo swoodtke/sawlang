@@ -13448,6 +13448,36 @@ let h = group.spawn(run({ [&var n] in n = n + 1; n }))
 //        return. A group's drop does not end the borrow …
 ```
 
+**The group's path is pinned until the join.** A `group.join()` releases by the
+path the spawn named its group with, so that path has to keep naming one group.
+A spawn that borrows its spawner therefore also holds the group's place shared:
+until the task is joined, the place cannot be moved, replaced, taken from
+(`take()`, `pop()`), lent `&var` or opened in a second exclusive window, whether
+it is a `Box`, an `Arc`, an `Optional`, a `Vector` element, an accessor's
+receiver or a `&var TaskGroup` parameter. A shared window, `Arc.copy()`, a shared
+read and a second spawn stay legal, and a spawn that borrows nothing pins
+nothing. Joining the task, or the group, frees the place to move:
+
+```saw-error
+// error-rule: loan.move-while-borrowed
+// error-contains: the group is pinned until that task is joined
+func reader(v: &Vector<Int>) -> Int { v.len() }
+
+var v: Vector<Int> = [1, 2, 3]
+var b = try! Box<TaskGroup>.make(TaskGroup())
+borrow var g = b.value() {
+    let _ = g.spawn(reader(&v))
+}
+let kept = move b
+// error: cannot `move` `b`: it is the group of the task spawned above, which
+//        still borrows its argument, so the group is pinned until that task is
+//        joined … join the task's handle or the group (`g.join()`) first
+b = try! Box<TaskGroup>.make(TaskGroup())
+borrow let joined = b.value() {
+    joined.join()          // would join the fresh group, not the task's
+}
+```
+
 These shapes are all refused for that reason:
 
 - A handle that is **discarded, detached or cancelled** and never joined.

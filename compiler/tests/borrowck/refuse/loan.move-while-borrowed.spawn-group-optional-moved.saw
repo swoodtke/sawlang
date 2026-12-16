@@ -1,0 +1,19 @@
+// refuses: loan.move-while-borrowed at 14:16
+// moving the `Optional` that holds a pinned group is refused like moving the
+// box.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var slot: Box<TaskGroup>? = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = slot!.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    let kept = move slot
+    slot = try! Box<TaskGroup>.make(TaskGroup())
+    borrow let joined = slot!.value() {
+        joined.join()
+    }
+}

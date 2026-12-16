@@ -1,0 +1,30 @@
+// probe: stated
+// about: a borrowing spawn through an Optional box, joined through the group, frees the slot to be taken and refilled, and the borrowed vector then moves (SL-1335)
+// speeds: -O0 -O2
+// prints: task reads v[0] 1
+// prints: eat 3
+import std.task.{yield_now}
+
+func reader(v: &Vector<Int>) -> Int {
+    yield_now()
+    print("task reads v[0] {}", v[0])
+    v[0] + v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var slot: Box<TaskGroup>? = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = slot!.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    borrow let joined = slot!.value() {
+        joined.join()
+    }
+    let kept = slot.take()
+    slot = try! Box<TaskGroup>.make(TaskGroup())
+    print("eat {}", eat(move v))
+}

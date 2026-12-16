@@ -1,0 +1,32 @@
+// probe: stated
+// about: a borrowing spawn through a Box window, joined through the group, frees the box to move and be replaced, and the borrowed vector then moves (SL-1335)
+// speeds: -O0 -O2
+// The same shape refused before the join is a use-after-free: the task reads
+// the vector the later move frees.
+// prints: task reads v[0] 1
+// prints: eat 3
+import std.task.{yield_now}
+
+func reader(v: &Vector<Int>) -> Int {
+    yield_now()
+    print("task reads v[0] {}", v[0])
+    v[0] + v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = b.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    borrow let joined = b.value() {
+        joined.join()
+    }
+    let kept = move b
+    b = try! Box<TaskGroup>.make(TaskGroup())
+    print("eat {}", eat(move v))
+}

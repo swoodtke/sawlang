@@ -1,0 +1,144 @@
+// A borrowing spawn pins its group's path until a join: what the pin still
+// admits before the join (a shared window, `Arc.copy()`, shared reads, a
+// second spawn, `count()`), and that a join on the same path frees the group
+// to move, whatever route reaches it. A spawn that borrows nothing pins
+// nothing.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+func nothing(n: Int) -> Int {
+    n
+}
+
+struct Shared {
+    tasks: Arc<TaskGroup>
+}
+extension Shared: NoCopy {}
+
+extension Shared {
+    func group(&self) borrows -> &TaskGroup {
+        borrow let g = self.tasks.value() {
+            lend g
+        }
+    }
+}
+
+func box_shared_window() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = b.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    borrow let again = b.value() {
+        let _ = again.spawn(reader(&v))
+        again.join()
+    }
+    let kept = move b
+    b = try! Box<TaskGroup>.make(TaskGroup())
+    eat(move v)
+}
+
+func arc_copy_before_join() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var shared = try! Arc(value: TaskGroup())
+    borrow let g = shared.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    let other = shared.copy()
+    borrow let g2 = shared.value() {
+        g2.join()
+    }
+    shared = try! Arc(value: TaskGroup())
+    eat(move v)
+}
+
+func optional_read_before_join() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var slot: Box<TaskGroup>? = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = slot!.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    var seen = 0
+    if let _ = slot {
+        seen = 1
+    }
+    borrow let g2 = slot!.value() {
+        g2.join()
+    }
+    let kept = slot.take()
+    slot = None
+    eat(move v) + seen
+}
+
+func vector_join_then_pop() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var groups: Vector<Box<TaskGroup>> = []
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    borrow var g = groups[0].value() {
+        let _ = g.spawn(reader(&v))
+    }
+    let count = groups.len()
+    borrow let g2 = groups[0].value() {
+        g2.join()
+    }
+    let kept = groups.pop()
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    eat(move v) + count
+}
+
+func accessor_shared_window(pool: &Shared) -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    borrow let g = pool.group() {
+        let _ = g.spawn(reader(&v))
+    }
+    borrow let g2 = pool.group() {
+        g2.join()
+    }
+    eat(move v)
+}
+
+func reference_second_spawn(group: &TaskGroup) -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let _ = group.spawn(reader(&v))
+    let _ = group.spawn(reader(&v))
+    let live = group.count()
+    group.join()
+    eat(move v) + live
+}
+
+func var_reference_join_then_lend(group: &var TaskGroup) -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let _ = group.spawn(reader(&v))
+    group.join()
+    group = TaskGroup()
+    eat(move v)
+}
+
+func plain_value_pins_nothing() -> Int {
+    var b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = b.value() {
+        let _ = g.spawn(nothing(3))
+    }
+    let kept = move b
+    b = try! Box<TaskGroup>.make(TaskGroup())
+    1
+}
+
+func main() {
+    var group = TaskGroup()
+    var other = TaskGroup()
+    let shared = Shared(tasks: try! Arc(value: TaskGroup()))
+    print("{}", box_shared_window())
+    print("{}", arc_copy_before_join())
+    print("{}", optional_read_before_join())
+    print("{}", vector_join_then_pop())
+    print("{}", accessor_shared_window(&shared))
+    print("{}", reference_second_spawn(&group))
+    print("{}", var_reference_join_then_lend(&var other))
+    print("{}", plain_value_pins_nothing())
+}

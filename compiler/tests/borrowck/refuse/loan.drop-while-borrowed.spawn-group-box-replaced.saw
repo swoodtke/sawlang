@@ -1,0 +1,18 @@
+// refuses: loan.drop-while-borrowed at 14:5
+// replacing a `Box` whose group a borrowing task was spawned into drops the
+// group while the task runs, and the fresh group's join would release it.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow var g = b.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow let joined = b.value() {
+        joined.join()
+    }
+}

@@ -1,0 +1,19 @@
+// refuses: loan.write-while-shared at 15:16
+// `pop()` takes a box out of a `Vector` whose element's group a borrowing
+// task was spawned into: the vector is pinned.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var groups: Vector<Box<TaskGroup>> = []
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    borrow var g = groups[0].value() {
+        let _ = g.spawn(reader(&v))
+    }
+    let kept = groups.pop()
+    borrow let joined = groups[0].value() {
+        joined.join()
+    }
+}

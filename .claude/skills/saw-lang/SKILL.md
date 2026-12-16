@@ -3744,7 +3744,11 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   it waits included), keeps the group and its pool usable, parks in a task and
   blocks in a thread body; it releases by the group's traced path, so a join
   through another `Arc` copy releases nothing, and it lets a fan-out loop
-  discard its handles.
+  discard its handles. A borrowing spawn also PINS its group's place until that
+  join (SL-1335): the `Box`, `Arc`, `Optional`, `Vector` or parameter that
+  reaches the group cannot be moved, replaced, `take()`n, `pop()`ped or lent
+  `&var` first (use `borrow let` windows), so the join names the group the task
+  is in.
 - **AN MT GROUP TAKES NEITHER SPELLING.** A reference is not `Send`
   (``parameter `n` of type `&var Int` is not `Send` ``), and a closure is not
   either, so the capture is refused one indirection out. Share cross-thread

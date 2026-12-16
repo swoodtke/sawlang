@@ -86,6 +86,7 @@ fn spawn_borrows.through(v: &var Int, group: &std.taskgroup.TaskGroup) {
     loan L2: shared (*_2);  // handle at 31:13
     loan L3: shared _3;  // argument at 32:5
     loan L4: exclusive (*_1);  // argument at 31:13
+    loan L5: shared (*_2);  // argument at 31:13
 
     bb0: {
         [U U] {} _4 = ref(exclusive, (*_1));
@@ -94,9 +95,9 @@ fn spawn_borrows.through(v: &var Int, group: &std.taskgroup.TaskGroup) {
     }
 
     bb1: {
-        [U W] {L2 L4} _3 = move _6;
-        [W M] {L2 L4} _7 = ref(shared, _3);
-        [W M] {L3 L4} _8 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _7] -> [return: bb2] suspends;
+        [U W] {L2 L4 L5} _3 = move _6;
+        [W M] {L2 L4 L5} _7 = ref(shared, _3);
+        [W M] {L3 L4 L5} _8 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _7] -> [return: bb2] suspends;
     }
 
     bb2: {
@@ -116,6 +117,7 @@ fn spawn_borrows.after_group() {
     loan L2: shared _1;  // handle at 38:13
     loan L3: shared _4;  // argument at 39:5
     loan L4: exclusive _3;  // argument at 38:13
+    loan L5: shared _1;  // argument at 38:13
 
     bb0: {
         [U U U U] {} _2 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
@@ -130,9 +132,9 @@ fn spawn_borrows.after_group() {
     }
 
     bb2: {
-        [W M U W] {L2 L4} _4 = move _7;
-        [W M W M] {L2 L4} _8 = ref(shared, _4);
-        [W M W M] {L3 L4} _9 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _8] -> [return: bb3] suspends;
+        [W M U W] {L2 L4 L5} _4 = move _7;
+        [W M W M] {L2 L4 L5} _8 = ref(shared, _4);
+        [W M W M] {L3 L4 L5} _9 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _8] -> [return: bb3] suspends;
     }
 
     bb3: {
@@ -198,13 +200,20 @@ fn spawn_borrows.main() {
     loan L31: shared _54;  // handle at 66:17
     loan L32: shared _56;  // argument at 67:17
     loan L33: exclusive _1;  // argument at 47:13
-    loan L34: exclusive _3;  // capture at 50:13
-    loan L35: exclusive _17;  // capture at 50:13
-    loan L36: shared _4;  // argument at 53:13
-    loan L37: shared _4;  // argument at 54:13
-    loan L38: exclusive _3;  // argument at 56:13
-    loan L39: exclusive _1;  // argument at 60:17
-    loan L40: exclusive _3;  // argument at 66:17
+    loan L34: shared _5;  // argument at 47:13
+    loan L35: exclusive _3;  // capture at 50:13
+    loan L36: exclusive _17;  // capture at 50:13
+    loan L37: shared _5;  // capture at 50:13
+    loan L38: shared _4;  // argument at 53:13
+    loan L39: shared _5;  // argument at 53:13
+    loan L40: shared _4;  // argument at 54:13
+    loan L41: shared _5;  // argument at 54:13
+    loan L42: exclusive _3;  // argument at 56:13
+    loan L43: shared _5;  // argument at 56:13
+    loan L44: exclusive _1;  // argument at 60:17
+    loan L45: shared _5;  // argument at 60:17
+    loan L46: exclusive _3;  // argument at 66:17
+    loan L47: shared _54;  // argument at 66:17
 
     bb0: {
         [U U U U U U U U U U U U U U U U U U U U] {} _2 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
@@ -222,9 +231,9 @@ fn spawn_borrows.main() {
     }
 
     bb2: {
-        [W M W M U W U U U U U U U U U U U U U U] {L2 L33} _7 = move _10;
-        [W M W M W M U U U U U U U U U U U U U U] {L2 L33} _11 = ref(shared, _7);
-        [W M W M W M U U U U U U U U U U U U U U] {L3 L33} _12 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _11] -> [return: bb3] suspends;
+        [W M W M U W U U U U U U U U U U U U U U] {L2 L33 L34} _7 = move _10;
+        [W M W M W M U U U U U U U U U U U U U U] {L2 L33 L34} _11 = ref(shared, _7);
+        [W M W M W M U U U U U U U U U U U U U U] {L3 L33 L34} _12 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _11] -> [return: bb3] suspends;
     }
 
     bb3: {
@@ -250,9 +259,9 @@ fn spawn_borrows.main() {
     }
 
     bb7: {
-        [W M W M W M U M W U U U U U U U U U U U] {L9 L34 L35} _15 = move _21;
-        [W M W M W M W M M U U U U U U U U U U U] {L9 L34 L35} _22 = ref(shared, _15);
-        [W M W M W M W M M U U U U U U U U U U U] {L10 L34 L35} _23 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _22] -> [return: bb8] suspends;
+        [W M W M W M U M W U U U U U U U U U U U] {L9 L35 L36 L37} _15 = move _21;
+        [W M W M W M W M M U U U U U U U U U U U] {L9 L35 L36 L37} _22 = ref(shared, _15);
+        [W M W M W M W M M U U U U U U U U U U U] {L10 L35 L36 L37} _23 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _22] -> [return: bb8] suspends;
     }
 
     bb8: {
@@ -268,22 +277,22 @@ fn spawn_borrows.main() {
     }
 
     bb10: {
-        [W M W M W M W M M U W U U U U U U U U U] {L13 L36} _25 = move _28;
-        [W M W M W M W M M W M U U U U U U U U U] {L13 L36} _30 = ref(shared, _4);
-        [W M W M W M W M M W M U U U U U U U U U] {L13 L14 L36} _31 = ref(shared, _5);
-        [W M W M W M W M M W M U U U U U U U U U] {L13 L14 L15 L36} _32 = spawn group spawn_borrows.look(n: &Int) [move _31, move _30] -> [return: bb11];
+        [W M W M W M W M M U W U U U U U U U U U] {L13 L38 L39} _25 = move _28;
+        [W M W M W M W M M W M U U U U U U U U U] {L13 L38 L39} _30 = ref(shared, _4);
+        [W M W M W M W M M W M U U U U U U U U U] {L13 L14 L38 L39} _31 = ref(shared, _5);
+        [W M W M W M W M M W M U U U U U U U U U] {L13 L14 L15 L38 L39} _32 = spawn group spawn_borrows.look(n: &Int) [move _31, move _30] -> [return: bb11];
     }
 
     bb11: {
-        [W M W M W M W M M W M U W U U U U U U U] {L13 L16 L36 L37} _29 = move _32;
-        [W M W M W M W M M W M W M U U U U U U U] {L13 L16 L36 L37} _33 = copy _4;
-        [W M W M W M W M M W M W M U U U U U U U] {L13 L16 L36 L37} _34 = ref(shared, _25);
-        [W M W M W M W M M W M W M U U U U U U U] {L16 L17 L36 L37} _35 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _34] -> [return: bb12] suspends;
+        [W M W M W M W M M W M U W U U U U U U U] {L13 L16 L38 L39 L40 L41} _29 = move _32;
+        [W M W M W M W M M W M W M U U U U U U U] {L13 L16 L38 L39 L40 L41} _33 = copy _4;
+        [W M W M W M W M M W M W M U U U U U U U] {L13 L16 L38 L39 L40 L41} _34 = ref(shared, _25);
+        [W M W M W M W M M W M W M U U U U U U U] {L16 L17 L38 L39 L40 L41} _35 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _34] -> [return: bb12] suspends;
     }
 
     bb12: {
-        [W M W M W M W M M W M W M U U U U U U U] {L16 L37} _36 = ref(shared, _29);
-        [W M W M W M W M M W M W M U U U U U U U] {L18 L37} _37 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _36] -> [return: bb13] suspends;
+        [W M W M W M W M M W M W M U U U U U U U] {L16 L40 L41} _36 = ref(shared, _29);
+        [W M W M W M W M M W M W M U U U U U U U] {L18 L40 L41} _37 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _36] -> [return: bb13] suspends;
     }
 
     bb13: {
@@ -297,8 +306,8 @@ fn spawn_borrows.main() {
     }
 
     bb15: {
-        [W M W M W M W M M W M W M W U U U U U U] {L21 L38} _42 = ref(shared, _41);
-        [W M W M W M W M M W M W M W U U U U U U] {L22 L38} _43 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _42] -> [return: bb16] suspends;
+        [W M W M W M W M M W M W M W U U U U U U] {L21 L42 L43} _42 = ref(shared, _41);
+        [W M W M W M W M M W M W M W U U U U U U] {L22 L42 L43} _43 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _42] -> [return: bb16] suspends;
     }
 
     bb16: {
@@ -334,9 +343,9 @@ fn spawn_borrows.main() {
     }
 
     bb22: {
-        [W M W M W M W M M W M W M D UD W U U U U] {L25 L39} _46 = move _49;
-        [W M W M W M W M M W M W M D W M U U U U] {L25 L39} _50 = ref(shared, _46);
-        [W M W M W M W M M W M W M D W M U U U U] {L26 L39} _51 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _50] -> [return: bb23] suspends;
+        [W M W M W M W M M W M W M D UD W U U U U] {L25 L44 L45} _46 = move _49;
+        [W M W M W M W M M W M W M D W M U U U U] {L25 L44 L45} _50 = ref(shared, _46);
+        [W M W M W M W M M W M W M D W M U U U U] {L26 L44 L45} _51 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _50] -> [return: bb23] suspends;
     }
 
     bb23: {
@@ -374,9 +383,9 @@ fn spawn_borrows.main() {
     }
 
     bb29: {
-        [W M W M W M W M M W M W M D UD UM W M U W] {L31 L40} _56 = move _59;
-        [W M W M W M W M M W M W M D UD UM W M W M] {L31 L40} _60 = ref(shared, _56);
-        [W M W M W M W M M W M W M D UD UM W M W M] {L32 L40} _61 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _60] -> [return: bb30] suspends;
+        [W M W M W M W M M W M W M D UD UM W M U W] {L31 L46 L47} _56 = move _59;
+        [W M W M W M W M M W M W M D UD UM W M W M] {L31 L46 L47} _60 = ref(shared, _56);
+        [W M W M W M W M M W M W M D UD UM W M W M] {L32 L46 L47} _61 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _60] -> [return: bb30] suspends;
     }
 
     bb30: {

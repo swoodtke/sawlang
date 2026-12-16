@@ -268,6 +268,12 @@ CONCURRENCY = (
             # Closures in a suspending method, each holding its own handle to
             # the frame's receiver, one nested in another.
             CORPUS + "coro_closure_captures_self_nested.saw",
+            # A borrowing spawn's group, joined, then moved, replaced, taken
+            # or popped, and the borrowed vector moved after it.
+            RUN_LANE + "probes/group_pin_box_joined_then_moved.saw",
+            RUN_LANE + "probes/group_pin_arc_joined_then_replaced.saw",
+            RUN_LANE + "probes/group_pin_optional_joined_then_taken.saw",
+            RUN_LANE + "probes/group_pin_vector_joined_then_popped.saw",
         ),
         blocked=()),
     Category(
