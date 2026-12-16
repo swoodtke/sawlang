@@ -213,10 +213,7 @@ extension MirProgram {
         var in_test = false
         if d >= 0 {
             in_test = self.tc.res.decls[d].test_only
-            let parent = self.tc.res.decls[d].parent
-            if parent >= 0 && self.tc.res.decls[parent].kind == ResDeclKind.Extension {
-                ext = parent
-            }
+            ext = self.tc.bounds_extension(d)
         }
         self.tc.satisfies(t, tr, d, ext, viewer, in_test)
     }

@@ -1,0 +1,13 @@
+// refuses: deinit.copy-requirement at 10:10
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `try` over a stored `Result` duplicates its payload (SL-1338)
+
+struct Wrap<T> {
+    result: Result<T, Int>
+}
+
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        let _got = try? self.result
+    }
+}

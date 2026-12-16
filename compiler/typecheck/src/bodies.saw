@@ -1433,6 +1433,7 @@ extension TcProgram {
                 try! msg.append(operand)
             }
             try! msg.append(")`")
+            try! msg.append(self.deinit_scope_note(self.current_decl))
             self.refuse(s, "operator.undefined", msg.build())
             return
         }
@@ -4042,6 +4043,7 @@ extension TcProgram {
         try! msg.append("`")
         try! msg.append(self.type_text(t))
         try! msg.append("` is formatted here, and it is neither `Printable` nor a primitive")
+        try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(e, "format.argument", msg.build())
     }
 
@@ -5933,6 +5935,7 @@ extension TcProgram {
         } else {
             try! msg.append("`, which is not `Comparable`")
         }
+        try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(e, "operator.undefined", msg.build())
     }
 
@@ -10108,6 +10111,7 @@ extension TcProgram {
             try! msg.append(shown)
             try! msg.append("`")
         }
+        try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(e, "init.no-requirement", msg.build())
     }
 
@@ -10777,6 +10781,7 @@ extension TcProgram {
             try! msg.append("` has no `copy()`: no bound makes it `ExplicitCopy`; declare `")
             try! msg.append(self.type_text(blocker))
             try! msg.append(": ExplicitCopy`, or `Copy`")
+            try! msg.append(self.deinit_scope_note(self.current_decl))
             self.refuse(e, "type.bound", msg.build())
             return
         }
@@ -10786,6 +10791,7 @@ extension TcProgram {
             try! msg.append("`, which no bound makes `ExplicitCopy`; declare `")
             try! msg.append(self.type_text(blocker))
             try! msg.append(": ExplicitCopy`, or `Copy`")
+            try! msg.append(self.deinit_scope_note(self.current_decl))
             self.refuse(e, "type.bound", msg.build())
             return
         }
@@ -19257,6 +19263,7 @@ extension TcProgram {
         try! msg.append("` has no member `")
         try! msg.append(self.text(m, leaf))
         try! msg.append("` this module can see")
+        try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(leaf, "member.unknown", msg.build())
     }
 
@@ -19270,6 +19277,7 @@ extension TcProgram {
         try! msg.append("` has no method `")
         try! msg.append(self.name_text(name))
         try! msg.append("` this module can see")
+        try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(leaf, "member.unknown", msg.build())
     }
 
@@ -19317,6 +19325,7 @@ extension TcProgram {
         try! msg.append("` does not satisfy `")
         try! msg.append(self.res.decl_path(unmet.trait_decl))
         try! msg.append("`")
+        try! msg.append(self.deinit_scope_note(self.current_decl))
         self.refuse(at, "type.bound", msg.build())
         true
     }

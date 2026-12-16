@@ -1,0 +1,23 @@
+// refuses: type.bound at 21:21
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` using `Self`'s conditional conformance, which holds only where the extension's bound does (SL-1338)
+
+func same<U: Equatable>(a: &U, b: &U) -> Bool {
+    a == b
+}
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: Equatable>: Equatable {
+    func equals(&self, other: &Self) -> Bool {
+        self.value == other.value
+    }
+}
+
+extension Wrap<T: Equatable>: NoCopy {
+    func deinit(&var self) {
+        let _same = same(&self, &self)
+    }
+}

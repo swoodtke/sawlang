@@ -1,0 +1,13 @@
+// refuses: type.bound at 11:21
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a spelled `.copy()` in a `deinit` through the conformance's `ExplicitCopy` bound, which drop glue never checks (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: ExplicitCopy>: NoCopy {
+    func deinit(&var self) {
+        let _keep = self.value.copy()
+    }
+}

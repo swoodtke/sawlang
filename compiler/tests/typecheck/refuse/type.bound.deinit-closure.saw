@@ -1,0 +1,13 @@
+// refuses: type.bound at 11:29
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a closure inside a `deinit` inherits its scope: the extension's bound is not in it either (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: ExplicitCopy>: NoCopy {
+    func deinit(&var self) {
+        let _n = { let _c = self.value.copy(); 1 }()
+    }
+}

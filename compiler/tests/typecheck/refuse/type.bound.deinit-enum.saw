@@ -1,0 +1,19 @@
+// refuses: type.bound at 14:29
+// message: a `deinit` runs for every `Slot`, whatever `T` is
+// a generic enum's `deinit` using its extension's `ExplicitCopy` bound (SL-1338)
+
+enum Slot<T> {
+    case Full(value: T)
+    case Empty
+}
+
+extension Slot<T: ExplicitCopy>: NoCopy {
+    func deinit(&var self) {
+        match self {
+            case Full(v) -> {
+                let _kept = v.copy()
+            },
+            case Empty -> {}
+        }
+    }
+}

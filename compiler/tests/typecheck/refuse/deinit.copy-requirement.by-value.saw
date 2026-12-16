@@ -1,0 +1,16 @@
+// refuses: deinit.copy-requirement at 13:10
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` handing its value by value to an unbounded generic (SL-1338)
+
+func sink<U>(x: U) {
+}
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        sink(self.value)
+    }
+}

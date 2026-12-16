@@ -570,6 +570,10 @@ extension TcProgram {
                 continue
             }
             try! seen.push(a.ty)
+            if on_type && self.bounds_extension(d) < 0 {
+                self.refuse_deinit_copy(d, &a, owner)
+                continue
+            }
             let declarer = if on_type { ext } else { d }
             let g = self.generic(declarer, info.a)
             let ec = self.known.explicit_copy
@@ -628,6 +632,34 @@ extension TcProgram {
         }
         let site = self.decl_site(d)
         self.refuse_in(info.module, site, "copy.declared-bound", msg.build())
+    }
+
+    // A `deinit` that copies a parameter of its type with nothing written.
+    // Drop glue runs it for every instance, so no call can discharge the
+    // requirement, and the extension's grant of `Copy` is not in scope in it
+    // (`bounds_extension`); only the type's own declaration can promise it.
+    func refuse_deinit_copy(&var self, d: Int, a: &TcAtom, owner: Int) {
+        let info = self.res.decls[d]
+        let param = self.type_text(a.ty)
+        let type_name = self.name_text(self.res.decls[owner].name)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.res.decl_path(d))
+        try! msg.append("` copies `")
+        try! msg.append(param)
+        try! msg.append("` with nothing written, as it ")
+        try! msg.append(self.copy_origin_text(a.origin))
+        try! msg.append(", and a `deinit` runs for every `")
+        try! msg.append(type_name)
+        try! msg.append("`, whatever `")
+        try! msg.append(param)
+        try! msg.append("` is, so no call can require it to be Copy: declare `")
+        try! msg.append(param)
+        try! msg.append(": Copy` on `")
+        try! msg.append(type_name)
+        try! msg.append("` itself, borrow the value, or move it out with `take()`")
+        let site = self.decl_site(d)
+        self.refuse_in(info.module, site, "deinit.copy-requirement", msg.build())
     }
 
     // Every item of top unit `u` and its closures.

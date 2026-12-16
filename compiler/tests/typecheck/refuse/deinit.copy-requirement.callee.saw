@@ -1,0 +1,19 @@
+// refuses: deinit.copy-requirement at 16:10
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` calling a member whose inferred requirement is Copy (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T> {
+    func dup(&self) -> T {
+        self.value
+    }
+}
+
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        let _keep = self.dup()
+    }
+}

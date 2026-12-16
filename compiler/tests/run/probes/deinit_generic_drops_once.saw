@@ -1,0 +1,91 @@
+// probe: stated
+// about: a generic `deinit` runs for every instance and drops each NoCopy value once: it borrows or moves its parts out, and std's Vector, Map and Set destructors do the same at a counted NoCopy element (SL-1338)
+// speeds: -O0 -O2
+// leaks: none
+// prints: wrap made 3 dropped 3
+// prints: vector made 5 dropped 5
+// prints: map made 8 dropped 8
+// prints: set made 11 dropped 11
+
+static MADE: Atomic<Int> = Atomic(0)
+static DROPPED: Atomic<Int> = Atomic(0)
+
+struct Ticket {
+    id: Int
+}
+
+extension Ticket: NoCopy {
+    func deinit(&var self) {
+        DROPPED.fetch_add(1)
+    }
+}
+
+@synthesize
+extension Ticket: Equatable {}
+
+@synthesize
+extension Ticket: Hashable {}
+
+func ticket(id: Int) -> Ticket {
+    MADE.fetch_add(1)
+    Ticket(id: id)
+}
+
+func inspect<U>(slot: &U?) -> Bool {
+    slot.is_some()
+}
+
+func consume<U>(value: U) {
+}
+
+struct Wrap<T> {
+    slot: T?
+}
+
+// Written under no bound at all: the body borrows the slot and moves its
+// payload out, the two things a `deinit` may do with a `T`.
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        if inspect(&self.slot) {
+            consume(self.slot.take())
+        }
+    }
+}
+
+func wraps() {
+    let a = Wrap<Ticket>(slot: ticket(1))
+    let b = Wrap<Ticket>(slot: ticket(2))
+    let c = Wrap<Int>(slot: 3)
+    let d = Wrap<Ticket>(slot: ticket(3))
+}
+
+func vectors() {
+    var v = Vector<Ticket>()
+    try! v.push(ticket(10))
+    try! v.push(ticket(11))
+}
+
+func maps() {
+    var m = Map<Int, Ticket>()
+    try! m.insert(1, ticket(20))
+    try! m.insert(2, ticket(21))
+    try! m.insert(3, ticket(22))
+}
+
+func sets() {
+    var s = Set<Ticket>()
+    try! s.insert(ticket(30))
+    try! s.insert(ticket(31))
+    try! s.insert(ticket(32))
+}
+
+func main() {
+    wraps()
+    print("wrap made {} dropped {}", MADE.load(), DROPPED.load())
+    vectors()
+    print("vector made {} dropped {}", MADE.load(), DROPPED.load())
+    maps()
+    print("map made {} dropped {}", MADE.load(), DROPPED.load())
+    sets()
+    print("set made {} dropped {}", MADE.load(), DROPPED.load())
+}

@@ -234,6 +234,38 @@ extension TcProgram {
         } else if type_decl >= 0 {
             self.current_self = self.self_type_of(type_decl)
         }
+        if self.current_ext >= 0 && self.current_ext != d {
+            self.current_ext = self.bounds_extension(d)
+        }
+    }
+
+    // THE BOUNDS-ENVIRONMENT FUNNEL: the extension whose conditions a body
+    // of declaration `d` may assume, or -1 for none. A member assumes the
+    // extension it is written in; a `deinit` assumes none, because drop glue
+    // runs it for every instance of its type and no call discharges a
+    // condition its body relied on. `Self` still reads from the written
+    // extension. (SL-1338)
+    // ENTRY POINTS:
+    //     enter_decl
+    //     satisfies_here (mir)
+    //     check_declared_copy
+    public func bounds_extension(&self, d: Int) -> Int {
+        if d < 0 {
+            return -1
+        }
+        let parent = self.res.decls[d].parent
+        if parent < 0 || self.res.decls[parent].kind != ResDeclKind.Extension {
+            return -1
+        }
+        if self.is_deinit_decl(d) {
+            return -1
+        }
+        parent
+    }
+
+    public func is_deinit_decl(&self, d: Int) -> Bool {
+        let info = self.res.decls[d]
+        info.kind == ResDeclKind.Method && self.name_text(info.name).equals("deinit")
     }
 
     // A nominal type applied to its own parameters: what `Self` is inside it.

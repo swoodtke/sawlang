@@ -1,0 +1,14 @@
+// refuses: deinit.copy-requirement at 10:17
+// message: declare `T: Copy` on `Wrap` itself
+// a public `deinit` whose extension declares `T: Copy`, which `copy.declared-bound` excuses for a method (SL-501) and a `deinit` may not use (SL-1338)
+
+public struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: Copy>: NoCopy {
+    public func deinit(&var self) {
+        let copied = self.value
+        let _keep = copied
+    }
+}

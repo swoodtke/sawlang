@@ -1,0 +1,17 @@
+// refuses: member.unknown at 15:29
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` calling a requirement of a trait only its extension bounds `T` by (SL-1338)
+
+trait Describe {
+    func describe(&self) -> Int
+}
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: Describe>: NoCopy {
+    func deinit(&var self) {
+        let _n = self.value.describe()
+    }
+}

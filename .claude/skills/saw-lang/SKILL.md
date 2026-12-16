@@ -753,6 +753,12 @@ is still fine. Nor may your own trait list `Deinit` as a parent
 (`trait Closeable: Deinit {}` is refused at the trait): only `NoCopy` and
 `ExplicitCopy` do, since a conformance to anything else would give a type a
 `deinit` that no scope exit calls.
+**A `deinit` sees only its TYPE's declaration bounds** (SL-1338): it runs for
+every instance through drop glue, so no call checks what it assumed. A bound
+its extension adds (`extension Wrap<T: ExplicitCopy>: NoCopy`) is not in scope
+in it, and a silent copy of a `T` (field read, by-value argument, `[x; N]`) is
+refused as `deinit.copy-requirement` unless `Wrap` itself declares `T: Copy`.
+Borrow the value or `take()` it out instead.
 ```saw-fragment
 var w = move v         // v now invalid (use-after-move = compile error)
 var u = w.copy()       // explicit duplicate

@@ -1,0 +1,13 @@
+// refuses: format.argument at 11:21
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` rendering its value through a `Printable` bound only the extension adds (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: Printable>: NoCopy {
+    func deinit(&var self) {
+        print("{}", self.value)
+    }
+}

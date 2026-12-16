@@ -8087,6 +8087,37 @@ refused beside one wherever it is written. A `deinit` in a plain extension
 runs for every instance of the type, so that extension adds no bound and names
 no concrete argument; one that does is refused as `deinit.constrained-extension`.
 
+A `deinit` runs for every instance of its type, reached through drop glue and
+never through a call, so no call site checks what its body assumed. Its body
+sees only the bounds the type's own declaration states. A bound its extension
+or copy-policy conformance adds (`extension Wrap<T: ExplicitCopy>: NoCopy`) is
+not in scope in it, and a `deinit` written for one instantiation
+(`extension Wrap<Int>`) is refused. A `deinit` also owes no inferred Copy
+requirement ([The Copy Trait Family](#the-copy-trait-family)): a silent copy of
+a type parameter's value in its body, whether a field read, a by-value
+argument, a repeat literal or a callee that copies, is refused at the
+declaration unless the type's own declaration bounds the parameter `Copy`.
+Borrowing the value, or moving it out with `take()`, stays legal.
+
+```saw-error
+// error-rule: deinit.copy-requirement
+// error-contains: a `deinit` runs for every `Wrap`
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        let copied = self.value
+        let _keep = copied
+    }
+}
+// error: `Wrap.deinit` copies `T` with nothing written, as it copies one at
+//        line 9, and a `deinit` runs for every `Wrap`, whatever `T` is, so no
+//        call can require it to be Copy: declare `T: Copy` on `Wrap` itself,
+//        borrow the value, or move it out with `take()`
+```
+
 The compiler inserts `deinit()` calls at every scope exit: falling off the end
 of a block, `return`, `break`, `continue`, and error propagation. Each scope
 releases its own bindings in reverse declaration order, and a jump out of

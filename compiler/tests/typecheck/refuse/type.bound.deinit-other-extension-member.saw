@@ -1,0 +1,19 @@
+// refuses: type.bound at 17:26
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` calling a member another constrained extension declares (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: Copy> {
+    func dup(&self) -> T {
+        self.value
+    }
+}
+
+extension Wrap<T: Copy>: NoCopy {
+    func deinit(&var self) {
+        let _keep = self.dup()
+    }
+}

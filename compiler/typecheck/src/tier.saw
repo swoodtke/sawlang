@@ -12,7 +12,7 @@ import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.declarations.{tc_build_signatures}
-import sawtypecheck.model.{TC_EFFECT_SENDABLE, TC_TIER_COPY, TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcConformance, TcObligation, TcTier, TcUse}
+import sawtypecheck.model.{TC_EFFECT_SENDABLE, TC_TIER_COPY, TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcConformance, TcHeadKind, TcObligation, TcTier, TcUse}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.signatures.{TcContext}
 import sawtypecheck.spell.{tc_effects_text}
@@ -825,6 +825,7 @@ extension TcProgram {
         } else if o.trait_decl == self.known.send || o.trait_decl == self.known.sync {
             try! msg.append(self.thread_safety_note(o.arg, o.trait_decl, o.module))
         }
+        try! msg.append(self.deinit_scope_note(o.env_decl))
         self.refuse_in(o.module, o.node, "type.bound", msg.build())
     }
 
@@ -1051,6 +1052,68 @@ extension TcProgram {
             k = k + 1
         }
         false
+    }
+
+    // What a refusal inside body `d` adds when `d` is a `deinit` written in
+    // an extension that bounds a type parameter beyond its type's
+    // declaration: the bound it may have relied on is not in scope there. ""
+    // elsewhere. Appended at the refusals of a missing bound or member.
+    // ENTRY POINTS:
+    //     refuse_bound
+    //     refuse_unmet_member
+    //     refuse_unknown_member
+    //     refuse_no_method
+    //     refuse_no_init_requirement
+    //     check_formattable
+    //     check_builtin_copy
+    //     check_compound_operands
+    //     resolve_comparison
+    public func deinit_scope_note(&var self, d: Int) -> String {
+        if d < 0 || not self.is_deinit_decl(d) {
+            return ""
+        }
+        let ext = self.res.decls[d].parent
+        if ext < 0 || self.res.decls[ext].kind != ResDeclKind.Extension || self.head_kind(ext) != TcHeadKind.Generic {
+            return ""
+        }
+        let target = self.ext_target(ext)
+        if target < 0 {
+            return ""
+        }
+        let s = self.sigs[ext]
+        var k = 0
+        while k < s.generic_count {
+            let g = self.generics[s.generic_first + k]
+            var j = 0
+            while j < g.bound_count {
+                let bound = self.traits[g.bound_first + j]
+                j = j + 1
+                if self.generic_grants(target, k, bound) {
+                    continue
+                }
+                var out = StringBuilder()
+                let type_name = self.name_text(self.res.decls[target].name)
+                let param = self.name_text(g.name)
+                try! out.append("; a `deinit` runs for every `")
+                try! out.append(type_name)
+                try! out.append("`, whatever `")
+                try! out.append(param)
+                try! out.append("` is, so it sees only `")
+                try! out.append(type_name)
+                try! out.append("`'s own bounds, not the `")
+                try! out.append(param)
+                try! out.append(": ")
+                try! out.append(self.name_text(self.res.decls[bound].name))
+                try! out.append("` its extension adds: bound `")
+                try! out.append(param)
+                try! out.append("` on `")
+                try! out.append(type_name)
+                try! out.append("` itself")
+                return out.build()
+            }
+            k = k + 1
+        }
+        ""
     }
 
     // Whether parameter `index` of `d` has a bound that is `tr` or refines it.

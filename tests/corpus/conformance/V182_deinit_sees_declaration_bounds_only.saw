@@ -1,0 +1,36 @@
+// Conformance row V182 — a `deinit` sees only its type declaration's bounds
+//
+// A `deinit` runs for every instance of its type, reached through drop glue and
+// never through a call, so no call site checks what its body assumed. The
+// extension's `T: ExplicitCopy` below is therefore not in scope in the body:
+// `Wrap<Ticket>` drops, and the `.copy()` would duplicate a `NoCopy` value
+// whose own `deinit` then runs twice.
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.bound
+// EXPECT-ERROR-CONTAINS: a `deinit` runs for every `Wrap`
+
+struct Ticket {
+    id: Int
+}
+
+extension Ticket: NoCopy {
+    func deinit(&var self) {
+        print("drop ticket {}", self.id)
+    }
+}
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: ExplicitCopy>: NoCopy {
+    func deinit(&var self) {
+        let copied = self.value.copy()
+        let _keep = copied
+    }
+}
+
+func main() {
+    let w = Wrap<Ticket>(value: Ticket(id: 1))
+    print("made {}", w.value.id)
+}

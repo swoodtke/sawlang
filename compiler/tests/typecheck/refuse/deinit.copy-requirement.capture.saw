@@ -1,0 +1,16 @@
+// refuses: deinit.copy-requirement at 10:10
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a closure in a `deinit` capturing a `T` local by value while it is used again (SL-1338)
+
+struct Wrap<T> {
+    slot: T?
+}
+
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        if let v = self.slot.take() {
+            let _f = { v }
+            let _b = v
+        }
+    }
+}

@@ -1,0 +1,13 @@
+// refuses: extension.specialized-conformance at 9:22
+// message: declare it for every instantiation
+// a `deinit` written for one instantiation would run, with `T` read as `Int`, for every `Wrap` (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<Int>: NoCopy {
+    func deinit(&var self) {
+        let _next = self.value + 1
+    }
+}

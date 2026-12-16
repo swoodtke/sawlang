@@ -1,0 +1,14 @@
+// refuses: deinit.copy-requirement at 10:17
+// message: declare `T: Copy` on `Wrap` itself
+// a public `deinit` gets this refusal, not `copy.declared-bound`, whose advice to declare the tier on the extension is the hole (SL-1338)
+
+public struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T>: NoCopy {
+    public func deinit(&var self) {
+        let copied = self.value
+        let _keep = copied
+    }
+}

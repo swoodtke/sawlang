@@ -232,7 +232,8 @@ extension Set<T: ExplicitCopy, A: Allocator = GlobalAllocator>: ExplicitCopy {
         Set<T, A>(map: self.map.copy())
     }
 
-    // The map holds every element, and its own destructor destroys them.
+    // The map holds every element, and its own destructor destroys them. A
+    // `deinit` sees only `Set`'s own bounds, not this conformance's.
     public func deinit(&var self) {
     }
 }

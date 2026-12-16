@@ -625,7 +625,7 @@ extension Map<K: ExplicitCopy, V: ExplicitCopy, A: Allocator = GlobalAllocator>:
 
     // The copy policy is the type's for every `K` and `V`, so this is every
     // map's destructor though the conformance's `copy()` exists only where
-    // both are ExplicitCopy. An Empty or Tombstone slot drops as nothing.
+    // both are ExplicitCopy; the body sees only `Map`'s own bounds. An Empty or Tombstone slot drops as nothing.
     public func deinit(&var self) unsafe {
         if self.capacity == 0 {
             return

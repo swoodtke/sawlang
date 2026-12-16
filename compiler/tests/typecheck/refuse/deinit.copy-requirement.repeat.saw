@@ -1,0 +1,13 @@
+// refuses: deinit.copy-requirement at 10:10
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a repeat literal copies its element into every slot (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        let _pair = [self.value; 2]
+    }
+}

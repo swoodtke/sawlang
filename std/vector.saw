@@ -775,7 +775,8 @@ extension Vector<T: ExplicitCopy, A: Allocator = GlobalAllocator>: ExplicitCopy 
 
     // The copy policy is the type's for every `T`, a move-only element's
     // included, so this is every vector's destructor though the conformance's
-    // `copy()` exists only where `T` is ExplicitCopy. Elements popped or moved
+    // `copy()` exists only where `T` is ExplicitCopy; the body sees only
+    // `Vector`'s own bounds, not that one. Elements popped or moved
     // out have left `length`, so they are never visited; the buffer goes back
     // to this vector's own `A`.
     public func deinit(&var self) unsafe {

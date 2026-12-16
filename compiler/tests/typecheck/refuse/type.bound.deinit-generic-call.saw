@@ -1,0 +1,16 @@
+// refuses: type.bound at 14:9
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` passing its value to a generic whose bound only the extension grants (SL-1338)
+
+func keep<U: Copy>(x: &U) {
+}
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: Copy>: NoCopy {
+    func deinit(&var self) {
+        keep(&self.value)
+    }
+}

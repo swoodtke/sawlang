@@ -1,0 +1,13 @@
+// refuses: operator.undefined at 11:21
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` comparing its value through an `Equatable` bound only the extension adds (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T: Equatable>: NoCopy {
+    func deinit(&var self) {
+        let _same = self.value == self.value
+    }
+}

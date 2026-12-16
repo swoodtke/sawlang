@@ -1,0 +1,14 @@
+// refuses: deinit.copy-requirement at 10:10
+// message: a `deinit` runs for every `Wrap`, whatever `T` is
+// a `deinit` reading its value out of `self` with nothing written: no call discharges the Copy requirement (SL-1338)
+
+struct Wrap<T> {
+    value: T
+}
+
+extension Wrap<T>: NoCopy {
+    func deinit(&var self) {
+        let copied = self.value
+        let _keep = copied
+    }
+}
