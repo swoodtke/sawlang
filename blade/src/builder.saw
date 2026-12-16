@@ -23,6 +23,7 @@ import blade.sosimg.*
 import toml.{TomlDoc, TomlPosition, key_literal, string_literal}
 import std.data.{Data}
 import std.directory.{Directory}
+import std.env.{Env}
 import std.file.{File}
 import std.path.{Path}
 import std.process.{Command}
@@ -183,27 +184,95 @@ func append_tree_saw(b: &var StringBuilder, dir: String) {
 // Build avoidance (freshness stamp)
 // =============================================================================
 
-// Has nothing reachable changed since the last build, AND is `artifact`
-// still where that build left it? `build` and `build_sos_image` each ran
-// this exact check, closed over their own layout/hash/artifact.
-func is_up_to_date(layout: &BuildLayout, hash: &String, artifact: String) -> Bool {
+// THE STAMP FUNNEL: a build stamp (a hosted build's, or an image's object key
+// and link key) is read, removed and written only here. A
+// stamp vouches for every artifact of its build, so it is removed before any
+// step that rewrites one and written, by rename, after the last step
+// succeeded: a failure anywhere in between leaves no stamp, never an old one
+// beside a new artifact.
+//
+// ENTRY POINTS:
+//   is_up_to_date
+//   clear_build_stamp
+//   record_build_stamp
+
+// Has nothing reachable changed since the last build, AND is every artifact a
+// consumer reads (`artifacts`: the binary, or an image's ELF and sosimg) still
+// where that build left it? `build` and `build_sos_image` each ran this exact
+// check, closed over their own layout, hash and artifacts.
+func is_up_to_date(stamp: String, hash: &String, artifacts: &Vector<String>) -> Bool {
     // An empty hash is a build whose inputs could not all be named, and a
     // missing stamp reads as empty: neither may match.
-    if hash.is_empty() || not read_file(layout.stamp()).equals(hash) {
+    if hash.is_empty() || not read_file(stamp).equals(hash) {
         return false
     }
-    File.exists(Path(s: artifact))
+    var i = 0
+    while i < artifacts.len() {
+        if not File.exists(Path(s: artifacts.get(i) ?? "")) {
+            return false
+        }
+        i = i + 1
+    }
+    true
 }
 
-// Record this target's build hash beside its artifact, for the next build's
-// `is_up_to_date` to find. A stamp that cannot be written only costs the
-// next build its cache hit.
-func record_build_stamp(layout: &BuildLayout, hash: &String) {
-    match File.create(Path(s: layout.stamp())) {
+// The files a link's depfile names (the script and everything it INCLUDEs),
+// each by path and digest; "" when there is no depfile.
+func link_closure_text(link_depfile: String) -> String {
+    var b = StringBuilder()
+    if not link_depfile.is_empty() && File.exists(Path(s: link_depfile)) {
+        let closure = parse_depfile(read_file(link_depfile))
+        var k = 0
+        while k < closure.len() {
+            let named = closure.get(k) ?? ""
+            try! b.append("\nlink-input={named} {file_digest(named)}\n")
+            k = k + 1
+        }
+    }
+    b.build()
+}
+
+// Remove this target's stamp, before the work that rewrites what it covers.
+func clear_build_stamp(stamp: String) {
+    if File.exists(Path(s: stamp)) {
+        let _ = File.remove(Path(s: stamp))
+    }
+}
+
+// Record this target's build hash beside its artifacts, for the next build's
+// `is_up_to_date` to find. The text is written beside the stamp and renamed
+// onto it, so a stamp is whole or absent. A stamp that cannot be written only
+// costs the next build its cache hit, and says so.
+func record_build_stamp(stamp: String, hash: &String) {
+    let pending = "{stamp}.tmp"
+    match File.create(Path(s: pending)) {
         case Ok(f) -> {
-            let _ = f.write(try! hash.to_data())
+            match f.write(try! hash.to_data()) {
+                case Ok(_) -> {},
+                case Err(_) -> {
+                    print("    note: could not record the build hash")
+                    return
+                }
+            }
         },
-        case Err(_) -> print("    (could not record the build hash)")
+        case Err(_) -> {
+            print("    note: could not record the build hash")
+            return
+        }
+    }
+    match File.rename(Path(s: pending), Path(s: stamp)) {
+        case Ok(_) -> {},
+        case Err(_) -> print("    note: could not record the build hash")
+    }
+}
+
+// The identity of this Blade: a digest of its own executable's bytes, so a
+// Blade that links or converts differently never answers for another's output.
+// "" when the executable cannot be found.
+func blade_identity() -> String {
+    match Env.executable_path() {
+        case Ok(path) -> file_digest(path),
+        case Err(_) -> ""
     }
 }
 
@@ -595,7 +664,7 @@ extension Builder {
 
     // Content hash of everything the build reads or chooses, hashing CONTENT,
     // not mtimes. One line per class of input:
-    //   - the marker `blade-hash-3;`, so a stamp from another hash layout never matches
+    //   - the marker `blade-hash-4;`, so a stamp from another hash layout never matches
     //   - `Saw.toml` and `Saw.lock`
     //   - every `*.saw` under the package's `src` and under each dependency's
     //     `src`, subdirectories included, in sorted order
@@ -605,102 +674,147 @@ extension Builder {
     //   - the target `layout` names (an out-dir is the caller's, so one stamp
     //     may be asked about by builds for different targets)
     //   - `linker_script` ("" for none), by path and content
+    //   - `link_depfile`, the depfile the last link wrote ("" for none, and
+    //     none exists before the first link): every file it names, which holds
+    //     the scripts the linker script INCLUDEs, by path and content
     //   - each `--module-path` entry: NAME, DIR as written, and the `*.saw`
     //     under DIR
-    //   - `native`, an image's space-separated native units, each by path and
-    //     content; a header a unit includes is not tracked
+    //   - `units`, an image's native-unit objects, each with the key its
+    //     compile wrote (the unit's source, arguments and headers)
     //   - `plan`, the link inputs of the `[native]` tables (nothing when there are
     //     none): each object's and archive's path and BYTES, then the library
     //     directories, libraries and frameworks by name, then the root's link
     //     flags; a named system
     //     library's contents are not tracked
-    //   - `tools`, the C compiler and linker an image build will run, and the CPU
+    //   - `tools`, the C compiler and linker an image build will run, each by
+    //     path and `--version` line, and the CPU
     //     both halves compile for, whichever of the manifest or `--target-cpu`
     //     named it, and the manifest's part of the feature list, likewise
     //     (`--target-features`) ("" for a hosted build)
+    //   - this Blade, by a digest of its executable
+    //   - the digest of the whole text, `text_digest`: length and two wrapping
+    //     hashes of the bytes
     //   - the `SAWC` command, or that it is unset
     //   - the compiler's identity, `compiler_identity()`: `sawc --build-id`,
     //     which covers the binary, its std and its runtime, or the first line
     //     of `--version` for a compiler that does not know the flag
     //   - the effective `optimize` level, which `--optimize` may set without
     //     touching a file (each C object's own level is in its key)
-    // Returns "" when the compiler's identity cannot be read: that build is
-    // never up to date, and compiling reports the real failure.
+    // Returns "" when the compiler's or Blade's identity cannot be read, and
+    // says so: that build is never up to date, and compiling reports the real
+    // failure.
     //
     // ENTRY POINTS:
     //   build
     //   build_sos_image
     public func build_hash(&self, res: &Resolution, layout: &BuildLayout, linker_script: String,
-                           native: String, plan: &NativePlan, tools: String) -> String {
+                           link_depfile: String, units: &Vector<String>, plan: &NativePlan,
+                           tools: String) -> String {
+        self.freshness_key(0, "", "", &res, &layout, linker_script, link_depfile, &units, &plan, tools)
+    }
+
+    // THE KEY FUNNEL: every input of a build, in the key that vouches for it.
+    // `part` 0 is the whole build (a hosted one: compile and link are one run),
+    // 1 the Saw object of an image (what changes the object sawc writes), 2 an
+    // image's link (the object key, every object's bytes, the linker, the
+    // script and what it INCLUDEs, the `[native]` link inputs). A link-only
+    // change moves key 2 and leaves key 1, which is what lets a build relink
+    // without running sawc. `saw_object` and `object_key` are read by part 2
+    // alone. (SL-1342)
+    //
+    // ENTRY POINTS:
+    //   build_hash         (part 0, hosted)
+    //   object_key         (part 1, image)
+    //   link_base          (part 2, image; `link_key` adds the link's depfile)
+    func freshness_key(&self, part: Int, object_key: String, saw_object: String, res: &Resolution,
+                       layout: &BuildLayout, linker_script: String, link_depfile: String,
+                       units: &Vector<String>, plan: &NativePlan, tools: String) -> String {
         let identity = self.compiler_identity()
         if identity.is_empty() {
+            print("    note: not cached: the compiler's identity could not be read (`{self.compiler()} --build-id`)")
+            return ""
+        }
+        let blade = blade_identity()
+        if blade.is_empty() {
+            print("    note: not cached: Blade's own executable could not be read")
             return ""
         }
         var b = StringBuilder()
-        try! b.append("blade-hash-3;")
-        try! b.append(read_file("Saw.toml"))
-        try! b.append(read_file("Saw.lock"))
-        append_tree_saw(&var b, "src")
-        if let entry = self.find_source_file() {
-            if not entry.starts_with("src/") {
-                append_file(&var b, "entry", entry)
+        let whole_object = part != 2
+        let whole_link = part != 1
+        if part == 1 {
+            try! b.append("blade-object-1;")
+        } else if part == 2 {
+            try! b.append("blade-link-1;")
+            try! b.append("\nobject-key={object_key}\n")
+            try! b.append("\nsaw-object={saw_object} {file_digest(saw_object)}\n")
+        } else {
+            try! b.append("blade-hash-4;")
+        }
+        if whole_object {
+            try! b.append(read_file("Saw.toml"))
+            try! b.append(read_file("Saw.lock"))
+            append_tree_saw(&var b, "src")
+            if let entry = self.find_source_file() {
+                if not entry.starts_with("src/") {
+                    append_file(&var b, "entry", entry)
+                }
             }
         }
         var i = 0
-        while i < res.len() {
+        while whole_object && i < res.len() {
             let dir = self.dep_dir(&res, i)
             append_tree_saw(&var b, "{dir}/src")
             append_file(&var b, "dependency-manifest", "{dir}/Saw.toml")
             i = i + 1
         }
         try! b.append("\ntarget={layout.target_name()}\n")
-        if not linker_script.is_empty() {
+        if whole_link && not linker_script.is_empty() {
             append_file(&var b, "linker-script", linker_script)
         }
+        if part == 0 {
+            try! b.append(link_closure_text(link_depfile))
+        }
         var m = 0
-        while m < self.module_paths.len() {
+        while whole_object && m < self.module_paths.len() {
             if let entry = self.module_paths.get(m) {
                 try! b.append("\nmodule-path={entry.name}={entry.dir}\n")
                 append_tree_saw(&var b, entry.dir)
             }
             m = m + 1
         }
-        let units = try! native.split(" ")
         var u = 0
-        while u < units.len() {
-            if let unit = units.get(u) {
-                if not unit.is_empty() {
-                    append_file(&var b, "native", unit)
-                }
-            }
+        while whole_link && u < units.len() {
+            let object = units.get(u) ?? ""
+            try! b.append("\nnative-unit={object} {read_file("{object}.key")} {file_digest(object)}\n")
             u = u + 1
         }
         var c = 0
-        while c < plan.sources.len() {
+        while whole_link && c < plan.sources.len() {
             if let one = plan.sources.find(c) {
-                try! b.append("\nnative-c-key={one.object} {read_file("{one.object}.key")}\n")
+                try! b.append("\nnative-c-key={one.object} {read_file("{one.object}.key")} {file_digest(one.object)}\n")
             }
             c = c + 1
         }
         var f = 0
-        while f < plan.files.len() {
+        while whole_link && f < plan.files.len() {
             if let entry = plan.files.get(f) {
                 try! b.append("\nnative-{entry.kind}={entry.value} {file_digest(entry.value)}\n")
             }
             f = f + 1
         }
         var d = 0
-        while d < plan.library_paths.len() {
+        while whole_link && d < plan.library_paths.len() {
             try! b.append("\nnative-library-path={plan.library_paths.get(d) ?? ""}\n")
             d = d + 1
         }
         var l = 0
-        while l < plan.libraries.len() {
+        while whole_link && l < plan.libraries.len() {
             try! b.append("\nnative-library={plan.libraries.get(l) ?? ""}\n")
             l = l + 1
         }
         var w = 0
-        while w < plan.frameworks.len() {
+        while whole_link && w < plan.frameworks.len() {
             try! b.append("\nnative-framework={plan.frameworks.get(w) ?? ""}\n")
             w = w + 1
         }
@@ -717,7 +831,35 @@ extension Builder {
         }
         try! b.append("\ncompiler-identity={identity}\n")
         try! b.append("\noptimize={self.effective_optimize()}\n")
-        hash_string(b.build())
+        try! b.append("\nblade={blade}\n")
+        let label = if part == 1 { "blade-object-1" } else if part == 2 { "blade-link-1" } else { "blade-hash-4" }
+        "{label} {text_digest(b.build())}"
+    }
+
+    // The key of an image's Saw object: everything that changes what sawc
+    // writes. `tools` names the CPU and features only.
+    func object_key(&self, res: &Resolution, layout: &BuildLayout, units: &Vector<String>,
+                    plan: &NativePlan, tools: String) -> String {
+        self.freshness_key(1, "", "", &res, &layout, "", "", &units, &plan, tools)
+    }
+
+    // The link key's base: the object key, every object's bytes, the script,
+    // the `[native]` inputs and the linker. Every input is digested here, once,
+    // before the link reads it, so an edit during the build is never stamped.
+    func link_base(&self, object_key: String, saw_object: String, res: &Resolution, layout: &BuildLayout,
+                   linker_script: String, units: &Vector<String>, plan: &NativePlan,
+                   tools: String) -> String {
+        self.freshness_key(2, object_key, saw_object, &res, &layout, linker_script, "", &units, &plan, tools)
+    }
+
+    // The link key: the base and the files a link's depfile names, by digest.
+    // The closure is the one input the link itself reveals, so it is read after
+    // the link; an INCLUDEd file edited during the link is not covered.
+    func link_key(&self, base: String, link_depfile: String) -> String {
+        if base.is_empty() {
+            return ""
+        }
+        "blade-link-1 {text_digest("{base}{link_closure_text(link_depfile)}")}"
     }
 
     // The tables of `tables` (`[native.<triple>]` names, `owners[k]` the package
@@ -1019,6 +1161,13 @@ extension Builder {
             case Ok(found) -> found,
             case Err(e) -> { return BuildError(msg: e.text()) }
         }
+        try self.compile_native_as(clang, identity, &jobs)
+        return
+    }
+
+    // The same compiles for a caller that already asked for the compiler's
+    // identity (`clang_identity`).
+    func compile_native_as(&self, clang: String, identity: String, jobs: &Vector<CJob>) -> Result<Void, BuildError> {
         match compile_c_sources(&jobs, clang, identity) {
             case Ok(_) -> {},
             case Err(e) -> { return BuildError(msg: e.text()) }
@@ -1475,6 +1624,44 @@ extension Builder {
         return BuildError(msg: "Saw.toml [sos]: [{cfg.section}] target-cpu: `sawc tools --target {cfg.target} --target-cpu {cfg.target_cpu}` failed:\n{out.stdout}")
     }
 
+    // Run sawc over the image's Saw half, writing `obj`.
+    func compile_image_object(&self, cfg: &SosConfig, res: &Resolution, plan: &NativePlan,
+                              source_file: String, obj: String) -> Result<Int, BuildError> {
+        var saw = self.compiler_command()
+        try! saw.arg(source_file)
+        try! saw.arg("-o")
+        try! saw.arg(obj)
+        try! saw.arg(self.optimize_flag())
+        // The image links with `ld.lld`, so sawc only checks the root's link
+        // flags here.
+        var lflag = 0
+        while lflag < plan.link_flags.len() {
+            try! saw.arg("--link-flag")
+            try! saw.arg(plan.link_flags.get(lflag) ?? "")
+            lflag = lflag + 1
+        }
+        self.add_image_arguments(&var saw, &cfg)
+        // The package's own name maps to its module root, so its sources may
+        // import one another as `<name>.module`.
+        try! saw.arg("--module-path")
+        try! saw.arg(self.manifest.own_module_path())
+        var i = 0
+        while i < res.len() {
+            try! saw.arg("--module-path")
+            try! saw.arg("{res.name(i)}={self.dep_dir(&res, i)}/src")
+            i = i + 1
+        }
+        self.add_module_paths(&var saw)
+        let lint_words = try self.lint_arguments(true)
+        var lw = 0
+        while lw < lint_words.len() {
+            try! saw.arg(lint_words.get(lw) ?? "")
+            lw = lw + 1
+        }
+        try self.run_tool(&saw, "sawc")
+        0
+    }
+
     // Build an SOS process image (design 140 unit B; sos/spec.md §6).
     //
     // `sawc --freestanding` for the Saw half, the cross `clang` for the one
@@ -1523,6 +1710,15 @@ extension Builder {
         let recorded = try self.recorded_tools(&cfg)
         let clang = sos_clang(recorded)
         let linker = sos_ld(recorded)
+        // Each tool by path and `--version` line: the stamp names what ran.
+        let clang_id = match clang_identity(clang) {
+            case Ok(found) -> found,
+            case Err(e) -> { return BuildError(msg: e.text()) }
+        }
+        let linker_id = match tool_identity(linker, "ld.lld") {
+            case Ok(found) -> found,
+            case Err(e) -> { return BuildError(msg: e.text()) }
+        }
         let plan = try self.link_plan(&res, cfg.target, &layout)
         // A framework is refused before any C compiles.
         if plan.frameworks.len() > 0 {
@@ -1553,8 +1749,38 @@ extension Builder {
             }
             j = j + 1
         }
+        // `[sos] native` is a space-separated list of translation units, each
+        // compiled separately so a HAL file and a shared runtime file can be
+        // named without either knowing about the other. Each compiles as a
+        // `[native]` C source does, so the headers it includes are tracked. The
+        // units are the package's own C, so they follow its level and flags.
+        var unit_objects = Vector<String>()
+        let units = try! cfg.native.split(" ")
+        var u = 0
+        while u < units.len() {
+            let unit = units.get(u) ?? ""
+            let at = u
+            u = u + 1
+            if unit.is_empty() {
+                continue
+            }
+            let unit_object = layout.artifact("{name}.native{at}.o")
+            let unit_depfile = "{unit_object}.d"
+            let none = Vector<String>()
+            var args = native_compile_arguments(&cfg, unit, unit_object, plan.root_optimize, &none)
+            let extra = c_extra_arguments(unit_depfile, &none, &none)
+            var x = 0
+            while x < extra.len() {
+                try! args.push(extra.get(x) ?? "")
+                x = x + 1
+            }
+            append_flags(&var args, &plan.root_flags)
+            try! image_jobs.push(CJob(source: unit, object: unit_object, depfile: unit_depfile,
+                                      keyfile: "{unit_object}.key", arguments: move args))
+            try! unit_objects.push(unit_object)
+        }
         if image_jobs.len() > 0 {
-            try self.compile_native(clang, &image_jobs)
+            try self.compile_native_as(clang, clang_id, &image_jobs)
         }
         if archived_sources(&plan.sources) {
             let tools = try self.sawc_tools(cfg.target)
@@ -1564,100 +1790,76 @@ extension Builder {
             }
             try self.archive_native(&plan, archiver)
         }
-        let hash = self.build_hash(&res, &layout, script, cfg.native, &plan,
-                                   "clang={clang}\nld={linker}\ncpu={cfg.mcpu}\nfeatures={cfg.target_features}")
-        if not force && is_up_to_date(&layout, &hash, image) {
-            print("    Finished {image} (up to date)")
-            return 0
+        let obj = layout.artifact("{name}.o")
+        let elf = layout.artifact("{name}.elf")
+        let link_depfile = layout.artifact("{name}.link.d")
+        let link_tools = "clang={clang_id}\nld={linker_id}\ncpu={cfg.mcpu}\nfeatures={cfg.target_features}"
+        let object_tools = "cpu={cfg.mcpu}\nfeatures={cfg.target_features}"
+        let object_stamp = layout.artifact("{name}.o.key")
+        let link_stamp = layout.artifact("{name}.link.key")
+        let okey = self.object_key(&res, &layout, &unit_objects, &plan, object_tools)
+        var object_files = Vector<String>()
+        try! object_files.push(obj)
+        var artifacts = Vector<String>()
+        try! artifacts.push(elf)
+        try! artifacts.push(image)
+        // A matching object key with its object present leaves only the link
+        // in question; a matching link key beside the ELF and the sosimg ends it.
+        let object_fresh = not force && is_up_to_date(object_stamp, &okey, &object_files)
+        var lbase = ""
+        if object_fresh {
+            lbase = self.link_base(okey, obj, &res, &layout, script, &unit_objects, &plan, link_tools)
+            let lkey = self.link_key(lbase, link_depfile)
+            if is_up_to_date(link_stamp, &lkey, &artifacts) {
+                print("    Finished {image} (up to date)")
+                return 0
+            }
         }
 
-        print("   Compiling {name} v{self.manifest.version()} (sosimg, {cfg.target})")
+        if object_fresh {
+            print("    Linking {name} (objects up to date)")
+        } else {
+            print("   Compiling {name} v{self.manifest.version()} (sosimg, {cfg.target})")
+        }
         if not layout.ensure() {
             return BuildError(msg: "could not create {layout.dir()}")
         }
-
-        let obj = layout.artifact("{name}.o")
-        let elf = layout.artifact("{name}.elf")
-
-        var saw = self.compiler_command()
-        try! saw.arg(source_file)
-        try! saw.arg("-o")
-        try! saw.arg(obj)
-        try! saw.arg(self.optimize_flag())
-        // The image links with `ld.lld` below, so sawc only checks the root's
-        // link flags here.
-        var lflag = 0
-        while lflag < plan.link_flags.len() {
-            try! saw.arg("--link-flag")
-            try! saw.arg(plan.link_flags.get(lflag) ?? "")
-            lflag = lflag + 1
+        // Everything below rewrites what a key vouches for. The object key
+        // survives a relink, since sawc does not run.
+        clear_build_stamp(link_stamp)
+        if not object_fresh {
+            clear_build_stamp(object_stamp)
+            try self.compile_image_object(&cfg, &res, &plan, source_file, obj)
+            if not okey.is_empty() {
+                record_build_stamp(object_stamp, &okey)
+            }
+            lbase = self.link_base(okey, obj, &res, &layout, script, &unit_objects, &plan, link_tools)
         }
-        self.add_image_arguments(&var saw, &cfg)
-        // The package's own name maps to its module root, so its sources may
-        // import one another as `<name>.module`.
-        try! saw.arg("--module-path")
-        try! saw.arg(self.manifest.own_module_path())
-        var i = 0
-        while i < res.len() {
-            try! saw.arg("--module-path")
-            try! saw.arg("{res.name(i)}={self.dep_dir(&res, i)}/src")
-            i = i + 1
-        }
-        self.add_module_paths(&var saw)
-        let lint_words = try self.lint_arguments(true)
-        var lw = 0
-        while lw < lint_words.len() {
-            try! saw.arg(lint_words.get(lw) ?? "")
-            lw = lw + 1
-        }
-        try self.run_tool(&saw, "sawc")
 
         var objects = Vector<String>()
         try! objects.push(obj)
-
-        // `[sos] native` is a space-separated list of translation units, each
-        // compiled separately so a HAL file and a shared runtime file can be
-        // named without either knowing about the other.
-        let units = try! cfg.native.split(" ")
-        var u = 0
-        while u < units.len() {
-            guard let unit = units.get(u) else {
-                u = u + 1
-                continue
-            }
-            if unit.is_empty() {
-                u = u + 1
-                continue
-            }
-            let native_obj = layout.artifact("{name}.native{u}.o")
-            var cc = Command(program: clang)
-            // The argument list is `native_compile_arguments`, so a test can
-            // pin it without a toolchain.
-            // The units are the package's own C, so they follow its level.
-            let cc_args = native_compile_arguments(&cfg, unit, native_obj, plan.root_optimize,
-                                                   &plan.root_flags)
-            var a = 0
-            while a < cc_args.len() {
-                try! cc.arg(cc_args.get(a) ?? "")
-                a = a + 1
-            }
-            try self.run_tool(&cc, "clang")
-            try! objects.push(native_obj)
-            u = u + 1
+        var o = 0
+        while o < unit_objects.len() {
+            try! objects.push(unit_objects.get(o) ?? "")
+            o = o + 1
         }
 
         // Every package's `[native]` inputs follow the image's own objects: the
-        // archives after the objects that need them.
+        // archives after the objects that need them. The linker writes the
+        // files it read (the script and every script it INCLUDEs) to the
+        // depfile, which the next build's stamp covers.
         let ld_args = match sos_link_arguments(script, elf, &objects, &plan) {
             case Ok(found) -> move found,
             case Err(e) -> { return BuildError(msg: "blade build: {e.text()}") }
         }
+        let _ = File.remove(Path(s: link_depfile))
         var ld = Command(program: linker)
         var n = 0
         while n < ld_args.len() {
             try! ld.arg(ld_args.get(n) ?? "")
             n = n + 1
         }
+        try! ld.arg("--dependency-file={link_depfile}")
         try self.run_tool(&ld, "ld.lld")
 
         // The image is tagged for the profile it was linked for, from the one
@@ -1671,7 +1873,14 @@ extension Builder {
         match write_sosimg(Path(s: elf), Path(s: image), cfg.prio_map, cfg.rt_map, arch,
                            cfg.device_base, cfg.device_len) {
             case Ok(size) -> {
-                record_build_stamp(&layout, &hash)
+                // The stamp is taken from the depfile this link wrote: the set
+                // of files the script reaches is only known now.
+                if not okey.is_empty() {
+                    let linked = self.link_key(lbase, link_depfile)
+                    if not linked.is_empty() {
+                        record_build_stamp(link_stamp, &linked)
+                    }
+                }
                 print("    Finished {image} ({size} bytes)")
                 0
             },
@@ -1733,8 +1942,11 @@ extension Builder {
         // the compiles read) are part of the hash.
         let plan = try self.link_plan(&res, self.requested_target, &self.layout)
         try self.compile_hosted(&plan, self.requested_target)
-        let hash = self.build_hash(&res, &self.layout, "", "", &plan, "")
-        if not force && is_up_to_date(&self.layout, &hash, output_path) {
+        let no_units = Vector<String>()
+        let hash = self.build_hash(&res, &self.layout, "", "", &no_units, &plan, "")
+        var artifacts = Vector<String>()
+        try! artifacts.push(output_path)
+        if not force && is_up_to_date(self.layout.stamp(), &hash, &artifacts) {
             print("    Finished {output_path} (up to date)")
             return 0
         }
@@ -1751,6 +1963,8 @@ extension Builder {
         if not self.layout.ensure() {
             return BuildError(msg: "could not create {self.layout.dir()}")
         }
+        // Everything below rewrites what the stamp vouches for.
+        clear_build_stamp(self.layout.stamp())
 
         var cmd = self.compiler_command()
         try! cmd.arg(source_file)
@@ -1793,7 +2007,7 @@ extension Builder {
             }
         }
         if exit_code == (0 as Int32) {
-            record_build_stamp(&self.layout, &hash)
+            record_build_stamp(self.layout.stamp(), &hash)
             print("    Finished {output_path}")
             0
         } else {

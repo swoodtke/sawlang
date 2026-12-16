@@ -429,12 +429,17 @@ def check_blade_module_path(binary=None):
     blade_ok(binary, ["build"] + flag, package, "(up to date)")
     print("blade: a changed module path NAME is not up to date", flush=True)
     blade_refused(binary, ["build", "--module-path", "other=../shared"], package, "sawc failed")
+    # The refused build removed the stamp before it ran sawc, so the output is
+    # no longer vouched for until a build succeeds.
+    blade_ok(binary, ["build"] + flag, package, "Compiling modapp")
     blade_ok(binary, ["build"] + flag, package, "(up to date)")
     print("blade: a second target into one out-dir is not up to date", flush=True)
     blade_ok(binary, ["build", "--out-dir", "o"] + flag, package, "Compiling")
     _, out = run_blade(binary, ["build", "--target", "aarch64-unknown-none-elf", "--out-dir", "o"] + flag, package)
     if "up to date" in out:
         raise Failure("a build for another target answered up to date for the one in the out-dir\n%s" % out)
+    # That build ran sawc into the same out-dir, so it removed the stamp first.
+    blade_ok(binary, ["build", "--out-dir", "o"] + flag, package, "Compiling")
     blade_ok(binary, ["build", "--out-dir", "o"] + flag, package, "(up to date)")
     print("blade: --out-dir=-x keeps the directory a directory", flush=True)
     blade_ok(binary, ["build", "--out-dir=-x"] + flag, package, "Finished ./-x/modapp")
@@ -510,7 +515,7 @@ def check_blade_out_dir_and_linker_script(binary=None):
         raise Failure("a first build into a new out-dir said it was up to date\n%s" % out)
     if os.path.exists(os.path.join(package, ".build")):
         raise Failure("--out-dir left a .build directory in the package")
-    for name in (image, "fsblade.elf", "build-hash"):
+    for name in (image, "fsblade.elf", "fsblade.o.key", "fsblade.link.key"):
         if not os.path.exists(os.path.join(first, name)):
             raise Failure("--out-dir left no %s in %s" % (name, first))
     blade_ok(binary, ["build", "--target", triple, "--out-dir", first], package, "(up to date)")
@@ -539,28 +544,28 @@ def check_blade_out_dir_and_linker_script(binary=None):
     rewrite_text_address(script_b, "0x80010000")
     flags = ["build", "--target", triple]
     print("blade: --linker-script places the image where each script says", flush=True)
-    blade_ok(binary, flags + ["--out-dir", first, "--linker-script", script_a], package, "Compiling")
+    blade_ok(binary, flags + ["--out-dir", first, "--linker-script", script_a], package, "Linking")
     if elf_entry(elf) != manifest_address:
         raise Failure("a copy of the manifest's script linked to a different entry")
-    blade_ok(binary, flags + ["--out-dir", second, "--linker-script", script_b], package, "Compiling")
+    blade_ok(binary, flags + ["--out-dir", second, "--linker-script", script_b], package, "Linking")
     entry_b = elf_entry(os.path.join(second, "fsblade.elf"))
     if entry_b != 0x80010000 or entry_b == manifest_address:
         raise Failure("--linker-script b.ld linked to entry %#x, wanted 0x80010000" % entry_b)
     blade_ok(binary, flags + ["--out-dir", first, "--linker-script", script_a], package, "(up to date)")
     print("blade: a changed --linker-script file relinks", flush=True)
     rewrite_text_address(script_a, "0x80020000")
-    blade_ok(binary, flags + ["--out-dir", first, "--linker-script", script_a], package, "Compiling")
+    blade_ok(binary, flags + ["--out-dir", first, "--linker-script", script_a], package, "Linking")
     if elf_entry(elf) != 0x80020000:
         raise Failure("the edited script was not linked: entry %#x, wanted 0x80020000" % elf_entry(elf))
     print("blade: switching --linker-script on one out-dir relinks", flush=True)
-    blade_ok(binary, flags + ["--out-dir", first, "--linker-script", script_b], package, "Compiling")
+    blade_ok(binary, flags + ["--out-dir", first, "--linker-script", script_b], package, "Linking")
     if elf_entry(elf) != 0x80010000:
         raise Failure("the switched script was not linked: entry %#x" % elf_entry(elf))
     print("blade: a changed manifest-named linker script relinks", flush=True)
-    blade_ok(binary, flags + ["--out-dir", second], package, "Compiling")
+    blade_ok(binary, flags + ["--out-dir", second], package, "Linking")
     blade_ok(binary, flags + ["--out-dir", second], package, "(up to date)")
     rewrite_text_address(os.path.join(hal, "link.ld"), "0x80030000")
-    blade_ok(binary, flags + ["--out-dir", second], package, "Compiling")
+    blade_ok(binary, flags + ["--out-dir", second], package, "Linking")
     if elf_entry(os.path.join(second, "fsblade.elf")) != 0x80030000:
         raise Failure("the edited manifest script was not linked")
     blade_refused(binary, flags + ["--linker-script", os.path.join(hal, "none.ld")], package, "does not exist")
@@ -821,10 +826,11 @@ def set_stage(directory, binary):
         f.write(binary + "\n")
 
 
-def rebuilds_after(binary, name, args, package, change, before_env=None, after_env=None):
+def rebuilds_after(binary, name, args, package, change, before_env=None, after_env=None, expect="Compiling"):
     """One row of the freshness matrix: a build that is up to date, then `change()` to
-    the one input, and the next build prints `Compiling` and not `(up to date)`; an
-    unchanged build after that is up to date again."""
+    the one input, and the next build prints `expect` (`Compiling`, or `Linking` for an
+    input only the link reads) and not `(up to date)`; an unchanged build after that
+    is up to date again."""
     print("blade: a changed %s rebuilds" % name, flush=True)
     code, out = run_blade(binary, args, package, before_env)
     if code != 0:
@@ -832,7 +838,7 @@ def rebuilds_after(binary, name, args, package, change, before_env=None, after_e
     blade_ok(binary, args, package, "(up to date)", before_env)
     change()
     after_env = after_env if after_env is not None else before_env
-    out = blade_ok(binary, args, package, "Compiling", after_env)
+    out = blade_ok(binary, args, package, expect, after_env)
     if "(up to date)" in out:
         raise Failure("a changed %s left the build up to date\n%s" % (name, out))
     blade_ok(binary, args, package, "(up to date)", after_env)
@@ -904,9 +910,9 @@ def check_blade_freshness_hosted(binary=None):
 
 
 def check_blade_freshness_images(binary=None):
-    """An image build is up to date only while its native units (C and assembly,
-    not their headers), `SOS_CLANG`, `SOS_LD` and the tools `sawc tools` records
-    for the target are unchanged."""
+    """An image build is up to date only while its native units (C and assembly),
+    `SOS_CLANG`, `SOS_LD` and the tools `sawc tools` records for the target are
+    unchanged, and the inputs `check_blade_freshness_closure` names."""
     binary = binary or SELF_BUILT
     triple = "riscv32-unknown-none-elf"
     if not has_sawc_record(triple):
@@ -936,7 +942,7 @@ def check_blade_freshness_images(binary=None):
     rebuilds_after(binary, "SOS_CLANG", args, package, lambda: None, unset, with_clang)
     with_linker = dict(unset)
     with_linker["SOS_LD"] = other_linker
-    rebuilds_after(binary, "SOS_LD", args, package, lambda: None, unset, with_linker)
+    rebuilds_after(binary, "SOS_LD", args, package, lambda: None, unset, with_linker, expect="Linking")
     compiler = os.path.join(root, "recording")
     env = blade_environment({"SAWC": fake_compiler(compiler)})
     for name in ("SOS_CLANG", "SOS_LD"):
@@ -945,6 +951,192 @@ def check_blade_freshness_images(binary=None):
     rebuilds_after(binary, "clang the target's record names", args, package,
                    lambda: write_script(os.path.join(compiler, "tools.txt"), "clang %s\nobjcopy /unused\n" % other_clang),
                    env)
+    check_blade_freshness_closure(binary, package, root, triple, unset, linker)
+    check_blade_image_relink(binary, triple, unset, clang.group(1), linker)
+
+
+def logging_tool(path, log, real, hook=None):
+    """A script at `path` that appends its arguments to `log` and runs `real`;
+    `--version` queries are answered without a log line. With `hook` (a script
+    path), a run whose arguments hold `-o` runs the hook after `real`, once it
+    exists, and removes it."""
+    text = ('#!/bin/bash\nif [ "$1" = --version ]; then exec "%s" "$@"; fi\n'
+            'echo "$@" >> "%s"\n"%s" "$@"\nrc=$?\n' % (real, log, real))
+    if hook:
+        text += 'case " $* " in *" -o "*) if [ -f "%s" ]; then bash "%s"; rm -f "%s"; fi;; esac\n' % (hook, hook, hook)
+    write_script(path, text + "exit $rc\n")
+
+
+def log_lines(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [line for line in f.read().split("\n") if line]
+
+
+def check_blade_image_relink(binary, triple, unset, clang, linker):
+    """An image whose only change is its link relinks from the objects the last
+    build left: a moved placement (the script, or a file it INCLUDEs) prints
+    `Linking`, runs ld.lld and no sawc build, and leaves every object's bytes; a
+    changed Saw source recompiles; a changed native header recompiles that C
+    object and relinks; an unchanged build runs no sawc build, clang or ld.lld. A
+    source edited while sawc runs is not recorded as built."""
+    package, root = image_package()
+    hal = os.path.join(root, "hal", "riscv32")
+    scratch = os.path.join(root, "relink")
+    os.makedirs(scratch, exist_ok=True)
+    sawc_log, clang_log, ld_log = (os.path.join(scratch, n) for n in ("sawc.log", "clang.log", "ld.log"))
+    hook = os.path.join(scratch, "after-build.sh")
+    compiler = os.path.join(scratch, "sawc.sh")
+    logging_tool(compiler, sawc_log, build.SAWC, hook)
+    logging_tool(os.path.join(scratch, "clang.sh"), clang_log, clang)
+    logging_tool(os.path.join(scratch, "ld.sh"), ld_log, linker)
+    env = dict(unset)
+    env["SAWC"] = compiler
+    env["SOS_CLANG"] = os.path.join(scratch, "clang.sh")
+    env["SOS_LD"] = os.path.join(scratch, "ld.sh")
+    inner = os.path.join(hal, "inner.ld")
+    wrap = os.path.join(hal, "wrap.ld")
+    shutil.copy(os.path.join(hal, "link.ld"), inner)
+    write_text(wrap, '/* placement */\nINCLUDE "%s"\n' % inner)
+    args = ["build", "--target", triple, "--linker-script", wrap]
+    build_dir = os.path.join(package, ".build", triple)
+    elf = os.path.join(build_dir, "fsblade.elf")
+    objects = [os.path.join(build_dir, n) for n in ("fsblade.o", "fsblade.native0.o", "fsblade.native1.o")]
+    original = None
+
+    def digests():
+        out = []
+        for path in objects:
+            with open(path, "rb") as f:
+                out.append(f.read())
+        return out
+
+    def reset_logs():
+        for path in (sawc_log, clang_log, ld_log):
+            if os.path.exists(path):
+                os.remove(path)
+
+    def sawc_builds():
+        return [line for line in log_lines(sawc_log) if " -o " in " %s " % line]
+
+    print("blade: a first image build compiles", flush=True)
+    blade_ok(binary, args, package, "Compiling", env)
+    original = elf_entry(elf)
+    print("blade: an unchanged image build runs no sawc build, clang or ld.lld", flush=True)
+    reset_logs()
+    before = digests()
+    blade_ok(binary, args, package, "(up to date)", env)
+    if sawc_builds() or log_lines(clang_log) or log_lines(ld_log):
+        raise Failure("an up-to-date build ran a tool: sawc %s, clang %s, ld.lld %s"
+                      % (sawc_builds(), log_lines(clang_log), log_lines(ld_log)))
+    print("blade: a moved placement relinks without running sawc", flush=True)
+    rewrite_text_address(inner, "0x80040000")
+    out = blade_ok(binary, args, package, "Linking", env)
+    if "Compiling" in out or sawc_builds() or log_lines(clang_log):
+        raise Failure("a moved placement recompiled\n%s\nsawc %s" % (out, sawc_builds()))
+    if not log_lines(ld_log):
+        raise Failure("a moved placement ran no ld.lld")
+    if digests() != before:
+        raise Failure("a relink rewrote an object")
+    if elf_entry(elf) != 0x80040000:
+        raise Failure("the relinked image has entry %#x, wanted 0x80040000" % elf_entry(elf))
+    blade_ok(binary, args, package, "(up to date)", env)
+    rewrite_text_address(inner, "0x%x" % original)
+    blade_ok(binary, args, package, "Linking", env)
+    if elf_entry(elf) != original or sawc_builds():
+        raise Failure("moving the placement back did not relink to entry %#x without sawc" % original)
+    print("blade: a changed Saw source recompiles", flush=True)
+    reset_logs()
+    append_text(os.path.join(package, "src", "main.saw"), "// edited\n")
+    out = blade_ok(binary, args, package, "Compiling", env)
+    if not sawc_builds():
+        raise Failure("a changed Saw source ran no sawc build\n%s" % out)
+    blade_ok(binary, args, package, "(up to date)", env)
+    print("blade: a header a native unit includes recompiles that unit and relinks", flush=True)
+    write_text(os.path.join(hal, "probe.h"), "#define PROBE_VAL 7\n")
+    write_text(os.path.join(hal, "probe.c"), '#include "probe.h"\nint probe_value = PROBE_VAL;\n')
+    manifest = os.path.join(package, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        text = f.read()
+    with_probe = text.replace('native = "../hal/riscv32/boot.S ../hal/support.c"',
+                              'native = "../hal/riscv32/boot.S ../hal/support.c ../hal/riscv32/probe.c"')
+    if with_probe == text:
+        raise Failure("the Blade case's manifest no longer names the riscv32 native units as the lane expects")
+    write_text(manifest, with_probe)
+    blade_ok(binary, args, package, "Compiling", env)
+    blade_ok(binary, args, package, "(up to date)", env)
+    reset_logs()
+    write_text(os.path.join(hal, "probe.h"), "#define PROBE_VAL 8\n")
+    out = blade_ok(binary, args, package, "Compiling", env)
+    if sawc_builds() or not log_lines(ld_log) or len(log_lines(clang_log)) != 1:
+        raise Failure("a changed native header did not recompile exactly its unit and relink\n%s\n"
+                      "sawc %s clang %s" % (out, sawc_builds(), log_lines(clang_log)))
+    blade_ok(binary, args, package, "(up to date)", env)
+    print("blade: a source edited while sawc runs is not recorded as built", flush=True)
+    append_text(os.path.join(package, "src", "main.saw"), "// edited again\n")
+    write_text(hook, '#!/bin/bash\necho "// edited during the build" >> "%s"\n' % os.path.join(package, "src", "main.saw"))
+    blade_ok(binary, args, package, "Compiling", env)
+    if os.path.exists(hook):
+        raise Failure("the SAWC wrapper never ran its after-build hook")
+    blade_ok(binary, args, package, "Compiling", env)
+    blade_ok(binary, args, package, "(up to date)", env)
+
+
+def check_blade_freshness_closure(binary, package, root, triple, unset, linker):
+    """The inputs of an image that no argument names: a script the `--linker-script`
+    INCLUDEs, a header a `[sos] native` unit includes, the linker's own identity
+    (path and `--version` line), Blade itself, and the artifacts the stamp
+    vouches for (the ELF and the image must both be there)."""
+    args = ["build", "--target", triple]
+    hal = os.path.join(root, "hal", "riscv32")
+    build_dir = os.path.join(package, ".build", triple)
+    elf = os.path.join(build_dir, "fsblade.elf")
+    inner = os.path.join(hal, "inner.ld")
+    wrap = os.path.join(hal, "wrap.ld")
+    shutil.copy(os.path.join(hal, "link.ld"), inner)
+    write_text(wrap, '/* placement */\nINCLUDE "%s"\n' % inner)
+    included = args + ["--linker-script", wrap]
+    rebuilds_after(binary, "script the linker script INCLUDEs", included, package,
+                   lambda: rewrite_text_address(inner, "0x80040000"), unset, expect="Linking")
+    if elf_entry(elf) != 0x80040000:
+        raise Failure("the image built after an edit of an INCLUDEd script was not linked from it: entry %#x"
+                      % elf_entry(elf))
+    write_text(os.path.join(hal, "probe.h"), "#define PROBE_VAL 7\n")
+    write_text(os.path.join(hal, "probe.c"), '#include "probe.h"\nint probe_value = PROBE_VAL;\n')
+    manifest = os.path.join(package, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        text = f.read()
+    with_probe = text.replace('native = "../hal/riscv32/boot.S ../hal/support.c"',
+                              'native = "../hal/riscv32/boot.S ../hal/support.c ../hal/riscv32/probe.c"')
+    if with_probe == text:
+        raise Failure("the Blade case's manifest no longer names the riscv32 native units as the lane expects")
+    write_text(manifest, with_probe)
+    rebuilds_after(binary, "header a [sos] native unit includes", args, package,
+                   lambda: write_text(os.path.join(hal, "probe.h"), "#define PROBE_VAL 8\n"), unset)
+    wrapper = os.path.join(root, "version-ld.sh")
+
+    def write_wrapper(version):
+        write_script(wrapper, '#!/bin/bash\nif [ "$1" = --version ]; then echo "%s"; exit 0; fi\n'
+                     'exec "%s" "$@"\n' % (version, linker))
+
+    write_wrapper("wrapper 1")
+    with_wrapper = dict(unset)
+    with_wrapper["SOS_LD"] = wrapper
+    rebuilds_after(binary, "linker wrapper's version line", args, package,
+                   lambda: write_wrapper("wrapper 2"), with_wrapper, expect="Linking")
+    rebuilds_after(binary, "image deleted beside its ELF", args, package,
+                   lambda: os.remove(os.path.join(build_dir, "fsblade.sosimg")), unset, expect="Linking")
+    rebuilds_after(binary, "ELF deleted beside its image", args, package,
+                   lambda: os.remove(elf), unset, expect="Linking")
+    other = os.path.join(root, "blade-other")
+    shutil.copy(binary, other)
+    with open(other, "ab") as f:
+        f.write(b"\0")
+    print("blade: a different Blade rebuilds", flush=True)
+    blade_ok(binary, args, package, "(up to date)", unset)
+    blade_ok(other, args, package, "Compiling", unset)
+    blade_ok(other, args, package, "(up to date)", unset)
 
 
 def write_text(path, text):

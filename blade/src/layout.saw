@@ -51,7 +51,11 @@ extension Path {
         }
         match Directory.create(self) {
             case Ok(_) -> true,
+            // Another build may have made it between the check and the create.
             case Err(e) -> {
+                if Directory.exists(self) {
+                    return true
+                }
                 print("error: could not create {self.as_string()}: {e}")
                 false
             }

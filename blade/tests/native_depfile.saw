@@ -47,6 +47,11 @@ func main() {
     found = parse_depfile("a.o: a.c\nb.o: b.c\n")
     assert(words(&found).equals("a.c|b.c"), "two rules: {words(&found)}")
 
+    // ld.lld's `--dependency-file`: the script and every script it INCLUDEs
+    // before the objects, then one phony rule per prerequisite, which names none.
+    found = parse_depfile("/o/x.elf: \\\n /s/wrap.ld \\\n /s/inner.ld \\\n /o/x.o\n\n/s/wrap.ld:\n\n/s/inner.ld:\n")
+    assert(words(&found).equals("/s/wrap.ld|/s/inner.ld|/o/x.o"), "a linker depfile: {words(&found)}")
+
     // A depfile with no prerequisite, and an empty one, name none.
     found = parse_depfile("a.o:\n")
     assert(found.len() == 0, "a target alone")
