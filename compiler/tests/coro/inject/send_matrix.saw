@@ -5,7 +5,7 @@
 // verdict must be the same in all four. A root's name says the position (`p`
 // a parameter, `l` a resident local, `c` an embedded child's, `r` the
 // result), the value, and `ok` or `no`. A root spawning a borrow is spawned
-// into the three groups only, since `Task.spawn` accepts no borrows.
+// by all four forms: `Task.spawn` takes a borrow a join of its handle ends.
 import std.channel.{Channel}
 import std.task.*
 
@@ -523,6 +523,8 @@ func main() unsafe {
     let _ = h_p_ref_shared_ok_t1.join()
     let h_p_ref_shared_ok_t2 = t2.spawn(p_ref_shared_ok(&n, T2()))
     let _ = h_p_ref_shared_ok_t2.join()
+    let h_p_ref_shared_ok_ts = Task.spawn(p_ref_shared_ok(&n, TS()))
+    let _ = h_p_ref_shared_ok_ts.join()
 
     let h_p_ref_shared_no_g = g.spawn(p_ref_shared_no(&c, G()))
     let _ = h_p_ref_shared_no_g.join()
@@ -530,6 +532,8 @@ func main() unsafe {
     let _ = h_p_ref_shared_no_t1.join()
     let h_p_ref_shared_no_t2 = t2.spawn(p_ref_shared_no(&c, T2()))
     let _ = h_p_ref_shared_no_t2.join()
+    let h_p_ref_shared_no_ts = Task.spawn(p_ref_shared_no(&c, TS()))
+    let _ = h_p_ref_shared_no_ts.join()
 
     let h_p_ref_exclusive_ok_g = g.spawn(p_ref_exclusive_ok(&var c, G()))
     let _ = h_p_ref_exclusive_ok_g.join()
@@ -537,6 +541,8 @@ func main() unsafe {
     let _ = h_p_ref_exclusive_ok_t1.join()
     let h_p_ref_exclusive_ok_t2 = t2.spawn(p_ref_exclusive_ok(&var c, T2()))
     let _ = h_p_ref_exclusive_ok_t2.join()
+    let h_p_ref_exclusive_ok_ts = Task.spawn(p_ref_exclusive_ok(&var c, TS()))
+    let _ = h_p_ref_exclusive_ok_ts.join()
 
     let h_p_ref_exclusive_no_g = g.spawn(p_ref_exclusive_no(&var raw, G()))
     let _ = h_p_ref_exclusive_no_g.join()
@@ -544,6 +550,8 @@ func main() unsafe {
     let _ = h_p_ref_exclusive_no_t1.join()
     let h_p_ref_exclusive_no_t2 = t2.spawn(p_ref_exclusive_no(&var raw, T2()))
     let _ = h_p_ref_exclusive_no_t2.join()
+    let h_p_ref_exclusive_no_ts = Task.spawn(p_ref_exclusive_no(&var raw, TS()))
+    let _ = h_p_ref_exclusive_no_ts.join()
 
     let h_c_ref_shared_ok_g = g.spawn(c_ref_shared_ok(G()))
     let _ = h_c_ref_shared_ok_g.join()

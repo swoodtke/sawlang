@@ -1,0 +1,28 @@
+// Conformance row K301 — an unjoined `Task.spawn` borrow is refused
+//
+// SL-1324. A `Task.spawn` borrow is released only by a join of its handle on
+// every path to the function's end, so a handle that is cancelled and never
+// joined releases nothing: the cancelled task still runs its cancel path
+// through the pointer into `buf`, which `main` would drop first. The other
+// shapes have a fixture each beside the rule: detached (`loan.spawn-detached`,
+// a later join included), joined on one branch, returned, stored in a
+// container, discarded, spawned in a loop and joined after it.
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.spawn-unjoined
+// EXPECT-ERROR-CONTAINS: the task this `Task.spawn` makes holds `&var buf`
+// EXPECT-ERROR-CONTAINS: A `cancel()` or a drop does not end the borrow
+
+import std.task.*
+
+func fill(v: &var Vector<Int>, n: Int) -> Int {
+    yield_now()
+    try! v.push(n)
+    v.len()
+}
+
+func main() {
+    var buf: Vector<Int> = []
+    let h = Task.spawn(fill(&var buf, 3))
+    h.cancel()
+}

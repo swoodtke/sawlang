@@ -1,0 +1,18 @@
+// refuses: loan.spawn-detached at 15:9
+// the same inside a `Thread.spawn` body: the closure's environment lives in
+// the thread body's frame, and a detached background task outlives it.
+import std.task.{yield_now}
+
+func run(f: () sendable -> Int) -> Int {
+    yield_now()
+    f()
+}
+
+func main() {
+    var th = try! Thread.spawn {
+        let base = 5
+        var t = Task.spawn(run({ [base] in base + 1 }))
+        t.detach()
+    }
+    th.join()
+}

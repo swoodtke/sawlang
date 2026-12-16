@@ -1,0 +1,16 @@
+// refuses: loan.spawn-detached at 14:5
+// a join after the detach would trap at run time (the handle was given away),
+// so the detach is refused although a join follows.
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func main() {
+    let buf: Vector<Int> = [1, 2, 3]
+    let h = Task.spawn(look(&buf))
+    h.detach()
+    print(h.join())
+}

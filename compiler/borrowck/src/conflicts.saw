@@ -16,7 +16,7 @@ import sawmir.build.{mir_func_local}
 import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MirInit, mir_init_apply_all}
 import sawmir.model.{MirAggregate, MirCallKind, MirDiag, MirFuncKind, MirLocalKind, MirProj, MirProjKind, MirRvalueKind, MirStmtKind,
-                         MirSuspend, MirTermKind}
+                         MirSpawnForm, MirSuspend, MirTermKind}
 import sawmir.program.{mir_diag_message}
 import sawmir.states.{MirCursor, mir_cursor}
 import sawparse.grammar.{Alt}
@@ -119,6 +119,7 @@ extension BorrowckProgram {
             b = b + 1
         }
         self.check_handle_escapes(f, &var facts, &var reported)
+        self.check_spawn_detached(f, &var facts, &var reported)
         self.check_spawn_unjoined(f, &var facts, &var reported)
         if info.kind == MirFuncKind.Prologue {
             self.check_prologue(f, &inits, &var facts, &var reported)
@@ -374,10 +375,57 @@ extension BorrowckProgram {
         }
     }
 
+    // The `detach()` of the handle of `Task.spawn` loan `n`: the node of the
+    // call, or -1 when the loan is no `Task.spawn`'s or no detach of its
+    // handle exists. A group handle takes no `detach()` at all, so the group
+    // forms keep `loan.spawn-unjoined`.
+    func spawn_detach_at(&self, f: Int, n: Int, facts: &BorrowckLoans) -> Int {
+        let loan = facts.loans[n]
+        if loan.kind != BorrowckLoanKind.Spawn || loan.pin || self.mir.calls[loan.site].spawn != MirSpawnForm.Singleton {
+            return -1
+        }
+        let info = self.mir.funcs[f]
+        var b = 0
+        while b < info.block_count {
+            let block = self.mir.blocks[info.block_first + b]
+            b = b + 1
+            if block.term != MirTermKind.Call {
+                continue
+            }
+            let h = self.detached_handle(block.call, &facts)
+            if h >= 0 && self.holds_handle(n, h, &facts) {
+                return block.term_node
+            }
+        }
+        -1
+    }
+
+    // Each `Task.spawn` borrow whose handle is detached, refused at the
+    // `detach()` (`loan.spawn-detached`): a detach gives the work away, so
+    // nothing ends the borrow, and a join after it traps at run time.
+    func check_spawn_detached(&var self, f: Int, facts: &var BorrowckLoans, reported: &var Vector<Int>) {
+        var n = 0
+        while n < facts.loan_count() {
+            let loan = facts.loans[n]
+            n = n + 1
+            let at = self.spawn_detach_at(f, n - 1, &facts)
+            if at < 0 {
+                continue
+            }
+            var msg = StringBuilder()
+            try! msg.append("the task this `Task.spawn` makes holds ")
+            try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
+            try! msg.append(" and its handle is detached here: a `detach()` gives the work away and nothing joins it, so the task may run on after the borrowed value is gone, even when a `join()` follows (a joined handle was already given away). Join the handle instead, or hand the task an owned value, an `Arc` or a `Channel`")
+            self.report_loan(f, at, "loan.spawn-detached", msg.build(), &var reported)
+        }
+    }
+
     // Each spawn loan `mark_unjoined` marked, refused once at its borrow
     // (`loan.spawn-unjoined`). The rule stands for the one hazard every
     // unjoined shape shares, so a loop's own refusal (`check_spawn_iterations`)
-    // and an access that conflicts before any join keep their rules.
+    // and an access that conflicts before any join keep their rules, and a
+    // `Task.spawn` handle's detach is refused at the detach
+    // (`check_spawn_detached`).
     func check_spawn_unjoined(&var self, f: Int, facts: &var BorrowckLoans, reported: &var Vector<Int>) {
         var n = 0
         while n < facts.loan_count() {
@@ -386,11 +434,19 @@ extension BorrowckProgram {
             if loan.kind != BorrowckLoanKind.Spawn || loan.pin || not loan.unjoined {
                 continue
             }
+            if self.spawn_detach_at(f, n - 1, &facts) >= 0 {
+                continue
+            }
             let none = Vector<Int>()
             let handle = self.spawn_handle(f, n - 1, &facts, &none)
             let group = self.group_name(f, n - 1, &var facts)
+            let grouped = self.mir.calls[loan.site].spawn == MirSpawnForm.Group
             var msg = StringBuilder()
-            try! msg.append("the task this `group.spawn` makes holds ")
+            if grouped {
+                try! msg.append("the task this `group.spawn` makes holds ")
+            } else {
+                try! msg.append("the task this `Task.spawn` makes holds ")
+            }
             try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
             try! msg.append(" and is not joined on every path to the function's end: ")
             if handle.len() > 0 {
@@ -405,7 +461,11 @@ extension BorrowckProgram {
                     try! msg.append(".join()` releases every task spawned into it")
                 }
             }
-            try! msg.append(". A group's drop does not end the borrow, whether the group is a local, boxed, shared or the caller's, so the task may run on after the borrowed value is gone; join the handle")
+            if grouped {
+                try! msg.append(". A group's drop does not end the borrow, whether the group is a local, boxed, shared or the caller's, so the task may run on after the borrowed value is gone; join the handle")
+            } else {
+                try! msg.append(". A `cancel()` or a drop does not end the borrow, so the task may run on after the borrowed value is gone; join the handle")
+            }
             if group.len() > 0 {
                 try! msg.append(" or the group (`")
                 try! msg.append(group)
@@ -562,7 +622,11 @@ extension BorrowckProgram {
             try! text.append(".join()` releases it")
             return text.build()
         }
-        try! text.append("its handle is joined (nothing joins it here, and its group's drop does not end the borrow; a `join()` of its group releases it too)")
+        if self.mir.calls[loan.site].spawn == MirSpawnForm.Group {
+            try! text.append("its handle is joined (nothing joins it here, and its group's drop does not end the borrow; a `join()` of its group releases it too)")
+        } else {
+            try! text.append("its handle is joined (nothing joins it here, and a `cancel()` or a drop does not end the borrow)")
+        }
         text.build()
     }
 

@@ -40,7 +40,7 @@ import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MirInit}
 import sawmir.model.{MirAggregate, MirCallKind, MirConstKind, MirFuncKind, MirLocalKind, MirOperandKind, MirProj, MirProjKind,
                          MirRvalue, MirRvalueKind, MirStmtKind, MirSuspend, MirSwitchKind, MirTermKind,
-                         mir_spawn_leading}
+                         MirSpawnForm, mir_spawn_leading, mir_spawn_root_first}
 import sawmir.program.{MirProgram}
 import sawmir.states.{MirCursor, MirStates, mir_cursor, mir_states}
 import sawtypecheck.model.{TC_EFFECT_ESCAPING, TcReceiver}
@@ -1525,13 +1525,16 @@ extension BorrowckProgram {
     }
 
     // THE SPAWN-BORROW FUNNEL (SL:coroutines A8c): each borrow a group
-    // spawn's root takes of its spawner becomes a spawn loan here, made at the
-    // spawn and held by the handle until a `join` of a local holding that
-    // handle on every path there: the spawn's destination, or a local each of
-    // whose links back to it is one whole move or copy into a local defined
-    // once; or a `join` of the group it was spawned into, named by the same
-    // traced path (`group_joined`). No drop of the group releases it, since a
-    // drop does not say the group is destroyed once it sits behind a `Box`, an
+    // or `Task.spawn` root takes of its spawner becomes a spawn loan here,
+    // made at the spawn and held by the handle until a `join` of a local
+    // holding that handle on every path there: the spawn's destination, or a
+    // local each of whose links back to it is one whole move or copy into a
+    // local defined once; or, for a group spawn, a `join` of the group it was
+    // spawned into, named by the same traced path (`group_joined`). A
+    // `Task.spawn` site has no group, so the group steps (`spawn_group`,
+    // `pin_group`, `group_joined`, `group_name`) skip it, and a `detach()` of
+    // its handle is refused at the detach (`check_spawn_detached`). No drop
+    // of the group releases it, since a drop does not say the group is destroyed once it sits behind a `Box`, an
     // `Arc` or an accessor. A spawn that makes a loan also pins its group's
     // traced path with a shared loan released at the same points
     // (`pin_group`), so the path keeps naming that group until the join.
@@ -1559,8 +1562,8 @@ extension BorrowckProgram {
                 continue
             }
             let c = self.mir.calls[block.call]
-            let lead = mir_spawn_leading(&c)
-            if c.kind != MirCallKind.Spawn || lead == 0 || c.dest < 0 {
+            let lead = mir_spawn_root_first(&c)
+            if lead < 0 || c.dest < 0 {
                 continue
             }
             let group = self.spawn_group(f, block.call, &var facts)
@@ -1736,8 +1739,13 @@ extension BorrowckProgram {
     }
 
     // The group spawn call `call` enqueues into: the place of the `ref` it
-    // passes first, traced to its root.
+    // passes first, traced to its root. A `Task.spawn` site has no group, and
+    // its first operand is the root's first argument, which must not be read
+    // as one.
     func spawn_group(&self, f: Int, call: Int, facts: &var BorrowckLoans) -> BorrowckPath {
+        if self.mir.calls[call].spawn != MirSpawnForm.Group {
+            return BorrowckPath.none()
+        }
         self.group_receiver(f, call, &var facts)
     }
 
@@ -1772,6 +1780,9 @@ extension BorrowckProgram {
             return ""
         }
         let c = self.mir.calls[loan.site]
+        if c.spawn != MirSpawnForm.Group {
+            return ""
+        }
         let o = self.mir.operands[self.mir.lists[c.arg_first]]
         if o.kind == MirOperandKind.Const || o.place < 0 {
             return ""
@@ -1896,6 +1907,18 @@ extension BorrowckProgram {
     // The local call `call` joins when it is `Task.join`, whose receiver is
     // a `ref` of a whole local; -1 otherwise.
     func joined_handle(&self, call: Int, facts: &BorrowckLoans) -> Int {
+        self.handle_method_receiver(call, "join", &facts)
+    }
+
+    // The local call `call` detaches when it is `Task.detach`, by the same
+    // receiver as a join; -1 otherwise.
+    public func detached_handle(&self, call: Int, facts: &BorrowckLoans) -> Int {
+        self.handle_method_receiver(call, "detach", &facts)
+    }
+
+    // The whole local a call of `Task`'s method `method` takes as its
+    // receiver, a `ref` of a local defined once; -1 otherwise.
+    func handle_method_receiver(&self, call: Int, method: String, facts: &BorrowckLoans) -> Int {
         let c = self.mir.calls[call]
         if c.kind != MirCallKind.Function || c.target < 0 || c.owner < 0 || c.arg_count < 1 {
             return -1
@@ -1905,7 +1928,7 @@ extension BorrowckProgram {
             return -1
         }
         let name = self.mir.tc.res.decls[c.target].name
-        if not self.mir.tc.name_text(name).equals("join") {
+        if not self.mir.tc.name_text(name).equals(method) {
             return -1
         }
         let o = self.mir.operands[self.mir.lists[c.arg_first]]

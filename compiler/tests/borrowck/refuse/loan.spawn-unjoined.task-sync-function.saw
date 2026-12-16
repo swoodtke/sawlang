@@ -1,0 +1,19 @@
+// refuses: loan.spawn-unjoined at 13:29
+// a `sync` function cannot suspend in a `Task.join`, and a blocking join needs
+// thread context, so a borrowing `Task.spawn` there is never joined.
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func start() sync {
+    let buf: Vector<Int> = [1, 2, 3]
+    let h = Task.spawn(look(&buf))
+    h.cancel()
+}
+
+func main() {
+    start()
+}

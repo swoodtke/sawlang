@@ -1,0 +1,111 @@
+// A borrow a `Task.spawn` root takes of its spawner is a loan its handle
+// carries, as a group spawn's is: a `&` argument, a `&var` argument, a borrow
+// capture in a closure argument, a capturing closure argument and a forwarded
+// non-escaping function value, each joined before the function returns, plus
+// a handle joined through a single-definition alias, a chained join, a
+// cancel then a join, and a spawn joined inside a loop body.
+import std.task.*
+
+func fill(v: &var Vector<Int>, n: Int) -> Int {
+    var i = 0
+    while i < n {
+        try! v.push(i)
+        yield_now()
+        i = i + 1
+    }
+    v.len()
+}
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func run(f: () sendable -> Int) -> Int {
+    yield_now()
+    f()
+}
+
+func forward(f: () sendable -> Int) -> Int {
+    let h = Task.spawn(run(f))
+    h.join()
+}
+
+func spin(n: &var Int) -> Int {
+    var i = 0
+    while i < 1000 {
+        if cancelled() {
+            break
+        }
+        yield_now()
+        i = i + 1
+    }
+    n = n + 1
+    n
+}
+
+func shared_and_exclusive() -> Int {
+    var buf: Vector<Int> = []
+    let a = Task.spawn(look(&buf))
+    let b = Task.spawn(look(&buf))
+    let total = a.join() + b.join()
+    let c = Task.spawn(fill(&var buf, 3))
+    total + c.join()
+}
+
+func captured() -> Int {
+    var total = 0
+    let h = Task.spawn(run({ [&var total] in total = total + 1; total }))
+    let seen = h.join()
+    seen + total
+}
+
+func closure_environment() -> Int {
+    let base = 5
+    let h = Task.spawn(run({ [base] in base + 1 }))
+    h.join()
+}
+
+func chained() -> Int {
+    var buf: Vector<Int> = []
+    let first = Task.spawn(fill(&var buf, 2)).join()
+    first + buf.len()
+}
+
+func aliased() -> Int {
+    var buf: Vector<Int> = []
+    let h = Task.spawn(fill(&var buf, 2))
+    let g = move h
+    g.join()
+}
+
+func cancelled_then_joined() -> Int {
+    var n = 0
+    let h = Task.spawn(spin(&var n))
+    yield_now()
+    h.cancel()
+    let seen = h.join()
+    seen + n
+}
+
+func in_a_loop() -> Int {
+    var buf: Vector<Int> = []
+    var i = 0
+    while i < 3 {
+        let h = Task.spawn(fill(&var buf, 1))
+        i = i + h.join()
+    }
+    buf.len()
+}
+
+func main() {
+    print(shared_and_exclusive())
+    print(captured())
+    print(closure_environment())
+    let base = 7
+    print(forward({ [base] in base + 1 }))
+    print(chained())
+    print(aliased())
+    print(cancelled_then_joined())
+    print(in_a_loop())
+}

@@ -1,0 +1,23 @@
+// refuses: loan.handle-escape at 17:43
+// a shared `Task.spawn` borrow still held when a loop body ends: the next
+// iteration's task would borrow the same root beside it, and no join of one
+// handle can tell the tasks apart.
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func main() {
+    let buf: Vector<Int> = [1, 2, 3]
+    var handles: Vector<Task<Int>> = []
+    var i = 0
+    while i < 3 {
+        try! handles.push(Task.spawn(look(&buf)))
+        i = i + 1
+    }
+    while let h = handles.pop() {
+        print(h.join())
+    }
+}

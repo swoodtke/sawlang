@@ -1,0 +1,568 @@
+module spawn_task_joined
+
+fn spawn_task_joined.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) {
+    place _7: Result<Void, std.alloc.AllocError>;  // _7
+    loan L0: shared (*_1);  // argument at 16:5
+    loan L1: exclusive (*_1);  // argument at 12:14
+
+    bb0: {
+        [U] {} _3 = const 0: Int;
+        [U] {} goto -> bb1;
+    }
+
+    bb1: {
+        [UD] {} _4 = Lt(copy _3, copy _2);
+        [UD] {} switch move _4 -> [true: bb3, false: bb2];
+    }
+
+    bb2: {
+        [UD] {} _10 = ref(shared, (*_1));
+        [UD] {L0} _11 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _10] -> [return: bb7];
+    }
+
+    bb3: {
+        [UD] {} budget(yield-capable);
+        [UD] {} goto -> bb4;
+    }
+
+    bb4: {
+        [UD] {} _5 = copy _3;
+        [UD] {} _6 = ref(exclusive, (*_1));
+        [UD] {L1} _7 = call std.vector.Vector.push(value: T) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb5];
+    }
+
+    bb5: {
+        [W] {} _8 = copy (_7 as Ok!).0;
+        [W] {} drop(_7);  // static
+        [D] {} call std.task.yield_now() [] -> [return: bb6] suspends;
+    }
+
+    bb6: {
+        [D] {} _9 = Add(copy _3, const 1: Int);
+        [D] {} _3 = move _9;
+        [D] {} goto -> bb1;
+    }
+
+    bb7: {
+        [UD] {} _0 = move _11;
+        [UD] {} return;
+    }
+}
+
+fn spawn_task_joined.look(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    loan L0: shared (*_1);  // argument at 21:5
+
+    bb0: {
+        [] {} call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [] {} _2 = ref(shared, (*_1));
+        [] {L0} _3 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _0 = move _3;
+        [] {} return;
+    }
+}
+
+fn spawn_task_joined.run(f: () sendable -> Int) {
+    place _1: () sendable -> Int;  // f
+
+    bb0: {
+        [W] call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [W] _2 = call value copy _1 [] -> [return: bb2];
+    }
+
+    bb2: {
+        [W] _0 = move _2;
+        [W] drop(_1);  // static
+        [D] return;
+    }
+}
+
+fn spawn_task_joined.forward(f: () sendable -> Int) {
+    place _1: () sendable -> Int;  // f
+    place _2: std.taskgroup.Task<Int>;  // h
+    place _3: std.taskgroup.Task<Int>;  // _3
+    loan L0: shared _2;  // argument at 31:5
+    loan L1: shared _1;  // argument at 30:13
+
+    bb0: {
+        [W U U] {} _3 = spawn singleton spawn_task_joined.run(f: () sendable -> Int) [copy _1] -> [return: bb1];
+    }
+
+    bb1: {
+        [W U W] {L1} _2 = move _3;
+        [W W M] {L1} _4 = ref(shared, _2);
+        [W W M] {L0 L1} _5 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _4] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W W M] {} _0 = move _5;
+        [W W M] {} drop(_2);  // static
+        [W D M] {} drop(_1);  // static
+        [D D M] {} return;
+    }
+}
+
+fn spawn_task_joined.spin(n: &var Int) {
+
+    bb0: {
+        [] _2 = const 0: Int;
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] _3 = Lt(copy _2, const 1000: Int);
+        [] switch move _3 -> [true: bb3, false: bb2];
+    }
+
+    bb2: {
+        [] _6 = Add(copy (*_1), const 1: Int);
+        [] (*_1) = move _6;
+        [] _0 = copy (*_1);
+        [] return;
+    }
+
+    bb3: {
+        [] budget(yield-capable);
+        [] goto -> bb4;
+    }
+
+    bb4: {
+        [] _4 = call std.task.cancelled() [] -> [return: bb6];
+    }
+
+    bb5: {
+        [] call std.task.yield_now() [] -> [return: bb9] suspends;
+    }
+
+    bb6: {
+        [] switch move _4 -> [true: bb7, false: bb8];
+    }
+
+    bb7: {
+        [] goto -> bb2;
+    }
+
+    bb8: {
+        [] goto -> bb5;
+    }
+
+    bb9: {
+        [] _5 = Add(copy _2, const 1: Int);
+        [] _2 = move _5;
+        [] goto -> bb1;
+    }
+}
+
+fn spawn_task_joined.shared_and_exclusive() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // buf
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.Task<Int>;  // a
+    place _5: std.taskgroup.Task<Int>;  // _5
+    place _6: std.taskgroup.Task<Int>;  // b
+    place _8: std.taskgroup.Task<Int>;  // _8
+    place _15: std.taskgroup.Task<Int>;  // c
+    place _17: std.taskgroup.Task<Int>;  // _17
+    loan L0: shared _1;  // argument at 49:29
+    loan L1: shared _1;  // argument at 50:29
+    loan L2: shared _3;  // argument at 51:17
+    loan L3: shared _6;  // argument at 51:28
+    loan L4: exclusive _1;  // argument at 52:29
+    loan L5: shared _15;  // argument at 53:13
+    loan L6: shared _1;  // argument at 49:13
+    loan L7: shared _1;  // argument at 50:13
+    loan L8: exclusive _1;  // argument at 52:13
+
+    bb0: {
+        [U U U U U U U U] {} _2 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U] {} _1 = move _2;
+        [W M U U U U U U] {} _4 = ref(shared, _1);
+        [W M U U U U U U] {L0} _5 = spawn singleton spawn_task_joined.look(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U] {L6} _3 = move _5;
+        [W M W M U U U U] {L6} _7 = ref(shared, _1);
+        [W M W M U U U U] {L1 L6} _8 = spawn singleton spawn_task_joined.look(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _7] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M U W U U] {L6 L7} _6 = move _8;
+        [W M W M W M U U] {L6 L7} _10 = ref(shared, _3);
+        [W M W M W M U U] {L2 L6 L7} _11 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _10] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M W M W M U U] {L7} _12 = ref(shared, _6);
+        [W M W M W M U U] {L3 L7} _13 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _12] -> [return: bb4] suspends;
+    }
+
+    bb4: {
+        [W M W M W M U U] {} _14 = Add(move _11, move _13);
+        [W M W M W M U U] {} _9 = move _14;
+        [W M W M W M U U] {} _16 = ref(exclusive, _1);
+        [W M W M W M U U] {L4} _17 = spawn singleton spawn_task_joined.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _16, const 3: Int] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M W M W M U W] {L8} _15 = move _17;
+        [W M W M W M W M] {L8} _18 = copy _9;
+        [W M W M W M W M] {L8} _19 = ref(shared, _15);
+        [W M W M W M W M] {L5 L8} _20 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _19] -> [return: bb6] suspends;
+    }
+
+    bb6: {
+        [W M W M W M W M] {} _21 = Add(move _18, move _20);
+        [W M W M W M W M] {} _0 = move _21;
+        [W M W M W M W M] {} drop(_15);  // static
+        [W M W M W M D M] {} drop(_6);  // static
+        [W M W M D M D M] {} drop(_3);  // static
+        [W M D M D M D M] {} drop(_1);  // static
+        [D M D M D M D M] {} return;
+    }
+}
+
+fn spawn_task_joined.captured() {
+    place _2: std.taskgroup.Task<Int>;  // h
+    place _6: () sendable -> Int;  // _6
+    place _7: std.taskgroup.Task<Int>;  // _7
+    loan L0: exclusive _1;  // capture at 58:28
+    loan L1: exclusive (*_3);  // capture at 58:28
+    loan L2: exclusive _4;  // capture at 58:28
+    loan L3: shared _2;  // argument at 59:16
+    loan L4: exclusive _1;  // capture at 58:13
+    loan L5: exclusive _4;  // capture at 58:13
+
+    bb0: {
+        [U U U] {} _1 = const 0: Int;
+        [U U U] {} _3 = ref(exclusive, _1);
+        [U U U] {L0} _4 = (move _3,);
+        [U U U] {L0 L1} _5 = ref(exclusive, _4);
+        [U U U] {L0 L1 L2} _6 = closure#0 of spawn_task_joined.captured() [move _5];
+        [U W U] {L0 L1 L2} _7 = spawn singleton spawn_task_joined.run(f: () sendable -> Int) [move _6] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W] {L4 L5} _2 = move _7;
+        [W M M] {L4 L5} _9 = ref(shared, _2);
+        [W M M] {L3 L4 L5} _10 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _9] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M M] {} _8 = move _10;
+        [W M M] {} _11 = Add(copy _8, copy _1);
+        [W M M] {} _0 = move _11;
+        [W M M] {} drop(_2);  // static
+        [D M M] {} return;
+    }
+}
+
+fn closure#0 of spawn_task_joined.captured() {
+
+    bb0: {
+        [] _2 = copy (*_1).0;
+        [] _3 = Add(copy (*_2), const 1: Int);
+        [] (*_2) = move _3;
+        [] _0 = copy (*_2);
+        [] return;
+    }
+}
+
+fn spawn_task_joined.closure_environment() {
+    place _2: std.taskgroup.Task<Int>;  // h
+    place _5: () sendable -> Int;  // _5
+    place _6: std.taskgroup.Task<Int>;  // _6
+    loan L0: shared _3;  // capture at 65:28
+    loan L1: shared _2;  // argument at 66:5
+    loan L2: shared _3;  // capture at 65:13
+
+    bb0: {
+        [U U U] {} _1 = const 5: Int;
+        [U U U] {} _3 = (copy _1,);
+        [U U U] {} _4 = ref(shared, _3);
+        [U U U] {L0} _5 = closure#0 of spawn_task_joined.closure_environment() [move _4];
+        [U W U] {L0} _6 = spawn singleton spawn_task_joined.run(f: () sendable -> Int) [move _5] -> [return: bb1];
+    }
+
+    bb1: {
+        [U M W] {L2} _2 = move _6;
+        [W M M] {L2} _7 = ref(shared, _2);
+        [W M M] {L1 L2} _8 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M M] {} _0 = move _8;
+        [W M M] {} drop(_2);  // static
+        [D M M] {} return;
+    }
+}
+
+fn closure#0 of spawn_task_joined.closure_environment() {
+
+    bb0: {
+        [] _2 = copy (*_1).0;
+        [] _3 = Add(copy _2, const 1: Int);
+        [] _0 = move _3;
+        [] return;
+    }
+}
+
+fn spawn_task_joined.chained() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // buf
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _5: std.taskgroup.Task<Int>;  // _5
+    loan L0: exclusive _1;  // argument at 71:33
+    loan L1: shared _5;  // argument at 71:17
+    loan L2: shared _1;  // argument at 72:13
+    loan L3: exclusive _1;  // argument at 71:17
+
+    bb0: {
+        [U U U] {} _2 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U] {} _1 = move _2;
+        [W M U] {} _4 = ref(exclusive, _1);
+        [W M U] {L0} _5 = spawn singleton spawn_task_joined.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _4, const 2: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M W] {L3} _6 = ref(shared, _5);
+        [W M W] {L1 L3} _7 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _6] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M W] {} _3 = move _7;
+        [W M W] {} drop(_5);  // static
+        [W M D] {} _8 = copy _3;
+        [W M D] {} _9 = ref(shared, _1);
+        [W M D] {L2} _10 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _9] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M D] {} _11 = Add(move _8, move _10);
+        [W M D] {} _0 = move _11;
+        [W M D] {} drop(_1);  // static
+        [D M D] {} return;
+    }
+}
+
+fn spawn_task_joined.aliased() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // buf
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.Task<Int>;  // h
+    place _5: std.taskgroup.Task<Int>;  // _5
+    place _6: std.taskgroup.Task<Int>;  // g
+    loan L0: exclusive _1;  // argument at 77:29
+    loan L1: shared _6;  // argument at 79:5
+    loan L2: exclusive _1;  // argument at 77:13
+
+    bb0: {
+        [U U U U U] {} _2 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U] {} _1 = move _2;
+        [W M U U U] {} _4 = ref(exclusive, _1);
+        [W M U U U] {L0} _5 = spawn singleton spawn_task_joined.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _4, const 2: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U] {L2} _3 = move _5;
+        [W M W M U] {L2} _6 = move _3;
+        [W M M M W] {L2} _7 = ref(shared, _6);
+        [W M M M W] {L1 L2} _8 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _7] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M M M W] {} _0 = move _8;
+        [W M M M W] {} drop(_6);  // static
+        [W M M M D] {} drop(_3);  // elided
+        [W M D M D] {} drop(_1);  // static
+        [D M D M D] {} return;
+    }
+}
+
+fn spawn_task_joined.cancelled_then_joined() {
+    place _2: std.taskgroup.Task<Int>;  // h
+    place _4: std.taskgroup.Task<Int>;  // _4
+    loan L0: exclusive _1;  // argument at 84:29
+    loan L1: shared _2;  // argument at 86:5
+    loan L2: shared _2;  // argument at 87:16
+    loan L3: exclusive _1;  // argument at 84:13
+
+    bb0: {
+        [U U] {} _1 = const 0: Int;
+        [U U] {} _3 = ref(exclusive, _1);
+        [U U] {L0} _4 = spawn singleton spawn_task_joined.spin(n: &var Int) [move _3] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W] {L3} _2 = move _4;
+        [W M] {L3} call std.task.yield_now() [] -> [return: bb2] suspends;
+    }
+
+    bb2: {
+        [W M] {L3} _5 = ref(shared, _2);
+        [W M] {L1 L3} call std.taskgroup.Task.cancel() (owner std.taskgroup.Task<Int>) [move _5] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M] {L3} _7 = ref(shared, _2);
+        [W M] {L2 L3} _8 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _7] -> [return: bb4] suspends;
+    }
+
+    bb4: {
+        [W M] {} _6 = move _8;
+        [W M] {} _9 = Add(copy _6, copy _1);
+        [W M] {} _0 = move _9;
+        [W M] {} drop(_2);  // static
+        [D M] {} return;
+    }
+}
+
+fn spawn_task_joined.in_a_loop() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // buf
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _5: std.taskgroup.Task<Int>;  // h
+    place _7: std.taskgroup.Task<Int>;  // _7
+    loan L0: shared _1;  // argument at 98:5
+    loan L1: exclusive _1;  // argument at 95:33
+    loan L2: shared _5;  // argument at 96:17
+    loan L3: exclusive _1;  // argument at 95:17
+
+    bb0: {
+        [U U U U] {} _2 = vector []: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U] {} _1 = move _2;
+        [W M U U] {} _3 = const 0: Int;
+        [W M U U] {} goto -> bb1;
+    }
+
+    bb1: {
+        [W M UD UM] {} _4 = Lt(copy _3, const 3: Int);
+        [W M UD UM] {} switch move _4 -> [true: bb3, false: bb2];
+    }
+
+    bb2: {
+        [W M UD UM] {} _12 = ref(shared, _1);
+        [W M UD UM] {L0} _13 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _12] -> [return: bb7];
+    }
+
+    bb3: {
+        [W M UD UM] {} budget(yield-capable);
+        [W M UD UM] {} goto -> bb4;
+    }
+
+    bb4: {
+        [W M UD UM] {} _6 = ref(exclusive, _1);
+        [W M UD UM] {L1} _7 = spawn singleton spawn_task_joined.fill(v: &var std.vector.Vector<Int, std.alloc.GlobalAllocator>, n: Int) [move _6, const 1: Int] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M UD W] {L3} _5 = move _7;
+        [W M W M] {L3} _8 = copy _3;
+        [W M W M] {L3} _9 = ref(shared, _5);
+        [W M W M] {L2 L3} _10 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _9] -> [return: bb6] suspends;
+    }
+
+    bb6: {
+        [W M W M] {} _11 = Add(move _8, move _10);
+        [W M W M] {} _3 = move _11;
+        [W M W M] {} drop(_5);  // static
+        [W M D M] {} goto -> bb1;
+    }
+
+    bb7: {
+        [W M UD UM] {} _0 = move _13;
+        [W M UD UM] {} drop(_1);  // static
+        [D M UD UM] {} return;
+    }
+}
+
+fn spawn_task_joined.main() {
+    place _7: () sendable -> Int;  // _7
+    loan L0: shared _5;  // capture at 106:19
+
+    bb0: {
+        [U] {} _1 = call spawn_task_joined.shared_and_exclusive() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [U] {} call builtin print [copy _1] -> [return: bb2];
+    }
+
+    bb2: {
+        [U] {} _2 = call spawn_task_joined.captured() [] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [U] {} call builtin print [copy _2] -> [return: bb4];
+    }
+
+    bb4: {
+        [U] {} _3 = call spawn_task_joined.closure_environment() [] -> [return: bb5] suspends;
+    }
+
+    bb5: {
+        [U] {} call builtin print [copy _3] -> [return: bb6];
+    }
+
+    bb6: {
+        [U] {} _4 = const 7: Int;
+        [U] {} _5 = (copy _4,);
+        [U] {} _6 = ref(shared, _5);
+        [U] {L0} _7 = closure#0 of spawn_task_joined.main() [move _6];
+        [W] {L0} _8 = call spawn_task_joined.forward(f: () sendable -> Int) [move _7] -> [return: bb7] suspends;
+    }
+
+    bb7: {
+        [M] {} call builtin print [copy _8] -> [return: bb8];
+    }
+
+    bb8: {
+        [M] {} _9 = call spawn_task_joined.chained() [] -> [return: bb9] suspends;
+    }
+
+    bb9: {
+        [M] {} call builtin print [copy _9] -> [return: bb10];
+    }
+
+    bb10: {
+        [M] {} _10 = call spawn_task_joined.aliased() [] -> [return: bb11] suspends;
+    }
+
+    bb11: {
+        [M] {} call builtin print [copy _10] -> [return: bb12];
+    }
+
+    bb12: {
+        [M] {} _11 = call spawn_task_joined.cancelled_then_joined() [] -> [return: bb13] suspends;
+    }
+
+    bb13: {
+        [M] {} call builtin print [copy _11] -> [return: bb14];
+    }
+
+    bb14: {
+        [M] {} _12 = call spawn_task_joined.in_a_loop() [] -> [return: bb15] suspends;
+    }
+
+    bb15: {
+        [M] {} call builtin print [copy _12] -> [return: bb16];
+    }
+
+    bb16: {
+        [M] {} return;
+    }
+}
+
+fn closure#0 of spawn_task_joined.main() {
+
+    bb0: {
+        [] _2 = copy (*_1).0;
+        [] _3 = Add(copy _2, const 1: Int);
+        [] _0 = move _3;
+        [] return;
+    }
+}

@@ -1,0 +1,22 @@
+// refuses: loan.spawn-unjoined at 13:29
+// a join on one branch only: the other path reaches the end with the task
+// unjoined.
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func work(flag: Bool) -> Int {
+    let buf: Vector<Int> = [1, 2, 3]
+    let h = Task.spawn(look(&buf))
+    if flag {
+        return h.join()
+    }
+    0
+}
+
+func main() {
+    print(work(true))
+}

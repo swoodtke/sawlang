@@ -1,0 +1,28 @@
+// Conformance row K304 — a spawn borrow crosses by Rust's rule on every form
+//
+// SL-1324 U2. A thread's `[&x]` capture needs `x: Sync`, and `[&var x]` needs
+// `x: Send`, while a by-value capture still needs `Send` alone. `Cellish`
+// holds an `UnsafeMutableInterior`, so it derives `Send` and not `Sync`: moving
+// it into a thread is fine, and lending a shared borrow of it to another
+// thread is a data race the capture check refuses as `spawn.send`. A
+// `Task.spawn` or `group.spawn` argument `&x` meets the same rule in the frame
+// gate (`coro.spawn-not-send`), which the existing send matrix pins.
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: spawn.send
+// EXPECT-ERROR-CONTAINS: `Cellish`
+// XFAIL: SL-1324 a thread brace's borrow capture is refused as capture.escaping-borrow until U2
+
+import std.thread.{Thread}
+
+struct Cellish { c: UnsafeMutableInterior<Int> }
+extension Cellish: NoCopy {}
+
+func main() unsafe {
+    let a = Cellish(c: UnsafeMutableInterior(1))
+    var moved = try! Thread.spawn { [move a] in let _ = move a; 2 }
+    print(moved.join())
+    let b = Cellish(c: UnsafeMutableInterior(1))
+    var shared = try! Thread.spawn { [&b] in 3 }
+    print(shared.join())
+}

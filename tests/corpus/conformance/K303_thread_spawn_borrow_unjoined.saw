@@ -1,0 +1,28 @@
+// Conformance row K303 — an unjoined `Thread.spawn` borrow is refused
+//
+// SL-1324 U2. A thread's borrow of its spawner is released only by a join of
+// its handle on every path to the function's end. Here the join sits on one
+// branch, so the other path returns with the thread free to read `x` after
+// `work` has gone. The other shapes have a fixture each beside the rule:
+// detached, the handle pushed into a `Vector` or a `deinit`-declaring `Pool`,
+// returned, spawned in a loop and joined after it.
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.spawn-unjoined
+// EXPECT-ERROR-CONTAINS: the thread this `Thread.spawn` starts holds `&x`
+// XFAIL: SL-1324 a thread brace's borrow capture is refused as capture.escaping-borrow until U2
+
+import std.thread.{Thread}
+
+func work(flag: Bool) -> Int {
+    let x = 3
+    var t = try! Thread.spawn { [&x] in x + 1 }
+    if flag {
+        return t.join()
+    }
+    0
+}
+
+func main() {
+    print(work(true))
+}

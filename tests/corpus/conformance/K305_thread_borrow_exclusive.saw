@@ -1,0 +1,22 @@
+// Conformance row K305 — the root belongs to the thread until the join
+//
+// SL-1324 U2. Between `Thread.spawn { [&var n] ... }` and the join of its
+// handle, the thread owns `n`: a read of it here is an exclusivity violation
+// (`loan.read-while-exclusive`), as a write or move of a `[&x]` root is
+// (`loan.write-while-shared`, `loan.move-while-borrowed`). After the join the
+// root is free again.
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.read-while-exclusive
+// EXPECT-ERROR-CONTAINS: `n`
+// XFAIL: SL-1324 a thread brace's borrow capture is refused as capture.escaping-borrow until U2
+
+import std.thread.{Thread}
+
+func main() {
+    var n = 1
+    var t = try! Thread.spawn { [&var n] in n = n + 1 }
+    print(n)
+    t.join()
+    print(n)
+}

@@ -1,0 +1,14 @@
+// refuses: loan.spawn-unjoined at 13:21
+// a `Task.spawn` handle that is discarded releases nothing.
+import std.task.*
+
+func fill(v: &var Vector<Int>, n: Int) -> Int {
+    yield_now()
+    try! v.push(n)
+    v.len()
+}
+
+func main() {
+    var buf: Vector<Int> = []
+    Task.spawn(fill(&var buf, 3))
+}

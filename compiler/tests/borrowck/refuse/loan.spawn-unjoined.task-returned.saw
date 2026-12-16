@@ -1,0 +1,17 @@
+// refuses: loan.spawn-unjoined at 12:28
+// a `Task.spawn` handle returned to the caller outlives the borrowed local.
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func start() -> Task<Int> {
+    let buf: Vector<Int> = [1, 2, 3]
+    return Task.spawn(look(&buf))
+}
+
+func main() {
+    print(start().join())
+}

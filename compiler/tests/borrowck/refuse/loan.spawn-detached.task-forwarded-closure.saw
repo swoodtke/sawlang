@@ -1,15 +1,14 @@
-// refuses: spawn.borrow at 13:28
+// refuses: loan.spawn-detached at 13:5
 // a non-escaping closure parameter forwarded into a `Task.spawn` root: its
-// environment is a caller's, which the background task may outlive, as a
-// forwarded `&r` would.
+// environment is a caller's, which a detached task may outlive.
 import std.task.{yield_now}
 
-func run(f: () -> Int) -> Int {
+func run(f: () sendable -> Int) -> Int {
     yield_now()
     f()
 }
 
-func forward(f: () -> Int) {
+func forward(f: () sendable -> Int) {
     var t = Task.spawn(run(f))
     t.detach()
 }

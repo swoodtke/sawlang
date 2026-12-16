@@ -1,0 +1,16 @@
+// refuses: loan.read-while-exclusive at 14:11
+// a read of a root a `Task.spawn` holds `&var` borrowed, before its join.
+import std.task.*
+
+func fill(v: &var Vector<Int>, n: Int) -> Int {
+    yield_now()
+    try! v.push(n)
+    v.len()
+}
+
+func main() {
+    var buf: Vector<Int> = []
+    let h = Task.spawn(fill(&var buf, 3))
+    print(buf.len())
+    print(h.join())
+}

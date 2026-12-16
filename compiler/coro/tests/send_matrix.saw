@@ -88,10 +88,10 @@ func cell(name: String, forms: Int, refused: Bool, fragment: String) -> MatrixCe
 
 func cells() -> Vector<MatrixCell> {
     var out = Vector<MatrixCell>()
-    try! out.push(cell("p_ref_shared_ok", 3, false, ""))
-    try! out.push(cell("p_ref_shared_no", 3, true, "parameter `r` of type `&send_matrix.Cell` is not `Send`"))
-    try! out.push(cell("p_ref_exclusive_ok", 3, false, ""))
-    try! out.push(cell("p_ref_exclusive_no", 3, true, "parameter `r` of type `&var send_matrix.Raw` is not `Send`"))
+    try! out.push(cell("p_ref_shared_ok", 4, false, ""))
+    try! out.push(cell("p_ref_shared_no", 4, true, "parameter `r` of type `&send_matrix.Cell` is not `Send`"))
+    try! out.push(cell("p_ref_exclusive_ok", 4, false, ""))
+    try! out.push(cell("p_ref_exclusive_no", 4, true, "parameter `r` of type `&var send_matrix.Raw` is not `Send`"))
     try! out.push(cell("c_ref_shared_ok", 4, false, ""))
     try! out.push(cell("c_ref_shared_no", 4, true,
                        "parameter `r` of type `&send_matrix.Cell` in `c_ref_shared_no_child` is not `Send`"))

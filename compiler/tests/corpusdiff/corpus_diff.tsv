@@ -368,6 +368,12 @@ conformance/K283_existential_dispatch_suspending_impl_runs.saw	pass	judged by it
 conformance/K28_slot_payload_released_exactly_once.saw	refused	resolve import.unknown-module	no module `std.compiler.frame`
 conformance/K294_generic_thread_spawn_send_result_runs.saw	pass	judged by its own directives	-
 conformance/K29_copy_policy_hook_may_suspend.saw	pass	judged by its own directives	-
+conformance/K300_task_spawn_borrow_joined.saw	pass	judged by its own directives	-
+conformance/K301_task_spawn_borrow_unjoined.saw	pass	judged by its own directives	loan.spawn-unjoined: the task this `Task.spawn` makes holds `&var buf` and is not joined on every path to the function's end: `h.join()` does not reach every return. A `cancel()` or a drop does not en
+conformance/K302_thread_spawn_borrow_joined.saw	refused	typecheck capture.escaping-borrow	an escaping closure cannot capture `x` by borrow, and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or call it where it is written (
+conformance/K303_thread_spawn_borrow_unjoined.saw	xfail	XFAIL SL-1324	refused by another rule: refused by capture.escaping-borrow, where EXPECT-ERROR-RULE says loan.spawn-unjoined
+conformance/K304_spawn_borrow_crossing.saw	xfail	XFAIL SL-1324	refused by another rule: refused by capture.escaping-borrow, where EXPECT-ERROR-RULE says spawn.send
+conformance/K305_thread_borrow_exclusive.saw	xfail	XFAIL SL-1324	refused by another rule: refused by capture.escaping-borrow, where EXPECT-ERROR-RULE says loan.read-while-exclusive
 conformance/K30_generic_container_of_pinned_is_pinned.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `w`: `K30_generic_container_of_pinned_is_pinned.Wrap<std.taskgroup.TaskGroup>` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&
 conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own directives	coro.spawn-not-send: cannot spawn `bump_many`: parameter `a` of type `std.arc.Arc<K31_generic_arc_share_at_non_sync_refused.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives	-
@@ -420,7 +426,6 @@ conformance/K84_thread_spawn_permits_a_blocking_extern.saw	pass	judged by its ow
 conformance/K85_background_spawn_handle_must_be_consumed.saw	pass	judged by its own directives	drop.must-consume: `Task.spawn` hands back a `std.taskgroup.Task<Int>` that must be consumed, and this one is discarded. Bind it and consume it on every path: `join()` waits for it and takes its resul
 conformance/K86_background_task_handle_panics_in_deinit.saw	pass	judged by its own directives	-
 conformance/K87_background_group_cancels_then_joins_at_exit.saw	pass	judged by its own directives	-
-conformance/K88_background_spawn_takes_no_borrows.saw	pass	judged by its own directives	spawn.borrow: `Task.spawn` accepts no borrows: `&var buffer` is an argument of the spawned call. A background task outlives the statement that spawned it and may be detached, so no join ends the borro
 conformance/K89_detach_gives_up_the_result.saw	pass	judged by its own directives	-
 conformance/K90_thread_detach_is_a_fate.saw	pass	judged by its own directives	-
 conformance/K91_spawn_brace_captures_nothing_implicitly.saw	pass	judged by its own directives	spawn.implicit-capture: a spawned brace captures nothing implicitly, and this body names `count`, `label`. Name what crosses in the capture list — `Thread.spawn { [count, label] in ... }`. The list IS
@@ -1141,6 +1146,7 @@ errors/byte_never_adopts_a_literal.saw	pass	judged by its own directives	type.mi
 errors/capture_assign_escaping.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `n`, and `n` is captured by value, which makes it a `let` in the closure's body: an escaping closure keeps no state that changes across calls, since every
 errors/capture_assign_non_escaping.saw	pass	judged by its own directives	mutability.immutable: this assignment writes `sum`, and `sum` is captured by value, which makes it a `let` in the closure's body: to write the caller's binding, capture it with `[&var sum]`; to change
 errors/capture_borrow_escaping.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `sum` by borrow, and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or ca
+errors/capture_borrow_escaping_let.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `sum` by borrow, and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or ca
 errors/capture_borrowing_struct_escaping.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `w`: it holds the borrowing struct `capture_borrowing_struct_escaping.View`, which is a value only inside the borrow window that lent it, an
 errors/capture_exclusivity_receiver.saw	pass	judged by its own directives	loan.closure-carrier: `b` is borrowed here while the closure capture at 23:12 holds `b` exclusively until the closure's last call; the closure carries the borrow from its creation to its last call
 errors/capture_self_move_requires_borrow_sigil.saw	pass	judged by its own directives	resolve.parse-refused: `self` is captured only by borrowing it (syntax.expr.refused-capture-self): write `[&self]` or `[&var self]`; the parser refuses `tests/corpus/errors/capture_self_move_requires_

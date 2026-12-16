@@ -13309,26 +13309,51 @@ keeps its thread from ending at all. A DETACHED thread still running at process
 exit is terminated by the operating system with its background tasks, which
 are released no more than the rest of what it holds.
 
-BORROWS ARE REFUSED AT THE FORM. A `&`/`&var` argument of the spawned call, and
-a borrow capture in a closure inside it, are both clean errors:
+A `Task.spawn` root may borrow from its spawner, by a `&`/`&var` argument or a
+borrow capture in a closure, on the rule a group spawn follows (see *A task may
+borrow from the frame that spawned it*): the borrow lasts until the handle is
+joined, and the join must reach every return of the spawning function.
 
-```saw-error
-// error-rule: spawn.borrow
-// error-contains: `Task.spawn` accepts no borrows: `&var buffer` is an argument of the
-func fill(into: &var Vector<Int>, count: Int) -> Int { count }
+```saw-body
+import std.task.*
+
+func fill(into: &var Vector<Int>, count: Int) -> Int {
+    yield_now()
+    try! into.push(count)
+    into.len()
+}
 
 var buffer: Vector<Int> = []
 let filler = Task.spawn(fill(&var buffer, 3))
-print(filler.join())
-// error: `Task.spawn` accepts no borrows: `&var buffer` is an argument of the
-//        spawned call. A background task outlives the statement that spawned
-//        it and may be detached, so no join ends the borrow ...
+print(filler.join())     // prints: 1
+print(buffer.len())      // prints: 1
 ```
 
-A group's scope is what ends such a borrow (see *The borrow's extent is the
-task's life*), and a background task has no scope: it may be detached, and it
-ends at its thread's end rather than at a scope its root outlives. Spawn into a
-`TaskGroup`, or hand the task an owned value, an `Arc` or a `Channel`.
+A background task has no group, so nothing else ends the borrow. A `detach()`
+of a borrowing handle is refused at the detach, even when a join follows, since
+a joined-after-detach handle traps at run time; a `cancel()` ends nothing, and a
+handle that is discarded, returned or stored is unjoined:
+
+```saw-error
+// error-rule: loan.spawn-detached
+// error-contains: the task this `Task.spawn` makes holds `&var buffer` and its handle is detached here
+import std.task.*
+
+func fill(into: &var Vector<Int>, count: Int) -> Int {
+    yield_now()
+    count
+}
+
+var buffer: Vector<Int> = []
+let filler = Task.spawn(fill(&var buffer, 3))
+filler.detach()
+// error: the task this `Task.spawn` makes holds `&var buffer` and its handle is
+//        detached here: a `detach()` gives the work away and nothing joins it ...
+```
+
+A `sync` function can never join, so a borrowing `Task.spawn` there is always
+refused. Hand a task that must outlive its spawner an owned value, an `Arc` or a
+`Channel`.
 
 THE HANDLE IS MUST-CONSUME, on the same terms `Thread.spawn`'s is (*No implicit
 fates*, above): `join()`, `detach()` or `cancel()` on every path, both discard
@@ -13422,6 +13447,10 @@ print(n)               // prints: 8
 A borrow that nothing joins is a compile error, whatever the group is or where
 the borrowed binding sits. See [The borrow's extent is the task's
 life](#the-borrows-extent-is-the-tasks-life).
+
+`Task.spawn` takes both spellings on the same terms, except that it has no
+group: only a join of its handle ends the borrow, and a `detach()` of the
+handle is refused at the detach.
 
 **Both spellings take the same test in every group,** since a spawned task's
 frame must be `Send` whatever its group. A reference argument crosses by

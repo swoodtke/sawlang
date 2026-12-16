@@ -1,0 +1,15 @@
+// refuses: loan.spawn-detached at 14:5
+// a detach gives the work away: nothing joins the task, so the borrow it
+// holds is refused at the `detach()`.
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func main() {
+    let buf: Vector<Int> = [1, 2, 3]
+    let h = Task.spawn(look(&buf))
+    h.detach()
+}

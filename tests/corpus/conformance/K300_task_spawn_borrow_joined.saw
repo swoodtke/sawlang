@@ -1,0 +1,93 @@
+// Conformance row K300 — a `Task.spawn` may borrow when its handle is joined
+//
+// SL-1324. The ruling is one rule for every spawn: a spawn's borrow of its
+// spawner is released only by a join of its handle that reaches every return.
+// A `Task.spawn` root takes a borrow in each spelling a group spawn does, and
+// all of them are accepted here, each joined before its function returns, the
+// task's writes visible after the join:
+//
+//   - a `&var` argument, a `&` argument;
+//   - a borrow capture written in a closure argument;
+//   - a capturing closure argument, whose environment lives in the spawner;
+//   - a non-escaping function value forwarded into the root;
+//   - a cancelled task, which a join still waits for and takes the result of.
+//
+// The refusals are K301's.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// shared 3
+// exclusive 3 3
+// captured 2
+// environment 6
+// forwarded 8
+// cancelled 1
+
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func fill(v: &var Vector<Int>, n: Int) -> Int {
+    var i = 0
+    while i < n {
+        yield_now()
+        try! v.push(i)
+        i = i + 1
+    }
+    v.len()
+}
+
+func run(f: () sendable -> Int) -> Int {
+    yield_now()
+    f()
+}
+
+func forward(f: () sendable -> Int) -> Int {
+    let h = Task.spawn(run(f))
+    h.join()
+}
+
+func spin(n: &var Int) -> Int {
+    var i = 0
+    while i < 1000 {
+        if cancelled() {
+            break
+        }
+        yield_now()
+        i = i + 1
+    }
+    n = n + 1
+    n
+}
+
+func main() {
+    let seen: Vector<Int> = [1, 2, 3]
+    let reader = Task.spawn(look(&seen))
+    print("shared {reader.join()}")
+
+    var buf: Vector<Int> = []
+    let writer = Task.spawn(fill(&var buf, 3))
+    let wrote = writer.join()
+    print("exclusive {wrote} {buf.len()}")
+
+    var total = 0
+    let adder = Task.spawn(run({ [&var total] in total = total + 1; total }))
+    let first = adder.join()
+    print("captured {first + total}")
+
+    let base = 5
+    let environment = Task.spawn(run({ [base] in base + 1 }))
+    print("environment {environment.join()}")
+
+    let offset = 7
+    print("forwarded {forward({ [offset] in offset + 1 })}")
+
+    var ticks = 0
+    let spinner = Task.spawn(spin(&var ticks))
+    yield_now()
+    spinner.cancel()
+    print("cancelled {spinner.join()}")
+}

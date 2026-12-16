@@ -1,0 +1,16 @@
+// refuses: loan.spawn-unjoined at 14:29
+// a `Task.spawn` borrow that is only cancelled: the cancelled task still runs
+// its cancel path through the same pointer, so only a join ends the borrow.
+import std.task.*
+
+func fill(v: &var Vector<Int>, n: Int) -> Int {
+    yield_now()
+    try! v.push(n)
+    v.len()
+}
+
+func main() {
+    var buf: Vector<Int> = []
+    let h = Task.spawn(fill(&var buf, 3))
+    h.cancel()
+}

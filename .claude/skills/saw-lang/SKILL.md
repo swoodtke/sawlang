@@ -2941,10 +2941,15 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   suspends there (its join parks), so the join runs them; `func main()
   blocking` keeps the thread-context sweep. Give them a `yield_now()`, join
   them, or spawn from a suspending `main`.
-  BORROWS ARE REFUSED AT THE FORM (ruling 7) — a `&`/`&var` argument of the
-  spawned call and a borrow capture inside it are both clean errors, because
-  there is no scope to end the borrow at. Spawn into a `TaskGroup`, or hand the
-  task an owned value, an `Arc` or a `Channel`. Freestanding, `Task.spawn`
+  A BORROW IS JOINED, NEVER DETACHED (SL-1324) — a `&`/`&var` argument of the
+  spawned call and a borrow capture inside it are allowed on the rule a group
+  spawn follows: only a join of the handle ends the borrow, on every path to
+  the function's end (`loan.spawn-unjoined`). There is no group, so no group
+  join; `detach()` of a borrowing handle is refused at the detach
+  (`loan.spawn-detached`) even when a join follows, and `cancel()` releases
+  nothing. A `sync` function can never join, so it never borrows here. A
+  function value the root takes says `sendable` (`f: () sendable -> Int`),
+  since the frame gate asks `Send` of it. Freestanding, `Task.spawn`
   compiles only when the runtime owns the background group (the program's
   modules declare the two background entries); otherwise it is refused, so
   spawn into a `TaskGroup`.

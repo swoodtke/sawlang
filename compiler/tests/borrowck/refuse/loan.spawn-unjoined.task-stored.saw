@@ -1,0 +1,17 @@
+// refuses: loan.spawn-unjoined at 14:39
+// a handle moved into a container is joined through no binding the check can
+// name.
+import std.task.*
+
+func look(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func main() {
+    let buf: Vector<Int> = [1, 2, 3]
+    var handles: Vector<Task<Int>> = []
+    try! handles.push(Task.spawn(look(&buf)))
+    let h = handles.pop()!
+    print(h.join())
+}
