@@ -1,0 +1,24 @@
+// A non-`blocking` extern taken as a function value is accepted, and an
+// `unsafe` function type over unsafe parameters in a body position is
+// accepted: the two controls of the blocking-value and function-type rules.
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+    func free(p: UnsafePointer<UInt8>)
+}
+
+func through_value() unsafe -> Int32 {
+    let g: (Int32) unsafe sync -> Int32 = abs
+    unsafe_call(g)
+}
+
+func unsafe_call(g: (Int32) unsafe sync -> Int32) unsafe -> Int32 {
+    g(-3 as Int32)
+}
+
+func pointer_in_body() unsafe {
+    let p: FuncPointer<(UnsafePointer<UInt8>) unsafe sync -> Void> = free
+}
+
+func main() {
+}

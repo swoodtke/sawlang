@@ -1,0 +1,5 @@
+// refuses: unsafe.function-type at 4:26
+// a function type written as a FuncPointer argument in a signature
+
+func take(f: FuncPointer<(UnsafePointer<UInt8>) sync -> Void>) unsafe {
+}

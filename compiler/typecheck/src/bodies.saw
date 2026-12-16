@@ -4524,7 +4524,7 @@ extension TcProgram {
             return -1
         }
         self.build_decl(d)
-        if self.declares_blocking(d) {
+        if self.blocks_by_declaration(d) {
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(name)

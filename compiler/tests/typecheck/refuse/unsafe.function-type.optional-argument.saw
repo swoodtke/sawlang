@@ -1,0 +1,5 @@
+// refuses: unsafe.function-type at 4:23
+// a function type written as an Optional payload, spelled `Optional<...>`
+
+func take(f: Optional<(UnsafePointer<UInt8>) -> Void>) unsafe {
+}

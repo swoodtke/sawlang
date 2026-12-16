@@ -17,7 +17,8 @@ import sawtypecheck.checks.{tc_check_atomic_widths, tc_check_derivations, tc_che
                                 tc_check_memory_views,
                                 tc_check_policy_placement, tc_check_sealed_conformances,
                                 tc_check_required_conformances, tc_check_target_atomics,
-                                tc_check_one_iterator, tc_check_test_only_overlaps, tc_check_unsafe}
+                                tc_check_one_iterator, tc_check_test_only_overlaps, tc_check_unsafe,
+                                tc_check_unsafe_function_types}
 import sawtypecheck.conform.{tc_check_copy_policies, tc_check_test_only_copies,
                                  tc_collect_conformances, tc_copy_flags, tc_extension_sets,
                                  tc_extension_sets_from, tc_settle_conformances}
@@ -147,6 +148,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
         tc_check_lang_shapes(&var p)
     }
     tc_check_bodies(&var p, &layer)
+    tc_check_unsafe_function_types(&var p, &layer)
     tc_check_obligations(&var p)
     tc_check_object_safety(&var p, &layer)
     tc_check_mutability(&var p, &layer)

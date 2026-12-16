@@ -1,0 +1,6 @@
+// refuses: unsafe.function-type at 4:32
+// a function type written as a result type's argument
+
+func make() unsafe -> Optional<(UnsafePointer<UInt8>) -> Void> {
+    None
+}

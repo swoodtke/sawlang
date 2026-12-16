@@ -1,0 +1,5 @@
+// refuses: unsafe.function-type at 4:30
+// a function type written two type arguments deep
+
+func take(f: Vector<Optional<(UnsafePointer<UInt8>) -> Void>>) unsafe {
+}

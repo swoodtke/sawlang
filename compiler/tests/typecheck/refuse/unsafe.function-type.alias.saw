@@ -1,0 +1,4 @@
+// refuses: unsafe.function-type at 4:17
+// a function type written in a type alias
+
+type Releaser = (UnsafePointer<UInt8>) -> Void

@@ -1,0 +1,13 @@
+// refuses: effect.blocking-value at 11:32
+// flags: --no-hidden-alloc
+// a `blocking` extern, which a task offloads while it parks, taken as a value: refused as blocking before any suspension rule (SL-950)
+// message: `usleep` is `blocking`, and a `blocking` function is never a value
+
+extern "C" {
+    blocking func usleep(us: UInt32) safe -> Int32
+}
+
+func main() {
+    let f: (UInt32) -> Int32 = usleep
+    print(f(1))
+}

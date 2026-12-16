@@ -1,0 +1,28 @@
+(Module extern_value_accepted
+  (declarations
+    (extern abs 6:10 private (signature (params (n Int32 owned)) -> Int32) (summary declared (suspends no) (sync-callable yes)))
+    (extern free 7:10 private (signature (params (p UnsafePointer<UInt8> owned)) -> Void) (summary declared (suspends no) (sync-callable yes)))
+    (func through_value 10:6 private (signature (params) (effects unsafe) -> Int32) (summary body (suspends no) (sync-callable yes)))
+    (func unsafe_call 15:6 private (signature (params (g (Int32) unsafe sync -> Int32 owned)) (effects unsafe) -> Int32) (summary body (suspends no) (sync-callable yes)))
+    (func pointer_in_body 19:6 private (signature (params) (effects unsafe) -> Void) (summary body (suspends no) (sync-callable yes)))
+    (func main 23:6 private (signature (params) -> Void) (summary body (suspends no) (sync-callable yes))))
+  (members)
+  (views)
+  (conformances)
+  (copy-tier)
+  (bodies
+    (through_value 10:6
+      (11:9-11:10 BindingName (Int32) unsafe sync -> Int32 place temp)
+      (11:43-11:46 Name (Int32) unsafe sync -> Int32 value temp (value extern_value_accepted.abs(n: Int32)))
+      (12:5-12:19 Call.paren Int32 value temp (call extern_value_accepted.unsafe_call(g: (Int32) unsafe sync -> Int32)))
+      (12:17-12:18 Name (Int32) unsafe sync -> Int32 place copy))
+    (unsafe_call 15:6
+      (16:5-16:19 Call.paren Int32 value temp (value (owner (Int32) unsafe sync -> Int32)))
+      (16:5-16:6 Name (Int32) unsafe sync -> Int32 place borrow)
+      (16:7-16:18 Cast Int32 value temp)
+      (16:7-16:9 Unary.negate Int value temp (op -))
+      (16:8-16:9 IntLit Int value temp))
+    (pointer_in_body 19:6
+      (20:9-20:10 BindingName FuncPointer<(UnsafePointer<UInt8>) unsafe sync -> Void> place temp)
+      (20:70-20:74 Name FuncPointer<(UnsafePointer<UInt8>) unsafe sync -> Void> value temp (value extern_value_accepted.free(p: UnsafePointer<UInt8>))))
+    (main 23:6)))

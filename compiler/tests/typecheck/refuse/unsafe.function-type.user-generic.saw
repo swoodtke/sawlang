@@ -1,0 +1,9 @@
+// refuses: unsafe.function-type at 8:21
+// a function type written as a user generic type's argument
+
+struct Holder<T> {
+    item: T
+}
+
+func take(h: Holder<(UnsafePointer<UInt8>) -> Void>) unsafe {
+}

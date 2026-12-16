@@ -35,6 +35,11 @@ public func tc_check_unsafe(p: &var TcProgram, layer: &FrontLayer) {
     p.check_unsafe(&layer)
 }
 
+// The function-type half of `unsafe`, after the bodies are typed.
+public func tc_check_unsafe_function_types(p: &var TcProgram, layer: &FrontLayer) {
+    p.check_unsafe_function_types(&layer)
+}
+
 // The rules on the traits the compiler only derives.
 public func tc_check_derived_conformances(p: &var TcProgram, layer: &FrontLayer) {
     p.check_derived_conformances(&layer)
@@ -1728,6 +1733,15 @@ extension TcProgram {
             }
             d = d + 1
         }
+    }
+
+    // Rule 7 at every function type the layer writes. `func_nodes` takes
+    // each one from `build_func_type`, the one place a function type node is
+    // typed, and a body's annotation is typed only while the bodies are
+    // checked, so this runs after them.
+    // ENTRY POINTS:
+    //   tc_check_unsafe_function_types
+    public func check_unsafe_function_types(&var self, layer: &FrontLayer) {
         var k = layer.func_node_first
         while k < self.func_nodes.len() {
             let node = self.func_nodes[k]

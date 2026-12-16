@@ -1,0 +1,6 @@
+// refuses: unsafe.function-type at 5:20
+// a function type written as a field type's argument
+
+struct Releasers {
+    item: Optional<(UnsafePointer<UInt8>) -> Void>
+}

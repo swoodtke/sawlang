@@ -1,0 +1,5 @@
+// refuses: unsafe.function-type at 4:22
+// a function type written as a Vector element type
+
+func take(fs: Vector<(UnsafePointer<UInt8>) -> Void>) unsafe {
+}

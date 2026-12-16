@@ -1,0 +1,11 @@
+// refuses: effect.blocking-value at 9:32
+// a `blocking` extern taken as a plain function value, refused as a `blocking` Saw function is
+
+extern "C" {
+    blocking func usleep(us: UInt32) -> Int32
+}
+
+func main() {
+    let g: (UInt32) -> Int32 = usleep
+    print(0)
+}
