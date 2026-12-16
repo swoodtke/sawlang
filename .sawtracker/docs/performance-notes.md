@@ -182,3 +182,22 @@ Last measured Nov 5, 2026 (SL-955, v0.20.0): `sawc` building itself at `-O2` tak
 - the cached std and package front ends.
 
 The verifiers are about 30% of a warm build. Not re-measured since; `tools/bench_compile.py` is not run by any lane (SL-1149).
+
+## Dec 16, 2026: the scheduler benchmark (`benchmarks/scheduler/`, SL-1325 U2)
+
+Hardware: the M4 Max Studio. `benchmarks/run.py --benchmark scheduler --sawc LABEL=PATH` runs an A/B of two compilers, with seven rotated rounds, medians in seconds, and load about 3.7-5.0 at both ends. It compares main's std (`TaskGroup` 208 bytes inline) against the heap `GroupCore` (`TaskGroup` a 16-byte handle, with the core made at the first spawn).
+
+| section | -O2 | -Oz |
+|---|---|---|
+| 1 spawn and join, 10^6 | 0.122 → 0.121 | 0.232 → 0.233 |
+| 2 fan-out then `group.join()` | 0.298 → 0.301 | 0.494 → 0.492 |
+| 3 yield ping-pong, 64 tasks | 0.199 → 0.199 | 0.291 → 0.289 |
+| 4 group churn | 0.193 → 0.148 (−23%) | 0.356 → 0.251 (−29%) |
+| 5 pool, `threads: 4` | 0.965 → 0.980 | 1.018 → 1.011 |
+| 6 frames holding a group | 0.209 → 0.206 | 0.339 → 0.333 |
+
+**What it shows:**
+- The executor's hot loops already worked by address, so moving the group's state behind one pointer costs nothing measurable there (sections 1-3 and 5 are within noise).
+- Making and dropping a group gets cheaper, because a group that never spawns allocates nothing and its handle is 16 bytes.
+- A task frame holding a group shrinks by 192 bytes. Peak RSS is unchanged.
+- The reviewer's independent A/B (5 rounds, load ~6) agrees: nothing slower, and churn about 1.5× faster.
