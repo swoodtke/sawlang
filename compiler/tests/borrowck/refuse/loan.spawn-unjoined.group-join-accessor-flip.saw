@@ -1,0 +1,38 @@
+// refuses: loan.spawn-unjoined at 33:32
+// a borrowing spawn into the group an accessor lends, a join through its next
+// call: the accessor may lend another group each time, so the join releases nothing.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+struct Two {
+    a: Box<TaskGroup>
+    b: Box<TaskGroup>
+    flip: Atomic<Int>
+}
+extension Two: NoCopy {}
+
+extension Two {
+    func group(&self) borrows -> &TaskGroup {
+        if self.flip.fetch_add(1) == 0 {
+            borrow let g = self.a.value() {
+                lend g
+            }
+        } else {
+            borrow let g = self.b.value() {
+                lend g
+            }
+        }
+    }
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    let two = Two(a: try! Box<TaskGroup>.make(TaskGroup()), b: try! Box<TaskGroup>.make(TaskGroup()), flip: Atomic(0))
+    borrow let g = two.group() {
+        let _ = g.spawn(reader(&v))
+    }
+    borrow let other = two.group() {
+        other.join()
+    }
+}

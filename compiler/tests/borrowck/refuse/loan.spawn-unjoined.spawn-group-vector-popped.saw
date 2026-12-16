@@ -1,6 +1,7 @@
-// refuses: loan.write-while-shared at 15:16
-// `pop()` takes a box out of a `Vector` whose element's group a borrowing
-// task was spawned into: the vector is pinned.
+// refuses: loan.spawn-unjoined at 14:32
+// a borrowing task spawned into a `Vector` element's group is joined through
+// another lend of the vector: only a join inside the spawn's own window
+// releases it.
 func reader(v: &Vector<Int>) -> Int {
     v.len()
 }

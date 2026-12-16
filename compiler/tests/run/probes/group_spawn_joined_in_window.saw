@@ -1,0 +1,59 @@
+// probe: stated
+// about: a borrowing spawn into a group a `Vector` element or a user accessor lends is joined by the group inside the same window; the borrowed root moves after, and the task read it first (SL-1341)
+// speeds: -O0 -O2
+// leaks: none
+// prints: vector task read 3
+// prints: eaten 3
+// prints: accessor task read 3
+// prints: eaten 3
+import std.task.*
+
+func reader(name: String, v: &Vector<Int>) -> Int {
+    yield_now()
+    print("{} task read {}", name, v.len())
+    v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+struct Pool {
+    group: Box<TaskGroup>
+}
+extension Pool: NoCopy {}
+
+extension Pool {
+    func tasks(&self) borrows -> &TaskGroup {
+        borrow let g = self.group.value() {
+            lend g
+        }
+    }
+}
+
+func vector_element() {
+    var v: Vector<Int> = [1, 2, 3]
+    var groups: Vector<Box<TaskGroup>> = []
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
+    borrow var g = groups[0].value() {
+        let _ = g.spawn(reader("vector", &v))
+        g.join()
+    }
+    print("eaten {}", eat(move v))
+}
+
+func user_accessor() {
+    var v: Vector<Int> = [1, 2, 3]
+    let pool = Pool(group: try! Box<TaskGroup>.make(TaskGroup()))
+    borrow let g = pool.tasks() {
+        let _ = g.spawn(reader("accessor", &v))
+        g.join()
+    }
+    print("eaten {}", eat(move v))
+}
+
+func main() {
+    vector_element()
+    user_accessor()
+}

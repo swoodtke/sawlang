@@ -1,0 +1,25 @@
+// refuses: loan.spawn-unjoined at 16:40
+// a borrowing spawn into the group one `next` call of an iterator lends, a join
+// through its following `next` releases nothing: each `next` lends another element.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var groups: Vector<TaskGroup> = []
+    try! groups.push(TaskGroup())
+    try! groups.push(TaskGroup())
+    borrow var it = groups.iter() {
+        borrow let first = it.next() {
+            if let g = first {
+                let _ = g.spawn(reader(&v))
+            }
+        }
+        borrow let second = it.next() {
+            if let other = second {
+                other.join()
+            }
+        }
+    }
+}

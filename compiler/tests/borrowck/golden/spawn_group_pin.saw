@@ -81,11 +81,9 @@ func vector_join_then_pop() -> Int {
     try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
     borrow var g = groups[0].value() {
         let _ = g.spawn(reader(&v))
+        g.join()
     }
     let count = groups.len()
-    borrow let g2 = groups[0].value() {
-        g2.join()
-    }
     let kept = groups.pop()
     try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
     eat(move v) + count
@@ -95,9 +93,10 @@ func accessor_shared_window(pool: &Shared) -> Int {
     var v: Vector<Int> = [1, 2, 3]
     borrow let g = pool.group() {
         let _ = g.spawn(reader(&v))
-    }
-    borrow let g2 = pool.group() {
-        g2.join()
+        borrow let g2 = pool.group() {
+            let _ = g2.count()
+        }
+        g.join()
     }
     eat(move v)
 }

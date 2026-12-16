@@ -21,9 +21,7 @@ func main() {
     try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))
     borrow var g = groups[0].value() {
         let _ = g.spawn(reader(&v))
-    }
-    borrow let joined = groups[0].value() {
-        joined.join()
+        g.join()
     }
     let kept = groups.pop()
     try! groups.push(try! Box<TaskGroup>.make(TaskGroup()))

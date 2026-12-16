@@ -530,7 +530,7 @@ fn spawn_group_joined_routes.vector_route() {
     loan L9: shared (*_15);  // argument at 111:9
     loan L10: exclusive _3;  // argument at 113:16
     loan L11: shared _1;  // argument at 110:17
-    loan L12: shared _3;  // argument at 110:17
+    loan L12: shared (*_11);  // argument at 110:17
 
     bb0: {
         [U U U U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
@@ -708,7 +708,7 @@ fn spawn_group_joined_routes.accessor_route() {
     loan L6: shared (*_10);  // argument at 135:9
     loan L7: shared _3;  // argument at 137:17
     loan L8: shared _1;  // argument at 134:17
-    loan L9: shared _3;  // argument at 134:17
+    loan L9: shared (*_8);  // argument at 134:17
 
     bb0: {
         [U U U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;

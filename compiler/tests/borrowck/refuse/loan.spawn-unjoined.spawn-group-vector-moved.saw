@@ -1,5 +1,6 @@
-// refuses: loan.move-while-borrowed at 14:16
-// moving the `Vector` that holds a pinned group is refused.
+// refuses: loan.spawn-unjoined at 13:32
+// a join through a second lend of the `Vector` that was moved and rebuilt
+// releases nothing.
 func reader(v: &Vector<Int>) -> Int {
     v.len()
 }

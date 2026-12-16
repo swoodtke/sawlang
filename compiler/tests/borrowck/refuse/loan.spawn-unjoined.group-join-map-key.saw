@@ -1,0 +1,19 @@
+// refuses: loan.spawn-unjoined at 14:32
+// a borrowing spawn into the group stored under one `Map` key, a join through
+// another key's window releases nothing.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var groups = Map<Int, Box<TaskGroup>>()
+    let _ = try! groups.insert(0, try! Box<TaskGroup>.make(TaskGroup()))
+    let _ = try! groups.insert(1, try! Box<TaskGroup>.make(TaskGroup()))
+    borrow var g = groups[0].value() {
+        let _ = g.spawn(reader(&v))
+    }
+    borrow let other = groups[1].value() {
+        other.join()
+    }
+}

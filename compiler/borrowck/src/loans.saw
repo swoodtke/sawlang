@@ -44,6 +44,7 @@ import sawmir.model.{MirAggregate, MirCallKind, MirConstKind, MirFuncKind, MirLo
 import sawmir.program.{MirProgram}
 import sawmir.states.{MirCursor, MirStates, mir_cursor, mir_states}
 import sawtypecheck.model.{TC_EFFECT_ESCAPING, TcReceiver}
+import sawtypecheck.summaries
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
 
@@ -1758,7 +1759,12 @@ extension BorrowckProgram {
     // The group call `call` passes as its first operand, a `ref` of a place
     // defined once, traced to its root, or none: how a spawn names its group
     // and `TaskGroup.join` names the group it waits for, so both are compared
-    // on one path.
+    // on one path. The trace stops at a window that may lend another place on
+    // its next open (a `Vector` element, a `Map` entry, a user accessor, a
+    // `for`'s `next`), keyed on that window's own lent reference, so only a
+    // join inside the spawn's window releases it; `Box` and `Arc` windows
+    // trace on to their receiver. (SL-1341)
+    // ENTRY POINTS: spawn_group, group_joined
     func group_receiver(&self, f: Int, call: Int, facts: &var BorrowckLoans) -> BorrowckPath {
         let c = self.mir.calls[call]
         let o = self.mir.operands[self.mir.lists[c.arg_first]]
@@ -1774,7 +1780,7 @@ extension BorrowckProgram {
             return BorrowckPath.none()
         }
         let raw = self.path_of(rv.place, &var facts)
-        self.borrowck_trace(f, &raw, &var facts)
+        self.trace_group(f, &raw, &var facts)
     }
 
     // How spawn loan `n`'s spawn names its group, as a `join` would spell the
@@ -2876,6 +2882,16 @@ extension BorrowckProgram {
     // definition, so reaching a local twice is a cycle of definitions, which
     // no initialised program has; the walk stops there rather than loop.
     public func borrowck_trace(&self, f: Int, p: &BorrowckPath, facts: &var BorrowckLoans) -> BorrowckPath {
+        self.trace_walk(f, &p, false, &var facts)
+    }
+
+    // `borrowck_trace` that stops at a window lending one of several places,
+    // keying the path on that window's own lent reference (`group_receiver`).
+    func trace_group(&self, f: Int, p: &BorrowckPath, facts: &var BorrowckLoans) -> BorrowckPath {
+        self.trace_walk(f, &p, true, &var facts)
+    }
+
+    func trace_walk(&self, f: Int, p: &BorrowckPath, selecting_stops: Bool, facts: &var BorrowckLoans) -> BorrowckPath {
         facts.trace_walks = facts.trace_walks + 1
         let walk = facts.trace_walks
         var at = p
@@ -2883,7 +2899,7 @@ extension BorrowckProgram {
             if at.local >= 0 {
                 facts.trace_mark[at.local] = walk
             }
-            let next = self.trace_once(f, &at, &var facts)
+            let next = self.trace_once(f, &at, selecting_stops, &var facts)
             if next.count < 0 {
                 return at
             }
@@ -2892,9 +2908,21 @@ extension BorrowckProgram {
         at
     }
 
+    // Whether window `w` of function `f` may lend a different place on each
+    // open, which is every accessor but the ones of `Box` and `Arc`: those
+    // lend the one payload their receiver owns.
+    func window_selects(&self, f: Int, w: Int) -> Bool {
+        let accessor = self.mir.windows[self.mir.funcs[f].window_first + w].accessor
+        if accessor < 0 {
+            return true
+        }
+        let owner = self.mir.tc.owner_type_decl(accessor)
+        owner < 0 || (owner != self.mir.tc.known.box && owner != self.mir.tc.known.arc)
+    }
+
     // One step of `borrowck_trace`, or a path with `count` -1 when `p`
     // traces no further.
-    func trace_once(&self, f: Int, p: &BorrowckPath, facts: &var BorrowckLoans) -> BorrowckPath {
+    func trace_once(&self, f: Int, p: &BorrowckPath, selecting_stops: Bool, facts: &var BorrowckLoans) -> BorrowckPath {
         let l = p.local
         if l < 0 || p.count < 1 || facts.def_count[l] != 1 {
             return BorrowckPath.none()
@@ -2912,7 +2940,7 @@ extension BorrowckProgram {
             if p.count > 1 && first.kind != MirProjKind.Field && facts.projs[p.first + 1].kind == MirProjKind.Deref {
                 through = true
             }
-            if not through {
+            if not through || (selecting_stops && self.window_selects(f, c.window)) {
                 return BorrowckPath.none()
             }
             return facts.window_path[c.window]

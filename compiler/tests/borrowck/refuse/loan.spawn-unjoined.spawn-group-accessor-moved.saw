@@ -1,5 +1,6 @@
-// refuses: loan.move-while-borrowed at 26:16
-// a group reached through a user accessor pins the accessor's receiver.
+// refuses: loan.spawn-unjoined at 25:32
+// a join through a second call of the user accessor that lent the group
+// releases nothing: the accessor may lend another group.
 func reader(v: &Vector<Int>) -> Int {
     v.len()
 }

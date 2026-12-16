@@ -13536,8 +13536,12 @@ order stays legal with nothing written to say so. The borrow is released by a
 into, and by nothing else: a group's drop never ends it,
 whether the group is a local, a struct field, held in a `Box` or an `Arc`, or
 the caller's. Such a drop may only release a count or run on a moved-from slot,
-so the compiler cannot tell it from the group's destruction. Between the spawn
-and the join the root belongs to the task:
+so the compiler cannot tell it from the group's destruction. A group join
+releases only the group the spawn named: a group reached through a `Vector`
+element, a `Map` entry, a user accessor or an iterator's `next` is named by
+the window that lent it, so only a join inside that same window releases the
+borrow, and a join through another element or another call of the accessor
+releases nothing. Between the spawn and the join the root belongs to the task:
 
 ```saw-error
 // error-rule: loan.exclusive-twice

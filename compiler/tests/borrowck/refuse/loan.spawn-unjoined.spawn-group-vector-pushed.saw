@@ -1,6 +1,6 @@
-// refuses: loan.write-while-shared at 15:10
-// no-message: borrow let
-// `push` is an exclusive lend of the pinned vector.
+// refuses: loan.spawn-unjoined at 13:32
+// a `push` between the spawn's window and a join through a second lend of the
+// vector changes nothing: the second window's element may be another group.
 func reader(v: &Vector<Int>) -> Int {
     v.len()
 }
