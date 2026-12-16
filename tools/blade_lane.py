@@ -1247,8 +1247,8 @@ def make_c_object(clang, triple, directory, name, function, value, archive=None)
 NATIVE_LIBRARY_SOURCE = (
     'extern "C" {\n    func lib_obj_value() -> Int32\n    func lib_arc_value() -> Int32\n'
     '    func lib_pl_value() -> Int32\n}\n\n'
-    'public func answer() -> Int {\n    (lib_obj_value() + lib_arc_value()) as Int\n}\n\n'
-    'public func named() -> Int {\n    lib_pl_value() as Int\n}\n')
+    'public func answer() unsafe -> Int {\n    (lib_obj_value() + lib_arc_value()) as Int\n}\n\n'
+    'public func named() unsafe -> Int {\n    lib_pl_value() as Int\n}\n')
 
 
 def check_blade_native(binary=None):
@@ -1331,7 +1331,7 @@ NATIVE_C_SOURCES = {
 NATIVE_C_BROKEN_B = "int c_b(void) { return ; }\n"
 NATIVE_C_LIBRARY_SOURCE = (
     'extern "C" {\n    func c_a() -> Int32\n    func c_b() -> Int32\n    func c_c() -> Int32\n}\n\n'
-    'public func total() -> Int {\n    (c_a() + c_b() + c_c()) as Int\n}\n')
+    'public func total() unsafe -> Int {\n    (c_a() + c_b() + c_c()) as Int\n}\n')
 
 
 def native_c_objects(package, library):
@@ -1428,7 +1428,7 @@ ARCHIVE_G_SOURCE = "int g(void) { return 2; }\n"
 ARCHIVE_OBJECT_SOURCE = "int f(void) { return 100; }\n"
 ARCHIVE_MAIN = (
     'import clib\n\nextern "C" {\n    func f() -> Int32\n    func g() -> Int32\n}\n\n'
-    'func main() {\n    print("f {f()} g {g()}")\n}\n')
+    'func main() unsafe {\n    print("f {f()} g {g()}")\n}\n')
 
 
 def archive_library_manifest(archive):
@@ -1488,7 +1488,7 @@ def check_blade_native_archive(binary=None):
     print("blade: `blade test` links the archive too", flush=True)
     write_text(os.path.join(app, "tests", "link.saw"),
                'extern "C" {\n    func f() -> Int32\n    func g() -> Int32\n}\n\n'
-               'func main() {\n    assert(f() == 100 && g() == 3, "f from the object, g from the archive")\n}\n')
+               'func main() unsafe {\n    assert(f() == 100 && g() == 3, "f from the object, g from the archive")\n}\n')
     blade_ok(binary, ["test"], app, "test result: ok")
 
     print("blade: a non-boolean `archive` is refused naming the key", flush=True)
@@ -1545,7 +1545,7 @@ NATIVE_OPTIMIZE_C = (
     "}\n")
 NATIVE_OPTIMIZE_MAIN = (
     'extern "C" {\n    func opt_work() -> Int32\n}\n\n'
-    'func main() {\n    print("work {opt_work()}")\n}\n')
+    'func main() unsafe {\n    print("work {opt_work()}")\n}\n')
 
 
 def check_blade_native_optimize(binary=None):
@@ -1646,7 +1646,7 @@ def check_blade_package_optimize(binary=None):
     env = blade_environment({"SAWC": script})
     write_text(os.path.join(dep, "c", "work.c"), NATIVE_OPTIMIZE_C)
     write_text(os.path.join(dep, "src", "lib.saw"),
-               'extern "C" {\n    func opt_work() -> Int32\n}\n\npublic func work() -> Int {\n    opt_work() as Int\n}\n')
+               'extern "C" {\n    func opt_work() -> Int32\n}\n\npublic func work() unsafe -> Int {\n    opt_work() as Int\n}\n')
     write_text(os.path.join(app, "src", "main.saw"), 'import dep\n\nfunc main() {\n    print("work {dep.work()}")\n}\n')
     write_text(os.path.join(app, "tests", "work.saw"),
                'import dep\n\nfunc main() {\n    assert(dep.work() == 768096, "the C")\n}\n')
@@ -1770,7 +1770,7 @@ C_FLAGS_ROOT_C = (
     "int root_value(void) {\n    int unused;\n    return 5;\n}\n")
 C_FLAGS_MAIN = (
     'import dep\n\nextern "C" {\n    func root_mode() -> Int32\n    func root_value() -> Int32\n}\n\n'
-    'func main() {\n    print("mode {root_mode()} root {root_value()} dep {dep.value()}")\n}\n')
+    'func main() unsafe {\n    print("mode {root_mode()} root {root_value()} dep {dep.value()}")\n}\n')
 
 
 def check_blade_native_c_flags(binary=None):
@@ -1788,7 +1788,7 @@ def check_blade_native_c_flags(binary=None):
     app = os.path.join(work, "app")
     write_text(os.path.join(dep, "c", "dep.c"), C_FLAGS_DEP_C)
     write_text(os.path.join(dep, "src", "lib.saw"),
-               'extern "C" {\n    func dep_value() -> Int32\n}\n\npublic func value() -> Int {\n    dep_value() as Int\n}\n')
+               'extern "C" {\n    func dep_value() -> Int32\n}\n\npublic func value() unsafe -> Int {\n    dep_value() as Int\n}\n')
     write_text(os.path.join(app, "c", "root.c"), C_FLAGS_ROOT_C)
     write_text(os.path.join(app, "src", "main.saw"), C_FLAGS_MAIN)
 
@@ -2146,7 +2146,7 @@ def check_lz4_image(binary=None):
                 raise Failure("the lz4 image for %s did not print %r (exit %s)\n%s" % (triple, line, code, out))
 
 
-NATIVE_OWN_LIBRARY_SOURCE = 'extern "C" {\n    func own_c() -> Int32\n}\n\npublic func value() -> Int {\n    own_c() as Int\n}\n'
+NATIVE_OWN_LIBRARY_SOURCE = 'extern "C" {\n    func own_c() -> Int32\n}\n\npublic func value() unsafe -> Int {\n    own_c() as Int\n}\n'
 
 
 LINT_MAIN = ('import lp.util\n\nfunc Shout() -> Int {\n    var n = 0\n    while true {\n        n = n + 1\n'

@@ -69,6 +69,9 @@ static READ_CHUNK: Int = 4096
 
 static PORT_MAX: Int = 65535
 
+// The deepest accept queue the runtime's `listen` takes: a C `int`.
+static BACKLOG_MAX: Int = 2147483647
+
 // The answer `read_once` gives when std, not the operating system, refused
 // the read: its scratch buffer, or the growth of the caller's `Data`. It is
 // below every negated tag, so the two never collide.
@@ -593,7 +596,7 @@ extension TcpListener {
     /// depth of the queue of arrived connections not yet accepted.
     ///
     /// Returns `Err(IoError)` of kind `InvalidArgument` for a port outside
-    /// 0..65535 or a backlog below 1, whose subject says which, and for a
+    /// 0..65535 or a backlog below 1 or above 2147483647, whose subject says which, and for a
     /// host that is not an IPv4 literal, naming the host; and the platform's
     /// refusal otherwise, naming the host.
     public static func listen(port: Int,
@@ -606,6 +609,10 @@ extension TcpListener {
         }
         if backlog < 1 {
             return IoError.of(syscall: "listen", subject: "backlog must be at least 1",
+                              kind: IoErrorKind.InvalidArgument)
+        }
+        if backlog > BACKLOG_MAX {
+            return IoError.of(syscall: "listen", subject: "backlog must be at most 2147483647",
                               kind: IoErrorKind.InvalidArgument)
         }
         guard let address = parse_ipv4_literal(host) else {
@@ -718,8 +725,13 @@ extension TcpStream {
     /// address is dialled. Every `Err(IoError)` names the host: `resolve`
     /// when the name does not resolve, `connect` when the connection is
     /// refused or fails, and `connect` of kind `Interrupted` when the task is
-    /// cancelled while it waits.
+    /// cancelled while it waits. A port outside 0..65535 is `Err` of kind
+    /// `InvalidArgument`, as it is for `listen`.
     public static func connect(host: String, port: Int) -> Result<TcpStream, IoError> {
+        if port < 0 || port > PORT_MAX {
+            return IoError.of(syscall: "connect", subject: "port must be 0..65535",
+                              kind: IoErrorKind.InvalidArgument)
+        }
         if let address = parse_ipv4_literal(host) {
             return TcpStream.dial(host, address as Int, port)
         }
@@ -767,6 +779,10 @@ extension TcpStream {
     /// Pass a dotted IPv4 literal to bound the whole span.
     public static func connect(host: String, port: Int,
                                timeout: Duration) -> Result<Timed<TcpStream>, IoError> {
+        if port < 0 || port > PORT_MAX {
+            return IoError.of(syscall: "connect", subject: "port must be 0..65535",
+                              kind: IoErrorKind.InvalidArgument)
+        }
         let deadline = deadline_after(timeout)
         if let address = parse_ipv4_literal(host) {
             return TcpStream.dial_until(host, address as Int, port, deadline)

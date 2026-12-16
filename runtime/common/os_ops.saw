@@ -10,7 +10,7 @@
 // Hosted only; a freestanding runtime supplies its own.
 
 extern "C" {
-    func socket(domain: Int32, ty: Int32, protocol: Int32) -> Int32
+    func socket(domain: Int32, ty: Int32, protocol: Int32) safe -> Int32
     func socketpair(domain: Int32, ty: Int32, protocol: Int32, fds: UnsafePointer<Int32>) -> Int32
     func bind(fd: Int32, addr: UnsafePointer<Int8>, len: Int32) -> Int32
     func listen(fd: Int32, backlog: Int32) -> Int32
@@ -40,30 +40,30 @@ extern "C" {
     // order and failure codes differ by host).
     func __saw_ai_next(entry: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
     func __saw_ai_ipv4(entry: UnsafePointer<Int8>, out: UnsafePointer<UInt32>) -> Int
-    func __saw_gai_tag(code: Int) -> Int
+    func __saw_gai_tag(code: Int) safe -> Int
     // Host seams: the portable open mode -> this host's O_* flags and the
     // nonblocking-socket helper (shim.c); the sockaddr prefix stamp and the
     // errno -> SysError tag mapper (net_os.saw).
-    func __saw_open_flags(mode: Int) -> Int
+    func __saw_open_flags(mode: Int) safe -> Int
     func __saw_rt_set_nonblocking(fd: Int) -> Int
     func __saw_rt_sin_set_family(buf: UnsafePointer<Int8>)
-    func __saw_rt_last_syserror() -> Int
+    func __saw_rt_last_syserror() safe -> Int
     // Socket-option seams (shim.c): the portable option tag -> this host's
     // (level, name), `-1` for an option this host lacks; the per-host SIGPIPE
     // suppression; and the flags every socket send passes (design 272).
-    func __saw_sockopt_level(option: Int) -> Int
-    func __saw_sockopt_name(option: Int) -> Int
+    func __saw_sockopt_level(option: Int) safe -> Int
+    func __saw_sockopt_name(option: Int) safe -> Int
     func __saw_socket_suppress_sigpipe(fd: Int)
-    func __saw_socket_send_flags() -> Int
+    func __saw_socket_send_flags() safe -> Int
     // A socket's pending `SO_ERROR` (shim.c): the error number, or -1 with
     // errno set; and the classifier for a number a call returned rather than
     // left in errno.
     func __saw_socket_pending_error(fd: Int) -> Int
-    func __saw_classify_code(code: Int) -> Int
+    func __saw_classify_code(code: Int) safe -> Int
     // Close-on-exec (shim.c, SL-910): the type bit that makes a socket so at
     // creation, 0 on a host without one; the mark for such a host; and an
     // accept whose connection is made so.
-    func __saw_socket_cloexec_type() -> Int
+    func __saw_socket_cloexec_type() safe -> Int
     func __saw_mark_cloexec(fd: Int) -> Int
     func __saw_accept_cloexec(fd: Int, addr: UnsafePointer<Int8>, len: UnsafePointer<Int32>) -> Int
     func setsockopt(fd: Int32, level: Int32, name: Int32,
@@ -157,6 +157,29 @@ func ntohs(net: UInt16) -> Int {
     ((v & 0xff) << 8) | ((v >> 8) & 0xff)
 }
 
+// The ranges the seams std declares `safe` accept. A word outside its range
+// is answered `-Invalid` before any cast narrows it, so no argument is masked
+// into a different port or descriptor, or faults a checked cast.
+static MAX_PORT: Int = 65535
+static MAX_UINT32: Int = 4294967295
+static MAX_INT32: Int = 2147483647
+
+func port_in_range(port: Int) -> Bool {
+    port >= 0 && port <= MAX_PORT
+}
+
+func address_in_range(addr_be: Int) -> Bool {
+    addr_be >= 0 && addr_be <= MAX_UINT32
+}
+
+func descriptor_in_range(fd: Int) -> Bool {
+    fd >= 0 && fd <= MAX_INT32
+}
+
+func invalid_argument() -> Int {
+    0 - ((SysError.Invalid as UInt8) as Int)
+}
+
 // An `addr`:`port` sockaddr with the OS-correct family prefix. `addr` is in
 // network byte order, as `sin_addr` holds it and as both the dotted-quad parser
 // and `__saw_rt_resolve_ipv4` produce it.
@@ -194,6 +217,9 @@ func rt_tcp_listen_on(addr_be: Int, port: Int) unsafe -> Int {
 @export("__saw_rt_tcp_listen_with")
 func rt_tcp_listen_with(addr_be: Int, port: Int, reuse_address: Int,
                         backlog: Int) unsafe -> Int {
+    if not address_in_range(addr_be) || not port_in_range(port) || backlog < 1 || backlog > MAX_INT32 {
+        return invalid_argument()
+    }
     let fd = socket(AF_INET, stream_type(), PROTO_DEFAULT)
     if fd < (0 as Int32) {
         return -__saw_rt_last_syserror()
@@ -271,6 +297,9 @@ func stream_type() unsafe -> Int32 {
 // negated tag of `getsockname`'s refusal.
 @export("__saw_rt_tcp_local_port")
 func rt_tcp_local_port(fd: Int) unsafe -> Int {
+    if not descriptor_in_range(fd) {
+        return invalid_argument()
+    }
     var sa = SockAddrIn(family: 0 as UInt16, port: 0 as UInt16, addr: 0 as UInt32, zero: 0 as UInt64)
     let ap = (&var sa) as UnsafePointer<Int8>
     var len: Int32 = SOCKADDR_IN_LEN
@@ -309,6 +338,9 @@ func rt_tcp_accept(listen_fd: Int) unsafe -> Int {
 // failure.
 @export("__saw_rt_tcp_connect_start")
 func rt_tcp_connect_start(addr_be: Int, port: Int) unsafe -> Int {
+    if not address_in_range(addr_be) || not port_in_range(port) {
+        return invalid_argument()
+    }
     let fd = socket(AF_INET, stream_type(), PROTO_DEFAULT)
     if fd < (0 as Int32) {
         return -__saw_rt_last_syserror()

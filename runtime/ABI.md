@@ -99,6 +99,33 @@ thread they start. The compiler relies on this: inside a static root's exclusive
 any other `extern` with no body in the program is judged to (SL-1161). A runtime
 that breaks this rule breaks that window's exclusivity.
 
+**Seams std declares `safe` (SL-1312).** An `extern` is unsafe unless its
+declaration says `safe`, which asserts that the call is sound for every
+argument its signature admits, so safe Saw code calls it with no `unsafe` of its
+own. std declares these seams `safe`, and every runtime, sawos's included, owes
+the promise for them: none may fault, corrupt memory or leave the process in an
+undefined state for any value of its arguments.
+
+- Queries and counters: `__saw_rt_get_argc`, `__saw_rt_lock_owner`,
+  `__saw_rt_last_raw_code`, `__saw_rt_op_budget_tick`,
+  `__saw_rt_op_budget_reset`, `__saw_rt_thread_executor`.
+- Clocks and waits: `__saw_rt_clock_monotonic_nanos`,
+  `__saw_rt_unix_timestamp_secs`, `__saw_rt_sleep_ns`, `__saw_rt_thread_yield`.
+- Sockets that take no pointer: `__saw_rt_tcp_listen_with`,
+  `__saw_rt_tcp_local_port`, `__saw_rt_tcp_connect_start`. They create a
+  descriptor or read one back, and a descriptor that is wrong or already closed
+  is reported through the status word, never acted on blindly.
+
+An argument the signature admits but the operation cannot hold is answered
+`-Invalid`, the status the runtime reports for an invalid argument, and is never
+narrowed, masked or trapped: a port outside 0..65535, an address outside
+0..`UInt32.max`, a backlog outside 1..`Int32.max`, a descriptor outside
+0..`Int32.max`, and, for `__saw_rt_proc_exit_fd`, a process id outside
+1..`Int32.max`.
+
+A seam outside this list is unsafe, and std's callers of it say `unsafe`.
+Promoting one to `safe` is an ABI change: it adds a promise to every provider.
+
 ---
 
 ## Allocation / output / panic

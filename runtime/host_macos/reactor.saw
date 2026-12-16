@@ -29,14 +29,14 @@
 // not busy-fire (EV_CLEAR resets the state as it delivers).
 
 extern "C" {
-    func kqueue() -> Int32
+    func kqueue() safe -> Int32
     func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
     func calloc(count: Int, size: Int) -> UnsafePointer<Int8>
     func malloc(size: Int) -> UnsafePointer<Int8>
     func free(ptr: UnsafePointer<Int8>)
     // errno -> SysError tag mapper (net_os.saw).
-    func __saw_rt_last_syserror() -> Int
+    func __saw_rt_last_syserror() safe -> Int
 }
 
 // The reactor instance: the kqueue fd, plus the count of threads at the

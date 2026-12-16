@@ -18,7 +18,7 @@ import std.path.{Path}
 // looked exactly like a good one to anything reading the status. That is how a
 // stale lockfile silently shipped a stale image.
 extern "C" {
-    func exit(code: Int32)
+    func exit(code: Int32) safe
 }
 
 /// Report a failed command and exit non-zero. Never returns.

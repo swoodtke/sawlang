@@ -393,7 +393,7 @@ hanging. For a dedicated OS thread, such as a long blocking C call,
 
 ```saw
 extern "C" {
-    blocking func compress(level: Int32) -> Int
+    blocking func compress(level: Int32) safe -> Int
 }
 
 func main() {

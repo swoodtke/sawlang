@@ -273,6 +273,7 @@ long __saw_ai_ipv4(const void *entry, unsigned int *out) {
  * for EAI_SYSTEM, whose cause the caller reads from errno via
  * `__saw_rt_last_syserror()`. */
 long __saw_gai_tag(long code) {
+    if (code < INT_MIN || code > INT_MAX) return 16;         /* Other */
     int rc = (int)code;
     if (rc == EAI_SYSTEM) return 0;                          /* ask errno */
     if (rc == EAI_NONAME) return 10;                         /* NotFound */
@@ -316,7 +317,7 @@ void __saw_environ_set(char **env) {
  * the raw code `__saw_rt_last_raw_code` answers. Returns the positive tag. */
 
 long __saw_classify_code(long code) {
-    errno = (int)code;
+    errno = (code < INT_MIN || code > INT_MAX) ? EINVAL : (int)code;
     return __saw_rt_last_syserror();
 }
 

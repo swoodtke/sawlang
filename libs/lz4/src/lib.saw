@@ -8,8 +8,8 @@
 import std.data.{Data}
 
 extern "C" {
-    func LZ4_compressBound(input_size: Int32) -> Int32
-    func LZ4_sizeofState() -> Int32
+    func LZ4_compressBound(input_size: Int32) safe -> Int32
+    func LZ4_sizeofState() safe -> Int32
     func LZ4_compress_fast_extState(state: UnsafePointer<Int8>, source: UnsafePointer<Int8>,
                                     destination: UnsafePointer<Int8>, source_size: Int32,
                                     destination_capacity: Int32, acceleration: Int32) -> Int32

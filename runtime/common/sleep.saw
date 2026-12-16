@@ -24,11 +24,11 @@
 // any executor (design 180).
 
 extern "C" {
-    func usleep(us: UInt32) -> Int32
+    func usleep(us: UInt32) safe -> Int32
     // Implemented by host_macos/clock.saw and host_linux/clock.saw, linked into
     // the same runtime. Nanoseconds from an arbitrary epoch; only differences
     // are meaningful, which is all this needs.
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
 }
 
 static NANOS_PER_MICRO: UInt64 = 1000

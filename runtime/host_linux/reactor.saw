@@ -37,10 +37,10 @@
 // wake too: it sets `woke`, drains the eventfd and may re-post.
 
 extern "C" {
-    func epoll_create1(flags: Int32) -> Int32
+    func epoll_create1(flags: Int32) safe -> Int32
     func epoll_ctl(epfd: Int32, op: Int32, fd: Int32, event: UnsafePointer<Int8>) -> Int32
     func epoll_wait(epfd: Int32, events: UnsafePointer<Int8>, maxevents: Int32, timeout: Int32) -> Int32
-    func eventfd(initval: UInt32, flags: Int32) -> Int32
+    func eventfd(initval: UInt32, flags: Int32) safe -> Int32
     func read(fd: Int32, buf: UnsafePointer<Int8>, count: Int) -> Int
     func write(fd: Int32, buf: UnsafePointer<Int8>, count: Int) -> Int
     func close(fd: Int32) -> Int32
@@ -48,12 +48,12 @@ extern "C" {
     func malloc(size: Int) -> UnsafePointer<Int8>
     func free(ptr: UnsafePointer<Int8>)
     // The `struct epoll_event` layout for this target (DF-113a, shim.c).
-    func __saw_epoll_event_size() -> Int
-    func __saw_epoll_data_offset() -> Int
+    func __saw_epoll_event_size() safe -> Int
+    func __saw_epoll_data_offset() safe -> Int
     // errno lives behind __errno_location() on Linux (returns `int*`).
     func __errno_location() -> UnsafePointer<Int32>
     // errno -> SysError tag mapper (net_os.saw).
-    func __saw_rt_last_syserror() -> Int
+    func __saw_rt_last_syserror() safe -> Int
 }
 
 // EEXIST: the fd is already in this epoll set, so the arm is a re-arm.

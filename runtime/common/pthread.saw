@@ -25,12 +25,12 @@ extern "C" {
     // pthread_t is pointer-sized on macOS and glibc and is passed BY VALUE; model
     // it as a platform word (`Int`). retval is NULL (we discard the thread result).
     func pthread_join(thread: Int, retval: UnsafePointer<Int8>) -> Int32
-    func pthread_self() -> Int
-    func sched_yield() -> Int32
-    func __saw_classify_code(code: Int) -> Int
+    func pthread_self() safe -> Int
+    func sched_yield() safe -> Int32
+    func __saw_classify_code(code: Int) safe -> Int
     // Standard error, unbuffered (shim.c).
     func __saw_rt_write_error(ptr: UnsafePointer<Int8>, len: Int)
-    func abort() -> Never
+    func abort() safe -> Never
 }
 
 // A pthread function's result as a seam status.

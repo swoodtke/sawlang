@@ -17,10 +17,10 @@
 // registration re-arms and fires again immediately rather than hanging.
 
 extern "C" {
-    func kqueue() -> Int32
+    func kqueue() safe -> Int32
     func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
     func close(fd: Int32) -> Int32
-    func __saw_rt_last_syserror() -> Int
+    func __saw_rt_last_syserror() safe -> Int
 }
 
 // struct kevent { uintptr ident; i16 filter; u16 flags; u32 fflags; intptr data;
@@ -43,6 +43,11 @@ static EV_ADD: UInt16 = 0x0001
 // NOTE_EXIT — "the process has exited".
 static NOTE_EXIT: UInt32 = 0x80000000
 
+// A process id is a C `int` above zero; anything else is `-Invalid` (tag 14,
+// ABI.md) rather than a narrowed or masked pid.
+static MAX_PROCESS_ID: Int = 2147483647
+static INVALID_TAG: Int = 14
+
 // A descriptor readable once process `pid` has exited, or -tag.
 //
 // The failure worth naming is `ESRCH`: the kernel refuses to attach to a child
@@ -51,6 +56,9 @@ static NOTE_EXIT: UInt32 = 0x80000000
 // next poll reaps it without needing a descriptor.
 @export("__saw_rt_proc_exit_fd")
 func rt_proc_exit_fd(pid: Int) unsafe -> Int {
+    if pid < 1 || pid > MAX_PROCESS_ID {
+        return 0 - INVALID_TAG
+    }
     let kq = kqueue()
     if kq < (0 as Int32) {
         return 0 - __saw_rt_last_syserror()

@@ -29,7 +29,7 @@ extension Flag: Speak {
 func Exported_Entry(RawArg: Int) -> Int { RawArg }
 
 extern "C" {
-    func putchar(C: Int) -> Int
+    func putchar(C: Int) safe -> Int
 }
 
 func main() {

@@ -22,14 +22,14 @@ extern "C" {
     // `pipe` with both ends close-on-exec: 0 or the negated tag (shim.c).
     func __saw_pipe_cloexec(fds: UnsafePointer<Int8>) -> Int
     func close(fd: Int32) -> Int32
-    func abort()
+    func abort() safe
     // Join is Saw (rt/common/pthread.saw); spawn is C (rt/shim.c).
     func __saw_rt_thread_spawn(entry: UnsafePointer<Int8>, env: UnsafePointer<Int8>,
                                handle_out: UnsafePointer<Int>) -> Int
     func __saw_rt_thread_join(handle: Int) -> Int
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
     // errno -> SysError tag mapper (net_os.saw).
-    func __saw_rt_last_syserror() -> Int
+    func __saw_rt_last_syserror() safe -> Int
     // The offload thread thunk's address (shim). Saw cannot name a C function
     // pointer, so the shim exposes it as an opaque pointer for pthread_create.
     func __saw_offload_thread_ptr() -> UnsafePointer<Int8>

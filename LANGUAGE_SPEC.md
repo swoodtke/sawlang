@@ -12434,7 +12434,7 @@ here to park. An ordinary `sync` body still refuses the same call.
 
 ```saw-body
 extern "C" {
-    blocking func compress(src: Int32, n: Int32) -> Int32
+    blocking func compress(src: Int32, n: Int32) safe -> Int32
 }
 let buf: Int32 = 4096
 let len: Int32 = 16

@@ -51,16 +51,16 @@ extern "C" {
     func dup2(oldfd: Int32, newfd: Int32) -> Int32
     func fork() -> Int32
     func execve(file: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp: UnsafePointer<UnsafePointer<Int8>>) -> Int32
-    func _exit(code: Int32)
+    func _exit(code: Int32) safe
     func waitpid(pid: Int32, status: UnsafePointer<Int32>, options: Int32) -> Int32
-    func __saw_rt_last_syserror() -> Int
+    func __saw_rt_last_syserror() safe -> Int
     // The raw errno, and a number classified as `__saw_rt_last_syserror`
     // classifies errno, its raw code stamped (shim.c).
-    func __saw_errno() -> Int
-    func __saw_classify_code(code: Int) -> Int
+    func __saw_errno() safe -> Int
+    func __saw_classify_code(code: Int) safe -> Int
     // The host-divergent child-exit descriptor (host_macos/host_linux
     // proc_wait.saw).
-    func __saw_rt_proc_exit_fd(pid: Int) -> Int
+    func __saw_rt_proc_exit_fd(pid: Int) safe -> Int
     // The spawn's per-host facts (shim.c): a close-on-exec pipe (0 or -tag);
     // the PATH search's rule for an `execve` errno and its default PATH; and
     // the child's close of every descriptor it inherited, bounded by the
@@ -68,7 +68,7 @@ extern "C" {
     func __saw_pipe_cloexec(fds: UnsafePointer<Int8>) -> Int
     func __saw_exec_next(code: Int, candidate: UnsafePointer<Int8>) -> Int
     func __saw_default_path() -> UnsafePointer<Int8>
-    func __saw_fd_limit() -> Int
+    func __saw_fd_limit() safe -> Int
     func __saw_close_inherited(keep: Int, limit: Int)
 
     // The process environment. Saw cannot name a C global, so the accessor

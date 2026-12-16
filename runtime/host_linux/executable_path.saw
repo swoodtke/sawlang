@@ -5,7 +5,7 @@
 
 extern "C" {
     func realpath(path: UnsafePointer<Int8>, resolved: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
-    func __saw_rt_last_syserror() -> Int
+    func __saw_rt_last_syserror() safe -> Int
 }
 
 // `/proc/self/exe` and its NUL as two little-endian words, which every Linux

@@ -10,8 +10,8 @@ extern "C" {
     func realpath(path: UnsafePointer<Int8>, resolved: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
     func malloc(size: Int) -> UnsafePointer<Int8>?
     func free(ptr: UnsafePointer<Int8>)
-    func __saw_rt_last_syserror() -> Int
-    func __saw_classify_code(code: Int) -> Int
+    func __saw_rt_last_syserror() safe -> Int
+    func __saw_classify_code(code: Int) safe -> Int
 }
 
 // The executable's absolute path with every symbolic link resolved, in a

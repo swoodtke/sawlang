@@ -1,0 +1,52 @@
+// probe: stated
+// about: std.net refuses a port or backlog outside the range a C `int` or a 16-bit port holds, and the runtime seams std declares `safe` answer such an argument with -Invalid instead of masking or trapping it (SL-1312)
+// speeds: -O0 -O2
+// prints: connect 70000: io error: connect "port must be 0..65535" failed (invalid argument)
+// prints: connect -1: io error: connect "port must be 0..65535" failed (invalid argument)
+// prints: connect timed 70000: io error: connect "port must be 0..65535" failed (invalid argument)
+// prints: listen backlog 1 << 40: io error: listen "backlog must be at most 2147483647" failed (invalid argument)
+// prints: seam connect_start port 70000: -14
+// prints: seam connect_start port -1: -14
+// prints: seam connect_start address 1 << 40: -14
+// prints: seam listen_with backlog 1 << 40: -14
+// prints: seam listen_with port 70000: -14
+// prints: seam listen_with address -1: -14
+// prints: seam local_port fd 1 << 40: -14
+// prints: seam local_port fd -1: -14
+// The std checks refuse before a seam is reached, so the seams are also called
+// directly: a seam declared `safe` is sound for every argument its signature
+// admits, and a word that does not fit a port, an address, a descriptor or a
+// C `int` is the runtime's `-Invalid` (tag 14), never a masked port or a
+// panicking cast.
+import std.net.{IoError, TcpListener, TcpStream}
+
+extern "C" {
+    func __saw_rt_tcp_listen_with(addr_be: Int, port: Int, reuse_address: Int, backlog: Int) safe -> Int
+    func __saw_rt_tcp_local_port(fd: Int) safe -> Int
+    func __saw_rt_tcp_connect_start(addr_be: Int, port: Int) safe -> Int
+}
+
+static LOOPBACK: Int = 0x0100007f
+static HUGE: Int = 1 << 40
+
+func show<T>(label: String, answer: Result<T, IoError>) {
+    match answer {
+        case Ok(_) -> print("{}: UNEXPECTED ok", label),
+        case Err(e) -> print("{}: {}", label, e)
+    }
+}
+
+func main() {
+    show("connect 70000", TcpStream.connect("127.0.0.1", 70000))
+    show("connect -1", TcpStream.connect("127.0.0.1", -1))
+    show("connect timed 70000", TcpStream.connect("127.0.0.1", 70000, timeout: Duration.ms(10)))
+    show("listen backlog 1 << 40", TcpListener.listen(0, backlog: HUGE))
+    print("seam connect_start port 70000: {}", __saw_rt_tcp_connect_start(LOOPBACK, 70000))
+    print("seam connect_start port -1: {}", __saw_rt_tcp_connect_start(LOOPBACK, -1))
+    print("seam connect_start address 1 << 40: {}", __saw_rt_tcp_connect_start(HUGE, 80))
+    print("seam listen_with backlog 1 << 40: {}", __saw_rt_tcp_listen_with(LOOPBACK, 0, 1, HUGE))
+    print("seam listen_with port 70000: {}", __saw_rt_tcp_listen_with(LOOPBACK, 70000, 1, 16))
+    print("seam listen_with address -1: {}", __saw_rt_tcp_listen_with(-1, 0, 1, 16))
+    print("seam local_port fd 1 << 40: {}", __saw_rt_tcp_local_port(HUGE))
+    print("seam local_port fd -1: {}", __saw_rt_tcp_local_port(-1))
+}

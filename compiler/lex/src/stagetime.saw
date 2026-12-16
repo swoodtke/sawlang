@@ -10,7 +10,7 @@
 // of its own.
 
 extern "C" {
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
     func __saw_rt_write_error(ptr: UnsafePointer<Int8>, len: Int)
 }
 
