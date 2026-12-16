@@ -1,4 +1,5 @@
-// refuses: loan.write-while-shared at 14:21
+// refuses: loan.write-while-shared at 15:21
+// message: or open the group with `borrow let`
 // the pin is shared: a second exclusive window on the box before the join is
 // refused, while a `borrow let` window joins (`spawn_group_pin`).
 func reader(v: &Vector<Int>) -> Int {

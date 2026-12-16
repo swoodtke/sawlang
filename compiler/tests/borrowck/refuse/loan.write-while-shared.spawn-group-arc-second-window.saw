@@ -1,4 +1,5 @@
-// refuses: loan.write-while-shared at 16:21
+// refuses: loan.write-while-shared at 17:21
+// message: or open the group with `borrow let`
 // a second exclusive window (`unique()`) on an `Arc` pinned by a borrowing
 // spawn is refused before the join.
 func reader(v: &Vector<Int>) -> Int {

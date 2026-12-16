@@ -465,6 +465,9 @@ extension BorrowckProgram {
                 try! msg.append(".join()`)")
             }
             try! msg.append(" first")
+            if a.kind == BorrowckAccessKind.Exclusive && self.opens_exclusive_window(a.node) {
+                try! msg.append("; or open the group with `borrow let`: `spawn` and `join` take `&self`, so a shared window does not conflict with the pin")
+            }
             self.report_loan(f, a.node, rule, msg.build(), &var reported)
             return
         }
@@ -496,6 +499,26 @@ extension BorrowckProgram {
         }
         try! msg.append(" ends the borrow, and the spawn-join-use order stays legal. To watch the value WHILE the task runs, share it through an `Arc<Mutex<T>>` or a `Channel`, where the synchronization is visible in the types")
         self.report_loan(f, a.node, rule, msg.build(), &var reported)
+    }
+
+    // Whether source node `node` is the place a `borrow var` binding opens a
+    // window on, which a `borrow let` window would not conflict with a pin.
+    func opens_exclusive_window(&var self, node: Int) -> Bool {
+        if node < 0 {
+            return false
+        }
+        self.node_parents()
+        var at = node
+        while at >= 0 {
+            if self.mir.tc.has_alt(at, Alt.Borrow_Binding_Var) || self.mir.tc.has_alt(at, Alt.Borrow_Unwrap_Var) || self.mir.tc.has_alt(at, Alt.Borrow_For_Var) {
+                return true
+            }
+            if self.mir.tc.has_alt(at, Alt.Borrow_Block) || self.mir.tc.has_alt(at, Alt.Stmt_Block) {
+                return false
+            }
+            at = self.parents[at]
+        }
+        false
     }
 
     // How a spawn conflict says access `a` touches its place.

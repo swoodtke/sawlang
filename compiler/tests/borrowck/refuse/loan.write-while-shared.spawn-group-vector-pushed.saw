@@ -1,4 +1,5 @@
-// refuses: loan.write-while-shared at 14:10
+// refuses: loan.write-while-shared at 15:10
+// no-message: borrow let
 // `push` is an exclusive lend of the pinned vector.
 func reader(v: &Vector<Int>) -> Int {
     v.len()
