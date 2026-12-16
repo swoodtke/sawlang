@@ -170,7 +170,7 @@ refuses syntax.rule.attribute-position at 2:5
 refuses parse-error at 2:5
 
 // case: syntax.rule.attribute-position/inline-on-a-field
-refuses parse-error at 2:5
+refuses syntax.rule.attribute-position at 2:5
 
 // case: syntax.rule.attribute-position/inline-on-a-closure-statement
 refuses syntax.rule.attribute-position at 3:9
@@ -235,6 +235,18 @@ refuses syntax.rule.import-names at 1:14
 // case: syntax.rule.import-names/name-listed-twice
 refuses syntax.rule.import-names at 1:14
 
+// case: syntax.rule.import-effect-only/selective-alias
+refuses syntax.rule.import-effect-only at 1:16
+
+// case: syntax.rule.import-effect-only/public-effect-only
+refuses syntax.rule.import-effect-only at 1:20
+
+// case: syntax.rule.import-effect-only/glob-with-alias
+refuses parse-error at 1:12
+
+// case: syntax.rule.attribute-position/non-lint-attribute-on-a-field
+refuses syntax.rule.attribute-position at 2:5
+
 // case: syntax.rule.discard-binding/var-discard
 refuses syntax.stmt.refused-var-discard
 
@@ -288,9 +300,6 @@ refuses parse-error at 1:7
 
 // case: syntax.rule.attribute-position/lint-with-a-string
 refuses parse-error at 1:13
-
-// case: syntax.rule.attribute-position/lint-on-a-field
-refuses parse-error at 2:5
 
 // case: syntax.rule.attribute-position/lint-on-an-enum-case
 refuses parse-error at 2:5

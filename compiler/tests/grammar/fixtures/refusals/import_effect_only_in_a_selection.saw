@@ -1,0 +1,3 @@
+// refuses: syntax.rule.import-effect-only
+// verdict: FAIL 3:16 refused by syntax.rule.import-effect-only
+import m.{a as _}

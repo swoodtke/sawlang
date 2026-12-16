@@ -417,6 +417,21 @@ import m.{a, b as a}
 // case: syntax.rule.import-names/name-listed-twice
 import m.{a, a}
 
+// case: syntax.rule.import-effect-only/selective-alias
+import m.{a as _}
+
+// case: syntax.rule.import-effect-only/public-effect-only
+public import m as _
+
+// case: syntax.rule.import-effect-only/glob-with-alias
+import m.* as _
+
+// case: syntax.rule.attribute-position/non-lint-attribute-on-a-field
+struct Frame {
+    @weak
+    rip: Int
+}
+
 // case: syntax.rule.discard-binding/var-discard
 func f() {
     var _ = e
@@ -527,12 +542,6 @@ func f() {
 // case: syntax.rule.attribute-position/lint-with-a-string
 @lint(allow="a")
 func f() {
-}
-
-// case: syntax.rule.attribute-position/lint-on-a-field
-struct P {
-    @lint(allow=a)
-    x: Int
 }
 
 // case: syntax.rule.attribute-position/lint-on-an-enum-case

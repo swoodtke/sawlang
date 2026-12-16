@@ -248,7 +248,9 @@ public struct ResCall {
 public enum ResImportForm: UInt8 {
     case Qualifier = 0,
     case Glob = 1,
-    case Select = 2
+    case Select = 2,
+    // `import m as _`: the module joins the program and binds no name.
+    case EffectOnly = 3
 }
 
 public struct ResImport {

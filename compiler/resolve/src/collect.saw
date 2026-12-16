@@ -552,6 +552,9 @@ extension ResProgram {
                 } else if text.equals("as") {
                     after_as = true
                 } else if after_as {
+                    if text.equals("_") {
+                        form = ResImportForm.EffectOnly
+                    }
                     qualifier = self.leaf_name(c)
                     qualifier_leaf = c
                     after_as = false

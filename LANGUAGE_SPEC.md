@@ -16753,6 +16753,26 @@ import std.time as clock                       // clock.Instant.now()
 import mypkg.collections.{Map as Dict}         // Dict, not Map
 ```
 
+**Effect-only** is `import m as _`. It keeps a module in the program and binds
+no qualifier and no name. A freestanding program uses it for a module that
+nothing in the file names, whose `@export`, `@section` or `@weak` items the link
+needs:
+
+```saw-fragment
+import kcore as _                              // kcore's @export entry points link
+                                               // kcore.start() is an error here
+```
+
+The module is a direct import, so its extensions are in scope as for `import
+kcore`. A `kcore.x` in the file is refused, and the message says to write
+`import kcore`. Only the whole-module form takes `as _`: `import m.{X as _}` and
+`public import m as _` are parse errors, and `import m.* as _` is no import
+form. A module that declares no `@export`, `@section` or `@weak` item makes the
+line pointless, and `unused-import` reports it (see [Lint
+categories](#lint-categories)). An `import m` and an `import m as _` in one file
+are both accepted, since `as _` binds no qualifier to clash; the lint reports
+the `as _` line as redundant.
+
 `package` and `parent` prefixes resolve a path relative to the current package
 or the parent module:
 
@@ -17055,13 +17075,13 @@ wherever a category's is.
 | `redundant-visibility` | redundant | a modifier that adds nothing: a field's at or above its struct's tier, or an extension method's, static method's or `init`'s above its receiver's tier, which caps it (see [Member visibility](#member-visibility)) | yes | on |
 | `unused-lint` | unused | a name of an `@lint(allow=…)` that suppresses no finding (see [`@lint`](#lint)) | yes | on |
 | `prelude-import` | redundant | a name taken bare from a std module that the prelude already binds, as in `import std.vector.{Vector}` | yes | on |
-| `unused-import` | unused | an import, or a name a selective import takes, that nothing in the file uses (see below) | yes | on |
+| `unused-import` | unused | an import, or a name a selective import takes, that nothing in the file uses, an `import m as _` that brings nothing into the build, or one that repeats another import of `m` in the file (see below) | yes | on |
 | `shadowed-qualifier` | suspicious | a local binding that takes the name of a module qualifier in scope (see [Qualifier bindings are weak](#qualifier-bindings-are-weak)) | no | on |
 | `while-true` | style | a `while true` loop, which the conditionless `while` spells (see [Diverging loops](#diverging-loops)). The fix-it applies only where the loop's type does not change: its body holds a plain `break`, or holds none and the loop is not the last expression of a closure or spawn brace. A valued `break` reports with no fix-it. A statement after a loop with no `break` becomes unreachable only once the loop is rewritten, so `sawc fix` clears it, through `unreachable-code`'s fix-it, on a second run | yes | on |
 | `literal-grouping` | style | an integer literal of five or more digits whose `_` groups are not by thousands (decimal) or fours (hex), counted from the right; binary and octal literals and a type suffix are left alone | yes | on |
 | `naming-case` | style | a type, associated type or enum case that is not UpperCamelCase (one trailing `_` that escapes a keyword, as in `True_`, is ignored), a static that is not SCREAMING_SNAKE_CASE, or a function, method, requirement, field, parameter, `let`/`var` binding or generic parameter that is not snake_case (a const generic parameter is SCREAMING_SNAKE_CASE); leading `_` is ignored. Exempt: `@export` and `extern` declarations and members of a conformance extension, whose names something else fixes. Pattern bindings, `for` variables and closure parameters are not checked | no | on |
 | `missing-docs` | docs | a `public` declaration, a case of a public enum, a member of a public trait, a method or `init` whose tier is `public`, or a field of a public struct that is not `private`, with no `///` doc comment. Exempt: conformance members, `main`, and every declaration of a module that declares `main` | no | off |
-| `unused-private` | unused | a module-private declaration (function, static, struct, enum, trait, type alias, extension member or field) that nothing in its module names; `main`, `@export`/`@section`/`@weak` declarations, test declarations, members that meet a trait requirement and fields a `@synthesize`d body reads are exempt | no | on |
+| `unused-private` | unused | a module-private declaration (function, static, struct, enum, trait, type alias, extension member or field) that nothing in its module names; `main`, `@export`/`@section`/`@weak` declarations, test declarations, members that meet a trait requirement and fields a `@synthesize`d body reads are exempt. A field that only assembly, hardware or a layout reads takes `@lint(allow=unused-private)` on the field (see [`@lint`](#lint)) | no | on |
 | `unused-binding` | unused | a local, parameter or pattern binding whose value is never read, including a `var` that is only assigned; a `_`-prefixed name, a value whose drop runs a hand-written `deinit`, a closure parameter and the parameters of a conformance member, a trait's default body or an `@export` function are exempt | no | on |
 | `unreachable-code` | unused | the first statement after one that never completes (`return`, `break`, `continue`, `panic`, a call of a `-> Never` function, a `while` with no `break`), once per block. The fix-it deletes it and every statement after it to the end of the block, with the comment that ends each of their lines | yes | on |
 | `pointer-from-shared` | migration | a shared reference `&x` converted to a writable `UnsafePointer<T>`, which the Unsafe Code rule makes `&var x`; the fix-it writes `&var` where `x` is writable today, and a `let` or shared place has none (see [Writable pointers](#writable-pointers-come-from-writable-references)) | yes | on |
@@ -17081,8 +17101,16 @@ through it: a module imported just for the methods it adds to a type is in use
 are in use, `unused-import` reports each unused name; otherwise it reports the
 line. The fix-it deletes the name or the line. It deletes a line only when the
 program keeps every module the line leaves out of reach that declares an
-`@export`, `@section` or `@weak` item, so an unused import that is the only
-route to such a module is reported without a fix-it. `prelude-import` takes a
+`@export`, `@section` or `@weak` item. A whole-module `import m` that is unused
+and is the only route to such a module is still reported, and its message and
+fix-it write `import m as _`, which keeps the module without a qualifier (see
+[Imports](#imports)). Another unused form of that import is reported without a
+fix-it. An `import m as _` is never reported as unused while it brings such an
+item into the build. When `m` declares none, the import has no effect and is
+reported, and the fix-it deletes the line. It is also reported, with the same
+fix-it, when another import of `m` in the file stays, since that import already
+puts `m` in the program. An extension the file's calls took from `m` counts as
+an effect. `prelude-import` takes a
 prelude name out of a selective import, and the line when nothing else is left
 in it and it supplies no extension the file uses.
 
@@ -17147,8 +17175,12 @@ func legacy() {
 
 The attribute stands on a declaration (`func`, `static`, `struct`, `enum`,
 `trait`, `extension`, `type`), on a method or `init` of an extension, on a
-trait requirement with or without a body, and on a local `let` or `var`. It
-does not stand on a field, an enum case, an import or a whole file. Several
+trait requirement with or without a body, on a struct field, and on a local
+`let` or `var`. On a field it silences the findings anchored on that field and
+no other, so a layout struct keeps one `@lint(allow=unused-private)` per field
+that only assembly reads, and a dead field beside them is still reported. A
+field takes no other attribute. The attribute does not stand on an enum case, an
+import or a whole file. Several
 `@lint` attributes on one declaration add up. Its region runs from the
 attribute to the end of the declaration, bodies, closures and every member of
 an extension included, and a finding is suppressed when the byte it is

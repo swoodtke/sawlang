@@ -1,0 +1,21 @@
+// warns: 1
+// lint: unused-private
+// fix: none
+// `@lint(allow=unused-private)` on a field silences that field alone: `rip`
+// is read by assembly, while `spare` is dead and still reported (SL-1332)
+// message: the field `spare` is private
+
+public struct TrapFrame {
+    @lint(allow=unused-private)
+    private rip: Int
+    private spare: Int
+    private used: Int
+}
+
+public func peek(f: &TrapFrame) -> Int {
+    f.used
+}
+
+func main() {
+    print(1)
+}

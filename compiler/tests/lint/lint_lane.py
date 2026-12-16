@@ -869,6 +869,21 @@ func main() {
 }
 """
 
+# `exp` is reached only for its `@export`, and the program prints 7.
+IMPORT_ONLY_EXPORT = """import exp
+
+func main() {
+    print(7)
+}
+"""
+
+IMPORT_AS_UNDERSCORE_USE = """import exp as _
+
+func main() {
+    print(exp.exported_hook(1))
+}
+"""
+
 IMPORT_CHAIN_LIB = """public import exp
 
 public func marker() -> Int { 1 }
@@ -914,15 +929,17 @@ def check_imports(lane):
     code, out, err = lane.lint("an import that keeps an @export module is reported", flags + [only_route], 1,
                                findings=2)
     lane.check("stays because deleting it would drop module" in out, "the report says why it stays: %s" % out[:300])
+    lane.check("write `import exp as _` to keep it without binding a name" in out,
+               "the report names the effect-only spelling: %s" % out[:400])
     code, out, err = sawc(["fix", "--check"] + flags + [only_route])
-    lane.check(code == 0 and "FIXED\t1" in out, "fix removes the unused extension import and keeps the @export one: %s"
+    lane.check(code == 0 and "FIXED\t2" in out, "fix removes the unused extension import and rewrites the @export one: %s"
                % out[:300])
     code, out, err = lane.lint("a second route lets the glob go", flags + [another], 1, findings=2)
     code, out, err = sawc(["fix", "--check"] + flags + [another])
     lane.check(code == 0 and "FIXED\t2" in out, "fix removes the glob and the unused extension import: %s" % out[:300])
     code, out, err = lane.lint("two routes that both go keep the module", flags + [both], 1, findings=2)
     code, out, err = sawc(["fix", "--check"] + flags + [both])
-    lane.check(code == 0 and "FIXED\t0" in out, "fix removes neither of two unused routes to an @export module: %s"
+    lane.check(code == 0 and "FIXED\t1" in out, "fix rewrites the plain route to an @export module and leaves the glob: %s"
                % out[:300])
     lane.lint("a re-export reaches the module it forwards", flags + [chain], 0, findings=0)
     # A build refuses on the category once -W turns it on, and not before.
@@ -944,6 +961,39 @@ def check_imports(lane):
                and "import std.path" not in open(os.path.join(REPO, second)).read(),
                "each file lost its unused import")
     lane.lint("both fixed files are clean", flags + [first, second], 0, findings=0)
+    check_effect_only(lane)
+
+
+def check_effect_only(lane):
+    """`import m as _` end to end: a program whose only route to an `@export`
+    is a plain `import`, built and run before and after `sawc fix`, prints the
+    same and links the export both times; the rewritten line is quiet."""
+    write("effect/exp.saw", IMPORT_EXPORT)
+    main = write("effect/main.saw", IMPORT_ONLY_EXPORT)
+    flags = ["-Wno-all", "-W", "unused-import"]
+    before = os.path.join(WORK, "effect", "before")
+    after = os.path.join(WORK, "effect", "after")
+    code, out, err = sawc(["build", "-O0", main, "-o", before])
+    lane.check(code == 0, "the plain-import program builds: %s" % (out + err)[:300])
+    code, out, err = sawc(["fix", "-Wno-all", "-W", "unused-import", main])
+    lane.check(code == 0 and "FIXED\t1" in out, "fix rewrites the only route: %s" % out[:300])
+    text = open(os.path.join(REPO, main)).read()
+    lane.check("import exp as _" in text, "the line reads `import exp as _`: %r" % text)
+    lane.lint("the rewritten import is quiet", flags + [main], 0, findings=0)
+    code, out, err = sawc(["build", "-O0", main, "-o", after])
+    lane.check(code == 0, "the fixed program builds: %s" % (out + err)[:300])
+    if code == 0 and os.path.exists(before):
+        ran_before = run_output(before)
+        ran_after = run_output(after)
+        lane.check(ran_before == ran_after == (0, "7\n"), "both run alike: %r, %r" % (ran_before, ran_after))
+        for label, exe in (("before", before), ("after", after)):
+            r = subprocess.run(["nm", exe], capture_output=True, text=True, timeout=TIMEOUT)
+            lane.check("exported_hook" in r.stdout, "the export is in the %s binary" % label)
+    # A use through the dropped qualifier is refused and says why.
+    use = write("effect/use.saw", IMPORT_AS_UNDERSCORE_USE)
+    code, out, err = sawc(["typecheck", "--check", use])
+    lane.check("binds no name: write `import exp`" in out, "`exp.x` after `import exp as _` is refused with a hint: %s"
+               % out[:300])
 
 
 # A library module whose one `public` function has no `///`.

@@ -10,8 +10,8 @@ import sawtypecheck.model.{TcLintAllow, TcLintTarget}
 import sawtypecheck.program.{TcProgram}
 
 // THE LINT ATTRIBUTE FUNNEL: each `@lint` of a module of `layer` checked in
-// full, on a declaration, an extension's member, a trait requirement or a
-// local. A name that is no category, group or `all` is refused
+// full, on a declaration, an extension's member, a trait requirement, a struct
+// field or a local. A name that is no category, group or `all` is refused
 // (`lint.unknown-category`) in every command, a build included; each other
 // name is recorded with the region from its attribute to the end of the node
 // the attribute stands in, bodies and closures included.
@@ -37,7 +37,8 @@ public func tc_lint_attributes(p: &var TcProgram, layer: &FrontLayer) {
 }
 
 // Whether node `id` is one an attribute list stands in: a declaration, an
-// extension's member, a trait requirement or an attributed local.
+// extension's member, a trait requirement, a struct field or an attributed
+// local.
 func lint_host(p: &TcProgram, id: Int) -> Bool {
     guard let alt = p.res.alt_of(id) else {
         return false
@@ -54,6 +55,7 @@ func lint_host(p: &TcProgram, id: Int) -> Bool {
         case Decl_ExtensionMember_SynthesizedMethod -> true,
         case Decl_ExtensionMember_Init -> true,
         case Decl_Requirement -> true,
+        case Decl_Field -> true,
         case Stmt_AttributedLocal -> true,
         case _ -> false
     }

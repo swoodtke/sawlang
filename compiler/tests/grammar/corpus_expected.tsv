@@ -23,6 +23,8 @@ compiler/tests/grammar/fixtures/refusals/float_with_no_digit_after_its_point.saw
 compiler/tests/grammar/fixtures/refusals/generic_list_without_a_call.saw	FAIL	a-error: 4:14 refused by syntax.rule.generic-or-less
 compiler/tests/grammar/fixtures/refusals/head_restriction_over_a_trailing_closure.saw	FAIL	a-error: 4:14 refused by syntax.rule.head-restriction
 compiler/tests/grammar/fixtures/refusals/import_binds_a_name_twice.saw	FAIL	a-error: 3:14 refused by syntax.rule.import-names
+compiler/tests/grammar/fixtures/refusals/import_effect_only_in_a_selection.saw	FAIL	a-error: 3:16 refused by syntax.rule.import-effect-only
+compiler/tests/grammar/fixtures/refusals/import_effect_only_reexported.saw	FAIL	a-error: 3:20 refused by syntax.rule.import-effect-only
 compiler/tests/grammar/fixtures/refusals/lint_name_with_spaces.saw	FAIL	a-error: 3:23 refused by syntax.rule.lint-name
 compiler/tests/grammar/fixtures/refusals/loop_continuing_as_an_operand.saw	FAIL	a-error: 4:17 refused by syntax.rule.block-tail
 compiler/tests/grammar/fixtures/refusals/map_key_colon_on_the_next_line.saw	FAIL	a-error: 5:9 refused by syntax.rule.brace
@@ -106,7 +108,7 @@ tests/corpus/discard_var_error.saw	FAIL	a-removed: syntax.stmt.refused-var-disca
 tests/corpus/doc_comment_module_placement_error.saw	LEXERR	a-error: 12:1 refused by syntax.lex.module-doc
 tests/corpus/doc_comment_unattached_error.saw	FAIL	a-error: 12:1 refused by syntax.lex.doc-attach
 tests/corpus/errors/align_on_function.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
-tests/corpus/errors/align_on_struct_field.saw	FAIL	a-error: 8:5 near AT '@'
+tests/corpus/errors/align_on_struct_field.saw	FAIL	a-error: 8:5 refused by syntax.rule.attribute-position
 tests/corpus/errors/borrows_effect_slot_order.saw	FAIL	a-error: 15:43 refused by syntax.rule.effect-slot
 tests/corpus/errors/capture_self_move_requires_borrow_sigil.saw	FAIL	a-removed: syntax.expr.refused-capture-self
 tests/corpus/errors/capture_self_requires_borrow_sigil.saw	FAIL	a-removed: syntax.expr.refused-capture-self

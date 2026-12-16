@@ -309,6 +309,10 @@
 (File
   (Import.private (Path a) as b))
 
+// case: syntax.decl.import-target.effect-only/alt
+(File
+  (Import.private (Path a) as _))
+
 // case: syntax.decl.import-target.glob/alt
 (File
   (Import.private (Path a) . *))
@@ -1223,19 +1227,45 @@
       (Field b
         (NamedType (Path c))))))
 
-// case: syntax.decl.field/opt:0:field-visibility?=absent
+// case: syntax.decl.field/opt:0:attribute-list?=absent
 (File
   (Declaration.struct
     (Struct a
       (Field b
         (NamedType (Path c))))))
 
-// case: syntax.decl.field/opt:0:field-visibility?=present
+// case: syntax.decl.field/opt:0:attribute-list?=present
+(File
+  (Declaration.struct
+    (Struct a
+      (Field
+        (Attribute.lint b)
+        c
+        (NamedType (Path d))))))
+
+// case: syntax.decl.field/opt:1:field-visibility?=absent
+(File
+  (Declaration.struct
+    (Struct a
+      (Field b
+        (NamedType (Path c))))))
+
+// case: syntax.decl.field/opt:1:field-visibility?=present
 (File
   (Declaration.struct
     (Struct a
       (Field private b
         (NamedType (Path c))))))
+
+// case: syntax.decl.field/pair:0:attribute-list?=present,1:field-visibility?=present
+(File
+  (Declaration.struct
+    (Struct a
+      (Field
+        (Attribute.lint b)
+        private
+        c
+        (NamedType (Path d))))))
 
 // case: syntax.decl.field-visibility.public/alt
 (File

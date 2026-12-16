@@ -190,6 +190,15 @@ import a as b b
 // case: syntax.decl.import-target.module-alias/alt/swap:1
  a   import  as b
 
+// case: syntax.decl.import-target.effect-only/alt/drop:3
+import a   _
+
+// case: syntax.decl.import-target.effect-only/alt/dup:1
+import import a as _
+
+// case: syntax.decl.import-target.effect-only/alt/swap:3
+import a  _   as
+
 // case: syntax.decl.import-target.glob/alt/drop:1
   a.*
 

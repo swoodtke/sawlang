@@ -12,6 +12,7 @@ syntax.decl.import.private	U4a
 syntax.decl.import.reexport	U4a
 syntax.decl.import-target.module	U4a
 syntax.decl.import-target.module-alias	U4a
+syntax.decl.import-target.effect-only	U4a
 syntax.decl.import-target.glob	U4a
 syntax.decl.import-target.selective	U4a
 syntax.decl.import-symbols	U4a
@@ -81,6 +82,7 @@ syntax.test.refusal-unit-item.declaration	U4a
 syntax.test.refusal-unit-item.statement	U4a
 syntax.rule.depth-limit	U4a
 syntax.rule.import-names	U4a
+syntax.rule.import-effect-only	U4a
 syntax.rule.module-inline	U4a
 syntax.lex.module-doc	U4a
 syntax.decl.refused-export	U4a

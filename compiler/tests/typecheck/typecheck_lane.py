@@ -35,7 +35,8 @@ directory specifies:
   `// message:` line, and `sawc fix` rewrites it to `warn/NAME.fixed`, which
   draws none more (`--write` records the `.fixed` files); a `// fix: none`
   on the third row says the category has no fix-it, and `sawc fix` leaves
-  the file as it is;
+  the file as it is; a fixture's modules, when it imports any, are the files of
+  `warn/NAME.modules/`, copied beside the entry in a scratch directory;
 - every rule typecheck refuses has a fixture, and so has every lint
   category `sawc lint --categories` lists;
 - the compiler's own source, the sawc build and each unit program, checks
@@ -46,6 +47,7 @@ import collections
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -611,6 +613,14 @@ def lint_categories():
     return [l.split("\t")[1] for l in r.stdout.split("\n") if l.startswith("CATEGORY\t")]
 
 
+def stage_modules(entry, modules, scratch):
+    """Copies a warning fixture's entry and the modules of its `NAME.modules`
+    directory into `scratch`, where the entry imports them from beside it."""
+    shutil.copy(entry, scratch)
+    for name in sorted(os.listdir(modules)):
+        shutil.copy(os.path.join(modules, name), scratch)
+
+
 def check_warnings(failures, counts, write):
     """Each `warn/NAME.saw` draws the findings of its `// lint:` category that
     its `// warns: N` header counts, each `// message:` text among them, and
@@ -619,6 +629,7 @@ def check_warnings(failures, counts, write):
     `--write` records the `.fixed` files. Returns the categories the fixtures
     draw findings of."""
     named = set()
+    scratch_dirs = []
     for path in warning_cases():
         with open(path) as fh:
             text = fh.read()
@@ -633,7 +644,15 @@ def check_warnings(failures, counts, write):
             continue
         category = c.group(1)
         no_fix = _FIX_NONE.match(head[2]) is not None
-        lines = warning_lines_or_died(failures, rel(path), category)
+        modules = os.path.splitext(path)[0] + ".modules"
+        lint_path = rel(path)
+        if os.path.isdir(modules):
+            # The fixture's modules stand beside its entry, in a scratch copy.
+            lint_dir = tempfile.mkdtemp(prefix="warn-")
+            scratch_dirs.append(lint_dir)
+            stage_modules(path, modules, lint_dir)
+            lint_path = os.path.join(lint_dir, os.path.basename(path))
+        lines = warning_lines_or_died(failures, lint_path, category)
         if lines is None:
             continue
         for line in lines:
@@ -649,8 +668,11 @@ def check_warnings(failures, counts, write):
                 failures.append("typecheck warning %s: no warning holds %r" % (rel(path), want))
         with tempfile.TemporaryDirectory() as scratch:
             copy = os.path.join(scratch, os.path.basename(path))
-            with open(copy, "w") as fh:
-                fh.write(text)
+            if os.path.isdir(modules):
+                stage_modules(path, modules, scratch)
+            else:
+                with open(copy, "w") as fh:
+                    fh.write(text)
             r = subprocess.run([build.SAWC, "fix", "-Wno-all", "-W", category] + with_std_root([copy]), cwd=REPO,
                                capture_output=True, text=True, timeout=TIMEOUT)
             with open(copy) as fh:
@@ -680,6 +702,8 @@ def check_warnings(failures, counts, write):
                 failures.append("typecheck warning %s: `sawc fix` gives otherwise than %s: %s"
                                 % (rel(path), rel(expected), first_difference(want, fixed)))
         counts["typecheck warning fixtures"] = counts.get("typecheck warning fixtures", 0) + 1
+    for lint_dir in scratch_dirs:
+        shutil.rmtree(lint_dir, ignore_errors=True)
     return named
 
 

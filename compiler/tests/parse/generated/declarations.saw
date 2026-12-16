@@ -215,6 +215,9 @@ import a
 // case: syntax.decl.import-target.module-alias/alt
 import a as b
 
+// case: syntax.decl.import-target.effect-only/alt
+import a as _
+
 // case: syntax.decl.import-target.glob/alt
 import a.*
 
@@ -823,11 +826,20 @@ enum a { case b
 // case: syntax.decl.field/alt
 struct a { b: c }
 
-// case: syntax.decl.field/opt:0:field-visibility?=absent
+// case: syntax.decl.field/opt:0:attribute-list?=absent
 struct a { b: c }
 
-// case: syntax.decl.field/opt:0:field-visibility?=present
+// case: syntax.decl.field/opt:0:attribute-list?=present
+struct a { @lint (allow = b) c: d }
+
+// case: syntax.decl.field/opt:1:field-visibility?=absent
+struct a { b: c }
+
+// case: syntax.decl.field/opt:1:field-visibility?=present
 struct a { private b: c }
+
+// case: syntax.decl.field/pair:0:attribute-list?=present,1:field-visibility?=present
+struct a { @lint (allow = b) private c: d }
 
 // case: syntax.decl.field-visibility.public/alt
 struct a { public b: c }

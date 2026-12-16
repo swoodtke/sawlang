@@ -17,7 +17,7 @@ import sawparse.grammar.{Alt}
 import sawresolve.imports.{res_decl_binding, res_is_function, res_same_binding}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.prelude.{res_is_std_intrinsic, res_is_test_driver, res_is_test_intrinsic}
-import sawresolve.model.{ResBindKind, ResBinding, ResDeclKind, ResLocal,
+import sawresolve.model.{ResBindKind, ResBinding, ResDeclKind, ResImportForm, ResLocal,
                          ResModuleKind, ResPending, ResPendingKind, ResQualifierShadow}
 import sawresolve.program.{ResProgram}
 
@@ -317,8 +317,33 @@ extension ResProgram {
         try! msg.append("cannot find `")
         try! msg.append(text)
         try! msg.append("` in scope")
+        self.note_effect_only(text, &var msg)
         self.refuse(leaf, "name.undefined", msg.build())
         self.error_binding()
+    }
+
+    // THE EFFECT-ONLY HINT: an undefined name that is the last segment of a
+    // module this file imports `as _` is told how to import it with a
+    // qualifier. ENTRY POINTS:
+    //     lookup_outside
+    //     settle_bare
+    func note_effect_only(&self, text: String, msg: &var StringBuilder) {
+        let m = self.current
+        var i = 0
+        while i < self.imports.len() {
+            let imp = self.imports[i]
+            i = i + 1
+            if imp.module == m && imp.form == ResImportForm.EffectOnly && self.text_of(m, imp.leaf).equals(text) {
+                try! msg.append("; `import ")
+                try! msg.append(self.text_of(m, imp.path))
+                try! msg.append(" as _` binds no name: write `import ")
+                try! msg.append(self.text_of(m, imp.path))
+                try! msg.append("` to use `")
+                try! msg.append(text)
+                try! msg.append("` as a qualifier")
+                return
+            }
+        }
     }
 
     // A top-level declaration named `name` in a module the current module
@@ -516,6 +541,7 @@ extension ResProgram {
         try! msg.append("cannot find `")
         try! msg.append(text)
         try! msg.append("` in scope")
+        self.note_effect_only(text, &var msg)
         self.refuse(p.leaf, "name.undefined", msg.build())
     }
 

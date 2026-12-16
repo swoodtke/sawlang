@@ -220,6 +220,7 @@ func attribute_hosts(host: Alt) -> Int {
         case Decl_ExtensionMember_SynthesizedMethod -> 192,
         case Decl_ExtensionMember_Init -> 192,
         case Decl_Requirement -> 192,
+        case Decl_Field -> 128,
         case _ -> 0
     }
 }
@@ -1339,6 +1340,7 @@ extension Parser {
     //     parse_borrow_place
     //     parse_borrow_block
     //     parse_test_group
+    //     parse_field
     func enter_level(&var self, opener: Int) -> Bool {
         if self.depth >= PARSE_MAX_DEPTH {
             self.depth_refusals = self.depth_refusals + 1
@@ -2633,13 +2635,29 @@ extension Parser {
         true
     }
 
-    // `field ::= field-visibility? IDENT ":" type`, with its doc comment;
-    // `private` is the field's visibility only before a name
-    // (syntax.rule.contextual-words).
+    // `field ::= attribute-list? field-visibility? IDENT ":" type`, with its
+    // doc comment; `private` is the field's visibility only before a name
+    // (syntax.rule.contextual-words), and only `@lint` stands on a field
+    // (syntax.rule.attribute-position).
     func parse_field(&var self) -> Bool {
         let first = self.pos
+        let attrs = self.after_attributes(0)
         let mark = self.builder.mark()
         let start = self.attach_docs(first)
+        if attrs > 0 {
+            self.mark_after_attributes(first, first + attrs)
+            // A field is a list element and its `@lint` names are a list, so
+            // the attributes take a level, which keeps the recursion charged.
+            let opener = self.pos
+            if not self.enter_level(opener) {
+                return false
+            }
+            let attributed = self.parse_attributes(Alt.Decl_Field)
+            self.leave_level()
+            if not attributed {
+                return false
+            }
+        }
         if self.kind() == TokenKind.Public {
             self.see(Alt.Decl_FieldVisibility_Public)
             if not self.parse_visibility() {
@@ -3699,16 +3717,26 @@ extension Parser {
             return false
         }
         if self.kind() == TokenKind.As {
-            self.see(Alt.Decl_ImportTarget_ModuleAlias)
+            let effect_only = self.kind_at(1) == TokenKind.Ident && self.word_at(1, "_")
+            self.see(if effect_only { Alt.Decl_ImportTarget_EffectOnly } else { Alt.Decl_ImportTarget_ModuleAlias })
             self.take_leaf()
             if self.kind() != TokenKind.Ident {
                 return self.error("expected the module's alias")
+            }
+            if effect_only && reexport {
+                let at = self.pos
+                return self.refuse(Rule.Rule_ImportEffectOnly, at,
+                                   "`public import m as _` re-exports nothing: `_` binds no name",
+                                   "write `import m as _`, or `public import m` to re-export the module")
             }
             self.take_leaf()
         } else if self.kind() == TokenKind.Dot && self.kind_at(1) == TokenKind.Star {
             self.see(Alt.Decl_ImportTarget_Glob)
             self.take_leaf()
             self.take_leaf()
+            if self.kind() == TokenKind.As {
+                return self.error("a glob import takes no alias: write `import m as _` to keep a module without binding a name")
+            }
         } else if self.kind() == TokenKind.Dot && self.kind_at(1) == TokenKind.LBrace {
             self.see(Alt.Decl_ImportTarget_Selective)
             self.take_leaf()
@@ -3762,6 +3790,12 @@ extension Parser {
             self.advance()
             if self.kind() != TokenKind.Ident {
                 return self.error("expected the name's alias")
+            }
+            if self.word_at(0, "_") {
+                let at = self.pos
+                return self.refuse(Rule.Rule_ImportEffectOnly, at,
+                                   "`as _` stands only on a whole-module import, where it binds no name",
+                                   "write `import m as _` to keep the module without binding a name")
             }
             self.take_leaf()
         }

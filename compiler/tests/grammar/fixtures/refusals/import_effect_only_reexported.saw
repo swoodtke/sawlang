@@ -1,0 +1,3 @@
+// refuses: syntax.rule.import-effect-only
+// verdict: FAIL 3:20 refused by syntax.rule.import-effect-only
+public import m as _

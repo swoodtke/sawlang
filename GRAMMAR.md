@@ -386,6 +386,7 @@ import-decl ::= 'import' import-target  @syntax.decl.import.private
 # syntax.decl.import-target  status=current  spec="Imports"  node=-
 import-target ::= path  @syntax.decl.import-target.module
     | path "as" IDENT  @syntax.decl.import-target.module-alias
+    | path "as" '_'  @syntax.decl.import-target.effect-only
     | path "." "*"  @syntax.decl.import-target.glob
     | path "." "{" NEWLINE* import-symbol-list? "}"  @syntax.decl.import-target.selective
 
@@ -507,7 +508,7 @@ list-sep ::= "," NEWLINE*  @syntax.decl.list-sep.comma
     | NEWLINE+ "," NEWLINE*  @syntax.decl.list-sep.newline-comma
 
 # syntax.decl.field  status=current  spec="Member visibility"  node=Field
-field ::= field-visibility? IDENT ":" type
+field ::= attribute-list? field-visibility? IDENT ":" type
 
 # syntax.decl.field-visibility  status=current  spec="Member visibility"  node=-
 field-visibility ::= visibility  @syntax.decl.field-visibility.public
@@ -2059,6 +2060,10 @@ of top-level items, and the `?` suffixes of a type.
 | syntax.const.negate | 1 | its operand's end |
 | syntax.const.atom | 1 for a parenthesized constant | its `)` |
 
+A struct field's attribute list takes one level while it is parsed, since its
+`@lint` names are a list inside a list element. No table row claims it: no
+construct nests inside it.
+
 A speculative generic list (syntax.rule.generic-or-less) charges its level
 while its contents are parsed, as a committed one does. A list the limit cuts
 short is refused as syntax.rule.depth-limit, never re-read as comparisons, so
@@ -2261,7 +2266,7 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.range-open-end | syntax.expr.range-from, syntax.expr.range-upto, syntax.expr.range | A range's upper bound is omitted, as in `buf[4..]` and `buf[..]`, only when the token after `..` is `]`, `)`, `,`, `;`, a line break, `}` or the end of input. A line break after `..` or `..=` always ends the range, as an exception to syntax.rule.operator-continuation: `let v = a..` followed by another line is an open range and then a new statement, and a line ending in `..=` is an error, since `..=` takes an upper bound. Inside `(` and `[` the line break is insignificant (§2.4), so there `a..` at a line end takes the next line's operand as its upper bound. | Composite Types; SL:borrowing §6; SL-406 c11 | lockdown |
 | syntax.rule.move-place | syntax.expr.move, syntax.expr.move-hop | `move` takes a place path and stops at the first token that is not a field, tuple-index or subscript hop, so `move x.f()` does not call `f`. | Move-Only Types | current |
 | syntax.rule.assignment-target | syntax.stmt.assign, syntax.stmt.compound-assign, syntax.stmt.assign-target, syntax.stmt.compound-target | The target is parsed as an expression, then checked against the place shapes. `a = b = c` and `(a, b) = t` are refused, and `self` is not a compound-assignment target. | Reference passing | current |
-| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member, syntax.decl.requirement | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, `@synthesize(shared)` on a method, and `@inline(always)` or `@inline(never)`, one of the two, on a top-level `func`, on a method or an `init` of an extension (after any `@synthesize(shared)`), and on a trait requirement that has a default body. `@lint` stands on every declaration item (a `func`, `static`, `extension`, `struct`, `enum`, `trait`, type alias), on an extension's method or `init`, on a trait requirement with or without a body, and on a local `let` or `var`, and any number of `@lint` attributes may stand together. Any other attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused, and so is `@lint` on a field, an enum case, an import or a whole file. | Attributes (design 58); Lint categories | current |
+| syntax.rule.attribute-position | syntax.attr.attribute, syntax.attr.synthesize-shared, syntax.decl.item, syntax.stmt.attributed-local, syntax.decl.extension-member, syntax.decl.requirement, syntax.decl.field | `@export` and `@section` go on a top-level `func` or `static`, `@weak` on a top-level `func` beside `@export` (the typechecker refuses it alone, `export.weak-alone`), `@align` on a `static` or a local `let` or `var` that binds one name, `@synthesize` on an extension, `@synthesize(shared)` on a method, and `@inline(always)` or `@inline(never)`, one of the two, on a top-level `func`, on a method or an `init` of an extension (after any `@synthesize(shared)`), and on a trait requirement that has a default body. `@lint` stands on every declaration item (a `func`, `static`, `extension`, `struct`, `enum`, `trait`, type alias), on an extension's method or `init`, on a trait requirement with or without a body, on a struct field, and on a local `let` or `var`, and any number of `@lint` attributes may stand together. A field takes no other attribute. Any other attribute elsewhere, an unknown name, a repeat, or the wrong argument shape is refused, and so is `@lint` on an enum case, an import or a whole file. | Attributes (design 58); Lint categories | current |
 | syntax.rule.lint-name | syntax.attr.lint-name, syntax.test.rule-name | The words and separators of a lint name touch, with no space or line break between them, so `redundant-visibility` is one name and `redundant - visibility` is refused. The same holds for a test clause's rule name (`type.mismatch`). A name is a category, a group or `all` (Lint categories), or in a test clause a rule's stable name. | Lint categories; SL-1292 | lockdown |
 | syntax.rule.receiver-and-static | syntax.decl.param, syntax.decl.method, syntax.decl.requirement, syntax.decl.init-requirement | A receiver may only be a method's first parameter. A method or requirement without a receiver is declared `static`, and one declared `static` has no receiver. An `init`, an init requirement's included, takes no receiver and is never `static`. | Static methods | current |
 | syntax.rule.extern-abi | syntax.decl.extern-block | The ABI string is `"C"`. | C FFI | current |
@@ -2277,6 +2282,7 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.discard-binding | syntax.stmt.let, syntax.stmt.refused-var-discard, syntax.pat.var-binding, syntax.pat.borrow-binding, syntax.expr.optional-binding, syntax.expr.while-let, syntax.stmt.guard, syntax.borrow.binding, syntax.borrow.unwrap, syntax.expr.for, syntax.borrow.for | `let _ = e` discards the value, and `_` is the wildcard pattern. No `var` binding is named `_`: `_` binds nothing, so there is nothing to mutate, and in a `match` on a borrowed place a `var` binding may take an exclusive borrow for a name that does not exist. The rule refuses `var _` wherever a `var` binding stands: a payload's `var _` and `borrow var _` (write `_`), `if var _`, `else if var _`, `while var _` and `guard var _` (write `let _`), `if borrow var _` and `while borrow var _` (write `let _`), a `borrow` block's `var _` binding (write `let _`, so `borrow let _` for the first), and `for var _` and `for borrow var _` (write `for _ in`). The statement `var _ = e` matches the refused form, never a binding, so its refusal is named by syntax.stmt.refused-var-discard; every other position is refused by this rule's name. | Variables and Mutability; SL-980 | current |
 | syntax.rule.try-route-case | syntax.expr.try-route | The routing clause names an enum and a case, so its path has at least two segments: `try(as ConfigError.Alloc)`. | Error routing at `try` | current |
 | syntax.rule.import-names | syntax.decl.import-symbols, syntax.decl.import-symbol | One selective import binds each local name once, so `import m.{a, b as a}` is refused. | Imports | current |
+| syntax.rule.import-effect-only | syntax.decl.import, syntax.decl.import-target, syntax.decl.import-symbol | `as _` stands on a whole-module import that is not a `public import`: `import m as _` keeps the module in the program and binds no name. `_` is then no alias, so `import m as _` is the effect-only form and never a qualifier named `_`. `import m.{a as _}` and `public import m as _` are refused, since `_` binds nothing there to take or to re-export. `import m.* as _` is no import form. | Imports; SL-1329 | current |
 | syntax.rule.interpolation-whole | syntax.expr.interp-segment | An interpolation segment must be exactly one expression: `"{a b}"` and `"{1F600}"` are refused, not read as their first token. | String | current |
 
 ## 14. Not in the grammar

@@ -1,0 +1,13 @@
+// warns: 2
+// lint: unused-import
+// an `import m as _` of a module that declares no `@export`, `@section` or
+// `@weak` item has no effect, and so does one that repeats another import of
+// the same module in the file; the fix-it deletes the line (SL-1329)
+// message: `import std.file as _` brings nothing into the build: `std.file` declares no `@export`, `@section` or `@weak` item
+// message: this import is redundant: this file already imports `kcore`
+
+import kcore
+
+func main() {
+    kcore.kcore_entry()
+}

@@ -666,6 +666,32 @@
   (Import.private (Path m) . { (ImportSymbol.name a) (ImportSymbol.alias b c) })
   (Import.private (Path n) . { (ImportSymbol.alias a b) (ImportSymbol.alias b a) }))
 
+// case: syntax.rule.import-effect-only/whole-module-as-wildcard
+(File
+  (Import.private (Path m) as _)
+  (Import.private (Path a b) as _)
+  (Import.private (Path c) as d))
+
+// case: syntax.rule.attribute-position/lint-on-a-field
+(File
+  (Declaration.struct
+    (Struct Frame
+      (Field
+        (Attribute.lint unused-private)
+        rip
+        (NamedType (Path Int)))
+      (Field
+        (Attribute.lint unused-private)
+        (Attribute.lint naming-case)
+        (Visibility.public)
+        cs
+        (NamedType (Path Int)))
+      (Field
+        (Attribute.lint unused-private)
+        private
+        spare
+        (NamedType (Path Int))))))
+
 // case: syntax.rule.discard-binding/let-discard
 (File
   (Declaration.func

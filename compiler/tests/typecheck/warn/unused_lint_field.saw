@@ -1,0 +1,19 @@
+// warns: 1
+// lint: unused-lint
+// a `@lint(allow=…)` on a field that silences nothing is an `unused-lint`
+// finding, through the funnel declarations use; the fix-it deletes the
+// attribute (SL-1332)
+// message: `@lint(allow=unused-private)` suppresses no finding
+
+struct TrapFrame {
+    @lint(allow=unused-private)
+    used: Int
+}
+
+func peek(f: &TrapFrame) -> Int {
+    f.used
+}
+
+func main() {
+    print(1)
+}

@@ -3,7 +3,7 @@
 // design. The refusal names the surface rather than reading as a typo.
 // EXPECT: error
 // EXPECT-ERROR-RULE: resolve.parse-refused
-// EXPECT-ERROR-CONTAINS: expected a field's name
+// EXPECT-ERROR-CONTAINS: this declaration takes no attribute but `@lint`
 struct Frame {
     @align(8)
     body: [UInt8; 16]

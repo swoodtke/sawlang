@@ -681,6 +681,8 @@ extension ResProgram {
                     try! out.append(")")
                 } else if imp.form == ResImportForm.Glob {
                     try! out.append(" (glob)")
+                } else if imp.form == ResImportForm.EffectOnly {
+                    try! out.append(" (effect-only)")
                 } else {
                     try! out.append(" (select")
                     var s = 0

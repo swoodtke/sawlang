@@ -1,0 +1,13 @@
+// warns: 1
+// lint: unused-import
+// a plain `import m` that nothing in the file uses and that is the only route
+// to a module declaring an `@export` item stays reported, and its fix-it
+// rewrites the line to `import m as _` (SL-1329)
+// message: it stays because deleting it would drop module `kcore`
+// message: write `import kcore as _` to keep it without binding a name
+
+import kcore
+
+func main() {
+    print(1)
+}

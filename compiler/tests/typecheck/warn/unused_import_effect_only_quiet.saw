@@ -1,0 +1,10 @@
+// warns: 0
+// lint: unused-import
+// `import m as _` is quiet while `m` declares an `@export` item: the import
+// keeps the module in the program and binds no name (SL-1329)
+
+import kcore as _
+
+func main() {
+    print(1)
+}

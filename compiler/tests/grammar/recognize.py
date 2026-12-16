@@ -65,6 +65,8 @@ PREFERENCES = {
     "borrows-effect": ("syntax.decl.borrows-effect.sync", ("syntax.rule.borrows-root",)),
     "non-expr-statement": ("syntax.stmt.non-expr.optional-assign",
                            ("syntax.rule.optional-chain-run",)),
+    "import-target": ("syntax.decl.import-target.effect-only",
+                      ("syntax.rule.import-effect-only",)),
 }
 # Rules that refuse a derivation: (nonterminal, method of Forest, rule). The
 # method returns None when the derivation stands, else the index of the token
@@ -128,6 +130,9 @@ FILTERS = [
     ("requirement", "_requirement_consumes", "syntax.rule.requirement-borrows"),
     ("try-route", "_try_route_case", "syntax.rule.try-route-case"),
     ("import-target", "_import_names", "syntax.rule.import-names"),
+    ("import-symbol", "_import_effect_only", "syntax.rule.import-effect-only"),
+    ("import-decl", "_import_effect_only", "syntax.rule.import-effect-only"),
+    ("field", "_attribute_position", "syntax.rule.attribute-position"),
 ]
 # Every alternative that binds a name with `var`, and how many tokens after the
 # alternative's first the name stands; each one's production has a
@@ -234,6 +239,7 @@ ATTRIBUTE_HOSTS = {
     "syntax.decl.extension-member.synthesized-method": ("inline", "lint"),
     "syntax.decl.extension-member.init": ("inline", "lint"),
     "syntax.decl.requirement": ("inline", "lint"),
+    "syntax.decl.field": ("lint",),
 }
 # The hosts whose attributes stand only on a declaration that has a body, and
 # the child that is the body; `@lint` stands on one with none.
@@ -1464,6 +1470,22 @@ class Forest:
         names = [k for k in self._real_kids(path)
                  if isinstance(k, int) and self.c.tokens[k].kind == "IDENT"]
         return path.i if len(names) < 2 else None
+
+    def _import_effect_only(self, d):
+        """`as _` stands on a whole-module import that is not `public`
+        (syntax.rule.import-effect-only): an alias `_` in a selective import and
+        a re-export of an effect-only import are refused at the `_`."""
+        if self._alt(d) == "syntax.decl.import-symbol.alias":
+            name = self._real_kids(d)[-1]
+            if self.c.tokens[name].value == "_":
+                return name
+            return None
+        if self._alt(d) != "syntax.decl.import.reexport":
+            return None
+        for target in self._descendants(d, "import-target"):
+            if self._alt(target) == "syntax.decl.import-target.effect-only":
+                return self._real_kids(target)[-1]
+        return None
 
     def _import_names(self, d):
         """A selective import binds each local name once (syntax.rule.import-names)."""

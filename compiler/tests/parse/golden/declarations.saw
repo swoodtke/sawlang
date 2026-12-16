@@ -315,6 +315,21 @@ trait Store {
 import m.{a, b as c}
 import n.{a as b, b as a}
 
+// case: syntax.rule.import-effect-only/whole-module-as-wildcard
+import m as _
+import a.b as _
+import c as d
+
+// case: syntax.rule.attribute-position/lint-on-a-field
+struct Frame {
+    @lint(allow=unused-private)
+    rip: Int
+    @lint(allow=unused-private) @lint(allow=naming-case)
+    public cs: Int
+    @lint(allow=unused-private)
+    private spare: Int
+}
+
 // case: syntax.rule.discard-binding/let-discard
 func f() {
     let _ = e
