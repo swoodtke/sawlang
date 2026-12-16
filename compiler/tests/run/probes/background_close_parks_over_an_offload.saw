@@ -18,7 +18,7 @@ extern "C" {
     func write(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
     // `nfds_t` is 32 bits on macOS and 64 on Linux; a word carries either.
     blocking func poll(fds: UnsafePointer<PollFd>, count: UInt, timeout_ms: Int32) -> Int32
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
 }
 
 static POLLIN: Int16 = 1

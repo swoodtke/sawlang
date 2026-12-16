@@ -10,7 +10,7 @@ import fscore.*
 import std.spinlock.{SpinLock}
 
 extern "C" {
-    func __saw_rt_thread_yield()
+    func __saw_rt_thread_yield() safe
 }
 
 static LOCK: SpinLock<Int>

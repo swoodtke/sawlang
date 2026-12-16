@@ -18,7 +18,7 @@
 import std.spinlock.*
 
 extern "C" {
-    func usleep(microseconds: UInt32) -> Int32
+    func usleep(microseconds: UInt32) safe -> Int32
 }
 
 static SHARED: SpinLock<Int>

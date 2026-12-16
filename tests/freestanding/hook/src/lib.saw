@@ -16,7 +16,7 @@ extern "C" {
     func __saw_main() -> Int32
     func __saw_background_drive() -> Int64
     func __saw_background_close()
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
     // The case's own export, which this start-up calls once `main` returned.
     func fs_after_main()
     // The case's callback between drives: 1 when it delivered an event.

@@ -19,7 +19,7 @@ func doubled(n: Int) -> Int {
     n * 2
 }
 
-func main() {
+func main() unsafe {
     __saw_rt_alloc_deny_after(0)
     match TaskGroup(threads: 2) {
         case Ok(_) -> {

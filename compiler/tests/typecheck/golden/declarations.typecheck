@@ -26,7 +26,7 @@
     (func run 68:13 public (signature (params (a declarations.Account owned) (b &declarations.Account shared) (c &var declarations.Account exclusive)) (effects unsafe sync) -> Int) (summary body (suspends no) (sync-callable yes)))
     (extern strlen 73:10 private (signature (params (s UnsafePointer<UInt8> owned)) -> Int) (summary declared (suspends no) (sync-callable yes)))
     (extern printf 74:10 private (signature (params (format UnsafePointer<UInt8> owned)) -> Int32 variadic) (summary declared (suspends no) (sync-callable yes)))
-    (extern usleep 75:19 private (signature (params (n UInt32 owned)) -> Int32 blocking) (summary declared (suspends yes) (sync-callable no))))
+    (extern usleep 75:19 private (signature (params (n UInt32 owned)) -> Int32 blocking safe) (summary declared (suspends yes) (sync-callable no))))
   (members
     (declarations.Account
       (field id Int public declared)

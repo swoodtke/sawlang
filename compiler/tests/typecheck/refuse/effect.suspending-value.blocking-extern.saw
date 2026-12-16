@@ -4,7 +4,7 @@
 // message: `usleep` may suspend (a `blocking` extern, which a task runs on a worker thread while it parks)
 
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 func main() {

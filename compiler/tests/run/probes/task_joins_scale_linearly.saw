@@ -18,7 +18,7 @@ import std.time.{Instant}
 
 extern "C" {
     func access(path: UnsafePointer<UInt8>, mode: Int32) -> Int32
-    func getpid() -> Int32
+    func getpid() safe -> Int32
     func dlsym(handle: UnsafePointer<UInt8>, symbol: UnsafePointer<UInt8>) -> UnsafePointer<UInt8>?
     func uname(names: UnsafePointer<UInt8>) -> Int32
     func syscall(number: Int, ...) -> Int

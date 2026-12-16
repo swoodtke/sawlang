@@ -10,7 +10,7 @@ extern "C" {
 }
 
 
-func run() {
+func run() unsafe {
     print("start")
     __saw_rt_alloc_deny_after(0)
     var pool = try! TaskGroup(threads: 2)

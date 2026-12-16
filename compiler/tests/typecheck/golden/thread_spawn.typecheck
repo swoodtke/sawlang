@@ -1,6 +1,6 @@
 (Module thread_spawn
   (declarations
-    (extern __saw_rt_blocking_sleep 8:19 private (signature (params (ms Int owned)) -> Int blocking) (summary declared (suspends yes) (sync-callable no)))
+    (extern __saw_rt_blocking_sleep 8:19 private (signature (params (ms Int owned)) -> Int blocking safe) (summary declared (suspends yes) (sync-callable no)))
     (struct Thread 11:8 private)
     (field Thread.handle 12:5 private Int)
     (func nap 15:6 private (signature (params) -> Int) (summary body (suspends yes) (sync-callable no)))

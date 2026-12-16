@@ -20,7 +20,7 @@ extension Frame: Printable {
     }
 }
 
-func frame_of(x: Int) -> Frame {
+func frame_of(x: Int) unsafe -> Frame {
     if probe_frame_check(x) > 0 { Frame.Open } else { Frame.Shut }
 }
 

@@ -4,7 +4,7 @@
 // blocks its thread is `effect.blocking-conformance`'s (SL-781)
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 struct Slow { n: Int }

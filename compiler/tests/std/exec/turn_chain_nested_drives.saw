@@ -8,7 +8,7 @@ import std.taskgroup.{FrameDescriptor, Poll, TaskContext}
 import std.taskgroup.{__saw_exec_drive_steps, __saw_exec_holder_above, __saw_exec_task_identity}
 
 extern "C" {
-    func __saw_rt_lock_owner() -> Int
+    func __saw_rt_lock_owner() safe -> Int
 }
 
 struct Shared {

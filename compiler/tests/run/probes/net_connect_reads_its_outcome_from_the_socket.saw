@@ -12,7 +12,7 @@
 import std.net.{IoErrorKind, TcpListener, TcpStream}
 
 extern "C" {
-    func __saw_rt_tcp_connect_start(addr_be: Int, port: Int) -> Int
+    func __saw_rt_tcp_connect_start(addr_be: Int, port: Int) safe -> Int
     func __saw_rt_tcp_connect_check(fd: Int, addr_be: Int, port: Int) -> Int
     func getpeername(fd: Int32, addr: UnsafePointer<Int8>, len: UnsafePointer<Int32>) -> Int32
     func close(fd: Int32) -> Int32

@@ -20,7 +20,7 @@ import std.channel.{Channel}
 import std.task.*
 
 extern "C" {
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
 }
 
 unsafe static var FIRST_RESUMES: Int = 0

@@ -14,6 +14,6 @@ extern "C" {
     @export("c631_leak") func leak() -> Int32 { 7 }
 }
 
-func main() {
+func main() unsafe {
     print("{}", c631_leak())
 }

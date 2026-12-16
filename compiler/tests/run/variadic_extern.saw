@@ -11,7 +11,7 @@ extern "C" {
 
 static F_DUPFD: Int32 = 0
 
-func duplicate_at_least(fd: Int32, wide: Int, narrow: Int8) -> Bool {
+func duplicate_at_least(fd: Int32, wide: Int, narrow: Int8) unsafe -> Bool {
     let first = fcntl(fd, F_DUPFD, wide)
     let second = fcntl(fd, F_DUPFD, narrow)
     let ok = first >= 40 && second >= 30 && first != second

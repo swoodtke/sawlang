@@ -19,7 +19,7 @@
 import neverdiv
 
 extern "C" {
-    func _exit(code: Int32) -> Never
+    func _exit(code: Int32) safe -> Never
 }
 
 // Alone under its name (resolved by plain name); `die` below is an overload

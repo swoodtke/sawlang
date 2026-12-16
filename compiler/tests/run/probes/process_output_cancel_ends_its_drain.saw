@@ -37,7 +37,7 @@ extern "C" {
     func waitpid(pid: Int32, status: UnsafePointer<Int32>, options: Int32) -> Int32
     func waitid(kind: Int32, id: Int32, info: UnsafePointer<UInt8>, options: Int32) -> Int32
     func pipe(ends: UnsafePointer<Int32>) -> Int32
-    func dup(fd: Int32) -> Int32
+    func dup(fd: Int32) safe -> Int32
     func dup2(from: Int32, to: Int32) -> Int32
     func close(fd: Int32) -> Int32
     func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
@@ -297,7 +297,7 @@ func sweep_until_childless() unsafe {
     }
 }
 
-func main() {
+func main() unsafe {
     let host = choose_wait_flag()
     check_wait_flag(host)
     open_pipes()

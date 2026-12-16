@@ -6,8 +6,8 @@
 import std.task.*
 
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
 }
 
 static NAP_NANOS: UInt64 = 200_000_000

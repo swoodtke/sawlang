@@ -4,7 +4,7 @@
 // a window to span (SL-1156)
 
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 struct Boot {

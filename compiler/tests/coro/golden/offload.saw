@@ -9,7 +9,7 @@
 // no argument; `fill` takes a pointer into the frame, a narrow integer and a
 // Float.
 extern "C" {
-    blocking func pause()
+    blocking func pause() safe
     blocking func fill(buf: UnsafePointer<Int8>, n: Int32, scale: Float) -> Int32
 }
 

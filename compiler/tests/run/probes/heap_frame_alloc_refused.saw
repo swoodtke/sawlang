@@ -19,7 +19,7 @@ func walk(n: Int) -> Int {
 
 // The task's own frame and box are allocated before it runs, so the refusal
 // starts here and the first block it meets is the first recursive call's.
-func refused(n: Int) -> Int {
+func refused(n: Int) unsafe -> Int {
     print("before")
     __saw_rt_alloc_deny_after(0)
     walk(n)

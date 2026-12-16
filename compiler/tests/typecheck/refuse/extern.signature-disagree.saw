@@ -4,7 +4,7 @@
 // calls one C function, which cannot return both
 
 extern "C" {
-    func __saw_rt_clock_monotonic_nanos() -> Int8
+    func __saw_rt_clock_monotonic_nanos() safe -> Int8
 }
 
 func main() {

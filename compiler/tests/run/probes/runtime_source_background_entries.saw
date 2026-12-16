@@ -9,7 +9,7 @@ extern "C" {
 }
 
 @export("probe_runtime_drives")
-func drives() -> Int64 {
+func drives() unsafe -> Int64 {
     __saw_background_close()
     __saw_background_drive()
 }

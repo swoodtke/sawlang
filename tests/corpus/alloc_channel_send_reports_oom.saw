@@ -25,7 +25,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     let ch = try! Channel<Int>()
     try! ch.send(1)
     print(try! ch.try_receive()) // 1 — an ordinary round trip

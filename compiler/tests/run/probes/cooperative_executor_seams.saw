@@ -13,7 +13,7 @@ extern "C" {
     func malloc(size: UInt) -> UnsafePointer<Int8>
     func free(block: UnsafePointer<Int8>)
     func posix_memalign(out: UnsafePointer<UnsafePointer<Int8>>, align: UInt, size: UInt) -> Int32
-    func abort() -> Never
+    func abort() safe -> Never
 }
 
 static STANDARD_OUTPUT: Int32 = 1

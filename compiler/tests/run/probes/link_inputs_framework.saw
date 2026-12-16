@@ -6,7 +6,7 @@
 // holds each binary to the line it prints: true.
 
 extern "C" {
-    func CFStringGetTypeID() -> UInt
+    func CFStringGetTypeID() safe -> UInt
 }
 
 func main() {

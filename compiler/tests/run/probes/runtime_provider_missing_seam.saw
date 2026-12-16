@@ -10,7 +10,7 @@ extern "C" {
     func write(fd: Int32, bytes: UnsafePointer<Int8>, count: UInt) -> Int
     func malloc(size: UInt) -> UnsafePointer<Int8>
     func free(block: UnsafePointer<Int8>)
-    func abort() -> Never
+    func abort() safe -> Never
 }
 
 static STANDARD_OUTPUT: Int32 = 1

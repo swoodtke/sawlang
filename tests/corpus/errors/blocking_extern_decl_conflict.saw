@@ -8,7 +8,7 @@
 // EXPECT-ERROR-CONTAINS: every declaration of one symbol must agree
 
 extern "C" {
-    blocking func __saw_rt_last_raw_code() -> Int
+    blocking func __saw_rt_last_raw_code() safe -> Int
 }
 
 func worker() -> Int {

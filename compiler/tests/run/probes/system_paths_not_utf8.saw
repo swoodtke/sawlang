@@ -29,7 +29,7 @@ extern "C" {
     func chdir(path: UnsafePointer<Int8>) -> Int32
     func link(existing: UnsafePointer<Int8>, new: UnsafePointer<Int8>) -> Int32
     func unlink(path: UnsafePointer<Int8>) -> Int32
-    func getpid() -> Int32
+    func getpid() safe -> Int32
 }
 
 // rwxr-xr-x

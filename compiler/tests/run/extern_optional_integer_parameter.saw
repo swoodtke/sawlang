@@ -5,6 +5,6 @@ extern "C" {
     func probe_maybe(v: Int32?) -> Int32
 }
 
-func main() {
+func main() unsafe {
     print(probe_maybe(None))
 }

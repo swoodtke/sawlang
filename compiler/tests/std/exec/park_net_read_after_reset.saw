@@ -10,7 +10,7 @@ import std.net.{IoErrorKind, TcpStream}
 import std.task.{fd_wait}
 
 extern "C" {
-    func socket(domain: Int32, kind: Int32, protocol: Int32) -> Int32
+    func socket(domain: Int32, kind: Int32, protocol: Int32) safe -> Int32
     func listen(fd: Int32, backlog: Int32) -> Int32
     func getsockname(fd: Int32, addr: UnsafePointer<Int8>, len: UnsafePointer<UInt32>) -> Int32
     func accept(fd: Int32, addr: UnsafePointer<Int8>, len: UnsafePointer<UInt32>) -> Int32

@@ -8,7 +8,7 @@ import std.task.*
 import std.taskgroup.{__saw_exec_record_count}
 
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static ROUNDS: Int = 2000

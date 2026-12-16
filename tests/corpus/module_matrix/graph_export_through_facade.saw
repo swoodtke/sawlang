@@ -17,7 +17,7 @@ extern "C" {
     func gs_leaf_fn() -> Int32
 }
 
-func main() {
+func main() unsafe {
     print("{facade.leaf.leaf_call()}")
     print("{gs_leaf_fn()}")
 }

@@ -72,5 +72,5 @@ public func run(a: Account, b: &Account, c: &var Account) unsafe sync -> Int {
 extern "C" {
     func strlen(s: UnsafePointer<UInt8>) -> Int
     func printf(format: UnsafePointer<UInt8>, ...) -> Int32
-    blocking func usleep(n: UInt32) -> Int32
+    blocking func usleep(n: UInt32) safe -> Int32
 }

@@ -3,7 +3,7 @@
 // message: `settle` is `blocking`, and a `blocking` function cannot be taken as a function value: a call through a `FuncPointer` has no context to choose a body by, and is made wherever the pointer goes, a task included. Call it by name
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 func settle(ms: Int) blocking -> Int {

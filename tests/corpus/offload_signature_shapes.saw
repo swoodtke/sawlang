@@ -16,13 +16,13 @@
 // pow(2, 10) == 1024: true
 
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
-    blocking func getppid() -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
+    blocking func getppid() safe -> Int32
     blocking func srand(seed: UInt32)
-    blocking func pow(x: Float, y: Float) -> Float
+    blocking func pow(x: Float, y: Float) safe -> Float
 }
 
-func shapes() -> Int {
+func shapes() unsafe -> Int {
     let slept = usleep(2000)
     print("usleep -> {slept}")
 

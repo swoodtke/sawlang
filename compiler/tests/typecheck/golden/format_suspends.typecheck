@@ -3,7 +3,7 @@ ERROR	effect.format-suspends	compiler/tests/typecheck/golden/format_suspends.saw
 ERROR	effect.format-suspends	compiler/tests/typecheck/golden/format_suspends.saw:37:10	`Printable.format` must not suspend, and `format_suspends.Sleeper`'s does: `Sleeper.format` → blocking extern `__saw_rt_blocking_sleep`. A render (an interpolation, a `{}` argument of `print`, `panic` or `assert`, `print(x)`, `try!`'s message and `to_string()`) calls `format` synchronously into stack scratch, where nothing may suspend and a `blocking` extern cannot be offloaded, so `format` is `sync`. Do the suspending work first, in a method of its own, and render what it returns
 (Module format_suspends
   (declarations
-    (extern __saw_rt_blocking_sleep 11:19 private (signature (params (ms Int owned)) -> Int blocking) (summary declared (suspends yes) (sync-callable no)))
+    (extern __saw_rt_blocking_sleep 11:19 private (signature (params (ms Int owned)) -> Int blocking safe) (summary declared (suspends yes) (sync-callable no)))
     (func settle 14:6 private (signature (params (n Int owned)) -> Int) (summary body (suspends yes) (sync-callable no)))
     (struct Meter 19:8 private)
     (field Meter.n 19:16 private Int)

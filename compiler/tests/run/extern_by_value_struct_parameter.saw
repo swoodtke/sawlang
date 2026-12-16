@@ -10,6 +10,6 @@ extern "C" {
     func probe_pair_sum(p: Pair) -> Int32
 }
 
-func main() {
+func main() unsafe {
     print(probe_pair_sum(Pair(a: 1, b: 2)))
 }

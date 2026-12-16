@@ -18,7 +18,7 @@ extern "C" {
 
 // The rows whose quotient, or `remainder`, the unsigned helper gets wrong,
 // each printed.
-public func unsigned_division_misses(remainder: Bool) -> Int {
+public func unsigned_division_misses(remainder: Bool) unsafe -> Int {
     var misses = 0
     var row = 0
     while row < UNSIGNED_DIVISION_ROWS {
@@ -37,7 +37,7 @@ public func unsigned_division_misses(remainder: Bool) -> Int {
 
 // The rows whose quotient, or `remainder`, the signed helper gets wrong, each
 // printed.
-public func signed_division_misses(remainder: Bool) -> Int {
+public func signed_division_misses(remainder: Bool) unsafe -> Int {
     var misses = 0
     var row = 0
     while row < SIGNED_DIVISION_ROWS {
@@ -56,7 +56,7 @@ public func signed_division_misses(remainder: Bool) -> Int {
 
 // The rows the shift helper `which` gets wrong (0 left, 1 right zero-filling,
 // 2 right copying the sign bit), each printed.
-public func shift_misses(which: Int) -> Int {
+public func shift_misses(which: Int) unsafe -> Int {
     var misses = 0
     var row = 0
     while row < SHIFT_ROWS {

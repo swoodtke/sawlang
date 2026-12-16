@@ -29,7 +29,7 @@ extern "C" {
     func probe_give_u16(wide: Int64) -> UInt16
 }
 
-func main() {
+func main() unsafe {
     let a: Int8 = -1
     let b: Int16 = -2
     let c: UInt8 = 255

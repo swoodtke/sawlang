@@ -15,10 +15,10 @@
 
 extern "C" {
     func pipe(fds: UnsafePointer<Int32>) -> Int32
-    func dup(fd: Int32) -> Int32
+    func dup(fd: Int32) safe -> Int32
     func getrlimit(resource: Int32, limit: UnsafePointer<Limit>) -> Int32
     func setrlimit(resource: Int32, limit: UnsafePointer<Limit>) -> Int32
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 struct Limit {

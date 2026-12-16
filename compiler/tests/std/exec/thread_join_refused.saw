@@ -8,7 +8,7 @@ import std.channel.{Channel}
 import std.thread.{Thread}
 
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static NAP_NANOS: UInt64 = 10_000_000

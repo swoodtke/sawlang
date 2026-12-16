@@ -36,7 +36,7 @@ func release_from_saw(release: FuncPointer<(UnsafePointer<UInt8>) unsafe sync ->
     release(probe_fp_block())
 }
 
-func main() {
+func main() unsafe {
     let cmp: FuncPointer<(UnsafeConstPointer<Int8>, UnsafeConstPointer<Int8>) unsafe sync -> Int32> = strcmp
     let ab: [Int8; 3] = [97, 98, 0]
     let ac: [Int8; 3] = [97, 99, 0]

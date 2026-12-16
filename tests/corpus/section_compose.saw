@@ -20,7 +20,7 @@ func doubler(x: Int) -> Int { x * 2 }
 @section("__TEXT,__hot")
 func hot(x: Int) -> Int { x + 1 }
 
-func main() {
+func main() unsafe {
     print(boot_double(42))
     print(hot(42))
 }

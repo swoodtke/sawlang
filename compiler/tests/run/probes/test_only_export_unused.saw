@@ -22,6 +22,6 @@ extern "C" {
     @export("c631_unused_group") func unused_group() -> Int32 { 9 }
 }
 
-func main() {
+func main() unsafe {
     print("{}", c631_kept())
 }

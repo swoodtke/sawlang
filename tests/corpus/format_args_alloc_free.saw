@@ -33,7 +33,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     let p = Point(x: 1, y: 2)
     let s = "text"
     let u: UInt = 18446744073709551615

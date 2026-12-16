@@ -36,7 +36,7 @@ func report(ok: Bool) {
     }
 }
 
-func main() {
+func main() unsafe {
     // Deny everything from here on.
     __saw_rt_alloc_deny_after(0)
     report(try_capacity())              // denied

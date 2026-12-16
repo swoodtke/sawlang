@@ -7,10 +7,10 @@
 // prints: 1024
 
 extern "C" {
-    func difftime(end: Int64, start: Int64) -> Float
-    func cbrt(x: Float) -> Float
-    func pow(x: Float, y: Float) -> Float
-    func lround(x: Float) -> Int
+    func difftime(end: Int64, start: Int64) safe -> Float
+    func cbrt(x: Float) safe -> Float
+    func pow(x: Float, y: Float) safe -> Float
+    func lround(x: Float) safe -> Int
 }
 
 func main() {

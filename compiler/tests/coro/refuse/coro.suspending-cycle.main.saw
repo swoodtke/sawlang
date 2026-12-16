@@ -6,7 +6,7 @@
 // no spelling names, and it owes the same check. Here every item mono
 // reaches is checked, whatever reached it.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 func recurse(n: Int) -> Int {

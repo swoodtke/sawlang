@@ -6,8 +6,8 @@
 extern "C" {
     func pthread_key_create(key: UnsafePointer<Int8>, dtor: UnsafePointer<Int8>) -> Int32
     func __saw_rt_fs_open(path: UnsafePointer<Int8>, mode: Int, perm: Int) -> Int
-    func __saw_rt_last_raw_code() -> Int
-    func __saw_rt_op_budget_tick() -> Int
+    func __saw_rt_last_raw_code() safe -> Int
+    func __saw_rt_op_budget_tick() safe -> Int
 }
 
 // "/nx" and its NUL, little-endian: a path that does not exist.

@@ -9,10 +9,10 @@
 extern "C" {
     func link_object_add(a: Int32, b: Int32) -> Int32
     func link_archive_twice(a: Int32) -> Int32
-    func zlibCompileFlags() -> UInt
+    func zlibCompileFlags() safe -> UInt
 }
 
-func main() {
+func main() unsafe {
     print("{}", link_object_add(2, 3))
     print("{}", link_archive_twice(21))
     print("{}", zlibCompileFlags() > 0)

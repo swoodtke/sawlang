@@ -10,7 +10,7 @@ extern "C" {
 }
 
 @export("probe_background_quiet_start")
-func start() -> Int64 {
+func start() unsafe -> Int64 {
     let next = __saw_background_drive()
     __saw_background_close()
     next

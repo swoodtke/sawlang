@@ -16,7 +16,7 @@ func combine(x: Int, y: Int) -> Int { x + y }
 
 func combine(x: Int) -> Int { x }
 
-func main() {
+func main() unsafe {
     print(combine(5))
     print(combine2(3, 4))
 }

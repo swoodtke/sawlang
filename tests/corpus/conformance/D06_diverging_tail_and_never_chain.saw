@@ -33,7 +33,7 @@ struct Reply {
 }
 
 extern "C" {
-    func _exit(code: Int32) -> Never
+    func _exit(code: Int32) safe -> Never
 }
 
 func die(r: Int) -> Never {

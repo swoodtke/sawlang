@@ -10,7 +10,7 @@
 // an offload's completion is SL:coroutines A14b's.
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 static NEVER: Atomic<Int> = Atomic(0)

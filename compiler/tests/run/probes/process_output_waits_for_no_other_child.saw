@@ -15,7 +15,7 @@ extern "C" {
     func pipe(ends: UnsafePointer<Int32>) -> Int32
     func dup2(from: Int32, to: Int32) -> Int32
     func close(fd: Int32) -> Int32
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static TASKS: Int = 4

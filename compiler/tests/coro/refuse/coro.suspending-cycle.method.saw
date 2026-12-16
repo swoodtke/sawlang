@@ -7,7 +7,7 @@
 // which arrives with the test intrinsics (SL:coroutines A4); `main` calls it
 // until then.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 struct Walker {

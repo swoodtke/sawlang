@@ -23,7 +23,7 @@ import std.channel.{Channel, ChannelError}
 
 extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static NAP_NANOS: UInt64 = 50_000_000
@@ -44,7 +44,7 @@ func is_empty(ch: &Channel<Int>) -> Bool {
     }
 }
 
-func main() {
+func main() unsafe {
     let ch = try! Channel<Int>()
     var receiver = try! Thread.spawn { [ch] in
         __saw_rt_alloc_deny_after(0)

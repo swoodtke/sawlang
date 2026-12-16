@@ -4,7 +4,7 @@
 // annotation would make every call an offload that std's own calls are not
 
 extern "C" {
-    blocking func __saw_rt_last_raw_code() -> Int
+    blocking func __saw_rt_last_raw_code() safe -> Int
 }
 
 func main() {

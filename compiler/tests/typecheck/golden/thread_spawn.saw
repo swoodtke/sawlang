@@ -5,7 +5,7 @@
 // capture; a program's own `Thread` leaves the form alone.
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 struct Thread {

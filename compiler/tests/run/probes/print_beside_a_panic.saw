@@ -10,7 +10,7 @@
 import std.thread.{Thread}
 
 extern "C" {
-    func usleep(microseconds: UInt32) -> Int32
+    func usleep(microseconds: UInt32) safe -> Int32
 }
 
 static LINE_WIDTH: Int = 5000

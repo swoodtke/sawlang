@@ -1,7 +1,7 @@
 (Module freestanding_entry_declaration
   (declarations
     (extern __saw_main 6:10 private (signature (params) -> Int32) (summary declared (suspends no) (sync-callable yes)))
-    (func start 10:6 private (signature (params) -> Int32) (summary body (suspends no) (sync-callable yes)))
+    (func start 10:6 private (signature (params) (effects unsafe) -> Int32) (summary body (suspends no) (sync-callable yes)))
     (func main 14:6 private (signature (params) -> Int) (summary body (suspends no) (sync-callable yes))))
   (members)
   (views)

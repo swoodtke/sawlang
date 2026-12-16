@@ -5,7 +5,7 @@
 // From errors/coro_reject_anchored: the refusal is anchored in the program's
 // own source, at the function to break.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 func slow(n: Int) -> Int {

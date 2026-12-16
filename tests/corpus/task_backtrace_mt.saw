@@ -50,7 +50,7 @@ import std.task.{dump_tasks, yield_now}
 import std.channel.{Channel}
 
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 // The poll's pacing and its bound. The tick paces and decides nothing; the

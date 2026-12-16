@@ -23,7 +23,7 @@ extern "C" {
 
 // The budget is disarmed before anything is printed, since rendering the
 // error allocates.
-func parse_with(text: String, allow: Int) {
+func parse_with(text: String, allow: Int) unsafe {
     __saw_rt_alloc_deny_after(allow)
     let r = JsonValue.parse(text: text)
     __saw_rt_alloc_deny_after(-1)
@@ -33,7 +33,7 @@ func parse_with(text: String, allow: Int) {
     }
 }
 
-func main() {
+func main() unsafe {
     parse_with("[1, 2, [3]]", 0)
     parse_with("[1, 2, [3]]", 1)
     parse_with("[1, 2, [3]]", 2)

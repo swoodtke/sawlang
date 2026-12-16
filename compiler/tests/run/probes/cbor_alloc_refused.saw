@@ -45,7 +45,7 @@ func write_all(enc: &var CborEncoder) -> Result<Void, EncodeError> {
 
 // The budget is disarmed before anything is printed, since rendering the
 // error allocates.
-func encode_with(allow: Int) {
+func encode_with(allow: Int) unsafe {
     var enc = CborEncoder()
     __saw_rt_alloc_deny_after(allow)
     let r = write_all(&var enc)
@@ -61,7 +61,7 @@ func encode_with(allow: Int) {
     }
 }
 
-func open_with(allow: Int) {
+func open_with(allow: Int) unsafe {
     var enc = CborEncoder()
     try! write_all(&var enc)
     let blob = try! enc.finish()

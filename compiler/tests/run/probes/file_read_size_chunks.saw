@@ -15,7 +15,7 @@ extern "C" {
     func pipe(fds: UnsafePointer<Int32>) -> Int32
     func write(fd: Int32, buf: UnsafePointer<Int8>, count: Int) -> Int
     func close(fd: Int32) -> Int32
-    func getpid() -> Int32
+    func getpid() safe -> Int32
 }
 
 static CHUNK: Int = 4

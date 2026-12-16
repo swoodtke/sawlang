@@ -15,7 +15,7 @@
 
 extern "C" {
     func printf(format: UnsafeConstPointer<Int8>, ...) -> Int32
-    func abort()
+    func abort() safe
     func snprintf(dst: UnsafePointer<Int8>, n: Int,
                   format: UnsafeConstPointer<Int8>, ...) -> Int32
     func strcpy(dst: UnsafePointer<Int8>,

@@ -11,7 +11,7 @@ import std.channel.{Channel}
 import std.task.*
 
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static ROUNDS: Int = 200

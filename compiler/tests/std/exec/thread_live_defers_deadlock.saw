@@ -10,7 +10,7 @@ import std.channel.{Channel}
 import std.thread.{Thread}
 
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 // How long the thread runs before it ends: well past the deadlock walk's

@@ -22,7 +22,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     print("SAW".to_lowercase())             // saw
     print("saw".to_uppercase())             // SAW
     print("  saw  ".trim())                 // saw

@@ -15,7 +15,7 @@ extern "C" {
     func read(fd: Int32, buf: UnsafePointer<UInt8>, count: Int) -> Int
     func __saw_rt_thread_spawn(entry: UnsafePointer<UInt8>, env: UnsafePointer<UInt8>,
                                handle_out: UnsafePointer<Int>) -> Int
-    func __saw_rt_last_raw_code() -> Int
+    func __saw_rt_last_raw_code() safe -> Int
 }
 
 struct Ends {

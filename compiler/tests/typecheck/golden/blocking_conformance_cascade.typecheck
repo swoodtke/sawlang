@@ -2,7 +2,7 @@ ERROR	effect.task-blocks	compiler/tests/typecheck/golden/blocking_conformance_ca
 ERROR	effect.blocking-conformance	compiler/tests/typecheck/golden/blocking_conformance_cascade.saw:24:10	`Key.hash` meets `Hashable.hash`, and it blocks its thread (`Key.hash` → `nap` (blocking)): an implementation is called through its requirement, by a dispatch or a bound, where no task root sees the call, so it may not block. Keep the blocking work in a function of its own, called from thread context; a pair's default, which does not block, may meet a requirement
 (Module blocking_conformance_cascade
   (declarations
-    (extern __saw_rt_blocking_sleep 8:19 private (signature (params (ms Int owned)) -> Int blocking) (summary declared (suspends yes) (sync-callable no)))
+    (extern __saw_rt_blocking_sleep 8:19 private (signature (params (ms Int owned)) -> Int blocking safe) (summary declared (suspends yes) (sync-callable no)))
     (func nap 11:6 private (signature (params) (effects blocking) -> Void) (summary body (suspends no) (sync-callable yes) (blocks-thread)))
     (struct Key 15:8 private)
     (field Key.id 15:14 private Int)

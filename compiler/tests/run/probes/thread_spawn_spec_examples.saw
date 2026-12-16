@@ -15,8 +15,8 @@
 import std.channel.{Channel}
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
-    func __saw_rt_sleep_ns(ns: UInt64)
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static NAP_NANOS: UInt64 = 1_000_000

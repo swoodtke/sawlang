@@ -7,7 +7,7 @@
 // Which instantiations of `run` need a frame is pinned by
 // compiler/tests/coro/golden/effects.coro: `run<Fast>` does not.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 trait Worker {

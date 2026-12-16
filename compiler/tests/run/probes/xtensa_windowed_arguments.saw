@@ -15,6 +15,6 @@ func sixth(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int) -> In
 }
 
 @export("probe_xtensa_forward")
-func forward(n: Int) -> Int {
+func forward(n: Int) unsafe -> Int {
     probe_xtensa_elsewhere(n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7)
 }

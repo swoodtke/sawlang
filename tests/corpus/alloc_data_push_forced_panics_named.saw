@@ -13,7 +13,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     // The first push allocates the 16-byte floor, so 16 bytes fit exactly.
     var d = Data()
     var i = 0

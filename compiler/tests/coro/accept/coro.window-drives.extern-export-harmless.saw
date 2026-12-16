@@ -35,7 +35,7 @@ func harmless(x: Int) sync -> Int {
     x + 1
 }
 
-func bump() -> Int {
+func bump() unsafe -> Int {
     yield_now()
     borrow var b = boot_slot() {
         b = 1

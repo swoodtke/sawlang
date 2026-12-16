@@ -15,7 +15,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     // Prove the panic message below is not a String built before denial: it is
     // a literal, and every dynamic part of the line comes from the compiler's
     // interned constants.

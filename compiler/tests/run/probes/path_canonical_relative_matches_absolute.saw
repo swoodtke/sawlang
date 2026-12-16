@@ -31,7 +31,7 @@ import std.process.{Command}
 import std.systemerror.{SystemError}
 
 extern "C" {
-    func getpid() -> Int32
+    func getpid() safe -> Int32
 }
 
 func process_id() unsafe -> Int32 {

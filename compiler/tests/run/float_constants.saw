@@ -32,7 +32,7 @@ enum Reading {
 }
 
 extern "C" {
-    func copysign(x: Float, y: Float) -> Float
+    func copysign(x: Float, y: Float) safe -> Float
 }
 
 func bits(f: Float) unsafe -> UInt64 {

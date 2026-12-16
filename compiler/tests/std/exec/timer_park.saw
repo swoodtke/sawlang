@@ -6,7 +6,7 @@ import std.taskgroup.{FrameDescriptor, Poll, TaskContext, TaskProvenance}
 import std.taskgroup.{__saw_exec_background, __saw_exec_task_box, __saw_exec_timer_deadline}
 
 extern "C" {
-    func __saw_rt_clock_monotonic_nanos() -> Int64
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
 }
 
 struct Sleeper {

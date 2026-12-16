@@ -30,7 +30,7 @@ extern "C" {
     // NEGATED SysError tag. Declared here rather than reached through std.net,
     // whose raw layer is private, because the point is to learn whether the
     // failure is IMMEDIATE before the public path is asked for its answer.
-    func __saw_rt_tcp_connect_start(addr_be: Int, port: Int) -> Int
+    func __saw_rt_tcp_connect_start(addr_be: Int, port: Int) safe -> Int
     func close(fd: Int32) -> Int32
 }
 
@@ -46,7 +46,7 @@ func ipv4(a: Int, b: Int, c: Int, d: Int) -> Int {
 
 // Probe one target. Answers 1 when its immediate failure fell through to the
 // unnamed `Other`, 0 otherwise — the count the verdict sums.
-func probe(host: String, addr: Int) -> Int {
+func probe(host: String, addr: Int) unsafe -> Int {
     let fd = __saw_rt_tcp_connect_start(addr, DISCARD_PORT)
     if fd >= 0 {
         // This machine routes the address, so there is no immediate cause to

@@ -9,6 +9,6 @@ extern "C" {
 }
 
 /// Reach the seam. `-> Never` here too, so the caller owes no value either.
-public func halt(code: UInt32) -> Never {
+public func halt(code: UInt32) unsafe -> Never {
     d172h_stop(code)
 }

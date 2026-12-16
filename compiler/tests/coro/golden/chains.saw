@@ -3,7 +3,7 @@
 // what never suspends beside them: a sync helper, a closure, and the std
 // items every program reaches.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 trait Napper {

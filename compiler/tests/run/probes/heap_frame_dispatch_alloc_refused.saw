@@ -32,7 +32,7 @@ func call(g: &any Greeter) -> Int { g.greet() }
 
 // The task's own frame and box are allocated before it runs, so the refusal
 // starts here, and an implementation that does not suspend needs no block.
-func refused() -> Int {
+func refused() unsafe -> Int {
     let r = Robot(n: 2)
     let p = Person(n: 1)
     print("before")

@@ -7,7 +7,7 @@
 // suspends has no finite frame. The refusal is at the recursive function's
 // declaration, not at the root that reaches it.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 func loop(n: Int) -> Int {

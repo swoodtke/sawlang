@@ -202,7 +202,7 @@ func other_sources() {
 
 // A refused reservation leaves the vector as it was; an append that fits the
 // capacity allocates nothing.
-func refused() {
+func refused() unsafe {
     var out = filled(0, 3, { i in i })
     let more = filled(SOURCE_START, 10, { i in i })
     let one = filled(SOURCE_START, 1, { i in i })

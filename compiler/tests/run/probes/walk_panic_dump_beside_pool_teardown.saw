@@ -3,7 +3,7 @@
 // speeds: -O0 -O2
 // panics: the dump walks a pool being torn down
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 // How many pools the pool task has made and torn down.

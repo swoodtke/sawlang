@@ -8,7 +8,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     var b = StringBuilder()
     try! b.append("saw")
     // The builder's own buffer is allocated; deny the String `build()` mints.

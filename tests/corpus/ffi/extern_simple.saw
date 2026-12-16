@@ -4,7 +4,7 @@
 // 42
 
 extern "C" {
-    func exit(status: Int32)
+    func exit(status: Int32) safe
     func malloc(size: Int) -> UnsafePointer<Int8>?
     func free(ptr: UnsafePointer<Int8>)
 }

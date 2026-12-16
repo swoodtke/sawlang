@@ -4,7 +4,7 @@
 // The cycle `ping -> pong -> ping` is refused (the flag), and every other item that suspends is shown
 // with the chain it suspends through.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 trait Worker {

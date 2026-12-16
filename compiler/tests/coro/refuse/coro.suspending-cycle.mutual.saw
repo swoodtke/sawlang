@@ -7,7 +7,7 @@
 // first. The test spawns `ping`; the spawn form arrives with spawn lowering
 // (SL:coroutines A7a), and `main` calls it until then.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 func ping(n: Int) -> Int {

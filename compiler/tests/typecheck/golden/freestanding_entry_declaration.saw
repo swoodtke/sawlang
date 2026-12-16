@@ -7,7 +7,7 @@ extern "C" {
 }
 
 @export("probe_start")
-func start() -> Int32 {
+func start() unsafe -> Int32 {
     __saw_main() + 100
 }
 

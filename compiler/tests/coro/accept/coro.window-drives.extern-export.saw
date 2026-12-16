@@ -38,7 +38,7 @@ extern "C" {
     func probe_tear_down(x: Int32) -> Int32
 }
 
-func bump() -> Int {
+func bump() unsafe -> Int {
     yield_now()
     borrow var b = boot_slot() {
         b = 1

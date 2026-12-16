@@ -3,7 +3,7 @@
 // message: `__saw_rt_blocking_sleep` is `blocking`, and a `blocking` function cannot be taken as a function value
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 func main() {

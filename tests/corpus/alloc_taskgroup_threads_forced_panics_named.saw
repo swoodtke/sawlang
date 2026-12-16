@@ -15,7 +15,7 @@ func work(n: Int) -> Int {
     n * 2
 }
 
-func main() {
+func main() unsafe {
     var single = TaskGroup()
     let a = single.spawn(work(3))
     print(a.join())                     // 6 — the single-threaded engine

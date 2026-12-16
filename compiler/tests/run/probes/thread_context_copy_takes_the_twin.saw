@@ -47,7 +47,7 @@ import std.task.*
 import std.thread.{Thread}
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 func note(what: String) {

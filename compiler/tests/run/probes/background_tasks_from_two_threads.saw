@@ -5,8 +5,8 @@
 import std.task.*
 
 extern "C" {
-    func pthread_self() -> Int
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func pthread_self() safe -> Int
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static YIELDS: Int = 2000

@@ -39,7 +39,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     let a = try! Arc<Int>(value: 5)
     print(a.strong_count())             // 1 — a real block
 

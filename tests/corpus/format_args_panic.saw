@@ -22,7 +22,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     let s = Slab(id: 1, gen: 2)
     let next = Slab(id: 9, gen: 8)
     print("armed")

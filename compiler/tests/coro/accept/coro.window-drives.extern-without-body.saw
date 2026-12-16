@@ -17,7 +17,7 @@ func boot_slot() unsafe sync borrows(sync, BOOT.count) -> &var Int {
     lend BOOT.count
 }
 
-func bump() -> Int {
+func bump() unsafe -> Int {
     yield_now()
     borrow var b = boot_slot() {
         b = 1

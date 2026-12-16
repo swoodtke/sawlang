@@ -18,7 +18,7 @@
 // Each body prints which one ran. Neither default suspends, so a copy is
 // keyed for the thread only by the pair it reaches.
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 struct Key { id: Int }

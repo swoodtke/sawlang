@@ -15,7 +15,7 @@ import std.systemerror.{SystemErrorKind}
 extern "C" {
     func mkdir(path: UnsafePointer<Int8>, mode: Int) -> Int32
     func rmdir(path: UnsafePointer<Int8>) -> Int32
-    func getpid() -> Int32
+    func getpid() safe -> Int32
 }
 
 // rwxr-xr-x

@@ -5,7 +5,7 @@
 // only its instantiation at `Slow` suspends, so only that one is refused; at
 // `Fast` it is ordinary recursion.
 extern "C" {
-    blocking func usleep(us: UInt32) -> Int32
+    blocking func usleep(us: UInt32) safe -> Int32
 }
 
 trait Worker {

@@ -26,7 +26,7 @@ func make(fail: Bool) -> Result<Int, Failure> {
     return 1
 }
 
-func run() {
+func run() unsafe {
     print("start")
     let made = make(true)
     __saw_rt_alloc_deny_after(0)

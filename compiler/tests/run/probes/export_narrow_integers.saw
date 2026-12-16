@@ -62,7 +62,7 @@ func probe_export_give_u16() -> UInt16 {
     65535
 }
 
-func main() {
+func main() unsafe {
     print("{} {} {} {}", probe_call_i8(511), probe_call_i16(131070), probe_call_u8(456), probe_call_u16(105536))
     print("{} {} {} {}", probe_read_i8(), probe_read_i16(), probe_read_u8(), probe_read_u16())
 }

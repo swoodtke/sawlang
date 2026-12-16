@@ -63,7 +63,7 @@ struct PollFd { fd: Int32, events: Int16, revents: Int16 }
 
 extern "C" {
     func pipe(ends: UnsafePointer<Int32>) -> Int32
-    func dup(fd: Int32) -> Int32
+    func dup(fd: Int32) safe -> Int32
     func write(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
 }
 

@@ -6,7 +6,7 @@
 import std.task.*
 
 extern "C" {
-    func __saw_rt_sleep_ns(ns: UInt64)
+    func __saw_rt_sleep_ns(ns: UInt64) safe
 }
 
 static NAP_NANOS: UInt64 = 20_000_000

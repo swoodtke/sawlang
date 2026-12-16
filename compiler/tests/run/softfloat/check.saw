@@ -14,25 +14,25 @@ import std.systemerror.{SystemErrorKind}
 import softfloat.float
 
 extern "C" {
-    func __adddf3(a: UInt64, b: UInt64) -> UInt64
-    func __subdf3(a: UInt64, b: UInt64) -> UInt64
-    func __muldf3(a: UInt64, b: UInt64) -> UInt64
-    func __divdf3(a: UInt64, b: UInt64) -> UInt64
-    func __eqdf2(a: UInt64, b: UInt64) -> Int32
-    func __nedf2(a: UInt64, b: UInt64) -> Int32
-    func __ltdf2(a: UInt64, b: UInt64) -> Int32
-    func __ledf2(a: UInt64, b: UInt64) -> Int32
-    func __gtdf2(a: UInt64, b: UInt64) -> Int32
-    func __gedf2(a: UInt64, b: UInt64) -> Int32
-    func __unorddf2(a: UInt64, b: UInt64) -> Int32
+    func __adddf3(a: UInt64, b: UInt64) safe -> UInt64
+    func __subdf3(a: UInt64, b: UInt64) safe -> UInt64
+    func __muldf3(a: UInt64, b: UInt64) safe -> UInt64
+    func __divdf3(a: UInt64, b: UInt64) safe -> UInt64
+    func __eqdf2(a: UInt64, b: UInt64) safe -> Int32
+    func __nedf2(a: UInt64, b: UInt64) safe -> Int32
+    func __ltdf2(a: UInt64, b: UInt64) safe -> Int32
+    func __ledf2(a: UInt64, b: UInt64) safe -> Int32
+    func __gtdf2(a: UInt64, b: UInt64) safe -> Int32
+    func __gedf2(a: UInt64, b: UInt64) safe -> Int32
+    func __unorddf2(a: UInt64, b: UInt64) safe -> Int32
     func __fixdfsi(a: UInt64) -> Int32
     func __fixdfdi(a: UInt64) -> Int64
     func __fixunsdfsi(a: UInt64) -> UInt32
     func __fixunsdfdi(a: UInt64) -> UInt64
-    func __floatsidf(a: Int32) -> UInt64
-    func __floatdidf(a: Int64) -> UInt64
-    func __floatunsidf(a: UInt32) -> UInt64
-    func __floatundidf(a: UInt64) -> UInt64
+    func __floatsidf(a: Int32) safe -> UInt64
+    func __floatdidf(a: Int64) safe -> UInt64
+    func __floatunsidf(a: UInt32) safe -> UInt64
+    func __floatundidf(a: UInt64) safe -> UInt64
 }
 
 func is_nan(bits: UInt64) -> Bool {

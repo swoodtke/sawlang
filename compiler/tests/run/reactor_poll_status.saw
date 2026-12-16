@@ -16,7 +16,7 @@ extern "C" {
     func __saw_rt_reactor_create(r_out: UnsafePointer<Int>) -> Int
     func __saw_rt_reactor_poll(r: Int, timeout_ms: Int, count_out: UnsafePointer<Int>) -> Int
     func __saw_rt_reactor_wake(r: Int)
-    func __saw_rt_last_raw_code() -> Int
+    func __saw_rt_last_raw_code() safe -> Int
     func close(fd: Int32) -> Int32
 }
 

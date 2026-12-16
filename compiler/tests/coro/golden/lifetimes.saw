@@ -8,7 +8,7 @@
 // return edge. `sequential`'s two children, `step_a` then `step_b`, have
 // disjoint lifetimes.
 extern "C" {
-    blocking func pause()
+    blocking func pause() safe
 }
 
 struct Grid { a: Int, gates: Int }

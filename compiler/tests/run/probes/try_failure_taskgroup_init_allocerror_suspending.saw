@@ -12,7 +12,7 @@ extern "C" {
 }
 
 
-func run() {
+func run() unsafe {
     yield_now()
     print("start")
     __saw_rt_alloc_deny_after(0)

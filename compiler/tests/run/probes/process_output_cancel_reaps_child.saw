@@ -27,7 +27,7 @@ struct PollFd { fd: Int32, events: Int16, revents: Int16 }
 extern "C" {
     func waitpid(pid: Int32, status: UnsafePointer<Int32>, options: Int32) -> Int32
     func pipe(ends: UnsafePointer<Int32>) -> Int32
-    func dup(fd: Int32) -> Int32
+    func dup(fd: Int32) safe -> Int32
     func dup2(from: Int32, to: Int32) -> Int32
     func close(fd: Int32) -> Int32
     func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
@@ -199,7 +199,7 @@ func leftovers() unsafe -> Int {
     count
 }
 
-func main() {
+func main() unsafe {
     open_pipes()
     var pids = Vector<Int32>()
     var cancelled = 0

@@ -149,8 +149,8 @@ func signatures() unsafe {
     let one: (Int) sync -> Int = scale
     let other: (String) sync -> Int = scale
     print("overload {} {}", one(3), other("abcd"))
-    let a: (Int32) -> Int32 = abs
-    let prompt: (Int32) sync -> Int32 = abs
+    let a: (Int32) unsafe -> Int32 = abs
+    let prompt: (Int32) unsafe sync -> Int32 = abs
     let clock: (UnsafePointer<Int>?) unsafe -> Int = time
     var slot = 0
     let now = clock((&var slot) as UnsafePointer<Int>)

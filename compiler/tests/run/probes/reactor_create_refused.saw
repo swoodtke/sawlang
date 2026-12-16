@@ -17,7 +17,7 @@
 
 extern "C" {
     func pipe(fds: UnsafePointer<Int32>) -> Int32
-    func dup(fd: Int32) -> Int32
+    func dup(fd: Int32) safe -> Int32
     func getrlimit(resource: Int32, limit: UnsafePointer<Limit>) -> Int32
     func setrlimit(resource: Int32, limit: UnsafePointer<Limit>) -> Int32
 }

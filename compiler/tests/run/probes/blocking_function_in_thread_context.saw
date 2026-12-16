@@ -14,7 +14,7 @@
 // joined them itself would suspend there, and run the executor.
 
 extern "C" {
-    blocking func __saw_rt_blocking_sleep(ms: Int) -> Int
+    blocking func __saw_rt_blocking_sleep(ms: Int) safe -> Int
 }
 
 func settle(ms: Int) blocking -> Int {

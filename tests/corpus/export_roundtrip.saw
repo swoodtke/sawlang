@@ -15,6 +15,6 @@ func triple(x: Int) -> Int {
     x * 3
 }
 
-func main() {
+func main() unsafe {
     print(bridge_probe(5))
 }

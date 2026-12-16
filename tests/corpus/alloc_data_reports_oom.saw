@@ -37,7 +37,7 @@ extern "C" {
     func __saw_rt_alloc_deny_after(allow: Int)
 }
 
-func main() {
+func main() unsafe {
     var d = try! Data(capacity: 16)
     try! d.push(1)
     try! d.push(2)
