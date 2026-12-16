@@ -8420,8 +8420,8 @@ cost"; `NoMove` answers a different question — "may this value live anywhere
 other than where it was built" — and a type states both:
 
 ```saw-fragment
-extension TaskGroup: NoCopy {}
-extension TaskGroup: NoMove {}
+extension Anchor: NoCopy {}
+extension Anchor: NoMove {}
 ```
 
 `NoMove` does not imply `NoCopy`; it **requires** it. Declaring `NoMove` on a
@@ -8439,13 +8439,14 @@ normally its binding, so the constructor's move is the only one:
 ```saw-error
 // error-rule: transfer.no-move
 // error-contains: is `NoMove`, so it lives where its constructor built it
-func work(n: Int) -> Int { n * 2 }
+struct Anchor { n: Int }
+extension Anchor: NoCopy {}
+extension Anchor: NoMove {}
 
-func make() -> TaskGroup {
-    var group = TaskGroup()
-    let _ = group.spawn(work(21))
-    move group
-    // error: cannot `move` `group`: `TaskGroup` is `NoMove`, so it lives where
+func make() -> Anchor {
+    var anchor = Anchor(n: 1)
+    move anchor
+    // error: cannot `move` `anchor`: `Anchor` is `NoMove`, so it lives where
     //        its constructor built it and may not be relocated; pass `&var` to
     //        lend it, or build the value where it has to live
 }
@@ -8457,13 +8458,17 @@ payload, which relocates the payload out of the optional. What stays legal is
 whole-referent replacement through a `&var`:
 
 ```saw
-func reset(g: &var TaskGroup) {
-    g = TaskGroup()        // legal: destroy, then construct, at one address
+struct Anchor { n: Int }
+extension Anchor: NoCopy {}
+extension Anchor: NoMove {}
+
+func reset(a: &var Anchor) {
+    a = Anchor(n: 0)       // legal: destroy, then construct, at one address
 }
 ```
 
-That is not a relocation. The old value's `deinit` runs first — for a group,
-that is the structured join — and the new value is built where the old one was.
+That is not a relocation. The old value's `deinit` runs first and the new value
+is built where the old one was.
 
 ##### Placement into heap storage
 
@@ -8510,10 +8515,14 @@ or enum with a `NoMove` member does not compile until it declares `NoMove` (and
 
 ```saw-error
 // error-rule: nomove.undeclared
-// error-contains: `Server` contains NoMove member `group`
-struct Server { group: TaskGroup, port: Int }
+// error-contains: `Server` contains NoMove member `anchor`
+struct Anchor { n: Int }
+extension Anchor: NoCopy {}
+extension Anchor: NoMove {}
+
+struct Server { anchor: Anchor, port: Int }
 extension Server: NoCopy {}
-// error: `Server` contains NoMove member `group` of type `TaskGroup` but does
+// error: `Server` contains NoMove member `anchor` of type `Anchor` but does
 //        not declare `NoMove`: declare `extension Server: NoMove {}` beside
 //        its `NoCopy`, or hold the member behind a `Box` for a movable handle
 ```
@@ -11697,8 +11706,8 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   statement (design 102 item 1).
   `spawn` works through a shared reference to the group, and enqueueing mutates
   the queue through it. That is safe for a different reason than `Channel.send`'s
-  (which is `Sync`, lock-backed for true parallelism): a `TaskGroup` is `NoMove`
-  and not `Send`, so it is pinned to its owning thread — every `spawn` and
+  (which is `Sync`, lock-backed for true parallelism): a `TaskGroup` is not
+  `Send`, so it stays on its owning thread — every `spawn` and
   `wait` runs on one thread, interleaved cooperatively, and mutation through
   `&` cannot race. Under `threads: N` the worker handoff rides the group's
   internal run-queue mutex; the user surface stays single-threaded. A task may
@@ -11714,9 +11723,10 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   function or a `main` that never suspends the thread waits, running its own
   cooperative tasks while it has any. A task of the group that joins its own
   group could never finish, so it panics at once.
-  A group joins its children where its OWNER drops, and the owner may live on
-  the heap: `NoMove` forbids relocating an established group, not constructing
-  one directly into a `Box` (`try! Box<TaskGroup>.make(TaskGroup())`), and a
+  A group joins its children where its final OWNER drops it, and the owner may
+  live on the heap: a group moves, since its tasks reach its heap `GroupCore`
+  and not the handle, so one may be built directly into a `Box`
+  (`try! Box<TaskGroup>.make(TaskGroup())`), and a
   `Box`- or `Arc`-owned group is intended — the scope
   a group defines for its tasks is its ownership extent, not a lexical block.
   The join point is deterministic in every case (deinit at the final owner's
@@ -11728,11 +11738,12 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   stack-local group's scope-end join already has; `Task.cancel()` is the
   tool for ending one early.
 
-  A fallible `NoMove` init, `TaskGroup(threads: N)` among them, hands back its
-  `Result` with the value inside, and binding that `Result` and then matching
-  it would relocate the payload out of the binding, so it is refused with
-  `transfer.no-move`. The `Result` is handled where it is made instead: matched
-  directly, or unwrapped by an inline catch whose body leaves.
+  A fallible init of a `NoMove` type hands back its `Result` with the value
+  inside, and binding that `Result` and then matching it would relocate the
+  payload out of the binding, so it is refused with `transfer.no-move`. The
+  `Result` is handled where it is made instead: matched directly, or unwrapped
+  by an inline catch whose body leaves. `TaskGroup(threads: N)` is not such a
+  type: its group moves out of its `Result` like any value.
 
   ```saw-fragment
   // func run(group: &TaskGroup)
@@ -13419,33 +13430,34 @@ the author declares, whose scope says where the tasks end. A declaration of
 one entry with no module declaring the other is refused too
 (`extern.background-incomplete`).
 
-#### A group is a scope, and cannot be moved
+#### A group joins where its final owner drops it
 
-`TaskGroup` is `NoCopy` and, since design 188, `NoMove` (see
-[The `NoMove` trait](#the-nomove-trait-pinned-types)). A group's
-`Deinit` structured-joins its children where the group was born, and every
-spawned frame reaches its group through that address, so a group that moved
-would join in one place and be driven from another:
+`TaskGroup` is `NoCopy`, and it moves. A group's `Deinit` structured-joins its
+children where its final owner drops it. Every spawned frame and every pool
+worker reaches the group through its `GroupCore`, a heap block that never
+moves, and not through the handle, so a group with live tasks may be returned,
+stored in a struct, a `Vector`, a `Box` or an `Optional`, and joined or dropped
+through the place it ends up in:
 
-```saw-error
-// error-rule: transfer.no-move
-// error-contains: cannot `move` `group`
+```saw
 func work(n: Int) -> Int { n * 2 }
 
 func make() -> TaskGroup {
     var group = TaskGroup()
     let _ = group.spawn(work(21))
     move group
-    // error: cannot `move` `group`: `TaskGroup` is `NoMove`, so it lives where
-    //        its constructor built it and may not be relocated ...
+}
+
+func main() {
+    let g = make()
+    g.join()
+    print(g.count())       // prints: 0
 }
 ```
 
-The move used to be accepted and the runtime then aborted (`Vector.get: no place
-to lend`). Keep the group in the frame that opened it and pass `&var group` down,
-or spawn into a group the caller owns. A struct holding a group must declare
-`NoCopy` and `NoMove` itself; to hand out a movable handle over one, put it
-behind a `Box`.
+A struct holding a group declares nothing for it. A task that borrows its
+spawner pins its group's place until it is joined, and a whole move carries
+that pin to the new owner (see below).
 
 #### A task may borrow from the frame that spawned it
 
@@ -13633,7 +13645,7 @@ let h = group.spawn(run({ [&var n] in n = n + 1; n }))
 **The group's path is pinned until the join.** A `group.join()` releases by the
 path the spawn named its group with, so that path has to keep naming one group.
 A spawn that borrows its spawner therefore also holds the group's place shared:
-until the task is joined, the place cannot be moved, replaced, taken from
+until the task is joined, the place cannot be replaced, taken from
 (`take()`, `pop()`), lent `&var` or opened in a second exclusive window, whether
 it is a `Box`, an `Arc`, an `Optional`, a `Vector` element, an accessor's
 receiver or a `&var TaskGroup` parameter. A shared window, `Arc.copy()`, a shared
@@ -13641,7 +13653,7 @@ read and a second spawn stay legal, and a spawn that borrows nothing pins
 nothing. Joining the task, or the group, frees the place to move:
 
 ```saw-error
-// error-rule: loan.move-while-borrowed
+// error-rule: loan.drop-while-borrowed
 // error-contains: the group is pinned until that task is joined
 func reader(v: &Vector<Int>) -> Int { v.len() }
 
@@ -13650,15 +13662,40 @@ var b = try! Box<TaskGroup>.make(TaskGroup())
 borrow var g = b.value() {
     let _ = g.spawn(reader(&v))
 }
-let kept = move b
-// error: cannot `move` `b`: it is the group of the task spawned above, which
-//        still borrows its argument, so the group is pinned until that task is
-//        joined … join the task's handle or the group (`g.join()`) first
 b = try! Box<TaskGroup>.make(TaskGroup())
+// error: exclusive access violation: `b` cannot be dropped here: it is the
+//        group of the task spawned above, which still borrows its argument, so
+//        the group is pinned until that task is joined … join the task's
+//        handle or the group (`g.join()`) first
 borrow let joined = b.value() {
     joined.join()          // would join the fresh group, not the task's
 }
 ```
+
+**A whole move carries the borrow and the pin.** `let owner = move g` hands the
+group, its tasks and what they borrow to `owner`, so a join of `owner` releases
+the borrow, and the pin guards `owner` from then on. The moved-from `g` names
+nothing the task is in, so joining it, or a fresh group assigned to it,
+releases nothing:
+
+```saw-body
+func reader(v: &Vector<Int>) -> Int { v.len() }
+
+var v: Vector<Int> = [1, 2, 3]
+let g = TaskGroup()
+let _ = g.spawn(reader(&v))
+let owner = move g          // the borrow and the pin go with the group
+owner.join()
+print(v.len())              // prints: 3
+```
+
+A move carries to a local, a field, an `Optional`, a struct or tuple literal's
+member, and a `Box` or `Arc` binding. A group moved into a call, a closure's
+capture list, a container or the function's result carries the borrow to a place
+no join in this function can name, so the spawn is refused
+`loan.spawn-unjoined`, and so is a move on one branch that leaves another
+unjoined. `take()`, `pop()` and `swap_out` carry nothing and stay refused by the
+pin, and a live handle (`let h = g.spawn(…)`) still holds its group where it is.
 
 These shapes are all refused for that reason:
 

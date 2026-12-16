@@ -1,0 +1,14 @@
+// refuses: loan.spawn-unjoined at 11:28
+// a group moved into a closure's capture list is carried into an environment
+// no join names from this function.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    let f = { [move g] in g.join() }
+    f()
+}

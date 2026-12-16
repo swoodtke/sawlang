@@ -1,0 +1,14 @@
+// A `TaskGroup` moves: its tasks reach the group's `GroupCore`, not the
+// handle, so a group built in one function is returned and read in another,
+// and it joins where its final owner drops it.
+
+func make() -> TaskGroup {
+    var group = TaskGroup()
+    print("{}", group.count())
+    move group
+}
+
+func main() -> Int {
+    let g = make()
+    g.count()
+}

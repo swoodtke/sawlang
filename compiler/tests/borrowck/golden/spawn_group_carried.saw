@@ -1,0 +1,175 @@
+// A whole move of a group carries its borrowing spawn and its pin to the
+// destination, so a join of the destination releases the borrow: through a
+// local, a chain of locals, a struct literal, a field, a whole struct, an
+// `Optional`, a `Box` and an `Arc`, on both arms of a branch and in a loop.
+// The moved-from binding releases nothing, so a group assigned fresh there
+// and joined beside the carried one is accepted too.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+struct Pool {
+    group: TaskGroup
+    n: Int
+}
+extension Pool: NoCopy {}
+
+func local_move() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    let g2 = move g
+    g2.join()
+    eat(move v)
+}
+
+func local_chain() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    let g2 = move g
+    let g3 = move g2
+    g3.join()
+    eat(move v)
+}
+
+func struct_literal() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    let p = Pool(group: move g, n: 1)
+    p.group.join()
+    eat(move v)
+}
+
+func field_assignment() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    var p = Pool(group: TaskGroup(), n: 1)
+    p.group = move g
+    p.group.join()
+    eat(move v)
+}
+
+func whole_struct() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let p = Pool(group: TaskGroup(), n: 1)
+    let _ = p.group.spawn(reader(&v))
+    let p2 = move p
+    p2.group.join()
+    eat(move v)
+}
+
+func optional_wrap() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    let o: TaskGroup? = move g
+    o!.join()
+    eat(move v)
+}
+
+func optional_moved() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let slot: TaskGroup? = TaskGroup()
+    let _ = slot!.spawn(reader(&v))
+    let kept = move slot
+    kept!.join()
+    eat(move v)
+}
+
+func box_moved() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow let g = b.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    let kept = move b
+    borrow let k = kept.value() {
+        k.join()
+    }
+    eat(move v)
+}
+
+func arc_moved() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let shared = try! Arc(value: TaskGroup())
+    borrow let g = shared.value() {
+        let _ = g.spawn(reader(&v))
+    }
+    let other = move shared
+    borrow let k = other.value() {
+        k.join()
+    }
+    eat(move v)
+}
+
+func branch_joined_both() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let flag = v.len() > 2
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    if flag {
+        let moved = move g
+        moved.join()
+    } else {
+        g.join()
+    }
+    eat(move v)
+}
+
+func loop_spawn_move_join() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var g = TaskGroup()
+    var i = 0
+    while i < 3 {
+        let _ = g.spawn(reader(&v))
+        let moved = move g
+        moved.join()
+        g = TaskGroup()
+        i = i + 1
+    }
+    eat(move v)
+}
+
+func reassigned_and_both_joined() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    var g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    let moved = move g
+    g = TaskGroup()
+    g.join()
+    moved.join()
+    eat(move v)
+}
+
+func moved_after_join() -> Int {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    g.join()
+    let kept = move g
+    kept.join()
+    eat(move v)
+}
+
+func main() {
+    print("{}", local_move())
+    print("{}", local_chain())
+    print("{}", struct_literal())
+    print("{}", field_assignment())
+    print("{}", whole_struct())
+    print("{}", optional_wrap())
+    print("{}", optional_moved())
+    print("{}", box_moved())
+    print("{}", arc_moved())
+    print("{}", branch_joined_both())
+    print("{}", loop_spawn_move_join())
+    print("{}", reassigned_and_both_joined())
+    print("{}", moved_after_join())
+}

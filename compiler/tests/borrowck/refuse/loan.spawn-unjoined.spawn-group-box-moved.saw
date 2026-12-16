@@ -1,6 +1,7 @@
-// refuses: loan.move-while-borrowed at 14:16
-// a borrowing spawn into a `Box`'s group pins the box until the join: moving
-// it away would let a fresh box at the same binding be joined in its place.
+// refuses: loan.spawn-unjoined at 13:32
+// a borrowing spawn into a `Box`'s group travels with the box when it moves:
+// the join of a fresh box at the same binding waits for no task of the moved
+// group, so the borrow is unjoined.
 func reader(v: &Vector<Int>) -> Int {
     v.len()
 }

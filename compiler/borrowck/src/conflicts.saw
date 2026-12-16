@@ -269,7 +269,7 @@ extension BorrowckProgram {
         while n < facts.loan_count() {
             let loan = facts.loans[n]
             n = n + 1
-            if loan.kind != BorrowckLoanKind.Spawn || loan.pin || not facts.reached[loan.block] {
+            if loan.kind != BorrowckLoanKind.Spawn || loan.pin || loan.carried_from >= 0 || not facts.reached[loan.block] {
                 continue
             }
             var created = facts.created_at(loan.block)
@@ -331,11 +331,13 @@ extension BorrowckProgram {
     // Whether a `TaskGroup.join` releases spawn loan `n`. It waits for every
     // task spawned into the group, so a shared loan that a loop carries from
     // one iteration to the next is released for all of them at once, which no
-    // join of one handle can do (`check_spawn_iterations`).
+    // join of one handle can do (`check_spawn_iterations`). A join of the
+    // group a move carried the loan to counts (`carry_groups`).
     func released_by_group_join(&self, f: Int, n: Int, facts: &var BorrowckLoans) -> Bool {
         var r = 0
         while r < facts.release_loan.len() {
-            if facts.release_loan[r] == n {
+            let released = facts.release_loan[r]
+            if released == n || facts.loans[released].carried_from == n {
                 let block = self.mir.blocks[self.mir.funcs[f].block_first + facts.release_block[r]]
                 if self.group_joined(f, block.call, &var facts).local >= 0 {
                     return true
@@ -515,8 +517,40 @@ extension BorrowckProgram {
                 try! msg.append(".join()`)")
             }
             try! msg.append(" before the function ends")
+            if loan.carried_from >= 0 {
+                try! msg.append(self.carry_note(f, n - 1, &var facts))
+            }
             self.report_loan(f, loan.source, "loan.spawn-unjoined", msg.build(), &var reported)
         }
+    }
+
+    // Where the move that made copy `n` of a spawn loan put the group
+    // (`carry_groups`), as a sentence to append to a refusal.
+    func carry_note(&self, f: Int, n: Int, facts: &var BorrowckLoans) -> String {
+        var text = StringBuilder()
+        var c = 0
+        while c < facts.carry_to.len() {
+            if facts.carry_to[c] != n {
+                c = c + 1
+                continue
+            }
+            var node = self.mir.blocks[self.mir.funcs[f].block_first + facts.carry_block[c]].term_node
+            if facts.carry_stmt[c] >= 0 {
+                node = self.mir.stmts[facts.carry_stmt[c]].node
+            }
+            try! text.append("; the group was moved at ")
+            try! text.append(self.mir.span_text(node, false))
+            let loan = facts.loans[n]
+            if loan.group.local >= 0 {
+                try! text.append(" to `")
+                try! text.append(self.borrowck_path_text(f, &loan.group, &facts))
+                try! text.append("`, which no join reaches on every path")
+            } else {
+                try! text.append(" into a call, a closure, a container, a static or the function's result, where no join of it can be named")
+            }
+            return text.build()
+        }
+        text.build()
     }
 
     // A conflict of access `a`, made by instruction `at`, with spawn loan
@@ -557,7 +591,7 @@ extension BorrowckProgram {
             }
             try! msg.append("it is the group of the task spawned at ")
             try! msg.append(self.mir.span_text(loan.source, false))
-            try! msg.append(", which still borrows its argument, so the group is pinned until that task is joined and cannot be moved, replaced or lent mutably; join the task's handle")
+            try! msg.append(", which still borrows its argument, so the group is pinned until that task is joined and cannot be replaced, taken from or lent mutably; a whole move carries the pin to the move's destination; join the task's handle")
             if handle.len() > 0 {
                 try! msg.append(" (`")
                 try! msg.append(handle)
@@ -886,7 +920,7 @@ extension BorrowckProgram {
             BorrowckAccessKind.Shared
         }
         let a = BorrowckAccess(kind: kind, path: self.key_path(id, &var facts), node: -1, closing: false)
-        self.first_conflict(&a, skip, &var facts, &live, live_root, &created, &open)
+        self.first_conflict(&a, skip, -1, &var facts, &live, live_root, &created, &open)
     }
 
     // `` `BOOT.count` `` held by loan `n`, in the words of the refusals of a
@@ -985,7 +1019,8 @@ extension BorrowckProgram {
         if a.path.count < 0 || borrowck_seen(&reported, a.node) {
             return
         }
-        let found = self.first_conflict(&a, skip, &var facts, &live, live_root, &created, &open)
+        let found = self.first_conflict(&a, skip, facts.inst_first[at.b] + at.i, &var facts, &live, live_root,
+                                        &created, &open)
         if found >= 0 && facts.loans[found].kind == BorrowckLoanKind.Spawn {
             // A root dropped by its scope's end or a `return`, under a task no
             // join reaches, is `check_spawn_unjoined`'s; an assignment's drop
@@ -1008,11 +1043,14 @@ extension BorrowckProgram {
     // window call `skip`'s own window and arguments excepted. A window's own
     // loan is preferred over the receiver borrow its open consumed.
     //
+    // A move at `site` is no conflict with a loan its group's carry replaces
+    // there (`carry_groups`); `site` is -1 for an access that is no instruction's.
+    //
     // ENTRY POINTS:
     //     check_access
     //     check_root_call
-    func first_conflict(&var self, a: &BorrowckAccess, skip: Int, facts: &var BorrowckLoans, live: &Vector<Int>,
-                        live_root: Int, created: &Vector<Int>, open: &Vector<Int>) -> Int {
+    func first_conflict(&var self, a: &BorrowckAccess, skip: Int, site: Int, facts: &var BorrowckLoans,
+                        live: &Vector<Int>, live_root: Int, created: &Vector<Int>, open: &Vector<Int>) -> Int {
         let writes = a.kind != BorrowckAccessKind.Read && a.kind != BorrowckAccessKind.Shared
         let candidates = facts.live_candidates(&live, live_root, &created, &open)
         var found = -1
@@ -1035,6 +1073,9 @@ extension BorrowckProgram {
                 continue
             }
             if skip >= 0 && self.skipped_by(&facts, n - 1, skip) {
+                continue
+            }
+            if site >= 0 && a.kind == BorrowckAccessKind.Move && facts.carried_at(site, n - 1) {
                 continue
             }
             if not facts.overlaps(&a.path, &loan.path) {

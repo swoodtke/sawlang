@@ -1,0 +1,30 @@
+// A live task handle holds its group shared until its last use, so the
+// container of a group cannot move while one is outstanding, whatever the
+// container's type: `Wrap<TaskGroup>` moved after a spawn whose handle is
+// joined only afterwards is refused at the move.
+//
+// A whole move carries a BORROWING spawn's loans to the destination, but a
+// handle is a loan of the group itself, which a move would leave behind; the
+// handle is joined (or dropped) before the move, as K30 does.
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.move-while-borrowed
+// EXPECT-ERROR-CONTAINS: `w` is moved here while the task handle `group.spawn` made at
+
+import std.task.*
+
+struct Wrap<T> { v: T }
+extension Wrap<T>: NoCopy {}
+
+func work(n: Int) -> Int {
+    yield_now()
+    yield_now()
+    n * 2
+}
+
+func main() {
+    var w = Wrap<TaskGroup>(v: TaskGroup())
+    let h = w.v.spawn(work(21))
+    var w2 = move w
+    let h2 = w2.v.spawn(work(10))
+    print("got {h.join()} and {h2.join()}")
+}

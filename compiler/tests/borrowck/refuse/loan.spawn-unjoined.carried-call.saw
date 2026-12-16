@@ -1,0 +1,17 @@
+// refuses: loan.spawn-unjoined at 15:28
+// a group moved into a call carries its borrowing spawn there, where no join
+// of it can be named from this function: the borrow is unjoined.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func finish(g: TaskGroup) {
+    g.join()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    finish(move g)
+}

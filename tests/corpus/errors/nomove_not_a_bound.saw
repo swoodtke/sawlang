@@ -13,14 +13,19 @@
 // Also refused for the same reason: the `take()` of a NoMove payload below,
 // which is a relocation whatever the spelling.
 
-import std.task.*
+struct Anchor {
+    n: Int
+}
+
+extension Anchor: NoCopy {}
+extension Anchor: NoMove {}
 
 func hold<T: NoMove>(x: T) -> Int {
     1
 }
 
 func main() {
-    var g: TaskGroup? = TaskGroup()
-    let taken = g.take()
+    var a: Anchor? = Anchor(n: 1)
+    let taken = a.take()
     print("done")
 }

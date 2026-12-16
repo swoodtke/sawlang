@@ -1,0 +1,142 @@
+// Conformance row K307 — a live `TaskGroup` moves, and joins where its final
+// owner drops it
+//
+// A group's tasks reach its `GroupCore`, a heap block that never moves, so the
+// handle may be relocated while tasks are live: into a local, a struct literal,
+// a field, a `Vector` (grown past its capacity, then popped), a `Box`, an
+// `Optional` (then taken out), a return, and a branch's move inside a driven
+// body across a suspension. Each group is spawned into before the move and
+// joined or dropped after it, and the output pins that every task runs once
+// and every group is joined once: a moved-from local's teardown runs on
+// nothing, and an unjoined group's tasks run at the drop of its final owner.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// local count 1
+// local ran 1
+// local joined
+// field ran 1
+// field2 ran 2
+// field joined 3
+// vec ran 4
+// vec ran 3
+// vec ran 2
+// vec ran 1
+// vec ran 0
+// vector joined, 4 left
+// slot ran 1
+// slot ran 2
+// boxed ran 1
+// boxed ran 2
+// slot joined
+// branch ran 7
+// dropped ran 1
+// dropped ran 2
+// branch joined moved
+// branch end
+// branch end
+// branch ran 7
+// inner ran 0
+// inner ran 1
+// joined through the frame
+// left in place
+// results 1 0
+// main end
+import std.task.*
+
+func work(tag: String, n: Int) -> Int {
+    yield_now()
+    print("{} ran {}", tag, n)
+    n
+}
+
+struct Holder {
+    group: TaskGroup
+    tag: Int
+}
+extension Holder: NoCopy {}
+
+func make_live(tag: String) -> TaskGroup {
+    let g = TaskGroup()
+    let _ = g.spawn(work(tag, 1))
+    let _ = g.spawn(work(tag, 2))
+    return move g
+}
+
+func branch_move(flag: Bool) {
+    let g = TaskGroup()
+    let _ = g.spawn(work("branch", 7))
+    if flag {
+        let moved = move g
+        moved.join()
+        print("branch joined moved")
+    }
+    print("branch end")
+}
+
+func body(flag: Bool) -> Int {
+    let g = TaskGroup()
+    let _ = g.spawn(work("inner", if flag { 1 } else { 0 }))
+    yield_now()
+    if flag {
+        let f = Holder(group: move g, tag: 0)
+        yield_now()
+        f.group.join()
+        print("joined through the frame")
+        return 1
+    }
+    yield_now()
+    print("left in place")
+    0
+}
+
+func main() {
+    let g = TaskGroup()
+    let _ = g.spawn(work("local", 1))
+    let g2 = move g
+    print("local count {}", g2.count())
+    g2.join()
+    print("local joined")
+
+    let g3 = TaskGroup()
+    let _ = g3.spawn(work("field", 1))
+    var h = Holder(group: move g3, tag: 3)
+    h.group.join()
+    let g4 = TaskGroup()
+    let _ = g4.spawn(work("field2", 2))
+    h.group = move g4
+    h.group.join()
+    print("field joined {}", h.tag)
+
+    var groups: Vector<TaskGroup> = []
+    var i = 0
+    while i < 5 {
+        let gi = TaskGroup()
+        let _ = gi.spawn(work("vec", i))
+        try! groups.push(move gi)
+        i = i + 1
+    }
+    let last = groups.pop()
+    if let l = move last {
+        l.join()
+    }
+    groups[0].join()
+    print("vector joined, {} left", groups.len())
+
+    let b = try! Box<TaskGroup>.make(make_live("boxed"))
+    var slot: TaskGroup? = make_live("slot")
+    let taken = slot.take()
+    if let t = move taken {
+        t.join()
+    }
+    print("slot joined")
+
+    let dropped = make_live("dropped")
+    branch_move(true)
+    branch_move(false)
+
+    let outer = TaskGroup()
+    let first = outer.spawn(body(true))
+    let second = outer.spawn(body(false))
+    print("results {} {}", first.join(), second.join())
+    print("main end")
+}

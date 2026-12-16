@@ -1,6 +1,6 @@
 // EXPECT: error
 // EXPECT-ERROR-RULE: nomove.undeclared
-// EXPECT-ERROR-CONTAINS: `Server` contains NoMove member `group` of type `std.taskgroup.TaskGroup` but does not declare `NoMove`
+// EXPECT-ERROR-CONTAINS: `Server` contains NoMove member `anchor` of type `nomove_containment_cascade.Anchor` but does not declare `NoMove`
 // EXPECT-ERROR-CONTAINS: hold the member behind a `Box`
 //
 // Design 188 unit 4's containment rule, in the design-139 style: the cascade is
@@ -15,16 +15,21 @@
 // state is composition — a `Box` moves while what it points at stays put — and
 // that needs no language mechanism, which is why v1 ships none.
 
-import std.task.*
+struct Anchor {
+    n: Int
+}
+
+extension Anchor: NoCopy {}
+extension Anchor: NoMove {}
 
 struct Server {
-    group: TaskGroup,
+    anchor: Anchor,
     port: Int
 }
 
 extension Server: NoCopy {}
 
 func main() {
-    var s = Server(group: TaskGroup(), port: 8080)
+    var s = Server(anchor: Anchor(n: 1), port: 8080)
     print("port {s.port}")
 }

@@ -629,10 +629,11 @@ func lowest_bit(word: UInt64) -> Int {
 /// frame's timer. A group made with `TaskGroup(threads: N)`, N of two or
 /// more, runs them on a pool of N worker threads, started at its first spawn,
 /// which run alongside the thread that owns the group until the group is
-/// destroyed. A group may live in a
-/// suspending function's frame and stay there across its suspensions. It is
-/// `NoMove` until the borrow checker pins the place of a group that has a
-/// borrowing spawn (SL-1325).
+/// destroyed. A group may move, live, to another owner: its tasks reach its
+/// `GroupCore`, not the handle, and it joins where its final owner drops it.
+/// It may also live in a suspending function's frame and stay there across
+/// its suspensions. A task that borrows its spawner pins the group's place
+/// until it is joined, and a whole move carries the pin to the new owner.
 ///
 /// The handle is two words: the address of the group's `GroupCore`, which
 /// holds everything its tasks and workers reach, and the pool task that made
@@ -1119,7 +1120,6 @@ extension TaskGroup: NoCopy {
 //
 // ENTRY POINTS:
 //   TaskGroup.deinit
-//   __saw_exec_close_background
 func destroy_core(at: UnsafePointer<GroupCore>) unsafe {
     var g = at
     let pool = g[0].engine()
@@ -1213,11 +1213,6 @@ func handle_minted(group: UnsafePointer<GroupCore>) unsafe {
 func handle_released(group: UnsafePointer<GroupCore>) unsafe {
     let _ = __saw_atomic_add_i64_seq_cst((&var group[0].outstanding) as UnsafePointer<Int>, -1)
 }
-
-// A group is a scope that joins where its binding is dropped, and the borrow
-// checker does not yet pin the place of a group with a borrowing spawn, so the
-// handle stays where its constructor built it (design 124).
-extension TaskGroup: NoMove {}
 
 // One thread's executor state. A cooperative group belongs to the thread
 // that registers it, at its first spawn, and that thread's sweeps read only

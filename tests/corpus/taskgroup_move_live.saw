@@ -1,18 +1,16 @@
-// A TaskGroup is a SCOPE (design 124): its Deinit structured-joins its
-// members where it was born, and spawned frames reference group-owned
-// state — so relocating one is meaningless, and today this legal program
-// ABORTS inside the runtime (Vector.get: no place to lend, SIGABRT).
-// RULED (user, Aug 9): TaskGroup declares the new NoMove tier (alongside
-// its explicit NoCopy — NoMove requires, never implies), so the move below
-// is a compile error citing the scope rule.
-// EXPECT: error
-// EXPECT-ERROR-RULE: transfer.no-move
-// EXPECT-ERROR-CONTAINS: cannot `move` `group`: `std.taskgroup.TaskGroup` is `NoMove`
+// A live group returned out of the function that spawned into it is joined by
+// its final owner: the tasks reach the group's `GroupCore`, which stays put
+// while the handle moves.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// group holds 1
+// ran 42
 
 import std.task.*
 
 func work(n: Int) -> Int {
     yield_now()
+    print("ran {}", n * 2)
     n * 2
 }
 
@@ -25,4 +23,5 @@ func make() -> TaskGroup {
 func main() {
     var g = make()
     print("group holds {g.count()}")
+    g.join()
 }

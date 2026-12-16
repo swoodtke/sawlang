@@ -1,0 +1,15 @@
+// refuses: loan.spawn-unjoined at 11:28
+// the moved-from path releases nothing: after `move g` the binding holds a
+// fresh group, so its join waits for no task of the group that was moved.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    let kept = move g
+    g = TaskGroup()
+    g.join()
+}

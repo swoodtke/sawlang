@@ -1,0 +1,16 @@
+// refuses: loan.spawn-unjoined at 12:28
+// a group pushed into a `Vector` goes where a join cannot follow it: an
+// element is keyed on its own window, so a join through another lend of it
+// releases nothing.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    var groups: Vector<TaskGroup> = []
+    try! groups.push(move g)
+    groups[0].join()
+}

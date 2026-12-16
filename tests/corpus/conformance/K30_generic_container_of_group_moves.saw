@@ -1,0 +1,38 @@
+// Conformance row K30 — a generic container of a live `TaskGroup` moves
+//
+// `Wrap<TaskGroup>` once relocated a live group and died
+// `panic at taskgroup.saw: force unwrap of None`, which is why a group was
+// `NoMove`. A group's tasks now reach its `GroupCore`, a heap block that never
+// moves, so the container moves with a group that has run a task: the first
+// task is spawned and joined, the container is moved, and a second task is
+// spawned and joined through the moved-to binding.
+//
+// The control is `Wrap<Int>`, which moves as it always did: a container's
+// movability is whatever its payload's is, and neither is pinned.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// moved 7
+// got 42 and 20
+
+import std.task.*
+
+struct Wrap<T> { v: T }
+extension Wrap<T>: NoCopy {}
+
+func work(n: Int) -> Int {
+    yield_now()
+    n * 2
+}
+
+func main() {
+    var i = Wrap<Int>(v: 7)
+    var i2 = move i
+    print("moved {i2.v}")
+
+    var w = Wrap<TaskGroup>(v: TaskGroup())
+    let first = w.v.spawn(work(21))
+    let a = first.join()
+    var w2 = move w
+    let second = w2.v.spawn(work(10))
+    print("got {a} and {second.join()}")
+}

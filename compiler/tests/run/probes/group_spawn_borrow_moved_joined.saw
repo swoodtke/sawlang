@@ -1,0 +1,63 @@
+// probe: stated
+// about: a borrowing spawn into a group that is then moved whole (to a local, a struct field, a `Box`) is joined through its new owner; the borrowed root moves after, and the task read it first (SL-1325)
+// speeds: -O0 -O2
+// leaks: none
+// prints: local task read 3
+// prints: eaten 3
+// prints: field task read 3
+// prints: eaten 3
+// prints: box task read 3
+// prints: eaten 3
+import std.task.*
+
+func reader(name: String, v: &Vector<Int>) -> Int {
+    yield_now()
+    print("{} task read {}", name, v.len())
+    v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+struct Pool {
+    group: TaskGroup
+}
+extension Pool: NoCopy {}
+
+func local_owner() {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader("local", &v))
+    let moved = move g
+    moved.join()
+    print("eaten {}", eat(move v))
+}
+
+func field_owner() {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = TaskGroup()
+    let _ = g.spawn(reader("field", &v))
+    let pool = Pool(group: move g)
+    pool.group.join()
+    print("eaten {}", eat(move v))
+}
+
+func box_owner() {
+    var v: Vector<Int> = [1, 2, 3]
+    let b = try! Box<TaskGroup>.make(TaskGroup())
+    borrow let g = b.value() {
+        let _ = g.spawn(reader("box", &v))
+    }
+    let kept = move b
+    borrow let k = kept.value() {
+        k.join()
+    }
+    print("eaten {}", eat(move v))
+}
+
+func main() {
+    local_owner()
+    field_owner()
+    box_owner()
+}

@@ -374,7 +374,8 @@ conformance/K302_thread_spawn_borrow_joined.saw	pass	judged by its own directive
 conformance/K303_thread_spawn_borrow_unjoined.saw	pass	judged by its own directives	loan.spawn-unjoined: the thread this `Thread.spawn` starts holds `&x` and is not joined on every path to the function's end: `t.join()` does not reach every return. A `detach()` or a drop does not end
 conformance/K304_spawn_borrow_crossing.saw	pass	judged by its own directives	spawn.send: cannot `Thread.spawn`: captured `b` of type `K304_spawn_borrow_crossing.Cellish` is borrowed, and the borrowed value is not `Sync`. A borrow `[&x]` crosses to another thread when `x` is `S
 conformance/K305_thread_borrow_exclusive.saw	pass	judged by its own directives	loan.read-while-exclusive: exclusive access violation: `n` cannot be read here — the thread spawned at 17:31 holds `&var n` until `t.join()` releases it; join the thread first — `t.join()` ends the bo
-conformance/K30_generic_container_of_pinned_is_pinned.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `w`: `K30_generic_container_of_pinned_is_pinned.Wrap<std.taskgroup.TaskGroup>` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&
+conformance/K307_live_taskgroup_moves_and_joins_at_final_owner.saw	pass	judged by its own directives	-
+conformance/K30_generic_container_of_group_moves.saw	pass	judged by its own directives	-
 conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own directives	coro.spawn-not-send: cannot spawn `bump_many`: parameter `a` of type `std.arc.Arc<K31_generic_arc_share_at_non_sync_refused.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives	-
 conformance/K33_suspending_enum_method_embedded.saw	pass	judged by its own directives	-
@@ -1293,7 +1294,7 @@ errors/no_copy_containment.saw	pass	judged by its own directives	copy.undeclared
 errors/no_hidden_alloc_closure_pushed_into_a_vector.saw	pass	judged by its own directives	alloc.hidden: an escaping closure heap-allocates its captured environment — `--no-hidden-alloc` forbids allocations the source does not name; pass the closure straight to the call that runs it (a non-
 errors/nocopy_override_implicit_tier_copy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `nocopy_override_implicit_tier_copy.Ticket`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 errors/nomove_bound_value_into_argument.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `a`: `nomove_bound_value_into_argument.Anchor` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to lend it, or build the va
-errors/nomove_containment_cascade.saw	pass	judged by its own directives	nomove.undeclared: `Server` contains NoMove member `group` of type `std.taskgroup.TaskGroup` but does not declare `NoMove`: declare `extension Server: NoMove {}` beside its `NoCopy`, or hold the membe
+errors/nomove_containment_cascade.saw	pass	judged by its own directives	nomove.undeclared: `Server` contains NoMove member `anchor` of type `nomove_containment_cascade.Anchor` but does not declare `NoMove`: declare `extension Server: NoMove {}` beside its `NoCopy`, or hol
 errors/nomove_not_a_bound.saw	pass	judged by its own directives	nomove.bound: `NoMove` is not a bound: `NoMove` licenses a generic body nothing, and a type states it in its own conformance, `extension T: NoMove {}`
 errors/nomove_placement_after_borrow.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `value`: `nomove_placement_after_borrow.Anchor` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to lend it, or build the v
 errors/nomove_requires_nocopy.saw	pass	judged by its own directives	nomove.requires-nocopy: `Loose` declares `NoMove` without a declared `NoCopy`: a pinned type is move-only first, so declare `extension Loose: NoCopy {}` beside it
@@ -1714,7 +1715,7 @@ generic_bound_call_self_param_type.saw	pass	judged by its own directives	type.mi
 generic_bound_not_trait_error.saw	pass	judged by its own directives	type.not-a-trait: `Int` is not a trait, so it cannot be a bound, a parent or a conformance
 generic_bound_propagation.saw	pass	judged by its own directives	-
 generic_bound_unknown_trait_error.saw	refused	resolve name.undefined	cannot find `Fooable` in scope
-generic_container_nomove_cascade.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `w`: `generic_container_nomove_cascade.Wrap<std.taskgroup.TaskGroup>` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to l
+generic_container_live_handle_pins_group.saw	pass	judged by its own directives	loan.move-while-borrowed: `w` is moved here while the task handle `group.spawn` made at 26:13 holds `w.v` shared until the handle's last use; a borrowed value cannot leave while the borrow is live
 generic_default_init.saw	pass	judged by its own directives	-
 generic_default_value.saw	pass	judged by its own directives	-
 generic_effect_poly_call.saw	pass	judged by its own directives	-
@@ -2544,7 +2545,7 @@ taskgroup_eager_teardown_live_count.saw	pass	judged by its own directives	-
 taskgroup_eager_teardown_mt.saw	pass	judged by its own directives	-
 taskgroup_in_suspending_fn.saw	pass	judged by its own directives	-
 taskgroup_join_typed.saw	pass	judged by its own directives	-
-taskgroup_move_live.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `group`: `std.taskgroup.TaskGroup` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to lend it, or build the value where it
+taskgroup_move_live.saw	pass	judged by its own directives	-
 taskgroup_mt_join_then_respawn.saw	pass	judged by its own directives	-
 taskgroup_mt_live_pool_soak.saw	pass	judged by its own directives	-
 taskgroup_nested_ambient.saw	pass	judged by its own directives	-

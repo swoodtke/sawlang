@@ -1,0 +1,18 @@
+// refuses: loan.spawn-unjoined at 10:28
+// a group returned out of the function takes its borrowing spawn with it: the
+// caller joins it, but this function never can.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func start(v: &Vector<Int>) -> TaskGroup {
+    let g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    return move g
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    let g = start(&v)
+    g.join()
+}

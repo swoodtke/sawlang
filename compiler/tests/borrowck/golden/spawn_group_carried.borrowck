@@ -1,0 +1,951 @@
+module spawn_group_carried
+
+fn spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    loan L0: shared (*_1);  // argument at 8:5
+
+    bb0: {
+        [] {} _2 = ref(shared, (*_1));
+        [] {L0} _3 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        [] {} _0 = move _3;
+        [] {} return;
+    }
+}
+
+fn spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    loan L0: shared _1;  // argument at 12:5
+
+    bb0: {
+        [W] {} _2 = ref(shared, _1);
+        [W] {L0} _3 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb1];
+    }
+
+    bb1: {
+        [W] {} _0 = move _3;
+        [W] {} drop(_1);  // static
+        [D] {} return;
+    }
+}
+
+fn spawn_group_carried.local_move() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    place _8: std.taskgroup.TaskGroup;  // g2
+    loan L0: shared _1;  // argument at 24:28
+    loan L1: shared _3;  // argument at 24:13
+    loan L2: shared _3;  // handle at 24:13
+    loan L3: shared _8;  // argument at 26:5
+    loan L4: shared _1;  // argument at 24:13
+    loan L5: shared _3;  // argument at 24:13
+    loan L6: shared _1;  // argument at 24:13
+    loan L7: shared _8;  // argument at 24:13
+
+    bb0: {
+        [U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U] {} _1 = move _2;
+        [W M U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U] {} _3 = move _4;
+        [W M W M U U] {} _5 = ref(shared, _1);
+        [W M W M U U] {L0} _6 = ref(shared, _3);
+        [W M W M U U] {L0 L1} _7 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W U] {L4 L5} drop(_7);  // static
+        [W M W M D U] {L4 L5} _8 = move _3;
+        [W M M M D W] {L6 L7} _9 = ref(shared, _8);
+        [W M M M D W] {L3 L6 L7} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _9] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M M M D W] {} _10 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M M M D W] {} _0 = move _10;
+        [M M M M D W] {} drop(_8);  // static
+        [M M M M D D] {} drop(_3);  // elided
+        [M M D M D D] {} drop(_1);  // elided
+        [D M D M D D] {} return;
+    }
+}
+
+fn spawn_group_carried.local_chain() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    place _8: std.taskgroup.TaskGroup;  // g2
+    place _9: std.taskgroup.TaskGroup;  // g3
+    loan L0: shared _1;  // argument at 33:28
+    loan L1: shared _3;  // argument at 33:13
+    loan L2: shared _3;  // handle at 33:13
+    loan L3: shared _9;  // argument at 36:5
+    loan L4: shared _1;  // argument at 33:13
+    loan L5: shared _3;  // argument at 33:13
+    loan L6: shared _1;  // argument at 33:13
+    loan L7: shared _8;  // argument at 33:13
+    loan L8: shared _1;  // argument at 33:13
+    loan L9: shared _9;  // argument at 33:13
+
+    bb0: {
+        [U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U] {} _1 = move _2;
+        [W M U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U] {} _3 = move _4;
+        [W M W M U U U] {} _5 = ref(shared, _1);
+        [W M W M U U U] {L0} _6 = ref(shared, _3);
+        [W M W M U U U] {L0 L1} _7 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W U U] {L4 L5} drop(_7);  // static
+        [W M W M D U U] {L4 L5} _8 = move _3;
+        [W M M M D W U] {L6 L7} _9 = move _8;
+        [W M M M D M W] {L8 L9} _10 = ref(shared, _9);
+        [W M M M D M W] {L3 L8 L9} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _10] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M M M D M W] {} _11 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M M M D M W] {} _0 = move _11;
+        [M M M M D M W] {} drop(_9);  // static
+        [M M M M D M D] {} drop(_8);  // elided
+        [M M M M D D D] {} drop(_3);  // elided
+        [M M D M D D D] {} drop(_1);  // elided
+        [D M D M D D D] {} return;
+    }
+}
+
+fn spawn_group_carried.struct_literal() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    place _8: spawn_group_carried.Pool;  // p
+    place _9: spawn_group_carried.Pool;  // _9
+    place _8.group: std.taskgroup.TaskGroup;  // p.group
+    loan L0: shared _1;  // argument at 43:28
+    loan L1: shared _3;  // argument at 43:13
+    loan L2: shared _3;  // handle at 43:13
+    loan L3: shared _8.group;  // argument at 45:5
+    loan L4: shared _1;  // argument at 43:13
+    loan L5: shared _3;  // argument at 43:13
+    loan L6: shared _1;  // argument at 43:13
+    loan L7: shared _9.group;  // argument at 43:13
+    loan L8: shared _1;  // argument at 43:13
+    loan L9: shared _8.group;  // argument at 43:13
+
+    bb0: {
+        [U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U] {} _1 = move _2;
+        [W M U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U] {} _3 = move _4;
+        [W M W M U U U U] {} _5 = ref(shared, _1);
+        [W M W M U U U U] {L0} _6 = ref(shared, _3);
+        [W M W M U U U U] {L0 L1} _7 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W U U U] {L4 L5} drop(_7);  // static
+        [W M W M D U U U] {L4 L5} _9 = spawn_group_carried.Pool { group: move _3, n: const 1: Int };
+        [W M M M D U W U] {L6 L7} _8 = move _9;
+        [W M M M D W M W] {L8 L9} _10 = ref(shared, _8.group);
+        [W M M M D W M W] {L3 L8 L9} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _10] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M M M D W M W] {} _11 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M M M D W M W] {} _0 = move _11;
+        [M M M M D W M W] {} drop(_8);  // static
+        [M M M M D D M D] {} drop(_3);  // elided
+        [M M D M D D M D] {} drop(_1);  // elided
+        [D M D M D D M D] {} return;
+    }
+}
+
+fn spawn_group_carried.field_assignment() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    place _8: spawn_group_carried.Pool;  // p
+    place _9: std.taskgroup.TaskGroup;  // _9
+    place _10: spawn_group_carried.Pool;  // _10
+    place _8.group: std.taskgroup.TaskGroup;  // p.group
+    loan L0: shared _1;  // argument at 52:28
+    loan L1: shared _3;  // argument at 52:13
+    loan L2: shared _3;  // handle at 52:13
+    loan L3: shared _8.group;  // argument at 55:5
+    loan L4: shared _1;  // argument at 52:13
+    loan L5: shared _3;  // argument at 52:13
+    loan L6: shared _1;  // argument at 52:13
+    loan L7: shared _8.group;  // argument at 52:13
+
+    bb0: {
+        [U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U] {} _3 = move _4;
+        [W M W M U U U U U] {} _5 = ref(shared, _1);
+        [W M W M U U U U U] {L0} _6 = ref(shared, _3);
+        [W M W M U U U U U] {L0 L1} _7 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W U U U U] {L4 L5} drop(_7);  // static
+        [W M W M D U U U U] {L4 L5} _9 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M W M D U W U U] {L4 L5} _10 = spawn_group_carried.Pool { group: move _9, n: const 1: Int };
+        [W M W M D U M W U] {L4 L5} _8 = move _10;
+        [W M W M D W M M W] {L4 L5} drop(_8.group);  // static
+        [W M W M D W M M D] {L4 L5} _8.group = move _3;
+        [W M M M D W M M W] {L6 L7} _11 = ref(shared, _8.group);
+        [W M M M D W M M W] {L3 L6 L7} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _11] -> [return: bb4] suspends;
+    }
+
+    bb4: {
+        [W M M M D W M M W] {} _12 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb5];
+    }
+
+    bb5: {
+        [M M M M D W M M W] {} _0 = move _12;
+        [M M M M D W M M W] {} drop(_8);  // static
+        [M M M M D D M M D] {} drop(_3);  // elided
+        [M M D M D D M M D] {} drop(_1);  // elided
+        [D M D M D D M M D] {} return;
+    }
+}
+
+fn spawn_group_carried.whole_struct() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: spawn_group_carried.Pool;  // p
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: spawn_group_carried.Pool;  // _5
+    place _8: std.taskgroup.Task<Int>;  // _8
+    place _9: spawn_group_carried.Pool;  // p2
+    place _3.group: std.taskgroup.TaskGroup;  // p.group
+    place _9.group: std.taskgroup.TaskGroup;  // p2.group
+    loan L0: shared _1;  // argument at 62:34
+    loan L1: shared _3.group;  // argument at 62:13
+    loan L2: shared _3.group;  // handle at 62:13
+    loan L3: shared _9.group;  // argument at 64:5
+    loan L4: shared _1;  // argument at 62:13
+    loan L5: shared _3.group;  // argument at 62:13
+    loan L6: shared _1;  // argument at 62:13
+    loan L7: shared _9.group;  // argument at 62:13
+
+    bb0: {
+        [U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U] {} _5 = spawn_group_carried.Pool { group: move _4, n: const 1: Int };
+        [W M U M W U U U U] {} _3 = move _5;
+        [W M W M M U U W U] {} _6 = ref(shared, _1);
+        [W M W M M U U W U] {L0} _7 = ref(shared, _3.group);
+        [W M W M M U U W U] {L0 L1} _8 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _7, move _6] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M M W U W U] {L4 L5} drop(_8);  // static
+        [W M W M M D U W U] {L4 L5} _9 = move _3;
+        [W M M M M D W M W] {L6 L7} _10 = ref(shared, _9.group);
+        [W M M M M D W M W] {L3 L6 L7} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _10] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M M M M D W M W] {} _11 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M M M M D W M W] {} _0 = move _11;
+        [M M M M M D W M W] {} drop(_9);  // static
+        [M M M M M D D M D] {} drop(_3);  // elided
+        [M M D M M D D D D] {} drop(_1);  // elided
+        [D M D M M D D D D] {} return;
+    }
+}
+
+fn spawn_group_carried.optional_wrap() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    place _8: std.taskgroup.TaskGroup?;  // o
+    place _9: std.taskgroup.TaskGroup?;  // _9
+    place (_8 as Some).0: std.taskgroup.TaskGroup;  // (o as Some).0
+    loan L0: shared _1;  // argument at 71:28
+    loan L1: shared _3;  // argument at 71:13
+    loan L2: shared _3;  // handle at 71:13
+    loan L3: shared (_8 as Some!).0;  // argument at 73:5
+    loan L4: shared _1;  // argument at 71:13
+    loan L5: shared _3;  // argument at 71:13
+    loan L6: shared _1;  // argument at 71:13
+    loan L7: shared (_9 as Some).0;  // argument at 71:13
+    loan L8: shared _1;  // argument at 71:13
+    loan L9: shared (_8 as Some).0;  // argument at 71:13
+
+    bb0: {
+        [U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U] {} _1 = move _2;
+        [W M U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U] {} _3 = move _4;
+        [W M W M U U U U] {} _5 = ref(shared, _1);
+        [W M W M U U U U] {L0} _6 = ref(shared, _3);
+        [W M W M U U U U] {L0 L1} _7 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W U U U] {L4 L5} drop(_7);  // static
+        [W M W M D U U U] {L4 L5} _9 = std.taskgroup.TaskGroup?::Some(move _3);
+        [W M M M D U W U] {L6 L7} _8 = move _9;
+        [W M M M D W M W] {L8 L9} _10 = ref(shared, (_8 as Some!).0);
+        [W M M M D W M W] {L3 L8 L9} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _10] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M M M D W M W] {} _11 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M M M D W M W] {} _0 = move _11;
+        [M M M M D W M W] {} drop(_8);  // static
+        [M M M M D D M D] {} drop(_3);  // elided
+        [M M D M D D M D] {} drop(_1);  // elided
+        [D M D M D D M D] {} return;
+    }
+}
+
+fn spawn_group_carried.optional_moved() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup?;  // slot
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: std.taskgroup.TaskGroup?;  // _5
+    place _8: std.taskgroup.Task<Int>;  // _8
+    place _9: std.taskgroup.TaskGroup?;  // kept
+    place (_3 as Some).0: std.taskgroup.TaskGroup;  // (slot as Some).0
+    place (_9 as Some).0: std.taskgroup.TaskGroup;  // (kept as Some).0
+    loan L0: shared _1;  // argument at 80:32
+    loan L1: shared (_3 as Some!).0;  // argument at 80:13
+    loan L2: shared (_3 as Some!).0;  // handle at 80:13
+    loan L3: shared (_9 as Some!).0;  // argument at 82:5
+    loan L4: shared _1;  // argument at 80:13
+    loan L5: shared (_3 as Some!).0;  // argument at 80:13
+    loan L6: shared _1;  // argument at 80:13
+    loan L7: shared (_9 as Some!).0;  // argument at 80:13
+
+    bb0: {
+        [U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U] {} _5 = std.taskgroup.TaskGroup?::Some(move _4);
+        [W M U M W U U U U] {} _3 = move _5;
+        [W M W M M U U W U] {} _6 = ref(shared, _1);
+        [W M W M M U U W U] {L0} _7 = ref(shared, (_3 as Some!).0);
+        [W M W M M U U W U] {L0 L1} _8 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _7, move _6] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M M W U W U] {L4 L5} drop(_8);  // static
+        [W M W M M D U W U] {L4 L5} _9 = move _3;
+        [W M M M M D W M W] {L6 L7} _10 = ref(shared, (_9 as Some!).0);
+        [W M M M M D W M W] {L3 L6 L7} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _10] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M M M M D W M W] {} _11 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb4];
+    }
+
+    bb4: {
+        [M M M M M D W M W] {} _0 = move _11;
+        [M M M M M D W M W] {} drop(_9);  // static
+        [M M M M M D D M D] {} drop(_3);  // elided
+        [M M D M M D D D D] {} drop(_1);  // elided
+        [D M D M M D D D D] {} return;
+    }
+}
+
+fn spawn_group_carried.box_moved() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // b
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: Result<std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>, std.alloc.AllocError>;  // _5
+    place _6: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // _6
+    place _12: std.taskgroup.Task<Int>;  // _12
+    place _13: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // kept
+    place (_5 as Ok).0: std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>;  // (_5 as Ok).0
+    loan L0: shared _3;  // ref at 89:5
+    loan L1: shared _3;  // window w0 at 89:5
+    loan L2: shared (*_7);  // ref at 89:16
+    loan L3: shared _1;  // argument at 90:32
+    loan L4: shared (*_9);  // argument at 90:17
+    loan L5: shared (*_9);  // handle at 90:17
+    loan L6: shared _13;  // ref at 93:5
+    loan L7: shared _13;  // window w1 at 93:5
+    loan L8: shared (*_14);  // ref at 93:16
+    loan L9: shared (*_16);  // argument at 94:9
+    loan L10: shared _1;  // argument at 90:17
+    loan L11: shared _3;  // argument at 90:17
+    loan L12: shared _1;  // argument at 90:17
+    loan L13: shared _13;  // argument at 90:17
+
+    bb0: {
+        [U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U] {} _5 = call std.box.Box.make(value: T) (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U M W U U U W] {} _6 = move (_5 as Ok!).0;
+        [W M U M P W U U M] {} _3 = move _6;
+        [W M W M P M U U M] {} _8 = ref(shared, _3);
+        [W M W M P M U U M] {L0} _7 = window_open w0 prologue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _8] -> [present: bb3];
+    }
+
+    bb3: {
+        [W M W M P M U U M] {L0 L1} _9 = ref(shared, (*_7));
+        [W M W M P M U U M] {L0 L1 L2} _10 = ref(shared, _1);
+        [W M W M P M U U M] {L0 L1 L2 L3} _11 = ref(shared, (*_9));
+        [W M W M P M U U M] {L0 L1 L2 L3 L4} _12 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _11, move _10] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M W M P M W U M] {L0 L1 L10 L11} drop(_12);  // static
+        [W M W M P M D U M] {L0 L1 L10 L11} window_close w0 epilogue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) -> [return: bb5];
+    }
+
+    bb5: {
+        [W M W M P M D U M] {L10 L11} _13 = move _3;
+        [W M M M P M D W M] {L12 L13} _15 = ref(shared, _13);
+        [W M M M P M D W M] {L6 L12 L13} _14 = window_open w1 prologue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) [move _15] -> [present: bb6];
+    }
+
+    bb6: {
+        [W M M M P M D W M] {L6 L7 L12 L13} _16 = ref(shared, (*_14));
+        [W M M M P M D W M] {L6 L7 L8 L12 L13} _17 = ref(shared, (*_16));
+        [W M M M P M D W M] {L6 L7 L8 L9 L12 L13} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _17] -> [return: bb7] suspends;
+    }
+
+    bb7: {
+        [W M M M P M D W M] {L6 L7} window_close w1 epilogue std.box.Box.value() (owner std.box.Box<std.taskgroup.TaskGroup, std.alloc.GlobalAllocator>) -> [return: bb8];
+    }
+
+    bb8: {
+        [W M M M P M D W M] {} _18 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb9];
+    }
+
+    bb9: {
+        [M M M M P M D W M] {} _0 = move _18;
+        [M M M M P M D W M] {} drop(_13);  // static
+        [M M M M P M D D M] {} drop(_3);  // elided
+        [M M D M P M D D M] {} drop(_1);  // elided
+        [D M D M P M D D M] {} return;
+    }
+}
+
+fn spawn_group_carried.arc_moved() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.arc.Arc<std.taskgroup.TaskGroup>;  // shared
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _5: Result<std.arc.Arc<std.taskgroup.TaskGroup>, std.alloc.AllocError>;  // _5
+    place _6: std.arc.Arc<std.taskgroup.TaskGroup>;  // _6
+    place _12: std.taskgroup.Task<Int>;  // _12
+    place _13: std.arc.Arc<std.taskgroup.TaskGroup>;  // other
+    place (_5 as Ok).0: std.arc.Arc<std.taskgroup.TaskGroup>;  // (_5 as Ok).0
+    loan L0: shared _3;  // ref at 102:5
+    loan L1: shared _3;  // window w0 at 102:5
+    loan L2: shared (*_7);  // ref at 102:16
+    loan L3: shared _1;  // argument at 103:32
+    loan L4: shared (*_9);  // argument at 103:17
+    loan L5: shared (*_9);  // handle at 103:17
+    loan L6: shared _13;  // ref at 106:5
+    loan L7: shared _13;  // window w1 at 106:5
+    loan L8: shared (*_14);  // ref at 106:16
+    loan L9: shared (*_16);  // argument at 107:9
+    loan L10: shared _1;  // argument at 103:17
+    loan L11: shared _3;  // argument at 103:17
+    loan L12: shared _1;  // argument at 103:17
+    loan L13: shared _13;  // argument at 103:17
+
+    bb0: {
+        [U U U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U U U] {} _1 = move _2;
+        [W M U U U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U U U] {} _5 = call std.arc.Arc.init(value: T) (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U M W U U U W] {} _6 = move (_5 as Ok!).0;
+        [W M U M P W U U M] {} _3 = move _6;
+        [W M W M P M U U M] {} _8 = ref(shared, _3);
+        [W M W M P M U U M] {L0} _7 = window_open w0 prologue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _8] -> [present: bb3];
+    }
+
+    bb3: {
+        [W M W M P M U U M] {L0 L1} _9 = ref(shared, (*_7));
+        [W M W M P M U U M] {L0 L1 L2} _10 = ref(shared, _1);
+        [W M W M P M U U M] {L0 L1 L2 L3} _11 = ref(shared, (*_9));
+        [W M W M P M U U M] {L0 L1 L2 L3 L4} _12 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _11, move _10] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M W M P M W U M] {L0 L1 L10 L11} drop(_12);  // static
+        [W M W M P M D U M] {L0 L1 L10 L11} window_close w0 epilogue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) -> [return: bb5];
+    }
+
+    bb5: {
+        [W M W M P M D U M] {L10 L11} _13 = move _3;
+        [W M M M P M D W M] {L12 L13} _15 = ref(shared, _13);
+        [W M M M P M D W M] {L6 L12 L13} _14 = window_open w1 prologue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) [move _15] -> [present: bb6];
+    }
+
+    bb6: {
+        [W M M M P M D W M] {L6 L7 L12 L13} _16 = ref(shared, (*_14));
+        [W M M M P M D W M] {L6 L7 L8 L12 L13} _17 = ref(shared, (*_16));
+        [W M M M P M D W M] {L6 L7 L8 L9 L12 L13} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _17] -> [return: bb7] suspends;
+    }
+
+    bb7: {
+        [W M M M P M D W M] {L6 L7} window_close w1 epilogue std.arc.Arc.value() (owner std.arc.Arc<std.taskgroup.TaskGroup>) -> [return: bb8];
+    }
+
+    bb8: {
+        [W M M M P M D W M] {} _18 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb9];
+    }
+
+    bb9: {
+        [M M M M P M D W M] {} _0 = move _18;
+        [M M M M P M D W M] {} drop(_13);  // static
+        [M M M M P M D D M] {} drop(_3);  // elided
+        [M M D M P M D D M] {} drop(_1);  // elided
+        [D M D M P M D D M] {} return;
+    }
+}
+
+fn spawn_group_carried.branch_joined_both() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _7: std.taskgroup.TaskGroup;  // g
+    place _8: std.taskgroup.TaskGroup;  // _8
+    place _11: std.taskgroup.Task<Int>;  // _11
+    place _12: std.taskgroup.TaskGroup;  // moved
+    loan L0: shared _1;  // argument at 114:16
+    loan L1: shared _1;  // argument at 116:28
+    loan L2: shared _7;  // argument at 116:13
+    loan L3: shared _7;  // handle at 116:13
+    loan L4: shared _12;  // argument at 119:9
+    loan L5: shared _7;  // argument at 121:9
+    loan L6: shared _1;  // argument at 116:13
+    loan L7: shared _7;  // argument at 116:13
+    loan L8: shared _1;  // argument at 116:13
+    loan L9: shared _12;  // argument at 116:13
+
+    bb0: {
+        [U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U] {} _1 = move _2;
+        [W M U U U U] {} _4 = ref(shared, _1);
+        [W M U U U U] {L0} _5 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _4] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U U U U] {} _6 = Gt(copy _5, const 2: Int);
+        [W M U U U U] {} _3 = move _6;
+        [W M U U U U] {} _8 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M U W U U] {} _7 = move _8;
+        [W M W M U U] {} _9 = ref(shared, _1);
+        [W M W M U U] {L1} _10 = ref(shared, _7);
+        [W M W M U U] {L1 L2} _11 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _10, move _9] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M W M W U] {L6 L7} drop(_11);  // static
+        [W M W M D U] {L6 L7} switch copy _3 -> [true: bb5, false: bb6];
+    }
+
+    bb4: {
+        [W M WM M D UD] {} _15 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb9];
+    }
+
+    bb5: {
+        [W M W M D U] {L6 L7} _12 = move _7;
+        [W M M M D W] {L8 L9} _13 = ref(shared, _12);
+        [W M M M D W] {L4 L8 L9} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _13] -> [return: bb7] suspends;
+    }
+
+    bb6: {
+        [W M W M D U] {L6 L7} _14 = ref(shared, _7);
+        [W M W M D U] {L5 L6 L7} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _14] -> [return: bb8] suspends;
+    }
+
+    bb7: {
+        [W M M M D W] {} drop(_12);  // static
+        [W M M M D D] {} goto -> bb4;
+    }
+
+    bb8: {
+        [W M W M D U] {} goto -> bb4;
+    }
+
+    bb9: {
+        [M M WM M D UD] {} _0 = move _15;
+        [M M WM M D UD] {} drop(_7);  // flagged
+        [M M D M D UD] {} drop(_1);  // elided
+        [D M D M D UD] {} return;
+    }
+}
+
+fn spawn_group_carried.loop_spawn_move_join() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _9: std.taskgroup.Task<Int>;  // _9
+    place _10: std.taskgroup.TaskGroup;  // moved
+    place _12: std.taskgroup.TaskGroup;  // _12
+    loan L0: shared _1;  // argument at 131:32
+    loan L1: shared _3;  // argument at 131:17
+    loan L2: shared _3;  // handle at 131:17
+    loan L3: shared _10;  // argument at 133:9
+    loan L4: shared _1;  // argument at 131:17
+    loan L5: shared _3;  // argument at 131:17
+    loan L6: shared _1;  // argument at 131:17
+    loan L7: shared _10;  // argument at 131:17
+
+    bb0: {
+        [U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U] {} _1 = move _2;
+        [W M U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U] {} _3 = move _4;
+        [W M W M U U U] {} _5 = const 0: Int;
+        [W M W M U U U] {} goto -> bb2;
+    }
+
+    bb2: {
+        [W M W M UD UD UM] {} _6 = Lt(copy _5, const 3: Int);
+        [W M W M UD UD UM] {} switch move _6 -> [true: bb4, false: bb3];
+    }
+
+    bb3: {
+        [W M W M UD UD UM] {} _14 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb9];
+    }
+
+    bb4: {
+        [W M W M UD UD UM] {} budget(yield-capable);
+        [W M W M UD UD UM] {} goto -> bb5;
+    }
+
+    bb5: {
+        [W M W M UD UD UM] {} _7 = ref(shared, _1);
+        [W M W M UD UD UM] {L0} _8 = ref(shared, _3);
+        [W M W M UD UD UM] {L0 L1} _9 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _8, move _7] -> [return: bb6];
+    }
+
+    bb6: {
+        [W M W M W UD UM] {L4 L5} drop(_9);  // static
+        [W M W M D UD UM] {L4 L5} _10 = move _3;
+        [W M M M D W UM] {L6 L7} _11 = ref(shared, _10);
+        [W M M M D W UM] {L3 L6 L7} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _11] -> [return: bb7] suspends;
+    }
+
+    bb7: {
+        [W M M M D W UM] {} _12 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb8];
+    }
+
+    bb8: {
+        [W M M M D W W] {} drop(_3);  // elided
+        [W M D M D W W] {} _3 = move _12;
+        [W M W M D W M] {} _13 = Add(copy _5, const 1: Int);
+        [W M W M D W M] {} _5 = move _13;
+        [W M W M D W M] {} drop(_10);  // static
+        [W M W M D D M] {} goto -> bb2;
+    }
+
+    bb9: {
+        [M M W M UD UD UM] {} _0 = move _14;
+        [M M W M UD UD UM] {} drop(_3);  // static
+        [M M D M UD UD UM] {} drop(_1);  // elided
+        [D M D M UD UD UM] {} return;
+    }
+}
+
+fn spawn_group_carried.reassigned_and_both_joined() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    place _8: std.taskgroup.TaskGroup;  // moved
+    place _9: std.taskgroup.TaskGroup;  // _9
+    loan L0: shared _1;  // argument at 143:28
+    loan L1: shared _3;  // argument at 143:13
+    loan L2: shared _3;  // handle at 143:13
+    loan L3: shared _3;  // argument at 146:5
+    loan L4: shared _8;  // argument at 147:5
+    loan L5: shared _1;  // argument at 143:13
+    loan L6: shared _3;  // argument at 143:13
+    loan L7: shared _1;  // argument at 143:13
+    loan L8: shared _8;  // argument at 143:13
+
+    bb0: {
+        [U U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U U] {} _1 = move _2;
+        [W M U U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U U] {} _3 = move _4;
+        [W M W M U U U] {} _5 = ref(shared, _1);
+        [W M W M U U U] {L0} _6 = ref(shared, _3);
+        [W M W M U U U] {L0 L1} _7 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W U U] {L5 L6} drop(_7);  // static
+        [W M W M D U U] {L5 L6} _8 = move _3;
+        [W M M M D W U] {L7 L8} _9 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M M M D W W] {L7 L8} drop(_3);  // elided
+        [W M D M D W W] {L7 L8} _3 = move _9;
+        [W M W M D W M] {L7 L8} _10 = ref(shared, _3);
+        [W M W M D W M] {L3 L7 L8} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _10] -> [return: bb4] suspends;
+    }
+
+    bb4: {
+        [W M W M D W M] {L7 L8} _11 = ref(shared, _8);
+        [W M W M D W M] {L4 L7 L8} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _11] -> [return: bb5] suspends;
+    }
+
+    bb5: {
+        [W M W M D W M] {} _12 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb6];
+    }
+
+    bb6: {
+        [M M W M D W M] {} _0 = move _12;
+        [M M W M D W M] {} drop(_8);  // static
+        [M M W M D D M] {} drop(_3);  // static
+        [M M D M D D M] {} drop(_1);  // elided
+        [D M D M D D M] {} return;
+    }
+}
+
+fn spawn_group_carried.moved_after_join() {
+    place _1: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: std.taskgroup.TaskGroup;  // g
+    place _4: std.taskgroup.TaskGroup;  // _4
+    place _7: std.taskgroup.Task<Int>;  // _7
+    place _9: std.taskgroup.TaskGroup;  // kept
+    loan L0: shared _1;  // argument at 154:28
+    loan L1: shared _3;  // argument at 154:13
+    loan L2: shared _3;  // handle at 154:13
+    loan L3: shared _3;  // argument at 155:5
+    loan L4: shared _9;  // argument at 157:5
+    loan L5: shared _1;  // argument at 154:13
+    loan L6: shared _3;  // argument at 154:13
+
+    bb0: {
+        [U U U U U U] {} _2 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U U U U] {} _1 = move _2;
+        [W M U U U U] {} _4 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [W M U W U U] {} _3 = move _4;
+        [W M W M U U] {} _5 = ref(shared, _1);
+        [W M W M U U] {L0} _6 = ref(shared, _3);
+        [W M W M U U] {L0 L1} _7 = spawn group spawn_group_carried.reader(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _6, move _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M W U] {L5 L6} drop(_7);  // static
+        [W M W M D U] {L5 L6} _8 = ref(shared, _3);
+        [W M W M D U] {L3 L5 L6} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _8] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M W M D U] {} _9 = move _3;
+        [W M M M D W] {} _10 = ref(shared, _9);
+        [W M M M D W] {L4} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _10] -> [return: bb4] suspends;
+    }
+
+    bb4: {
+        [W M M M D W] {} _11 = call spawn_group_carried.eat(v: std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _1] -> [return: bb5];
+    }
+
+    bb5: {
+        [M M M M D W] {} _0 = move _11;
+        [M M M M D W] {} drop(_9);  // static
+        [M M M M D D] {} drop(_3);  // elided
+        [M M D M D D] {} drop(_1);  // elided
+        [D M D M D D] {} return;
+    }
+}
+
+fn spawn_group_carried.main() {
+
+    bb0: {
+        [] _1 = call spawn_group_carried.local_move() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [] call builtin print [format "{}", copy _1] -> [return: bb2];
+    }
+
+    bb2: {
+        [] _2 = call spawn_group_carried.local_chain() [] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [] call builtin print [format "{}", copy _2] -> [return: bb4];
+    }
+
+    bb4: {
+        [] _3 = call spawn_group_carried.struct_literal() [] -> [return: bb5] suspends;
+    }
+
+    bb5: {
+        [] call builtin print [format "{}", copy _3] -> [return: bb6];
+    }
+
+    bb6: {
+        [] _4 = call spawn_group_carried.field_assignment() [] -> [return: bb7] suspends;
+    }
+
+    bb7: {
+        [] call builtin print [format "{}", copy _4] -> [return: bb8];
+    }
+
+    bb8: {
+        [] _5 = call spawn_group_carried.whole_struct() [] -> [return: bb9] suspends;
+    }
+
+    bb9: {
+        [] call builtin print [format "{}", copy _5] -> [return: bb10];
+    }
+
+    bb10: {
+        [] _6 = call spawn_group_carried.optional_wrap() [] -> [return: bb11] suspends;
+    }
+
+    bb11: {
+        [] call builtin print [format "{}", copy _6] -> [return: bb12];
+    }
+
+    bb12: {
+        [] _7 = call spawn_group_carried.optional_moved() [] -> [return: bb13] suspends;
+    }
+
+    bb13: {
+        [] call builtin print [format "{}", copy _7] -> [return: bb14];
+    }
+
+    bb14: {
+        [] _8 = call spawn_group_carried.box_moved() [] -> [return: bb15] suspends;
+    }
+
+    bb15: {
+        [] call builtin print [format "{}", copy _8] -> [return: bb16];
+    }
+
+    bb16: {
+        [] _9 = call spawn_group_carried.arc_moved() [] -> [return: bb17] suspends;
+    }
+
+    bb17: {
+        [] call builtin print [format "{}", copy _9] -> [return: bb18];
+    }
+
+    bb18: {
+        [] _10 = call spawn_group_carried.branch_joined_both() [] -> [return: bb19] suspends;
+    }
+
+    bb19: {
+        [] call builtin print [format "{}", copy _10] -> [return: bb20];
+    }
+
+    bb20: {
+        [] _11 = call spawn_group_carried.loop_spawn_move_join() [] -> [return: bb21] suspends;
+    }
+
+    bb21: {
+        [] call builtin print [format "{}", copy _11] -> [return: bb22];
+    }
+
+    bb22: {
+        [] _12 = call spawn_group_carried.reassigned_and_both_joined() [] -> [return: bb23] suspends;
+    }
+
+    bb23: {
+        [] call builtin print [format "{}", copy _12] -> [return: bb24];
+    }
+
+    bb24: {
+        [] _13 = call spawn_group_carried.moved_after_join() [] -> [return: bb25] suspends;
+    }
+
+    bb25: {
+        [] call builtin print [format "{}", copy _13] -> [return: bb26];
+    }
+
+    bb26: {
+        [] return;
+    }
+}

@@ -1,0 +1,23 @@
+// refuses: loan.write-while-shared at 20:11
+// a `&var` lend of a pinned local group may replace it whole, which no move
+// carries: it is refused until the join.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+func reset(group: &var TaskGroup) {
+    group = TaskGroup()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    reset(&var g)
+    g.join()
+    print(eat(move v))
+}

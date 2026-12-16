@@ -1,0 +1,19 @@
+// refuses: loan.drop-while-borrowed at 16:5
+// only a whole move carries the pin: replacing a pinned local group drops it
+// while its task still borrows the spawner.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func eat(v: Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    g = TaskGroup()
+    g.join()
+    print(eat(move v))
+}

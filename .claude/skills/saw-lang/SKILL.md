@@ -602,12 +602,12 @@ receiver-twin that is legal.
 `NoMove` value moves exactly once, INTO ITS HOME: `move x` and
 `Optional.take` of one are compile errors, whole-referent replacement through
 `&var` stays legal, and it REQUIRES a declared `NoCopy` beside it (`extension
-TaskGroup: NoCopy {}` + `extension TaskGroup: NoMove {}`; declaring it on a
+Anchor: NoCopy {}` + `extension Anchor: NoMove {}`; declaring it on a
 Copy-tier type is an error). Containment is a DECLARED cascade — a struct
 holding one says both words itself, or holds it behind a `Box` for a movable
-handle over pinned storage. Not a generic bound. `TaskGroup` conforms: a group
-is a SCOPE (design 124) whose Deinit joins where it was born, so `move group`
-used to compile and abort in the runtime.
+handle over pinned storage. Not a generic bound. `TaskGroup` is NOT one: a
+group moves (its tasks reach its heap `GroupCore`, not the handle) and joins
+where its FINAL owner drops it (SL-1325).
 **A home is usually the BINDING, and the other one is a HEAP PLACEMENT**
 (design 188's fresh-journey amendment, ruled Sep 2): a by-value PARAMETER may
 be placement-moved into freshly allocated storage at a NoMove type, provided
@@ -2243,7 +2243,7 @@ try! v.map<String>({ $0.to_string() })  // the closure's return; explicit still 
     with no signature change. Private/internal generics ride inference.
     Declaring a bound the body EXCEEDS is also an error.
   - **Two declaration rules derive PER INSTANCE**: a container at a `NoMove`
-    payload is `NoMove` (`Wrap<TaskGroup>` cannot move, `Wrap<Int>` can), and a
+    payload is `NoMove` (`Wrap<Anchor>` cannot move for a user `NoMove` `Anchor`, `Wrap<Int>` can), and a
     generic whose instantiated signature names an unsafe type must be declared
     `unsafe`.
 - **EVERY primitive takes a user conformance** (design 176): `Int`, `UInt`, all
@@ -3776,9 +3776,13 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   through another `Arc` copy releases nothing, and it lets a fan-out loop
   discard its handles. A borrowing spawn also PINS its group's place until that
   join (SL-1335): the `Box`, `Arc`, `Optional`, `Vector` or parameter that
-  reaches the group cannot be moved, replaced, `take()`n, `pop()`ped or lent
+  reaches the group cannot be replaced, `take()`n, `pop()`ped or lent
   `&var` first (use `borrow let` windows), so the join names the group the task
-  is in.
+  is in. A WHOLE move (`let g2 = move g`, into a field, a literal, an
+  `Optional`, a `Box`) carries the borrow and the pin to the destination, which
+  a join releases; a move into a call, a capture, a container or the result
+  carries the borrow where no join can name it (`loan.spawn-unjoined`), and the
+  moved-from path releases nothing.
 - **AN MT GROUP TAKES NEITHER SPELLING.** A reference is not `Send`
   (``parameter `n` of type `&var Int` is not `Send` ``), and a closure is not
   either, so the capture is refused one indirection out. Share cross-thread

@@ -39,10 +39,12 @@ import sawmir.build.{mir_func_local}
 import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MirInit}
 import sawmir.model.{MirAggregate, MirCallKind, MirConstKind, MirFuncKind, MirLocalKind, MirOperandKind, MirProj, MirProjKind,
-                         MirRvalue, MirRvalueKind, MirStmtKind, MirSuspend, MirSwitchKind, MirTermKind,
+                         MirRvalue, MirRvalueKind, MirStmt, MirStmtKind, MirSuspend, MirSwitchKind, MirTermKind,
                          MirSpawnForm, mir_spawn_leading, mir_spawn_root_first}
 import sawmir.program.{MirProgram}
 import sawmir.states.{MirCursor, MirStates, mir_cursor, mir_states}
+import sawresolve.model.{ResDeclKind}
+import sawtypecheck.conform.{tc_extension_sets}
 import sawtypecheck.model.{TC_EFFECT_ESCAPING, TcReceiver}
 import sawtypecheck.summaries
 import sawtypecheck.typeops.{TcClient}
@@ -97,6 +99,16 @@ public struct BorrowckPath {
     count: Int
 }
 
+// A whole-place move of function `f`: where it is (`stmt` -1 for a block's
+// terminator), the place moved, and the path a group put there takes, when a
+// join can name one (`carry_dest`).
+struct CarryMove {
+    block: Int
+    stmt: Int
+    place: BorrowckPath
+    dest: BorrowckPath
+}
+
 public struct BorrowckLoan {
     kind: BorrowckLoanKind
     path: BorrowckPath
@@ -137,6 +149,9 @@ public struct BorrowckLoan {
     // release as the borrow it accompanies, so the path names one group
     // throughout (`spawn_loans`).
     pin: Bool
+    // The spawn loan this one copies when a whole move of its group carried it
+    // (`carry_groups`), or -1.
+    carried_from: Int
 }
 
 // One access of a statement or terminator.
@@ -205,6 +220,15 @@ public struct BorrowckLoans {
     site_loans: Vector<Int>
     release_first: Vector<Int>
     release_at: Vector<Int>
+    // Where a whole move of a group carries a spawn loan to its copy: the
+    // loan, its copy (-1 when the move reaches no place a join can name), and
+    // the move's block and statement (-1 for the terminator); runs by site.
+    carry_from: Vector<Int>
+    carry_to: Vector<Int>
+    carry_block: Vector<Int>
+    carry_stmt: Vector<Int>
+    carry_first: Vector<Int>
+    carry_at: Vector<Int>
     // Per local, the first window-open call in block order taking it whole
     // as an argument, or -1.
     open_taking: Vector<Int>
@@ -448,6 +472,18 @@ extension BorrowckLoans {
         false
     }
 
+    // Whether a whole move at `site` carries loan `n` to a copy (`carry_groups`).
+    public func carried_at(&self, site: Int, n: Int) -> Bool {
+        var r = self.carry_first[site]
+        while r < self.carry_first[site + 1] {
+            if self.carry_from[self.carry_at[r]] == n {
+                return true
+            }
+            r = r + 1
+        }
+        false
+    }
+
     // Whether loan `n` is live where `live` holds the live locals, `created`
     // the loans created on some path here, and `open` the open windows.
     public func is_live(&self, n: Int, live: &Vector<Int>, created: &Vector<Int>, open: &Vector<Int>) -> Bool {
@@ -634,7 +670,9 @@ extension BorrowckProgram {
                                   trace_walks: 0, release_loan: Vector<Int>(), release_block: Vector<Int>(),
                                   release_stmt: Vector<Int>(), inst_first: Vector<Int>(), inst_stmt: Vector<Int>(),
                                   site_first: Vector<Int>(), site_loans: Vector<Int>(),
-                                  release_first: Vector<Int>(), release_at: Vector<Int>(), open_taking: Vector<Int>(),
+                                  release_first: Vector<Int>(), release_at: Vector<Int>(), carry_from: Vector<Int>(),
+                                  carry_to: Vector<Int>(), carry_block: Vector<Int>(), carry_stmt: Vector<Int>(),
+                                  carry_first: Vector<Int>(), carry_at: Vector<Int>(), open_taking: Vector<Int>(),
                                   held_first: Vector<Int>(), held_loans: Vector<Int>(), window_first: Vector<Int>(),
                                   window_loans: Vector<Int>(), spawn_list: Vector<Int>(), gathered: Vector<Int>(),
                                   gather_walks: 0, holder_local: Vector<Bool>(), any_holder: false)
@@ -684,11 +722,24 @@ extension BorrowckProgram {
         var n = 0
         while n < facts.loans.len() {
             let loan = facts.loans[n]
-            try! keys.push(borrowck_site(&facts, loan.block, loan.stmt, &var hint))
-            try! values.push(n)
+            // A carried copy is made by the transfer at its move, never at a site.
+            if loan.carried_from < 0 {
+                try! keys.push(borrowck_site(&facts, loan.block, loan.stmt, &var hint))
+                try! values.push(n)
+            }
             n = n + 1
         }
         borrowck_runs(&keys, &values, sites, &var facts.site_first, &var facts.site_loans)
+        keys.clear()
+        values.clear()
+        hint = 0
+        var cr = 0
+        while cr < facts.carry_from.len() {
+            try! keys.push(borrowck_site(&facts, facts.carry_block[cr], facts.carry_stmt[cr], &var hint))
+            try! values.push(cr)
+            cr = cr + 1
+        }
+        borrowck_runs(&keys, &values, sites, &var facts.carry_first, &var facts.carry_at)
         keys.clear()
         values.clear()
         hint = 0
@@ -1413,7 +1464,7 @@ extension BorrowckProgram {
                                            tie_first: 0, tie_count: 0, captured: kind == BorrowckLoanKind.Capture,
                                            argument: false, escape: BorrowckEscape.Contained, escape_local: -1,
                                            source: -1, source_local: -1, site: -1, group: BorrowckPath.none(),
-                                           unjoined: false, pin: false))
+                                           unjoined: false, pin: false, carried_from: -1))
     }
 
     // Whether `rv` casts to an integer type: an address kept as an integer
@@ -1557,6 +1608,7 @@ extension BorrowckProgram {
     //     group_joined (a group join, releasing the pin too)
     //     thread_loans_released (a `Thread.spawn` result's `Err` edge)
     //     pin_group
+    //     carry_groups (a whole move of the group, copying each loan)
     func spawn_loans(&self, f: Int, facts: &var BorrowckLoans, from: &Vector<Int>, to: &Vector<Int>) {
         let info = self.mir.funcs[f]
         let made = facts.loans.len()
@@ -1646,6 +1698,340 @@ extension BorrowckProgram {
         }
         if facts.loans.len() > made {
             self.spawn_releases(f, made, &var facts)
+            let copies = facts.loans.len()
+            self.carry_groups(f, &var facts, made)
+            if facts.loans.len() > copies {
+                self.spawn_releases(f, copies, &var facts)
+            }
+        }
+    }
+
+    // THE GROUP-CARRY FUNNEL: a whole move of a group carries the spawn loans
+    // and the pin of its spawns to the move's destination, so a join of the
+    // destination releases them. Each loan live at a move of its group's key,
+    // or of a place around it, is replaced there by a copy keyed on the
+    // destination (`carry_dest`) when a join can name it, and by a copy keyed
+    // on nothing when the group goes into a call, a closure, the function's
+    // result, a container or a static, so only the borrow is kept and the spawn
+    // is `loan.spawn-unjoined`. The transfer itself runs in `step_forward` and
+    // `step_forward_to`, only where the loan is held. A move of a part of the
+    // key, a replacement, `take()` and a lend stay conflicts with the pin.
+    // ENTRY POINTS:
+    //     carry_groups (from spawn_loans)
+    //     carry_moves (each move operand of a statement or call)
+    //     carry_dest (the key a move's destination gives)
+    //     step_forward, step_forward_to (the transfer)
+    //     check_access (the move-site exemption, `carried_at`)
+    func carry_groups(&self, f: Int, facts: &var BorrowckLoans, made: Int) {
+        var moves = Vector<CarryMove>()
+        self.carry_moves(f, &var facts, &var moves)
+        if moves.len() == 0 {
+            return
+        }
+        var work = Vector<Int>()
+        var n = made
+        while n < facts.loans.len() {
+            if facts.loans[n].group.local >= 0 {
+                try! work.push(n)
+            }
+            n = n + 1
+        }
+        var at = 0
+        while at < work.len() {
+            let o = work[at]
+            at = at + 1
+            let key = facts.loans[o].group
+            var reach = Vector<Bool>()
+            if facts.loans[o].carried_from < 0 {
+                reach = self.loan_reach(f, &facts, o)
+            }
+            var m = 0
+            while m < moves.len() {
+                let mv = moves[m]
+                m = m + 1
+                if not self.carry_prefix(&facts, &mv.place, &key) || self.carry_made(&facts, &mv, o) {
+                    continue
+                }
+                if reach.len() > 0 {
+                    var hint = 0
+                    let site = borrowck_site(&facts, mv.block, mv.stmt, &var hint)
+                    if site < 0 || not reach[site] {
+                        continue
+                    }
+                }
+                var moved = BorrowckPath.none()
+                if mv.dest.count >= 0 {
+                    let raw = self.carry_rebase(&var facts, &mv.dest, &key, mv.place.count)
+                    moved = self.trace_group(f, &raw, &var facts)
+                }
+                var to = -1
+                if moved.local >= 0 || not facts.loans[o].pin {
+                    var fresh = false
+                    to = self.carry_copy(&var facts, o, &moved, &var fresh)
+                    if fresh {
+                        try! work.push(to)
+                    }
+                }
+                try! facts.carry_from.push(o)
+                try! facts.carry_to.push(to)
+                try! facts.carry_block.push(mv.block)
+                try! facts.carry_stmt.push(mv.stmt)
+            }
+        }
+    }
+
+    // Each operand a statement or a call moves whole, with the key a group
+    // moved there takes (`carry_dest`): a `Take` capture is no move of a
+    // place a join could follow, and stays a conflict.
+    func carry_moves(&self, f: Int, facts: &var BorrowckLoans, out: &var Vector<CarryMove>) {
+        let info = self.mir.funcs[f]
+        var b = 0
+        while b < info.block_count {
+            let block = self.mir.blocks[info.block_first + b]
+            var s = block.first
+            while s >= 0 {
+                let here = s
+                let stmt = self.mir.stmts[s]
+                s = stmt.next
+                if stmt.kind != MirStmtKind.Assign || stmt.rvalue < 0 || stmt.place < 0 {
+                    continue
+                }
+                let rv = self.mir.rvalues[stmt.rvalue]
+                if rv.kind == MirRvalueKind.Take {
+                    continue
+                }
+                var k = 0
+                while k < rv.count {
+                    let o = self.mir.operands[self.mir.lists[rv.first + k]]
+                    k = k + 1
+                    if o.kind == MirOperandKind.Move && o.place >= 0 {
+                        let dest = self.carry_dest(f, &stmt, &rv, k - 1, o.ty, &var facts)
+                        try! out.push(CarryMove(block: b, stmt: here, place: self.path_of(o.place, &var facts),
+                                                dest: dest))
+                    }
+                }
+            }
+            if block.term == MirTermKind.Call {
+                let c = self.mir.calls[block.call]
+                var k = 0
+                while k < c.arg_count {
+                    let o = self.mir.operands[self.mir.lists[c.arg_first + k]]
+                    k = k + 1
+                    if o.kind == MirOperandKind.Move && o.place >= 0 {
+                        try! out.push(CarryMove(block: b, stmt: -1, place: self.path_of(o.place, &var facts),
+                                                dest: BorrowckPath.none()))
+                    }
+                }
+            }
+            b = b + 1
+        }
+    }
+
+    // The place a group moved by operand `k` of assignment `stmt` lands at, as
+    // a path to build a key from: the assigned place, plus the field, payload
+    // or element an aggregate puts the operand in. None when the place is one
+    // no join can name: the result, a static, an element, a deref beyond a
+    // reference parameter, or an aggregate that is no struct, enum case or
+    // tuple.
+    func carry_dest(&self, f: Int, stmt: &MirStmt, rv: &MirRvalue, k: Int, ty: Int,
+                    facts: &var BorrowckLoans) -> BorrowckPath {
+        let place = self.mir.places[stmt.place]
+        if place.local < 1 || place.static_decl >= 0 {
+            return BorrowckPath.none()
+        }
+        var j = 0
+        while j < place.count {
+            let step = self.mir.projs[place.first + j]
+            if step.kind == MirProjKind.Index || step.kind == MirProjKind.FrameSlot {
+                return BorrowckPath.none()
+            }
+            if step.kind == MirProjKind.Deref &&
+               (j != 0 || place.local > self.mir.funcs[f].param_count || facts.def_count[place.local] != 0) {
+                return BorrowckPath.none()
+            }
+            j = j + 1
+        }
+        let base = self.path_of(stmt.place, &var facts)
+        if rv.kind == MirRvalueKind.Use && rv.count == 1 {
+            return base
+        }
+        if rv.kind != MirRvalueKind.Aggregate {
+            return BorrowckPath.none()
+        }
+        if rv.aggregate == MirAggregate.Struct {
+            let members = self.mir.tc.members_of(rv.decl)
+            var seen = 0
+            j = 0
+            while j < members.len() {
+                if self.mir.tc.res.decls[members[j]].kind == ResDeclKind.Field {
+                    if seen == k {
+                        let step = MirProj(kind: MirProjKind.Field, decl: members[j], index: -1, ty: ty)
+                        return self.path_then(&base, step, &var facts)
+                    }
+                    seen = seen + 1
+                }
+                j = j + 1
+            }
+        } else if rv.aggregate == MirAggregate.Case {
+            let step = MirProj(kind: MirProjKind.Payload, decl: rv.decl, index: k, ty: ty)
+            return self.path_then(&base, step, &var facts)
+        } else if rv.aggregate == MirAggregate.Tuple {
+            let step = MirProj(kind: MirProjKind.Tuple, decl: -1, index: k, ty: ty)
+            return self.path_then(&base, step, &var facts)
+        }
+        BorrowckPath.none()
+    }
+
+    // Whether moved place `p` is key `key` or a place around it, not a part
+    // inside a reference the key passes through; a payload and a forced
+    // payload of one case are one step.
+    func carry_prefix(&self, facts: &BorrowckLoans, p: &BorrowckPath, key: &BorrowckPath) -> Bool {
+        if p.local != key.local || p.static_decl != key.static_decl || p.count > key.count {
+            return false
+        }
+        var k = 0
+        while k < p.count {
+            if not borrowck_same_step(facts.proj(&p, k), facts.proj(&key, k)) {
+                return false
+            }
+            k = k + 1
+        }
+        p.count == key.count || facts.proj(&key, p.count).kind != MirProjKind.Deref
+    }
+
+    // `dest` with the steps of `key` after its first `around` appended.
+    func carry_rebase(&self, facts: &var BorrowckLoans, dest: &BorrowckPath, key: &BorrowckPath,
+                      around: Int) -> BorrowckPath {
+        let first = facts.projs.len()
+        var k = 0
+        while k < dest.count {
+            let copied = facts.projs[dest.first + k]
+            try! facts.projs.push(copied)
+            k = k + 1
+        }
+        k = around
+        while k < key.count {
+            let copied = facts.projs[key.first + k]
+            try! facts.projs.push(copied)
+            k = k + 1
+        }
+        BorrowckPath(local: dest.local, static_decl: dest.static_decl, first: first,
+                     count: dest.count + key.count - around)
+    }
+
+    // Whether move `mv` already carries loan `n`.
+    func carry_made(&self, facts: &BorrowckLoans, mv: &CarryMove, n: Int) -> Bool {
+        var c = 0
+        while c < facts.carry_from.len() {
+            if facts.carry_from[c] == n && facts.carry_block[c] == mv.block && facts.carry_stmt[c] == mv.stmt {
+                return true
+            }
+            c = c + 1
+        }
+        false
+    }
+
+    // The copy of loan `o` keyed on `key`: one made already for the same
+    // spawn loan and key, or a new one (`fresh`).
+    func carry_copy(&self, facts: &var BorrowckLoans, o: Int, key: &BorrowckPath, fresh: &var Bool) -> Int {
+        let src = facts.loans[o]
+        let origin = if src.carried_from >= 0 { src.carried_from } else { o }
+        var n = 0
+        while n < facts.loans.len() {
+            let l = facts.loans[n]
+            if (n == origin || l.carried_from == origin) && l.pin == src.pin &&
+               borrowck_same_group_path(&facts, &l.group, &key) {
+                fresh = false
+                return n
+            }
+            n = n + 1
+        }
+        var copy = src
+        copy.carried_from = origin
+        copy.group = key
+        copy.unjoined = false
+        if src.pin {
+            copy.path = key
+        }
+        try! facts.loans.push(copy)
+        fresh = true
+        facts.loans.len() - 1
+    }
+
+    // The sites at which spawn loan `n` may be held: those a path from its
+    // creation reaches without passing a join that releases it. A copy made
+    // for a move that does not hold the loan would only grow the dump.
+    func loan_reach(&self, f: Int, facts: &BorrowckLoans, n: Int) -> Vector<Bool> {
+        let info = self.mir.funcs[f]
+        var live = Vector<Bool>()
+        var released = Vector<Bool>()
+        var site_block = Vector<Int>()
+        var b = 0
+        while b < info.block_count {
+            var i = facts.inst_first[b]
+            while i < facts.inst_first[b + 1] {
+                try! live.push(false)
+                try! released.push(false)
+                try! site_block.push(b)
+                i = i + 1
+            }
+            b = b + 1
+        }
+        var hint = 0
+        var r = 0
+        while r < facts.release_loan.len() {
+            if facts.release_loan[r] == n {
+                let s = borrowck_site(&facts, facts.release_block[r], facts.release_stmt[r], &var hint)
+                if s >= 0 {
+                    released[s] = true
+                }
+            }
+            r = r + 1
+        }
+        let loan = facts.loans[n]
+        hint = 0
+        let start = borrowck_site(&facts, loan.block, loan.stmt, &var hint)
+        var work = Vector<Int>()
+        if start >= 0 {
+            if start + 1 < facts.inst_first[site_block[start] + 1] {
+                try! work.push(start + 1)
+            } else {
+                self.carry_successors(f, &facts, site_block[start], &var work)
+            }
+        }
+        var at = 0
+        while at < work.len() {
+            var site = work[at]
+            at = at + 1
+            let blk = site_block[site]
+            let end = facts.inst_first[blk + 1]
+            var stop = false
+            while site < end && not stop {
+                if live[site] {
+                    stop = true
+                } else {
+                    live[site] = true
+                    if released[site] {
+                        stop = true
+                    } else {
+                        site = site + 1
+                    }
+                }
+            }
+            if not stop {
+                self.carry_successors(f, &facts, blk, &var work)
+            }
+        }
+        move live
+    }
+
+    // The first instruction of each successor of block `b`, pushed on `work`.
+    func carry_successors(&self, f: Int, facts: &BorrowckLoans, b: Int, work: &var Vector<Int>) {
+        let succ = self.mir.init_successors(f, b)
+        var j = 0
+        while j < succ.len() {
+            try! work.push(facts.inst_first[succ[j]])
+            j = j + 1
         }
     }
 
@@ -1791,6 +2177,9 @@ extension BorrowckProgram {
         if loan.group.local < 0 {
             return ""
         }
+        if loan.carried_from >= 0 {
+            return self.borrowck_path_text(f, &loan.group, &facts)
+        }
         let c = self.mir.calls[loan.site]
         if c.spawn != MirSpawnForm.Group {
             return ""
@@ -1843,7 +2232,7 @@ extension BorrowckProgram {
                     var released = h >= 0 && self.holds_handle(n, h, &facts)
                     if not released && joined.local >= 0 {
                         let spawned = facts.loans[n].group
-                        released = borrowck_same_path(&facts, &spawned, &joined)
+                        released = borrowck_same_group_path(&facts, &spawned, &joined)
                     }
                     if released {
                         try! facts.release_loan.push(n)
@@ -2803,7 +3192,29 @@ extension BorrowckProgram {
     public func step_forward(&self, facts: &BorrowckLoans, f: Int, b: Int, i: Int, created: &var Vector<Int>,
                              open: &var Vector<Int>) {
         let site = facts.inst_first[b] + i
-        var at = facts.site_first[site]
+        var at = facts.carry_first[site]
+        if at < facts.carry_first[site + 1] {
+            var held = Vector<Bool>()
+            var r = at
+            while r < facts.carry_first[site + 1] {
+                try! held.push(borrowck_bit(&created, 0, facts.carry_from[facts.carry_at[r]]))
+                r = r + 1
+            }
+            r = at
+            while r < facts.carry_first[site + 1] {
+                borrowck_clear_bit(&var created, 0, facts.carry_from[facts.carry_at[r]])
+                r = r + 1
+            }
+            r = at
+            while r < facts.carry_first[site + 1] {
+                let to = facts.carry_to[facts.carry_at[r]]
+                if held[r - at] && to >= 0 {
+                    borrowck_set_bit(&var created, 0, to)
+                }
+                r = r + 1
+            }
+        }
+        at = facts.site_first[site]
         while at < facts.site_first[site + 1] {
             let n = facts.site_loans[at]
             at = at + 1
@@ -2826,7 +3237,29 @@ extension BorrowckProgram {
     public func step_forward_to(&self, facts: &BorrowckLoans, f: Int, b: Int, i: Int, created: &var MirCursor,
                                 open: &var Vector<Int>) {
         let site = facts.inst_first[b] + i
-        var at = facts.site_first[site]
+        var at = facts.carry_first[site]
+        if at < facts.carry_first[site + 1] {
+            var held = Vector<Bool>()
+            var r = at
+            while r < facts.carry_first[site + 1] {
+                try! held.push(borrowck_bit(&created.state, 0, facts.carry_from[facts.carry_at[r]]))
+                r = r + 1
+            }
+            r = at
+            while r < facts.carry_first[site + 1] {
+                borrowck_cursor_bit(&var created, facts.carry_from[facts.carry_at[r]], false)
+                r = r + 1
+            }
+            r = at
+            while r < facts.carry_first[site + 1] {
+                let to = facts.carry_to[facts.carry_at[r]]
+                if held[r - at] && to >= 0 {
+                    borrowck_cursor_bit(&var created, to, true)
+                }
+                r = r + 1
+            }
+        }
+        at = facts.site_first[site]
         while at < facts.site_first[site + 1] {
             let n = facts.site_loans[at]
             at = at + 1
@@ -3167,6 +3600,33 @@ public func borrowck_same_path(facts: &BorrowckLoans, a: &BorrowckPath, b: &Borr
         let x = facts.proj(&a, k)
         let y = facts.proj(&b, k)
         if x.kind != y.kind || x.decl != y.decl || x.index != y.index {
+            return false
+        }
+        k = k + 1
+    }
+    true
+}
+
+// Whether steps `x` and `y` are one step of a group's key: the same, with a
+// payload and a forced payload of one case alike.
+func borrowck_same_step(x: MirProj, y: MirProj) -> Bool {
+    let px = x.kind == MirProjKind.Payload || x.kind == MirProjKind.Force
+    let py = y.kind == MirProjKind.Payload || y.kind == MirProjKind.Force
+    if px && py {
+        return x.decl == y.decl && x.index == y.index
+    }
+    x.kind == y.kind && x.decl == y.decl && x.index == y.index
+}
+
+// Whether group keys `a` and `b` of `facts` name one place, as
+// `borrowck_same_path` does, and `o!` names the payload an `if let` binds.
+public func borrowck_same_group_path(facts: &BorrowckLoans, a: &BorrowckPath, b: &BorrowckPath) -> Bool {
+    if a.local != b.local || a.static_decl != b.static_decl || a.count != b.count {
+        return false
+    }
+    var k = 0
+    while k < a.count {
+        if not borrowck_same_step(facts.proj(&a, k), facts.proj(&b, k)) {
             return false
         }
         k = k + 1

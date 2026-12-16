@@ -1,0 +1,15 @@
+// refuses: loan.spawn-unjoined at 13:28
+// a spawn into the fresh group that replaced a moved one is a new task: the
+// join of the moved group does not wait for it.
+func reader(v: &Vector<Int>) -> Int {
+    v.len()
+}
+
+func main() {
+    var v: Vector<Int> = [1, 2, 3]
+    var g = TaskGroup()
+    let moved = move g
+    g = TaskGroup()
+    let _ = g.spawn(reader(&v))
+    moved.join()
+}
