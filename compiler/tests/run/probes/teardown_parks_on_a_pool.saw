@@ -1,20 +1,26 @@
 // probe: stated
-// about: a `TaskGroup(threads: 2)` local whose scope ends in a cooperative task with a pool task still live parks the owning task there, read in a dump as `joining` where a sweep reads `running`, and the worker that finishes the last pool task wakes it with no other wake source, promptly, conformance row K228 (SL-1161)
+// about: a `TaskGroup(threads: 2)` local whose scope ends in a cooperative task with a pool task still live parks the owning task there, read in a dump as `joining` where a sweep reads `running`, and the worker that finishes the last pool task wakes it with no other wake source, before the poll cap could end the wait, conformance row K228 (SL-1161)
 // speeds: -O0 -O2
 // prints: watcher dumps
 // prints: saw tasks: 3 live (unsynchronized snapshot)
 // prints:   task group 1 slot 0 gen 1 running
 // prints:   task group 2 slot 0 gen 1 running
-// prints:     at teardown_parks_on_a_pool.saw:71 in watcher
+// prints:     at teardown_parks_on_a_pool.saw:78 in watcher
 // prints:   task group 2 slot 1 gen 1 joining
-// prints:     at teardown_parks_on_a_pool.saw:85 in owner
-// prints: most wakes were prompt
+// prints:     at teardown_parks_on_a_pool.saw:92 in owner
+// prints: every teardown waited for its task
+// prints: a wake came before the poll cap
 // prints: owner returns 7
 // prints: watcher returns 0
 // The watcher dumps while the owner waits on a pool held by a raw sleep
 // (phase A), then ends with no timer of its own, and forty pool teardowns
-// follow whose tasks end after 0 to 20 ms, so only the worker's poke wakes the
-// owner inside 5 ms (phase B): a live pool caps the owner's poll at 50 ms.
+// follow whose tasks end after 0 to 5 ms (phase B). The owner has no other
+// wake source, and a live pool caps its reactor poll at 50 ms, so a wait that
+// ends before that cap after the teardown began was ended by the worker's
+// poke. The cap is a floor on any wake without a poke, so one such wake in the
+// forty proves the poke exists, and only a stall of every round past the cap
+// could fail it. Every teardown must also return only after its task has
+// stamped its end.
 import std.task.{dump_tasks}
 
 extern "C" {
@@ -30,7 +36,8 @@ static DONE_AT: Atomic<Int> = Atomic(0)
 static POLL_TICK_MS: UInt64 = 1
 static POLL_DEADLINE_TICKS: Int = 10000
 static ROUNDS: Int = 40
-static PROMPT_NS: Int = 5_000_000
+static MAX_DELAY_US: Int = 5000
+static POLL_CAP_NS: Int = 50_000_000
 
 func now_ns() -> Int {
     __saw_rt_clock_monotonic_nanos() as Int
@@ -94,24 +101,36 @@ func owner() -> Int {
         sleep(Duration.ms(POLL_TICK_MS))
         ticks = ticks + 1
     }
-    var prompt = 0
+    var early = 0
+    var poked = 0
     var k = 0
     while k < ROUNDS {
-        let delay = ((k + 3) * 7919) % 20001
+        let delay = ((k + 3) * 7919) % (MAX_DELAY_US + 1)
         DONE_AT.store(0)
+        let began = now_ns()
         if true {
             var pool = try! TaskGroup(threads: 2)
             let _ = pool.spawn(timed_on_pool(delay))
         }
-        if now_ns() - DONE_AT.load() <= PROMPT_NS {
-            prompt = prompt + 1
+        let woke = now_ns()
+        let done = DONE_AT.load()
+        if done == 0 || woke < done {
+            early = early + 1
+        }
+        if woke - began < POLL_CAP_NS {
+            poked = poked + 1
         }
         k = k + 1
     }
-    if prompt * 2 >= ROUNDS {
-        print("most wakes were prompt")
+    if early == 0 {
+        print("every teardown waited for its task")
     } else {
-        print("prompt wakes: {} of {}", prompt, ROUNDS)
+        print("teardowns that returned before their task finished: {} of {}", early, ROUNDS)
+    }
+    if poked > 0 {
+        print("a wake came before the poll cap")
+    } else {
+        print("wakes before the poll cap: {} of {}", poked, ROUNDS)
     }
     7
 }

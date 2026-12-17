@@ -5,38 +5,39 @@
 // prints: -- done
 
 import std.process.{Command, CommandOutput}
-import std.time.{Instant}
 
-static STARVED_MS: UInt64 = 400
+static CHILD_DONE: Atomic<Int> = Atomic(0)
 
 func capture_child() -> String {
     var c = Command(program: "/bin/sh")
     try! c.arg("-c")
     try! c.arg("sleep 1; echo done")
     let result: CommandOutput? = try! c.output()
+    CHILD_DONE.store(1)
     if let out = result {
         return out.stdout.trim()
     }
     "<no output>"
 }
 
-func first_tick(start: Instant) -> UInt64 {
-    start.elapsed().as_millis()
+// Whether the child's capture task is still parked when this task first runs,
+// which the sibling can only see if the capture does not hold the executor.
+func first_tick() -> Bool {
+    CHILD_DONE.load() == 0
 }
 
 func main() {
-    let start = Instant.now()
     var group = TaskGroup()
     let child = group.spawn(capture_child())
-    let sibling = group.spawn(first_tick(start))
+    let sibling = group.spawn(first_tick())
 
     let when = sibling.join()
     let text = child.join()
 
-    if when < STARVED_MS {
+    if when {
         print("sibling: concurrent")
     } else {
-        print("sibling: starved ({when} ms)")
+        print("sibling: starved")
     }
     print("captured: {text}")
     print("-- done")

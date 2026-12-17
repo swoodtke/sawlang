@@ -4,7 +4,7 @@
 // The waiter parks inside `Command.output()` on the child. A sibling sets the
 // cancel word, the scheduler finds the parked frame cancelled and wakes it, and
 // `output()` re-checks `cancelled()` and returns Err — well before the child's
-// own second is up. The kind, `Interrupted`, tells that apart from a launch
+// own ten seconds are up. The kind, `Interrupted`, tells that apart from a launch
 // failure, which is a different story entirely. That is the intended behaviour:
 // std drops a cancel that lands while `output()` drains the child's stdout,
 // and returns Ok once the child exits (SL-896).
@@ -19,26 +19,24 @@
 // EXPECT: success
 // EXPECT-OUTPUT:
 // cancelled: true
-// woke early: true
 // deinits=1
 
 import std.process.*
 import std.systemerror.{SystemErrorKind}
-import std.time.*
 
 static DEINITS: Atomic<Int> = Atomic(0)
 
-// The child sleeps a second; a cancel that actually woke the park lands far
-// inside this, and one that merely waited the child out lands far outside it.
-static EARLY_MS: UInt64 = 400
 
 struct Res { id: Int }
 extension Res: NoCopy { func deinit(&var self) { DEINITS.fetch_add(1) } }
 
-func child_waiter(start: Instant) {
+func child_waiter() {
     let _held = Res(id: 1)
     var c = Command(program: "/bin/sleep")
-    try! c.arg("1")
+    // The child outlives the cancel by a wide margin, so an `Err` from
+    // `output()` can only come from the cancel waking the park; a wait that
+    // merely waited the child out returns `Ok`, which is reported as a failure.
+    try! c.arg("10")
     match c.output() {
         case Ok(done) -> print("child exited {done.exit_code} — the wait was never cancelled"),
         case Err(e) -> {
@@ -47,7 +45,6 @@ func child_waiter(start: Instant) {
                 case _ -> false
             }
             print("cancelled: {interrupted}")
-            print("woke early: {start.elapsed().as_millis() < EARLY_MS}")
         }
     }
 }
@@ -58,9 +55,8 @@ func canceller(addr: Int) unsafe {
 }
 
 func run() {
-    let start = Instant.now()
     var group = TaskGroup()
-    let waiter = group.spawn(child_waiter(start))
+    let waiter = group.spawn(child_waiter())
     let addr = waiter.cancel_addr()
     let _ = group.spawn(canceller(addr))   // runs once the waiter has parked
     waiter.join()

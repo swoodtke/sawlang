@@ -26,9 +26,12 @@
 // prints: init 4 start
 // prints: init 4 end cancelled=true
 // prints: drop tr 4
-// prints: I4 4 quick=true
+// prints: I4 4
 import std.task.*
-import std.time.{Instant}
+
+// The cancelled sleep outlasts the lane's run timeout, so the program finishes
+// only when the cancel wakes it, and no clock is read.
+static HOUR_SECS: UInt64 = 3600
 
 struct Tr { id: Int }
 extension Tr: NoCopy {
@@ -56,7 +59,7 @@ extension Thing {
     init(parked: Int) -> Thing {
         print("init {} start", parked)
         let t = Tr(id: parked)
-        sleep(Duration.secs(3))
+        sleep(Duration.secs(HOUR_SECS))
         print("init {} end cancelled={}", parked, cancelled())
         Thing(tag: move t, n: parked)
     }
@@ -100,13 +103,12 @@ func steps3() -> Int { __saw_drive_steps(i3()) }
 
 func cancel_round() {
     var group = TaskGroup()
-    let start = Instant.now()
     let t = group.spawn(i4())
     yield_now()
     yield_now()
     t.cancel()
     let r = t.join()
-    print("I4 {} quick={}", r, start.elapsed().as_millis() < 1000)
+    print("I4 {}", r)
 }
 
 func main() {

@@ -8,9 +8,10 @@
 // offloaded `blocking` seam now and the reap is `run()`'s park loop, so neither
 // costs a thread.
 //
-// Task B records when it first gets scheduled. It is runnable from the moment it
-// is spawned, so its first tick lands immediately; before the fix it landed at
-// ~1000 ms, which is what the threshold below separates.
+// Task B records whether task A's capture has returned when B first gets
+// scheduled. B is runnable from the moment it is spawned, so it runs while the
+// child is still alive; before the fix it ran only after the capture returned,
+// and the flag A sets then tells the two apart without reading a clock.
 // EXPECT: success
 // EXPECT-OUTPUT:
 // sibling: concurrent
@@ -19,35 +20,36 @@
 
 import std.process.*
 import std.task.*
-import std.time.*
 
-static STARVED_MS: UInt64 = 400
+static CHILD_DONE: Atomic<Int> = Atomic(0)
 
 func capture_child() -> String {
     var c = Command(program: "/bin/sh")
     try! c.arg("-c")
     try! c.arg("sleep 1; echo done")
     let out = try! c.output()
+    CHILD_DONE.store(1)
     return out.stdout.trim()
 }
 
-func first_tick(start: Instant) -> UInt64 {
-    start.elapsed().as_millis()
+// Whether the child's capture task is still parked when this task first runs,
+// which the sibling can only see if the capture does not hold the executor.
+func first_tick() -> Bool {
+    CHILD_DONE.load() == 0
 }
 
 func main() {
-    let start = Instant.now()
     var group = TaskGroup()
     let child = group.spawn(capture_child())
-    let sibling = group.spawn(first_tick(start))
+    let sibling = group.spawn(first_tick())
 
     let when = sibling.join()
     let text = child.join()
 
-    if when < STARVED_MS {
+    if when {
         print("sibling: concurrent")
     } else {
-        print("sibling: starved ({when} ms)")
+        print("sibling: starved")
     }
     print("captured: {text}")
     print("-- done")

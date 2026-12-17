@@ -62,12 +62,15 @@
 // prints: drop tr 1
 // prints: outer epi start
 // prints: outer epi end
-// prints: N5 22 quick=true
+// prints: N5 22
 // prints: drop holder b
 // prints: drop holder a
 // prints: drop holder inner
 import std.task.*
-import std.time.{Instant}
+
+// The cancelled sleep outlasts the lane's run timeout, so the program finishes
+// only when the cancel wakes it, and no clock is read.
+static HOUR_SECS: UInt64 = 3600
 
 struct Tr { id: Int }
 extension Tr: NoCopy {
@@ -161,7 +164,7 @@ func n4(o: &var Outer) -> Int {
 func n5(o: &var Outer) -> Int {
     borrow var row = o.slot(), var cell = row.both(1) {
         print("body 5 cancelled={}", cancelled())
-        sleep(Duration.secs(3))
+        sleep(Duration.secs(HOUR_SECS))
         print("body 5 woke cancelled={}", cancelled())
         cell += 1
     }
@@ -170,7 +173,6 @@ func n5(o: &var Outer) -> Int {
 
 func cancelled_round(o: &var Outer) {
     var group = TaskGroup()
-    let start = Instant.now()
     let t = group.spawn(n5(&var o))
     yield_now()
     yield_now()
@@ -179,7 +181,7 @@ func cancelled_round(o: &var Outer) {
     yield_now()
     t.cancel()
     let r = t.join()
-    print("N5 {} quick={}", r, start.elapsed().as_millis() < 1000)
+    print("N5 {}", r)
 }
 
 func main() {
