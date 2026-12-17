@@ -650,7 +650,9 @@ modules do.
   `listen` takes a labelled `reuse_address` (on by default), and `no_delay` is
   on by default with `set_no_delay(on:)` to change it.
 - **std.file**, **std.directory**, **std.path**, **std.env**: the filesystem
-  and environment; every fallible operation returns a `Result`.
+  and environment; every fallible operation returns a `Result`. `File` has an
+  exclusive advisory lock (`lock`, `try_lock`, `unlock`) that the system
+  releases when the process dies.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
   watch whose `next()` suspends until the signal arrives.

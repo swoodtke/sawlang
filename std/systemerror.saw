@@ -243,6 +243,8 @@ extension SystemError {
     //     File.sought
     //     File.remove
     //     File.rename
+    //     File.try_lock
+    //     File.unlock
     //     Path.canonical
     //     Command.wait
     //     Command.spawn_seam

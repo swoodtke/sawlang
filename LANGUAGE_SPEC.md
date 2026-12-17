@@ -14002,8 +14002,15 @@ Bounded local IO stays synchronous (regular-file read/write) — the never-block
 invariant is about latency-UNBOUNDED waits, not IO in general.
 
 **File and directory IO is prompt by policy, and the policy has a cost worth
-stating.** Nothing in `std.file` or `std.directory` suspends, so the calling
-thread stays inside the system call until it returns. That is deliberate: a
+stating.** Nothing in `std.file` or `std.directory` suspends, except
+`File.lock`, so the calling thread stays inside the system call until it
+returns. `File.lock` takes an exclusive advisory lock on the whole file
+(`flock(2)`), waits for as long as another holder has it, and is offloaded like
+a `blocking` extern: a task that calls it parks while a worker thread waits.
+`File.try_lock` does not wait and answers `Ok(false)` while another holder has
+the lock, and `File.unlock` releases it. The system also releases the lock when
+the file closes and when the process dies, `SIGKILL` included. The rest is
+deliberate: a
 page-cache read costs less than the thread hop an offload would add, and the
 freestanding profile has no thread to hop to, so a file API whose correctness
 depended on one could not exist there. The cost is that the promise is a property

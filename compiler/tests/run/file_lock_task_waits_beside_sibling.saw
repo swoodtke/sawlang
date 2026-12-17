@@ -1,0 +1,54 @@
+// File.lock called from a task parks that task on a worker thread, so a
+// sibling keeps ticking while the lock is awaited. The sibling releases the
+// lock after ten ticks; a lock that blocked the scheduler would never get
+// there.
+// prints: waiter took the lock
+// prints: ticks while waiting: 10
+// prints: -- done
+
+import std.file.{File}
+import std.path.{Path}
+import std.time.{Instant}
+
+static TICKS: Int = 10
+static TICK_MS: UInt64 = 20
+
+func lock_path() -> Path {
+    Path(s: "file_lock_task_waits_beside_sibling.lock")
+}
+
+func wait_for_lock() -> Int {
+    var file = try! File.open_append(lock_path())
+    try! file.lock()
+    1
+}
+
+func tick_then_release(holder: File) -> Int {
+    var ticks = 0
+    while ticks < TICKS {
+        sleep(Duration.ms(TICK_MS))
+        ticks = ticks + 1
+    }
+    try! holder.unlock()
+    ticks
+}
+
+func main() {
+    let _ = File.remove(lock_path())
+    var holder = try! File.open_append(lock_path())
+    if not (try! holder.try_lock()) {
+        print("the first holder was refused")
+        return
+    }
+    var group = TaskGroup()
+    let waiter = group.spawn(wait_for_lock())
+    let ticker = group.spawn(tick_then_release(move holder))
+    let ticks = ticker.join()
+    let took = waiter.join()
+    if took == 1 {
+        print("waiter took the lock")
+    }
+    print("ticks while waiting: {ticks}")
+    let _ = File.remove(lock_path())
+    print("-- done")
+}

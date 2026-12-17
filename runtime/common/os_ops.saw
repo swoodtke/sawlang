@@ -32,6 +32,7 @@ extern "C" {
     func chdir(path: UnsafePointer<Int8>) -> Int32
     func getcwd(buffer: UnsafePointer<Int8>, size: Int) -> UnsafePointer<Int8>?
     func realpath(path: UnsafePointer<Int8>, resolved: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
+    func flock(fd: Int32, operation: Int32) -> Int32
     // Hostname resolution; see `rt_resolve_ipv4` for why it may block.
     func getaddrinfo(node: UnsafePointer<Int8>, service: UnsafePointer<Int8>,
                      hints: UnsafePointer<Int8>, res: UnsafePointer<Int8>) -> Int32
@@ -652,4 +653,59 @@ func rt_fs_realpath(path: UnsafePointer<Int8>, status_out: UnsafePointer<Int>) u
     }
     status_out[0] = __saw_rt_last_syserror()
     return 0 as UnsafePointer<Int8>
+}
+
+// flock(2)'s operation bits, equal on macOS and Linux.
+static LOCK_EXCLUSIVE: Int32 = 2
+static LOCK_NONBLOCKING: Int32 = 4
+static LOCK_RELEASE: Int32 = 8
+
+// One flock(2) call, retried while a signal interrupts it: 0, or the negated
+// tag of its refusal.
+func flock_retrying(fd: Int, operation: Int32) unsafe -> Int {
+    while {
+        if flock(fd as Int32, operation) == (0 as Int32) {
+            return 0
+        }
+        let tag = __saw_rt_last_syserror()
+        if tag != ((SysError.Interrupted as UInt8) as Int) {
+            return 0 - tag
+        }
+    }
+}
+
+// Waits for the exclusive lock on `fd`'s open file. The call is unbounded, so
+// std declares this seam `extern blocking` and the call runs on a worker
+// thread (design 183).
+@export("__saw_rt_fs_lock")
+func rt_fs_lock(fd: Int) unsafe -> Int {
+    if not descriptor_in_range(fd) {
+        return invalid_argument()
+    }
+    return flock_retrying(fd, LOCK_EXCLUSIVE)
+}
+
+// Takes the exclusive lock when no other open file holds it: 1 when taken, 0
+// when another holds it, which is the answer and not a failure.
+@export("__saw_rt_fs_try_lock")
+func rt_fs_try_lock(fd: Int) unsafe -> Int {
+    if not descriptor_in_range(fd) {
+        return invalid_argument()
+    }
+    let status = flock_retrying(fd, LOCK_EXCLUSIVE | LOCK_NONBLOCKING)
+    if status == 0 {
+        return 1
+    }
+    if status == 0 - ((SysError.WouldBlock as UInt8) as Int) {
+        return 0
+    }
+    return status
+}
+
+@export("__saw_rt_fs_unlock")
+func rt_fs_unlock(fd: Int) unsafe -> Int {
+    if not descriptor_in_range(fd) {
+        return invalid_argument()
+    }
+    return flock_retrying(fd, LOCK_RELEASE)
 }

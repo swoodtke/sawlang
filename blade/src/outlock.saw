@@ -1,0 +1,145 @@
+// The out-dir lock: one Blade build per output directory at a time.
+//
+// Two builds into one directory race on its artifacts and stamps, whatever
+// the stamps say afterwards, so a build holds `{out}/.blade-lock` from before
+// its up-to-date check until after its last stamp. The lock is an exclusive
+// `flock(2)` on that file: the system releases it when the holder's file
+// closes or the holder dies, `SIGKILL` included, so a killed build never
+// blocks the next one. A holder file beside it names the pid and command for
+// the waiter's message; it is advisory text and the lock alone decides.
+
+import blade.layout.*
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.time.{Instant}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// How often a waiter retries, and how often it says it is still waiting.
+static POLL_MS: UInt64 = 100
+static HEARTBEAT_MS: UInt64 = 30000
+
+func lock_file_path(dir: String) -> Path {
+    Path(s: "{dir}/.blade-lock")
+}
+
+func holder_file_path(dir: String) -> Path {
+    Path(s: "{dir}/.blade-lock.holder")
+}
+
+// The build's command line, for the holder file and a waiter's message.
+func command_line() -> String {
+    var words = ""
+    let count = Env.argument_count()
+    var i = 0
+    while i < count {
+        let word = match Env.argument(i) {
+            case Ok(text) -> text,
+            case Err(_) -> "?"
+        }
+        if i > 0 {
+            words = "{words} "
+        }
+        words = "{words}{word}"
+        i = i + 1
+    }
+    words
+}
+
+// What the holder file says: `pid N: command`, or "" when it cannot be read.
+func holder_text(dir: String) -> String {
+    match File.open(holder_file_path(dir)) {
+        case Ok(file) -> {
+            var handle = move file
+            match handle.read() {
+                case Ok(data) -> match data.to_string() {
+                    case Ok(text) -> text.trim(),
+                    case Err(_) -> ""
+                },
+                case Err(_) -> ""
+            }
+        },
+        case Err(_) -> ""
+    }
+}
+
+// THE OUT-DIR LOCK: a build's claim on one output directory, given back when
+// it is dropped, on every exit path.
+// ENTRY POINTS:
+//     OutDirLock.take
+public struct OutDirLock {
+    private file: File
+    private dir: String
+}
+
+extension OutDirLock {
+    // Takes the lock on `dir`, creating the directory first, and waits while
+    // another build holds it: one line when the wait starts, naming the
+    // holder, and a line every 30 s after. `Err` names why the directory or
+    // the lock could not be made.
+    public static func take(dir: String) -> Result<OutDirLock, String> {
+        if not Path(s: dir).ensure_dir() {
+            return "could not create {dir}"
+        }
+        var file = match File.open_append(lock_file_path(dir)) {
+            case Ok(opened) -> move opened,
+            case Err(e) -> { return "could not open the build lock in {dir}: {e}" }
+        }
+        var announced = false
+        var last_line = Instant.now()
+        while {
+            match file.try_lock() {
+                case Ok(taken) -> {
+                    if taken {
+                        break
+                    }
+                },
+                case Err(e) -> { return "could not take the build lock in {dir}: {e}" }
+            }
+            if not announced {
+                let who = holder_text(dir)
+                if who.is_empty() {
+                    print("   Waiting for another blade build in {dir}")
+                } else {
+                    print("   Waiting for another blade build in {dir} ({who})")
+                }
+                announced = true
+                last_line = Instant.now()
+            } else if last_line.elapsed().as_millis() >= HEARTBEAT_MS {
+                print("   Still waiting for another blade build in {dir}")
+                last_line = Instant.now()
+            }
+            sleep(Duration.ms(POLL_MS))
+        }
+        write_holder(dir)
+        OutDirLock(file: move file, dir: dir)
+    }
+}
+
+func write_holder(dir: String) {
+    var holder = match File.create(holder_file_path(dir)) {
+        case Ok(opened) -> move opened,
+        case Err(_) -> { return }
+    }
+    let text = "pid {getpid()}: {command_line()}\n"
+    match text.to_data() {
+        case Ok(data) -> {
+            // The text only names the holder to a waiter; a short write
+            // costs the waiter a less specific line, never correctness.
+            let _ = holder.write(data)
+        },
+        case Err(_) -> {}
+    }
+}
+
+extension OutDirLock: NoCopy {
+    // The holder file goes first: once the lock file closes, the next build
+    // may write its own, and this one must not remove that.
+    func deinit(&var self) {
+        let _ = File.remove(holder_file_path(self.dir))
+    }
+}

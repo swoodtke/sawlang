@@ -17,6 +17,7 @@ import blade.lint.*
 import blade.linkinputs.*
 import blade.manifest.*
 import blade.nativec.*
+import blade.outlock.*
 import blade.resolver.*
 import blade.lock.*
 import blade.sosimg.*
@@ -1705,6 +1706,13 @@ extension Builder {
         let res = try self.resolve_deps()
         try self.check_module_paths(&res, "build")
 
+        // One build per out-dir, as in `build`. The directory is the
+        // retargeted layout's, which an image build learns from its manifest.
+        let held = match OutDirLock.take(layout.dir()) {
+            case Ok(taken) -> move taken,
+            case Err(said) -> { return BuildError(msg: said) }
+        }
+
         // The tools the build will run, resolved once: the hash names them and
         // the compile below runs them.
         let recorded = try self.recorded_tools(&cfg)
@@ -1932,6 +1940,14 @@ extension Builder {
         // Resolve dependencies + write the lock.
         let res = try self.resolve_deps()
         try self.check_module_paths(&res, "build")
+
+        // One build per out-dir, taken once the arguments are accepted so a
+        // refused build makes no directory: held until this function
+        // returns, so every exit path gives it back.
+        let held = match OutDirLock.take(self.layout.dir()) {
+            case Ok(taken) -> move taken,
+            case Err(said) -> { return BuildError(msg: said) }
+        }
 
         // Build avoidance: skip the compile when nothing reachable changed AND
         // this target's artifact is actually there. Both halves are per-target,

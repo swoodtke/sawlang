@@ -115,6 +115,9 @@ undefined state for any value of its arguments.
   `__saw_rt_tcp_local_port`, `__saw_rt_tcp_connect_start`. They create a
   descriptor or read one back, and a descriptor that is wrong or already closed
   is reported through the status word, never acted on blindly.
+- File locks: `__saw_rt_fs_lock`, `__saw_rt_fs_try_lock`,
+  `__saw_rt_fs_unlock`. They take a descriptor and no pointer, and a
+  descriptor that is wrong or closed is reported through the status word.
 
 An argument the signature admits but the operation cannot hold is answered
 `-Invalid`, the status the runtime reports for an invalid argument, and is never
@@ -797,6 +800,25 @@ or `-tag`.
   `extern` declaration does the `?`-wrapping. `readdir`/`closedir` stay bare —
   readdir's end-of-stream is not an error, and closedir's status is not
   actionable.
+- `__saw_rt_fs_lock(fd: word) -> word` — **Blocking.** Takes an exclusive,
+  advisory, whole-file lock on the open file `fd` names (`flock(2)` with
+  `LOCK_EX`), waiting until no other open file holds one: `0`, or `-tag`. The
+  lock belongs to the open file, so the OS releases it when the last
+  descriptor of that open file closes and when the process dies, `SIGKILL`
+  included. A signal that interrupts the wait is retried inside the seam. The
+  wait is unbounded, so std declares the seam `extern blocking` and the call
+  runs on an offload worker thread while the calling task parks, as
+  `__saw_rt_resolve_ipv4`'s does. A descriptor outside 0..`Int32.max` is
+  `-Invalid`.
+- `__saw_rt_fs_try_lock(fd: word) -> word` — the same lock without waiting
+  (`LOCK_EX | LOCK_NB`): `1` when this call took it, `0` when another open
+  file holds it, or `-tag`. A held lock is the answer `0`, never a failure.
+- `__saw_rt_fs_unlock(fd: word) -> word` — releases the lock `fd`'s open file
+  holds (`LOCK_UN`): `0`, or `-tag`. Releasing a lock not held is `0`.
+
+The hosted bodies are in `runtime/common/os_ops.saw`; the operation bits are
+the same on macOS and Linux. A freestanding runtime has no files and supplies
+none of the three.
 
 ## Process spawn (design 122)
 
@@ -1719,6 +1741,7 @@ a flag bit.
 | SL-1150 | `__saw_background_drive` and `__saw_background_close`, the background group's entries: not seams, definitions the compiler makes in a freestanding object whose runtime declares both, which that runtime calls. No seam's signature moved |
 | SL-933 | `__saw_rt_pthread_mutex_{lock,unlock,try_lock,destroy}` and `__saw_rt_pthread_cond_{wait,broadcast,destroy}`: seven new symbols, the operations on the gates std made through the two init seams, which std called as `pthread_*` directly. No existing signature moved |
 | SL-1202 | `__saw_rt_lock_try_acquire`: one new symbol, the non-blocking take of the one-word lock, which `Mutex` needs to wait as a task; a freestanding runtime that links `Mutex` supplies it. `__saw_rt_lock_owner`'s contract gains "top bit clear". No existing signature moved |
+| SL-1342 | `__saw_rt_fs_lock` (blocking), `__saw_rt_fs_try_lock` and `__saw_rt_fs_unlock`: three new symbols, status-carrying like `__saw_rt_fs_open`, behind `File.lock`, `File.try_lock` and `File.unlock`. A hosted runtime owes all three; no existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 

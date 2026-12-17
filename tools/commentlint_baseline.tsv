@@ -13,7 +13,6 @@ blade/src/builder.saw	refs.position	1	package whose only entry is `src/lib.saw` 
 blade/src/builder.saw	refs.position	1	state (design 64 B4). This is the sanctioned way to change the lock after
 blade/src/cli.saw	refs.position	1	design 139: `Run` carries an owned `Vector<String>`, so the enum names its
 blade/src/git.saw	refs.position	1	Git integration for Blade (design 64 B5) — shells out to the `git` CLI (no
-blade/src/lock.saw	history	1	The write half used to be discarded, so a lock file that failed halfway
 blade/src/lock.saw	refs.position	1	One locked package. This was five parallel `Vector<String>` until design 169:
 blade/src/main.saw	refs.position	1	(design 143) and `.blade/` holds Blade's dependency checkouts. A new
 blade/src/main.saw	refs.position	1	EVERY failing path must go through here. Until design 140 only `blade test`

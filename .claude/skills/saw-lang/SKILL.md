@@ -2071,7 +2071,11 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   fewer bytes when fewer are there, an empty Ok at end of file; `n` must be
   positive or it panics, since a zero-byte read would read as end of file),
   `File.write` → `Result<Int, SystemError>` (bytes written),
-  `File.seek_*`/`position` → `Result<Int, SystemError>`, `Directory.list` →
+  `File.seek_*`/`position` → `Result<Int, SystemError>`,
+  `File.lock()` (exclusive advisory whole-file lock; parks a task, never
+  blocks the scheduler) / `try_lock()` → `Result<Bool, SystemError>`
+  (`Ok(false)` = another holder) / `unlock()`; the OS frees the lock on close
+  and on process death. `Directory.list` →
   `Result<Vector<Path>, SystemError>`.
   There is no `if let` over a Result, so bind them with `try`, an inline
   catch, or `match`:

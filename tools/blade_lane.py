@@ -14,6 +14,10 @@ Steps, each printed, the first failure ending the run:
      `--linker-script` reach the build and its freshness check; `--target-cpu`
      replaces the manifest's CPU, rebuilds on a change and is refused when sawc does
      not take it.
+  5-lock. One build per out-dir: two builds into one out-dir (different linker
+     scripts) both succeed and leave the last one's image, a SIGKILLed build does
+     not block the next, and two first builds of an application into sibling
+     out-dirs leave one valid Saw.lock.
   5a. A dependency whose path holds a backslash or a double quote, or whose key
      needs quotes, resolves, locks and builds twice; a manifest the resolver
      cannot read is refused with its path, position and reason.
@@ -73,6 +77,7 @@ import struct
 import sys
 import subprocess
 import threading
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "compiler", "tools"))
@@ -570,6 +575,107 @@ def check_blade_out_dir_and_linker_script(binary=None):
         raise Failure("the edited manifest script was not linked")
     blade_refused(binary, flags + ["--linker-script", os.path.join(hal, "none.ld")], package, "does not exist")
     blade_refused(binary, flags + ["--linker-script", hal], package, "is a directory")
+
+
+def concurrent_blades(binary, jobs):
+    """Run each `(args, cwd)` of `jobs` as one Blade at the same moment: a list
+    of (exit status, output, finishing time), in order. A timeout is a Failure."""
+    results = [None] * len(jobs)
+    start = threading.Barrier(len(jobs))
+
+    def one(i):
+        args, cwd = jobs[i]
+        start.wait()
+        code, out = run_blade(binary, args, cwd)
+        results[i] = (code, out, time.monotonic())
+
+    threads = [threading.Thread(target=one, args=(i,)) for i in range(len(jobs))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+def check_blade_concurrent_builds(binary=None):
+    """Blade's out-dir lock (`{out}/.blade-lock`): two builds of one package
+    into one out-dir with different linker scripts both succeed, and what is
+    left is the build that finished last, whose stamp says up to date (four
+    trials); a build killed by SIGKILL mid-build does not block the next one;
+    two first builds of an application into sibling out-dirs both succeed and
+    leave one valid Saw.lock and no temporary file."""
+    binary = binary or SELF_BUILT
+    triple = "riscv32-unknown-none-elf"
+    if has_sawc_record(triple):
+        package, root = image_package()
+        hal = os.path.join(root, "hal", "riscv32")
+        scripts = {}
+        for name, address in (("a.ld", "0x80010000"), ("b.ld", "0x80020000")):
+            scripts[name] = os.path.join(hal, name)
+            shutil.copy(os.path.join(hal, "link.ld"), scripts[name])
+            rewrite_text_address(scripts[name], address)
+        entries = {"a.ld": 0x80010000, "b.ld": 0x80020000}
+        flags = ["build", "--target", triple]
+        waited = False
+        for trial in range(4):
+            out_dir = os.path.join(root, "contended%d" % trial)
+            print("blade: two builds with different linker scripts into one out-dir (trial %d)" % (trial + 1), flush=True)
+            names = ["a.ld", "b.ld"]
+            jobs = [(flags + ["--out-dir", out_dir, "--linker-script", scripts[n]], package) for n in names]
+            results = concurrent_blades(binary, jobs)
+            for (code, out, _), n in zip(results, names):
+                if code != 0:
+                    raise Failure("a contended build with %s exited %s\n%s" % (n, code, out))
+                waited = waited or "Waiting for another blade build" in out
+            last = names[0] if results[0][2] > results[1][2] else names[1]
+            elf = os.path.join(out_dir, "fsblade.elf")
+            if elf_entry(elf) != entries[last]:
+                raise Failure("trial %d: the build that finished last used %s (entry %#x), but the image's entry is %#x"
+                              % (trial + 1, last, entries[last], elf_entry(elf)))
+            blade_ok(binary, flags + ["--out-dir", out_dir, "--linker-script", scripts[last]], package, "(up to date)")
+        if not waited:
+            raise Failure("no contended build printed a waiting line in four trials")
+
+        print("blade: a build killed mid-build leaves the next one unblocked", flush=True)
+        out_dir = os.path.join(root, "killed")
+        holder = os.path.join(out_dir, ".blade-lock.holder")
+        proc = child_groups.start([binary] + flags + ["--out-dir", out_dir], cwd=package, env=blade_environment(),
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + BUILD_TIMEOUT_S
+            while not os.path.exists(holder):
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    raise Failure("the build to kill never wrote %s" % holder)
+                time.sleep(0.01)
+            # The whole group: a surviving sawc would go on writing the out-dir.
+            child_groups.kill(proc)
+        finally:
+            if proc.poll() is None:
+                child_groups.kill(proc)
+            proc.wait()
+            child_groups.forget(proc)
+        blade_ok(binary, flags + ["--out-dir", out_dir], package, "Finished")
+        blade_ok(binary, flags + ["--out-dir", out_dir], package, "(up to date)")
+    else:
+        print("blade: no sawc record for %s: the contended image builds are not checked" % triple, flush=True)
+
+    print("blade: two first builds of an application into sibling out-dirs", flush=True)
+    work = os.path.join(WORK_DIR, "contended_lock")
+    shutil.rmtree(work, ignore_errors=True)
+    app = manifest_app(work, 'lib = { path = "../lib" }')
+    manifest_library(os.path.join(work, "lib"), '[package]\nname = "lib"\nversion = "0.1.0"\n')
+    outs = [os.path.join(work, "out1"), os.path.join(work, "out2")]
+    results = concurrent_blades(binary, [(["build", "--out-dir", o], app) for o in outs])
+    for code, out, _ in results:
+        if code != 0:
+            raise Failure("a first build beside another exited %s\n%s" % (code, out))
+    leftovers = [n for n in os.listdir(app) if n != "Saw.lock" and n.startswith("Saw.lock")]
+    if leftovers:
+        raise Failure("Saw.lock left temporary files behind: %s" % leftovers)
+    if not os.path.exists(os.path.join(app, "Saw.lock")):
+        raise Failure("two first builds wrote no Saw.lock")
+    for o in outs:
+        blade_ok(binary, ["build", "--out-dir", o], app, "(up to date)")
 
 
 def check_blade_target_cpu_flag(binary=None):
@@ -2629,6 +2735,7 @@ def lane():
         check_blade_lock_quoting()
         check_blade_resolver_says_why()
         check_blade_out_dir_and_linker_script()
+        check_blade_concurrent_builds()
         check_blade_target_cpu_flag()
         check_blade_sawc_flags()
         check_blade_target_features_flag()

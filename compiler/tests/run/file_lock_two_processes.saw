@@ -1,0 +1,130 @@
+// File.try_lock across two processes: it sees the lock held while the other
+// process has it, and takes it once that process unlocks, exits, or is killed
+// with SIGKILL. The program runs itself as the holder.
+// prints: unlock: busy while held
+// prints: unlock: free after unlock
+// prints: exit: busy while held
+// prints: exit: free after exit
+// prints: kill: busy while held
+// prints: kill: free after kill (137)
+// prints: -- done
+
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command, Child}
+import std.env.{Env}
+import std.time.{Instant}
+
+extern "C" {
+    func getpid() safe -> Int32
+    func kill(pid: Int32, signal: Int32) safe -> Int32
+}
+
+static SIGKILL: Int32 = 9
+static POLL_MS: UInt64 = 10
+static PATIENCE_MS: UInt64 = 20000
+
+// Polls until `file` exists, or panics once the wait is hopeless.
+func await_file(name: String) {
+    let start = Instant.now()
+    while not File.exists(Path(s: name)) {
+        if start.elapsed().as_millis() > PATIENCE_MS {
+            panic("timed out waiting for {}", name)
+        }
+        sleep(Duration.ms(POLL_MS))
+    }
+}
+
+func touch(name: String) {
+    var f = try! File.create(Path(s: name))
+    try! f.close()
+}
+
+func scrub(name: String) {
+    let _ = File.remove(Path(s: name))
+}
+
+func scrub_markers(tag: String) {
+    scrub("{tag}.ready")
+    scrub("{tag}.go")
+    scrub("{tag}.unlocked")
+    scrub("{tag}.done")
+}
+
+// The holder: takes the lock, says so, waits for `go`, then ends as `how`
+// says. `unlock` releases and lingers until `done`, so the lock is free while
+// the process still lives.
+func hold(lock_path: String, how: String, tag: String) {
+    var lock_file = try! File.open_append(Path(s: lock_path))
+    try! lock_file.lock()
+    touch("{tag}.ready")
+    await_file("{tag}.go")
+    if how == "unlock" {
+        try! lock_file.unlock()
+        touch("{tag}.unlocked")
+        await_file("{tag}.done")
+    } else if how == "kill" {
+        let _ = kill(getpid(), SIGKILL)
+        sleep(Duration.ms(PATIENCE_MS))
+    }
+}
+
+func start_holder(lock_path: String, how: String, tag: String) -> Child {
+    var c = Command(program: try! Env.executable_path())
+    try! c.arg("hold")
+    try! c.arg(lock_path)
+    try! c.arg(how)
+    try! c.arg(tag)
+    return try! c.spawn()
+}
+
+func try_take(lock_path: String) -> Bool {
+    var file = try! File.open_append(Path(s: lock_path))
+    return try! file.try_lock()
+}
+
+func scenario(how: String) {
+    let tag = "file_lock_two_processes_{how}"
+    let lock_path = "{tag}.lock"
+    scrub_markers(tag)
+    var child = start_holder(lock_path, how, tag)
+    await_file("{tag}.ready")
+    if try_take(lock_path) {
+        print("{how}: TOOK THE LOCK WHILE HELD")
+    } else {
+        print("{how}: busy while held")
+    }
+    touch("{tag}.go")
+    if how == "unlock" {
+        await_file("{tag}.unlocked")
+        if try_take(lock_path) {
+            print("{how}: free after unlock")
+        } else {
+            print("{how}: STILL BUSY AFTER UNLOCK")
+        }
+        touch("{tag}.done")
+        let _ = try! child.wait()
+    } else {
+        let code = try! child.wait()
+        if not try_take(lock_path) {
+            print("{how}: STILL BUSY AFTER THE HOLDER ENDED")
+        } else if how == "kill" {
+            print("{how}: free after kill ({code})")
+        } else {
+            print("{how}: free after exit")
+        }
+    }
+    scrub_markers(tag)
+    scrub(lock_path)
+}
+
+func main() {
+    if Env.argument_count() > 1 {
+        hold(try! Env.argument(2), try! Env.argument(3), try! Env.argument(4))
+        return
+    }
+    scenario("unlock")
+    scenario("exit")
+    scenario("kill")
+    print("-- done")
+}

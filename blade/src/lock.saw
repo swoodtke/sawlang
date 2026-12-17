@@ -192,22 +192,39 @@ public func serialize(res: &Resolution, manifest_hash: String) -> String {
     b.build()
 }
 
+extern "C" {
+    func getpid() safe -> Int32
+}
+
 // Write the lock file. True on success.
+//
+// The text goes to a file of this process's own beside `path`, then renames
+// over it, so a reader or a second blade writing the same lock sees a whole
+// file, never a half-written one.
 public func write_lock(res: &Resolution, manifest_hash: String, path: Path) -> Bool {
     let text = serialize(&res, manifest_hash)
-    let f = match File.create(path) {
+    let written = Path(s: "{path.as_string()}.{getpid()}.tmp")
+    let f = match File.create(written) {
         case Ok(handle) -> move handle,
         case Err(e) -> {
-            print("warning: could not create {path.as_string()}: {e}")
+            print("warning: could not create {written.as_string()}: {e}")
             return false
         }
     }
-    // The write half used to be discarded, so a lock file that failed halfway
-    // still reported success (design 132 unit G).
+    // A write that failed halfway must not report success (design 132 unit G).
     match f.write(try! text.to_data()) {
+        case Ok(_) -> {},
+        case Err(e) -> {
+            print("warning: could not write {written.as_string()}: {e}")
+            let _ = File.remove(written)
+            return false
+        }
+    }
+    match File.rename(written, path) {
         case Ok(_) -> true,
         case Err(e) -> {
-            print("warning: could not write {path.as_string()}: {e}")
+            print("warning: could not replace {path.as_string()}: {e}")
+            let _ = File.remove(written)
             false
         }
     }
