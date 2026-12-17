@@ -19,8 +19,6 @@ struct Holder {
 }
 
 extension Holder: NoCopy {}
-extension Holder: NoMove {}
-
 func into(group: &TaskGroup) sync {
     let t = group.spawn(work(2))
 }

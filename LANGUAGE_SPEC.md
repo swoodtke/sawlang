@@ -5115,7 +5115,6 @@ which is where four rules come from without a check of their own:
 |---|---|
 | moved twice | use-after-move at the second `move` |
 | used after the call | use-after-move at the use |
-| `NoMove` | `cannot move` — `NoMove` values are not relocated |
 | a field (`(move h.res).close()`) | no partial moves; `h.res.take()` is named |
 | an indexed place (`(move v[0]).close()`) | no partial moves; `swap_out` is named |
 | Copy tier | legal; the call retires the binding, as `move` on a Copy value does |
@@ -7981,8 +7980,7 @@ address-stability contract: a thread inside a `lock()` window holds a live
 borrow of the mutex for the whole critical section, and a move needs exclusive
 access, so a move cannot be spelled while any thread is inside the lock. Moving
 an IDLE mutex relocates two words and a payload, and nothing was pointing at
-either — which is why `Mutex` is ordinary `NoCopy` and deliberately not
-[`NoMove`](#the-nomove-trait-pinned-types).
+either — which is why `Mutex` is ordinary `NoCopy`.
 
 A long critical section still holds the lock for every waiter, so state that a
 task would wait long for is better served by a `Channel`. The window cannot
@@ -8412,130 +8410,27 @@ let h = move f   // ok: f is now invalid
 // h.deinit() called at scope exit, file closed
 ```
 
-#### The `NoMove` trait (pinned types)
+#### `NoMove` is reserved
 
-**Status: implemented (design 188).** Duplication and relocation are separate
-axes. The four tiers above answer "may this value be duplicated, and at what
-cost"; `NoMove` answers a different question — "may this value live anywhere
-other than where it was built" — and a type states both:
-
-```saw-fragment
-extension Anchor: NoCopy {}
-extension Anchor: NoMove {}
-```
-
-`NoMove` does not imply `NoCopy`; it **requires** it. Declaring `NoMove` on a
-type whose copy tier is anything but a declared `NoCopy` is an error, so neither
-property is ever inferred from the other. That strictness is also where the
-model grows: `NoMove` beside `ExplicitCopy` (a pinned type with a hand-written
-`copy()` that re-registers the duplicate) opens by relaxing exactly that check.
-Like a copy policy, `NoMove` is declared beside the type, in its defining file;
-test code cannot pin a production type (see [Policy conformances: declared
-beside the type](#policy-conformances-declared-beside-the-type)).
-
-A `NoMove` value moves **once, into its home**, and never again. Its home is
-normally its binding, so the constructor's move is the only one:
+Duplication and relocation were once separate axes, and a `NoMove` trait pinned
+a type to the address its constructor built it at. It is retired: no Saw type is
+pinned, every value may move, and a `TaskGroup` moves. The name stays reserved.
+Writing it as a conformance, in a header or an extension, or as a bound is
+refused with a message saying so, and a declaration of a trait or type called
+`NoMove` is refused too:
 
 ```saw-error
-// error-rule: transfer.no-move
-// error-contains: is `NoMove`, so it lives where its constructor built it
+// error-rule: name.retired
+// error-contains: `NoMove` is retired
 struct Anchor { n: Int }
 extension Anchor: NoCopy {}
 extension Anchor: NoMove {}
-
-func make() -> Anchor {
-    var anchor = Anchor(n: 1)
-    move anchor
-    // error: cannot `move` `anchor`: `Anchor` is `NoMove`, so it lives where
-    //        its constructor built it and may not be relocated; pass `&var` to
-    //        lend it, or build the value where it has to live
-}
+// error: `NoMove` is retired: no Saw type is pinned to an address, and a
+//        `TaskGroup` moves; the name stays reserved
 ```
 
-`move x` is refused, and with it every other transfer position — the `NoCopy`
-rules funnel each one through `move`. So is `Optional.take` of a `NoMove`
-payload, which relocates the payload out of the optional. What stays legal is
-whole-referent replacement through a `&var`:
-
-```saw
-struct Anchor { n: Int }
-extension Anchor: NoCopy {}
-extension Anchor: NoMove {}
-
-func reset(a: &var Anchor) {
-    a = Anchor(n: 0)       // legal: destroy, then construct, at one address
-}
-```
-
-That is not a relocation. The old value's `deinit` runs first and the new value
-is built where the old one was.
-
-##### Placement into heap storage
-
-The other home a `NoMove` value can have is a heap chunk it is placed into:
-
-```saw-fragment
-extension Box<T, A: Allocator = GlobalAllocator> {
-    public static func make(value: T) unsafe -> Result<Box<T, A>, AllocError> {
-        ...
-        let ptr = raw as UnsafePointer<T>
-        ptr[0] = move value      // legal at a NoMove `T`
-        return Box<T, A>(ptr: ptr)
-    }
-}
-```
-
-A by-value **parameter** may be placement-moved into freshly allocated storage
-at a `NoMove` type, provided the body took no reference to the parameter before
-the placement. The caller side is what makes that sound: a value that is
-already bound cannot be moved into an argument, so a `NoMove` by-value parameter
-is always a fresh temporary whose address was never observable. Construction,
-parameter, placement is one continuous trip to the value's first and only home.
-
-Take a reference to the parameter first and the trip is over:
-
-```saw-fragment
-func place(value: Anchor) unsafe -> UnsafePointer<Anchor> {
-    ...
-    let seen = observe(&value)
-    ptr[0] = move value
-    // error: cannot `move` `value`: `Anchor` is `NoMove`, so it lives where its
-    //        constructor built it and may not be relocated.
-}
-```
-
-This is what makes the `Box` idiom below writable rather than a std-only
-privilege. It does not extend to storage that relocates: `Vector`'s `push`
-moves its elements on a growth, so a `Vector` at a `NoMove` element type is
-refused where that move is written.
-
-Containment is a **declared cascade**, in the style of the copy tiers: a struct
-or enum with a `NoMove` member does not compile until it declares `NoMove` (and
-`NoCopy`) itself.
-
-```saw-error
-// error-rule: nomove.undeclared
-// error-contains: `Server` contains NoMove member `anchor`
-struct Anchor { n: Int }
-extension Anchor: NoCopy {}
-extension Anchor: NoMove {}
-
-struct Server { anchor: Anchor, port: Int }
-extension Server: NoCopy {}
-// error: `Server` contains NoMove member `anchor` of type `Anchor` but does
-//        not declare `NoMove`: declare `extension Server: NoMove {}` beside
-//        its `NoCopy`, or hold the member behind a `Box` for a movable handle
-```
-
-Nothing is inherited silently, which means a field's movability can never change
-a type's behind the author's back. For a type that wants a movable HANDLE over
-pinned state, the answer is composition rather than a language mechanism: a
+A value whose address others hold keeps that state behind a heap pointer. A
 `Box` moves freely and what it points at stays put.
-
-`NoMove` is not a generic bound. A bound licenses a generic body to do
-something with every instantiation, and this one licenses nothing — `T: NoMove`
-is a clean error pointing at the conformance position. There is no `Pin` type,
-no projection machinery, and no blessing for self-referential values.
 
 #### Summary of Type Behaviors
 
@@ -8547,8 +8442,7 @@ no projection machinery, and no blessing for self-referential values.
 | `NoCopy` | **error** — needs `move` | no | `deinit()` |
 
 The `deinit()` in the Cleanup column is synthesized from the type's fields
-unless you write one. `NoMove` is orthogonal to every row: it does not change
-how a value transfers, it removes the one transfer `NoCopy` still allows.
+unless you write one.
 
 #### Containment Rules
 
@@ -8579,8 +8473,6 @@ The containment rules are:
   declare `Copy` too. Fields the compiler retains on its own (a `String`, a
   closure, a fixed array of either) are exempt: they put the struct on the
   automatic tier, which owes no declaration
-- **NoMove containment**: If any field is `NoMove`, the struct must declare
-  `NoMove` (and therefore `NoCopy`)
 
 There is no Deinit containment rule. Destruction is never something a type opts
 into.
@@ -11737,34 +11629,6 @@ anti-suspension boundary, so it is `sync`) plus `wake_reason(&self) sync -> Int`
   never completes blocks that join wherever it is — the same property a
   stack-local group's scope-end join already has; `Task.cancel()` is the
   tool for ending one early.
-
-  A fallible init of a `NoMove` type hands back its `Result` with the value
-  inside, and binding that `Result` and then matching it would relocate the
-  payload out of the binding, so it is refused with `transfer.no-move`. The
-  `Result` is handled where it is made instead: matched directly, or unwrapped
-  by an inline catch whose body leaves. `TaskGroup(threads: N)` is not such a
-  type: its group moves out of its `Result` like any value.
-
-  ```saw-fragment
-  // func run(group: &TaskGroup)
-  // Legal: the Result is never bound.
-  match TaskGroup(threads: 2) {
-      case Ok(group) -> run(&group),
-      case Err(e) -> print("no group: {}", e)
-  }
-
-  let group = try TaskGroup(threads: 2) catch {
-      print("no group: {error}")
-      return
-  }
-
-  // Refused, transfer.no-move: cannot `match` on `made`, a `NoMove` Result.
-  let made = TaskGroup(threads: 2)
-  match made {
-      case Ok(group) -> run(&group),
-      case Err(e) -> print("no group: {}", e)
-  }
-  ```
 - **One function, several roles.** A function may be spawned, `__saw_drive`n and
   embedded as another frame's sub-frame in the same program. The spawn role
   reaches its result and cancel word through the group-owned cell (`__cellp`)
@@ -15399,7 +15263,7 @@ struct Stats { hits: Atomic<Int> }
 extension Stats: NoCopy {}       // the fix the diagnostic names
 ```
 
-`NoCopy` and not `NoMove`: nothing pins an atomic's address, so one moves
+`NoCopy`, and nothing pins an atomic's address, so one moves
 freely into another binding, a call, or a struct. Statics are unaffected — a
 NoCopy static is legal, and every atomic operation takes `&self`.
 
@@ -16099,13 +15963,10 @@ declaration. Declaring a bound the body then EXCEEDS is also an error:
 reading the value out unwritten would be a copy for some instantiations and an
 alias for others.
 
-**Two declaration rules are derived per instance**, since a generic has no
-declaration site that could state them for every argument at once:
-
-- a container instantiated at a `NoMove` payload is itself `NoMove`
-  (`Wrap<TaskGroup>` may not be relocated; `Wrap<Int>` may);
-- a generic whose instantiated signature names an unsafe type must be declared
-  `unsafe` (a monomorphized signature is a signature — see *Unsafe Code*).
+**One declaration rule is derived per instance**, since a generic has no
+declaration site that could state it for every argument at once: a generic whose
+instantiated signature names an unsafe type must be declared `unsafe` (a
+monomorphized signature is a signature — see *Unsafe Code*).
 
 ### Compile-Time Evaluation
 
@@ -16705,10 +16566,10 @@ To conform a foreign type to a foreign trait, wrap it in a type you own.
 #### Policy conformances: declared beside the type
 
 A type's policies are facts about its implementation: how it copies
-(`Copy`, `ExplicitCopy`, `NoCopy`), whether it may be relocated (`NoMove`),
+(`Copy`, `ExplicitCopy`, `NoCopy`),
 whether its all-zero value is valid (`ZeroInit`), and whether it is safe to
 send or share across threads (`UnsafeSend`, `UnsafeSync`). Only the file that
-defines the type can vouch for them, so a conformance to any of these seven is
+defines the type can vouch for them, so a conformance to any of these six is
 declared beside the type, in its defining file. The orphan rule already keeps
 other modules out; this rule also keeps out test code.
 
@@ -16729,14 +16590,14 @@ struct Pinned {
 extension Pinned: NoCopy {}
 
 @test
-extension Pinned: NoMove {}
-// error: `Pinned` conforms to `NoMove` in test code, and `Pinned` is a
+extension Pinned: ZeroInit {}
+// error: `Pinned` conforms to `ZeroInit` in test code, and `Pinned` is a
 //        production type: a type's policies (…) are declared beside it, in
 //        its defining file, and test code is a file of its own
 ```
 
 Without the rule, test code could give a production type a second tier, a
-second movability or a second thread behaviour, and a value crossing from test
+second zero value or a second thread behaviour, and a value crossing from test
 code into production code would carry the wrong one. A refused policy
 conformance counts for nothing, so production code that moves `Pinned` is not
 refused beside it.

@@ -1,0 +1,10 @@
+// refuses: name.retired at 4:14
+// `NoMove` written as a generic bound
+
+func hold<T: NoMove>(x: T) -> Int {
+    1
+}
+
+func main() {
+    print(1)
+}

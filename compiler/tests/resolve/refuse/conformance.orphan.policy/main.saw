@@ -5,4 +5,4 @@
 
 import shapes.{Circle}
 
-extension Circle: NoMove {}
+extension Circle: ZeroInit {}

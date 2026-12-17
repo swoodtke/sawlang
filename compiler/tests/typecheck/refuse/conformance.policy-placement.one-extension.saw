@@ -10,7 +10,7 @@ struct Pinned {
 extension Pinned: NoCopy {}
 
 @test
-extension Pinned: Printable, NoMove {
+extension Pinned: Printable, ZeroInit {
     func format(&self, into: &var StringBuilder) {
         try! into.append("pinned")
     }

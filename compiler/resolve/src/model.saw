@@ -479,3 +479,22 @@ extension ResPendingKind: Deserialize {}
 extension ResBindKind: Serialize {}
 @synthesize
 extension ResBindKind: Deserialize {}
+
+// The refusal for a name that nothing defines but the language reserves,
+// naming what to write instead, or "" when `text` is no such name. A
+// declaration of `NoMove` is refused too (`add_top`).
+public func res_retired_hint(text: String) -> String {
+    if text.equals("spawn") {
+        return "`spawn \{ ... \}` no longer names an engine: write `Thread.spawn \{ ... \}` for an OS thread (blocking, `join()` waits), or `Task.spawn(work(...))` or `group.spawn(work(...))` for a cooperative task"
+    }
+    if text.equals("TaskHandle") {
+        return "undefined type `TaskHandle`: `TaskHandle<T>` is `Task<T>` (design 242); the cooperative engine owns the `Task` vocabulary, and `Thread<T>` is what `Thread.spawn` hands back"
+    }
+    if text.equals("VoidTaskHandle") {
+        return "undefined type `VoidTaskHandle`: `VoidTaskHandle` is `VoidTask` (design 242)"
+    }
+    if text.equals("NoMove") {
+        return "`NoMove` is retired: no Saw type is pinned to an address, and a `TaskGroup` moves; the name stays reserved"
+    }
+    ""
+}

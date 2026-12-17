@@ -9,8 +9,6 @@ struct Holder {
 }
 
 extension Holder: NoCopy {}
-extension Holder: NoMove {}
-
 func work(n: Int, label: String) -> Int {
     n
 }

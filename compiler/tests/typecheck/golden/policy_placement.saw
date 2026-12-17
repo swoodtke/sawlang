@@ -4,16 +4,13 @@
 // every policy beside it, and test code uses them; a test-only conformance to
 // a trait that is no policy stays legal on it. A test-only type declares its
 // own policies in test code, in a separate `@test` declaration or in a group,
-// since every `@test` declaration and group of a module is one test file, and
-// its `NoMove` cascade holds there as in production code.
+// since every `@test` declaration and group of a module is one test file.
 
 struct Anchor {
     n: Int
 }
 
 extension Anchor: NoCopy {}
-
-extension Anchor: NoMove {}
 
 struct Gauge {
     private level: Int
@@ -58,18 +55,12 @@ struct Pin {
 extension Pin: NoCopy {}
 
 @test
-extension Pin: NoMove {}
-
-@test
 struct Mount {
     pin: Pin
 }
 
 @test
 extension Mount: NoCopy {}
-
-@test
-extension Mount: NoMove {}
 
 @test
 struct FakeBuf {

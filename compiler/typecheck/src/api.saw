@@ -210,7 +210,6 @@ extension TcProgram {
                         explicit_copy: self.res.lang_item(ResLang.ExplicitCopyTrait),
                         no_copy: self.res.lang_item(ResLang.NoCopyTrait),
                         deinit: self.res.lang_item(ResLang.DeinitTrait),
-                        no_move: self.res.lang_item(ResLang.NoMoveTrait),
                         equatable: self.res.lang_item(ResLang.EquatableTrait),
                         comparable: self.res.lang_item(ResLang.ComparableTrait),
                         hashable: self.res.lang_item(ResLang.HashableTrait),

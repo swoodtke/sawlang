@@ -365,7 +365,6 @@ nullable pointer (null is `None`), and an aggregate by value is refused.
 | `constant.negative-length`, `constant.overflow`, `constant.shift-range`, `constant.divide-by-zero`, `type.mismatch` | a length, repeat count or written argument that names a const parameter and is wrong only at an instance (below, "Instance constants"): arithmetic that faults there is the fault's own rule, a length or count that is negative is `constant.negative-length`, and an argument its parameter's type does not hold is `type.mismatch`, whether written, forwarded or inferred. Each is reported once per instance at the expression written in the generic, naming the instance | `constant.negative-length.instance`, `.default`, `.struct-default`, `.struct-nested-argument`, `.forwarded-call`, `.inferred`, `.instance-riscv32`; `constant.shift-range.instance`; `constant.overflow.instance-uint8`, `.recursion-int`, `.recursion-uint8`, `.callee-signature`; `constant.divide-by-zero.instance`, `.ignored-argument`, `.struct-argument`, `.two-arguments`, `.read-as-value`; `type.mismatch.instance-forwarded`, `-forwarded-struct`, `-forwarded-unsigned`, `-inferred`, `-argument-arithmetic`, `-length-word-riscv32` |
 | `atomic.width` | an `Atomic<X>` that only an instantiation forms and the atomic type funnel refuses as wider than the target's native atomics, once per type, where the item was reached; one a written or inferred position carries is typecheck's. `atomic.type` is typecheck's alone: the atomic traits are sealed, so no generic instantiates `Atomic<X>` at a type an atomic cannot hold (SL-1226) | `atomic.width` |
 | `memory.trivial`, `memory.enum`, `memory.intent` | an `UnsafeMemory<T, Use>` that only an instantiation forms whose `T` is not trivially copyable, holds an enum, or whose `Use` is neither `Device` nor `Normal`, judged by typecheck's view-type funnel, once per type, where the item was reached; one a written or inferred position carries is typecheck's (SL-914) | `memory.trivial`, `memory.enum`, `memory.intent` |
-| `transfer.no-move` | a generic body's move out of a place, which typecheck records where the type names a type parameter, at an instantiation that makes the type `NoMove`: the first such move of each declaration at each set of arguments, its body's, its closures' and its accessor halves' together. A spelled `move`, a `[move x]` capture and a local's by-value read at its last use all count; the fresh placement of a by-value parameter no reference has named does not. A concrete type's is typecheck's (SL-662) | `transfer.no-move`, a `Vector`'s growth; `.element`, `Vector.pop`'s move out of its buffer; `.forward`, a read at its last use; `.capture`, a `[move x]` capture; `.placement-after-borrow`, the placement once a reference named the parameter; `.take`, an Optional's payload; `.map`, a `Map`'s entries |
 
 **Instance constants.** Arithmetic over a const parameter is a symbolic
 constant that folds when the parameter has a value (`compiler/tests/typecheck/README.md`),
@@ -402,9 +401,7 @@ A refusal whose node lies in std or the builtin module is reported at the
 nearest call the program writes on the chain of items that reached it
 (each item's origin and the node there), its message naming the std
 position, since that call is the one the program's author can change; the
-backend's `backend.not-yet` refusals go through the same funnel
-(`transfer.no-move`, the move `Vector.push`'s growth makes in
-`reserve_slots`).
+backend's `backend.not-yet` refusals go through the same funnel.
 
 A refusal made while deciding a function item at concrete arguments, a
 generic's instance, ends with the clause (in the instantiation `NAME`), so

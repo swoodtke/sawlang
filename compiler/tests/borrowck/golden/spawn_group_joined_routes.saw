@@ -18,8 +18,6 @@ struct Pool {
     n: Int
 }
 extension Pool: NoCopy {}
-extension Pool: NoMove {}
-
 struct Shared {
     tasks: Arc<TaskGroup>
 }

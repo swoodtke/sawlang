@@ -47,8 +47,6 @@ struct Holder {
 }
 
 extension Holder: NoCopy {}
-extension Holder: NoMove {}
-
 func spawn_into(group: &TaskGroup, n: Int) -> Int {
     let h = group.spawn(square(n))
     h.join()

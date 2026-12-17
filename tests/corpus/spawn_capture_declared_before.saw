@@ -5,8 +5,8 @@
 // Here `n` and `log` are declared BEFORE the group, so the soundness argument
 // holds: destruction is LIFO, the group's `Deinit` structured-joins its
 // children at scope exit, and everything declared ahead of the group is still
-// alive when that join runs. `NoMove` (unit 4) closes the other way out —
-// the group cannot be moved somewhere its borrows do not reach.
+// alive when that join runs. A group that moves carries its
+// spawn borrows with it, so no move takes it where its borrows do not reach.
 //
 // A shared `[&x]` capture and an exclusive `[&var x]` capture are both here,
 // each read back after `join()` so the write is observed at the root.

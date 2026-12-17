@@ -2,7 +2,7 @@
 // about: a value std destroys through a pointer runs its `deinit` at the address it lives at (SL-662)
 // speeds: -O0 -O2
 // Each `deinit` compares its own address with the one its value was placed
-// at: a `NoMove` value in a raw slot `drop_in_place` destroys, and one a
+// at: a value in a raw slot `drop_in_place` destroys, and one a
 // `Box` holds, the box moved twice and then dropped by a struct's glue; and
 // the elements of a `Vector` and the value of a `Map` entry, which their
 // destructors reach through `drop_in_place` too. A relocation before the drop
@@ -33,8 +33,6 @@ extension Pinned: NoCopy {
         print("{}: deinit {} where it lives: {}", label(self.id), self.id, here == EXPECTED)
     }
 }
-
-extension Pinned: NoMove {}
 
 func label(id: Int) -> String {
     if id == 1 {

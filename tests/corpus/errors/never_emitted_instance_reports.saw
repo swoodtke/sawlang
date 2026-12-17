@@ -1,7 +1,7 @@
 // XFAIL: SL-752
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: cannot `move` `old`: `Anchor` is `NoMove`
-// EXPECT-ERROR-CONTAINS: in the instantiation `Vector<Anchor, GlobalAllocator>.swap_out`
+// EXPECT-ERROR-CONTAINS: divides by zero
+// EXPECT-ERROR-CONTAINS: in the instantiation `per<4>`
 //
 // A DIAGNOSTIC LIVING ONLY IN A DEMANDED-BUT-NEVER-EMITTED INSTANCE'S BODY
 // FIRES IN AN EXECUTABLE BUILD — design 218c Amendment A5(a)'s pin, and the
@@ -15,21 +15,18 @@
 // `-c` and `-o` report identically, and this is the test that says so.
 //
 // `wire` is never called, so design 168's reachability strip emits no body for
-// it and none for the `Vector<Anchor, GlobalAllocator>` methods it demands. The
-// instance still EXISTS — the fixpoint's roots are every concrete declaration —
-// so it is materialized and checked, and the refusal below is what a
-// `Vector` at a `NoMove` element type owes: `Vector` RELOCATES its elements on
-// a growth and on a `swap_out`, which is the containment design 188 states and
-// which nothing had ever enforced through a generic.
+// it and none for `per<4>`, which it demands. The instance still EXISTS — the
+// fixpoint's roots are every concrete declaration — so it is materialized and
+// checked, and the refusal below is what an array length that divides by
+// zero at that one argument owes.
 
-struct Anchor { n: Int }
-extension Anchor: NoCopy {}
-extension Anchor: NoMove {}
+func per<const N: Int>() -> Int {
+    let a = [0u8; 8 / (N - 4)]
+    a.len()
+}
 
 func wire() -> Int {
-    var v = Vector<Anchor>()
-    let _ = v.swap_out(0, Anchor(n: 1))
-    v.len()
+    per<4>()
 }
 
 func main() {

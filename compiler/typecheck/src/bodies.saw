@@ -40,7 +40,7 @@ import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT, TC_FLAG_STATIC, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
                                TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend,
-                               TcPendingConstant, TcReceiver, TcRelocation, TcRole, TcSig, TcSource, TcStaticTyping, TcStatusKind, TcStaticVerdict, TcUse}
+                               TcPendingConstant, TcReceiver, TcRole, TcSig, TcSource, TcStaticTyping, TcStatusKind, TcStaticVerdict, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.overloads.{tc_check_redeclarations}
 import sawtypecheck.program.{TcProgram}
@@ -373,7 +373,6 @@ extension TcProgram {
         self.loop_breaks = Vector<Int>()
         self.catch_frames = Vector<Int>()
         self.catch_errors = Vector<Int>()
-        self.referenced_params = Vector<Int>()
         self.current_root = root
         self.body_lends = false
     }
@@ -1312,8 +1311,7 @@ extension TcProgram {
     }
 
     // What a `match` scrutinee's bindings take their parts from: a
-    // temporary; an owned local, consumed unless its type copies silently,
-    // which moves it into the match's own storage and so is a relocation;
+    // temporary; an owned local, consumed unless its type copies silently;
     // or anything else a place is, which the match borrows. A name that
     // reads through a borrow owns nothing, so a match borrows it as it
     // borrows a reference: a `borrow` binding, a payload binding aliasing a
@@ -1337,8 +1335,6 @@ extension TcProgram {
                     return TcOrigin.Place
                 }
                 self.set_use(scrutinee, TcUse.Move)
-                let d = self.current_decl
-                self.check_relocation(scrutinee, scrutinee, t, d, TcRelocation.Match)
                 return TcOrigin.Owned
             }
         }
@@ -1351,34 +1347,12 @@ extension TcProgram {
         let target = self.res.first_node_child(s)
         let value = self.res.last_node_child(s)
         let t = self.check_target(target, TcUse.Write)
-        let outer = self.placement_value
-        if self.is_pointer_write(target) {
-            self.placement_value = self.unparen(value)
-        }
         self.check_assigned(value, t)
-        let placed = self.placement_value
-        if self.is_pointer_write(target) && self.is_fresh_parameter(placed) {
-            try! self.fresh_placements.push(placed)
-        }
-        self.placement_value = outer
         // A non-escaping local may take another non-escaping value; any other
         // target holds it past the call (SL:open-questions D35).
         if self.nonescaping_value(value) && not self.nonescaping_value(target) {
             self.refuse_escape(value, "the assignment's target")
         }
-    }
-
-    // Whether assignment target `target` writes through a mutable raw
-    // pointer, `ptr[i]`: the one write into storage nothing initialized.
-    func is_pointer_write(&var self, target: Int) -> Bool {
-        if not self.has_alt(target, Alt.Expr_Subscript_Single) {
-            return false
-        }
-        let base = self.res.first_node_child(target)
-        let bt = self.final_type(base)
-        let inner = self.referent(bt)
-        let t = if inner >= 0 { inner } else { bt }
-        self.nominal_decl(t) == self.known.unsafe_pointer
     }
 
     // `place op= value`: the target is read and written, and the value
@@ -6329,7 +6303,6 @@ extension TcProgram {
     func ref_expr(&var self, e: Int, exclusive: Bool) -> Int {
         let operand = self.res.first_node_child(e)
         let _ = self.expr(operand, TC_WANT_NONE)
-        self.note_parameter_reference(operand)
         if exclusive {
             self.set_use(operand, TcUse.BorrowVar)
         } else {
@@ -6444,7 +6417,6 @@ extension TcProgram {
             self.refuse(e, "consumes.move-self", msg.build())
         } else if not self.has_error(t) {
             self.check_whole_move(e, operand)
-            self.check_no_move(e, operand)
         }
         if not self.has_error(t) && not self.expr_place[operand] {
             self.refuse_not_a_place(operand)
@@ -6546,133 +6518,6 @@ extension TcProgram {
             try! msg.append("move the whole value, or keep the part in a binding of its own")
         }
         self.refuse(e, "transfer.partial-move", msg.build())
-    }
-
-    // A spelled `move`, judged by the relocation funnel. The one exception is
-    // a by-value parameter placed into fresh storage, `ptr[i] = move param`,
-    // before any `&`, `&var` or `borrow` named it: no caller can hand over a
-    // bound one, so the parameter is a temporary on its way home (design 188).
-    func check_no_move(&var self, e: Int, operand: Int) {
-        let t = self.final_type(operand)
-        let place = self.unparen(operand)
-        if e == self.placement_value && self.is_fresh_parameter(place) {
-            return
-        }
-        let d = self.current_decl
-        self.check_relocation(e, place, t, d, TcRelocation.Move)
-    }
-
-    // THE RELOCATION FUNNEL: a move, written at `at`, of the value `place`
-    // names, of type `t`, in the body of declaration `d`. A `NoMove` value
-    // moves once, from its constructor into its home, so a move of one out of
-    // a place is refused here; a NoCopy value leaves a place by no other road.
-    // A type only an instantiation decides is recorded, and mono refuses it at
-    // each instantiation that makes it `NoMove` (SL-662). A consumed match's
-    // payload bindings are not entries: the scrutinee's move is the one
-    // relocation, and a later move of a binding is a spelled `move`.
-    // ENTRY POINTS:
-    //     check_no_move
-    //     scrutinee_origin
-    //     add_capture
-    //     check_take
-    //     settle_body_paths
-    public func check_relocation(&var self, at: Int, place: Int, t: Int, d: Int, how: TcRelocation) {
-        if t < 0 || self.has_error(t) {
-            return
-        }
-        if self.is_no_move(t) {
-            let m = self.node_module(at)
-            let msg = self.relocation_text(m, place, t, how, "")
-            self.refuse_in(m, at, "transfer.no-move", msg)
-            return
-        }
-        if d < 0 || (self.types.ty(t).holds & TC_HOLDS_PARAM) == 0 {
-            return
-        }
-        try! self.relocations.push(at)
-        try! self.relocation_places.push(place)
-        try! self.relocation_types.push(t)
-        try! self.relocation_decls.push(d)
-        try! self.relocation_hows.push(how)
-    }
-
-    // The message a relocation `how` of `place`, at `NoMove` type `t`, is
-    // refused with; `instance` names the instantiation that made `t`, or is
-    // empty.
-    public func relocation_text(&self, m: Int, place: Int, t: Int, how: TcRelocation,
-                                instance: String) -> String {
-        var verb = "`move`"
-        var what = "may not be relocated"
-        var hint = "pass `&var` to lend it, or build the value where it has to live"
-        match how {
-            case Capture -> {
-                what = "may not be moved into a closure"
-            },
-            case Take -> {
-                verb = "`take()` the payload of"
-                what = "may not be moved out of its optional"
-            },
-            case Match -> {
-                verb = "`match` on"
-                what = "a `match` that consumes it would move it into the match's own storage"
-                hint = "match it through a `&` or `&var` parameter, which borrows it where it lives"
-            },
-            case _ -> {}
-        }
-        var msg = StringBuilder()
-        try! msg.append("cannot ")
-        try! msg.append(verb)
-        try! msg.append(" `")
-        try! msg.append(self.text(m, place))
-        if instance.len() > 0 {
-            try! msg.append("` in the instantiation `")
-            try! msg.append(instance)
-        }
-        try! msg.append("`: `")
-        try! msg.append(self.type_text(t))
-        try! msg.append("` is `NoMove`, so it lives where its constructor built it and ")
-        try! msg.append(what)
-        if instance.len() > 0 {
-            try! msg.append("; a generic that relocates its values cannot hold one")
-        } else {
-            try! msg.append("; ")
-            try! msg.append(hint)
-        }
-        msg.build()
-    }
-
-    // Whether name `place` is a by-value parameter of the body being checked
-    // that no reference has named yet.
-    func is_fresh_parameter(&self, place: Int) -> Bool {
-        if not self.has_alt(place, Alt.Expr_Name) && not self.has_alt(place, Alt.Expr_NameRef) {
-            return false
-        }
-        let leaf = self.res.first_leaf(place)
-        let b = self.binding_at(leaf)
-        if b.kind != ResBindKind.Local || b.node < 0 {
-            return false
-        }
-        tc_contains(&self.param_leaves, b.node) && not tc_contains(&self.referenced_params, b.node)
-    }
-
-    // Notes a reference to a parameter, which ends its fresh journey.
-    func note_parameter_reference(&var self, operand: Int) {
-        let place = self.unparen(operand)
-        if not self.has_alt(place, Alt.Expr_Name) && not self.has_alt(place, Alt.Expr_NameRef) {
-            return
-        }
-        let leaf = self.res.first_leaf(place)
-        let b = self.binding_at(leaf)
-        if b.kind == ResBindKind.Local && b.node >= 0 && not tc_contains(&self.referenced_params, b.node) {
-            try! self.referenced_params.push(b.node)
-        }
-    }
-
-    // `take()` at `e` moves the payload of optional `base`, of type `t`, out.
-    func check_take(&var self, e: Int, base: Int, t: Int) {
-        let payload = self.arg_of(t, 0)
-        let d = self.current_decl
-        self.check_relocation(e, base, payload, d, TcRelocation.Take)
     }
 
     // A `move` of a whole binding takes what the binding owns, never what it
@@ -9811,7 +9656,6 @@ extension TcProgram {
         let exclusive = self.has_alt(e, Alt.Borrow_Place_Var)
         let inner = self.res.first_node_child(e)
         let _ = self.expr(inner, TC_WANT_NONE)
-        self.note_parameter_reference(inner)
         if exclusive {
             self.set_use(inner, TcUse.BorrowVar)
         } else {
@@ -10367,9 +10211,6 @@ extension TcProgram {
         }
         // An Optional the new std declares writes its own `take`, which
         // moves the payload out as the builtin one does.
-        if text.equals("take") && self.is_optional(t) {
-            self.check_take(e, base, t)
-        }
         if text.equals("deinit") {
             self.refuse_manual_deinit(leaf)
             self.set_use(base, TcUse.Borrow)
@@ -10746,7 +10587,6 @@ extension TcProgram {
         c.owner = t
         self.calls[at] = c
         if text.equals("take") {
-            self.check_take(e, base, t)
             return self.set_type(e, t, false)
         }
         if text.equals("copy") {
@@ -15675,8 +15515,8 @@ extension TcProgram {
     }
 
     // The new std's in-place drop (SL-662): one `UnsafePointer<T>`, whose
-    // pointee MIR drops where it lies, so a `NoMove` value is destroyed at
-    // its home. A const pointer is refused, since destroying writes.
+    // pointee MIR drops where it lies, so a value is destroyed at its
+    // address. A const pointer is refused, since destroying writes.
     func deinit_in_place(&var self, e: Int, d: Int, name: String, args: &TcArgs) -> Int {
         if args.values.len() != 1 {
             self.refuse(e, "call.arity", "`__saw_deinit_in_place` takes the pointer to the value it destroys")
@@ -17808,8 +17648,6 @@ extension TcProgram {
                 let name = self.capture_name(binding)
                 self.refuse_move_from_borrow(entry, name, reason)
                 frame = false
-            } else {
-                self.check_relocation(entry, binding, t, d, TcRelocation.Capture)
             }
         } else if entry >= 0 && self.has_alt(entry, Alt.Expr_Capture_Copy) {
             let value = not reference && t >= 0 && not self.has_error(t)

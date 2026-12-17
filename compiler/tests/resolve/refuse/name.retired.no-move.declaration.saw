@@ -1,0 +1,8 @@
+// refuses: name.retired at 4:7
+// a user declaration of the reserved name
+
+trait NoMove {}
+
+func main() {
+    print(1)
+}

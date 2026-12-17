@@ -398,9 +398,6 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
             return false
         }
         if let old = self.buffer {
-            // Each element changes address, so a growth is refused where it
-            // is instantiated at a `NoMove` element (spec, Placement into
-            // heap storage).
             let slots = fresh as UnsafePointer<T>
             var i = 0
             while i < self.length {

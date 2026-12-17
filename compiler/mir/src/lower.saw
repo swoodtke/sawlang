@@ -4923,7 +4923,7 @@ extension MirProgram {
 
     // `__saw_deinit_in_place(at)`: a drop of `(*at)`, so the pointee's glue
     // runs at the address the value lives at. Moving it out first would run
-    // a `NoMove` value's `deinit` at a copy (SL-662).
+    // its `deinit` at a copy (SL-662).
     func deinit_in_place(&var self, e: Int, t: Int) -> MirVal {
         let written = self.written_arguments(e)
         if written.len() != 1 {

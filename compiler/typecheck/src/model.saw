@@ -291,20 +291,6 @@ public enum TcUse: UInt8 {
     case Test = 9
 }
 
-// How a move out of a place is written, which a `NoMove` refusal names.
-public enum TcRelocation: UInt8 {
-    // A spelled `move`.
-    case Move = 0,
-    // A generic body's by-value read of a local at its last use.
-    case Read = 1,
-    // A `[move x]` capture.
-    case Capture = 2,
-    // `take()` of an optional's payload.
-    case Take = 3,
-    // A `match` that consumes an owned binding.
-    case Match = 4
-}
-
 // An implicit conversion, one step of an expression's adjustment chain.
 public enum TcAdjustKind: UInt8 {
     // A literal or constant takes the type its position expects (design 87).
@@ -847,11 +833,6 @@ extension TcCall: Deserialize {}
 extension TcAllowance: Serialize {}
 @synthesize
 extension TcAllowance: Deserialize {}
-
-@synthesize
-extension TcRelocation: Serialize {}
-@synthesize
-extension TcRelocation: Deserialize {}
 
 @synthesize
 extension TcSummary: Serialize {}

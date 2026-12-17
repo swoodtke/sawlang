@@ -74,8 +74,8 @@ func main() unsafe {
     // A multi-threaded group needs one 128-byte block for its run-queue lock
     // and condition variable, and that is the allocation this refuses. Nothing
     // is half-built on the `Err` path: the vectors above it own no storage yet.
-    // The `Result` is matched where it is made, never bound: a `NoMove` payload
-    // cannot be relocated into a binding's `match`. Denial is switched off in
+    // The `Result` is matched where it is made, never bound,
+    // so denial is switched off in
     // each arm, since the scrutinee is the only call that needs it.
     __saw_rt_alloc_deny_after(0)
     match TaskGroup(threads: 2) {

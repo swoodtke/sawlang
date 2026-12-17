@@ -78,7 +78,7 @@ _FIX_NONE = re.compile(r"^// fix: none$")
 _RULE_ID = re.compile(r'"((?:for|type|conformance|synthesize|copy|unsafe|slice|member|call|infer|'
                       r'transfer|subscript|pattern|format|extension|implicit-member|operator|'
                       r'init|deinit|effect|match|result|borrowing|borrows|consumes|static|'
-                      r'capture|closure|escaping|mutability|nomove|constant|float|static_assert|trait|atomic|lends|'
+                      r'capture|closure|escaping|mutability|constant|float|static_assert|trait|atomic|lends|'
                       r'export|extern|erasure|spawn|drive|overload|zeroinit|entry|import|alloc|memory|atomics|'
                       r'attribute|funcpointer|inline|lint|loop)\.[a-z-]+(?:\.[a-z-]+)?)"')
 

@@ -17,7 +17,7 @@ import sawparse.grammar.{Alt}
 import sawresolve.imports.{res_decl_binding, res_is_function, res_same_binding}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.prelude.{res_is_std_intrinsic, res_is_test_driver, res_is_test_intrinsic}
-import sawresolve.model.{ResBindKind, ResBinding, ResDeclKind, ResImportForm, ResLocal,
+import sawresolve.model.{res_retired_hint, ResBindKind, ResBinding, ResDeclKind, ResImportForm, ResLocal,
                          ResModuleKind, ResPending, ResPendingKind, ResQualifierShadow}
 import sawresolve.program.{ResProgram}
 
@@ -63,21 +63,6 @@ func res_join_names(names: &Vector<String>, last: String) -> String {
         k = k + 1
     }
     out.build()
-}
-
-// The refusal for a name the language retired, naming what replaced it, or
-// "" when `text` is no retired name.
-func res_retired_hint(text: String) -> String {
-    if text.equals("spawn") {
-        return "`spawn \{ ... \}` no longer names an engine: write `Thread.spawn \{ ... \}` for an OS thread (blocking, `join()` waits), or `Task.spawn(work(...))` or `group.spawn(work(...))` for a cooperative task"
-    }
-    if text.equals("TaskHandle") {
-        return "undefined type `TaskHandle`: `TaskHandle<T>` is `Task<T>` (design 242); the cooperative engine owns the `Task` vocabulary, and `Thread<T>` is what `Thread.spawn` hands back"
-    }
-    if text.equals("VoidTaskHandle") {
-        return "undefined type `VoidTaskHandle`: `VoidTaskHandle` is `VoidTask` (design 242)"
-    }
-    ""
 }
 
 // Where a name is looked up: a value position sees locals, a type position

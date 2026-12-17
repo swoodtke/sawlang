@@ -1,4 +1,4 @@
-// refuses: loan.spawn-unjoined at 18:37
+// refuses: loan.spawn-unjoined at 16:37
 // a borrowing spawn into a group held in a struct field, the handle never
 // joined.
 func reader(v: &Vector<Int>) -> Int {
@@ -10,8 +10,6 @@ struct Pool {
     n: Int
 }
 extension Pool: NoCopy {}
-extension Pool: NoMove {}
-
 func main() {
     var v: Vector<Int> = [1, 2, 3]
     var pool = Pool(group: TaskGroup(), n: 1)

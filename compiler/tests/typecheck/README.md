@@ -303,7 +303,7 @@ The per-declaration filter, by position (SL-626):
 | a test-only twin of a production function, `main` included, with `@test` or in a group: a test build holds both, though a normal build emits neither test-only one | refused, `overload.indistinguishable` | overload.indistinguishable.test-only, .test-only-main, .test-only-main-group |
 | an importer naming as a value the one overload it sees; a set whose first declaration is narrower than a later public one, imported; the module calling its own private overloads | allowed | multi/overload_visibility |
 
-A type's policies, `Copy`, `ExplicitCopy`, `NoCopy`, `NoMove`, `ZeroInit`,
+A type's policies, `Copy`, `ExplicitCopy`, `NoCopy`, `ZeroInit`,
 `UnsafeSend` and `UnsafeSync`, are declared only in the file that defines
 the type, and test code is a file of its own (SL-659, the user's ruling (a)):
 an `@test` declaration, an `@test { }` group and a sidecar each count as one,
@@ -323,14 +323,12 @@ module, so the test-only rows cover it:
 
 | row | verdict | covered by |
 |---|---|---|
-| a test-only `NoCopy` (with its `deinit`), `Copy` (with its hook), `ExplicitCopy`, `NoMove`, `UnsafeSend` or `UnsafeSync` conformance on a production type, in an `@test` declaration | refused | conformance.policy-placement, .copy, .explicit-copy, .no-move, .unsafe-send, .unsafe-sync |
-| the same in an `@test { }` group, `ZeroInit` and a group's static of the type included | refused | conformance.policy-placement.group, .copy-group, .explicit-copy-group, .no-move-group, .unsafe-send-group, .unsafe-sync-group, .zero-init-group |
+| a test-only `NoCopy` (with its `deinit`), `Copy` (with its hook), `ExplicitCopy`, `UnsafeSend` or `UnsafeSync` conformance on a production type, in an `@test` declaration | refused | conformance.policy-placement, .copy, .explicit-copy, .unsafe-send, .unsafe-sync |
+| the same in an `@test { }` group, `ZeroInit` and a group's static of the type included | refused | conformance.policy-placement.group, .copy-group, .explicit-copy-group, .unsafe-send-group, .unsafe-sync-group, .zero-init-group |
 | a test-only `ZeroInit` in the production struct's own module, which another module's static would read | refused | conformance.policy-placement.zero-init |
 | a conditional head on a generic type, `@synthesize`, an enum, a policy named after a non-policy trait in one head | refused, at the policy | conformance.policy-placement.conditional, .synthesize, .enum, .one-extension |
-| a test-only `NoMove` on a production type, beside production code that moves the value or holds it in a `NoCopy` struct | refused at the conformance alone: no `transfer.no-move`, no `nomove.undeclared` | conformance.policy-placement.no-move, .no-move-holder |
 | another module's policy conformance for a type | refused, resolve's `conformance.orphan` | resolve conformance.orphan.policy |
 | a production type's policies declared beside it, used by test code; a test-only conformance to a trait that is no policy on it; a test-only type's policies, in a separate `@test` declaration or a group, each policy trait | allowed | policy_placement, test_only_copy_policy, test_only_conformances |
-| a test-only struct holding a test-only `NoMove` type inline without declaring `NoMove` | refused, `nomove.undeclared` | nomove.undeclared.test-only |
 
 Test code cannot change how a production type copies (SL:testing, Air t15):
 a type has one tier in a binary. A test-only copy policy on a production type
@@ -1410,32 +1408,6 @@ the walk meets a `move` (`check_whole_move`):
 | the same heads copying a Copy payload; `borrow let|var` binding it in place; `_` testing presence; a conditional lend called without `borrow`, whose payload is copied out, so `if var` writes the copy (SL-492) | allowed | lent_unwrap |
 | a whole binding, `move o!`, `move self.f` in a `consumes` body, `move buf[i]` through a raw pointer | allowed | field_moves |
 
-**Relocation** (design 188: a `NoMove` value moves once, into its home).
-Checked as the walk meets a `move` (`check_no_move`), a `[move x]` capture and
-`take()`, under `transfer.no-move`; `n.` abbreviates
-`refuse/transfer.no-move.`:
-
-| row | verdict | covered by |
-|---|---|---|
-| a consuming call's receiver, `(move p).finish()` (row V53) | refused | `transfer.no-move` (bare) |
-| a bound value moved into an argument (row V59) | refused | n.argument |
-| a by-value parameter placed after a `&` named it (row V58) | refused | n.placement-after-borrow |
-| a move into a binding, of a generic instance holding one | refused | n.binding |
-| a `[move a]` capture; `take()` out of an optional; a tuple holding one | refused | n.capture, n.take |
-| a value holding one 18 tuples deep (SL-627) | refused | n.deep |
-| a fresh by-value parameter placed by `ptr[0] = move value`; lending by `&var`; replacing a referent whole | allowed | no_move |
-
-The declaration side (SL-485; rows V121-V123), checked with the
-containment rules (`check_no_move_declarations`):
-
-| row | verdict | covered by |
-|---|---|---|
-| a struct's `NoMove` field, an enum's payload, one in an optional, a generic instance at a `NoMove` argument, undeclared | refused | nomove.undeclared, .payload, .wrapped, .instance |
-| one 18 tuples deep, undeclared (SL-627) | refused | nomove.undeclared.deep |
-| `T: NoMove` on a function's and on an extension's parameter | refused | nomove.bound, nomove.bound.extension |
-| `NoMove` with no declared `NoCopy`, beside `ExplicitCopy` | refused | nomove.requires-nocopy, nomove.requires-nocopy.explicit |
-| a container declaring `NoCopy` and `NoMove`; a pointer holder; a generic holding `T` | allowed | no_move |
-
 **Cell-carrying** (spec, Interior mutability). `is_cell_carrying` answers
 whether a type holds an `UnsafeMutableInterior` in its own storage; the
 backend withholds `noalias` from a shared reference to one (SL-592). It
@@ -1742,9 +1714,6 @@ category `sawc lint --categories` lists needs a fixture.
 | `synthesize.deinit` | a `@synthesize`d `Copy` or `ExplicitCopy` on a type with a written `deinit`, refused at the derivation's head before any member is judged: a trivial-member struct (bare), under `Copy` (`.copy`), retained members (`.retained-members`) and an enum (`.enum`); the written `deinit` is found by name among the type's extensions, not from the status rows, which hold none under `Copy` (SL-1018) |
 | `synthesize.raw-backing` | a `@synthesize`d `Serialize` or `Deserialize` on an enum, which is written as its raw value: one with no raw backing, naming the backing to declare (bare), or with a payload case, naming the case (`.payload`) (spec, Serialization; SL-833) |
 | `synthesize.shared-twin-exists` | a `@synthesize(shared)` accessor beside a written `&self` twin of its name and parameters in the same module, written before it or after it in another extension (`.written-after`): refused at the accessor, which would have two shared forms that no call tells apart (SL:borrowing §4; SL-908) |
-| `nomove.undeclared` | a struct or enum holding a `NoMove` value inline, a field, a payload, through an optional, a tuple, an array or a generic instance, that does not declare `NoMove` itself (design 188) |
-| `nomove.bound` | `NoMove` written as a generic parameter's bound |
-| `nomove.requires-nocopy` | a `NoMove` conformance on a type whose policy is not a declared `NoCopy` |
 | `zeroinit.override` | a `ZeroInit` conformance on a struct whose construction an `init` overrides, naming the override (SL-660) |
 | `zeroinit.invalid` | a `ZeroInit` conformance on a struct with a field whose zero is not valid, at any depth: a part with no valid zero, a type parameter the conformance does not bound by `ZeroInit`, a field of another module's type it cannot see, or an override; or on an enum whose zero is no case (SL-660) |
 | `copy.undeclared-policy` | a struct or enum with no policy holding an ExplicitCopy or NoCopy member, or a struct with a field of a declared Copy type, which `String` is not even where std declares its Copy (spec, "The automatic `Copy` tier") |
@@ -1762,7 +1731,7 @@ category `sawc lint --categories` lists needs a fixture.
 | `entry.duplicate` | a second production `main` in the entry module, in either order (`.parameters-first`), at the later one; a pair no call could tell apart is `overload.indistinguishable`'s. A program with no `main` is the build's `entry.missing`, since a checked file need not be a program |
 | `init.override-specialized` | an override in a specialized extension, an `init` taking the fields of the instantiation its head names exactly, naming that instantiation and the generic head (SL-648, SL-740) |
 | `conformance.deinit` | a conformance to `Deinit` itself, which a copy policy carries instead (design 131); a test-only one included (`.test-only`) |
-| `conformance.policy-placement` | a policy conformance, `Copy`, `ExplicitCopy`, `NoCopy`, `NoMove`, `ZeroInit`, `UnsafeSend` or `UnsafeSync`, declared outside the file that defines its type, test code being a file of its own: each policy in an `@test` declaration and in a group, a conditional head, `@synthesize`, an enum, beside a non-policy trait in one head (bare, `.copy`, `.explicit-copy`, `.no-move`, `.unsafe-send`, `.unsafe-sync`, `.zero-init`, `.group`, `.copy-group`, `.explicit-copy-group`, `.no-move-group`, `.unsafe-send-group`, `.unsafe-sync-group`, `.zero-init-group`, `.conditional`, `.synthesize`, `.enum`, `.one-extension`, `.no-move-holder`); the policy matrix above (SL-659) |
+| `conformance.policy-placement` | a policy conformance, `Copy`, `ExplicitCopy`, `NoCopy`, `ZeroInit`, `UnsafeSend` or `UnsafeSync`, declared outside the file that defines its type, test code being a file of its own: each policy in an `@test` declaration and in a group, a conditional head, `@synthesize`, an enum, beside a non-policy trait in one head (bare, `.copy`, `.explicit-copy`, `.unsafe-send`, `.unsafe-sync`, `.zero-init`, `.group`, `.copy-group`, `.explicit-copy-group`, `.unsafe-send-group`, `.unsafe-sync-group`, `.zero-init-group`, `.conditional`, `.synthesize`, `.enum`, `.one-extension`); the policy matrix above (SL-659) |
 | `conformance.derived-only` | a written conformance to `Send` or `Sync`, which the compiler derives from the members and never takes as written (spec, Send and Sync; SL-673): on a raw-pointer holder that a `T: Send` bound would then accept (bare), `Sync` (`.sync`), a type whose members derive it anyway (`.derivable`), a conditional head (`.generic`), an enum (`.enum`), both in one head (`.one-extension`), beside `@synthesize` (`.synthesize`), a test-only extension (`.test-only`) and a test group (`.test-group`); one funnel, `check_derived_conformances`, refuses these, `conformance.deinit`'s, `conformance.derived-parent`'s and `trait.deinit-parent`'s. Golden `thread_assertions` holds the control: `UnsafeSend`/`UnsafeSync` past an unsafe-typed field meet the bounds |
 | `conformance.derived-parent` | a conformance to a user trait refining `Send` or `Sync` on a type that does not derive it under the extension's conditions, naming the parent and the blocking field or payload: a raw-pointer holder (bare), `Sync` past an interior cell (`.sync`), an unconditioned generic head (`.generic`), an enum (`.enum`), a refinement chain (`.chain`), a test-only extension (`.test-only`). The parent is required, never granted (SL-673): golden `derived_parent_grants_nothing` keeps the refused type short of a `T: Send` bound, and golden `derived_parents` holds the accepted rows and `T: Shippable` meeting `T: Send` in a generic body |
 | `conformance.requires` | a conformance to `Comparable` or `Hashable`, or to a trait refining one, on a type that does not meet `Equatable` under the extension's conditions, as code that may use the conformance sees it (spec, Ordering and Hashing: "requires Equatable"); the requires matrix below (SL-755) |
@@ -1808,7 +1777,6 @@ category `sawc lint --categories` lists needs a fixture.
 | `transfer.partial-move` | a spelled `move` of a part of a binding: a field, a tuple element, an element, an optional field's payload, at any depth (the field move-out matrix) |
 | `transfer.move-from-borrow` | a spelled `move` of a binding that owns nothing: a reference, a closure's reference parameter, a `borrow` binding, a `[&x]` or `[&var x]` capture, a pattern's binding aliasing a part of a borrowed scrutinee, which a name reading through a borrow is as a scrutinee (spec, Reference Semantics; DF-288a) |
 | `transfer.implicit-copy` | an ExplicitCopy or NoCopy place read by value with no `move`, payload reads included (design 131), and a projection's (`T.Item` in a generic body, a trait's own `Item` in its default bodies); a closure's capture of one by value with nothing written, with the fix-it `[move x]`; a repeat literal's element, whatever the value is, a temporary or a `move` included, refused once, as the repeat (SL-612); a plain subscript of such an element read where its position keeps nothing, a getitem all the same, with the fix-it `borrow` (D29). A place read's hint offers only what compiles for its shape, `move` on a binding that owns its value or on its optional's payload, `take()` on an optional place a write through lands in (a `var`, a `&var` parameter, `&var self`), and through an owned root that is never written a move of the root into a `var` first, `.copy()` where the type meets `ExplicitCopy`, and names the tier only where the type establishes one (SL-500; golden `implicit_copy_hints`, and golden `implicit_copy_fixes` with each fix applied) |
-| `transfer.no-move` | a `move` of a `NoMove` value, or of one holding it inline (an Optional, a tuple, an array, a generic instance), at every position: a binding, an argument, a consuming receiver, a `[move x]` capture, `take()` out of an optional; a by-value parameter placed by `ptr[i] = move p` before any `&`, `&var` or `borrow` named it is the value reaching its home, and allowed (design 188) |
 | `deinit.manual-call` | a `deinit` called by hand, written or synthesized, through a bound or named as a static (spec, The Deinit trait) |
 | `copy.declared-bound` | a body's inferred Copy requirement on one of its own type parameters that its signature does not cover, or on its type's that its extension does not: a public generic that does not declare it, or a declared `ExplicitCopy` the body exceeds (design 219, SL-501) |
 | `capture.copy` | `[copy x]` of a NoCopy binding, which has no copy; `[copy x]` of a value whose type names a type parameter no bound lets the body copy: `Copy` for every one, or `ExplicitCopy` on a bare parameter (D30); `[copy r]` of a `&var` reference, a second writer of its referent (SL-607) |

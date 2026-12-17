@@ -1,0 +1,12 @@
+// refuses: name.retired at 8:19
+// `NoMove` as an extension conformance
+
+struct Anchor {
+    n: Int
+}
+
+extension Anchor: NoMove {}
+
+func main() {
+    print(1)
+}

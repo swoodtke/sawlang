@@ -4048,7 +4048,7 @@ bb4:
   %t20 = extractvalue { i64, i1 } %t18, 1
   br i1 %t20, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.46, i64 7, i64 18)
+  call void @__saw_fail_overflow(ptr @.bytes.46, i64 7, i64 17)
   unreachable
 checked.1:
   store i64 %t19, ptr %l8

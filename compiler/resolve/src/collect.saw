@@ -7,7 +7,7 @@
 import sawparse.grammar.{Alt, alt_name}
 import sawparse.tree.{NodeShape}
 import sawresolve.kinds.{res_is_decl_item}
-import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResImport,
+import sawresolve.model.{res_retired_hint, ResBindKind, ResBinding, ResDecl, ResDeclKind, ResImport,
                              ResImportForm, ResModuleKind, ResSymbol, ResVis}
 import sawresolve.program.{ResProgram}
 
@@ -179,6 +179,14 @@ extension ResProgram {
                 break
             }
             at = self.top.following(at)
+        }
+        // `NoMove` is a reserved name, so no declaration of it can stand where a
+        // stale conformance would bind it.
+        let spelled = self.name_text(name)
+        // The one exemption is std's private placeholder, which the seed's lang table still looks up.
+        let placeholder = vis != ResVis.Public && self.name_text(self.modules[m].name).equals("std.prelude")
+        if spelled.equals("NoMove") && not placeholder {
+            self.refuse(leaf, "name.retired", res_retired_hint(spelled))
         }
         let info = self.modules[m]
         let user = info.kind == ResModuleKind.Entry || info.kind == ResModuleKind.Package

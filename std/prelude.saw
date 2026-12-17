@@ -114,8 +114,8 @@ public trait ExplicitCopy: Deinit {
 public trait NoCopy: Deinit {
 }
 
-/// A type pinned to the binding its constructor built it in.
-public trait NoMove {
+// Reserved: the seed's lang table still names it; deleted at the next seed bump (SL-1325).
+trait NoMove {
 }
 
 /// A type `==` and `!=` compare.

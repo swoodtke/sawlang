@@ -66,7 +66,7 @@ syn keyword sawStdType Allocator GlobalAllocator AllocError
 syn keyword sawStdType UnsafePointer UnsafeConstPointer UnsafeMemory UnsafeMutableInterior
 syn keyword sawStdType Data File Directory Path Instant Mutex Channel
 " The prelude's traits.
-syn keyword sawTrait Copy ExplicitCopy NoCopy NoMove Deinit ZeroInit Iterator
+syn keyword sawTrait Copy ExplicitCopy NoCopy Deinit ZeroInit Iterator
 syn keyword sawTrait Equatable Comparable Hashable Printable Error
 syn keyword sawTrait Send Sync UnsafeSend UnsafeSync
 syn keyword sawTrait Serialize Deserialize Encoder Decoder

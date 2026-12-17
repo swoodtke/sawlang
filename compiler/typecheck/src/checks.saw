@@ -1058,13 +1058,13 @@ extension TcProgram {
 
 // Where a type's policies are declared.
 extension TcProgram {
-    // A policy conformance, `Copy`, `ExplicitCopy`, `NoCopy`, `NoMove`,
+    // A policy conformance, `Copy`, `ExplicitCopy`, `NoCopy`,
     // `ZeroInit`, `UnsafeSend` or `UnsafeSync`, is declared in the file that
     // defines its type (`policy_in_place`), and test code is a file of its
     // own, so test code cannot give a production type a second tier,
-    // movability, zero value or thread behaviour (SL-659). It reads every
-    // written conformance: a plain or conditional head, an `@synthesize` one,
-    // a test-only extension and a test group's.
+    // zero value or thread behaviour. It reads every written conformance: a
+    // plain or conditional head, an `@synthesize` one, a test-only extension
+    // and a test group's (SL-659).
     public func check_policy_placement(&var self, layer: &FrontLayer) {
         var k = layer.tc_conformance_first
         while k < self.conformances.len() {
@@ -1092,7 +1092,7 @@ extension TcProgram {
                 try! msg.append(self.res.module_name(owner))
                 try! msg.append("`")
             }
-            try! msg.append(": a type's policies (`Copy`, `ExplicitCopy`, `NoCopy`, `NoMove`, `ZeroInit`, `UnsafeSend` and `UnsafeSync`) are declared beside it, in its defining file, and test code is a file of its own; declare this one with the type")
+            try! msg.append(": a type's policies (`Copy`, `ExplicitCopy`, `NoCopy`, `ZeroInit`, `UnsafeSend` and `UnsafeSync`) are declared beside it, in its defining file, and test code is a file of its own; declare this one with the type")
             if self.res.decls[c.ext].test_only {
                 try! msg.append(", or make the type test-only too")
             }

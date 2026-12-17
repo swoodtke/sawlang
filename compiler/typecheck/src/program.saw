@@ -11,7 +11,7 @@ import sawresolve.program.{ResProgram, res_twin_message}
 import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_EFFECT_BLOCKING, TcAdjust, TcAllowance, TcAtom, TcCall, TcCapture, TcConformance, TcDefault, TcDiag,
                                TcGeneric, TcItem, TcMember, TcObligation, TcParam, TcPendingConstant, TcSig,
-                               TcConstPosition, TcStaticTyping, TcStaticVerdict, TcStatus, TcSummary, TcLintAllow, TcRelocation, TcRootKey, TcTier, TcUnit, TcUse, TcWarning}
+                               TcConstPosition, TcStaticTyping, TcStaticVerdict, TcStatus, TcSummary, TcLintAllow, TcRootKey, TcTier, TcUnit, TcUse, TcWarning}
 import sawtypecheck.types.{TcKind, TcType, TcTypes, tc_types}
 import sawtypecheck.walks.{TcMemo, tc_memo}
 import std.serialize.{DecodeError, Decoder, EncodeError, Encoder}
@@ -32,7 +32,6 @@ public struct TcKnown {
     explicit_copy: Int
     no_copy: Int
     deinit: Int
-    no_move: Int
     equatable: Int
     comparable: Int
     hashable: Int
@@ -503,29 +502,11 @@ public struct TcProgram {
     // for none (`members_for`).
     unmet_member: Int
     unmet_owner: Int
-    // The value of the placement write `ptr[i] = v` being checked, or -1;
-    // the leaf of every function parameter checked so far; and the ones of
-    // the body being checked that a `&`, `&var` or `borrow` argument has
-    // named so far (design 188's fresh journey).
-    placement_value: Int
     // The bindings the closures being walked capture by borrow, `[&x]` or
     // `[&var x]`, by declaring leaf: inside them a name owns nothing.
     borrow_captures: Vector<Int>  // front: rewritten in place
+    // The leaf of every function parameter checked so far.
     param_leaves: Vector<Int>
-    referenced_params: Vector<Int>  // front: rewritten in place
-    // The unspelled value of each placement write `ptr[i] = param` whose
-    // parameter no reference had named, the fresh journey a later by-value
-    // read may still be.
-    fresh_placements: Vector<Int>
-    // Each move a generic body makes of a value whose type names a type
-    // parameter: the node it is reported at, the node naming what moves, that
-    // type, the declaration whose body holds it, and how it is written. Mono
-    // refuses one whose instantiated type is `NoMove` (`check_relocation`).
-    relocations: Vector<Int>
-    relocation_places: Vector<Int>
-    relocation_types: Vector<Int>
-    relocation_decls: Vector<Int>
-    relocation_hows: Vector<TcRelocation>
     // The body being checked, and the bodies poisoned by a signature another
     // module's refusal left unformed (SL:architecture §3.0): their error
     // types are that refusal's, not this body's.
@@ -841,7 +822,7 @@ extension TcEvaluateHook: Deserialize {
 public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
     let known = TcKnown(optional: -1, result: -1, string: -1, void_type: -1, never: -1,
                         unsafe_pointer: -1, unsafe_const_pointer: -1, copy: -1, explicit_copy: -1,
-                        no_copy: -1, deinit: -1, no_move: -1, equatable: -1, comparable: -1,
+                        no_copy: -1, deinit: -1, equatable: -1, comparable: -1,
                         hashable: -1, printable: -1, error: -1, send: -1, sync: -1,
                         unsafe_send: -1, unsafe_sync: -1, interior: -1, atomic: -1, serialize: -1,
                         deserialize: -1, int: -1, uint: -1, int8: -1, int16: -1, int32: -1,
@@ -882,7 +863,7 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
                       catch_frames: Vector<Int>(), catch_errors: Vector<Int>(), result_open: false, body_lends: false,
                       branch_allow: TcAllowance(optionals: 1, results: 1, erases: false, widens: true),
                       chosen_twin: -1, unmet_member: -1, unmet_owner: -1,
-                      placement_value: -1, borrow_captures: Vector<Int>(), param_leaves: Vector<Int>(), referenced_params: Vector<Int>(), fresh_placements: Vector<Int>(), relocations: Vector<Int>(), relocation_places: Vector<Int>(), relocation_types: Vector<Int>(), relocation_decls: Vector<Int>(), relocation_hows: Vector<TcRelocation>(), current_root: -1, poisoned: Vector<Int>(), borrow_head: -1,
+                      borrow_captures: Vector<Int>(), param_leaves: Vector<Int>(), current_root: -1, poisoned: Vector<Int>(), borrow_head: -1,
                       summaries: Vector<TcSummary>(), atoms: Vector<TcAtom>(), units: Vector<TcUnit>(),
                       items: Vector<TcItem>(), decl_unit: Vector<Int>(), summary_deps: ResIndex(),
                       defaults: Vector<TcDefault>(), default_at: ResIndex(),

@@ -159,7 +159,6 @@ compiler/mono/src/program.saw	refs.position	1	What a spawn site's lowering calls
 compiler/mono/src/worklist.saw	refs.count	1	reaches what its lowering calls (SL:coroutines A7a): std's task box,
 compiler/mono/src/worklist.saw	refs.position	1	A `Thread.spawn` site (SL-765) reaches what its lowering calls: its
 compiler/mono/src/worklist.saw	refs.position	1	The worklist (SL:architecture §3.8): items reached from the roots, each
-compiler/mono/src/worklist.saw	refs.position	1	`NoMove` at an instantiation (SL-662): the first move out of a place
 compiler/mono/src/worklist.saw	refs.position	1	calls besides the park (SL:coroutines A3c): a timer park the deadline it
 compiler/mono/src/worklist.saw	refs.position	1	integer `as`, whose panic names the value (SL-927). An interpolated
 compiler/mono/src/worklist.saw	refs.position	1	is not built yet (SL-507). The first call `call` meets at is kept, and
@@ -182,9 +181,7 @@ compiler/resolve/src/lang.saw	refs.position	1	and lowers its accessors (SL-914).
 compiler/resolve/src/lang.saw	refs.position	1	range subscript takes (SL:borrowing §6). Stage 0's vocabulary has none.
 compiler/resolve/src/lang.saw	refs.position	1	that text has one source (SL-768). Stage 0's compiler writes its own.
 compiler/resolve/src/loader.saw	refs.position	1	The gated tier (design 255): every public std declaration the prelude
-compiler/resolve/src/lookup.saw	history	1	"" when `text` is no retired name.
 compiler/resolve/src/lookup.saw	history	1	THE RETIRED-NAME FUNNEL: a name the language once defined and no longer
-compiler/resolve/src/lookup.saw	history	1	The refusal for a name the language retired, naming what replaced it, or
 compiler/resolve/src/lookup.saw	refs.count	1	with design 255's tier). Every position that resolves a bare name passes
 compiler/resolve/src/lookup.saw	refs.position	1	The one lookup of a bare name, and the scopes it reads (design 150's order,
 compiler/resolve/src/lookup.saw	refs.position	1	with design 255's tier). Every position that resolves a bare name passes
@@ -273,7 +270,6 @@ compiler/typecheck/src/bodies.saw	refs.position	1	cannot exist (design 228). Ref
 compiler/typecheck/src/bodies.saw	refs.position	1	default drives inference where nothing else does (design 108). A type
 compiler/typecheck/src/bodies.saw	refs.position	1	design 219's inferred requirement, checked at each call (D30).
 compiler/typecheck/src/bodies.saw	refs.position	1	design 219's requirement (`implied_copies`).
-compiler/typecheck/src/bodies.saw	refs.position	1	each instantiation that makes it `NoMove` (SL-662). A consumed match's
 compiler/typecheck/src/bodies.saw	refs.position	1	every field visible (SL-648). A zero-initialized static constructs too.
 compiler/typecheck/src/bodies.saw	refs.position	1	integer type its position expects (design 87). A literal is typed once,
 compiler/typecheck/src/bodies.saw	refs.position	1	literal's own type drives inference (design 108). Any other value would
@@ -303,7 +299,6 @@ compiler/typecheck/src/captures.saw	refs.position	1	(SL-469). A closure that doe
 compiler/typecheck/src/captures.saw	refs.position	1	list and the body runs once (design 242), so it may consume what it
 compiler/typecheck/src/checks.saw	refs.position	1	(SL:testing): no call through the trait ever runs it, and test code's
 compiler/typecheck/src/checks.saw	refs.position	1	The view rules (SL-914): each `UnsafeMemory<T, Use>` the program forms
-compiler/typecheck/src/checks.saw	refs.position	1	movability, zero value or thread behaviour (SL-659). It reads every
 compiler/typecheck/src/checks.saw	refs.position	1	production code is refused (SL:testing): a production generic has one
 compiler/typecheck/src/conform.saw	refs.position	1	builtin module holds (SL:open-questions D12): std is where such a type's
 compiler/typecheck/src/conform.saw	refs.position	1	checked as if it did not (SL:testing). A policy declared outside its
@@ -351,8 +346,6 @@ compiler/typecheck/src/summaries.saw	refs.count	1	type parameters its body needs
 compiler/typecheck/src/summaries.saw	refs.position	1	Phase 2 of type checking (SL:architecture §3.4, "Order"): the summaries
 compiler/typecheck/src/summaries.saw	refs.position	1	type parameters its body needs on the Copy tier (design 219). A generic
 compiler/typecheck/src/tier.saw	refs.count	1	argument can be, primitives included (design 109).
-compiler/typecheck/src/tier.saw	refs.position	1	The declaration side of design 188: `NoMove` stands only beside a
-compiler/typecheck/src/tier.saw	refs.position	1	arguments included (design 188). A pointer, and so a `Box`, holds its
 compiler/typecheck/src/typeops.saw	refs.position	1	(SL:borrowing §6). A site that needs the value a read yields asks
 compiler/typecheck/src/typeops.saw	refs.position	1	(design 47), the target's word; every fixed width is its own.
 compiler/typecheck/src/typeops.saw	refs.position	1	phase checks at each call (design 219). Every tier is final before a

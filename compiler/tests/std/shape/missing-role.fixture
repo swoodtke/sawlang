@@ -1,7 +1,7 @@
 // A role the std root's prelude does not declare is refused when the table
 // binds, before any name is looked up.
 file: prelude.saw
-replace: public trait NoMove {
-with: public trait Unmovable {
+replace: public trait NoCopy: Deinit {
+with: public trait Unmovable: Deinit {
 refuses: lang.missing prelude.saw
-message: the std root declares no `NoMove` in `std.prelude`
+message: the std root declares no `NoCopy` in `std.prelude`

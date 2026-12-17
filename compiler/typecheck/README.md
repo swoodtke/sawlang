@@ -85,7 +85,7 @@ parts ends, and one over declarations ends by an in-progress mark. Each walk
 memoizes by TypeId, program-wide in `TcProgram.walks` where the answer is
 final, or for the one call where it is not:
 
-- **The inline walks** (`tier.saw`): `is_no_move`, `is_cell_carrying` and
+- **The inline walks** (`tier.saw`): `is_cell_carrying` and
   `is_trivial` share one summary per type, a declaration's rule over its own
   parameters joined with its arguments', so no walk substitutes into a member.
   A declaration met while its own rule is built holds itself inline, which the
@@ -151,7 +151,7 @@ final, or for the one call where it is not:
    the type derives the property anyway or past a blocking member whose type
    names no unsafe type, and refuses either written as a generic bound or a
    trait's parent.
-   Then a type's policies, `Copy`, `ExplicitCopy`, `NoCopy`, `NoMove`,
+   Then a type's policies, `Copy`, `ExplicitCopy`, `NoCopy`,
    `ZeroInit`, `UnsafeSend` and `UnsafeSync`, are declared in the file that
    defines it, test code being a file of its own
    (`check_policy_placement`, `checks.saw`); `in_defining_file` answers
@@ -190,7 +190,7 @@ final, or for the one call where it is not:
 6. **The checks** that need the tables: a test-only conformance overlapping
    a production one, a test-only member meeting a requirement a production
    conformance meets, bounds, Copy-policy containment,
-   `NoMove`'s declared containment and the `NoCopy` it requires, finite size, the signature half of `unsafe`, what an `init` returns, and a
+   finite size, the signature half of `unsafe`, what an `init` returns, and a
    `deinit` written outside the copy policy.
 7. **Bodies** (`bodies.saw`), each module checked in full, declarations in
    source order: a function's parameter defaults and block, a static's
@@ -811,12 +811,6 @@ SL-470, SL-474).
   `ExplicitCopy` its body exceeds, are judged for the function's own type
   parameters; a requirement on the parameters of a method's type is held at
   each call site. Public means `public`; `package` does not publish.
-- A `NoMove` by-value parameter's journey home ends at the first `&`, `&var`
-  or `borrow` argument naming it, in source order; a method call's receiver
-  borrow does not end it, as in Stage 0. A wrapper of a `NoMove` value is
-  `NoMove` when it holds it inline: an Optional, a tuple, an array, a generic
-  instance's substituted field or payload; a pointer or a `Box` holds it
-  behind an indirection.
 - An indexed place read by value in a generic body is design 219's inferred
   requirement, checked at the call (SL:open-questions D27), where Stage 0
   refuses it at the definition.
@@ -849,26 +843,6 @@ These are the reversible readings typecheck batch B2 made for SL-486.
   retires the spelling, and refusing it is not this rule's.
 - A write through a plain subscript (`v[0].n = 1`) is not judged here; it is
   the retired inline place use.
-
-## NoMove readings
-
-These are the reversible readings typecheck batch B2 made for SL-485.
-
-- A `NoMove` bound is refused where it is written and dropped, so the
-  parameter is checked as if unbounded after it (SL-485).
-- `NoMove` containment reads a member the way relocation does: inline in a
-  field or payload, through an optional, a tuple, an array or a generic
-  instance's substituted members; a pointer holds its value behind an
-  indirection and owes nothing. A generic declaration holding a type
-  parameter derives `NoMove` per instance and owes no declaration.
-- A generic body's move out of a place whose type names a type parameter is
-  recorded for mono, which refuses it as `transfer.no-move` at each
-  instantiation that makes the type `NoMove` (SL-662): a spelled `move`, a
-  `[move x]` capture, and a local's by-value read at its last use (design
-  219), which relocates the value as one. The fresh journey is read where
-  it is written: a placement `ptr[i] = move value`, or `ptr[i] = value` at
-  the value's last use, of a by-value parameter no reference has named is
-  no relocation.
 
 ## Object-safety readings
 

@@ -775,14 +775,14 @@ extension TcProgram {
     }
 
     // Whether trait `tr` states a policy of its conformers: a copy policy,
-    // `NoMove`, `ZeroInit`, or a thread-safety assertion. Each is a fact
+    // `ZeroInit`, or a thread-safety assertion. Each is a fact
     // about the type's implementation that only its defining file can vouch
     // for (SL-659).
     public func is_policy_trait(&self, tr: Int) -> Bool {
         if tr < 0 {
             return false
         }
-        tr == self.known.copy || tr == self.known.explicit_copy || tr == self.known.no_copy || tr == self.known.no_move || tr == self.known.zero_init || tr == self.known.unsafe_send || tr == self.known.unsafe_sync
+        tr == self.known.copy || tr == self.known.explicit_copy || tr == self.known.no_copy || tr == self.known.zero_init || tr == self.known.unsafe_send || tr == self.known.unsafe_sync
     }
 
     // THE DEFINING-FILE FUNNEL: whether declaration `at_decl`, an extension
@@ -807,8 +807,6 @@ extension TcProgram {
     //     check_policy_placement
     //     conformance_visible
     //     declared_policy
-    //     declares_no_move
-    //     check_no_move_declarations
     //     is_copy_policy_conformance
     //     policy_copy
     //     declares_misplaced_policy

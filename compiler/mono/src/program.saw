@@ -275,7 +275,6 @@ public static MONO_KEY_EXTERN: Int = 3
 public static MONO_KEY_MEMBER: Int = 4
 public static MONO_KEY_RENDER: Int = 5
 public static MONO_KEY_TASK_ROOT: Int = 6
-public static MONO_KEY_RELOCATIONS: Int = 7
 public static MONO_KEY_VTABLE: Int = 8
 public static MONO_KEY_DISPATCHED: Int = 9
 public static MONO_KEY_DEALLOC: Int = 10

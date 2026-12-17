@@ -19,8 +19,6 @@ struct MainFrame {
 
 extension MainFrame: NoCopy {}
 
-extension MainFrame: NoMove {}
-
 // A child that counts to three, yielding after every step but its last.
 struct Child {
     state: Int

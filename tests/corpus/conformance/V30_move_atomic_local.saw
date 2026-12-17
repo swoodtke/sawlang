@@ -1,8 +1,8 @@
 // Conformance row V30 — `move` of an `Atomic` local
 //
-// Move-only means move-ABLE: design 202 gives `Atomic` `NoCopy` and not
-// `NoMove`, because nothing pins an atomic's address (the futex word the
-// runtime waits on is reached through a static, never through a local). So the
+// Move-only means move-ABLE: design 202 gives `Atomic` `NoCopy`, and
+// nothing pins an atomic's address (the futex word the runtime waits on is
+// reached through a static, never through a local). So the
 // one counter travels — into another binding, into a call, into a struct — and
 // the binding it left is retired.
 //

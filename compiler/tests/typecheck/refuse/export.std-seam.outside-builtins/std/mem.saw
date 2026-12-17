@@ -2,7 +2,7 @@
 
 /// Destroys the value at `at` where it lies, leaving its slot uninitialized.
 ///
-/// The value is never moved first, so a `NoMove` value's `deinit` runs at its
+/// The value is never moved first, so its `deinit` runs at its
 /// own address.
 public func drop_in_place<T>(at: UnsafePointer<T>) unsafe {
     __saw_deinit_in_place(at)

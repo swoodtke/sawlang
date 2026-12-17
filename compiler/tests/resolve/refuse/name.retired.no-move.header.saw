@@ -1,0 +1,10 @@
+// refuses: name.retired at 4:24
+// `NoMove` as a header conformance
+
+struct Anchor: NoCopy, NoMove {
+    n: Int
+}
+
+func main() {
+    print(1)
+}

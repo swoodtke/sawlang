@@ -20,8 +20,6 @@ struct Holder {
 }
 
 extension Holder: NoCopy {}
-extension Holder: NoMove {}
-
 extension Holder {
     func tasks(&var self) borrows -> &var TaskGroup {
         lend self.group

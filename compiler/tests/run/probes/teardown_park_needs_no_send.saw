@@ -58,8 +58,6 @@ struct Holder {
 }
 
 extension Holder: NoCopy {}
-extension Holder: NoMove {}
-
 func field_owner() -> Int {
     let b = make_buf()
     if true {

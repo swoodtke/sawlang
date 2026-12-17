@@ -5,7 +5,6 @@
     (Copy std.prelude.Copy)
     (ExplicitCopy std.prelude.ExplicitCopy)
     (NoCopy std.prelude.NoCopy)
-    (NoMove std.prelude.NoMove)
     (Deinit std.prelude.Deinit)
     (Equatable std.prelude.Equatable)
     (Comparable std.prelude.Comparable)

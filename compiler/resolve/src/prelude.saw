@@ -195,7 +195,6 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("Copy", "builtin")
     p.prelude_name("ExplicitCopy", "builtin")
     p.prelude_name("NoCopy", "builtin")
-    p.prelude_name("NoMove", "builtin")
     p.prelude_name("Equatable", "builtin")
     p.prelude_name("Ordering", "builtin")
     p.prelude_name("Comparable", "builtin")

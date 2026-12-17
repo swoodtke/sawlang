@@ -17,7 +17,7 @@ import sawresolve.model.{ResBindKind}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.candidates.{tc_contains}
 import sawtypecheck.conform.{tc_copy_ints}
-import sawtypecheck.model.{TC_COPY_COVERED, TcAdjustKind, TcRelocation, TcUse}
+import sawtypecheck.model.{TC_COPY_COVERED, TcAdjustKind, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
 import sawtypecheck.program.{TcProgram}
 import sawtypecheck.summaries.{TcAcc}
@@ -155,10 +155,6 @@ extension TcProgram {
                 if at >= 0 {
                     self.implied_copies[r] = -1
                     self.implied_copies[w.subject_tries[at]] = -1
-                }
-                if not tc_contains(&self.fresh_placements, r) {
-                    let t = self.expr_types[r]
-                    self.check_relocation(r, r, t, d, TcRelocation.Read)
                 }
                 continue
             }

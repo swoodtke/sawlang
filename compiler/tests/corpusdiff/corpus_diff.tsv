@@ -599,7 +599,6 @@ conformance/V46_declared_bound_the_body_exceeds.saw	pass	judged by its own direc
 conformance/V47_generic_return_of_a_local_is_a_move.saw	pass	judged by its own directives	-
 conformance/V51_consuming_call_double_consume.saw	pass	judged by its own directives	move.use-after: `b` is used after it may have been moved (moved at 24:17); a moved value is gone until it is assigned again
 conformance/V52_use_after_consume.saw	pass	judged by its own directives	move.use-after: `b.count` is used after it may have been moved (moved at 21:17); a moved value is gone until it is assigned again
-conformance/V53_consuming_call_nomove_receiver.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `p`: `V53_consuming_call_nomove_receiver.Pinned` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to lend it, or build the
 conformance/V54_consumes_field_move_all_paths.saw	pass	judged by its own directives	consumes.some-paths: a `consumes` body leaves `self.a` moved out on some paths to a return and not on others; move it on every path or on none, or assign it again where it stays out, since the receive
 conformance/V55_consuming_receiver_needs_move.saw	pass	judged by its own directives	consumes.move: `finish` consumes its receiver, so the transfer is spelled at the call: write `(move b).finish(...)`; a temporary receiver needs no `move`
 conformance/V56_consuming_body_replaces_deinit_body.saw	pass	judged by its own directives	-
@@ -1293,11 +1292,6 @@ errors/no_copy.saw	pass	judged by its own directives	transfer.implicit-copy: thi
 errors/no_copy_containment.saw	pass	judged by its own directives	copy.undeclared-policy: `Connection` holds `Connection.handle` of type `no_copy_containment.FileHandle`, which is NoCopy, so it declares its own policy: `extension Connection: NoCopy {}`, or `@synthes
 errors/no_hidden_alloc_closure_pushed_into_a_vector.saw	pass	judged by its own directives	alloc.hidden: an escaping closure heap-allocates its captured environment — `--no-hidden-alloc` forbids allocations the source does not name; pass the closure straight to the call that runs it (a non-
 errors/nocopy_override_implicit_tier_copy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `nocopy_override_implicit_tier_copy.Ticket`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
-errors/nomove_bound_value_into_argument.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `a`: `nomove_bound_value_into_argument.Anchor` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to lend it, or build the va
-errors/nomove_containment_cascade.saw	pass	judged by its own directives	nomove.undeclared: `Server` contains NoMove member `anchor` of type `nomove_containment_cascade.Anchor` but does not declare `NoMove`: declare `extension Server: NoMove {}` beside its `NoCopy`, or hol
-errors/nomove_not_a_bound.saw	pass	judged by its own directives	nomove.bound: `NoMove` is not a bound: `NoMove` licenses a generic body nothing, and a type states it in its own conformance, `extension T: NoMove {}`
-errors/nomove_placement_after_borrow.saw	pass	judged by its own directives	transfer.no-move: cannot `move` `value`: `nomove_placement_after_borrow.Anchor` is `NoMove`, so it lives where its constructor built it and may not be relocated; pass `&var` to lend it, or build the v
-errors/nomove_requires_nocopy.saw	pass	judged by its own directives	nomove.requires-nocopy: `Loose` declares `NoMove` without a declared `NoCopy`: a pinned type is move-only first, so declare `extension Loose: NoCopy {}` beside it
 errors/none_default_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `with_default`: nothing in the call determines it; write it, as `<T = ...>` does for a type
 errors/offload_freestanding_reject.saw	pass	judged by its own directives	extern.freestanding-blocking: `extern blocking func slow` is not available in the freestanding profile: blocking-call offload needs the hosted thread pool, which the freestanding runtime does not prov
 errors/offload_pointer_sync_reject.saw	pass	judged by its own directives	effect.sync: `fill` is declared `sync`, and it calls `slow_into`, which may suspend
@@ -2111,8 +2105,6 @@ nocopy_explicit_return_with_move.saw	pass	judged by its own directives	-
 nocopy_override_implicit_tier.saw	pass	judged by its own directives	-
 nocopy_struct_field_init.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `nocopy_struct_field_init.FileHandle`, which is NoCopy, by value: only a Copy type copies silently; write `move f` to take it, or borrow it
 nocopy_struct_field_init_with_move.saw	pass	judged by its own directives	-
-nomove_placement_into_its_home.saw	refused	resolve slice.not-yet	the compiler intrinsic `__saw_deinit_in_place` is not in the bootstrap slice yet
-nomove_tier.saw	pass	judged by its own directives	-
 none_return_test.saw	pass	judged by its own directives	-
 number_literal_member_access.saw	pass	judged by its own directives	-
 offload_cancel_multi_arg.saw	pass	judged by its own directives	-

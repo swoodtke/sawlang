@@ -1,4 +1,4 @@
-// refuses: coro.window-drives at 49:17
+// refuses: coro.window-drives at 47:17
 // message: this drop of `e: std.box.Box<any coro.window-drives.existential.Named, std.alloc.GlobalAllocator>` reaches the executor's sweep
 // message: `exec_run` → `sweep`, inside the `borrows(sync)` window of `boot_slot` opened at
 // a `Box<any Named>` holding a group-holding value, dropped inside the window: the drop runs through the vtable
@@ -29,8 +29,6 @@ struct Holder {
 }
 
 extension Holder: NoCopy {}
-extension Holder: NoMove {}
-
 trait Named {
     func id(&self) -> Int
 }

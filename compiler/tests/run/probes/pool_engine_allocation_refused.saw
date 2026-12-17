@@ -7,8 +7,8 @@
 // allocation is its one block (std.taskgroup): the group's core, then the gate
 // that holds its lock, its condition variable and its timers, 504 bytes at
 // alignment 16 on a 64-bit host. With every allocation refused that
-// block is the one refused, and nothing is left half-made. A `TaskGroup` is
-// `NoMove`, so the result is matched where the constructor builds it, and
+// block is the one refused, and nothing is left half-made. The result is
+// matched where the constructor builds it, and
 // denial is turned off before anything renders.
 
 extern "C" {

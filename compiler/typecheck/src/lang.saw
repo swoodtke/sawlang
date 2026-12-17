@@ -83,7 +83,6 @@ func tc_lang_expected(role: ResLang) -> Vector<String> {
             try! out.push("(requirement copy (signature (receiver shared) (params) -> Self))")
         },
         case NoCopyTrait -> try! out.push("trait (parents Deinit)"),
-        case NoMoveTrait -> try! out.push("trait"),
         case DeinitTrait -> {
             try! out.push("trait")
             try! out.push("(requirement deinit (signature (receiver exclusive) (params) -> Void))")

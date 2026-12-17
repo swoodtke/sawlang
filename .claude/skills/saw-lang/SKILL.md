@@ -598,37 +598,12 @@ type parameters folded, defaulted shapes counted; result, receiver and
 extensions too — so a second `deinit` or `copy()` hook is an error, not a
 dead body. A `borrows` accessor's `&self`/`&var self` pair is the one
 receiver-twin that is legal.
-**`NoMove` is a SEPARATE AXIS (design 188)** — relocation, not duplication. A
-`NoMove` value moves exactly once, INTO ITS HOME: `move x` and
-`Optional.take` of one are compile errors, whole-referent replacement through
-`&var` stays legal, and it REQUIRES a declared `NoCopy` beside it (`extension
-Anchor: NoCopy {}` + `extension Anchor: NoMove {}`; declaring it on a
-Copy-tier type is an error). Containment is a DECLARED cascade — a struct
-holding one says both words itself, or holds it behind a `Box` for a movable
-handle over pinned storage. Not a generic bound. `TaskGroup` is NOT one: a
-group moves (its tasks reach its heap `GroupCore`, not the handle) and joins
-where its FINAL owner drops it (SL-1325).
-**A home is usually the BINDING, and the other one is a HEAP PLACEMENT**
-(design 188's fresh-journey amendment, ruled Sep 2): a by-value PARAMETER may
-be placement-moved into freshly allocated storage at a NoMove type, provided
-the body took no reference to the parameter first.
-```saw-fragment
-func place(value: Anchor) unsafe -> UnsafePointer<Anchor> {
-    ...
-    ptr[0] = move value          // legal: the value's first and only home
-}
-```
-That is what `Box<T, A>.make` is written around, so the documented "hold a
-NoMove value behind a Box" idiom is writable in YOUR code and not only std's.
-Sound because the caller side fences it: a value that is already BOUND cannot
-be moved into an argument, so such a parameter is always a fresh temporary
-whose address was never observable — `observe(&value)` before the placement
-ends the trip and the ordinary refusal returns. It does not extend to storage
-that RELOCATES: `Vector.push` moves its elements on a growth, so a `Vector` at
-a NoMove element type is refused where that move is written. Both were refused
-before Sep 2 (the concrete twin of `Box.make` was unwritable, and the generic
-compiled only because nothing had ever instance-checked it), so distrust the
-shape in an older build.
+**`NoMove` is RETIRED and its name RESERVED (SL-1325).** No Saw type is
+pinned to an address: every value may move, and a `TaskGroup` moves (its tasks
+reach its heap `GroupCore`, not the handle) and joins where its FINAL owner
+drops it. Writing `NoMove` as a header or extension conformance, or as a bound,
+or declaring a trait or type of that name, is `name.retired`. State whose
+address others hold lives behind a `Box`, which moves while the pointee stays.
 **`Data` MOVED OFF the NoCopy list (design 165)** and is now the COPY-ON-WRITE
 member of the Copy tier: a `Data` is a window (offset + length) onto
 `Arc`-owned storage, `let b = a` and `a.copy()` are retains, and the bytes
@@ -797,8 +772,7 @@ var u = w.copy()       // explicit duplicate
   binding to invalidate. The result is an owned value, so `(move b).finish().len()`
   chains.
   Because the transfer runs through the ordinary move checkpoint, six rules cost
-  nothing extra: a second consume and any later use are use-after-move; a
-  `NoMove` receiver is refused at the `move`; a FIELD receiver
+  nothing extra: a second consume and any later use are use-after-move; a FIELD receiver
   (`(move h.res).close()`) is the no-partial-moves error naming `h.res.take()`
   and a PLACE receiver names `swap_out`; a Copy-tier receiver is legal and the
   call retires the binding.
@@ -2242,10 +2216,8 @@ try! v.map<String>({ $0.to_string() })  // the closure's return; explicit still 
     requirement can tighten when the body is edited, which would break callers
     with no signature change. Private/internal generics ride inference.
     Declaring a bound the body EXCEEDS is also an error.
-  - **Two declaration rules derive PER INSTANCE**: a container at a `NoMove`
-    payload is `NoMove` (`Wrap<Anchor>` cannot move for a user `NoMove` `Anchor`, `Wrap<Int>` can), and a
-    generic whose instantiated signature names an unsafe type must be declared
-    `unsafe`.
+  - **One declaration rule derives PER INSTANCE**: a generic whose
+    instantiated signature names an unsafe type must be declared `unsafe`.
 - **EVERY primitive takes a user conformance** (design 176): `Int`, `UInt`, all
   eight fixed-width integers, `Bool`, `Float`, `String`. `extension UInt8:
   MyProto { ... }` declares, dispatches directly (`b.encoded()`), and satisfies
@@ -4064,12 +4036,12 @@ public import wire.{Header}  // RE-EXPORT: `Header` joins THIS module's surface
   working and SUSPECT in older builds, where switching the import to the
   selective form was the workaround.
 - **A type's POLICIES are declared BESIDE IT, in its defining file (SL-659).**
-  The seven: `Copy`, `ExplicitCopy`, `NoCopy`, `NoMove`, `ZeroInit`,
+  The six: `Copy`, `ExplicitCopy`, `NoCopy`, `ZeroInit`,
   `UnsafeSend`, `UnsafeSync` (a hand-written `deinit` rides its copy policy, so
   it follows). Test code is a FILE OF ITS OWN: an `@test` declaration, an
   `@test { }` group or a `foo.test.saw` sidecar may NOT declare one for a
   production type, its own module's included —
-  `@test extension Pinned: NoMove {}` is `conformance.policy-placement`, and
+  `@test extension Pinned: ZeroInit {}` is `conformance.policy-placement`, and
   the refused conformance counts for nothing. To fake a pinned, zeroable or
   thread-safe thing in a test, make a TEST-ONLY type: a module's test code is
   one test file, so `@test struct Fake { … }` plus
@@ -4365,8 +4337,8 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
     a `static`, or a `&Atomic<Int>` param — never `let b = a`. A struct
     with an `Atomic` field declares its own policy
     (`extension Stats: NoCopy {}`), the error naming the field.
-    Statics are unaffected and `move` still works: `NoCopy`, not
-    `NoMove`, since nothing pins an atomic's address.
+    Statics are unaffected and `move` still works: `NoCopy`, and
+    nothing pins an atomic's address.
   - **`SpinLock<T>`** (`import std.spinlock.*`) — state several THREADS or
     cores genuinely share where there is no OS: a lock word + an owner word +
     the payload, no allocation, so it works FREESTANDING. `static LOCK: SpinLock<Counters>`

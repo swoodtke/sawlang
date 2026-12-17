@@ -76,10 +76,10 @@ static LOCK_PARKED: Atomic<Int>
 /// resume on another worker, and the lock would then be released by a thread
 /// that does not own it.
 ///
-/// `NoCopy`: a copied mutex is two mutexes guarding two payloads. It is not
-/// `NoMove`, since a move needs exclusive access and no thread can hold the
-/// lock across one. It is `Sync` when `T` is `Send`, and a bare `static` of
-/// one is legal when `T` is valid at zero.
+/// `NoCopy`: a copied mutex is two mutexes guarding two payloads. A move
+/// needs exclusive access, so no thread can hold the lock across one. It is
+/// `Sync` when `T` is `Send`, and a bare `static` of one is legal when `T` is
+/// valid at zero.
 ///
 /// Locking is not reentrant. A task or thread that takes a mutex it already
 /// holds, through another name for it, panics rather than waiting for itself.

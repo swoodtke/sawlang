@@ -2,7 +2,7 @@
 //
 // `Wrap<TaskGroup>` once relocated a live group and died
 // `panic at taskgroup.saw: force unwrap of None`, which is why a group was
-// `NoMove`. A group's tasks now reach its `GroupCore`, a heap block that never
+// pinned. A group's tasks now reach its `GroupCore`, a heap block that never
 // moves, so the container moves with a group that has run a task: the first
 // task is spawned and joined, the container is moved, and a second task is
 // spawned and joined through the moved-to binding.
