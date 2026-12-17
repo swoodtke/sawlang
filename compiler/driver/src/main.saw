@@ -1368,6 +1368,34 @@ func driver_freestanding_arguments(arguments: &var Vector<String>, freestanding:
     }
 }
 
+// Whether `split` links a hosted ELF executable, the one link that garbage
+// collects sections. A split unit's own definitions are hidden but external,
+// so an inlined function's definition stays in its unit's object, and only
+// a collecting link drops it; Mach-O's linker drops it unasked, and a
+// whole-module build makes every definition internal, so clang drops it. An
+// object build (`-r`) and a bare-metal link leave the choice to whoever links
+// (SL-1347).
+func driver_collects_sections(split: &DriverSplit) -> Bool {
+    not split.object && not split.bare_metal && not driver_mach_o(split.triple)
+}
+
+// A split unit's compile arguments: `driver_object_arguments`, with a section
+// of its own for each function and global when the link collects sections.
+// The unit's object key and its compile both come from here, so a cached
+// object is never one built without sections.
+// ENTRY POINTS:
+//     driver_cache_fingerprint
+//     driver_split_units
+func driver_unit_arguments(split: &DriverSplit, ll: String, out: String) -> Vector<String> {
+    var arguments = driver_object_arguments(split.triple, split.speed, split.sanitize, split.freestanding, split.lto,
+                                            ll, out)
+    if driver_collects_sections(&split) {
+        try! arguments.push("-ffunction-sections")
+        try! arguments.push("-fdata-sections")
+    }
+    move arguments
+}
+
 // The most clang runs a split build keeps going at once: three quarters of
 // the machine's processors, at least one, the ceiling every test lane keeps
 // to; `SAW_GATE_JOBS`, when it names a positive count, lowers it, which a
@@ -1686,8 +1714,7 @@ func driver_split_units(split: &DriverSplit, plan: &LlUnitPlan, text: &String, o
             try! fetched.push(fetching.elapsed().as_nanos() as Int)
         } else {
             try! fetched.push(0 - 1)
-            let arguments = driver_object_arguments(split.triple, split.speed, split.sanitize, split.freestanding,
-                                                    split.lto, lls[k], compiled[k])
+            let arguments = driver_unit_arguments(&split, lls[k], compiled[k])
             try! jobs.push(DriverJob(tool: "clang", program: split.clang, arguments: move arguments))
             try! compiling.push(k)
         }
@@ -1821,6 +1848,25 @@ func driver_split_link(split: &DriverSplit, dir: String, compiled: &Vector<Strin
     // have no LTO plugin.
     if not mach_o && (split.bare_metal || not split.lto.equals("none")) {
         try! arguments.push("-fuse-ld=lld")
+    }
+    // What the link keeps: the entry point and what it reaches, the dynamic
+    // exports, every `@llvm.used` definition (the backtrace table, the
+    // `@section`-placed ones; clang marks each retained) and what the runtime
+    // objects reference. An `@export` that nothing references is kept by name,
+    // where an LTO link has already named it for its own purposes.
+    if driver_collects_sections(&split) {
+        if not split.lto.equals("none") {
+            try! arguments.push("-ffunction-sections")
+            try! arguments.push("-fdata-sections")
+        }
+        try! arguments.push("-Wl,--gc-sections")
+        if split.lto.equals("none") {
+            var x = 0
+            while x < exports.len() {
+                try! arguments.push("-Wl,-u,{exports.get(x) ?? ""}")
+                x = x + 1
+            }
+        }
     }
     var k = 0
     while k < compiled.len() {
@@ -2152,8 +2198,7 @@ func driver_make_directories(path: String) unsafe -> String {
 func driver_cache_fingerprint(split: &DriverSplit) unsafe -> String? {
     var arguments = Vector<String>()
     try! arguments.push("-###")
-    let compile = driver_object_arguments(split.triple, split.speed, split.sanitize, split.freestanding, split.lto,
-                                          "/dev/null", "/dev/null")
+    let compile = driver_unit_arguments(&split, "/dev/null", "/dev/null")
     var k = 0
     while k < compile.len() {
         try! arguments.push(compile.get(k) ?? "")

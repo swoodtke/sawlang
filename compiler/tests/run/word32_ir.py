@@ -233,7 +233,9 @@ def target_clang(target):
 
 
 def nm_tool(clang):
-    beside = os.path.join(os.path.dirname(clang), "llvm-nm")
+    # The directory the clang really lives in: a versioned clang is a symlink
+    # in /usr/bin, and its own version of the tool is in its install directory.
+    beside = os.path.join(os.path.dirname(os.path.realpath(clang)), "llvm-nm")
     if os.path.exists(beside):
         return beside
     return shutil.which("llvm-nm") or "nm"

@@ -70,7 +70,12 @@ provision:
       # which only links and compiles shim.c.
       apt-get install -y --no-install-recommends \
         clang-19=1:19.1.7-3~deb12u1 \
-        lld-19=1:19.1.7-3~deb12u1
+        lld-19=1:19.1.7-3~deb12u1 \
+        llvm-19=1:19.1.7-3~deb12u1
+      # clang-19 and lld-19 carry no llvm-nm, llvm-objdump, llvm-symbolizer or
+      # llvm-dwarfdump, so the run lane would read clang-19's DWARF and objects
+      # with LLVM 14's. llvm-19 puts version 19's beside clang-19 in
+      # /usr/lib/llvm-19/bin, where `clang -print-prog-name` finds them first.
   - mode: user
     script: |
       #!/bin/bash

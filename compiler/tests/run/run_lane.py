@@ -752,6 +752,37 @@ def symbolized(triple, clang, binary, address):
     return function, os.path.basename(m.group(1)), int(m.group(2))
 
 
+def site_verdict(got_function, got_file, got_line, file, line, function):
+    """How `check_symbolization` judges a call's innermost frame against the
+    panic's own `file`, `line` and `function`: "skip" for a row the check does
+    not judge, "match" or "mismatch". A line-0 row carries no source location
+    (DWARF's "no line"), so it is skipped whatever file it names: an inlined
+    call whose location LLVM reduced to line 0 keeps its unit's file."""
+    if got_line == 0 or got_file != file:
+        return "skip"
+    return "match" if got_line == line and function in got_function else "mismatch"
+
+
+def check_site_verdicts(failures, counts):
+    """`site_verdict` skips a line-0 row of the program's own file, and judges
+    the line-bearing rows beside it."""
+    rows = (
+        (("std.taskgroup.resume_slot(...)", "coro_lines.saw", 0), "skip"),
+        (("std.taskgroup.resume_slot(...)", "taskgroup.saw", 0), "skip"),
+        (("std.taskgroup.resume_slot(...)", "taskgroup.saw", 12), "skip"),
+        (("coro_lines.step(n: Int)", "coro_lines.saw", 14), "match"),
+        (("coro_lines.step(n: Int)", "coro_lines.saw", 15), "mismatch"),
+        (("coro_lines.other(n: Int)", "coro_lines.saw", 14), "mismatch"),
+    )
+    for (got_function, got_file, got_line), want in rows:
+        got = site_verdict(got_function, got_file, got_line, "coro_lines.saw", 14, "coro_lines.step(n: Int)")
+        if got != want:
+            failures.append("run site verdicts: %s:%d in %s is judged %s, not %s"
+                            % (got_file, got_line, got_function, got, want))
+        else:
+            counts["run site verdicts pinned"] = counts.get("run site verdicts pinned", 0) + 1
+
+
 # The builds `check_symbolization` symbolizes: the default (split, ThinLTO
 # above -O0), then at -O2 the other links of a split build and the whole module.
 SYMBOLIZATION_BUILDS = (("-O0", []), ("-O2", []), ("-O2", ["--lto=none"]), ("-O2", ["--lto=full"]),
@@ -806,10 +837,11 @@ def check_symbolization(failures, counts):
                 if got_function is None:
                     failures.append("%s: the call at %s does not symbolize: %s" % (where, hex(address), got_line))
                     continue
-                if got_file != file:
+                verdict = site_verdict(got_function, got_file, got_line, file, line, function)
+                if verdict == "skip":
                     continue
                 found += 1
-                if got_line != line or function not in got_function:
+                if verdict == "mismatch":
                     failures.append("%s: the call at %s symbolizes to %s at %s:%d, the panic is in %s at %s:%d"
                                     % (where, hex(address), got_function, got_file, got_line, function, file, line))
             if found == 0:
@@ -7133,6 +7165,7 @@ def run(names=None, write=False):
         check_noalias(failures, counts, write)
         check_param_align(failures, counts, write)
         check_debug_shape(failures, counts, write)
+        check_site_verdicts(failures, counts)
         check_symbolization(failures, counts)
         check_foreign_targets(failures, counts)
         check_clang_choice(failures, counts)
