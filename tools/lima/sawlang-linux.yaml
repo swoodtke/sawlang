@@ -44,21 +44,24 @@ provision:
       export DEBIAN_FRONTEND=noninteractive
       # amd64 multiarch provides the x86_64 runtime loader and libc that
       # Rosetta runs a cross-built binary against (/lib64/ld-linux-x86-64.so.2);
-      # the cross packages alone install only the link-time half.
+      # the cross packages alone install only the link-time half. Multiarch
+      # requires libc6 and libc6:amd64 at one version, and the cloud image's
+      # libc6 can be older than the archive's, so both are pinned.
       dpkg --add-architecture amd64
       apt-get update
       apt-get install -y --no-install-recommends \
         build-essential=12.9 \
         git=1:2.39.5-0+deb12u3 \
         curl=7.88.1-10+deb12u15 \
-        ca-certificates=20250419~deb12u1 \
+        ca-certificates=20250419~deb12u2 \
         file=1:5.44-3 \
         clang=1:14.0-55.7~deb12u1 \
         lld=1:14.0-55.7~deb12u1 \
         llvm=1:14.0-55.7~deb12u1 \
         gcc-x86-64-linux-gnu=4:12.2.0-3 \
         libc6-dev-amd64-cross=2.36-8cross1 \
-        libc6:amd64=2.36-9+deb12u14 \
+        libc6=2.36-9+deb12u15 \
+        libc6:amd64=2.36-9+deb12u15 \
         zlib1g-dev=1:1.2.13.dfsg-1+deb12u1 \
         zlib1g-dev:amd64=1:1.2.13.dfsg-1+deb12u1
       # zlib's headers and link libraries serve the run lane's `--link-library z`
