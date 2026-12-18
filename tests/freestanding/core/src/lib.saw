@@ -159,7 +159,7 @@ public func report_summary<T: Summary>(name: String, value: &T) {
 
 extern "C" {
     func fs_native_horner8(a: Int32, b: Int32, c: Int32, d: Int32,
-                           e: Int32, f: Int32, g: Int32, h: Int32) -> Int32
+                           e: Int32, f: Int32, g: Int32, h: Int32) safe -> Int32
 }
 
 /// Whether the C function of eight arguments (`c/fs_native.c`, which a package

@@ -4522,8 +4522,7 @@ extension TcProgram {
 
     // THE EXTERN-VALUE FUNNEL: an extern not declared `safe`, taken as a
     // value at `e` where the position expects function type `ft` (-1 for none):
-    // its value type says `unsafe`, so an `ft` that does not is the
-    // `extern-in-safe` finding of form `value-type`, which has no fix-it
+    // its value type says `unsafe`, so an `ft` that does not is refused
     // (SL-1312).
     // ENTRY POINTS:
     //     function_value_among
@@ -4549,7 +4548,7 @@ extension TcProgram {
         try! msg.append("` has type `")
         try! msg.append(self.type_text(says))
         try! msg.append("`: write `unsafe` in the expected type, or declare the extern `safe` if it is sound for every argument")
-        self.lint_record(self.current, e, Lint.ExternInSafe, "value-type", msg.build(), -1, -1, "", false)
+        self.refuse(e, "unsafe.extern-value", msg.build())
     }
 
     // The type of function `d`'s value where the position expects function
@@ -4579,10 +4578,11 @@ extension TcProgram {
             try! params.push(p.ty)
             k = k + 1
         }
-        // The value says `unsafe` exactly when the signature names an unsafe
-        // type: a declaration's own marker is a promise about its body.
+        // The value says `unsafe` when the signature names an unsafe type or
+        // the declaration is an extern not declared `safe`: a Saw function's
+        // own marker is a promise about its body.
         var built = effects & ~TC_EFFECT_UNSAFE
-        if self.signature_unsafe_named(d) >= 0 {
+        if self.signature_unsafe_named(d) >= 0 || self.is_unsafe_extern(d) {
             built = built | TC_EFFECT_UNSAFE
         }
         self.mk_func(&params, s.result, built | TC_EFFECT_SENDABLE)

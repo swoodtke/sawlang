@@ -1,7 +1,7 @@
 // refuses: unsafe.undeclared
 // flags: --std-overlay compiler/tests/typecheck/refuse/unsafe.undeclared.std-extern/std
 // message: `std_pid_probe` is not declared `unsafe`
-// std refuses an extern's contact outright, where other modules get the extern-in-safe lint
+// std's own extern contact is refused like any other module's (SL-1312)
 import std.time
 
 func main() {

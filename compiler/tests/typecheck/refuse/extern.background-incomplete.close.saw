@@ -8,6 +8,6 @@ extern "C" {
 }
 
 @export("entry")
-func entry() {
+func entry() unsafe {
     __saw_background_close()
 }

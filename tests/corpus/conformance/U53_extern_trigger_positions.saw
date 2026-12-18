@@ -6,7 +6,6 @@
 // conformance `deinit`, a `@test func`, a `Thread.spawn` brace and a `blocking`
 // extern's call. The refusal names the declaring function, so each function
 // carries its own EXPECT line.
-// XFAIL: SL-1312 an extern call is charged no unsafe contact today
 // EXPECT: error
 // EXPECT-ERROR-RULE: unsafe.undeclared
 // EXPECT-ERROR-CONTAINS: `in_closure` is not declared `unsafe`, but its body names the unsafe extern `abs`

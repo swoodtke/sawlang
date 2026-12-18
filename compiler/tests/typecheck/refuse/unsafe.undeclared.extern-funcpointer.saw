@@ -1,0 +1,16 @@
+// refuses: unsafe.undeclared at 9:6
+// an extern taken as a `FuncPointer` is contact too (SL-1312)
+// message: `release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func release() -> Int32 {
+    let p: FuncPointer<(Int32) unsafe sync -> Int32> = abs
+    return 2
+}
+
+func main() {
+    print(1)
+}

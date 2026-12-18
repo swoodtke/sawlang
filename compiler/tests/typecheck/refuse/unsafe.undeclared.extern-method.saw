@@ -1,0 +1,17 @@
+// refuses: unsafe.undeclared at 12:10
+// a method is charged like a function (SL-1312)
+// message: `Holder.release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+struct Holder { n: Int32 }
+
+extension Holder {
+    func release(&self) -> Int32 { abs(self.n) }
+}
+
+func main() {
+    print(1)
+}

@@ -16,7 +16,7 @@ func work(n: Int) -> Int {
     n + 1
 }
 
-func main() blocking {
+func main() unsafe blocking {
     let h = Task.spawn(work(3))
     let next = __saw_background_drive()
     report("finished_held_nothing_live", if next == 0 - 1 { 1 } else { 0 })

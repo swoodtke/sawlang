@@ -75,7 +75,7 @@ struct Tally {
 
 // One pair through the four helpers, each against the oracle, the signed ones
 // on the same bits read as signed.
-func try_pair(tally: &var Tally, n: UInt64, d: UInt64) {
+func try_pair(tally: &var Tally, n: UInt64, d: UInt64) unsafe {
     let r = route(n, d)
     tally.pairs[r] = tally.pairs[r] + 1
     let q = oracle(n, d, false)

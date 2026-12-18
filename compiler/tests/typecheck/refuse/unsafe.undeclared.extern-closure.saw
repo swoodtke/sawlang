@@ -1,0 +1,19 @@
+// refuses: unsafe.undeclared at 9:6
+// a call in a closure, and in one nested in it, is charged to the enclosing function (SL-1312)
+// message: `release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func release() -> Int32 {
+    let f: (Int32) -> Int32 = { n in
+        let g: (Int32) -> Int32 = { m in abs(m) }
+        g(n)
+    }
+    return f(-2)
+}
+
+func main() {
+    print(1)
+}

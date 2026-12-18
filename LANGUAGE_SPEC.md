@@ -17211,7 +17211,7 @@ wherever a category's is.
 | `unwritten-var` | redundant | a `var` statement, or a tuple destructuring `var`, whose names nothing writes, so `let` says the same; a write is every use the writability check judges (an assignment, a compound or `?.` assignment, `&var`, a `&var self` receiver such as `take()`, a `[&var x]` capture, an exclusive window or exclusive-only accessor read, a `lend`), a `for` head, and a shared reference cast to `UnsafePointer`. `if var`, `while var`, `case` patterns, `for var` and `borrow var` are left alone | yes | on |
 | `redundant-copy` | redundant | `e.copy()` where `e` is a place of a Copy type (a type parameter bounded `Copy` included) handed on whole as a `let`'s initializer, a call argument, an assignment's right side or a `return`'s value, so the implicit copy does the same; a call's result, a receiver, a `&` operand and a place read through a reference are not reported | yes | on |
 | `redundant-unsafe` | redundant | an `unsafe` function whose signature, default values and body (a closure's included) touch no unsafe type or `unsafe static var`, which is the same contact rule that requires `unsafe` ([Unsafe Code](#unsafe-code--unsafe-types-and-the-functions-that-touch-them)); the conformer of an `unsafe` requirement, a requirement, a trait's default body, and a function whose signature names a type parameter are exempt | yes | on |
-| `extern-in-safe` | migration | a function not declared `unsafe` that names an `extern` function not declared `safe`, by a call or as a value; the fix-it writes `unsafe` in the function's effect slot, and a trait's default body, a `constexpr` function, an extern value whose expected type does not say `unsafe`, a closure in a static's initializer and one symbol declared `safe` beside an unmarked declaration have none (see [Safe externs](#safe-externs)); std is migrated, so it refuses the same contact as `unsafe.undeclared` and reports nothing | yes | on |
+| `extern-in-safe` | migration | nothing: naming an `extern` function not declared `safe` from a function not declared `unsafe` is the compile error `unsafe.undeclared` in every module (see [Safe externs](#safe-externs)). The name stays registered, so an `@lint(allow=extern-in-safe)` that is left over is reported by `unused-lint` | no | on |
 
 The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
 `migration`. No category's name starts with `no-`.
@@ -18414,11 +18414,9 @@ extern "C" {
 }
 ```
 
-A `safe` declaration beside an unmarked one is the same refusal once the
-migration ends; until then `sawc lint` reports it (see [The trigger
-rule](#the-trigger-rule)):
+A `safe` declaration beside an unmarked one is the same refusal:
 
-```saw-pending SL-1312
+```saw-error
 // error-rule: extern.safe-disagree
 // error-contains: but another declaration of the same symbol
 import std.net.{TcpStream}
@@ -19205,7 +19203,7 @@ static BUMP: FuncPointer<(Int) sync -> Int> = { n in COUNTER + n }
 
 An unsafe extern is refused the same way:
 
-```saw-pending SL-1312
+```saw-error
 // error-rule: unsafe.static-closure
 // error-contains: its own type must say `unsafe`
 extern "C" {
@@ -19236,7 +19234,7 @@ error: `peek_owner` is not declared `unsafe`, but its body names an unsafe
 An unsafe extern gets the same error, naming the extern and where the body
 reaches it:
 
-```saw-pending SL-1312
+```saw-error
 // error-rule: unsafe.undeclared
 // error-contains: names the unsafe extern `close`
 extern "C" {
@@ -19248,10 +19246,6 @@ func release(fd: Int32) -> Int32 { close(fd) }
 //        extern `close` at 5:37: write `unsafe` after its parameter list, or
 //        declare the extern `safe` if it is sound for every argument
 ```
-
-(Outside std, `sawc` reports this as the `extern-in-safe` lint, and the compile
-error follows in SL-1312. In std it is already the compile error
-`unsafe.undeclared`.)
 
 **Derivation does not propagate.** A value or reference of a *safe* type produced
 inside an unsafe function is safe onward — the place `Vector.[]` lends out of
@@ -19425,7 +19419,7 @@ same way, and a closure whose own type says `unsafe` does not excuse it: the
 slot that receives such a closure vouches for the value it hands in, not for
 arbitrary calls in the body.
 
-```saw-pending SL-1312
+```saw-error
 // error-rule: unsafe.undeclared
 // error-contains: names the unsafe extern `close`
 extern "C" {

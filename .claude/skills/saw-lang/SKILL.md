@@ -4302,7 +4302,7 @@ let n = borrow var c = shared.value().lock() { c = c + 5; c }   // shared: Arc<M
 The dead-code categories (group `unused`): `unused-private` (a module-private declaration nothing in its module names) and `unused-binding` (a local, parameter or pattern binding never read, or a `var` only assigned; name it `_x` or `_` to say so) are report-only, so `sawc fix` never touches them. `unreachable-code` (the first statement after a `return`, `break`, `continue`, `panic` or other `Never` statement) has a fix-it that deletes it and the statements after it to the block's end. `sawc fix` lints once, so the `while true` fix leaves the statements it makes unreachable for a second run. A value whose type runs a hand-written `deinit` is never an unused binding, so a guard needs no `_`.
 
 The `redundant` group's three newest categories each have a fix-it that only deletes or respells a token: `unwritten-var` (a `var` nothing writes: write `let`; a shared `(&x) as UnsafePointer<T>` counts as a write, `(&x) as UnsafeConstPointer<T>` does not), `redundant-copy` (`a.copy()` of a place of a Copy type handed on whole, where the implicit copy does the same: write `a`) and `redundant-unsafe` (an `unsafe` function that touches no unsafe type in its signature or body: drop the word).
-The `migration` group's `extern-in-safe` (SL-1312) reports a function not declared `unsafe` that calls or takes as a value an `extern` not declared `safe`; its fix-it writes `unsafe` after the parameter list (or after `consumes`). A trait's default body, a `constexpr` function, an extern value whose expected type lacks `unsafe`, a closure in a static's initializer and a `safe` declaration beside an unmarked one of the same symbol are reported without a fix-it. std is migrated, so it refuses the same contact as `unsafe.undeclared` and reports nothing. Mark an extern `safe` only when every argument its signature admits is sound.
+The `migration` group's `extern-in-safe` (SL-1312) records nothing: a function not declared `unsafe` that calls or takes as a value an `extern` not declared `safe` is the compile error `unsafe.undeclared`, and `sawc fix` writes no `unsafe` for it. The name stays registered, so a left-over `@lint(allow=extern-in-safe)` is an `unused-lint` finding whose fix-it removes it. Mark an extern `safe` only when every argument its signature admits is sound.
 A freestanding image carries std's weak `__saw_rt_thread_yield` (a runtime/ABI.md "Weak defaults" seam); a runtime that can yield defines it, one that cannot writes nothing.
 `static NAME: T = const_init` (Sync-only, immortal, and NEVER OPTIONAL —
 DF-226f, Aug 17: `static SLOT: Int? = 7` is refused by the rule, since a
@@ -4770,8 +4770,7 @@ either: a `&T` obtained from `buf[i]` inside an unsafe function is safe onward.
 function type is well-formed iff a parameter or the return names an unsafe type —
 the first half errors, `(UnsafeMmioReg) sync -> Int` ("does not say `unsafe`");
 the second half, `(Int) unsafe sync -> Int` (rule 7), is amended by SL-1312 to
-be legal, as the type of an unsafe extern taken as a value, and sawc still
-refuses it until that lands. One contract, one spelling, so there is no variance
+be legal, as the type of an unsafe extern taken as a value. One contract, one spelling, so there is no variance
 question. Checked on the type AS WRITTEN, so a generic `(&T) sync -> R` slot is
 judged against `T` and never re-judged for a `T = UnsafePointer<Int8>`
 instantiation. A DECLARATION may still carry a redundant `unsafe` (it promises
@@ -4821,8 +4820,7 @@ copy names `T`'s alignment on both ends, so the target copies it by words and a
 misaligned address may fault (or be emulated slowly) and is undefined in LLVM;
 the caller owns the bug and nothing checks it. For a record at an odd byte offset, copy it into
 a local of its type through an `UnsafePointer<UInt8>` first.
-**EXTERNS ARE UNSAFE UNLESS DECLARED `safe` (SL-1312; sawc enforces it in
-stages).** Naming an `extern` function (calling it, or taking it as a value) is
+**EXTERNS ARE UNSAFE UNLESS DECLARED `safe` (SL-1312).** Naming an `extern` function (calling it, or taking it as a value) is
 contact for the trigger rule, even when its signature names no unsafe type, so
 the naming function is declared `unsafe`. `safe` goes in the extern's effect
 slot after the parameters, `func getpid() safe -> Int32`, `blocking func
@@ -4834,8 +4832,7 @@ an unsafe type, and every declaration of one symbol agrees on it. The policy:
 undefined behavior at some admitted input is unsafe (`abs`, `labs`, the shift
 helpers); creating a resource (`socket`, `dup`) and ending the process (`exit`)
 are safe, since a leak is not unsafety; `close` is unsafe; clocks, sleeps and
-`libm` are safe. An `unsafe` wrapper stays callable from safe code. Until the
-hard error lands, `sawc lint` reports the missing `unsafe` as `extern-in-safe`.
+`libm` are safe. An `unsafe` wrapper stays callable from safe code.
 A function type may say `unsafe` over a safe signature, the type of an unsafe
 extern taken as a value. A closure whose own type names an unsafe type excuses
 unsafe-type contact only, so an unsafe extern it calls charges the enclosing

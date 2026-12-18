@@ -61,7 +61,7 @@ func answer_class(next: Int64, now: Int64) -> String {
 /// before an event the callback has not delivered; close the group and stop
 /// the machine with the status `main` returned.
 @export("fs_main")
-func start() {
+func start() unsafe {
     let status = __saw_main()
     fs_after_main()
     var drives = 0

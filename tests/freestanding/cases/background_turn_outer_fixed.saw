@@ -37,7 +37,7 @@ func late() {
     report("late_woke", 1)
 }
 
-func caller(orders: Channel<Int>) {
+func caller(orders: Channel<Int>) unsafe {
     yield_now()
     let next = __saw_background_drive()
     report("nested_no_deadline", if next == 9_223_372_036_854_775_807 { 1 } else { 0 })

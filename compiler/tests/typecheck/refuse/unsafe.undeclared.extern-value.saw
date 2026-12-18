@@ -1,0 +1,16 @@
+// refuses: unsafe.undeclared at 9:6
+// an extern taken as a value is contact, though nothing calls it (SL-1312)
+// message: `release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func release() -> Int32 {
+    let f: (Int32) unsafe sync -> Int32 = abs
+    return 1
+}
+
+func main() {
+    print(1)
+}

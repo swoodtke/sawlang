@@ -68,6 +68,10 @@ WARN = os.path.join(HERE, "warn")
 TYPECHECK_SOURCE = os.path.join(COMPILER, "typecheck", "src")
 TIMEOUT = 300
 
+# Categories that stay registered and record nothing, so no fixture draws a
+# finding of them: their rule is a compile error (SL-1312).
+RECORDS_NOTHING = ("extern-in-safe",)
+
 _HEADER = re.compile(r"^// refuses: (\S+)(?: at ((?:[\w.-]+\.saw:)?\d+:\d+))?$")
 _FLAGS = re.compile(r"^// flags: (.*)$")
 _ERRORS = re.compile(r"^// errors: (\d+)$")
@@ -722,7 +726,7 @@ def run(write=False, fill=False, nonsync=None):
         failures.append("typecheck invariants: %s" % died)
     check_catalog(failures, counts, named)
     for category in lint_categories():
-        if category not in drawn:
+        if category not in drawn and category not in RECORDS_NOTHING:
             failures.append("typecheck lint category %s has no warning fixture" % category)
     check_acceptance(failures, counts, nonsync)
     return failures, counts

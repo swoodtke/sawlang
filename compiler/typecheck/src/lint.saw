@@ -139,7 +139,7 @@ extension Lint {
             case UnwrittenVar -> true,
             case RedundantCopy -> true,
             case RedundantUnsafe -> true,
-            case ExternInSafe -> true
+            case ExternInSafe -> false
         }
     }
 
@@ -163,7 +163,7 @@ extension Lint {
             case UnwrittenVar -> "a `var` binding that nothing writes, which `let` spells",
             case RedundantCopy -> "a `.copy()` of a place of a Copy type where an implicit copy does the same",
             case RedundantUnsafe -> "an `unsafe` function whose signature and body touch no unsafe type",
-            case ExternInSafe -> "a function not declared `unsafe` that names an extern not declared `safe`; the fix-it writes `unsafe` in its effect slot"
+            case ExternInSafe -> "nothing: naming an extern not declared `safe` from a function not declared `unsafe` is a compile error, and the name stays registered so a stale allow is reported as unused"
         }
     }
 

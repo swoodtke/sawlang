@@ -4,7 +4,6 @@
 // contact with `UnsafePointer` stays local. It does not vouch for an unsafe
 // extern the body calls: `release` is charged, and it must be `unsafe`. The same
 // holds for an `unsafe static var` named in such a closure.
-// XFAIL: SL-1312 an extern named in a closure is charged no contact today
 // EXPECT: error
 // EXPECT-ERROR-RULE: unsafe.undeclared
 // EXPECT-ERROR-CONTAINS: `release` is not declared `unsafe`, but its body names the unsafe extern `close`

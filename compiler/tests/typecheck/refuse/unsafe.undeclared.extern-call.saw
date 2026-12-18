@@ -1,0 +1,15 @@
+// refuses: unsafe.undeclared at 9:6
+// a call of an extern not declared `safe` is contact, though its signature names no unsafe type (SL-1312)
+// message: `release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func release(n: Int32) -> Int32 {
+    abs(n)
+}
+
+func main() {
+    print(1)
+}

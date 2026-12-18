@@ -1,0 +1,13 @@
+// refuses: unsafe.undeclared at 9:6
+// a generic body is judged once, syntactically (SL-1312)
+// message: `release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func release<T>(value: T, n: Int32) -> Int32 { abs(n) }
+
+func main() {
+    print(1)
+}

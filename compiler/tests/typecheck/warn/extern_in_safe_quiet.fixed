@@ -3,8 +3,8 @@
 // `extern-in-safe` stays quiet where nothing is owed: a `safe` extern called,
 // taken as a value and offloaded, an `unsafe` function (the rule is not
 // transitive, so its safe callers say nothing), a parameter that shadows an
-// extern's name, a function that allows the category, and an `unsafe`
-// function whose contact is a closure's (SL-1312)
+// extern's name, and an `unsafe` function whose contact is a closure's
+// (SL-1312)
 
 extern "C" {
     func getpid() safe -> Int32
@@ -42,11 +42,6 @@ func shadowed(abs: Int32) -> Int32 {
     abs + 1
 }
 
-@lint(allow=extern-in-safe)
-func allowed(n: Int32) -> Int32 {
-    abs(n)
-}
-
 func in_unsafe_closure(values: &Vector<Int32>) unsafe {
     values.each({ x in
         let _ = abs(x)
@@ -67,5 +62,4 @@ func main() {
 
 func unsafe_driver(values: &Vector<Int32>) {
     in_unsafe_closure(&values)
-    print(allowed(-5))
 }

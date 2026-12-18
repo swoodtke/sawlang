@@ -35,7 +35,7 @@ static DRIVE_LIMIT: Int = 1000
 /// Run the program, then its export, then drive and close the background
 /// group, and stop the machine with the status `main` returned.
 @export("fs_main")
-func start() {
+func start() unsafe {
     let status = __saw_main()
     fs_after_main()
     var next = __saw_background_drive()

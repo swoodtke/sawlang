@@ -1,0 +1,13 @@
+// refuses: unsafe.extern-value at 9:52
+// nor a static's `FuncPointer` (SL-1312)
+// message: the value of unsafe extern `abs` has type
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+static TABLE: FuncPointer<(Int32) sync -> Int32> = abs
+
+func main() {
+    print(1)
+}

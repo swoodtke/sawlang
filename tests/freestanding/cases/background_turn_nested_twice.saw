@@ -31,7 +31,7 @@ func early() {
     report("early_turn", 3)
 }
 
-func caller() {
+func caller() unsafe {
     report("caller_before_drive", 1)
     let next = __saw_background_drive()
     report("caller_after_drive", 1)

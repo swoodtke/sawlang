@@ -1845,8 +1845,8 @@ extension TcProgram {
         self.check_safe_agreement(d, reference, symbol, other)
     }
 
-    // `safe` against an explicit `unsafe` of another declaration of the same
-    // symbol. `safe` against an unmarked one is the migration's to report.
+    // `safe` against another declaration of the same symbol that is not
+    // `safe`, whether it writes `unsafe` or says nothing.
     func check_safe_agreement(&var self, d: Int, reference: Int, symbol: String, other: String) {
         let flags = self.sigs[d].flags
         let theirs = self.sigs[reference].flags
@@ -1858,7 +1858,7 @@ extension TcProgram {
         let unsafe_here = (flags & TC_FLAG_UNSAFE_WRITTEN) != 0
         let unsafe_there = (theirs & TC_FLAG_UNSAFE_WRITTEN) != 0
         if not ((safe_here && unsafe_there) || (safe_there && unsafe_here)) {
-            self.record_safe_disagreement(d, symbol, other, safe_here)
+            self.refuse_safe_disagreement(d, symbol, other, safe_here)
             return
         }
         var msg = StringBuilder()
@@ -1877,10 +1877,9 @@ extension TcProgram {
         self.refuse_blocking_decl(d, "extern.safe-disagree", msg.build())
     }
 
-    // `safe` against an unmarked declaration of the same symbol: the
-    // `extern-in-safe` finding of form `disagree`, at declaration `d`, until
-    // the disagreement is refused (SL-1312).
-    func record_safe_disagreement(&var self, d: Int, symbol: String, other: String, safe_here: Bool) {
+    // `safe` against an unmarked declaration of the same symbol, refused at
+    // declaration `d` (SL-1312).
+    func refuse_safe_disagreement(&var self, d: Int, symbol: String, other: String, safe_here: Bool) {
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(symbol)
@@ -1894,7 +1893,7 @@ extension TcProgram {
             try! msg.append("`, says `safe`: declare both `safe`, or write `unsafe` after the parameter list of the one that is not")
         }
         try! msg.append("; every declaration of one symbol must agree")
-        self.lint_record(self.res.decls[d].module, self.decl_site(d), Lint.ExternInSafe, "disagree", msg.build(), -1, -1, "", false)
+        self.refuse_blocking_decl(d, "extern.safe-disagree", msg.build())
     }
 
     // `blocking` against the other declaration's absence of it.

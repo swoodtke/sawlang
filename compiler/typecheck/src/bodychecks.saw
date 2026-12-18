@@ -1327,6 +1327,11 @@ extension TcProgram {
             // are the unsafe domains, each judged by its own type.
             let static_root = d >= 0 && self.res.decls[d].kind == ResDeclKind.Static
             var static_noted = Vector<Int>()
+            // The first contact with an unsafe function type is held to the
+            // end of the walk: `let f: F = abs` names the extern, which is
+            // the refusal that says what to fix.
+            var held_id = -1
+            var held = TcContact(kind: TcContactKind.Nothing, subject: -1)
             var stack = Vector<Int>()
             var local = Vector<Bool>()
             var area = Vector<Int>()
@@ -1369,7 +1374,11 @@ extension TcProgram {
                             contact = named
                         }
                     }
-                    if watch_unsafe && contact.kind != TcContactKind.Extern && self.report_unsafe_contact(d, id, contact, contained, true) {
+                    let holds = watch_unsafe && held_id < 0 && not contained && contact.kind == TcContactKind.Type && self.kind_of(contact.subject) == TcKind.Func
+                    if holds {
+                        held_id = id
+                        held = contact
+                    } else if watch_unsafe && contact.kind != TcContactKind.Extern && self.report_unsafe_contact(d, id, contact, contained, true) {
                         try! unsafe_noted.push(d)
                         watch_unsafe = false
                     }
@@ -1403,6 +1412,9 @@ extension TcProgram {
                     }
                     c = c - 1
                 }
+            }
+            if held_id >= 0 && watch_unsafe && not tc_contains(&extern_noted, d) && self.report_unsafe_contact(d, held_id, held, false, true) {
+                try! unsafe_noted.push(d)
             }
         }
         tc_record_redundant_unsafe(&var self, &redundant, &layer)
@@ -1553,6 +1565,12 @@ extension TcProgram {
         if t < 0 {
             return TcContact(kind: TcContactKind.Nothing, subject: -1)
         }
+        // A name that is an unsafe extern is Extern contact whatever type its
+        // value has, so the refusal names the extern and not its value type.
+        let named = self.extern_name_contact(id)
+        if named.kind == TcContactKind.Extern {
+            return named
+        }
         var found = self.unsafe_named(t)
         var a = self.adj_head[id]
         while found < 0 && a >= 0 {
@@ -1589,8 +1607,22 @@ extension TcProgram {
         if target.kind == ResDeclKind.Static && (self.sigs[b.decl].flags & TC_FLAG_UNSAFE_VAR) != 0 {
             return TcContact(kind: TcContactKind.Static, subject: b.decl)
         }
-        if self.is_unsafe_extern(b.decl) {
-            return TcContact(kind: TcContactKind.Extern, subject: b.decl)
+        TcContact(kind: TcContactKind.Nothing, subject: -1)
+    }
+
+    // The unsafe extern node `id` names as a value, as Extern contact.
+    // ENTRY POINTS:
+    //     unsafe_contact
+    func extern_name_contact(&self, id: Int) -> TcContact {
+        let at = self.call_at[id]
+        if at >= 0 && self.calls[at].role == TcRole.Value && self.is_unsafe_extern(self.calls[at].target) {
+            return TcContact(kind: TcContactKind.Extern, subject: self.calls[at].target)
+        }
+        if self.has_alt(id, Alt.Expr_Name) {
+            let b = self.binding_at(self.res.first_leaf(id))
+            if b.kind == ResBindKind.Decl && b.decl >= 0 && self.is_unsafe_extern(b.decl) {
+                return TcContact(kind: TcContactKind.Extern, subject: b.decl)
+            }
         }
         TcContact(kind: TcContactKind.Nothing, subject: -1)
     }
@@ -1606,13 +1638,7 @@ extension TcProgram {
         if at >= 0 && self.is_unsafe_extern(self.calls[at].target) {
             return TcContact(kind: TcContactKind.Extern, subject: self.calls[at].target)
         }
-        if self.has_alt(id, Alt.Expr_Name) {
-            let b = self.binding_at(self.res.first_leaf(id))
-            if b.kind == ResBindKind.Decl && self.is_unsafe_extern(b.decl) {
-                return TcContact(kind: TcContactKind.Extern, subject: b.decl)
-            }
-        }
-        TcContact(kind: TcContactKind.Nothing, subject: -1)
+        self.extern_name_contact(id)
     }
 
     // What contact `c` at node `id` costs body owner `d`: refuses when
@@ -1621,8 +1647,7 @@ extension TcProgram {
     // `contained` (a closure whose own type names an unsafe type) excuses
     // contact with unsafe types only: the slot that hands the closure its
     // value vouches for that value, not for an extern or a static it names.
-    // An extern's contact is a refusal in std and the `extern-in-safe`
-    // finding elsewhere (SL-1312).
+    // An extern's contact is a refusal in every module (SL-1312).
     // ENTRY POINTS:
     //     check_body_rules
     func report_unsafe_contact(&var self, d: Int, id: Int, c: TcContact, contained: Bool, report: Bool) -> Bool {
@@ -1633,7 +1658,7 @@ extension TcProgram {
             return true
         }
         let info = self.res.decls[d]
-        if c.kind == TcContactKind.Extern && not tc_module_is_std(&self, info.module) {
+        if c.kind == TcContactKind.Extern {
             self.report_extern_contact(d, id, c)
             return true
         }
@@ -1648,8 +1673,9 @@ extension TcProgram {
     }
 
     // An extern contact at node `id` of body owner `d`, not declared `unsafe`:
-    // the `extern-in-safe` finding outside std (std refuses instead), whose
-    // `function` form carries the fix-it that writes `unsafe` (SL-1312).
+    // refused as `unsafe.undeclared`. A requirement and a `constexpr` function
+    // cannot take the `unsafe` word, so their message names the other outs
+    // (SL-1312).
     func report_extern_contact(&var self, d: Int, id: Int, c: TcContact) {
         let info = self.res.decls[d]
         var msg = StringBuilder()
@@ -1657,85 +1683,14 @@ extension TcProgram {
         try! msg.append(self.res.decl_path(d))
         try! msg.append("` is not declared `unsafe`, but its body names ")
         try! msg.append(self.contact_text(id, c))
-        var form = "function"
-        var start = -1
-        var end = -1
-        var fix = ""
         if info.kind == ResDeclKind.Requirement || (info.parent >= 0 && self.res.decls[info.parent].kind == ResDeclKind.Trait) {
-            form = "requirement"
             try! msg.append(": `unsafe` on a requirement obliges every conformer, so move the call into an `unsafe` helper the default body calls, or declare the extern `safe` if it is sound for every argument")
         } else if (self.sigs[d].effects & TC_EFFECT_CONSTEXPR) != 0 {
-            form = "constexpr"
             try! msg.append(": a `constexpr` function cannot be `unsafe`, so move the call out of it, or declare the extern `safe` if it is sound for every argument")
         } else {
             try! msg.append(": write `unsafe` after its parameter list, or declare the extern `safe` if it is sound for every argument")
-            let edit = self.unsafe_fix(d)
-            start = edit.0
-            end = edit.1
-            fix = edit.2
         }
-        self.lint_record(info.module, self.decl_site(d), Lint.ExternInSafe, form, msg.build(), start, end, fix, false)
-    }
-
-    // The edit that writes `unsafe` at the head of function `d`'s effect slot,
-    // as the span it replaces and the text that replaces it: `consumes`
-    // becomes `consumes unsafe`, and otherwise the parameter list's closing
-    // `)` becomes `) unsafe`. Neither is a leaf of the tree for a function
-    // with no `consumes`, so the `)` is found in the text after the last
-    // parameter. (-1, -1, "") when no such `)` is found.
-    func unsafe_fix(&self, d: Int) -> (Int, Int, String) {
-        let info = self.res.decls[d]
-        let m = info.module
-        let text = self.res.module_text(m)
-        var from = self.res.nodes[info.node].start
-        if info.leaf >= 0 {
-            from = self.res.nodes[info.leaf].end
-        }
-        var params = false
-        let count = self.res.child_count(info.node)
-        var j = 0
-        while j < count {
-            let c = self.res.child(info.node, j)
-            j = j + 1
-            let at = self.res.nodes[c]
-            if self.res.is_leaf(c) {
-                if self.text(m, c).equals("consumes") {
-                    return (at.start, at.end, "consumes unsafe")
-                }
-                continue
-            }
-            if self.has_alt(c, Alt.Decl_Param_Plain) || self.has_alt(c, Alt.Decl_Param_Default) || self.has_alt(c, Alt.Decl_Param_Receiver) {
-                params = true
-                from = at.end
-            } else if not params && (self.has_alt(c, Alt.Generic_Param_Type) || self.has_alt(c, Alt.Generic_Param_Const)) {
-                from = at.end
-            }
-        }
-        var i = from
-        if not params {
-            // Up to the list's own `(`, past a generic list's `>`.
-            while i < text.len() && text.byte_at(i) != 40 {
-                i = i + 1
-            }
-            i = i + 1
-        }
-        while i < text.len() {
-            let b = text.byte_at(i)
-            if b == 41 {
-                return (i, i + 1, ") unsafe")
-            }
-            if b == 47 && i + 1 < text.len() && text.byte_at(i + 1) == 47 {
-                while i < text.len() && text.byte_at(i) != 10 {
-                    i = i + 1
-                }
-                continue
-            }
-            if b != 32 && b != 9 && b != 10 && b != 13 && b != 44 {
-                break
-            }
-            i = i + 1
-        }
-        (-1, -1, "")
+        self.refuse_in(info.module, self.decl_site(d), "unsafe.undeclared", msg.build())
     }
 
     // Whether closure type `t` says `unsafe`: a function type that does, or
@@ -1758,10 +1713,6 @@ extension TcProgram {
         try! msg.append(self.contact_text(id, c))
         try! msg.append(", and it stands in a static's initializer, so its own type must say `unsafe`: write `unsafe` in the function type the static holds")
         let m = self.node_in_module(closure)
-        if c.kind == TcContactKind.Extern && not tc_module_is_std(&self, m) {
-            self.lint_record(m, closure, Lint.ExternInSafe, "static-closure", msg.build(), -1, -1, "", false)
-            return
-        }
         self.refuse_in(m, closure, "unsafe.static-closure", msg.build())
     }
 

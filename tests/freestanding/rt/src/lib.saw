@@ -35,9 +35,9 @@
 // block attaches to a DECLARATION.)
 extern "C" {
     func fs_console_write(ptr: UnsafePointer<Int8>, len: UInt)
-    func fs_platform_exit(code: UInt32) -> Never
-    func fs_clock_ticks() -> UInt64
-    func fs_clock_frequency() -> UInt64
+    func fs_platform_exit(code: UInt32) safe -> Never
+    func fs_clock_ticks() safe -> UInt64
+    func fs_clock_frequency() safe -> UInt64
 }
 
 /// Exit statuses this runtime raises on its own behalf.

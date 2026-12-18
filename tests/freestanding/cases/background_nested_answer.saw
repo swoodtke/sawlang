@@ -14,7 +14,7 @@ func other() {
     report("other_ran", 1)
 }
 
-func caller() {
+func caller() unsafe {
     let next = __saw_background_drive()
     report("nested_nothing_live", if next == 0 - 1 { 1 } else { 0 })
     report("nested_run_again", if next == 0 { 1 } else { 0 })

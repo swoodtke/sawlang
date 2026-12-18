@@ -1,0 +1,16 @@
+// refuses: unsafe.extern-value at 10:49
+// nor a `FuncPointer` whose `F` leaves `unsafe` out (SL-1312)
+// message: the value of unsafe extern `abs` has type
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func take() unsafe -> Int32 {
+    let p: FuncPointer<(Int32) sync -> Int32> = abs
+    return p(-2)
+}
+
+func main() {
+    print(1)
+}

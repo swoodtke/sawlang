@@ -1,0 +1,18 @@
+// warns: 1
+// lint: unused-lint
+// `extern-in-safe` is a compile error and records nothing, so an
+// `@lint(allow=extern-in-safe)` that is left over suppresses no finding and the
+// fix-it deletes it (SL-1312)
+// message: `@lint(allow=extern-in-safe)` suppresses no finding
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func wrapped(n: Int32) unsafe -> Int32 {
+    abs(n)
+}
+
+func main() {
+    print(wrapped(-1))
+}

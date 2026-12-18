@@ -20,7 +20,7 @@ func other() {
     report("other_ran", 1)
 }
 
-func keeper() {
+func keeper() unsafe {
     var g = TaskGroup()
     let h = g.spawn(quick())
     report("kept_joined", h.join())

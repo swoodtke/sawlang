@@ -18,7 +18,7 @@ extern "C" {
 
 /// Run the program and stop the machine with the status its `main` returned.
 @export("fs_main")
-func start() {
+func start() unsafe {
     let status = __saw_main()
     print("fs entry status={}", status)
     fsrt.stop(status as UInt32)

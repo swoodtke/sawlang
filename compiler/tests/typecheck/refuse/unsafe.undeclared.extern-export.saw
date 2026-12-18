@@ -1,0 +1,14 @@
+// refuses: unsafe.undeclared at 10:6
+// an `@export` function is charged like any other (SL-1312)
+// message: `release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+@export
+func release(n: Int32) -> Int32 { abs(n) }
+
+func main() {
+    print(1)
+}

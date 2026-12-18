@@ -1,0 +1,15 @@
+// refuses: unsafe.undeclared at 10:10
+// a trait requirement's default body is charged to the requirement, which no `unsafe` could spell without obliging every conformer (SL-1312)
+// message: `unsafe` on a requirement obliges every conformer
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+trait Probe {
+    func fallback(&self) -> Int32 { abs(-4) }
+}
+
+func main() {
+    print(1)
+}

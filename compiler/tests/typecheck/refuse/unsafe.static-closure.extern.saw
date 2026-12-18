@@ -1,0 +1,16 @@
+// refuses: unsafe.static-closure at 10:53
+// a closure in a static's initializer has no function to charge, so it names an
+// unsafe extern only when its own type says `unsafe` (SL-1312)
+// message: its own type must say `unsafe`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+static HOLDER: FuncPointer<(Int32) sync -> Int32> = { n in abs(n) }
+
+static OKAY: FuncPointer<(Int32) unsafe sync -> Int32> = { n in abs(n) }
+
+func main() {
+    print(1)
+}

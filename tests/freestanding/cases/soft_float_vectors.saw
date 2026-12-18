@@ -150,7 +150,7 @@ extension Sums {
         self.fold_signed(10, __unorddf2(a, b) as Int64)
     }
 
-    func to_integer(&var self, a: UInt64) {
+    func to_integer(&var self, a: UInt64) unsafe {
         self.fold_signed(11, __fixdfsi(a) as Int64)
         self.fold_signed(12, __fixdfdi(a))
         self.fold(13, __fixunsdfsi(a) as UInt64)

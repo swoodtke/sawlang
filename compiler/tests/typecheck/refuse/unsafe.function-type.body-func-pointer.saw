@@ -1,10 +1,9 @@
-// refuses: unsafe.function-type at 9:24
+// refuses: funcpointer.not-sync at 8:63
 // a function type written as a FuncPointer argument in a body, naming an unsafe type without `unsafe`
 
-extern "C" {
-    func free(p: UnsafePointer<UInt8>)
+func drop_it(p: UnsafePointer<UInt8>) unsafe {
 }
 
 func release() unsafe {
-    let p: FuncPointer<(UnsafePointer<UInt8>) sync -> Void> = free
+    let p: FuncPointer<(UnsafePointer<UInt8>) sync -> Void> = drop_it
 }

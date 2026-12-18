@@ -1,0 +1,17 @@
+// refuses: unsafe.undeclared at 12:10
+// a conformance `deinit` is charged; an `unsafe` one is legal for a safe requirement (SL-1312)
+// message: `Holder.deinit` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+struct Holder { n: Int32 }
+
+extension Holder: NoCopy {
+    func deinit(&var self) { let _ = abs(self.n) }
+}
+
+func main() {
+    print(1)
+}

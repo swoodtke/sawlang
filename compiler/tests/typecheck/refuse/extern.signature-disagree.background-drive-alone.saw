@@ -10,6 +10,6 @@ extern "C" {
 }
 
 @export("entry")
-func entry() -> Int {
+func entry() unsafe -> Int {
     __saw_background_drive()
 }

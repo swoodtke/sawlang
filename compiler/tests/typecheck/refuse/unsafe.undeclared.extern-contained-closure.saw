@@ -1,0 +1,19 @@
+// refuses: unsafe.undeclared at 13:6
+// a closure whose own type names an unsafe type excuses unsafe-type contact only, so an extern it calls charges the function around it (SL-1312)
+// message: `release` is not declared `unsafe`, but its body names the unsafe extern `abs`
+
+extern "C" {
+    func abs(n: Int32) -> Int32
+}
+
+func with_pointer(body: (UnsafePointer<Int8>) unsafe sync -> Int32) unsafe -> Int32 {
+    body(0 as UnsafePointer<Int8>)
+}
+
+func release() -> Int32 {
+    with_pointer({ p in abs(3) })
+}
+
+func main() {
+    print(1)
+}

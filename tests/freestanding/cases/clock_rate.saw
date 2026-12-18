@@ -8,8 +8,8 @@
 import fscore.*
 
 extern "C" {
-    func fs_clock_ticks() -> UInt64
-    func fs_clock_frequency() -> UInt64
+    func fs_clock_ticks() safe -> UInt64
+    func fs_clock_frequency() safe -> UInt64
     func fs_cpu_cycles() -> UInt32
 }
 

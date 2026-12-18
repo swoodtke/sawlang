@@ -9,7 +9,7 @@ extern "C" {
     func __saw_background_close()
 }
 
-func closer() {
+func closer() unsafe {
     report("closer_runs", 1)
     __saw_background_close()
     report("closer_returned", 1)

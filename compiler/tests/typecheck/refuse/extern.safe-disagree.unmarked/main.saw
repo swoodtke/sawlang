@@ -1,0 +1,16 @@
+// refuses: extern.safe-disagree at probes.saw:2:10
+// flags: --std-root std
+// message: another declaration of the same symbol
+// two of a program's own modules declaring one C symbol, one `safe` and the
+// other with no word: the first declared is the reference and the other is
+// refused, in the module that writes it (SL-1312)
+
+import probes.{probe}
+
+extern "C" {
+    func sl1312_probe_unmarked(x: Int) safe -> Int
+}
+
+func main() {
+    print(probe(1))
+}

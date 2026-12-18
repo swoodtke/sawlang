@@ -4,7 +4,6 @@
 // value, as a plain function type or as a `FuncPointer`. `strcmp` and `free` name
 // unsafe types already and were accepted in a safe `main`; `abs` names none.
 // The funnel is `unsafe_contact` / `report_unsafe_contact`.
-// XFAIL: SL-1312 an extern named as a value is charged no contact today
 // EXPECT: error
 // EXPECT-ERROR-RULE: unsafe.undeclared
 // EXPECT-ERROR-CONTAINS: `as_function` is not declared `unsafe`, but its body names the unsafe extern `abs`

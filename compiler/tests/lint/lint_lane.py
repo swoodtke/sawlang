@@ -604,8 +604,8 @@ def check_redundant(lane):
     lane.lint("the fixed program is clean", ["-Wno-all", "-W", "redundant", copy], 0, findings=0)
 
 
-# A safe function calling an unsafe extern, plus the shapes with no fix-it: the
-# program prints `3` when `sawc fix` writes `unsafe` after the parameter list.
+# A safe function calling an unsafe extern: a compile error, which `unsafe`
+# after the parameter list answers.
 EXTERN_RUN = """extern "C" {
     func abs(n: Int32) -> Int32
 }
@@ -643,40 +643,36 @@ public func pid() unsafe -> Int32 {
 
 
 def check_extern_in_safe(lane):
-    """`extern-in-safe`: a build under `-W` refuses the safe caller of an unsafe
-    extern, `sawc fix` writes `unsafe` with the program printing what it
-    printed before at -O0 and -O2 and without making the function
-    `redundant-unsafe`, and the `disagree` form needs `safe` in only one of
-    two declarations of a symbol."""
+    """`extern-in-safe` is a compile error, so the category records nothing: a
+    build refuses the safe caller of an unsafe extern as `unsafe.undeclared`
+    with or without `-W`, `sawc lint` has no finding to report or fix, the
+    program with `unsafe` written builds and prints the same at -O0 and -O2,
+    and a `safe` declaration beside an unmarked one is refused."""
     original = write("extern/original/main.saw", EXTERN_RUN)
-    copy = write("extern/fixed/main.saw", EXTERN_RUN)
+    fixed = write("extern/fixed/main.saw", EXTERN_RUN.replace("(n: Int32) -> Int32", "(n: Int32) unsafe -> Int32"))
     exe = os.path.join(WORK, "extern", "exe")
-    code, out, err = sawc(["build", "-O0", "-W", "extern-in-safe", original, "-o", exe])
-    lane.check(code == 1 and any("extern-in-safe" in l for l in lines(out, "ERROR")) and not os.path.exists(exe),
-               "a build under -W extern-in-safe fails with its ERROR record: %d, %s" % (code, (out + err)[:300]))
-    code, out, err = sawc(["build", "--emit-ll", original])
-    lane.check(code == 0 and not lines(out, "ERROR"), "a build without -W ignores it: %d, %s" % (code, out[:200]))
+    for flags in ([], ["-W", "extern-in-safe"]):
+        code, out, err = sawc(["build", "-O0"] + flags + [original, "-o", exe])
+        lane.check(code == 1 and any("unsafe.undeclared" in l for l in lines(out, "ERROR")) and not os.path.exists(exe),
+                   "a build%s refuses with unsafe.undeclared: %d, %s" % (" ".join([""] + flags), code, (out + err)[:300]))
+    code, out, err = sawc(["lint", "-Wno-all", "-W", "extern-in-safe", original])
+    lane.check(code == 3 and any("unsafe.undeclared" in l for l in lines(out, "ERROR")),
+               "sawc lint treats the program as one that does not typecheck: %d, %s" % (code, (out + err)[:300]))
     printed = []
-    for path in (original, None):
-        if path is None:
-            code, out, err = sawc(["fix", "-Wno-all", "-W", "extern-in-safe", copy])
-            lane.check(code == 0 and "FIXED\t1" in out and "(n: Int32) unsafe -> Int32" in read(copy).decode(),
-                       "fix writes `unsafe` after the parameters: %s" % (out + err)[-200:])
-            path = copy
-        for opt in ("-O0", "-O2"):
-            code, out, err = sawc(["build", opt, path, "-o", exe])
-            lane.check(code == 0, "%s builds at %s: %s" % (path, opt, (out + err)[:300]))
-            printed.append(run_output(exe))
+    for opt in ("-O0", "-O2"):
+        code, out, err = sawc(["build", opt, fixed, "-o", exe])
+        lane.check(code == 0, "%s builds at %s: %s" % (fixed, opt, (out + err)[:300]))
+        printed.append(run_output(exe))
     lane.check(printed[0] == (0, "3\n") and len(set(printed)) == 1,
-               "the program prints the same before and after the fix, at -O0 and -O2: %r" % printed)
-    lane.lint("the fixed program is clean, redundant-unsafe included",
-              ["-Wno-all", "-W", "extern-in-safe", "-W", "redundant-unsafe", copy], 0, findings=0)
+               "the program with `unsafe` prints 3 at -O0 and -O2: %r" % printed)
+    lane.lint("the program with `unsafe` is clean, redundant-unsafe included",
+              ["-Wno-all", "-W", "extern-in-safe", "-W", "redundant-unsafe", fixed], 0, findings=0)
     main = write("extern/disagree/main.saw", EXTERN_DISAGREE_MAIN)
     write("extern/disagree/helper.saw", EXTERN_DISAGREE_HELPER)
-    code, out, err = sawc(["lint", "-Wno-all", "-W", "extern-in-safe", main])
-    found = lines(out, "WARNING")
-    lane.check(code == 1 and len(found) == 1 and "`getpid` is declared" in found[0] and "`safe`" in found[0],
-               "a `safe` declaration beside an unmarked one is one finding that names `safe`: %s" % out[:400])
+    code, out, err = sawc(["build", "--emit-ll", main])
+    found = lines(out, "ERROR")
+    lane.check(code == 1 and any("extern.safe-disagree" in l and "`getpid` is declared" in l for l in found),
+               "a `safe` declaration beside an unmarked one is refused: %d, %s" % (code, out[:400]))
 
 
 def check_visibility(lane):

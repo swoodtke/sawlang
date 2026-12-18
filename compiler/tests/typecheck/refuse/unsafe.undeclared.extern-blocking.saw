@@ -1,0 +1,15 @@
+// refuses: unsafe.undeclared at 9:6
+// a `blocking` extern that is offloaded is still unsafe unless declared `safe` (SL-1312)
+// message: the unsafe extern `pause_ms`
+
+extern "C" {
+    blocking func pause_ms(ms: UInt32) -> Int32
+}
+
+func release() -> Int32 {
+    pause_ms(1)
+}
+
+func main() {
+    print(1)
+}

@@ -1,0 +1,7 @@
+extern "C" {
+    func sl1312_probe_unmarked(x: Int) -> Int
+}
+
+public func probe(x: Int) unsafe -> Int {
+    sl1312_probe_unmarked(x)
+}

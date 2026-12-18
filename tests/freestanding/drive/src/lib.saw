@@ -59,7 +59,7 @@ func answer_class(next: Int64, now: Int64) -> String {
 /// the background group, numbering each drive, until no task can run before an
 /// event; close it and stop the machine with the status `main` returned.
 @export("fs_main")
-func start() {
+func start() unsafe {
     let early = __saw_background_drive()
     print("fs drive before_main={}", answer_class(early, __saw_rt_clock_monotonic_nanos()))
     __saw_background_close()
