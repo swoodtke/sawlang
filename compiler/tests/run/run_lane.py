@@ -380,6 +380,10 @@ def check_pinned_ir(failures, counts, write):
 # The function attribute every define carries on every target sawc knows
 # (`Target.frame_pointer` in compiler/target).
 FRAME_POINTER = '"frame-pointer"="non-leaf"'
+# What every attribute group of a hosted build carries beside it
+# (`Target.stack_probe`), and the two as a hosted group opens.
+STACK_PROBE = '"probe-stack"="inline-asm"'
+HOSTED_GROUP = FRAME_POINTER + " " + STACK_PROBE
 _GROUP = re.compile(r"^attributes #(\d+) = \{(.*)\}$")
 
 
@@ -4346,6 +4350,101 @@ def check_teardown_park_reported(failures, counts):
         counts["run teardown parks reported"] = counts.get("run teardown parks reported", 0) + 1
 
 
+STACK_OVERFLOW_PROBE = "stack_overflow_stops_at_guard.saw"
+# Each way a build reaches machine code: whole or split, with either LTO or
+# none, since the inliner and a link-time compile each carry the attribute on.
+STACK_OVERFLOW_BUILDS = (["-O0"], ["-O2"], ["-O2", "--lto=full"], ["-O2", "--lto=none"],
+                         ["-O2", "--codegen-units=1"])
+# The probe's rounds are sized for this thread stack: macOS's default, and what
+# glibc takes from the limit the process starts with.
+STACK_OVERFLOW_KIB = 512
+
+
+def check_stack_overflow(failures, counts):
+    """`probes/stack_overflow_stops_at_guard.saw`, in each of
+    `STACK_OVERFLOW_BUILDS`, ends by SIGSEGV or SIGBUS inside a round, each
+    round before it reporting no element of another thread's stack changed: a
+    frame that steps over the guard page writes a neighbour's stack instead."""
+    probe = os.path.join(PROBES, STACK_OVERFLOW_PROBE)
+    binary = os.path.join(OUT, "stack_overflow_stops_at_guard.new")
+    for flags in STACK_OVERFLOW_BUILDS:
+        where = "run %s %s" % (rel(probe), " ".join(flags))
+        r = subprocess.run([build.SAWC, "build"] + flags + ["--std-root", "std"] + target_flags()
+                           + [rel(probe), "-o", binary], cwd=REPO, capture_output=True, text=True,
+                           timeout=BUILD_TIMEOUT)
+        if r.returncode != 0 or (r.stdout + r.stderr).strip():
+            failures.append("%s: sawc exits %d: %s" % (where, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+            continue
+        try:
+            r = subprocess.run(["/bin/sh", "-c", 'ulimit -s %d && exec "$0"' % STACK_OVERFLOW_KIB, binary], cwd=OUT,
+                               capture_output=True, text=True, timeout=RUN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            failures.append("%s: it did not end in %ds" % (where, RUN_TIMEOUT))
+            continue
+        lines = r.stdout.splitlines()
+        held = all(line.startswith("a frame of ") or line == "returned, elements changed: 0" for line in lines)
+        if (r.returncode not in (-signal.SIGSEGV, -signal.SIGBUS) or not held or not lines
+                or not lines[-1].startswith("a frame of ")):
+            failures.append("%s: exit %s after %r, not a fault on the guard page inside a round"
+                            % (where, r.returncode, lines[-3:]))
+            continue
+        counts["run stack overflows stopped at the guard page"] = (
+            counts.get("run stack overflows stopped at the guard page", 0) + 1)
+
+
+STACK_FRAMES_PROBE = "stack_probe_frames.saw"
+# The store or load that touches a page the prologue has just taken.
+STACK_TOUCH = {"arm64": re.compile(r"^\s+(str|ldr)\s+xzr, \[sp\]", re.M),
+               "aarch64": re.compile(r"^\s+(str|ldr)\s+xzr, \[sp\]", re.M),
+               "x86_64": re.compile(r"^\s+(movq|orq)\s+\$0, \(%rsp\)", re.M)}
+STACK_UNPROBED = ("aarch64-unknown-none-elf", "riscv32-unknown-none-elf", "xtensa-esp-unknown-elf",
+                  "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
+
+
+def assembly_of(text, symbol):
+    """`symbol`'s instructions in the assembly `text`, or None."""
+    m = re.search(r"^_?%s:.*?(?=^\s*\.cfi_endproc|^\.?Lfunc_end)" % re.escape(symbol), text, re.M | re.S)
+    return m.group(0) if m else None
+
+
+def check_stack_probe_frames(failures, counts):
+    """`probes/stack_probe_frames.saw`'s `.ll` carries `STACK_PROBE` in every
+    attribute group for each hosted target, and the host's clang makes of it,
+    at -O0 and -O2, an 80,000-byte frame that touches its pages and an 80-byte
+    one that does not. Built `--freestanding`, for a bare-metal triple or a
+    Linux one, no group carries it."""
+    probe = os.path.join(PROBES, STACK_FRAMES_PROBE)
+    clang = manifest_clang(build.host_triple())
+    for triple, extra in [(t, []) for t in TARGETS] + [(t, ["--freestanding"]) for t in STACK_UNPROBED]:
+        for speed in ("-O0", "-O2"):
+            where = "run %s %s --target %s" % (rel(probe), " ".join(extra + [speed]), triple)
+            r = subprocess.run([build.SAWC, "build", speed, "-g0", "--emit-ll", "--std-root", "std", "--target", triple]
+                               + extra + [rel(probe)], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+            groups = [line for line in r.stdout.split("\n") if line.startswith("attributes #")]
+            if r.returncode != 0 or not groups or any(("probe-stack" in g) if extra else (STACK_PROBE not in g)
+                                                      for g in groups):
+                failures.append("%s --emit-ll: exit %d, attribute groups %r, not each %s %s"
+                                % (where, r.returncode, groups, "without" if extra else "with", STACK_PROBE))
+                continue
+            if not extra:
+                ll = os.path.join(OUT, "stack_probe_frames.ll")
+                with open(ll, "w") as fh:
+                    fh.write(r.stdout)
+                c = subprocess.run([clang, "-S", speed, "-target", build.clang_triple(triple), "-Wno-override-module",
+                                    "-x", "ir", ll, "-o", "-"], capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+                touch = STACK_TOUCH[triple.split("-")[0]]
+                large = assembly_of(c.stdout, "probe_stack_large_frame")
+                small = assembly_of(c.stdout, "probe_stack_small_frame")
+                if (c.returncode != 0 or large is None or small is None or not touch.search(large)
+                        or touch.search(small)):
+                    failures.append("%s: %s exits %d and the large frame touches its pages: %s, the small one: %s; "
+                                    "it must be True and False: %s"
+                                    % (where, clang, c.returncode, large is not None and bool(touch.search(large)),
+                                       small is not None and bool(touch.search(small)), c.stderr.strip()[:200]))
+                    continue
+            counts["run stack probe policies held"] = counts.get("run stack probe policies held", 0) + 1
+
+
 def check_print_beside_a_panic(failures, counts):
     """A thread printing in a loop never holds back another thread's panic:
     `probes/print_beside_a_panic.saw` ends by SIGABRT with its panic, first
@@ -5201,6 +5300,106 @@ def check_clang_choice(failures, counts):
     counts["run clang choices checked"] = 4
 
 
+# A clang that drops the probe attribute without a word, as LLVM does on a
+# target that has no probes: the real one, handed each module without it.
+UNPROBED_CLANG = """#!/bin/sh
+drop='s/"probe-stack"="inline-asm"//'
+file=
+for a; do
+    case "$a" in *.ll) file=$a ;; esac
+done
+if [ -n "$file" ]; then
+    sed "$drop" "$file" > "$file.dropped" && mv "$file.dropped" "$file"
+    exec "%s" "$@"
+fi
+sed "$drop" | "%s" "$@"
+"""
+UNPROBED_TEXT = "%s: %s emits no stack probes for %s, so a thread that overflows its stack could overwrite another thread's"
+
+
+def check_clang_probes(failures, counts):
+    """The stack probe half of the clang choice. `build.asks_stack_probes`
+    answers as `Target.stack_probe` does in the `.ll` of a build that is not
+    `--freestanding`, for every target. The host's clang probes on each hosted
+    target; one that drops the attribute (`UNPROBED_CLANG`) compiles sawc's IR
+    and is refused for the host by name, and is still taken for a bare-metal
+    target, which asks for none. Espressif's, which drops it for Xtensa,
+    stays that target's clang. sawc refuses such a clang itself where
+    `build.py` did not judge it: named to `sawc runtime`, and the host's own
+    compiling a provider for another hosted target, but not a freestanding
+    object there."""
+    where = "run clang stack probes"
+    host = build.host_triple()
+    probe = rel(os.path.join(PROBES, STACK_FRAMES_PROBE))
+    if build.STACK_PROBE_ATTRIBUTE.strip() != STACK_PROBE:
+        failures.append("%s: build.py probes with %s, and sawc emits %s"
+                        % (where, build.STACK_PROBE_ATTRIBUTE.strip(), STACK_PROBE))
+    for triple in TARGETS + build.BARE_METAL_TARGETS:
+        r = subprocess.run([build.SAWC, "build", "-g0", "--emit-ll", "--std-root", "std", "--target", triple, probe],
+                           cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 0 or (STACK_PROBE in r.stdout) != build.asks_stack_probes(triple):
+            failures.append("%s: for %s `asks_stack_probes` says %s, and the .ll (exit %d) %s them"
+                            % (where, triple, build.asks_stack_probes(triple), r.returncode,
+                               "asks for" if STACK_PROBE in r.stdout else "does not ask for"))
+    clang = manifest_clang(host)
+    for triple in TARGETS:
+        if not build.clang_probes(clang, triple):
+            failures.append("%s: %s is said to emit none for %s" % (where, clang, triple))
+    work = os.path.join(OUT, "clang-probes")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    stub = os.path.join(work, "unprobed-clang")
+    with open(stub, "w") as fh:
+        fh.write(UNPROBED_CLANG % (clang, clang))
+    os.chmod(stub, 0o755)
+    chosen, why = build.pick_clang(host, stub)
+    if not build.clang_capable(stub, host) or chosen is not None or (
+            "%s emits no stack probes for %s" % (stub, host)) not in why:
+        failures.append("%s: a clang that drops the attribute is answered %s, not a refusal naming it: %s"
+                        % (where, chosen, why))
+    if build.clang_capable(clang, BARE_METAL_TARGET) and build.pick_clang(BARE_METAL_TARGET, stub)[0] != stub:
+        failures.append("%s: %s refuses a clang without probes: %s"
+                        % (where, BARE_METAL_TARGET, build.pick_clang(BARE_METAL_TARGET, stub)[1]))
+    espressif = [c for c in build.espressif_clangs() if build.clang_capable(c, XTENSA_TARGET)]
+    if espressif and (build.clang_probes(espressif[0], XTENSA_TARGET)
+                      or build.pick_clang(XTENSA_TARGET, None)[0] != build.recorded_tool_path(espressif[0])):
+        failures.append("%s: Espressif's %s is said to probe for %s, or is not its clang: %s"
+                        % (where, espressif[0], XTENSA_TARGET, build.pick_clang(XTENSA_TARGET, None)))
+    out = os.path.join(work, "runtime")
+    os.makedirs(out)
+    r = subprocess.run([build.SAWC, "runtime", "--std-root", "std", "--target", host, "--clang", stub, "--out", out],
+                       cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    if r.returncode != 1 or not r.stdout.startswith(UNPROBED_TEXT % ("sawc runtime", stub, host)) or os.listdir(out):
+        failures.append("%s: `sawc runtime --clang` naming it exits %d, writing %r: %s"
+                        % (where, r.returncode, os.listdir(out), (r.stdout + r.stderr)[:300]))
+    counts["run clang stack probe checks"] = 5
+    if under_twin():
+        left_to_runpy(counts)
+        return
+    foreign = next(t for t in TARGETS if t != host and "linux" in t)
+    copied = os.path.join(work, "sawc")
+    shutil.copy(build.SAWC, copied)
+    provider = rel(os.path.join(PROBES, PROVIDER_PROBE))
+    with open(build.runtime_manifest(host)) as fh:
+        manifest = fh.read().splitlines()
+    for named, flags, builds in ((clang, ["--runtime"], True), (stub, ["--runtime"], False),
+                                 (stub, ["--freestanding", "--runtime"], True)):
+        with open(os.path.join(work, "sawc-runtime.txt"), "w") as fh:
+            fh.write("\n".join("clang " + named if line.startswith("clang ") else line for line in manifest) + "\n")
+        obj = os.path.join(work, "provider.o")
+        if os.path.exists(obj):
+            os.remove(obj)
+        r = subprocess.run([copied, "build", "-c", "--std-root", "std", "--target", foreign] + flags
+                           + [provider, "-o", obj], cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        said = r.stdout + r.stderr
+        held = (r.returncode == 0 and not said) if builds else (
+            r.returncode == 1 and said.startswith(UNPROBED_TEXT % ("sawc build", stub, foreign)))
+        if not held or os.path.exists(obj) != builds:
+            failures.append("%s: with the host's clang %s, `sawc build -c %s --target %s` exits %d: %s"
+                            % (where, named, " ".join(flags), foreign, r.returncode, said[:300]))
+    counts["run clang stack probe checks"] += 3
+
+
 def tool_lines(out):
     """{name: path} of the `NAME PATH` lines `sawc tools` printed."""
     found = {}
@@ -5753,18 +5952,19 @@ def check_sret_stores(failures, counts):
 
 
 # The attribute group `probes/attribute_group_levels.saw`'s `.ll` ends with,
-# for each set of flags: the frame pointer policy always, then the feature
-# string, then the size level's attributes.
+# for each set of flags: the frame pointer policy and the stack probes always,
+# then the feature string, then the size level's attributes.
 ATTRIBUTE_PROBE = "attribute_group_levels.saw"
 ATTRIBUTE_GROUPS = (
-    ([], 'attributes #0 = { "frame-pointer"="non-leaf" }'),
-    (["-O2"], 'attributes #0 = { "frame-pointer"="non-leaf" }'),
-    (["-Os"], 'attributes #0 = { "frame-pointer"="non-leaf" optsize }'),
-    (["-Oz"], 'attributes #0 = { "frame-pointer"="non-leaf" optsize minsize }'),
+    ([], 'attributes #0 = { "frame-pointer"="non-leaf" "probe-stack"="inline-asm" }'),
+    (["-O2"], 'attributes #0 = { "frame-pointer"="non-leaf" "probe-stack"="inline-asm" }'),
+    (["-Os"], 'attributes #0 = { "frame-pointer"="non-leaf" "probe-stack"="inline-asm" optsize }'),
+    (["-Oz"], 'attributes #0 = { "frame-pointer"="non-leaf" "probe-stack"="inline-asm" optsize minsize }'),
     (["--target-features", "+foo,-bar"],
-     'attributes #0 = { "frame-pointer"="non-leaf" "target-features"="+foo,-bar" }'),
+     'attributes #0 = { "frame-pointer"="non-leaf" "probe-stack"="inline-asm" "target-features"="+foo,-bar" }'),
     (["-Oz", "--target-features", "+foo,-bar"],
-     'attributes #0 = { "frame-pointer"="non-leaf" "target-features"="+foo,-bar" optsize minsize }'),
+     'attributes #0 = { "frame-pointer"="non-leaf" "probe-stack"="inline-asm" "target-features"="+foo,-bar" '
+     'optsize minsize }'),
 )
 # A feature string the IR cannot carry as written, refused as a usage error.
 ATTRIBUTE_REFUSED = '+a"b'
@@ -5977,7 +6177,7 @@ def check_function_levels(failures, counts):
                                 % (where, label, name, defines[name][0], number, level))
                 good = False
         if level != "base":
-            want = FRAME_POINTER + LEVELS_ATTRIBUTES[level]
+            want = HOSTED_GROUP + LEVELS_ATTRIBUTES[level]
             if groups.get(number) != want:
                 failures.append("%s %s: group #%s is `%s`, not `%s`" % (where, label, number, groups.get(number), want))
                 good = False
@@ -5986,14 +6186,14 @@ def check_function_levels(failures, counts):
     # Each level, under each base: the groups, the pipeline, and which
     # functions name which.
     for flags, lists, level, pipeline, base_group in (
-        (["-O2"], ["size=qualified.txt"], "size", "-O2", FRAME_POINTER),
-        (["-O2"], ["speed=qualified.txt"], "speed", "-O2", FRAME_POINTER),
-        (["-O2"], ["none=qualified.txt"], "none", "-O2", FRAME_POINTER),
-        (["-Oz"], ["speed=qualified.txt"], "speed", "-O2", FRAME_POINTER + " optsize minsize"),
-        (["-Os"], ["none=qualified.txt"], "none", "-O2", FRAME_POINTER + " optsize"),
-        (["-O0"], ["none=qualified.txt"], "none", "-O0", FRAME_POINTER),
-        (["-O0"], ["size=qualified.txt"], "size", "-O2", FRAME_POINTER + " optnone noinline"),
-        (["-O0"], ["speed=qualified.txt"], "speed", "-O2", FRAME_POINTER + " optnone noinline"),
+        (["-O2"], ["size=qualified.txt"], "size", "-O2", HOSTED_GROUP),
+        (["-O2"], ["speed=qualified.txt"], "speed", "-O2", HOSTED_GROUP),
+        (["-O2"], ["none=qualified.txt"], "none", "-O2", HOSTED_GROUP),
+        (["-Oz"], ["speed=qualified.txt"], "speed", "-O2", HOSTED_GROUP + " optsize minsize"),
+        (["-Os"], ["none=qualified.txt"], "none", "-O2", HOSTED_GROUP + " optsize"),
+        (["-O0"], ["none=qualified.txt"], "none", "-O0", HOSTED_GROUP),
+        (["-O0"], ["size=qualified.txt"], "size", "-O2", HOSTED_GROUP + " optnone noinline"),
+        (["-O0"], ["speed=qualified.txt"], "speed", "-O2", HOSTED_GROUP + " optnone noinline"),
     ):
         label = " ".join(flags + ["--optimize-functions " + one for one in lists])
         found = emitted(flags + sum((["--optimize-functions", one] for one in lists), []), label)
@@ -6223,7 +6423,7 @@ def check_function_levels_objects(failures, work, where, ok):
                     m = _LEVELS_DEFINE.match(line)
                     if m and m.group(1) == LEVELS_FAST:
                         defined.append((m.group(3), groups.get(m.group(3), "")))
-            want = FRAME_POINTER + " optsize minsize noinline"
+            want = HOSTED_GROUP + " optsize minsize noinline"
             if len(defined) != 1 or defined[0][1] != want:
                 failures.append("%s split listed: the units define `%s` %s, not once in a group `%s`"
                                 % (where, LEVELS_FAST, defined, want))
@@ -7078,6 +7278,8 @@ CUSTOM_PROBES = {
     "print_lines_stay_whole.saw": check_print_lines,
     "print_terminator_stays_whole.saw": check_print_terminated_lines,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
+    STACK_OVERFLOW_PROBE: check_stack_overflow,
+    STACK_FRAMES_PROBE: check_stack_probe_frames,
     "teardown_park_is_reported_when_nothing_can_run.saw": check_teardown_park_reported,
     "dump_tasks_beside_recycling_pool_workers.saw": check_dump_beside_churn(
         "dump_tasks_beside_recycling_pool_workers.saw"),
@@ -7144,6 +7346,8 @@ NOT_UNDER_TWIN = (
                                 "a wrapper with no record beside it"),
     (check_sawc_tools, False, "its refusal part copies the binary beside the records less one, for the same "
                               "reason"),
+    (check_clang_probes, False, "its last part copies the binary beside a record naming a stub clang, for the same "
+                                "reason"),
     (check_target_cpu, False, "its last part copies the binary beside a record naming a stub clang, for the same "
                               "reason"),
     (check_object_cache, True, "it counts one compiler's cache entries, and the twin writes two compilers' to one "
@@ -7213,6 +7417,7 @@ def run(names=None, write=False):
         check_symbolization(failures, counts)
         check_foreign_targets(failures, counts)
         check_clang_choice(failures, counts)
+        check_clang_probes(failures, counts)
         check_sawc_tools(failures, counts)
         check_target_cpu(failures, counts)
         word32_ir.check(failures, counts)

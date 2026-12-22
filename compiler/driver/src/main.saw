@@ -98,7 +98,7 @@ import sawmono.frontimage.{FRONT_IMAGE_FORMAT, FrontCut, front_image_decode, fro
 import sawparse.api.{ParseOptions, parse_record}
 import sawparse.reader.{redump}
 import sawresolve.api.{ResolveOptions, ResolveStart, resolve_record_from}
-import sawtarget.layout.{TargetFeatureState, target_bare_metal, target_clang_triple, target_cpu, target_cpu_refusal,
+import sawtarget.layout.{Target, TargetFeatureState, target_bare_metal, target_clang_triple, target_cpu, target_cpu_refusal,
                          target_effective_features, target_feature_state, target_front_end, target_known,
                          target_mach_o, target_object_machine, target_triples, target_word_bytes}
 import sawtypecheck.model.{TcWarning}
@@ -556,6 +556,8 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     // provider for another hosted target need no runtime, so the host's clang
     // compiles them when that target has no manifest of its own.
     let cross = not triple.equals(host)
+    // Whether the clang is the host's, which build.py judged for the host alone.
+    var unjudged = false
     var foreign = Vector<String>()
     var foreign_clang = StringBuilder()
     var foreign_objcopy = StringBuilder()
@@ -570,6 +572,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         if not configured.equals(triple) && (freestanding || provider) {
             try! foreign_clang.append(clang.build())
             try! foreign_objcopy.append(objcopy.build())
+            unjudged = true
         } else if not configured.equals(triple) {
             print("{}", driver_no_runtime_refusal("sawc build", triple, host))
             return 1
@@ -602,6 +605,14 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         let named = driver_check_feature_names(compiler, clang_triple, triple, cpu, features, out, token)
         if named != 0 {
             return named
+        }
+    }
+    if unjudged && Target(triple: triple).stack_probe(not freestanding).len() > 0 {
+        if not driver_make_default_directory(defaulted) {
+            return 1
+        }
+        if not driver_check_stack_probes("sawc build", compiler, triple, out, token) {
+            return 1
         }
     }
     let whole = driver_front_chain(&var front, &plan, true, hidden)
@@ -849,8 +860,8 @@ func driver_default_output(path: String) -> String {
 // how sawc knows its host. The manifest is `sawc-runtime.txt` in the
 // directory of the executable this process runs from, its real path, since
 // `argv[0]` names a bare command found through `PATH` or a symbolic link: a
-// `target TRIPLE` line, a `clang PATH` line naming the clang that passed the
-// opaque-pointer check, then an `object PATH` line per runtime object, and an
+// `target TRIPLE` line, a `clang PATH` line naming the clang that passed
+// build.py's checks, then an `object PATH` line per runtime object, and an
 // `objcopy PATH` line naming its llvm-objcopy when build.py found one,
 // appended to `objcopy`, and an `ar PATH` line naming its llvm-ar, appended
 // to `archiver` (compiler/tools/build.py writes both).
@@ -870,7 +881,7 @@ func driver_read_runtime(command: String, objects: &var Vector<String>, clang: &
 // The target the runtime manifest of another target `triple` names, read as
 // `driver_read_runtime` reads the host's: `sawc-runtime-TRIPLE.txt` beside
 // this binary, which `compiler/tools/build.py --runtime TRIPLE` writes only
-// once its clang passes the opaque-pointer check for that target, and every
+// once its clang passes build.py's checks for that target, and every
 // stage build writes for a bare-metal target, naming no object, since it has
 // no runtime. "" when there is none, which is no error: that target is
 // simply not configured.
@@ -908,7 +919,7 @@ func driver_no_clang_refusal(command: String, triple: String) -> String {
 // beside this binary, headed by `command`, shared as `driver_no_clang_refusal`
 // is.
 func driver_no_runtime_refusal(command: String, triple: String, host: String) -> String {
-    "{command}: --target {triple} is not this host ({host}), and no runtime for it is configured: `compiler/tools/build.py --runtime {triple}` builds one where a clang passes the opaque-pointer check for that target and its C headers compile shim.c; `sawc mono --layouts --target {triple}` describes its layouts"
+    "{command}: --target {triple} is not this host ({host}), and no runtime for it is configured: `compiler/tools/build.py --runtime {triple}` builds one where a clang compiles opaque-pointer IR and emits stack probes for that target and its C headers compile shim.c; `sawc mono --layouts --target {triple}` describes its layouts"
 }
 
 // The path of the file `name` in the directory of the executable this process
@@ -3933,6 +3944,55 @@ func driver_check_feature_names(clang: String, clang_triple: String, triple: Str
     DRIVER_EXIT_USAGE
 }
 
+// THE STACK PROBE CHECK: whether the clang at `clang` emits the stack probes
+// a hosted build's functions carry for `triple` (`Target.stack_probe`); the
+// refusal, headed by `command`, is printed when it does not. A clang that does
+// not know the attribute drops it silently, and an overflow could then write
+// another thread's stack, so a module with one large frame is compiled with the
+// attribute and without it, and equal assembly is the refusal. build.py's
+// `pick_clang` asks the same of the clang it records for a target; this is for
+// one it did not judge for that target (SL-1366).
+// ENTRY POINTS:
+//     driver_build
+//     driver_runtime
+func driver_check_stack_probes(command: String, clang: String, triple: String, out: String, token: String) -> Bool {
+    let probe = driver_scratch_path(out, token, ".probe.ll")
+    var arguments = Vector<String>()
+    try! arguments.push("-target")
+    try! arguments.push(target_clang_triple(triple))
+    try! arguments.push("-S")
+    try! arguments.push("-x")
+    try! arguments.push("ir")
+    try! arguments.push(probe)
+    try! arguments.push("-o")
+    try! arguments.push("-")
+    var written = Vector<String>()
+    while written.len() < 2 {
+        var text = StringBuilder()
+        try! text.append("declare void @use(ptr)\n\ndefine void @f() ")
+        if written.len() == 0 {
+            try! text.append("\"probe-stack\"=\"")
+            try! text.append(Target(triple: triple).stack_probe(true))
+            try! text.append("\" ")
+        }
+        try! text.append("\{\n  %a = alloca [80000 x i8]\n  call void @use(ptr %a)\n  ret void\n\}\n")
+        if not driver_write_file(probe, text.build()) {
+            return false
+        }
+        let captured = driver_captured(out, token, "clang", clang, &arguments)
+        let _ = File.remove(Path(s: probe))
+        guard let said = captured else {
+            return false
+        }
+        try! written.push(said)
+    }
+    if not written[0].equals(written[1]) {
+        return true
+    }
+    print("{}: {} emits no stack probes for {}, so a thread that overflows its stack could overwrite another thread's; arm64 needs LLVM 18 or later (`compiler/tools/build.py --runtime {}` records a clang that has them)", command, clang, triple, triple)
+    false
+}
+
 // The arguments every clang run of a link starts with: the target, the speed
 // and the sanitizer.
 func driver_link_head(link: &DriverLink) -> Vector<String> {
@@ -4829,6 +4889,10 @@ func driver_runtime(args: &Vector<String>) -> Int {
         print("sawc runtime: the runtime table lists no sources for {}; compiler/tools/runtime_table.py's HOSTS gives a host its runtime", host)
         return 1
     }
+    if not driver_check_stack_probes("sawc runtime", program, host, driver_path(out_dir, "sawc-runtime", ""),
+                                     driver_cache_token()) {
+        return 1
+    }
     var objects = Vector<String>()
     var seams = Vector<String>()
     var definers = Vector<String>()
@@ -4879,6 +4943,12 @@ func driver_runtime(args: &Vector<String>) -> Int {
     try! arguments.push(driver_path(rt_root, "shim.c", ""))
     try! arguments.push("-O2")
     try! arguments.push("-fno-strict-aliasing")
+    // The shim runs on the same stacks as Saw code, whose frames probe for the
+    // guard page (`Target.stack_probe`). Apple's clang probes C by default and
+    // warns about the flag.
+    if not target_mach_o(host) {
+        try! arguments.push("-fstack-clash-protection")
+    }
     try! arguments.push("-target")
     try! arguments.push(options.module_triple)
     try! arguments.push("-o")

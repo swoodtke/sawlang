@@ -1,0 +1,80 @@
+// probe: custom
+// about: a frame larger than a thread's stack dies on the guard page and never reaches another thread's stack (SL-1354)
+// Conformance row T35. `deep` has a large local it initializes on one path
+// only, so on the other its small locals sit past the end of the thread's
+// stack with nothing touched on the way. Without stack probes they land in a
+// neighbouring thread's stack and overwrite it. A round's frame is one thread
+// stack of 512 KiB, its guard and part of the next stack: the first round's at
+// -O0, where the frame holds each array twice, and the second's at -O2. The
+// lane runs it under that stack limit and holds the ending signal, and that no
+// round reports another thread's elements changed, which no header can state.
+import std.channel.{Channel}
+
+@inline(never)
+func fill(a: &var [Int; 2000], n: Int) {
+    for i in 0..2000 { a[i] = n }
+}
+
+@inline(never)
+func total(a: &[Int]) -> Int {
+    var sum = 0
+    for i in 0..a.len() { sum += a[i] }
+    sum
+}
+
+@inline(never)
+func deep<const N: Int>(n: Int) -> Int {
+    if n == 99 {
+        var cold: [Int; N] = [n; N]
+        return total(&cold)
+    }
+    var hot: [Int; 2000] = [n; 2000]
+    fill(&var hot, n)
+    hot[n]
+}
+
+@inline(never)
+func changed(a: &[Int; 24_000]) -> Int {
+    var count = 0
+    for i in 0..24_000 { if a[i] != 42 { count += 1 } }
+    count
+}
+
+// Fills much of its stack, then waits while the deep frame runs.
+func bystander(ready: Channel<Int>, done: Channel<Int>) blocking -> Int {
+    var a: [Int; 24_000] = [42; 24_000]
+    let before = changed(&a)
+    try! ready.send(1)
+    let _ = done.receive()
+    before + changed(&a)
+}
+
+func overflow<const N: Int>(go: Channel<Int>) blocking -> Int {
+    let n = try! go.receive()
+    deep<N>(n)
+}
+
+// One frame of `N` words on a thread started between two bystanders, so one
+// of them is its neighbour whichever way the system lays stacks out.
+func round<const N: Int>() blocking {
+    let ready = try! Channel<Int>()
+    let done = try! Channel<Int>()
+    let go = try! Channel<Int>()
+    print("a frame of {} words", N)
+    var before = try! Thread.spawn { [ready, done] in bystander(ready, done) }
+    var middle = try! Thread.spawn { [go] in overflow<N>(go) }
+    var after = try! Thread.spawn { [ready, done] in bystander(ready, done) }
+    let _ = try! ready.receive()
+    let _ = try! ready.receive()
+    try! go.send(3)
+    let _ = middle.join()
+    try! done.send(1)
+    try! done.send(1)
+    print("returned, elements changed: {}", before.join() + after.join())
+}
+
+func main() blocking {
+    round<40_000>()
+    round<82_000>()
+    print("no frame overflowed")
+}

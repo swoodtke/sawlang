@@ -4690,4 +4690,4 @@ entry:
   unreachable
 }
 
-attributes #0 = { "frame-pointer"="non-leaf" }
+attributes #0 = { "frame-pointer"="non-leaf" "probe-stack"="inline-asm" }

@@ -160,7 +160,7 @@ manifest's clang, never a `clang` found on `PATH`.
 A `--target` naming another target links against that target's own runtime,
 named by `sawc-runtime-TRIPLE.txt` beside the binary, which
 `compiler/tools/build.py --runtime TRIPLE` writes only once its clang passes
-the opaque-pointer check for that target (below) and the runtime, shim.c and
+the clang checks for that target (below) and the runtime, shim.c and
 its C headers included, builds for it. A target with no such
 manifest is refused, saying it is not the host and has no runtime, before
 anything is written: a build never links the host's objects into a module laid
@@ -206,7 +206,9 @@ then of `host_macos/` or `host_linux/`; a target the table has no row for is
 refused. Each is compiled as a runtime source to `DIR/NAME.ll`,
 unbuffered and closed explicitly, and by `CLANG -c -target TRIPLE -O2 -x ir`
 to `DIR/NAME.o`; then `CLANG -c shim.c -O2 -fno-strict-aliasing -target
-TRIPLE` writes `DIR/shim.o`. TRIPLE is the module's (`target_clang_triple`),
+TRIPLE` writes `DIR/shim.o`, with `-fstack-clash-protection` on Linux, where
+clang probes no C frame without it; Apple's clang probes one by default.
+TRIPLE is the module's (`target_clang_triple`),
 so the objects and the programs they link into name one target. A runtime
 source is checked under the runtime-source profile (`TcProfileKind.RuntimeSource`): its exports may be the frozen
 seams it owns, each held to the table's arity and widths (the typecheck
@@ -260,7 +262,17 @@ set, with no fallback, else the first that compiles the two-line module
 `define ptr @f(ptr %p) { ret ptr %p }` for that target (`pick_clang`) of
 `clang_candidates()`: each `clang-NN` on `PATH`, the newest first, then
 `clang`, then Homebrew's LLVM clang, `$HOMEBREW_PREFIX/opt/llvm/bin/clang`
-(`/opt/homebrew` when unset), which Homebrew keeps off `PATH`. The capability is tested rather
+(`/opt/homebrew` when unset), which Homebrew keeps off `PATH`. For a hosted
+target it must also emit the stack probes sawc's functions ask for
+(`asks_stack_probes`, `Target.stack_probe`'s answer): LLVM reads the attribute
+on arm64 only from 18, and an older one drops it without a word, so one large
+frame is compiled with the attribute and without it, and a clang whose two
+outputs are equal is refused (`clang_probes`). A bare-metal target asks for
+none, so Espressif's clang, which drops it, stays Xtensa's. sawc makes the
+same check itself where `build.py` judged no clang for the target
+(`driver_check_stack_probes`): `sawc runtime`'s clang, and the host's clang
+compiling a provider for another hosted target with no record (SL-1366). Each
+capability is tested rather
 than a version read, since Apple's clang numbers its versions apart from
 LLVM's, and per target, since a clang need not have every backend: Apple's has
 no RISC-V, so on macOS Homebrew's is riscv32's. The lane checks the candidate
@@ -268,7 +280,8 @@ order, the choice for `aarch64-unknown-none-elf` with no
 override, with `SAWC_CLANG` naming that clang, and with it naming no
 executable, which is refused by name, and the bare-metal record, which
 must already be there from the stage build before `configure_target`
-rewrites it. A clang that fails it
+rewrites it; and, with a stub clang that drops the attribute, each of those
+refusals. A clang that fails it
 is refused by name with the requirement, and none at all stops the build
 before `sawc runtime` runs. The chosen clang's absolute path goes into the
 manifest's `clang` line, and its `--version` into the runtime's and Stage 2's
@@ -329,8 +342,14 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   is windowed Xtensa (`--target-features +windowed`), which keeps none: its
   frame pointer would be a7, an argument register, and the backend then
   overwrites an incoming sixth argument and wraps calls passing stack
-  arguments in `movsp` (SL-1133). Every define's
-  closing attributes are `ll_function_attributes` in
+  arguments in `movsp` (SL-1133).
+- **Stack probes.** The same group carries `"probe-stack"="inline-asm"` in
+  every hosted build (`Target.stack_probe` in `compiler/target`), so the
+  prologue of a frame larger than a page touches each page it takes, and a
+  thread that overflows its stack faults on the guard page instead of writing
+  into the next thread's stack. A freestanding build has none: nothing says
+  its stacks have a guard page, and a probe is code size (SL-1354). Every
+  define's closing attributes are `ll_function_attributes` in
   `compiler/llvm/src/attributes.saw`, whose entry points are named there.
 - **Checks.** `+`, `-` and `*` use `llvm.{s,u}{add,sub,mul}.with.overflow` by
   the operand's signedness, `&+`, `&-` and `&*` wrap; `/` and `%` check a zero
@@ -929,7 +948,7 @@ omits` lines, and at most one `c helper` line. A probe states one kind, and a li
 its kind does not take fails it, as does a missing one, so no header claims
 what the lane does not check. A custom probe needs an entry in
 `CUSTOM_PROBES`, and every entry there needs its custom probe; the entry
-says why the check cannot be header lines. There are twenty-nine.
+says why the check cannot be header lines.
 `atomic_order_ir.saw` exports one function per `Atomic<Int>` operation, each
 called without an ordering or with a spelled one: after the host clang's -O2
 each holds its one atomic instruction with exactly the ordering the call
@@ -1081,6 +1100,15 @@ interleaving no header can state. `print_terminator_stays_whole.saw` is the same
 SIGABRT with its panic beside a thread printing in a loop, once with both
 streams merged and drained (every line whole, the panic between lines) and
 once with standard output a pipe nobody reads.
+`stack_overflow_stops_at_guard.saw` calls a function whose frame ends inside
+the next thread's stack: run under a 512 KiB stack limit, built at -O0, at
+-O2, with either LTO, none, and as one module, it must end by SIGSEGV or
+SIGBUS in a round, no round reporting an element of another thread's stack
+changed (no header states a signal). `stack_probe_frames.saw` holds the policy
+itself: for each hosted target every attribute group names the probes, and
+the host's clang gives the 80,000-byte frame a page touch and the 80-byte one
+none, at -O0 and -O2; a `--freestanding` build's groups never name them
+(SL-1354).
 `teardown_park_is_reported_when_nothing_can_run.saw` must end by SIGABRT with
 the deadlock report, its dump marking the task parked at its group's teardown
 `joining` at the group's line beside the member parked on its channel: the

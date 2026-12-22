@@ -344,8 +344,8 @@ public func llvm_emit_leveled(mono: &var MonoProgram, target: &var Target, lower
         }
     }
     try! out.append("\n\n")
-    try! out.append(ll_function_attribute_group(&target, cpu, e.lowering.sanitize, base, speed, features,
-                                                &e.levels, &e.builtins))
+    try! out.append(ll_function_attribute_group(&target, profile.hosted(), cpu, e.lowering.sanitize, base, speed,
+                                                features, &e.levels, &e.builtins))
     let metadata = e.debug_metadata(&mono)
     try! out.append(metadata)
     out.build()

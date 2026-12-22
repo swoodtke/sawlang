@@ -1260,6 +1260,26 @@ extension Target {
         TargetFramePointer.NonLeaf
     }
 
+    // THE STACK PROBE FUNNEL: how a function of this target touches a frame
+    // larger than a page, as the value of LLVM's `"probe-stack"` attribute, or
+    // "" where it does nothing. A thread's stack ends at a guard page, and a
+    // frame that steps over it untouched writes whatever is mapped below,
+    // another thread's stack included. With `inline-asm` the prologue touches
+    // each page as it takes it, so an overflow always faults on the guard, and
+    // it needs no routine at the link. A freestanding build (`hosted` false)
+    // and a bare-metal triple get none: nothing there says a guard page
+    // exists, and a probe is code size. An image that maps a guard would need
+    // a build flag to ask for them, and Espressif's clang ignores the
+    // attribute on Xtensa (SL-1354).
+    // ENTRY POINTS:
+    //     ll_function_attribute_group
+    public func stack_probe(&self, hosted: Bool) -> String {
+        if not hosted || target_bare_metal(self.triple) {
+            return ""
+        }
+        "inline-asm"
+    }
+
     // The offset of payload field `k` of case `decl` of `t`, or -1.
     public func payload_offset(&var self, tc: &var TcProgram, t: Int, decl: Int, k: Int) -> Int {
         let c = self.case_of(&var tc, t, decl)

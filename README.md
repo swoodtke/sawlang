@@ -736,8 +736,10 @@ See [Interoperability](LANGUAGE_SPEC.md#10-interoperability),
 ### Requirements
 
 - Python 3.14, standard library only (the build and test tools are Python)
-- Clang 15 or later (LLVM opaque pointers), which compiles and links `sawc`'s
-  output
+- Clang, which compiles and links `sawc`'s output: LLVM 15 or later (opaque
+  pointers), and on arm64 LLVM 18 or later (stack probes). The build tests the
+  clang it finds and does not read its version, since Apple's clang has its own
+  version numbers
 - HTTPS to `blobs.sawlang.com` on the first build, which fetches the bootstrap
   seed
 

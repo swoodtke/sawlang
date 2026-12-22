@@ -32,7 +32,8 @@ jobs:
           python-version: '3.14'
 
       # sawc's .ll is compiled and linked by clang, which must take
-      # opaque-pointer IR (LLVM 15 or later); macOS ships one with Xcode.
+      # opaque-pointer IR (LLVM 15 or later) and emit stack probes (18 or
+      # later on arm64); macOS ships one with Xcode.
       - name: Install clang (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang

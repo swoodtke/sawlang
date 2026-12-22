@@ -9781,6 +9781,11 @@ is what keeps "a raw-backed enum value is always a declared case" true.
   raw-pointer / `UnsafeMemory` indexing is the explicit unchecked escape. Read
   and write paths are both checked.
 - **Tuple indexing** past the tuple's arity is a compile error.
+- **Running out of stack** is a fault, not a panic. In a hosted build, a Saw
+  function that overflows its thread's stack ends the process by a fault
+  (`SIGSEGV` or `SIGBUS`), whatever the size of its frame, and never writes
+  another thread's memory. A freestanding build checks nothing: a guard below
+  the stack is the environment's to provide.
 
 ### Equality (`Equatable`)
 

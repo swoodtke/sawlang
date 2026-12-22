@@ -387,7 +387,16 @@ def clang_candidates(triple):
 # The module is compiled rather than a version parsed, since Apple's clang
 # numbers its versions apart from LLVM's.
 OPAQUE_POINTER_MODULE = "define ptr @f(ptr %p) {\n  ret ptr %p\n}\n"
-CLANG_REQUIREMENT = "sawc's .ll needs a clang that compiles opaque-pointer IR (`ptr`): LLVM 15 or later"
+# The other capability, where the target asks for it (`asks_stack_probes`): a
+# clang that honours the attribute sawc's functions carry, so a frame larger
+# than the guard page faults on it. A clang that does not know it says
+# nothing, so the module is compiled with the attribute and without it, and
+# equal assembly means the probes are dropped (SL-1366).
+STACK_PROBE_ATTRIBUTE = '"probe-stack"="inline-asm" '
+STACK_PROBE_MODULE = ("declare void @use(ptr)\n\ndefine void @f() %s{\n  %%a = alloca [80000 x i8]\n"
+                      "  call void @use(ptr %%a)\n  ret void\n}\n")
+CLANG_REQUIREMENT = ("sawc's .ll needs a clang that compiles opaque-pointer IR (`ptr`), LLVM 15 or later, and that "
+                     "emits stack probes for a target with an operating system, LLVM 18 or later on arm64")
 _CHOSEN_CLANGS = {}
 
 
@@ -411,9 +420,10 @@ def choose_clang(triple):
 def pick_clang(triple, named):
     """The clang for `triple`: `named` (the `SAWC_CLANG` value) when given,
     with no fallback, else the first of `clang_candidates(triple)` that compiles
-    `OPAQUE_POINTER_MODULE` for the target, since whether a clang can compile
-    for a target is a fact about that target: Apple's clang has no RISC-V
-    backend. A `SAWC_CLANG` with no Xtensa backend leaves the Xtensa target
+    `OPAQUE_POINTER_MODULE` for the target and, where the target asks for
+    them, emits stack probes (`clang_probes`), since whether a clang can do
+    either is a fact about the target: Apple's clang has no RISC-V backend,
+    and LLVM probed on x86_64 before arm64. A `SAWC_CLANG` with no Xtensa backend leaves the Xtensa target
     with no record. Returns (absolute path, "") or (None, why none qualifies)."""
     candidates = [named] if named else clang_candidates(triple)
     refused = []
@@ -425,10 +435,15 @@ def pick_clang(triple, named):
                 refused.append("SAWC_CLANG names %s, which is not an executable" % named)
             continue
         path = os.path.abspath(path)
-        if clang_capable(path, triple):
-            answer = (recorded_tool_path(path), "")
-            break
-        refused.append("%s does not compile opaque-pointer IR (`ptr`) for %s" % (path, triple))
+        if not clang_capable(path, triple):
+            refused.append("%s does not compile opaque-pointer IR (`ptr`) for %s" % (path, triple))
+            continue
+        if asks_stack_probes(triple) and not clang_probes(path, triple):
+            refused.append("%s emits no stack probes for %s, so a thread that overflows its stack could overwrite "
+                           "another thread's" % (path, triple))
+            continue
+        answer = (recorded_tool_path(path), "")
+        break
     if answer is None:
         tried = "SAWC_CLANG" if named else "any of %s" % ", ".join(candidates)
         answer = (None, "no clang qualifies (tried %s): %s. %s" % (tried, "; ".join(refused) or "none is installed",
@@ -451,6 +466,26 @@ def clang_capable(clang, triple):
         for path in (stem + ".ll", stem + ".o"):
             if os.path.exists(path):
                 os.remove(path)
+
+
+def asks_stack_probes(triple):
+    """Whether a hosted build for `triple` carries stack probes:
+    `Target.stack_probe` in compiler/target/src/layout.saw, which the two
+    must agree with; the run lane compares them."""
+    return triple not in BARE_METAL_TARGETS
+
+
+def clang_probes(clang, triple):
+    """Whether `clang` emits the stack probes sawc's functions ask for on
+    `triple`: the assembly of STACK_PROBE_MODULE differs with the attribute."""
+    written = []
+    for attribute in (STACK_PROBE_ATTRIBUTE, ""):
+        r = subprocess.run([clang, "-S", "-target", clang_triple(triple), "-x", "ir", "-", "-o", "-"],
+                           input=STACK_PROBE_MODULE % attribute, capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            return False
+        written.append(r.stdout)
+    return written[0] != written[1]
 
 
 def clang_version(clang):

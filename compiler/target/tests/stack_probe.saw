@@ -1,0 +1,25 @@
+// The stack probe policy, one row per (triple, hosted) cell: probes exactly
+// where a hosted runtime makes the stacks, so never for a freestanding build
+// and never for a bare-metal triple, `-c` without `--freestanding` included.
+// The run lane's `stack_probe_frames.saw` holds the same answer in the IR.
+import sawtarget.layout.{Target}
+
+func row(triple: String, hosted: Bool, want: String) {
+    let target = Target(triple: triple)
+    let got = target.stack_probe(hosted)
+    assert(got.equals(want), "{} hosted {}: `{}` where the matrix says `{}`", triple, hosted, got, want)
+}
+
+func main() {
+    let systems: Vector<String> = ["arm64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+    for triple in systems {
+        row(triple, true, "inline-asm")
+        row(triple, false, "")
+    }
+    let bare: Vector<String> = ["aarch64-unknown-none-elf", "riscv32-unknown-none-elf", "xtensa-esp-unknown-elf"]
+    for triple in bare {
+        row(triple, true, "")
+        row(triple, false, "")
+    }
+    print("stack probe: ok")
+}

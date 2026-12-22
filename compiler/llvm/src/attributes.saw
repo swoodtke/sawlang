@@ -311,11 +311,12 @@ func ll_forwarder_half(mono: &MonoProgram, f: Int, want: MirCallKind) -> Bool {
 
 // THE LEVEL FUNNEL: what closes the signature of every function the module
 // defines, the attributes `extra` names, then the attribute group of the
-// function's level, which carries the target's frame pointer policy and, in a
-// sanitizing build, `sanitize_address`. A `builtin` (`ll_builtin_items`) names
-// the builtins' group instead, which adds `"no-builtins"`. A define that
-// bypasses it keeps no frame pointer and goes uninstrumented; the run lane
-// checks that every define names a group. `ll_function_attributes` is the base
+// function's level, which carries the target's frame pointer policy, a hosted
+// target's stack probes and, in a sanitizing build, `sanitize_address`. A
+// `builtin` (`ll_builtin_items`) names the builtins' group instead, which adds
+// `"no-builtins"`. A define that bypasses it keeps no frame pointer, probes no
+// stack and goes uninstrumented; the run lane checks that every define names a
+// group. `ll_function_attributes` is the base
 // level's, for a define no listed function owns; `LlEmitter.item_attributes`
 // names the level of the item a define belongs to (`--optimize-functions`,
 // levels.saw), and both come here.
@@ -350,11 +351,12 @@ public func ll_leveled_attributes(extra: String, builtin: Bool, level: LlLevel) 
 // The attribute groups the module ends with: a group for each level some
 // define names (`levels` by item, `builtins` by item), the base level's `#0`
 // always, with the builtins' `#1` beside it when a builtin takes the base
-// level. Every group carries `features`, the `--target-features` string, as
-// `"target-features"`, and the CPU `cpu` (`target_cpu`'s answer) as
-// `"target-cpu"` when it names one, since clang compiles an IR function for
-// the subtarget its attributes name and takes no feature or CPU flag for IR
-// input. A level adds its own attributes (`ll_level_attributes`): `optsize`
+// level. Every group carries the stack probes the target takes in a `hosted`
+// build or a freestanding one (`Target.stack_probe`), `features`, the
+// `--target-features` string, as `"target-features"`, and the CPU `cpu`
+// (`target_cpu`'s answer) as `"target-cpu"` when it names one, since clang
+// compiles an IR function for the subtarget its attributes name and takes no
+// feature or CPU flag for IR input. A level adds its own attributes (`ll_level_attributes`): `optsize`
 // for `-Os` and `optsize minsize` for `-Oz` are what clang adds to no module
 // it is handed as IR, and `minsize` is what turns on the machine outliner.
 // Under `--sanitize address` (`sanitize`) a group carries `sanitize_address`,
@@ -364,7 +366,7 @@ public func ll_leveled_attributes(extra: String, builtin: Bool, level: LlLevel) 
 //
 // ENTRY POINTS:
 //   llvm_emit_program
-public func ll_function_attribute_group(target: &Target, cpu: String, sanitize: Bool, base: String,
+public func ll_function_attribute_group(target: &Target, hosted: Bool, cpu: String, sanitize: Bool, base: String,
                                         pipeline: String, features: String, levels: &Vector<LlLevel>,
                                         builtins: &Vector<Bool>) -> String {
     let policy = match target.frame_pointer(features) {
@@ -376,6 +378,12 @@ public func ll_function_attribute_group(target: &Target, cpu: String, sanitize: 
     try! body.append(" = \{ \"frame-pointer\"=\"")
     try! body.append(policy)
     try! body.append("\"")
+    let probe = target.stack_probe(hosted)
+    if probe.len() > 0 {
+        try! body.append(" \"probe-stack\"=\"")
+        try! body.append(probe)
+        try! body.append("\"")
+    }
     if cpu.len() > 0 {
         try! body.append(" \"target-cpu\"=\"")
         try! body.append(cpu)

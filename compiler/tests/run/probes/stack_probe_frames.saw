@@ -1,0 +1,28 @@
+// probe: custom
+// about: a hosted function touches each page of a frame larger than one and a small frame gets no probe; a freestanding one never probes (SL-1354)
+// Conformance row T35. The lane reads the `.ll`'s attribute groups and the
+// assembly clang makes of the two exported functions, for each hosted target
+// and for freestanding builds, which no header can state.
+
+@inline(never)
+func fill(a: &var [Int], n: Int) {
+    for i in 0..a.len() { a[i] = n }
+}
+
+@export("probe_stack_large_frame")
+func large_frame(n: Int) -> Int {
+    var a: [Int; 10_000] = [n; 10_000]
+    fill(&var a, n + 1)
+    a[9]
+}
+
+@export("probe_stack_small_frame")
+func small_frame(n: Int) -> Int {
+    var a: [Int; 10] = [n; 10]
+    fill(&var a, n + 1)
+    a[9]
+}
+
+func main() {
+    let _ = large_frame(1) + small_frame(2)
+}
