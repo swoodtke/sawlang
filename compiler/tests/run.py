@@ -160,7 +160,10 @@ CORO_CORPUS = os.path.join(HERE, "coro")
 RUN_CORPUS = os.path.join(HERE, "run")
 FUNNEL_FIXTURES = os.path.join(HERE, "funnel")
 LEXER_SOURCE = os.path.join(COMPILER, "lex", "src", "lib.saw")
-RUN_TIMEOUT = 60
+# When a run counts as hung. The slowest unit program takes a third of a minute
+# of CPU on its own, and several times that on a machine busy with other runs,
+# so the bound is far past any load and costs only a real hang.
+RUN_TIMEOUT = 300
 
 _MARKER = re.compile(r"//\s*refuses:\s*(.+)$")
 
