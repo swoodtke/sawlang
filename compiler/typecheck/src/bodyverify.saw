@@ -473,10 +473,6 @@ extension TcProgram {
         }
     }
 
-    func is_binding_node(&self, id: Int) -> Bool {
-        self.has_alt(id, Alt.Stmt_BindingName) || self.has_alt(id, Alt.Pat_Name)
-    }
-
     // Whether `t` is a raw-backed enum, whose case adopts an integer slot as
     // the constant of its backing (spec, Flag enums).
     func is_raw_backed(&self, t: Int) -> Bool {

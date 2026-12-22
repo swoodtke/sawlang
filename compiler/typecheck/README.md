@@ -67,7 +67,8 @@ typecheck/
     mutability.saw    the writability funnel: whether each place a body writes
                       or borrows exclusively may be written
     binders.saw       what each binding construct makes of its names, which the
-                      funnel and the hints that propose a write both read
+                      funnel and the hints that propose a write both read,
+                      and which pattern nodes bind a name
     refpositions.saw  references are parameters only: the funnel over written
                       type positions, and the inferred ones
     sigvis.saw        a public API needs public types: the funnel over each

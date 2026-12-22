@@ -355,7 +355,7 @@ extension TcProgram {
         while id < base + count {
             let at = id
             id = id + 1
-            if skipped[at] || (not self.has_alt(at, Alt.Stmt_BindingName) && not self.has_alt(at, Alt.Pat_Name)) {
+            if skipped[at] || not self.is_binding_node(at) {
                 continue
             }
             let t = self.expr_types[at]

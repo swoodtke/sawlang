@@ -22,6 +22,7 @@ import sawresolve.kinds.{res_is_statement_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResCallClass, ResDeclKind}
 import sawtypecheck.adjust.{TC_FIT_NONE}
+import sawtypecheck.binders.{tc_binding_pattern}
 import sawtypecheck.bodies.{TcCand, TcCandKind}
 import sawtypecheck.bodydump.{tc_dump_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
@@ -6919,7 +6920,7 @@ extension MirProgram {
             }
             return
         }
-        if alt == Alt.Stmt_BindingName || alt == Alt.Pat_Name || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding {
+        if tc_binding_pattern(alt) {
             if alt == Alt.Pat_Name && self.tc.call_at[p] >= 0 {
                 if not tested {
                     self.missing(p, "a refutable pattern reached a binding that cannot fail")
@@ -7957,8 +7958,7 @@ extension MirProgram {
             }
             return false
         }
-        let binding = alt == Alt.Stmt_BindingName || (alt == Alt.Pat_Name && self.tc.call_at[p] < 0)
-        if not binding {
+        if not tc_binding_pattern(alt) || (alt == Alt.Pat_Name && self.tc.call_at[p] >= 0) {
             return false
         }
         let u = self.tc.expr_use[p]
@@ -8541,8 +8541,7 @@ extension MirProgram {
         if alt == Alt.Pat_Name {
             return self.tc.call_at[p] >= 0
         }
-        let binds = alt == Alt.Stmt_BindingName || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding
-        alt != Alt.Pat_Wildcard && not binds
+        alt != Alt.Pat_Wildcard && not tc_binding_pattern(alt)
     }
 
     // Whether pattern `p` names an enum case: a variant, `None`, a lone case
@@ -9058,7 +9057,7 @@ extension MirProgram {
                 }
                 continue
             }
-            let binding = alt == Alt.Stmt_BindingName || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding || (alt == Alt.Pat_Name && self.tc.call_at[p] < 0)
+            let binding = tc_binding_pattern(alt) && not (alt == Alt.Pat_Name && self.tc.call_at[p] >= 0)
             if not binding || self.tc.expr_use[p] == TcUse.Test {
                 continue
             }

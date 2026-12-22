@@ -1,0 +1,313 @@
+// probe: stated
+// about: a `var` payload binding over every kind of temporary scrutinee takes its part once, at every copy tier (SL-1370)
+// speeds: -O0 -O2
+// prints: Int shapes [11, 21, 32, 41, 51, 61, 71, 81] live 0
+// prints: Int origins [11, 11, 11, 11, 11, 11, 11, 11, 11, 11] live 0
+// prints: Int driven [11, 11, 61, 71] live 0
+// prints: Copy shapes [11, 21, 32, 41, 51, 61, 71, 81] live 0
+// prints: Copy origins [11, 11, 11, 11, 11, 11, 11, 11, 11, 11] live 0
+// prints: Copy driven [11, 11, 61, 71] live 0
+// prints: ExplicitCopy shapes [11, 21, 32, 41, 51, 61, 71, 81] live 0
+// prints: ExplicitCopy origins [11, 11, 11, 11, 11, 11, 11, 11, 11, 11] live 0
+// prints: ExplicitCopy driven [11, 11, 61, 71] live 0
+// prints: NoCopy shapes [11, 21, 32, 41, 51, 61, 71, 81] live 0
+// prints: NoCopy origins [11, 11, 11, 11, 11, 11, 11, 11, 11, 11] live 0
+// prints: NoCopy driven [11, 11, 61, 71] live 0
+// `LIVE` counts the values made, by an `init` or a copy, less those destroyed,
+// so a part dropped twice, or by nobody, leaves it off zero.
+import std.task.{yield_now}
+
+static LIVE: Atomic<Int>
+
+trait Counted {
+    init(mark: Int) -> Self
+    func add(&var self, n: Int)
+    func mark(&self) -> Int
+}
+
+extension Int: Counted {
+    init(mark: Int) -> Int { mark }
+    func add(&var self, n: Int) { self = self + n }
+    func mark(&self) -> Int { self }
+}
+
+struct Shared { n: Int }
+
+extension Shared: Copy {
+    func copy(&self) -> Shared { Shared(mark: self.n) }
+    func deinit(&var self) { let _ = LIVE.fetch_sub(1) }
+}
+
+extension Shared: Counted {
+    init(mark: Int) -> Shared {
+        let _ = LIVE.fetch_add(1)
+        Shared(n: mark)
+    }
+    func add(&var self, n: Int) { self.n += n }
+    func mark(&self) -> Int { self.n }
+}
+
+struct Spelled { n: Int }
+
+extension Spelled: ExplicitCopy {
+    func copy(&self) -> Spelled { Spelled(mark: self.n) }
+    func deinit(&var self) { let _ = LIVE.fetch_sub(1) }
+}
+
+extension Spelled: Counted {
+    init(mark: Int) -> Spelled {
+        let _ = LIVE.fetch_add(1)
+        Spelled(n: mark)
+    }
+    func add(&var self, n: Int) { self.n += n }
+    func mark(&self) -> Int { self.n }
+}
+
+struct Unique { n: Int }
+
+extension Unique: NoCopy {
+    func deinit(&var self) { let _ = LIVE.fetch_sub(1) }
+}
+
+extension Unique: Counted {
+    init(mark: Int) -> Unique {
+        let _ = LIVE.fetch_add(1)
+        Unique(n: mark)
+    }
+    func add(&var self, n: Int) { self.n += n }
+    func mark(&self) -> Int { self.n }
+}
+
+enum Slot<T> { case Full(v: T), case Pair(a: T, b: T), case Empty }
+
+extension Slot<T>: NoCopy {}
+
+struct Holder<T> { held: Result<T, String> }
+
+extension Holder<T>: NoCopy {}
+
+struct Maker { mark: Int }
+
+extension Maker {
+    func ok<T: Counted>(&self) -> Result<T, String> { T(mark: self.mark) }
+    static func fresh<T: Counted>() -> Result<T, String> { T(mark: 1) }
+}
+
+func ok<T: Counted>(mark: Int) -> Result<T, String> { T(mark: mark) }
+
+func some<T: Counted>(mark: Int) -> T? { T(mark: mark) }
+
+func full<T: Counted>(mark: Int) -> Slot<T> { Slot<T>.Full(v: T(mark: mark)) }
+
+func pair<T: Counted>(mark: Int) -> Slot<T> {
+    Slot<T>.Pair(a: T(mark: mark), b: T(mark: mark + 1))
+}
+
+func nested<T: Counted>(mark: Int) -> Result<Slot<T>, String> { full<T>(mark) }
+
+func holder<T: Counted>(mark: Int) -> Holder<T> { Holder<T>(held: ok<T>(mark)) }
+
+func attempt<T: Counted>(mark: Int) -> Result<Slot<T>, String> { full<T>(mark) }
+
+func finish<T: Counted>(v: T) -> Int { v.mark() }
+
+func matched<T: Counted>(mark: Int) -> Int {
+    match full<T>(mark) {
+        case Full(var d) -> { d.add(10); d.mark() },
+        case _ -> 0
+    }
+}
+
+func first<T: Counted>(mark: Int) -> Int {
+    match pair<T>(mark) {
+        case Pair(var d, _) -> { d.add(10); d.mark() },
+        case _ -> 0
+    }
+}
+
+func second<T: Counted>(mark: Int) -> Int {
+    match pair<T>(mark) {
+        case Pair(a, var d) -> { d.add(10); if a.mark() == mark { d.mark() } else { 0 } },
+        case _ -> 0
+    }
+}
+
+func optional<T: Counted>(mark: Int) -> Int {
+    match some<T>(mark) {
+        case Some(var d) -> { d.add(10); d.mark() },
+        case None -> 0
+    }
+}
+
+func deep<T: Counted>(mark: Int) -> Int {
+    match nested<T>(mark) {
+        case Ok(Full(var d)) -> { d.add(10); d.mark() },
+        case Ok(_) -> 0,
+        case Err(_) -> -1
+    }
+}
+
+func guarded<T: Counted>(mark: Int) -> Int {
+    match full<T>(mark) {
+        case Full(var d) if d.mark() < mark -> { d.add(1); d.mark() },
+        case Full(var d) -> { d.add(10); d.mark() },
+        case _ -> 0
+    }
+}
+
+func moved_on<T: Counted>(mark: Int) -> Int {
+    match ok<T>(mark) {
+        case Ok(var d) -> { d.add(10); finish(move d) },
+        case Err(_) -> 0
+    }
+}
+
+func replaced<T: Counted>(mark: Int) -> Int {
+    while {
+        match ok<T>(mark) {
+            case Ok(var d) -> { d = T(mark: mark + 10); return d.mark() },
+            case Err(_) -> { return 0 }
+        }
+    }
+}
+
+func shapes<T: Counted>() -> Vector<Int> {
+    [matched<T>(1), first<T>(11), second<T>(21), optional<T>(31), deep<T>(41), guarded<T>(51), moved_on<T>(61),
+     replaced<T>(71)]
+}
+
+func from_ok<T: Counted>(r: Result<T, String>) -> Int {
+    match move r {
+        case Ok(var d) -> { d.add(10); d.mark() },
+        case Err(_) -> 0
+    }
+}
+
+func from_method<T: Counted>() -> Int {
+    let maker = Maker(mark: 1)
+    match maker.ok<T>() {
+        case Ok(var d) -> { d.add(10); d.mark() },
+        case Err(_) -> 0
+    }
+}
+
+func from_static<T: Counted>() -> Int {
+    match Maker.fresh<T>() {
+        case Ok(var d) -> { d.add(10); d.mark() },
+        case Err(_) -> 0
+    }
+}
+
+func from_field<T: Counted>() -> Int {
+    match holder<T>(1).held {
+        case Ok(var d) -> { d.add(10); d.mark() },
+        case Err(_) -> 0
+    }
+}
+
+func from_pop<T: Counted>() -> Int {
+    var all = Vector<Result<T, String>>()
+    try! all.push(ok<T>(1))
+    match all.pop()! {
+        case Ok(var d) -> { d.add(10); d.mark() },
+        case Err(_) -> 0
+    }
+}
+
+func from_forced_try<T: Counted>() -> Int {
+    match try! attempt<T>(1) {
+        case Full(var d) -> { d.add(10); d.mark() },
+        case _ -> 0
+    }
+}
+
+func from_try<T: Counted>() -> Result<Int, String> {
+    match try attempt<T>(1) {
+        case Full(var d) -> { d.add(10); d.mark() },
+        case _ -> 0
+    }
+}
+
+func from_if<T: Counted>(low: Bool) -> Int {
+    match if low { ok<T>(1) } else { ok<T>(2) } {
+        case Ok(var d) -> { d.add(10); d.mark() },
+        case Err(_) -> 0
+    }
+}
+
+func from_take<T: Counted>() -> Int {
+    var kept: Slot<T>? = full<T>(1)
+    match kept.take()! {
+        case Full(var d) -> { d.add(10); d.mark() },
+        case _ -> 0
+    }
+}
+
+func from_coalesce<T: Counted>() -> Int {
+    var kept: Slot<T>? = None
+    match kept.take() ?? full<T>(1) {
+        case Full(var d) -> { d.add(10); d.mark() },
+        case _ -> 0
+    }
+}
+
+func origins<T: Counted>() -> Vector<Int> {
+    [from_ok<T>(ok<T>(1)), from_method<T>(), from_static<T>(), from_field<T>(), from_pop<T>(), from_forced_try<T>(),
+     try! from_try<T>(), from_if<T>(true), from_take<T>(), from_coalesce<T>()]
+}
+
+func parked_call<T: Counted>() -> Int {
+    match ok<T>(1) {
+        case Ok(var d) -> { d.add(4); yield_now(); d.add(6); d.mark() },
+        case Err(_) -> 0
+    }
+}
+
+func parked_try<T: Counted>() -> Int {
+    match try! attempt<T>(1) {
+        case Full(var d) -> { d.add(4); yield_now(); d.add(6); d.mark() },
+        case _ -> 0
+    }
+}
+
+func parked_moved_on<T: Counted>() -> Int {
+    match nested<T>(51) {
+        case Ok(Full(var d)) -> { d.add(10); yield_now(); finish(move d) },
+        case _ -> 0
+    }
+}
+
+func parked_return<T: Counted>() -> Int {
+    while {
+        match pair<T>(61) {
+            case Pair(var d, _) -> { yield_now(); d.add(10); return d.mark() },
+            case _ -> { return 0 }
+        }
+    }
+}
+
+func driven<T: Counted>() -> Vector<Int> {
+    [parked_call<T>(), parked_try<T>(), parked_moved_on<T>(), parked_return<T>()]
+}
+
+func show(tier: String, form: String, got: Vector<Int>) {
+    var text = StringBuilder()
+    for n in got {
+        if text.len() > 0 { try! text.append(", ") }
+        try! text.append(n)
+    }
+    print("{} {} [{}] live {}", tier, form, text.build(), LIVE.load())
+}
+
+func run<T: Counted>(tier: String) {
+    show(tier, "shapes", shapes<T>())
+    show(tier, "origins", origins<T>())
+    show(tier, "driven", driven<T>())
+}
+
+func main() {
+    run<Int>("Int")
+    run<Shared>("Copy")
+    run<Spelled>("ExplicitCopy")
+    run<Unique>("NoCopy")
+}

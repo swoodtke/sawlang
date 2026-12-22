@@ -8,6 +8,7 @@ import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResModuleKind}
 import sawresolve.names.{ResIndex}
 import sawresolve.program.{ResProgram, res_twin_message}
+import sawtypecheck.binders.{tc_binding_pattern}
 import sawtypecheck.lint.{Lint}
 import sawtypecheck.model.{TC_EFFECT_BLOCKING, TcAdjust, TcAllowance, TcAtom, TcCall, TcCapture, TcConformance, TcDefault, TcDiag,
                                TcGeneric, TcItem, TcMember, TcObligation, TcParam, TcPendingConstant, TcSig,
@@ -1046,6 +1047,15 @@ extension TcProgram {
     public func node_alt(&self, id: Int) -> Alt? { self.res.alt_of(id) }
 
     public func has_alt(&self, id: Int, alt: Alt) -> Bool { self.res.is_alt(id, alt) }
+
+    // Whether node `id` is a pattern's binding: a place as the name it
+    // declares, whose use says how it takes its part, a temporary's among them.
+    public func is_binding_node(&self, id: Int) -> Bool {
+        guard let alt = self.node_alt(id) else {
+            return false
+        }
+        tc_binding_pattern(alt)
+    }
 
     public func child(&self, id: Int, k: Int) -> Int { self.res.child(id, k) }
 

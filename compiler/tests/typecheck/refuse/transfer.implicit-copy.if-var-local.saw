@@ -1,0 +1,17 @@
+// refuses: transfer.implicit-copy at 12:12
+// `if var` takes the payload by value, as `if let` does, so a local that still
+// owns a NoCopy payload is matched by `move` (SL-1370)
+
+struct Handle {
+    fd: Int
+}
+
+extension Handle: NoCopy {}
+
+func close(slot: Handle?) {
+    if var h = slot { h.fd = 0 }
+}
+
+func main() {
+    close(Handle(fd: 3))
+}

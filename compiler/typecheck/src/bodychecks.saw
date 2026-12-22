@@ -1427,7 +1427,7 @@ extension TcProgram {
         if t < 0 {
             return
         }
-        let binding = self.has_alt(id, Alt.Stmt_BindingName) || self.has_alt(id, Alt.Pat_Name)
+        let binding = self.is_binding_node(id)
         if not binding && self.check_composed_containment(id, t) {
             return
         }

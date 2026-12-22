@@ -1,5 +1,6 @@
 // What a binding construct makes of the names it binds, the one table the
-// writability funnel and the hints that propose a write both read.
+// writability funnel and the hints that propose a write both read, and which
+// pattern nodes bind a name at all.
 
 import sawparse.grammar.{Alt}
 
@@ -46,6 +47,21 @@ public func tc_binder_of(alt: Alt) -> TcBinder {
         return TcBinder.BorrowLet
     }
     TcBinder.Unknown
+}
+
+// Whether a pattern node of alternative `alt` declares a name for the part it
+// stands at, by value or by place. A `Pat_Name` may name an enum case instead,
+// which its recorded call says, so a caller that can meet one asks that too.
+//
+// ENTRY POINTS:
+//     refutable_element
+//     is_binding_node (verify_typed, check_node_containment, check_reference_bindings)
+//     MIR's bind_pattern
+//     MIR's pattern_moves_owned
+//     MIR's is_refutable
+//     MIR's bind_arm
+public func tc_binding_pattern(alt: Alt) -> Bool {
+    alt == Alt.Stmt_BindingName || alt == Alt.Pat_Name || alt == Alt.Pat_VarBinding || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var
 }
 
 // How a refusal names what declared an immutable binding.

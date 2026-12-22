@@ -1,0 +1,114 @@
+// Conformance row V190 — a `var` payload binding over a temporary scrutinee
+// owns its part, may write it, and destroys it exactly once
+//
+// THE GUARANTEE: `case Ok(var r)` over a value a call returned is a mutable
+// binding of the payload, as `if var r = f()` is. The match owns the
+// temporary, so each part is destroyed once: a bound one with its binding, a
+// discarded one after the arm's bindings, and one the arm moves on where it
+// went.
+//
+// THE ORACLE IS THE NoCopy `Res` PRINTING ITS DESTRUCTION: a doubled line is a
+// double drop and a missing one a leak. The cells are a `Result`, an
+// `Optional` and an enum, a payload beside a discarded one, a nested payload, a
+// guard, a payload moved on, one replaced, and a body that suspends in the arm.
+// The full matrix, by scrutinee and by copy tier, is
+// `compiler/tests/run/probes/match_var_payload_of_temporary.saw`.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// result 11
+// deinit 11
+// optional 12
+// deinit 12
+// pair 13
+// deinit 13
+// deinit 4
+// nested 15
+// deinit 15
+// guard 16
+// deinit 16
+// sink 17
+// deinit 17
+// deinit 18
+// replaced 9
+// deinit 9
+// parked 20
+// deinit 20
+
+import std.task.{yield_now}
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) {
+        print("deinit {}", self.id)
+    }
+}
+
+enum Slot { case Full(r: Res), case Both(a: Res, b: Res), case Empty }
+
+extension Slot: NoCopy {}
+
+func made(id: Int) -> Result<Res, String> { Res(id: id) }
+
+func maybe(id: Int) -> Res? { Res(id: id) }
+
+func full(id: Int) -> Slot { Slot.Full(r: Res(id: id)) }
+
+func both(a: Int, b: Int) -> Slot { Slot.Both(a: Res(id: a), b: Res(id: b)) }
+
+func nested(id: Int) -> Result<Slot, String> { full(id) }
+
+func sink(r: Res) {
+    print("sink {}", r.id)
+}
+
+func shapes() {
+    match made(1) {
+        case Ok(var r) -> { r.id += 10; print("result {}", r.id) },
+        case Err(e) -> print(e)
+    }
+    match maybe(2) {
+        case Some(var r) -> { r.id += 10; print("optional {}", r.id) },
+        case None -> print("none")
+    }
+    match both(3, 4) {
+        case Both(var r, _) -> { r.id += 10; print("pair {}", r.id) },
+        case _ -> print("other")
+    }
+    match nested(5) {
+        case Ok(Full(var r)) -> { r.id += 10; print("nested {}", r.id) },
+        case Ok(_) -> print("other"),
+        case Err(e) -> print(e)
+    }
+    match full(6) {
+        case Full(var r) if r.id > 6 -> { r.id = 0; print("guard {}", r.id) },
+        case Full(var r) -> { r.id += 10; print("guard {}", r.id) },
+        case _ -> print("other")
+    }
+    match made(7) {
+        case Ok(var r) -> { r.id += 10; sink(move r) },
+        case Err(e) -> print(e)
+    }
+    match made(18) {
+        case Ok(var r) -> { r = Res(id: 9); print("replaced {}", r.id) },
+        case Err(e) -> print(e)
+    }
+}
+
+func parked() {
+    match made(10) {
+        case Ok(var r) -> {
+            r.id += 4
+            yield_now()
+            r.id += 6
+            print("parked {}", r.id)
+        },
+        case Err(e) -> print(e)
+    }
+}
+
+func main() {
+    shapes()
+    parked()
+}

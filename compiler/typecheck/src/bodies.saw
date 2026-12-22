@@ -34,7 +34,7 @@ import sawtypecheck.deadcode.{tc_check_unused_private}
 import sawtypecheck.declarations.{tc_build_signatures}
 import sawtypecheck.erasure.{tc_check_object_safety}
 import sawtypecheck.arith.{TcFault, tc_arith_convert, tc_arith_fits, tc_arith_max, tc_arith_min, tc_arith_text, tc_float_bits}
-import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text}
+import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text, tc_binding_pattern}
 import sawtypecheck.fold.{TcFold}
 import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.lint.{Lint}
@@ -8823,8 +8823,7 @@ extension TcProgram {
             }
             return -1
         }
-        let irrefutable = alt == Alt.Pat_Wildcard || alt == Alt.Stmt_BindingName || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding
-        if irrefutable {
+        if alt == Alt.Pat_Wildcard || tc_binding_pattern(alt) {
             return -1
         }
         p
