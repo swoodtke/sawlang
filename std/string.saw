@@ -34,6 +34,8 @@ static HEADER_WORDS: Int = 2
 static IMMORTAL: Int = -1
 static BLOCK_ALIGN: Int = 16
 static NUL: Int8 = 0
+// One past the last UTF-8 continuation byte, `0xBF`, read as a signed byte.
+static CONTINUATION_END: Int8 = -64
 
 // The failure paths of the checked accessors. Each is one out-of-line call,
 // so the message setup stays out of the accessor (SL-1254).
@@ -47,6 +49,10 @@ func string_scalar_out_of_range(at: Int, count: Int) -> Never {
 
 func string_range_out_of_range(start: Int, end: Int, length: Int) -> Never {
     panic("String.substring: range out of range: {}..{} (len {})", start, end, length)
+}
+
+func string_cut_inside_character(index: Int, start: Int, end: Int, length: Int) -> Never {
+    panic("String.substring: index {} is inside a character: {}..{} (len {})", index, start, end, length)
 }
 
 /// Immutable UTF-8 text, shared by reference count.
@@ -498,8 +504,8 @@ extension String {
 
     /// Returns the byte offset of the first occurrence of `needle`, or `None`.
     ///
-    /// A needle that starts with a whole character, as a literal does, is found
-    /// only at the start of one. The empty string occurs at 0. The search takes time proportional to the two
+    /// The offset is always at the start of a character, so it is a bound
+    /// `substring` takes. The empty string occurs at 0. The search takes time proportional to the two
     /// lengths together, whatever the text, and allocates nothing.
     public func index_of(&self, needle: String) -> Int? {
         let at = self.find(&needle, 0)
@@ -508,8 +514,8 @@ extension String {
 
     /// Returns the byte offset of the last occurrence of `needle`, or `None`.
     ///
-    /// The offset is at the start of a character as `index_of`'s is. The empty
-    /// string occurs at offset `len()`. The search costs what `index_of`'s does.
+    /// The offset is always at the start of a character. The empty string
+    /// occurs at offset `len()`. The search costs what `index_of`'s does.
     public func last_index_of(&self, needle: String) unsafe -> Int? {
         let n = self.len()
         let m = needle.len()
@@ -602,17 +608,34 @@ extension String {
 
     /// Returns the bytes in `start..<end` as a new `String`.
     ///
-    /// Panics if the range is reversed or reaches outside `0..len()`. An empty
-    /// range is legal and yields `""`.
+    /// Panics if the range is reversed or reaches outside `0..len()`, and if
+    /// `start` or `end` falls inside a character, between the bytes that encode
+    /// it: the result would not be UTF-8. `0`, `len()` and an offset `index_of`
+    /// gives for an ASCII byte are never inside one. An empty range is legal and
+    /// yields `""`.
     public func substring(&self, start: Int, end: Int) -> String {
         let n = self.len()
         if start < 0 || end > n || start > end {
             string_range_out_of_range(start, end, n)
         }
+        if self.inside_character(start) {
+            string_cut_inside_character(start, start, end, n)
+        }
+        if self.inside_character(end) {
+            string_cut_inside_character(end, start, end, n)
+        }
         if start == end {
             return ""
         }
         self.copy_range(start, end - start)
+    }
+
+    // Whether offset `index`, in `0...len()`, stands between two bytes of one
+    // character: the byte there is a continuation byte, `0x80` to `0xBF`, which
+    // signed is below `CONTINUATION_END`. The byte at `len()` is the NUL, so
+    // the read is in the block and the end is never inside a character.
+    func inside_character(&self, index: Int) unsafe -> Bool {
+        self.bytes[index] < CONTINUATION_END
     }
 
     // A new String of the `count` bytes from `start`, which the caller has

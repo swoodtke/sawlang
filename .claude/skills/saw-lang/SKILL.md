@@ -5461,7 +5461,11 @@ construct in the owner and lend `&driver` down.
   `set`/`swap`/`swap_out`, `String.byte_at(i)` and
   `String.substring(s, e)` ALL PANIC out of range — no silent no-op
   (`set`/`swap` used to be) and no clamp (`substring` used to be). An empty
-  `substring(i, i)` is still legal; a REVERSED range panics.
+  `substring(i, i)` is still legal; a REVERSED range panics, and so does a bound
+  INSIDE A CHARACTER (`"é".substring(0, 1)`, SL-1355). Offsets from `index_of`
+  an ASCII byte are safe. Never test text by cutting it
+  (`p.substring(n - 4, n) == ".saw"`): write `ends_with`/`starts_with`, or
+  compare `byte_at`s when scanning. Copy text in runs, not `substring(k, k + 1)`.
   **AN INDEXED READ ADDRESSES THE LIVE CONTAINER (DF-296a, ruled Sep 3).**
   `a[f()]` runs `f()` first and then reads `a` as it stands, so a store `f` made
   into `a` is observed by the read that indexes it — the same order an indexed

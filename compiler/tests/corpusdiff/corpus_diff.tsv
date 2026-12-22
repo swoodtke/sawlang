@@ -2497,6 +2497,7 @@ std_time.saw	pass	judged by its own directives	-
 std_time_duration_overflow_panic.saw	pass	judged by its own directives	-
 string_byte_at_oob_panic.saw	pass	judged by its own directives	-
 string_bytes_iter.saw	pass	judged by its own directives	-
+string_cuts_on_character_boundaries.saw	pass	judged by its own directives	-
 string_escaped_brace_keeps_control_byte.saw	pass	judged by its own directives	-
 string_escapes.saw	pass	judged by its own directives	-
 string_from_bytes.saw	pass	judged by its own directives	-
@@ -2519,6 +2520,8 @@ string_scalars_temp_receiver.saw	pass	judged by its own directives	-
 string_search_substring.saw	pass	judged by its own directives	-
 string_simple.saw	pass	judged by its own directives	-
 string_split_join.saw	pass	judged by its own directives	-
+string_substring_inside_character_end_panic.saw	pass	judged by its own directives	-
+string_substring_inside_character_panic.saw	pass	judged by its own directives	-
 string_substring_oob_panic.saw	pass	judged by its own directives	-
 string_substring_reversed_panic.saw	pass	judged by its own directives	-
 string_to_float.saw	pass	judged by its own directives	-

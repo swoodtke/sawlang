@@ -15,7 +15,6 @@ import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.types.{TcKind}
 
 static LL_DEBUG_SLASH: Int = 47
-static LL_DEBUG_DOT: Int = 46
 static LL_DEBUG_COLON: Int = 58
 static LL_DEBUG_ZERO: Int = 48
 static LL_DEBUG_NEWLINE: Int = 10
@@ -488,15 +487,7 @@ func ll_debug_file_name(mono: &MonoProgram, m: Int) -> String {
         return name.build()
     }
     let dotted = mono.dp.bc.mir.tc.res.module_name(m)
-    var i = 0
-    while i < dotted.len() {
-        if (dotted.byte_at(i) as Int) == LL_DEBUG_DOT {
-            try! name.append("/")
-        } else {
-            try! name.append(dotted.substring(i, i + 1))
-        }
-        i = i + 1
-    }
+    try! name.append(dotted.replace(".", "/"))
     try! name.append(".saw")
     name.build()
 }

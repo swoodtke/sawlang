@@ -395,6 +395,19 @@ public func join_declared(dir: String, value: String) -> String {
     clean_path("{dir}/{value}")
 }
 
+// Whether the bytes of `piece` stand at `at` in `name`, which has room for
+// them. They are compared in place, since `at` may be inside a character.
+func stands_at(piece: String, name: String, at: Int) -> Bool {
+    var i = 0
+    while i < piece.len() {
+        if name.byte_at(at + i) != piece.byte_at(i) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
 // Whether `name` matches `pattern`, whose only wildcard is `*` (any run of
 // characters, possibly none).
 public func glob_match(pattern: String, name: String) -> Bool {
@@ -415,7 +428,7 @@ public func glob_match(pattern: String, name: String) -> Bool {
         var found = -1
         var s = at
         while s + piece.len() <= stop {
-            if name.substring(s, s + piece.len()).equals(piece) {
+            if stands_at(piece, name, s) {
                 found = s
                 break
             }

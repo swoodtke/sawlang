@@ -1560,6 +1560,23 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   The std operations that take text from the operating system (an environment
   value, an argument, a path) run the same scan and report bytes that fail it
   as `SystemErrorKind.InvalidUtf8` (§9, "Text from the operating system").
+- **Cutting: `substring`.** `substring(start, end) -> String` copies the bytes
+  in `start..<end`. The offsets count bytes, and each must fall between two
+  characters: a bound inside the bytes of one would leave text that is not
+  UTF-8, so it panics and names the bound. `0`, `len()`, and the offset of an
+  ASCII byte that `index_of` or `last_index_of` finds are always between
+  characters, and so is the offset just past that byte. A range that is
+  reversed or reaches outside the string panics too, and an empty range yields
+  `""`. To look at bytes wherever they fall, use `byte_at` or `bytes()`; to test
+  the end of a string, use `ends_with`, which compares in place.
+
+  ```saw-body
+  let text = "café au lait"
+  let space = text.index_of(32) ?? text.len()
+  print(text.substring(0, space))    // prints: café
+  // text.substring(0, 4) panics:
+  //   String.substring: index 4 is inside a character: 0..4 (len 13)
+  ```
 - **Access views, never `s[i]`.** There is deliberately no integer indexing (it
   conflates bytes with scalars). Two iterator views are provided instead:
   `bytes()` yields the raw bytes and `scalars()` yields the Unicode scalar
@@ -1591,8 +1608,8 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   `Byte` from any source flows in.
 - **Substring search.** `index_of(needle: String) -> Int?` and
   `last_index_of(needle: String)` give the byte offset of the first and last
-  occurrence, or `None`. A needle that starts with a whole character, as a
-  literal does, is found only at the start of one. The
+  occurrence, or `None`. The offset is always at the start of a character,
+  so it is a bound `substring` takes. The
   empty string occurs first at 0 and last at `len()`. The search takes time
   linear in the two lengths on every text, repetitive ones included, and
   `contains`, `split` and `replace` find their occurrences with it.
@@ -19785,9 +19802,11 @@ so `v[5]` on a three-element vector is
 std's own line yet; the caller's location is SL-1054), and `a[i]` on a
 `[Int; 3]` is `array: index out of range: 5 (len 3)`, and through a slice
 `slice: index out of range: 5 (len 3)`. A range accessor spells both bounds:
-`String.substring: range out of range: 5..2 (len 5)`. The index is reported
-at its own signedness, so a negative one reads `-1` rather than the huge
-unsigned value the check folds it to.
+`String.substring: range out of range: 5..2 (len 5)`. A `substring` bound
+inside a character is the accessor's other panic,
+`String.substring: index 4 is inside a character: 0..4 (len 13)`. The index is
+reported at its own signedness, so a negative one reads `-1` rather than the
+huge unsigned value the check folds it to.
 
 Both numbers are already in hand where the check fails, and the message is
 assembled through the allocation-free format path (the `{}` arguments of

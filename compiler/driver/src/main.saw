@@ -3909,11 +3909,8 @@ func driver_check_feature_names(clang: String, clang_triple: String, triple: Str
         if not line.contains(marker) || not line.starts_with("'") {
             continue
         }
-        var end = 1
-        while end + marker.len() <= line.len() && not line.substring(end, end + marker.len()).equals(marker) {
-            end = end + 1
-        }
-        let name = line.substring(1, end)
+        let named = try! line.substring(1, line.len()).split(marker)
+        let name = named[0]
         var seen = false
         var j = 0
         while j < unknown.len() {
@@ -5084,7 +5081,7 @@ func driver_stem(path: String) -> String {
         i = i + 1
     }
     var stop = path.len()
-    if stop - start > 4 && path.substring(stop - 4, stop).equals(".saw") {
+    if stop - start > 4 && path.ends_with(".saw") {
         stop = stop - 4
     }
     path.substring(start, stop)

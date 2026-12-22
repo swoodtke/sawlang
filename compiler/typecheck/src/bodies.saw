@@ -15077,6 +15077,23 @@ public func tc_one_line(text: String) -> String {
     out.build()
 }
 
+// Whether the bytes of `word` stand at `at` in source text `text`. The bytes
+// are compared in place, since `at + word.len()` may be inside a character of
+// whatever else stands there.
+func tc_word_at(text: &String, at: Int, word: String) -> Bool {
+    if at + word.len() > text.len() {
+        return false
+    }
+    var k = 0
+    while k < word.len() {
+        if text.byte_at(at + k) != word.byte_at(k) {
+            return false
+        }
+        k = k + 1
+    }
+    true
+}
+
 // Whether `name` is one of a view's builtin accessors.
 public func tc_memory_accessor(name: &String) -> Bool {
     name.equals("read") || name.equals("write") || name.equals("ptr") || name.equals("len") || name.equals("end")
@@ -16775,7 +16792,7 @@ extension TcProgram {
         while at < text.len() && (text.byte_at(at) == 32 || text.byte_at(at) == 10 || text.byte_at(at) == 9 || text.byte_at(at) == 13) {
             at = at + 1
         }
-        if at + word.len() > text.len() || not text.substring(at, at + word.len()).equals(word) {
+        if not tc_word_at(&text, at, word) {
             return -1
         }
         at
@@ -16787,11 +16804,8 @@ extension TcProgram {
     func prefix_end(&self, m: Int, at: Int, mode: Bool) -> Int {
         let text = self.res.module_text(m)
         var end = self.skip_spacing(&text, at + 6)
-        if mode && end + 3 <= text.len() {
-            let word = text.substring(end, end + 3)
-            if word.equals("var") || word.equals("let") {
-                end = self.skip_spacing(&text, end + 3)
-            }
+        if mode && (tc_word_at(&text, end, "var") || tc_word_at(&text, end, "let")) {
+            end = self.skip_spacing(&text, end + 3)
         }
         end
     }

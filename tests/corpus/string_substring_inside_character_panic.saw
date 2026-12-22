@@ -1,0 +1,12 @@
+// `String.substring` panics on a bound that falls inside a character, since the
+// bytes on either side of the cut are no UTF-8, and names the bound. This one is
+// the start; `string_substring_inside_character_end_panic.saw` is the end.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: String.substring: index 4 is inside a character: 4..13 (len 13)
+
+func main() {
+    let text = "café au lait"
+    print(text.substring(0, 3))             // "caf"
+    print(text.substring(3, 5))             // "é", both of its bytes
+    print(text.substring(4, text.len()))    // inside "é" -> panic
+}

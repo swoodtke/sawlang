@@ -1158,6 +1158,69 @@ def check_scratch_files(failures, counts):
     counts["run scratch file cases"] = len(cases)
 
 
+# A program whose file name is all it holds outside ASCII: its type and
+# function names, its panic position and its drive site carry the name.
+NON_ASCII_PROGRAM = """import std.task.{yield_now}
+import pkg
+
+struct Point { x: Int }
+
+func slow(p: Point) -> Int {
+    yield_now()
+    p.x
+}
+
+func main() {
+    print("{} {} {}", #file, pkg.greeting(), __saw_drive(slow(Point(x: 3))))
+}
+"""
+
+
+def check_non_ascii_names(failures, counts):
+    """A program whose file, directory and package directory have names outside
+    ASCII builds and runs as any other, at -O0 with line tables, at -O2 to its
+    default output and in units: no cut the compiler makes in a path or a
+    symbol falls inside a character. The names are written here, so no file of
+    the repository has one. One file name has no `.saw`, and its last four
+    bytes begin inside a character (SL-1355)."""
+    work = os.path.join(OUT, "non-ascii-names")
+    shutil.rmtree(work, ignore_errors=True)
+    package = os.path.join(work, "paquet é")
+    where = os.path.join(work, "日 é")
+    os.makedirs(package)
+    os.makedirs(where)
+    with open(os.path.join(package, "lib.saw"), "w", encoding="utf-8") as fh:
+        fh.write('import words\n\npublic func greeting() -> String { words.hello() }\n')
+    with open(os.path.join(package, "words.saw"), "w", encoding="utf-8") as fh:
+        fh.write('public func hello() -> String { "été" }\n')
+    levels = (["-O0", "-g"], ["-O2"], ["--codegen-units=module"])
+    names = ("naïve.saw", "é日.saw", "éxyz")
+    for name in names:
+        with open(os.path.join(where, name), "w", encoding="utf-8") as fh:
+            fh.write(NON_ASCII_PROGRAM)
+        for flags in levels:
+            # The -O2 build names no output, so the driver names it for the file.
+            exe = os.path.join(where, ".build", name[:-4] if name.endswith(".saw") else name)
+            output = []
+            if flags != ["-O2"]:
+                exe = os.path.join(work, "prog")
+                output = ["-o", exe]
+            r = subprocess.run([build.SAWC, "build"] + target_flags() + flags
+                               + ["--module-path", "pkg=" + package, os.path.join(where, name)] + output, cwd=where,
+                               capture_output=True, text=True, encoding="utf-8", timeout=BUILD_TIMEOUT)
+            label = "%s %s" % (name, " ".join(flags))
+            if r.returncode != 0:
+                failures.append("run non-ASCII names (%s): the build exits %d: %s"
+                                % (label, r.returncode, (r.stdout + r.stderr).strip()[:300]))
+                continue
+            code, out, err = execute(exe)
+            want = ("%s été 3\n" % name).encode("utf-8")
+            if code != 0 or out != want:
+                failures.append("run non-ASCII names (%s): it prints %r, not %r, exit %s%s"
+                                % (label, out[:200], want, code, stderr_tail(code, err)))
+    counts["run non-ASCII name cases"] = len(names) * len(levels)
+
+
 def check_build_id(failures, counts):
     """`sawc --build-id` prints one line of 64 hexadecimal digits and exits 0,
     the same twice in a row; with `--std-root` naming a copy of `std/` it is
@@ -7427,6 +7490,7 @@ def run(names=None, write=False):
         check_default_std_root(failures, counts)
         check_default_output(failures, counts)
         check_scratch_files(failures, counts)
+        check_non_ascii_names(failures, counts)
         run_check(check_build_id, failures, counts)
         check_time_stages(failures, counts)
         check_codegen_units(failures, counts)

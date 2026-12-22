@@ -203,15 +203,18 @@ func coro_site_text(coro: &var CoroProgram, form: MirDriveForm, node: Int) -> In
 // `text` with each `"` and `\` escaped, for a String literal's spelling.
 func coro_escaped(text: String) -> String {
     var out = StringBuilder()
+    var run = 0
     var k = 0
     while k < text.len() {
         let b = text.byte_at(k) as Int
         if b == 34 || b == 92 {
+            try! out.append(text.substring(run, k))
             try! out.append("\\")
+            run = k
         }
-        try! out.append(text.substring(k, k + 1))
         k = k + 1
     }
+    try! out.append(text.substring(run, text.len()))
     out.build()
 }
 

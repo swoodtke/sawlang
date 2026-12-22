@@ -270,17 +270,19 @@ func ll_hex_digit(d: Int) -> String {
 public func ll_quoted(name: String) -> String {
     var out = StringBuilder()
     let n = name.len()
+    var run = 0
     var k = 0
     while k < n {
         let b = name.byte_at(k) as Int
         if b == LL_QUOTE || b == LL_BACKSLASH {
+            try! out.append(name.substring(run, k))
             try! out.append("\\")
             try! out.append(ll_hex_digit(b >> 4))
             try! out.append(ll_hex_digit(b & 15))
-        } else {
-            try! out.append(name.substring(k, k + 1))
+            run = k + 1
         }
         k = k + 1
     }
+    try! out.append(name.substring(run, n))
     out.build()
 }

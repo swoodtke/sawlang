@@ -119,6 +119,9 @@ func main() {
     assert(glob_match("*.o", "a.o") && glob_match("*.o", ".o") && not glob_match("*.o", "a.c"), "a suffix")
     assert(glob_match("lib*.a", "libz.a") && not glob_match("lib*.a", "lib.a.x"), "a prefix and a suffix")
     assert(glob_match("a*b*c", "aXbYc") && not glob_match("a*b*c", "acb"), "two stars")
+    // The middle part is looked for at every byte, inside a character too.
+    assert(glob_match("a*b*c", "aéb日c") && glob_match("*é*.o", "日é本.o") && not glob_match("*é*", "日本"),
+           "two stars over names outside ASCII")
     assert(glob_match("m1.o", "m1.o") && not glob_match("m1.o", "m2.o"), "no star is equality")
 
     let files = match expand_native_value("p", "tests/fixtures/native_files", "object", "*.o") {

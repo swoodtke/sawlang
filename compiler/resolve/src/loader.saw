@@ -220,7 +220,7 @@ public func res_mapping_holding(maps: &Vector<ResMapping>, real: &String) -> Int
 // not a `.saw` file below the root.
 public func res_mapped_module_name(map: &ResMapping, real: &String) -> String {
     let n = real.len()
-    if n <= map.real.len() + 5 || not real.substring(n - 4, n).equals(".saw") {
+    if n <= map.real.len() + 5 || not real.ends_with(".saw") {
         return ""
     }
     let rel = real.substring(map.real.len() + 1, n - 4)
@@ -242,7 +242,7 @@ public func res_mapped_module_name(map: &ResMapping, real: &String) -> String {
 public func res_loose_module_name(entry_real: &String, real: &String) -> String {
     let root = res_dir_of(&entry_real)
     let n = real.len()
-    if n <= 4 || not real.substring(n - 4, n).equals(".saw") || not res_is_within(&real, &root) {
+    if n <= 4 || not real.ends_with(".saw") || not res_is_within(&real, &root) {
         return ""
     }
     let rel = real.substring(root.len() + 1, n - 4)
@@ -951,7 +951,7 @@ public func res_base_name(path: &String) -> String {
         i = i + 1
     }
     var end = n
-    if n - start > 4 && path.substring(n - 4, n).equals(".saw") {
+    if n - start > 4 && path.ends_with(".saw") {
         end = n - 4
     }
     path.substring(start, end)

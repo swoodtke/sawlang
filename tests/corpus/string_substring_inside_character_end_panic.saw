@@ -1,0 +1,10 @@
+// The end bound of `String.substring` inside a character, here after three of an
+// emoji's four bytes, panics as the start does.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: String.substring: index 5 is inside a character: 0..5 (len 8)
+
+func main() {
+    let text = "ab😀cd"
+    print(text.substring(0, 6))    // "ab😀"
+    print(text.substring(0, 5))    // inside "😀" -> panic
+}

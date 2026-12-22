@@ -279,6 +279,18 @@ func ll_split_number(text: &String, at: Int, stop: Int) -> (Int, Int) {
     (id, k)
 }
 
+// `text[at..stop]`, cut to at most 60 bytes at the start of a character.
+func ll_split_excerpt(text: &String, at: Int, stop: Int) -> String {
+    var end = stop
+    if stop - at > 60 {
+        end = at + 60
+        while end > at && ((text.byte_at(end) as Int) & 0xC0) == 0x80 {
+            end = end - 1
+        }
+    }
+    text.substring(at, end)
+}
+
 // Reads `text` into `s.entities`, recording each symbol's entity and each
 // metadata number's; the reason it cannot, or "".
 func ll_split_entities(s: &var LlSplit, text: &String) -> String {
@@ -339,7 +351,7 @@ func ll_split_entities(s: &var LlSplit, text: &String) -> String {
         } else {
             var msg = StringBuilder()
             try! msg.append("the splitter reads no top-level entity at `")
-            try! msg.append(text.substring(at, if stop - at > 60 { at + 60 } else { stop }))
+            try! msg.append(ll_split_excerpt(&text, at, stop))
             try! msg.append("`")
             return msg.build()
         }

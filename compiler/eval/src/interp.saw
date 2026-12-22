@@ -34,13 +34,6 @@ static EVAL_STEP_BUDGET: Int = 100_000
 static EVAL_RETURNS: Int = -2
 static EVAL_STOPS: Int = -3
 
-// Whether `text` ends in `tail`.
-func eval_ends_in(text: &String, tail: String) -> Bool {
-    let n = text.len()
-    let m = tail.len()
-    n >= m && text.substring(n - m, n).equals(tail)
-}
-
 // The step budget: how many blocks one constant's evaluation may enter.
 public func eval_step_budget() -> Int {
     EVAL_STEP_BUDGET
@@ -328,8 +321,8 @@ extension EvalProgram {
             case Bool -> EvalValue(kind: EvalKind.Boolean, bits: if text.equals("true") { 1 } else { 0 }, ty: t),
             case Unit -> EvalValue(kind: EvalKind.Unit, bits: 0, ty: t),
             case Builtin -> {
-                let max = eval_ends_in(&text, ".max")
-                if mir.tc.is_integer(t) && (max || eval_ends_in(&text, ".min")) {
+                let max = text.ends_with(".max")
+                if mir.tc.is_integer(t) && (max || text.ends_with(".min")) {
                     let w = mir.tc.int_width(t)
                     let signed = not mir.tc.is_unsigned(t)
                     if max {

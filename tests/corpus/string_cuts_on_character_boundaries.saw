@@ -1,0 +1,63 @@
+// Every cut a `String` function makes falls between characters: `substring` at
+// each boundary of one-, two-, three- and four-byte characters, and the
+// functions that find their own cuts at an ASCII byte, at white space or at a
+// match, whose text stands beside or inside multi-byte characters.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// aé日😀 4
+// a|é|日|😀|
+// é日
+// empty at 0, 1, 3, 6 and 10
+// é|日|é
+// a日c|日c
+// [é日]
+// ü=1
+// naïve façade 日.txt
+// naïve façade 日
+// txt
+// ÉTÉ été
+// 3 1
+
+import std.path.{Path}
+
+func scalars(text: String) -> Int {
+    var n = 0
+    for _ in text.scalars() {
+        n += 1
+    }
+    n
+}
+
+func main() {
+    let text = "aé日😀"
+    print("{} {}", text, scalars(text))
+    let bounds = [0, 1, 3, 6, 10]
+    var pieces = StringBuilder()
+    for i in 0..4 {
+        try! pieces.append(text.substring(bounds[i], bounds[i + 1]))
+        try! pieces.append("|")
+        assert(text.substring(bounds[i], bounds[i]).is_empty(), "an empty range on a boundary")
+    }
+    print(pieces.build())
+    print(text.substring(1, 6))
+    assert(text.substring(text.len(), text.len()).is_empty(), "the end is a boundary")
+    print("empty at 0, 1, 3, 6 and 10")
+
+    // A separator that is a character, or shares a first byte with one.
+    let parted = try! "éà日àé".split("à")
+    print(parted.join("|"))
+    print("aéc|éc".replace("é", "日"))
+    print("[{}]", " \té日\n ".trim())
+    let pair = "ü=1"
+    let at = pair.index_of(61) ?? 0
+    print("{}={}", pair.substring(0, at), pair.substring(at + 1, pair.len()))
+
+    let path = Path(s: "/tmp/ünï/naïve façade 日.txt")
+    print(path.file_name() ?? "")
+    print(path.stem() ?? "")
+    print(path.file_extension() ?? "")
+    print("{} {}", "éTé".replace("é", "É").to_uppercase(), "été".to_lowercase())
+    let three = try! "日,本,語".split(",")
+    let one = try! "日本語".split("é")
+    print("{} {}", three.len(), one.len())
+}

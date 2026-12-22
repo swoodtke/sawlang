@@ -513,10 +513,7 @@ public func ll_reaches_extern(mono: &MonoProgram, symbol: String) -> Bool {
 }
 
 func ll_mach_o(triple: String) -> Bool {
-    let tail = "-darwin"
-    let size = triple.len()
-    let n = tail.len()
-    size >= n && triple.substring(size - n, size).equals(tail)
+    triple.ends_with("-darwin")
 }
 
 // The symbol of item `k`'s resume function.
