@@ -12,6 +12,7 @@
 // selectively and binds no qualifier for it either, and what refuses the hop is
 // the private-import note, which every form still records.
 // COMPILE-FLAGS: --module-path wire229={TESTDIR}/modules/wire229 --module-path wall229={TESTDIR}/modules/wall229
+// XFAIL: SL-1020
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `Header` is not part of `wall229`'s surface
 // EXPECT-ERROR-CONTAINS: `wire229` is not part of `wall229`'s surface

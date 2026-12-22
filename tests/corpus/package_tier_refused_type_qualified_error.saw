@@ -1,6 +1,5 @@
 // A QUALIFIED annotation of a tier-refused type says which tier refused it,
 // rather than guessing that the name does not resolve.
-// XFAIL: SL-1281
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `PkgBox` is public(package) in `module_tests.pkg232n.src.lib`
 // EXPECT-ERROR-CONTAINS: mark it `public` in `module_tests.pkg232n.src.lib` to expose it

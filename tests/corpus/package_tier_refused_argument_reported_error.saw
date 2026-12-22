@@ -2,7 +2,6 @@
 // `lib.pkg_scale(lib.pkg_secret())` refuses both, and reports both: a visibility
 // survey is sound only when each failing outer form still reports what is
 // nested inside it.
-// XFAIL: SL-1281
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `pkg_scale` is public(package) in `module_tests.pkg232n.src.lib`
 // EXPECT-ERROR-CONTAINS: `pkg_secret` is public(package) in `module_tests.pkg232n.src.lib`

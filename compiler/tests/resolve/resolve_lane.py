@@ -459,6 +459,12 @@ IDENTITY_LINKS = ("import pk.layout\nimport pk.link\nimport pk.sub.user\nimport 
                   "func f() -> Int {\n    1\n}\n")
 IDENTITY_HARD = "import pk.layout\nimport pk.hard\n\nfunc f() -> Int {\n    1\n}\n"
 IDENTITY_CASE = "import pk.Layout\n\nfunc f() -> Int {\n    1\n}\n"
+# A package no mapping names, reached by a relative path through a symbolic
+# link to its directory: its root is still its `src/`, so an outside importer is
+# refused its `public(package)` name, and its own module reaches it.
+TIER_LAYOUT = "public(package) func tier_only() -> Int {\n    1\n}\n"
+TIER_INSIDE = "import layout\n\nfunc f() -> Int {\n    layout.tier_only()\n}\n"
+TIER_OUTSIDE = "import linked.src.layout\n\nfunc f() -> Int {\n    layout.tier_only()\n}\n"
 
 
 def module_names(record):
@@ -522,7 +528,28 @@ def check_identity_cases(failures, counts):
     want = ("import.case-mismatch" if insensitive else "import.unknown-module", "1:8")
     if found != want:
         failures.append("resolve identity: `import pk.Layout` gives %r, expected %r" % (found, want))
-    counts["resolve identity cases"] = 4
+    pack = os.path.join(IDENTITY_DIR, "unmapped")
+    tier = {"Saw.toml": '[package]\nname = "unmapped"\nversion = "0.1.0"\n',
+            "src/layout.saw": TIER_LAYOUT, "src/inside.saw": TIER_INSIDE}
+    os.makedirs(os.path.join(pack, "src"))
+    for name, text in tier.items():
+        with open(os.path.join(pack, name), "w") as fh:
+            fh.write(text)
+    os.symlink("unmapped", os.path.join(IDENTITY_DIR, "linked"))
+    outside = rel(os.path.join(IDENTITY_DIR, "outside.saw"))
+    with open(os.path.join(REPO, outside), "w") as fh:
+        fh.write(TIER_OUTSIDE)
+    inside = rel(os.path.join(IDENTITY_DIR, "linked", "src", "inside.saw"))
+    code, out = sawc(["--check", outside, inside])
+    got = records(out)
+    found = first_error(got.get(outside, ""), outside)
+    if found != ("visibility.private", "4:12"):
+        failures.append("resolve identity: a package reached through a symbolic link gives %r, expected "
+                        "its `public(package)` name refused" % (found,))
+    if "ERROR\t" in got.get(inside, "ERROR\t"):
+        failures.append("resolve identity: a package's own module, reached through a symbolic link, is "
+                        "refused: %s" % got.get(inside, "no record").strip()[:300])
+    counts["resolve identity cases"] = 6
 
 
 def unit_programs():

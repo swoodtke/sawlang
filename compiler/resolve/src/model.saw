@@ -27,9 +27,9 @@ public struct ResModule {
     // `module_for_file`).
     real: Int
     kind: ResModuleKind
-    // The first segment of the identity, interned: std's is `std`, and a module
-    // no mapped package holds belongs to its importer's, the empty package
-    // when that is a file outside every mapped package.
+    // The package, interned: `std`, a mapped package's name, the real path of
+    // the package root holding a file no mapping holds, else the importer's,
+    // the empty package when that is outside every one (`res_package_of`).
     package: Int
     // The directory of the file, interned, where a sibling import looks.
     dir: Int

@@ -284,6 +284,9 @@ extension ResProgram {
             self.refuse(leaf, "slice.not-yet", msg.build())
             return self.error_binding()
         }
+        if self.selection_refused(name) {
+            return self.error_binding()
+        }
         let hidden_in = self.glob_hiding(name)
         if hidden_in >= 0 {
             self.refuse_hidden(leaf, hidden_in)
@@ -305,6 +308,20 @@ extension ResProgram {
         self.note_effect_only(text, &var msg)
         self.refuse(leaf, "name.undefined", msg.build())
         self.error_binding()
+    }
+
+    // Whether a selective import of the current module names `name` and was
+    // refused there: a use says nothing more, since the import's refusal is
+    // what is wrong.
+    func selection_refused(&self, name: Int) -> Bool {
+        var at = self.bare.first(self.current, name)
+        while at >= 0 {
+            if self.symbols[self.bare.value(at)].binding.kind == ResBindKind.Error {
+                return true
+            }
+            at = self.bare.following(at)
+        }
+        false
     }
 
     // THE EFFECT-ONLY HINT: an undefined name that is the last segment of a

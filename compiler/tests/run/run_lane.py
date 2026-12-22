@@ -3240,6 +3240,41 @@ def front_cache_commands():
     return commands
 
 
+FRONT_CACHE_TIER_ENTRY = "import parcel.src.lib\n\nfunc main() {\n    print(lib.secret())\n}\n"
+FRONT_CACHE_TIER_LIB = "public(package) func secret() -> Int {\n    7\n}\n"
+
+
+def check_front_cache_manifest(failures, counts):
+    """A `Saw.toml` that appears between two builds changes which package a
+    module is of, with no `.saw` file edited, so a warm front cache still
+    refuses the `public(package)` name the first build reached."""
+    work = os.path.join(OUT, "front-cache-manifest")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(os.path.join(work, "parcel", "src"))
+    for name, text in (("main.saw", FRONT_CACHE_TIER_ENTRY), ("parcel/src/lib.saw", FRONT_CACHE_TIER_LIB)):
+        with open(os.path.join(work, name), "w") as fh:
+            fh.write(text)
+
+    def built():
+        r = subprocess.run([build.SAWC, "build", "-g0", "main.saw", "-o", "tier"], cwd=work, capture_output=True,
+                           text=True, timeout=BUILD_TIMEOUT,
+                           env=front_cache_environment(os.path.join(work, "cache"), None))
+        return r.returncode, r.stdout + r.stderr
+
+    for where in ("cold", "warm"):
+        code, out = built()
+        if code != 0:
+            failures.append("run front cache manifest: with no Saw.toml the %s build fails: %s" % (where, out.strip()[:300]))
+            return
+    with open(os.path.join(work, "parcel", "Saw.toml"), "w") as fh:
+        fh.write('[package]\nname = "parcel"\nversion = "0.1.0"\n')
+    code, out = built()
+    if code != 1 or "visibility.private" not in out:
+        failures.append("run front cache manifest: a Saw.toml added since the cached build leaves the package's "
+                        "own name reachable: exit %d, %s" % (code, out.strip()[:300]))
+    counts["run front cache manifest builds"] = 3
+
+
 def check_front_cache_differential(failures, counts):
     """A command prints the same bytes and exits the same with the front cache
     off, cold and warm: every command `front_cache_commands` names, cold on a
@@ -7199,6 +7234,7 @@ def run(names=None, write=False):
         check_xtensa_pool_headers(failures, counts)
         run_check(check_object_cache, failures, counts)
         run_check(check_front_cache, failures, counts)
+        check_front_cache_manifest(failures, counts)
         check_front_cache_differential(failures, counts)
         run_check(check_front_layers, failures, counts)
         check_front_layer_edits(failures, counts)

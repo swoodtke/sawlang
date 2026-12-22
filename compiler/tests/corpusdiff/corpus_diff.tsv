@@ -261,7 +261,7 @@ conformance/B06_transitive_extension_invisible.saw	refused	typecheck member.unkn
 conformance/B08_direct_import_extension_visible.saw	pass	judged by its own directives	-
 conformance/B09_user_type_name_vs_private_std_type.saw	pass	judged by its own directives	-
 conformance/B12_prelude_type_name_stays_reserved.saw	pass	judged by its own directives	name.reserved: `Vector` is a prelude name, so it is reserved and cannot be declared again
-conformance/B13_import_is_not_reexport.saw	refused	resolve name.undefined	cannot find `Header` in scope
+conformance/B13_import_is_not_reexport.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains "`Header` is not part of `wall229`'s surface"
 conformance/B14_public_import_reexports.saw	pass	judged by its own directives	import.unknown-symbol: `wire229` is not defined in `facade229`
 conformance/B20_private_type_in_public_signature_error.saw	xfail	XFAIL SL-1041	accepts a refusal test: its directives expect a refusal
 conformance/B21_private_declaration_names_anything.saw	pass	judged by its own directives	-
@@ -987,12 +987,12 @@ df151l_tuple_literal_expected_type.saw	pass	judged by its own directives	-
 df165b_place_literal_range_error.saw	pass	judged by its own directives	result.discarded: the result of `push` is `Result<Void, std.alloc.AllocError>` and is silently discarded: handle it (`match` it, `try` or `try!` it, or return it), or write `let _ = ...` to discard it
 df165b_place_literal_width.saw	pass	judged by its own directives	-
 df229a_missing_selection_error.saw	refused	resolve name.undefined	cannot find `gauge_make` in scope
-df229a_private_selection_error.saw	pass	judged by its own directives	visibility.private: `trim` is private in `modules.df229a_leaf`
-df229a_private_type_selection_error.saw	pass	judged by its own directives	visibility.private: `Calibration` is private in `modules.df229a_leaf`
+df229a_private_selection_error.saw	pass	judged by its own directives	visibility.private: `trim` is private in `modules.df229a_leaf`; mark it `public` in `modules.df229a_leaf` to expose it; available: GAUGE_LIMIT, Gauge, Measured, Meters, Scale, gauge_make
+df229a_private_type_selection_error.saw	pass	judged by its own directives	visibility.private: `Calibration` is private in `modules.df229a_leaf`; mark it `public` in `modules.df229a_leaf` to expose it; available: GAUGE_LIMIT, Gauge, Measured, Meters, Scale, gauge_make
 df229a_selection_covers_every_category.saw	pass	judged by its own directives	-
 df229b_alias_construction_in_module.saw	pass	judged by its own directives	-
 df229c_package_selection_binds.saw	pass	judged by its own directives	-
-df229c_parent_selection_error.saw	refused	resolve name.undefined	cannot find `parent_only_ration` in scope
+df229c_parent_selection_error.saw	pass	judged by its own directives	visibility.private: `parent_only_ration` is public(parent) in `modules.df229c_pkg`; mark it `public` in `modules.df229c_pkg` to expose it; available: Grams, Portion, RATION_MAX, Ration, ration_make
 df3_call_forms.saw	pass	judged by its own directives	-
 df3_generic_no_wrap_error.saw	pass	judged by its own directives	-
 df3_move_nocopy_wrap.saw	pass	judged by its own directives	-
@@ -1979,20 +1979,22 @@ module_matrix/import_form_selective_positions.saw	pass	judged by its own directi
 module_matrix/visibility_package_adhoc_tree_is_one_package.saw	pass	judged by its own directives	-
 module_matrix/visibility_private_method_static_cross_module_error.saw	refused	typecheck member.unknown	`modules.visprivate.lib.Crate` has no method `secret_make` this module can see
 module_named_root_is_not_the_entry_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
-module_path_facade_selection_error.saw	refused	resolve name.undefined	cannot find `pkg_secret` in scope
+module_path_facade_selection_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains 'is public(package)'
 module_path_glob_facade_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`pkg_secret` is public(package) in `pkgvis.secret`'
 module_path_glob_facade_sibling.saw	pass	judged by its own directives	-
 module_path_lib.saw	pass	judged by its own directives	-
 module_path_package_visibility.saw	pass	judged by its own directives	-
-module_path_package_visibility_error.saw	refused	resolve name.undefined	cannot find `pkg_secret` in scope
-module_path_qualified_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`
+module_path_package_visibility_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it; available: secret_is_reachable
+module_path_qualified_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
 module_path_reexport_kinds_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`PKG_LIMIT` is public(package) in `pkgvis.secret`'
 module_path_reexport_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`pkg_secret` is public(package) in `pkgvis.secret`'
 module_path_reexport_twohop_no_widen_error.saw	xfail	XFAIL SL-1020	refusal lacks its expected text: no error contains '`pkg_secret` is public(package) in `pkgvis.secret`'
 module_path_shadow.saw	xfail	XFAIL SL-1289	accepts a refusal test: its directives expect a refusal
 module_path_submodule.saw	pass	judged by its own directives	-
-module_path_whole_facade_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`
-module_tests/pkg232n/tests/package_tier_same_package_reach.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkg232n`
+module_path_whole_facade_no_widen_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkgvis.secret`; mark it `public` in `pkgvis.secret` to expose it
+module_tests/parcel/src/main.saw	pass	judged by its own directives	-
+module_tests/parcel/tests/helper_beside_test.saw	pass	judged by its own directives	-
+module_tests/pkg232n/tests/package_tier_same_package_reach.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `pkg232n`; mark it `public` in `pkg232n` to expose it
 module_tests/test_bare_import_user_module_named_after_std.saw	pass	judged by its own directives	-
 module_tests/test_df3_module_wrap.saw	pass	judged by its own directives	-
 module_tests/test_enum_variant_access.saw	pass	judged by its own directives	-
@@ -2208,11 +2210,12 @@ overload_set_reaches_unnamed_receiver.saw	pass	judged by its own directives	-
 overload_through_module.saw	refused	resolve slice.not-yet	`syntax.decl.module.inline` is not in the bootstrap slice yet
 owned_twins_outlive_their_source.saw	pass	judged by its own directives	-
 owning_aggregate_copy.saw	pass	judged by its own directives	-
-package_tier_foreign_relative_reach_error.saw	xfail	XFAIL SL-1281	accepts a refusal test: its directives expect a refusal
-package_tier_foreign_relative_selection_error.saw	xfail	XFAIL SL-1281	accepts a refusal test: its directives expect a refusal
-package_tier_refused_argument_reported_error.saw	xfail	XFAIL SL-1281	accepts a refusal test: its directives expect a refusal
-package_tier_refused_type_no_cascade_error.saw	xfail	XFAIL SL-1281	accepts a refusal test: its directives expect a refusal
-package_tier_refused_type_qualified_error.saw	xfail	XFAIL SL-1281	accepts a refusal test: its directives expect a refusal
+package_tier_foreign_relative_glob_error.saw	pass	judged by its own directives	visibility.private: `secret_weight` is public(package) in `module_tests.parcel.src.store`; mark it `public` in `module_tests.parcel.src.store` to expose it
+package_tier_foreign_relative_reach_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `module_tests.pkg232n.src.lib`; mark it `public` in `module_tests.pkg232n.src.lib` to expose it
+package_tier_foreign_relative_selection_error.saw	pass	judged by its own directives	visibility.private: `pkg_secret` is public(package) in `module_tests.pkg232n.src.lib`; mark it `public` in `module_tests.pkg232n.src.lib` to expose it; available: pkg_open
+package_tier_refused_argument_reported_error.saw	pass	judged by its own directives	visibility.private: `pkg_scale` is public(package) in `module_tests.pkg232n.src.lib`; mark it `public` in `module_tests.pkg232n.src.lib` to expose it
+package_tier_refused_type_no_cascade_error.saw	pass	judged by its own directives	visibility.private: `PkgBox` is public(package) in `module_tests.pkg232n.src.lib`; mark it `public` in `module_tests.pkg232n.src.lib` to expose it; available: pkg_open
+package_tier_refused_type_qualified_error.saw	pass	judged by its own directives	visibility.private: `PkgBox` is public(package) in `module_tests.pkg232n.src.lib`; mark it `public` in `module_tests.pkg232n.src.lib` to expose it
 panic_builtin.saw	pass	judged by its own directives	-
 panic_formats_printable.saw	pass	judged by its own directives	-
 panic_location_bounds.saw	pass	judged by its own directives	-
@@ -2728,7 +2731,7 @@ vector_with_var_ref_oob_panic.saw	pass	judged by its own directives	-
 version_semver_sort.saw	pass	judged by its own directives	-
 vis258_extension_members_do_not_inherit_error.saw	refused	typecheck member.unknown	`modules.vis258.Crate` has no method `helper` this module can see
 vis258_field_inherits_package.saw	pass	judged by its own directives	-
-vis258_field_inherits_parent_error.saw	pass	judged by its own directives	visibility.private: `ParentOnlyReading` is public(parent) in `modules.nested.child`
+vis258_field_inherits_parent_error.saw	pass	judged by its own directives	visibility.private: `ParentOnlyReading` is public(parent) in `modules.nested.child`; mark it `public` in `modules.nested.child` to expose it
 vis258_field_inherits_public.saw	pass	judged by its own directives	-
 vis258_inherited_field_needs_public_type_error.saw	xfail	XFAIL SL-1041	accepts a refusal test: its directives expect a refusal
 vis258_private_is_an_ordinary_identifier.saw	pass	judged by its own directives	-
@@ -2746,11 +2749,12 @@ visibility_invalid.saw	pass	judged by its own directives	resolve.parse-refused: 
 visibility_package.saw	pass	judged by its own directives	-
 visibility_package_access.saw	pass	judged by its own directives	-
 visibility_parent.saw	pass	judged by its own directives	-
-visibility_parent_access_error.saw	pass	judged by its own directives	visibility.private: `parent_only` is public(parent) in `modules.nested.child`
+visibility_parent_access_error.saw	pass	judged by its own directives	visibility.private: `parent_only` is public(parent) in `modules.nested.child`; mark it `public` in `modules.nested.child` to expose it
 visibility_parent_public_works.saw	pass	judged by its own directives	-
-visibility_private_access_error.saw	pass	judged by its own directives	visibility.private: `internal_helper` is private in `modules.utils`
-visibility_private_struct_error.saw	pass	judged by its own directives	visibility.private: `InternalData` is private in `modules.utils`
+visibility_private_access_error.saw	pass	judged by its own directives	visibility.private: `internal_helper` is private in `modules.utils`; mark it `public` in `modules.utils` to expose it
+visibility_private_struct_error.saw	pass	judged by its own directives	visibility.private: `InternalData` is private in `modules.utils`; mark it `public` in `modules.utils` to expose it
 visibility_public.saw	pass	judged by its own directives	-
+visibility_std_private_name_no_hint_error.saw	pass	judged by its own directives	visibility.private: `string_from_bytes` is public(package) in `std.string`
 void_if_chain_tail.saw	pass	judged by its own directives	-
 void_match_in_closure.saw	pass	judged by its own directives	-
 while_break_continue.saw	pass	judged by its own directives	-

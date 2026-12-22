@@ -2,7 +2,6 @@
 // refused name does not resolve to an opaque type of the same name, so no
 // later use disagrees with it ("field `s` expects type `PkgBox` but got
 // `PkgBox`"). The compile still fails, since the refusal was reported.
-// XFAIL: SL-1281
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `PkgBox` is public(package) in `module_tests.pkg232n.src.lib`
 // EXPECT-ERROR-ABSENT: but got `PkgBox`

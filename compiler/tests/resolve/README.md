@@ -265,7 +265,7 @@ is resolved with.
 | `import.src-path` | a path headed by `src`, which no module path contains: a package's module root is its `src/` (LANGUAGE_SPEC, Package Structure); the hint names `import X` and `import NAME.X` |
 | `import.unknown-symbol` | a name a module's surface does not have, asked for by a selective import or a qualified path |
 | `import.not-reexported` | a name a module imports but does not hand on (design 229) |
-| `visibility.private` | a name private, or of another package or parent, in its module (design 80), asked for by an import or a qualified path, or a bare name a glob import misses only for that reason |
+| `visibility.private` | a name private, or of another package or parent, in its module (design 80; a file's package is its mapping's, else its package root's, `res_package_of`), asked for by an import or a qualified path, or a bare name a glob import misses only for that reason |
 | `import.duplicate-qualifier` | two whole-module imports binding one qualifier to two modules |
 | `import.cycle` | modules that import each other, at the first participant's import |
 | `import.module-path-overlap` | a `--module-path` whose directory, by real path, is another mapping's or lies inside or around it, at the entry's start, naming both mappings (`.dotdot`, `.nested`, `.holding`) |

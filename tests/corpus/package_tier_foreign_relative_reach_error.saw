@@ -5,10 +5,11 @@
 //
 // `pkg_open` on the line above is genuinely `public`, so the refusal below is
 // about the TIER, not about the module being unreachable from here.
-// XFAIL: SL-1281
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: `pkg_secret` is public(package) in `module_tests.pkg232n.src.lib`
 // EXPECT-ERROR-CONTAINS: mark it `public` in `module_tests.pkg232n.src.lib` to expose it
+// Only a selective import lists what the module offers.
+// EXPECT-ERROR-ABSENT: available:
 import module_tests.pkg232n.src.lib
 
 func main() {

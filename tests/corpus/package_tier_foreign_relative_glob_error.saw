@@ -1,0 +1,15 @@
+// The glob is the third spelling the tier refuses: a `public(package)` name of a
+// package reached by a relative path is not in scope bare, and its use says why.
+// `Crate` is `public`, so the module itself is reachable from here.
+// EXPECT: error
+// EXPECT-ERROR-RULE: visibility.private
+// EXPECT-ERROR-CONTAINS: `secret_weight` is public(package) in `module_tests.parcel.src.store`
+// EXPECT-ERROR-CONTAINS: `SPARE_WEIGHT` is public(package) in `module_tests.parcel.src.store`
+// EXPECT-ERROR-ABSENT: `Crate`
+import module_tests.parcel.src.store.*
+
+func main() {
+    let crate = Crate(label: "fern")
+    print(crate.label)
+    print(secret_weight() + SPARE_WEIGHT)
+}

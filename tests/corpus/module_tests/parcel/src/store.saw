@@ -1,0 +1,28 @@
+// Fixture: a package's module with a `public(package)` member of every kind,
+// beside `public` ones that prove the module itself is reachable.
+// EXPECT: skip
+
+public struct Crate {
+    label: String,
+    public(package) weight: Int
+}
+
+extension Crate {
+    public init(label: String) -> Crate {
+        Crate(label: label, weight: 3)
+    }
+
+    public(package) func heavier(&self, by: Int) -> Int {
+        self.weight + by
+    }
+
+    public(package) static func blank() -> Crate {
+        Crate(label: "blank")
+    }
+}
+
+public(package) static SPARE_WEIGHT: Int = 9
+
+public(package) func secret_weight() -> Int {
+    SPARE_WEIGHT
+}

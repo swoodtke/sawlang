@@ -1,0 +1,12 @@
+// refuses: member.unknown at 11:11
+// a `public(package)` method of a `public` type, from outside the package a relative
+// path reaches (LANGUAGE_SPEC, Package Structure); the `public` ones resolve
+
+import parcel.src.store.{Crate}
+
+func f() -> Int {
+    let crate = Crate(label: "fern")
+    let label = crate.label
+    print(label)
+    crate.heavier(by: 1)
+}

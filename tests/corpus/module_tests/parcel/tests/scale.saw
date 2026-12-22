@@ -1,0 +1,6 @@
+// Fixture: a helper beside a package's test, outside the package's `src/`.
+// EXPECT: skip
+
+public(package) func scaled(n: Int) -> Int {
+    n * 10
+}

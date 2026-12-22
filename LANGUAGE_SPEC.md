@@ -16330,14 +16330,13 @@ and the extension scope of the module it publishes (see
 never a wider tier. The import forms are sugar for the qualified reach and are
 never the stricter of the set. A refusal names the tier and the DEFINING
 module, so the reader learns which modifier to change and where (the message
-does not name it yet, SL-1020, for the glob through a facade and for the hint
-that says to mark it `public`):
+does not name it yet, SL-1020, for a name reached through a facade's selection
+or glob). At a selective
+import it also lists the names the module does offer:
 
 ```
-error: `internal_api` is public(package) in `pkg.secret`
-hint: mark it `public` in `pkg.secret` to expose it — a `public import`
-      re-export hands on the name and its module's extension scope, never a
-      wider tier
+error: `internal_api` is public(package) in `pkg.secret`; mark it `public` in
+       `pkg.secret` to expose it
 ```
 
 #### Member visibility

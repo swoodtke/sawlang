@@ -9,7 +9,8 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResBinding, ResDecl, ResDeclKind, ResExport, ResImportForm, ResModuleKind, ResName, ResVis}
 import sawresolve.loader.{res_after_first_segment, res_base_name, res_import_place, res_is_within,
-                              res_join, res_manifest_dir, res_read_file, res_package_root, res_stored_case}
+                              res_join, res_manifest_dir, res_read_file, res_package_of, res_package_root,
+                              res_stored_case}
 import sawresolve.names.{ResIndex}
 import sawresolve.program.{ResProgram}
 
@@ -256,8 +257,8 @@ extension ResProgram {
     }
 
     // The module import path `written` reaches in `file`, `rel` under
-    // directory `base`, loaded when it is new: a module of the mapped package
-    // holding the file, else of `kind` in `package`, the importer's. Refuses
+    // directory `base`, loaded when it is new: a module of the package holding
+    // the file, else of `kind` in `package`, the importer's. Refuses
     // a file of std, which only a `std.` path reaches (LANGUAGE_SPEC,
     // Qualifier collisions), and a segment whose case differs from the name
     // its file or directory has.
@@ -284,14 +285,9 @@ extension ResProgram {
         if known >= 0 {
             return known
         }
-        let k = self.package_holding(&real)
-        var module_kind = kind
-        var module_package = package
-        if k >= 0 {
-            let p = self.packages[k]
-            module_kind = ResModuleKind.Package
-            module_package = self.name_text(p.name)
-        }
+        let module_kind = if self.package_holding(&real) >= 0 { ResModuleKind.Package } else { kind }
+        let maps = self.mappings()
+        let module_package = res_package_of(&maps, &real, package)
         let name = self.module_name_for(&real, written)
         let saved = self.current
         let m = self.module_for_file(file, real, name, module_kind, module_package)
@@ -748,7 +744,7 @@ extension ResProgram {
             self.current = sym.module
             var b = ResBinding(kind: ResBindKind.Error, module: -1, decl: -1, name: -1, node: -1)
             if imp.target >= 0 {
-                b = self.surface_lookup(imp.target, sym.name, sym.leaf, true)
+                b = self.surface_lookup(imp.target, sym.name, sym.leaf, true, selecting: true)
             }
             if b.kind != ResBindKind.Error && self.prelude.first(0, sym.bound) >= 0 {
                 let reserved = self.prelude_binding(sym.bound)
@@ -795,8 +791,10 @@ extension ResProgram {
     // What `name` is on module `m`'s surface as the current module sees it.
     // A name that is not there is refused at `leaf` when `report` is set,
     // saying whether it is private there, imported but not re-exported, or
-    // absent; the binding is then an Error.
-    public func surface_lookup(&var self, m: Int, name: Int, leaf: Int, report: Bool) -> ResBinding {
+    // absent; the binding is then an Error. A name a selective import asks for
+    // is `selecting`.
+    public func surface_lookup(&var self, m: Int, name: Int, leaf: Int, report: Bool,
+                               selecting: Bool = false) -> ResBinding {
         let viewer = self.current
         var found = ResBinding(kind: ResBindKind.Unbound, module: -1, decl: -1, name: -1,
                                node: -1)
@@ -828,7 +826,7 @@ extension ResProgram {
             return found
         }
         if report {
-            self.refuse_missing_member(m, name, leaf)
+            self.refuse_missing_member(m, name, leaf, selecting)
         }
         ResBinding(kind: ResBindKind.Error, module: -1, decl: -1, name: -1, node: -1)
     }
@@ -837,12 +835,14 @@ extension ResProgram {
     // hides from it. A package's test is outside the package, so a reach into
     // its `public(package)` members is told where white-box tests go: the
     // test's `Saw.toml` sits beside the `src/` that is the owner's package root
-    // (LANGUAGE_SPEC, Package Structure).
+    // (LANGUAGE_SPEC, Package Structure). Any other reach into a module the
+    // program can change names the wider tier, and one through a selective
+    // import from module `selected_from` lists what that module offers instead.
     //
     // ENTRY POINTS:
     //     refuse_missing_member
     //     lookup
-    public func refuse_hidden(&var self, leaf: Int, d: Int) {
+    public func refuse_hidden(&var self, leaf: Int, d: Int, selected_from: Int = -1) {
         let decl = self.decls[d]
         let text = self.name_text(decl.name)
         let owner = self.modules[decl.module]
@@ -861,8 +861,42 @@ extension ResProgram {
             try! msg.append("`@test` or a sidecar `")
             try! msg.append(res_base_name(&file))
             try! msg.append(".test.saw`")
+        } else if not self.is_std_module(decl.module) {
+            try! msg.append("; mark it `public` in `")
+            try! msg.append(self.module_name(decl.module))
+            try! msg.append("` to expose it")
+            if selected_from >= 0 {
+                self.append_available(&var msg, selected_from)
+            }
         }
         self.refuse(leaf, "visibility.private", msg.build())
+    }
+
+    // Appends the names on module `m`'s surface that the current module may
+    // import, in name order; nothing when there are none.
+    func append_available(&self, msg: &var StringBuilder, m: Int) {
+        let viewer = self.current
+        var names = Vector<String>()
+        var e = 0
+        while e < self.exports.len() {
+            let entry = self.exports[e]
+            if entry.module == m && self.visible_to(entry.vis, entry.owner, viewer) {
+                try! names.push(self.name_text(entry.name))
+            }
+            e = e + 1
+        }
+        names.sort()
+        var k = 0
+        while k < names.len() {
+            if k == 0 {
+                try! msg.append("; available: ")
+                try! msg.append(names[k])
+            } else if not names[k].equals(names[k - 1]) {
+                try! msg.append(", ")
+                try! msg.append(names[k])
+            }
+            k = k + 1
+        }
     }
 
     // Whether the current module lies beside the package root of module
@@ -883,13 +917,13 @@ extension ResProgram {
     }
 
     // Why `name` is not on `m`'s surface for the current module.
-    func refuse_missing_member(&var self, m: Int, name: Int, leaf: Int) {
+    func refuse_missing_member(&var self, m: Int, name: Int, leaf: Int, selecting: Bool) {
         let text = self.name_text(name)
         let module = self.module_name(m)
         let own = self.top.first(m, name)
         if own >= 0 {
             let d = self.top.value(own)
-            self.refuse_hidden(leaf, d)
+            self.refuse_hidden(leaf, d, selected_from: if selecting { m } else { -1 })
             return
         }
         if self.bare.first(m, name) >= 0 || self.qualifiers.first(m, name) >= 0 {

@@ -3182,7 +3182,8 @@ func driver_same_bytes(a: &Data, b: &Data) -> Bool {
 //   later layers, other layers' mappings    no phase reads a later table; an
 //                                           overlap falls back to one layer
 //   files probed and not found, Saw.toml    they decide which files the scan
-//                                           reaches, and those are in it; a
+//                                           reaches, and which package a
+//                                           module is of, and both are in it; a
 //                                           refusal's text is never stored
 //   codegen, cache and output flags, `-W`   read after drops, or only printed
 //   the environment, the working directory  no stage reads the first; the

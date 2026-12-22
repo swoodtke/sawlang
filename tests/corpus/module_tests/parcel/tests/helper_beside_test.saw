@@ -1,0 +1,10 @@
+// A package's `tests/` lies outside its package root, and the files in it share
+// one package among themselves: a test reaches a `public(package)` helper
+// beside it (LANGUAGE_SPEC, Package Structure).
+// EXPECT: success
+// EXPECT-OUTPUT: 40
+import scale
+
+func main() {
+    print(scale.scaled(4))
+}

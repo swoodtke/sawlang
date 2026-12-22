@@ -1,0 +1,8 @@
+// Fixture: a module in a subdirectory of the package, which finds `store` under
+// the package root and reaches its `public(package)` members.
+// EXPECT: skip
+import store
+
+public func shelved(crate: &store.Crate) -> Int {
+    crate.heavier(by: store.SPARE_WEIGHT) + crate.weight
+}

@@ -1,0 +1,18 @@
+// Inside one package a relative import reaches its `public(package)` names and
+// members, from the package root and from a subdirectory of it alike
+// (LANGUAGE_SPEC, Package Structure).
+// EXPECT: success
+// EXPECT-OUTPUT: 9
+// EXPECT-OUTPUT: 15
+// EXPECT-OUTPUT: 4
+// EXPECT-OUTPUT: blank
+import store.{Crate, secret_weight}
+import inner.shelf
+
+func main() {
+    let crate = Crate(label: "fern")
+    print(secret_weight())
+    print(shelf.shelved(&crate))
+    print(crate.heavier(by: 1))
+    print(Crate.blank().label)
+}

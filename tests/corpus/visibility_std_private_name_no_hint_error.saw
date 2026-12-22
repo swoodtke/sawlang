@@ -1,0 +1,11 @@
+// A std module's private name is refused like any other, and the message gives
+// no advice to mark it `public`: a program cannot change std.
+// EXPECT: error
+// EXPECT-ERROR-RULE: visibility.private
+// EXPECT-ERROR-CONTAINS: `string_from_bytes` is
+// EXPECT-ERROR-ABSENT: mark it
+import std.string.{string_from_bytes}
+
+func main() {
+    print("unreachable")
+}

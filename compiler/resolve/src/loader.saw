@@ -303,6 +303,25 @@ public func res_package_root(maps: &Vector<ResMapping>, real: &String, dir: Stri
     ""
 }
 
+// THE PACKAGE OF A FILE, which decides who reaches a `public(package)` name:
+// the name of the mapping holding the file whose real path is `real`, else the
+// real path of its package root, which no package's name equals, else
+// `importer`, the package of the module that reached it. Read from the real
+// path alone, so every spelling of one file, a symbolic link among them, gives
+// one package (LANGUAGE_SPEC, Package Structure).
+// ENTRY POINTS:
+//     load_entry
+//     load_import
+//     res_layer_plan
+public func res_package_of(maps: &Vector<ResMapping>, real: &String, importer: String) -> String {
+    let k = res_mapping_holding(&maps, &real)
+    if k >= 0 {
+        return maps[k].name
+    }
+    let root = res_package_root(&maps, &real, res_dir_of(&real))
+    if root.len() > 0 { root } else { importer }
+}
+
 // The first segment of `rel`, a relative path under directory `base`, that
 // its directory stores in another case, as the directory spells it, or None.
 // A case-insensitive volume finds `layout.saw` for `Layout.saw`, and the real
@@ -349,7 +368,7 @@ public enum ResPlaceKind: UInt8 {
 
 // Where an import path leads: for a file, the file as spelled, the directory
 // `base` its case is checked under with `rel` below it, the package a new
-// module there joins when no mapping holds it, and whether a mapped
+// module there joins when its file is in none (`res_package_of`), and whether a mapped
 // package's name headed the path.
 public struct ResPlace {
     kind: ResPlaceKind
@@ -867,18 +886,14 @@ extension ResProgram {
     }
 
     // Loads the entry file named on the command line: a module named by its
-    // file name without `.saw`, in the package whose directory holds it, else
-    // in the empty package. The mappings `add_package` refused are reported
+    // file name without `.saw`, in the package its file belongs to, else in the
+    // empty package. The mappings `add_package` refused are reported
     // at its start.
     public func load_entry(&var self, path: String) -> Int {
         let base = res_base_name(&path)
         let real = self.real_path(&path)
-        let k = self.package_holding(&real)
-        var package = ""
-        if k >= 0 {
-            let p = self.packages[k]
-            package = self.name_text(p.name)
-        }
+        let maps = self.mappings()
+        let package = res_package_of(&maps, &real, "")
         let m = self.module_for_file(path, real, base, ResModuleKind.Entry, package)
         self.entry = m
         var r = 0
