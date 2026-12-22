@@ -184,7 +184,7 @@ func tape_from(text: String) -> Tape {
     Tape(items: try! text.split(" "), at: 0)
 }
 
-struct Inner {
+public struct Inner {
     host: String
     port: Int
 }

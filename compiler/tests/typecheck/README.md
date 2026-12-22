@@ -1603,6 +1603,25 @@ projection. `t.` abbreviates `refuse/memory.trivial.`, `e.`
 | a projection to another module's private field; through a view of no struct; by index through a view of no array; by a constant index past the array or below zero | `member.unknown`, `memory.not-a-struct`, `memory.not-an-array`, `memory.index-range` | `member.unknown.memory-private-field/`, `memory.not-a-struct`, `memory.not-an-array`, `memory.index-range` (bare), `.negative` |
 | an accessor a projected marker forbids: `write(v)` of a `ReadOnly` field, directly and through a nested struct; `read()` of a `WriteOnly` field, directly and as an array's element | `memory.read-only`, `memory.write-only` | `memory.read-only.projected`, `.nested`, `memory.write-only.projected`, `.indexed` |
 
+The signature visibility matrix (spec, Signature visibility; SL-1041).
+`check_signature_visibility` (`compiler/typecheck/src/sigvis.saw`) is the
+funnel, and its docstring names its entry points. A declaration's reach is the
+smaller of its own tier and its type's; a type is refused when some module
+reaches the declaration and not the type. The programs are in `tests/corpus/`:
+
+| row | verdict | covered by |
+|---|---|---|
+| a function's, method's, static method's or `init`'s parameter and result; a struct field; an enum payload; a static's type; an alias's target; a requirement's result; a trait's parent; a bound and a default | refused | `private_in_public_positions_error` |
+| a subscript's parameter, a place and a conditional place a `borrows` accessor lends; a method on another module's type; an `init` requirement and a requirement with a default body; an associated type's bound | refused | `private_in_public_shapes_error` |
+| an extension's own bound, and an associated-type assignment, at the widest reach among its members | refused, and accepted where every member is private | `private_in_public_extension_surface_error`, `visibility.signature.associated-type` |
+| a part of a written type: a function type's parameter and result, `any`'s trait, a generic argument, an array's, a slice's and a named tuple's element | refused | `private_in_public_shapes_error` |
+| depths 1, 2, 8 and 9 inside `Optional`, `Vector`, `Result` and a tuple | refused | `private_in_public_nesting_error` |
+| a private alias, as a parameter, a result, a field, a static's type, a generic argument and a `public` alias's target | refused | `private_in_public_shapes_error`, `visibility.signature.alias` |
+| each of `public`, `public(package)` and `public(parent)` against a type of a narrower tier; a `public(parent)` type under a narrower parent | refused | `private_in_public_tiers_error` |
+| a type of the declaration's own tier or a wider one; a `public` member of a `public(package)` type | accepted | `private_in_public_tiers_error` |
+| a body, a private declaration, a `private` field, a `public` member of a private type, a bare member of a `public` one, a private static in an array's length, `@test` code | accepted | `signature_visibility_free_positions`, `conformance/B21_private_declaration_names_anything` |
+| a private trait a `public` type conforms to, in its header or an extension | accepted: the spec's list of positions leaves a conformance out | `signature_visibility_free_positions` |
+
 ## The conformance rows
 
 The rows of `tests/corpus/conformance/INDEX.md`'s Mutability and References
@@ -1720,6 +1739,7 @@ category `sawc lint --categories` lists needs a fixture.
 | `zeroinit.override` | a `ZeroInit` conformance on a struct whose construction an `init` overrides, naming the override (SL-660) |
 | `zeroinit.invalid` | a `ZeroInit` conformance on a struct with a field whose zero is not valid, at any depth: a part with no valid zero, a type parameter the conformance does not bound by `ZeroInit`, a field of another module's type it cannot see, or an override; or on an enum whose zero is no case (SL-660) |
 | `copy.undeclared-policy` | a struct or enum with no policy holding an ExplicitCopy or NoCopy member, or a struct with a field of a declared Copy type, which `String` is not even where std declares its Copy (spec, "The automatic `Copy` tier") |
+| `visibility.signature` | a declaration that names, at any depth of a type on its surface, a type or trait less visible than its own reach: a `public` function's result (bare), a bare field of a `public` struct (`.field`), a private alias (`.alias`), an associated-type assignment (`.associated-type`); the signature visibility matrix above (SL-1041) |
 | `unsafe.undeclared` | a function whose parameters, result or receiver name an unsafe type, or whose body (its closures included) names, binds, receives or returns a value of one or names an `unsafe static var`, and which is not declared `unsafe` (designs 130, 136 and 149) |
 | `unsafe.function-type` | a function type that names an unsafe type without saying `unsafe`, or says it without naming one |
 | `unsafe.type-name` | an `unsafe struct` not named `Unsafe*` |

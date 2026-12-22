@@ -2,7 +2,7 @@
 // as LANGUAGE_SPEC's "Lending an enum payload" writes it. The frozen parser
 // reads `borrow` as a name; the reading takes it as the binding's form.
 
-enum Slot {
+public enum Slot {
     case Empty
     case Occupied(key: Int, value: Int)
 }

@@ -1,0 +1,27 @@
+// Signature visibility's tier grid: a `public`, `public(package)` or
+// `public(parent)` declaration against a type of each tier, with the accepted
+// pairs beside the refused ones. A `public(parent)` type covers a
+// `public(parent)` declaration only from the same parent or a wider one, and a
+// `public` member of a `public(package)` type is judged at the type's tier
+// (LANGUAGE_SPEC, Signature visibility).
+// COMPILE-FLAGS: --module-path sigvis={TESTDIR}/modules/sigvis
+// EXPECT: error
+// EXPECT-ERROR-RULE: visibility.signature
+// EXPECT-ERROR-CONTAINS: function `parent_names_private` is public(parent), but parameter `a` names `Private`, which is private
+// EXPECT-ERROR-CONTAINS: function `package_names_private` is public(package), but parameter `a` names `Private`, which is private
+// EXPECT-ERROR-CONTAINS: function `package_names_parent` is public(package), but parameter `a` names `Parent`, which is public(parent)
+// EXPECT-ERROR-CONTAINS: function `public_names_parent` is public, but parameter `a` names `Parent`, which is public(parent)
+// EXPECT-ERROR-CONTAINS: function `public_names_package` is public, but parameter `a` names `Package`, which is public(package)
+// EXPECT-ERROR-CONTAINS: field `held` of `Holder` is public(package), but its type names `Parent`, which is public(parent)
+// EXPECT-ERROR-CONTAINS: method `Package.capped_too_wide` is public(package), but the return type names `Parent`
+// EXPECT-ERROR-CONTAINS: function `names_a_narrower_parent` is public(parent), but parameter `a` names `Parent`, which is public(parent) — a public API needs public types: either widen the type — mark the struct `Parent` `public(package)`
+// EXPECT-ERROR-ABSENT: `parent_accepts`
+// EXPECT-ERROR-ABSENT: `package_accepts`
+// EXPECT-ERROR-ABSENT: `kept`
+// EXPECT-ERROR-ABSENT: `Package.capped`
+import sigvis.level as _
+import sigvis.level.leaf
+
+func main() {
+    print(leaf.Public(n: 2).n)
+}

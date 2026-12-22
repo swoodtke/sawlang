@@ -1,0 +1,17 @@
+// `public(parent)` reaches the parent module and what lies under it, by whole
+// segments of the path: `lineage.level` and `lineage.lev2.deep` begin like the
+// parent `lineage.lev` and are neither (LANGUAGE_SPEC, Visibility).
+// COMPILE-FLAGS: --module-path lineage={TESTDIR}/modules/lineage
+// EXPECT: error
+// EXPECT-ERROR-RULE: visibility.private
+// EXPECT-ERROR-CONTAINS: `from_a_longer_name` is public(parent) in `lineage.lev.leaf`
+// EXPECT-ERROR-CONTAINS: `from_under_a_longer_name` is public(parent) in `lineage.lev.leaf`
+// EXPECT-ERROR-ABSENT: `kin`
+import lineage.lev
+import lineage.lev.peer
+import lineage.lev2.deep
+import lineage.level
+
+func main() {
+    print(lev.parent() + peer.peer() + deep.stranger() + level.stranger())
+}

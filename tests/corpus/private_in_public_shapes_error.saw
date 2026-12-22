@@ -1,0 +1,131 @@
+// Signature visibility at the positions `private_in_public_positions_error.saw`
+// leaves out: accessors, subscripts, every part a written type is built from,
+// a private type ALIAS, an associated type's bound, an `init` requirement and a
+// requirement with a default body (LANGUAGE_SPEC, Signature visibility).
+// EXPECT: error
+// EXPECT-ERROR-RULE: visibility.signature
+// EXPECT-ERROR-CONTAINS: method `Shelf.[]` is public, but the type it lends names `Hidden`
+// EXPECT-ERROR-CONTAINS: method `Shelf.[]` is public, but parameter `at` names `HiddenKey`
+// EXPECT-ERROR-CONTAINS: method `Shelf.find` is public, but the type it lends names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `takes_function` is public, but parameter `body` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `takes_function` is public, but parameter `body` names `HiddenKey`
+// EXPECT-ERROR-CONTAINS: field `hook` of `Shelf` is public, but its type names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `takes_any` is public, but parameter `x` names `HiddenTrait`
+// EXPECT-ERROR-CONTAINS: function `returns_box` is public, but the return type names `HiddenTrait`
+// EXPECT-ERROR-CONTAINS: function `takes_array` is public, but parameter `xs` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `takes_slice` is public, but parameter `xs` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `takes_named` is public, but parameter `pair` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `takes_argument` is public, but parameter `w` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `alias_parameter` is public, but parameter `k` names `HiddenKey`, which is private — a public API needs public types: either widen the type — mark the type alias `HiddenKey` `public`
+// EXPECT-ERROR-CONTAINS: function `alias_result` is public, but the return type names `HiddenKey`
+// EXPECT-ERROR-CONTAINS: field `key` of `Keyed` is public, but its type names `HiddenKey`
+// EXPECT-ERROR-CONTAINS: static `FIRST_KEY` is public, but its type names `HiddenKey`
+// EXPECT-ERROR-CONTAINS: function `alias_argument` is public, but parameter `ks` names `HiddenKey`
+// EXPECT-ERROR-CONTAINS: type alias `OuterKey` is public, but its target names `HiddenKey`
+// EXPECT-ERROR-CONTAINS: trait `Walks` is public, but the bound on associated type `Step` names `HiddenTrait`
+// EXPECT-ERROR-CONTAINS: trait `Builds` is public, but parameter `seed` of requirement `init` names `Hidden`
+// EXPECT-ERROR-CONTAINS: trait `Builds` is public, but parameter `h` of requirement `measured` names `Hidden`
+// EXPECT-ERROR-CONTAINS: method `Vector.hidden_first` is public, but the return type names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `takes_enum` is public, but parameter `c` names `HiddenChoice`, which is private — a public API needs public types: either widen the type — mark the enum `HiddenChoice` `public`
+// EXPECT-ERROR-CONTAINS: function `takes_default` is public, but parameter `h` names `Hidden`
+// EXPECT-ERROR-CONTAINS: method `Shelf.put` is public, but parameter `h` names `Hidden`
+// EXPECT-ERROR-CONTAINS: static method `Shelf.pick` is public, but the bound on type parameter `T` names `HiddenTrait`
+
+struct Hidden {
+    n: Int
+}
+
+type HiddenKey = Int
+
+enum HiddenChoice {
+    case Yes,
+    case No
+}
+
+public func takes_enum(c: HiddenChoice) {}
+
+public func takes_default(a: Int, h: Hidden? = None) {}
+
+trait HiddenTrait {
+    func op(&self) -> Int
+}
+
+public struct Wrap<T> {
+    value: T
+}
+
+public struct Shelf {
+    private slots: [Hidden; 2],
+    hook: (Hidden) sync -> Int
+}
+
+extension Shelf {
+    public func [](&var self, at: HiddenKey) borrows -> &var Hidden {
+        lend self.slots[at as Int]
+    }
+
+    public func find(&self, i: Int) borrows -> &Hidden? {
+        if i > 1 {
+            return None
+        }
+        lend self.slots[i]
+    }
+
+    public func put(&self, h: Hidden? = None) {}
+
+    public static func pick<T: HiddenTrait>(x: &T) -> Int {
+        x.op()
+    }
+}
+
+extension Vector<T, A: Allocator = GlobalAllocator> {
+    public func hidden_first(&self) -> Hidden {
+        Hidden(n: self.len())
+    }
+}
+
+public func takes_function(body: (Hidden, Int) sync -> HiddenKey) {}
+
+public func takes_any(x: &any HiddenTrait) {}
+
+public func returns_box() -> Box<any HiddenTrait>? {
+    None
+}
+
+public func takes_array(xs: [Hidden; 2]) {}
+
+public func takes_slice(xs: &[Hidden]) {}
+
+public func takes_named(pair: (left: Int, right: Hidden)) {}
+
+public func takes_argument(w: &Wrap<Hidden>) {}
+
+public func alias_parameter(k: HiddenKey) {}
+
+public func alias_result() -> HiddenKey {
+    HiddenKey(1)
+}
+
+public struct Keyed {
+    key: HiddenKey
+}
+
+public static FIRST_KEY: HiddenKey = 1
+
+public func alias_argument(ks: Vector<HiddenKey>) {}
+
+public type OuterKey = HiddenKey
+
+public trait Walks {
+    type Step: HiddenTrait
+    func walk(&self) -> Int
+}
+
+public trait Builds {
+    init(seed: Hidden) -> Self
+    func measured(&self, h: &Hidden) -> Int {
+        h.n
+    }
+}
+
+func main() {}

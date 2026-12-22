@@ -16455,8 +16455,6 @@ Consequences:
 
 #### Signature visibility: a public API needs public types
 
-**Status: not enforced by `sawc` yet (SL-1041).**
-
 A declaration may not name a type less visible than the declaration's own
 reach. A `public` function's parameters and return type are `public`; a
 `public(package)` declaration's signature names types that are at least
@@ -16480,15 +16478,15 @@ public struct Shipment {
 ```
 
 ```
-error: field `hidden` of `Shipment` is public, but its type names `Ledger`,
-       which is private — a public API needs public types
-hint: either widen the type — mark the struct `Ledger` `public` — or mark the
-      field `private`, which takes it off the type's surface, where `Ledger` can
-      be named. A caller that can reach a declaration must be able to name every
-      type in its signature
+error: field `kept` of `Shipment` is public, but its type names `Ledger`, which
+       is private — a public API needs public types: either widen the type —
+       mark the struct `Ledger` `public` — or mark the field `private`, which
+       takes it off the type's surface; `Ledger` is declared at depot.saw:1:8
 ```
 
-```saw-fragment
+```saw-error
+// error-rule: visibility.signature
+// error-contains: function `give` is public, but the return type names `Hidden`
 struct Hidden {
     n: Int
 }
@@ -16496,15 +16494,11 @@ struct Hidden {
 public func give() -> Hidden {
     Hidden(n: 2)
 }
-```
-
-```
-error: function `give` is public, but the return type names `Hidden`, which is
-       private — a public API needs public types
-hint: either widen the type — mark the struct `Hidden` `public` — or narrow the
-      declaration, so its signature stays where `Hidden` can be named. A caller
-      that can reach a declaration must be able to name every type in its
-      signature
+// error: function `give` is public, but the return type names `Hidden`, which is
+//        private — a public API needs public types: either widen the type — mark
+//        the struct `Hidden` `public` — or narrow the declaration, so its
+//        signature stays where `Hidden` can be named; `Hidden` is declared at
+//        give.saw:1:8
 ```
 
 The refusal is at the declaration, which is where both fixes live. Without it a

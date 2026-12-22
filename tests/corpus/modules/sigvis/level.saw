@@ -1,0 +1,6 @@
+// Fixture: the module `leaf` lies under, whose own `public(parent)` tier is one
+// level wider than `leaf`'s.
+// EXPECT: skip
+import sigvis.level.leaf
+
+public(parent) func names_a_narrower_parent(a: leaf.Parent) {}

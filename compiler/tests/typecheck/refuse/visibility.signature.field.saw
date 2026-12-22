@@ -1,0 +1,12 @@
+// refuses: visibility.signature at 11:11
+// message: field `kept` of `Shipment` is public, but its type names `Ledger`, which is private
+// message: mark the field `private`, which takes it off the type's surface
+// a bare field of a `public` struct, `public` by inheritance (LANGUAGE_SPEC, Signature visibility)
+
+struct Ledger {
+    n: Int
+}
+
+public struct Shipment {
+    kept: Ledger
+}

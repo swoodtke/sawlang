@@ -45,6 +45,7 @@ import sawtypecheck.model.{TcDiag}
 import sawtypecheck.paths.{tc_settle_path_uses}
 import sawtypecheck.program.{TcKnown, TcProgram, TcTarget, tc_profile, tc_program}
 import sawtypecheck.refpositions.{tc_check_reference_positions}
+import sawtypecheck.sigvis.{tc_check_signature_visibility}
 import sawtypecheck.signatures.{tc_index_generics}
 import sawtypecheck.statics.{tc_evaluate_constant_statics}
 import sawtypecheck.summaries.{tc_solve_summaries, tc_verify_all_summaries}
@@ -152,6 +153,7 @@ public func tc_run_layer(p: &var TcProgram, layer: &var FrontLayer, inputs: &Fro
     tc_check_obligations(&var p)
     tc_check_object_safety(&var p, &layer)
     tc_check_mutability(&var p, &layer)
+    tc_check_signature_visibility(&var p, &layer)
     tc_check_redundant_visibility(&var p, &layer)
     tc_check_import_lints(&var p, &layer)
     tc_check_style_lints(&var p, &layer)

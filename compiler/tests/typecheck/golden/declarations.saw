@@ -16,7 +16,7 @@ public enum Status: UInt8 {
     case Closed = 2
 }
 
-borrows struct Cursor {
+public borrows struct Cursor {
     at: &Account
 }
 

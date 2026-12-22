@@ -1,0 +1,299 @@
+// Signature visibility: a public API needs public types (LANGUAGE_SPEC,
+// Signature visibility). A declaration names no type less visible than the
+// declaration's own reach, so whoever can reach it can name every type in its
+// signature. (SL-1041)
+
+import sawparse.grammar.{Alt}
+// For the extension writing `first_leaf` and its siblings.
+import sawresolve.collect
+import sawresolve.imports.{res_vis_text}
+import sawresolve.kinds.{res_is_type_alt}
+import sawresolve.layer.{FrontLayer}
+import sawresolve.model.{ResBindKind, ResDeclKind, ResVis}
+import sawtypecheck.model.{TcLend}
+import sawtypecheck.program.{TcProgram}
+import sawtypecheck.redundantvis.{tc_effective_visibility, tc_vis_reach}
+// For the extension writing `ext_target`.
+import sawtypecheck.signatures.{TcContext}
+
+// Judges each of `layer`'s declarations in the modules checked in full.
+public func tc_check_signature_visibility(p: &var TcProgram, layer: &FrontLayer) {
+    var d = layer.decl_first
+    while d < p.res.decls.len() {
+        p.check_signature_visibility(d)
+        d = d + 1
+    }
+}
+
+// The declaration a written type stands on the surface of: `decl`, `what` a
+// message calls it, its reach, and whether it is a field, which `private`
+// narrows on its own.
+struct TcSurface {
+    decl: Int
+    what: String
+    reach: ResVis
+    field: Bool
+}
+
+extension TcProgram {
+    // THE signature-visibility funnel: every type declaration `d` writes on
+    // its surface goes through `judge_surface`, at the reach
+    // `tc_effective_visibility` gives it, the smaller of its own tier and its
+    // type's. A member that carries no modifier, a case, a requirement or an
+    // associated type, has its enum's or trait's; what an extension writes in
+    // its head and its associated-type assignments have the widest reach among
+    // its members, which is what a caller meets.
+    //
+    // ENTRY POINTS (judge_surface):
+    //     a function's, method's, init's or requirement's parameter and result,
+    //     the type a `borrows` result lends among them
+    //     a struct field, an enum case's payload
+    //     a static's type, a type alias's target
+    //     a generic parameter's bound and default, an extension's included
+    //     a trait's parent, an associated type's bound
+    //     an extension's associated-type assignment
+    //
+    // Outside the rule: a body, a private declaration, an extern among them
+    // since its block takes no modifier, test-only code, and a conformance,
+    // which names a trait without giving a caller a type to hold.
+    func check_signature_visibility(&var self, d: Int) {
+        let info = self.res.decls[d]
+        let skipped = info.node < 0 || info.test_only || self.is_interface(info.module)
+        if skipped || self.res.twin_accessor(d) >= 0 {
+            return
+        }
+        match info.kind {
+            case Extension -> { self.judge_extension(d) },
+            case TypeAssign -> {},
+            case _ -> {
+                let reach = tc_effective_visibility(&self, d)
+                if reach != ResVis.Private {
+                    self.judge_declaration(d, reach)
+                }
+            }
+        }
+    }
+
+    // Every type `d`, a declaration that is no extension, writes on its surface.
+    func judge_declaration(&var self, d: Int, reach: ResVis) {
+        let info = self.res.decls[d]
+        let name = self.name_text(info.name)
+        // An extension has no name; `extended_name` gives its members' owner.
+        var owner = ""
+        if info.parent >= 0 && self.res.decls[info.parent].name >= 0 {
+            owner = self.name_text(self.res.decls[info.parent].name)
+        }
+        // A requirement's and a case's position names the member, and the
+        // declaration that carries the tier is the trait or the enum.
+        var suffix = ""
+        var result = "its type"
+        var what = ""
+        match info.kind {
+            case Func -> { what = "function `{name}`"; result = "the return type" },
+            case Struct -> { what = "struct `{name}`" },
+            case Enum -> { what = "enum `{name}`" },
+            case Trait -> { what = "trait `{name}`" },
+            case Static -> { what = "static `{name}`" },
+            case Alias -> { what = "type alias `{name}`"; result = "its target" },
+            case Field -> { what = "field `{name}` of `{owner}`" },
+            case Case -> { what = "enum `{owner}`"; suffix = " of case `{name}`" },
+            case AssocType -> { what = "trait `{owner}`"; suffix = " on associated type `{name}`" },
+            case Requirement -> {
+                what = "trait `{owner}`"
+                suffix = " of requirement `{name}`"
+                result = "the return type"
+            },
+            case InitRequirement -> {
+                what = "trait `{owner}`"
+                suffix = " of requirement `init`"
+                result = "the return type"
+            },
+            case Method -> {
+                let kind = if info.flag { "static method" } else { "method" }
+                what = "{kind} `{self.extended_name(info.parent)}.{name}`"
+                result = "the return type"
+            },
+            case Init -> {
+                what = "init `{self.extended_name(info.parent)}.init`"
+                result = "the return type"
+            },
+            case _ -> { return }
+        }
+        if self.lends_result(d) {
+            result = "the type it lends"
+        }
+        let surface = TcSurface(decl: d, what: what, reach: reach, field: info.kind == ResDeclKind.Field)
+        self.judge_generic_parameters(info.node, &surface)
+        let n = self.child_count(info.node)
+        var k = 0
+        while k < n {
+            let c = self.child(info.node, k)
+            k = k + 1
+            if self.is_leaf(c) {
+                continue
+            }
+            if self.has_alt(c, Alt.Type_Path) {
+                // A struct's or enum's path is a conformance in its header.
+                if info.kind == ResDeclKind.Trait {
+                    self.judge_surface(c, "its parent trait", &surface)
+                } else if info.kind == ResDeclKind.AssocType {
+                    self.judge_surface(c, "the bound{suffix}", &surface)
+                }
+            } else if res_is_type_alt(self.node_alt(c)) {
+                self.judge_surface(c, "{result}{suffix}", &surface)
+            } else if self.has_alt(c, Alt.Decl_PayloadField) {
+                let payload = self.text(info.module, self.res.first_leaf(c))
+                self.judge_surface(self.res.last_node_child(c), "payload `{payload}`{suffix}", &surface)
+            } else if self.has_alt(c, Alt.Decl_Param_Plain) || self.has_alt(c, Alt.Decl_Param_Default) {
+                let parameter = self.text(info.module, self.res.first_leaf(c))
+                self.judge_surface(self.res.first_node_child(c), "parameter `{parameter}`{suffix}", &surface)
+            }
+        }
+    }
+
+    // What extension `x` writes outside its members: its generic parameters,
+    // and its associated-type assignments, at the widest reach among them.
+    func judge_extension(&var self, x: Int) {
+        let info = self.res.decls[x]
+        var reach = ResVis.Private
+        var d = x + 1
+        while d < self.res.decls.len() && self.res.decls[d].parent == x {
+            let member = self.res.decls[d]
+            if member.kind != ResDeclKind.TypeAssign && not member.test_only {
+                let own = tc_effective_visibility(&self, d)
+                if tc_vis_reach(own) > tc_vis_reach(reach) {
+                    reach = own
+                }
+            }
+            d = d + 1
+        }
+        if reach == ResVis.Private {
+            return
+        }
+        let surface = TcSurface(decl: x, what: "extension `{self.extended_name(x)}`'s surface", reach: reach,
+                                field: false)
+        self.judge_generic_parameters(info.node, &surface)
+        d = x + 1
+        while d < self.res.decls.len() && self.res.decls[d].parent == x {
+            let member = self.res.decls[d]
+            if member.kind == ResDeclKind.TypeAssign {
+                self.judge_surface(self.res.last_node_child(member.node),
+                                   "associated type `{self.name_text(member.name)}`", &surface)
+            }
+            d = d + 1
+        }
+    }
+
+    // The bound and the default of each type parameter node `node` declares. A
+    // const parameter's type is a primitive integer, which every module names.
+    func judge_generic_parameters(&var self, node: Int, surface: &TcSurface) {
+        let m = self.res.decls[surface.decl].module
+        let n = self.child_count(node)
+        var k = 0
+        while k < n {
+            let g = self.child(node, k)
+            k = k + 1
+            if not self.has_alt(g, Alt.Generic_Param_Type) {
+                continue
+            }
+            let name = self.text(m, self.res.first_leaf(g))
+            let parts = self.child_count(g)
+            var j = 0
+            while j < parts {
+                let c = self.child(g, j)
+                j = j + 1
+                if self.is_leaf(c) {
+                    continue
+                }
+                let role = if self.has_alt(c, Alt.Type_Path) { "the bound on" } else { "the default of" }
+                self.judge_surface(c, "{role} type parameter `{name}`", &surface)
+            }
+        }
+    }
+
+    // THE DECISION: refuses each distinct type that written type or trait path
+    // `at` names, at any depth, and that is not visible everywhere `surface`'s
+    // declaration is; `position` says where in it `at` stands. A name in a
+    // constant argument or an array's length is a value, which a caller reads
+    // and never names.
+    func judge_surface(&var self, at: Int, position: String, surface: &TcSurface) {
+        let from = self.res.decls[surface.decl].module
+        var refused = Set<Int>()
+        var stack = Vector<Int>()
+        try! stack.push(at)
+        while let id = stack.pop() {
+            let n = self.child_count(id)
+            if self.has_alt(id, Alt.Type_Path) {
+                let leaf = self.child(id, n - 1)
+                let b = self.binding_at(leaf)
+                if b.kind == ResBindKind.Decl && self.narrower(b.decl, surface.reach, from) && not refused.contains(b.decl) {
+                    let _ = try! refused.insert(b.decl)
+                    self.refuse_surface(leaf, b.decl, position, &surface)
+                }
+                continue
+            }
+            var k = n - 1
+            while k >= 0 {
+                let c = self.child(id, k)
+                k = k - 1
+                let part = self.has_alt(c, Alt.Type_Path) || self.has_alt(c, Alt.Type_TupleField)
+                if part || res_is_type_alt(self.node_alt(c)) {
+                    try! stack.push(c)
+                }
+            }
+        }
+    }
+
+    // Whether type declaration `t` is hidden from some module that reaches a
+    // declaration of tier `reach` in module `from`. The builtin module's types
+    // are the language's own, with no modifier to read.
+    func narrower(&self, t: Int, reach: ResVis, from: Int) -> Bool {
+        let info = self.res.decls[t]
+        let declared = match info.kind {
+            case Struct -> true,
+            case Enum -> true,
+            case Trait -> true,
+            case Alias -> true,
+            case _ -> false
+        }
+        declared && info.node >= 0 && not self.res.tier_covers(info.vis, info.module, reach, from)
+    }
+
+    func refuse_surface(&var self, leaf: Int, t: Int, position: String, surface: &TcSurface) {
+        let info = self.res.decls[t]
+        let m = self.res.decls[surface.decl].module
+        let name = self.name_text(info.name)
+        let kind = match info.kind {
+            case Struct -> "struct",
+            case Enum -> "enum",
+            case Trait -> "trait",
+            case _ -> "type alias"
+        }
+        let tier = res_vis_text(surface.reach)
+        // A `public(parent)` type whose parent is not the declaration's needs
+        // the next tier up, its own word being the one it already has.
+        let wider = if info.vis == ResVis.Parent && surface.reach == ResVis.Parent { ResVis.Package } else { surface.reach }
+        let narrow = if surface.field {
+            "mark the field `private`, which takes it off the type's surface"
+        } else {
+            "narrow the declaration, so its signature stays where `{name}` can be named"
+        }
+        let site = "{self.res.module_file(info.module)}:{self.res.node_position(info.module, info.leaf)}"
+        var msg = StringBuilder()
+        try! msg.append("{surface.what} is {tier}, but {position} names `{name}`, which is {res_vis_text(info.vis)}")
+        try! msg.append(" — a public API needs public types: either widen the type — mark the {kind} `{name}` `{res_vis_text(wider)}`")
+        try! msg.append(" — or {narrow}; `{name}` is declared at {site}")
+        self.refuse_in(m, leaf, "visibility.signature", msg.build())
+    }
+
+    // The name of the type extension `x` extends, as its head's last segment.
+    func extended_name(&self, x: Int) -> String {
+        let target = self.ext_head_decl(x)
+        if target < 0 { "" } else { self.name_text(self.res.decls[target].name) }
+    }
+
+    // Whether `d` is a `borrows` function whose result is a reference it lends.
+    func lends_result(&self, d: Int) -> Bool {
+        self.sigs[d].lending != TcLend.NotBorrows
+    }
+}

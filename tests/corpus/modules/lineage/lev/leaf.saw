@@ -1,0 +1,14 @@
+// Fixture: `public(parent)` functions of a module under `lineage.lev`.
+// EXPECT: skip
+
+public(parent) func kin() -> Int {
+    1
+}
+
+public(parent) func from_a_longer_name() -> Int {
+    2
+}
+
+public(parent) func from_under_a_longer_name() -> Int {
+    3
+}

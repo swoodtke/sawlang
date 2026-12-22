@@ -1,0 +1,73 @@
+// What signature visibility leaves alone (LANGUAGE_SPEC, Signature
+// visibility): a body's locals and closures, a private declaration, a `private`
+// field, a `public` member of a private type, a bare member of a public one, a
+// conformance to a private trait, a private static in an array's length, and
+// test-only code. Each names something private under a `public` declaration or
+// beside one.
+// EXPECT: success
+// EXPECT-OUTPUT: 12
+// EXPECT-OUTPUT: 6
+// EXPECT-OUTPUT: 5
+// EXPECT-OUTPUT: 4
+
+static SLOTS: Int = 4
+
+struct Hidden {
+    n: Int
+}
+
+type HiddenKey = Int
+
+trait HiddenTrait {
+    func op(&self) -> Int
+}
+
+public struct Open: HiddenTrait {
+    n: Int
+    private kept: Hidden
+}
+
+extension Open {
+    public init(n: Int) -> Open {
+        Open(n: n, kept: Hidden(n: n * 2))
+    }
+
+    func op(&self) -> Int {
+        self.kept.n
+    }
+
+    // Bare, so this module's own.
+    func inner(&self) -> Hidden {
+        Hidden(n: self.n + 1)
+    }
+}
+
+extension Hidden {
+    public func key(&self) -> HiddenKey {
+        HiddenKey(self.n)
+    }
+}
+
+public func measure(o: &Open) -> Int {
+    let h: Hidden = o.inner()
+    let twice = { [h] in h.n * 2 }
+    var all: Vector<Hidden> = Vector()
+    try! all.push(h)
+    twice()
+}
+
+public func slots(xs: [Int; SLOTS]) -> Int {
+    xs.len()
+}
+
+@test public func fake(h: Hidden) -> HiddenKey {
+    h.key()
+}
+
+func main() {
+    let o = Open(n: 5)
+    print(measure(&o))
+    print(o.inner().key() as Int)
+    print(o.op() / 2)
+    print(slots([1, 2, 3, 4]))
+}

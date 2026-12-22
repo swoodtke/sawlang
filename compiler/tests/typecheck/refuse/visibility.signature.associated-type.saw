@@ -1,0 +1,22 @@
+// refuses: visibility.signature at 17:17
+// message: extension `Shelf`'s surface is public, but associated type `Item` names `Hidden`
+// an associated-type assignment, judged at the widest reach among its extension's members
+
+public trait Holds {
+    type Item
+    func count(&self) -> Int
+}
+
+struct Hidden {
+    n: Int
+}
+
+public struct Shelf {}
+
+extension Shelf: Holds {
+    type Item = Hidden
+
+    public func count(&self) -> Int {
+        0
+    }
+}

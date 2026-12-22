@@ -21,7 +21,7 @@ public func tc_check_redundant_visibility(p: &var TcProgram, layer: &FrontLayer)
 
 // How far a tier reaches: private, then `public(parent)`, `public(package)`,
 // `public`.
-func tc_vis_reach(v: ResVis) -> Int {
+public func tc_vis_reach(v: ResVis) -> Int {
     match v {
         case Private -> 0,
         case Parent -> 1,
@@ -48,6 +48,8 @@ func tc_vis_spelling(v: ResVis) -> String {
 // lint calls redundant is what the docs leave unsaid.
 // ENTRY POINTS:
 //     docs_member_visibility (compiler/driver/src/docs.saw)
+//     check_signature_visibility
+//     judge_extension
 public func tc_effective_visibility(p: &TcProgram, d: Int) -> ResVis {
     let info = p.res.decls[d]
     if info.parent < 0 {

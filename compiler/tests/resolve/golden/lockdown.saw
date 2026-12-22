@@ -15,7 +15,7 @@ struct Pool<T, A: Allocator = GlobalAllocator> {
 }
 
 public borrows struct Walker<T> {
-    pool: &Pool<T>
+    private pool: &Pool<T>
     at: Int
 }
 

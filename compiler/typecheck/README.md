@@ -70,6 +70,8 @@ typecheck/
                       funnel and the hints that propose a write both read
     refpositions.saw  references are parameters only: the funnel over written
                       type positions, and the inferred ones
+    sigvis.saw        a public API needs public types: the funnel over each
+                      declaration's surface
     dump.saw          the dump
     verify.saw        the verifier
     walks.saw         the memo table the semantic walks key by TypeId or
@@ -228,8 +230,11 @@ final, or for the one call where it is not:
    that escapes is refused (SL-469). A `move` that takes a part of a binding is
    refused as the body is walked (`transfer.partial-move`), and so is one of
    a binding that owns nothing, a reference or a pattern's binding aliasing a
-   borrowed scrutinee (`transfer.move-from-borrow`). Then **reference
-   positions** (`refpositions.saw`): each outermost type a module checked in
+   borrowed scrutinee (`transfer.move-from-borrow`). Then **signature
+   visibility** (`sigvis.saw`): each type a declaration names on its surface
+   is at least as visible as the declaration's reach, through one funnel,
+   `check_signature_visibility`, whose docstring names the positions. Then
+   **reference positions** (`refpositions.saw`): each outermost type a module checked in
    full writes is judged by the position its parent gives it, through one
    funnel, `reference_position_of`, whose docstring names the positions; a
    parameter may be a reference, a `borrows` lend may lend one, a borrowing

@@ -1,0 +1,7 @@
+// refuses: visibility.signature at 7:21
+// message: mark the type alias `Key` `public`
+// a private type alias in a `public` signature, refused as a private struct is (SL-1012 c3)
+
+type Key = Int
+
+public func take(k: Key) {}

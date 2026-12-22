@@ -1,0 +1,7 @@
+// Fixture: a module under one whose name only begins like the parent's.
+// EXPECT: skip
+import lineage.lev.leaf
+
+public func stranger() -> Int {
+    leaf.from_under_a_longer_name()
+}

@@ -5,7 +5,6 @@
 // The rule deliberately does not reach a function BODY, which may name
 // anything, or a private declaration's signature, which is unconstrained (both
 // covered by `conformance/B21_private_declaration_names_anything.saw`).
-// XFAIL: SL-1041
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: function `take` is public, but parameter `h` names `Hidden`, which is private
 // EXPECT-ERROR-CONTAINS: function `give` is public, but the return type names `Hidden`, which is private

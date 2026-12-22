@@ -1,0 +1,6 @@
+// Fixture: a `public(parent)` type of `sigvis`'s own modules.
+// EXPECT: skip
+
+public(parent) struct TopParent {
+    n: Int
+}

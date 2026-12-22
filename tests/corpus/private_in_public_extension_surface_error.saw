@@ -8,10 +8,10 @@
 // an associated-type ASSIGNMENT is the type every use of that associated name
 // resolves to. An extension with no reachable member is judged at that member's
 // reach and passes, which is what `quiet` below shows.
-// XFAIL: SL-1041
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: extension `Wrap`'s surface is public, but the bound on type parameter `T` names `HiddenTrait`, which is private
 // EXPECT-ERROR-CONTAINS: extension `Keeper`'s surface is public, but associated type `Item` names `Hidden`, which is private
+// EXPECT-ERROR-CONTAINS: extension `Mixed`'s surface is public, but the bound on type parameter `T` names `HiddenTrait`, which is private
 // EXPECT-ERROR-ABSENT: extension `Quiet`
 
 struct Hidden {
@@ -45,6 +45,21 @@ extension Keeper: Holder {
     type Item = Hidden
 
     public func first(&self) -> Int {
+        self.v
+    }
+}
+
+public struct Mixed<T> {
+    v: Int
+}
+
+// The widest of its members' reaches, not the first one's.
+extension Mixed<T: HiddenTrait> {
+    public(package) func near(&self) -> Int {
+        self.v
+    }
+
+    public func far(&self) -> Int {
         self.v
     }
 }

@@ -53,6 +53,7 @@ public enum FrontLayerKind: UInt8 {
 //     tc_check_bodies
 //     tc_check_object_safety
 //     tc_check_mutability
+//     tc_check_signature_visibility
 //     tc_check_escaping_consumes
 //     tc_check_closure_traits
 //     tc_check_reference_positions

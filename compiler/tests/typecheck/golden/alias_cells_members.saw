@@ -2,9 +2,9 @@
 // the distinct-alias verdicts (SL-1012 U3a, design 4.3). An alias reads through
 // to its target for members, and its limit is a value of the alias; an
 // overload on an alias and on its underlying are distinct candidates by their
-// types alone. A conformance body naming the underlying and an `append` of a
-// `UInt8` are ERRORs; a public signature naming a private alias is still
-// accepted (U5).
+// types alone. A conformance body naming the underlying, an `append` of a
+// `UInt8`, and a public signature naming a private alias, which a private
+// struct would be refused for too, are ERRORs.
 
 type UserId = Int
 type Small = UInt8

@@ -1,0 +1,6 @@
+// Fixture: a `public(parent)` type beside `leaf`, under the same parent.
+// EXPECT: skip
+
+public(parent) struct PeerParent {
+    n: Int
+}

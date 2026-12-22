@@ -4237,14 +4237,14 @@ public import wire.{Header}  // RE-EXPORT: `Header` joins THIS module's surface
   at least `public(package)`, a `public` field's type is at least as visible as
   the field. Refused AT THE DECLARATION, naming the type, both tiers and the two
   fixes:
-  ```saw-pending SL-824
+  ```saw-error
+  // error-rule: visibility.signature
   // error-contains: function `give` is public, but the return type names `Hidden`,
   struct Hidden { n: Int }
   public func give() -> Hidden { Hidden(n: 2) }
   // error: function `give` is public, but the return type names `Hidden`,
-  //        which is private — a public API needs public types
-  // hint: either widen the type — mark the struct `Hidden` `public` — or
-  //       narrow the declaration ...
+  //        which is private — a public API needs public types: either widen the
+  //        type — mark the struct `Hidden` `public` — or narrow the declaration ...
   ```
   A PRIVATE declaration names anything, and a `public` member of a non-public
   type is capped at that type (gotcha 3 above), so the rule asks nothing extra

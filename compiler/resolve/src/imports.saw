@@ -666,6 +666,41 @@ extension ResProgram {
         }
     }
 
+    // Whether a declaration of tier `vis` in module `owner` is visible from
+    // every module that reaches one of tier `reach` in module `from`, which is
+    // what a type in a signature owes the signature's readers (LANGUAGE_SPEC,
+    // Signature visibility). A parent's modules lie in its package.
+    public func tier_covers(&self, vis: ResVis, owner: Int, reach: ResVis, from: Int) -> Bool {
+        if reach == ResVis.Private || vis == ResVis.Public {
+            return true
+        }
+        if vis == ResVis.Private || reach == ResVis.Public {
+            return false
+        }
+        if vis == ResVis.Package {
+            return self.modules[owner].package == self.modules[from].package
+        }
+        if reach == ResVis.Package {
+            return false
+        }
+        // The modules under `from`'s parent all lie under `owner`'s when that
+        // is the same path or one above it. A module with no parent has
+        // nothing outside it to reach a `public(parent)` declaration.
+        let wide = self.parent_path(owner)
+        let narrow = self.parent_path(from)
+        narrow.len() == 0 || res_path_under(narrow, wide)
+    }
+
+    // The path of module `m`'s parent, "" at the top.
+    func parent_path(&self, m: Int) -> String {
+        let name = self.module_name(m)
+        var cut = name.len() - 1
+        while cut > 0 && (name.byte_at(cut) as Int) != 46 {
+            cut = cut - 1
+        }
+        if cut <= 0 { "" } else { name.substring(0, cut) }
+    }
+
     // THE DECLARATION FILTER: whether code in module `viewer`, test code when
     // `in_test`, may use a declaration of tier `vis` from module `owner`. The
     // tier must reach the viewer, and a test-only declaration is used only by
@@ -712,20 +747,9 @@ extension ResProgram {
         move out
     }
 
-    // Whether `viewer` lies under `owner`'s parent module: its identity starts
-    // with the parent's path.
+    // Whether `viewer` is `owner`'s parent module or lies under it.
     func shares_parent(&self, owner: Int, viewer: Int) -> Bool {
-        let a = self.module_name(owner)
-        let b = self.module_name(viewer)
-        var cut = a.len() - 1
-        while cut > 0 && (a.byte_at(cut) as Int) != 46 {
-            cut = cut - 1
-        }
-        if cut <= 0 {
-            return false
-        }
-        let parent = a.substring(0, cut)
-        b.starts_with(parent)
+        res_path_under(self.module_name(viewer), self.parent_path(owner))
     }
 
     // Resolves each of `layer`'s selective imports' names against its
@@ -953,4 +977,13 @@ public func res_vis_text(vis: ResVis) -> String {
         case Package -> "public(package)",
         case Parent -> "public(parent)"
     }
+}
+
+// Whether module path `path` is `above` or lies under it, by whole segments:
+// `pk.level` does not lie under `pk.lev`. Nothing lies under the empty path.
+func res_path_under(path: String, above: String) -> Bool {
+    if above.len() == 0 || not path.starts_with(above) {
+        return false
+    }
+    path.len() == above.len() || (path.byte_at(above.len()) as Int) == 46
 }

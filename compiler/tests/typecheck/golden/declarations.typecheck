@@ -8,8 +8,8 @@
     (enum Status 14:13 public (raw UInt8))
     (case Status.Open 15:10)
     (case Status.Closed 16:10)
-    (struct Cursor 19:16 private borrows)
-    (field Cursor.at 20:5 private &declarations.Account)
+    (struct Cursor 19:23 public borrows)
+    (field Cursor.at 20:5 public &declarations.Account)
     (static LIMIT 23:8 private Int)
     (static COUNTER 24:19 private Int unsafe-var)
     (extension 26:1 (target declarations.Account))
@@ -48,7 +48,7 @@
       (case Closed public declared)
       (static from public (synthesized raw)))
     (declarations.Cursor
-      (field at &declarations.Account private declared)))
+      (field at &declarations.Account public declared)))
   (views
     (declarations.Account id balance history init get deposit close zero entry find held cursor raw deinit)
     (declarations.Status Open Closed from)

@@ -1,5 +1,6 @@
 ERROR	conformance.signature	compiler/tests/typecheck/golden/alias_cells_members.saw:87:10	`Source.read` does not meet `Reader.read`, as `Source` conforms to `Reader` needs: its result type differs
 ERROR	call.ambiguous	compiler/tests/typecheck/golden/alias_cells_members.saw:70:10	ambiguous call: these candidates take the arguments equally well, so write labels or type arguments that pick one: StringBuilder.append(value: Int) [std.stringbuilder]; StringBuilder.append(value: UInt) [std.stringbuilder]
+ERROR	visibility.signature	compiler/tests/typecheck/golden/alias_cells_members.saw:92:21	function `take` is public, but parameter `h` names `Hidden`, which is private — a public API needs public types: either widen the type — mark the type alias `Hidden` `public` — or narrow the declaration, so its signature stays where `Hidden` can be named; `Hidden` is declared at compiler/tests/typecheck/golden/alias_cells_members.saw:90:6
 (Module alias_cells_members
   (declarations
     (alias UserId 9:6 private Int)

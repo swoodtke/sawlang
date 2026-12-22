@@ -6,7 +6,6 @@
 // `public` or the declaration is refused where it is written. Without the rule
 // a caller could hold a value it has no way to name, and a place path over the
 // same type would fail with a type mismatch that never says "visibility".
-// XFAIL: SL-1041
 // EXPECT: error
 // EXPECT-ERROR-CONTAINS: function `take` is public, but parameter `h` names `Hidden`, which is private — a public API needs public types
 // EXPECT-ERROR-CONTAINS: function `give` is public, but the return type names `Hidden`, which is private

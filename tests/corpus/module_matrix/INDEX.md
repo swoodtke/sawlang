@@ -102,22 +102,24 @@ file, so the mechanism is not re-derived per kind five more times.
 types"). Every row above asks whether an ACCESS may reach a name; the ruling
 adds whether a DECLARATION may name one — a declaration may not name a type
 less visible than its own effective reach, refused where it is written. It is
-the same tier relation (`Namespace.visibility_relation_allows`) asked from the
-declaration side, so it belongs here rather than in a grid of its own; the
-position axis (which declared slots name a type) is the funnel's own matrix,
-`SignatureVisibilityMixin.SIGNATURE_VISIBILITY_POSITIONS` in
-`sawc/typechecker/sigvis.py`.
+the same tier relation asked from the declaration side (`tier_covers` beside
+`visible_to`, `compiler/resolve/src/imports.saw`), so it belongs here rather than
+in a grid of its own; the position axis (which declared slots name a type) is the
+funnel's own matrix, `check_signature_visibility` in
+`compiler/typecheck/src/sigvis.saw`, whose rows are in
+`compiler/tests/typecheck/README.md`.
 
 | Tier of the declaration | Tier of the type it names | Cell |
 |---|---|---|
-| `public` | private, same module | `existing: conformance/B20_private_type_in_public_signature_error.saw`; all sixteen declared positions at `existing: private_in_public_positions_error.saw` + `private_in_public_extension_surface_error.saw` |
+| `public` | private, same module | `existing: conformance/B20_private_type_in_public_signature_error.saw`; every declared position at `existing: private_in_public_positions_error.saw`, `private_in_public_shapes_error.saw`, `private_in_public_extension_surface_error.saw`; every depth at `private_in_public_nesting_error.saw` |
 | `public` | private, across a module boundary (value path AND design-141 place path) | `existing: conformance/B22_private_type_escapes_module_error.saw` |
 | `public` | `public(package)` | `existing: private_in_public_positions_error.saw` (`pkg`) |
-| `public(package)` | `public(package)`, same package | `existing: module_tests/pkg232n/tests/package_tier_same_package_reach.saw` (`make_box`, narrowed to the tier of what it returns by this ruling) |
+| `public(package)`, `public(parent)` | each narrower tier, and `public(parent)` under a narrower parent | `existing: private_in_public_tiers_error.saw` |
+| `public(package)`, `public(parent)` | its own tier or a wider one, same package | `existing: private_in_public_tiers_error.saw` (`package_accepts`, `parent_accepts`) |
 | private | anything | `existing: conformance/B21_private_declaration_names_anything.saw` |
 | `public` member | of a NON-public type (design 80's "legal but inert" cap) | `existing: conformance/B21_private_declaration_names_anything.saw` |
 
-**Cell counts, the declaration-side rows**: 6 green, 0 red, 0 N/A, 0 OPEN.
+**Cell counts, the declaration-side rows**: 7 green, 0 red, 0 N/A, 0 OPEN.
 
 **The DF-232n row WAS this grid's one genuine red cell, and it went green on
 Aug 20 — by allowing, not by refusing.** When the grid was written, every

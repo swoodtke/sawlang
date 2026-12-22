@@ -1,0 +1,60 @@
+// Signature visibility reaches a type at any nesting depth: a `public` function
+// names a private type one, two, eight and nine levels inside `Optional`,
+// `Vector`, `Result` and a tuple, and each is refused (LANGUAGE_SPEC, Signature
+// visibility).
+// EXPECT: error
+// EXPECT-ERROR-RULE: visibility.signature
+// EXPECT-ERROR-CONTAINS: function `optional_1` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `optional_2` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `optional_8` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `optional_9` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `vector_1` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `vector_2` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `vector_8` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `vector_9` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `result_1` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `result_2` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `result_8` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `result_9` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `tuple_1` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `tuple_2` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `tuple_8` is public, but parameter `v` names `Hidden`
+// EXPECT-ERROR-CONTAINS: function `tuple_9` is public, but parameter `v` names `Hidden`
+
+struct Hidden {
+    n: Int
+}
+
+public func optional_1(v: Hidden?) {}
+
+public func optional_2(v: Hidden??) {}
+
+public func optional_8(v: Hidden????????) {}
+
+public func optional_9(v: Hidden?????????) {}
+
+public func vector_1(v: Vector<Hidden>) {}
+
+public func vector_2(v: Vector<Vector<Hidden>>) {}
+
+public func vector_8(v: Vector<Vector<Vector<Vector<Vector<Vector<Vector<Vector<Hidden>>>>>>>>) {}
+
+public func vector_9(v: Vector<Vector<Vector<Vector<Vector<Vector<Vector<Vector<Vector<Hidden>>>>>>>>>) {}
+
+public func result_1(v: Result<Hidden, Int>) {}
+
+public func result_2(v: Result<Result<Hidden, Int>, Int>) {}
+
+public func result_8(v: Result<Result<Result<Result<Result<Result<Result<Result<Hidden, Int>, Int>, Int>, Int>, Int>, Int>, Int>, Int>) {}
+
+public func result_9(v: Result<Result<Result<Result<Result<Result<Result<Result<Result<Hidden, Int>, Int>, Int>, Int>, Int>, Int>, Int>, Int>, Int>) {}
+
+public func tuple_1(v: (Hidden, Int)) {}
+
+public func tuple_2(v: ((Hidden, Int), Int)) {}
+
+public func tuple_8(v: ((((((((Hidden, Int), Int), Int), Int), Int), Int), Int), Int)) {}
+
+public func tuple_9(v: (((((((((Hidden, Int), Int), Int), Int), Int), Int), Int), Int), Int)) {}
+
+func main() {}

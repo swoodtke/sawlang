@@ -1,0 +1,13 @@
+// refuses: visibility.signature at 11:23
+// message: function `give` is public, but the return type names `Hidden`, which is private
+// message: either widen the type — mark the struct `Hidden` `public` — or narrow the declaration
+// message: `Hidden` is declared at compiler/tests/typecheck/refuse/visibility.signature.saw:7:8
+// a `public` function whose result names a private type (LANGUAGE_SPEC, Signature visibility)
+
+struct Hidden {
+    n: Int
+}
+
+public func give() -> Hidden {
+    Hidden(n: 2)
+}

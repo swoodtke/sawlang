@@ -1,0 +1,7 @@
+// Fixture: a module under the same parent, which reaches `leaf`'s tier.
+// EXPECT: skip
+import lineage.lev.leaf
+
+public func peer() -> Int {
+    leaf.kin()
+}

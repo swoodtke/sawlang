@@ -1,0 +1,53 @@
+// Fixture: the `public(parent)` and `public(package)` rows of the signature
+// visibility tier grid, whose refusals land here.
+// EXPECT: skip
+import sigvis.level.peer.{PeerParent}
+import sigvis.top.{TopParent}
+
+struct Private {
+    n: Int
+}
+
+public(parent) struct Parent {
+    n: Int
+}
+
+public(package) struct Package {
+    n: Int
+}
+
+public struct Public {
+    n: Int
+}
+
+// Everything that reaches a `public(parent)` declaration also names these: the
+// same parent's, a wider parent's, the package's and a public type.
+public(parent) func parent_accepts(a: Parent, b: PeerParent, c: TopParent, d: Package, e: Public) {}
+
+public(package) func package_accepts(d: Package, e: Public) {}
+
+public(parent) func parent_names_private(a: Private) {}
+
+public(package) func package_names_private(a: Private) {}
+
+public(package) func package_names_parent(a: Parent) {}
+
+public func public_names_parent(a: Parent) {}
+
+public func public_names_package(a: Package) {}
+
+// A bare field has its struct's tier, and a member never reaches past its type.
+public(package) struct Holder {
+    held: Parent
+    private kept: Private
+}
+
+extension Package {
+    public func capped(&self) -> Package {
+        Package(n: self.n)
+    }
+
+    public func capped_too_wide(&self) -> Parent {
+        Parent(n: self.n)
+    }
+}
