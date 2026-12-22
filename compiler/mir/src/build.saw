@@ -219,8 +219,10 @@ extension MirProgram {
     }
 
     // Whether place `p` reaches its storage through a `Deref` of a reference:
-    // storage someone else owns, which no move may take a value out of. A
-    // raw pointer's pointee is not one.
+    // storage someone else owns, which no move may take a value out of. The
+    // last pointer or reference on the way decides: a raw pointer's pointee
+    // belongs to whoever keeps its slot, wherever the pointer itself is held,
+    // and a reference held in a pointee lends what it names.
     public func through_reference_deref(&self, p: Int) -> Bool {
         if p < 0 || p >= self.places.len() {
             return false
@@ -230,16 +232,22 @@ extension MirProgram {
         if place.local >= 0 {
             before = self.local_type(place.local)
         }
+        var lent = false
         var k = 0
         while k < place.count {
             let step = self.projs[place.first + k]
-            if step.kind == MirProjKind.Deref && before >= 0 && self.tc.kind_of(before) == TcKind.Ref {
-                return true
+            let through = step.kind == MirProjKind.Index || step.kind == MirProjKind.Deref
+            if through && before >= 0 {
+                if self.raw_pointer(before) {
+                    lent = false
+                } else if step.kind == MirProjKind.Deref && self.tc.kind_of(before) == TcKind.Ref {
+                    lent = true
+                }
             }
             before = step.ty
             k = k + 1
         }
-        false
+        lent
     }
 
     // The position, among place `p`'s projections, of the last one that

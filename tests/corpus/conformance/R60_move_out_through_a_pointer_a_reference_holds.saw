@@ -1,0 +1,114 @@
+// Conformance row R60 — a value moves out through an `UnsafePointer` a
+// reference holds, and is destroyed exactly once
+//
+// THE GUARANTEE: `move c.at[0]` gives the pointee to its new owner whatever
+// holds the pointer: a field of a `&` or `&var` parameter, a receiver, a `&`
+// to the pointer itself, a `Vector` behind a reference, a struct two
+// references deep. The slot belongs to whoever keeps the pointer, so the
+// referent's owner neither destroys the value again nor keeps a copy of it.
+//
+// THE ORACLE IS `deinit` AND `copy` PRINTING. A doubled `deinit` line is a
+// double drop. `Tag` is a Copy type, so a `move` lowered as a copy would print
+// `copy` and leave the slot's value undestroyed. The full matrix, by holder, by
+// what takes the value and by copy tier, is
+// `compiler/tests/run/probes/pointer_moved_out_behind_reference.saw`.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// field 1
+// deinit 1
+// exclusive 2
+// deinit 2
+// receiver 3
+// deinit 3
+// pointer 4
+// deinit 4
+// element 5
+// deinit 5
+// forwarded 6
+// deinit 6
+// matched 7
+// deinit 7
+// tag 8
+// deinit tag 8
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) {
+        print("deinit {}", self.id)
+    }
+}
+
+struct Tag { id: Int }
+
+extension Tag: Copy {
+    func copy(&self) -> Tag {
+        print("copy {}", self.id)
+        Tag(id: self.id)
+    }
+
+    func deinit(&var self) {
+        print("deinit tag {}", self.id)
+    }
+}
+
+struct Cup<T> { at: UnsafePointer<T> }
+
+extension Cup<T> {
+    func take(&self) unsafe -> T { move self.at[0] }
+}
+
+func field(c: &Cup<Res>) unsafe -> Res { move c.at[0] }
+
+func exclusive(c: &var Cup<Res>) unsafe -> Res { move c.at[0] }
+
+func pointer(p: &UnsafePointer<Res>) unsafe -> Res { move p[0] }
+
+func element(all: &Vector<UnsafePointer<Res>>) unsafe -> Res { move all[0][0] }
+
+func forwarded(c: &Cup<Res>) unsafe -> Res { field(&c) }
+
+func matched(all: &Vector<UnsafePointer<Res?>>) unsafe {
+    if let r = move all[0][0] { print("matched {}", r.id) }
+}
+
+func show(word: String, r: Res) {
+    print("{} {}", word, r.id)
+}
+
+func room<T>() unsafe -> UnsafePointer<T> {
+    guard let raw = GlobalAllocator().alloc(sizeof<T>(), alignof<T>()) else {
+        panic("room: allocation failed")
+    }
+    raw as UnsafePointer<T>
+}
+
+func main() unsafe {
+    let slot = room<Res>()
+    let cup = Cup<Res>(at: slot)
+    slot[0] = Res(id: 1)
+    show("field", field(&cup))
+    var open = Cup<Res>(at: slot)
+    slot[0] = Res(id: 2)
+    show("exclusive", exclusive(&var open))
+    slot[0] = Res(id: 3)
+    show("receiver", cup.take())
+    slot[0] = Res(id: 4)
+    show("pointer", pointer(&slot))
+    let all: Vector<UnsafePointer<Res>> = [slot]
+    slot[0] = Res(id: 5)
+    show("element", element(&all))
+    slot[0] = Res(id: 6)
+    show("forwarded", forwarded(&cup))
+
+    let maybe = room<Res?>()
+    maybe[0] = Res(id: 7)
+    let held: Vector<UnsafePointer<Res?>> = [maybe]
+    matched(&held)
+
+    let tags = room<Tag>()
+    tags[0] = Tag(id: 8)
+    let tag = Cup<Tag>(at: tags).take()
+    print("tag {}", tag.id)
+}

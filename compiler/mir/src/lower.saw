@@ -7916,7 +7916,7 @@ extension MirProgram {
         let q = self.place_local(temp)
         self.own_temp(q)
         let info = self.places[p]
-        if info.count > 0 && info.local >= 0 && self.local(info.local).kind == MirLocalKind.Temp && not self.through_reference(p) {
+        if info.count > 0 && info.local >= 0 && self.local(info.local).kind == MirLocalKind.Temp && not self.leaves_root(p) {
             let whole = self.place_local(info.local)
             self.begin_taking()
             self.note_taken(p)
@@ -7927,8 +7927,13 @@ extension MirProgram {
         q
     }
 
-    // Whether place `p` reaches its storage through a reference.
-    func through_reference(&self, p: Int) -> Bool {
+    // Whether place `p` lies outside the local it is rooted in, reached through
+    // a reference or a raw pointer the local holds, so a move out of `p` leaves
+    // the local whole.
+    func leaves_root(&self, p: Int) -> Bool {
+        if self.pointer_step(p) >= 0 {
+            return true
+        }
         let info = self.places[p]
         var k = 0
         while k < info.count {

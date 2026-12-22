@@ -1,0 +1,8 @@
+// refuses: type.reference-position at 6:15
+// a reference is no raw pointer's pointee (SL-1375)
+
+struct Handle { fd: Int }
+
+func first(p: UnsafePointer<&Handle>) unsafe -> Int {
+    p[0].fd
+}

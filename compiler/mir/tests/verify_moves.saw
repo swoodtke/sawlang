@@ -9,14 +9,18 @@
 // out of checked code. `inject/takes.saw` holds a closure body's take, the one
 // owning move through a reference the verifier admits; it is found clean, then
 // each of two edits, unlinking the flag's clear and swapping the switch's arms,
-// must make the verifier report the move. Paths are the repository root's,
-// where the runner runs.
+// must make the verifier report the move. `inject/pointee.saw` moves out
+// through a raw pointer a reference reaches, which is admitted; the same move
+// is reported once it takes the referent's own field, or a field of what a
+// reference held in a pointee names. Paths are the repository root's, where
+// the runner runs.
 import sawmir.api.{mir_lower_file}
 import sawtarget.layout.{target_front_end}
 import sawmir.build.{mir_func_local}
-import sawmir.model.{MirConstKind, MirOperand, MirOperandKind, MirRvalueKind, MirStmtKind}
+import sawmir.model.{MirConstKind, MirOperand, MirOperandKind, MirPlace, MirProj, MirProjKind, MirRvalueKind, MirStmtKind}
 import sawmir.program.{MirProgram}
 import sawmir.verify.{mir_verify_module}
+import sawtypecheck.signatures.{TcContext}
 
 // The index of module `name`, or -1.
 func module_index(p: &MirProgram, name: String) -> Int {
@@ -207,6 +211,90 @@ func lowered_takes(names: &Vector<String>, dirs: &Vector<String>) -> MirProgram 
     move p
 }
 
+// The operand of module `m`'s functions that moves an owning value out of a
+// raw pointer's pointee, or with `lent`, the place of its first shared borrow
+// of an owning field through a reference; -1 for none.
+func pointee_part(p: &var MirProgram, m: Int, lent: Bool) -> Int {
+    var f = 0
+    while f < p.funcs.len() {
+        let info = p.funcs[f]
+        f = f + 1
+        if info.module != m {
+            continue
+        }
+        p.local_base = info.local_first
+        var b = 0
+        while b < info.block_count {
+            var s = p.blocks[info.block_first + b].first
+            b = b + 1
+            while s >= 0 {
+                let stmt = p.stmts[s]
+                s = stmt.next
+                if stmt.kind != MirStmtKind.Assign || stmt.rvalue < 0 {
+                    continue
+                }
+                let rv = p.rvalues[stmt.rvalue]
+                if lent && rv.kind == MirRvalueKind.Ref && p.places[rv.place].count == 2 && p.owns(p.places[rv.place].ty) {
+                    return rv.place
+                }
+                if lent || rv.count != 1 {
+                    continue
+                }
+                let o = p.lists[rv.first]
+                let operand = p.operands[o]
+                if operand.kind == MirOperandKind.Move && p.owns(operand.ty) && p.pointer_step(operand.place) > 0 {
+                    return o
+                }
+            }
+        }
+    }
+    return -1
+}
+
+// A move of a raw pointer's pointee, clean where a reference reaches the
+// pointer, then edited into each move the verifier must refuse.
+func check_pointee(names: &Vector<String>, dirs: &Vector<String>) {
+    var lowerings = 0
+    var p = mir_lower_file("compiler/tests/mir/inject/pointee.saw", "std", &names, &dirs, &var lowerings,
+                           target: target_front_end("arm64-apple-darwin", ""))
+    let m = module_index(&p, "pointee")
+    assert(m >= 0, "the pointee fixture did not load")
+    assert(p.diags.len() == 0 && p.tc.error_count() == 0, "the pointee fixture is refused")
+    let clean = mir_verify_module(&var p, m)
+    assert(clean.len() == 0, "a move through a raw pointer a reference reaches is reported")
+    let o = pointee_part(&var p, m, false)
+    assert(o >= 0, "the pointee fixture moves nothing through a raw pointer")
+    let own = pointee_part(&var p, m, true)
+    assert(own >= 0, "the pointee fixture lends no owning field")
+    let through = p.operands[o]
+    let pointee = p.places[through.place]
+
+    // The referent's own field, `(*_1).own`, in the pointee's place.
+    var taken = through
+    taken.place = own
+    p.operands[o] = taken
+    let field = mir_verify_module(&var p, m)
+    assert(moves_reported(&field) == 1, "the verifier admits a move of the referent's own field")
+
+    // `(*(*_1).at[_2]).own`, the pointer's element retyped as a reference.
+    let deref = p.projs[p.places[own].first]
+    let held = p.tc.mk_ref(false, deref.ty)
+    let first = p.projs.len()
+    try! p.projs.push(p.projs[pointee.first])
+    try! p.projs.push(p.projs[pointee.first + 1])
+    var element = p.projs[pointee.first + 2]
+    element.ty = held
+    try! p.projs.push(element)
+    try! p.projs.push(MirProj(kind: MirProjKind.Deref, decl: -1, index: -1, ty: deref.ty))
+    try! p.projs.push(p.projs[p.places[own].first + 1])
+    try! p.places.push(MirPlace(local: pointee.local, static_decl: pointee.static_decl, first: first, count: 5,
+                                ty: through.ty))
+    taken.place = p.places.len() - 1
+    p.operands[o] = taken
+    let inner = mir_verify_module(&var p, m)
+    assert(moves_reported(&inner) == 1, "the verifier admits a move out through a reference held in a pointee")
+}
+
 func main() {
     let names = Vector<String>()
     let dirs = Vector<String>()
@@ -266,4 +354,6 @@ func main() {
     u.arms[first + 1] = no
     let swapped = mir_verify_module(&var u, um)
     assert(moves_reported(&swapped) == 1, "the verifier admits a take entered on its flag's false edge")
+
+    check_pointee(&names, &dirs)
 }

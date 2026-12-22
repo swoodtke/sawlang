@@ -1,0 +1,12 @@
+// refuses: borrowing.containment at 10:6
+// a borrowing struct is no raw pointer's pointee, so no pointer reaches the
+// reference one holds (SL-1375)
+
+borrows struct Walk {
+    all: &Vector<Int>
+    index: Int
+}
+
+func step(p: UnsafePointer<Walk>) unsafe -> Int {
+    p[0].index
+}

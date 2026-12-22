@@ -1,0 +1,283 @@
+// probe: stated
+// about: `move c.at[0]` empties the slot once, copying nothing, wherever a reference holds the pointer (SL-1375)
+// speeds: -O0 -O2
+// prints: Copy holders [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] live 0 copies 0
+// prints: Copy takers [1, 2, 3, 4, 5, 6, 7, 8, 9] live 0 copies 0
+// prints: Copy elements [1, 2, 3, 4] live 0 copies 0
+// prints: ExplicitCopy holders [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] live 0 copies 0
+// prints: ExplicitCopy takers [1, 2, 3, 4, 5, 6, 7, 8, 9] live 0 copies 0
+// prints: ExplicitCopy elements [1, 2, 3, 4] live 0 copies 0
+// prints: NoCopy holders [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] live 0 copies 0
+// prints: NoCopy takers [1, 2, 3, 4, 5, 6, 7, 8, 9] live 0 copies 0
+// prints: NoCopy elements [1, 2, 3, 4] live 0 copies 0
+// `LIVE` counts the values made, by an `init` or a copy, less those destroyed.
+// A slot is given up once and never destroyed by its keeper, so a move that
+// copied would leave its value live, and one the referent's owner dropped again
+// would take the count below zero.
+import std.task.{yield_now}
+
+static LIVE: Atomic<Int>
+static COPIES: Atomic<Int>
+
+trait Counted {
+    init(mark: Int) -> Self
+    func mark(&self) -> Int
+}
+
+func born() { let _ = LIVE.fetch_add(1) }
+
+func copied() {
+    born()
+    let _ = COPIES.fetch_add(1)
+}
+
+func died() { let _ = LIVE.fetch_sub(1) }
+
+struct Shared { n: Int }
+
+extension Shared: Copy {
+    func copy(&self) -> Shared { copied(); Shared(n: self.n) }
+    func deinit(&var self) { died() }
+}
+
+extension Shared: Counted {
+    init(mark: Int) -> Shared { born(); Shared(n: mark) }
+    func mark(&self) -> Int { self.n }
+}
+
+struct Spelled { n: Int }
+
+extension Spelled: ExplicitCopy {
+    func copy(&self) -> Spelled { copied(); Spelled(n: self.n) }
+    func deinit(&var self) { died() }
+}
+
+extension Spelled: Counted {
+    init(mark: Int) -> Spelled { born(); Spelled(n: mark) }
+    func mark(&self) -> Int { self.n }
+}
+
+struct Unique { n: Int }
+
+extension Unique: NoCopy {
+    func deinit(&var self) { died() }
+}
+
+extension Unique: Counted {
+    init(mark: Int) -> Unique { born(); Unique(n: mark) }
+    func mark(&self) -> Int { self.n }
+}
+
+struct Cup<T> { at: UnsafePointer<T> }
+
+struct Tray<T> { cup: Cup<T> }
+
+struct Stack<T> { cups: UnsafePointer<Cup<T>> }
+
+borrows struct Hand<T> { cup: &Cup<T>, taken: Int }
+
+struct Keep<T> { v: T }
+
+extension Keep<T>: NoCopy {}
+
+enum Slot<T> { case Full(v: T), case Empty }
+
+extension Slot<T>: NoCopy {}
+
+func room<T>() unsafe -> UnsafePointer<T> {
+    guard let raw = GlobalAllocator().alloc(sizeof<T>(), alignof<T>()) else {
+        panic("room: allocation failed")
+    }
+    raw as UnsafePointer<T>
+}
+
+func place<T>(value: T) unsafe -> UnsafePointer<T> {
+    let slot = room<T>()
+    slot[0] = move value
+    slot
+}
+
+func marked<T: Counted>(v: T) -> Int { v.mark() }
+
+// Where the pointer is held.
+
+extension Cup<T> {
+    func by_shared_self(&self) unsafe -> T { move self.at[0] }
+    func by_exclusive_self(&var self) unsafe -> T { move self.at[0] }
+    func hand(&self) borrows -> Hand<T> { Hand<T>(cup: lends self, taken: 0) }
+}
+
+extension Hand<T> {
+    func take(&var self) unsafe -> T {
+        self.taken += 1
+        move self.cup.at[0]
+    }
+}
+
+func by_field<T>(c: &Cup<T>) unsafe -> T { move c.at[0] }
+
+func by_exclusive_field<T>(c: &var Cup<T>) unsafe -> T { move c.at[0] }
+
+func by_pointer<T>(p: &UnsafePointer<T>) unsafe -> T { move p[0] }
+
+func by_exclusive_pointer<T>(p: &var UnsafePointer<T>) unsafe -> T { move p[0] }
+
+func by_nested<T>(t: &Tray<T>) unsafe -> T { move t.cup.at[0] }
+
+func by_tuple<T>(t: &(Int, UnsafePointer<T>)) unsafe -> T { move t.1[0] }
+
+func by_array<T>(a: &[UnsafePointer<T>; 2]) unsafe -> T { move a[1][0] }
+
+func forwarded<T>(c: &Cup<T>) unsafe -> T { by_field(&c) }
+
+func by_pointee<T>(s: &Stack<T>) unsafe -> T { move s.cups[0].at[0] }
+
+func across_a_park<T>(c: &Cup<T>) unsafe -> T {
+    yield_now()
+    let v = move c.at[0]
+    yield_now()
+    move v
+}
+
+func holders<T: Counted>() unsafe -> Vector<Int> {
+    let p = room<T>()
+    let cup = Cup<T>(at: p)
+    var open = Cup<T>(at: p)
+    var pointer = p
+    let tray = Tray<T>(cup: Cup<T>(at: p))
+    let pair = (0, p)
+    let two = [p, p]
+    let stack = Stack<T>(cups: place(Cup<T>(at: p)))
+    var out = Vector<Int>()
+    p[0] = T(mark: 1)
+    try! out.push(marked(by_field(&cup)))
+    p[0] = T(mark: 2)
+    try! out.push(marked(by_exclusive_field(&var open)))
+    p[0] = T(mark: 3)
+    try! out.push(marked(cup.by_shared_self()))
+    p[0] = T(mark: 4)
+    try! out.push(marked(open.by_exclusive_self()))
+    p[0] = T(mark: 5)
+    try! out.push(marked(by_pointer(&p)))
+    p[0] = T(mark: 6)
+    try! out.push(marked(by_exclusive_pointer(&var pointer)))
+    p[0] = T(mark: 7)
+    try! out.push(marked(by_nested(&tray)))
+    p[0] = T(mark: 8)
+    try! out.push(marked(by_tuple(&pair)))
+    p[0] = T(mark: 9)
+    try! out.push(marked(by_array(&two)))
+    p[0] = T(mark: 10)
+    try! out.push(marked(forwarded(&cup)))
+    p[0] = T(mark: 11)
+    try! out.push(marked(by_pointee(&stack)))
+    p[0] = T(mark: 12)
+    borrow var hand = cup.hand() { try! out.push(marked(hand.take())) }
+    p[0] = T(mark: 13)
+    try! out.push(marked(across_a_park(&cup)))
+    move out
+}
+
+// What takes the value.
+
+func bound<T: Counted>(c: &Cup<T>) unsafe -> Int {
+    let v = move c.at[0]
+    v.mark()
+}
+
+func discarded<T: Counted>(c: &Cup<T>) unsafe -> Int {
+    let mark = c.at[0].mark()
+    let _ = move c.at[0]
+    mark
+}
+
+func stored<T: Counted>(c: &Cup<T>) unsafe -> Int {
+    let keep = Keep<T>(v: move c.at[0])
+    keep.v.mark()
+}
+
+func assigned<T: Counted>(c: &Cup<T>) unsafe -> Int {
+    var v = T(mark: 0)
+    v = move c.at[0]
+    v.mark()
+}
+
+func matched<T: Counted>(c: &Cup<Slot<T>>) unsafe -> Int {
+    match move c.at[0] {
+        case Full(v) -> v.mark(),
+        case Empty -> 0
+    }
+}
+
+func unwrapped<T: Counted>(c: &Cup<T?>) unsafe -> Int {
+    if let v = move c.at[0] { v.mark() } else { 0 }
+}
+
+func forced<T: Counted>(c: &Cup<T?>) unsafe -> Int { marked(move c.at[0]!) }
+
+func split<T: Counted>(c: &Cup<(T, T)>) unsafe -> Int {
+    let (a, _) = move c.at[0]
+    a.mark()
+}
+
+func run(body: () -> Int) -> Int { body() }
+
+func captured<T: Counted>(c: &Cup<T>) unsafe -> Int { run({ marked(move c.at[0]) }) }
+
+func takers<T: Counted>() unsafe -> Vector<Int> {
+    [bound(&Cup<T>(at: place(T(mark: 1)))), discarded(&Cup<T>(at: place(T(mark: 2)))),
+     stored(&Cup<T>(at: place(T(mark: 3)))), assigned(&Cup<T>(at: place(T(mark: 4)))),
+     matched(&Cup<Slot<T>>(at: place(Slot<T>.Full(v: T(mark: 5))))),
+     unwrapped(&Cup<T?>(at: place(Optional<T>.Some(T(mark: 6))))),
+     forced(&Cup<T?>(at: place(Optional<T>.Some(T(mark: 7))))),
+     split(&Cup<(T, T)>(at: place((T(mark: 8), T(mark: 0))))), captured(&Cup<T>(at: place(T(mark: 9))))]
+}
+
+// A pointer read out of a `Vector` is a temporary, whose pointee is no part of
+// it, in a local's `Vector` and behind a reference alike.
+
+func element<T: Counted>(all: &Vector<UnsafePointer<T>>) unsafe -> Int { marked(move all[0][0]) }
+
+func element_matched<T: Counted>(all: &Vector<UnsafePointer<Slot<T>>>) unsafe -> Int {
+    match move all[0][0] {
+        case Full(v) -> v.mark(),
+        case Empty -> 0
+    }
+}
+
+func elements<T: Counted>() unsafe -> Vector<Int> {
+    let plain: Vector<UnsafePointer<T>> = [place(T(mark: 1))]
+    let slots: Vector<UnsafePointer<Slot<T>>> = [place(Slot<T>.Full(v: T(mark: 2)))]
+    var out = Vector<Int>()
+    try! out.push(element(&plain))
+    try! out.push(element_matched(&slots))
+    slots[0][0] = Slot<T>.Full(v: T(mark: 3))
+    match move slots[0][0] {
+        case Full(v) -> { try! out.push(v.mark()) },
+        case Empty -> {}
+    }
+    let maybe: Vector<UnsafePointer<T?>> = [place(Optional<T>.Some(T(mark: 4)))]
+    if let v = move maybe[0][0] { try! out.push(v.mark()) }
+    move out
+}
+
+func show(tier: String, form: String, got: Vector<Int>) {
+    var text = StringBuilder()
+    for n in got {
+        if text.len() > 0 { try! text.append(", ") }
+        try! text.append(n)
+    }
+    print("{} {} [{}] live {} copies {}", tier, form, text.build(), LIVE.load(), COPIES.load())
+}
+
+func report<T: Counted>(tier: String) {
+    show(tier, "holders", holders<T>())
+    show(tier, "takers", takers<T>())
+    show(tier, "elements", elements<T>())
+}
+
+func main() {
+    report<Shared>("Copy")
+    report<Spelled>("ExplicitCopy")
+    report<Unique>("NoCopy")
+}

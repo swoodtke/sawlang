@@ -509,6 +509,7 @@ conformance/R39_explicit_self_borrow_capture.saw	pass	judged by its own directiv
 conformance/R40_var_self_capture_needs_var_receiver.saw	pass	judged by its own directives	capture.exclusive-self: `[&var self]` needs a `&var self` receiver, and `Counter.read` takes `&self`: a shared borrow has no exclusive borrow to hand out; write `[&self]`
 conformance/R41_explicit_self_capture_escaping_error.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `self`: a method's receiver is a borrow of storage the caller owns, and a borrow may not outlive the frame it points into: pass the closure
 conformance/R48_closure_called_in_place_may_borrow.saw	pass	judged by its own directives	-
+conformance/R60_move_out_through_a_pointer_a_reference_holds.saw	pass	judged by its own directives	-
 conformance/S09_same_scope_redefinition_owning_across_suspend.saw	pass	judged by its own directives	-
 conformance/T10_vector_index_oob.saw	pass	judged by its own directives	-
 conformance/T11_vector_negative_index.saw	pass	judged by its own directives	-

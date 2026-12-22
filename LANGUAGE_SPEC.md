@@ -19939,6 +19939,11 @@ public func pop(&var self) unsafe -> T? {
   are live is the author's job here, in the same way it is for a placement
   write — the pointer is what put this code in the manual domain, and the
   enclosing `unsafe` declaration is what marks it.
+- **What holds the pointer makes no difference.** A pointer read through a
+  reference still names storage the referent does not own, so with `c: &Cup`
+  and a field `at: UnsafePointer<Res>`, `move c.at[0]` takes the `Res` out of
+  its slot. The same holds for a `&self` receiver and for a `Vector` of
+  pointers.
 - **Safe places are unaffected.** `move` out of a `Vector` element, a struct
   field or a tuple element stays a compile error (``cannot move out of element
   `[0]` of `v` ``) (the message does not name the index yet, SL-1020). The

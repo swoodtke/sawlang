@@ -1126,6 +1126,7 @@ against Stage 0:
 |---|---|---|
 | a `let` or `var` binding, a pattern binding | refused | borrowing.containment |
 | a parameter taken by value | refused | borrowing.containment.parameter |
+| a raw pointer's pointee (SL-1375) | refused | borrowing.containment.raw-pointee |
 | a field | refused | borrowing.containment.field |
 | a payload | refused | borrowing.containment.payload |
 | an erasure to an existential | refused | borrowing.containment.erase |
@@ -1414,6 +1415,7 @@ the walk meets a `move` (`check_whole_move`):
 | a `var` binding of a lent optional place's payload: `if var` over each of the three lends, `guard var`, `while var`, a lent place's optional field (SL-492) | refused | borrowing.var-unwrap, .shared, .cell, .guard, .while, .field |
 | the same heads copying a Copy payload; `borrow let|var` binding it in place; `_` testing presence; a conditional lend called without `borrow`, whose payload is copied out, so `if var` writes the copy (SL-492) | allowed | lent_unwrap |
 | a whole binding, `move o!`, `move self.f` in a `consumes` body, `move buf[i]` through a raw pointer | allowed | field_moves |
+| `move c.at[i]`, the raw pointer held behind a reference (SL-1375) | allowed | run probe pointer_moved_out_behind_reference |
 
 **Cell-carrying** (spec, Interior mutability). `is_cell_carrying` answers
 whether a type holds an `UnsafeMutableInterior` in its own storage; the

@@ -1,0 +1,30 @@
+// The program compiler/mir/tests/verify_moves.saw lowers, then edits:
+// `take_out` moves a value out through a raw pointer that a reference reaches,
+// `_0 = move (*_1).at[_2]`, whose slot is its keeper's, so the MIR verifier
+// admits it. `look` lends the referent's own field, which the program edits
+// that move to take in its place, and the verifier must refuse.
+
+struct Res {
+    id: Int
+}
+
+extension Res: NoCopy {}
+
+struct Cup {
+    at: UnsafePointer<Res>
+    own: Res
+}
+
+extension Cup: NoCopy {}
+
+func read(r: &Res) -> Int {
+    r.id
+}
+
+func look(c: &Cup) -> Int {
+    read(&c.own)
+}
+
+func take_out(c: &Cup) unsafe -> Res {
+    move c.at[0]
+}
