@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:5
+// a move through the pointer behind a reference
+// message: `p` is a read-only pointer
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func grab(p: &UnsafeConstPointer<Res>) unsafe -> Res {
+    move p[0]
+}
+
+func main() {
+}

@@ -1,0 +1,12 @@
+// refuses: mutability.read-only-pointer at 6:14
+// an iterator pointee handed to a `for`
+// message: this `move` takes `p[0]` out
+
+func walk(p: UnsafeConstPointer<Range>) unsafe {
+    for i in move p[0] {
+        print(i)
+    }
+}
+
+func main() {
+}

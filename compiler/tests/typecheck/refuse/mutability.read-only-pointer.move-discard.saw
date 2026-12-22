@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:13
+// the pointee moved out to be dropped
+// message: this `move` takes `p[0]` out
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe {
+    let _ = move p[0]
+}
+
+func main() {
+}

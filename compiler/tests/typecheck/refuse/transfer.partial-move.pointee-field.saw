@@ -1,0 +1,18 @@
+// refuses: transfer.partial-move at 14:5
+// `move p[0].f` takes a field of a pointee, whichever pointer reaches it
+// message: cannot move out of field `res` of `p[0]`
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+struct Holder { res: Res }
+
+extension Holder: NoCopy {}
+
+func grab(p: UnsafeConstPointer<Holder>) unsafe -> Res {
+    move p[0].res
+}
+
+func main() {
+}

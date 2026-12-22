@@ -1,0 +1,18 @@
+// refuses: transfer.implicit-copy at 14:10
+// a NoCopy pointee passed by value with nothing written
+// message: which is NoCopy, by value
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func sink(r: Res) -> Int {
+    r.id
+}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe -> Int {
+    sink(p[0])
+}
+
+func main() {
+}

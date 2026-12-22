@@ -1,0 +1,22 @@
+// refuses: mutability.read-only-pointer at 18:16
+// a move in a closure that captured the pointer
+// message: this `move` takes `p[0]` out
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func run(body: () sync -> Int) -> Int {
+    body()
+}
+
+func sink(r: Res) sync -> Int {
+    r.id
+}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe -> Int {
+    run({ sink(move p[0]) })
+}
+
+func main() {
+}

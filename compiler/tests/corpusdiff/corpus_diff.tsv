@@ -1328,6 +1328,7 @@ errors/place_window_enum_method_let_root.saw	pass	judged by its own directives	m
 errors/place_window_root_read_teaches_the_asymmetry.saw	pass	judged by its own directives	loan.window-root: `v` is borrowed here while the window of `[]` opened at 32:5 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root is reached on
 errors/place_window_through_a_forced_lend_charges_its_root.saw	pass	judged by its own directives	loan.window-root: `b` is borrowed exclusively here while the window of `opt` opened at 35:13 holds `b` exclusively until the window closes; a window charges its whole root until it closes, so the root
 errors/place_write_immutable_root.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `m["k"]` would let it be written, and `m` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var`
+errors/pointer_moved_out_of_read_only.saw	pass	judged by its own directives	mutability.read-only-pointer: this `move` takes `p[0]` out, which ends the value in its place as a write would, and `p` is a read-only pointer (`UnsafeConstPointer<pointer_moved_out_of_read_only.Res>`
 errors/pointer_writable_from_read_only_pointer.saw	pass	judged by its own directives	unsafe.writable-pointer: a read-only pointer is converted to the writable pointer `UnsafePointer<Int>`: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge o
 errors/pointer_writable_from_shared.saw	pass	judged by its own directives	unsafe.writable-pointer: a shared reference is converted to the writable pointer `UnsafePointer<Int>`: a writable pointer comes from a writable reference; use `UnsafeConstPointer` where the pointer is
 errors/pointer_written_through_read_only.saw	pass	judged by its own directives	mutability.read-only-pointer: this assignment writes `words[0]`, and `words` is a read-only pointer (`UnsafeConstPointer<Int>`), through which nothing is written: a writable pointer comes from a writa
@@ -2257,6 +2258,7 @@ place_window_nested_writes_land.saw	pass	judged by its own directives	-
 place_window_root_read_in_assignment_rhs.saw	pass	judged by its own directives	-
 place_write_self_rhs.saw	pass	judged by its own directives	-
 plain_type_generic_method.saw	pass	judged by its own directives	-
+pointer_moved_out.saw	pass	judged by its own directives	-
 pointer_prefix_deref.saw	refused	typecheck slice.not-yet	`syntax.expr.move-deref.name` is not in the bootstrap slice yet
 pointer_read_only_uses.saw	pass	judged by its own directives	-
 pointer_writable_from_named_accessors.saw	pass	judged by its own directives	-

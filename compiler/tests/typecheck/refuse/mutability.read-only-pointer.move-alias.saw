@@ -1,0 +1,16 @@
+// refuses: mutability.read-only-pointer at 12:5
+// a move through an alias of the pointer type
+// message: `p` is a read-only pointer (`UnsafeConstPointer<
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+type ReadRes = UnsafeConstPointer<Res>
+
+func grab(p: ReadRes) unsafe -> Res {
+    move p[0]
+}
+
+func main() {
+}

@@ -1,0 +1,18 @@
+// refuses: mutability.read-only-pointer at 14:10
+// the pointee moved into a by-value parameter
+// message: this `move` takes `p[0]` out
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func sink(r: Res) -> Int {
+    r.id
+}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe -> Int {
+    sink(move p[0])
+}
+
+func main() {
+}

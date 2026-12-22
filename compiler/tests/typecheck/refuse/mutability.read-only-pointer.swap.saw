@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:5
+// `swap` of two elements in a view of the pointee
+// message: this exclusive borrow of `p[0..2]` would let it be written
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func turn(p: UnsafeConstPointer<Res>) unsafe {
+    p[0..2].swap(0, 1)
+}
+
+func main() {
+}

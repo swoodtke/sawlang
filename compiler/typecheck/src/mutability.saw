@@ -96,8 +96,9 @@ extension TcProgram {
     // `&self` is read-only all the way down: storage the receiver points at
     // is as unwritable as its own fields, and only an `UnsafePointer`'s
     // pointee, or a place a `&self` accessor lends, is written through it. An
-    // `UnsafeConstPointer`'s pointee is never written, whatever holds the
-    // pointer (pinned by the `mutability.read-only-pointer` fixtures).
+    // `UnsafeConstPointer`'s pointee is never written or moved out, whatever
+    // holds the pointer (pinned by the `mutability.read-only-pointer`
+    // fixtures).
     // A capture is judged as its closure declares it: a by-value, `move` or
     // `copy` capture is judged exactly as a `let` of its type in every
     // closure, and a `[&var x]` capture or an implicit `self` under
@@ -199,6 +200,7 @@ extension TcProgram {
         }
         self.check_exclusive_windows(&skipped, &var tables, &layer)
         self.check_pointer_casts(&skipped, &var tables, &layer)
+        self.check_pointee_moves(&skipped, &layer)
         self.check_unwritten_vars(&skipped, &var tables, &layer)
     }
 
@@ -470,6 +472,57 @@ extension TcProgram {
             node = receiver
         }
         true
+    }
+
+    // Every spelled `move` of a raw pointer's pointee. A move ends the value
+    // in its place as surely as a write does, so the pointer that refuses the
+    // write refuses the move: the owner behind a read-only pointer still ends
+    // the value itself. The operand's own base is the only pointer to ask,
+    // since `check_whole_move` refuses a move of a part of the pointee.
+    func check_pointee_moves(&var self, skipped: &TcNodeTable<Bool>, layer: &FrontLayer) {
+        var k = layer.node_first
+        let n = self.res.nodes.len()
+        while k < n {
+            let e = k
+            k = k + 1
+            if skipped[e] || not self.has_alt(e, Alt.Expr_Move_Place) {
+                continue
+            }
+            let place = self.res.first_node_child(e)
+            if not (self.has_alt(place, Alt.Expr_Subscript_Single) || self.has_alt(place, Alt.Expr_Subscript_Multi)) {
+                continue
+            }
+            let pointer = self.res.first_node_child(place)
+            if let verdict = self.pointee_verdict(pointer) {
+                if not verdict.ok {
+                    self.refuse_pointee_move(e, place, verdict)
+                }
+            }
+        }
+    }
+
+    // Refuses `move` expression `e` of `place`, a pointee `verdict` keeps in
+    // its place. A copy is offered only where the pointee's type has one.
+    func refuse_pointee_move(&var self, e: Int, place: Int, verdict: TcWriteVerdict) {
+        let m = self.node_module(e)
+        let text = self.text(m, place)
+        let t = self.final_type(place)
+        var msg = StringBuilder()
+        try! msg.append("this `move` takes `")
+        try! msg.append(text)
+        try! msg.append("` out, which ends the value in its place as a write would")
+        self.append_read_only_pointer(&var msg, verdict.at)
+        try! msg.append(", through which nothing is written or moved out: take an `UnsafePointer`, which comes from a writable reference, `&var x`")
+        if self.open_tier(t) {
+            try! msg.append(", or copy the value, which a `Copy` or an `ExplicitCopy` bound allows")
+        } else if self.copies_silently(t) {
+            try! msg.append(", or copy the value by dropping the `move`")
+        } else if self.established_tier(t).equals("ExplicitCopy") {
+            try! msg.append(", or copy the value with `")
+            try! msg.append(text)
+            try! msg.append(".copy()`")
+        }
+        self.refuse_in(m, e, verdict.reason.rule(), msg.build())
     }
 
     // Refuses cast `e` from a read-only pointer to writable pointer type `to`.
@@ -748,14 +801,16 @@ extension TcProgram {
     }
 
     // THE raw-pointer step of the funnel: whether the pointee of pointer
-    // expression `e` may be written, or `None` when `e`'s value is no raw
-    // pointer. The pointer type alone decides, whatever binding, alias or
-    // reference holds it: an `UnsafePointer` writes, an `UnsafeConstPointer`
-    // never does. A walk stops at the first pointer it meets from the place, so
-    // a writable pointer read out of a read-only pointee still writes its own.
+    // expression `e` may be written or moved out, or `None` when `e`'s value is
+    // no raw pointer. The pointer type alone decides, whatever binding, alias
+    // or reference holds it: an `UnsafePointer`'s may, an
+    // `UnsafeConstPointer`'s never. A walk stops at the first pointer it meets
+    // from the place, so a writable pointer read out of a read-only pointee
+    // still writes its own.
     // ENTRY POINTS:
     //     place_verdict (a range view's base, a subscript's base, `*p`)
     //     exclusive_borrow_ok (an accessor's receiver)
+    //     check_pointee_moves (a spelled `move`'s operand)
     func pointee_verdict(&self, e: Int) -> TcWriteVerdict? {
         var t = self.final_type(e)
         let r = self.referent(t)
@@ -1029,20 +1084,27 @@ extension TcProgram {
                 try! msg.append("` borrows its place shared, which never writes: write `borrow var`")
             },
             case ReadOnlyPointer -> {
-                var t = self.final_type(at)
-                if self.is_reference(t) {
-                    t = self.deref_type(t)
-                }
-                // An alias's own name does not say the pointer is read-only.
-                t = self.types.unaliased(t)
-                try! msg.append(", and `")
-                try! msg.append(name)
-                try! msg.append("` is a read-only pointer (`")
-                try! msg.append(self.type_text(t))
-                try! msg.append("`), through which nothing is written: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge one casts through `Int`, `p as Int as UnsafePointer<T>`")
+                self.append_read_only_pointer(&var msg, at)
+                try! msg.append(", through which nothing is written: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge one casts through `Int`, `p as Int as UnsafePointer<T>`")
             },
             case Allowed -> {}
         }
+    }
+
+    // Names pointer expression `at` as the read-only pointer that refuses,
+    // with its type.
+    func append_read_only_pointer(&var self, msg: &var StringBuilder, at: Int) {
+        var t = self.final_type(at)
+        if self.is_reference(t) {
+            t = self.deref_type(t)
+        }
+        // An alias's own name does not say the pointer is read-only.
+        t = self.types.unaliased(t)
+        try! msg.append(", and `")
+        try! msg.append(self.text(self.node_module(at), at))
+        try! msg.append("` is a read-only pointer (`")
+        try! msg.append(self.type_text(t))
+        try! msg.append("`)")
     }
 
     // Whether call `e` lends through std's `Arc`, whose read-only `value()`

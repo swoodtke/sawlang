@@ -19286,10 +19286,24 @@ func poke(p: UnsafeConstPointer<Int>) unsafe {
 }
 ```
 
-Reading, `&p[0].n`, a `&self` method and assigning a `var p` another pointer
-are legal. The pointer nearest the place decides: where the pointee of a
-read-only pointer holds an `UnsafePointer`, a write through that one is legal,
-and a read-only pointer held in a writable pointee writes nothing.
+A `move` of the pointee is refused by the same rule. A move ends the value in
+its place as a write does, and the binding behind a read-only pointer still
+owns that value and would destroy it a second time. Take an `UnsafePointer` to
+move the value out, or copy it:
+
+```saw-error
+// error-rule: mutability.read-only-pointer
+// error-contains: copy the value with `p[0].copy()`
+func grab(p: UnsafeConstPointer<Vector<Int>>) unsafe -> Vector<Int> {
+    move p[0]
+}
+```
+
+Reading, `&p[0].n`, `p[0].copy()`, a `&self` method and assigning a `var p`
+another pointer are legal. The pointer nearest the place decides: where the
+pointee of a read-only pointer holds an `UnsafePointer`, a write or a `move`
+through that one is legal, and a read-only pointer held in a writable pointee
+writes nothing and gives nothing up.
 
 #### Alignment of a raw pointer's target
 
@@ -19808,6 +19822,10 @@ public func pop(&var self) unsafe -> T? {
   `ExplicitCopy` element has a second answer, `ptr[i].copy()`, which duplicates
   the element and leaves the slot occupied. A trivial or `Copy` element
   reads as a copy with no spelling, exactly as it does elsewhere.
+- **The pointer is an `UnsafePointer`.** Through an `UnsafeConstPointer`,
+  `move ptr[i]` is the compile error `mutability.read-only-pointer` at every
+  copy tier (see [Writable pointers come from writable
+  references](#writable-pointers-come-from-writable-references)).
 - **The pointer binding is untouched.** `move ptr[i]` retires no binding: the
   pointer is the place's base, not the value transferred, and it stays usable
   on the next line.

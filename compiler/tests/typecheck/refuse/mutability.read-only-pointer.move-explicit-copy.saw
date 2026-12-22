@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:5
+// an ExplicitCopy pointee: the message names its `.copy()`
+// message: copy the value with `p[0].copy()`
+
+func grab(p: UnsafeConstPointer<Vector<Int>>) unsafe -> Vector<Int> {
+    move p[0]
+}
+
+func main() {
+}

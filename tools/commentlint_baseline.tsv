@@ -283,7 +283,6 @@ compiler/typecheck/src/bodies.saw	refs.position	1	refuses `infer.failed` where n
 compiler/typecheck/src/bodies.saw	refs.position	1	that name is seen: the call of the field's value (SL:open-questions
 compiler/typecheck/src/bodies.saw	refs.position	1	the place it lends (design 141). Each is read off the use the place's
 compiler/typecheck/src/bodies.saw	refs.position	1	the tail are checked against (design 213). A reference binding returned
-compiler/typecheck/src/bodies.saw	refs.position	1	tracks (design 219). `move o!` moves the whole binding `o`.
 compiler/typecheck/src/bodies.saw	refs.position	1	use that writes (design 141); -1 for any other tie.
 compiler/typecheck/src/bodies.saw	refs.position	1	used whole, a lend call's or a `borrow` binding's (SL:borrowing §2.2,
 compiler/typecheck/src/bodies.saw	refs.position	2	write switches to (SL:borrowing §12.4, SL-684). -1 for any other tie.

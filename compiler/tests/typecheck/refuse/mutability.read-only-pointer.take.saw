@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:5
+// `take()` of an optional pointee, which writes `None` there
+// message: this exclusive borrow of `p[0]` would let it be written
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func grab(p: UnsafeConstPointer<Res?>) unsafe -> Res? {
+    p[0].take()
+}
+
+func main() {
+}

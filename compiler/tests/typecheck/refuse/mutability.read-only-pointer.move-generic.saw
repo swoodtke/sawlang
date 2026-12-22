@@ -1,0 +1,11 @@
+// refuses: mutability.read-only-pointer at 7:5
+// a type parameter's pointee: the copy offered is what a bound allows
+// message: `p` is a read-only pointer (`UnsafeConstPointer<T>`)
+// message: copy the value, which a `Copy` or an `ExplicitCopy` bound allows
+
+func grab<T>(p: UnsafeConstPointer<T>) unsafe -> T {
+    move p[0]
+}
+
+func main() {
+}

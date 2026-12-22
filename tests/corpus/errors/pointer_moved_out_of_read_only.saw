@@ -1,0 +1,32 @@
+// A value is never moved out through a read-only pointer: the `let` behind it
+// still owns the value and ends it a second time. The refusal names the way
+// out, an `UnsafePointer` or a copy where the type has one.
+// EXPECT: error
+// EXPECT-ERROR-RULE: mutability.read-only-pointer
+// EXPECT-ERROR-CONTAINS: this `move` takes `p[0]` out
+// EXPECT-ERROR-CONTAINS: through which nothing is written or moved out
+// EXPECT-ERROR-CONTAINS: take an `UnsafePointer`
+// EXPECT-ERROR-CONTAINS: copy the value with `p[0].copy()`
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) {
+        print("deinit {}", self.id)
+    }
+}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe -> Res {
+    move p[0]
+}
+
+func grab_numbers(p: UnsafeConstPointer<Vector<Int>>) unsafe -> Vector<Int> {
+    move p[0]
+}
+
+func main() unsafe {
+    let kept = Res(id: 1)
+    print(grab((&kept) as UnsafeConstPointer<Res>).id)
+    let numbers: Vector<Int> = [1, 2]
+    print(grab_numbers((&numbers) as UnsafeConstPointer<Vector<Int>>).len())
+}

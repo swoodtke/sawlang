@@ -852,8 +852,9 @@ var u = w.copy()       // explicit duplicate
   (no exception for any type); an atomic's writable pointer from `&self` is
   `Atomic.pointer()`. A cast from `UnsafeConstPointer` to `UnsafePointer` is
   the same error; `p as Int as UnsafePointer<T>` is the explicit escape, and
-  a write, `&var` or `&var self` call through an `UnsafeConstPointer` (`p[0] = v`,
-  `p[0].n = v`) is `mutability.read-only-pointer`.
+  a write, `&var`, `&var self` call or `move` through an `UnsafeConstPointer`
+  (`p[0] = v`, `p[0].n = v`, `move p[0]`) is `mutability.read-only-pointer`:
+  to move the value out take an `UnsafePointer`, or copy it.
   Call sites mirror the sigil: `f(&x)` / `f(&var x)` (and `x`
   must be `var`). Mutate through `&var` via compound assignment, methods, or
   whole-referent REPLACEMENT `x = v` (design 110 — uniform across functions,

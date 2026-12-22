@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:5
+// a read-only pointer read out of a writable pointee: the pointer nearest the place decides
+// message: `p[0]` is a read-only pointer
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func grab(p: UnsafePointer<UnsafeConstPointer<Res>>) unsafe -> Res {
+    move p[0][0]
+}
+
+func main() {
+}

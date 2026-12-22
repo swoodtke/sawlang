@@ -1,0 +1,19 @@
+// refuses: mutability.read-only-pointer at 14:9
+// a pointer held in a field of `self`
+// message: this `move` takes `self.at[0]` out
+// message: `self.at` is a read-only pointer
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+struct Reader { at: UnsafeConstPointer<Res> }
+
+extension Reader {
+    func grab(&self) unsafe -> Res {
+        move self.at[0]
+    }
+}
+
+func main() {
+}

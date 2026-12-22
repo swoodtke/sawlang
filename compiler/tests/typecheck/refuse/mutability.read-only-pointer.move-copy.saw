@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:5
+// a Copy pointee: a `move` of it skips the retain a copy makes
+// message: copy the value by dropping the `move`
+
+func grab(p: UnsafeConstPointer<String>) unsafe -> String {
+    move p[0]
+}
+
+func main() {
+}

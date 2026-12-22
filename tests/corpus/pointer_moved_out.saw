@@ -1,0 +1,161 @@
+// A value moves out through an `UnsafePointer`, whose slot is the author's to
+// keep track of, and each one deinits once. An `UnsafeConstPointer` gives a
+// copy and never the value: a Copy read, a `.copy()`, a borrow and a `match`
+// that borrows leave the owner's value in place.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// bound 1
+// deinit 1
+// argument 2
+// deinit 2
+// finish 3
+// deinit 4
+// returned 5
+// deinit 5
+// matched 6
+// deinit 6
+// optional 7
+// deinit 7
+// unwrapped 8
+// deinit 8
+// captured 9
+// deinit 9
+// held 10
+// deinit 10
+// inner 11
+// deinit 11
+// read name [1, 2] 3
+// borrowed 12
+// kept 12
+// deinit 12
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) {
+        print("deinit {}", self.id)
+    }
+}
+
+extension Res {
+    func finish(&var self) consumes -> Int {
+        self.id
+    }
+
+    func look(&self) -> Int {
+        self.id
+    }
+}
+
+enum Cell { case Full(r: Res), case Empty }
+
+extension Cell: NoCopy {}
+
+struct Shelf { at: UnsafePointer<Res> }
+
+// A slot nothing else owns, holding `value`.
+func place<T>(value: T) unsafe -> UnsafePointer<T> {
+    guard let raw = GlobalAllocator().alloc(sizeof<T>(), alignof<T>()) else {
+        panic("place: allocation failed")
+    }
+    let slot = raw as UnsafePointer<T>
+    slot[0] = move value
+    slot
+}
+
+func release<T>(slot: UnsafePointer<T>) unsafe {
+    GlobalAllocator().dealloc(slot as UnsafePointer<Int8>, sizeof<T>(), alignof<T>())
+}
+
+func take_out<T>(slot: UnsafePointer<T>) unsafe -> T {
+    let value = move slot[0]
+    release(slot)
+    move value
+}
+
+func sink(word: String, r: Res) {
+    print("{} {}", word, r.id)
+}
+
+func run(body: () sync -> Void) {
+    body()
+}
+
+func moves() unsafe {
+    let a = place(Res(id: 1))
+    if 1 < 2 {
+        let r = move a[0]
+        print("bound {}", r.id)
+    }
+    a[0] = Res(id: 2)
+    sink("argument", move a[0])
+    a[0] = Res(id: 3)
+    print("finish {}", (move a[0]).finish())
+    a[0] = Res(id: 4)
+    let _ = move a[0]
+    release(a)
+
+    sink("returned", take_out(place(Res(id: 5))))
+
+    let cell = place(Cell.Full(r: Res(id: 6)))
+    match move cell[0] {
+        case Full(r) -> print("matched {}", r.id),
+        case Empty -> print("empty")
+    }
+    release(cell)
+
+    let maybe: UnsafePointer<Res?> = place(Optional<Res>.Some(Res(id: 7)))
+    if let r = move maybe[0] {
+        print("optional {}", r.id)
+    }
+    maybe[0] = Res(id: 8)
+    sink("unwrapped", move maybe[0]!)
+    release(maybe)
+
+    let b = place(Res(id: 9))
+    run({ sink("captured", move b[0]) })
+    b[0] = Res(id: 10)
+    let shelf = Shelf(at: b)
+    sink("held", move shelf.at[0])
+
+    // The pointer nearest the place decides, whatever holds it.
+    b[0] = Res(id: 11)
+    let outer = (&b) as UnsafeConstPointer<UnsafePointer<Res>>
+    sink("inner", move outer[0][0])
+    release(b)
+}
+
+func copied<T: Copy>(p: UnsafeConstPointer<T>) unsafe -> T {
+    p[0]
+}
+
+func copies() unsafe {
+    let name = "name"
+    let numbers: Vector<Int> = [1, 2]
+    let count = 3
+    let copy = ((&numbers) as UnsafeConstPointer<Vector<Int>>)[0].copy()
+    print("read {} [{}, {}] {}", copied((&name) as UnsafeConstPointer<String>), copy[0], copy[1],
+          copied((&count) as UnsafeConstPointer<Int>))
+
+    let cell = Cell.Full(r: Res(id: 12))
+    let p = (&cell) as UnsafeConstPointer<Cell>
+    match p[0] {
+        case Full(r) -> print("borrowed {}", r.look()),
+        case Empty -> print("empty")
+    }
+    if let r = held(&cell) {
+        print("kept {}", r)
+    }
+}
+
+func held(cell: &Cell) -> Int? {
+    match cell {
+        case Full(r) -> r.id,
+        case Empty -> None
+    }
+}
+
+func main() {
+    moves()
+    copies()
+}

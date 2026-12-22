@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 12:13
+// a pointer bound by a `let`, cast there from a reference
+// message: `p` is a read-only pointer
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+func main() unsafe {
+    let kept = Res(id: 1)
+    let p = (&kept) as UnsafeConstPointer<Res>
+    let r = move p[0]
+    print(r.id)
+}

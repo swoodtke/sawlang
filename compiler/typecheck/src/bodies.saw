@@ -6462,7 +6462,8 @@ extension TcProgram {
     // an element would leave its owner half-owned. Two places move a part
     // out: `move self.f` in a `consumes` body, whose receiver ends with the
     // call, and an element through a raw pointer, whose occupancy nothing
-    // tracks (design 219). `move o!` moves the whole binding `o`.
+    // tracks, though never a read-only one (`check_pointee_moves`).
+    // `move o!` moves the whole binding `o`.
     func check_whole_move(&var self, e: Int, operand: Int) {
         let place = self.unparen(operand)
         if self.has_alt(place, Alt.Expr_Name) || self.has_alt(place, Alt.Expr_NameRef) {
@@ -18339,7 +18340,7 @@ extension TcProgram {
 
     // `t`'s copy tier as a refusal names it, `ExplicitCopy` or `NoCopy`, or
     // "" where a type parameter, `Self` or a projection leaves it open.
-    func established_tier(&var self, t: Int) -> String {
+    public func established_tier(&var self, t: Int) -> String {
         if self.open_tier(t) {
             return ""
         }

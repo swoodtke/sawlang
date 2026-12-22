@@ -1,0 +1,19 @@
+// refuses: mutability.read-only-pointer at 14:25
+// the pointee moved into a field of a new value
+// message: this `move` takes `p[0]` out
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+struct Holder { res: Res }
+
+extension Holder: NoCopy {}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe {
+    let h = Holder(res: move p[0])
+    print(h.res.id)
+}
+
+func main() {
+}

@@ -1,0 +1,20 @@
+// refuses: mutability.read-only-pointer at 16:6
+// the pointee moved into a `consumes` method
+// message: this `move` takes `p[0]` out
+
+struct Res { id: Int }
+
+extension Res: NoCopy {}
+
+extension Res {
+    func finish(&var self) consumes -> Int {
+        self.id
+    }
+}
+
+func grab(p: UnsafeConstPointer<Res>) unsafe -> Int {
+    (move p[0]).finish()
+}
+
+func main() {
+}

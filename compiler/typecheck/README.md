@@ -222,8 +222,9 @@ final, or for the one call where it is not:
    receiver; a binding a closure captured, by the capture: a by-value,
    `move` or `copy` capture is judged exactly as a `let` of its type, in
    every closure (SL-472). A raw pointer's pointee is judged by the pointer's
-   type alone: an `UnsafePointer`'s is written, an `UnsafeConstPointer`'s
-   never is (`mutability.read-only-pointer`, SL-1296). A
+   type alone: an `UnsafePointer`'s is written and moved out, an
+   `UnsafeConstPointer`'s never is (`mutability.read-only-pointer`,
+   SL-1296). A
    bare `borrow` statement lends its place shared, so a write through it is
    refused whatever the root (SL-487). Then **escaping consumes**
    (`captures.saw`): a consuming use of a by-value capture inside a closure
