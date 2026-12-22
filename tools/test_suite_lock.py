@@ -41,8 +41,8 @@ def env_for(lock):
                 SAW_SUITE_LOCK_POLL="1")
 
 
-def lock_tool(lock, *args):
-    return subprocess.run(["sh", LOCK_TOOL] + list(args), cwd=REPO, env=env_for(lock),
+def lock_tool(lock, *args, cwd=REPO):
+    return subprocess.run(["sh", LOCK_TOOL] + list(args), cwd=cwd, env=env_for(lock),
                           capture_output=True, text=True)
 
 
@@ -76,6 +76,42 @@ def free_lock(root):
           "release removes the holder file and the directory", r.stdout + r.stderr)
     r = lock_tool(lock, "release")
     check(r.returncode != 0, "releasing a lock nobody holds fails", r.stdout + r.stderr)
+
+
+def second_checkout(root):
+    """The lock script of another checkout: a copy, in a `tools/` of its own."""
+    tools = os.path.join(root, "second", "tools")
+    if not os.path.isdir(tools):
+        os.makedirs(tools)
+        shutil.copy(LOCK_TOOL, tools)
+    return os.path.join(tools, "suite_lock.sh")
+
+
+def other_checkout(root):
+    """A lock is given back by the checkout that took it, from the directory it
+    took it from, or by force."""
+    lock = os.path.join(root, "other")
+    elsewhere = os.path.join(root, "elsewhere")
+    os.mkdir(elsewhere)
+    lock_tool(lock, "acquire", "--pid", ME, "the holder's run")
+    r = lock_tool(lock, "release", cwd=elsewhere)
+    check(r.returncode == 1 and os.path.exists(os.path.join(lock, "holder"))
+          and "NOT released" in r.stdout and "the holder's run" in r.stdout and "release --force" in r.stdout,
+          "a release from another directory leaves the lock and names its holder", r.stdout + r.stderr)
+    r = subprocess.run(["sh", second_checkout(root), "release"], cwd=REPO, env=env_for(lock),
+                       capture_output=True, text=True)
+    check(r.returncode == 1 and os.path.exists(os.path.join(lock, "holder")) and "NOT released" in r.stdout,
+          "another checkout's script, run from the holder's directory, leaves the lock", r.stdout + r.stderr)
+    r = lock_tool(lock, "release", "--force", cwd=elsewhere)
+    check(r.returncode == 0 and not os.path.exists(lock), "release --force clears it from anywhere",
+          r.stdout + r.stderr)
+    os.mkdir(lock)
+    r = lock_tool(lock, "release")
+    check(r.returncode == 1 and os.path.exists(lock) and "an unknown holder" in r.stdout,
+          "a lock with no holder file is not given back without --force", r.stdout + r.stderr)
+    lock_tool(lock, "release", "--force")
+    r = lock_tool(lock, "release", "--please")
+    check(r.returncode == 2, "an unknown release option is a usage error", r.stdout + r.stderr)
 
 
 def held_lock(root):
@@ -134,6 +170,27 @@ def build_sh(root):
           "build.sh releases the lock when the gate ends", out)
     check("yielding" not in out and not os.path.exists(os.path.join(tracker.dir, "count")),
           "build.sh never yields, or asks the tracker", out)
+
+
+def lost_lock(root):
+    """A gate whose lock another checkout holds by its end leaves that lock and
+    still exits with its own status."""
+    lock = os.path.join(root, "lost")
+    stub = os.path.join(root, "losing_python")
+    for ending, status in (("exit 0", 0), ("exit 5", 5), ("kill -TERM $PPID; exit 0", 143)):
+        with open(stub, "w") as fh:
+            fh.write('#!/bin/sh\nsh "%s" release --force\nsh "%s" acquire --pid %s "the next run"\n%s\n'
+                     % (LOCK_TOOL, second_checkout(root), ME, ending))
+        os.chmod(stub, 0o755)
+        env = dict(env_for(lock), SAW_PYTHON=stub)
+        r = subprocess.run(["./build.sh", "test"], cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
+        out = r.stdout + r.stderr
+        check(r.returncode == status, "a gate that lost its lock and ends with `%s` exits %d, not %d"
+              % (ending, status, r.returncode), out)
+        holder = os.path.join(lock, "holder")
+        check(os.path.exists(holder) and "command: the next run" in open(holder).read() and "NOT released" in out,
+              "the next run keeps its lock when a gate that lost its own ends with `%s`" % ending, out)
+        lock_tool(lock, "release", "--force")
 
 
 def gate_report(running=None, queued=(), held=(), superseded=()):
@@ -607,7 +664,7 @@ def main():
     child_groups.install()
     root = tempfile.mkdtemp(prefix="suite-lock-test-")
     try:
-        for case in (free_lock, held_lock, unknown_holder, build_sh, orphaned_waiter,
+        for case in (free_lock, other_checkout, held_lock, unknown_holder, build_sh, lost_lock, orphaned_waiter,
                      term_releases, term_while_waiting, dead_owner_at_acquire, yield_idle,
                      yield_queued, yield_held, yield_running, yield_gives_back, yield_behind_holder,
                      yield_budget, yield_fallback, yield_status_failure, status_exit_codes,
@@ -619,7 +676,7 @@ def main():
         print("suite lock: FAIL: %s" % f)
     if failures:
         return 1
-    print("suite lock: OK: holder, heartbeat, wait, unknown holder, build.sh, orphaned waiter, "
+    print("suite lock: OK: holder, another checkout's release, heartbeat, wait, unknown holder, build.sh, a lost lock, orphaned waiter, "
           "TERMed gate, TERMed waiter, dead owner, yield to an idle/queued/held/running gate, "
           "give back on a race, yield behind a holder, the yield budget, fallback, "
           "a failing status command, the exit codes, a status script that is broken")

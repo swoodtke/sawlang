@@ -457,8 +457,9 @@ which the waiter queues for the lock like a plain acquire; `build.sh`'s own
 acquire never yields. It waits for a process (`--pid`, by default the calling shell), and
 stops waiting WITHOUT the lock once that process is gone, so a signal that
 kills only the waiter's parent never leaves it to take the lock for
-nobody. `release` removes the holder file and the directory; `status`
-names the holder. A lock directory with no holder file still works and
+nobody. `release` removes the holder file and the directory, and refuses a lock taken
+from another directory, so give it back from the checkout that took it;
+`status` names the holder. A lock directory with no holder file still works and
 reads as an unknown holder. Acquire + gate + release in ONE chained
 FOREGROUND command: `tools/suite_lock.sh acquire '<gate>' && { <gate>;
 rc=$?; tools/suite_lock.sh release; echo GATE=$rc; }` — in SANDBOXED
@@ -469,7 +470,7 @@ never-background and never-stop-while-waiting-or-holding rules apply
 unchanged. Never background the wait or the gate (a stopped agent's
 background waiters die silently); never hold the lock while editing; if
 the command times out, rerun the same command. Clear a stale lock only
-VERIFIED-DEAD, with `release`: no suite process exists (pgrep) AND the
+VERIFIED-DEAD, with `release --force`: no suite process exists (pgrep) AND the
 holder is identified dead. The holder file's pid is the shell that took
 the lock, which in the split form exits at once, so a dead pid alone
 proves nothing; its command and cwd name the taker.

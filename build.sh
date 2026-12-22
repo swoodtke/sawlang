@@ -49,8 +49,10 @@ sh tools/suite_lock.sh acquire --pid $$ "./build.sh test $*"
 # A signal exits with 128 + its number, so the server can tell an interrupted
 # run from a failed one; the exit trap releases the lock either way. Until
 # these traps exist a signal would end this shell holding the lock, so nothing
-# runs between the acquire and them (tools/test_suite_lock.py).
-trap 'sh tools/suite_lock.sh release' EXIT
+# runs between the acquire and them (tools/test_suite_lock.py). A release that
+# refuses, because the lock is another checkout's by then, never replaces the
+# gate's own status.
+trap 'sh tools/suite_lock.sh release || true' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM

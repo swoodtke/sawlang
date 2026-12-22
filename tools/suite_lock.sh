@@ -4,7 +4,8 @@
 #
 #   tools/suite_lock.sh acquire [--yield-to-gate] [--pid PID] COMMAND...
 #                                        wait for the lock, then take it
-#   tools/suite_lock.sh release          give it back
+#   tools/suite_lock.sh release [--force]
+#                                        give it back
 #   tools/suite_lock.sh status           who holds it, if anyone
 #
 # --yield-to-gate, for local runs, also waits while the server's SL patch gate
@@ -29,6 +30,12 @@
 # someone else's lock stale. A lock directory without a holder file works the
 # same and reads as an unknown holder.
 #
+# release gives back only a lock taken by this checkout's script from the
+# caller's own directory: each agent and each server run works in a checkout of
+# its own, while the pid is a shell that has often exited by then. For any other
+# holder it changes nothing, names the holder and exits 1. --force clears a lock
+# whose holder is verified dead, whoever took it.
+#
 # SAW_SUITE_LOCK names another lock directory, SAW_SUITE_LOCK_HEARTBEAT and
 # SAW_SUITE_LOCK_POLL the heartbeat and polling intervals in seconds, and
 # SAW_GATE_STATUS_CMD the gate status command (tools/test_suite_lock.py).
@@ -40,12 +47,13 @@ HEARTBEAT="${SAW_SUITE_LOCK_HEARTBEAT:-300}"
 POLL="${SAW_SUITE_LOCK_POLL:-15}"
 BUDGET="${SAW_SUITE_YIELD_BUDGET_SECONDS:-$(( ${SAW_SUITE_YIELD_BUDGET:-45} * 60 ))}"
 TOOLS=$(dirname "$0")
+CHECKOUT=$(cd "$TOOLS/.." && pwd -P)
 GATE_PROJECT=SL
 
 say() { echo "suite lock: $*"; }
 
 usage() {
-    echo "usage: tools/suite_lock.sh acquire [--yield-to-gate] [--pid PID] COMMAND... | release | status" >&2
+    echo "usage: tools/suite_lock.sh acquire [--yield-to-gate] [--pid PID] COMMAND... | release [--force] | status" >&2
     exit 2
 }
 
@@ -239,8 +247,8 @@ acquire() {
     fi
     now=$(date +%s)
     # Written aside and renamed, so a reader never sees half a holder file.
-    printf 'pid: %s\ncommand: %s\ncwd: %s\nstarted: %s (%s)\n' \
-        "$pid" "$*" "$(pwd)" "$now" "$(utc "$now")" > "$LOCK/.holder.$$"
+    printf 'pid: %s\ncommand: %s\ncwd: %s\ncheckout: %s\nstarted: %s (%s)\n' \
+        "$pid" "$*" "$(pwd)" "$CHECKOUT" "$now" "$(utc "$now")" > "$LOCK/.holder.$$"
     mv "$LOCK/.holder.$$" "$HOLDER"
     # The owner can die between the last poll and the mkdir; nothing would
     # ever release a lock taken for it.
@@ -258,7 +266,18 @@ acquire() {
     fi
 }
 
+# Whether the holder file says this checkout's script took the lock from the
+# caller's directory.
+mine() {
+    [ "$(field cwd)" = "$(pwd)" ] && [ "$(field checkout)" = "$CHECKOUT" ]
+}
+
 release() {
+    if [ -d "$LOCK" ] && [ "$1" != force ] && ! mine; then
+        theirs=$(field checkout)
+        say "NOT released: checkout $CHECKOUT did not take it from $(pwd). It is held by $(describe)${theirs:+, checkout $theirs}. Once that holder is verified dead, clear it with: release --force"
+        exit 1
+    fi
     held=""
     if [ -f "$HOLDER" ]; then
         since=$(field started | sed 's/ .*//')
@@ -279,7 +298,12 @@ status() {
 
 case "${1:-}" in
     acquire) shift; acquire "$@" ;;
-    release) [ $# -eq 1 ] || usage; release ;;
+    release)
+        case "$#${2:-}" in
+            1) release own ;;
+            2--force) release force ;;
+            *) usage ;;
+        esac ;;
     status) [ $# -eq 1 ] || usage; status ;;
     *) usage ;;
 esac

@@ -543,8 +543,8 @@ the signal's number, and it gives the lock back on the way out; the runners
 end the programs they started in sessions of their own first
 (`tools/child_groups.py`, which the `childgroups` battery stage holds them to).
 A KILL can't be caught, so a gate killed that way leaves the lock held. Release
-it with `tools/suite_lock.sh release` once `status` names a holder that is
-gone.
+it with `tools/suite_lock.sh release --force` once `status` names a holder that
+is gone.
 
 ### Where each run gets its sawc cache
 
