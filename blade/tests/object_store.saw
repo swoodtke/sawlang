@@ -56,7 +56,7 @@ func entries(root: String) -> Vector<String> {
 
 func check_round_trip() {
     let root = "{scratch()}/round"
-    var store = ObjectStore.at(root, 100)
+    var store = ObjectStore.at(root, saw_objects(), 100)
     assert(store.fetch("k 1:-2:3") == None, "an empty store has nothing")
     put(&var store, "k 1:-2:3", "one")
     put(&var store, "k 1:2:3", "two")
@@ -74,7 +74,7 @@ func check_damage() {
     let root = "{scratch()}/damage"
     let path = "{root}/objects/g1/k_1_2_3.o"
     let other = "{root}/objects/g1/k_4_5_6.o"
-    var store = ObjectStore.at(root, 100)
+    var store = ObjectStore.at(root, saw_objects(), 100)
     put(&var store, "k 1:2:3", "the object")
     let whole = try! read_bytes(path)
 
@@ -99,12 +99,12 @@ func check_damage() {
 func check_unusable() {
     // A file where the directory should be.
     try! write_bytes("{scratch()}/file", bytes_of("x"))
-    var blocked = ObjectStore.at("{scratch()}/file", 100)
+    var blocked = ObjectStore.at("{scratch()}/file", saw_objects(), 100)
     put(&var blocked, "k 1:2:3", "one")
     assert(blocked.fetch("k 1:2:3") == None, "a store that cannot be made keeps nothing")
     // A file where the first generation should be.
     try! write_bytes("{scratch()}/object.o", bytes_of("x"))
-    var store = ObjectStore.at("{scratch()}/unwritable", 100)
+    var store = ObjectStore.at("{scratch()}/unwritable", saw_objects(), 100)
     try! write_bytes("{scratch()}/unwritable/objects/g1", bytes_of("x"))
     put(&var store, "k 1:2:3", "one")
     assert(store.fetch("k 1:2:3") == None, "nor does one whose generation cannot be written")
@@ -116,7 +116,7 @@ func check_unusable() {
 func check_bound() {
     let root = "{scratch()}/bound"
     // A bound of 8: a generation holds 4, and the fifth entry starts the next.
-    var store = ObjectStore.at(root, 8)
+    var store = ObjectStore.at(root, saw_objects(), 8)
     var most = 0
     var i = 0
     while i < 40 {
@@ -140,7 +140,7 @@ func check_environment() {
         try! Env.unset(name)
     }
     assert(cache_directory() == None, "no variable names a directory")
-    var nowhere = ObjectStore.open(&try! store_setting())
+    var nowhere = ObjectStore.open(&try! store_setting(), saw_objects(), false)
     assert(nowhere.fetch("k 1:2:3") == None, "and the store is then not used")
     try! Env.set("HOME", "/h")
     assert(cache_directory()!.equals("/h/.cache/blade"), "HOME is the last resort")

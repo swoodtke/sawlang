@@ -146,20 +146,22 @@ Only the root package's table counts, and a dependency is never reported.
 
 ## Object store
 
-A build of an `[sos]` image keeps the Saw object `sawc` compiled in a store that
-every output directory shares. A later build with the same inputs, into another
-`--out-dir` or from another checkout, copies that object, runs no `sawc build`,
-and compiles only its C before it links. It prints
+A build of an `[sos]` image keeps the objects it compiled in a store that every
+output directory shares: the Saw object, each C object, and the whole archive of
+a package with `archive = true`. A later build with the same inputs, into
+another `--out-dir` or from another checkout, copies them, runs no `sawc build`
+and no C compile, and links. It prints
 
 ```text
+      Taking out/native/lz4wrap/archive.a from the store
     Linking app (object from the store)
 ```
 
 where a compile prints `Compiling app v0.1.0 (sosimg, <triple>)` and a build
 that finds its objects in its own output directory prints `Linking app (objects
-up to date)`. Hosted builds, `blade test` and C objects do not use the store.
+up to date)`. Hosted builds and `blade test` do not use the store.
 
-An entry is found by the image's object key, which also decides whether an
+A Saw object is found by the image's object key, which also decides whether an
 output directory's own object is up to date. The key covers `Saw.toml` and
 `Saw.lock`, the package's `.saw` files, each dependency's `.saw` files and
 `Saw.toml`, each `--module-path` module's `.saw` files, every `Saw.toml` nested
@@ -173,10 +175,33 @@ where its sources lie. A symbolic link counts as the file it leads to, as it doe
 a SHA-256. A linker script, a native unit and a `[native]` input
 reach the link and not the key.
 
+A C object is found in two steps, since what it reads is known only from a
+compile. Its clang (path, version and what `clang -###` says of a compile), its
+arguments and its source find the lists of headers earlier compiles read, and
+the contents of one list's files name the object. A file that newly shadows one
+of them, in an include directory or beside a file that was read, is part of
+that name too. An archive is found the same way, by its members' and the
+archiver's. Files go by package name and path under it here as well, and an
+output directory copied into another checkout is fresh there.
+
+An object that depends on something no depfile names is never stored, and stays
+in its output directory as fresh as its depfile says, which misses such a change.
+Two things tell. One is the text of the source and of each header it read from a
+package or an include directory: `.incbin`, the assembler's `.include`, `__DATE__`, `__TIME__`,
+`__TIMESTAMP__`, or a `__has_include` whose operand is not a name in quotes or
+angle brackets, in a comment too. A header a plain `__has_include(<X>)` asks for
+is part of the key. The other is a word of the package's `c-flags` that is not
+known to name no file: `-std=`, `-W...`, `-U`, `-g` and the usual `-f` code
+generation flags are known, and any other (`-isystem`, `-include`,
+`-fprofile-use=`, `-gsplit-dwarf`, `-save-temps`) is not. An archive is one
+entry, so the first edit of a member after an archive came from the store
+compiles every member once. A checkout whose path holds a `=` shares no C with
+another, since clang cannot map such a directory out of an object.
+
 | Variable | Meaning |
 |---|---|
-| `BLADE_CACHE_DIR` | Blade's cache directory; the store is `objects/` in it. Without it the directory is `$XDG_CACHE_HOME/blade`, else `$HOME/.cache/blade`. |
-| `BLADE_CACHE_ENTRIES` | The most objects the store keeps, at least 2. The default is 2048, about 1.2 GB of 600 KB objects. As the store fills, the objects no build has used for longest are removed. |
+| `BLADE_CACHE_DIR` | Blade's cache directory; the store is `objects/` (Saw) and `c-objects/` (C) in it. Without it the directory is `$XDG_CACHE_HOME/blade`, else `$HOME/.cache/blade`. |
+| `BLADE_CACHE_ENTRIES` | The most entries of each kind the store keeps, at least 2. The default is 2048: about 1.2 GB of 600 KB Saw objects, and as many C entries, an object and its lists of inputs being two. As the store fills, the objects no build has used for longest are removed. |
 | `BLADE_OBJECT_CACHE` | `off` builds without the store: nothing is read or written. |
 | `SAWC_OBJECT_CACHE` | `off` turns off `sawc`'s object cache and Blade's store too. |
 
@@ -186,7 +211,8 @@ outside the output directory.
 
 `--out-dir` still writes nothing under `.build/`, and the store is outside the
 package. `blade clean` leaves it alone, and the directory can be deleted at any
-time. `--force` compiles without reading the store and replaces the entry.
+time. `--force` compiles the Saw half, and any C its output directory does not
+hold fresh, without reading the store, and replaces the entries.
 
 The store does not decide whether a build succeeds. Each entry records its
 key and a digest of the object, checked on every use, and an entry that fails
@@ -381,8 +407,14 @@ NEON or floating point (`-neon,-fp-armv8`), so no C code touches the FP/SIMD
 registers; the features reach the compiler and not the assembler, so a `.S`
 unit that saves FP state still assembles.
 
-The image's Saw object is shared between output directories
-([Object store](#object-store)); its C objects are not.
+An image's objects are shared between output directories
+([Object store](#object-store)). So that they can be, an image's C compiles with
+`-ffile-prefix-map` for each package's directory and `-ffile-compilation-dir=.`:
+`__FILE__` in a dependency's C is `PACKAGE/PATH` (`lz4wrap/c/glue.c`), which
+`#include __FILE__` does not find, and with
+`c-flags = ["-g"]` so are the names in its debug information. Point the debugger
+at the sources with a source map (`settings set target.source-map lz4wrap
+/path/to/lz4wrap` in LLDB). A hosted build's C keeps its full paths.
 
 **Debug info.** A hosted build keeps `-g`, and sawc's link leaves a `.dSYM` that
 holds the C compile units beside the Saw ones. Its debug map names the objects

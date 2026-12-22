@@ -1,0 +1,62 @@
+// A file of an image's C goes by its place, its package's name and its path
+// there, which reads back to the file: a package that lies inside another names
+// its own files, a directory whose name only begins like a package's is in
+// none, and a system header or a relative path stands as written. The clang
+// maps name each root, the innermost last, since clang takes the last match. And
+// an object goes to the store only when each `c-flags` word is one known to have
+// clang read and write nothing its depfile does not name. And the paths one
+// `find` is asked about are cut into runs a command can take, none left out.
+
+import blade.imagec.{Places, is_storable, run_ends}
+
+func places_of(app: String, musl: String) -> Places {
+    let names: Vector<String> = ["app", "musl", "inner"]
+    let dirs: Vector<String> = [app, musl, "{app}/.blade/deps/inner"]
+    Places(names: &names, dirs: &dirs)
+}
+
+func main() {
+    let places = places_of("/w/app", "/w/musl")
+
+    assert(places.place("/w/musl/src/a.c").equals("<musl>/src/a.c"), "a dependency's file")
+    assert(places.place("/w/app/c/a.c").equals("<app>/c/a.c"), "the root's file")
+    assert(places.place("/w/app/.blade/deps/inner/a.c").equals("<inner>/a.c"), "a package inside another")
+    let elsewhere: Vector<String> = ["/w/muslin/a.c", "/w/musl", "/usr/include/stdio.h", "c/a.c", "../musl/a.c"]
+    for path in elsewhere.iter() {
+        assert(places.place(path).equals(path), "{path} is in no package's directory as written")
+        assert(places.path(path).equals(path), "and reads back as it is")
+    }
+    let inside: Vector<String> = ["/w/musl/src/a.c", "/w/app/c/a.c", "/w/app/.blade/deps/inner/a.c"]
+    for path in inside.iter() {
+        assert(places.path(places.place(path)).equals(path), "{path} reads back")
+    }
+
+    let moved = places_of("/z/y/app", "/z/musl/")
+    assert(moved.path(places.place("/w/musl/src/a.c")).equals("/z/musl/src/a.c"), "the same place in another checkout")
+
+    let flags = places.map_flags()
+    assert(flags[0].equals("-ffile-compilation-dir=."), "the compilation directory is fixed: {flags[0]}")
+    assert(flags[flags.len() - 1].equals("-ffile-prefix-map=/w/app/.blade/deps/inner/=inner/"), "the innermost root is mapped last")
+    assert(flags.len() == 4, "one map for each package")
+
+    let none = Vector<String>()
+    assert(is_storable(&none), "no flags")
+    let known: Vector<String> = ["-std=c99", "-nostdinc", "-Wall", "-Wno-unused-parameter", "-g", "-ffp-contract=off", "-UMODE"]
+    assert(is_storable(&known), "flags that name no file")
+    let unknown: Vector<String> = ["-save-temps=obj", "-gsplit-dwarf", "--coverage", "-fprofile-use=p.profdata", "-Wa,-I,inc",
+                                   "-Wp,-MD,x.d", "-include", "extra.h", "-isystem", "-fplugin=p.so", "@flags.txt", "-std=",
+                                   "-fsome-later-flag"]
+    for flag in unknown.iter() {
+        let one: Vector<String> = ["-Wall", flag]
+        assert(not is_storable(&one), "{flag} is not known to name no file")
+    }
+
+    let paths: Vector<String> = ["/aaaa", "/bbbb", "/cccc", "/dddd", "/eeee"]
+    let cuts = run_ends(&paths, 10)
+    assert(cuts.len() == 3 && cuts[0] == 2 && cuts[1] == 4 && cuts[2] == 5, "runs of ten bytes")
+    assert(run_ends(&paths, 1).len() == 5, "a path longer than a run is one")
+    let whole = run_ends(&paths, 1000)
+    assert(whole.len() == 1 && whole[0] == 5, "one run")
+    assert(run_ends(&none, 10).len() == 0, "no paths, no runs")
+    print("image_c_places: ok")
+}

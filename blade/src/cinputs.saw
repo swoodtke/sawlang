@@ -1,0 +1,132 @@
+// C inputs - what a C or assembly file's text says it depends on that no
+// depfile names: a header a `__has_include` asks for, a file `.incbin` or the
+// assembler's `.include` reads, and the time of the compile.
+//
+// The text is searched as it stands, comments and untaken branches included, so
+// the answer errs towards an input that is not there. (SL-1352)
+
+import std.data.{Data}
+
+// What one text says. `asks` are the names its `__has_include`s ask for;
+// `hidden` is whether it depends on something that has no name here.
+public struct TextInputs: NoCopy {
+    public hidden: Bool
+    public asks: Vector<String>
+}
+
+static NEWLINE: Int = 10
+static QUOTE: Int = 34
+static DOT: Int = 46
+static OPEN_PAREN: Int = 40
+static LESS: Int = 60
+static GREATER: Int = 62
+static UNDERSCORE: Int = 95
+
+func at(text: &Data, index: Int) -> Int {
+    if index < 0 || index >= text.len() { 0 } else { text[index] as Int }
+}
+
+func is_word(byte: Int) -> Bool {
+    (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || (byte >= 48 && byte <= 57) || byte == UNDERSCORE
+}
+
+func is_space(byte: Int) -> Bool {
+    byte == 32 || byte == 9
+}
+
+// Whether `word` stands whole at `start`. `folded` takes capitals as small
+// letters, as the assembler does in a directive's name.
+func stands(text: &Data, start: Int, word: String, folded: Bool) -> Bool {
+    var i = 0
+    while i < word.len() {
+        var byte = at(&text, start + i)
+        if folded && byte >= 65 && byte <= 90 {
+            byte = byte + 32
+        }
+        if byte != (word.byte_at(i) as Int) {
+            return false
+        }
+        i = i + 1
+    }
+    not is_word(at(&text, start + word.len()))
+}
+
+// Whether the word before `start` tests a name's being defined (`#ifdef`,
+// `#ifndef`, `defined`, `defined(`), so that nothing is asked for.
+func is_tested(text: &Data, start: Int) -> Bool {
+    var i = start - 1
+    while is_space(at(&text, i)) || at(&text, i) == OPEN_PAREN {
+        i = i - 1
+    }
+    var first = i
+    while is_word(at(&text, first - 1)) {
+        first = first - 1
+    }
+    stands(&text, first, "ifdef", false) || stands(&text, first, "ifndef", false) || stands(&text, first, "defined", false)
+}
+
+// The name in quotes or angle brackets after the `(` that follows `start`, or
+// None when what follows is not one.
+func asked_name(text: &Data, start: Int) -> String? {
+    var i = start
+    while is_space(at(&text, i)) {
+        i = i + 1
+    }
+    if at(&text, i) != OPEN_PAREN {
+        return None
+    }
+    i = i + 1
+    while is_space(at(&text, i)) {
+        i = i + 1
+    }
+    let opened = at(&text, i)
+    if opened != LESS && opened != QUOTE {
+        return None
+    }
+    let closing = if opened == LESS { GREATER } else { QUOTE }
+    let first = i + 1
+    i = first
+    while i < text.len() && at(&text, i) != closing && at(&text, i) != NEWLINE {
+        i = i + 1
+    }
+    if at(&text, i) != closing || i == first {
+        return None
+    }
+    guard let name = text.slice(first, i) else {
+        return None
+    }
+    if let spelled = try? name.to_string() { spelled } else { None }
+}
+
+// What `text` says it depends on.
+public func text_inputs(text: &Data) -> TextInputs {
+    var hidden = false
+    var asks = Vector<String>()
+    let count = text.len()
+    var i = 0
+    while i < count {
+        let byte = text[i] as Int
+        if byte == DOT {
+            if stands(&text, i, ".incbin", true) || stands(&text, i, ".include", true) {
+                hidden = true
+            }
+        } else if byte == UNDERSCORE && at(&text, i + 1) == UNDERSCORE && not is_word(at(&text, i - 1)) {
+            if stands(&text, i, "__DATE__", false) || stands(&text, i, "__TIME__", false) ||
+               stands(&text, i, "__TIMESTAMP__", false) {
+                hidden = true
+            }
+            let asking: Vector<String> = ["__has_include", "__has_include_next", "__has_embed"]
+            for word in asking.iter() {
+                if stands(&text, i, word, false) && not is_tested(&text, i) {
+                    if let name = asked_name(&text, i + word.len()) {
+                        try! asks.push(name)
+                    } else {
+                        hidden = true
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    TextInputs(hidden: hidden, asks: move asks)
+}

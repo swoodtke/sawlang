@@ -12,6 +12,7 @@
 // target only.
 
 import blade.cli.{BuildOptions, ModulePath}
+import blade.imagec.*
 import blade.layout.*
 import blade.lint.*
 import blade.linkinputs.*
@@ -825,6 +826,12 @@ extension Builder {
         var c = 0
         while whole_link && c < plan.sources.len() {
             if let one = plan.sources.find(c) {
+                // The link takes an archived object through its archive, whose
+                // bytes `plan.files` covers.
+                if part == 2 && not one.archive.is_empty() {
+                    c = c + 1
+                    continue
+                }
                 try! b.append("\nnative-c-key={one.object} {read_file("{one.object}.key")} {file_digest(one.object)}\n")
             }
             c = c + 1
@@ -900,11 +907,8 @@ extension Builder {
         "cpu={cfg.mcpu}\nfeatures={cfg.target_features}\nsaw-clang={saw_clang}\nobject={held}"
     }
 
-    // The clang sawc compiles an image's object with, by path and a digest of
-    // its text when it is a script and of what `clang -###` says of a compile
-    // for `target`: its version, its configuration files and what the
-    // environment changes, none of which `sawc --build-id` sees. The
-    // compilation directory it prints reaches no object, so it is fixed.
+    // The clang sawc compiles an image's object with, by path and by
+    // `clang_behaviour`, which `sawc --build-id` does not see.
     // `recorded` is what `sawc tools` printed for the target, "" when it was
     // not asked. "" when the clang cannot be named or asked.
     func saw_clang_identity(&self, recorded: String, target: String) -> String {
@@ -912,24 +916,8 @@ extension Builder {
         guard let clang = recorded_tool(tools, "clang") else {
             return ""
         }
-        var ask = Command(program: clang)
-        let words: Vector<String> = ["-###", "-c", "-target", target, "-ffile-compilation-dir=/",
-                                     "-x", "ir", "/dev/null", "-o", "/dev/null"]
-        for word in words.iter() {
-            try! ask.arg(word)
-        }
-        ask.merge_stderr()
-        guard let out = try? ask.output() else {
-            return ""
-        }
-        if not out.success() {
-            return ""
-        }
-        // The variable goes by its own text too: a `#` before it keeps clang
-        // from saying what it did, and `clang -###` was asked without the
-        // level an edit may replace.
-        let overrides = environment_value("CCC_OVERRIDE_OPTIONS") ?? ""
-        "{clang} {text_digest("{script_digest(clang)}\n{overrides}\n{out.stdout}")}"
+        let behaviour = clang_behaviour(clang, target, "ir")
+        if behaviour.is_empty() { "" } else { "{clang} {behaviour}" }
     }
 
     // The link key's base: the object key, every object's bytes, the script,
@@ -1157,6 +1145,7 @@ extension Builder {
         // Each C source's object is a link object of its package, placed
         // before the package's prebuilt ones, unless the package archives its
         // C: its one archive then follows the package's prebuilt inputs.
+        let places = Places(names: &names, dirs: &dirs)
         var compiled = Vector<CSource>()
         var linked = Vector<LinkEntry>()
         var archived = Vector<LinkEntry>()
@@ -1166,7 +1155,9 @@ extension Builder {
                 break
             }
             s = s + 1
-            let object = native_object_path(layout.dir(), found.package, found.value)
+            // Named by the source's place, so an archive's members have the
+            // same names in every checkout.
+            let object = native_object_path(layout.dir(), found.package, places.place(found.value))
             var already = false
             var c = 0
             while c < compiled.len() {
@@ -1751,6 +1742,56 @@ extension Builder {
         0
     }
 
+    // Where each package of this build lies, the root first.
+    func places(&self, res: &Resolution) -> Places {
+        var names = Vector<String>()
+        var dirs = Vector<String>()
+        try! names.push(self.manifest.name())
+        try! dirs.push(self.manifest.root_dir.as_string())
+        var i = 0
+        while i < res.len() {
+            try! names.push(res.name(i))
+            try! dirs.push(self.dep_dir(&res, i))
+            i = i + 1
+        }
+        Places(names: &names, dirs: &dirs)
+    }
+
+    // The C of an image, `jobs`: its objects and archives, fresh, from the
+    // object store or compiled (imagec.saw). Whether the store printed a note.
+    func make_image_c(&self, cfg: &SosConfig, plan: &NativePlan, jobs: &Vector<CJob>, places: &Places,
+                      setting: &StoreSetting, layout: &BuildLayout, clang: String, clang_id: String,
+                      force: Bool) -> Result<Bool, BuildError> {
+        if jobs.len() == 0 {
+            return false
+        }
+        var archiver = ""
+        var archiver_id = ""
+        if archived_sources(&plan.sources) {
+            let tools = try self.sawc_tools(cfg.target)
+            archiver = match archiver_for(tools, &plan.sources) {
+                case Ok(found) -> found,
+                case Err(e) -> { return BuildError(msg: "blade build: {e.text()}") }
+            }
+            archiver_id = match tool_identity(archiver, "llvm-ar") {
+                case Ok(found) -> found,
+                case Err(e) -> { return BuildError(msg: e.text()) }
+            }
+        }
+        let behaviour = clang_behaviour(clang, cfg.target, "c")
+        var store = ObjectStore.none()
+        if setting.on && not behaviour.is_empty() {
+            store = ObjectStore.open(&setting, c_objects(), false)
+        }
+        let tools = CTools(clang: clang, identity: "{clang_id}\n{behaviour}", archiver: archiver,
+                           archiver_identity: archiver_id)
+        match make_image_c(&jobs, &tools, &places, layout.artifact(".c-started"), not force, &var store) {
+            case Ok(_) -> {},
+            case Err(e) -> { return BuildError(msg: e.text()) }
+        }
+        return store.has_noted()
+    }
+
     // Build an SOS process image (design 140 unit B; sos/spec.md §6).
     //
     // `sawc --freestanding` for the Saw half, the cross `clang` for the one
@@ -1832,7 +1873,10 @@ extension Builder {
             }
         }
         // The image's C sources compile as its `[sos.<triple>] native` units do,
-        // with the include directories, defines and depfile added.
+        // with the include directories, defines and depfile added. No object
+        // holds the directory its package lies in (`Places.map_flags`).
+        let places = self.places(&res)
+        let map_flags = places.map_flags()
         var image_jobs = Vector<CJob>()
         var j = 0
         while j < plan.sources.len() {
@@ -1846,6 +1890,7 @@ extension Builder {
                     try! args.push(extra.get(x) ?? "")
                     x = x + 1
                 }
+                append_flags(&var args, &map_flags)
                 // The package's `c-flags` follow the include directories and defines.
                 append_flags(&var args, &one.flags)
                 try! image_jobs.push(CJob(source: &one, arguments: move args))
@@ -1877,22 +1922,15 @@ extension Builder {
                 try! args.push(extra.get(x) ?? "")
                 x = x + 1
             }
+            append_flags(&var args, &map_flags)
             append_flags(&var args, &plan.root_flags)
-            try! image_jobs.push(CJob(source: unit, object: unit_object, depfile: unit_depfile,
-                                      keyfile: "{unit_object}.key", arguments: move args))
+            try! image_jobs.push(CJob(package: name, archive: "", source: unit, object: unit_object, depfile: unit_depfile,
+                                      keyfile: "{unit_object}.key", arguments: move args,
+                                      flags: plan.root_flags.copy()))
             try! unit_objects.push(unit_object)
         }
-        if image_jobs.len() > 0 {
-            try self.compile_native_as(clang, clang_id, &image_jobs)
-        }
-        if archived_sources(&plan.sources) {
-            let tools = try self.sawc_tools(cfg.target)
-            let archiver = match archiver_for(tools, &plan.sources) {
-                case Ok(found) -> found,
-                case Err(e) -> { return BuildError(msg: "blade build: {e.text()}") }
-            }
-            try self.archive_native(&plan, archiver)
-        }
+        // The build's one note about the object store, printed or not.
+        let noted = try self.make_image_c(&cfg, &plan, &image_jobs, &places, &setting, &layout, clang, clang_id, force)
         let obj = layout.artifact("{name}.o")
         let elf = layout.artifact("{name}.elf")
         let link_depfile = layout.artifact("{name}.link.d")
@@ -1939,7 +1977,7 @@ extension Builder {
                 } else if not self.compiler_has_build_id() {
                     print("    note: object store: not used: `{self.compiler()}` has no --build-id, so an object cannot name the compiler that made it")
                 } else {
-                    store = ObjectStore.open(&setting)
+                    store = ObjectStore.open(&setting, saw_objects(), noted)
                 }
             }
             var stored = false

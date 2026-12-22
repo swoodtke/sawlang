@@ -17672,14 +17672,17 @@ as a separate word or as `--flag=value`. A flag Blade does not know, a flag with
 no value, a flag given twice that does not repeat and a stray word are errors
 for every subcommand.
 
-`blade build` keeps an image's compiled Saw object in the object store, which
-every build directory shares: `objects/` under `$BLADE_CACHE_DIR`, else
-`$XDG_CACHE_HOME/blade`, else `~/.cache/blade`. A build whose Saw half has the
-same inputs as a stored object's, whatever its `--out-dir`, linker script, C and
-checkout directory, copies the object and links, and the image is the one a
-`--force` build makes. Dependencies and `--module-path` modules are compared by
-name and content, never by where they lie. The store holds about 2048 objects
-(`BLADE_CACHE_ENTRIES`), dropping the ones no build has used for longest. Each
+`blade build` keeps an image's compiled objects in the object store, which every
+build directory shares, under `$BLADE_CACHE_DIR`, else `$XDG_CACHE_HOME/blade`,
+else `~/.cache/blade`: its Saw object, its C objects, and the archive of a
+package with `archive = true`. A build with the same inputs as a stored object's,
+whatever its `--out-dir`, linker script and checkout directory, copies the object
+in place of compiling it, and the image is the one a `--force` build makes.
+Dependencies and `--module-path` modules are compared by name and content, never
+by where they lie, and an image's C is compiled so that no object holds a
+package's directory: `__FILE__` in a dependency's C is `PACKAGE/PATH`. A C object
+is stored with every header it read. The store holds about 2048 entries of each
+kind (`BLADE_CACHE_ENTRIES`), dropping the ones no build has used for longest. Each
 entry records its key and a digest of its object, checked on every use; a store
 that cannot be read or written costs a compile and never fails the build.
 `BLADE_OBJECT_CACHE=off`, or `SAWC_OBJECT_CACHE=off`, builds without it, which a

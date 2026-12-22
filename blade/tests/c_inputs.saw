@@ -1,0 +1,48 @@
+// What a C file's text says it depends on that no depfile names. A name a
+// `__has_include` asks for is told; a file the assembler reads, the time of the
+// compile and a `__has_include` whose operand is no literal make the text
+// hidden; and a test of whether `__has_include` exists asks for nothing.
+
+import blade.cinputs.{text_inputs}
+import std.data.{Data}
+
+func told(text: String) -> String {
+    let data = try! text.to_data()
+    let inputs = text_inputs(&data)
+    var out = if inputs.hidden { "hidden" } else { "" }
+    for name in inputs.asks.iter() {
+        out = "{out}[{name}]"
+    }
+    out
+}
+
+func expect(text: String, wanted: String) {
+    let got = told(text)
+    assert(got.equals(wanted), "`{text}` gives `{got}`, wanted `{wanted}`")
+}
+
+func main() {
+    expect("", "")
+    expect("#include <a.h>\nint y = x.included;\n", "")
+    expect(".incbin \"a.bin\"", "hidden")
+    expect("__asm__(\".section .b\\n.incbin \\\"a\\\"\");", "hidden")
+    expect("\t.INCBIN \"a.bin\"", "hidden")
+    expect(".include \"a.s\"", "hidden")
+    expect(".includes .incbins", "")
+    expect("__DATE__", "hidden")
+    expect("f(__TIME__)", "hidden")
+    expect("__TIMESTAMP__\n", "hidden")
+    expect("MY__DATE__ __DATE__X __DATE", "")
+    expect("#if __has_include(<sys/a.h>)", "[sys/a.h]")
+    expect("#if __has_include ( \"é.h\" ) && __has_include_next(<c.h>)", "[é.h][c.h]")
+    expect("#ifdef __has_include\n#if defined(__has_include) || defined __has_include\n#ifndef __has_include", "")
+    expect("#if __has_include(HEADER)", "hidden")
+    expect("#define ASKS __has_include", "hidden")
+    expect("#if __has_include(<a.h\n>)", "hidden")
+    expect("#if __has_include(<>)", "hidden")
+    expect("#if __has_embed(<a.bin>)", "[a.bin]")
+    expect("#if __has_embed(<a.bin> limit(1))", "[a.bin]")
+    expect("__", "")
+    expect("__has_include", "hidden")
+    print("c_inputs: ok")
+}

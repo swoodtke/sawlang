@@ -221,30 +221,17 @@ public func append_flags(args: &var Vector<String>, flags: &Vector<String>) {
 // Paths and the key
 // =============================================================================
 
-func hex_of(value: Int) -> String {
-    let digits = "0123456789abcdef"
-    var out = StringBuilder()
-    var shift = 60
-    while shift >= 0 {
-        let nibble = (value >> shift) & 15
-        try! out.append(digits.substring(nibble, nibble + 1))
-        shift = shift - 4
-    }
-    out.build()
-}
+// How many of a digest's hex digits an object's name takes.
+static NAME_DIGITS: Int = 16
 
 /// Where the object of `source` goes: `<dir>/native/<package>/<hex of the
 /// source path>-<stem>.o`. The digested prefix keeps `a/x.c` and `b/x.c` apart.
 public func native_object_path(dir: String, package: String, source: String) -> String {
-    var h = 5381
-    for byte in source.bytes() {
-        h = (h &* 33) &+ (byte as Int)
-    }
     let slash = source.last_index_of(47) ?? -1
     let name = source.substring(slash + 1, source.len())
     let dot = name.last_index_of(46) ?? -1
     let stem = if dot > 0 { name.substring(0, dot) } else { name }
-    "{dir}/native/{package}/{hex_of(h)}-{stem}.o"
+    "{dir}/native/{package}/{text_digest(source).substring(0, NAME_DIGITS)}-{stem}.o"
 }
 
 /// Where the archive of `package`'s C goes: `<dir>/native/<package>/archive.a`,
@@ -365,17 +352,22 @@ public func object_key(clang: String, arguments: &Vector<String>, source: String
 /// A C compile that is due or reusable: `arguments` is the whole list for
 /// `program`, `object`, `depfile` and `keyfile` the three files it keeps.
 public struct CJob: NoCopy {
+    package: String
+    // The archive the object joins, "" when the link takes it itself.
+    archive: String
     source: String
     object: String
     depfile: String
     keyfile: String
     arguments: Vector<String>
+    // The package's `c-flags` among the arguments.
+    flags: Vector<String>
 }
 
 extension CJob {
     public init(source: &CSource, arguments: Vector<String>) -> CJob {
-        CJob(source: source.source, object: source.object, depfile: "{source.object}.d",
-             keyfile: "{source.object}.key", arguments: move arguments)
+        CJob(package: source.package, archive: source.archive, source: source.source, object: source.object, depfile: "{source.object}.d",
+             keyfile: "{source.object}.key", arguments: move arguments, flags: source.flags.copy())
     }
 }
 
@@ -462,19 +454,19 @@ public func tool_identity(tool: String, what: String) -> Result<String, NativeEr
     }
 }
 
-struct RunJob: NoCopy {
+public struct RunJob: NoCopy {
     index: Int
     program: String
     arguments: Vector<String>
 }
 
-struct RunDone {
+public struct RunDone {
     index: Int
     success: Bool
     text: String
 }
 
-func run_job(job: &RunJob) -> RunDone {
+public func run_job(job: &RunJob) -> RunDone {
     var cmd = Command(program: job.program)
     var i = 0
     while i < job.arguments.len() {
@@ -561,7 +553,7 @@ func run_pending(pending: Vector<RunJob>, workers: Int) -> Result<Vector<RunDone
     return move answers
 }
 
-func write_text(path: String, text: String) -> Bool {
+public func write_text(path: String, text: String) -> Bool {
     match File.create(Path(s: path)) {
         case Ok(f) -> {
             match f.write(try! text.to_data()) {
@@ -593,14 +585,56 @@ public func compile_c_sources(jobs: &Vector<CJob>, clang: String, identity: Stri
         }
         i = i + 1
     }
+    let ran = try run_compiles(&jobs, move pending)
+    for at in ran.compiled.iter() {
+        borrow let job = jobs[at] {
+            if not write_text(job.keyfile, current_key(&job, identity)) {
+                return NativeError(msg: "could not write {job.keyfile}")
+            }
+        }
+    }
+    try ran.outcome()
+    return ran.compiled.len()
+}
+
+/// What `run_compiles` did: the positions of the jobs that compiled, in order,
+/// how many failed and how many answers were lost, of `queued`.
+public struct CompilesRun {
+    compiled: Vector<Int>
+    failures: Int
+    lost: Int
+    queued: Int
+}
+
+extension CompilesRun: NoCopy {}
+
+extension CompilesRun {
+    /// The error of a run in which a compile failed. Only a failure leaves jobs
+    /// unrun, so with none every queued job answers; a missing answer is a
+    /// result the channel lost, and its object is unknown.
+    public func outcome(&self) -> Result<Void, NativeError> {
+        if self.failures > 0 {
+            return NativeError(msg: "{self.failures} C source(s) failed to compile")
+        }
+        if self.lost > 0 {
+            return NativeError(msg: "{self.lost} of {self.queued} C compile result(s) were lost: the result queue refused them")
+        }
+        return
+    }
+}
+
+/// Runs the compiles `pending`, each named by its position in `jobs`,
+/// `parallel_jobs()` at a time, and prints each one's line or its failure, in
+/// the order of `jobs`, once the running ones end.
+public func run_compiles(jobs: &Vector<CJob>, pending: Vector<RunJob>) -> Result<CompilesRun, NativeError> {
+    var compiled = Vector<Int>()
     if pending.len() == 0 {
-        return 0
+        return CompilesRun(compiled: move compiled, failures: 0, lost: 0, queued: 0)
     }
     let limit = parallel_jobs()
     let width = if pending.len() < limit { pending.len() } else { limit }
     let queued = pending.len()
     let answers = try run_pending(move pending, width)
-    var compiled = 0
     var failures = 0
     var at = 0
     while at < jobs.len() {
@@ -611,10 +645,7 @@ public func compile_c_sources(jobs: &Vector<CJob>, clang: String, identity: Stri
                     if let job = jobs.find(at) {
                         if done.success {
                             print("   Compiling {job.source}")
-                            if not write_text(job.keyfile, current_key(&job, identity)) {
-                                return NativeError(msg: "could not write {job.keyfile}")
-                            }
-                            compiled = compiled + 1
+                            try! compiled.push(at)
                         } else {
                             print("error: compiling {job.source} failed\n{done.text}")
                             failures = failures + 1
@@ -626,13 +657,30 @@ public func compile_c_sources(jobs: &Vector<CJob>, clang: String, identity: Stri
         }
         at = at + 1
     }
-    if failures > 0 {
-        return NativeError(msg: "{failures} C source(s) failed to compile")
+    return CompilesRun(compiled: move compiled, failures: failures, lost: queued - answers.len(), queued: queued)
+}
+
+/// What `clang` makes of a compile of `language` for `target`, as a digest of its
+/// text when it is a script and of what `clang -###` says: its version, its
+/// configuration files and what the environment changes (`CPATH`,
+/// `CCC_OVERRIDE_OPTIONS`), none of which its `--version` line shows. That
+/// variable goes by its own text too: a `#` before it keeps clang from saying
+/// what it did, and clang is asked without the level an edit may replace. The
+/// compilation directory it prints is fixed. "" when it cannot be asked.
+public func clang_behaviour(clang: String, target: String, language: String) -> String {
+    var ask = Command(program: clang)
+    let words: Vector<String> = ["-###", "-c", "-target", target, "-ffile-compilation-dir=/",
+                                 "-x", language, "/dev/null", "-o", "/dev/null"]
+    for word in words.iter() {
+        try! ask.arg(word)
     }
-    // Only a failure leaves jobs unrun, so with none every queued job answers;
-    // a missing answer is a result the channel lost, and its object is unknown.
-    if answers.len() != queued {
-        return NativeError(msg: "{queued - answers.len()} of {queued} C compile result(s) were lost: the result queue refused them")
+    ask.merge_stderr()
+    guard let out = try? ask.output() else {
+        return ""
     }
-    return compiled
+    if not out.success() {
+        return ""
+    }
+    let overrides = environment_value("CCC_OVERRIDE_OPTIONS") ?? ""
+    text_digest("{script_digest(clang)}\n{overrides}\n{out.stdout}")
 }

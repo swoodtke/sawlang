@@ -26,7 +26,8 @@ Steps, each printed, the first failure ending the run:
      compiler's version) changes the freshness check.
   5b-store. An image's Saw object holds no path of where its roots lie, which its key rests on;
      a second output directory takes the object the first compiled from the object store, each
-     changed input misses it, and no state of the store fails a build.
+     changed input misses it, and no state of the store fails a build. An image's C is shared as the
+     Saw object is, an archive whole, and a header that changes or comes to shadow another misses.
   5c. A package with `no-hidden-alloc = true` has `blade build` and `blade test`
      refuse an interpolation with sawc's diagnostic, builds without the key, and
      rebuilds when the key changes; a dependency's key does not reach its dependents.
@@ -1074,11 +1075,12 @@ def check_blade_freshness_images(binary=None):
 
 def logging_tool(path, log, real, hook=None):
     """A script at `path` that appends its arguments to `log` and runs `real`;
-    `--version` queries are answered without a log line. With `hook` (a script
+    `--version` and `-###` queries are answered without a log line. With `hook` (a script
     path), a run whose arguments hold `-o` runs the hook after `real`, once it
     exists, and removes it."""
     text = ('#!/bin/bash\nif [ "$1" = --version ]; then exec "%s" "$@"; fi\n'
-            'echo "$@" >> "%s"\n"%s" "$@"\nrc=$?\n' % (real, log, real))
+            'if [ "$1" = "-###" ]; then exec "%s" "$@"; fi\n'
+            'echo "$@" >> "%s"\n"%s" "$@"\nrc=$?\n' % (real, real, log, real))
     if hook:
         text += 'case " $* " in *" -o "*) if [ -f "%s" ]; then bash "%s"; rm -f "%s"; fi;; esac\n' % (hook, hook, hook)
     write_script(path, text + "exit $rc\n")
@@ -1234,6 +1236,11 @@ def store_entries(directory):
     return sorted(out)
 
 
+def saw_entries(directory):
+    """The paths of the Saw entries of the store under `directory`."""
+    return store_entries(os.path.join(directory, "objects"))
+
+
 def use_extra_module(package):
     """Have the image package's program import `extra`, which only `--module-path` maps."""
     source = os.path.join(package, "src", "main.saw")
@@ -1367,8 +1374,8 @@ def check_blade_object_store(binary=None):
 
     print("blade: a second out-dir takes the object the first compiled", flush=True)
     first, _ = built("miss")
-    if len(store_entries(store)) != 1:
-        raise Failure("one compile stored %s" % store_entries(store))
+    if len(saw_entries(store)) != 1:
+        raise Failure("one compile stored %s" % saw_entries(store))
     second, said = built("hit")
     if artifacts(second) != artifacts(first):
         raise Failure("the image of the stored object is not the image of the compiled one")
@@ -1393,10 +1400,10 @@ def check_blade_object_store(binary=None):
     built("hit", given=beside)
 
     print("blade: writing the out-dir's object does not reach the store", flush=True)
-    entry = read_bytes(store_entries(store)[0])
+    entry = read_bytes(saw_entries(store)[0])
     with open(os.path.join(second, "fsblade.o"), "r+b") as f:
         f.write(b"\0" * 64)
-    if read_bytes(store_entries(store)[0]) != entry:
+    if read_bytes(saw_entries(store)[0]) != entry:
         raise Failure("the out-dir's object and the store's entry are one file")
 
     print("blade: an out-dir's old .ll goes when its object comes from the store", flush=True)
@@ -1463,7 +1470,7 @@ def check_blade_object_store(binary=None):
     print("blade: a SAWC flag that names a file uses no store, and is never up to date", flush=True)
     listed = os.path.join(root, "levels.txt")
     write_text(listed, "? nothing\n")
-    before = store_entries(store)
+    before = saw_entries(store)
     more = os.path.join(root, "more")
     write_text(os.path.join(more, "lib.saw"), "public func more() -> Int { 1 }\n")
     for flags in (" --optimize-functions none=" + listed, " --module-path more=" + more):
@@ -1471,7 +1478,7 @@ def check_blade_object_store(binary=None):
             _, said = built("miss", store_environment(store, {"SAWC": compiler + flags}), out=os.path.join(root, "outs", "unvouched"))
             if "note: not cached: SAWC holds `%s`" % flags.split()[0] not in said:
                 raise Failure("a SAWC flag naming a file is not told\n%s" % said)
-    if store_entries(store) != before:
+    if saw_entries(store) != before:
         raise Failure("an object of a SAWC flag naming a file was stored")
     print("blade: another text of a SAWC script misses the store", flush=True)
     append_text(compiler, "# edited\n")
@@ -1504,9 +1511,9 @@ def check_blade_object_store(binary=None):
         f.write(b"\0")
     identified = os.path.join(root, "identified")
     fake = fake_compiler(identified)
-    before = store_entries(store)
+    before = saw_entries(store)
     _, said = built("miss", dict(base, SAWC=fake), logged=False)
-    if "has no --build-id" not in said or store_entries(store) != before:
+    if "has no --build-id" not in said or saw_entries(store) != before:
         raise Failure("a compiler with no --build-id used the store\n%s" % said)
     set_build_id(identified, "id-1")
     rows = (("--optimize", ["--optimize", "size"], {}),
@@ -1549,27 +1556,27 @@ def check_blade_object_store(binary=None):
     raced, said = built("miss")
     if os.path.exists(hook) or "changed while it compiled" not in said:
         raise Failure("the edit during the compile was not made, or not noticed\n%s" % said)
-    if store_entries(store):
-        raise Failure("an object compiled over an edit was stored: %s" % store_entries(store))
+    if saw_entries(store):
+        raise Failure("an object compiled over an edit was stored: %s" % saw_entries(store))
     write_text(source, original)
     built("miss", out=raced)
     built("hit")
 
     print("blade: a damaged, truncated or empty entry is a miss, and is replaced", flush=True)
-    whole = read_bytes(store_entries(store)[0])
+    whole = read_bytes(saw_entries(store)[0])
     for damaged in (whole[:-200] + b"\1" + whole[-199:], whole[:len(whole) // 2], b"", b"not an entry"):
-        with open(store_entries(store)[0], "wb") as f:
+        with open(saw_entries(store)[0], "wb") as f:
             f.write(damaged)
         _, said = built("miss")
         if said.count("note: object store:") != 1 or "is damaged and is removed" not in said:
             raise Failure("a damaged entry is not told in one note\n%s" % said)
-        if read_bytes(store_entries(store)[0]) != whole:
+        if read_bytes(saw_entries(store)[0]) != whole:
             raise Failure("the compile after a damaged entry did not store the object again")
     print("blade: --force does not read the entry and replaces it", flush=True)
-    with open(store_entries(store)[0], "wb") as f:
+    with open(saw_entries(store)[0], "wb") as f:
         f.write(whole[:100])
     _, said = built("miss", args=["--force"])
-    if "note: object store:" in said or read_bytes(store_entries(store)[0]) != whole:
+    if "note: object store:" in said or read_bytes(saw_entries(store)[0]) != whole:
         raise Failure("--force read the store's entry, or did not replace it\n%s" % said)
 
     print("blade: a store that cannot be written, made or named does not stop a build", flush=True)
@@ -1586,11 +1593,11 @@ def check_blade_object_store(binary=None):
     os.chmod(os.path.join(unwritable, "objects", "g1"), 0o700)
     home = os.path.join(root, "home")
     built("miss", dict(nowhere, HOME=home))
-    if not store_entries(os.path.join(home, ".cache", "blade", "objects")):
-        raise Failure("with HOME alone the store is not under .cache/blade: %s" % store_entries(home))
+    if not saw_entries(os.path.join(home, ".cache", "blade")):
+        raise Failure("with HOME alone the store is not under .cache/blade: %s" % saw_entries(home))
 
     print("blade: either switch off reads and writes nothing", flush=True)
-    kept = {path: os.stat(path).st_mtime_ns for path in store_entries(store)}
+    kept = {path: os.stat(path).st_mtime_ns for path in saw_entries(store)}
     for name in ("BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE"):
         off = dict(base, **{name: "off"})
         _, said = built("miss", off)
@@ -1602,8 +1609,8 @@ def check_blade_object_store(binary=None):
         built("miss", off)
         write_text(os.path.join(module, "lib.saw"), OBJECT_PATH_MODULE)
         if os.path.exists(absent):
-            raise Failure("%s=off made %s" % (name, store_entries(absent)))
-        if {path: os.stat(path).st_mtime_ns for path in store_entries(store)} != kept:
+            raise Failure("%s=off made %s" % (name, saw_entries(absent)))
+        if {path: os.stat(path).st_mtime_ns for path in saw_entries(store)} != kept:
             raise Failure("%s=off changed the store" % name)
     for name, value in (("BLADE_OBJECT_CACHE", "no"), ("BLADE_CACHE_ENTRIES", "1"), ("BLADE_CACHE_ENTRIES", "x")):
         blade_refused(binary, ["build", "--target", triple], package, "%s takes" % name, dict(base, **{name: value}))
@@ -1614,8 +1621,8 @@ def check_blade_object_store(binary=None):
     for i in range(7):
         write_text(source, original + "// %d\n" % i)
         built("miss", env)
-        if len(store_entries(bounded)) > 5:
-            raise Failure("a store bounded to 4 entries holds %d" % len(store_entries(bounded)))
+        if len(saw_entries(bounded)) > 5:
+            raise Failure("a store bounded to 4 entries holds %d" % len(saw_entries(bounded)))
     built("hit", env)
     write_text(source, original)
 
@@ -1628,8 +1635,8 @@ def check_blade_object_store(binary=None):
         for code, out, _ in concurrent_blades(binary, jobs, env):
             if code != 0 or "note: object store:" in out:
                 raise Failure("a build beside three others exited %s\n%s" % (code, out))
-        if len(store_entries(shared)) != 1:
-            raise Failure("four builds of one key left %s" % store_entries(shared))
+        if len(saw_entries(shared)) != 1:
+            raise Failure("four builds of one key left %s" % saw_entries(shared))
         out, _ = built("hit", env)
         for i in range(4):
             if artifacts(os.path.join(shared + "-outs", "o%d" % i)) != artifacts(out):
@@ -1712,6 +1719,401 @@ def check_sha256_copies():
         differ = next((i for i, (a, b) in enumerate(zip(ours, compilers)) if a != b), min(len(ours), len(compilers)))
         raise Failure("libs/sha256/src/lib.saw and compiler/driver/src/sha256.saw differ at code line %d: %r, %r"
                       % (differ + 1, ours[differ:differ + 1], compilers[differ:differ + 1]))
+def c_store_checkout(at):
+    """A copy of `tests/freestanding` at `at` whose image package depends on two packages with C: `clib`, which
+    archives it, and `cobj`, which does not. Returns the image package's directory."""
+    shutil.copytree(os.path.join(REPO, "tests", "freestanding"), at, ignore=shutil.ignore_patterns(".build", "cases"))
+    for name, archive in (("clib", "archive = true\n"), ("cobj", "")):
+        lib = os.path.join(at, name)
+        write_text(os.path.join(lib, "Saw.toml"),
+                   '[package]\nname = "%s"\nversion = "0.1.0"\n\n[native]\nc-sources = ["c/*.c", "c/*.S", "c/*.s"]\n'
+                   'include-dirs = ["first", "inc"]\n%s' % (name, archive))
+        write_text(os.path.join(lib, "src", "lib.saw"), "public func %s_name() -> Int {\n    1\n}\n" % name)
+        for empty in (("sys",), ("a", "b", "c")):
+            write_text(os.path.join(lib, "first", *empty, "README"), "an include directory with no header\n")
+        write_text(os.path.join(lib, "inc", "top.h"), '#include <sys/deep.h>\n')
+        write_text(os.path.join(lib, "inc", "sys", "deep.h"), "#define DEEP 3\n")
+        write_text(os.path.join(lib, "inc", "a", "b", "c", "far.h"), "#define FAR 1\n")
+        write_text(os.path.join(lib, "c", "one.c"),
+                   '#include "top.h"\n#include <a/b/c/far.h>\nconst char *%s_where(void) { return __FILE__; }\nint %s_deep = DEEP + sizeof(__FILE__);\n' % (name, name))
+        write_text(os.path.join(lib, "c", "two.c"), "int %s_two(int a) { return a * 7; }\n" % name)
+        # Not preprocessed, so clang writes no depfile for it.
+        write_text(os.path.join(lib, "c", "plain.s"), ".section .rodata.%s_plain\n.asciz \"plain\"\n" % name)
+        write_text(os.path.join(lib, "c", "three.S"), ".section .rodata.%s_three\n.asciz __FILE__\n" % name)
+    package = os.path.join(at, "bladepkg")
+    manifest = os.path.join(package, "Saw.toml")
+    with open(manifest, encoding="utf-8") as f:
+        text = f.read()
+    changed = text.replace('fscore = { path = "../core" }\n',
+                           'fscore = { path = "../core" }\nclib = { path = "../clib" }\ncobj = { path = "../cobj" }\n', 1)
+    if changed == text:
+        raise Failure("the image package no longer names `../core` as the lane expects")
+    write_text(manifest, changed)
+    os.remove(os.path.join(package, "Saw.lock"))
+    return package
+
+
+def counting_clang(path, ran, real, hook):
+    """A script at `path` that runs the clang `real` and leaves one file in the directory `ran` for each
+    compile, named by its process: compiles run side by side, and lines of one log would run together. It
+    runs the script `hook`, once it exists, after a compile, and removes it."""
+    write_script(path, '#!/bin/bash\ncase "$1" in --version|"-###") exec "%s" "$@";; esac\n'
+                       'mkdir -p "%s"; echo "$@" > "%s/$$"\n"%s" "$@"\nrc=$?\n'
+                       'if [ -f "%s" ]; then bash "%s"; rm -f "%s"; fi\nexit $rc\n' % (real, ran, ran, real, hook, hook, hook))
+
+
+def check_blade_c_store(binary=None):
+    """An image's C in the object store. A second output directory, and a second checkout, compile none: an
+    archive comes whole, any other object by itself, and the image is the one a `--force` build makes. No
+    object holds the directory its package lies in, `__FILE__` and debug information included. Each thing a C
+    object depends on, changed, compiles what it reaches, and changed back does not: its source, a header, a
+    header a header reads, a header that comes to shadow one, its flags, the level, the clang and the
+    environment. An output directory copied into another checkout is fresh there. An edit during the compile
+    is neither recorded nor stored; a damaged entry is made again; either switch off keeps nothing; and the C
+    has a bound of its own."""
+    binary = binary or SELF_BUILT
+    triple = "riscv32-unknown-none-elf"
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: the C of the object store is not checked" % triple, flush=True)
+        return
+    root = os.path.join(WORK_DIR, "cstore")
+    shutil.rmtree(root, ignore_errors=True)
+    first_checkout, second_checkout = os.path.join(root, "one"), os.path.join(root, "another", "checkout", "two")
+    package, clone = c_store_checkout(first_checkout), c_store_checkout(second_checkout)
+    store = os.path.join(root, "store")
+    with open(os.path.join(os.path.dirname(build.SAWC), "sawc-runtime-%s.txt" % triple), encoding="utf-8") as f:
+        real_clang = re.search(r"^clang (.+)$", f.read(), re.M).group(1)
+    clang, compiled, hook = (os.path.join(root, n) for n in ("clang.sh", "compiled", "after-compile.sh"))
+    counting_clang(clang, compiled, real_clang, hook)
+    base = store_environment(store, {"SOS_CLANG": clang})
+    outs = []
+
+    def c_objects(directory=store):
+        return store_entries(os.path.join(directory, "c-objects"))
+
+    def built(compiles, where=package, env=None, args=(), out=None):
+        """Build into a fresh output directory (or `out`) and hold how many C files clang compiled."""
+        outs.append(None)
+        out = out or os.path.join(root, "outs", "o%d" % len(outs))
+        shutil.rmtree(compiled, ignore_errors=True)
+        said = blade_ok(binary, ["build", "--target", triple, "--out-dir", out] + list(args), where, "Finished", env or base)
+        ran = [read_bytes(path).decode() for path in store_entries(compiled)]
+        if len(ran) != compiles:
+            raise Failure("clang compiled %d C files, wanted %d\n%s\n%s" % (len(ran), compiles, "\n".join(ran), said))
+        return out, said
+
+    def image(out):
+        return [read_bytes(os.path.join(out, "fsblade." + kind)) for kind in ("elf", "sosimg")]
+
+    # Four files of each library, fscore's one, and the image's two `[sos] native` units.
+    every = 11
+    print("blade: a second out-dir and a second checkout compile no C", flush=True)
+    first, _ = built(every)
+    second, said = built(0)
+    if "archive.a from the store" not in said or "-two.o from the store" not in said:
+        raise Failure("the C did not come from the store as an archive and as objects\n%s" % said)
+    cloned, _ = built(0, clone)
+    forced, _ = built(every, args=["--force"])
+    apart, _ = built(every, clone, dict(base, BLADE_OBJECT_CACHE="off"))
+    for out in (second, cloned, forced, apart):
+        if image(out) != image(first):
+            raise Failure("the image in %s is not the first build's" % out)
+        for name in ("clib", "cobj"):
+            for where, _, names in os.walk(os.path.join(out, "native", name)):
+                for n in names:
+                    if n.endswith((".o", ".a")):
+                        data = read_bytes(os.path.join(where, n))
+                        if data != read_bytes(os.path.join(first, "native", name, n)):
+                            raise Failure("%s of the second checkout is not the first's" % n)
+                        if root.encode() in data:
+                            raise Failure("%s holds the directory its package lies in" % n)
+    if b"clib/c/one.c" not in read_bytes(os.path.join(first, "native", "clib", "archive.a")):
+        raise Failure("`__FILE__` in a dependency's C is not its package's name and its path there")
+    for out, where in ((first, package), (second, package), (cloned, clone)):
+        blade_ok(binary, ["build", "--target", triple, "--out-dir", out], where, "(up to date)", base)
+
+    print("blade: an out-dir copied into another checkout compiles nothing there", flush=True)
+    carried = os.path.join(root, "outs", "carried")
+    shutil.copytree(first, carried)
+    out, said = built(0, clone, dict(base, BLADE_OBJECT_CACHE="off"), out=carried)
+    if "Compiling" in said or image(out) != image(first):
+        raise Failure("a copied out-dir was compiled again, or made another image\n%s" % said)
+
+    clib, cobj = os.path.join(first_checkout, "clib"), os.path.join(first_checkout, "cobj")
+    # An archive is one entry, so a build into a fresh out-dir compiles all its members; the out-dir that
+    # held them compiles the one the edit reaches.
+    edits = (("archived source", os.path.join(clib, "c", "two.c"), "// edited\n", 4, 1),
+             ("source", os.path.join(cobj, "c", "two.c"), "// edited\n", 1, 1),
+             ("header", os.path.join(cobj, "inc", "top.h"), "// edited\n", 1, 1),
+             ("header a header reads", os.path.join(clib, "inc", "sys", "deep.h"), "// edited\n", 4, 1),
+             ("header that comes to shadow another", os.path.join(cobj, "first", "sys", "deep.h"), "#define DEEP 4\n", 1, 1),
+             ("shadowing header of an archived package", os.path.join(clib, "first", "top.h"), "#define DEEP 5\n", 4, 1),
+             ("header that comes to shadow one four components deep",
+              os.path.join(cobj, "first", "a", "b", "c", "far.h"), "#define FAR 2\n", 1, 1),
+             ("header that comes to lie beside the source", os.path.join(cobj, "c", "top.h"), "#define DEEP 6\n", 1, 1),
+             ("assembly source", os.path.join(cobj, "c", "plain.s"), "// edited\n", 1, 1))
+    for name, path, text, fresh, in_place in edits:
+        print("blade: a changed %s compiles what it reaches, and changed back nothing" % name, flush=True)
+        shutil.rmtree(carried)
+        shutil.copytree(first, carried)
+        original = read_bytes(path) if os.path.exists(path) else None
+        append_text(path, text)
+        built(in_place, env=dict(base, BLADE_OBJECT_CACHE="off"), out=carried)
+        built(fresh)
+        built(0)
+        built(0, clone)
+        if original is None:
+            os.remove(path)
+        else:
+            with open(path, "wb") as f:
+                f.write(original)
+        built(0)
+
+    print("blade: a link to a header and a copy of it are read apart", flush=True)
+    write_text(os.path.join(cobj, "inc", "once.h"), "#pragma once\nstatic int held = 1;\n")
+    link = os.path.join(cobj, "inc", "again.h")
+    os.symlink("once.h", link)
+    three = os.path.join(cobj, "c", "four.c")
+    write_text(three, "#include <once.h>\n#include <again.h>\nint cobj_four(void) { return held; }\n")
+    built(1)
+    built(0)
+    os.remove(link)
+    shutil.copy(os.path.join(cobj, "inc", "once.h"), link)
+    outs.append(None)
+    blade_refused(binary, ["build", "--target", triple, "--out-dir", os.path.join(root, "outs", "o%d" % len(outs))], package,
+                  "redefinition of 'held'", base)
+    for path in (three, link, os.path.join(cobj, "inc", "once.h")):
+        os.remove(path)
+    built(0)
+
+    print("blade: an include directory that is a link and a copy of it are searched apart", flush=True)
+    text = "#ifndef NEXT_ONCE\n#define NEXT_ONCE\n#include_next <next.h>\n#else\n#define TWICE 1\n#endif\n"
+    write_text(os.path.join(cobj, "inc", "next.h"), text)
+    write_text(three, "#include <next.h>\n#ifdef TWICE\nint cobj_four(void) { return 2; }\n#else\nint cobj_four(void) { return 1; }\n#endif\n")
+    first_dir = os.path.join(cobj, "first")
+    os.rename(first_dir, first_dir + ".kept")
+    shutil.copytree(os.path.join(cobj, "inc"), first_dir)
+    built(2)
+    shutil.rmtree(first_dir)
+    os.symlink("inc", first_dir)
+    out = os.path.join(root, "outs", "linked")
+    blade_refused(binary, ["build", "--target", triple, "--out-dir", out], package, "'next.h' file not found", base)
+    os.remove(first_dir)
+    os.rename(first_dir + ".kept", first_dir)
+    for path in (three, os.path.join(cobj, "inc", "next.h")):
+        os.remove(path)
+    built(0)
+
+    print("blade: a header a `__has_include` asks for is part of the key", flush=True)
+    asked = os.path.join(cobj, "inc", "opt", "asked.h")
+    asks = "#if __has_include(%s)\n#define FOUR 4\n#else\n#define FOUR 5\n#endif\n"
+    asking, use = os.path.join(cobj, "inc", "asking.h"), "int cobj_four = FOUR;\n"
+    # In the source, in a header it reads, and by an absolute name.
+    for header, source in (("", asks % "<opt/asked.h>" + use), (asks % "<opt/asked.h>", "#include <asking.h>\n" + use),
+                           ("", asks % ('"%s"' % asked) + use)):
+        write_text(asking, header)
+        write_text(three, source)
+        built(1)
+        built(0)
+        write_text(asked, "\n")
+        built(1)
+        built(0)
+        shutil.rmtree(os.path.dirname(asked))
+        built(0)
+    os.remove(asking)
+
+    print("blade: a header that comes to lie beside a header that asks for its name is read", flush=True)
+    side, beside = os.path.join(cobj, "side", "x.h"), os.path.join(cobj, "side", "y.h")
+    write_text(side, '#include "y.h"\n')
+    write_text(os.path.join(cobj, "inc", "y.h"), "#define Y 1\n")
+    write_text(three, '#include "../side/x.h"\nint cobj_four = Y;\n')
+    built(1)
+    built(0)
+    write_text(beside, "#define Y 2\n")
+    built(1)
+    built(0)
+    shutil.rmtree(os.path.dirname(side))
+    for path in (three, os.path.join(cobj, "inc", "y.h")):
+        os.remove(path)
+
+    print("blade: C that depends on what no depfile names is never stored", flush=True)
+    blob = os.path.join(cobj, "inc", "blob.bin")
+    write_text(blob, "blob")
+    for name, text in (("four.S", '.incbin "%s"\n' % blob), ("four.s", '.include "%s"\n' % asked),
+                       ("four.c", '__asm__(".incbin \\"%s\\"");\n' % blob), ("four.c", "const char *cobj_four = __TIME__;\n"),
+                       ("four.c", "#define ASKED <opt/asked.h>\n#if __has_include(ASKED)\n#endif\nint cobj_four;\n"),
+                       ("four.c", "#include <hidden.h>\nconst char *cobj_four = WHEN;\n")):
+        write_text(asked, "\n")
+        write_text(os.path.join(cobj, "inc", "hidden.h"), "#define WHEN __DATE__\n")
+        write_text(os.path.join(cobj, "c", name), text)
+        out, _ = built(1)
+        built(1)
+        built(0, out=out)
+        os.remove(os.path.join(cobj, "c", name))
+    shutil.rmtree(os.path.dirname(asked))
+    os.remove(blob)
+    os.remove(os.path.join(cobj, "inc", "hidden.h"))
+    built(0)
+    # A header in an include directory that is in no package is looked at like a package's own.
+    manifest, shared = os.path.join(cobj, "Saw.toml"), os.path.join(first_checkout, "shared")
+    original = read_bytes(manifest).decode()
+    write_text(manifest, original.replace('"inc"]', '"inc", "../shared"]'))
+    write_text(three, "#include <outside.h>\nconst char *cobj_four = WHEN;\n")
+    write_text(os.path.join(shared, "outside.h"), '#define WHEN "now"\n')
+    built(5)
+    built(0)
+    write_text(os.path.join(shared, "outside.h"), "#define WHEN __TIME__\n")
+    built(1)
+    built(1)
+    write_text(manifest, original)
+    os.remove(three)
+    shutil.rmtree(shared)
+    built(0)
+
+    print("blade: a checkout whose path holds `=` shares no object", flush=True)
+    built(every, c_store_checkout(os.path.join(root, "a=b")))
+    built(0)
+
+    print("blade: another archiver makes the archive again", flush=True)
+    wrapper, sawc = os.path.join(root, "another-ar"), os.path.join(root, "sawc.sh")
+    write_script(sawc, '#!/bin/bash\nif [ "$1" = tools ]; then "%s" "$@" | sed "s#^ar .*#ar %s#"; else exec "%s" "$@"; fi\n'
+                 % (build.SAWC, wrapper, build.SAWC))
+    with open(os.path.join(os.path.dirname(build.SAWC), "sawc-runtime-%s.txt" % triple), encoding="utf-8") as f:
+        write_script(wrapper, '#!/bin/bash\nexec "%s" "$@"\n' % re.search(r"^ar (.+)$", f.read(), re.M).group(1))
+    built(4, env=dict(base, SAWC=sawc))
+    built(0, env=dict(base, SAWC=sawc))
+
+    print("blade: changed flags, level, clang and environment compile again", flush=True)
+    manifest = os.path.join(cobj, "Saw.toml")
+    original = read_bytes(manifest).decode()
+    write_text(manifest, original + 'defines = ["WHEN=__TIME__"]\n')
+    built(4)
+    built(4)
+    for added in ('c-flags = ["-Wall"]\n', 'defines = ["EXTRA"]\n', 'optimize = "size"\n'):
+        write_text(manifest, original + added)
+        built(4)
+        built(0)
+    write_text(manifest, original + 'c-flags = ["-g"]\n')
+    debug, _ = built(4)
+    if [n for n in os.listdir(os.path.join(debug, "native", "cobj")) if n.endswith(".o") and
+            root.encode() in read_bytes(os.path.join(debug, "native", "cobj", n))]:
+        raise Failure("debug information holds the directory the package lies in")
+    # A flag not known to have clang read and write no file but its depfile's keeps the object out of the store.
+    write_text(manifest, original + 'c-flags = ["-save-temps=obj"]\n')
+    built(4)
+    built(4)
+    write_text(manifest, original)
+    built(0)
+    for extra in ({"CCC_OVERRIDE_OPTIONS": "+-O1"}, {"CPATH": os.path.join(clib, "inc")}):
+        built(every, env=dict(base, **extra))
+        built(0, env=dict(base, **extra))
+    for name in ("CPATH", "C_INCLUDE_PATH"):
+        early, late = os.path.join(root, name, "early"), os.path.join(root, name, "late")
+        os.makedirs(early)
+        write_text(os.path.join(late, "env.h"), "#define ENV 1\n")
+        write_text(three, "#include <env.h>\nint cobj_four = ENV;\n")
+        env = dict(base, **{name: early + ":" + late})
+        built(every + 1, env=env)
+        built(0, env=env)
+        write_text(os.path.join(early, "env.h"), "#define ENV 2\n")
+        built(1, env=env)
+        built(0, env=env)
+        os.remove(three)
+    append_text(clang, "# another text\n")
+    built(every)
+    counting_clang(clang, compiled, real_clang, hook)
+    built(0)
+
+    print("blade: C edited while it compiles is neither recorded nor stored", flush=True)
+    # An edit that reaches the C through a link leaves the link's own time as it was.
+    source, target = os.path.join(cobj, "c", "two.c"), os.path.join(root, "linked.h")
+    linked = os.path.join(cobj, "inc", "a", "b", "c", "far.h")
+    shutil.move(linked, target)
+    os.symlink(target, linked)
+    # Each edit, the file it changes and how many C files that file reaches. The last two are a header moved in
+    # with an old time, and one that comes to shadow another.
+    old, deep = os.path.join(root, "old.h"), os.path.join(cobj, "inc", "sys", "deep.h")
+    for script, edited, reached in (('echo "// edited" >> "%s"' % source, source, 1),
+                                    ('echo "// edited" >> "%s"' % target, target, 1),
+                                    ('mv "%s" "%s"' % (old, deep), deep, 1),
+                                    ('echo "#define DEEP 9" > "%s"' % os.path.join(cobj, "first", "sys", "deep.h"),
+                                     os.path.join(cobj, "first", "sys", "deep.h"), 1)):
+        original = read_bytes(edited).decode() if os.path.exists(edited) else None
+        write_text(old, "#define DEEP 8\n")
+        os.utime(old, (1, 1))
+        shutil.rmtree(store)
+        write_text(hook, "#!/bin/bash\nsleep 0.05\n%s\n" % script)
+        raced, said = built(every)
+        if os.path.exists(hook) or "an input was edited while it compiled" not in said:
+            raise Failure("the edit of %s during the compiles was not made, or not noticed\n%s" % (edited, said))
+        built(reached, out=raced)
+        apart, _ = built(every, env=dict(base, BLADE_OBJECT_CACHE="off"))
+        if image(raced) != image(apart):
+            raise Failure("the build after %s was edited made another image than one of its own" % edited)
+        if original is None:
+            os.remove(edited)
+        else:
+            write_text(edited, original)
+        built(reached)
+        built(0)
+    os.remove(linked)
+    shutil.move(target, linked)
+    # An output directory built before has looked for the header, and found none, when the compiles start.
+    before, _ = built(0)
+    one, shadow = os.path.join(cobj, "c", "one.c"), os.path.join(cobj, "first", "sys", "deep.h")
+    original = read_bytes(one).decode()
+    append_text(one, "// edited\n")
+    write_text(hook, '#!/bin/bash\necho "#define DEEP 9" > "%s"\n' % shadow)
+    _, said = built(1, out=before)
+    if os.path.exists(hook) or "an input was edited while it compiled" not in said:
+        raise Failure("a header that appeared during the compiles was not noticed in a built out-dir\n%s" % said)
+    built(1, out=before)
+    apart, _ = built(every, env=dict(base, BLADE_OBJECT_CACHE="off"))
+    if image(before) != image(apart):
+        raise Failure("the build after a header appeared made another image than one of its own")
+    os.remove(shadow)
+    write_text(one, original)
+    built(0)
+    # With no answer about edits, nothing is recorded.
+    os.makedirs(os.path.join(root, "nofind"))
+    write_script(os.path.join(root, "nofind", "find"), "#!/bin/bash\nexit 1\n")
+    unasked = dict(base, PATH=os.path.join(root, "nofind") + os.pathsep + os.environ["PATH"],
+                   BLADE_CACHE_DIR=os.path.join(root, "unasked"))
+    out, said = built(every, env=unasked)
+    if "`find` did not say" not in said:
+        raise Failure("a `find` that failed was not told\n%s" % said)
+    built(every, env=unasked, out=out)
+    os.utime(deep, (time.time() + 86400,) * 2)
+    out, _ = built(0)
+    built(0, out=out, env=dict(base, BLADE_OBJECT_CACHE="off"))
+    shutil.rmtree(store)
+    out, said = built(every)
+    if "an input was edited while it compiled" in said:
+        raise Failure("a header dated in the future was taken for an edit\n%s" % said)
+    built(0, out=out, env=dict(base, BLADE_OBJECT_CACHE="off"))
+
+    print("blade: a damaged C entry is compiled again, and replaced", flush=True)
+    for path in c_objects():
+        whole = read_bytes(path)
+        with open(path, "wb") as f:
+            f.write(whole[:-3] + b"!!!")
+    out, said = built(every)
+    if said.count("note: object store:") != 1 or image(out) != image(first):
+        raise Failure("damaged C entries made another image, or were not told in one note\n%s" % said)
+    built(0)
+
+    print("blade: either switch off keeps no C, and the C has a bound of its own", flush=True)
+    for name in ("BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE"):
+        absent = os.path.join(root, "absent-" + name)
+        built(every, env=dict(base, **{name: "off", "BLADE_CACHE_DIR": absent}))
+        built(every, env=dict(base, **{name: "off"}))
+        if os.path.exists(absent):
+            raise Failure("%s=off made %s" % (name, store_entries(absent)))
+    bounded = os.path.join(root, "bounded")
+    env = dict(base, BLADE_CACHE_DIR=bounded, BLADE_CACHE_ENTRIES="6")
+    built(every, env=env)
+    if len(store_entries(os.path.join(bounded, "objects"))) != 1 or len(c_objects(bounded)) > 8:
+        raise Failure("a bound of 6 left %s" % store_entries(bounded))
 
 
 def check_blade_freshness_closure(binary, package, root, triple, unset, linker):
@@ -3272,6 +3674,7 @@ def lane():
         check_blade_source_walk()
         check_blade_object_paths()
         check_blade_object_store()
+        check_blade_c_store()
         check_blade_no_hidden_alloc()
         check_blade_max_task_frame()
         check_blade_native()

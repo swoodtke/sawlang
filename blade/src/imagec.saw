@@ -1,0 +1,934 @@
+// Image C - an image's C objects and archives: what is still fresh in the
+// output directory, what the object store has, and what must compile.
+//
+// A C object is a function of the clang, its arguments, its source and every
+// header it reads, and the headers are known only once a compile has written
+// its depfile. So an object has two keys. The FIRST names the clang, the
+// arguments and the source; the store keeps, under it, the lists of inputs that
+// compiles of it read. The FINAL key adds what one such list holds now, and
+// names the object. A package that archives its C is one unit: its members'
+// first keys make its first key, and the store holds the archive alone.
+//
+// Every file is named by its place, `<PACKAGE>/PATH`, never by where the
+// package lies, and the compile maps the same roots out of the object
+// (`Places.map_flags`), so a checkout elsewhere has the same keys and the same
+// bytes. (SL-1352)
+
+import blade.cinputs.{text_inputs}
+import blade.layout.*
+import blade.linkinputs.*
+import blade.nativec.*
+import blade.sosimg.{environment_value}
+import blade.store.*
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+
+// The most lists of inputs the store keeps for one first key: a list changes
+// when a header's own `#include`s do, so few are live at once.
+static LISTS_KEPT: Int = 8
+// How many trailing components of an input's path another file may share to
+// stand in its place, when no searched directory the input lies under says how
+// it was named: `#include <sys/types.h>` is found by two.
+static SHADOW_DEPTH: Int = 3
+static SLASH: Int = 47
+// The most bytes of paths one `find` is asked about: a command's arguments are
+// bounded, at 1 MB on macOS.
+static ASKED_BYTES: Int = 200000
+
+// =============================================================================
+// Places
+// =============================================================================
+
+// Where each package of a build lies: `names[i]` in the directory `roots[i]`,
+// which ends with a slash. Longest first, so a file in a package that lies
+// inside another is its own.
+public struct Places: NoCopy {
+    private names: Vector<String>
+    private roots: Vector<String>
+}
+
+extension Places {
+    public init(names: &Vector<String>, dirs: &Vector<String>) -> Places {
+        var held_names = names.copy()
+        var held_roots = Vector<String>()
+        for dir in dirs.iter() {
+            try! held_roots.push(if dir.ends_with("/") { dir } else { "{dir}/" })
+        }
+        var i = 1
+        while i < held_roots.len() {
+            var at = i
+            while at > 0 && held_roots[at - 1].len() < held_roots[at].len() {
+                held_roots.swap(at - 1, at)
+                held_names.swap(at - 1, at)
+                at = at - 1
+            }
+            i = i + 1
+        }
+        Places(names: move held_names, roots: move held_roots)
+    }
+
+    // The name of the file at `path`: its place in its package, or `path` when
+    // it is in none, as a system header is, or is written relative.
+    public func place(&self, path: String) -> String {
+        var i = 0
+        while i < self.roots.len() {
+            if path.starts_with(self.roots[i]) {
+                return "<{self.names[i]}>/{path.substring(self.roots[i].len(), path.len())}"
+            }
+            i = i + 1
+        }
+        path
+    }
+
+    // The file a name from `place` is here.
+    public func path(&self, place: String) -> String {
+        var i = 0
+        while i < self.names.len() {
+            let head = "<{self.names[i]}>/"
+            if place.starts_with(head) {
+                return "{self.roots[i]}{place.substring(head.len(), place.len())}"
+            }
+            i = i + 1
+        }
+        place
+    }
+
+    // Whether the maps keep every root out of an object: none holds a `=`.
+    func are_mapped(&self) -> Bool {
+        for root in self.roots.iter() {
+            if root.contains("=") {
+                return false
+            }
+        }
+        true
+    }
+
+    // The files the names `places` are here.
+    func paths(&self, places: &Vector<String>) -> Vector<String> {
+        var out = Vector<String>()
+        for place in places.iter() {
+            try! out.push(self.path(place))
+        }
+        move out
+    }
+
+    // The clang arguments that keep the packages' directories out of an
+    // object: `__FILE__` and debug information say `PACKAGE/PATH`, and the
+    // compilation directory is `.`. clang takes the last map that matches, so
+    // the longest root goes last.
+    public func map_flags(&self) -> Vector<String> {
+        var flags = Vector<String>()
+        try! flags.push("-ffile-compilation-dir=.")
+        var i = self.roots.len() - 1
+        while i >= 0 {
+            try! flags.push("-ffile-prefix-map={self.roots[i]}={self.names[i]}/")
+            i = i - 1
+        }
+        move flags
+    }
+}
+
+// =============================================================================
+// Facts
+// =============================================================================
+
+// What this build has read of the files its C names, each once: thousands of
+// compiles share a few hundred headers.
+struct Facts: NoCopy {
+    digests: Map<String, String>
+    present: Map<String, Bool>
+    reals: Map<String, String>
+    // What a file's text says no depfile does (`text_inputs`), by its path.
+    hidden: Map<String, Bool>
+    asks: Map<String, Vector<String>>
+    // The directories `CPATH` and `C_INCLUDE_PATH` have clang search.
+    environment: Vector<String>
+}
+
+extension Facts {
+    init() -> Facts {
+        var environment = Vector<String>()
+        let names: Vector<String> = ["CPATH", "C_INCLUDE_PATH"]
+        for name in names.iter() {
+            if let value = environment_value(name) {
+                for dir in (try! value.split(":")).iter() {
+                    try! environment.push(if dir.is_empty() { "." } else { dir })
+                }
+            }
+        }
+        Facts(digests: {:}, present: {:}, reals: {:}, hidden: {:}, asks: {:}, environment: move environment)
+    }
+
+    // The real path of the file at `path`, or `path` when it has none.
+    func real(&var self, path: String) -> String {
+        if let known = self.reals.get(path) {
+            return known
+        }
+        let found = match Path(s: path).canonical() {
+            case Ok(real) -> real.as_string(),
+            case Err(_) -> path
+        }
+        self.reals[path] = found
+        found
+    }
+
+    func digest(&var self, path: String) -> String {
+        if let known = self.digests.get(path) {
+            return known
+        }
+        // Read once for both, so the digest and what the text says are of one
+        // state of the file.
+        let found = match read_bytes(path) {
+            case Ok(data) -> {
+                self.learn(path, &data)
+                data_digest(&data)
+            },
+            case Err(_) -> file_digest(path)
+        }
+        self.digests[path] = found
+        found
+    }
+
+    func learn(&var self, name: String, text: &Data) {
+        let inputs = text_inputs(&text)
+        self.hidden[name] = inputs.hidden
+        if inputs.asks.len() > 0 {
+            self.asks[name] = inputs.asks.copy()
+        }
+    }
+
+    // The names the file at `path` asks for with `__has_include`.
+    func asked(&var self, path: String) -> Vector<String> {
+        let _ = self.digest(path)
+        if let names = self.asks.find(&path) { names.copy() } else { Vector<String>() }
+    }
+
+    // Whether the file at `path` depends on something no depfile or key names.
+    func is_hidden(&var self, path: String) -> Bool {
+        let _ = self.digest(path)
+        self.hidden.get(path) ?? false
+    }
+
+    // Whether a compile's argument brings such text in, as `-D WHEN=__TIME__`
+    // does, or asks for a header.
+    func is_hidden_argument(&var self, argument: String) -> Bool {
+        let name = "argument {argument}"
+        if self.hidden.get(name) == None {
+            let text = try! argument.to_data()
+            self.learn(name, &text)
+        }
+        (self.hidden.get(name) ?? false) || self.asks.contains_key(name)
+    }
+
+    // Whether a file `exists` was asked about has come or gone since.
+    func has_moved(&self) -> Bool {
+        for (path, was) in self.present.iter() {
+            if File.exists(Path(s: path)) != was {
+                return true
+            }
+        }
+        false
+    }
+
+    func exists(&var self, path: String) -> Bool {
+        if let known = self.present.get(path) {
+            return known
+        }
+        let found = File.exists(Path(s: path))
+        self.present[path] = found
+        found
+    }
+}
+
+func directory_of(path: String) -> String {
+    let slash = path.last_index_of(47) ?? -1
+    if slash < 0 { "." } else { path.substring(0, slash) }
+}
+
+// The files that exist beside the ones a compile read and would be read in
+// their place from an earlier directory of the search: for each input, a file
+// of the same last components, or of the same path below a searched directory,
+// in one of `search.dirs` or in the directory of a file that was read. A header
+// that newly shadows another adds one, and changes the key, and so does one that
+// a `__has_include` in the sources or the inputs asks for.
+func shadows(inputs: &Vector<String>, search: &Search, facts: &var Facts) -> Vector<String> {
+    var dirs = Vector<String>()
+    var known: Set<String> = Set<String>()
+    var read: Set<String> = Set<String>()
+    for dir in search.dirs.iter() {
+        if not known.contains(dir) {
+            let _ = try! known.insert(dir)
+            try! dirs.push(dir)
+        }
+    }
+    for path in inputs.iter() {
+        let _ = try! read.insert(path)
+        let dir = directory_of(path)
+        if not known.contains(dir) {
+            let _ = try! known.insert(dir)
+            try! dirs.push(dir)
+        }
+    }
+    var tails = Vector<String>()
+    var seen: Set<String> = Set<String>()
+    for path in inputs.iter() {
+        var cut = path.len()
+        var depth = 0
+        while depth < SHADOW_DEPTH && cut > 0 {
+            cut = path.substring(0, cut).last_index_of(47) ?? 0
+            let tail = path.substring(cut + 1, path.len())
+            if cut > 0 && not seen.contains(tail) {
+                let _ = try! seen.insert(tail)
+                try! tails.push(tail)
+            }
+            depth = depth + 1
+        }
+        for dir in dirs.iter() {
+            if path.starts_with("{dir}/") {
+                let tail = path.substring(dir.len() + 1, path.len())
+                if not seen.contains(tail) {
+                    let _ = try! seen.insert(tail)
+                    try! tails.push(tail)
+                }
+            }
+        }
+    }
+    for source in search.sources.iter() {
+        add_asked(source, &var tails, &var seen, &var facts)
+    }
+    for path in inputs.iter() {
+        add_asked(path, &var tails, &var seen, &var facts)
+    }
+    var out = Vector<String>()
+    for dir in dirs.iter() {
+        for tail in tails.iter() {
+            let candidate = "{dir}/{tail}"
+            if facts.exists(candidate) && not read.contains(candidate) {
+                try! out.push(candidate)
+            }
+        }
+    }
+    for tail in tails.iter() {
+        if tail.starts_with("/") && facts.exists(tail) && not read.contains(tail) {
+            try! out.push(tail)
+        }
+    }
+    move out
+}
+
+func add_asked(path: String, tails: &var Vector<String>, seen: &var Set<String>, facts: &var Facts) {
+    for name in facts.asked(path).iter() {
+        if not seen.contains(name) {
+            let _ = try! seen.insert(name)
+            try! tails.push(name)
+        }
+    }
+}
+
+// =============================================================================
+// Keys
+// =============================================================================
+
+// The first key of the C compile `job`: the clang, every argument but the
+// output paths, and the source. A path among them (the source, an include
+// directory) goes by its place, and the arguments in `maps`, which name roots
+// that reach no object, are left out.
+func first_key(job: &CJob, identity: String, places: &Places, maps: &Set<String>, facts: &var Facts) -> String {
+    var b = StringBuilder()
+    try! b.append("clang {identity.len()} {identity}\n")
+    var i = 0
+    while i < job.arguments.len() {
+        let argument = job.arguments[i]
+        i = i + 1
+        if argument.equals("-o") || argument.equals("-MF") {
+            i = i + 1
+            continue
+        }
+        if argument.starts_with("-ffile-") && maps.contains(argument) {
+            continue
+        }
+        let is_path = argument.equals(job.source) || (i >= 2 && job.arguments[i - 2].equals("-I"))
+        let named = if is_path { places.place(argument) } else { argument }
+        try! b.append("argument {named.len()} {named}\n")
+    }
+    try! b.append("source {facts.digest(job.source)}\n")
+    "blade-c-1 {text_digest(b.build())}"
+}
+
+// The key of what a compile under `first` makes of `inputs`, the places of the
+// files it read, as they are now.
+func final_key(first: String, inputs: &Vector<String>, search: &Search, places: &Places,
+               facts: &var Facts) -> String {
+    let paths = places.paths(&inputs)
+    let beside = shadows(&paths, &search, &var facts)
+    key_beside(first, &inputs, &beside, &places, &var facts)
+}
+
+// The same, with `beside` what `shadows` found. `#pragma once` knows a header
+// by its file, so two names of one file say so: a link and a copy are read
+// differently.
+func key_beside(first: String, inputs: &Vector<String>, beside: &Vector<String>, places: &Places,
+                facts: &var Facts) -> String {
+    var b = StringBuilder()
+    try! b.append("first {first}\n")
+    var count = 0
+    var files: Map<String, Int> = {:}
+    for place in inputs.iter() {
+        let path = places.path(place)
+        try! b.append("input {place.len()} {place} {facts.digest(path)}\n")
+        let real = facts.real(path)
+        if let before = files.get(real) {
+            try! b.append("same-as {before}\n")
+        } else {
+            files[real] = count
+        }
+        count = count + 1
+    }
+    for path in beside.iter() {
+        let place = places.place(path)
+        try! b.append("unread {place.len()} {place}\n")
+        // clang searches one directory once, whatever its names, so an unread
+        // file that is a read one is no second header for `#include_next`.
+        if let read = files.get(facts.real(path)) {
+            try! b.append("same-as {read}\n")
+        }
+    }
+    "blade-c-final-1 {text_digest(b.build())}"
+}
+
+// =============================================================================
+// Units
+// =============================================================================
+
+// One thing the link takes: an object, or a package's archive with its members.
+struct Unit: NoCopy {
+    // The object's or the archive's path; `.key` and `.inputs` lie beside it.
+    path: String
+    package: String
+    archive: Bool
+    // Positions in the build's jobs.
+    members: Vector<Int>
+    first: String
+    search: Search
+}
+
+// Where clang looks for what a unit's sources include: `dirs` are each source's
+// directory, where a quoted `#include` looks first, each `-I`, and those the
+// environment names.
+struct Search: NoCopy {
+    dirs: Vector<String>
+    sources: Vector<String>
+    held: Set<String>
+}
+
+extension Search {
+    init() -> Search {
+        Search(dirs: Vector<String>(), sources: Vector<String>(), held: Set<String>())
+    }
+
+    func add_directory(&var self, dir: String) {
+        if not self.held.contains(dir) {
+            let _ = try! self.held.insert(dir)
+            try! self.dirs.push(dir)
+        }
+    }
+
+    // Whether the file at `path` is under one of the directories.
+    func holds(&self, path: String) -> Bool {
+        for dir in self.dirs.iter() {
+            if path.starts_with("{dir}/") {
+                return true
+            }
+        }
+        false
+    }
+
+    func add(&var self, job: &CJob, facts: &Facts) {
+        try! self.sources.push(job.source)
+        self.add_directory(directory_of(job.source))
+        var i = 0
+        while i + 1 < job.arguments.len() {
+            if job.arguments[i].equals("-I") {
+                self.add_directory(job.arguments[i + 1])
+            }
+            i = i + 1
+        }
+        for dir in facts.environment.iter() {
+            self.add_directory(dir)
+        }
+    }
+}
+
+func search_of(job: &CJob, facts: &Facts) -> Search {
+    var search = Search()
+    search.add(&job, &facts)
+    move search
+}
+
+// Whether what `job` makes of `inputs`, the places of what it read, is told by
+// its key alone. What lies in no package and under none of the unit's own
+// directories is the clang's, whose identity is in the key.
+func is_told(job: &CJob, inputs: &Vector<String>, search: &Search, places: &Places, facts: &var Facts) -> Bool {
+    if not is_storable(&job.flags) || facts.is_hidden(job.source) {
+        return false
+    }
+    for argument in job.arguments.iter() {
+        if facts.is_hidden_argument(argument) {
+            return false
+        }
+    }
+    for place in inputs.iter() {
+        let path = places.path(place)
+        if (place.starts_with("<") || search.holds(path)) && facts.is_hidden(path) {
+            return false
+        }
+    }
+    true
+}
+
+// The first line of a list of inputs, so an empty list is still one.
+func list_head() -> String {
+    "inputs"
+}
+
+// A list of inputs as text: its head, then one place a line.
+func list_text(lines: &Vector<String>) -> String {
+    var b = StringBuilder()
+    try! b.append("{list_head()}\n")
+    for line in lines.iter() {
+        try! b.append(line)
+        try! b.append("\n")
+    }
+    b.build()
+}
+
+// The inputs `list_text` wrote, or None for a text it did not write.
+func list_inputs(text: String) -> Vector<String>? {
+    let lines = text_lines(text)
+    if lines.len() == 0 || not lines[0].equals(list_head()) {
+        return None
+    }
+    var inputs = Vector<String>()
+    var i = 1
+    while i < lines.len() {
+        try! inputs.push(lines[i])
+        i = i + 1
+    }
+    return move inputs
+}
+
+func text_lines(text: String) -> Vector<String> {
+    var out = Vector<String>()
+    let split = try! text.split("\n")
+    for line in split.iter() {
+        if not line.is_empty() {
+            try! out.push(line)
+        }
+    }
+    move out
+}
+
+// Whether the unit's file is there with the key its recorded inputs give now.
+func is_fresh(path: String, first: String, search: &Search, places: &Places, facts: &var Facts) -> Bool {
+    if not (File.exists(Path(s: path)) && File.exists(Path(s: "{path}.inputs"))) {
+        return false
+    }
+    let recorded = read_file("{path}.key")
+    if recorded.is_empty() {
+        return false
+    }
+    guard let inputs = list_inputs(read_file("{path}.inputs")) else {
+        return false
+    }
+    recorded.equals(final_key(first, &inputs, &search, &places, &var facts))
+}
+
+// Records that the file at `path` was made of `inputs`, for `is_fresh`: the
+// key last, so an interrupted build leaves none. False when it cannot.
+func record(path: String, inputs: &Vector<String>, key: String) -> Bool {
+    write_text("{path}.inputs", list_text(&inputs)) && write_text("{path}.key", key)
+}
+
+// Whether an object compiled with a package's `c-flags` `flags` may be stored:
+// each is known to have clang read no file its depfile does not name, search no
+// directory `-I` does not name, and write or name none beside the object. This
+// is a list of what is allowed; the object of any other flag stays in its output
+// directory, where it is kept as fresh as its depfile says.
+public func is_storable(flags: &Vector<String>) -> Bool {
+    let alone: Vector<String> = [
+        "-w", "-ansi", "-pedantic", "-pipe", "-nostdinc", "-ffreestanding", "-fno-builtin",
+        "-fstrict-aliasing", "-fno-strict-aliasing", "-fwrapv", "-ftrapv", "-fcommon", "-fno-common",
+        "-ffast-math", "-frounding-math", "-fno-math-errno", "-fsigned-char", "-funsigned-char",
+        "-fomit-frame-pointer", "-fno-omit-frame-pointer", "-fstack-protector", "-fstack-protector-strong",
+        "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-fno-jump-tables",
+        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-fno-exceptions",
+        "-g", "-g0", "-g1", "-g2", "-g3", "-gdwarf-4", "-gdwarf-5", "-gline-tables-only"]
+    let joined: Vector<String> = ["-std=", "-W", "-U", "-ffp-contract=", "-fexcess-precision=", "-fvisibility=",
+                                  "-fno-builtin-"]
+    for flag in flags.iter() {
+        var known = contains_name(&alone, flag)
+        for prefix in joined.iter() {
+            known = known || (flag.starts_with(prefix) && flag.len() > prefix.len())
+        }
+        // `-Wa,`, `-Wl,` and `-Wp,` hand their words to another tool.
+        if not known || flag.contains(",") {
+            return false
+        }
+    }
+    true
+}
+
+// Takes the unit from the store when a list of inputs kept under its first key
+// gives a final key it has: its file, `.inputs` and `.key` written as its own
+// compile would have. Anything less is a miss.
+func take(unit: &Unit, places: &Places, facts: &var Facts, store: &var ObjectStore) -> Bool {
+    guard let kept = store.fetch(unit.first) else {
+        return false
+    }
+    guard let text = try? kept.to_string() else {
+        return false
+    }
+    let lists = try! text.split("\n\n")
+    for list in lists.iter() {
+        guard let inputs = list_inputs(list) else {
+            continue
+        }
+        let key = final_key(unit.first, &inputs, &unit.search, &places, &var facts)
+        if let made = store.fetch(key) {
+            let written = match write_bytes(unit.path, made) {
+                case Ok(_) -> true,
+                case Err(_) -> false
+            }
+            return written && record(unit.path, &inputs, key)
+        }
+    }
+    false
+}
+
+// Stores the unit's file, made of `inputs`, under `key`, and the list of its
+// inputs under its first key, before the lists that are there.
+func keep(unit: &Unit, inputs: &Vector<String>, key: String, store: &var ObjectStore) {
+    let list = list_text(&inputs)
+    var text = list
+    if let kept = store.fetch(unit.first) {
+        if let known = try? kept.to_string() {
+            let lists = try! known.split("\n\n")
+            var count = 1
+            for one in lists.iter() {
+                if let other = list_inputs(one) {
+                    let again = list_text(&other)
+                    if count < LISTS_KEPT && not again.equals(list) {
+                        text = "{text}\n{again}"
+                        count = count + 1
+                    }
+                }
+            }
+        }
+    }
+    store.publish(key, unit.path)
+    store.publish_bytes(unit.first, try! text.to_data(), "{unit.path}.inputs")
+}
+
+// =============================================================================
+// The compile
+// =============================================================================
+
+// Where each run of `paths` ends that holds about `bytes` of them, so that one
+// command can take it: the positions past the last of each, in order.
+public func run_ends(paths: &Vector<String>, bytes: Int) -> Vector<Int> {
+    var ends = Vector<Int>()
+    var held = 0
+    var i = 0
+    while i < paths.len() {
+        held = held + paths[i].len()
+        i = i + 1
+        if held >= bytes || i == paths.len() {
+            try! ends.push(i)
+            held = 0
+        }
+    }
+    move ends
+}
+
+// The files of `paths` changed after the file `marker` was made, or None when
+// `find` cannot say. By the change time, which a file moved in with an older
+// modification time has new, and one dated in the future has not.
+func changed_since(marker: String, paths: &Vector<String>) -> Vector<String>? {
+    var found = Vector<String>()
+    var i = 0
+    for end in run_ends(&paths, ASKED_BYTES).iter() {
+        var ask = Command(program: "find")
+        while i < end {
+            try! ask.arg(paths[i])
+            i = i + 1
+        }
+        try! ask.arg("-newercm")
+        try! ask.arg(marker)
+        guard let out = try? ask.output() else {
+            return None
+        }
+        if not out.success() {
+            return None
+        }
+        for path in text_lines(out.stdout).iter() {
+            try! found.push(path)
+        }
+    }
+    return move found
+}
+
+// Adds the file at `path` to those `changed_since` is asked about, and the file
+// it leads to when it is a link, since `find` tells a link's own time.
+func watch(path: String, every: &var Vector<String>, once: &var Set<String>, facts: &var Facts) {
+    let both: Vector<String> = [path, facts.real(path)]
+    for one in both.iter() {
+        if not once.contains(one) {
+            let _ = try! once.insert(one)
+            try! every.push(one)
+        }
+    }
+}
+
+func was_edited(path: String, edited: &Set<String>, facts: &var Facts) -> Bool {
+    edited.contains(path) || edited.contains(facts.real(path))
+}
+
+// What an image's C needs beside its jobs: the clang and what it is
+// (`identity`), and the archiver and what it is, "" when no package archives.
+public struct CTools {
+    clang: String
+    identity: String
+    archiver: String
+    archiver_identity: String
+}
+
+// THE IMAGE C FUNNEL: every C object and archive of an image, fresh in the
+// output directory, from the store, or made now. Nothing is recorded or stored
+// whose inputs were edited while it compiled, a header that comes to shadow one
+// included. `marker` is a file of the output directory's own, made here first:
+// what changes after it is an edit.
+// `read_store` is false for a `--force` build, which still replaces entries.
+// ENTRY POINTS:
+//     build_sos_image
+public func make_image_c(jobs: &Vector<CJob>, tools: &CTools, places: &Places, marker: String, read_store: Bool,
+                         store: &var ObjectStore) -> Result<Void, NativeError> {
+    if jobs.len() == 0 {
+        return
+    }
+    if not write_text(marker, "") {
+        return NativeError(msg: "could not write {marker}")
+    }
+    var facts = Facts()
+    // clang splits a map at its first `=`, so one whose root holds another does
+    // not keep that root out of the object, and the key has the maps as written.
+    var maps: Set<String> = Set<String>()
+    if places.are_mapped() {
+        for flag in places.map_flags().iter() {
+            let _ = try! maps.insert(flag)
+        }
+    }
+    // One unit for each object the link takes, one for each archive.
+    var units = Vector<Unit>()
+    var unit_of: Map<String, Int> = {:}
+    var firsts = Vector<String>()
+    var j = 0
+    while j < jobs.len() {
+        borrow let job = jobs[j] {
+            try! firsts.push(first_key(&job, tools.identity, &places, &maps, &var facts))
+            let path = if job.archive.is_empty() { job.object } else { job.archive }
+            let at = unit_of.get(path) ?? units.len()
+            if at == units.len() {
+                unit_of[path] = at
+                let members = Vector<Int>()
+                try! units.push(Unit(path: path, package: job.package, archive: not job.archive.is_empty(),
+                                     members: move members, first: firsts[j], search: Search()))
+            }
+            try! units[at].members.push(j)
+        }
+        j = j + 1
+    }
+    var due = Vector<Int>()
+    var pending = Vector<RunJob>()
+    var u = 0
+    while u < units.len() {
+        borrow var unit = units[u] {
+            var storable = true
+            for m in unit.members.iter() {
+                unit.search.add(&jobs[m], &facts)
+                storable = storable && is_storable(&jobs[m].flags)
+            }
+            if unit.archive {
+                var b = StringBuilder()
+                try! b.append("archiver {tools.archiver_identity}\n")
+                for m in unit.members.iter() {
+                    try! b.append("member {Path(s: jobs[m].object).file_name() ?? ""} {firsts[m]}\n")
+                }
+                unit.first = "blade-c-archive-1 {text_digest(b.build())}"
+            }
+            if not Path(s: unit.path).parent()!.ensure_dir() {
+                return NativeError(msg: "could not create the directory of {unit.path}")
+            }
+            let fresh = is_fresh(unit.path, unit.first, &unit.search, &places, &var facts)
+            if not fresh {
+                let _ = File.remove(Path(s: "{unit.path}.key"))
+                if storable && read_store && take(&unit, &places, &var facts, &var store) {
+                    print("      Taking {unit.path} from the store")
+                } else {
+                    try! due.push(u)
+                    for m in unit.members.iter() {
+                        borrow let job = jobs[m] {
+                            if not unit.archive || not member_is_fresh(&job, firsts[m], &places, &var facts) {
+                                let _ = File.remove(Path(s: "{job.object}.key"))
+                                let _ = File.remove(Path(s: job.depfile))
+                                try! pending.push(RunJob(index: m, program: tools.clang, arguments: job.arguments.copy()))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        u = u + 1
+    }
+    if due.len() == 0 {
+        return
+    }
+    let ran = try run_compiles(&jobs, move pending)
+    // The files each compile read, by their places, and which of them were
+    // edited meanwhile.
+    var lists = Vector<Vector<String>>()
+    var told = Vector<Bool>()
+    var besides = Vector<Vector<String>>()
+    var every = Vector<String>()
+    var once: Set<String> = Set<String>()
+    for m in ran.compiled.iter() {
+        borrow let job = jobs[m] {
+            var inputs = Vector<String>()
+            // A depfile names the source at least; one that names nothing was
+            // not read, and an object whose headers are unknown has no key. A
+            // `.s` is not preprocessed, so it reads no header and has no
+            // depfile: what an `.include` in it reads is not seen.
+            let named = parse_depfile(read_file(job.depfile))
+            try! told.push(named.len() > 0 || job.source.ends_with(".s"))
+            watch(job.source, &var every, &var once, &var facts)
+            for path in named.iter() {
+                if path.equals(job.source) {
+                    continue
+                }
+                try! inputs.push(places.place(path))
+                watch(path, &var every, &var once, &var facts)
+            }
+            inputs.sort()
+            let search = search_of(&job, &facts)
+            let beside = shadows(&places.paths(&inputs), &search, &var facts)
+            for path in beside.iter() {
+                watch(path, &var every, &var once, &var facts)
+            }
+            try! besides.push(move beside)
+            try! lists.push(move inputs)
+        }
+    }
+    var edited: Set<String> = Set<String>()
+    var known = true
+    if every.len() > 0 {
+        if let found = changed_since(marker, &every) {
+            for path in found.iter() {
+                let _ = try! edited.insert(path)
+            }
+        } else {
+            known = false
+        }
+    }
+    let moved = facts.has_moved()
+    if edited.len() > 0 || moved || not known {
+        let why = if known { "an input was edited while it compiled" } else { "`find` did not say whether one was edited" }
+        print("    note: C objects are compiled again by the next build: {why}")
+    }
+    // Each object that compiled is recorded, so a failure beside it does not
+    // compile it again.
+    var r = 0
+    while r < lists.len() {
+        let m = ran.compiled[r]
+        let inputs = lists[r].copy()
+        let beside = besides[r].copy()
+        let listed = told[r]
+        r = r + 1
+        borrow let job = jobs[m] {
+            var whole = known && not moved && listed && not was_edited(job.source, &edited, &var facts)
+            for place in inputs.iter() {
+                whole = whole && not was_edited(places.path(place), &edited, &var facts)
+            }
+            for path in beside.iter() {
+                whole = whole && not was_edited(path, &edited, &var facts)
+            }
+            if whole {
+                if not record(job.object, &inputs, key_beside(firsts[m], &inputs, &beside, &places, &var facts)) {
+                    return NativeError(msg: "could not write {job.object}.key")
+                }
+            }
+        }
+    }
+    try ran.outcome()
+    for at in due.iter() {
+        borrow let unit = units[at] {
+            try finish(&unit, &jobs, &tools, &places, &var facts, &var store)
+        }
+    }
+    return
+}
+
+// Whether an archive's member object is still the one its inputs make: a
+// member is not in the store, so an edit compiles what it reaches and no more.
+func member_is_fresh(job: &CJob, first: String, places: &Places, facts: &var Facts) -> Bool {
+    let search = search_of(&job, &facts)
+    is_fresh(job.object, first, &search, &places, &var facts)
+}
+
+// Archives the unit's objects when it is an archive, and stores what the link
+// takes. An object with no key was edited around, and a unit with one is
+// neither recorded nor stored.
+func finish(unit: &Unit, jobs: &Vector<CJob>, tools: &CTools, places: &Places, facts: &var Facts,
+            store: &var ObjectStore) -> Result<Void, NativeError> {
+    var settled = true
+    var storable = true
+    var union = Vector<String>()
+    var once: Set<String> = Set<String>()
+    var objects = Vector<String>()
+    for m in unit.members.iter() {
+        borrow let job = jobs[m] {
+            try! objects.push(job.object)
+            settled = settled && File.exists(Path(s: "{job.object}.key"))
+            let inputs = list_inputs(read_file("{job.object}.inputs")) ?? Vector<String>()
+            storable = storable && is_told(&job, &inputs, &unit.search, &places, &var facts)
+            for place in inputs.iter() {
+                if not once.contains(place) {
+                    let _ = try! once.insert(place)
+                    try! union.push(place)
+                }
+            }
+        }
+    }
+    if unit.archive {
+        let _ = File.remove(Path(s: unit.path))
+        let args = archive_arguments(unit.path, &objects)
+        let answer = run_job(&RunJob(index: 0, program: tools.archiver, arguments: move args))
+        if not answer.success {
+            return NativeError(msg: "archiving the C of package `{unit.package}` into {unit.path} failed\n{answer.text}")
+        }
+        print("   Archiving {unit.path}")
+    }
+    if not settled {
+        return
+    }
+    union.sort()
+    let key = final_key(unit.first, &union, &unit.search, &places, &var facts)
+    if unit.archive && not record(unit.path, &union, key) {
+        return NativeError(msg: "could not write {unit.path}.key")
+    }
+    if storable {
+        keep(&unit, &union, key, &var store)
+    }
+    return
+}

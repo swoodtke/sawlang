@@ -1,13 +1,16 @@
-// The object store: the compiled Saw objects of image builds, shared by every
+// The object store: the compiled objects of image builds, shared by every
 // output directory of the machine's user.
 //
-// An entry is one object, named by the Saw object key it was compiled under
-// (`Builder.object_key`), which names every input that reaches the object. So
-// a build whose key an entry has takes the object and runs no sawc. The store
+// An entry is one object, named by the key it was compiled under, which names
+// every input that reaches the object: `Builder.object_key` for a Saw object,
+// and the keys of imagec.saw for a C object or archive. So a build whose key
+// an entry has takes the object and compiles nothing. The store
 // never decides whether a build succeeds: an entry that is missing, damaged or
 // unreadable is a miss, and a store that cannot be written keeps nothing.
 //
-// The entries lie in generations, `DIR/objects/gN`. A build moves an entry it
+// Saw and C entries lie apart, each kind under its own bound, so the many small
+// C ones never push a Saw object out. Each kind lies in generations,
+// `DIR/KIND/gN`. A build moves an entry it
 // uses into the newest one, and when that holds half the bound a new one
 // starts and all but the last are removed, so an entry in use stays. (SL-1352)
 
@@ -37,6 +40,15 @@ static STORE_HEADER_MAX: Int = 512
 // generation it writes into.
 static STORE_ATTEMPTS: Int = 3
 static NEWLINE: Int = 10
+
+// The directories of the two kinds of entry.
+public func saw_objects() -> String {
+    "objects"
+}
+
+public func c_objects() -> String {
+    "c-objects"
+}
 
 // What the environment asks of the store: whether a build uses it, and its
 // bound.
@@ -115,6 +127,7 @@ func make_directories(path: Path) -> String {
 //     ObjectStore.at
 //     ObjectStore.fetch
 //     ObjectStore.publish
+//     ObjectStore.publish_bytes
 public struct ObjectStore: NoCopy {
     // The directory of the generations, "" for a store that is not used.
     private dir: String
@@ -128,29 +141,37 @@ extension ObjectStore {
         ObjectStore(dir: "", entries: STORE_ENTRIES, noted: false)
     }
 
-    // The store `setting` asks for, its directory made; none, with a note,
-    // when there is no directory for it.
-    public static func open(setting: &StoreSetting) -> ObjectStore {
+    // The store of `kind` that `setting` asks for, its directory made; none,
+    // with a note, when there is no directory for it. `noted` says that the
+    // build's other store has printed the build's note.
+    public static func open(setting: &StoreSetting, kind: String, noted: Bool) -> ObjectStore {
         if not setting.on {
             return ObjectStore.none()
         }
         guard let root = cache_directory() else {
             var none = ObjectStore.none()
+            none.noted = noted
             none.note("not used: none of BLADE_CACHE_DIR, XDG_CACHE_HOME and HOME is set")
             return move none
         }
-        ObjectStore.at(root, setting.entries)
+        ObjectStore.at(root, kind, setting.entries, noted)
     }
 
-    // The store under the cache directory `root`, bounded to `entries`.
-    public static func at(root: String, entries: Int) -> ObjectStore {
-        var store = ObjectStore(dir: "{root}/objects", entries: entries, noted: false)
+    // The store of `kind` under the cache directory `root`, bounded to
+    // `entries`.
+    public static func at(root: String, kind: String, entries: Int, noted: Bool = false) -> ObjectStore {
+        var store = ObjectStore(dir: "{root}/{kind}", entries: entries, noted: noted)
         let problem = make_directories(Path(s: store.dir))
         if not problem.is_empty() {
             store.note("not used: {problem}")
             store.dir = ""
         }
         move store
+    }
+
+    // Whether the build's note is printed.
+    public func has_noted(&self) -> Bool {
+        self.noted
     }
 
     // One line, the first time only: a store that fails once is likely to fail
@@ -254,12 +275,16 @@ extension ObjectStore {
         if self.dir.is_empty() || key.is_empty() {
             return
         }
-        let body = match read_bytes(object) {
-            case Ok(bytes) -> bytes,
-            case Err(e) -> {
-                self.note("cannot read {object}: {e}")
-                return
-            }
+        match read_bytes(object) {
+            case Ok(bytes) -> { self.publish_bytes(key, bytes, object) },
+            case Err(e) -> { self.note("cannot read {object}: {e}") }
+        }
+    }
+
+    // Stores `body` as the entry of `key`; `object` names it in a note.
+    public func publish_bytes(&var self, key: String, body: Data, object: String) {
+        if self.dir.is_empty() || key.is_empty() {
+            return
         }
         var entry = try! "{entry_header(key, &body)}\n".to_data()
         try! entry.append(body)

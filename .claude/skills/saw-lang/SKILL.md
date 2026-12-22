@@ -4614,8 +4614,8 @@ slab in std/slab.saw; `UnsafeMemory<T, Device|Normal>` for MMIO
   is refused, since it would reach only the C half. `SOS_CLANG` and `SOS_LD`
   override the C compiler and linker; unset, Blade takes the tools from
   `sawc tools --target <triple>` (for xtensa, Espressif's `clang` and the
-  `ld.lld` beside it). Output directories share the compiled Saw object through
-  Blade's object store (`$BLADE_CACHE_DIR`, else `~/.cache/blade`;
+  `ld.lld` beside it). Output directories and checkouts share an image's
+  compiled Saw and C objects through Blade's object store (`$BLADE_CACHE_DIR`, else `~/.cache/blade`;
   `BLADE_OBJECT_CACHE=off` or `SAWC_OBJECT_CACHE=off` turns it off, as a build
   that compiles a secret in should). `priorities` is an inline table or a `[sos.priorities]`
   table. Spec: Package Structure, "Image manifests".

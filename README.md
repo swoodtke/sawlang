@@ -903,10 +903,10 @@ development compiler or an edited `std/` therefore rebuilds. A package's
 `[native]` inputs are part of that hash: each C source's object key, and the
 bytes of every prebuilt object and archive.
 
-An `[sos]` image's compiled Saw object is also kept in a store every output
+An `[sos]` image's compiled Saw and C objects are also kept in a store every output
 directory shares (`$BLADE_CACHE_DIR`, else `$XDG_CACHE_HOME/blade`, else
 `~/.cache/blade`), so a second `--out-dir` with the same inputs links without
-running `sawc build`. `BLADE_CACHE_ENTRIES` bounds the store and
+compiling. `BLADE_CACHE_ENTRIES` bounds the store and
 `BLADE_OBJECT_CACHE=off` builds without it (blade/README.md, Object store).
 
 A package that calls C names it in a `[native]` table, and Blade compiles the C
