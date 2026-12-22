@@ -9815,8 +9815,20 @@ is what keeps "a raw-backed enum value is always a declared case" true.
 - **Running out of stack** is a fault, not a panic. In a hosted build, a Saw
   function that overflows its thread's stack ends the process by a fault
   (`SIGSEGV` or `SIGBUS`), whatever the size of its frame, and never writes
-  another thread's memory. A freestanding build checks nothing: a guard below
-  the stack is the environment's to provide.
+  another thread's memory. The hosted runtime first writes one line to standard
+  error, with no task dump:
+  `fatal: stack overflow on a spawned thread (524 KiB stack), at myprog+0x4a1c0`.
+  It names the thread (the main one, or one the program spawned, which covers a
+  pool's workers and an offloaded call's thread), the size of its stack, and the
+  offset of the faulting instruction in the program, which `atos -offset` on
+  macOS and `addr2line` on Linux turn into a source line; an instruction in a
+  system library is written as an address, `at 0x…`. Any other fault says
+  nothing. Neither does an overflow the runtime cannot see: on a thread C code
+  made, or in a child it forked without an `exec`, which on macOS end by `SIGILL`; in a program whose `main` is C's; on
+  Linux's main thread under `ulimit -s unlimited`; and in a program where a
+  sanitizer or a C library already handles the two signals. A freestanding
+  build checks nothing: a guard below the stack is the environment's to
+  provide.
 
 ### Equality (`Equatable`)
 
@@ -18302,7 +18314,8 @@ package form.
 A hosted provider keeps its `main` and is linked with none of sawc's runtime
 objects, so it defines every seam it reaches: one it reaches and does not
 define is refused before the link, naming the seam
-(`provider.undefined-seam`). Written in Saw, it defines even the seams the
+(`provider.undefined-seam`). Every one reaches `__saw_rt_main_start`, which the
+C entry calls before `main`; an empty body is enough. Written in Saw, it defines even the seams the
 hosted runtime writes in C, and `sawc build` links no C of its own. A
 freestanding provider (`--freestanding --runtime`, the kernel shape) exports
 the seams it defines and leaves the rest undefined in its object, for its

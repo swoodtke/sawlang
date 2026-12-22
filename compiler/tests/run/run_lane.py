@@ -224,12 +224,12 @@ def build_new(src, speed="-O0", helper=None):
     return r.returncode == 0, out, (r.stdout + r.stderr).strip()
 
 
-def build_with_helper(src, speed, helper, out):
-    """sawc's build of `src` at `speed` with the C file `helper` linked in,
-    as `build_new` returns it. The clang the target's runtime manifest records
-    (`choose_clang`'s choice) compiles the helper at -O2, so it reads the C
-    convention as strictly as optimized C does, and sawc links the object in
-    with `--link-object`."""
+def build_with_helper(src, speed, helper, out, flags=()):
+    """sawc's build of `src` at `speed`, with `flags` beside it and the C file
+    `helper` linked in, as `build_new` returns it. The clang the target's
+    runtime manifest records (`choose_clang`'s choice) compiles the helper at
+    -O2, so it reads the C convention as strictly as optimized C does, and
+    sawc links the object in with `--link-object`."""
     triple = TARGET or build.host_triple()
     clang = None
     with open(build.runtime_manifest(triple)) as fh:
@@ -244,7 +244,7 @@ def build_with_helper(src, speed, helper, out):
     if c.returncode != 0 or (c.stdout + c.stderr).strip():
         return False, out, "the C helper %s: %s" % (rel(helper), (c.stdout + c.stderr).strip())
     r = subprocess.run([build.SAWC, "build", speed, "--std-root", "std"] + target_flags()
-                       + ["--link-object", helper_object, rel(src), "-o", out],
+                       + list(flags) + ["--link-object", helper_object, rel(src), "-o", out],
                        cwd=REPO, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
     return r.returncode == 0, out, (r.stdout + r.stderr).strip()
 
@@ -3947,7 +3947,7 @@ PROBE_LINES = {
     "stated": dict(_BUILT, prints=(0, None), exits=(0, 1), stderr=(0, None), leaks=(0, 1)),
     "panics": dict(_BUILT, prints=(0, None), panics=(1, 1)),
     "link-fails": dict(_BUILT, undefined=(1, None)),
-    "custom": {"probe": (1, 1), "about": (1, 1)},
+    "custom": {"probe": (1, 1), "about": (1, 1), "c helper": (0, 1)},
     "module": {"probe": (1, 1), "about": (1, 1)},
 }
 # The count each kind adds to for a probe that holds.
@@ -4453,6 +4453,176 @@ def check_stack_overflow(failures, counts):
             continue
         counts["run stack overflows stopped at the guard page"] = (
             counts.get("run stack overflows stopped at the guard page", 0) + 1)
+
+
+OVERFLOW_MESSAGE_PROBE = "stack_overflow_message.saw"
+_OVERFLOW_LINE = re.compile(r"^fatal: stack overflow on (the main|a spawned) thread \((\d+) KiB stack\), "
+                            r"at (?:(\S+)\+)?0x([0-9a-f]+)\n$")
+# The cases that overflow: the thread the line names, and what the symbol at
+# its offset may be called, None where the frame that faults is a drop's or
+# the allocator's.
+OVERFLOW_CASES = (("main", "the main", ("descend", "touch")), ("spawned", "a spawned", ("descend", "touch")),
+                  ("pool", "a spawned", ("descend", "touch")), ("offload", "a spawned", ("c_descend",)),
+                  ("wide", "a spawned", ("wide",)), ("wide-main", "the main", ("wide",)),
+                  ("chain", "the main", None), ("chain-spawned", "a spawned", None),
+                  ("watching", "the main", ("descend", "touch")))
+# The cases that end by a signal with nothing on standard error.
+QUIET_FAULTS = ("null", "null-spawned", "wait", "wait-faulting")
+# The cases whose end depends on when each thread or write comes, each run this
+# many times: three threads that overflow at once, and standard error a pipe
+# nobody reads.
+RACING_OVERFLOWS = ("together", "broken-pipe", "broken-pipe-spawned")
+RACING_RUNS = 20
+# How far the line's size may be from a plain thread's measured room, which
+# lacks what the system and the thread's first frames have taken.
+ROOM_KIB = 16
+# The cases a program run under Rosetta is not held to: it loses a signal that
+# a handler raises again for itself, as a C program shows too.
+UNEMULATED = ("wait", "wait-faulting")
+# The main thread's stack limit for the case that holds the line's size to it.
+MAIN_STACK_KIB = 1024
+
+
+def symbol_at(binary, offset):
+    """The name of the last symbol `nm` lists at or below `offset` in the
+    executable `binary`'s image, or ""."""
+    r = subprocess.run(["nm", binary], capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+    listed = [line.split(None, 2) for line in r.stdout.splitlines()]
+    found = [(int(p[0], 16), p[2]) for p in listed if len(p) == 3 and p[1] in "tT"]
+    base = next((at for at, name in found if name == "__mh_execute_header"), 0)
+    below = [(at, name) for at, name in found if at <= base + offset]
+    return max(below)[1] if below else ""
+
+
+def run_overflow_case(binary, case, prefix=""):
+    """(exit status, standard output, standard error) of `binary` run with
+    `case`, after the shell commands `prefix`. A `wait` case is sent SIGSEGV
+    once it prints `ready`."""
+    p = subprocess.Popen(["/bin/sh", "-c", prefix + 'exec "$0" "$1"', binary, case], cwd=OUT, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
+    try:
+        if case.startswith("wait"):
+            p.stdout.readline()
+            p.send_signal(signal.SIGSEGV)
+        out, err = p.communicate(timeout=RUN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        return None, "", ""
+    return p.returncode, out, err
+
+
+def check_stack_overflow_message(failures, counts):
+    """`probes/stack_overflow_message.saw` with its C helper, at -O0 and -O2.
+    Each of `OVERFLOW_CASES` ends by the signal its thread's overflow always
+    raised, SIGSEGV but for a spawned macOS thread's SIGBUS, after one line
+    naming the thread, its stack's size and an offset inside the function that
+    overflowed. A spawned thread's size is what a thread made with the
+    platform's defaults has, and it has at least that thread's room; the main
+    one's follows `ulimit -s`. Each of `QUIET_FAULTS` ends by SIGSEGV and says
+    nothing, a sent signal included, as does a shell a program runs. Each of
+    `RACING_OVERFLOWS` ends by its thread's signal every time. A target that is
+    not the host's runs under Rosetta, which sometimes ends the main thread's
+    overflow without calling the handler, so its line may be missing there, and
+    `UNEMULATED` is left out. A thread
+    C code made says nothing and ends by SIGILL on macOS. Built `--sanitize
+    address`, an overflow is AddressSanitizer's to report."""
+    probe = os.path.join(PROBES, OVERFLOW_MESSAGE_PROBE)
+    helper = c_helper(probe_header(probe))
+    darwin = "-apple-" in build.clang_triple(TARGET or build.host_triple())
+    emulated = TARGET is not None and TARGET != build.host_triple()
+    for speed in ("-O0", "-O2"):
+        binary = os.path.join(OUT, "stack_overflow_message" + speed[1:])
+        ok, _, log = build_with_helper(probe, speed, helper, binary)
+        if not ok or log:
+            failures.append("run %s %s: sawc does not build it cleanly: %s" % (rel(probe), speed, log[:300]))
+            continue
+
+        def ends(case, status, prefix=""):
+            """The case's output and error, or None with a failure recorded."""
+            code, out, err = run_overflow_case(binary, case, prefix)
+            if code == status:
+                return out, err
+            failures.append("run %s %s %s: exit %s, not %s: %r" % (rel(probe), speed, case, code, status, err[-300:]))
+            return None
+
+        before = len(failures)
+        rooms = ends("stack", 0)
+        m = re.match(r"^spawned (\d+)\nplain (\d+)\n$", rooms[0]) if rooms else None
+        if m is None or int(m.group(1)) < int(m.group(2)):
+            failures.append("run %s %s: a spawned thread's room is not at least a plain one's: %r"
+                            % (rel(probe), speed, rooms))
+            continue
+        plain_kib = int(m.group(2)) // 1024 + 1
+        for case, thread, symbols in OVERFLOW_CASES:
+            spawned = thread == "a spawned"
+            found = ends(case, -signal.SIGBUS if darwin and spawned else -signal.SIGSEGV)
+            if found is None or (emulated and not spawned and found == ("", "")):
+                continue
+            line = _OVERFLOW_LINE.match(found[1])
+            at = symbol_at(binary, int(line.group(4), 16)) if line and line.group(3) else ""
+            if (line is None or line.group(1) != thread or found[0]
+                    or (spawned and abs(int(line.group(2)) - plain_kib) > ROOM_KIB)
+                    or (symbols is not None and (line.group(3) != os.path.basename(binary)
+                                                 or not any(s in at for s in symbols)))):
+                failures.append("run %s %s %s: it says %r, not one line naming %s thread, its stack (a plain "
+                                "thread's is about %d KiB) and an offset in %s; that offset is in %r"
+                                % (rel(probe), speed, case, found[1][:300], thread, plain_kib, symbols, at))
+        found = ends("main", -signal.SIGSEGV, "ulimit -s %d && " % MAIN_STACK_KIB)
+        line = _OVERFLOW_LINE.match(found[1]) if found else None
+        silent = emulated and found == ("", "")
+        if found and not silent and (line is None or abs(int(line.group(2)) - MAIN_STACK_KIB) > ROOM_KIB):
+            failures.append("run %s %s main: under a %d KiB limit it says %r"
+                            % (rel(probe), speed, MAIN_STACK_KIB, found[1][:300]))
+        for case in RACING_OVERFLOWS:
+            status = -signal.SIGBUS if darwin and case != "broken-pipe" else -signal.SIGSEGV
+            for _ in range(RACING_RUNS):
+                found = ends(case, status)
+                if found is None:
+                    break
+                lines = found[1].splitlines(keepends=True)
+                if case == "together" and not (lines and all(_OVERFLOW_LINE.match(line) for line in lines)):
+                    failures.append("run %s %s %s: it says %r, not whole lines that each name an overflow"
+                                    % (rel(probe), speed, case, found[1][:300]))
+                    break
+        quiet = [(case, -signal.SIGSEGV, "") for case in QUIET_FAULTS if not (emulated and case in UNEMULATED)]
+        quiet += [("c-thread", -signal.SIGILL if darwin else -signal.SIGSEGV, ""),
+                  ("child", 0, "child %d\n" % (128 + signal.SIGSEGV))]
+        for case, status, printed in quiet:
+            found = ends(case, status)
+            if found is not None and found != (printed, ""):
+                failures.append("run %s %s %s: it prints %r and says %r, not %r and nothing"
+                                % (rel(probe), speed, case, found[0][:300], found[1][:300], printed))
+        if len(failures) == before:
+            counts["run stack overflow messages held"] = (
+                counts.get("run stack overflow messages held", 0) + len(OVERFLOW_CASES) + 1 + len(quiet) + len(RACING_OVERFLOWS))
+    check_overflow_under_sanitizer(failures, counts, probe, helper)
+
+
+def check_overflow_under_sanitizer(failures, counts, probe, helper):
+    """`check_stack_overflow_message`'s sanitized build: a main and a spawned
+    overflow are each AddressSanitizer's `stack-overflow` report, with no
+    line of the runtime's."""
+    where = "run %s --sanitize address" % rel(probe)
+    triple = TARGET or build.host_triple()
+    missing = sanitizer_runtime_missing(manifest_clang(triple), build.clang_triple(triple), OUT)
+    if missing:
+        counts["run stack overflows under a sanitizer skipped: no address sanitizer runtime for %s: %s"
+               % (triple, missing)] = 1
+        return
+    binary = os.path.join(OUT, "stack_overflow_message.sanitized")
+    ok, _, log = build_with_helper(probe, "-O0", helper, binary, ["--sanitize", "address"])
+    if not ok:
+        failures.append("%s: sawc does not build it: %s" % (where, log[:300]))
+        return
+    for case in ("main", "spawned"):
+        code, _, err = run_overflow_case(binary, case, "export ASAN_OPTIONS=symbolize=0; ")
+        if code in (0, None) or "AddressSanitizer: stack-overflow" not in err or "fatal: stack overflow" in err:
+            failures.append("%s %s: exit %s, not AddressSanitizer's own report alone: %r"
+                            % (where, case, code, err[:300]))
+            continue
+        counts["run stack overflows a sanitizer reported"] = (
+            counts.get("run stack overflows a sanitizer reported", 0) + 1)
 
 
 STACK_FRAMES_PROBE = "stack_probe_frames.saw"
@@ -5115,8 +5285,8 @@ def check_runtime_source_background(name, declared):
 # `runtime_provider_missing_seam.saw` leaves out.
 PROVIDER_PROBE = "runtime_provider.saw"
 PROVIDER_MISSING_PROBE = "runtime_provider_missing_seam.saw"
-PROVIDER_SEAMS = ("__saw_rt_alloc", "__saw_rt_dealloc", "__saw_rt_write_line", "__saw_rt_panic",
-                  "__saw_rt_last_raw_code")
+PROVIDER_SEAMS = ("__saw_rt_main_start", "__saw_rt_alloc", "__saw_rt_dealloc", "__saw_rt_write_line",
+                  "__saw_rt_panic", "__saw_rt_last_raw_code")
 PROVIDER_LINE = b"provided by the program\n"
 PROVIDER_LIBC = "write"
 PROVIDER_MISSING_SEAM = "__saw_rt_last_raw_code"
@@ -7342,6 +7512,7 @@ CUSTOM_PROBES = {
     "print_terminator_stays_whole.saw": check_print_terminated_lines,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
     STACK_OVERFLOW_PROBE: check_stack_overflow,
+    OVERFLOW_MESSAGE_PROBE: check_stack_overflow_message,
     STACK_FRAMES_PROBE: check_stack_probe_frames,
     "teardown_park_is_reported_when_nothing_can_run.saw": check_teardown_park_reported,
     "dump_tasks_beside_recycling_pool_workers.saw": check_dump_beside_churn(

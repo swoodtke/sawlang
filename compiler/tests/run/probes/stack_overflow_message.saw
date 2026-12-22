@@ -1,0 +1,144 @@
+// probe: custom
+// about: a hosted stack overflow writes one line naming the thread, its stack's size and the faulting address, then dies by the signal it always died by; any other fault says nothing (SL-313)
+// c helper: stack_overflow_message.c
+// Conformance row T39. The argument names the case, and the lane's
+// `check_stack_overflow_message` states how each ends, since no header states
+// a signal. The recursions keep an array across the call, so no optimization
+// turns one into a loop.
+import std.env.{Env}
+import std.process.{Command}
+import std.signal.{Signal, SignalWatch}
+
+extern "C" {
+    func probe_stack_left() safe -> Int64
+    func probe_plain_stack_left() safe -> Int64
+    func probe_c_thread_overflow() safe
+    func probe_error_to_broken_pipe() safe
+    func probe_wait() safe
+    func probe_wait_faulting() safe
+    blocking func probe_c_overflow(n: Int32) safe -> Int32
+}
+
+static WIDE_FRAME_WORDS: Int = 2_000_000
+static CHAIN_LINKS: Int = 1_000_000
+static NEAR_NULL: Int = 8
+
+@inline(never)
+func fill(a: &var [Int], n: Int) {
+    for i in 0..a.len() { a[i] = n + i }
+}
+
+@inline(never)
+func touch(a: &var [Int], n: Int) {
+    a[n % 4] = n
+}
+
+@inline(never)
+func descend(n: Int) -> Int {
+    var kept: [Int; 4] = [n; 4]
+    touch(&var kept, n)
+    let below = descend(n + 1)
+    kept[n % 4] + below % 7
+}
+
+@inline(never)
+func wide(n: Int) -> Int {
+    var a: [Int; WIDE_FRAME_WORDS] = [n; WIDE_FRAME_WORDS]
+    fill(&var a, n)
+    a[n]
+}
+
+struct Link: NoCopy {
+    value: Int
+    next: Box<Link>?
+}
+
+// Drops a chain whose synthesized `deinit` recurses once per link.
+@inline(never)
+func drop_chain() -> Int {
+    var head: Box<Link>? = None
+    for i in 0..CHAIN_LINKS {
+        head = try! Box<Link>.make(Link(value: i, next: move head))
+    }
+    CHAIN_LINKS
+}
+
+@inline(never)
+func read_at(address: Int) unsafe -> Int {
+    let p = address as UnsafePointer<Int>
+    p[0]
+}
+
+func offloaded() -> Int {
+    probe_c_overflow(1) as Int
+}
+
+func main() blocking {
+    let name = try! Env.argument(1)
+    if name.equals("main") { print(descend(1)) }
+    if name.equals("spawned") {
+        var t = try! Thread.spawn { descend(1) }
+        print(t.join())
+    }
+    if name.equals("together") {
+        var a = try! Thread.spawn { descend(1) }
+        var b = try! Thread.spawn { descend(2) }
+        var c = try! Thread.spawn { descend(3) }
+        print(a.join() + b.join() + c.join())
+    }
+    if name.equals("broken-pipe") {
+        probe_error_to_broken_pipe()
+        print(descend(1))
+    }
+    if name.equals("broken-pipe-spawned") {
+        probe_error_to_broken_pipe()
+        var t = try! Thread.spawn { descend(1) }
+        print(t.join())
+    }
+    if name.equals("pool") {
+        var group = try! TaskGroup(threads: 2)
+        let h = group.spawn(descend(1))
+        print(h.join())
+    }
+    if name.equals("offload") {
+        var group = TaskGroup()
+        let h = group.spawn(offloaded())
+        print(h.join())
+    }
+    if name.equals("wide") {
+        var t = try! Thread.spawn { wide(1) }
+        print(t.join())
+    }
+    if name.equals("wide-main") { print(wide(1)) }
+    if name.equals("chain") { print(drop_chain()) }
+    if name.equals("chain-spawned") {
+        var t = try! Thread.spawn { drop_chain() }
+        print(t.join())
+    }
+    if name.equals("watching") {
+        let watch = try! SignalWatch.watch(Signal.User1)
+        print(descend(1))
+    }
+    if name.equals("null") { print(read_at(NEAR_NULL)) }
+    if name.equals("null-spawned") {
+        var t = try! Thread.spawn { read_at(NEAR_NULL) }
+        print(t.join())
+    }
+    if name.equals("c-thread") { probe_c_thread_overflow() }
+    if name.equals("wait") { probe_wait() }
+    if name.equals("wait-faulting") { probe_wait_faulting() }
+    if name.equals("child") {
+        var c = Command(program: "/bin/sh")
+        try! c.arg("-c")
+        try! c.arg("kill -SEGV $$")
+        print("child {}", try! c.wait())
+    }
+    if name.equals("stack") {
+        // The plain thread first: glibc gives a new thread the stack of one that
+        // has ended, when it is large enough, and a spawned one's is.
+        let plain = probe_plain_stack_left()
+        var t = try! Thread.spawn { probe_stack_left() }
+        print("spawned {}", t.join())
+        print("plain {}", plain)
+    }
+}

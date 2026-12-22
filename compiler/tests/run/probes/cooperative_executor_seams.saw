@@ -1,8 +1,8 @@
 // probe: module
 // about: a single-threaded provider of the seams a cooperative TaskGroup owes, and nothing for threads, pthreads or the offload (SL-933)
 // The set runtime/ABI.md's "Freestanding executor set" names, written over
-// libc for a hosted provider: the output and allocation seams every printing
-// program reaches, the executor word, a clock, the thread nap, one reactor
+// libc for a hosted provider: the seam the C entry calls, the output and
+// allocation seams every printing program reaches, the executor word, a clock, the thread nap, one reactor
 // instance and the one-word lock a channel takes. The clock is virtual, advanced by each nap and each poll's
 // timeout, since one thread has nothing that could end a wait early but a
 // wake made before it. `cooperative_group_provider.saw` and
@@ -27,6 +27,11 @@ static REACTOR_HANDLE: Int = 1
 unsafe static var EXECUTOR: Int = 0
 unsafe static var NOW: Int64 = 0
 unsafe static var WOKEN: Bool = false
+
+// The hosted C entry calls it before `main`; this runtime has nothing to ready.
+@export("__saw_rt_main_start")
+func provided_main_start() {
+}
 
 @export("__saw_rt_alloc")
 func provided_alloc(size: UInt, align: UInt) unsafe -> UnsafePointer<Int8> {

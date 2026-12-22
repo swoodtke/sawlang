@@ -407,7 +407,8 @@ extension LlEmitter {
     // background group it first calls std's record of that, which stands the
     // deadlock report down. With `c_entry`, the hosted C entry
     // `main(argc, argv)` keeps both for the argument accessors (runtime/ABI.md,
-    // "Program arguments") and returns what `__saw_main` returns, which is
+    // "Program arguments"), readies the runtime on the main thread
+    // (`__saw_rt_main_start`) and returns what `__saw_main` returns, which is
     // then internal; otherwise `__saw_main` is the object's, for its
     // environment's start-up to call.
     func entry_point(&var self, mono: &var MonoProgram, target: &var Target, c_entry: Bool) -> String {
@@ -452,6 +453,8 @@ extension LlEmitter {
             try! out.append("define i32 @main(i32 %argc, ptr %argv)")
             try! out.append(attributes)
             try! out.append(" \{\nentry:\n  store i32 %argc, ptr @__saw_argc\n  store ptr %argv, ptr @__saw_argv\n")
+            self.declare("__saw_rt_main_start", "declare void @__saw_rt_main_start()")
+            try! out.append("  call void @__saw_rt_main_start()\n")
             try! out.append("  %status = call i32 @")
             try! out.append(ll_saw_entry())
             try! out.append("()\n  ret i32 %status\n\}\n\n")

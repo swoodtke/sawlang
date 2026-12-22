@@ -478,6 +478,356 @@ void __saw_close_inherited(long keep, long limit) {
     }
 }
 
+/* ---- The message of a stack overflow -----------------------------------
+ * What it says and when is rt/ABI.md, "A stack overflow". It is C because the
+ * kernel calls the handler with a `ucontext_t`, whose layout is per host.
+ *
+ * A fault on a stack with no room left cannot be handled on that stack, so
+ * the main thread, and each thread the runtime starts, has an alternate one.
+ * The handler compares the faulting address with the bounds of the thread's
+ * own stack, read when the thread starts because a handler may not ask for
+ * them. Every other fault goes on to the default disposition with nothing
+ * said.
+ *
+ * All of it stands down unless `__saw_rt_main_start` ran and found SIGSEGV or
+ * SIGBUS at its default disposition: a sanitizer or a C library that handles
+ * them keeps doing so (SL-313). */
+#include <signal.h>
+#include <stdint.h>
+#include <sys/ucontext.h>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#include <mach-o/getsect.h>
+#include <mach-o/loader.h>
+#else
+#include <link.h>
+#include <sys/auxv.h>
+#endif
+
+/* The least alternate stack the runtime asks for, and what the handler's own
+ * frames get beyond the least the kernel accepts. */
+#define SAW_ALTERNATE_LEAST ((size_t)16384)
+#define SAW_ALTERNATE_HANDLER ((size_t)8192)
+/* The main thread's alternate stack is static, so its size is fixed here: past
+ * what a kernel with wide vector registers asks for. */
+#define SAW_ALTERNATE_MAIN ((size_t)65536)
+/* More than the trampoline's frame takes beside its alternate stack. */
+#define SAW_TRAMPOLINE_FRAME ((size_t)1024)
+/* A file name's limit on every host is below this, so a line is never cut. */
+#define SAW_OVERFLOW_LINE 512
+
+/* One thread's stack. An overflow faults within `guard` bytes below `low`,
+ * since every frame touches each page it takes. */
+typedef struct {
+    uintptr_t low;
+    size_t guard;
+    size_t size;
+    int is_main;
+} saw_stack;
+
+/* The calling thread's `saw_stack`, NULL on a thread the runtime did not
+ * start. A pthread key rather than `_Thread_local`, whose first use on a
+ * thread allocates on macOS; reading a key takes no lock and allocates
+ * nothing on either host, so the handler may. */
+static pthread_key_t saw_stack_key;
+/* Written once, before the program starts a thread. */
+static int saw_stack_armed;
+static size_t saw_stack_page;
+static size_t saw_alternate_size;
+
+/* The program's own image: its name, the address its offsets count from, and
+ * its code's range. */
+static const char *saw_image_name;
+static uintptr_t saw_image_base;
+static uintptr_t saw_image_low;
+static uintptr_t saw_image_high;
+
+typedef struct {
+    char text[SAW_OVERFLOW_LINE];
+    size_t len;
+} saw_line;
+
+static void saw_line_text(saw_line *line, const char *text) {
+    while (*text != 0 && line->len < sizeof line->text)
+        line->text[line->len++] = *text++;
+}
+
+static void saw_line_number(saw_line *line, uintptr_t value, unsigned base) {
+    char digits[24];
+    size_t at = sizeof digits - 1;
+    digits[at] = 0;
+    do {
+        digits[--at] = "0123456789abcdef"[value % base];
+        value /= base;
+    } while (value != 0);
+    saw_line_text(line, digits + at);
+}
+
+static uintptr_t saw_fault_pc(const void *context) {
+    const ucontext_t *u = context;
+#if defined(__APPLE__) && defined(__arm64__)
+    return (uintptr_t)__darwin_arm_thread_state64_get_pc(u->uc_mcontext->__ss);
+#elif defined(__linux__) && defined(__x86_64__)
+    return (uintptr_t)u->uc_mcontext.gregs[REG_RIP];
+#elif defined(__linux__) && defined(__aarch64__)
+    return (uintptr_t)u->uc_mcontext.pc;
+#else
+#error "no way to read the faulting instruction's address on this target"
+#endif
+}
+
+/* Writes the one line, with one `write`: the dying thread may hold any lock,
+ * the output lock and the allocator's among them. */
+static void saw_overflow_report(const saw_stack *stack, uintptr_t pc) {
+    saw_line line;
+    line.len = 0;
+    saw_line_text(&line, "fatal: stack overflow on ");
+    saw_line_text(&line, stack->is_main ? "the main thread (" : "a spawned thread (");
+    saw_line_number(&line, stack->size / 1024, 10);
+    saw_line_text(&line, " KiB stack), at ");
+    if (pc >= saw_image_low && pc < saw_image_high) {
+        saw_line_text(&line, saw_image_name);
+        saw_line_text(&line, "+0x");
+        saw_line_number(&line, pc - saw_image_base, 16);
+    } else {
+        saw_line_text(&line, "0x");
+        saw_line_number(&line, pc, 16);
+    }
+    saw_line_text(&line, "\n");
+    /* A write to a pipe nobody reads would leave a SIGPIPE pending, which could
+     * end the process in place of the fault. */
+    signal(SIGPIPE, SIG_IGN);
+    (void)!write(2, line.text, line.len);
+}
+
+/* Reports an overflow of the calling thread's stack, then hands the fault on:
+ * with the default disposition back, the instruction faults again when this
+ * returns, and the process ends as it would have with no handler. A signal
+ * somebody sent does not fault again, so it is raised again. Linux marks one
+ * with a code of zero or less. macOS does not mark it, and gives it the
+ * address of the thread's last page fault, so there every signal is raised
+ * again; the crash report still names the fault, its address and its frame. */
+static void saw_fault_handler(int sig, siginfo_t *info, void *context) {
+#ifdef __APPLE__
+    int is_fault = 1;
+    int raised_again = 1;
+#else
+    int is_fault = info->si_code > 0;
+    int raised_again = !is_fault;
+#endif
+    const saw_stack *stack = pthread_getspecific(saw_stack_key);
+    uintptr_t at = (uintptr_t)info->si_addr;
+    if (is_fault && stack != NULL && at < stack->low && stack->low - at <= stack->guard)
+        saw_overflow_report(stack, saw_fault_pc(context));
+    struct sigaction standard;
+    memset(&standard, 0, sizeof standard);
+    standard.sa_handler = SIG_DFL;
+    /* Another thread may be overflowing at this moment: without the flag, its
+     * signal would be delivered on the stack it has run out of. */
+    standard.sa_flags = SA_ONSTACK;
+    sigaction(sig, &standard, NULL);
+    if (raised_again)
+        raise(sig);
+}
+
+/* Whether `sig` still has its default disposition. */
+static int saw_fault_unclaimed(int sig) {
+    struct sigaction now;
+    return sigaction(sig, NULL, &now) == 0 && now.sa_handler == SIG_DFL;
+}
+
+static int saw_fault_claim(int sig) {
+    struct sigaction mine;
+    memset(&mine, 0, sizeof mine);
+    mine.sa_sigaction = saw_fault_handler;
+    sigfillset(&mine.sa_mask);
+    mine.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    return sigaction(sig, &mine, NULL) == 0;
+}
+
+/* Fills in the calling thread's bounds; 0 when the system does not give them,
+ * and then the thread's overflow says nothing. */
+static int saw_stack_bounds(saw_stack *stack) {
+#ifdef __APPLE__
+    pthread_t self = pthread_self();
+    stack->size = pthread_get_stacksize_np(self);
+    stack->low = (uintptr_t)pthread_get_stackaddr_np(self) - stack->size;
+    return 1;
+#else
+    pthread_attr_t attr;
+    void *low = NULL;
+    if (pthread_getattr_np(pthread_self(), &attr) != 0)
+        return 0;
+    int rc = pthread_attr_getstack(&attr, &low, &stack->size);
+    pthread_attr_destroy(&attr);
+    stack->low = (uintptr_t)low;
+    return rc == 0;
+#endif
+}
+
+#ifdef __APPLE__
+static int saw_image_read(void) {
+    Dl_info found;
+    unsigned long size = 0;
+    if (dladdr((const void *)&saw_image_name, &found) == 0)
+        return 0;
+    const uint8_t *text = getsegmentdata((const struct mach_header_64 *)found.dli_fbase, "__TEXT", &size);
+    if (text == NULL)
+        return 0;
+    saw_image_name = getprogname();
+    saw_image_base = (uintptr_t)found.dli_fbase;
+    saw_image_low = (uintptr_t)text;
+    saw_image_high = (uintptr_t)text + size;
+    return 1;
+}
+#else
+/* The first object `dl_iterate_phdr` lists is the program. */
+static int saw_image_first(struct dl_phdr_info *object, size_t size, void *unused) {
+    (void)size;
+    (void)unused;
+    saw_image_base = object->dlpi_addr;
+    for (int i = 0; i < object->dlpi_phnum; i++) {
+        const ElfW(Phdr) *part = &object->dlpi_phdr[i];
+        if (part->p_type != PT_LOAD || (part->p_flags & PF_X) == 0)
+            continue;
+        uintptr_t low = saw_image_base + part->p_vaddr;
+        if (saw_image_high == 0 || low < saw_image_low)
+            saw_image_low = low;
+        if (low + part->p_memsz > saw_image_high)
+            saw_image_high = low + part->p_memsz;
+    }
+    return 1;
+}
+
+static int saw_image_read(void) {
+    saw_image_name = program_invocation_short_name;
+    return dl_iterate_phdr(saw_image_first, NULL) == 1;
+}
+#endif
+
+/* The size of an alternate stack: the least macOS accepts, and on Linux the
+ * larger of `SAW_ALTERNATE_LEAST` and what the kernel's signal frame needs
+ * beside the handler's own. */
+static size_t saw_alternate_bytes(void) {
+#ifdef __APPLE__
+    return MINSIGSTKSZ;
+#else
+    size_t size = SAW_ALTERNATE_LEAST;
+#ifdef AT_MINSIGSTKSZ
+    size_t frame = getauxval(AT_MINSIGSTKSZ);
+    if (frame + SAW_ALTERNATE_HANDLER > size)
+        size = frame + SAW_ALTERNATE_HANDLER;
+#endif
+    return size;
+#endif
+}
+
+/* The seam the hosted C entry calls before `main`'s program, on the main
+ * thread and before any other exists. A step that fails leaves the default
+ * dispositions, so an overflow ends the process with no message. */
+void __saw_rt_main_start(void) {
+    static char alternate[SAW_ALTERNATE_MAIN] __attribute__((aligned(16)));
+    static saw_stack stack;
+    int segv = saw_fault_unclaimed(SIGSEGV);
+    int bus = saw_fault_unclaimed(SIGBUS);
+    if (!segv && !bus)
+        return;
+    saw_stack_page = (size_t)getpagesize();
+    saw_alternate_size = saw_alternate_bytes();
+    if (saw_alternate_size > sizeof alternate || !saw_image_read())
+        return;
+    if (pthread_key_create(&saw_stack_key, NULL) != 0)
+        return;
+    /* A library's constructor may have given this thread an alternate stack,
+     * which serves the handler too. */
+    stack_t mine = { .ss_sp = alternate, .ss_size = saw_alternate_size, .ss_flags = 0 };
+    stack_t before;
+    if (sigaltstack(NULL, &before) != 0)
+        return;
+    if ((before.ss_flags & SS_DISABLE) && sigaltstack(&mine, NULL) != 0)
+        return;
+    if (saw_stack_bounds(&stack)) {
+        stack.guard = saw_stack_page;
+        stack.is_main = 1;
+        pthread_setspecific(saw_stack_key, &stack);
+    }
+    if (segv)
+        segv = saw_fault_claim(SIGSEGV);
+    if (bus)
+        bus = saw_fault_claim(SIGBUS);
+    saw_stack_armed = segv || bus;
+}
+
+/* What `saw_thread_main` is handed: the thread's entry, and what the
+ * creating thread asked of the system for it. */
+typedef struct {
+    void *(*entry)(void *);
+    void *env;
+    size_t guard;
+    size_t enlarged;
+} saw_thread_start;
+
+/* THE TRAMPOLINE of every thread the runtime starts once the main thread is
+ * armed. The alternate stack is in this frame, at the far end of the stack
+ * from the guard, so it needs no allocation. It is taken back before the
+ * frame goes: the code that ends the thread runs where the buffer was. What
+ * was set before is put back rather than disabled, since a sanitizer frees
+ * the one it finds. */
+static void *saw_thread_main(void *passed) {
+    saw_thread_start start = *(saw_thread_start *)passed;
+    free(passed);
+    char alternate[saw_alternate_size] __attribute__((aligned(16)));
+    stack_t mine = { .ss_sp = alternate, .ss_size = saw_alternate_size, .ss_flags = 0 };
+    stack_t before;
+    saw_stack stack;
+    int armed = sigaltstack(&mine, &before) == 0;
+    if (armed && saw_stack_bounds(&stack)) {
+        stack.guard = start.guard;
+        stack.size -= start.enlarged;
+        stack.is_main = 0;
+        pthread_setspecific(saw_stack_key, &stack);
+    }
+    void *result = start.entry(start.env);
+    if (armed) {
+        pthread_setspecific(saw_stack_key, NULL);
+        /* macOS checks the size even when the flags disable the stack. */
+        if (before.ss_flags & SS_DISABLE)
+            before.ss_size = saw_alternate_size;
+        sigaltstack(&before, NULL);
+    }
+    return result;
+}
+
+/* `pthread_create` through the trampoline, on a stack larger than the
+ * platform's default by what the trampoline's frame takes, in whole pages, so
+ * the thread's own code has the room it would have without one. Returns the
+ * error number. */
+static int saw_thread_create(pthread_t *thread, void *(*entry)(void *), void *env) {
+    saw_thread_start *start = malloc(sizeof *start);
+    if (start == NULL)
+        return ENOMEM;
+    start->entry = entry;
+    start->env = env;
+    size_t frame = saw_alternate_size + SAW_TRAMPOLINE_FRAME;
+    start->enlarged = (frame + saw_stack_page - 1) / saw_stack_page * saw_stack_page;
+    pthread_attr_t attr;
+    size_t size = 0;
+    int rc = pthread_attr_init(&attr);
+    if (rc == 0) {
+        rc = pthread_attr_getstacksize(&attr, &size);
+        if (rc == 0)
+            rc = pthread_attr_getguardsize(&attr, &start->guard);
+        if (rc == 0)
+            rc = pthread_attr_setstacksize(&attr, size + start->enlarged);
+        if (rc == 0)
+            rc = pthread_create(thread, &attr, saw_thread_main, start);
+        pthread_attr_destroy(&attr);
+    }
+    if (rc != 0)
+        free(start);
+    return rc;
+}
+
 /* `Exhausted` in the portable tag table (rt/ABI.md). */
 #define SAW_TAG_EXHAUSTED 15L
 
@@ -490,7 +840,7 @@ void __saw_close_inherited(long keep, long limit) {
  * code stays stamped (SL-768). */
 long __saw_rt_thread_spawn(void *(*entry)(void *), void *env, long *handle_out) {
     pthread_t t;
-    int rc = pthread_create(&t, NULL, entry, env);
+    int rc = saw_stack_armed ? saw_thread_create(&t, entry, env) : pthread_create(&t, NULL, entry, env);
     if (rc != 0) {
         long tag = __saw_classify_code(rc);
         return rc == EAGAIN ? -SAW_TAG_EXHAUSTED : -tag;

@@ -45,6 +45,9 @@ provider must follow it):
 - SL-1159: `__saw_rt_thread_yield` is new, the first defaulted
   seam (see "Weak defaults"). A freestanding runtime need not define it; a
   hosted runtime provider that reaches it does.
+- SL-313: `__saw_rt_main_start` is new, and the hosted C entry of every program
+  calls it, so every hosted runtime provider with a `main` defines it. A
+  freestanding object never calls it.
 
 Two symbol tiers exist (design 113); only the first is this ABI:
 
@@ -1188,6 +1191,71 @@ with no threads implements neither the thread seams nor the gate operations,
 and `TaskGroup(threads:)` or `Thread.spawn` then fails at link, naming the
 missing seam.
 
+## The main thread
+
+### `__saw_rt_main_start() -> void`
+Readies the runtime on the main thread. The hosted C entry calls it once, after
+it has stored the program's arguments and before `__saw_main`, when no other
+thread exists. It must return, and it reports nothing: a runtime that cannot
+do some part of the work leaves that part undone. A provider with nothing to
+do writes an empty body. No freestanding object calls it, since an environment
+with a start-up of its own owns this moment.
+
+The hosted body arms the message of a stack overflow (below). C shim: the
+handler it installs reads a `ucontext_t`, whose layout is per host.
+
+### A stack overflow
+
+In the hosted runtime, a thread that runs out of stack writes one line to
+standard error, then the process ends by the signal it would have ended by with
+no message, `SIGSEGV` or `SIGBUS`:
+
+```
+fatal: stack overflow on a spawned thread (524 KiB stack), at myprog+0x4a1c0
+```
+
+The line names the thread (`the main thread` or `a spawned thread`), its
+stack's size as the system reports it, and the instruction that faulted, as an
+offset into the program's image that `atos -offset` and `addr2line` resolve. An
+instruction outside the image, in a system library, is written as its address
+alone, `at 0x…`.
+
+`__saw_rt_main_start` installs one handler for both signals, each only where
+its disposition is still the default, so a sanitizer or a C library that
+handles them stays in charge. When neither is, or when the seam was never
+called because `main` is C's, nothing below happens and each thread is made
+with the platform's defaults.
+
+- **The alternate stack.** The handler cannot run on the stack that ran out,
+  so each thread has a second one: a static buffer for the main thread, and for
+  a thread the runtime starts, a buffer in that thread's own first frame, at
+  the far end from the guard. `__saw_rt_thread_spawn` makes the thread's stack
+  larger by what that frame takes, so the thread's code loses no room, and the
+  line's size leaves the enlargement out. The buffer is the least macOS accepts
+  (`MINSIGSTKSZ`), and on Linux 16 KiB, or 8 KiB more than the kernel's
+  `AT_MINSIGSTKSZ` where that is larger.
+- **What counts as an overflow.** The faulting address lies within one guard's
+  length below the low end of the thread's stack, as the system gave both when
+  the thread started. On Linux the main thread has no low end under `ulimit -s
+  unlimited`, and its overflow then says nothing.
+- **Any other fault is handed on.** The handler restores the default
+  disposition and returns, so the instruction faults again and the process ends
+  as it would have, with the same signal and core file and no message. A signal
+  another process sent does not fault again, so the handler raises it. macOS
+  does not tell the two apart, so there it always does.
+- **What the handler may do.** It allocates nothing, takes no lock, and makes
+  one `write(2)`, with SIGPIPE ignored from then on: a standard error nobody
+  reads must not change the signal the process ends by.
+- **Several at once.** Threads that overflow together each report or the first
+  ends the process; the signal is the same either way.
+
+A thread that C code made has no alternate stack, and its overflow writes no
+line. On Linux it still ends by `SIGSEGV`. On macOS it ends by `SIGILL`, which
+is what the kernel raises when a handler that asks for an alternate stack finds
+none and the thread's own has no room. The same holds on macOS for a child that
+C code makes with `fork` and that calls no `exec`: it keeps the handler and
+loses the alternate stack.
+
 ## Threads — spawn/join/detach (designs 21 / 117 / 242)
 
 v1's `__saw_rt_pthread_create`/`__saw_rt_pthread_join` are replaced by
@@ -1195,12 +1263,20 @@ spawn/join (see the migration table); detach was added later. pthread symbols
 resolve from libSystem (macOS) / libc+libpthread (Linux).
 
 ### `__saw_rt_thread_spawn(entry: void*(*)(void*), env: i8*, handle_out: word*) -> word  (0/-tag)`
-`pthread_create(&t, NULL, entry, env)`; store the OS thread handle (`pthread_t`,
+Start an OS thread that runs `entry(env)`; store its handle (`pthread_t`,
 pointer-sized on both hosts) as a word through `handle_out` and return `0`, or
 return `-tag` and store nothing, the thread never started. A thread limit
 (`EAGAIN`) is `Exhausted` (see "Errors"). Spawn codegen passes the control
 block's first slot as `handle_out`. C shim (DF-113b: a raw C function
 pointer).
+
+The hosted body is `pthread_create` with the platform's default attributes.
+Once `__saw_rt_main_start` has armed the overflow message, it goes through a C
+trampoline, which gives the thread its alternate stack, records the bounds of
+its stack, runs `entry(env)` and takes the alternate stack back ("A stack
+overflow", above). Every thread the runtime starts comes through here, a pool's
+workers and an offloaded call's thread among them, so the message covers them
+all.
 
 > **Amended in sawc 0.15.0 (SL-765 T3a, SL-768):** it took no `handle_out`,
 > returned the handle itself, and ignored `pthread_create`'s result, handing
@@ -1498,7 +1574,8 @@ entry's own stack and allocates nothing; otherwise it is built through
 `__saw_rt_alloc` and released before the call returns.
 
 - **Hosted:** the C entry `main(argc, argv)` stores its arguments (below),
-  calls `__saw_main` and returns its status, which libc's return from `main`
+  calls `__saw_rt_main_start` ("The main thread"), then `__saw_main`, and
+  returns its status, which libc's return from `main`
   makes the process's. The entry is internal there, so the hosted executable
   exports no new symbol. A hosted program cannot declare `__saw_main`
   (`extern.entry-hosted`): the C `main` is its one caller, and a second call
@@ -1741,6 +1818,7 @@ a flag bit.
 | SL-1150 | `__saw_background_drive` and `__saw_background_close`, the background group's entries: not seams, definitions the compiler makes in a freestanding object whose runtime declares both, which that runtime calls. No seam's signature moved |
 | SL-933 | `__saw_rt_pthread_mutex_{lock,unlock,try_lock,destroy}` and `__saw_rt_pthread_cond_{wait,broadcast,destroy}`: seven new symbols, the operations on the gates std made through the two init seams, which std called as `pthread_*` directly. No existing signature moved |
 | SL-1202 | `__saw_rt_lock_try_acquire`: one new symbol, the non-blocking take of the one-word lock, which `Mutex` needs to wait as a task; a freestanding runtime that links `Mutex` supplies it. `__saw_rt_lock_owner`'s contract gains "top bit clear". No existing signature moved |
+| SL-313 | `__saw_rt_main_start`: one new symbol, which the hosted C entry of every program calls before `__saw_main`, so every hosted provider with a `main` defines it; the hosted body arms the message of a stack overflow. `__saw_rt_thread_spawn` **changed** behaviour with the same signature and contract: its hosted body runs the entry through a trampoline, on a stack larger by the trampoline's frame. A freestanding object calls no new symbol, and no existing signature moved |
 | SL-1342 | `__saw_rt_fs_lock` (blocking), `__saw_rt_fs_try_lock` and `__saw_rt_fs_unlock`: three new symbols, status-carrying like `__saw_rt_fs_open`, behind `File.lock`, `File.try_lock` and `File.unlock`. A hosted runtime owes all three; no existing signature moved |
 
 ## The compiler → executor boundary (design 118)
@@ -1934,8 +2012,11 @@ and moves to Saw when its gap closes:
 - `__saw_rt_write_error` / `__saw_rt_panic`: `__saw_rt_write_error` has no gap
   of its own: it calls only `write`, which Saw can declare, and is C beside
   the sink. The sink takes the output lock, so it is C for DF-113a's reason.
-- `__saw_rt_thread_spawn` and the offload thread body: no C function-pointer
-  type (DF-113b). Both pass or call a raw C function pointer.
+- `__saw_rt_main_start` and the overflow handler it installs: the handler
+  reads a `ucontext_t`, whose layout is per host (DF-113a).
+- `__saw_rt_thread_spawn` with its trampoline, and the offload thread body: no
+  C function-pointer type (DF-113b). Each passes or calls a raw C function
+  pointer.
 - `__saw_rt_thread_detach`: DF-113b's reason plus an atomic exchange over raw
   memory (see its entry).
 - `__saw_rt_set_nonblocking`: calls the variadic `fcntl(fd, F_SETFL, ...)`.

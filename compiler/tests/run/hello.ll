@@ -111,6 +111,7 @@ declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
 declare void @__saw_rt_dealloc(ptr, i64, i64)
 declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)
 declare ptr @__saw_rt_alloc(i64, i64)
+declare void @__saw_rt_main_start()
 
 define internal void @"saw hello.main()"() #0 {
 entry:
@@ -4428,6 +4429,7 @@ define i32 @main(i32 %argc, ptr %argv) #0 {
 entry:
   store i32 %argc, ptr @__saw_argc
   store ptr %argv, ptr @__saw_argv
+  call void @__saw_rt_main_start()
   %status = call i32 @__saw_main()
   ret i32 %status
 }

@@ -117,6 +117,8 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_reactor_poll",
     "__saw_rt_reactor_wake",
     "__saw_rt_reactor_destroy",
+    # The main thread, before the program runs on it.
+    "__saw_rt_main_start",
     # Threads and locks.
     "__saw_rt_thread_spawn",
     "__saw_rt_thread_join",

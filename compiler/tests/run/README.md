@@ -534,7 +534,8 @@ description's (`compiler/tests/mono/README.md`, "Layouts").
   Float value yet (SL-722).
 - **The entry.** The C `main(argc, argv)` keeps both for the argument
   accessors the compiler emits into every program (runtime/ABI.md, "Program
-  arguments"), calls the program's `main`, and exits with its `Int`, or 0
+  arguments"), calls `__saw_rt_main_start` (runtime/ABI.md, "The main
+  thread"), then the program's `main`, and exits with its `Int`, or 0
   for a `Void` main. A plain `main` of a program that spawns is followed by
   std's `__saw_exec_close_background`, which cancels and then finishes every
   task still in the background group. A `main` with a lowered frame is not called: its frame
@@ -939,12 +940,12 @@ among its prose:
 | `stated` | builds it with nothing printed; the binary prints exactly its `// prints:` lines, writes exactly its `// stderr:` lines on standard error when it states any, and exits with its `// exits:` status, else 0, and with `// leaks: none` leaks nothing | `prints` and `stderr`, at least one between them; at most one `exits`; at most one `leaks` |
 | `panics` | builds it with nothing printed; the binary prints exactly its `// prints:` lines on standard output and one `panic at` line holding the `// panics:` text on standard error, followed by nothing or by the panic path's task dump (its header, then each task's line and its frame lines), and aborts | `prints`, any number; one `panics` |
 | `link-fails` | does not link it: the build prints no refusal, and the linker names every `// undefined:` symbol undefined | `undefined`, at least one |
-| `custom` | whatever its function in `run_lane.py`'s `CUSTOM_PROBES` checks | `probe` and `about` alone |
+| `custom` | whatever its function in `run_lane.py`'s `CUSTOM_PROBES` checks | `probe` and `about`; at most one `c helper`, which its function links |
 | `module` | never builds it alone: it is a module another probe imports, as `import NAME`, and one that no probe imports fails | `probe` and `about` alone |
 
-Every kind takes one `about` line, and every kind but `custom` and `module`
-also takes one `speeds` line, any `ll defines` and `ll
-omits` lines, and at most one `c helper` line. A probe states one kind, and a line
+Every kind takes one `about` line, every kind but `module` at most one
+`c helper` line, and every kind but `custom` and `module` one `speeds` line and
+any `ll defines` and `ll omits` lines. A probe states one kind, and a line
 its kind does not take fails it, as does a missing one, so no header claims
 what the lane does not check. A custom probe needs an entry in
 `CUSTOM_PROBES`, and every entry there needs its custom probe; the entry
@@ -1108,7 +1109,14 @@ changed (no header states a signal). `stack_probe_frames.saw` holds the policy
 itself: for each hosted target every attribute group names the probes, and
 the host's clang gives the 80,000-byte frame a page touch and the 80-byte one
 none, at -O0 and -O2; a `--freestanding` build's groups never name them
-(SL-1354).
+(SL-1354). `stack_overflow_message.saw` overflows the main thread, a spawned
+one, a pool's worker and an offloaded call's, by recursion, by one large frame
+and by the drop of a long `Box` chain, at -O0 and -O2: each must end by the
+signal an overflow raises, after one line naming the thread, its stack's size
+and an offset `nm` places in the function that overflowed. A null read, a sent
+SIGSEGV, a shell the program runs and a thread C code made say nothing, a
+spawned thread has at least the room of one `pthread_create` makes with its
+defaults, and an AddressSanitizer build keeps its own report (SL-313).
 `teardown_park_is_reported_when_nothing_can_run.saw` must end by SIGABRT with
 the deadlock report, its dump marking the task parked at its group's teardown
 `joining` at the group's line beside the member parked on its channel: the

@@ -18,6 +18,11 @@ extern "C" {
 static STANDARD_OUTPUT: Int32 = 1
 static STANDARD_ERROR: Int32 = 2
 
+// The hosted C entry calls it before `main`; this runtime has nothing to ready.
+@export("__saw_rt_main_start")
+func provided_main_start() {
+}
+
 @export("__saw_rt_alloc")
 func provided_alloc(size: UInt, align: UInt) unsafe -> UnsafePointer<Int8> {
     // malloc aligns to 16; a wider request needs posix_memalign (runtime/ABI.md).
