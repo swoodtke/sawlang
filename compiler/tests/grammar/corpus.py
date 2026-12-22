@@ -29,7 +29,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import extract  # noqa: E402
-import recognize  # noqa: E402
+import recognize  # noqa: E402  (puts tools/ on the path)
+import gate_report  # noqa: E402
 
 REPO = extract.REPO
 EXPECTED = os.path.join(HERE, "corpus_expected.tsv")
@@ -229,6 +230,7 @@ def main(argv=None):
     failures += compare(present, got, expected, gone)
     for f in failures:
         print(f)
+        gate_report.record(f)
     print("grammar corpus: %s: %d file(s): %s"
           % ("FAIL (%d)" % len(failures) if failures else "ok", len(present),
              summary(got, expected)))

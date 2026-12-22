@@ -149,12 +149,24 @@ instance takes its function's level (SL-1253, SL-1256).
   `$SAW_PYTHON`), then runs `tools/patch_gate.py` under the machine-wide
   suite lock, so a server-side patch test and a local suite run never
   overlap. **THE PER-PATCH GATE IS PATH-AWARE (user, Sep 25):**
-  `compiler/tests/run.py` always runs; each other part runs only when a
-  changed path is one of its inputs (`SUITE_INPUTS` in
-  `tools/patch_gate.py` — a new input a part reads is added there), when the
+  `compiler/tests/run.py` runs unless every changed path is on the short list
+  of those no compiler test reads (`UNREAD_BY_COMPILER_TESTS` in
+  `tools/patch_gate.py`, user, Dec 21: `designs/`, `benchmarks/`,
+  `tools/lima/*.yaml`, `TESTING.md`, ...; a step that reads one takes it off
+  the list); each other part runs only when a
+  changed path is one of its inputs (`SUITE_INPUTS` there — a new input a part
+  reads is added there). Everything runs when the
   gate itself changes (`build.sh`, `tools/patch_gate.py`,
+  `tools/gate_report.py`, `tools/leaks_probe.py`,
   `tools/suite_lock.sh`, `.sawtracker/`), or when the changed paths are
-  unknown. The parts: the `fixpoint` lane
+  unknown. The gate builds sawc once, then runs the short parts first: the
+  grammar, freestanding, corpusdiff, blade, fixpoint, then the compiler tests.
+  Before those, on macOS, it probes `leaks`; a hung one fails the gate at once,
+  naming the developer-tools authorization prompt to accept on the machine's
+  screen (`tools/leaks_probe.py`, SL-1359). Each failed part's own failures
+  are reprinted just before the summary line, inside the 4,000 bytes the
+  server keeps, so a runner hands its failures to `tools/gate_report.py`'s
+  `record`. The parts: the `fixpoint` lane
   (`compiler/tests/fixpoint/fixpoint_lane.py`, its integrity checks: the seed,
   determinism and the fixed point, not the twin replay, which is
   `SAW_FIXPOINT_TWIN=1` or full mode, for diagnosis and seed bumps) over
@@ -208,9 +220,9 @@ instance takes its function's level (SL-1253, SL-1256).
   the server's gate fails it. Before a commit or a submission, run the
   change's pins and the battery lanes that touch the change's subject and
   that the server does not run: `citations` for `compiler/`, `patchgate` for
-  the gate. **The server always runs
-  `compiler/tests/run.py` (user, Oct 14),** so a `compiler/` change runs only
-  the steps for the stages it touches, `compiler/tests/run.py --only
+  the gate. **The server runs `compiler/tests/run.py` on every patch that
+  changes a path a compiler test may read (user, Oct 14 and Dec 21),** so a
+  `compiler/` change runs only the steps for the stages it touches, `compiler/tests/run.py --only
   NAME[,NAME]` (e.g. `mir`, `typechecker`, `programs`), never the whole of it
   nor the battery's `compiler` stage, which stays for manual runs; every
   local run holds the one suite lock the server's gate also waits on. No
@@ -269,8 +281,9 @@ instance takes its function's level (SL-1253, SL-1256).
   heartbeat and wait, build.sh handing the wait to the gate, and a TERMed
   gate giving the lock back, against a lock directory of its own),
   `patchgate` (`tools/test_patch_gate.py`: the gate's decision per changed
-  path, every script a part runs existing, and the baseline's regression
-  rule), `childgroups` (SL-603: `tools/test_child_groups.py` TERMs each
+  path, the unread list against what the compiler tests scan, the parts'
+  order, the reprinted failures, a hung `leaks`, every script a part runs
+  existing, and the baseline's regression rule), `childgroups` (SL-603: `tools/test_child_groups.py` TERMs each
   runner over hanging children and requires every one gone; a launch either
   stays in its runner's process group or starts its own through
   `tools/child_groups.py`, whose handler ends it, and the lane fails on any

@@ -38,6 +38,7 @@ import build  # noqa: E402
 import child_groups  # noqa: E402
 import expect  # noqa: E402
 import gate_jobs  # noqa: E402
+import gate_report  # noqa: E402
 import own_judge  # noqa: E402
 import patch_gate  # noqa: E402
 
@@ -439,6 +440,8 @@ def measure_all(args):
             fh.write("\n".join(lines + [""] + (found or ["No program moved."])) + "\n")
         print("\n".join(counts(rows, head, base, wall)))
         print("corpusdiff gate: the whole report is .build/corpusdiff/report.md")
+        for line in found:
+            gate_report.record(line.replace("corpusdiff gate: ", "", 1))
         for line in found[:GATE_LINES]:
             print(line)
         if len(found) > GATE_LINES:

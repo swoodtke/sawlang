@@ -70,7 +70,8 @@ what its own header lines state.
   `// c helper: NAME.c` line links that C file of `probes/` into each build
   (and a `.c` file there no probe names fails the lane), and
   a stated probe's `// leaks: none` runs each build under `leaks --atExit`
-  on macOS, which must report no leak;
+  on macOS, which must report no leak; the lane fails before it builds
+  anything when `leaks` does not work there (`tools/leaks_probe.py`);
   a `// probe: custom` one is checked by its function in `CUSTOM_PROBES`, a
   `// probe: module` one is imported by another probe and never built alone,
   and a probe stating no kind, or a kind's lines wrongly, fails the lane;
@@ -128,7 +129,9 @@ sys.path.insert(0, TESTS)
 sys.path.append(os.path.join(REPO, "tools"))
 
 import build  # noqa: E402
+import child_groups  # noqa: E402
 import gate_jobs  # noqa: E402
+import leaks_probe  # noqa: E402
 
 sys.path.insert(0, HERE)
 import builtin_lowering  # noqa: E402
@@ -3855,10 +3858,9 @@ PROBE_COUNTS = {
 LL_COUNT = "run programs stating their .ll"
 LEAKS_COUNT = "run programs holding no leak"
 LEAKS_SKIPPED = "run programs whose leak check is skipped off macOS"
-# The leak checker: macOS's `leaks`, which runs the program to its exit and
-# then reports every block no reference reaches.
-LEAKS = "/usr/bin/leaks"
-_LEAK_REPORT = re.compile(r"^Process \d+: (\d+) leaks? for (\d+) total leaked bytes\.$", re.M)
+# Why no leak check can be made, once one has hung and `leaks_probe.problem`
+# has said so: every later check then fails at once, not at its own timeout.
+_leaks_problem = []
 
 
 def probe_header(path):
@@ -4043,15 +4045,18 @@ def leak_problems(where, binary):
     no leak. None off macOS, where the checker does not exist."""
     if sys.platform != "darwin":
         return None
-    try:
-        r = subprocess.run([LEAKS, "--atExit", "--", binary], cwd=OUT, capture_output=True, text=True,
-                           timeout=RUN_TIMEOUT * 3)
-    except subprocess.TimeoutExpired:
-        return ["%s: `leaks --atExit` did not finish" % where]
-    m = _LEAK_REPORT.search(r.stdout)
+    if _leaks_problem:
+        return ["%s: its leaks are not checked: %s" % (where, _leaks_problem[0])]
+    code, out, err = leaks_probe.run(binary, RUN_TIMEOUT * 3, cwd=OUT)
+    if code is None:
+        why = leaks_probe.problem()
+        if why:
+            _leaks_problem.append(why)
+        return ["%s: `leaks --atExit` did not finish in %ds%s"
+                % (where, RUN_TIMEOUT * 3, ": " + why if why else ", though it does on a trivial program")]
+    m = leaks_probe.REPORT.search(out)
     if m is None:
-        return ["%s: `leaks --atExit` reports no leak count (exit %d): %s"
-                % (where, r.returncode, (r.stdout + r.stderr)[-300:])]
+        return ["%s: `leaks --atExit` reports no leak count (exit %d): %s" % (where, code, (out + err)[-300:])]
     if m.group(1) != "0":
         return ["%s: `leaks --atExit` finds %s leaks of %s bytes" % (where, m.group(1), m.group(2))]
     return []
@@ -7134,6 +7139,10 @@ def check_twin_table(failures, counts):
 
 
 def run(names=None, write=False):
+    if sys.platform == "darwin" and any("leaks" in probe_header(src) for src in probes(names)):
+        why = leaks_probe.problem()
+        if why:
+            return ["run lane: nothing was run: %s" % why], {}, []
     os.makedirs(OUT, exist_ok=True)
     # Every build the lane makes (its own pins, and every program, split under
     # `SAWC_CODEGEN_UNITS=module`) shares a cache of this run's own, never the
@@ -7205,6 +7214,7 @@ def run(names=None, write=False):
 
 
 def main():
+    child_groups.install()
     args = sys.argv[1:]
     if "--target" in args:
         at = args.index("--target")

@@ -5,18 +5,22 @@
 
 `build.sh` bootstraps the venv and holds the suite lock around this script,
 passing the time it waited for the lock in `SAW_GATE_LOCK_WAIT`. Every part
-builds and runs sawc, the self-hosted compiler. sawc's tests always run. The fixpoint lane, the full grammar
-corpus, the corpus differential's regression gate and the freestanding QEMU
-suite run only when a changed path is one they read (`SUITE_INPUTS`); without
-the full grammar corpus, each
-changed .saw file gets that check on its own (`PER_FILE`). With no source of
-changed paths, or when git cannot name them, everything runs. Every part
-shares one fresh sawc cache directory (`gate_cache`). `--dry-run` prints the
-decision and runs nothing.
+runs sawc, the self-hosted compiler, which the gate builds first, once. The
+parts run from cheapest to dearest, sawc's own tests last. Those run unless no
+compiler test reads any changed path (`UNREAD_BY_COMPILER_TESTS`); each other
+part runs only when a changed path is one it reads (`SUITE_INPUTS`); without
+the full grammar corpus, each changed .saw file gets that check on its own
+(`PER_FILE`). With no source of changed paths, or when git cannot name them,
+everything runs. Every part shares one fresh sawc cache directory
+(`gate_cache`). What failed is printed again just before the summary, since
+the merge server shows only the end of the output (`tools/gate_report.py`).
+`--dry-run` prints the decision and runs nothing.
 """
 import argparse
 import atexit
+import fnmatch
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,11 +28,38 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "compiler", "tools"))
+sys.path.append(os.path.join(REPO, "tools"))
 
 import build  # noqa: E402
+import child_groups  # noqa: E402
+import gate_report  # noqa: E402
+import leaks_probe  # noqa: E402
 
 # A change to the gate's own definition re-runs everything.
-GATE_DEFINITION = ("build.sh", "tools/patch_gate.py", "tools/suite_lock.sh", ".sawtracker/")
+GATE_DEFINITION = ("build.sh", "tools/patch_gate.py", "tools/gate_report.py", "tools/leaks_probe.py",
+                   "tools/suite_lock.sh", ".sawtracker/")
+
+COMPILER_TESTS = "compiler tests"
+
+# Paths no step of compiler/tests/run.py reads, as shell patterns whose `*`
+# also crosses `/`: a patch that changes nothing else skips the compiler tests.
+# A path goes here only once every step is known not to read it, a step that
+# scans the tree included: tools/commentlint.py reads each .py and .sh under
+# tools/, whatever its directory, so tools/lima/ is not here whole. Most .md
+# files are read. tools/test_patch_gate.py holds the list to what those scans
+# read and to the paths the tests' code names.
+UNREAD_BY_COMPILER_TESTS = (
+    "tools/lima/*.yaml",            # the Linux VM's definition, tools/linux.py's
+    "designs/*",                    # read by tools/check_citations.py's own lane alone
+    "benchmarks/*",                 # benchmarks/run.py's, a lane run by hand
+    "editor/*",
+    ".github/*",
+    ".claude/agents/*",
+    ".claude/skills/saw-docs/*",    # the saw-lang skill's examples are read
+    "TESTING.md",
+    "AGENTS.md",
+    "LICENSE",
+)
 
 # What sawc is built from: each stage package's sources, the driver, the
 # seed that builds Stage 1, the std and runtime it compiles and links.
@@ -108,27 +139,34 @@ SUITE_INPUTS = {
 
 GRAMMAR_CORPUS = "compiler/tests/grammar/corpus.py"
 
-# (name, commands) in running order. The first always runs, and builds the
-# sawc the others find cached. A part's commands run in order and the part
-# stops at the first that fails; the freestanding runner's own unit test runs
-# first, as tools/battery.sh's freestanding stage does, because it needs no
-# QEMU and pins the runner's tool decisions.
+# The sawc every part runs. Each part would build it for itself, but the
+# grammar corpus does so only when a source is newer than the binary, which
+# misses a change to build.py; built once here, every part finds it current.
+SAWC_BUILD = ("sawc build", [["compiler/tools/build.py", "--quiet"]])
+
+# (name, commands) in running order, the short parts first so that a patch
+# they refuse is refused in minutes. No part reads what another writes. A
+# part's commands run in order and the part stops at the first that fails; the
+# freestanding runner's own unit test runs first, as tools/battery.sh's
+# freestanding stage does, because it needs no QEMU and pins the runner's tool
+# decisions.
 PARTS = (
-    ("compiler tests", [["compiler/tests/run.py"]]),
-    ("fixpoint", [["compiler/tests/fixpoint/fixpoint_lane.py"]]),
     ("grammar corpus", [[GRAMMAR_CORPUS]]),
+    ("freestanding", [["tools/test_freestanding_runner.py"], ["tools/freestanding_runner.py"]]),
     ("corpusdiff", [["compiler/tests/corpusdiff/corpusdiff.py", "gate"]]),
     ("blade", [["tools/blade_lane.py"]]),
-    ("freestanding", [["tools/test_freestanding_runner.py"], ["tools/freestanding_runner.py"]]),
+    ("fixpoint", [["compiler/tests/fixpoint/fixpoint_lane.py"]]),
+    (COMPILER_TESTS, [["compiler/tests/run.py"]]),
 )
 
 # The parser corpus, whose case files corpus.py skips too.
 PARSE_CORPUS = "compiler/tests/parse/"
 
 # Checks of each changed .saw file on its own, for a patch the full part does
-# not run on: (name, the full part, the corpora it leaves to others, command).
+# not run on, each in the full part's place in the order:
+# (name, the full part, the corpora it leaves to others, command).
 # The command takes the files. The parser corpus's case files belong to the
-# parse lane, which the compiler tests run on every patch.
+# parse lane, which the compiler tests run on every patch that changes one.
 PER_FILE = (
     ("grammar: changed .saw files", "grammar corpus", (PARSE_CORPUS,), [GRAMMAR_CORPUS]),
 )
@@ -177,24 +215,37 @@ def _strip_side(side):
 
 def plan(paths, source):
     """[(part name, run?, reason, commands)] for the changed `paths` (None = unknown)."""
-    decisions = [(PARTS[0][0], True, "always", PARTS[0][1])]
-    for name, commands in PARTS[1:]:
-        if paths is None:
-            decisions.append((name, True, "the changed paths are unknown: %s" % source, commands))
-            continue
-        hit = _first_hit(paths, GATE_DEFINITION)
-        if hit:
-            decisions.append((name, True, "%s changes the gate itself" % hit, commands))
-            continue
-        hit = _first_hit(paths, SUITE_INPUTS[name])
-        if hit:
-            decisions.append((name, True, "%s is one of its inputs" % hit, commands))
-        else:
-            decisions.append((name, False, "no changed path is one of its inputs: %s"
-                              % ", ".join(SUITE_INPUTS[name]), commands))
-    for entry in PER_FILE:
-        decisions.append(_per_file(paths, decisions, *entry))
+    decisions = []
+    for name, commands in PARTS:
+        run, reason = _decision(name, paths, source)
+        decisions.append((name, run, reason, commands))
+        decisions += [_per_file(paths, decisions, *entry) for entry in PER_FILE if entry[1] == name]
     return decisions
+
+
+def _decision(name, paths, source):
+    """(run?, reason) for one of `PARTS`."""
+    if paths is None:
+        return True, "the changed paths are unknown: %s" % source
+    hit = _first_hit(paths, GATE_DEFINITION)
+    if hit:
+        return True, "%s changes the gate itself" % hit
+    if name == COMPILER_TESTS:
+        read = sorted(p for p in paths if not unread(p))
+        if read:
+            return True, "%s is not on the list of paths no compiler test reads" % read[0]
+        if not paths:
+            return True, "no changed path is named"
+        return False, "no compiler test reads any changed path; the list: %s" % ", ".join(UNREAD_BY_COMPILER_TESTS)
+    hit = _first_hit(paths, SUITE_INPUTS[name])
+    if hit:
+        return True, "%s is one of its inputs" % hit
+    return False, "no changed path is one of its inputs: %s" % ", ".join(SUITE_INPUTS[name])
+
+
+def unread(path):
+    """Whether no compiler test reads `path` (`UNREAD_BY_COMPILER_TESTS`)."""
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in UNREAD_BY_COMPILER_TESTS)
 
 
 def _per_file(paths, decisions, name, full, elsewhere, command):
@@ -253,35 +304,113 @@ def main():
     if args.dry_run:
         return 0
 
-    results = []
+    # The leaks probe runs in a group of its own, which a TERM to the gate's
+    # group does not reach.
+    child_groups.install()
+    base = {}
+    if args.changed_since:
+        # The revision a part compares committed data against (comment baseline).
+        base["SAW_GATE_BASE"] = args.changed_since
+    return run_gate(decisions, base)
+
+
+LEAKS_CHECK = "leaks check"
+# Where each part's output and recorded failures are kept.
+LOGS = os.path.join(REPO, ".build", "gate")
+
+
+def run_gate(decisions, extra_env, probe=None, sawc_build=SAWC_BUILD):
+    """Runs the parts `decisions` selects, then prints what failed, the
+    summary and the time; the gate's exit status. Two things come first, and
+    when one fails no part runs: on macOS, when the compiler tests with their
+    leak checks are selected, `probe` (`leaks_probe.problem`), and the one
+    build of sawc. Past them every selected part runs, whatever the others
+    did."""
     tests_start = time.time()
+    results, failed = [], []
+    selected = [name for name, run, _, _ in decisions if run]
+    if probe is None and sys.platform == "darwin":
+        probe = leaks_probe.problem
+    if COMPILER_TESTS in selected and probe is not None:
+        start = time.time()
+        why = probe()
+        if why:
+            log, name = _log_path(LEAKS_CHECK)
+            with open(log, "w", encoding="utf-8") as fh:
+                fh.write(why + "\n")
+            record = log + ".failures"
+            with open(record, "w", encoding="utf-8") as fh:
+                fh.write(gate_report.line(why))
+            failed.append((LEAKS_CHECK, 1, record, log, name))
+            results.append("%s FAILED, exit 1 (%s)" % (LEAKS_CHECK, duration(time.time() - start)))
+    if selected and not failed:
+        results.append(_run_named(*sawc_build, extra_env, failed))
+    blocked = bool(failed)
     for name, run, _, commands in decisions:
         if not run:
             results.append("%s skipped" % name)
-            continue
-        print("gate: ---- %s ----" % name, flush=True)
-        start = time.time()
-        part_env = dict(os.environ)
-        if args.changed_since:
-            # The revision a part compares committed data against (comment baseline).
-            part_env["SAW_GATE_BASE"] = args.changed_since
-        rc = run_part(commands, part_env)
-        took = duration(time.time() - start)
-        results.append("%s %s (%s)" % (name, "passed" if rc == 0 else "FAILED, exit %d" % rc, took))
+        elif blocked:
+            results.append("%s not run" % name)
+        else:
+            results.append(_run_named(name, commands, extra_env, failed))
+    print(gate_report.reprint(failed), end="")
     print("gate: " + "; ".join(results))
     print("gate: time: %s; tests %s" % (lock_wait(), duration(time.time() - tests_start)))
-    return 1 if any("FAILED" in r for r in results) else 0
+    return 1 if failed else 0
 
 
-def _start(command, env):
-    """The one place a part's command becomes a process; its exit code."""
-    return subprocess.run([sys.executable] + command, cwd=REPO, env=env).returncode
+def _run_named(name, commands, extra_env, failed):
+    """Runs one part: its summary entry, and a row added to `failed` when it
+    fails."""
+    print("gate: ---- %s ----" % name, flush=True)
+    start = time.time()
+    log, shown = _log_path(name)
+    record = log + ".failures"
+    for path in (log, record):
+        with open(path, "w"):
+            pass
+    env = dict(os.environ)
+    env.update(extra_env)
+    env[gate_report.VARIABLE] = record
+    code = run_part(commands, env, lambda command, env: _start(command, env, log))
+    if code != 0:
+        failed.append((name, code, record, log, shown))
+    return "%s %s (%s)" % (name, "passed" if code == 0 else "FAILED, exit %d" % code, duration(time.time() - start))
 
 
-def run_part(commands, env, start=_start):
+def _log_path(name):
+    """(the file a part's output is kept in, its name from the root)."""
+    os.makedirs(LOGS, exist_ok=True)
+    path = os.path.join(LOGS, re.sub(r"[^a-z0-9]+", "-", name) + ".log")
+    return path, os.path.relpath(path, REPO)
+
+
+def _start(command, env, log):
+    """The one place a part's command becomes a process; its exit code. Its
+    output goes to `log` and is passed on from there as it comes: a pipe would
+    stay open, and hold the gate, as long as any process the command left
+    behind."""
+    with open(log, "ab") as out, open(log, "rb") as back:
+        back.seek(0, os.SEEK_END)
+        proc = subprocess.Popen([sys.executable] + command, cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            while True:
+                code = proc.poll()
+                shutil.copyfileobj(back, sys.stdout.buffer)
+                sys.stdout.buffer.flush()
+                if code is not None:
+                    return code
+                time.sleep(0.1)
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+
+
+def run_part(commands, env, start):
     """The part's exit code: its commands run in order, and the first to fail
-    ends the part with its code, the rest never started. `start` is the
-    stand-in point for tools/test_patch_gate.py."""
+    ends the part with its code, the rest never started. `start` is `_start`,
+    or tools/test_patch_gate.py's stand-in."""
     rc = 0
     for command in commands:
         rc = start(command, env)

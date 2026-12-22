@@ -73,6 +73,7 @@ sys.path.append(os.path.join(REPO, "tools"))
 
 import build  # noqa: E402
 import gate_jobs  # noqa: E402
+import gate_report  # noqa: E402
 import patch_gate  # noqa: E402
 
 OUT = os.path.join(REPO, ".build", "fixpoint-lane")
@@ -492,6 +493,7 @@ def main():
     counts["seconds: the whole lane"] = round(time.time() - start)
     for failure in failures:
         print(failure)
+        gate_report.record(failure)
     summary = ", ".join("%s %s" % (n, key) for key, n in sorted(counts.items()))
     print("fixpoint lane (%s mode): %s: %s" % (mode(), "FAIL (%d)" % len(failures) if failures else "ok", summary))
     return 1 if failures else 0

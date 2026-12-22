@@ -4,10 +4,16 @@ program whose verdict moved (SL-666).
 
     python tools/test_patch_gate.py
 
-Checks, with nothing built or run:
+Checks, with no sawc built and no part run:
 
 - `patch_gate.plan` over representative changed-path sets: which parts run,
-  and why;
+  why, and in what order;
+- the list of paths no compiler test reads, against the steps that scan the
+  tree and the paths the tests' code names;
+- a gate run over stand-in parts: every selected part runs whatever the others
+  did, a broken build or a hung `leaks` runs none, and what failed is still in
+  the end of the output that the server keeps;
+- `leaks_probe` over stub `leaks`es, a hanging one ended within its bound;
 - `patch_gate.gate_cache`: one fresh sawc cache under `.build/` per run,
   never a user's, an enclosing run's kept;
 - every script a part runs exists, every directory sawc is built from is an
@@ -22,8 +28,14 @@ Checks, with nothing built or run:
 - measuring threads that key refusals at once agree on the stage, since a
   gate that flips a key by thread timing fails patches for nothing.
 """
+import ast
+import contextlib
+import glob
+import io
 import os
+import re
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -32,8 +44,14 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 sys.path.insert(0, os.path.join(REPO, "compiler", "tests", "corpusdiff"))
+sys.path.append(os.path.join(REPO, "compiler", "tests", "run"))
 
 import patch_gate  # noqa: E402
+import commentlint  # noqa: E402
+import docverify  # noqa: E402
+import gate_report  # noqa: E402
+import leaks_probe  # noqa: E402
+import run_lane  # noqa: E402
 import corpusdiff  # noqa: E402
 import own_judge  # noqa: E402
 import expect  # noqa: E402
@@ -51,7 +69,7 @@ def decisions(paths):
     return {name: run for name, run, _, _ in patch_gate.plan(paths, "test")}
 
 
-ALL = ("compiler tests", "fixpoint", "grammar corpus", "corpusdiff", "blade", "freestanding")
+ALL = ("grammar corpus", "freestanding", "corpusdiff", "blade", "fixpoint", "compiler tests")
 GRAMMAR_FILES = "grammar: changed .saw files"
 # What a stage after the parser, std or the runtime reaches: everything but the
 # grammar corpus.
@@ -63,7 +81,23 @@ CASES = (
     (None, ALL),
     ({"tools/patch_gate.py"}, ALL),
     ({".sawtracker/tests.json"}, ALL),
-    ({"designs/todo.md"}, ("compiler tests",)),
+    ({"tools/lima/sawlang-linux.yaml"}, ()),
+    ({"designs/todo.md", "designs/reviews/new.md", "TESTING.md"}, ()),
+    ({"benchmarks/warehouse/warehouse.saw"}, (GRAMMAR_FILES,)),
+    ({".claude/skills/saw-docs/SKILL.md", ".claude/agents/mech.md", ".github/workflows/ci.yml"}, ()),
+    # One path off the list runs the compiler tests, whatever else changed.
+    ({"tools/lima/sawlang-linux.yaml", "designs/todo.md", "README.md"}, ("compiler tests",)),
+    ({"tools/lima/sawlang-linux.yaml", "std/vector.saw"}, BACKEND),
+    # commentlint reads a script wherever it is under tools/.
+    ({"tools/lima/provision.sh"}, ("compiler tests",)),
+    ({"tools/linux.py"}, ("compiler tests",)),
+    ({".claude/skills/saw-lang/SKILL.md"}, ("compiler tests",)),
+    ({"compiler/README.md"}, ("compiler tests", "fixpoint")),
+    ({".gitattributes"}, ("compiler tests",)),
+    ({"designs/todo.md", ".sawtracker/version"}, ALL),
+    (set(), ("compiler tests",)),
+    ({"tools/gate_report.py"}, ALL),
+    ({"tools/leaks_probe.py"}, ALL),
     ({"tools/sawcbor.py"}, ("compiler tests",)),
     ({"tests/freestanding/cases/hello.saw"}, ("compiler tests", "freestanding", GRAMMAR_FILES)),
     ({"tests/freestanding/hal/support.c"}, ("compiler tests", "freestanding")),
@@ -100,11 +134,292 @@ CASES = (
 )
 
 
+# Code naming a path of the list without the compiler tests reading it: the
+# list itself and its test, and tools with lanes of their own. docverify
+# imports check_citations for an issue's status alone.
+UNREAD_NAMED_BY = ("tools/patch_gate.py", "tools/test_patch_gate.py", "tools/check_citations.py", "tools/linux.py",
+                   "tools/test_linux.py")
+UNREAD_NAMES = re.compile(r"(?<![\w-])(lima|designs|benchmarks|editor|\.github|agents|saw-docs|TESTING\.md|AGENTS\.md|"
+                          r"LICENSE)(?![\w-])")
+
+
+def check_unread_list():
+    """No path on the list of those no compiler test reads is one a
+    tree-scanning step reads, or one the compiler tests' code names."""
+    for pattern in patch_gate.UNREAD_BY_COMPILER_TESTS:
+        check(UNREAD_NAMES.search(pattern), "UNREAD_NAMES has no name for %s, so no code naming it is found" % pattern)
+        check(glob.glob(os.path.join(REPO, pattern)), "%s matches nothing, so it is misspelt or stale" % pattern)
+    for path in docverify.SOURCES:
+        check(not patch_gate.unread(path), "%s holds examples the docs step runs, and the list says it is unread" % path)
+    tracked = commentlint.tracked_files()
+    for path in commentlint.select_files(tracked):
+        check(not patch_gate.unread(path), "the comments step reads %s, and the list says it is unread" % path)
+    # The same scan over files the tree does not hold yet.
+    for pattern in patch_gate.UNREAD_BY_COMPILER_TESTS:
+        for name in ("x.saw", "x.py", "x.sh", "x.c"):
+            path = pattern.replace("*", name)
+            check(not (patch_gate.unread(path) and any(re.search(rx, path) for rx, _ in commentlint.INCLUDE)),
+                  "the comments step would read %s, and the list says it is unread" % path)
+    code = glob.glob(os.path.join(REPO, "compiler", "**", "*.py"), recursive=True)
+    code += glob.glob(os.path.join(REPO, "tools", "*.py"))
+    for path in sorted(code):
+        name = os.path.relpath(path, REPO)
+        if name in UNREAD_NAMED_BY:
+            continue
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        prose = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in prose:
+                found = UNREAD_NAMES.search(n.value)
+                check(not found, "%s:%d names %s, which the list says no compiler test reads"
+                      % (name, n.lineno, found and found.group(1)))
+
+
+# How much of a run's output the server keeps, and what it holds after the
+# gate's own last line: the suite lock's release line and the exit status.
+SERVER_KEEPS = 4000
+AFTER_THE_GATE = 120
+
+
+def gate_run(parts, probe=lambda: None, build=0, stale=None):
+    """(exit status, output) of a gate over `parts`, [(name, Python source)];
+    None for a source is a part the patch skips. `stale` is a failure an
+    earlier run left in every part's record."""
+    with tempfile.TemporaryDirectory() as work, contextlib.ExitStack() as undo:
+        undo.callback(setattr, patch_gate, "LOGS", patch_gate.LOGS)
+        patch_gate.LOGS = os.path.join(work, "logs")
+        for name, _ in parts if stale else ():
+            with open(patch_gate._log_path(name)[0] + ".failures", "w", encoding="utf-8") as fh:
+                fh.write(gate_report.line(stale))
+
+        def script(name, source):
+            path = os.path.join(work, re.sub(r"\W", "_", name) + ".py")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("import os, signal, sys\nsys.path.insert(0, %r)\nimport gate_report\n%s\n"
+                         % (os.path.join(REPO, "tools"), source))
+            return [[path]]
+
+        decisions = [(name, source is not None, "test", script(name, source or "")) for name, source in parts]
+        raw = io.BytesIO()
+        out = io.TextIOWrapper(raw, encoding="utf-8", write_through=True)
+        with contextlib.redirect_stdout(out):
+            code = patch_gate.run_gate(decisions, {}, probe=probe,
+                                       sawc_build=("sawc build", script("build", "sys.exit(%d)" % build)))
+        out.flush()
+        return code, raw.getvalue().decode("utf-8")
+
+
+FAILING = """
+gate_report.record("run compiler/tests/run/first.saw -O0: it prints a line it should not", "programs")
+for k in range(%d):
+    gate_report.record("run compiler/tests/run/case_%%03d.saw -O2: stdout differs: " %% k + "x" * 900, "programs")
+gate_report.record("FAIL README.md:12: the example does not compile", "docs")
+sys.exit(1)
+"""
+LONG_PASS = "for k in range(2000): print('[%d/2000] ok    a passing case' % k)"
+
+
+def check_failure_text():
+    """A failed part's own words are in what the server keeps of the output,
+    however many cases it fails and whatever runs after it."""
+    for many in (0, 300):
+        code, out = gate_run([("compiler tests", FAILING % many), ("freestanding", LONG_PASS), ("blade", None)])
+        kept = out.encode("utf-8")[-(SERVER_KEEPS - AFTER_THE_GATE):].decode("utf-8", "replace")
+        check(code == 1, "a gate with a failed part exits %d" % code)
+        for text in ("gate: compiler tests FAILED: %d failures (programs %d, docs 1); its output: " % (many + 2, many + 1),
+                     "[programs] run compiler/tests/run/first.saw -O0: it prints a line it should not",
+                     "[docs] FAIL README.md:12: the example does not compile"):
+            check(text in kept, "with %d more failures the kept output lacks %r:\n%s" % (many, text, kept))
+        check(re.search(r"^gate: sawc build passed \(\d+s\); compiler tests FAILED, exit 1 \(\d+s\); "
+                        r"freestanding passed \(\d+s\); blade skipped$", kept, re.M),
+              "the summary line is not in its form:\n%s" % kept)
+        check(kept.rstrip().split("\n")[-1].startswith("gate: time: suite-lock wait"),
+              "the gate's last line is not its time line:\n%s" % kept)
+        check(out.count("a passing case") == 2000, "a part's output is not passed on whole")
+    check("... and " in kept, "300 failures are cut without a count of the rest:\n%s" % kept)
+    # Every part failing at length still leaves each its share.
+    parts = [("part %d" % k, "gate_report.record('case_%d fails\\n' + 'y' * 5000)\nsys.exit(1)" % k) for k in range(7)]
+    code, out = gate_run(parts)
+    kept = out.encode("utf-8")[-(SERVER_KEEPS - AFTER_THE_GATE):].decode("utf-8", "replace")
+    for k in range(7):
+        check("gate: part %d FAILED" % k in kept and "case_%d fails" % k in kept,
+              "seven long failures leave part %d out:\n%s" % (k, kept))
+    code, out = gate_run([("compiler tests", "print('fine')")])
+    check(code == 0 and "FAILED" not in out, "a passing gate prints a failure:\n%s" % out)
+
+
+def check_crash_text():
+    """A part that dies, or fails without recording why, says so, with its
+    last lines."""
+    for source, texts in (
+        ("print('step 9 of 9')\nsys.stdout.flush()\nos.kill(os.getpid(), signal.SIGKILL)",
+         ("killed by SIGKILL", "step 9 of 9")),
+        ("print('step 9 of 9')\nsys.stdout.flush()\nraise TimeoutError('qemu timed out after 60s')",
+         ("crashed with exit 1", "TimeoutError: qemu timed out after 60s")),
+        (LONG_PASS + "\nprint('part: FAIL: the tool is missing')\nsys.exit(4)",
+         ("ended with exit 4 and no failing case recorded", "part: FAIL: the tool is missing")),
+    ):
+        code, out = gate_run([("blade", source), ("compiler tests", LONG_PASS)])
+        kept = out.encode("utf-8")[-(SERVER_KEEPS - AFTER_THE_GATE):].decode("utf-8", "replace")
+        for text in texts:
+            check(code == 1 and text in kept, "a part ending %r does not say %r:\n%s" % (source[-40:], text, kept))
+
+
+def check_records():
+    """A part's record holds what this run of it recorded: nothing an earlier
+    run left, and nothing a process the part started writes."""
+    code, out = gate_run([("blade", "print('its own last line')\nsys.exit(1)")], stale="an old failure")
+    check(code == 1 and "an old failure" not in out and "no failing case recorded" in out,
+          "a part reprints an earlier run's failure:\n%s" % out)
+    child = "import sys; sys.path.insert(0, %r); import gate_report; gate_report.record('a provoked failure')" % (
+        os.path.join(REPO, "tools"))
+    code, out = gate_run([("blade", "import subprocess\nsubprocess.run([sys.executable, '-c', %r], check=True)\n"
+                                    "gate_report.record('its own failure')\nsys.exit(1)" % child)])
+    check(code == 1 and "its own failure" in out and "a provoked failure" not in out,
+          "a runner's child writes into the part's record:\n%s" % out)
+
+
+def check_changed_since():
+    """A moved file is named by its old path and its new one, so moving a file
+    onto the list of unread paths still runs the tests that read it."""
+    old, new = "compiler/tests/run/moved.saw", "designs/moved.saw"
+    saved = patch_gate.REPO
+    with tempfile.TemporaryDirectory() as work:
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "diff.renames=true"] + list(args),
+                           cwd=work, check=True, capture_output=True)
+
+        try:
+            patch_gate.REPO = work
+            os.makedirs(os.path.join(work, os.path.dirname(old)))
+            os.makedirs(os.path.join(work, os.path.dirname(new)))
+            with open(os.path.join(work, old), "w") as fh:
+                fh.write("func main() {}\n" * 20)
+            git("init", "-q")
+            git("add", old)
+            git("commit", "-q", "-m", "one")
+            git("mv", old, new)
+            git("commit", "-q", "-m", "two")
+            paths = patch_gate.changed_since("HEAD^")
+        finally:
+            patch_gate.REPO = saved
+    check(paths == {old, new}, "a move from %s to %s changes %s" % (old, new, sorted(paths)))
+    run = {name: run for name, run, _, _ in patch_gate.plan(paths, "test")}
+    check(run[patch_gate.COMPILER_TESTS], "moving a compiler test into designs/ skips the compiler tests")
+
+
+def check_default_probe():
+    """With no probe handed in, a gate on macOS asks `leaks_probe.problem`, and
+    one elsewhere asks nothing."""
+    saved = leaks_probe.problem, sys.platform
+    try:
+        leaks_probe.problem = lambda: "the default probe's answer"
+        for platform, status in (("darwin", 1), ("linux", 0)):
+            sys.platform = platform
+            code, out = gate_run([(patch_gate.COMPILER_TESTS, "print('ran')")], probe=None)
+            check(code == status and ("the default probe's answer" in out) == (status == 1),
+                  "on %s a gate with no probe of its own exits %d:\n%s" % (platform, code, out))
+    finally:
+        leaks_probe.problem, sys.platform = saved
+
+
+def check_pick():
+    """A long failure keeps the lines that say what failed, not its end alone."""
+    log = ["test early ... FAILED (3ms)", "panic at early.saw:3: index out of range"]
+    log += ["test pass_%d ... ok (3ms)" % k for k in range(400)] + ["test result: FAILED. 400 passed; 1 failed"]
+    text = "blade test in blade/ exited 1\n" + "\n".join(log)
+    got = "\n".join(gate_report._items([(None, text)], 900))
+    for want in ("blade test in blade/ exited 1", log[0], log[1], log[-1]):
+        check(want in got, "a cut failure loses %r:\n%s" % (want, got))
+    check(len(got.encode("utf-8")) <= 900, "a failure of 900 bytes' room takes %d" % len(got))
+
+
+def check_run_order():
+    """Every selected part runs whatever the others did, in the plan's order;
+    a broken build, or a `leaks` that does not work, runs none."""
+    say = "print('ran')\nsys.stdout.flush()\nsys.exit(%d)"
+    code, out = gate_run([("one", say % 1), ("two", say % 0), ("three", None), ("compiler tests", say % 1)])
+    check(code == 1 and re.findall(r"^gate: ---- (.*) ----$", out, re.M) == ["sawc build", "one", "two", "compiler tests"]
+          and out.count("ran\n") >= 3, "a failed part stops the ones after it:\n%s" % out)
+    code, out = gate_run([("one", say % 0), ("two", None)], build=1)
+    check(code == 1 and "ran" not in out
+          and re.search(r"^gate: sawc build FAILED, exit 1 \(\d+s\); one not run; two skipped$", out, re.M),
+          "a part runs on a broken build:\n%s" % out)
+    why = "`leaks` hangs"
+    code, out = gate_run([("one", say % 0), ("compiler tests", say % 0)], probe=lambda: why)
+    check(code == 1 and "ran" not in out and out.count(why) == 1
+          and re.search(r"^gate: leaks check FAILED, exit 1 \(\d+s\); one not run; compiler tests not run$", out, re.M),
+          "a gate whose `leaks` hangs runs a part, or does not say why:\n%s" % out)
+    code, out = gate_run([("one", say % 0), ("compiler tests", None)], probe=lambda: why)
+    check(code == 0 and "ran" in out, "`leaks` fails a gate that checks no leaks:\n%s" % out)
+    code, out = gate_run([("one", None), ("compiler tests", None)])
+    check(code == 0 and "----" not in out, "a gate that selects nothing builds sawc:\n%s" % out)
+
+
+def check_leaks_probe():
+    """A `leaks` that hangs is ended with its whole group within the bound,
+    and the answer names the prompt; one that reports is taken as working,
+    and one that reports nothing is not."""
+    with tempfile.TemporaryDirectory() as work:
+        def stub(name, body):
+            path = os.path.join(work, name)
+            with open(path, "w") as fh:
+                fh.write("#!/bin/sh\n" + body)
+            os.chmod(path, 0o755)
+            return path
+
+        pid = os.path.join(work, "pid")
+        hangs = stub("hangs", "trap '' TERM\necho $$ > '%s'\nsleep 600 &\nwait\n" % pid)
+        start = time.monotonic()
+        why = leaks_probe.problem(hangs, bound=1)
+        took = time.monotonic() - start
+        check(why and "developer-tools authorization" in why and "accept the prompt on this machine's screen" in why
+              and "retest" in why, "a hung `leaks` does not name the prompt: %s" % why)
+        check(took < 30, "a hung `leaks` with a bound of 1s took %.0fs" % took)
+        with open(pid) as fh:
+            group = int(fh.read())
+        time.sleep(0.2)
+        try:
+            os.killpg(group, 0)
+            check(False, "a hung `leaks` leaves its process group behind")
+        except ProcessLookupError:
+            pass
+        healthy = stub("healthy", "echo 'Process 7: 0 leaks for 0 total leaked bytes.'\n")
+        check(leaks_probe.problem(healthy) is None, "a working `leaks` is refused: %s" % leaks_probe.problem(healthy))
+        why = leaks_probe.problem(stub("broken", "echo 'no permission' >&2\nexit 3\n"))
+        check(why and "(exit 3)" in why and "no permission" in why, "a `leaks` that reports nothing is taken: %s" % why)
+    check_run_lane_leaks()
+
+
+def check_run_lane_leaks():
+    """The run lane builds nothing when `leaks` does not work, and once one
+    leak check has hung the later ones fail at once."""
+    if sys.platform != "darwin":
+        return
+    calls = []
+    saved = leaks_probe.run, leaks_probe.problem
+    try:
+        leaks_probe.run = lambda *args, **kw: calls.append(args) or (None, "", "")
+        leaks_probe.problem = lambda *args, **kw: "accept the prompt"
+        got = [run_lane.leak_problems("probe %d" % k, "/bin/true") for k in range(3)]
+        check(len(calls) == 1 and all(len(g) == 1 and "accept the prompt" in g[0] for g in got),
+              "after a hung leak check, %d checks ran: %s" % (len(calls), got))
+        failures, counts, _ = run_lane.run()
+        check(len(failures) == 1 and "accept the prompt" in failures[0] and not counts,
+              "the run lane goes on without a working `leaks`: %s" % failures[:3])
+    finally:
+        leaks_probe.run, leaks_probe.problem = saved
+        run_lane._leaks_problem.clear()
+
+
 def check_plans():
+    order = [name for name, _, _, _ in patch_gate.plan(None, "test")]
+    check(order == ["grammar corpus", GRAMMAR_FILES] + list(ALL[1:]), "the parts run in the order %s" % order)
     for paths, want in CASES:
         got = decisions(paths)
         ran = tuple(name for name in got if got[name])
-        check(sorted(ran) == sorted(want), "plan(%s) runs %s, want %s" % (sorted(paths or ["<unknown>"]),
+        check(sorted(ran) == sorted(want), "plan(%s) runs %s, want %s" % ("<unknown>" if paths is None else sorted(paths),
                                                                            ", ".join(ran), ", ".join(want)))
 
 
@@ -561,7 +876,16 @@ def check_fixpoint_mode():
 def main():
     check_fixpoint_mode()
     check_plans()
+    check_unread_list()
     check_parts()
+    check_failure_text()
+    check_crash_text()
+    check_records()
+    check_changed_since()
+    check_default_probe()
+    check_pick()
+    check_run_order()
+    check_leaks_probe()
     check_run_part()
     check_gate_cache()
     check_regressions()

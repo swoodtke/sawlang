@@ -471,9 +471,17 @@ failure. The golden fixtures are the lexer's oracle.
 
 `./build.sh test` is what sawtracker runs on every submitted patch, as
 `./build.sh test --changed-since HEAD^` (`.sawtracker/tests.json`). The
-decision is `tools/patch_gate.py`'s. Every part builds and runs sawc:
+decision is `tools/patch_gate.py`'s. The gate builds sawc once, then runs the
+parts a patch needs from cheapest to dearest: the grammar check, the
+freestanding suite, the corpus differential, Blade, the fixpoint lane, then the
+compiler tests. Every part it selects runs, even after another has failed; only
+a sawc that doesn't build stops them all. What decides each part:
 
-- the compiler tests above always run;
+- the compiler tests above run unless every changed path is on the list of
+  those that no compiler test reads (`UNREAD_BY_COMPILER_TESTS`: `designs/`,
+  `benchmarks/`, `editor/`, `tools/lima/*.yaml`, this file and a few more). A
+  path that isn't listed runs them. Before you add one, check every step of
+  `run.py`, the ones that scan the whole tree included;
 - the fixpoint lane (`compiler/tests/fixpoint/fixpoint_lane.py`) runs when
   `compiler/` (the lane itself, `compiler/tools/build.py` and the seed's
   manifest and pin in `compiler/seed/` included), `std/`,
@@ -503,8 +511,9 @@ decision is `tools/patch_gate.py`'s. Every part builds and runs sawc:
   moved from `corpus_diff.tsv`, an improvement included, so a patch that moves
   one records the move with `corpusdiff.py run --baseline` in the same patch;
 - a change to the gate itself (`build.sh`, `tools/patch_gate.py`,
-  `tools/suite_lock.sh`, `.sawtracker/`) runs everything, and so does a run
-  whose changed paths are unknown.
+  `tools/gate_report.py`, `tools/leaks_probe.py`, `tools/suite_lock.sh`,
+  `.sawtracker/`) runs everything, and so does a run whose changed paths are
+  unknown.
 
 It prints each part's decision with its reason. `--dry-run` prints the decision
 and runs nothing, for a revision (`--changed-since REV`) or a patch file
@@ -514,6 +523,21 @@ submitting it:
 ```bash
 ./build.sh test --dry-run --diff /tmp/patch.diff
 ```
+
+The server keeps only the last 4,000 bytes of the output, so just before its
+summary line the gate prints each failed part's failures again, cut to fit:
+the failing test's name, then its reason. A part that was killed, or that
+crashed without recording a failure, says so and shows its last lines. A
+runner records a failure with `tools/gate_report.py`'s `record`. Each part's
+whole output stays in `.build/gate/PART.log`.
+
+On macOS the run lane runs some programs under `leaks`. After some reboots
+macOS asks for a developer-tools authorization on the machine's own screen, and
+until someone accepts it `leaks` never returns. So when the compiler tests are
+due, the gate first tries `leaks` on a trivial program
+(`tools/leaks_probe.py`). If that takes more than 60 seconds, the gate fails
+and names the prompt: accept it, then retest. The run lane makes the same
+check before its first build.
 
 `build.sh` holds the suite lock around everything the gate runs, through
 `tools/suite_lock.sh`. When another run holds the lock, the gate prints who

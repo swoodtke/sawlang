@@ -44,6 +44,7 @@ import blade_lane  # noqa: E402
 import build  # noqa: E402
 import child_groups  # noqa: E402
 import gate_jobs  # noqa: E402
+import gate_report  # noqa: E402
 import patch_gate  # noqa: E402
 
 FS_DIR = os.path.join(REPO, "tests", "freestanding")
@@ -2419,6 +2420,7 @@ def run_arch(arch, cases, tools):
         shared = build_shared(arch, tools["clang"])
     except ToolError as e:
         print("FAIL: the %s boot stub or C floor does not build\n%s" % (arch["name"], e))
+        gate_report.record("%s: its boot stub or C floor does not build\n%s" % (arch["name"], e))
         return 0, len(cases), 0
 
     def one(case):
@@ -2430,6 +2432,10 @@ def run_arch(arch, cases, tools):
 
     problems = gate_jobs.map_ordered(one, cases)
     passed = failed = due = 0
+
+    def failed_case(case, why):
+        gate_report.record("%s on %s: %s" % (case["name"], arch["name"], why))
+
     for i, (case, problem) in enumerate(zip(cases, problems), 1):
         marker = "[%d/%d]" % (i, len(cases))
         owed = case_due(case, arch)
@@ -2438,6 +2444,7 @@ def run_arch(arch, cases, tools):
                   % (marker, case["name"], owed, case["due_shows"]))
             for line in problem.splitlines():
                 print("    " + line)
+            failed_case(case, "it is due (%s) but fails without saying %r\n%s" % (owed, case["due_shows"], problem))
             failed += 1
         elif owed and problem:
             print("%s due   %s  (%s)" % (marker, case["name"], owed))
@@ -2445,6 +2452,7 @@ def run_arch(arch, cases, tools):
         elif owed:
             print("%s FAIL  %s  (it passes, so its `due` marker is stale; remove it: %s)"
                   % (marker, case["name"], owed))
+            failed_case(case, "it passes, so its `due` marker is stale; remove it: %s" % owed)
             failed += 1
         elif problem is None:
             print("%s ok    %s" % (marker, case["name"]))
@@ -2453,6 +2461,7 @@ def run_arch(arch, cases, tools):
             print("%s FAIL  %s" % (marker, case["name"]))
             for line in problem.splitlines():
                 print("    " + line)
+            failed_case(case, problem)
             failed += 1
     print()
     return passed, failed, due

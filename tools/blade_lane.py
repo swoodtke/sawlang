@@ -85,6 +85,7 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 
 import build  # noqa: E402
 import child_groups  # noqa: E402
+import gate_report  # noqa: E402
 import patch_gate  # noqa: E402
 
 BLADE_DIR = os.path.join(REPO, "blade")
@@ -2767,6 +2768,7 @@ def lane():
              expect="Hello, %s!" % SMOKE_PACKAGE)
     except Failure as e:
         print("blade: FAIL: %s" % e)
+        gate_report.record(str(e))
         return 1
     print("blade: ok")
     return 0

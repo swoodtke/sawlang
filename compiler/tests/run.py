@@ -76,6 +76,7 @@ sys.path.insert(0, os.path.join(HERE, "grammar"))
 sys.path.append(os.path.join(REPO, "tools"))
 
 import gate_jobs  # noqa: E402
+import gate_report  # noqa: E402
 import commentlint  # noqa: E402
 import test_commentlint  # noqa: E402
 import build  # noqa: E402
@@ -1061,6 +1062,11 @@ def report(steps, build_sawc=None, sawc=None, out=None, err=None):
         out.write(result["stdout"])
         err.write(result["stderr"])
     err.flush()
+    if build_outcome is not None and not build_outcome[0]:
+        gate_report.record("sawc does not compile: %s" % build_outcome[1].strip(), "build")
+    for step, result in results:
+        for failure in result["failures"]:
+            gate_report.record(failure, step.name)
     run = merge(build_outcome, results)
     out.write(render(run).encode("utf-8"))
     out.flush()
