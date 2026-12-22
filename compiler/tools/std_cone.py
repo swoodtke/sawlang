@@ -56,9 +56,21 @@ def _line_under(lines, i):
 # and the lang item each String position in them lowers through, closed over
 # each reached type's `deinit` and `copy` and each reached requirement's
 # implementations. The panic sink is always in it, since any body may panic.
+#
+# A pair's two declarations share a name, and the `blocking` twin is a node of
+# its own (`TWIN`). A call reaches the twin alone when it can only run in
+# thread context: its body never suspends and is marked `(blocks-thread)`, and
+# it is in no closure, whose body the mark does not cover. Every other route
+# reaches the parking default and the twin, so a cone may list too much and
+# never too little.
 
-_NEW_DECL = re.compile(r"^    \((\w[\w-]*) ([^ ]+) \d+:\d+")
-_NEW_BODY = re.compile(r"^    \(([^ ]+) \d+:\d+$")
+_NEW_DECL = re.compile(r"^    \((\w[\w-]*) ([^ ]+) (\d+:\d+)")
+_NEW_SIGNATURE = re.compile(r"\(signature.*?(?= \(summary |$)")
+_NEW_BLOCKING = re.compile(r"(\(effects(?: \w+(?:\(\w+\))?)*) blocking\b")
+TWIN = " blocking"
+_NEW_CLOSURE = re.compile(r"^\s*\((\d+):(\d+)-(\d+):(\d+) Closure ")
+_NEW_RANGE = re.compile(r"^\s*\((\d+):(\d+)-")
+_NEW_BODY = re.compile(r"^    \(([^ ]+) (\d+:\d+)$")
 _NEW_CALL = re.compile(r"\((?:call|memberwise|iterator) ([\w.]+)")
 _NEW_NAME = re.compile(r"[A-Za-z_][\w.]*")
 _NEW_CONFORMANCE = re.compile(r"^    \(([\w.]+) ([\w.]+) \d+:\d+((?: \(\w+ \w+\))*)\)*$")
@@ -75,6 +87,29 @@ _POSITION_MEMBERS = {
     "format": ("", ".init", ".append"),
     "rendered": (".to_string",),
 }
+
+
+def _is_twin(line, before):
+    """Whether the declaration `line` is the `blocking` twin of the declaration
+    line `before` it: the same name and signature, `blocking` aside."""
+    one, two = _NEW_SIGNATURE.search(before), _NEW_SIGNATURE.search(line)
+    if not one or not two or not _NEW_BLOCKING.search(two.group(0)):
+        return False
+    plain = _NEW_BLOCKING.sub(r"\1", two.group(0)).replace(" (effects)", "")
+    return (_NEW_DECL.match(before) is not None
+            and _NEW_DECL.match(before).group(2) == _NEW_DECL.match(line).group(2)
+            and plain == one.group(0))
+
+
+def _in_a_closure(line, closures):
+    """Whether the dump line starts inside one of `closures`, the ranges of the
+    closure literals its body has printed so far (a node prints before what it
+    holds)."""
+    m = _NEW_RANGE.match(line)
+    if m is None:
+        return bool(closures)
+    at = (int(m.group(1)), int(m.group(2)))
+    return any(start <= at < end for start, end in closures)
 
 
 def _new_std_dump(entry, std_root, extra=()):
@@ -102,6 +137,11 @@ def new_std_cone(entry, std_root="std", extra=()):
     if problems:
         return None, ["new std cone: %s" % p for p in problems], None
     decls = {}        # identity -> kind
+    twins = {}        # (identity, L:C) of a pair's twin -> its own node
+    declared = {}     # identity -> how many declarations but twins share it
+    # identity -> whether every one of them runs in thread context alone
+    thread_only = {}
+    before = ""       # the dump line above this one
     bodies = {}       # identity -> body text
     bare = {}         # a vocabulary module's bare name -> identity
     implementors = {}  # (trait identity, requirement) -> [method identity]
@@ -124,9 +164,17 @@ def new_std_cone(entry, std_root="std", extra=()):
             m = _NEW_DECL.match(line)
             if m and m.group(1) != "extension":
                 identity = "%s.%s" % (module, m.group(2))
+                if _is_twin(line, before):
+                    twins[(identity, m.group(3))] = identity + TWIN
+                    identity += TWIN
+                else:
+                    declared[identity] = declared.get(identity, 0) + 1
+                thread_only[identity] = (thread_only.get(identity, True)
+                                         and "(suspends no)" in line and "(blocks-thread)" in line)
                 decls[identity] = m.group(1)
                 if module in ("builtin", "std.prelude"):
-                    bare[m.group(2)] = identity
+                    bare[m.group(2)] = identity.removesuffix(TWIN)
+            before = line
         elif section == "conformances":
             m = _NEW_CONFORMANCE.match(line)
             if m:
@@ -137,6 +185,7 @@ def new_std_cone(entry, std_root="std", extra=()):
             m = _NEW_BODY.match(line)
             if m:
                 current = "%s.%s" % (module, m.group(1))
+                current = twins.get((current, m.group(2)), current)
                 # Overloads share an identity, so their bodies are one.
                 bodies.setdefault(current, [])
                 body_module[current] = module
@@ -153,6 +202,11 @@ def new_std_cone(entry, std_root="std", extra=()):
         if name in decls:
             return name
         return bare.get(name)
+
+    # The identities whose every declaration is a pair's default, so a call of
+    # the name is known to have a twin.
+    paired = {name for name in declared
+              if declared[name] == sum(1 for identity, _ in twins if identity == name)}
 
     seeds = [d for d, kind in decls.items() if kind in ("func", "method", "init")
              and not d.startswith(("std.", "builtin."))]
@@ -172,9 +226,18 @@ def new_std_cone(entry, std_root="std", extra=()):
         if d is None or d in reached:
             continue
         reached.add(d)
+        if d + TWIN in decls:
+            work.append(d + TWIN)
+        closures = []
         for line in bodies.get(d, ()):
+            closure = _NEW_CLOSURE.match(line)
+            if closure:
+                a, b, c, e = map(int, closure.groups())
+                closures.append(((a, b), (c, e)))
+            in_thread = thread_only.get(d, False) and not _in_a_closure(line, closures)
             for target in _NEW_CALL.findall(line):
-                work.append(identity_of(target))
+                found = identity_of(target)
+                work.append(found + TWIN if in_thread and found in paired else found)
             start = _NEW_LINE_START.match(line)
             if start:
                 for role in positions.get((body_module[d], start.group(1)), ()):
@@ -206,7 +269,8 @@ def new_std_cone(entry, std_root="std", extra=()):
     for d in reached:
         if d.startswith(("std.", "builtin.")) and d in decls:
             owner = _module_of_identity(d)
-            by_module.setdefault(owner, []).append("  %s %s" % (decls[d], d[len(owner) + 1:]))
+            by_module.setdefault(owner, set()).add(
+                "  %s %s" % (decls[d], d[len(owner) + 1:].removesuffix(TWIN)))
     lines = ["# The cone of %s against the new std (%s): every std declaration its"
              % (os.path.relpath(entry, REPO), std_root),
              "# functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.",

@@ -1,0 +1,14 @@
+// refuses: effect.sync at 12:23
+// flags: --std-root std
+// message: it calls `Command.wait`, which may suspend (`Command.wait` → `Child.wait` → `io_wait` (parks the task))
+// a `sync` body waiting for a child: `Command.wait` is a pair whose default
+// parks, and the refusal names the path to the park, conformance row K314
+// (SL-900)
+
+import std.process.{Command}
+
+func exit_code() sync -> Int {
+    let c = Command(program: "true")
+    let waited = try! c.wait()
+    waited as Int
+}

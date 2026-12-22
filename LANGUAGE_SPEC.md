@@ -12526,6 +12526,8 @@ such calls: a pool's `join()` and `Deinit`, and in thread context
 `Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
 tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
+`Command.wait()` and `Child.wait()` are such calls: in thread context they
+block the thread and run none of its tasks.
 
 **A public function says so.** A `public` function whose body blocks must
 declare `blocking`, because its signature is what a caller in another module
@@ -12558,7 +12560,8 @@ redundant, the way `constexpr sync` is, and a `sync` function may call a
 ##### Pairs
 
 One operation may need to suspend in a task and block in a thread;
-`Channel.receive`, `Thread.join` and `Task.join` are std's. It is declared
+`Channel.receive`, `Thread.join`, `Task.join`, `TaskGroup.join`,
+`Command.wait` and `Child.wait` are std's. It is declared
 twice: the DEFAULT declaration, and a `blocking` TWIN with the same signature.
 
 ```saw-fragment
@@ -12600,13 +12603,22 @@ the calling thread's own cooperative tasks while one of them is live, ready or
 parked, and block the thread only when it has none, so a thread may wait on
 what one of its own tasks sends.
 
-`Task.join()` is the one wait here that a `sync` function, a `deinit` that is
-not `blocking`, a `borrows(sync)` window and an `@export`
-function may not make: each is refused with the diagnostic that names its
-context, since a task's join suspends and nothing there can park. A join
+`Command.wait()` and `Child.wait()` from a task park the task until the child
+process exits, while the executor runs the others, so a child may wait on what
+a sibling task gives it. Unlike a join, the wait is a cancellation point: a
+cancel ends it with `Interrupted`, and the child keeps running (see [Standard
+Library Overview](#9-standard-library-overview)). A child that exited before the
+cancel still gives its exit code. In thread context the wait
+blocks the calling thread and runs none of its tasks, so a child that waits on
+one of them never exits.
+
+A `sync` function, a `deinit` that is not `blocking`, a `borrows(sync)` window
+and an `@export` function may make neither a `Task.join()` nor a child's wait:
+each is refused with the diagnostic that names its
+context, since the call suspends in a task and nothing there can park. One
 reached through a closure, a function value or an `any Trait` method suspends
 in that call's heap frame, and is refused only under `--no-hidden-alloc` or
-in a window. An `@export` function that joins declares
+in a window. An `@export` function that joins or waits declares
 `blocking`, which takes the twin, so C can call it. A join handle is bound to
 the thread that made it: `Task<T>` is not `Send`, and joining from another
 thread panics (`this task belongs to another thread's group`).
@@ -17844,14 +17856,17 @@ the same rule, on top of the environment it inherits; a name that is empty or
 holds `=`, or a NUL byte in a name, value, program or argument, is
 `InvalidArgument` when the command runs. `merge_stderr()` sends the child's
 standard error wherever its standard output goes. `wait() -> Result<Int32,
-SystemError>` blocks the calling thread until the child exits and never
-suspends, so a `sync` function may call it. `spawn() -> Result<Child,
+SystemError>` runs the program to its exit and is a pair (see
+[Pairs](#pairs)): a task parks on the child's exit through the reactor, so its
+siblings run for the child's whole lifetime, and in thread context the call
+blocks the thread. A `sync` function may not call it. `spawn() -> Result<Child,
 SystemError>` starts the child and returns at once, failing as `wait()` fails
 for a program that cannot be run, so several children can run at once; the
-`Child`'s `wait() -> Result<Int32, SystemError>` blocks the same way and
+`Child`'s `wait() -> Result<Int32, SystemError>` is a pair in the same way and
 returns the same exit code, and `Command.wait()` is a spawn and that wait. A
 `Child` is NoCopy and its fate is written: one dropped before its `wait`
-panics naming the program, and a second `wait` panics too. `output() -> Result<CommandOutput,
+panics naming the program, and a second `wait` panics too, after a cancelled
+one as well. `output() -> Result<CommandOutput,
 SystemError>` is COOPERATIVE: the stdout drain parks on the child's pipe and the
 wait parks on the child's exit, both through the reactor, so siblings run for the
 child's whole lifetime and no thread waits. A capture that is not UTF-8 is
@@ -17868,10 +17883,10 @@ execute permission or a directory), so every exit code `wait()` returns,
 127 included, is the program's own; a spawn that never started a child is a
 `spawn` failure, and every error names the program. The child inherits
 standard input, output and error and no other descriptor the program holds.
-Cancelling an `output()` ends the WAIT, on the pipe or on the
-exit, with `Interrupted`. The child keeps running with its standard output
-closed, so a later write of its own raises `SIGPIPE`, and a later spawn reaps
-it),
+Cancelling a task parked in a `wait()` or an `output()` ends the WAIT, on the
+pipe or on the exit, with `Interrupted`. The child keeps running, and a later
+spawn reaps it once it has exited. After an `output()` its standard output is
+closed, so a later write of its own raises `SIGPIPE`),
 `std.net` (`TcpListener`/`TcpStream`),
 `std.duration` (`Duration`) and `std.time` (`Instant`), plus `Int`/`Float`
 numeric extensions and the

@@ -1,0 +1,151 @@
+# The cone of compiler/tests/std/cone/process_wait_blocking.saw against the new std (std): every std declaration its
+# functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
+# 122 declarations in 13 modules
+
+std.alloc: 8
+  extern __saw_rt_alloc
+  extern __saw_rt_dealloc
+  method GlobalAllocator.alloc
+  method GlobalAllocator.dealloc
+  requirement Allocator.alloc
+  requirement Allocator.dealloc
+  struct AllocError
+  struct GlobalAllocator
+
+std.atomic: 3
+  enum LoadOrder
+  enum MemoryOrder
+  enum StoreOrder
+
+std.float: 14
+  func __float_decimal_length
+  func __float_log10_pow2
+  func __float_log10_pow5
+  func __float_mul_high
+  func __float_mul_low
+  func __float_mul_shift
+  func __float_multiple_of_pow2
+  func __float_multiple_of_pow5
+  func __float_pow5bits
+  func float_append
+  method Float._raw_exponent
+  method Float._raw_mantissa
+  method Float._shortest
+  method Float.to_bits
+
+std.mem: 2
+  func copy_bytes
+  func drop_in_place
+
+std.panic: 2
+  extern __saw_rt_panic
+  func panic_sink
+
+std.prelude: 15
+  enum Optional
+  enum Result
+  func atomic_compare_exchange
+  func atomic_load
+  func atomic_store
+  method Atomic.compare_exchange
+  method Atomic.load
+  method Atomic.store
+  method Result.is_err
+  method Result.is_ok
+  method UnsafeMutableInterior.ptr
+  requirement ExplicitCopy.copy
+  struct Atomic
+  struct Range
+  struct UnsafeMutableInterior
+
+std.process: 23
+  extern __saw_rt_proc_spawn
+  extern __saw_rt_proc_spawn_env
+  extern __saw_rt_proc_try_wait
+  extern __saw_rt_sleep_ns
+  func orphans_sweep
+  func process_exit_code
+  func process_holds_nul
+  func process_reaped
+  func process_running
+  func process_spawn_failure
+  func process_sweep
+  init Command.init
+  method Child.deinit
+  method Child.take_wait
+  method Child.wait
+  method Command.redirection
+  method Command.spawn
+  method Command.spawn_seam
+  method Command.spawned
+  method Command.wait
+  struct Child
+  struct Command
+  struct ProcessOrphans
+
+std.scalar: 2
+  method Scalar.value
+  struct Scalar
+
+std.spinlock: 7
+  enum LockState
+  extern __saw_rt_lock_owner
+  extern __saw_rt_thread_yield
+  method SpinLock.acquire
+  method SpinLock.lock
+  method SpinLock.release
+  struct SpinLock
+
+std.string: 11
+  extern __saw_rt_dealloc
+  func string_byte_out_of_range
+  func string_bytes
+  func string_length
+  func string_literal
+  method String.byte_at
+  method String.c_bytes
+  method String.copy
+  method String.deinit
+  method String.len
+  struct String
+
+std.stringbuilder: 15
+  init StringBuilder.init
+  method StringBuilder.append
+  method StringBuilder.append_byte
+  method StringBuilder.append_decimal
+  method StringBuilder.append_decimal_wide
+  method StringBuilder.append_scalar_bytes
+  method StringBuilder.append_text
+  method StringBuilder.deinit
+  method StringBuilder.grow_target
+  method StringBuilder.is_continuation
+  method StringBuilder.mark_truncated
+  method StringBuilder.overflow
+  method StringBuilder.place_byte
+  method StringBuilder.reserve_bytes
+  struct StringBuilder
+
+std.systemerror: 6
+  enum SystemErrorKind
+  extern __saw_rt_last_raw_code
+  func system_error_kind
+  method SystemError.of
+  method SystemError.raised
+  struct SystemError
+
+std.vector: 14
+  func vector_append_buffer_empty
+  init Vector.init
+  method Vector.append
+  method Vector.append_copies
+  method Vector.copy
+  method Vector.copy_elements
+  method Vector.deinit
+  method Vector.get
+  method Vector.grow_target
+  method Vector.is_empty
+  method Vector.len
+  method Vector.reserve
+  method Vector.reserve_slots
+  struct Vector

@@ -1,0 +1,121 @@
+// probe: stated
+// about: a child that exits before its waiting task is cancelled still gives its exit code, through `Child.wait`, `Command.wait`, `Command.output` and `Command.output_bytes`, conformance row K315 (SL-900)
+// speeds: -O0 -O2
+// prints: Child.wait: exited 7
+// prints: Command.wait: exited 7
+// prints: Command.output: exited 7
+// prints: Command.output_bytes: exited 7
+// Each child closes its standard output, says so on its standard error, the
+// write end of a pipe, and then waits on its standard input, a gate this
+// program opens. Once the waiting task is parked on the child's exit, the
+// program opens the gate and blocks its one thread in `waitid` with `WNOWAIT`,
+// which returns at the exit and reaps nothing. The waiting task has had no turn
+// since, so the cancel that follows always comes after the exit and before the
+// task has seen it. Each sleep of the program lets every ready task run, so a
+// few of them take the waiting task from the end of the output to its park.
+import std.process.{Command}
+
+extern "C" {
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func dup(fd: Int32) safe -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+    func close(fd: Int32) -> Int32
+    func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func waitid(kind: Int32, id: Int32, info: UnsafePointer<UInt8>, options: Int32) -> Int32
+    func uname(info: UnsafePointer<UInt8>) -> Int32
+}
+
+static STANDARD_INPUT: Int32 = 0
+static STANDARD_ERROR: Int32 = 2
+static ANY_CHILD: Int32 = 0
+static WEXITED: Int32 = 4
+// `WNOWAIT` by host (sys/wait.h on each).
+static WNOWAIT_DARWIN: Int32 = 0x20
+static WNOWAIT_LINUX: Int32 = 0x01000000
+// Larger than `siginfo_t` and `struct utsname` on macOS and Linux.
+static INFO_BYTES: Int = 2048
+static LETTER_D: UInt8 = 68
+static SETTLE_TURNS: Int = 20
+
+enum Wait { case Child, case Command, case Output, case OutputBytes }
+
+func pipe_ends() unsafe -> (Int32, Int32) {
+    var ends: [Int32; 2] = [0; 2]
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 {
+        panic("pipe(2) failed")
+    }
+    (ends[0], ends[1])
+}
+
+func gated() -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("exec >&-; echo ready >&2; read gate; exit 7")
+    move c
+}
+
+func waits(how: Wait) -> String {
+    let command = gated()
+    match how {
+        case Child -> {
+            var child = try! command.spawn()
+            match child.wait() {
+                case Ok(code) -> "exited {code}",
+                case Err(e) -> "{e}"
+            }
+        },
+        case Command -> match command.wait() {
+            case Ok(code) -> "exited {code}",
+            case Err(e) -> "{e}"
+        },
+        case Output -> match command.output() {
+            case Ok(out) -> "exited {out.exit_code}",
+            case Err(e) -> "{e}"
+        },
+        case OutputBytes -> match command.output_bytes() {
+            case Ok(out) -> "exited {out.exit_code}",
+            case Err(e) -> "{e}"
+        }
+    }
+}
+
+func no_wait_flag() unsafe -> Int32 {
+    var name: [UInt8; INFO_BYTES] = [0; INFO_BYTES]
+    let _ = uname((&var name) as UnsafePointer<UInt8>)
+    if name[0] == LETTER_D { WNOWAIT_DARWIN } else { WNOWAIT_LINUX }
+}
+
+func one(what: String, how: Wait) unsafe {
+    let (gate_read, gate_write) = pipe_ends()
+    let (said_read, said_write) = pipe_ends()
+    let saved_error = dup(STANDARD_ERROR)
+    let _ = dup2(gate_read, STANDARD_INPUT)
+    let _ = close(gate_read)
+    let _ = dup2(said_write, STANDARD_ERROR)
+    let _ = close(said_write)
+    var group = TaskGroup()
+    let waiter = group.spawn(waits(how))
+    for _ in 0..SETTLE_TURNS { sleep(Duration.ms(1)) }
+    let _ = dup2(saved_error, STANDARD_ERROR)
+    let _ = close(saved_error)
+    var byte: [UInt8; 1] = [0; 1]
+    if read(said_read, (&var byte) as UnsafePointer<UInt8>, 1) != 1 {
+        panic("the child never said it was ready")
+    }
+    let _ = close(said_read)
+    for _ in 0..SETTLE_TURNS { sleep(Duration.ms(1)) }
+    let _ = close(gate_write)
+    var info: [UInt8; INFO_BYTES] = [0; INFO_BYTES]
+    if waitid(ANY_CHILD, 0, (&var info) as UnsafePointer<UInt8>, WEXITED | no_wait_flag()) != 0 {
+        panic("waitid(2) failed")
+    }
+    waiter.cancel()
+    print("{}: {}", what, waiter.join())
+}
+
+func main() {
+    one("Child.wait", Wait.Child)
+    one("Command.wait", Wait.Command)
+    one("Command.output", Wait.Output)
+    one("Command.output_bytes", Wait.OutputBytes)
+}

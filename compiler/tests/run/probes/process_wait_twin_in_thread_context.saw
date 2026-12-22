@@ -1,0 +1,39 @@
+// probe: stated
+// about: in thread context `Command.wait` and `Child.wait` take their `blocking` twins, from a `Thread.spawn` body, a `blocking` `main` and a helper either calls, and a program that waits only there asks for no wait descriptor and links none of the task executor, conformance row K316 (SL-900)
+// speeds: -O0 -O2
+// ll omits: __saw_rt_proc_wait_fd
+// ll omits: __saw_rt_reactor_create
+// ll omits: __saw_rt_reactor_poll
+// ll omits: __saw_rt_set_thread_executor
+// ll omits: saw std.taskgroup.sweep
+// ll omits: saw std.taskgroup.this_executor
+// prints: a thread's Command.wait: 3
+// prints: a thread's Child.wait: 4
+// prints: main's Command.wait: 5
+// prints: main's Child.wait: 6
+import std.process.{Command}
+
+func exiting(code: Int) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("exit {code}")
+    move c
+}
+
+func command_exit(code: Int) -> Int {
+    (try! exiting(code).wait()) as Int
+}
+
+func child_exit(code: Int) -> Int {
+    var child = try! exiting(code).spawn()
+    (try! child.wait()) as Int
+}
+
+func main() blocking {
+    var first = try! Thread.spawn { command_exit(3) }
+    print("a thread's Command.wait: {}", first.join())
+    var second = try! Thread.spawn { child_exit(4) }
+    print("a thread's Child.wait: {}", second.join())
+    print("main's Command.wait: {}", command_exit(5))
+    print("main's Child.wait: {}", child_exit(6))
+}

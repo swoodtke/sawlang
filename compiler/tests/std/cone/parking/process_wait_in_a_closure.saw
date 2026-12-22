@@ -1,0 +1,9 @@
+// `Command.wait` in a closure literal of a `blocking` main: the dump marks the
+// main and not the closure, so the cone keeps the parking default, though a
+// `Thread.spawn` brace runs in thread context (SL-900).
+import std.process.{Command}
+
+func main() blocking {
+    var t = try! Thread.spawn { try! Command(program: "true").wait() }
+    print(t.join())
+}

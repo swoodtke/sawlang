@@ -64,8 +64,10 @@ profile, and the lang-item table.
   nothing of `std.alloc` and no task module, `spinlock`'s neither the
   allocator nor any runtime seam but the panic sink, `interpolation`'s reaches
   the builder and the allocator, and none holds a task module;
-  `thread_detach`'s and `thread_join_blocking`'s, which start OS threads and
-  run no task, reach no reactor, executor-record or clock seam;
+  `thread_detach`'s, `thread_join_blocking`'s and `process_wait_blocking`'s,
+  which run no task, reach no reactor, executor-record or clock seam;
+- each `cone/parking/` program calls a pair where its body is not known to run
+  in thread context, and its cone holds the task modules the driver's may not;
 - sawc's own build (the driver with every stage package, the resolve loader
   among them) typechecks, lowers, borrow-checks and drop-elaborates against
   `std/` with no refusal and no invariant, and its new-std cone equals
@@ -169,9 +171,9 @@ NO_ALLOCATOR_CONES = ("optional_result", "literal_only", "spinlock")
 # literal panic message, which never runs, since a literal is immortal (SL-850).
 SEAM_FREE_CONES = {"spinlock": ("__saw_rt_panic", "__saw_rt_lock_owner", "__saw_rt_thread_yield",
                                 "__saw_rt_dealloc")}
-# The cones of programs that start OS threads and run no task, which must
-# reach none of the task executor's seams: a thread needs no executor (SL-965).
-EXECUTOR_FREE_CONES = ("thread_detach", "thread_join_blocking")
+# The cones of programs that wait only in thread context and run no task, which
+# must reach none of the task executor's seams (SL-965).
+EXECUTOR_FREE_CONES = ("thread_detach", "thread_join_blocking", "process_wait_blocking")
 EXECUTOR_SEAMS = re.compile(r"__saw_rt_reactor_\w+|__saw_rt_thread_executor|__saw_rt_clock_monotonic_nanos")
 # The cone of a program that interpolates, which reaches the builder and the
 # allocator.
@@ -182,6 +184,11 @@ BUILDER_CONE = "interpolation"
 DRIVER_STAGES = ("typecheck", "mir", "borrowck", "drops")
 DRIVER_CONE = os.path.join(CONE, "sawc.cone")
 DRIVER_CONE_EXCLUDED = ("rt.", "std.task", "std.net")
+# Programs that call `Command.wait` where a task may run the call, or where the
+# cone cannot tell: each must reach the modules the driver's cone may not, or
+# the exclusion above would pass a driver that parks.
+PARKING_CONES = os.path.join(CONE, "parking")
+PARKING_MODULES = ("std.task", "std.taskgroup")
 # The functions each `mir/` pin holds, and String's refcount hooks, which read
 # the count with a relaxed atomic load and compare it with the immortal
 # sentinel before any atomic read-modify-write (SL:open-questions D24).
@@ -904,6 +911,28 @@ def check_cones(failures, counts, write):
         counts["std cones"] = counts.get("std cones", 0) + 1
 
 
+def excluded_modules(text):
+    """The modules of a cone the driver's may not reach."""
+    return [mod for mod in re.findall(r"^(\S+): \d+$", text, re.M)
+            if mod.startswith(DRIVER_CONE_EXCLUDED)]
+
+
+def check_parking_cones(failures, counts):
+    """Each `cone/parking/` program reaches the parking default of the pair it
+    calls, by the test the driver's cone is held to."""
+    for path in sorted(glob.glob(os.path.join(PARKING_CONES, "*.saw"))):
+        text, problems, _ = std_cone.new_std_cone(path, NEW_ROOT)
+        failures += problems
+        if text is None:
+            continue
+        found = excluded_modules(text)
+        for mod in PARKING_MODULES:
+            if mod not in found:
+                failures.append("std cone %s: does not reach `%s`, so the driver's cone could "
+                                "not show a driver that parks" % (rel(path), mod))
+        counts["std parking cones"] = counts.get("std parking cones", 0) + 1
+
+
 # --------------------------------------------------- sawc over the new std
 
 def driver_arguments():
@@ -928,9 +957,8 @@ def check_driver(failures, counts, write):
     failures += ["std driver cone: %s" % p for p in problems]
     if text is None:
         return
-    for mod in re.findall(r"^(\S+): \d+$", text, re.M):
-        if mod.startswith(DRIVER_CONE_EXCLUDED):
-            failures.append("std driver cone: reaches `%s`" % mod)
+    for mod in excluded_modules(text):
+        failures.append("std driver cone: reaches `%s`" % mod)
     if write:
         with open(DRIVER_CONE, "w", encoding="utf-8") as fh:
             fh.write(text)
@@ -1341,6 +1369,7 @@ def run(write=False):
     build.guarded(failures, "std thread home", check_thread_home, failures, counts, write)
     build.guarded(failures, "std mir pins", check_mir_pins, failures, counts, write)
     build.guarded(failures, "std cones", check_cones, failures, counts, write)
+    build.guarded(failures, "std parking cones", check_parking_cones, failures, counts)
     build.guarded(failures, "std driver", check_driver, failures, counts, write)
     check_layers(failures, counts)
     return failures, counts

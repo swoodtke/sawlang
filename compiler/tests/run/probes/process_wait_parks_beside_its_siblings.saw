@@ -1,0 +1,168 @@
+// probe: stated
+// about: a task in `Child.wait` or `Command.wait` parks, so a sibling on its thread runs and gives the child what it waits for: in a cooperative group, beside a suspending `main`, and on a pool whose workers all wait while a frame pinned to one of them opens the gate; the same helper blocks a `Thread.spawn` body, conformance row K314 (SL-900)
+// speeds: -O0 -O2
+// prints: a task's Child.wait: 3
+// prints: a task's Command.wait: 4
+// prints: main's wait beside its task: 5
+// prints: a pool's waits beside a pinned task: 24
+// prints: a thread's wait: 7
+// Every child reads its standard input, a gate pipe that only a sibling of the
+// waiting task closes, once every wait of the cell has been announced. So a
+// wait that held its thread could never end: the sibling would not run again.
+// On the pool there are more waits than workers, so waits that held their
+// workers would never all be announced. No clock decides a cell; the watchdog
+// panics, instead of a hang, and its exit closes the gate for the children.
+import std.process.{Child, Command}
+import std.thread.{Thread}
+
+extern "C" {
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+    func close(fd: Int32) -> Int32
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
+}
+
+static STANDARD_INPUT: Int32 = 0
+static WORKERS: Int = 2
+static POOL_WAITS: Int = 4
+static TICK_MS: UInt64 = 1
+static WATCHDOG_TICK_NANOS: UInt64 = 10_000_000
+static WATCHDOG_NANOS: Int64 = 10_000_000_000
+
+static GATE_WRITE: Atomic<Int> = Atomic(-1)
+// How many waits of the running cell have been announced.
+static WAITING: Atomic<Int> = Atomic(0)
+static PINNED: Atomic<Bool> = Atomic(false)
+static DONE: Atomic<Bool> = Atomic(false)
+
+// Puts the read end of a fresh gate at standard input, which the next children
+// inherit; the write end is this process's alone.
+func new_gate() unsafe {
+    var ends: [Int32; 2] = [0; 2]
+    if pipe((&var ends) as UnsafePointer<Int32>) != 0 {
+        panic("pipe(2) failed")
+    }
+    if dup2(ends[0], STANDARD_INPUT) < 0 {
+        panic("dup2(2) of the gate failed")
+    }
+    let _ = close(ends[0])
+    WAITING.store(0)
+    GATE_WRITE.store(ends[1] as Int)
+}
+
+func open_gate() unsafe {
+    let _ = close(GATE_WRITE.load() as Int32)
+}
+
+func gated(code: Int) -> Command {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg("read gate; exit {code}")
+    move c
+}
+
+func child_exit(code: Int) -> Int {
+    var child = try! gated(code).spawn()
+    let _ = WAITING.fetch_add(1)
+    (try! child.wait()) as Int
+}
+
+func command_exit(code: Int) -> Int {
+    let _ = WAITING.fetch_add(1)
+    (try! gated(code).wait()) as Int
+}
+
+func open_after(waits: Int) {
+    while WAITING.load() < waits {
+        sleep(Duration.ms(TICK_MS))
+    }
+    open_gate()
+}
+
+func idle() -> Int { 1 }
+
+// Holds a group and a handle across each park, which pins its frame to the
+// worker it parked on.
+func open_after_while_pinned(waits: Int) {
+    var held = TaskGroup()
+    let h = held.spawn(idle())
+    sleep(Duration.ms(TICK_MS))
+    PINNED.store(true)
+    open_after(waits)
+    let _ = h.join()
+}
+
+func cooperative_child() -> Int {
+    new_gate()
+    var group = TaskGroup()
+    let waiter = group.spawn(child_exit(3))
+    let opener = group.spawn(open_after(1))
+    opener.join()
+    waiter.join()
+}
+
+func cooperative_command() -> Int {
+    new_gate()
+    var group = TaskGroup()
+    let waiter = group.spawn(command_exit(4))
+    let opener = group.spawn(open_after(1))
+    opener.join()
+    waiter.join()
+}
+
+func beside_main() -> Int {
+    new_gate()
+    let opener = Task.spawn(open_after(1))
+    let code = child_exit(5)
+    opener.join()
+    code
+}
+
+func on_a_pool() -> Int {
+    new_gate()
+    var pool = try! TaskGroup(threads: WORKERS)
+    let opener = pool.spawn(open_after_while_pinned(POOL_WAITS))
+    while not PINNED.load() {
+        sleep(Duration.ms(TICK_MS))
+    }
+    var waiters = Vector<Task<Int>>()
+    for _ in 0..POOL_WAITS {
+        try! waiters.push(pool.spawn(child_exit(6)))
+    }
+    var total = 0
+    while waiters.len() > 0 {
+        let waiter = waiters.pop()!
+        total = total + waiter.join()
+    }
+    opener.join()
+    total
+}
+
+func in_a_thread() -> Int {
+    new_gate()
+    var t = try! Thread.spawn { child_exit(7) }
+    open_after(1)
+    t.join()
+}
+
+func watch() {
+    let deadline = __saw_rt_clock_monotonic_nanos() + WATCHDOG_NANOS
+    while not DONE.load() {
+        if __saw_rt_clock_monotonic_nanos() >= deadline {
+            panic("a wait held its thread: {} announced, and no sibling opened the gate", WAITING.load())
+        }
+        __saw_rt_sleep_ns(WATCHDOG_TICK_NANOS)
+    }
+}
+
+func main() {
+    var watchdog = try! Thread.spawn { watch() }
+    watchdog.detach()
+    print("a task's Child.wait: {}", cooperative_child())
+    print("a task's Command.wait: {}", cooperative_command())
+    print("main's wait beside its task: {}", beside_main())
+    print("a pool's waits beside a pinned task: {}", on_a_pool())
+    print("a thread's wait: {}", in_a_thread())
+    DONE.store(true)
+}

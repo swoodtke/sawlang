@@ -5,17 +5,18 @@
 //! It inherits this process's standard input, output and error and no other
 //! descriptor. Every failure names the program, and a program that cannot be
 //! executed is a failure of its own, so an exit status is always the child's.
-//! `wait` blocks the calling thread until the child exits and never suspends;
-//! `spawn` starts the child and returns at once, and its `Child` is waited for
-//! the same way.
-//! `output` and `output_bytes` are cooperative: each parks the task on the
-//! child's pipe and on its exit, so siblings run for the child's whole life.
+//! `wait` runs the program to its exit; `spawn` starts the child and returns at
+//! once, and its `Child` is waited for the same way. Either wait parks a task
+//! on the child's exit, so siblings run for the child's whole life, and blocks
+//! the thread in a `Thread.spawn` body or a `blocking` function.
+//! `output` and `output_bytes` park on the child's pipe and on its exit, and a
+//! `sync` function or a `Thread.spawn` body cannot call them.
 //! `env` sets a variable in the child's environment only. A `Command` holds no
 //! process, so its deinit has nothing to wait for (SL:hazards S28).
 //!
 //! A wait that is cancelled leaves its child running. The child's record is
 //! kept on a process-wide list, and each later spawn reaps the children on it
-//! that have exited, so a cancelled `output` leaves no zombie behind.
+//! that have exited, so a cancelled `wait` or `output` leaves no zombie behind.
 
 import std.data.{Data}
 import std.spinlock.{SpinLock}
@@ -68,9 +69,9 @@ static MERGE_STDERR: Int = 2
 // before negating it, against a spawn that failed before its child existed
 // (runtime/ABI.md, "Process spawn").
 static EXEC_FAILED_BIAS: Int = 256
-// The poll interval of `wait`, in nanoseconds: short at first, since most
-// children are quick, doubling to a ceiling that bounds how late an exit is
-// noticed.
+// The poll interval of a wait that blocks its thread, in nanoseconds: short at
+// first, since most children are quick, doubling to a ceiling that bounds how
+// late an exit is noticed.
 static POLL_START_NS: UInt64 = 1_000_000
 static POLL_MAX_NS: UInt64 = 32_000_000
 // The same poll for a parked wait, in milliseconds, used only when the host
@@ -215,8 +216,17 @@ extension Command {
         self.merged_stderr = true
     }
 
-    /// Runs the program and blocks the calling thread until it exits, and
-    /// returns its exit code.
+    /// Runs the program, waits until it exits, and returns its exit code.
+    ///
+    /// A task parks until the child exits, and its executor's thread runs the
+    /// other tasks meanwhile. A task cancelled while it waits gets
+    /// `Err(SystemError)` of kind `Interrupted`: cancellation ends the wait,
+    /// not the child, which keeps running and is reaped by a later spawn once
+    /// it has exited. A child that exited before the cancel still gives its
+    /// exit code. In a `Thread.spawn` body or a `blocking` function the
+    /// call blocks the calling thread instead, and runs none of that thread's
+    /// tasks meanwhile. A `main` that calls it suspends, and so runs the
+    /// executor; `func main() blocking` waits in thread context instead.
     ///
     /// A child killed by a signal reports 128 plus the signal's number, so it
     /// never reads as success, and any other exit code, 127 included, is the
@@ -232,6 +242,11 @@ extension Command {
     /// argument holding a NUL byte, which no argument vector can carry, or a
     /// variable `env` could not set (see `env`): `InvalidArgument`.
     public func wait(&self) unsafe -> Result<Int32, SystemError> {
+        var child = try self.spawn()
+        child.wait()
+    }
+
+    public func wait(&self) unsafe blocking -> Result<Int32, SystemError> {
         var child = try self.spawn()
         child.wait()
     }
@@ -266,7 +281,8 @@ extension Command {
     /// wait, not the child. The child keeps running with its standard output closed, so a
     /// later write of its own gets `SIGPIPE`, as it would writing into a shell
     /// pipeline whose reader has gone, and a later spawn reaps it once it has
-    /// exited.
+    /// exited. A child whose output was read to its end and that exited before
+    /// the cancel is reported as if there had been none.
     public func output(&self) unsafe -> Result<CommandOutput, SystemError> {
         let job = try self.spawned(self.redirection(true))
         let data = try process_captured(job, self.program)
@@ -284,10 +300,9 @@ extension Command {
             let descriptor = __saw_rt_proc_wait_fd(job)
             if descriptor >= 0 {
                 match io_wait(descriptor, READ_INTEREST, PARK_NO_DEADLINE) {
-                    case Cancelled -> {
-                        process_abandon(job)
-                        return SystemError.raised("output", SystemErrorKind.Interrupted, self.program)
-                    },
+                    // The next turn looks once more before it gives the child up,
+                    // so an exit that beat the cancel is still reported.
+                    case Cancelled -> {},
                     case _ -> {
                         // A park ceded to the scheduler, so the run of
                         // operations that never parked starts over.
@@ -334,10 +349,9 @@ extension Command {
             let descriptor = __saw_rt_proc_wait_fd(job)
             if descriptor >= 0 {
                 match io_wait(descriptor, READ_INTEREST, PARK_NO_DEADLINE) {
-                    case Cancelled -> {
-                        process_abandon(job)
-                        return SystemError.raised("output", SystemErrorKind.Interrupted, self.program)
-                    },
+                    // The next turn looks once more before it gives the child up,
+                    // so an exit that beat the cancel is still reported.
+                    case Cancelled -> {},
                     case _ -> {
                         // A park ceded to the scheduler, so the run of
                         // operations that never parked starts over.
@@ -535,7 +549,8 @@ func orphans_sweep(list: &var ProcessOrphans) unsafe sync {
 }
 
 // The raw wait status of `job`'s child once it has exited, or the negated tag
-// of a failing reap, polling on a doubling sleep of the calling thread.
+// of a failing reap, polling on a doubling sleep of the calling thread. Only a
+// wait in thread context runs it: in a task it would stop every sibling.
 func process_reaped(job: Int) unsafe -> Int {
     var nap = POLL_START_NS
     var answer = __saw_rt_proc_try_wait(job)
@@ -562,8 +577,8 @@ func process_captured(job: Int, program: String) unsafe -> Result<Data, SystemEr
     }
 }
 
-// The exit code a captured child's final wait `status` reports, or the failed
-// reap it stands for.
+// The exit code a parked wait's final `status` reports, or the failed reap it
+// stands for.
 func process_outcome(status: Int, program: String) unsafe -> Result<Int32, SystemError> {
     if status < 0 {
         return SystemError.of("wait", 0 - status, program)
@@ -703,26 +718,85 @@ extension Command: NoCopy {}
 public struct Child {
     private job: Int
     private program: String
-    // Set once `wait` has reaped the child, whose job is gone then.
+    // Set once a `wait` has taken the job: it reaps the child, or a cancel
+    // hands the job to the orphan list.
     private waited: Bool
 }
 
 extension Child {
-    /// Blocks the calling thread until the child exits, and returns its exit
-    /// code, as `Command.wait` reports it.
+    /// Waits until the child exits, and returns its exit code, as
+    /// `Command.wait` reports it.
     ///
-    /// Returns `Err(SystemError)` naming the program when the wait fails.
-    /// Waiting a second time panics: the child was reaped by the first.
+    /// A task parks until the child exits, and its executor's thread runs the
+    /// other tasks meanwhile. In a `Thread.spawn` body or a `blocking`
+    /// function the call blocks the calling thread instead, and runs none of
+    /// that thread's tasks meanwhile. A `main` that calls it suspends, and so
+    /// runs the executor; `func main() blocking` waits in thread context
+    /// instead.
+    ///
+    /// Returns `Err(SystemError)` naming the program when the wait fails, and
+    /// when the waiting task is cancelled, of kind `Interrupted`. A cancel
+    /// ends the wait, not the child, which keeps running and is reaped by a
+    /// later spawn once it has exited. A child that exited before the cancel
+    /// still gives its exit code.
+    ///
+    /// A child is waited for once, and a cancelled wait is that one, so
+    /// waiting a second time panics.
     public func wait(&var self) unsafe -> Result<Int32, SystemError> {
-        if self.waited {
-            panic("Child.wait: the child `{}` was already waited for", self.program)
+        self.take_wait()
+        // The park loop is this body's own, as `Command.output`'s is, so a
+        // refusal names `Child.wait` and the primitive it parks on.
+        var nap = PARK_POLL_START_MS
+        var status = __saw_rt_proc_try_wait(self.job)
+        while process_running(status) {
+            if cancelled() {
+                process_abandon(self.job)
+                return SystemError.raised("wait", SystemErrorKind.Interrupted, self.program)
+            }
+            let descriptor = __saw_rt_proc_wait_fd(self.job)
+            if descriptor >= 0 {
+                match io_wait(descriptor, READ_INTEREST, PARK_NO_DEADLINE) {
+                    // The next turn looks once more before it gives the child up,
+                    // so an exit that beat the cancel is still reported.
+                    case Cancelled -> {},
+                    case _ -> {
+                        // A park ceded to the scheduler, so the run of
+                        // operations that never parked starts over.
+                        __saw_rt_op_budget_reset()
+                    }
+                }
+            } else {
+                sleep(Duration.ms(nap))
+                if nap < PARK_POLL_MAX_MS {
+                    nap = nap * 2
+                }
+            }
+            status = __saw_rt_proc_try_wait(self.job)
         }
-        self.waited = true
+        // Built before the yield, which another failing seam call may follow.
+        let outcome = process_outcome(status, self.program)
+        // A wait that never parked must not keep its siblings from running.
+        if __saw_rt_op_budget_tick() != 0 {
+            yield_now()
+        }
+        outcome
+    }
+
+    public func wait(&var self) unsafe blocking -> Result<Int32, SystemError> {
+        self.take_wait()
         let status = process_reaped(self.job)
         if status < 0 {
             return SystemError.of("wait", 0 - status, self.program)
         }
         process_exit_code(status)
+    }
+
+    // Settles the handle for the one wait it allows, panicking on a second.
+    func take_wait(&var self) {
+        if self.waited {
+            panic("Child.wait: the child `{}` was already waited for", self.program)
+        }
+        self.waited = true
     }
 }
 

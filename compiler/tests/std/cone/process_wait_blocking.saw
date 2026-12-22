@@ -1,0 +1,15 @@
+// A program that waits for a child in thread context alone, running no task: a
+// `blocking` main and a helper that says `blocking` take the twins of
+// `Command.wait` and `Child.wait`, so its cone reaches no task module and none
+// of the executor's seams (SL-900).
+import std.process.{Command}
+
+func child_exit() blocking -> Int32 {
+    var child = try! Command(program: "true").spawn()
+    try! child.wait()
+}
+
+func main() blocking {
+    print(child_exit())
+    print(try! Command(program: "true").wait())
+}

@@ -2983,8 +2983,10 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   `sync` generic, at a render, and in a hook the compiler calls (`deinit`,
   `any` dispatch) the default runs; a copy the compiler makes takes the twin
   like a written `copy()`. std's pairs are
-  `Channel.receive`, `Thread.join()` and `Task.join()` (a task's join PARKS, a
-  cancel does not end it; `Task.join`'s twin sweeps the thread's tasks). A
+  `Channel.receive`, `Thread.join()`, `Task.join()` and `TaskGroup.join()` (a
+  task's join PARKS, a cancel does not end it; `Task.join`'s twin sweeps the
+  thread's tasks), and `Command.wait()` and `Child.wait()` (a cancel DOES end
+  a parked one; the twin blocks and runs none of the thread's tasks). A
   `main` that joins a thread or a task therefore suspends and is a task root,
   so it may not call a `blocking` function or drop a blocking value, and a
   `sync` function, a non-`blocking` `deinit`, a lock window or
@@ -5705,8 +5707,17 @@ construct in the owner and lend `&driver` down.
   let code = try! c.wait()
   ```
   `spawn() -> Result<Child, SystemError>` starts it and returns at once; the `Child`'s `wait()` must run before it drops (an unwaited `Child` panics naming the program), and `Command.wait()` is spawn plus that wait.
-  `wait() -> Result<Int32, SystemError>` BLOCKS the calling thread until the
-  child exits and never suspends, so a `sync` function may call it: Ok(code) =
+  `wait() -> Result<Int32, SystemError>`, on `Command` and `Child`, is a PAIR
+  (SL-900): a task PARKS on the child's exit while its siblings run, so a child
+  may wait on what a sibling gives it, and a `Thread.spawn` body or a
+  `blocking` function blocks its thread, running none of that thread's tasks.
+  A `sync` function, a non-`blocking` `deinit`, a lock window and an `@export`
+  function may not call it; a plain `main` that does suspends and links the
+  executor (`func main() blocking` opts out). Cancelling the task ends the
+  wait with `Interrupted`, not the child: a later spawn reaps it, and the
+  `Child` is settled (its drop is quiet, a second `wait` panics). SUSPECT an
+  older build, where a task's `wait()` held its thread for the child's whole
+  life and a cancel never reached it. Ok(code) =
   launched + exited (signal death = 128+signum, never a bogus 0; a child's own
   127 is `Ok(127)`); Err = could not run, and EVERY error names the program
   (SL-898). A program it cannot execute is a `launch` failure carrying exec's

@@ -1,0 +1,12 @@
+// `Command.wait` in a helper that says nothing: a task could call it, so the
+// cone keeps the parking default, though only a `blocking` main calls it here
+// (SL-900).
+import std.process.{Command}
+
+func command_exit() -> Int32 {
+    try! Command(program: "true").wait()
+}
+
+func main() blocking {
+    print(command_exit())
+}

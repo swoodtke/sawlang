@@ -648,7 +648,9 @@ below that runs sawc runs Stage 2. It checks these things.
   recorded cone holds, the ones of a program using only Optional and Result
   and of one whose only Strings are literals reaching no runtime module and
   no allocator, and the one of a program that interpolates reaching the
-  builder and the allocator; and sawc's own build, the driver with every stage
+  builder and the allocator, while a call of a pair that is not known to run in
+  thread context (`tests/std/cone/parking/`) keeps the task modules its parking
+  default reaches; and sawc's own build, the driver with every stage
   package, typechecks, lowers, borrow-checks and drop-elaborates against `std/`
   with no refusal, its cone (`tests/std/cone/sawc.cone`) reaching no runtime,
   task or network module.

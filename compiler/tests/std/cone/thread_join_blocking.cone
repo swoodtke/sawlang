@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/thread_join_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 81 declarations in 11 modules
+# 79 declarations in 11 modules
 
 std.alloc: 6
   extern __saw_rt_alloc
@@ -85,16 +85,14 @@ std.stringbuilder: 15
 std.systemerror: 1
   struct SystemError
 
-std.thread: 18
+std.thread: 16
   enum ThreadEvent
   extern __saw_rt_last_raw_code
   extern __saw_rt_thread_join
-  func __saw_park_thread
   func free_thread_block
   func notify_observer
   func reap_thread_block
   func thread_exit_word
-  func thread_join_park
   method PosixThread.wait_for_exit
   method Thread.__saw_exit_word
   method Thread.__saw_reap

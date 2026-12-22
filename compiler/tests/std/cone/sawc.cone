@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 417 declarations in 26 modules
+# 416 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -252,7 +252,7 @@ std.prelude: 24
   struct Range
   struct UnsafeMutableInterior
 
-std.process: 23
+std.process: 24
   extern __saw_rt_proc_spawn
   extern __saw_rt_proc_spawn_env
   extern __saw_rt_proc_try_wait
@@ -266,6 +266,7 @@ std.process: 23
   func process_sweep
   init Command.init
   method Child.deinit
+  method Child.take_wait
   method Child.wait
   method Command.arg
   method Command.redirection
@@ -405,16 +406,14 @@ std.systemerror: 9
   method SystemErrorKind.format
   struct SystemError
 
-std.thread: 18
+std.thread: 16
   enum ThreadEvent
   extern __saw_rt_last_raw_code
   extern __saw_rt_thread_join
-  func __saw_park_thread
   func free_thread_block
   func notify_observer
   func reap_thread_block
   func thread_exit_word
-  func thread_join_park
   method PosixThread.wait_for_exit
   method Thread.__saw_exit_word
   method Thread.__saw_reap
