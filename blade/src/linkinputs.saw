@@ -4,10 +4,14 @@
 // sawc's `--link-*` flags or as the `ld.lld` arguments of an image. (SL-1170)
 
 import blade.manifest.*
+import sha256.{Sha256}
 
+import std.data.{Data}
 import std.directory.{Directory}
+import std.env.{Env}
 import std.file.{File}
 import std.path.{Path}
+import std.systemerror.{SystemError}
 
 public struct NativeError {
     private message: String
@@ -447,8 +451,8 @@ public func read_file(path_str: String) -> String {
     }
 }
 
-// A digest of the bytes of `path` for a freshness check: the length and two
-// wrapping hashes, as one line of text. A file read as text cannot stand in,
+// The SHA-256 of the bytes of `path`, for a freshness check. A file read as text
+// cannot stand in,
 // since an object or an archive is not UTF-8. A file that is missing or
 // unreadable has a digest of its own.
 public func file_digest(path: String) -> String {
@@ -456,32 +460,61 @@ public func file_digest(path: String) -> String {
     if not File.exists(p) {
         return "missing"
     }
-    var f = match File.open(p) {
-        case Ok(handle) -> move handle,
-        case Err(_) -> { return "unreadable" }
+    match read_bytes(path) {
+        case Ok(data) -> data_digest(&data),
+        case Err(_) -> "unreadable"
     }
-    let data = match f.read() {
-        case Ok(bytes) -> move bytes,
-        case Err(_) -> { return "unreadable" }
-    }
-    var first = 5381
-    var second = 1_469_598_103_934_665_603
-    for byte in data.iter() {
-        first = (first &* 33) &+ (byte as Int)
-        second = (second &* 1_099_511_628_211) &+ (byte as Int)
-    }
-    "{data.len()}:{first}:{second}"
 }
 
-// The same digest of a string's bytes.
+// The bytes of the file at `path`.
+public func read_bytes(path: String) -> Result<Data, SystemError> {
+    var f = try File.open(Path(s: path))
+    return try f.read()
+}
+
+// The digest `file_digest` gives a file holding `data`.
+public func data_digest(data: &Data) -> String {
+    var hash = Sha256()
+    hash.update(&data)
+    hash.finish()
+}
+
+// The same digest of a string's bytes. A key is one of these over the text of
+// its inputs, so it must not collide by accident or by design: an object found
+// under a colliding key is linked into a program it was never compiled for.
 public func text_digest(text: String) -> String {
-    var first = 5381
-    var second = 1_469_598_103_934_665_603
-    for byte in text.bytes() {
-        first = (first &* 33) &+ (byte as Int)
-        second = (second &* 1_099_511_628_211) &+ (byte as Int)
+    var hash = Sha256()
+    hash.update(&text)
+    hash.finish()
+}
+
+// The digest of the file `program` runs when it is a script (`#!`), looked for
+// as a command is: as written when it holds a slash, else on `PATH`. "" for any
+// other: a compiled tool goes by its version, and only a script's text can add
+// arguments to the tool behind it.
+public func script_digest(program: String) -> String {
+    if program.contains("/") {
+        return script_file_digest(program)
     }
-    "{text.len()}:{first}:{second}"
+    let dirs = try! ((try? Env.get("PATH")) ?? "").split(":")
+    for dir in dirs.iter() {
+        let at = "{dir}/{program}"
+        if not dir.is_empty() && File.exists(Path(s: at)) {
+            return script_file_digest(at)
+        }
+    }
+    ""
+}
+
+func script_file_digest(path: String) -> String {
+    guard let opened = try? File.open(Path(s: path)) else {
+        return ""
+    }
+    var f = move opened
+    guard let head = try? f.read(size: 2) else {
+        return ""
+    }
+    if head.len() == 2 && head[0] == 35 && head[1] == 33 { file_digest(path) } else { "" }
 }
 
 // Whether `path` lists as a directory. Listing is the directory test:

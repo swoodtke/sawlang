@@ -1,0 +1,170 @@
+// The Saw object key names each module by its NAME and its files by their paths
+// under its root, so a root that moves with the same bytes keeps the key, and
+// two assignments of names to files never share one: files swapped between
+// modules, a file moved from one module to another, one file whose text spells
+// two, and modules whose roots nest. A link is where it leads, a walk of links
+// ends, and a nested `Saw.toml` is an input.
+
+import blade.builder.*
+import blade.cli.{BuildOptions, ModulePath}
+import blade.layout.*
+import blade.linkinputs.{NativePlan}
+import blade.manifest.*
+import blade.resolver.{Resolution}
+import blade.store.{write_bytes}
+import std.data
+import std.path.{Path}
+import std.process.{Command}
+
+func scratch() -> String {
+    ".build/host/tests/object_key"
+}
+
+func file(path: String, text: String) {
+    let at = Path(s: "{scratch()}/{path}")
+    if let up = at.parent() {
+        assert(up.ensure_dir(), "scratch directory available")
+    }
+    try! write_bytes(at.as_string(), try! text.to_data())
+}
+
+// The key of a build given `modules`, each `NAME=DIR` under `scratch()`.
+func key(modules: &Vector<String>) -> String {
+    var paths = Vector<ModulePath>()
+    for one in modules.iter() {
+        let parts = try! one.split("=")
+        try! paths.push(ModulePath(name: parts[0], dir: "{scratch()}/{parts[1]}"))
+    }
+    let options = BuildOptions(force: false, target: "riscv32-unknown-none-elf", out_dir: "", linker_script: "",
+                               target_cpu: "", target_features: "", optimize: "", module_paths: move paths)
+    let m = match Manifest.load() {
+        case Ok(found) -> found,
+        case Err(e) -> panic("{e}")
+    }
+    let none = Vector<String>()
+    let plan = NativePlan()
+    let found = Builder(m: m, options: move options).object_key(&Resolution(), &BuildLayout(triple: "t"), &none, &plan, "tools")
+    assert(not found.is_empty(), "the compiler's identity reads")
+    found
+}
+
+// Makes `path` a symbolic link to `target`.
+func link(path: String, target: String) {
+    let at = Path(s: "{scratch()}/{path}")
+    if let up = at.parent() {
+        assert(up.ensure_dir(), "scratch directory available")
+    }
+    var ln = Command(program: "ln")
+    try! ln.arg("-s")
+    try! ln.arg(target)
+    try! ln.arg(at.as_string())
+    assert(try! ln.wait() == 0, "ln -s {target} {path}")
+}
+
+// 1024 entries, each the parity of its index's bits, plus `flip`, modulo 2.
+func parities(flip: Int) -> String {
+    var b = StringBuilder()
+    try! b.append("static TABLE: [UInt8; 1024] = [")
+    var i = 0
+    while i < 1024 {
+        var bits = flip
+        var n = i
+        while n > 0 {
+            bits = bits + (n & 1)
+            n = n >> 1
+        }
+        try! b.append(if (bits & 1) == 0 { "0," } else { "1," })
+        i = i + 1
+    }
+    try! b.append("]\n")
+    b.build()
+}
+
+func same(a: Vector<String>, b: Vector<String>, why: String) {
+    assert(key(&a).equals(key(&b)), "{why}: the same key")
+}
+
+func differ(a: Vector<String>, b: Vector<String>, why: String) {
+    assert(not key(&a).equals(key(&b)), "{why}: another key")
+}
+
+func main() {
+    let _ = Path(s: scratch()).remove_tree()
+    file("x/lib.saw", "X\n")
+    file("moved/far/x/lib.saw", "X\n")
+    file("y/lib.saw", "Y\n")
+    same(["a=x", "b=y"], ["a=moved/far/x", "b=y"], "a root that moves")
+    same(["a=x"], ["a=../object_key/x"], "a root spelled another way")
+    differ(["a=x", "b=y"], ["a=y", "b=x"], "contents swapped")
+    differ(["a=x", "b=y"], ["b=x", "a=y"], "names swapped")
+    differ(["a=x"], ["c=x"], "another name")
+    differ(["a=x"], ["a=x", "b=y"], "one module more")
+
+    file("two/lib.saw", "X\n")
+    file("two/m.saw", "Y\n")
+    file("spelled/lib.saw", "X\n\nfile 12\nmodule/m.saw\ntext 2\nY\n")
+    differ(["a=two"], ["a=spelled"], "one file whose text spells a second")
+    differ(["a=two"], ["a=x"], "one file more")
+    file("renamed/lib.saw", "X\n")
+    file("renamed/n.saw", "Y\n")
+    differ(["a=two"], ["a=renamed"], "a file by another name")
+
+    // `b`'s root lies inside `a`'s, so `a` holds its files too.
+    file("outer/lib.saw", "O\n")
+    file("outer/inner/lib.saw", "I\n")
+    file("alone/lib.saw", "O\n")
+    file("inner/lib.saw", "I\n")
+    file("outer2/lib.saw", "O\n")
+    file("outer2/inner/lib.saw", "I\n")
+    differ(["a=outer", "b=outer/inner"], ["a=alone", "b=inner"], "nested roots against separate ones")
+    differ(["a=outer", "b=outer/inner"], ["a=outer/inner", "b=outer"], "nested roots, names swapped")
+    // sawc names the nested module's file by the outer root, which holds it.
+    differ(["a=outer", "b=outer/inner"], ["a=outer2", "b=inner"], "nested roots against a copy beside")
+    same(["a=outer", "b=outer/inner"], ["a=outer2", "b=outer2/inner"], "nested roots that move together")
+    file("outer/inner/lib.saw", "J\n")
+    differ(["a=outer", "b=outer/inner"], ["a=outer2", "b=outer2/inner"], "an edit two modules hold")
+
+    // A file's real path is what sawc knows it by.
+    file("twice/one.saw", "T\n")
+    file("twice/two.saw", "T\n")
+    file("linked/one.saw", "T\n")
+    link("linked/two.saw", "one.saw")
+    differ(["a=twice"], ["a=linked"], "a copy against a link to it")
+    file("linked2/one.saw", "T\n")
+    link("linked2/two.saw", "one.saw")
+    same(["a=linked"], ["a=linked2"], "the same link elsewhere")
+    file("single/one.saw", "T\n")
+    link("reaching/one.saw", "../single/one.saw")
+    differ(["a=single"], ["a=reaching"], "a file against a link to one outside the root")
+    differ(["a=reaching"], ["a=reaching", "b=single"], "a link to a file of another root")
+    link("swapped/one.saw", "../x/lib.saw")
+    link("swapped2/one.saw", "../two/lib.saw")
+    differ(["a=swapped"], ["a=swapped2"], "links to two files with one text")
+
+    // A walk ends whatever its links are, and says where they lead.
+    file("loop/lib.saw", "L\n")
+    link("loop/here", ".")
+    link("loop/there", ".")
+    link("loop/deep/up", "..")
+    file("loop2/lib.saw", "L\n")
+    link("loop2/here", ".")
+    link("loop2/there", ".")
+    link("loop2/deep/up", ".")
+    differ(["a=loop"], ["a=loop2"], "links that lead to different directories")
+
+    // Who reaches a `public(package)` name.
+    file("owned/lib.saw", "P\n")
+    file("owned/leaf/lib.saw", "Q\n")
+    file("owned2/lib.saw", "P\n")
+    file("owned2/leaf/lib.saw", "Q\n")
+    same(["a=owned"], ["a=owned2"], "two copies of a tree")
+    file("owned2/leaf/Saw.toml", "[package]\n")
+    differ(["a=owned"], ["a=owned2"], "a nested Saw.toml")
+
+    // Two texts of one length whose bytes differ by parity alone, which a sum
+    // of powers cannot tell apart.
+    file("even/lib.saw", parities(0))
+    file("odd/lib.saw", parities(1))
+    differ(["a=even"], ["a=odd"], "a parity table and its complement")
+    print("object_key_modules: ok")
+}

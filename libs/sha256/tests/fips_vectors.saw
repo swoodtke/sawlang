@@ -1,0 +1,61 @@
+// FIPS 180-4's example messages, and the block boundaries where the padding
+// takes one block more: the digest of each, whole and in pieces, as text and as
+// `Data`. Messages of 55, 56, 63, 64 and 65 bytes have digests another
+// implementation gave (Python's hashlib).
+
+import sha256.{Sha256}
+import std.data.{Data}
+
+func of_text(text: String) -> String {
+    var hash = Sha256()
+    hash.update(&text)
+    hash.finish()
+}
+
+func check(text: String, digest: String) {
+    let whole = of_text(text)
+    assert(whole.equals(digest), "{text.len()} bytes: {whole}, wanted {digest}")
+    let data = try! text.to_data()
+    var bytes = Sha256()
+    bytes.update(&data)
+    let as_data = bytes.finish()
+    assert(as_data.equals(digest), "{text.len()} bytes as Data: {as_data}")
+    var pieces = Sha256()
+    var i = 0
+    while i < text.len() {
+        let end = if i + 7 < text.len() { i + 7 } else { text.len() }
+        let piece = text.substring(i, end)
+        pieces.update(&piece)
+        i = end
+    }
+    let in_pieces = pieces.finish()
+    assert(in_pieces.equals(digest), "{text.len()} bytes in pieces: {in_pieces}")
+}
+
+func repeated(letter: String, count: Int) -> String {
+    var b = StringBuilder()
+    var i = 0
+    while i < count {
+        try! b.append(letter)
+        i = i + 1
+    }
+    b.build()
+}
+
+func main() {
+    check("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    check("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    check("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+          "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+    check("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+          "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1")
+    check(repeated("a", 1_000_000), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+    check(repeated("x", 55), "d5e285683cd4efc02d021a5c62014694958901005d6f71e89e0989fac77e4072")
+    check(repeated("x", 56), "04c26261370ee7541549d16dee320c723e3fd14671e66a099afe0a377c16888e")
+    check(repeated("x", 63), "75220b47218278e656f2013bb8f0c455a25eaf01e86c64924e9d48d89776d6f2")
+    check(repeated("x", 64), "7ce100971f64e7001e8fe5a51973ecdfe1ced42befe7ee8d5fd6219506b5393c")
+    check(repeated("x", 65), "9537c5fdf120482f7d58d25e9ed583f52c02b4e304ea814db1633ad565aed7e9")
+    // A text holding a NUL is hashed byte by byte.
+    check("a\0b", "59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138")
+    print("sha256 vectors: ok")
+}

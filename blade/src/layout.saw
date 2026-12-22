@@ -16,6 +16,7 @@
 import std.directory.{Directory}
 import std.file.{File}
 import std.path.{Path}
+import std.systemerror.{SystemErrorKind}
 
 // The one directory every package's build output goes under.
 func build_root() -> String {
@@ -62,8 +63,24 @@ extension Path {
         }
     }
 
+    // Whether the last component of this path is a symbolic link: its real path
+    // is not its directory's with its own name, or it has none. A path that is
+    // absent has none either.
+    func is_link(&self) -> Bool {
+        let up = self.parent() ?? Path(s: ".")
+        guard let above = try? up.canonical() else {
+            return false
+        }
+        guard let real = try? self.canonical() else {
+            return true
+        }
+        not real.as_string().equals(above.join(self.file_name() ?? "").as_string())
+    }
+
     // Remove this path and everything under it. A directory is emptied first
     // (`Directory.remove` takes only an empty one); anything else is unlinked.
+    // A link is unlinked wherever it is met, this path itself included, and
+    // what it leads to is left alone.
     // A path that is already absent is success — the caller asked for it to be
     // gone, and it is.
     //
@@ -71,6 +88,13 @@ extension Path {
     // `IoError` that boxes at the return boundary, and callers render it with
     // `{e}` rather than matching on it.
     public func remove_tree(&self) -> Result<Void, Box<any Error>> {
+        if self.is_link() {
+            match File.remove(self) {
+                case Ok(_) -> { return },
+                case Err(e) if e.kind() == SystemErrorKind.NotFound -> { return },
+                case Err(e) -> { return e }
+            }
+        }
         if not Directory.exists(self) {
             return
         }

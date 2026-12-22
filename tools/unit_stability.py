@@ -37,8 +37,8 @@ PROGRAMS = {
                     ("std", "compiler/driver/src") + tuple(rel for _, rel in SAWC_PACKAGES)),
     "blade": Program("blade/src/main.saw",
                      (("blade", "blade/src"), ("toml", "libs/toml/src"), ("semver", "libs/semver/src"),
-                      ("imgformat", "libs/imgformat/src")),
-                     ("std", "blade/src", "libs/toml/src", "libs/semver/src", "libs/imgformat/src")),
+                      ("sha256", "libs/sha256/src"), ("imgformat", "libs/imgformat/src")),
+                     ("std", "blade/src", "libs/toml/src", "libs/semver/src", "libs/sha256/src", "libs/imgformat/src")),
 }
 
 # A case: its program, the file it edits, the text replaced (exactly once in

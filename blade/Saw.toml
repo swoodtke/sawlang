@@ -5,6 +5,7 @@ version = "0.1.0"
 [dependencies]
 toml = { path = "../libs/toml" }
 semver = { path = "../libs/semver" }
+sha256 = { path = "../libs/sha256" }
 # The sosimg layout, shared with the kernel that loads the images this emits
 # (sos/kernel/core reaches the same sources through --module-path). It sits in
 # `libs/` beside toml and semver — design 238 D-a — so sawlang builds Blade

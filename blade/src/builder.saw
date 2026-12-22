@@ -21,6 +21,8 @@ import blade.outlock.*
 import blade.resolver.*
 import blade.lock.*
 import blade.sosimg.*
+import blade.sourcekey.*
+import blade.store.*
 import toml.{TomlDoc, TomlPosition, key_literal, string_literal}
 import std.data.{Data}
 import std.directory.{Directory}
@@ -105,6 +107,36 @@ public func optimize_flag_refusal(words: &Vector<String>) -> String? {
     None
 }
 
+// The first word of `words` after the program that a key cannot vouch for, or
+// None. A key holds the words of `SAWC` and not the files they name, so each
+// must be one known to name no file, or `--std-root`, whose directory
+// `sawc --build-id` covers. This is a list of what is allowed: a flag sawc
+// gains is refused here until it is looked at.
+public func unvouched_flag(words: &Vector<String>) -> String? {
+    let alone: Vector<String> = ["-g", "-g0", "--freestanding", "--runtime", "--no-hidden-alloc",
+                                 "--no-object-cache", "--no-front-cache", "--time-stages"]
+    let joined: Vector<String> = ["--codegen-units=", "--lto=", "--max-task-frame=", "-W"]
+    let valued: Vector<String> = ["--std-root", "--target", "--target-cpu", "--target-features",
+                                  "--sanitize", "--lint-module", "-W"]
+    var i = program_word_count(&words)
+    while i < words.len() {
+        let word = words.get(i) ?? ""
+        i = i + 1
+        if contains_name(&valued, word) {
+            i = i + 1
+            continue
+        }
+        var known = contains_name(&alone, word)
+        for prefix in joined.iter() {
+            known = known || word.starts_with(prefix)
+        }
+        if not known {
+            return word
+        }
+    }
+    None
+}
+
 // The flags of `words` that change what `sawc --build-id` answers: the
 // `--std-root DIR` pair, which names the std the identity covers (sawc takes
 // no `--std-root=DIR`). Every other flag is a build flag the query does not take.
@@ -120,65 +152,6 @@ public func identity_words(words: &Vector<String>) -> Vector<String> {
         i = i + 1
     }
     move kept
-}
-
-// =============================================================================
-// File helpers (content hashing)
-// =============================================================================
-
-// The entries of `dir` as paths, sorted: `Directory.list` answers in the order
-// the system lists them, and a fingerprint must not depend on it. A directory
-// that cannot be listed has none, the same as an empty one.
-func sorted_entries(dir: String) -> Vector<String> {
-    var paths = Vector<String>()
-    match Directory.list(Path(s: dir)) {
-        case Ok(entries) -> {
-            var i = 0
-            while i < entries.len() {
-                if let e = entries.get(i) {
-                    try! paths.push(e.as_string())
-                }
-                i = i + 1
-            }
-        },
-        case Err(_) -> {}
-    }
-    paths.sort()
-    move paths
-}
-
-// Append the path and contents of `path` to `b`, under the line `label`.
-func append_file(b: &var StringBuilder, label: String, path: String) {
-    try! b.append("\n{label}={path}\n")
-    try! b.append(read_file(path))
-}
-
-// Append the contents of every `*.saw` file under `dir`, subdirectories
-// included, to `b`, in sorted order: a module root's imports reach below it.
-func append_tree_saw(b: &var StringBuilder, dir: String) {
-    let entries = sorted_entries(dir)
-    var i = 0
-    while i < entries.len() {
-        if let entry = entries.get(i) {
-            let e = Path(s: entry)
-            // Listing is the directory test (`Directory.exists` answers true
-            // for a file too): opendir(3) on a regular file fails.
-            let is_directory = match Directory.list(e) {
-                case Ok(_) -> true,
-                case Err(_) -> false
-            }
-            if is_directory {
-                append_tree_saw(&var b, entry)
-            } else if let ext = e.file_extension() {
-                if ext.equals("saw") {
-                    try! b.append(entry)
-                    try! b.append("\n")
-                    try! b.append(read_file(entry))
-                }
-            }
-        }
-        i = i + 1
-    }
 }
 
 // =============================================================================
@@ -626,6 +599,20 @@ extension Builder {
         lines.get(0) ?? ""
     }
 
+    // Whether the compiler identifies itself by `--build-id`. A version line,
+    // `compiler_identity`'s answer for one that does not, stays the same when
+    // that compiler is rebuilt, which is too weak a name for an object other
+    // output directories take.
+    func compiler_has_build_id(&self) -> Bool {
+        var query = self.compiler_query()
+        try! query.arg("--build-id")
+        query.merge_stderr()
+        guard let out = try? query.output() else {
+            return false
+        }
+        out.exit_code != (2 as Int32)
+    }
+
     // What `<compiler> --build-id` prints, run as `compiler_command` builds it:
     // the one non-empty line it answers with, which names the compiler binary,
     // its std and its runtime. A compiler that refuses the flag as a usage
@@ -665,12 +652,12 @@ extension Builder {
 
     // Content hash of everything the build reads or chooses, hashing CONTENT,
     // not mtimes. One line per class of input:
-    //   - the marker `blade-hash-4;`, so a stamp from another hash layout never matches
+    //   - the marker `blade-hash-5;`, so a stamp from another hash layout never matches
     //   - `Saw.toml` and `Saw.lock`
-    //   - every `*.saw` under the package's `src` and under each dependency's
-    //     `src`, subdirectories included, in sorted order
-    //   - the entry file, by path and content, when it is not under `src`
-    //     (a root `main.saw`)
+    //   - every `*.saw` and nested `Saw.toml` under the package's `src` and
+    //     under each dependency's `src`, subdirectories included, in sorted
+    //     order, with where a link really leads (sourcekey.saw)
+    //   - for a root `main.saw`, the same of the package's whole directory
     //   - each resolved dependency's `Saw.toml`
     //   - the target `layout` names (an out-dir is the caller's, so one stamp
     //     may be asked about by builds for different targets)
@@ -693,16 +680,17 @@ extension Builder {
     //     named it, and the manifest's part of the feature list, likewise
     //     (`--target-features`) ("" for a hosted build)
     //   - this Blade, by a digest of its executable
-    //   - the digest of the whole text, `text_digest`: length and two wrapping
-    //     hashes of the bytes
-    //   - the `SAWC` command, or that it is unset
+    //   - the SHA-256 of the whole text (`text_digest`)
+    //   - the `SAWC` command, or that it is unset, and the text of a program
+    //     word that is a script
     //   - the compiler's identity, `compiler_identity()`: `sawc --build-id`,
     //     which covers the binary, its std and its runtime, or the first line
     //     of `--version` for a compiler that does not know the flag
     //   - the effective `optimize` level, which `--optimize` may set without
     //     touching a file (each C object's own level is in its key)
-    // Returns "" when the compiler's or Blade's identity cannot be read, and
-    // says so: that build is never up to date, and compiling reports the real
+    // Returns "" when the compiler's or Blade's identity cannot be read, or
+    // when `SAWC` holds a flag that may name a file (`unvouched_flag`), and says
+    // so: that build is never up to date, and compiling reports the real
     // failure.
     //
     // ENTRY POINTS:
@@ -714,6 +702,24 @@ extension Builder {
         self.freshness_key(0, "", "", &res, &layout, linker_script, link_depfile, &units, &plan, tools)
     }
 
+    // The module roots of this build in the order sawc is given them: the
+    // package's own, each dependency's, each `--module-path`, and last the
+    // package's directory, where a root `main.saw` lies.
+    func module_roots(&self, res: &Resolution) -> Vector<String> {
+        var roots = Vector<String>()
+        try! roots.push("src")
+        var i = 0
+        while i < res.len() {
+            try! roots.push("{self.dep_dir(&res, i)}/src")
+            i = i + 1
+        }
+        for entry in self.module_paths.iter() {
+            try! roots.push(entry.dir)
+        }
+        try! roots.push(".")
+        move roots
+    }
+
     // THE KEY FUNNEL: every input of a build, in the key that vouches for it.
     // `part` 0 is the whole build (a hosted one: compile and link are one run),
     // 1 the Saw object of an image (what changes the object sawc writes), 2 an
@@ -721,7 +727,16 @@ extension Builder {
     // script and what it INCLUDEs, the `[native]` link inputs). A link-only
     // change moves key 2 and leaves key 1, which is what lets a build relink
     // without running sawc. `saw_object` and `object_key` are read by part 2
-    // alone. (SL-1342)
+    // alone.
+    //
+    // Part 1 also names the object in the store every output directory shares
+    // (store.saw), so equal keys must mean equal bytes. It calls each file by
+    // its package's or module's NAME and its path under that root
+    // (sourcekey.saw), and never by where the root lies: sawc embeds no such
+    // path in an object. That is a property of sawc the key rests on, and
+    // `check_blade_object_paths` (tools/blade_lane.py) holds it by moving each
+    // root and comparing the objects. An input that reaches an object belongs
+    // in part 1. (SL-1352)
     //
     // ENTRY POINTS:
     //   build_hash         (part 0, hosted)
@@ -730,6 +745,11 @@ extension Builder {
     func freshness_key(&self, part: Int, object_key: String, saw_object: String, res: &Resolution,
                        layout: &BuildLayout, linker_script: String, link_depfile: String,
                        units: &Vector<String>, plan: &NativePlan, tools: String) -> String {
+        let command = compiler_words(self.compiler())
+        if let word = unvouched_flag(&command) {
+            print("    note: not cached: SAWC holds `{word}`, and what it names is not tracked")
+            return ""
+        }
         let identity = self.compiler_identity()
         if identity.is_empty() {
             print("    note: not cached: the compiler's identity could not be read (`{self.compiler()} --build-id`)")
@@ -743,35 +763,39 @@ extension Builder {
         var b = StringBuilder()
         let whole_object = part != 2
         let whole_link = part != 1
+        let by_name = part == 1
+        let roots = self.module_roots(&res)
+        var walk = SourceWalk(dirs: &roots)
         if part == 1 {
-            try! b.append("blade-object-1;")
+            try! b.append("blade-object-2;")
         } else if part == 2 {
             try! b.append("blade-link-1;")
             try! b.append("\nobject-key={object_key}\n")
             try! b.append("\nsaw-object={saw_object} {file_digest(saw_object)}\n")
         } else {
-            try! b.append("blade-hash-4;")
+            try! b.append("blade-hash-5;")
         }
         if whole_object {
-            try! b.append(read_file("Saw.toml"))
-            try! b.append(read_file("Saw.lock"))
-            append_tree_saw(&var b, "src")
-            if let entry = self.find_source_file() {
-                if not entry.starts_with("src/") {
-                    append_file(&var b, "entry", entry)
-                }
-            }
+            walk.append_file(&var b, "Saw.toml", "Saw.toml")
+            walk.append_file(&var b, "Saw.lock", "Saw.lock")
+            walk.append_root(&var b, 0)
+            append_field(&var b, "entry", self.find_source_file() ?? "")
         }
         var i = 0
         while whole_object && i < res.len() {
             let dir = self.dep_dir(&res, i)
-            append_tree_saw(&var b, "{dir}/src")
-            append_file(&var b, "dependency-manifest", "{dir}/Saw.toml")
+            append_field(&var b, "dependency", res.name(i))
+            if not by_name {
+                append_field(&var b, "at", dir)
+            }
+            walk.append_root(&var b, i + 1)
+            walk.append_file(&var b, "Saw.toml", "{dir}/Saw.toml")
             i = i + 1
         }
         try! b.append("\ntarget={layout.target_name()}\n")
         if whole_link && not linker_script.is_empty() {
-            append_file(&var b, "linker-script", linker_script)
+            append_field(&var b, "linker-script", linker_script)
+            append_field(&var b, "text", read_file(linker_script))
         }
         if part == 0 {
             try! b.append(link_closure_text(link_depfile))
@@ -779,10 +803,18 @@ extension Builder {
         var m = 0
         while whole_object && m < self.module_paths.len() {
             if let entry = self.module_paths.get(m) {
-                try! b.append("\nmodule-path={entry.name}={entry.dir}\n")
-                append_tree_saw(&var b, entry.dir)
+                append_field(&var b, "module-path", entry.name)
+                if not by_name {
+                    append_field(&var b, "at", entry.dir)
+                }
+                walk.append_root(&var b, res.len() + 1 + m)
             }
             m = m + 1
+        }
+        // A root `main.saw` imports what lies beside it. No root holds those
+        // files, so the package's directory comes after every one that does.
+        if whole_object && not (self.find_source_file() ?? "src/").starts_with("src/") {
+            walk.append_root(&var b, roots.len() - 1)
         }
         var u = 0
         while whole_link && u < units.len() {
@@ -821,27 +853,83 @@ extension Builder {
         }
         var lf = 0
         while lf < plan.link_flags.len() {
-            try! b.append("\nnative-link-flag={plan.link_flags.get(lf) ?? ""}\n")
+            append_field(&var b, "native-link-flag", plan.link_flags.get(lf) ?? "")
             lf = lf + 1
         }
-        try! b.append("\ntools={tools}\n")
+        append_field(&var b, "tools", tools)
         if let named = environment_value("SAWC") {
-            try! b.append("\nsawc={named}\n")
+            append_field(&var b, "sawc", named)
         } else {
             try! b.append("\nsawc-unset\n")
+        }
+        var p = 0
+        while p < program_word_count(&command) {
+            let word = command.get(p) ?? ""
+            append_field(&var b, "sawc-script", if p == 0 { script_digest(word) } else { file_digest(word) })
+            p = p + 1
         }
         try! b.append("\ncompiler-identity={identity}\n")
         try! b.append("\noptimize={self.effective_optimize()}\n")
         try! b.append("\nblade={blade}\n")
-        let label = if part == 1 { "blade-object-1" } else if part == 2 { "blade-link-1" } else { "blade-hash-4" }
+        let label = if part == 1 { "blade-object-2" } else if part == 2 { "blade-link-1" } else { "blade-hash-5" }
         "{label} {text_digest(b.build())}"
     }
 
     // The key of an image's Saw object: everything that changes what sawc
-    // writes. `tools` names the CPU and features only.
-    func object_key(&self, res: &Resolution, layout: &BuildLayout, units: &Vector<String>,
-                    plan: &NativePlan, tools: String) -> String {
+    // writes. `tools` is `object_tools`'s text.
+    public func object_key(&self, res: &Resolution, layout: &BuildLayout, units: &Vector<String>,
+                           plan: &NativePlan, tools: String) -> String {
         self.freshness_key(1, "", "", &res, &layout, "", "", &units, &plan, tools)
+    }
+
+    // What `object_key` covers of the tools: the CPU and features both halves
+    // compile for, what the clang sawc runs makes of a compile (`saw_clang`,
+    // from `saw_clang_identity`) and the name of the object's file, which the
+    // object holds. A sanitized object holds its whole path, so when `SAWC`
+    // asks for a sanitizer the path is named.
+    func object_tools(&self, cfg: &SosConfig, saw_clang: String, obj: String) -> String {
+        let words = compiler_words(self.compiler())
+        var held = Path(s: obj).file_name() ?? obj
+        var i = 0
+        while i < words.len() {
+            if (words.get(i) ?? "").starts_with("--sanitize") {
+                held = obj
+            }
+            i = i + 1
+        }
+        "cpu={cfg.mcpu}\nfeatures={cfg.target_features}\nsaw-clang={saw_clang}\nobject={held}"
+    }
+
+    // The clang sawc compiles an image's object with, by path and a digest of
+    // its text when it is a script and of what `clang -###` says of a compile
+    // for `target`: its version, its configuration files and what the
+    // environment changes, none of which `sawc --build-id` sees. The
+    // compilation directory it prints reaches no object, so it is fixed.
+    // `recorded` is what `sawc tools` printed for the target, "" when it was
+    // not asked. "" when the clang cannot be named or asked.
+    func saw_clang_identity(&self, recorded: String, target: String) -> String {
+        let tools = if recorded.is_empty() { (try? self.sawc_tools(target)) ?? "" } else { recorded }
+        guard let clang = recorded_tool(tools, "clang") else {
+            return ""
+        }
+        var ask = Command(program: clang)
+        let words: Vector<String> = ["-###", "-c", "-target", target, "-ffile-compilation-dir=/",
+                                     "-x", "ir", "/dev/null", "-o", "/dev/null"]
+        for word in words.iter() {
+            try! ask.arg(word)
+        }
+        ask.merge_stderr()
+        guard let out = try? ask.output() else {
+            return ""
+        }
+        if not out.success() {
+            return ""
+        }
+        // The variable goes by its own text too: a `#` before it keeps clang
+        // from saying what it did, and `clang -###` was asked without the
+        // level an edit may replace.
+        let overrides = environment_value("CCC_OVERRIDE_OPTIONS") ?? ""
+        "{clang} {text_digest("{script_digest(clang)}\n{overrides}\n{out.stdout}")}"
     }
 
     // The link key's base: the object key, every object's bytes, the script,
@@ -1671,9 +1759,16 @@ extension Builder {
     // linker script to place it at its fixed load address, then ELF -> sosimg.
     // The kernel gets a header it can walk with a handful of aligned loads and
     // never has to know what an ELF is.
+    //
+    // The Saw object comes from the output directory when its key is unchanged,
+    // else from the object store (store.saw), else from sawc.
     func build_sos_image(&self, cfg: &SosConfig, force: Bool) -> Result<Int, BuildError> {
         guard let source_file = self.find_source_file() else {
             return BuildError(msg: "No main.saw or lib.saw found")
+        }
+        let setting = match store_setting() {
+            case Ok(found) -> found,
+            case Err(said) -> { return BuildError(msg: "blade build: {said}") }
         }
         let name = self.manifest.name()
 
@@ -1802,7 +1897,8 @@ extension Builder {
         let elf = layout.artifact("{name}.elf")
         let link_depfile = layout.artifact("{name}.link.d")
         let link_tools = "clang={clang_id}\nld={linker_id}\ncpu={cfg.mcpu}\nfeatures={cfg.target_features}"
-        let object_tools = "cpu={cfg.mcpu}\nfeatures={cfg.target_features}"
+        let saw_clang = self.saw_clang_identity(recorded, cfg.target)
+        let object_tools = self.object_tools(&cfg, saw_clang, obj)
         let object_stamp = layout.artifact("{name}.o.key")
         let link_stamp = layout.artifact("{name}.link.key")
         let okey = self.object_key(&res, &layout, &unit_objects, &plan, object_tools)
@@ -1826,8 +1922,6 @@ extension Builder {
 
         if object_fresh {
             print("    Linking {name} (objects up to date)")
-        } else {
-            print("   Compiling {name} v{self.manifest.version()} (sosimg, {cfg.target})")
         }
         if not layout.ensure() {
             return BuildError(msg: "could not create {layout.dir()}")
@@ -1837,9 +1931,41 @@ extension Builder {
         clear_build_stamp(link_stamp)
         if not object_fresh {
             clear_build_stamp(object_stamp)
-            try self.compile_image_object(&cfg, &res, &plan, source_file, obj)
-            if not okey.is_empty() {
+            // An object no key vouches for is neither taken nor stored.
+            var store = ObjectStore.none()
+            if setting.on && not okey.is_empty() {
+                if saw_clang.is_empty() {
+                    print("    note: object store: not used: the clang sawc compiles {cfg.target} with could not be identified (`sawc tools --target {cfg.target}`)")
+                } else if not self.compiler_has_build_id() {
+                    print("    note: object store: not used: `{self.compiler()}` has no --build-id, so an object cannot name the compiler that made it")
+                } else {
+                    store = ObjectStore.open(&setting)
+                }
+            }
+            var stored = false
+            if not force {
+                if let object = store.fetch(okey) {
+                    stored = take_stored_object(obj, object)
+                }
+            }
+            if stored {
+                print("    Linking {name} (object from the store)")
                 record_build_stamp(object_stamp, &okey)
+            } else {
+                print("   Compiling {name} v{self.manifest.version()} (sosimg, {cfg.target})")
+                try self.compile_image_object(&cfg, &res, &plan, source_file, obj)
+                // The key was taken before sawc read the inputs. One that is
+                // still the same vouches for the object; after an edit during
+                // the compile nothing does, and the next build compiles. An
+                // edit that is undone again before sawc ends is not seen.
+                if not okey.is_empty() {
+                    if self.object_key(&res, &layout, &unit_objects, &plan, object_tools).equals(okey) {
+                        record_build_stamp(object_stamp, &okey)
+                        store.publish(okey, obj)
+                    } else {
+                        print("    note: an input of {name} changed while it compiled, so the next build compiles it again")
+                    }
+                }
             }
             lbase = self.link_base(okey, obj, &res, &layout, script, &unit_objects, &plan, link_tools)
         }
@@ -2145,6 +2271,20 @@ extension Builder {
             case Ok(code) -> code as Int,
             case Err(e) -> BuildError(msg: "could not launch `{binary_name}`: {e}")
         }
+    }
+}
+
+// Writes `object`, taken from the object store, to `path`, and removes the
+// `.ll` an earlier compile left beside it, which is another object's. False
+// when it cannot be written: the build then compiles, and reports the failure.
+func take_stored_object(path: String, object: Data) -> Bool {
+    let text = Path(s: "{path}.ll")
+    if File.exists(text) {
+        let _ = File.remove(text)
+    }
+    match write_bytes(path, object) {
+        case Ok(_) -> true,
+        case Err(_) -> false
     }
 }
 

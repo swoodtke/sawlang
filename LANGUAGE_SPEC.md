@@ -17655,21 +17655,36 @@ table for the target, and the effective list is part of the up-to-date check. `-
 <dir>` makes `<dir>` the build directory in place of `.build/<triple>`: the image,
 the ELF, the objects and the up-to-date stamp are written there and nothing under
 `.build`. The target is part of the up-to-date check, so a build for a second
-target into the same `<dir>` compiles and replaces the first's output. `Saw.lock`, git checkouts under `.blade/deps` and sawc's caches are not
-build output and stay where they are. `--module-path NAME=DIR`, repeatable, is
+target into the same `<dir>` compiles and replaces the first's output. `Saw.lock`, git checkouts under `.blade/deps`, sawc's caches and the
+object store below are not build output and stay where they are. `--module-path NAME=DIR`, repeatable, is
 passed to `sawc` after the package's own and its dependencies' entries. It is an
 error when `DIR` is not a directory, when `NAME` is given twice, and when `NAME`
-is this package or a dependency. The `NAME`, the `DIR` as written and the `.saw`
-files under it are part of the up-to-date check. So are an image's native units
-(`native`, by path and content: a header a unit includes is not tracked, and
-`--force` rebuilds), the C compiler and linker the build will run, the `SAWC`
+is this package or a dependency. The `NAME` and the `.saw` files under `DIR` are
+part of the up-to-date check, and so is the `DIR` as written for a hosted build.
+So are an image's native units (`native`, by path and content, with the headers
+each includes), the C compiler and linker the build will run, the `SAWC`
 command and the compiler's identity: the line `sawc --build-id` prints, which
 covers the compiler binary, its std and its runtime records, or the first line
 of `sawc --version` for a compiler that refuses `--build-id` as a usage error.
-A compiler whose identity cannot be read is never up to date. Each flag value follows its flag
+A compiler whose identity cannot be read is never up to date, and neither is a
+build whose `SAWC` holds a flag that may name a file Blade does not track, such
+as `--module-path` or `--optimize-functions`. Each flag value follows its flag
 as a separate word or as `--flag=value`. A flag Blade does not know, a flag with
 no value, a flag given twice that does not repeat and a stray word are errors
 for every subcommand.
+
+`blade build` keeps an image's compiled Saw object in the object store, which
+every build directory shares: `objects/` under `$BLADE_CACHE_DIR`, else
+`$XDG_CACHE_HOME/blade`, else `~/.cache/blade`. A build whose Saw half has the
+same inputs as a stored object's, whatever its `--out-dir`, linker script, C and
+checkout directory, copies the object and links, and the image is the one a
+`--force` build makes. Dependencies and `--module-path` modules are compared by
+name and content, never by where they lie. The store holds about 2048 objects
+(`BLADE_CACHE_ENTRIES`), dropping the ones no build has used for longest. Each
+entry records its key and a digest of its object, checked on every use; a store
+that cannot be read or written costs a compile and never fails the build.
+`BLADE_OBJECT_CACHE=off`, or `SAWC_OBJECT_CACHE=off`, builds without it, which a
+build that compiles a secret in should set. `--force` compiles and replaces the entry.
 
 Paths are passed to the tools as written. An empty `march`, `mabi` or CPU is
 not passed at all. For an `xtensa` triple the C compiler gets `-mcpu=esp32s3`

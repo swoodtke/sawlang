@@ -24,6 +24,9 @@ Steps, each printed, the first failure ending the run:
   5b. Each input a build reads or chooses (nested sources, a root main.saw, a
      dependency's manifest, native units, the tool and compiler choices, the
      compiler's version) changes the freshness check.
+  5b-store. An image's Saw object holds no path of where its roots lie, which its key rests on;
+     a second output directory takes the object the first compiled from the object store, each
+     changed input misses it, and no state of the store fails a build.
   5c. A package with `no-hidden-alloc = true` has `blade build` and `blade test`
      refuse an interpolation with sawc's diagnostic, builds without the key, and
      rebuilds when the key changes; a dependency's key does not reach its dependents.
@@ -90,10 +93,11 @@ import patch_gate  # noqa: E402
 
 BLADE_DIR = os.path.join(REPO, "blade")
 LIBS_DIR = os.path.join(REPO, "libs")
-LIBRARIES = ("semver", "toml", "imgformat", "lz4")
+LIBRARIES = ("semver", "sha256", "toml", "imgformat", "lz4")
 WORK_DIR = os.path.join(build.BUILD_DIR, "blade_lane")
 BLADE_BINARY = os.path.join(WORK_DIR, "blade")
 SMOKE_DIR = os.path.join(WORK_DIR, "smoke")
+STORE_DIR = os.path.join(WORK_DIR, "store")
 SELF_BUILT = os.path.join(BLADE_DIR, ".build", "host", "blade")
 SMOKE_PACKAGE = "smoke_app"
 XTENSA_TRIPLE = "xtensa-esp-unknown-elf"
@@ -109,6 +113,7 @@ MODULE_PATHS = (
     ("blade", os.path.join(BLADE_DIR, "src")),
     ("toml", os.path.join(LIBS_DIR, "toml", "src")),
     ("semver", os.path.join(LIBS_DIR, "semver", "src")),
+    ("sha256", os.path.join(LIBS_DIR, "sha256", "src")),
     ("imgformat", os.path.join(LIBS_DIR, "imgformat", "src")),
 )
 
@@ -117,9 +122,14 @@ _built = []
 
 
 def blade_environment(extra=None):
-    """The environment a Blade child runs in: this checkout's sawc as `SAWC`."""
+    """The environment a Blade child runs in: this checkout's sawc as `SAWC`,
+    and Blade's object store off, under a directory of the lane's own, so a
+    build shows what its output directory gives and no run reads or writes the
+    user's store. `store_environment` turns it on."""
     env = dict(os.environ)
     env["SAWC"] = build.SAWC
+    env["BLADE_OBJECT_CACHE"] = "off"
+    env["BLADE_CACHE_DIR"] = STORE_DIR
     if extra:
         env.update(extra)
     return env
@@ -578,7 +588,7 @@ def check_blade_out_dir_and_linker_script(binary=None):
     blade_refused(binary, flags + ["--linker-script", hal], package, "is a directory")
 
 
-def concurrent_blades(binary, jobs):
+def concurrent_blades(binary, jobs, env=None):
     """Run each `(args, cwd)` of `jobs` as one Blade at the same moment: a list
     of (exit status, output, finishing time), in order. A timeout is a Failure."""
     results = [None] * len(jobs)
@@ -587,7 +597,7 @@ def concurrent_blades(binary, jobs):
     def one(i):
         args, cwd = jobs[i]
         start.wait()
-        code, out = run_blade(binary, args, cwd)
+        code, out = run_blade(binary, args, cwd, env)
         results[i] = (code, out, time.monotonic())
 
     threads = [threading.Thread(target=one, args=(i,)) for i in range(len(jobs))]
@@ -1188,6 +1198,520 @@ def check_blade_image_relink(binary, triple, unset, clang, linker):
         raise Failure("the SAWC wrapper never ran its after-build hook")
     blade_ok(binary, args, package, "Compiling", env)
     blade_ok(binary, args, package, "(up to date)", env)
+
+
+# The option rows of the premise check: the `--optimize` words images are built with, each with sawc's
+# debug information on, as `SAWC` leaves it, and off.
+OBJECT_PATH_ROWS = (("size", ""), ("speed", ""), ("size", " -g0"), ("speed", " -g0"))
+OBJECT_PATH_MODULE = """public func placed(n: Int) -> Int {
+    if n > 100 { panic("placed {} in {}", n, #file) }
+    let table: [Int; 4] = [1, 2, 3, 4]
+    table[n] + #line
+}
+"""
+
+
+def read_bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def store_environment(directory, extra=None):
+    """The environment of a Blade that uses the object store under `directory`:
+    `blade_environment`'s without the switch that turns it off."""
+    env = blade_environment({"BLADE_CACHE_DIR": directory})
+    for name in ("BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE", "BLADE_CACHE_ENTRIES", "SOS_CLANG", "SOS_LD"):
+        env.pop(name, None)
+    env.update(extra or {})
+    return env
+
+
+def store_entries(directory):
+    """The paths of the store's entries under `directory`, temporary ones included."""
+    out = []
+    for where, _, names in os.walk(directory):
+        out += [os.path.join(where, name) for name in names]
+    return sorted(out)
+
+
+def use_extra_module(package):
+    """Have the image package's program import `extra`, which only `--module-path` maps."""
+    source = os.path.join(package, "src", "main.saw")
+    with open(source, encoding="utf-8") as f:
+        text = f.read()
+    changed = text.replace("import fscore.*\n", "import fscore.*\nimport extra\n", 1)
+    changed = changed.replace('    finish("blade_target")', '    print(#file)\n    check_value("placed", extra.placed(1), extra.placed(1))\n'
+                              '    finish("blade_target")', 1)
+    if "import extra" not in changed or "extra.placed" not in changed:
+        raise Failure("%s no longer has the lines the lane edits" % source)
+    write_text(source, changed)
+
+
+def check_blade_object_paths(binary=None):
+    """The premise of the Saw object key: sawc's object holds no path of where a root lies. The image
+    package is compiled at each row of OBJECT_PATH_ROWS, for each bare-metal target with a
+    record, and again with one thing moved: the output directory, the whole checkout, the dependencies,
+    the `--module-path` directory, and that directory inside the output directory. Every object must be
+    the same bytes, and every key the same but the moved dependencies' (their paths are text of
+    `Saw.toml`). A sawc that embeds a path fails here before the object store serves a wrong object."""
+    binary = binary or SELF_BUILT
+    for triple in ("riscv32-unknown-none-elf", AARCH64_TRIPLE, XTENSA_TRIPLE):
+        if not has_sawc_record(triple):
+            print("blade: no sawc record for %s: the paths of its objects are not checked" % triple, flush=True)
+            continue
+        package, root = image_package()
+        use_extra_module(package)
+        module = os.path.join(root, "extra")
+        write_text(os.path.join(module, "lib.saw"), OBJECT_PATH_MODULE)
+        # Another checkout, at a path of another length, whose dependencies lie elsewhere under it.
+        checkout = os.path.join(root, "a", "checkout", "somewhere", "else")
+        shutil.copytree(os.path.join(REPO, "tests", "freestanding"), checkout,
+                        ignore=shutil.ignore_patterns(".build", "cases"))
+        elsewhere = os.path.join(checkout, "bladepkg")
+        use_extra_module(elsewhere)
+        moved = os.path.join(root, "moved")
+        shutil.copytree(checkout, moved)
+        # A name that sorts before the package's, where the old place sorts after it.
+        os.makedirs(os.path.join(moved, "a-deps", "below"))
+        for name in ("core", "rt", "data"):
+            os.rename(os.path.join(moved, name), os.path.join(moved, "a-deps", "below", name))
+        manifest = os.path.join(moved, "bladepkg", "Saw.toml")
+        with open(manifest, encoding="utf-8") as f:
+            text = f.read()
+        if 'path = "../core"' not in text:
+            raise Failure("the image package no longer names `../core` as the lane expects")
+        write_text(manifest, text.replace('path = "../core"', 'path = "../a-deps/below/core"'))
+        os.remove(os.path.join(moved, "bladepkg", "Saw.lock"))
+        for level, flags in OBJECT_PATH_ROWS:
+            print("blade: %s, --optimize %s%s: an object holds no path of its roots" % (triple, level, flags), flush=True)
+            env = blade_environment({"SAWC": build.SAWC + flags})
+            for name in ("SOS_CLANG", "SOS_LD"):
+                env.pop(name, None)
+
+            def compiled(where, out, module_dir):
+                """(object, key) of the package at `where` compiled into `out` with `extra` at `module_dir`."""
+                blade_ok(binary, ["build", "--force", "--target", triple, "--optimize", level, "--out-dir", out,
+                                  "--module-path", "extra=" + module_dir], where, "Compiling fsblade", env)
+                out = os.path.join(where, out)
+                return read_bytes(os.path.join(out, "fsblade.o")), read_bytes(os.path.join(out, "fsblade.o.key"))
+
+            base, key = compiled(package, "out", module)
+            if (b".debug_line" in base) == (flags == " -g0"):
+                raise Failure("the object's debug information is not what SAWC%s asks for" % flags)
+            for held in (WORK_DIR, "bladepkg", "extra/lib.saw"):
+                if held.encode() in base:
+                    raise Failure("%s: the object of --optimize %s%s holds the path %s" % (triple, level, flags, held))
+            inside = os.path.join(root, "outer", "fsblade.inputs", "extra")
+            write_text(os.path.join(inside, "lib.saw"), OBJECT_PATH_MODULE)
+            generated = os.path.join(package, "gen", "fsblade.inputs", "extra")
+            write_text(os.path.join(generated, "lib.saw"), OBJECT_PATH_MODULE)
+            moves = (("output directory", package, os.path.join(root, "outer", "fsblade"), module, True),
+                     ("module path", package, "out", os.path.join(checkout, "core", "..", "extra"), True),
+                     ("module path, spelled relative", package, "out", os.path.relpath(module, package), True),
+                     ("module path beside the output directory", package, os.path.join(root, "outer", "fsblade"), inside, True),
+                     ("module path inside the output directory", package, "gen", generated, True),
+                     ("checkout", elsewhere, "out", module, True),
+                     ("dependencies' directories", os.path.join(moved, "bladepkg"), "out", module, False))
+            write_text(os.path.join(checkout, "extra", "lib.saw"), OBJECT_PATH_MODULE)
+            for what, where, out, module_dir, same_key in moves:
+                found, found_key = compiled(where, out, module_dir)
+                if found != base:
+                    raise Failure("%s, --optimize %s%s: moving the %s changed the object, and the Saw object key (blade/src/builder.saw, "
+                                  "`freshness_key`) does not name it" % (triple, level, flags, what))
+                if (found_key == key) != same_key:
+                    raise Failure("%s: moving the %s %s the object key" % (triple, what, "changed" if same_key else "kept"))
+
+
+def check_blade_object_store(binary=None):
+    """The object store: a second output directory of one package takes the object the first compiled, runs
+    no sawc build and gives the image a `--force` build gives, from another checkout too; each input of the
+    key, changed, is a miss, and changed back a hit; an input edited during the compile stores nothing; a
+    damaged or truncated entry, a store that cannot be made or written and an environment that names none
+    leave a build that succeeds; `--force` takes nothing and replaces the entry; the bound holds; builds
+    that publish one key at once succeed; and with either switch off nothing is read or written."""
+    binary = binary or SELF_BUILT
+    triple = "riscv32-unknown-none-elf"
+    if not has_sawc_record(triple):
+        print("blade: no sawc record for %s: the object store is not checked" % triple, flush=True)
+        return
+    package, root = image_package()
+    use_extra_module(package)
+    module = os.path.join(root, "extra")
+    write_text(os.path.join(module, "lib.saw"), OBJECT_PATH_MODULE)
+    store = os.path.join(root, "store")
+    log, hook = os.path.join(root, "sawc.log"), os.path.join(root, "after-build.sh")
+    compiler = os.path.join(root, "loggingsawc.sh")
+    logging_tool(compiler, log, build.SAWC, hook)
+    from_store = "Linking fsblade (object from the store)"
+    outs = []
+
+    def built(expect, env=None, args=(), where=package, out=None, given=module, logged=True):
+        """Build into a fresh output directory (or `out`) and hold how the object was got: `expect` is
+        `hit` (from the store, no sawc build) or `miss` (sawc ran once, which only the `logged` compiler
+        shows). (output directory, output)."""
+        outs.append(None)
+        out = out or os.path.join(root, "outs", "o%d" % len(outs))
+        if os.path.exists(log):
+            os.remove(log)
+        said = blade_ok(binary, ["build", "--target", triple, "--out-dir", out, "--module-path", "extra=" + given] + list(args),
+                        where, "Finished", env or store_environment(store, {"SAWC": compiler}))
+        ran = [line for line in log_lines(log) if " -o " in " %s " % line]
+        if expect == "hit" and (ran or from_store not in said or "Compiling fsblade" in said or "objects up to date" in said):
+            raise Failure("a build the store has an object for did not take it (sawc builds: %s)\n%s" % (ran, said))
+        if expect == "miss" and (len(ran) != int(logged) or from_store in said or "Compiling fsblade" not in said):
+            raise Failure("a build the store has no object for did not compile (sawc builds: %s)\n%s" % (ran, said))
+        return out, said
+
+    def artifacts(out):
+        return [read_bytes(os.path.join(out, "fsblade." + kind)) for kind in ("o", "elf", "sosimg")]
+
+    print("blade: a second out-dir takes the object the first compiled", flush=True)
+    first, _ = built("miss")
+    if len(store_entries(store)) != 1:
+        raise Failure("one compile stored %s" % store_entries(store))
+    second, said = built("hit")
+    if artifacts(second) != artifacts(first):
+        raise Failure("the image of the stored object is not the image of the compiled one")
+    for name in ("fsblade.o.key", "fsblade.link.key"):
+        if not os.path.exists(os.path.join(second, name)):
+            raise Failure("a build from the store left no %s" % name)
+    if read_bytes(os.path.join(first, "fsblade.o.key")) != read_bytes(os.path.join(second, "fsblade.o.key")):
+        raise Failure("a build from the store recorded another object key")
+    blade_ok(binary, ["build", "--target", triple, "--out-dir", second, "--module-path", "extra=" + module], package,
+             "(up to date)", store_environment(store, {"SAWC": compiler}))
+    forced, _ = built("miss", args=["--force"])
+    if artifacts(forced) != artifacts(second):
+        raise Failure("a --force build is not the image of the stored object")
+
+    print("blade: another checkout and a moved module path take it too", flush=True)
+    checkout = os.path.join(root, "another", "checkout")
+    shutil.copytree(os.path.join(REPO, "tests", "freestanding"), checkout, ignore=shutil.ignore_patterns(".build", "cases"))
+    use_extra_module(os.path.join(checkout, "bladepkg"))
+    beside = os.path.join(root, "outs", "fsblade.inputs", "extra")
+    write_text(os.path.join(beside, "lib.saw"), OBJECT_PATH_MODULE)
+    built("hit", where=os.path.join(checkout, "bladepkg"))
+    built("hit", given=beside)
+
+    print("blade: writing the out-dir's object does not reach the store", flush=True)
+    entry = read_bytes(store_entries(store)[0])
+    with open(os.path.join(second, "fsblade.o"), "r+b") as f:
+        f.write(b"\0" * 64)
+    if read_bytes(store_entries(store)[0]) != entry:
+        raise Failure("the out-dir's object and the store's entry are one file")
+
+    print("blade: an out-dir's old .ll goes when its object comes from the store", flush=True)
+    append_text(os.path.join(package, "src", "main.saw"), "// other\n")
+    changed, _ = built("miss")
+    write_text(os.path.join(package, "src", "main.saw"), read_bytes(os.path.join(checkout, "bladepkg", "src", "main.saw")).decode())
+    if not os.path.exists(os.path.join(changed, "fsblade.o.ll")):
+        raise Failure("a compile left no fsblade.o.ll, which this row removes")
+    built("hit", out=changed)
+    if os.path.exists(os.path.join(changed, "fsblade.o.ll")):
+        raise Failure("an object from the store lies beside another compile's .ll")
+
+    hal = os.path.join(root, "hal", "riscv32")
+    edits = (("source", os.path.join(package, "src", "main.saw"), "// edited\n"),
+             ("new source", os.path.join(package, "src", "unused.saw"), "// new\n"),
+             ("dependency's source", os.path.join(root, "core", "src", "lib.saw"), "// edited\n"),
+             ("dependency's manifest", os.path.join(root, "core", "Saw.toml"), "# edited\n"),
+             ("module path's source", os.path.join(module, "lib.saw"), "// edited\n"),
+             ("manifest", os.path.join(package, "Saw.toml"), "# edited\n"))
+    for name, path, text in edits:
+        print("blade: a changed %s misses the store, and the old one hits it" % name, flush=True)
+        original = read_bytes(path) if os.path.exists(path) else None
+        append_text(path, text)
+        built("miss")
+        built("hit")
+        if original is None:
+            os.remove(path)
+        else:
+            with open(path, "wb") as f:
+                f.write(original)
+        built("hit")
+    print("blade: a table that differs by parity alone misses the store", flush=True)
+    source = os.path.join(package, "src", "main.saw")
+    original = read_bytes(source).decode()
+    bits = [bin(i).count("1") & 1 for i in range(1024)]
+    tables = []
+    for flip in (0, 1):
+        write_text(source, original.replace("    print(#file)\n", "    print(#file)\n    check_value(\"parity\", TABLE[#line] as Int, TABLE[#line] as Int)\n", 1) +
+                   "\nstatic TABLE: [UInt8; 1024] = [%s]\n" % ",".join(str(b ^ flip) for b in bits))
+        out, _ = built("miss")
+        tables.append(read_bytes(os.path.join(out, "fsblade.o")))
+        built("hit")
+    write_text(source, original)
+    if tables[0] == tables[1]:
+        raise Failure("the two tables gave one object")
+
+    print("blade: a link to a source and a copy of it miss each other", flush=True)
+    helper, copy = os.path.join(package, "src", "helper.saw"), os.path.join(package, "src", "helper2.saw")
+    write_text(helper, "static HELD: Atomic<Int> = Atomic(3)\npublic func bump() -> Int {\n    HELD.fetch_add(1)\n}\n")
+    write_text(copy, read_bytes(helper).decode())
+    write_text(source, original.replace("import extra\n", "import extra\nimport fsblade.helper\nimport fsblade.helper2\n", 1)
+               .replace("    print(#file)\n", "    print(#file)\n    check_value(\"bump\", helper.bump() + helper2.bump(), 6)\n", 1))
+    two, _ = built("miss")
+    os.remove(copy)
+    os.symlink("helper.saw", copy)
+    one, _ = built("miss")
+    if read_bytes(os.path.join(one, "fsblade.o")) == read_bytes(os.path.join(two, "fsblade.o")):
+        raise Failure("one module and a copy of it gave one object")
+    built("hit")
+    for path in (copy, helper):
+        os.remove(path)
+    write_text(source, original)
+
+    print("blade: a SAWC flag that names a file uses no store, and is never up to date", flush=True)
+    listed = os.path.join(root, "levels.txt")
+    write_text(listed, "? nothing\n")
+    before = store_entries(store)
+    more = os.path.join(root, "more")
+    write_text(os.path.join(more, "lib.saw"), "public func more() -> Int { 1 }\n")
+    for flags in (" --optimize-functions none=" + listed, " --module-path more=" + more):
+        for _ in range(2):
+            _, said = built("miss", store_environment(store, {"SAWC": compiler + flags}), out=os.path.join(root, "outs", "unvouched"))
+            if "note: not cached: SAWC holds `%s`" % flags.split()[0] not in said:
+                raise Failure("a SAWC flag naming a file is not told\n%s" % said)
+    if store_entries(store) != before:
+        raise Failure("an object of a SAWC flag naming a file was stored")
+    print("blade: another text of a SAWC script misses the store", flush=True)
+    append_text(compiler, "# edited\n")
+    built("miss")
+    built("hit")
+
+    print("blade: a renamed package's object, which holds its file's name, is its own", flush=True)
+    manifest = os.path.join(package, "Saw.toml")
+    original = read_bytes(manifest).decode()
+    write_text(manifest, original.replace('name = "fsblade"', 'name = "fsother"', 1))
+    renamed = os.path.join(root, "outs", "renamed")
+    said = blade_ok(binary, ["build", "--target", triple, "--out-dir", renamed, "--module-path", "extra=" + module], package,
+                    "Compiling fsother", store_environment(store, {"SAWC": compiler}))
+    write_text(manifest, original)
+    if from_store in said or read_bytes(os.path.join(renamed, "fsother.o")) == read_bytes(os.path.join(first, "fsblade.o")):
+        raise Failure("a renamed package took the object of its old name\n%s" % said)
+    print("blade: a changed linker script or native unit hits the store", flush=True)
+    append_text(os.path.join(root, "hal", "support.c"), "// edited\n")
+    script = os.path.join(hal, "other.ld")
+    shutil.copy(os.path.join(hal, "link.ld"), script)
+    rewrite_text_address(script, "0x80010000")
+    out, _ = built("hit", args=["--linker-script", script])
+    if elf_entry(os.path.join(out, "fsblade.elf")) != 0x80010000:
+        raise Failure("the image of a stored object was not linked by its own script")
+
+    base = store_environment(store, {"SAWC": compiler})
+    other_blade = os.path.join(root, "blade-other")
+    shutil.copy(binary, other_blade)
+    with open(other_blade, "ab") as f:
+        f.write(b"\0")
+    identified = os.path.join(root, "identified")
+    fake = fake_compiler(identified)
+    before = store_entries(store)
+    _, said = built("miss", dict(base, SAWC=fake), logged=False)
+    if "has no --build-id" not in said or store_entries(store) != before:
+        raise Failure("a compiler with no --build-id used the store\n%s" % said)
+    set_build_id(identified, "id-1")
+    rows = (("--optimize", ["--optimize", "size"], {}),
+            ("--target-features", ["--target-features", "+m,+a"], {}),
+            ("SAWC flag", [], {"SAWC": compiler + " -g0"}),
+            ("sawc setting of the environment", [], {"SAWC_CODEGEN_UNITS": "module"}),
+            ("clang setting of the environment", [], {"CCC_OVERRIDE_OPTIONS": "+-O1"}))
+    for name, args, extra in rows:
+        print("blade: a changed %s misses the store" % name, flush=True)
+        built("miss", dict(base, **extra), args)
+        built("hit", dict(base, **extra), args)
+        built("hit")
+    print("blade: another compiler identity, clang or Blade misses the store", flush=True)
+
+    def compiles(what, env, blade=None):
+        outs.append(None)
+        said = blade_ok(blade or binary, ["build", "--target", triple, "--out-dir", os.path.join(root, "outs", "o%d" % len(outs)),
+                                          "--module-path", "extra=" + module], package, "Finished", env)
+        if from_store in said or "Compiling fsblade" not in said:
+            raise Failure("%s took an object from the store\n%s" % (what, said))
+
+    compiles("another Blade", base, other_blade)
+    compiles("another compiler", dict(base, SAWC=fake))
+    set_build_id(identified, "id-2")
+    compiles("another compiler identity", dict(base, SAWC=fake))
+    with open(os.path.join(os.path.dirname(build.SAWC), "sawc-runtime-%s.txt" % triple), encoding="utf-8") as f:
+        clang = re.search(r"^clang (.+)$", f.read(), re.M).group(1)
+    wrapper = os.path.join(root, "clang.sh")
+    write_script(wrapper, '#!/bin/bash\nexec "%s" "$@"\n' % clang)
+    write_text(os.path.join(identified, "tools.txt"), "clang %s\n" % wrapper)
+    compiles("another clang path", dict(base, SAWC=fake))
+    write_script(wrapper, '#!/bin/bash\nexec "%s" "$@" -fno-inline\n' % clang)
+    compiles("a clang replaced at its path", dict(base, SAWC=fake))
+
+    print("blade: an input edited while sawc runs stores nothing", flush=True)
+    source = os.path.join(package, "src", "main.saw")
+    original = read_bytes(source).decode()
+    shutil.rmtree(store)
+    write_text(hook, '#!/bin/bash\necho "// edited during the build" >> "%s"\n' % source)
+    raced, said = built("miss")
+    if os.path.exists(hook) or "changed while it compiled" not in said:
+        raise Failure("the edit during the compile was not made, or not noticed\n%s" % said)
+    if store_entries(store):
+        raise Failure("an object compiled over an edit was stored: %s" % store_entries(store))
+    write_text(source, original)
+    built("miss", out=raced)
+    built("hit")
+
+    print("blade: a damaged, truncated or empty entry is a miss, and is replaced", flush=True)
+    whole = read_bytes(store_entries(store)[0])
+    for damaged in (whole[:-200] + b"\1" + whole[-199:], whole[:len(whole) // 2], b"", b"not an entry"):
+        with open(store_entries(store)[0], "wb") as f:
+            f.write(damaged)
+        _, said = built("miss")
+        if said.count("note: object store:") != 1 or "is damaged and is removed" not in said:
+            raise Failure("a damaged entry is not told in one note\n%s" % said)
+        if read_bytes(store_entries(store)[0]) != whole:
+            raise Failure("the compile after a damaged entry did not store the object again")
+    print("blade: --force does not read the entry and replaces it", flush=True)
+    with open(store_entries(store)[0], "wb") as f:
+        f.write(whole[:100])
+    _, said = built("miss", args=["--force"])
+    if "note: object store:" in said or read_bytes(store_entries(store)[0]) != whole:
+        raise Failure("--force read the store's entry, or did not replace it\n%s" % said)
+
+    print("blade: a store that cannot be written, made or named does not stop a build", flush=True)
+    unwritable = os.path.join(root, "unwritable")
+    os.makedirs(os.path.join(unwritable, "objects", "g1"))
+    os.chmod(os.path.join(unwritable, "objects", "g1"), 0o500)
+    nowhere = dict(base)
+    for name in ("BLADE_CACHE_DIR", "XDG_CACHE_HOME", "HOME"):
+        nowhere.pop(name, None)
+    for env in (dict(base, BLADE_CACHE_DIR=unwritable), dict(base, BLADE_CACHE_DIR=source), nowhere):
+        _, said = built("miss", env)
+        if said.count("note: object store:") != 1:
+            raise Failure("a store that cannot be used is not told in one note\n%s" % said)
+    os.chmod(os.path.join(unwritable, "objects", "g1"), 0o700)
+    home = os.path.join(root, "home")
+    built("miss", dict(nowhere, HOME=home))
+    if not store_entries(os.path.join(home, ".cache", "blade", "objects")):
+        raise Failure("with HOME alone the store is not under .cache/blade: %s" % store_entries(home))
+
+    print("blade: either switch off reads and writes nothing", flush=True)
+    kept = {path: os.stat(path).st_mtime_ns for path in store_entries(store)}
+    for name in ("BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE"):
+        off = dict(base, **{name: "off"})
+        _, said = built("miss", off)
+        if "object store" in said:
+            raise Failure("%s=off prints about the store\n%s" % (name, said))
+        absent = os.path.join(root, "absent-" + name)
+        write_text(os.path.join(module, "lib.saw"), OBJECT_PATH_MODULE + '\npublic func secret() -> String { "hunter2" }\n')
+        built("miss", dict(off, BLADE_CACHE_DIR=absent))
+        built("miss", off)
+        write_text(os.path.join(module, "lib.saw"), OBJECT_PATH_MODULE)
+        if os.path.exists(absent):
+            raise Failure("%s=off made %s" % (name, store_entries(absent)))
+        if {path: os.stat(path).st_mtime_ns for path in store_entries(store)} != kept:
+            raise Failure("%s=off changed the store" % name)
+    for name, value in (("BLADE_OBJECT_CACHE", "no"), ("BLADE_CACHE_ENTRIES", "1"), ("BLADE_CACHE_ENTRIES", "x")):
+        blade_refused(binary, ["build", "--target", triple], package, "%s takes" % name, dict(base, **{name: value}))
+
+    print("blade: the store keeps its bound", flush=True)
+    bounded = os.path.join(root, "bounded")
+    env = dict(base, BLADE_CACHE_DIR=bounded, BLADE_CACHE_ENTRIES="4")
+    for i in range(7):
+        write_text(source, original + "// %d\n" % i)
+        built("miss", env)
+        if len(store_entries(bounded)) > 5:
+            raise Failure("a store bounded to 4 entries holds %d" % len(store_entries(bounded)))
+    built("hit", env)
+    write_text(source, original)
+
+    print("blade: builds that publish one key at once all succeed", flush=True)
+    for trial in range(3):
+        shared = os.path.join(root, "shared%d" % trial)
+        env = dict(base, BLADE_CACHE_DIR=shared)
+        jobs = [(["build", "--target", triple, "--out-dir", os.path.join(shared + "-outs", "o%d" % i),
+                  "--module-path", "extra=" + module], package) for i in range(4)]
+        for code, out, _ in concurrent_blades(binary, jobs, env):
+            if code != 0 or "note: object store:" in out:
+                raise Failure("a build beside three others exited %s\n%s" % (code, out))
+        if len(store_entries(shared)) != 1:
+            raise Failure("four builds of one key left %s" % store_entries(shared))
+        out, _ = built("hit", env)
+        for i in range(4):
+            if artifacts(os.path.join(shared + "-outs", "o%d" % i)) != artifacts(out):
+                raise Failure("builds of one key at once left different images")
+
+
+def check_blade_source_walk(binary=None):
+    """What a root `main.saw` imports beside `src` is in the freshness check, a nested `Saw.toml` included,
+    which decides who reaches a `public(package)` name; links that lead back up do not keep a build from
+    ending; and `blade clean` removes a link in the build directory and not what it leads to."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "walk")
+    shutil.rmtree(work, ignore_errors=True)
+    write_text(os.path.join(work, "Saw.toml"), '[package]\nname = "walk"\nversion = "0.1.0"\n')
+    write_text(os.path.join(work, "main.saw"), "import vendor.leaf.src.leaf\n\nfunc main() {\n    print(leaf.name())\n}\n")
+    leaf = os.path.join(work, "vendor", "leaf")
+    write_text(os.path.join(leaf, "src", "leaf.saw"), 'public(package) func name() -> String {\n    "leaf"\n}\n')
+    print("blade: links that lead back up do not keep a build from ending", flush=True)
+    for link in ("here", "there", os.path.join("vendor", "up")):
+        os.symlink("." if os.sep not in link else "..", os.path.join(work, link))
+    began = time.monotonic()
+    blade_ok(binary, ["build"], work, "Compiling walk")
+    blade_ok(binary, ["build"], work, "(up to date)")
+    if time.monotonic() - began > 60:
+        raise Failure("a package with links to its own directory took %d s to build twice" % (time.monotonic() - began))
+    print("blade: a helper beside a root main.saw, and a nested Saw.toml, are in the freshness check", flush=True)
+    append_text(os.path.join(leaf, "src", "leaf.saw"), "// edited\n")
+    blade_ok(binary, ["build"], work, "Compiling walk")
+    blade_ok(binary, ["build"], work, "(up to date)")
+    write_text(os.path.join(leaf, "Saw.toml"), '[package]\nname = "leaf"\nversion = "0.1.0"\n')
+    blade_refused(binary, ["build"], work, "visibility.private")
+    os.remove(os.path.join(leaf, "Saw.toml"))
+    blade_ok(binary, ["build"], work, "Compiling walk")
+    print("blade: blade clean leaves what a link in the build directory leads to", flush=True)
+    kept = os.path.join(work, "kept")
+    write_text(os.path.join(kept, "file.txt"), "kept\n")
+    os.symlink(kept, os.path.join(work, ".build", "host", "outside"))
+    os.symlink("nowhere", os.path.join(work, ".build", "host", "dangling"))
+    os.symlink(".", os.path.join(work, ".build", "host", "itself"))
+    blade_ok(binary, ["clean"], work, "Removed")
+    if os.path.lexists(os.path.join(work, ".build")) or not os.path.exists(os.path.join(kept, "file.txt")):
+        raise Failure("blade clean left the build directory, or followed a link out of it")
+    for title, target, args in ((".build itself", kept, ["clean"]), ("a dangling .build", "nowhere", ["clean"]),
+                                ("a target's directory", kept, ["clean", "--target", "riscv32-unknown-none-elf"])):
+        print("blade: blade clean removes %s when it is a link, and not what it leads to" % title, flush=True)
+        link = os.path.join(work, ".build")
+        if "--target" in args:
+            os.makedirs(link)
+            link = os.path.join(link, args[-1])
+        os.symlink(target, link)
+        blade_ok(binary, args, work, "Removed")
+        if os.path.lexists(link) or not os.path.exists(os.path.join(kept, "file.txt")):
+            raise Failure("blade clean left the link, or emptied what it leads to")
+    blade_ok(binary, ["clean"], work, "Removed")
+    blade_ok(binary, ["clean"], work, "Removed")
+    print("blade: blade clean that cannot remove something, or reads no manifest, exits non-zero", flush=True)
+    held = os.path.join(work, ".build", "host")
+    write_text(os.path.join(held, "file.txt"), "held\n")
+    os.chmod(held, 0o500)
+    try:
+        blade_refused(binary, ["clean"], work, "could not clean the build directory")
+        blade_refused(binary, ["clean", "--target", "host"], work, "could not clean .build/host")
+    finally:
+        os.chmod(held, 0o700)
+    blade_refused(binary, ["clean"], os.path.join(work, "kept"), "Saw.toml not found")
+
+
+def code_lines(path):
+    """The lines of the Saw file at `path` that are code: no comment, no blank."""
+    with open(path, encoding="utf-8") as f:
+        return [line.rstrip() for line in f if line.strip() and not line.strip().startswith("//")]
+
+
+def check_sha256_copies():
+    """`libs/sha256` is the compiler's own SHA-256, which cannot depend on a library: the same code in both."""
+    print("blade: libs/sha256 and the compiler's SHA-256 are one code", flush=True)
+    ours = code_lines(os.path.join(LIBS_DIR, "sha256", "src", "lib.saw"))
+    compilers = code_lines(os.path.join(REPO, "compiler", "driver", "src", "sha256.saw"))
+    if ours != compilers:
+        differ = next((i for i, (a, b) in enumerate(zip(ours, compilers)) if a != b), min(len(ours), len(compilers)))
+        raise Failure("libs/sha256/src/lib.saw and compiler/driver/src/sha256.saw differ at code line %d: %r, %r"
+                      % (differ + 1, ours[differ:differ + 1], compilers[differ:differ + 1]))
 
 
 def check_blade_freshness_closure(binary, package, root, triple, unset, linker):
@@ -2744,6 +3268,10 @@ def lane():
         check_blade_image_module_path()
         check_blade_freshness_hosted()
         check_blade_freshness_images()
+        check_sha256_copies()
+        check_blade_source_walk()
+        check_blade_object_paths()
+        check_blade_object_store()
         check_blade_no_hidden_alloc()
         check_blade_max_task_frame()
         check_blade_native()

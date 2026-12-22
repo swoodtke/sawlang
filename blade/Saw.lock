@@ -1,5 +1,5 @@
 [lock]
-manifest_hash = "5464318453959711802"
+manifest_hash = "-4851116328142957957"
 
 [pkg.imgformat]
 version = "0.1.0"
@@ -11,6 +11,12 @@ rev = ""
 version = "0.1.0"
 source = "path"
 loc = "../libs/semver"
+rev = ""
+
+[pkg.sha256]
+version = "0.1.0"
+source = "path"
+loc = "../libs/sha256"
 rev = ""
 
 [pkg.toml]

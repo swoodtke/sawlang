@@ -3211,7 +3211,7 @@ def front_cache_commands():
     commands = [["build", "--emit-ll", "--std-root", "std", rel(src)] for src in cases()]
     blade = []
     for name, directory in (("blade", "blade/src"), ("toml", "libs/toml/src"), ("semver", "libs/semver/src"),
-                            ("imgformat", "libs/imgformat/src")):
+                            ("sha256", "libs/sha256/src"), ("imgformat", "libs/imgformat/src")):
         blade += ["--module-path", "%s=%s" % (name, directory)]
     commands.append(["build", "--emit-ll", "--std-root", "std"] + blade + ["blade/src/main.saw"])
     # The packages' test files, each an entry outside its package's sources
@@ -3362,7 +3362,7 @@ def layers_arguments(tree, geometry=None):
 def blade_arguments():
     out = []
     for name, directory in (("blade", "blade/src"), ("toml", "libs/toml/src"), ("semver", "libs/semver/src"),
-                            ("imgformat", "libs/imgformat/src")):
+                            ("sha256", "libs/sha256/src"), ("imgformat", "libs/imgformat/src")):
         out += ["--module-path", "%s=%s" % (name, os.path.join(REPO, directory))]
     return out + [os.path.join(REPO, "blade", "src", "main.saw")]
 

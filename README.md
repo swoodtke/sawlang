@@ -892,14 +892,20 @@ on every command (`blade build --targt x` is an error, not a host build), and
 `blade build` prints `(up to date)` and skips the compile only when a hash of
 what the build reads and chooses matches the one the last build recorded: the
 manifest and lock, every `.saw` file under the package's `src` and each
-dependency's `src`, a root `main.saw`, each dependency's `Saw.toml`, an image's
-native units, the `SAWC` command, the C compiler and linker an image build
-runs, and the compiler's identity: the line `sawc --build-id` prints, which
+dependency's `src` (a link counts as the file it leads to), a root `main.saw` and
+the files beside it, each dependency's `Saw.toml` and any nested one, an image's native units and the headers they include, the `SAWC`
+command, the C compiler and linker an image build runs, and the compiler's identity: the line `sawc --build-id` prints, which
 covers the compiler binary, its std and its runtime records, or the first line
 of `sawc --version` for a compiler that does not know the flag. A rebuilt
-development compiler or an edited `std/` therefore rebuilds. A header a native
-unit includes is not tracked: `--force` rebuilds. A package's `[native]` inputs are part of that hash: each C
-source's object key, and the bytes of every prebuilt object and archive.
+development compiler or an edited `std/` therefore rebuilds. A package's
+`[native]` inputs are part of that hash: each C source's object key, and the
+bytes of every prebuilt object and archive.
+
+An `[sos]` image's compiled Saw object is also kept in a store every output
+directory shares (`$BLADE_CACHE_DIR`, else `$XDG_CACHE_HOME/blade`, else
+`~/.cache/blade`), so a second `--out-dir` with the same inputs links without
+running `sawc build`. `BLADE_CACHE_ENTRIES` bounds the store and
+`BLADE_OBJECT_CACHE=off` builds without it (blade/README.md, Object store).
 
 A package that calls C names it in a `[native]` table, and Blade compiles the C
 sources, caches the objects and passes every resolved package's inputs to the
@@ -935,8 +941,8 @@ as `tiny = "0.3.1"` is refused, since there is no registry yet: Blade prints
 in a git dependency is an exact pin, and ranges need `^`, `~` or `>=`.
 
 `Saw.lock` is deterministic and records version, source, and git rev. An
-application commits it; a library does not. `libs/semver` and `libs/imgformat`
-are standalone library packages with their own `blade test` suites.
+application commits it; a library does not. `libs/semver`, `libs/sha256` and
+`libs/imgformat` are standalone library packages with their own `blade test` suites.
 
 ## Project structure
 
@@ -949,7 +955,7 @@ runtime/               # The runtime, authored in Saw (ABI.md is its contract)
 bin/                   # `sawc` and `blade` shims (see `make install`)
 tests/corpus/          # The corpus programs, measured on every patch
 blade/                 # Blade package manager (written in Saw)
-libs/                  # Real Saw library packages (semver, toml, imgformat)
+libs/                  # Real Saw library packages (semver, sha256, toml, imgformat)
 designs/               # Design briefs and the project tracker
 LANGUAGE_SPEC.md       # Full language specification
 GRAMMAR.md             # The formal grammar

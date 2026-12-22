@@ -54,7 +54,14 @@ func print_help() {
     print("              A system library's bytes and a tool changed in place at the same")
     print("              version are not tracked: --force rebuilds)")
     print("              --out-dir <dir> puts the build in <dir>, not .build/<target>")
-    print("              (Saw.lock, .blade/deps and sawc's caches stay where they are)")
+    print("              (Saw.lock, .blade/deps, sawc's caches and the object store stay")
+    print("              where they are)")
+    print("              An image's compiled Saw object is kept in the object store, which")
+    print("              every output directory shares: $BLADE_CACHE_DIR, else")
+    print("              $XDG_CACHE_HOME/blade, else $HOME/.cache/blade. A build that takes one")
+    print("              prints `Linking <name> (object from the store)`. BLADE_CACHE_ENTRIES")
+    print("              bounds it (2048), BLADE_OBJECT_CACHE=off or SAWC_OBJECT_CACHE=off builds")
+    print("              without it, and --force compiles and replaces the entry")
     print("              --linker-script <file> replaces [sos.<triple>] linker-script")
     print("              (an image build only)")
     print("              --target-cpu <name> replaces [sos.<triple>] target-cpu, for both")
@@ -218,10 +225,10 @@ func main() {
                             let b = builder.Builder(m: m, target: target)
                             match b.clean() {
                                 case Ok(_) -> {},
-                                case Err(e) -> print("error: {e.message}")
+                                case Err(e) -> fail(e.message, e.exit_code)
                             }
                         },
-                        case Err(e) -> print("error: {e}")
+                        case Err(e) -> fail("{e}", EXIT_FAILURE)
                     }
                 },
                 case Update -> {

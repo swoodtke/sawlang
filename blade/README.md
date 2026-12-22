@@ -20,6 +20,14 @@ words alone, except that `--build-id` keeps a two-word `--std-root DIR` pair,
 since it names the std the identity covers. An optimization flag (any word
 that starts with `-O`) is refused before anything builds: the level is
 `[package] optimize` or `--optimize`, below.
+
+Blade tracks the words of `SAWC` and, when the program is a script, its text. It
+does not track a file a flag names, so a build whose `SAWC` holds a flag outside
+this list always compiles, uses no object store, and says so in a note: `-g`,
+`-g0`, `--std-root DIR`, `--target`, `--target-cpu`, `--target-features`,
+`--sanitize`, `--freestanding`, `--runtime`, `--no-hidden-alloc`,
+`--max-task-frame=`, `--codegen-units=`, `--lto=`, `-W`, `--lint-module`,
+`--no-object-cache`, `--no-front-cache` and `--time-stages`.
 Blade builds itself the same way:
 
 ```bash
@@ -135,6 +143,60 @@ finding in a `deny` category and print it as an `ERROR` record; `blade test`
 ignores the table. Pass `-W NAME` or `-Wno-NAME` to `blade lint` or `blade
 fix` to override the table for one run; those flags come last, so they win.
 Only the root package's table counts, and a dependency is never reported.
+
+## Object store
+
+A build of an `[sos]` image keeps the Saw object `sawc` compiled in a store that
+every output directory shares. A later build with the same inputs, into another
+`--out-dir` or from another checkout, copies that object, runs no `sawc build`,
+and compiles only its C before it links. It prints
+
+```text
+    Linking app (object from the store)
+```
+
+where a compile prints `Compiling app v0.1.0 (sosimg, <triple>)` and a build
+that finds its objects in its own output directory prints `Linking app (objects
+up to date)`. Hosted builds, `blade test` and C objects do not use the store.
+
+An entry is found by the image's object key, which also decides whether an
+output directory's own object is up to date. The key covers `Saw.toml` and
+`Saw.lock`, the package's `.saw` files, each dependency's `.saw` files and
+`Saw.toml`, each `--module-path` module's `.saw` files, every `Saw.toml` nested
+among them, the target, CPU, features and level, `SAWC` and `sawc --build-id`, the clang `sawc` compiles with
+(its path, and what `clang -###` says of a compile), the object's file name,
+which is the package's, and Blade itself. A
+dependency or a module is known by its name and its files by their paths under
+its root, so moving a root does not change the key: an object holds no path of
+where its sources lie. A symbolic link counts as the file it leads to, as it does for
+`sawc`, so a link to a source and a copy of it have different keys. Every key is
+a SHA-256. A linker script, a native unit and a `[native]` input
+reach the link and not the key.
+
+| Variable | Meaning |
+|---|---|
+| `BLADE_CACHE_DIR` | Blade's cache directory; the store is `objects/` in it. Without it the directory is `$XDG_CACHE_HOME/blade`, else `$HOME/.cache/blade`. |
+| `BLADE_CACHE_ENTRIES` | The most objects the store keeps, at least 2. The default is 2048, about 1.2 GB of 600 KB objects. As the store fills, the objects no build has used for longest are removed. |
+| `BLADE_OBJECT_CACHE` | `off` builds without the store: nothing is read or written. |
+| `SAWC_OBJECT_CACHE` | `off` turns off `sawc`'s object cache and Blade's store too. |
+
+Use either `off` for a build that compiles a secret in, such as a credential in
+a `--module-path` module: the object holds it, and the store would keep it
+outside the output directory.
+
+`--out-dir` still writes nothing under `.build/`, and the store is outside the
+package. `blade clean` leaves it alone, and the directory can be deleted at any
+time. `--force` compiles without reading the store and replaces the entry.
+
+The store does not decide whether a build succeeds. Each entry records its
+key and a digest of the object, checked on every use, and an entry that fails
+the check is removed and compiled again. A store that cannot be made or written
+keeps nothing, and neither does a build whose compiler has no `--build-id`. Blade
+prints one `note: object store: ...` line that says why. An
+object is stored only when its key is the same after the compile as before it,
+so an edit saved while `sawc` runs is never stored under the old inputs; the
+next build then compiles again. An edit that is undone before `sawc` finishes is
+not noticed.
 
 ## Git dependencies
 
@@ -318,6 +380,9 @@ error. An image links no framework. For aarch64 both halves are compiled without
 NEON or floating point (`-neon,-fp-armv8`), so no C code touches the FP/SIMD
 registers; the features reach the compiler and not the assembler, so a `.S`
 unit that saves FP state still assembles.
+
+The image's Saw object is shared between output directories
+([Object store](#object-store)); its C objects are not.
 
 **Debug info.** A hosted build keeps `-g`, and sawc's link leaves a `.dSYM` that
 holds the C compile units beside the Saw ones. Its debug map names the objects

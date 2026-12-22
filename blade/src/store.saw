@@ -1,0 +1,377 @@
+// The object store: the compiled Saw objects of image builds, shared by every
+// output directory of the machine's user.
+//
+// An entry is one object, named by the Saw object key it was compiled under
+// (`Builder.object_key`), which names every input that reaches the object. So
+// a build whose key an entry has takes the object and runs no sawc. The store
+// never decides whether a build succeeds: an entry that is missing, damaged or
+// unreadable is a miss, and a store that cannot be written keeps nothing.
+//
+// The entries lie in generations, `DIR/objects/gN`. A build moves an entry it
+// uses into the newest one, and when that holds half the bound a new one
+// starts and all but the last are removed, so an entry in use stays. (SL-1352)
+
+import blade.linkinputs.{data_digest, read_bytes}
+import blade.sosimg.{environment_value}
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
+import std.systemerror.{SystemError, SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// The default bound, in entries: a generation holds half of it, enough for the
+// distinct processes of one full test run of an operating system's images.
+static STORE_ENTRIES: Int = 2048
+// The least bound that leaves each of two generations an entry.
+static STORE_ENTRIES_LEAST: Int = 2
+// The number each entry's first line carries; a change to its layout takes the
+// next one.
+static STORE_FORMAT: Int = 1
+// The furthest into an entry its first line's end may be.
+static STORE_HEADER_MAX: Int = 512
+// How often a publish tries again when another build's rotation removes the
+// generation it writes into.
+static STORE_ATTEMPTS: Int = 3
+static NEWLINE: Int = 10
+
+// What the environment asks of the store: whether a build uses it, and its
+// bound.
+public struct StoreSetting {
+    on: Bool
+    entries: Int
+}
+
+// The value of `name`, "" when it is unset.
+func variable(name: String) -> String {
+    environment_value(name) ?? ""
+}
+
+// Reads the store's variables; `Err` is the refusal of a value none of them
+// takes. `SAWC_OBJECT_CACHE=off` turns the store off as `BLADE_OBJECT_CACHE=off`
+// does: a build that asks sawc to keep no object outside its output directory,
+// as one that compiles credentials in does, means Blade too.
+public func store_setting() -> Result<StoreSetting, String> {
+    let mode = variable("BLADE_OBJECT_CACHE")
+    if not (mode.is_empty() || mode.equals("on") || mode.equals("off")) {
+        return "BLADE_OBJECT_CACHE takes `on` or `off`, not `{mode}`"
+    }
+    var entries = STORE_ENTRIES
+    let named = variable("BLADE_CACHE_ENTRIES")
+    if not named.is_empty() {
+        entries = named.to_int() ?? 0
+        if entries < STORE_ENTRIES_LEAST {
+            return "BLADE_CACHE_ENTRIES takes the most entries the object store keeps, a count of at least {STORE_ENTRIES_LEAST}, not `{named}`"
+        }
+    }
+    let compiler_mode = variable("SAWC_OBJECT_CACHE")
+    let compiler_on = compiler_mode.is_empty() || compiler_mode.equals("on")
+    return StoreSetting(on: compiler_on && not mode.equals("off"), entries: entries)
+}
+
+// Blade's cache directory: `BLADE_CACHE_DIR`, else `$XDG_CACHE_HOME/blade`,
+// else `$HOME/.cache/blade`; None when none of the three is set.
+public func cache_directory() -> String? {
+    let named = variable("BLADE_CACHE_DIR")
+    if not named.is_empty() {
+        return named
+    }
+    let shared = variable("XDG_CACHE_HOME")
+    if not shared.is_empty() {
+        return "{shared}/blade"
+    }
+    let home = variable("HOME")
+    if not home.is_empty() {
+        return "{home}/.cache/blade"
+    }
+    None
+}
+
+// Makes the directory `path` and each missing one above it: the reason one
+// cannot be made, or "". One another build makes meanwhile is no failure.
+func make_directories(path: Path) -> String {
+    if Directory.exists(path) {
+        return ""
+    }
+    if let up = path.parent() {
+        let problem = make_directories(up)
+        if not problem.is_empty() {
+            return problem
+        }
+    }
+    match Directory.create(path) {
+        case Ok(_) -> "",
+        case Err(e) -> if Directory.exists(path) { "" } else { "{e}" }
+    }
+}
+
+// THE OBJECT STORE: every read and write of a shared object. A build prints at
+// most one note about what the store could not do.
+// ENTRY POINTS:
+//     ObjectStore.open
+//     ObjectStore.at
+//     ObjectStore.fetch
+//     ObjectStore.publish
+public struct ObjectStore: NoCopy {
+    // The directory of the generations, "" for a store that is not used.
+    private dir: String
+    private entries: Int
+    private noted: Bool
+}
+
+extension ObjectStore {
+    // A store that holds nothing and keeps nothing.
+    public static func none() -> ObjectStore {
+        ObjectStore(dir: "", entries: STORE_ENTRIES, noted: false)
+    }
+
+    // The store `setting` asks for, its directory made; none, with a note,
+    // when there is no directory for it.
+    public static func open(setting: &StoreSetting) -> ObjectStore {
+        if not setting.on {
+            return ObjectStore.none()
+        }
+        guard let root = cache_directory() else {
+            var none = ObjectStore.none()
+            none.note("not used: none of BLADE_CACHE_DIR, XDG_CACHE_HOME and HOME is set")
+            return move none
+        }
+        ObjectStore.at(root, setting.entries)
+    }
+
+    // The store under the cache directory `root`, bounded to `entries`.
+    public static func at(root: String, entries: Int) -> ObjectStore {
+        var store = ObjectStore(dir: "{root}/objects", entries: entries, noted: false)
+        let problem = make_directories(Path(s: store.dir))
+        if not problem.is_empty() {
+            store.note("not used: {problem}")
+            store.dir = ""
+        }
+        move store
+    }
+
+    // One line, the first time only: a store that fails once is likely to fail
+    // at every step of the build.
+    func note(&var self, why: String) {
+        if not self.noted {
+            print("    note: object store: {why}")
+        }
+        self.noted = true
+    }
+
+    // The generations' numbers, ascending; anything else there is left alone.
+    func generations(&self) -> Vector<Int> {
+        var out = Vector<Int>()
+        match Directory.list(Path(s: self.dir)) {
+            case Ok(entries) -> {
+                var i = 0
+                while i < entries.len() {
+                    let name = entries[i].file_name() ?? ""
+                    i = i + 1
+                    if name.starts_with("g") {
+                        let n = name.substring(1, name.len()).to_int() ?? 0
+                        if n > 0 {
+                            try! out.push(n)
+                        }
+                    }
+                }
+            },
+            case Err(_) -> {}
+        }
+        out.sort()
+        move out
+    }
+
+    func generation_directory(&self, n: Int) -> String {
+        "{self.dir}/g{n}"
+    }
+
+    // Where generation `n` holds the entry of `key`, whose text is a label and
+    // a digest.
+    func entry_path(&self, n: Int, key: String) -> String {
+        let name = key.replace(" ", "_").replace(":", "_")
+        "{self.generation_directory(n)}/{name}.o"
+    }
+
+    // The object compiled under `key`, or None. An entry found in an older
+    // generation moves into the newest. A damaged one is removed, so the
+    // compile that follows publishes it again.
+    public func fetch(&var self, key: String) -> Data? {
+        if self.dir.is_empty() || key.is_empty() {
+            return None
+        }
+        let generations = self.generations()
+        var found = ""
+        var i = generations.len() - 1
+        while i >= 0 && found.is_empty() {
+            let at = self.entry_path(generations[i], key)
+            if File.exists(Path(s: at)) {
+                found = at
+                if i < generations.len() - 1 {
+                    let current = self.entry_path(generations[generations.len() - 1], key)
+                    // A move that fails leaves the entry where it was, or where
+                    // another build's move put it.
+                    match File.rename(Path(s: at), Path(s: current)) {
+                        case Ok(_) -> { found = current },
+                        case Err(_) -> {
+                            if File.exists(Path(s: current)) {
+                                found = current
+                            }
+                        }
+                    }
+                }
+            }
+            i = i - 1
+        }
+        if found.is_empty() {
+            return None
+        }
+        let entry = match read_bytes(found) {
+            case Ok(bytes) -> bytes,
+            case Err(e) -> {
+                // Another build's rotation may remove an entry just found.
+                if e.kind() != SystemErrorKind.NotFound {
+                    self.note("cannot read {found}: {e}")
+                }
+                return None
+            }
+        }
+        if let object = entry_object(&entry, key) {
+            return object
+        }
+        self.note("the entry {found} is damaged and is removed")
+        let _ = File.remove(Path(s: found))
+        None
+    }
+
+    // Stores the object file `object` as the entry of `key`, replacing one
+    // that is there: written under a name of this process's own beside the
+    // entry, then renamed onto it, so a reader finds a whole entry or none.
+    public func publish(&var self, key: String, object: String) {
+        if self.dir.is_empty() || key.is_empty() {
+            return
+        }
+        let body = match read_bytes(object) {
+            case Ok(bytes) -> bytes,
+            case Err(e) -> {
+                self.note("cannot read {object}: {e}")
+                return
+            }
+        }
+        var entry = try! "{entry_header(key, &body)}\n".to_data()
+        try! entry.append(body)
+        var why = ""
+        var attempt = 0
+        while attempt < STORE_ATTEMPTS {
+            attempt = attempt + 1
+            let generations = self.generations()
+            let newest = if generations.len() > 0 { generations[generations.len() - 1] } else { 1 }
+            why = make_directories(Path(s: self.generation_directory(newest)))
+            if not why.is_empty() {
+                continue
+            }
+            let final = self.entry_path(newest, key)
+            let pending = "{final}.{getpid()}.tmp"
+            match write_entry(pending, final, entry) {
+                case Ok(_) -> {
+                    self.rotate()
+                    return
+                },
+                case Err(e) -> {
+                    why = "{e}"
+                    let _ = File.remove(Path(s: pending))
+                }
+            }
+        }
+        self.note("cannot store {object}: {why}")
+    }
+
+    // Starts a generation when the newest holds more than half of `entries`,
+    // and removes those older than the one before it. Two builds that rotate
+    // at once both succeed, each tolerating the other's removals.
+    func rotate(&var self) {
+        let generations = self.generations()
+        if generations.len() == 0 {
+            return
+        }
+        let newest = generations[generations.len() - 1]
+        let held = match Directory.list(Path(s: self.generation_directory(newest))) {
+            case Ok(entries) -> entries.len(),
+            case Err(_) -> 0
+        }
+        if held <= self.entries / 2 {
+            return
+        }
+        let next = self.generation_directory(newest + 1)
+        let problem = make_directories(Path(s: next))
+        if not problem.is_empty() {
+            self.note("cannot create {next}: {problem}")
+            return
+        }
+        for n in generations.iter() {
+            if n < newest {
+                self.remove_generation(n)
+            }
+        }
+    }
+
+    // Removes generation `n`. What another build removes first is gone, and an
+    // entry one writes meanwhile keeps the directory for the next rotation.
+    func remove_generation(&self, n: Int) {
+        let dir = self.generation_directory(n)
+        match Directory.list(Path(s: dir)) {
+            case Ok(entries) -> {
+                for entry in entries.iter() {
+                    let _ = File.remove(entry)
+                }
+            },
+            case Err(_) -> {}
+        }
+        let _ = Directory.remove(Path(s: dir))
+    }
+}
+
+// An entry's first line: the format, the key and the digest of the object that
+// follows, which carries its length.
+func entry_header(key: String, body: &Data) -> String {
+    "blade-object {STORE_FORMAT} {key} {data_digest(&body)}"
+}
+
+// The object of `entry`, or None when its first line is not the one `key` and
+// the bytes after it give.
+func entry_object(entry: &Data, key: String) -> Data? {
+    var end = 0
+    while end < entry.len() && end < STORE_HEADER_MAX && (entry[end] as Int) != NEWLINE {
+        end = end + 1
+    }
+    guard let head = entry.slice(0, end) else {
+        return None
+    }
+    guard let body = entry.slice(end + 1, entry.len()) else {
+        return None
+    }
+    guard let line = try? head.to_string() else {
+        return None
+    }
+    if not line.equals(entry_header(key, &body)) {
+        return None
+    }
+    body
+}
+
+func write_entry(pending: String, final: String, entry: Data) -> Result<Void, SystemError> {
+    try write_bytes(pending, entry)
+    try File.rename(Path(s: pending), Path(s: final))
+    return
+}
+
+// Writes `bytes` to the file at `path`, replacing what it holds.
+public func write_bytes(path: String, bytes: Data) -> Result<Void, SystemError> {
+    var file = try File.create(Path(s: path))
+    let _ = try file.write(bytes)
+    try file.close()
+    return
+}

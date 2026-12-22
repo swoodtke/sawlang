@@ -593,6 +593,10 @@ compile of the run loads it.
   without it, such as a user's own, is never used.
 - The run lane gives itself `.build/run-lane/object-cache-run` on every run,
   and each of its cache pins a directory of the pin's own.
+- `tools/blade_lane.py` and `tools/freestanding_runner.py` run Blade with its
+  object store off (`BLADE_OBJECT_CACHE=off`), and `BLADE_CACHE_DIR` names a
+  directory of the lane's own. The lane's store checks turn it on under a
+  directory of the check's.
 - `compiler/tools/build.py`'s stage builds use whatever cache their caller
   has: the run's under a gate, the user's for `bin/sawc`.
 
@@ -827,7 +831,7 @@ make toolchain
 ```
 
 `tools/toolchain.py` is the one place anything locates a sawlang artifact — the
-compiler, Blade, and the `imgformat`/`toml`/`semver` packages a consumer
+compiler, Blade, and the `imgformat`/`toml`/`semver`/`sha256` packages a consumer
 compiles against. `sos_runner.py` computed none of those paths by the time it
 left, which is what let it move to the sawos repository (238 unit 5) — where
 the language is somewhere else — unchanged.
@@ -1097,6 +1101,8 @@ own `Saw.toml` and `blade test` suite (libs/README.md):
 - `libs/toml` — the TOML reader (Blade depends on it by path).
 - `libs/semver` — semantic versions / requirements (a `Comparable`/`Printable`
   dogfood).
+- `libs/sha256` — SHA-256, which Blade's build keys are; the same code as the
+  compiler's own copy, which the Blade lane checks.
 - `libs/imgformat` — the sosimg image layout, written once and read by both
   sides: Blade's `emit = "sosimg"` target writes images and an SOS kernel loads
   them. Design 238 D-a moved it here from `sos/` so the language repo builds
@@ -1104,8 +1110,7 @@ own `Saw.toml` and `blade test` suite (libs/README.md):
   header/segment rules a loader judges by.
 
 Run a package's own tests by pointing Blade at its directory (`blade test`
-from inside `libs/toml`, `libs/semver` or `libs/imgformat`); the `blade` stage
-runs all three.
+from inside its directory under `libs/`); the `blade` stage runs them all.
 
 Blade is an application, so its `Saw.lock` is committed. The library packages'
 are not: `blade build` writes no lock in a library, and each ships a one-line

@@ -52,7 +52,7 @@ compiler/          # The self-hosted compiler, in Saw (epic SL-398; README.md):
                    # arrives as tests/parse/ in SL-406 phase 2.
 blade/             # Blade package manager (written in Saw, built by sawc;
                    # the `blade` gate part, tools/blade_lane.py)
-libs/              # Real Saw library packages (semver, toml, imgformat), built
+libs/              # Real Saw library packages (semver, sha256, toml, imgformat), built
                    # and tested through Blade by the same lane
 libs/imgformat/    # the sosimg layout (design 238 unit 2, moved from sos/):
                    # Blade consumes it via a path dependency, the sawos

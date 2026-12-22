@@ -27,6 +27,7 @@ blade:
 		--module-path blade=blade/src \
 		--module-path toml=libs/toml/src \
 		--module-path semver=libs/semver/src \
+		--module-path sha256=libs/sha256/src \
 		--module-path imgformat=libs/imgformat/src
 
 install: blade

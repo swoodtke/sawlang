@@ -1,0 +1,191 @@
+// Source key - the Saw files of a build as text for its key.
+//
+// sawc finds a module by the name an import spells and then knows it by its
+// file's REAL path: the first module root holding that path gives the module
+// its name, one real file is one module however many names reach it, and the
+// nearest `Saw.toml` above it decides its package when no root holds it. So
+// the text says for each file what it is called, what it holds, and, where a
+// link or a root inside another root makes the real place differ from the
+// called one, what that place is. A place is said by root and path under it,
+// never by where the root lies, unless it is in no root. (SL-1352)
+
+import blade.linkinputs.{read_file}
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
+
+// The entries of `dir` as paths, sorted: `Directory.list` answers in the order
+// the system lists them, and a fingerprint must not depend on it. A directory
+// that cannot be listed has none, the same as an empty one.
+public func sorted_entries(dir: String) -> Vector<String> {
+    var paths = Vector<String>()
+    match Directory.list(Path(s: dir)) {
+        case Ok(entries) -> {
+            var i = 0
+            while i < entries.len() {
+                if let e = entries.get(i) {
+                    try! paths.push(e.as_string())
+                }
+                i = i + 1
+            }
+        },
+        case Err(_) -> {}
+    }
+    paths.sort()
+    move paths
+}
+
+// Append one input to `b`: what it is, its length and its text. With the
+// length, no two lists of inputs append the same text.
+public func append_field(b: &var StringBuilder, what: String, text: String) {
+    try! b.append("\n{what} {text.len()}\n")
+    try! b.append(text)
+}
+
+// The real path of `path`, "" when it has none: a dangling link, or nothing.
+func real_path(path: String) -> String {
+    match Path(s: path).canonical() {
+        case Ok(found) -> found.as_string(),
+        case Err(_) -> ""
+    }
+}
+
+// The path of `real` under the directory `root`, both real, or None when it is
+// not below it.
+func under(real: String, root: String) -> String? {
+    if root.is_empty() || real.len() <= root.len() + 1 || not real.starts_with("{root}/") {
+        return None
+    }
+    real.substring(root.len() + 1, real.len())
+}
+
+// The module roots of a build, in the order sawc is given them, and what the
+// key holds so far: each file and directory by its real path, with its position.
+public struct SourceWalk: NoCopy {
+    private dirs: Vector<String>
+    private reals: Vector<String>
+    private held: Map<String, Int>
+}
+
+extension SourceWalk {
+    public init(dirs: &Vector<String>) -> SourceWalk {
+        var reals = Vector<String>()
+        for dir in dirs.iter() {
+            try! reals.push(real_path(dir))
+        }
+        SourceWalk(dirs: dirs.copy(), reals: move reals, held: {:})
+    }
+
+    // Where the real path `real` is: the first root holding it and the path
+    // there. sawc maps every root but the last, the package's directory, so a
+    // file that one alone holds, or none, is said with the nearest directory
+    // above it that has a `Saw.toml` too.
+    func place(&self, real: String) -> String {
+        let last = self.reals.len() - 1
+        var i = 0
+        while i < last {
+            if let rest = under(real, self.reals[i]) {
+                return "root {i} {rest}"
+            }
+            i = i + 1
+        }
+        var package = ""
+        var above = Path(s: real).parent()
+        while let dir = above {
+            if File.exists(dir.join("Saw.toml")) {
+                package = dir.as_string()
+                break
+            }
+            above = dir.parent()
+        }
+        if let rest = under(real, self.reals[last]) {
+            let owner = under(package, self.reals[last]) ?? ""
+            return "root {last} {rest}\npackage {owner}"
+        }
+        "path {real}\npackage {package}"
+    }
+
+    // The position of `real` when the key holds it already, else None, having
+    // given it the next one.
+    func again(&var self, real: String) -> Int? {
+        if real.is_empty() {
+            return None
+        }
+        if let before = self.held.get(real) {
+            return before
+        }
+        let next = self.held.len()
+        self.held[real] = next
+        None
+    }
+
+    // Append the file at `path`: the name `named` it goes by, and its contents
+    // or which file of the key it is.
+    public func append_file(&var self, b: &var StringBuilder, named: String, path: String) {
+        append_field(&var b, "file", named)
+        if let before = self.again(real_path(path)) {
+            append_field(&var b, "same-as", before.to_string())
+        } else {
+            append_field(&var b, "text", read_file(path))
+        }
+    }
+
+    // Append what an import from root `i` can reach: every `*.saw` file under
+    // it, subdirectories included, in sorted order, and every `Saw.toml`, which
+    // decides who reaches a `public(package)` name.
+    public func append_root(&var self, b: &var StringBuilder, i: Int) {
+        self.append_directory(&var b, i, "", self.dirs[i])
+    }
+
+    // Append the directory `dir`, which is `under` root `i`. A name that starts
+    // with a dot is skipped, since no import spells one. A directory the key
+    // holds already, as one above this one that a link leads back to is, is
+    // named and not entered, so the walk ends whatever the links are.
+    func append_directory(&var self, b: &var StringBuilder, i: Int, under: String, dir: String) {
+        append_field(&var b, "directory", under)
+        if let before = self.again(real_path(dir)) {
+            append_field(&var b, "same-as", before.to_string())
+            return
+        }
+        let entries = sorted_entries(dir)
+        for entry in entries.iter() {
+            let e = Path(s: entry)
+            let name = e.file_name() ?? ""
+            if name.starts_with(".") {
+                continue
+            }
+            let called = if under.is_empty() { name } else { "{under}/{name}" }
+            // Listing is the directory test (`Directory.exists` answers true
+            // for a file too): opendir(3) on a regular file fails.
+            let is_directory = match Directory.list(e) {
+                case Ok(_) -> true,
+                case Err(_) -> false
+            }
+            if is_directory {
+                self.append_directory(&var b, i, called, entry)
+            } else if name.ends_with(".saw") || name.equals("Saw.toml") {
+                let real = real_path(entry)
+                if not real.equals("{self.reals[i]}/{called}") || self.is_nested(i) {
+                    append_field(&var b, "really", self.place(real))
+                }
+                self.append_file(&var b, called, entry)
+            }
+        }
+    }
+
+    // Whether an earlier root holds root `i`, whose files sawc then names by the
+    // earlier one.
+    func is_nested(&self, i: Int) -> Bool {
+        var k = 0
+        while k < i {
+            if self.reals[i].equals(self.reals[k]) {
+                return true
+            }
+            if let _ = under(self.reals[i], self.reals[k]) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+}

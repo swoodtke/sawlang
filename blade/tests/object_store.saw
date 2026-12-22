@@ -1,0 +1,183 @@
+// The object store: an entry comes back byte for byte under its own key and no
+// other; a damaged, truncated or misnamed one is a miss and is removed; a
+// directory that cannot be made or written keeps nothing and stops nothing; the
+// generations hold the bound and keep an entry in use; and the environment
+// names the directory, the bound and the two switches.
+
+import blade.layout.*
+import blade.linkinputs.{data_digest, read_bytes}
+import blade.store.*
+import std.data.{Data}
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+
+func scratch() -> String {
+    ".build/host/tests/object_store.scratch"
+}
+
+func bytes_of(text: String) -> Data {
+    var data = try! text.to_data()
+    // Not UTF-8, as an object file is not.
+    try! data.push(0xFF)
+    try! data.push(0)
+    data
+}
+
+func put(store: &var ObjectStore, key: String, text: String) {
+    let path = "{scratch()}/object.o"
+    try! write_bytes(path, bytes_of(text))
+    store.publish(key, path)
+}
+
+func holds(store: &var ObjectStore, key: String, text: String) -> Bool {
+    if let found = store.fetch(key) {
+        return data_digest(&found).equals(data_digest(&bytes_of(text)))
+    }
+    false
+}
+
+// Every entry of the store at `root`, as `gN/NAME`.
+func entries(root: String) -> Vector<String> {
+    var out = Vector<String>()
+    if let generations = try? Directory.list(Path(s: "{root}/objects")) {
+        for generation in generations.iter() {
+            if let files = try? Directory.list(generation) {
+                for file in files.iter() {
+                    try! out.push("{generation.file_name() ?? ""}/{file.file_name() ?? ""}")
+                }
+            }
+        }
+    }
+    out.sort()
+    move out
+}
+
+func check_round_trip() {
+    let root = "{scratch()}/round"
+    var store = ObjectStore.at(root, 100)
+    assert(store.fetch("k 1:-2:3") == None, "an empty store has nothing")
+    put(&var store, "k 1:-2:3", "one")
+    put(&var store, "k 1:2:3", "two")
+    assert(holds(&var store, "k 1:-2:3", "one"), "an entry comes back whole")
+    assert(holds(&var store, "k 1:2:3", "two"), "and under its own key")
+    assert(store.fetch("k 9:9:9") == None, "another key is a miss")
+    put(&var store, "k 1:2:3", "three")
+    assert(holds(&var store, "k 1:2:3", "three"), "a second publish replaces the entry")
+    assert(store.fetch("") == None, "a build with no key takes nothing")
+    put(&var store, "", "no key")
+    assert(entries(root).len() == 2, "and stores nothing, and no temporary file is left")
+}
+
+func check_damage() {
+    let root = "{scratch()}/damage"
+    let path = "{root}/objects/g1/k_1_2_3.o"
+    let other = "{root}/objects/g1/k_4_5_6.o"
+    var store = ObjectStore.at(root, 100)
+    put(&var store, "k 1:2:3", "the object")
+    let whole = try! read_bytes(path)
+
+    var flipped = whole
+    flipped[flipped.len() - 4] = 1
+    let damaged: Vector<Data> = [flipped, whole.slice(0, whole.len() - 1)!, whole.slice(0, 10)!, Data(),
+                                 bytes_of("not an entry\n")]
+    var i = 0
+    while i < damaged.len() {
+        try! write_bytes(path, damaged.get(i)!)
+        assert(store.fetch("k 1:2:3") == None, "damaged entry {i} is a miss")
+        assert(not File.exists(Path(s: path)), "and damaged entry {i} is removed")
+        i = i + 1
+    }
+    // A whole entry under another key's name is not that key's.
+    try! write_bytes(other, whole)
+    assert(store.fetch("k 4:5:6") == None, "an entry names its own key")
+    put(&var store, "k 1:2:3", "the object")
+    assert(holds(&var store, "k 1:2:3", "the object"), "the next publish restores it")
+}
+
+func check_unusable() {
+    // A file where the directory should be.
+    try! write_bytes("{scratch()}/file", bytes_of("x"))
+    var blocked = ObjectStore.at("{scratch()}/file", 100)
+    put(&var blocked, "k 1:2:3", "one")
+    assert(blocked.fetch("k 1:2:3") == None, "a store that cannot be made keeps nothing")
+    // A file where the first generation should be.
+    try! write_bytes("{scratch()}/object.o", bytes_of("x"))
+    var store = ObjectStore.at("{scratch()}/unwritable", 100)
+    try! write_bytes("{scratch()}/unwritable/objects/g1", bytes_of("x"))
+    put(&var store, "k 1:2:3", "one")
+    assert(store.fetch("k 1:2:3") == None, "nor does one whose generation cannot be written")
+    var none = ObjectStore.none()
+    put(&var none, "k 1:2:3", "one")
+    assert(none.fetch("k 1:2:3") == None, "nor does no store")
+}
+
+func check_bound() {
+    let root = "{scratch()}/bound"
+    // A bound of 8: a generation holds 4, and the fifth entry starts the next.
+    var store = ObjectStore.at(root, 8)
+    var most = 0
+    var i = 0
+    while i < 40 {
+        put(&var store, "k {i}:0:0", "object {i}")
+        assert(holds(&var store, "k 0:0:0", "object 0"), "an entry used by every build outlives each rotation, at {i}")
+        let held = entries(root).len()
+        if held > most {
+            most = held
+        }
+        i = i + 1
+    }
+    assert(most <= 10, "the store stays about its bound of 8, and held {most}")
+    assert(store.fetch("k 1:0:0") == None, "an entry nobody used is gone")
+    assert(holds(&var store, "k 39:0:0", "object 39"), "the newest is there")
+}
+
+func check_environment() {
+    let names: Vector<String> = ["BLADE_CACHE_DIR", "XDG_CACHE_HOME", "HOME", "BLADE_CACHE_ENTRIES",
+                                 "BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE"]
+    for name in names.iter() {
+        try! Env.unset(name)
+    }
+    assert(cache_directory() == None, "no variable names a directory")
+    var nowhere = ObjectStore.open(&try! store_setting())
+    assert(nowhere.fetch("k 1:2:3") == None, "and the store is then not used")
+    try! Env.set("HOME", "/h")
+    assert(cache_directory()!.equals("/h/.cache/blade"), "HOME is the last resort")
+    try! Env.set("XDG_CACHE_HOME", "/x")
+    assert(cache_directory()!.equals("/x/blade"), "XDG_CACHE_HOME comes before it")
+    try! Env.set("BLADE_CACHE_DIR", "/b")
+    assert(cache_directory()!.equals("/b"), "BLADE_CACHE_DIR is the directory itself")
+
+    let plain = try! store_setting()
+    assert(plain.on && plain.entries == 2048, "the store is on by default")
+    let switches: Vector<String> = ["BLADE_OBJECT_CACHE", "SAWC_OBJECT_CACHE"]
+    for name in switches.iter() {
+        try! Env.set(name, "off")
+        assert(not (try! store_setting()).on, "{name}=off turns the store off")
+        try! Env.set(name, "on")
+        assert((try! store_setting()).on, "{name}=on leaves it on")
+        try! Env.unset(name)
+    }
+    try! Env.set("BLADE_CACHE_ENTRIES", "50")
+    assert((try! store_setting()).entries == 50, "the bound is the variable's")
+    let bounds: Vector<String> = ["1", "0", "-4", "many"]
+    for wrong in bounds.iter() {
+        try! Env.set("BLADE_CACHE_ENTRIES", wrong)
+        assert((try? store_setting()) == None, "BLADE_CACHE_ENTRIES={wrong} is refused")
+    }
+    try! Env.unset("BLADE_CACHE_ENTRIES")
+    try! Env.set("BLADE_OBJECT_CACHE", "maybe")
+    assert((try? store_setting()) == None, "BLADE_OBJECT_CACHE=maybe is refused")
+}
+
+func main() {
+    let _ = Path(s: scratch()).remove_tree()
+    assert(Path(s: scratch()).ensure_dir(), "scratch directory available")
+    check_round_trip()
+    check_damage()
+    check_unusable()
+    check_bound()
+    check_environment()
+    print("object_store: ok")
+}

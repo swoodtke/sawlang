@@ -442,8 +442,9 @@ public func clang_identity(clang: String) -> Result<String, NativeError> {
 }
 
 /// The identity of the build tool `tool` (`what` names it in a refusal): its
-/// path and the first line of `--version`, so a tool replaced at the same path
-/// by another version is not mistaken for the one that built the last output.
+/// path, the first line of `--version` and, for a script, its text, so a tool
+/// replaced at the same path by another version, or a wrapper that passes other
+/// arguments, is not mistaken for the one that built the last output.
 public func tool_identity(tool: String, what: String) -> Result<String, NativeError> {
     var ask = Command(program: tool)
     try! ask.arg("--version")
@@ -453,7 +454,7 @@ public func tool_identity(tool: String, what: String) -> Result<String, NativeEr
                 return NativeError(msg: "{what} `{tool}` does not run: `{tool} --version` failed")
             }
             let lines = try! out.stdout.split("\n")
-            return "{tool}\n{lines.get(0) ?? ""}"
+            return "{tool}\n{lines.get(0) ?? ""}\n{script_digest(tool)}"
         },
         case Err(e) -> {
             return NativeError(msg: "could not launch {what} `{tool}`: {e}")

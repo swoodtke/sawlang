@@ -357,7 +357,7 @@ def test_unknown_package(tmp):
     expect_error("a package the resolver does not own is named as such",
                  lambda: tc.module_source("nosuch"),
                  "is not a sawlang package this resolver owns",
-                 "imgformat", "semver", "toml")
+                 "imgformat", "semver", "sha256", "toml")
 
 
 TESTS = [
