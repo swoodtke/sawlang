@@ -12,7 +12,9 @@
 // A window's loan lives until its `window_close`, on the edges it opened on:
 // a conditional lend's absent edge carries none. A spawn loan lives until a
 // `join` of its handle, on the paths that reach one, and is refused where it
-// is made when it is still held at a return (`loan.spawn-unjoined`).
+// is made when it is still held at a return (`loan.spawn-unjoined`), or when a
+// window it reaches its place through closes first and the close may run
+// something (`loan.spawn-outlives-window`).
 // Any other loan lives while a
 // local carrying it is live, the backward liveness of locals over the CFG, or
 // while a window it was handed to as an argument is open. A local carries
@@ -152,6 +154,9 @@ public struct BorrowckLoan {
     // The spawn loan this one copies when a whole move of its group carried it
     // (`carry_groups`), or -1.
     carried_from: Int
+    // A spawn loan refused because a window it reaches through closes first
+    // (`check_spawn_window`).
+    outlives: Bool
 }
 
 // One access of a statement or terminator.
@@ -229,6 +234,12 @@ public struct BorrowckLoans {
     carry_stmt: Vector<Int>
     carry_first: Vector<Int>
     carry_at: Vector<Int>
+    // The windows each spawn borrow reaches its place through: the spawn
+    // loan, the window, and the borrow's own node, one run each
+    // (`reached_windows`).
+    through_loan: Vector<Int>
+    through_window: Vector<Int>
+    through_source: Vector<Int>
     // Per local, the first window-open call in block order taking it whole
     // as an argument, or -1.
     open_taking: Vector<Int>
@@ -672,7 +683,9 @@ extension BorrowckProgram {
                                   site_first: Vector<Int>(), site_loans: Vector<Int>(),
                                   release_first: Vector<Int>(), release_at: Vector<Int>(), carry_from: Vector<Int>(),
                                   carry_to: Vector<Int>(), carry_block: Vector<Int>(), carry_stmt: Vector<Int>(),
-                                  carry_first: Vector<Int>(), carry_at: Vector<Int>(), open_taking: Vector<Int>(),
+                                  carry_first: Vector<Int>(), carry_at: Vector<Int>(), through_loan: Vector<Int>(),
+                                  through_window: Vector<Int>(), through_source: Vector<Int>(),
+                                  open_taking: Vector<Int>(),
                                   held_first: Vector<Int>(), held_loans: Vector<Int>(), window_first: Vector<Int>(),
                                   window_loans: Vector<Int>(), spawn_list: Vector<Int>(), gathered: Vector<Int>(),
                                   gather_walks: 0, holder_local: Vector<Bool>(), any_holder: false)
@@ -1464,7 +1477,7 @@ extension BorrowckProgram {
                                            tie_first: 0, tie_count: 0, captured: kind == BorrowckLoanKind.Capture,
                                            argument: false, escape: BorrowckEscape.Contained, escape_local: -1,
                                            source: -1, source_local: -1, site: -1, group: BorrowckPath.none(),
-                                           unjoined: false, pin: false, carried_from: -1))
+                                           unjoined: false, pin: false, carried_from: -1, outlives: false))
     }
 
     // Whether `rv` casts to an integer type: an address kept as an integer
@@ -1599,7 +1612,9 @@ extension BorrowckProgram {
     // place is traced to the root it charges, and two borrows of one root in
     // one mode at one site are one loan. A loan a call nested in the root's
     // arguments makes ends with the statement, carried by no operand. A
-    // non-escaping function parameter an operand reads is a borrow too.
+    // non-escaping function parameter an operand reads is a borrow too. The
+    // windows a borrow reaches its place through are recorded with its loan
+    // (`reached_windows`), and `check_spawn_window` asks each at its close.
     // ENTRY POINTS:
     //     argument
     //     capture
@@ -1641,7 +1656,9 @@ extension BorrowckProgram {
                         continue
                     }
                     let root = self.borrowck_trace(f, &loan.path, &var facts)
-                    if self.spawn_loan_made(&facts, first, &root, loan.exclusive) {
+                    let same = self.spawn_loan_made(&facts, first, &root, loan.exclusive)
+                    if same >= 0 {
+                        self.reached_windows(f, same, &loan, &var facts)
                         continue
                     }
                     self.add_loan(&var facts, BorrowckLoanKind.Spawn, root, loan.exclusive, block.term_node,
@@ -1655,6 +1672,7 @@ extension BorrowckProgram {
                     held.captured = loan.kind == BorrowckLoanKind.Capture || loan.captured
                     held.argument = not held.captured
                     facts.loans[s] = held
+                    self.reached_windows(f, s, &loan, &var facts)
                 }
                 self.function_value_loan(f, &var facts, operand, &from, &to, first, block.call, block.term_node,
                                          block.term_closing, at, holder, &group)
@@ -2116,7 +2134,7 @@ extension BorrowckProgram {
                 continue
             }
             let root = BorrowckPath(local: param, static_decl: -1, first: facts.projs.len(), count: 0)
-            if self.spawn_loan_made(&facts, first, &root, false) {
+            if self.spawn_loan_made(&facts, first, &root, false) >= 0 {
                 continue
             }
             self.add_loan(&var facts, BorrowckLoanKind.Spawn, root, false, node, closing, b, -1, -1, holder)
@@ -2200,17 +2218,60 @@ extension BorrowckProgram {
         self.borrowck_path_text(f, &raw, &facts)
     }
 
-    // Whether a spawn loan from `first` on charges `root` in that mode.
-    func spawn_loan_made(&self, facts: &BorrowckLoans, first: Int, root: &BorrowckPath, exclusive: Bool) -> Bool {
+    // The spawn loan from `first` on that charges `root` in that mode, or -1.
+    func spawn_loan_made(&self, facts: &BorrowckLoans, first: Int, root: &BorrowckPath, exclusive: Bool) -> Int {
         var n = first
         while n < facts.loans.len() {
             let loan = facts.loans[n]
-            n = n + 1
             if loan.exclusive == exclusive && borrowck_same_path(&facts, &loan.path, &root) {
-                return true
+                return n
+            }
+            n = n + 1
+        }
+        -1
+    }
+
+    // Records each window borrow `loan`, which spawn loan `n` stands for,
+    // reaches its place through, on the way `borrowck_trace` takes it to its
+    // root: the task may use the borrow until its join, so each of them is
+    // held to `check_spawn_window`, not only the innermost.
+    func reached_windows(&self, f: Int, n: Int, loan: &BorrowckLoan, facts: &var BorrowckLoans) {
+        var at = loan.path
+        var steps = 0
+        while steps <= facts.local_count {
+            steps = steps + 1
+            let w = self.window_through(f, &at, &facts)
+            if w >= 0 {
+                try! facts.through_loan.push(n)
+                try! facts.through_window.push(w)
+                try! facts.through_source.push(loan.node)
+            }
+            at = self.trace_once(f, &at, false, &var facts)
+            if at.count < 0 {
+                return
             }
         }
-        false
+    }
+
+    // The window whose lent reference path `p` starts by reading through,
+    // possibly an optional one reached through its payload, or -1.
+    func window_through(&self, f: Int, p: &BorrowckPath, facts: &BorrowckLoans) -> Int {
+        let l = p.local
+        if l < 0 || p.count < 1 || facts.def_count[l] != 1 || facts.def_stmt[l] >= 0 {
+            return -1
+        }
+        let c = self.mir.calls[self.mir.blocks[self.mir.funcs[f].block_first + facts.def_block[l]].call]
+        if c.kind != MirCallKind.WindowOpen || c.window < 0 {
+            return -1
+        }
+        let first = facts.projs[p.first].kind
+        if first == MirProjKind.Deref {
+            return c.window
+        }
+        if p.count > 1 && first != MirProjKind.Field && facts.projs[p.first + 1].kind == MirProjKind.Deref {
+            return c.window
+        }
+        -1
     }
 
     // Where each spawn loan from `first` on is released: after a `join` of a
@@ -3363,20 +3424,12 @@ extension BorrowckProgram {
         let first = facts.projs[p.first]
         let s = facts.def_stmt[l]
         if s < 0 {
-            // A call's destination: a window's lent reference, possibly an
-            // optional one reached through its payload.
-            let c = self.mir.calls[self.mir.blocks[self.mir.funcs[f].block_first + facts.def_block[l]].call]
-            if c.kind != MirCallKind.WindowOpen || c.window < 0 {
+            // A call's destination: only a window's lent reference traces on.
+            let w = self.window_through(f, &p, &facts)
+            if w < 0 || (selecting_stops && self.window_selects(f, w)) {
                 return BorrowckPath.none()
             }
-            var through = first.kind == MirProjKind.Deref
-            if p.count > 1 && first.kind != MirProjKind.Field && facts.projs[p.first + 1].kind == MirProjKind.Deref {
-                through = true
-            }
-            if not through || (selecting_stops && self.window_selects(f, c.window)) {
-                return BorrowckPath.none()
-            }
-            return facts.window_path[c.window]
+            return facts.window_path[w]
         }
         if first.kind != MirProjKind.Deref {
             return BorrowckPath.none()

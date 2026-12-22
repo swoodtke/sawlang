@@ -33,6 +33,9 @@ directory specifies:
   new std under `--std-root std`, check with no refusal and no `INVARIANT`;
 - each generated program of `LONG_PROGRAMS`, deeper than any fixed budget of
   the loan analysis would reach, is refused first by its rule, or by none;
+- each generated program of `spawn_window_programs`, one per cell of the matrix
+  of spawn kind, what carries the borrow out of the window and accessor, is
+  refused first by its rule, or by none;
 - every tests/corpus program that expects a move error is refused by a
   borrow-check rule, or `differential.tsv` says why not, and no line there
   names a program the borrow check does refuse;
@@ -700,33 +703,165 @@ LONG_PROGRAMS = (
 )
 
 
+# What every program of the spawn-window matrix declares: one accessor per way
+# a close can run something, and a plain one whose close runs nothing.
+SPAWN_WINDOW_HEAD = '''import std.mutex.{Mutex}
+import std.spinlock.{SpinLock}
+import std.task.{yield_now}
+
+struct Store { lock: Mutex<Int>, value: Int, uses: Int }
+extension Store: NoCopy {}
+extension Store {
+    func counted(&var self) borrows -> &var Int {
+        lend self.value
+        self.uses += 1
+    }
+    func dropping(&var self) borrows -> &var Int {
+        let held: Vector<Int> = [1]
+        lend self.value
+    }
+    func forwarded(&self) borrows(sync) -> &var Int { lend self.lock.lock() }
+    func nested(&var self) borrows -> &var Int { lend self.counted() }
+    func plain(&var self) borrows -> &var Int { lend self.value }
+    func audited(&var self) unsafe borrows -> &var Int {
+        lend self.value
+        CLOSES = 1
+    }
+    func keyed<K>(&var self, key: K) borrows -> &var Int { lend self.value }
+    func maybe(&var self, ready: Bool) borrows -> &var Int? {
+        if not ready { return None }
+        lend self.value
+        self.uses += 1
+    }
+}
+
+unsafe static var CLOSES: Int = 0
+
+trait Slotted {
+    func slot(&var self) borrows -> &var Int
+}
+
+static GLOBAL: SpinLock<Int>
+
+func bump(n: &var Int) -> Int {
+    yield_now()
+    n += 1
+    n
+}
+func run(f: () sendable -> Int) -> Int {
+    yield_now()
+    f()
+}
+'''
+
+# Each accessor as the program's `s` reaches it: its place, and whether its
+# window is `borrows(sync)`, which admits no join. The close runs nothing where
+# the place's name ends in `plain`: a generic accessor drops its key, so its
+# own type arguments decide.
+SPAWN_WINDOW_PLACES = (
+    ("mutex", "s.lock.lock()", True),
+    ("static-spinlock", "GLOBAL.lock()", True),
+    ("forwarded-lock", "s.forwarded()", True),
+    ("epilogue", "s.counted()", False),
+    ("local-drop", "s.dropping()", False),
+    ("forwarded-epilogue", "s.nested()", False),
+    ("bound", "s.slot()", False),
+    ("static-write", "s.audited()", False),
+    ("owned-key", 's.keyed("a key")', False),
+    ("forced-conditional", "s.maybe(true)!", False),
+    ("generic-plain", "s.keyed(3)", False),
+    ("plain", "s.plain()", False),
+)
+
+# How each spawn's borrow outlives the window, by the lines of a body whose
+# window is on PLACE, each body joining after the window has closed.
+SPAWN_WINDOW_OUTLIVED = (
+    ("group-argument", ("let g = TaskGroup()", "let h = g.spawn(bump(&var PLACE))", "h.join()")),
+    ("group-capture", ("let g = TaskGroup()",
+                       "borrow var x = PLACE { let _ = g.spawn(run({ [&var x] in x += 1; x })) }", "g.join()", "0")),
+    ("group-handle", ("let g = TaskGroup()", "let h = borrow var x = PLACE { g.spawn(bump(&var x)) }", "h.join()")),
+    ("group-moved", ("let g = borrow var x = PLACE {", "    let made = TaskGroup()",
+                     "    let _ = made.spawn(bump(&var x))", "    move made", "}", "g.join()", "0")),
+    ("task-argument", ("let h = Task.spawn(bump(&var PLACE))", "h.join()")),
+    ("task-capture", ("let h = borrow var x = PLACE { Task.spawn(run({ [&var x] in x += 1; x })) }", "h.join()")),
+    ("task-handle", ("let h = borrow var x = PLACE { Task.spawn(bump(&var x)) }", "h.join()")),
+    ("thread-handle", ("var t = borrow var x = PLACE { try! Thread.spawn { [&var x] in x += 1; x } }", "t.join()")),
+)
+
+# The same spawns joined before the window closes.
+SPAWN_WINDOW_JOINED = (
+    ("group-argument", ("let g = TaskGroup()", "borrow var x = PLACE {", "    let h = g.spawn(bump(&var x))",
+                        "    h.join()", "}")),
+    ("group-capture", ("let g = TaskGroup()", "borrow var x = PLACE {",
+                       "    let _ = g.spawn(run({ [&var x] in x += 1; x }))", "    g.join()", "    x", "}")),
+    ("task-argument", ("borrow var x = PLACE {", "    let h = Task.spawn(bump(&var x))", "    h.join()", "}")),
+    ("task-capture", ("borrow var x = PLACE {", "    let h = Task.spawn(run({ [&var x] in x += 1; x }))",
+                      "    h.join()", "}")),
+    ("thread-capture", ("borrow var x = PLACE {", "    var t = try! Thread.spawn { [&var x] in x += 1; x }",
+                        "    t.join()", "}")),
+)
+
+
+def spawn_window_programs():
+    """The matrix of the spawn-window rule (`check_spawn_window`): a (name,
+    source, rule) per cell, `rule` the one it is refused by first, or None. A
+    `borrows(sync)` window admits no join in its block, so there the joined
+    shape is typecheck's `borrows.sync-window`."""
+    out = []
+    for shapes, when in ((SPAWN_WINDOW_OUTLIVED, "outlived"), (SPAWN_WINDOW_JOINED, "joined")):
+        for shape, body in shapes:
+            for place, text, sync in SPAWN_WINDOW_PLACES:
+                rule = None
+                if when == "outlived" and not place.endswith("plain"):
+                    rule = "loan.spawn-outlives-window"
+                elif when == "joined" and sync:
+                    rule = "borrows.sync-window"
+                head = "func work<T: Slotted>(s: &var T)" if place == "bound" else "func work(s: &var Store)"
+                effect = " blocking" if shape.startswith("thread") else ""
+                lines = ["", "%s%s -> Int {" % (head, effect)]
+                lines += ["    " + line.replace("PLACE", text) for line in body] + ["}", "", "func main() {", "}"]
+                out.append(("%s.%s.%s" % (when, shape, place), SPAWN_WINDOW_HEAD + "\n".join(lines) + "\n", rule))
+    return out
+
+
 def check_long_programs(failures, counts):
     """Each of `LONG_PROGRAMS` is refused first by its rule, or by none, with
     no `INVARIANT`."""
-    directory = os.path.join(REPO, ".build", "borrowck_long")
+    check_generated("long", LONG_PROGRAMS, failures, counts)
+
+
+def check_spawn_windows(failures, counts):
+    """Each cell of `spawn_window_programs`, in the same way."""
+    check_generated("spawn-window", spawn_window_programs(), failures, counts)
+
+
+def check_generated(what, programs, failures, counts):
+    """Each (name, source, rule) of `programs` is refused first by its rule, or
+    by none, with no `INVARIANT`."""
+    directory = os.path.join(REPO, ".build", "borrowck_" + what)
     os.makedirs(directory, exist_ok=True)
     paths = []
-    for name, source, _ in LONG_PROGRAMS:
+    for name, source, _ in programs:
         path = os.path.join(directory, name + ".saw")
         with open(path, "w") as fh:
             fh.write(source)
         paths.append(rel(path))
     code, out = sawc(["--check", "--std-root", "std"] + paths)
     got = records(out)
-    for path, (name, _, rule) in zip(paths, LONG_PROGRAMS):
+    for path, (name, _, rule) in zip(paths, programs):
         record = got.get(path)
         if record is None:
-            failures.append("borrowck long program %s: no record" % name)
+            failures.append("borrowck %s program %s: no record" % (what, name))
             continue
         for line in record.split("\n"):
             if line.startswith("INVARIANT\t"):
-                failures.append("borrowck long program %s: %s" % (name, line))
+                failures.append("borrowck %s program %s: %s" % (what, name, line))
         found = first_error(record)
         found_rule = found[0] if found else None
         if found_rule != rule:
-            failures.append("borrowck long program %s: expected %s, refused as %s"
-                            % (name, rule or "no refusal", found_rule or "nothing"))
-        counts["long programs"] = counts.get("long programs", 0) + 1
+            failures.append("borrowck %s program %s: expected %s, refused as %s"
+                            % (what, name, rule or "no refusal", found_rule or "nothing"))
+        counts[what + " programs"] = counts.get(what + " programs", 0) + 1
 
 
 def record_says(record):
@@ -901,6 +1036,7 @@ def run(write=False, fill=False):
     build.guarded(failures, "borrowck premise", check_premise, failures, counts)
     build.guarded(failures, "borrowck acceptance", check_acceptance, failures, counts)
     build.guarded(failures, "borrowck long programs", check_long_programs, failures, counts)
+    build.guarded(failures, "borrowck spawn windows", check_spawn_windows, failures, counts)
     build.guarded(failures, "borrowck corpus", check_corpus, failures, counts)
     return failures, counts
 

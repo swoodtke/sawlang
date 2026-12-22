@@ -376,6 +376,9 @@ conformance/K304_spawn_borrow_crossing.saw	pass	judged by its own directives	spa
 conformance/K305_thread_borrow_exclusive.saw	pass	judged by its own directives	loan.read-while-exclusive: exclusive access violation: `n` cannot be read here — the thread spawned at 17:31 holds `&var n` until `t.join()` releases it; join the thread first — `t.join()` ends the bo
 conformance/K307_live_taskgroup_moves_and_joins_at_final_owner.saw	pass	judged by its own directives	-
 conformance/K30_generic_container_of_group_moves.saw	pass	judged by its own directives	-
+conformance/K311_spawn_borrow_outlives_window.saw	pass	judged by its own directives	loan.spawn-outlives-window: the task this `group.spawn` makes holds `&var a` through the window of `Mutex.lock` opened at 26:31, which closes before the task is joined: closing it releases what the ac
+conformance/K312_spawn_borrow_through_plain_accessor.saw	pass	judged by its own directives	-
+conformance/K313_spawn_borrow_joined_in_window.saw	pass	judged by its own directives	-
 conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own directives	coro.spawn-not-send: cannot spawn `bump_many`: parameter `a` of type `std.arc.Arc<K31_generic_arc_share_at_non_sync_refused.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives	-
 conformance/K33_suspending_enum_method_embedded.saw	pass	judged by its own directives	-

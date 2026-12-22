@@ -1,0 +1,31 @@
+// refuses: loan.spawn-outlives-window at 20:30
+// Joined on one branch of the block only: the window closes on the other with
+// the task running, and the join after the block comes too late.
+struct Meter { value: Int, uses: Int }
+extension Meter {
+    func counted(&var self) borrows -> &var Int {
+        lend self.value
+        self.uses += 1
+    }
+}
+
+func bump(n: &var Int) -> Int {
+    n += 1
+    n
+}
+
+func work(m: &var Meter, early: Bool) {
+    var g = TaskGroup()
+    borrow var x = m.counted() {
+        let h = g.spawn(bump(&var x))
+        if early {
+            print(h.join())
+        }
+    }
+    g.join()
+}
+
+func main() {
+    var m = Meter(value: 0, uses: 0)
+    work(&var m, false)
+}

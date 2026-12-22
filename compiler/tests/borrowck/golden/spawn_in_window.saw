@@ -1,0 +1,86 @@
+// The legal shapes beside `loan.spawn-outlives-window`: a borrow through a
+// window whose close runs code, joined before that window closes, by each spawn
+// and by a group join, and in one statement; and a borrow through a window
+// whose close runs nothing, joined after it: `Vector.[]`, `Vector.find`, a
+// slice, `Box.value`, `Arc.value`, a forwarding accessor, and a `Map.[]` whose
+// key owns nothing.
+import std.task.{yield_now}
+
+struct Meter { value: Int, uses: Int, row: Vector<Int> }
+extension Meter: NoCopy {}
+extension Meter {
+    func counted(&var self) borrows -> &var Int {
+        lend self.value
+        self.uses += 1
+    }
+    func cell(&var self, i: Int) borrows -> &var Int {
+        lend self.row[i]
+    }
+}
+
+func bump(n: &var Int) -> Int {
+    yield_now()
+    n += 1
+    n
+}
+
+func total(v: &[Int]) -> Int {
+    yield_now()
+    v[0] + v.len()
+}
+
+func length(v: &Vector<Int>) -> Int {
+    yield_now()
+    v.len()
+}
+
+func run(f: () sendable -> Int) -> Int {
+    yield_now()
+    f()
+}
+
+func joined_inside(m: &var Meter) -> Int {
+    var g = TaskGroup()
+    let a = borrow var x = m.counted() {
+        let h = g.spawn(bump(&var x))
+        h.join()
+    }
+    borrow var x = m.counted() {
+        let _ = g.spawn(run({ [&var x] in x += 1; x }))
+        g.join()
+    }
+    let b = borrow var x = m.counted() {
+        let h = Task.spawn(bump(&var x))
+        h.join()
+    }
+    let c = borrow var x = m.counted() {
+        var t = try! Thread.spawn { [&var x] in x += 1; x }
+        t.join()
+    }
+    a + b + c + g.spawn(bump(&var m.counted())).join()
+}
+
+func closes_nothing(m: &var Meter) -> Int {
+    var g = TaskGroup()
+    var v: Vector<Int> = [1, 2, 3]
+    var boxed = try! Box<Int>.make(4)
+    let shared = try! Arc<Vector<Int>>(value: [5, 6])
+    var ages: Map<Int, Int> = {1: 36}
+    let a = g.spawn(bump(&var v[1]))
+    let b = g.spawn(bump(&var boxed.value()))
+    let c = g.spawn(length(&shared.value()))
+    let d = g.spawn(bump(&var ages[1]))
+    let e = g.spawn(bump(&var m.cell(0)))
+    let first = a.join() + b.join() + c.join() + d.join() + e.join()
+    let f = g.spawn(total(&v[1..]))
+    let second = f.join()
+    let h = if var x = v.find(0) { g.spawn(bump(&var x)) } else { return 0 }
+    first + second + h.join()
+}
+
+func main() {
+    var m = Meter(value: 0, uses: 0, row: [7])
+    print(joined_inside(&var m))
+    print(closes_nothing(&var m))
+    print(m.uses)
+}

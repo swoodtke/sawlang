@@ -1,0 +1,18 @@
+// refuses: loan.spawn-outlives-window at 14:33
+// The whole group leaves the block that holds the lock, and its tasks with it.
+import std.mutex.{Mutex}
+
+func bump(n: &var Int) -> Int {
+    n += 1
+    n
+}
+
+func main() {
+    let m = Mutex<Int>(value: 0)
+    let g = borrow var x = m.lock() {
+        let made = TaskGroup()
+        let _ = made.spawn(bump(&var x))
+        move made
+    }
+    g.join()
+}

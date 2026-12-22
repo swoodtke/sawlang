@@ -7149,6 +7149,10 @@ windows, the outer opening first and closing last. Two lent arguments in one
 call run their prologues in argument order and their epilogues LIFO, because
 that is what nesting means.
 
+A task may be handed a place reached through a window. When closing the window
+may run something, the task must be joined before it closes (see
+[The borrow's extent is the task's life](#the-borrows-extent-is-the-tasks-life)).
+
 **Everything inside the window runs against the enclosing scope's own
 bindings.** The code in a window is code you wrote where you wrote it, so a
 local it names is *borrowed*, never copied — which is what lets a move-only
@@ -13505,6 +13509,87 @@ let h = group.spawn(run({ [&var n] in n = n + 1; n }))
 //        every path to the function's end: `h.join()` does not reach every
 //        return. A group's drop does not end the borrow …
 ```
+
+**A window the borrow was taken through may not close first.** A borrow may
+reach its root through an accessor's [window](#window-extent-and-nesting):
+`&var m.lock()`, or a `[&var x]` capture of a `borrow var x = m.lock()` binding.
+When closing that window may run something, the task must be joined before it
+closes, whichever spawn made the task. Closing may run something when the
+accessor
+
+- has code after its `lend` (a lock releases itself there),
+- has a local that owns something, which is dropped there,
+- holds another such window open, as one that lends through a `lock()` does, or
+- is chosen by a type parameter's bound or an `any Trait`, so its body is not
+  known here.
+
+Charging the root is not enough in these cases. Another `Arc` copy, a second
+reference to the same `Mutex` or the name of a `static` reaches the same
+storage as soon as the accessor has let it go. Every window on the way to the
+root counts, `lock()` in `a.value().lock()[0]` as much as `[]`, and so does a
+shared borrow:
+
+```saw-error
+// error-rule: loan.spawn-outlives-window
+// error-contains: through the window of `Mutex.lock`
+import std.mutex.{Mutex}
+
+func bump(n: &var Int) -> Int { n += 1; n }
+
+let shared = try! Arc(value: Mutex<Int>(value: 0))
+var group = TaskGroup()
+let h = group.spawn(bump(&var shared.value().lock()))
+// error: the task this `group.spawn` makes holds `&var shared` through the
+//        window of `Mutex.lock` opened above, which closes before the task is
+//        joined: closing it releases what the accessor holds while the task may
+//        still use the reference; hand the task the shared owner (an `Arc`
+//        clone) and let it take the lock itself
+print(h.join())
+```
+
+The window of an unnamed lend closes with its statement, and a named one's at
+the end of its block, so a handle or a whole group moved out of the block is
+refused too. Two spellings are accepted. One joins inside the block that holds
+the window open. A `borrows(sync)` window admits no join in its block, so a
+lock needs the other: give the task an `Arc` copy, and let it take the lock
+itself.
+
+```saw
+import std.mutex.{Mutex}
+
+struct Meter { value: Int, uses: Int }
+extension Meter {
+    func counted(&var self) borrows -> &var Int {
+        lend self.value
+        self.uses += 1
+    }
+}
+
+func bump(n: &var Int) -> Int { n += 1; n }
+
+func add(shared: Arc<Mutex<Int>>, amount: Int) -> Int {
+    borrow var total = shared.value().lock() { total += amount; total }
+}
+
+func main() {
+    var meter = Meter(value: 0, uses: 0)
+    var group = TaskGroup()
+    borrow var value = meter.counted() {
+        let h = group.spawn(bump(&var value))
+        print(h.join())                      // prints: 1
+    }
+    let shared = try! Arc(value: Mutex<Int>(value: 5))
+    let h = group.spawn(add(shared, 2))
+    print(h.join())                          // prints: 7
+}
+```
+
+An accessor whose close runs nothing (`v[i]`, `v.find(i)`, `Box.value`,
+`Arc.value`) needs no such join. The borrow is charged to its root and held
+until the task is joined, as a borrow of a field is. `Map`'s `m[key]` takes its
+key by value and drops it at the close, so with a key type that owns something,
+such as `String`, the task is joined inside a `borrow var e = m[key]` block or
+given `m.find(&key)`'s place.
 
 **The group's path is pinned until the join.** A `group.join()` releases by the
 path the spawn named its group with, so that path has to keep naming one group.

@@ -1,0 +1,29 @@
+// refuses: loan.spawn-outlives-window at 22:26
+// An `any` receiver's accessor is chosen at run time, so its close is assumed to
+// run something.
+trait Slotted {
+    func slot(&var self) borrows -> &var Int
+}
+
+struct Plain { n: Int }
+extension Plain: Slotted {
+    func slot(&var self) borrows -> &var Int {
+        lend self.n
+    }
+}
+
+func bump(n: &var Int) -> Int {
+    n += 1
+    n
+}
+
+func work(s: &var any Slotted) -> Int {
+    var g = TaskGroup()
+    let h = g.spawn(bump(&var s.slot()))
+    h.join()
+}
+
+func main() {
+    var p = Plain(n: 1)
+    print(work(&var p))
+}

@@ -1,0 +1,15 @@
+// refuses: loan.spawn-outlives-window at 13:26
+// `Map.[]` takes its key by value and drops it when its window closes, so a
+// key that owns something runs a drop there. A `Map<Int, V>`'s does not
+// (golden `spawn_in_window`).
+func bump(n: &var Int) -> Int {
+    n += 1
+    n
+}
+
+func main() {
+    var ages: Map<String, Int> = {"ada": 36}
+    var g = TaskGroup()
+    let h = g.spawn(bump(&var ages["ada"]))
+    print(h.join())
+}

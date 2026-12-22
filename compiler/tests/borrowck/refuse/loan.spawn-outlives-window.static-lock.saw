@@ -1,0 +1,15 @@
+// refuses: loan.spawn-outlives-window at 13:29
+// message: let the task name `COUNT` and open the window itself
+import std.spinlock.{SpinLock}
+
+static COUNT: SpinLock<Int>
+
+func bump(n: &var Int) -> Int {
+    n += 1
+    n
+}
+
+func main() {
+    let h = Task.spawn(bump(&var COUNT.lock()))
+    print(h.join())
+}

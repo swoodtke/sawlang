@@ -3761,6 +3761,31 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   a join releases; a move into a call, a capture, a container or the result
   carries the borrow where no join can name it (`loan.spawn-unjoined`), and the
   moved-from path releases nothing.
+- **A SPAWN BORROW MAY NOT OUTLIVE A WINDOW WHOSE CLOSE RUNS SOMETHING
+  (SL-1353).** A borrow taken through an accessor (`&var m.lock()`, or a
+  `[&var x]` of a `borrow var x = m.lock()` binding) must be joined before that
+  window closes, on every spawn form, when the accessor has code after its
+  `lend`, drops an owning local, forwards such a window, or is a bound's or an
+  `any`'s: else `loan.spawn-outlives-window`. Every window on the way to the
+  root counts (`a.value().lock()[0]` is refused for its `lock()`), and `&` as
+  much as `&var`. An unnamed lend's window ends with its statement.
+  ```saw-error
+  // error-rule: loan.spawn-outlives-window
+  // error-contains: through the window of `Mutex.lock`
+  import std.mutex.{Mutex}
+  func bump(n: &var Int) -> Int { n += 1; n }
+
+  let shared = try! Arc(value: Mutex<Int>(value: 0))
+  var group = TaskGroup()
+  let h = group.spawn(bump(&var shared.value().lock()))  // error: the lock is
+  print(h.join())                                        //   released first
+  ```
+  Two ways out: spawn AND join inside the `borrow var x = pool.checkout() { … }`
+  block, or give the task an `Arc` copy and let it take the lock itself. A lock
+  has only the second: a join in a `borrows(sync)` block is
+  `borrows.sync-window`. Untouched: `v[i]`, `v.find(i)`, `Box.value`,
+  `Arc.value`, whose close runs nothing. `m[key]` drops its key at the close, so
+  with a `String` key use `m.find(&key)`.
 - **AN MT GROUP TAKES NEITHER SPELLING.** A reference is not `Send`
   (``parameter `n` of type `&var Int` is not `Send` ``), and a closure is not
   either, so the capture is refused one indirection out. Share cross-thread

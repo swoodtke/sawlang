@@ -1,0 +1,22 @@
+// refuses: loan.spawn-outlives-window at 20:37
+// message: through the window of `Meter.noted` opened at
+// Two borrows of one root at one spawn are one loan, and each has a window of
+// its own: `seen`'s close runs nothing, and `noted`'s drops the accessor's local.
+import std.task.{yield_now}
+
+struct Meter { value: Int, uses: Int }
+extension Meter: NoCopy {}
+extension Meter {
+    func seen(&self) borrows -> &Int { lend self.value }
+    func noted(&self) borrows -> &Int {
+        let held: Vector<Int> = [1]
+        lend self.uses
+    }
+}
+func both(a: &Int, b: &Int) -> Int { yield_now(); a + b }
+func main() {
+    let m = Meter(value: 1, uses: 2)
+    let g = TaskGroup()
+    let h = g.spawn(both(&m.seen(), &m.noted()))
+    print(h.join())
+}

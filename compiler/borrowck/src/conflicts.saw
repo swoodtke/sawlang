@@ -21,9 +21,11 @@ import sawmir.program.{mir_diag_message}
 import sawmir.states.{MirCursor, mir_cursor}
 import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
-import sawresolve.model.{ResCallClass}
+import sawresolve.dump
+import sawresolve.model.{ResCallClass, ResDeclKind}
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.effects.{tc_check_effects}
 import sawtypecheck.model.{TC_EFFECT_BORROWS_SYNC, TcLend, TcReceiver}
 import sawtypecheck.spell
@@ -78,6 +80,21 @@ struct BorrowckAssignIndex {
 }
 
 extension BorrowckAssignIndex: NoCopy {}
+
+// An accessor whose close is asked about, at the instantiation a window call
+// gives it: its type and its own type arguments.
+struct BorrowckClose {
+    decl: Int
+    owner: Int
+    args: Vector<Int>
+}
+
+extension BorrowckClose: NoCopy {}
+
+// How many accessor instances one close may reach before `window_close_runs`
+// answers that it runs something: an accessor that forwards to itself at a
+// larger type has no last instance.
+static CLOSE_INSTANCES: Int = 64
 
 // The innermost call both members stand in the argument lists of, or -1.
 func borrowck_common_call(chains: &Vector<Int>, x: &BorrowckMember, y: &BorrowckMember) -> Int {
@@ -167,6 +184,9 @@ extension BorrowckProgram {
                     self.check_root_call(f, block.call, at, &var facts, &live.state, lives[i], &made.state, &open,
                                          &var reported)
                 }
+            }
+            if i == count - 1 && block.term == MirTermKind.Call && self.mir.calls[block.call].kind == MirCallKind.WindowClose {
+                self.check_spawn_window(f, block.call, &made.state, &var facts, &var reported)
             }
             if self.suspends_at(&facts, f, b, i) {
                 self.check_suspension(f, b, i, &facts, &open, &var reported)
@@ -461,7 +481,8 @@ extension BorrowckProgram {
     // unjoined shape shares, so a loop's own refusal (`check_spawn_iterations`)
     // and an access that conflicts before any join keep their rules, and a
     // `Task.spawn` handle's detach is refused at the detach
-    // (`check_spawn_detached`).
+    // (`check_spawn_detached`), and a borrow through a window that closes first
+    // at that window's close (`check_spawn_window`).
     func check_spawn_unjoined(&var self, f: Int, facts: &var BorrowckLoans, reported: &var Vector<Int>) {
         var n = 0
         while n < facts.loan_count() {
@@ -470,7 +491,8 @@ extension BorrowckProgram {
             if loan.kind != BorrowckLoanKind.Spawn || loan.pin || not loan.unjoined {
                 continue
             }
-            if self.spawn_detach_at(f, n - 1, &facts) >= 0 {
+            let origin = if loan.carried_from >= 0 { loan.carried_from } else { n - 1 }
+            if facts.loans[origin].outlives || self.spawn_detach_at(f, n - 1, &facts) >= 0 {
                 continue
             }
             let none = Vector<Int>()
@@ -1316,6 +1338,214 @@ extension BorrowckProgram {
             try! text.append(" until its last use")
         }
         text.build()
+    }
+
+    // THE SPAWN-WINDOW FUNNEL: a window closing while a spawn loan that
+    // reaches its place through it is held, where the close runs anything
+    // (`window_close_runs`). The close may release the lock, free the buffer
+    // or take back the slot the borrow points at, and the task may use the
+    // borrow until its join. The root's charge does not cover this: a second
+    // name for the root, another `Arc` copy or a second reference, reaches the
+    // same storage once the accessor's own code has let it go. Every way out
+    // of the block that holds the window is a close, and so is the end of the
+    // statement an unnamed lend stands in. Refused once per spawn loan, at the
+    // borrow nearest the spawn, in place of `loan.spawn-unjoined`: joining
+    // later than the close would not help.
+    // ENTRY POINTS:
+    //     check_block (every `window_close` terminator)
+    func check_spawn_window(&var self, f: Int, call: Int, held: &Vector<Int>, facts: &var BorrowckLoans,
+                            reported: &var Vector<Int>) {
+        let w = self.mir.calls[call].window
+        var k = 0
+        while k < facts.through_loan.len() {
+            let n = facts.through_loan[k]
+            let reached = facts.through_window[k] == w
+            k = k + 1
+            if not reached || facts.loans[n].outlives || not self.spawn_loan_held(n, &held, &facts) {
+                continue
+            }
+            if not self.window_close_runs(call) {
+                return
+            }
+            var source = -1
+            var j = k - 1
+            while j < facts.through_loan.len() {
+                if facts.through_loan[j] == n && facts.through_window[j] == w {
+                    source = facts.through_source[j]
+                }
+                j = j + 1
+            }
+            self.report_loan(f, source, "loan.spawn-outlives-window", self.spawn_window_text(f, n, w, &facts),
+                             &var reported)
+            var loan = facts.loans[n]
+            loan.outlives = true
+            facts.loans[n] = loan
+        }
+    }
+
+    // Whether spawn loan `n`, or a copy a whole move of its group made of it
+    // (`carry_groups`), is in `held`.
+    func spawn_loan_held(&self, n: Int, held: &Vector<Int>, facts: &BorrowckLoans) -> Bool {
+        var k = 0
+        while k < facts.spawn_list.len() {
+            let s = facts.spawn_list[k]
+            k = k + 1
+            if (s == n || facts.loans[s].carried_from == n) && borrowck_bit(&held, 0, s) {
+                return true
+            }
+        }
+        false
+    }
+
+    func spawn_window_text(&self, f: Int, n: Int, w: Int, facts: &BorrowckLoans) -> String {
+        let loan = facts.loans[n]
+        let window = self.mir.windows[self.mir.funcs[f].window_first + w]
+        let noun = self.spawn_noun(&facts, n)
+        var msg = StringBuilder()
+        try! msg.append("the ")
+        try! msg.append(noun)
+        let form = self.mir.calls[loan.site].spawn
+        if form == MirSpawnForm.Group {
+            try! msg.append(" this `group.spawn` makes holds ")
+        } else if form == MirSpawnForm.Thread {
+            try! msg.append(" this `Thread.spawn` starts holds ")
+        } else {
+            try! msg.append(" this `Task.spawn` makes holds ")
+        }
+        try! msg.append(self.borrowck_borrow_text(f, &loan.path, loan.exclusive, &facts))
+        try! msg.append(" through the window of `")
+        if window.accessor >= 0 {
+            try! msg.append(self.mir.tc.res.decl_path(window.accessor))
+        }
+        try! msg.append("` opened at ")
+        try! msg.append(self.mir.span_text(window.node, false))
+        try! msg.append(", which closes before the ")
+        try! msg.append(noun)
+        try! msg.append(" is joined: closing it ")
+        if window.sync {
+            try! msg.append("releases what the accessor holds")
+        } else {
+            try! msg.append("may run the accessor's code after its `lend`, or drop one of its locals,")
+        }
+        try! msg.append(" while the ")
+        try! msg.append(noun)
+        try! msg.append(" may still use the reference; ")
+        // No join is legal inside a `borrows(sync)` window (`borrows.sync-window`).
+        if not window.sync {
+            try! msg.append("join the ")
+            try! msg.append(noun)
+            try! msg.append(" inside the block that holds the window open (`borrow var x = place \{ … \}`), or ")
+        }
+        if loan.path.static_decl >= 0 {
+            try! msg.append("let the ")
+            try! msg.append(noun)
+            try! msg.append(" name `")
+            try! msg.append(self.mir.decl_name(loan.path.static_decl))
+            try! msg.append("` and open the window itself")
+        } else {
+            try! msg.append("hand the ")
+            try! msg.append(noun)
+            try! msg.append(" the shared owner (an `Arc` clone) and let it ")
+            if window.sync {
+                try! msg.append("take the lock itself")
+            } else {
+                try! msg.append("open the window itself")
+            }
+        }
+        msg.build()
+    }
+
+    // Whether window close `call` may run anything, at the types it gives its
+    // accessor: a call or a write through a reference after the `lend`, a drop
+    // of a local that owns something, or the close of a window the accessor
+    // holds open that does. An accessor this program lowers no body for, or
+    // one a bound or an `any` chooses, is assumed to. A producer of a borrowing
+    // struct has no epilogue: its struct is a local, whose own drop conflicts
+    // with a borrow of it.
+    func window_close_runs(&var self, call: Int) -> Bool {
+        let top = BorrowckClose(decl: -1, owner: -1, args: Vector<Int>())
+        var work = Vector<BorrowckClose>()
+        try! work.push(self.close_instance(call, &top))
+        var at = 0
+        while at < work.len() {
+            let decl = work[at].decl
+            if at > CLOSE_INSTANCES || decl < 0 || self.mir.tc.res.decls[decl].kind == ResDeclKind.Requirement || self.mir.accessor_of[decl] < 0 {
+                return true
+            }
+            let epilogue = self.mir.accessors[self.mir.accessor_of[decl]].epilogue
+            if epilogue >= 0 && self.epilogue_runs(epilogue, at, &var work) {
+                return true
+            }
+            at = at + 1
+        }
+        false
+    }
+
+    // Whether `epilogue`, the instance `work[at]`'s, runs anything of its own;
+    // each window it closes is added to `work`.
+    func epilogue_runs(&var self, epilogue: Int, at: Int, work: &var Vector<BorrowckClose>) -> Bool {
+        let info = self.mir.funcs[epilogue]
+        var b = 0
+        while b < info.block_count {
+            let block = self.mir.blocks[info.block_first + b]
+            b = b + 1
+            var s = block.first
+            while s >= 0 {
+                let stmt = self.mir.stmts[s]
+                s = stmt.next
+                if stmt.kind == MirStmtKind.Budget {
+                    return true
+                }
+                let place = self.mir.places[stmt.place]
+                if stmt.kind == MirStmtKind.Assign && (place.local < 0 || self.mir.init_place_cut(stmt.place)) {
+                    return true
+                }
+                if stmt.kind == MirStmtKind.Drop {
+                    let t = self.close_type(place.ty, &work[at])
+                    if self.mir.owns(t) {
+                        return true
+                    }
+                }
+            }
+            if block.term == MirTermKind.Call {
+                if self.mir.calls[block.call].kind != MirCallKind.WindowClose {
+                    return true
+                }
+                let inner = self.close_instance(block.call, &work[at])
+                if not borrowck_close_seen(&work, &inner) {
+                    try! work.push(move inner)
+                }
+            }
+        }
+        false
+    }
+
+    // The accessor instance window close `call` runs, where `outer` is the
+    // instance whose epilogue holds the call.
+    func close_instance(&var self, call: Int, outer: &BorrowckClose) -> BorrowckClose {
+        let c = self.mir.calls[call]
+        var args = Vector<Int>()
+        var k = 0
+        while k < c.inst_count {
+            try! args.push(self.close_type(self.mir.types[c.inst_first + k], &outer))
+            k = k + 1
+        }
+        let owner = if c.owner >= 0 { self.close_type(c.owner, &outer) } else { -1 }
+        BorrowckClose(decl: c.target, owner: owner, args: move args)
+    }
+
+    // Type `t`, over the parameters of accessor instance `at`, at its
+    // arguments.
+    func close_type(&var self, t: Int, at: &BorrowckClose) -> Int {
+        if at.decl < 0 {
+            return t
+        }
+        let own = TcSubst(owner: at.decl, args: at.args.copy())
+        let inner = self.mir.tc.subst(t, &own)
+        if at.owner < 0 {
+            return inner
+        }
+        self.mir.tc.impl_subst(inner, at.decl, at.owner)
     }
 
     // A suspension point inside an open `borrows(sync)` window, which a
@@ -2287,6 +2517,24 @@ extension BorrowckProgram {
             try! self.diags.push(d)
         }
     }
+}
+
+// Whether `work` holds accessor instance `one`.
+func borrowck_close_seen(work: &Vector<BorrowckClose>, one: &BorrowckClose) -> Bool {
+    var w = 0
+    while w < work.len() {
+        var same = work[w].decl == one.decl && work[w].owner == one.owner && work[w].args.len() == one.args.len()
+        var k = 0
+        while same && k < one.args.len() {
+            same = work[w].args[k] == one.args[k]
+            k = k + 1
+        }
+        if same {
+            return true
+        }
+        w = w + 1
+    }
+    false
 }
 
 // Whether `xs` holds `x`.

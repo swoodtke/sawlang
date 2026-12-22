@@ -1,0 +1,14 @@
+// refuses: loan.spawn-outlives-window at 8:27
+// message: the thread this `Thread.spawn` starts holds
+import std.mutex.{Mutex}
+
+func main() blocking {
+    let m = Mutex<Int>(value: 0)
+    var t = borrow var x = m.lock() {
+        try! Thread.spawn { [&var x] in
+            x += 1
+            x
+        }
+    }
+    print(t.join())
+}

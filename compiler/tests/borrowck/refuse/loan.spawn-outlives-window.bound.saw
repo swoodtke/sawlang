@@ -1,0 +1,29 @@
+// refuses: loan.spawn-outlives-window at 22:26
+// A bound's accessor is the conformer's, which this body cannot see, so its
+// close is assumed to run something.
+trait Slotted {
+    func slot(&var self) borrows -> &var Int
+}
+
+struct Plain { n: Int }
+extension Plain: Slotted {
+    func slot(&var self) borrows -> &var Int {
+        lend self.n
+    }
+}
+
+func bump(n: &var Int) -> Int {
+    n += 1
+    n
+}
+
+func work<T: Slotted>(s: &var T) -> Int {
+    var g = TaskGroup()
+    let h = g.spawn(bump(&var s.slot()))
+    h.join()
+}
+
+func main() {
+    var p = Plain(n: 1)
+    print(work(&var p))
+}

@@ -1,0 +1,57 @@
+// Conformance row K313 — a spawn borrow joined before its window closes is accepted
+//
+// SL-1353. The accessor's epilogue takes the buffer back, and each task is
+// joined inside the block that holds the window open, by its handle or by its
+// group, so the epilogue runs after the task is done.
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// group 3
+// joined group 1
+// background 1
+// thread 1
+// returned 4
+
+import std.task.{yield_now}
+
+struct Pool { slot: Vector<Int>, returned: Int }
+extension Pool: NoCopy {}
+extension Pool {
+    func checkout(&var self) borrows -> &var Vector<Int> {
+        lend self.slot
+        self.slot = Vector<Int>()
+        self.returned = self.returned + 1
+    }
+}
+
+func fill(v: &var Vector<Int>) -> Int {
+    yield_now()
+    try! v.push(7)
+    v.len()
+}
+
+func main() {
+    var pool = Pool(slot: [1, 2], returned: 0)
+    var g = TaskGroup()
+    borrow var s = pool.checkout() {
+        let h = g.spawn(fill(&var s))
+        print("group {}", h.join())
+    }
+    borrow var s = pool.checkout() {
+        let _ = g.spawn(fill(&var s))
+        g.join()
+        print("joined group {}", s.len())
+    }
+    borrow var s = pool.checkout() {
+        let h = Task.spawn(fill(&var s))
+        print("background {}", h.join())
+    }
+    borrow var s = pool.checkout() {
+        var t = try! Thread.spawn { [&var s] in
+            try! s.push(1)
+            s.len()
+        }
+        print("thread {}", t.join())
+    }
+    print("returned {}", pool.returned)
+}

@@ -1,0 +1,16 @@
+// refuses: loan.spawn-outlives-window at 14:26
+// message: holds `&m` through the window of `Mutex.lock`
+// A shared borrow counts as an exclusive one does: once the lock is released
+// the task reads data another holder may be writing.
+import std.mutex.{Mutex}
+
+func read(n: &Int) -> Int {
+    n
+}
+
+func main() {
+    let m = Mutex<Int>(value: 3)
+    var g = TaskGroup()
+    let h = g.spawn(read(&m.lock()))
+    print(h.join())
+}

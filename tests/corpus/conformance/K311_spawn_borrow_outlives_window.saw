@@ -1,0 +1,29 @@
+// Conformance row K311 — a spawn borrow may not outlive the window it was taken through
+//
+// SL-1353. `lock()`'s window closes at the end of the statement that spawns,
+// and closing it releases the lock. The task would go on using the element
+// while the other `Arc` copy takes the lock and frees the buffer under it.
+// The other spawns, carriers and accessors are the borrowck lane's generated
+// matrix, with a fixture beside the rule for each shape.
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.spawn-outlives-window
+// EXPECT-ERROR-CONTAINS: through the window of `Mutex.lock`
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+func late(e: &var Int) -> Int {
+    yield_now()
+    e = e + 1
+    e
+}
+
+func main() {
+    let a = try! Arc<Mutex<Vector<Int>>>(value: Mutex(value: [1, 2, 3]))
+    let b = a
+    var g = TaskGroup()
+    let h = g.spawn(late(&var a.value().lock()[0]))
+    borrow var c = b.value().lock() { c = Vector<Int>() }
+    print(h.join())
+}

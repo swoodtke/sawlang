@@ -1,0 +1,713 @@
+module spawn_in_window
+
+fn prologue spawn_in_window.Meter.counted() {
+    loan L0: exclusive (*_2).value;  // ref at 13:9
+
+    bb0: {
+        [] {} _3 = ref(exclusive, (*_2).value);
+        [] {L0} _0 = move _3;
+        [] {L0} (*_1).0 = move _2;
+        [] {L0} return;
+    }
+}
+
+fn epilogue spawn_in_window.Meter.counted() {
+
+    bb0: {
+        [] _2 = move (*_1).0;
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] (*_2).uses = Add(copy (*_2).uses, const 1: Int);
+        [] return;
+    }
+}
+
+fn prologue spawn_in_window.Meter.cell(i: Int) {
+    loan L0: exclusive (*_1).row;  // ref at 17:9
+    loan L1: exclusive (*_1).row;  // window w0 at 17:9
+    loan L2: exclusive (*_4);  // ref at 17:9
+
+    bb0: {
+        [] {} _3 = copy _2;
+        [] {} _5 = ref(exclusive, (*_1).row);
+        [] {L0} _4 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _5, move _3] -> [present: bb1];
+    }
+
+    bb1: {
+        [] {L0 L1} _6 = ref(exclusive, (*_4));
+        [] {L0 L1 L2} _0 = move _6;
+        [] {L0 L1 L2} return;
+    }
+}
+
+fn epilogue spawn_in_window.Meter.cell(i: Int) {
+
+    bb0: {
+        [] goto -> bb1;
+    }
+
+    bb1: {
+        [] window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        [] return;
+    }
+}
+
+fn spawn_in_window.bump(n: &var Int) {
+
+    bb0: {
+        [] call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [] (*_1) = Add(copy (*_1), const 1: Int);
+        [] _0 = copy (*_1);
+        [] return;
+    }
+}
+
+fn spawn_in_window.total(v: &[Int]) {
+    loan L0: shared (*_1);  // argument at 29:12
+
+    bb0: {
+        [] {} call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [] {} _2 = const 0: Int;
+        [] {} _3 = copy _1[_2];
+        [] {} _4 = ref(shared, (*_1));
+        [] {L0} _5 = call builtin len [move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _6 = Add(move _3, move _5);
+        [] {} _0 = move _6;
+        [] {} return;
+    }
+}
+
+fn spawn_in_window.length(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) {
+    loan L0: shared (*_1);  // argument at 34:5
+
+    bb0: {
+        [] {} call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [] {} _2 = ref(shared, (*_1));
+        [] {L0} _3 = call std.vector.Vector.len() (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _2] -> [return: bb2];
+    }
+
+    bb2: {
+        [] {} _0 = move _3;
+        [] {} return;
+    }
+}
+
+fn spawn_in_window.run(f: () sendable -> Int) {
+    place _1: () sendable -> Int;  // f
+
+    bb0: {
+        [W] call std.task.yield_now() [] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [W] _2 = call value copy _1 [] -> [return: bb2];
+    }
+
+    bb2: {
+        [W] _0 = move _2;
+        [W] drop(_1);  // static
+        [D] return;
+    }
+}
+
+fn spawn_in_window.joined_inside(m: &var spawn_in_window.Meter) {
+    place _2: std.taskgroup.TaskGroup;  // g
+    place _3: std.taskgroup.TaskGroup;  // _3
+    place _10: std.taskgroup.Task<Int>;  // h
+    place _13: std.taskgroup.Task<Int>;  // _13
+    place _25: () sendable -> Int;  // _25
+    place _27: std.taskgroup.Task<Int>;  // _27
+    place _36: std.taskgroup.Task<Int>;  // h
+    place _38: std.taskgroup.Task<Int>;  // _38
+    place _48: std.thread.Thread<Int>;  // t
+    place _50: () sendable -> Int;  // _50
+    place _51: Result<std.thread.Thread<Int>, std.systemerror.SystemError>;  // _51
+    place _52: std.thread.Thread<Int>;  // _52
+    place _64: std.taskgroup.Task<Int>;  // _64
+    place (_51 as Ok).0: std.thread.Thread<Int>;  // (_51 as Ok).0
+    loan L0: exclusive (*_1);  // ref at 44:13
+    loan L1: exclusive (*_1);  // window w0 at 44:13
+    loan L2: exclusive (*_5);  // ref at 44:24
+    loan L3: exclusive (*_9);  // argument at 45:30
+    loan L4: shared _2;  // argument at 45:17
+    loan L5: shared _2;  // handle at 45:17
+    loan L6: shared _10;  // argument at 46:9
+    loan L7: exclusive (*_1);  // ref at 48:5
+    loan L8: exclusive (*_1);  // window w1 at 48:5
+    loan L9: exclusive (*_17);  // ref at 48:16
+    loan L10: exclusive (*_21);  // capture at 49:29
+    loan L11: exclusive (*_22);  // capture at 49:29
+    loan L12: exclusive _23;  // capture at 49:29
+    loan L13: shared _2;  // argument at 49:17
+    loan L14: shared _2;  // handle at 49:17
+    loan L15: shared _2;  // argument at 50:9
+    loan L16: exclusive (*_1);  // ref at 52:13
+    loan L17: exclusive (*_1);  // window w2 at 52:13
+    loan L18: exclusive (*_31);  // ref at 52:24
+    loan L19: exclusive (*_35);  // argument at 53:33
+    loan L20: shared _36;  // argument at 54:9
+    loan L21: exclusive (*_1);  // ref at 56:13
+    loan L22: exclusive (*_1);  // window w3 at 56:13
+    loan L23: exclusive (*_43);  // ref at 56:24
+    loan L24: exclusive (*_47);  // capture at 57:35
+    loan L25: exclusive (*_49);  // capture at 57:35
+    loan L26: exclusive _48;  // argument at 58:9
+    loan L27: exclusive (*_1);  // ref at 60:30
+    loan L28: exclusive (*_1);  // window w4 at 60:30
+    loan L29: exclusive (*_58);  // argument at 60:30
+    loan L30: shared _2;  // argument at 60:17
+    loan L31: shared _2;  // handle at 60:17
+    loan L32: shared _64;  // argument at 60:17
+    loan L33: exclusive (*_1);  // argument at 45:17
+    loan L34: shared _2;  // argument at 45:17
+    loan L35: exclusive (*_1);  // argument at 49:17
+    loan L36: exclusive _23;  // capture at 49:17
+    loan L37: shared _2;  // argument at 49:17
+    loan L38: exclusive (*_1);  // argument at 53:17
+    loan L39: exclusive (*_1);  // argument at 57:22
+    loan L40: exclusive (*_1);  // argument at 60:17
+    loan L41: shared _2;  // argument at 60:17
+
+    bb0: {
+        [U U U U U U U U U U U U U U] {} _3 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U U U U U U U U U U U] {} _2 = move _3;
+        [W M U U U U U U U U U U U U] {} _6 = ref(exclusive, (*_1));
+        [W M U U U U U U U U U U U U] {L0} _8 = ref(exclusive, _7);
+        [W M U U U U U U U U U U U U] {L0} _5 = window_open w0 prologue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _8, move _6] -> [present: bb2];
+    }
+
+    bb2: {
+        [W M U U U U U U U U U U U U] {L0 L1} _9 = ref(exclusive, (*_5));
+        [W M U U U U U U U U U U U U] {L0 L1 L2} _11 = ref(exclusive, (*_9));
+        [W M U U U U U U U U U U U U] {L0 L1 L2 L3} _12 = ref(shared, _2);
+        [W M U U U U U U U U U U U U] {L0 L1 L2 L3 L4} _13 = spawn group spawn_in_window.bump(n: &var Int) [move _12, move _11] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M U W U U U U U U U U U U] {L0 L1 L5 L33 L34} _10 = move _13;
+        [W M W M U U U U U U U U U U] {L0 L1 L5 L33 L34} _14 = ref(shared, _10);
+        [W M W M U U U U U U U U U U] {L0 L1 L6 L33 L34} _15 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _14] -> [return: bb4] suspends;
+    }
+
+    bb4: {
+        [W M W M U U U U U U U U U U] {L0 L1} _4 = move _15;
+        [W M W M U U U U U U U U U U] {L0 L1} drop(_10);  // static
+        [W M D M U U U U U U U U U U] {L0 L1} _16 = ref(exclusive, _7);
+        [W M D M U U U U U U U U U U] {L0 L1} window_close w0 epilogue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _16] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M D M U U U U U U U U U U] {} _18 = ref(exclusive, (*_1));
+        [W M D M U U U U U U U U U U] {L7} _20 = ref(exclusive, _19);
+        [W M D M U U U U U U U U U U] {L7} _17 = window_open w1 prologue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _20, move _18] -> [present: bb6];
+    }
+
+    bb6: {
+        [W M D M U U U U U U U U U U] {L7 L8} _21 = ref(exclusive, (*_17));
+        [W M D M U U U U U U U U U U] {L7 L8 L9} _22 = ref(exclusive, (*_21));
+        [W M D M U U U U U U U U U U] {L7 L8 L9 L10} _23 = (move _22,);
+        [W M D M U U U U U U U U U U] {L7 L8 L9 L10 L11} _24 = ref(exclusive, _23);
+        [W M D M U U U U U U U U U U] {L7 L8 L9 L10 L11 L12} _25 = closure#0 of spawn_in_window.joined_inside(m: &var spawn_in_window.Meter) [move _24];
+        [W M D M W U U U U U U U U U] {L7 L8 L9 L10 L11 L12} _26 = ref(shared, _2);
+        [W M D M W U U U U U U U U U] {L7 L8 L9 L10 L11 L12 L13} _27 = spawn group spawn_in_window.run(f: () sendable -> Int) [move _26, move _25] -> [return: bb7];
+    }
+
+    bb7: {
+        [W M D M M W U U U U U U U U] {L7 L8 L35 L36 L37} drop(_27);  // static
+        [W M D M M D U U U U U U U U] {L7 L8 L35 L36 L37} _28 = ref(shared, _2);
+        [W M D M M D U U U U U U U U] {L7 L8 L15 L35 L36 L37} call std.taskgroup.TaskGroup.join() (owner std.taskgroup.TaskGroup) [move _28] -> [return: bb8] suspends;
+    }
+
+    bb8: {
+        [W M D M M D U U U U U U U U] {L7 L8} _29 = ref(exclusive, _19);
+        [W M D M M D U U U U U U U U] {L7 L8} window_close w1 epilogue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _29] -> [return: bb9];
+    }
+
+    bb9: {
+        [W M D M M D U U U U U U U U] {} _32 = ref(exclusive, (*_1));
+        [W M D M M D U U U U U U U U] {L16} _34 = ref(exclusive, _33);
+        [W M D M M D U U U U U U U U] {L16} _31 = window_open w2 prologue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _34, move _32] -> [present: bb10];
+    }
+
+    bb10: {
+        [W M D M M D U U U U U U U U] {L16 L17} _35 = ref(exclusive, (*_31));
+        [W M D M M D U U U U U U U U] {L16 L17 L18} _37 = ref(exclusive, (*_35));
+        [W M D M M D U U U U U U U U] {L16 L17 L18 L19} _38 = spawn singleton spawn_in_window.bump(n: &var Int) [move _37] -> [return: bb11];
+    }
+
+    bb11: {
+        [W M D M M D U W U U U U U U] {L16 L17 L38} _36 = move _38;
+        [W M D M M D W M U U U U U U] {L16 L17 L38} _39 = ref(shared, _36);
+        [W M D M M D W M U U U U U U] {L16 L17 L20 L38} _40 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _39] -> [return: bb12] suspends;
+    }
+
+    bb12: {
+        [W M D M M D W M U U U U U U] {L16 L17} _30 = move _40;
+        [W M D M M D W M U U U U U U] {L16 L17} drop(_36);  // static
+        [W M D M M D D M U U U U U U] {L16 L17} _41 = ref(exclusive, _33);
+        [W M D M M D D M U U U U U U] {L16 L17} window_close w2 epilogue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _41] -> [return: bb13];
+    }
+
+    bb13: {
+        [W M D M M D D M U U U U U U] {} _44 = ref(exclusive, (*_1));
+        [W M D M M D D M U U U U U U] {L21} _46 = ref(exclusive, _45);
+        [W M D M M D D M U U U U U U] {L21} _43 = window_open w3 prologue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _46, move _44] -> [present: bb14];
+    }
+
+    bb14: {
+        [W M D M M D D M U U U U U U] {L21 L22} _47 = ref(exclusive, (*_43));
+        [W M D M M D D M U U U U U U] {L21 L22 L23} _49 = ref(exclusive, (*_47));
+        [W M D M M D D M U U U U U U] {L21 L22 L23 L24} _50 = closure#1 of spawn_in_window.joined_inside(m: &var spawn_in_window.Meter) [move _49];
+        [W M D M M D D M U W U U U U] {L21 L22 L23 L24 L25} _51 = call builtin Thread.spawn (spawn thread) [move _50] -> [return: bb15];
+    }
+
+    bb15: {
+        [W M D M M D D M U M W U U W] {L21 L22 L39} _52 = move (_51 as Ok!).0;
+        [W M D M M D D M U M P W U M] {L21 L22 L39} _48 = move _52;
+        [W M D M M D D M W M P M U M] {L21 L22 L39} _53 = ref(exclusive, _48);
+        [W M D M M D D M W M P M U M] {L21 L22 L26 L39} _54 = call std.thread.Thread.join() (owner std.thread.Thread<Int>) [move _53] -> [return: bb16] suspends;
+    }
+
+    bb16: {
+        [W M D M M D D M W M P M U M] {L21 L22} _42 = move _54;
+        [W M D M M D D M W M P M U M] {L21 L22} drop(_48);  // static
+        [W M D M M D D M D M P M U M] {L21 L22} _55 = ref(exclusive, _45);
+        [W M D M M D D M D M P M U M] {L21 L22} window_close w3 epilogue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _55] -> [return: bb17];
+    }
+
+    bb17: {
+        [W M D M M D D M D M P M U M] {} _56 = Add(copy _4, copy _30);
+        [W M D M M D D M D M P M U M] {} _57 = Add(move _56, copy _42);
+        [W M D M M D D M D M P M U M] {} _59 = ref(exclusive, (*_1));
+        [W M D M M D D M D M P M U M] {L27} _61 = ref(exclusive, _60);
+        [W M D M M D D M D M P M U M] {L27} _58 = window_open w4 prologue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _61, move _59] -> [present: bb18];
+    }
+
+    bb18: {
+        [W M D M M D D M D M P M U M] {L27 L28} _62 = ref(exclusive, (*_58));
+        [W M D M M D D M D M P M U M] {L27 L28 L29} _63 = ref(shared, _2);
+        [W M D M M D D M D M P M U M] {L27 L28 L29 L30} _64 = spawn group spawn_in_window.bump(n: &var Int) [move _63, move _62] -> [return: bb19];
+    }
+
+    bb19: {
+        [W M D M M D D M D M P M W M] {L27 L28 L31 L40 L41} _65 = ref(shared, _64);
+        [W M D M M D D M D M P M W M] {L27 L28 L32 L40 L41} _66 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _65] -> [return: bb20] suspends;
+    }
+
+    bb20: {
+        [W M D M M D D M D M P M W M] {L27 L28} _67 = Add(move _57, move _66);
+        [W M D M M D D M D M P M W M] {L27 L28} _0 = move _67;
+        [W M D M M D D M D M P M W M] {L27 L28} drop(_64);  // static
+        [W M D M M D D M D M P M D M] {L27 L28} _68 = ref(exclusive, _60);
+        [W M D M M D D M D M P M D M] {L27 L28} window_close w4 epilogue spawn_in_window.Meter.counted() (owner spawn_in_window.Meter) [move _68] -> [return: bb21];
+    }
+
+    bb21: {
+        [W M D M M D D M D M P M D M] {} drop(_2);  // static
+        [D M D M M D D M D M P M D M] {} return;
+    }
+}
+
+fn closure#0 of spawn_in_window.joined_inside(m: &var spawn_in_window.Meter) {
+
+    bb0: {
+        [] _2 = copy (*_1).0;
+        [] (*_2) = Add(copy (*_2), const 1: Int);
+        [] _0 = copy (*_2);
+        [] return;
+    }
+}
+
+fn closure#1 of spawn_in_window.joined_inside(m: &var spawn_in_window.Meter) {
+
+    bb0: {
+        [] _2 = move _1.0;
+        [] (*_2) = Add(copy (*_2), const 1: Int);
+        [] _0 = copy (*_2);
+        [] return;
+    }
+}
+
+fn spawn_in_window.closes_nothing(m: &var spawn_in_window.Meter) {
+    place _2: std.taskgroup.TaskGroup;  // g
+    place _3: std.taskgroup.TaskGroup;  // _3
+    place _4: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // v
+    place _5: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _5
+    place _6: std.box.Box<Int, std.alloc.GlobalAllocator>;  // boxed
+    place _7: Result<std.box.Box<Int, std.alloc.GlobalAllocator>, std.alloc.AllocError>;  // _7
+    place _8: std.box.Box<Int, std.alloc.GlobalAllocator>;  // _8
+    place _9: std.arc.Arc<std.vector.Vector<Int, std.alloc.GlobalAllocator>>;  // shared
+    place _10: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _10
+    place _11: Result<std.arc.Arc<std.vector.Vector<Int, std.alloc.GlobalAllocator>>, std.alloc.AllocError>;  // _11
+    place _12: std.arc.Arc<std.vector.Vector<Int, std.alloc.GlobalAllocator>>;  // _12
+    place _13: std.map.Map<Int, Int, std.alloc.GlobalAllocator>;  // ages
+    place _14: std.map.Map<Int, Int, std.alloc.GlobalAllocator>;  // _14
+    place _16: Result<Int?, std.alloc.AllocError>;  // _16
+    place _17: std.taskgroup.Task<Int>;  // a
+    place _22: std.taskgroup.Task<Int>;  // _22
+    place _23: std.taskgroup.Task<Int>;  // b
+    place _28: std.taskgroup.Task<Int>;  // _28
+    place _29: std.taskgroup.Task<Int>;  // c
+    place _34: std.taskgroup.Task<Int>;  // _34
+    place _35: std.taskgroup.Task<Int>;  // d
+    place _42: std.taskgroup.Task<Int>;  // _42
+    place _44: std.taskgroup.Task<Int>;  // e
+    place _49: std.taskgroup.Task<Int>;  // _49
+    place _65: std.taskgroup.Task<Int>;  // f
+    place _71: std.taskgroup.Task<Int>;  // _71
+    place _75: std.taskgroup.Task<Int>;  // h
+    place _81: std.taskgroup.Task<Int>;  // _81
+    place (_7 as Ok).0: std.box.Box<Int, std.alloc.GlobalAllocator>;  // (_7 as Ok).0
+    place (_11 as Ok).0: std.arc.Arc<std.vector.Vector<Int, std.alloc.GlobalAllocator>>;  // (_11 as Ok).0
+    loan L0: exclusive _14;  // argument at 68:31
+    loan L1: exclusive _4;  // ref at 69:26
+    loan L2: exclusive _4;  // window w0 at 69:26
+    loan L3: exclusive (*_18);  // argument at 69:26
+    loan L4: shared _2;  // argument at 69:13
+    loan L5: shared _2;  // handle at 69:13
+    loan L6: exclusive _6;  // ref at 70:26
+    loan L7: exclusive _6;  // window w1 at 70:26
+    loan L8: exclusive (*_24);  // argument at 70:26
+    loan L9: shared _2;  // argument at 70:13
+    loan L10: shared _2;  // handle at 70:13
+    loan L11: shared _9;  // ref at 71:28
+    loan L12: shared _9;  // window w2 at 71:28
+    loan L13: shared (*_30);  // argument at 71:28
+    loan L14: shared _2;  // argument at 71:13
+    loan L15: shared _2;  // handle at 71:13
+    loan L16: exclusive _13;  // ref at 72:26
+    loan L17: exclusive _13;  // window w3 at 72:26
+    loan L18: exclusive (*_36);  // argument at 72:26
+    loan L19: shared _2;  // argument at 72:13
+    loan L20: shared _2;  // handle at 72:13
+    loan L21: exclusive (*_1);  // ref at 73:26
+    loan L22: exclusive (*_1);  // window w4 at 73:26
+    loan L23: exclusive (*_45);  // argument at 73:26
+    loan L24: shared _2;  // argument at 73:13
+    loan L25: shared _2;  // handle at 73:13
+    loan L26: shared _17;  // argument at 74:17
+    loan L27: shared _23;  // argument at 74:28
+    loan L28: shared _29;  // argument at 74:39
+    loan L29: shared _35;  // argument at 74:50
+    loan L30: shared _44;  // argument at 74:61
+    loan L31: shared _4;  // ref at 75:27
+    loan L32: shared _4;  // window w5 at 75:27
+    loan L33: shared (*_67);  // argument at 75:27
+    loan L34: shared _2;  // argument at 75:13
+    loan L35: shared _2;  // handle at 75:13
+    loan L36: shared _65;  // argument at 76:18
+    loan L37: exclusive _4;  // ref at 77:13
+    loan L38: exclusive _4;  // window w6 at 77:13
+    loan L39: shared _75;  // argument at 78:22
+    loan L40: exclusive (*_76);  // ref at 77:20
+    loan L41: exclusive (*_78);  // argument at 77:49
+    loan L42: shared _2;  // argument at 77:36
+    loan L43: shared _2;  // handle at 77:36
+    loan L44: exclusive _4;  // argument at 69:13
+    loan L45: shared _2;  // argument at 69:13
+    loan L46: exclusive _6;  // argument at 70:13
+    loan L47: shared _2;  // argument at 70:13
+    loan L48: shared _9;  // argument at 71:13
+    loan L49: shared _2;  // argument at 71:13
+    loan L50: exclusive _13;  // argument at 72:13
+    loan L51: shared _2;  // argument at 72:13
+    loan L52: exclusive (*_1);  // argument at 73:13
+    loan L53: shared _2;  // argument at 73:13
+    loan L54: shared _4;  // argument at 75:13
+    loan L55: shared _2;  // argument at 75:13
+    loan L56: exclusive _4;  // argument at 77:36
+    loan L57: shared _2;  // argument at 77:36
+
+    bb0: {
+        [U U U U U U U U U U U U U U U U U U U U U U U U U U U U U U] {} _3 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];
+    }
+
+    bb1: {
+        [U W U U U U U U U U U U U U U U U U U U U U U U U U U U U U] {} _2 = move _3;
+        [W M U U U U U U U U U U U U U U U U U U U U U U U U U U U U] {} _5 = vector [const 1: Int, const 2: Int, const 3: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [W M U W U U U U U U U U U U U U U U U U U U U U U U U U U U] {} _4 = move _5;
+        [W M W M U U U U U U U U U U U U U U U U U U U U U U U U U U] {} _7 = call std.box.Box.make(value: T) (owner std.box.Box<Int, std.alloc.GlobalAllocator>) [const 4: Int] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M W M U W U U U U U U U U U U U U U U U U U U U U U U W U] {} _8 = move (_7 as Ok!).0;
+        [W M W M U P W U U U U U U U U U U U U U U U U U U U U U M U] {} _6 = move _8;
+        [W M W M W P M U U U U U U U U U U U U U U U U U U U U U M U] {} _10 = vector [const 5: Int, const 6: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [W M W M W P M U W U U U U U U U U U U U U U U U U U U U M U] {} _11 = call std.arc.Arc.init(value: T) (owner std.arc.Arc<std.vector.Vector<Int, std.alloc.GlobalAllocator>>) [move _10] -> [return: bb3];
+    }
+
+    bb3: {
+        [W M W M W P M U M W U U U U U U U U U U U U U U U U U U M W] {} _12 = move (_11 as Ok!).0;
+        [W M W M W P M U M P W U U U U U U U U U U U U U U U U U M M] {} _9 = move _12;
+        [W M W M W P M W M P M U U U U U U U U U U U U U U U U U M M] {} _14 = call std.map.Map.init() (owner std.map.Map<Int, Int, std.alloc.GlobalAllocator>) [] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M W M W P M W M P M U W U U U U U U U U U U U U U U U M M] {} _15 = ref(exclusive, _14);
+        [W M W M W P M W M P M U W U U U U U U U U U U U U U U U M M] {L0} _16 = call std.map.Map.insert(key: K, value: V) (owner std.map.Map<Int, Int, std.alloc.GlobalAllocator>) [move _15, const 1: Int, const 36: Int] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M W M W P M W M P M U W W U U U U U U U U U U U U U U M M] {} switch discriminant(_16) -> [Ok: bb6, Err: bb7];
+    }
+
+    bb6: {
+        [W M W M W P M W M P M U W W U U U U U U U U U U U U U U M M] {} drop(_16);  // static
+        [W M W M W P M W M P M U W D U U U U U U U U U U U U U U M M] {} _13 = move _14;
+        [W M W M W P M W M P M W M D U U U U U U U U U U U U U U M M] {} _19 = ref(exclusive, _4);
+        [W M W M W P M W M P M W M D U U U U U U U U U U U U U U M M] {L1} _18 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _19, const 1: Int] -> [present: bb8];
+    }
+
+    bb7: {
+        [W M W M W P M W M P M U W W U U U U U U U U U U U U U U M M] {} call builtin panic [format "collection literal: {}", copy (_16 as Err).0] -> !;
+    }
+
+    bb8: {
+        [W M W M W P M W M P M W M D U U U U U U U U U U U U U U M M] {L1 L2} _20 = ref(exclusive, (*_18));
+        [W M W M W P M W M P M W M D U U U U U U U U U U U U U U M M] {L1 L2 L3} _21 = ref(shared, _2);
+        [W M W M W P M W M P M W M D U U U U U U U U U U U U U U M M] {L1 L2 L3 L4} _22 = spawn group spawn_in_window.bump(n: &var Int) [move _21, move _20] -> [return: bb9];
+    }
+
+    bb9: {
+        [W M W M W P M W M P M W M D U W U U U U U U U U U U U U M M] {L1 L2 L5 L44 L45} _17 = move _22;
+        [W M W M W P M W M P M W M D W M U U U U U U U U U U U U M M] {L1 L2 L5 L44 L45} window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb10];
+    }
+
+    bb10: {
+        [W M W M W P M W M P M W M D W M U U U U U U U U U U U U M M] {L5 L44 L45} _25 = ref(exclusive, _6);
+        [W M W M W P M W M P M W M D W M U U U U U U U U U U U U M M] {L5 L6 L44 L45} _24 = window_open w1 prologue std.box.Box.value() (owner std.box.Box<Int, std.alloc.GlobalAllocator>) [move _25] -> [present: bb11];
+    }
+
+    bb11: {
+        [W M W M W P M W M P M W M D W M U U U U U U U U U U U U M M] {L5 L6 L7 L44 L45} _26 = ref(exclusive, (*_24));
+        [W M W M W P M W M P M W M D W M U U U U U U U U U U U U M M] {L5 L6 L7 L8 L44 L45} _27 = ref(shared, _2);
+        [W M W M W P M W M P M W M D W M U U U U U U U U U U U U M M] {L5 L6 L7 L8 L9 L44 L45} _28 = spawn group spawn_in_window.bump(n: &var Int) [move _27, move _26] -> [return: bb12];
+    }
+
+    bb12: {
+        [W M W M W P M W M P M W M D W M U W U U U U U U U U U U M M] {L5 L6 L7 L10 L44 L45 L46 L47} _23 = move _28;
+        [W M W M W P M W M P M W M D W M W M U U U U U U U U U U M M] {L5 L6 L7 L10 L44 L45 L46 L47} window_close w1 epilogue std.box.Box.value() (owner std.box.Box<Int, std.alloc.GlobalAllocator>) -> [return: bb13];
+    }
+
+    bb13: {
+        [W M W M W P M W M P M W M D W M W M U U U U U U U U U U M M] {L5 L10 L44 L45 L46 L47} _31 = ref(shared, _9);
+        [W M W M W P M W M P M W M D W M W M U U U U U U U U U U M M] {L5 L10 L11 L44 L45 L46 L47} _30 = window_open w2 prologue std.arc.Arc.value() (owner std.arc.Arc<std.vector.Vector<Int, std.alloc.GlobalAllocator>>) [move _31] -> [present: bb14];
+    }
+
+    bb14: {
+        [W M W M W P M W M P M W M D W M W M U U U U U U U U U U M M] {L5 L10 L11 L12 L44 L45 L46 L47} _32 = ref(shared, (*_30));
+        [W M W M W P M W M P M W M D W M W M U U U U U U U U U U M M] {L5 L10 L11 L12 L13 L44 L45 L46 L47} _33 = ref(shared, _2);
+        [W M W M W P M W M P M W M D W M W M U U U U U U U U U U M M] {L5 L10 L11 L12 L13 L14 L44 L45 L46 L47} _34 = spawn group spawn_in_window.length(v: &std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _33, move _32] -> [return: bb15];
+    }
+
+    bb15: {
+        [W M W M W P M W M P M W M D W M W M U W U U U U U U U U M M] {L5 L10 L11 L12 L15 L44 L45 L46 L47 L48 L49} _29 = move _34;
+        [W M W M W P M W M P M W M D W M W M W M U U U U U U U U M M] {L5 L10 L11 L12 L15 L44 L45 L46 L47 L48 L49} window_close w2 epilogue std.arc.Arc.value() (owner std.arc.Arc<std.vector.Vector<Int, std.alloc.GlobalAllocator>>) -> [return: bb16];
+    }
+
+    bb16: {
+        [W M W M W P M W M P M W M D W M W M W M U U U U U U U U M M] {L5 L10 L15 L44 L45 L46 L47 L48 L49} _37 = ref(exclusive, _13);
+        [W M W M W P M W M P M W M D W M W M W M U U U U U U U U M M] {L5 L10 L15 L16 L44 L45 L46 L47 L48 L49} _39 = ref(exclusive, _38);
+        [W M W M W P M W M P M W M D W M W M W M U U U U U U U U M M] {L5 L10 L15 L16 L44 L45 L46 L47 L48 L49} _36 = window_open w3 prologue std.map.Map.[](key: K) (owner std.map.Map<Int, Int, std.alloc.GlobalAllocator>) [move _39, move _37, const 1: Int] -> [present: bb17];
+    }
+
+    bb17: {
+        [W M W M W P M W M P M W M D W M W M W M U U U U U U U U M M] {L5 L10 L15 L16 L17 L44 L45 L46 L47 L48 L49} _40 = ref(exclusive, (*_36));
+        [W M W M W P M W M P M W M D W M W M W M U U U U U U U U M M] {L5 L10 L15 L16 L17 L18 L44 L45 L46 L47 L48 L49} _41 = ref(shared, _2);
+        [W M W M W P M W M P M W M D W M W M W M U U U U U U U U M M] {L5 L10 L15 L16 L17 L18 L19 L44 L45 L46 L47 L48 L49} _42 = spawn group spawn_in_window.bump(n: &var Int) [move _41, move _40] -> [return: bb18];
+    }
+
+    bb18: {
+        [W M W M W P M W M P M W M D W M W M W M U W U U U U U U M M] {L5 L10 L15 L16 L17 L20 L44 L45 L46 L47 L48 L49 L50 L51} _35 = move _42;
+        [W M W M W P M W M P M W M D W M W M W M W M U U U U U U M M] {L5 L10 L15 L16 L17 L20 L44 L45 L46 L47 L48 L49 L50 L51} _43 = ref(exclusive, _38);
+        [W M W M W P M W M P M W M D W M W M W M W M U U U U U U M M] {L5 L10 L15 L16 L17 L20 L44 L45 L46 L47 L48 L49 L50 L51} window_close w3 epilogue std.map.Map.[](key: K) (owner std.map.Map<Int, Int, std.alloc.GlobalAllocator>) [move _43] -> [return: bb19];
+    }
+
+    bb19: {
+        [W M W M W P M W M P M W M D W M W M W M W M U U U U U U M M] {L5 L10 L15 L20 L44 L45 L46 L47 L48 L49 L50 L51} _46 = ref(exclusive, (*_1));
+        [W M W M W P M W M P M W M D W M W M W M W M U U U U U U M M] {L5 L10 L15 L20 L21 L44 L45 L46 L47 L48 L49 L50 L51} _45 = window_open w4 prologue spawn_in_window.Meter.cell(i: Int) (owner spawn_in_window.Meter) [move _46, const 0: Int] -> [present: bb20];
+    }
+
+    bb20: {
+        [W M W M W P M W M P M W M D W M W M W M W M U U U U U U M M] {L5 L10 L15 L20 L21 L22 L44 L45 L46 L47 L48 L49 L50 L51} _47 = ref(exclusive, (*_45));
+        [W M W M W P M W M P M W M D W M W M W M W M U U U U U U M M] {L5 L10 L15 L20 L21 L22 L23 L44 L45 L46 L47 L48 L49 L50 L51} _48 = ref(shared, _2);
+        [W M W M W P M W M P M W M D W M W M W M W M U U U U U U M M] {L5 L10 L15 L20 L21 L22 L23 L24 L44 L45 L46 L47 L48 L49 L50 L51} _49 = spawn group spawn_in_window.bump(n: &var Int) [move _48, move _47] -> [return: bb21];
+    }
+
+    bb21: {
+        [W M W M W P M W M P M W M D W M W M W M W M U W U U U U M M] {L5 L10 L15 L20 L21 L22 L25 L44 L45 L46 L47 L48 L49 L50 L51 L52 L53} _44 = move _49;
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L5 L10 L15 L20 L21 L22 L25 L44 L45 L46 L47 L48 L49 L50 L51 L52 L53} window_close w4 epilogue spawn_in_window.Meter.cell(i: Int) (owner spawn_in_window.Meter) -> [return: bb22];
+    }
+
+    bb22: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L5 L10 L15 L20 L25 L44 L45 L46 L47 L48 L49 L50 L51 L52 L53} _51 = ref(shared, _17);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L10 L15 L20 L25 L26 L44 L45 L46 L47 L48 L49 L50 L51 L52 L53} _52 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _51] -> [return: bb23] suspends;
+    }
+
+    bb23: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L10 L15 L20 L25 L46 L47 L48 L49 L50 L51 L52 L53} _53 = ref(shared, _23);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L15 L20 L25 L27 L46 L47 L48 L49 L50 L51 L52 L53} _54 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _53] -> [return: bb24] suspends;
+    }
+
+    bb24: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L15 L20 L25 L48 L49 L50 L51 L52 L53} _55 = Add(move _52, move _54);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L15 L20 L25 L48 L49 L50 L51 L52 L53} _56 = ref(shared, _29);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L20 L25 L28 L48 L49 L50 L51 L52 L53} _57 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _56] -> [return: bb25] suspends;
+    }
+
+    bb25: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L20 L25 L50 L51 L52 L53} _58 = Add(move _55, move _57);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L20 L25 L50 L51 L52 L53} _59 = ref(shared, _35);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L25 L29 L50 L51 L52 L53} _60 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _59] -> [return: bb26] suspends;
+    }
+
+    bb26: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L25 L52 L53} _61 = Add(move _58, move _60);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L25 L52 L53} _62 = ref(shared, _44);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L30 L52 L53} _63 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _62] -> [return: bb27] suspends;
+    }
+
+    bb27: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {} _64 = Add(move _61, move _63);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {} _50 = move _64;
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {} _66 = RangeFrom { start: const 1: Int };
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {} _68 = ref(shared, _4);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L31} _67 = window_open w5 prologue std.vector.Vector.[](range: RangeFrom) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _68, move _66] -> [present: bb28];
+    }
+
+    bb28: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L31 L32} _69 = ref(shared, (*_67));
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L31 L32 L33} _70 = ref(shared, _2);
+        [W M W M W P M W M P M W M D W M W M W M W M W M U U U U M M] {L31 L32 L33 L34} _71 = spawn group spawn_in_window.total(v: &[Int]) [move _70, move _69] -> [return: bb29];
+    }
+
+    bb29: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M U W U U M M] {L31 L32 L35 L54 L55} _65 = move _71;
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L31 L32 L35 L54 L55} window_close w5 epilogue std.vector.Vector.[](range: RangeFrom) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb30];
+    }
+
+    bb30: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L35 L54 L55} _73 = ref(shared, _65);
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L36 L54 L55} _74 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _73] -> [return: bb31] suspends;
+    }
+
+    bb31: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {} _72 = move _74;
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {} _77 = ref(exclusive, _4);
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L37} _76 = window_open w6 prologue std.vector.Vector.find(index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) [move _77, const 0: Int] -> [present: bb33, absent: bb34];
+    }
+
+    bb32: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {L43 L56 L57} _82 = Add(copy _50, copy _72);
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {L43 L56 L57} _83 = ref(shared, _75);
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {L39 L56 L57} _84 = call std.taskgroup.Task.join() (owner std.taskgroup.Task<Int>) [move _83] -> [return: bb37] suspends;
+    }
+
+    bb33: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L37 L38} _78 = ref(exclusive, (*_76));
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L37 L38 L40} _79 = ref(exclusive, (*_78));
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L37 L38 L40 L41} _80 = ref(shared, _2);
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {L37 L38 L40 L41 L42} _81 = spawn group spawn_in_window.bump(n: &var Int) [move _80, move _79] -> [return: bb35];
+    }
+
+    bb34: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {} _0 = const 0: Int;
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U U M M] {} drop(_65);  // static
+        [W M W M W P M W M P M W M D W M W M W M W M W M D M U U M M] {} drop(_44);  // static
+        [W M W M W P M W M P M W M D W M W M W M W M D M D M U U M M] {} drop(_35);  // static
+        [W M W M W P M W M P M W M D W M W M W M D M D M D M U U M M] {} drop(_29);  // static
+        [W M W M W P M W M P M W M D W M W M D M D M D M D M U U M M] {} drop(_23);  // static
+        [W M W M W P M W M P M W M D W M D M D M D M D M D M U U M M] {} drop(_17);  // static
+        [W M W M W P M W M P M W M D D M D M D M D M D M D M U U M M] {} drop(_13);  // static
+        [W M W M W P M W M P M D M D D M D M D M D M D M D M U U M M] {} drop(_9);  // static
+        [W M W M W P M D M P M D M D D M D M D M D M D M D M U U M M] {} drop(_6);  // static
+        [W M W M D P M D M P M D M D D M D M D M D M D M D M U U M M] {} drop(_4);  // static
+        [W M D M D P M D M P M D M D D M D M D M D M D M D M U U M M] {} drop(_2);  // static
+        [D M D M D P M D M P M D M D D M D M D M D M D M D M U U M M] {} return;
+    }
+
+    bb35: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M U W M M] {L37 L38 L43 L56 L57} _75 = move _81;
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {L37 L38 L43 L56 L57} window_close w6 epilogue std.vector.Vector.find(index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>) -> [return: bb36];
+    }
+
+    bb36: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {L43 L56 L57} goto -> bb32;
+    }
+
+    bb37: {
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {} _85 = Add(move _82, move _84);
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {} _0 = move _85;
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M W M M M] {} drop(_75);  // static
+        [W M W M W P M W M P M W M D W M W M W M W M W M W M D M M M] {} drop(_65);  // static
+        [W M W M W P M W M P M W M D W M W M W M W M W M D M D M M M] {} drop(_44);  // static
+        [W M W M W P M W M P M W M D W M W M W M W M D M D M D M M M] {} drop(_35);  // static
+        [W M W M W P M W M P M W M D W M W M W M D M D M D M D M M M] {} drop(_29);  // static
+        [W M W M W P M W M P M W M D W M W M D M D M D M D M D M M M] {} drop(_23);  // static
+        [W M W M W P M W M P M W M D W M D M D M D M D M D M D M M M] {} drop(_17);  // static
+        [W M W M W P M W M P M W M D D M D M D M D M D M D M D M M M] {} drop(_13);  // static
+        [W M W M W P M W M P M D M D D M D M D M D M D M D M D M M M] {} drop(_9);  // static
+        [W M W M W P M D M P M D M D D M D M D M D M D M D M D M M M] {} drop(_6);  // static
+        [W M W M D P M D M P M D M D D M D M D M D M D M D M D M M M] {} drop(_4);  // static
+        [W M D M D P M D M P M D M D D M D M D M D M D M D M D M M M] {} drop(_2);  // static
+        [D M D M D P M D M P M D M D D M D M D M D M D M D M D M M M] {} return;
+    }
+}
+
+fn spawn_in_window.main() {
+    place _1: spawn_in_window.Meter;  // m
+    place _2: std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // _2
+    place _3: spawn_in_window.Meter;  // _3
+    loan L0: exclusive _1;  // argument at 83:25
+    loan L1: exclusive _1;  // argument at 84:26
+
+    bb0: {
+        [U U U] {} _2 = vector [const 7: Int]: std.vector.Vector<Int, std.alloc.GlobalAllocator>;
+        [U W U] {} _3 = spawn_in_window.Meter { value: const 0: Int, uses: const 0: Int, row: move _2 };
+        [U M W] {} _1 = move _3;
+        [W M M] {} _4 = ref(exclusive, _1);
+        [W M M] {L0} _5 = call spawn_in_window.joined_inside(m: &var spawn_in_window.Meter) [move _4] -> [return: bb1] suspends;
+    }
+
+    bb1: {
+        [W M M] {} call builtin print [copy _5] -> [return: bb2];
+    }
+
+    bb2: {
+        [W M M] {} _6 = ref(exclusive, _1);
+        [W M M] {L1} _7 = call spawn_in_window.closes_nothing(m: &var spawn_in_window.Meter) [move _6] -> [return: bb3] suspends;
+    }
+
+    bb3: {
+        [W M M] {} call builtin print [copy _7] -> [return: bb4];
+    }
+
+    bb4: {
+        [W M M] {} call builtin print [copy _1.uses] -> [return: bb5];
+    }
+
+    bb5: {
+        [W M M] {} drop(_1);  // static
+        [D M M] {} return;
+    }
+}

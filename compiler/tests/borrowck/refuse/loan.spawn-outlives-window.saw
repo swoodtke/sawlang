@@ -1,0 +1,24 @@
+// refuses: loan.spawn-outlives-window at 19:26
+// message: hand the task the shared owner (an `Arc` clone) and let it take the lock itself
+// The task keeps an element it was given through a lock's window, which closes
+// with the statement: `b` names the same `Mutex`, so another holder of the lock
+// may free the element while the task still uses it.
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+func late(e: &var Int) -> Int {
+    yield_now()
+    e = e + 1
+    e
+}
+
+func main() {
+    let a = try! Arc(value: Mutex<Vector<Int>>(value: [1, 2, 3]))
+    let b = a
+    var g = TaskGroup()
+    let h = g.spawn(late(&var a.value().lock()[0]))
+    borrow var c = b.value().lock() {
+        c = Vector<Int>()
+    }
+    print(h.join())
+}
