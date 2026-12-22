@@ -1,0 +1,178 @@
+// `to_string(radix:)` at every integer width, over 0, the limits and 35, whose
+// last digit is `z` in radix 36. `to_int(radix:)` and `to_uint(radix:)` read
+// every radix's text back.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// Int8 0 0 0 0
+// Int8 -10000000 -128 -80 -3k
+// Int8 1111111 127 7f 3j
+// Int8 -100011 -35 -23 -z
+// Int16 0 0 0 0
+// Int16 -1000000000000000 -32768 -8000 -pa8
+// Int16 111111111111111 32767 7fff pa7
+// Int16 -100011 -35 -23 -z
+// Int32 0 0 0 0
+// Int32 -10000000000000000000000000000000 -2147483648 -80000000 -zik0zk
+// Int32 1111111111111111111111111111111 2147483647 7fffffff zik0zj
+// Int32 -100011 -35 -23 -z
+// Int64 0 0 0 0
+// Int64 -1000000000000000000000000000000000000000000000000000000000000000 -9223372036854775808 -8000000000000000 -1y2p0ij32e8e8
+// Int64 111111111111111111111111111111111111111111111111111111111111111 9223372036854775807 7fffffffffffffff 1y2p0ij32e8e7
+// Int64 -100011 -35 -23 -z
+// UInt8 0 0 0 0
+// UInt8 0 0 0 0
+// UInt8 11111111 255 ff 73
+// UInt8 100011 35 23 z
+// UInt16 0 0 0 0
+// UInt16 0 0 0 0
+// UInt16 1111111111111111 65535 ffff 1ekf
+// UInt16 100011 35 23 z
+// UInt32 0 0 0 0
+// UInt32 0 0 0 0
+// UInt32 11111111111111111111111111111111 4294967295 ffffffff 1z141z3
+// UInt32 100011 35 23 z
+// UInt64 0 0 0 0
+// UInt64 0 0 0 0
+// UInt64 1111111111111111111111111111111111111111111111111111111111111111 18446744073709551615 ffffffffffffffff 3w5e11264sgsf
+// UInt64 100011 35 23 z
+// Int 0 0 0 0
+// Int -1000000000000000000000000000000000000000000000000000000000000000 -9223372036854775808 -8000000000000000 -1y2p0ij32e8e8
+// Int 111111111111111111111111111111111111111111111111111111111111111 9223372036854775807 7fffffffffffffff 1y2p0ij32e8e7
+// Int -100011 -35 -23 -z
+// UInt 0 0 0 0
+// UInt 0 0 0 0
+// UInt 1111111111111111111111111111111111111111111111111111111111111111 18446744073709551615 ffffffffffffffff 3w5e11264sgsf
+// UInt 100011 35 23 z
+
+func text_int8() {
+    let values: [Int8; 4] = [0, Int8.min, 127, -35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int8 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_int(radix: radix) == v as Int, "Int8 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_int16() {
+    let values: [Int16; 4] = [0, Int16.min, 32_767, -35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int16 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_int(radix: radix) == v as Int, "Int16 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_int32() {
+    let values: [Int32; 4] = [0, Int32.min, 2_147_483_647, -35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int32 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_int(radix: radix) == v as Int, "Int32 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_int64() {
+    let values: [Int64; 4] = [0, Int64.min, 9_223_372_036_854_775_807, -35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int64 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_int(radix: radix) == v as Int, "Int64 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_uint8() {
+    let values: [UInt8; 4] = [0, 0, 255, 35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt8 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_uint(radix: radix) == v as UInt, "UInt8 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_uint16() {
+    let values: [UInt16; 4] = [0, 0, 65_535, 35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt16 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_uint(radix: radix) == v as UInt, "UInt16 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_uint32() {
+    let values: [UInt32; 4] = [0, 0, 4_294_967_295, 35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt32 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_uint(radix: radix) == v as UInt, "UInt32 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_uint64() {
+    let values: [UInt64; 4] = [0, 0, 18_446_744_073_709_551_615, 35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt64 {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_uint(radix: radix) == v as UInt, "UInt64 {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_int() {
+    let values: [Int; 4] = [0, Int.min, 9_223_372_036_854_775_807, -35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_int(radix: radix) == v as Int, "Int {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func text_uint() {
+    let values: [UInt; 4] = [0, 0, 18_446_744_073_709_551_615, 35]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt {} {} {} {}", v.to_string(radix: 2), v.to_string(radix: 10), v.to_string(radix: 16), v.to_string(radix: 36))
+        for radix in 2..=36 {
+            assert(v.to_string(radix: radix).to_uint(radix: radix) == v as UInt, "UInt {} in radix {}", v, radix)
+        }
+        assert(v.to_string(radix: 10) == v.to_string(), "radix 10 is the plain text")
+    }
+}
+
+func main() {
+    text_int8()
+    text_int16()
+    text_int32()
+    text_int64()
+    text_uint8()
+    text_uint16()
+    text_uint32()
+    text_uint64()
+    text_int()
+    text_uint()
+}

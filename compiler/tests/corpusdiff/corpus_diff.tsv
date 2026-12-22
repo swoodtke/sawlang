@@ -5,6 +5,7 @@ align_attribute_survives_optimization.saw	pass	judged by its own directives	-
 align_nonresident_local_in_suspending_function.saw	refused	coro coro.align-frame-resident	`@align` is not supported on `scratch`: its scope ends before the function suspends, but sawc keeps it in this function's coroutine frame to the end of the function (SL-932), and a frame field cannot
 alloc_channel_send_reports_oom.saw	pass	judged by its own directives	-
 alloc_channel_taskgroup_reports_oom.saw	pass	judged by its own directives	-
+alloc_collection_edits_report_oom.saw	pass	judged by its own directives	-
 alloc_collection_literal_panics_named.saw	pass	judged by its own directives	-
 alloc_custom_allocator.saw	pass	judged by its own directives	-
 alloc_data_push_forced_panics_named.saw	pass	judged by its own directives	-
@@ -12,6 +13,7 @@ alloc_data_reports_oom.saw	pass	judged by its own directives	-
 alloc_default_equals_global.saw	pass	judged by its own directives	-
 alloc_deny_after_seam.saw	pass	judged by its own directives	-
 alloc_hosted_no_degradation.saw	pass	judged by its own directives	-
+alloc_huge_request_refused.saw	pass	judged by its own directives	-
 alloc_map_copy_panics.saw	pass	judged by its own directives	-
 alloc_map_insert_forced_panics_named.saw	pass	judged by its own directives	-
 alloc_map_set_reports_oom.saw	pass	judged by its own directives	-
@@ -1809,14 +1811,21 @@ init_fallible_result_shapes.saw	pass	judged by its own directives	-
 init_generic_body_isolates_cleanup_state.saw	pass	judged by its own directives	-
 init_generic_param_released.saw	pass	judged by its own directives	-
 init_receiver_return_spellings.saw	pass	judged by its own directives	-
+int_abs_least_value_panics.saw	pass	judged by its own directives	-
 int_abs_min_panics.saw	pass	judged by its own directives	-
+int_bits_every_width.saw	pass	judged by its own directives	-
+int_checked_saturating_every_width.saw	pass	judged by its own directives	-
+int_clamp_reversed_panics.saw	pass	judged by its own directives	-
 int_limits.saw	pass	judged by its own directives	-
 int_literal_out_of_range.saw	pass	judged by its own directives	resolve.parse-refused: integer literal out of range for a 64-bit integer (syntax.lex.int-range); the parser refuses `tests/corpus/int_literal_out_of_range.saw`, so its declarations are not available
 int_methods.saw	pass	judged by its own directives	-
 int_narrowing_transfer_through_platform_int.saw	pass	judged by its own directives	type.mismatch: expected `Int8`, the type of the annotated binding, and found `Int`; only a lossless widening into or out of `Int` or `UInt` is implicit: write `as` to panic out of range, `.from(...)`
+int_order_every_width.saw	pass	judged by its own directives	-
 int_parse_to_uint.saw	pass	judged by its own directives	-
 int_parse_unsigned_compare.saw	pass	judged by its own directives	-
 int_pow_negative_panics.saw	pass	judged by its own directives	-
+int_radix_out_of_range_panics.saw	pass	judged by its own directives	-
+int_radix_text.saw	pass	judged by its own directives	-
 int_sign_flip_transfer_through_platform_int.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the annotated binding, and found `UInt`; only a lossless widening into or out of `Int` or `UInt` is implicit: write `as` to panic out of range, `.from(...)`
 int_types.saw	pass	judged by its own directives	-
 int_widening_argument_positions.saw	pass	judged by its own directives	-
@@ -1924,6 +1933,8 @@ map_nocopy_value_construct.saw	pass	judged by its own directives	-
 map_nocopy_value_copy_bound_error.saw	pass	judged by its own directives	type.bound: `std.map.Map<String, std.file.File, std.alloc.GlobalAllocator>` has no member `copy`: it is declared where `V: ExplicitCopy`, and `std.file.File` does not satisfy `ExplicitCopy`
 map_owning_remove_overwrite.saw	pass	judged by its own directives	-
 map_owning_value_deinit.saw	pass	judged by its own directives	-
+map_reserve_negative_panics.saw	pass	judged by its own directives	-
+map_set_clear_reserve.saw	pass	judged by its own directives	-
 map_simple.saw	pass	judged by its own directives	-
 map_string_keys.saw	pass	judged by its own directives	-
 map_string_owning_value_balance.saw	pass	judged by its own directives	-
@@ -2402,6 +2413,7 @@ set_literal_not_hashable_error.saw	pass	judged by its own directives	type.bound:
 set_nocopy_element_copy_bound_error.saw	pass	judged by its own directives	type.bound: `std.set.Set<set_nocopy_element_copy_bound_error.Tag, std.alloc.GlobalAllocator>` has no member `copy`: it is declared where `T: ExplicitCopy`, and `set_nocopy_element_copy_bound_error.Tag
 set_nocopy_key_error.saw	pass	judged by its own directives	-
 set_owning_key_refcount.saw	pass	judged by its own directives	-
+set_reserve_negative_panics.saw	pass	judged by its own directives	-
 set_try_copy.saw	pass	judged by its own directives	-
 shadow255_glob_import.saw	pass	judged by its own directives	-
 shadow255_kinds_and_rename.saw	pass	judged by its own directives	-
@@ -2496,12 +2508,15 @@ string_interpolation_escaped_braces.saw	pass	judged by its own directives	-
 string_iterator_retains_its_receiver.saw	pass	judged by its own directives	-
 string_len_o1.saw	pass	judged by its own directives	-
 string_lifetime.saw	pass	judged by its own directives	-
+string_lines_repeat.saw	pass	judged by its own directives	-
 string_literal_immortal.saw	pass	judged by its own directives	-
 string_methods.saw	pass	judged by its own directives	-
 string_pattern_escaped_brace_matches.saw	pass	judged by its own directives	-
 string_raw_control_byte_before_brace.saw	pass	judged by its own directives	-
+string_repeat_negative_panics.saw	pass	judged by its own directives	-
 string_scalars_iter.saw	pass	judged by its own directives	-
 string_scalars_temp_receiver.saw	pass	judged by its own directives	-
+string_search_substring.saw	pass	judged by its own directives	-
 string_simple.saw	pass	judged by its own directives	-
 string_split_join.saw	pass	judged by its own directives	-
 string_substring_oob_panic.saw	pass	judged by its own directives	-
@@ -2705,6 +2720,7 @@ vector_custom_alloc_grow_pairs.saw	pass	judged by its own directives	-
 vector_each_fold_map.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
 vector_each_indexed.saw	pass	judged by its own directives	-
 vector_each_indexed_exclusivity_error.saw	pass	judged by its own directives	loan.closure-carrier: `v` is borrowed here while the closure capture at 11:20 holds `v` exclusively until the closure's last call; the closure carries the borrow from its creation to its last call
+vector_edits_drop_once.saw	pass	judged by its own directives	-
 vector_elem_deinit.saw	pass	judged by its own directives	-
 vector_elem_deinit_pop.saw	pass	judged by its own directives	-
 vector_enum_payload_deinit.saw	pass	judged by its own directives	-
@@ -2712,16 +2728,21 @@ vector_enumerated.saw	pass	judged by its own directives	-
 vector_field_drop_glue.saw	pass	judged by its own directives	-
 vector_file_copy_bound_error.saw	pass	judged by its own directives	type.bound: `std.vector.Vector<std.file.File, std.alloc.GlobalAllocator>` has no member `copy`: it is declared where `T: ExplicitCopy`, and `std.file.File` does not satisfy `ExplicitCopy`
 vector_in_erased_result.saw	pass	judged by its own directives	-
+vector_insert_negative_panics.saw	pass	judged by its own directives	-
+vector_insert_past_end_panics.saw	pass	judged by its own directives	-
 vector_literal.saw	pass	judged by its own directives	-
 vector_literal_nocopy_move.saw	pass	judged by its own directives	-
 vector_literal_non_collection_error.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the annotated binding, and found `[Int; 3]`
 vector_literal_owning_deinit.saw	pass	judged by its own directives	-
 vector_literal_owning_use_after_move_error.saw	pass	judged by its own directives	move.use-after: `a.id` is used after it may have been moved (moved at 16:27); a moved value is gone until it is assigned again
+vector_lookups_and_order.saw	pass	judged by its own directives	-
 vector_map_fold.saw	refused	resolve slice.not-yet	`syntax.expr.shorthand-param` is not in the bootstrap slice yet
 vector_nested_each_borrows.saw	pass	judged by its own directives	-
 vector_nocopy_elem_construct.saw	pass	judged by its own directives	-
 vector_owning_element_safety.saw	pass	judged by its own directives	-
 vector_pop_refcount_exact.saw	pass	judged by its own directives	-
+vector_remove_empty_panics.saw	pass	judged by its own directives	-
+vector_remove_oob_panics.saw	pass	judged by its own directives	-
 vector_set_oob_panic.saw	pass	judged by its own directives	-
 vector_simple.saw	pass	judged by its own directives	-
 vector_sort.saw	pass	judged by its own directives	-
@@ -2731,6 +2752,7 @@ vector_swap_oob_panic.saw	pass	judged by its own directives	-
 vector_swap_out_oob_panic.saw	pass	judged by its own directives	-
 vector_swap_string.saw	pass	judged by its own directives	-
 vector_test.saw	pass	judged by its own directives	-
+vector_truncate_negative_panics.saw	pass	judged by its own directives	-
 vector_with_ref.saw	pass	judged by its own directives	-
 vector_with_ref_oob_panic.saw	pass	judged by its own directives	-
 vector_with_var_ref_oob_panic.saw	pass	judged by its own directives	-

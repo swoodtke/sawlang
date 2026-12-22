@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/process_wait_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 122 declarations in 13 modules
+# 123 declarations in 13 modules
 
 std.alloc: 8
   extern __saw_rt_alloc
@@ -134,7 +134,8 @@ std.systemerror: 6
   method SystemError.raised
   struct SystemError
 
-std.vector: 14
+std.vector: 15
+  func most_elements
   func vector_append_buffer_empty
   init Vector.init
   method Vector.append

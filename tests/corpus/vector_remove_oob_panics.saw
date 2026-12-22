@@ -1,0 +1,12 @@
+// Conformance row T37: `Vector.remove` at `len()` panics; it returns the element
+// itself, so it has no other answer for a missing one.
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// 20
+// EXPECT-PANIC-CONTAINS: Vector.remove: index out of range: 1 (len 1)
+
+func main() {
+    var v: Vector<Int> = [10, 20]
+    print(v.remove(at: 1))
+    print(v.remove(at: 1))
+}

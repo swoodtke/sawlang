@@ -640,8 +640,15 @@ modules do.
 - **Float and text**: `f.to_string()` gives the shortest decimal that reads
   back as `f`, and `s.to_float()` the nearest `Float` to the string. Both are
   pure Saw, so they work freestanding.
+- **Integers**: at every width, bit counts, rotates and byte swaps,
+  `checked_add` and its siblings (`None` on overflow), `saturating_add` and its
+  siblings, and `n.to_string(radix: 16)`.
+- **String**: substring search in linear time (`index_of`, `last_index_of`,
+  `contains`), `lines()`, `split`, `replace` and `repeat`.
 - **Vector / Map / Set**, **Arc / Box**: the collections, with `[...]`,
-  `{k: v}` and `{a, b}` literals, and atomic reference counting.
+  `{k: v}` and `{a, b}` literals, and atomic reference counting. A `Vector`
+  inserts, removes, filters, searches and sorts stably without copying an
+  element, except in `filter`, whose result is a new vector.
 - **TaskGroup** (prelude), **std.channel**, **std.mutex**, **std.once**:
   cooperative task groups, channels, and the synchronization primitives.
 - **std.data**: `Data`, a copy-on-write byte buffer.

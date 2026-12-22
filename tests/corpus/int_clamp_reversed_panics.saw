@@ -1,0 +1,8 @@
+// `clamp` with `low` above `high` has no answer, so it panics at every width.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: clamp: low 9 is greater than high 3
+
+func main() {
+    let v: UInt16 = 5
+    print(v.clamp(low: 9, high: 3))
+}

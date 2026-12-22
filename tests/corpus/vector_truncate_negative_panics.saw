@@ -1,0 +1,13 @@
+// Conformance row T37: `Vector.truncate` ignores a length past the end and
+// panics on a negative one.
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// 2
+// EXPECT-PANIC-CONTAINS: Vector.truncate: length -1 is negative
+
+func main() {
+    var v: Vector<Int> = [10, 20]
+    v.truncate(to: 5)
+    print(v.len())
+    v.truncate(to: -1)
+}

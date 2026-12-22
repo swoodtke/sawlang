@@ -1,0 +1,74 @@
+// probe: stated
+// about: `Vector`, `Map` and `Set` edits over heap-owning elements drop each once and leave no vacant slot read (SL-395)
+// speeds: -O0 -O2
+// leaks: none
+// prints: inserted 60 of 60
+// prints: removed 20, left 40
+// prints: retained 20 filtered 10
+// prints: sorted true reversed true
+// prints: truncated 3 cleared 0
+// prints: map 0 then 30 set 0 then 30
+// Heap strings make a dropped-twice, leaked or vacant element visible to the
+// leak check and AddressSanitizer: a `retain` that kept its old length, or a
+// `clear` that left a slot occupied, is caught here.
+
+func name(i: Int) -> String {
+    "element-{i}-padding-so-it-is-heap"
+}
+
+func number(text: &String) -> Int {
+    text.substring(8, text.index_of("-padding") ?? 8).to_int() ?? -1
+}
+
+func vectors() {
+    var v = Vector<String>()
+    for i in 0..60 { try! v.insert(at: (i * 7) % (v.len() + 1), value: name(i)) }
+    var found = 0
+    for i in 0..60 { if v.contains(&name(i)) { found += 1 } }
+    print("inserted {} of {}", v.len(), found)
+
+    var taken = Vector<String>()
+    for i in 0..20 { try! taken.push(v.remove(at: (i * 11) % v.len())) }
+    print("removed {}, left {}", taken.len(), v.len())
+
+    v.sort_by_key({ s in number(&s) })
+    var ordered = true
+    for i in 1..v.len() { if number(&v[i - 1]) >= number(&v[i]) { ordered = false } }
+    let front = v[0]
+    var turn = false
+    v.retain({ [&var turn] s in turn = not turn; turn })
+    let half = try! v.filter({ [&var turn] s in turn = not turn; turn })
+    print("retained {} filtered {}", v.len(), half.len())
+    v.reverse()
+    print("sorted {} reversed {}", ordered, (v.last() ?? "") == front)
+    v.truncate(to: 3)
+    let shortened = v.len()
+    v.retain({ s in false })
+    print("truncated {} cleared {}", shortened, v.len())
+}
+
+func tables() {
+    var m = Map<String, String>()
+    var s = Set<String>()
+    for i in 0..100 {
+        let _ = try! m.insert(name(i), name(i + 1))
+        let _ = try! s.insert(name(i))
+    }
+    for i in 0..50 { let _ = m.remove(name(i)) }
+    m.clear()
+    s.clear()
+    let emptied = m.len()
+    let emptied_set = s.len()
+    try! m.reserve(additional: 200)
+    try! s.reserve(additional: 200)
+    for i in 0..30 {
+        let _ = try! m.insert(name(i), name(i))
+        let _ = try! s.insert(name(i))
+    }
+    print("map {} then {} set {} then {}", emptied, m.len(), emptied_set, s.len())
+}
+
+func main() {
+    vectors()
+    tables()
+}

@@ -1,8 +1,12 @@
-//! Arithmetic helpers on `Int` and `Float`.
+//! Arithmetic helpers on the integers and `Float`.
 //!
-//! Methods on `Int`: absolute value, minimum, maximum, clamping, integer
-//! powers, parity and sign. The checks every `Int` operation carries stay on
-//! here, so an overflow panics with `panic at FILE:LINE:` instead of wrapping.
+//! Methods on every integer type: absolute value, minimum, maximum and
+//! clamping; bit counts, rotates and byte swaps; checked and saturating
+//! arithmetic; and digits in any radix from 2 to 36. `Int` also has integer
+//! powers, parity and sign. The checks every integer operation carries stay on
+//! here, so an overflow panics with `panic at FILE:LINE:` instead of wrapping,
+//! except in the `checked_` methods, which give `None`, and the `saturating_`
+//! ones, which give the nearest value the type holds.
 //!
 //! Methods on `Float`: absolute value, rounding, square root, minimum and
 //! maximum. Each is exact: `floor`, `ceil` and `round` give the IEEE 754
@@ -14,6 +18,8 @@
 //! freestanding; where the target has an instruction for a method, the
 //! compiler emits that instead, with the same results.
 
+import std.string.{string_from_bytes}
+
 static NUMERIC_SIGN: UInt64 = 0x8000_0000_0000_0000
 static NUMERIC_EXPONENT_FIELD: UInt64 = 0x7FF0_0000_0000_0000
 static NUMERIC_MANTISSA: UInt64 = 0x000F_FFFF_FFFF_FFFF
@@ -24,6 +30,15 @@ static NUMERIC_DEFAULT_NAN: UInt64 = 0x7FF8_0000_0000_0000
 static NUMERIC_MANTISSA_BITS: Int = 52
 static NUMERIC_EXPONENT_BIAS: Int = 1023
 static NUMERIC_EXPONENT_MAX: UInt64 = 0x7FF
+
+// The width of `Int` and `UInt`.
+static WORD_BITS: Int = sizeof<Int>() * 8
+// The most digits a UInt64 has, in radix 2, and a sign.
+static MAX_TEXT: Int = 65
+static TEXT_MINUS: Int8 = 45
+static TEXT_ZERO: Int8 = 48
+// `a` less the ten digits before it.
+static TEXT_LETTERS: Int8 = 87
 
 func numeric_is_nan(bits: UInt64) -> Bool {
     (bits & ~NUMERIC_SIGN) > NUMERIC_EXPONENT_FIELD
@@ -213,6 +228,76 @@ extension Float {
     }
 }
 
+// THE BIT METHODS AND RADIX TEXT: each integer type's method passes its
+// unsigned view, widened to a UInt64, and the width of the type it came from,
+// so one body serves every width. The bit arithmetic wraps, so it carries no
+// overflow check.
+//
+// ENTRY POINTS:
+//   count_ones
+//   leading_zeros
+//   trailing_zeros
+//   swap_bytes
+//   to_string(radix:)
+
+// The number of one bits, by adding neighbouring fields of growing width.
+func numeric_ones(bits: UInt64) -> Int {
+    let pairs = bits &- ((bits >> 1) & 0x5555_5555_5555_5555)
+    let fours = (pairs & 0x3333_3333_3333_3333) &+ ((pairs >> 2) & 0x3333_3333_3333_3333)
+    let bytes = (fours &+ (fours >> 4)) & 0x0F0F_0F0F_0F0F_0F0F
+    ((bytes &* 0x0101_0101_0101_0101) >> 56) as Int
+}
+
+// Copying the highest one bit into every place below it leaves the leading
+// zeros the only zeros.
+func numeric_leading_zeros(bits: UInt64, width: Int) -> Int {
+    var filled = bits
+    filled = filled | (filled >> 1)
+    filled = filled | (filled >> 2)
+    filled = filled | (filled >> 4)
+    filled = filled | (filled >> 8)
+    filled = filled | (filled >> 16)
+    filled = filled | (filled >> 32)
+    width - numeric_ones(filled)
+}
+
+// `~bits & (bits - 1)` has a one in each place below the lowest one bit, and
+// in all 64 when `bits` is 0.
+func numeric_trailing_zeros(bits: UInt64, width: Int) -> Int {
+    let below = numeric_ones(~bits & (bits &- 1))
+    if below < width { below } else { width }
+}
+
+func numeric_swapped(bits: UInt64, width: Int) -> UInt64 {
+    let pairs = ((bits >> 8) & 0x00FF_00FF_00FF_00FF) | ((bits & 0x00FF_00FF_00FF_00FF) << 8)
+    let halves = ((pairs >> 16) & 0x0000_FFFF_0000_FFFF) | ((pairs & 0x0000_FFFF_0000_FFFF) << 16)
+    // The type's bytes come out at the top of the 64.
+    ((halves >> 32) | (halves << 32)) >> (64 - width)
+}
+
+// The digits of a value whose sign-extended bits are `bits`, written from the
+// last to the first.
+func numeric_text(bits: UInt64, negative: Bool, radix: Int) unsafe -> String {
+    if radix < 2 || radix > 36 {
+        panic("to_string: radix {} is outside 2...36", radix)
+    }
+    let base = radix as UInt64
+    var rest = if negative { 0 &- bits } else { bits }
+    var text: [Int8; MAX_TEXT] = [0; MAX_TEXT]
+    var start = MAX_TEXT
+    while start == MAX_TEXT || rest != 0 {
+        let digit = (rest % base) as Int8
+        rest = rest / base
+        start = start - 1
+        text[start] = digit + (if digit < 10 { TEXT_ZERO } else { TEXT_LETTERS })
+    }
+    if negative {
+        start = start - 1
+        text[start] = TEXT_MINUS
+    }
+    string_from_bytes((&var text[start]) as UnsafePointer<Int8>, MAX_TEXT - start)
+}
+
 extension Int {
     /// Returns the absolute value.
     ///
@@ -296,5 +381,1055 @@ extension Int {
         } else {
             0
         }
+    }
+
+    /// Returns the number of one bits of the receiver's two's complement form.
+    public func count_ones(&self) -> Int {
+        numeric_ones(UInt.from(truncating: self) as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(UInt.from(truncating: self) as UInt64, WORD_BITS)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(UInt.from(truncating: self) as UInt64, WORD_BITS)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> Int {
+        Int.from(truncating: UInt.from(truncating: self).rotate_left(by))
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> Int {
+        Int.from(truncating: UInt.from(truncating: self).rotate_right(by))
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> Int {
+        Int.from(truncating: numeric_swapped(UInt.from(truncating: self) as UInt64, WORD_BITS))
+    }
+
+    /// Returns the sum, or `None` when it is outside `Int`.
+    public func checked_add(&self, other: Int) -> Int? {
+        let sum = self &+ other
+        if (sum < self) == (other < 0) { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `Int`.
+    public func checked_subtract(&self, other: Int) -> Int? {
+        let difference = self &- other
+        if (difference < self) == (other > 0) { difference } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `Int`.
+    public func checked_multiply(&self, other: Int) -> Int? {
+        if self == 0 {
+            return 0
+        }
+        // The one quotient below that would overflow is `Int.min / -1`.
+        if self == -1 {
+            return if other == Int.min { None } else { -other }
+        }
+        let product = self &* other
+        if product / self == other { product } else { None }
+    }
+
+    /// Returns the sum, or the nearer of `Int.min` and
+    /// `Int.max` when it is outside `Int`.
+    public func saturating_add(&self, other: Int) -> Int {
+        self.checked_add(other) ?? (if other < 0 { Int.min } else { Int.max })
+    }
+
+    /// Returns the receiver less `other`, or the nearer of `Int.min` and
+    /// `Int.max` when it is outside `Int`.
+    public func saturating_subtract(&self, other: Int) -> Int {
+        self.checked_subtract(other) ?? (if other < 0 { Int.max } else { Int.min })
+    }
+
+    /// Returns the product, or the nearer of `Int.min` and
+    /// `Int.max` when it is outside `Int`.
+    public func saturating_multiply(&self, other: Int) -> Int {
+        self.checked_multiply(other) ?? (if (self < 0) == (other < 0) { Int.max } else { Int.min })
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case,
+    /// with a `-` before a negative one.
+    ///
+    /// `text.to_int(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(UInt64.from(truncating: self), self < 0, radix)
+    }
+}
+
+extension Int8 {
+    /// Returns the absolute value.
+    ///
+    /// Panics on `Int8.min`, whose magnitude does not fit.
+    public func abs(&self) -> Int8 {
+        if self < 0 { -self } else { self }
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: Int8) -> Int8 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: Int8) -> Int8 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: Int8, high: Int8) -> Int8 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits of the receiver's two's complement form.
+    public func count_ones(&self) -> Int {
+        numeric_ones(UInt8.from(truncating: self) as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(UInt8.from(truncating: self) as UInt64, 8)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(UInt8.from(truncating: self) as UInt64, 8)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> Int8 {
+        Int8.from(truncating: UInt8.from(truncating: self).rotate_left(by))
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> Int8 {
+        Int8.from(truncating: UInt8.from(truncating: self).rotate_right(by))
+    }
+
+    /// Returns the receiver: a single byte has no order to reverse.
+    public func swap_bytes(&self) -> Int8 {
+        self
+    }
+
+    /// Returns the sum, or `None` when it is outside `Int8`.
+    public func checked_add(&self, other: Int8) -> Int8? {
+        let sum = self &+ other
+        if (sum < self) == (other < 0) { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `Int8`.
+    public func checked_subtract(&self, other: Int8) -> Int8? {
+        let difference = self &- other
+        if (difference < self) == (other > 0) { difference } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `Int8`.
+    public func checked_multiply(&self, other: Int8) -> Int8? {
+        Int8.from((self as Int64) * (other as Int64))
+    }
+
+    /// Returns the sum, or the nearer of `Int8.min` and
+    /// `Int8.max` when it is outside `Int8`.
+    public func saturating_add(&self, other: Int8) -> Int8 {
+        self.checked_add(other) ?? (if other < 0 { Int8.min } else { Int8.max })
+    }
+
+    /// Returns the receiver less `other`, or the nearer of `Int8.min` and
+    /// `Int8.max` when it is outside `Int8`.
+    public func saturating_subtract(&self, other: Int8) -> Int8 {
+        self.checked_subtract(other) ?? (if other < 0 { Int8.max } else { Int8.min })
+    }
+
+    /// Returns the product, or the nearer of `Int8.min` and
+    /// `Int8.max` when it is outside `Int8`.
+    public func saturating_multiply(&self, other: Int8) -> Int8 {
+        self.checked_multiply(other) ?? (if (self < 0) == (other < 0) { Int8.max } else { Int8.min })
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case,
+    /// with a `-` before a negative one.
+    ///
+    /// `text.to_int(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(UInt64.from(truncating: self), self < 0, radix)
+    }
+}
+
+extension Int16 {
+    /// Returns the absolute value.
+    ///
+    /// Panics on `Int16.min`, whose magnitude does not fit.
+    public func abs(&self) -> Int16 {
+        if self < 0 { -self } else { self }
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: Int16) -> Int16 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: Int16) -> Int16 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: Int16, high: Int16) -> Int16 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits of the receiver's two's complement form.
+    public func count_ones(&self) -> Int {
+        numeric_ones(UInt16.from(truncating: self) as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(UInt16.from(truncating: self) as UInt64, 16)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(UInt16.from(truncating: self) as UInt64, 16)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> Int16 {
+        Int16.from(truncating: UInt16.from(truncating: self).rotate_left(by))
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> Int16 {
+        Int16.from(truncating: UInt16.from(truncating: self).rotate_right(by))
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> Int16 {
+        Int16.from(truncating: numeric_swapped(UInt16.from(truncating: self) as UInt64, 16))
+    }
+
+    /// Returns the sum, or `None` when it is outside `Int16`.
+    public func checked_add(&self, other: Int16) -> Int16? {
+        let sum = self &+ other
+        if (sum < self) == (other < 0) { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `Int16`.
+    public func checked_subtract(&self, other: Int16) -> Int16? {
+        let difference = self &- other
+        if (difference < self) == (other > 0) { difference } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `Int16`.
+    public func checked_multiply(&self, other: Int16) -> Int16? {
+        Int16.from((self as Int64) * (other as Int64))
+    }
+
+    /// Returns the sum, or the nearer of `Int16.min` and
+    /// `Int16.max` when it is outside `Int16`.
+    public func saturating_add(&self, other: Int16) -> Int16 {
+        self.checked_add(other) ?? (if other < 0 { Int16.min } else { Int16.max })
+    }
+
+    /// Returns the receiver less `other`, or the nearer of `Int16.min` and
+    /// `Int16.max` when it is outside `Int16`.
+    public func saturating_subtract(&self, other: Int16) -> Int16 {
+        self.checked_subtract(other) ?? (if other < 0 { Int16.max } else { Int16.min })
+    }
+
+    /// Returns the product, or the nearer of `Int16.min` and
+    /// `Int16.max` when it is outside `Int16`.
+    public func saturating_multiply(&self, other: Int16) -> Int16 {
+        self.checked_multiply(other) ?? (if (self < 0) == (other < 0) { Int16.max } else { Int16.min })
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case,
+    /// with a `-` before a negative one.
+    ///
+    /// `text.to_int(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(UInt64.from(truncating: self), self < 0, radix)
+    }
+}
+
+extension Int32 {
+    /// Returns the absolute value.
+    ///
+    /// Panics on `Int32.min`, whose magnitude does not fit.
+    public func abs(&self) -> Int32 {
+        if self < 0 { -self } else { self }
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: Int32) -> Int32 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: Int32) -> Int32 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: Int32, high: Int32) -> Int32 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits of the receiver's two's complement form.
+    public func count_ones(&self) -> Int {
+        numeric_ones(UInt32.from(truncating: self) as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(UInt32.from(truncating: self) as UInt64, 32)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(UInt32.from(truncating: self) as UInt64, 32)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> Int32 {
+        Int32.from(truncating: UInt32.from(truncating: self).rotate_left(by))
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> Int32 {
+        Int32.from(truncating: UInt32.from(truncating: self).rotate_right(by))
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> Int32 {
+        Int32.from(truncating: numeric_swapped(UInt32.from(truncating: self) as UInt64, 32))
+    }
+
+    /// Returns the sum, or `None` when it is outside `Int32`.
+    public func checked_add(&self, other: Int32) -> Int32? {
+        let sum = self &+ other
+        if (sum < self) == (other < 0) { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `Int32`.
+    public func checked_subtract(&self, other: Int32) -> Int32? {
+        let difference = self &- other
+        if (difference < self) == (other > 0) { difference } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `Int32`.
+    public func checked_multiply(&self, other: Int32) -> Int32? {
+        Int32.from((self as Int64) * (other as Int64))
+    }
+
+    /// Returns the sum, or the nearer of `Int32.min` and
+    /// `Int32.max` when it is outside `Int32`.
+    public func saturating_add(&self, other: Int32) -> Int32 {
+        self.checked_add(other) ?? (if other < 0 { Int32.min } else { Int32.max })
+    }
+
+    /// Returns the receiver less `other`, or the nearer of `Int32.min` and
+    /// `Int32.max` when it is outside `Int32`.
+    public func saturating_subtract(&self, other: Int32) -> Int32 {
+        self.checked_subtract(other) ?? (if other < 0 { Int32.max } else { Int32.min })
+    }
+
+    /// Returns the product, or the nearer of `Int32.min` and
+    /// `Int32.max` when it is outside `Int32`.
+    public func saturating_multiply(&self, other: Int32) -> Int32 {
+        self.checked_multiply(other) ?? (if (self < 0) == (other < 0) { Int32.max } else { Int32.min })
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case,
+    /// with a `-` before a negative one.
+    ///
+    /// `text.to_int(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(UInt64.from(truncating: self), self < 0, radix)
+    }
+}
+
+extension Int64 {
+    /// Returns the absolute value.
+    ///
+    /// Panics on `Int64.min`, whose magnitude does not fit.
+    public func abs(&self) -> Int64 {
+        if self < 0 { -self } else { self }
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: Int64) -> Int64 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: Int64) -> Int64 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: Int64, high: Int64) -> Int64 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits of the receiver's two's complement form.
+    public func count_ones(&self) -> Int {
+        numeric_ones(UInt64.from(truncating: self))
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(UInt64.from(truncating: self), 64)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(UInt64.from(truncating: self), 64)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> Int64 {
+        Int64.from(truncating: UInt64.from(truncating: self).rotate_left(by))
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> Int64 {
+        Int64.from(truncating: UInt64.from(truncating: self).rotate_right(by))
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> Int64 {
+        Int64.from(truncating: numeric_swapped(UInt64.from(truncating: self), 64))
+    }
+
+    /// Returns the sum, or `None` when it is outside `Int64`.
+    public func checked_add(&self, other: Int64) -> Int64? {
+        let sum = self &+ other
+        if (sum < self) == (other < 0) { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `Int64`.
+    public func checked_subtract(&self, other: Int64) -> Int64? {
+        let difference = self &- other
+        if (difference < self) == (other > 0) { difference } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `Int64`.
+    public func checked_multiply(&self, other: Int64) -> Int64? {
+        if self == 0 {
+            return 0
+        }
+        // The one quotient below that would overflow is `Int64.min / -1`.
+        if self == -1 {
+            return if other == Int64.min { None } else { -other }
+        }
+        let product = self &* other
+        if product / self == other { product } else { None }
+    }
+
+    /// Returns the sum, or the nearer of `Int64.min` and
+    /// `Int64.max` when it is outside `Int64`.
+    public func saturating_add(&self, other: Int64) -> Int64 {
+        self.checked_add(other) ?? (if other < 0 { Int64.min } else { Int64.max })
+    }
+
+    /// Returns the receiver less `other`, or the nearer of `Int64.min` and
+    /// `Int64.max` when it is outside `Int64`.
+    public func saturating_subtract(&self, other: Int64) -> Int64 {
+        self.checked_subtract(other) ?? (if other < 0 { Int64.max } else { Int64.min })
+    }
+
+    /// Returns the product, or the nearer of `Int64.min` and
+    /// `Int64.max` when it is outside `Int64`.
+    public func saturating_multiply(&self, other: Int64) -> Int64 {
+        self.checked_multiply(other) ?? (if (self < 0) == (other < 0) { Int64.max } else { Int64.min })
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case,
+    /// with a `-` before a negative one.
+    ///
+    /// `text.to_int(radix:)` reads them back where `Int` has 64 bits. No `0x` or
+    /// `0b` prefix is written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(UInt64.from(truncating: self), self < 0, radix)
+    }
+}
+
+extension UInt {
+    /// Returns the receiver, which is its own absolute value.
+    public func abs(&self) -> UInt {
+        self
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: UInt) -> UInt {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: UInt) -> UInt {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: UInt, high: UInt) -> UInt {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits.
+    public func count_ones(&self) -> Int {
+        numeric_ones(self as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(self as UInt64, WORD_BITS)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(self as UInt64, WORD_BITS)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> UInt {
+        let up = by & (WORD_BITS - 1)
+        let down = (WORD_BITS - up) & (WORD_BITS - 1)
+        (self << up) | (self >> down)
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> UInt {
+        let down = by & (WORD_BITS - 1)
+        let up = (WORD_BITS - down) & (WORD_BITS - 1)
+        (self >> down) | (self << up)
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> UInt {
+        UInt.from(truncating: numeric_swapped(self as UInt64, WORD_BITS))
+    }
+
+    /// Returns the sum, or `None` when it is outside `UInt`.
+    public func checked_add(&self, other: UInt) -> UInt? {
+        let sum = self &+ other
+        if sum >= self { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `UInt`.
+    public func checked_subtract(&self, other: UInt) -> UInt? {
+        if other <= self { self &- other } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `UInt`.
+    public func checked_multiply(&self, other: UInt) -> UInt? {
+        if self == 0 {
+            return 0
+        }
+        let product = self &* other
+        if product / self == other { product } else { None }
+    }
+
+    /// Returns the sum, or `UInt.max` when it is above it.
+    public func saturating_add(&self, other: UInt) -> UInt {
+        self.checked_add(other) ?? UInt.max
+    }
+
+    /// Returns the receiver less `other`, or 0 when `other` is larger.
+    public func saturating_subtract(&self, other: UInt) -> UInt {
+        self.checked_subtract(other) ?? 0
+    }
+
+    /// Returns the product, or `UInt.max` when it is above it.
+    public func saturating_multiply(&self, other: UInt) -> UInt {
+        self.checked_multiply(other) ?? UInt.max
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case.
+    ///
+    /// `text.to_uint(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(self as UInt64, false, radix)
+    }
+}
+
+extension UInt8 {
+    /// Returns the receiver, which is its own absolute value.
+    public func abs(&self) -> UInt8 {
+        self
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: UInt8) -> UInt8 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: UInt8) -> UInt8 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: UInt8, high: UInt8) -> UInt8 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits.
+    public func count_ones(&self) -> Int {
+        numeric_ones(self as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(self as UInt64, 8)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(self as UInt64, 8)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> UInt8 {
+        let up = by & 7
+        let down = (8 - up) & 7
+        (self << up) | (self >> down)
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> UInt8 {
+        let down = by & 7
+        let up = (8 - down) & 7
+        (self >> down) | (self << up)
+    }
+
+    /// Returns the receiver: a single byte has no order to reverse.
+    public func swap_bytes(&self) -> UInt8 {
+        self
+    }
+
+    /// Returns the sum, or `None` when it is outside `UInt8`.
+    public func checked_add(&self, other: UInt8) -> UInt8? {
+        let sum = self &+ other
+        if sum >= self { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `UInt8`.
+    public func checked_subtract(&self, other: UInt8) -> UInt8? {
+        if other <= self { self &- other } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `UInt8`.
+    public func checked_multiply(&self, other: UInt8) -> UInt8? {
+        UInt8.from((self as UInt64) * (other as UInt64))
+    }
+
+    /// Returns the sum, or `UInt8.max` when it is above it.
+    public func saturating_add(&self, other: UInt8) -> UInt8 {
+        self.checked_add(other) ?? UInt8.max
+    }
+
+    /// Returns the receiver less `other`, or 0 when `other` is larger.
+    public func saturating_subtract(&self, other: UInt8) -> UInt8 {
+        self.checked_subtract(other) ?? 0
+    }
+
+    /// Returns the product, or `UInt8.max` when it is above it.
+    public func saturating_multiply(&self, other: UInt8) -> UInt8 {
+        self.checked_multiply(other) ?? UInt8.max
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case.
+    ///
+    /// `text.to_uint(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(self as UInt64, false, radix)
+    }
+}
+
+extension UInt16 {
+    /// Returns the receiver, which is its own absolute value.
+    public func abs(&self) -> UInt16 {
+        self
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: UInt16) -> UInt16 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: UInt16) -> UInt16 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: UInt16, high: UInt16) -> UInt16 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits.
+    public func count_ones(&self) -> Int {
+        numeric_ones(self as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(self as UInt64, 16)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(self as UInt64, 16)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> UInt16 {
+        let up = by & 15
+        let down = (16 - up) & 15
+        (self << up) | (self >> down)
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> UInt16 {
+        let down = by & 15
+        let up = (16 - down) & 15
+        (self >> down) | (self << up)
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> UInt16 {
+        UInt16.from(truncating: numeric_swapped(self as UInt64, 16))
+    }
+
+    /// Returns the sum, or `None` when it is outside `UInt16`.
+    public func checked_add(&self, other: UInt16) -> UInt16? {
+        let sum = self &+ other
+        if sum >= self { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `UInt16`.
+    public func checked_subtract(&self, other: UInt16) -> UInt16? {
+        if other <= self { self &- other } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `UInt16`.
+    public func checked_multiply(&self, other: UInt16) -> UInt16? {
+        UInt16.from((self as UInt64) * (other as UInt64))
+    }
+
+    /// Returns the sum, or `UInt16.max` when it is above it.
+    public func saturating_add(&self, other: UInt16) -> UInt16 {
+        self.checked_add(other) ?? UInt16.max
+    }
+
+    /// Returns the receiver less `other`, or 0 when `other` is larger.
+    public func saturating_subtract(&self, other: UInt16) -> UInt16 {
+        self.checked_subtract(other) ?? 0
+    }
+
+    /// Returns the product, or `UInt16.max` when it is above it.
+    public func saturating_multiply(&self, other: UInt16) -> UInt16 {
+        self.checked_multiply(other) ?? UInt16.max
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case.
+    ///
+    /// `text.to_uint(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(self as UInt64, false, radix)
+    }
+}
+
+extension UInt32 {
+    /// Returns the receiver, which is its own absolute value.
+    public func abs(&self) -> UInt32 {
+        self
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: UInt32) -> UInt32 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: UInt32) -> UInt32 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: UInt32, high: UInt32) -> UInt32 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits.
+    public func count_ones(&self) -> Int {
+        numeric_ones(self as UInt64)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(self as UInt64, 32)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(self as UInt64, 32)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> UInt32 {
+        let up = by & 31
+        let down = (32 - up) & 31
+        (self << up) | (self >> down)
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> UInt32 {
+        let down = by & 31
+        let up = (32 - down) & 31
+        (self >> down) | (self << up)
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> UInt32 {
+        UInt32.from(truncating: numeric_swapped(self as UInt64, 32))
+    }
+
+    /// Returns the sum, or `None` when it is outside `UInt32`.
+    public func checked_add(&self, other: UInt32) -> UInt32? {
+        let sum = self &+ other
+        if sum >= self { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `UInt32`.
+    public func checked_subtract(&self, other: UInt32) -> UInt32? {
+        if other <= self { self &- other } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `UInt32`.
+    public func checked_multiply(&self, other: UInt32) -> UInt32? {
+        UInt32.from((self as UInt64) * (other as UInt64))
+    }
+
+    /// Returns the sum, or `UInt32.max` when it is above it.
+    public func saturating_add(&self, other: UInt32) -> UInt32 {
+        self.checked_add(other) ?? UInt32.max
+    }
+
+    /// Returns the receiver less `other`, or 0 when `other` is larger.
+    public func saturating_subtract(&self, other: UInt32) -> UInt32 {
+        self.checked_subtract(other) ?? 0
+    }
+
+    /// Returns the product, or `UInt32.max` when it is above it.
+    public func saturating_multiply(&self, other: UInt32) -> UInt32 {
+        self.checked_multiply(other) ?? UInt32.max
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case.
+    ///
+    /// `text.to_uint(radix:)` reads them back. No `0x` or `0b` prefix is
+    /// written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(self as UInt64, false, radix)
+    }
+}
+
+extension UInt64 {
+    /// Returns the receiver, which is its own absolute value.
+    public func abs(&self) -> UInt64 {
+        self
+    }
+
+    /// Returns the smaller of the receiver and `other`.
+    public func min(&self, other: UInt64) -> UInt64 {
+        if self < other { self } else { other }
+    }
+
+    /// Returns the larger of the receiver and `other`.
+    public func max(&self, other: UInt64) -> UInt64 {
+        if self > other { self } else { other }
+    }
+
+    /// Returns the receiver limited to `low...high`.
+    ///
+    /// Panics when `low` is greater than `high`.
+    public func clamp(&self, low: UInt64, high: UInt64) -> UInt64 {
+        if low > high {
+            panic("clamp: low {} is greater than high {}", low, high)
+        }
+        if self < low { low } else if self > high { high } else { self }
+    }
+
+    /// Returns the number of one bits.
+    public func count_ones(&self) -> Int {
+        numeric_ones(self)
+    }
+
+    /// Returns the number of zero bits above the highest one bit, or the
+    /// width when the receiver is 0.
+    public func leading_zeros(&self) -> Int {
+        numeric_leading_zeros(self, 64)
+    }
+
+    /// Returns the number of zero bits below the lowest one bit, or the
+    /// width when the receiver is 0.
+    public func trailing_zeros(&self) -> Int {
+        numeric_trailing_zeros(self, 64)
+    }
+
+    /// Returns the receiver's bits moved `by` places up, those leaving the top
+    /// returning at the bottom. `by` is taken modulo the width.
+    public func rotate_left(&self, by: Int) -> UInt64 {
+        let up = by & 63
+        let down = (64 - up) & 63
+        (self << up) | (self >> down)
+    }
+
+    /// Returns the receiver's bits moved `by` places down, those leaving the
+    /// bottom returning at the top. `by` is taken modulo the width.
+    public func rotate_right(&self, by: Int) -> UInt64 {
+        let down = by & 63
+        let up = (64 - down) & 63
+        (self >> down) | (self << up)
+    }
+
+    /// Returns the receiver with the order of its bytes reversed.
+    public func swap_bytes(&self) -> UInt64 {
+        numeric_swapped(self, 64)
+    }
+
+    /// Returns the sum, or `None` when it is outside `UInt64`.
+    public func checked_add(&self, other: UInt64) -> UInt64? {
+        let sum = self &+ other
+        if sum >= self { sum } else { None }
+    }
+
+    /// Returns the receiver less `other`, or `None` when it is outside `UInt64`.
+    public func checked_subtract(&self, other: UInt64) -> UInt64? {
+        if other <= self { self &- other } else { None }
+    }
+
+    /// Returns the product, or `None` when it is outside `UInt64`.
+    public func checked_multiply(&self, other: UInt64) -> UInt64? {
+        if self == 0 {
+            return 0
+        }
+        let product = self &* other
+        if product / self == other { product } else { None }
+    }
+
+    /// Returns the sum, or `UInt64.max` when it is above it.
+    public func saturating_add(&self, other: UInt64) -> UInt64 {
+        self.checked_add(other) ?? UInt64.max
+    }
+
+    /// Returns the receiver less `other`, or 0 when `other` is larger.
+    public func saturating_subtract(&self, other: UInt64) -> UInt64 {
+        self.checked_subtract(other) ?? 0
+    }
+
+    /// Returns the product, or `UInt64.max` when it is above it.
+    public func saturating_multiply(&self, other: UInt64) -> UInt64 {
+        self.checked_multiply(other) ?? UInt64.max
+    }
+
+    /// Returns the digits of the receiver in `radix`, in lower case.
+    ///
+    /// `text.to_uint(radix:)` reads them back where `UInt` has 64 bits. No `0x` or
+    /// `0b` prefix is written. Panics if `radix` is outside `2...36`.
+    public func to_string(&self, radix: Int) -> String {
+        numeric_text(self, false, radix)
     }
 }

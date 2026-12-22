@@ -1444,6 +1444,16 @@ var scratch: [Int8; 256] = [0; 256] // REPEAT literal: N copies of one value
   comparands — see the visitor entry above. Both are STABLE, make O(n log n)
   comparisons (an in-place merge sort, O(n log² n) swaps) and allocate
   nothing, so neither returns a `Result` (SL-974).
+- **EVERYDAY EDITS (SL-395).** `try v.insert(at: i, value: x)` (`i == len()`
+  appends), `v.remove(at: i) -> T`, `v.truncate(to: n)`, `v.reverse()`,
+  `v.retain({ x in … })`, `v.sort_by_key({ x in x.name })` (stable; the key runs
+  twice per comparison) work at every copy tier and copy nothing; `insert` and
+  `remove` panic out of range. `v.first()` / `v.last()` lend a `&T?`
+  (`if let x = v.first() { … }`). `try v.filter({ x in … })` needs `T: Copy`.
+  `v.contains(&x)`, `v.index_of(&x) -> Int?` and `v.binary_search(&x)` (sorted
+  vectors) take the value lent. `Map` and `Set` have `clear()` and
+  `try m.reserve(additional: n)`. A closure passed to `retain`, `filter` or
+  `sort_by_key` makes the call non-`sync`, as `each` and `sort_by` do.
 - **SLICES: `&[T]` / `&var [T]` (SL-988)** are references to a run of
   elements (address + count), parameter-only like every reference. A WHOLE
   `Vector<T>`, `[T; N]` or `Data` passes as one: `total(&v)`, `sort_all(&var a)`;
@@ -5643,6 +5653,15 @@ construct in the owner and lend `&driver` down.
   invalid scalar was an ignorable refusal the tree really did drop on the
   floor; it is unrepresentable now. There is no grapheme view —
   `characters()`/`graphemes()` are left free for one.
+- **TEXT SEARCH, LINES, REPEAT (SL-395).** `s.index_of("needle")` and
+  `s.last_index_of("needle")` give a byte offset (`Int?`), beside the byte
+  overloads (`s.index_of(47)`). `for line in s.lines()` splits at `\n` and
+  `\r\n` with no empty line after a final ending. `try s.repeat(count: n)`.
+- **INTEGER METHODS, EVERY WIDTH (SL-395).** `min`/`max`/`abs`/`clamp`,
+  `count_ones()`/`leading_zeros()`/`trailing_zeros()` (`Int`),
+  `rotate_left(by:)`/`rotate_right(by:)`/`swap_bytes()`,
+  `checked_add`/`checked_subtract`/`checked_multiply` (`T?`), their
+  `saturating_` twins, and `n.to_string(radix: 16)` (lower case, no `0x`).
 - `to_int()`/`to_int(radix:)`/`to_float()` are whole-string, no trimming →
   Optional; `to_uint()`/`to_uint(radix:)` (design 119) are the unsigned
   companions (→ `UInt?`), reaching the `2^63..2^64-1` range signed parsing

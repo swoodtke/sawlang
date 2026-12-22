@@ -1,0 +1,56 @@
+// `String.lines()` splits at `\n` and `\r\n` and starts no line after the last
+// ending; `String.repeat(count:)` joins the copies with nothing between.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// plain: [a] [b] [c]
+// trailing: [a] [b]
+// crlf: [a] [b] [c]
+// mixed: [a] [b] [c]
+// blank lines: [] [a] [] [b]
+// only endings: [] []
+// lone returns: [a\rb] [c\r]
+// double return: [a\r] [b]
+// empty:
+// one: [only]
+// accents: [né] [😀]
+// first of many: a
+// of a temporary: [x][y]
+// repeat: ababab|ab||
+// repeat long: 35000 true
+// repeat scalars: ééé
+
+func show(label: String, text: String) {
+    var out = StringBuilder()
+    for line in text.lines() {
+        try! out.append(" [")
+        try! out.append(line.replace("\r", "\\r"))
+        try! out.append("]")
+    }
+    print("{}:{}", label, out.build())
+}
+
+func main() {
+    show("plain", "a\nb\nc")
+    show("trailing", "a\nb\n")
+    show("crlf", "a\r\nb\r\nc\r\n")
+    show("mixed", "a\nb\r\nc")
+    show("blank lines", "\na\n\nb")
+    show("only endings", "\n\r\n")
+    show("lone returns", "a\rb\nc\r")
+    show("double return", "a\r\r\nb")
+    show("empty", "")
+    show("one", "only")
+    show("accents", "né\n😀")
+    borrow var it = "a\nb\nc".lines() {
+        if let first = it.next() { print("first of many: {}", first) }
+    }
+    var pieces = StringBuilder()
+    for line in "x\ny".substring(0, 3).lines() { try! pieces.append("[{line}]") }
+    print("of a temporary: {}", pieces.build())
+
+    print("repeat: {}|{}|{}|{}", try! "ab".repeat(count: 3), try! "ab".repeat(count: 1), try! "ab".repeat(count: 0),
+          try! "".repeat(count: 9))
+    let long = try! "seven!!".repeat(count: 5000)
+    print("repeat long: {} {}", long.len(), (try! long.split("seven!!")).len() == 5001)
+    print("repeat scalars: {}", try! "é".repeat(count: 3))
+}

@@ -1589,6 +1589,20 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   give the offset of the first and last byte equal to `b`, or `None`. The needle
   is the underlying `UInt8`, so `index_of(47)` is written with no ceremony and a
   `Byte` from any source flows in.
+- **Substring search.** `index_of(needle: String) -> Int?` and
+  `last_index_of(needle: String)` give the byte offset of the first and last
+  occurrence, or `None`. A needle that starts with a whole character, as a
+  literal does, is found only at the start of one. The
+  empty string occurs first at 0 and last at `len()`. The search takes time
+  linear in the two lengths on every text, repetitive ones included, and
+  `contains`, `split` and `replace` find their occurrences with it.
+- **Lines.** `for line in s.lines()` yields each line as a `String` without its
+  ending, which is `\n` or `\r\n`. An ending at the end of the string starts no
+  further line, so `"a\nb\n"` has two lines and `""` has none; a `\r` with no
+  `\n` after it is part of its line. The iterator borrows the string, as
+  `scalars()`'s does, and allocates only the lines it yields.
+- **Repetition.** `repeat(count: Int) -> Result<String, AllocError>` joins
+  `count` copies with nothing between them. A negative `count` panics.
 - **Encoding a scalar.** `StringBuilder.append(scalar: Scalar) ->
   Result<Void, AllocError>` is the inverse of `scalars()`: it UTF-8-encodes one
   scalar and appends it. Validity is not in the signature, because a `Scalar`
@@ -10318,6 +10332,43 @@ nothing**, which is why neither returns a `Result`.
   (refcount-neutral, never a copy), and comparison reads the elements in place,
   so no element is ever duplicated: a `Vector<File>` sorts by a user comparator,
   and a NoCopy or ExplicitCopy `Comparable` element sorts with `sort`.
+- `sort_by_key(&var self, key: (&T) -> K)`, for a `K: Comparable`, sorts in
+  ascending order of the key. It is the same stable sort and allocates nothing
+  either, so it keeps no key: `key` is called twice for each comparison.
+
+### `Vector.insert`, `remove` and the other edits
+
+**Status: implemented** (SL-395). Each moves elements inside the buffer without
+copying one, so every element type has them.
+
+| Method | What it does |
+|---|---|
+| `insert(at: Int, value: T) -> Result<Void, AllocError>` | puts `value` at index `at`, the later elements one place on; `at == len()` appends, and an index past it panics. On `Err` the vector is unchanged |
+| `remove(at: Int) -> T` | hands out the element at `at`, the later elements one place back; out of range panics |
+| `truncate(to: Int)` | destroys the elements past the first `to`; a length past the end does nothing, a negative one panics |
+| `retain(keep: (&T) -> Bool)` | destroys the elements `keep` answers false for; it is called once for each, in order |
+| `reverse()` | reverses the order |
+
+`first()` and `last()` lend the end elements read-only, or nothing for an empty
+vector, as `find` does. `filter(keep: (&T) -> Bool)`, for a `T: Copy`, builds a
+new vector of copies and reports a refused allocation.
+
+`contains(value: &T)` and `index_of(value: &T) -> Int?` (the first equal
+element) need `T: Equatable` and compare in place. `binary_search(value: &T) ->
+Int?` needs `T: Comparable` and a vector in ascending order; of several equal
+elements it finds the first. Over a vector in any other order its answer is
+unspecified.
+
+```saw
+func main() {
+    var stops: Vector<String> = ["Oslo", "Bergen", "Voss"]
+    try! stops.insert(at: 1, value: "Drammen")
+    print(stops.remove(at: 0))                 // prints: Oslo
+    print(stops.index_of(&"Voss") ?? -1)       // prints: 2
+    stops.retain({ name in name.len() > 4 })
+    if let next = stops.first() { print(next) }  // prints: Drammen
+}
+```
 
 ### `Vector.append`
 
@@ -10396,7 +10447,11 @@ Vector-backed linear-scan `Map` was **retired** in design 54; there is now one
 - Slots are an enum `{ Empty, Tombstone, Occupied(entry: (key: K, value: V)) }`, so a fresh
   table is deinit-safe even for owning key/value types; slot updates/removals
   move the old slot out (`Vector.swap_out`, a refcount-neutral move), so nothing
-  leaks or double-frees. `Map` is **`ExplicitCopy` when `K` and `V` both are**
+  leaks or double-frees.
+- `clear()` destroys every entry and keeps the table. `reserve(additional: Int)
+  -> Result<Void, AllocError>` makes room for that many new keys, so inserting
+  them cannot fail; a negative count panics.
+- `Map` is **`ExplicitCopy` when `K` and `V` both are**
   (design 251): transfer with `move`, duplicate with a spelled `.copy()`
   (panics if the allocator refuses — the trait's hook is infallible, mirroring
   `Vector.copy`) or the reporting `try_copy()`. Each key and value copies at
@@ -10426,6 +10481,7 @@ a NoCopy / move-only-Deinit element is a compile error, which is also why a
   element read-only to a `for`, at any copy tier, with the set held shared for
   the loop; it is how `Set` meets `Iterable`),
   `to_vector() -> Result<Vector<T, A>, AllocError>` (`T: Copy`),
+  `clear()` and `reserve(additional:)` (as `Map`'s),
   `Set(from: Vector<T, A>) -> Result<Set<T, A>, AllocError>` (consumes/drains the
   vector; NoCopy-safe), `Set.of(v)` (single-element factory, same shape).
 - Algebra (all borrow `&other`, all bounded `T: Copy` — even membership-only ops
@@ -10464,16 +10520,31 @@ it, remove from it or replace it. A map has three iteration forms:
   allocates the snapshot, so each reports. There is no `entries()` snapshot:
   `items()` lends the entries without copying them.
 
-### Numeric methods (`Int` / `Float`)
+### Numeric methods (integers and `Float`)
 
-**Status: implemented** (`designs/57`, `std/numeric.saw`). `Int` and `Float` are
-extendable primitive pseudo-structs (the same mechanism `String` uses), so
+**Status: implemented** (`designs/57`, SL-395, `std/numeric.saw`). The integers
+and `Float` are extendable primitive pseudo-structs (the same mechanism `String` uses), so
 methods are called with ordinary `value.method(...)` syntax.
 
-- `extension Int`: `abs()` (**panics on `Int.min`** — its positive magnitude is
-  unrepresentable, so the negation overflows, per the house overflow rule),
-  `min(other:)` / `max(other:)`, `clamp(low:, high:)` (**panics** when `low`
-  exceeds `high`), `pow(exp:)` (**checked**: a result outside `Int` panics; a
+- Every integer type `T`:
+  - `abs()` (**panics on a signed type's `T.min`**, whose positive magnitude is
+    unrepresentable, so the negation overflows, per the house overflow rule; an
+    unsigned value is its own), `min(other:)` / `max(other:)`,
+    `clamp(low:, high:)` (**panics** when `low` exceeds `high`).
+  - `count_ones()`, `leading_zeros()` and `trailing_zeros()`, each an `Int`;
+    of 0, the last two give the width. `rotate_left(by:)`, `rotate_right(by:)`
+    and `swap_bytes()` give a `T`. A signed value is read as its two's
+    complement bits. A rotate takes its count modulo the width, so a negative
+    count rotates the other way.
+  - `checked_add(other:)`, `checked_subtract(other:)` and
+    `checked_multiply(other:)` give a `T?`, `None` exactly where `+`, `-` or
+    `*` would panic. `saturating_add`, `saturating_subtract` and
+    `saturating_multiply` give the nearest value `T` holds there instead.
+  - `to_string(radix: Int) -> String` writes the digits in a radix from 2 to
+    36, in lower case, with a `-` before a negative value and no `0x` prefix;
+    another radix panics. `String.to_int(radix:)` and `to_uint(radix:)` read
+    the text back, as far as an `Int` or a `UInt` holds the value.
+- `extension Int`: `pow(exp:)` (**checked**: a result outside `Int` panics; a
   negative exponent **panics**, since there is no integer result),
   `is_even()` / `is_odd()`, `signum()` (−1 / 0 / 1).
 - `extension Float`: `abs()`, `floor()`, `ceil()`, `round()`, `sqrt()`,
@@ -17905,8 +17976,8 @@ pipe or on the exit, with `Interrupted`. The child keeps running, and a later
 spawn reaps it once it has exited. After an `output()` its standard output is
 closed, so a later write of its own raises `SIGPIPE`),
 `std.net` (`TcpListener`/`TcpStream`),
-`std.duration` (`Duration`) and `std.time` (`Instant`), plus `Int`/`Float`
-numeric extensions and the
+`std.duration` (`Duration`) and `std.time` (`Instant`), plus the integers' and
+`Float`'s numeric extensions and the
 `Equatable`/`Comparable`/`Hashable`/`Printable`/`Error` traits (and
 `Result`/optionals as language features). `RwLock` and I/O beyond files and
 sockets are still planned. There is no `async`/`future`
@@ -17991,7 +18062,7 @@ need one of the three [import forms](#imports).
 | `std.alloc` | `Allocator`, `GlobalAllocator`, `AllocError` | `Allocator`, `GlobalAllocator`, `AllocError` |
 | `std.atomic` | `LoadOrder`, `StoreOrder`, `MemoryOrder`, `FenceOrder`, `AtomicValue`, `AtomicBitwise`, `AtomicInteger`, `fence`, `compiler_fence` | no |
 | `std.slab` | `SlabHead`, `slab_alloc`, `slab_dealloc` | no |
-| `std.numeric` | the `Int` / `Float` extensions | yes (methods on primitives) |
+| `std.numeric` | the integer and `Float` extensions | yes (methods on primitives) |
 | `std.float` | `Float` ↔ text, and the bit accessors | yes (methods only) |
 | `std.taskgroup` | `TaskGroup`, `Task<T>` | yes |
 | `std.task` | `yield_now`, `dump_tasks` | `sleep`, `cancelled` |
@@ -19689,7 +19760,8 @@ function is short enough to review as a unit.
 
 On a safe type, every indexed accessor is checked. Unchecked access exists only
 through `UnsafePointer`. An out-of-range index **panics** for a direct accessor
-(`Vector.[]`, `Vector.set`, `Vector.swap`, `Vector.swap_out`, `Data.[]`,
+(`Vector.[]`, `Vector.set`, `Vector.swap`, `Vector.swap_out`,
+`Vector.insert`, `Vector.remove`, `Data.[]`,
 `Data.set`, `FixedBuf.set`, `String.byte_at`, `String.scalar(at:)`, `String.substring`, a slice's
 `s[i]` and `swap`) or yields `None`/`Err` for a `get`-shaped one
 (`Vector.get`, `Data.get`, `Data.slice`, `FixedBuf.get`, a slice's `get`).

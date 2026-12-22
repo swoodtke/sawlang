@@ -1,0 +1,113 @@
+// Conformance row A21: `Vector.insert`, `Vector.filter`, `Map.reserve`,
+// `Set.reserve` and `String.repeat` report a refused allocation as
+// `Err(AllocError)` and leave what they were called on as it was. The element
+// `insert` could not place is destroyed once.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// drop 99
+// insert denied: allocation of 64 bytes (align 8) failed
+// vector: 4 elements, 0 1 2 3
+// inserted: 5 elements, 0 98 1 2 3
+// filter denied: 4 elements
+// map reserve denied: 6 entries, 6 found
+// set reserve denied: 1 element, true
+// repeat denied: allocation of 3017 bytes (align 16) failed
+// repeat: 3000
+
+extern "C" {
+    func __saw_rt_alloc_deny_after(allow: Int)
+}
+
+static BUDGET: Atomic<Int> = Atomic(1)
+
+struct FailAlloc {}
+extension FailAlloc: Allocator {
+    func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? {
+        let left = BUDGET.load()
+        if left <= 0 {
+            return None
+        }
+        BUDGET.store(left - 1)
+        GlobalAllocator().alloc(size, align)
+    }
+    func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
+        GlobalAllocator().dealloc(ptr, size, align)
+    }
+}
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) { if self.id == 99 { print("drop 99") } }
+}
+
+func ids(v: &Vector<Res, FailAlloc>) -> String {
+    var out = StringBuilder()
+    for r in v {
+        try! out.append(" ")
+        try! out.append(r.id)
+    }
+    out.build()
+}
+
+func vectors() {
+    var v = Vector<Res, FailAlloc>()
+    for i in 0..4 { try! v.push(Res(id: i)) }
+    match v.insert(at: 1, value: Res(id: 99)) {
+        case Ok(_) -> print("inserted"),
+        case Err(e) -> print("insert denied: {}", e)
+    }
+    print("vector: {} elements,{}", v.len(), ids(&v))
+    BUDGET.store(1)
+    try! v.insert(at: 1, value: Res(id: 98))
+    print("inserted: {} elements,{}", v.len(), ids(&v))
+
+    BUDGET.store(1)
+    var numbers = Vector<Int, FailAlloc>()
+    for i in 0..4 { try! numbers.push(i) }
+    match numbers.filter({ n in n > 1 }) {
+        case Ok(kept) -> print("filtered {}", kept.len()),
+        case Err(_) -> print("filter denied: {} elements", numbers.len())
+    }
+}
+
+func tables() {
+    BUDGET.store(1)
+    var m = Map<Int, Int, FailAlloc>()
+    for i in 0..6 { let _ = try! m.insert(i, i) }
+    match m.reserve(additional: 100) {
+        case Ok(_) -> print("map reserved"),
+        case Err(_) -> {
+            var found = 0
+            for i in 0..6 { if m.get(i) == i { found += 1 } }
+            print("map reserve denied: {} entries, {} found", m.len(), found)
+        }
+    }
+
+    BUDGET.store(1)
+    var s = Set<Int, FailAlloc>()
+    let _ = try! s.insert(7)
+    match s.reserve(additional: 100) {
+        case Ok(_) -> print("set reserved"),
+        case Err(_) -> print("set reserve denied: {} element, {}", s.len(), s.contains(7))
+    }
+}
+
+// `String` has no allocator parameter, so the runtime's own hook refuses it.
+func strings() unsafe {
+    let text = "abc"
+    __saw_rt_alloc_deny_after(0)
+    let refused = text.repeat(count: 1000)
+    __saw_rt_alloc_deny_after(-1)
+    match refused {
+        case Ok(s) -> print("repeated {}", s.len()),
+        case Err(e) -> print("repeat denied: {}", e)
+    }
+    print("repeat: {}", (try! text.repeat(count: 1000)).len())
+}
+
+func main() {
+    vectors()
+    tables()
+    strings()
+}

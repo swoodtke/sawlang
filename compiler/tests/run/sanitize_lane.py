@@ -57,7 +57,7 @@ PROBE_KINDS = ("stated", "panics")
 # accessor's exclusive body, an optional copy built from a lent reference on
 # one edge of its window, owned elements dropped on a decode's error path,
 # a derived body's fields dropped when a later one fails, an alias place a
-# comparison reads where it is).
+# comparison reads where it is, a slot a collection edit vacates).
 PROBE_PATTERNS = (
     "thread_*.saw",
     "coro_*.saw",
@@ -86,6 +86,7 @@ PROBE_PATTERNS = (
     "alias_projection_*.saw",
     "map_owning_*.saw",
     "map_entry_*.saw",
+    "collection_edits_*.saw",
     "lock_park_*.saw",
     "structural_hook_*.saw",
     "lending_for_*.saw",

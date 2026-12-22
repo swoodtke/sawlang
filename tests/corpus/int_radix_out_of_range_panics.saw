@@ -1,0 +1,10 @@
+// `to_string(radix:)` panics on a radix with no digits to write it in.
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// z
+// EXPECT-PANIC-CONTAINS: to_string: radix 37 is outside 2...36
+
+func main() {
+    print((35).to_string(radix: 36))
+    print((35).to_string(radix: 37))
+}

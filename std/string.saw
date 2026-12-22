@@ -427,21 +427,14 @@ extension String {
 
     // The offset of the first occurrence of `needle` at or after `from`, or
     // -1. A needle longer than the rest of the string never matches.
-    func find(&self, needle: &String, from: Int) -> Int {
-        let n = needle.len()
-        let last = self.len() - n
-        var i = from
-        while i <= last {
-            var j = 0
-            while j < n && self.byte_at(i + j) == needle.byte_at(j) {
-                j = j + 1
-            }
-            if j == n {
-                return i
-            }
-            i = i + 1
+    func find(&self, needle: &String, from: Int) unsafe -> Int {
+        let rest = self.len() - from
+        if needle.len() == 0 {
+            return if rest >= 0 { from } else { -1 }
         }
-        return -1
+        let at = search_run(ByteRun(bytes: self.bytes, origin: from, step: 1, count: rest),
+                            ByteRun(bytes: needle.bytes, origin: 0, step: 1, count: needle.len()))
+        if at < 0 { -1 } else { from + at }
     }
 
     /// Returns the string without its leading whitespace (space, tab,
@@ -501,6 +494,85 @@ extension String {
             i = i - 1
         }
         None
+    }
+
+    /// Returns the byte offset of the first occurrence of `needle`, or `None`.
+    ///
+    /// A needle that starts with a whole character, as a literal does, is found
+    /// only at the start of one. The empty string occurs at 0. The search takes time proportional to the two
+    /// lengths together, whatever the text, and allocates nothing.
+    public func index_of(&self, needle: String) -> Int? {
+        let at = self.find(&needle, 0)
+        if at < 0 { None } else { at }
+    }
+
+    /// Returns the byte offset of the last occurrence of `needle`, or `None`.
+    ///
+    /// The offset is at the start of a character as `index_of`'s is. The empty
+    /// string occurs at offset `len()`. The search costs what `index_of`'s does.
+    public func last_index_of(&self, needle: String) unsafe -> Int? {
+        let n = self.len()
+        let m = needle.len()
+        if m == 0 {
+            return n
+        }
+        // Read backwards, the last occurrence is the first.
+        let at = search_run(ByteRun(bytes: self.bytes, origin: n - 1, step: -1, count: n),
+                            ByteRun(bytes: needle.bytes, origin: m - 1, step: -1, count: m))
+        if at < 0 { None } else { n - m - at }
+    }
+
+    /// Returns the string repeated `count` times, with nothing between the
+    /// copies. A `count` of 0 gives `""`.
+    ///
+    /// Returns `Err(AllocError)` when the allocation is refused. Panics if
+    /// `count` is negative.
+    public func repeat(&self, count: Int) unsafe -> Result<String, AllocError> {
+        if count < 0 {
+            panic("String.repeat: count {} is negative", count)
+        }
+        let n = self.len()
+        if count == 0 || n == 0 {
+            return ""
+        }
+        if count == 1 {
+            return self
+        }
+        let header_bytes = HEADER_WORDS * sizeof<Int>()
+        if count > (Int.max - header_bytes - 1) / n {
+            return AllocError(size: Int.max, align: BLOCK_ALIGN)
+        }
+        let total = n * count
+        let block_bytes = header_bytes + total + 1
+        guard let block = __saw_rt_alloc(block_bytes, BLOCK_ALIGN) else {
+            return AllocError(size: block_bytes, align: BLOCK_ALIGN)
+        }
+        let words = block as UnsafePointer<Int>
+        words[0] = 1
+        words[1] = total
+        let bytes = (&var block[header_bytes]) as UnsafePointer<Int8>
+        copy_bytes(self.bytes, bytes, n)
+        // Each pass copies what is already written, so the text doubles.
+        var done = n
+        while done < total {
+            let more = if total - done < done { total - done } else { done }
+            copy_bytes(bytes, (&var bytes[done]) as UnsafePointer<Int8>, more)
+            done = done + more
+        }
+        bytes[total] = NUL
+        return String(bytes: bytes)
+    }
+
+    // The iterator lends the string itself, as `bytes()` does.
+    /// Returns an iterator over the string's lines, in order, without their
+    /// line endings (`for line in text.lines()`).
+    ///
+    /// A line ends at `\n` or `\r\n`. A line ending at the end of the string
+    /// starts no further line, so `"a\nb\n"` has two lines and `""` has none.
+    /// Each line is a new `String`; nothing else is allocated. The iterator
+    /// borrows the string for as long as it lives.
+    public func lines(&self) borrows -> StringLines {
+        StringLines(s: lends self, index: 0)
     }
 
     /// Splits the string on every occurrence of `separator`.
@@ -788,6 +860,156 @@ static LOWER_Z: Int = 122
 static UPPER_A: Int = 65
 static UPPER_Z: Int = 90
 static FIRST_LETTER_DIGIT: Int = 10
+static LINE_FEED: UInt8 = 10
+static CARRIAGE_RETURN: UInt8 = 13
+// The matched bytes a substring search may waste, over one for each position
+// passed, before the two-way search takes over.
+static SEARCH_ALLOWANCE: Int = 256
+
+// A run of `count` bytes read forwards or backwards: byte `i` of the run is
+// `bytes[origin + i * step]`, with `step` 1 or -1. One search body serves both
+// ends of a string through it.
+struct ByteRun {
+    bytes: UnsafePointer<Int8>
+    origin: Int
+    step: Int
+    count: Int
+}
+
+extension ByteRun {
+    // The caller keeps `i` inside `0..<count`.
+    @inline(always)
+    func at(&self, i: Int) unsafe -> UInt8 {
+        UInt8.from(truncating: self.bytes[self.origin + i * self.step])
+    }
+}
+
+// The position of the first occurrence of the non-empty `needle` in `text`, or
+// -1, in time linear in the two lengths and constant space.
+//
+// Each position whose byte is the needle's first is compared from there, which
+// is the fastest search of ordinary text and a quadratic one of repetitive
+// text. `spent` counts the bytes those comparisons matched for nothing: once
+// they outrun the positions passed, the two-way search, which has a set-up cost
+// and no bad case, takes the rest.
+//
+// ENTRY POINTS:
+//   String.find
+//   String.last_index_of
+func search_run(text: ByteRun, needle: ByteRun) unsafe -> Int {
+    let m = needle.count
+    let last = text.count - m
+    if last < 0 {
+        return -1
+    }
+    let first = needle.at(0)
+    var spent = 0
+    var position = 0
+    while position <= last {
+        if text.at(position) == first {
+            var matched = 1
+            while matched < m && text.at(position + matched) == needle.at(matched) {
+                matched = matched + 1
+            }
+            if matched == m {
+                return position
+            }
+            spent = spent + matched
+            if spent > position + SEARCH_ALLOWANCE {
+                let rest = ByteRun(bytes: text.bytes, origin: text.origin + position * text.step, step: text.step,
+                                   count: text.count - position)
+                let at = two_way_search(rest, needle)
+                return if at < 0 { -1 } else { position + at }
+            }
+        }
+        position = position + 1
+    }
+    return -1
+}
+
+// Crochemore and Perrin's two-way search (1991), linear on every text no
+// shorter than the needle. The needle is cut at a critical position: its right
+// part is compared forwards and then its left part backwards. A mismatch on the
+// right moves past the bytes that matched there, and one on the left moves by
+// the needle's period. For a periodic needle `known` counts the bytes at its
+// front that the last move left matched, which is what keeps a repetitive text
+// from being compared again.
+func two_way_search(text: ByteRun, needle: ByteRun) unsafe -> Int {
+    let m = needle.count
+    let last = text.count - m
+    let ascending = maximal_suffix(needle, false)
+    let descending = maximal_suffix(needle, true)
+    let (cut, suffix_period) = if ascending.0 > descending.0 { ascending } else { descending }
+    // The suffix's period is the whole needle's when the left part repeats it.
+    var i = 0
+    while i < cut && needle.at(i) == needle.at(i + suffix_period) {
+        i = i + 1
+    }
+    let periodic = i == cut
+    let period = if periodic {
+        suffix_period
+    } else if cut > m - cut {
+        cut + 1
+    } else {
+        m - cut + 1
+    }
+    var known = 0
+    var position = 0
+    while position <= last {
+        i = if known > cut { known } else { cut }
+        while i < m && needle.at(i) == text.at(position + i) {
+            i = i + 1
+        }
+        if i < m {
+            position = position + (i - cut + 1)
+            known = 0
+            continue
+        }
+        i = cut
+        while i > known && needle.at(i - 1) == text.at(position + i - 1) {
+            i = i - 1
+        }
+        if i <= known {
+            return position
+        }
+        position = position + period
+        known = if periodic { m - period } else { 0 }
+    }
+    return -1
+}
+
+// The start and the period of the greatest suffix of `run` under the byte
+// order, or under its reverse. The later of the two starts is a critical
+// position of the run.
+func maximal_suffix(run: ByteRun, reversed: Bool) unsafe -> (Int, Int) {
+    var start = 0
+    var period = 1
+    // The suffix at `candidate` is compared with the one at `start`; their
+    // first `matched` bytes agree.
+    var candidate = 1
+    var matched = 0
+    while candidate + matched < run.count {
+        let a = run.at(candidate + matched)
+        let b = run.at(start + matched)
+        if a == b {
+            matched = matched + 1
+            if matched == period {
+                candidate = candidate + period
+                matched = 0
+            }
+        } else if (a < b) != reversed {
+            candidate = candidate + matched + 1
+            matched = 0
+            period = candidate - start
+        } else {
+            start = candidate
+            candidate = start + 1
+            matched = 0
+            period = 1
+        }
+    }
+    (start, period)
+}
 
 // Space, tab, newline, carriage return.
 func is_whitespace_byte(b: Byte) -> Bool {
@@ -935,6 +1157,36 @@ extension StringScalars: Iterator {
         // `decode_at` rejects surrogates and anything past U+10FFFF, so this
         // construction cannot fail.
         try! Scalar(value: d.0)
+    }
+}
+
+/// The iterator `String.lines()` returns: each line of the string, in order,
+/// without its line ending.
+public borrows struct StringLines {
+    private s: &String
+    private index: Int
+}
+
+extension StringLines: Iterator {
+    type Item = String
+
+    /// Returns the next line, or `None` past the last one.
+    public func next(&var self) -> String? {
+        let n = self.s.len()
+        let start = self.index
+        if start >= n {
+            return None
+        }
+        var end = start
+        while end < n && self.s.byte_at(end) != LINE_FEED {
+            end = end + 1
+        }
+        self.index = end + 1
+        // A `\r` belongs to the ending only where a `\n` follows it.
+        if end < n && end > start && self.s.byte_at(end - 1) == CARRIAGE_RETURN {
+            end = end - 1
+        }
+        self.s.substring(start, end)
     }
 }
 

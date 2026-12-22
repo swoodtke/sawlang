@@ -74,6 +74,23 @@ extension Set<T, A: Allocator = GlobalAllocator> {
         previous.is_some()
     }
 
+    /// Removes every element, destroying each, and keeps the capacity.
+    public func clear(&var self) {
+        self.map.clear()
+    }
+
+    /// Makes room for `additional` more elements, so that inserting that many
+    /// new ones cannot fail.
+    ///
+    /// Returns `Err(AllocError)` when `A` refuses; the set is then unchanged.
+    /// Panics if `additional` is negative.
+    public func reserve(&var self, additional: Int) -> Result<Void, AllocError> {
+        if additional < 0 {
+            panic("Set.reserve: additional {} is negative", additional)
+        }
+        self.map.reserve(additional)
+    }
+
     /// Visits each element, lending it to `body`. The order is unspecified.
     public func each(&self, body: (&T) -> Void) {
         self.map.each_key(body)

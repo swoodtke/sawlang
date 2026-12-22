@@ -704,6 +704,38 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # A sample of the library's everyday operations: collection edits and
+        # lookups, substring search, and the integers' bit, checked and radix
+        # methods.
+        "name": "std_everyday",
+        "expect_out": ["fs check vector_remove=1",
+                       "fs check vector_index_of=1",
+                       "fs check vector_first_last=1",
+                       "fs check vector_truncate=1",
+                       "fs check vector_binary_search=1",
+                       "fs check vector_closures=1",
+                       "fs check map_reserve=1",
+                       "fs check map_clear=1",
+                       "fs check set_clear=1",
+                       "fs check string_lines=1",
+                       "fs check string_index_of=1",
+                       "fs check string_last_index_of=1",
+                       "fs check string_repeat=1",
+                       "fs check count_ones=1",
+                       "fs check leading_zeros=1",
+                       "fs check trailing_zeros=1",
+                       "fs check rotate_left=1",
+                       "fs check swap_bytes=1",
+                       "fs check checked_multiply=1",
+                       "fs check saturating_add=1",
+                       "fs check clamp=1",
+                       "fs value hex=80001234",
+                       "fs value wide=18446744073709551615",
+                       "fs value least=65",
+                       "fs done std_everyday ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # Float text with no libc: the formatter is Saw over integer tables.
         "name": "float_text",
         "expect_out": ["fs check integral=1",

@@ -1,0 +1,9 @@
+// `Set.reserve` panics on a negative count, naming itself rather than the map
+// it is built on.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: Set.reserve: additional -3 is negative
+
+func main() {
+    var s = Set<Int>()
+    try! s.reserve(additional: -3)
+}

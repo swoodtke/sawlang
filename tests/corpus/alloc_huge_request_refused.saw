@@ -1,0 +1,49 @@
+// Conformance row A22: a request whose bytes an `Int` cannot count is refused
+// as `Err(AllocError)`, as any other the allocator refuses, and what it was
+// made on is unchanged. A size read from a file reaches these calls.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// vector: refused refused refused, 1 element
+// empty elements: ok
+// map: refused refused refused, 1 found
+// set: refused refused refused, true
+// string: refused refused refused
+// data: refused refused refused, 1 byte
+// capacity: refused refused
+// repeat 0: 0
+
+import std.data.{Data}
+
+struct Nothing {}
+
+func told<T, E>(answer: Result<T, E>) -> String {
+    match answer {
+        case Ok(_) -> "ok",
+        case Err(_) -> "refused"
+    }
+}
+
+func main() {
+    let sizes: Vector<Int> = [Int.max, Int.max - 1, Int.max / 4]
+
+    var v: Vector<Int> = [7]
+    print("vector: {} {} {}, {} element", told(v.reserve(sizes[0])), told(v.reserve(sizes[1])), told(v.reserve(sizes[2])), v.len())
+    var none = Vector<Nothing>()
+    print("empty elements: {}", told(none.reserve(3)))
+
+    var m: Map<Int, Int> = {1: 2}
+    print("map: {} {} {}, {} found", told(m.reserve(sizes[0])), told(m.reserve(sizes[1])), told(m.reserve(sizes[2])),
+          if m.get(1) == 2 { 1 } else { 0 })
+
+    var s: Set<String> = {"a", "b"}
+    print("set: {} {} {}, {}", told(s.reserve(sizes[0])), told(s.reserve(sizes[1])), told(s.reserve(sizes[2])), s.contains("a"))
+
+    print("string: {} {} {}", told("ab".repeat(sizes[0])), told("ab".repeat(sizes[1])), told("ab".repeat(sizes[2])))
+
+    var d = Data()
+    try! d.push(1)
+    print("data: {} {} {}, {} byte", told(d.reserve(sizes[0])), told(d.reserve(sizes[1])), told(d.reserve(sizes[2])), d.len())
+
+    print("capacity: {} {}", told(Vector<Int>(capacity: Int.max)), told(Data(capacity: Int.max)))
+    print("repeat 0: {}", (try! "ab".repeat(0)).len())
+}

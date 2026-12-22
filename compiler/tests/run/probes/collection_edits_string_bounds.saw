@@ -1,0 +1,38 @@
+// probe: stated
+// about: substring search, `lines` and `repeat` read and write inside their blocks at every alignment of the ends (SL-395)
+// speeds: -O0 -O2
+// leaks: none
+// prints: search 0
+// prints: lines 127
+// prints: repeat 65
+// Each text and needle is a block of its own, so a read before the first byte
+// or past the last is AddressSanitizer's to report.
+
+func main() {
+    var wrong = 0
+    // Runs of three units make the plain scan give up before the ends.
+    for extra in 0..16 {
+        let pad = try! "x".repeat(count: extra)
+        let run = try! "aabaabaabc".repeat(count: 60)
+        let needle = "aabaabaabaab{pad}"
+        let text = "{needle}{run}{run}{needle}"
+        if text.last_index_of(needle) != text.len() - needle.len() { wrong += 1 }
+        if text.index_of(needle) != 0 { wrong += 1 }
+        if "{run}{needle}".index_of(needle) != run.len() { wrong += 1 }
+        if "{run}{pad}a".index_of("{needle}!") != None { wrong += 1 }
+        if "a{pad}{run}".last_index_of("!{needle}") != None { wrong += 1 }
+    }
+    print("search {}", wrong)
+    var lines = 0
+    for n in 0..64 {
+        for line in (try! "\r\n".repeat(count: n % 3)).lines() { lines += line.len() + 1 }
+        for _ in "{try! "y".repeat(count: n)}\r".lines() { lines += 1 }
+    }
+    print("lines {}", lines)
+    var right = 0
+    for n in 0..65 {
+        let made = try! "abc".repeat(count: n)
+        if made.len() == n * 3 && (n == 0 || made.ends_with("abc")) { right += 1 }
+    }
+    print("repeat {}", right)
+}

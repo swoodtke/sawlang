@@ -1,0 +1,87 @@
+// The everyday operations of `Vector`, `Map`, `Set`, `String` and the integers
+// on a bare machine: a sample of each, with an owning element's drops counted.
+// The library bodies reach the allocator and the panic seams alone, and the
+// 64-bit divisions behind `to_string(radix:)` the helpers the object defines.
+// It enters through `main` because `filter`, `retain` and `sort_by_key` call a
+// function value, which an `@export`ed, and so `sync`, entry may not.
+
+import fscore.*
+import fsentry
+
+static DROPS: Atomic<Int> = Atomic(0)
+
+struct Frame { id: Int }
+
+extension Frame: NoCopy {
+    func deinit(&var self) { let _ = DROPS.fetch_add(1) }
+}
+extension Frame: Equatable {
+    func equals(&self, other: &Frame) -> Bool { self.id == other.id }
+}
+
+func vectors() unsafe {
+    var frames = Vector<Frame>()
+    for i in 0..5 { try! frames.insert(at: 0, value: Frame(id: i)) }
+    let third = frames.remove(at: 2)
+    check_value("vector_remove", third.id, 2)
+    frames.reverse()
+    check_value("vector_index_of", frames.index_of(&Frame(id: 3)) ?? -1, 2)
+    var ends = 0
+    if let f = frames.first() { ends = f.id }
+    if let f = frames.last() { ends = ends * 10 + f.id }
+    check_value("vector_first_last", ends, 4)
+    let before = DROPS.load()
+    frames.truncate(to: 1)
+    check_value("vector_truncate", DROPS.load() - before, 3)
+    let numbers: Vector<Int> = [2, 4, 6, 8]
+    check_value("vector_binary_search", numbers.binary_search(&6) ?? -1, 2)
+    var kept = try! numbers.filter({ n in n > 2 })
+    kept.retain({ n in n != 6 })
+    kept.sort_by_key({ n in 0 - n })
+    check_value("vector_closures", kept[0] * 10 + kept[1], 84)
+}
+
+func tables() unsafe {
+    var map = Map<Int, Int>()
+    try! map.reserve(additional: 20)
+    for i in 0..20 { let _ = try! map.insert(i, i * i) }
+    check_value("map_reserve", map.get(19) ?? -1, 361)
+    map.clear()
+    check_value("map_clear", map.len(), 0)
+    var set: Set<Int> = {1, 2, 3}
+    set.clear()
+    check_value("set_clear", if set.contains(2) { 1 } else { 0 }, 0)
+}
+
+func strings() unsafe {
+    let log = "boot ok\r\nirq 7\nirq 9\n"
+    var lines = 0
+    for line in log.lines() { lines = lines * 10 + line.len() }
+    check_value("string_lines", lines, 755)
+    check_value("string_index_of", log.index_of("irq") ?? -1, 9)
+    check_value("string_last_index_of", log.last_index_of("irq") ?? -1, 15)
+    check_value("string_repeat", (try! "ab".repeat(count: 100)).len(), 200)
+}
+
+func integers() unsafe {
+    let address: UInt32 = 0x8000_1234
+    check_value("count_ones", address.count_ones(), 6)
+    check_value("leading_zeros", (1 as UInt64).leading_zeros(), 63)
+    check_value("trailing_zeros", address.trailing_zeros(), 2)
+    check_value("rotate_left", address.rotate_left(by: 4) as Int, 0x12348)
+    check_value("swap_bytes", (0x1234 as UInt16).swap_bytes() as Int, 0x3412)
+    check_value("checked_multiply", if address.checked_multiply(2) == None { 1 } else { 0 }, 1)
+    check_value("saturating_add", (100 as Int8).saturating_add(100) as Int, 127)
+    check_value("clamp", (300 as Int16).clamp(low: 0, high: 255) as Int, 255)
+    print("fs value hex={}", address.to_string(radix: 16))
+    print("fs value wide={}", UInt64.max.to_string(radix: 10))
+    print("fs value least={}", Int64.min.to_string(radix: 2).len())
+}
+
+func main() unsafe {
+    vectors()
+    tables()
+    strings()
+    integers()
+    finish("std_everyday")
+}

@@ -1,0 +1,113 @@
+// `Map.clear` and `Set.clear` destroy each entry once and leave a collection
+// that works; `reserve` makes the inserts it promised allocation-free,
+// tombstones included.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// drop 1
+// drop 101
+// cleared: 0 true false
+// drop 2
+// drop 102
+// after refill: 1 102
+// refilled map dropped
+// empty clear: 0
+// reserve: 100 inserts, 0 allocations
+// reserve over tombstones: 6 inserts, 0 allocations, 6 found
+// reserve that fits: 0 allocations
+// reserve 0: 0 allocations
+// clear keeps the capacity: 100 inserts, 0 allocations
+// set cleared: 0 false
+// set reserve: 50 inserts, 0 allocations
+
+static ALLOCATIONS: Atomic<Int> = Atomic(0)
+
+struct Counting {}
+extension Counting: Allocator {
+    func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? {
+        let _ = ALLOCATIONS.fetch_add(1)
+        GlobalAllocator().alloc(size, align)
+    }
+    func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
+        GlobalAllocator().dealloc(ptr, size, align)
+    }
+}
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop {}", self.id) }
+}
+extension Res: Equatable {
+    func equals(&self, other: &Res) -> Bool { self.id == other.id }
+}
+extension Res: Hashable {
+    func hash(&self, h: &var Hasher) { h.write_int(self.id) }
+}
+
+// One entry at a time, so the order a table drops its slots in does not show.
+func owned_entries() {
+    var m = Map<Int, Res>()
+    let _ = try! m.insert(1, Res(id: 1))
+    m.clear()
+    var keyed = Map<Res, Int>()
+    let _ = try! keyed.insert(Res(id: 101), 5)
+    keyed.clear()
+    let probe = m.contains_key(1)
+    print("cleared: {} {} {}", m.len(), keyed.is_empty(), probe)
+    let _ = try! m.insert(1, Res(id: 2))
+    m.clear()
+    let _ = try! m.insert(9, Res(id: 102))
+    m.clear()
+}
+
+func refill() {
+    var m: Map<String, Int> = {"a": 1, "b": 2, "c": 3}
+    m.clear()
+    let _ = try! m.insert("a", 102)
+    print("after refill: {} {}", m.len(), m.get("a") ?? 0)
+}
+
+func main() {
+    owned_entries()
+    refill()
+    print("refilled map dropped")
+    var untouched = Map<Int, Int>()
+    untouched.clear()
+    print("empty clear: {}", untouched.len())
+
+    var m = Map<Int, Int, Counting>()
+    try! m.reserve(additional: 100)
+    var before = ALLOCATIONS.load()
+    for i in 0..100 { let _ = try! m.insert(i, i) }
+    print("reserve: {} inserts, {} allocations", m.len(), ALLOCATIONS.load() - before)
+
+    // Six live slots' worth of removals stay counted until a rehash.
+    var worn = Map<Int, Int, Counting>()
+    for i in 0..6 { let _ = try! worn.insert(i, i) }
+    for i in 0..6 { let _ = worn.remove(i) }
+    try! worn.reserve(additional: 6)
+    before = ALLOCATIONS.load()
+    for i in 20..26 { let _ = try! worn.insert(i, i) }
+    var found = 0
+    for i in 20..26 { if worn.contains_key(i) { found += 1 } }
+    print("reserve over tombstones: {} inserts, {} allocations, {} found", worn.len(),
+          ALLOCATIONS.load() - before, found)
+
+    before = ALLOCATIONS.load()
+    try! m.reserve(additional: 1)
+    print("reserve that fits: {} allocations", ALLOCATIONS.load() - before)
+    try! m.reserve(additional: 0)
+    print("reserve 0: {} allocations", ALLOCATIONS.load() - before)
+    m.clear()
+    for i in 0..100 { let _ = try! m.insert(i, i) }
+    print("clear keeps the capacity: {} inserts, {} allocations", m.len(), ALLOCATIONS.load() - before)
+
+    var s: Set<Int> = {1, 2, 3}
+    s.clear()
+    print("set cleared: {} {}", s.len(), s.contains(2))
+    var wide = Set<Int, Counting>()
+    try! wide.reserve(additional: 50)
+    before = ALLOCATIONS.load()
+    for i in 0..50 { let _ = try! wide.insert(i) }
+    print("set reserve: {} inserts, {} allocations", wide.len(), ALLOCATIONS.load() - before)
+}

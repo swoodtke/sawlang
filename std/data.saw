@@ -35,6 +35,10 @@ static DATA_REFCOUNT_SLOT: Int = 0
 static DATA_CAPACITY_SLOT: Int = 1
 static DATA_HEADER_WORDS: Int = 2
 static DATA_BLOCK_ALIGN: Int = 16
+// The most bytes a caller may ask room for: `grown` can double any wanted size
+// up to it, and the header still fits in an `Int`. A request past it is refused
+// without asking the allocator, with `Int.max` for its size.
+static MOST_DATA_BYTES: Int = Int.max / 2 - DATA_HEADER_WORDS * sizeof<Int>()
 
 // The failure paths of the checked operations. Each is one out-of-line call,
 // so the message setup stays out of the accessor (SL-1254).
@@ -189,6 +193,9 @@ extension Data {
     ///
     /// Returns `Err(AllocError)` when the allocator refuses.
     public init(capacity: Int) unsafe -> Result<Data, AllocError> {
+        if capacity > MOST_DATA_BYTES {
+            return AllocError(size: Int.max, align: DATA_BLOCK_ALIGN)
+        }
         guard var data = Data.reserved(capacity) else {
             return data_refused(capacity)
         }
@@ -512,6 +519,9 @@ extension Data {
     public func reserve(&var self, additional: Int) unsafe -> Result<Void, AllocError> {
         if additional < 0 {
             panic("Data.reserve: additional {} is negative", additional)
+        }
+        if additional > MOST_DATA_BYTES - self.length {
+            return AllocError(size: Int.max, align: DATA_BLOCK_ALIGN)
         }
         let wanted = self.length + additional
         if not self.ready(wanted) {

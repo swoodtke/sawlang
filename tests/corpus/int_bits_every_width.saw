@@ -1,0 +1,179 @@
+// Each integer width's `count_ones`, `leading_zeros`, `trailing_zeros`,
+// `rotate_left`, `rotate_right` and `swap_bytes`, over 0, 1, a pattern, the
+// limits and small negatives: a signed type's bits are its two's complement
+// form. A rotate takes its count modulo the width, a negative one included.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// Int8 0: 0 8 8 0 0 0
+// Int8 1: 1 7 0 8 32 1
+// Int8 18: 2 3 1 -112 66 18
+// Int8 127: 7 1 0 -5 -17 127
+// Int8 -1: 8 0 0 -1 -1 -1
+// Int8 -128: 1 0 7 4 16 -128
+// Int8 -2: 7 0 1 -9 -33 -2
+// Int16 0: 0 16 16 0 0 0
+// Int16 1: 1 15 0 8 8192 256
+// Int16 4660: 5 3 2 -28256 -32186 13330
+// Int16 32767: 15 1 0 -5 -4097 -129
+// Int16 -1: 16 0 0 -1 -1 -1
+// Int16 -32768: 1 0 15 4 4096 128
+// Int16 -2: 15 0 1 -9 -8193 -257
+// Int32 0: 0 32 32 0 0 0
+// Int32 1: 1 31 0 8 536870912 16777216
+// Int32 305419896: 13 3 3 -1851608128 38177487 2018915346
+// Int32 2147483647: 31 1 0 -5 -268435457 -129
+// Int32 -1: 32 0 0 -1 -1 -1
+// Int32 -2147483648: 1 0 31 4 268435456 128
+// Int32 -2: 31 0 1 -9 -536870913 -16777217
+// Int64 0: 0 64 64 0 0 0
+// Int64 1: 1 63 0 8 2305843009213693952 72057594037927936
+// Int64 81985529216486895: 32 7 0 655884233731895160 -2295594818061633091 -1167088121787636991
+// Int64 9223372036854775807: 63 1 0 -5 -1152921504606846977 -129
+// Int64 -1: 64 0 0 -1 -1 -1
+// Int64 -9223372036854775808: 1 0 63 4 1152921504606846976 128
+// Int64 -2: 63 0 1 -9 -2305843009213693953 -72057594037927937
+// UInt8 0: 0 8 8 0 0 0
+// UInt8 1: 1 7 0 8 32 1
+// UInt8 18: 2 3 1 144 66 18
+// UInt8 255: 8 0 0 255 255 255
+// UInt8 254: 7 0 1 247 223 254
+// UInt8 128: 1 0 7 4 16 128
+// UInt16 0: 0 16 16 0 0 0
+// UInt16 1: 1 15 0 8 8192 256
+// UInt16 4660: 5 3 2 37280 33350 13330
+// UInt16 65535: 16 0 0 65535 65535 65535
+// UInt16 65534: 15 0 1 65527 57343 65279
+// UInt16 32768: 1 0 15 4 4096 128
+// UInt32 0: 0 32 32 0 0 0
+// UInt32 1: 1 31 0 8 536870912 16777216
+// UInt32 305419896: 13 3 3 2443359168 38177487 2018915346
+// UInt32 4294967295: 32 0 0 4294967295 4294967295 4294967295
+// UInt32 4294967294: 31 0 1 4294967287 3758096383 4278190079
+// UInt32 2147483648: 1 0 31 4 268435456 128
+// UInt64 0: 0 64 64 0 0 0
+// UInt64 1: 1 63 0 8 2305843009213693952 72057594037927936
+// UInt64 81985529216486895: 32 7 0 655884233731895160 16151149255647918525 17279655951921914625
+// UInt64 18446744073709551615: 64 0 0 18446744073709551615 18446744073709551615 18446744073709551615
+// UInt64 18446744073709551614: 63 0 1 18446744073709551607 16140901064495857663 18374686479671623679
+// UInt64 9223372036854775808: 1 0 63 4 1152921504606846976 128
+// Int 0: 0 64 64 0 0 0
+// Int 1: 1 63 0 8 2305843009213693952 72057594037927936
+// Int 81985529216486895: 32 7 0 655884233731895160 -2295594818061633091 -1167088121787636991
+// Int 9223372036854775807: 63 1 0 -5 -1152921504606846977 -129
+// Int -1: 64 0 0 -1 -1 -1
+// Int -9223372036854775808: 1 0 63 4 1152921504606846976 128
+// Int -2: 63 0 1 -9 -2305843009213693953 -72057594037927937
+// UInt 0: 0 64 64 0 0 0
+// UInt 1: 1 63 0 8 2305843009213693952 72057594037927936
+// UInt 81985529216486895: 32 7 0 655884233731895160 16151149255647918525 17279655951921914625
+// UInt 18446744073709551615: 64 0 0 18446744073709551615 18446744073709551615 18446744073709551615
+// UInt 18446744073709551614: 63 0 1 18446744073709551607 16140901064495857663 18374686479671623679
+// UInt 9223372036854775808: 1 0 63 4 1152921504606846976 128
+// modulo: true
+
+func bits_int8() {
+    let values: [Int8; 7] = [0, 1, 18, 127, -1, Int8.min, -2]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int8 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_int16() {
+    let values: [Int16; 7] = [0, 1, 4660, 32_767, -1, Int16.min, -2]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int16 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_int32() {
+    let values: [Int32; 7] = [0, 1, 305_419_896, 2_147_483_647, -1, Int32.min, -2]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int32 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_int64() {
+    let values: [Int64; 7] = [0, 1, 81_985_529_216_486_895, 9_223_372_036_854_775_807, -1, Int64.min, -2]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int64 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_uint8() {
+    let values: [UInt8; 6] = [0, 1, 18, 255, 254, 128]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt8 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_uint16() {
+    let values: [UInt16; 6] = [0, 1, 4660, 65_535, 65_534, 32_768]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt16 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_uint32() {
+    let values: [UInt32; 6] = [0, 1, 305_419_896, 4_294_967_295, 4_294_967_294, 2_147_483_648]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt32 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_uint64() {
+    let values: [UInt64; 6] = [0, 1, 81_985_529_216_486_895, 18_446_744_073_709_551_615, 18_446_744_073_709_551_614, 9_223_372_036_854_775_808]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt64 {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_int() {
+    let values: [Int; 7] = [0, 1, 81_985_529_216_486_895, 9_223_372_036_854_775_807, -1, Int.min, -2]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("Int {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func bits_uint() {
+    let values: [UInt; 6] = [0, 1, 81_985_529_216_486_895, 18_446_744_073_709_551_615, 18_446_744_073_709_551_614, 9_223_372_036_854_775_808]
+    for i in 0..values.len() {
+        let v = values[i]
+        print("UInt {}: {} {} {} {} {} {}", v, v.count_ones(), v.leading_zeros(), v.trailing_zeros(), v.rotate_left(by: 3),
+              v.rotate_right(by: 3), v.swap_bytes())
+    }
+}
+
+func main() {
+    bits_int8()
+    bits_int16()
+    bits_int32()
+    bits_int64()
+    bits_uint8()
+    bits_uint16()
+    bits_uint32()
+    bits_uint64()
+    bits_int()
+    bits_uint()
+    let byte: UInt8 = 0b1000_0001
+    let word = 0x0123
+    print("modulo: {}", byte.rotate_left(by: 8) == byte && byte.rotate_left(by: 9) == 3 && byte.rotate_left(by: -1) == 0xC0 &&
+          byte.rotate_right(by: 17) == 0xC0 && word.rotate_left(by: 64) == word && word.rotate_right(by: -4) == 0x1230)
+}

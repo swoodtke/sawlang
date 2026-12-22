@@ -1,0 +1,141 @@
+// `String.index_of(needle:)` and `last_index_of(needle:)`: the ordinary cases
+// and the edges, then every needle of up to six letters in every text of up to
+// nine over a two-letter alphabet, and repetitive ones long enough to change
+// search, against a search that compares each position in turn. The byte overloads still answer.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// first: 0 4 2
+// last: 8 4 10
+// absent: true true true true
+// empty needle: 0 5 0 0
+// whole: 0 0
+// scalars: 1 7 11
+// bytes: 1 3
+// overlapping: 0 2
+// interior NUL: 2 2
+// contains: true true false
+// split: 3 pieces, replace: b-b-c
+// exhaustive: 0 wrong of 128898
+// repetitive: 0 wrong of 14880
+// long: 10000 0 true
+
+func occurs(text: &String, needle: &String, at: Int) -> Bool {
+    for j in 0..needle.len() {
+        if text.byte_at(at + j) != needle.byte_at(j) { return false }
+    }
+    true
+}
+
+func naive_first(text: &String, needle: &String) -> Int {
+    for i in 0..=text.len() - needle.len() {
+        if occurs(&text, &needle, i) { return i }
+    }
+    -1
+}
+
+func naive_last(text: &String, needle: &String) -> Int {
+    var i = text.len() - needle.len()
+    while i >= 0 {
+        if occurs(&text, &needle, i) { return i }
+        i -= 1
+    }
+    -1
+}
+
+// Every string of `length` letters over `a` and `b`.
+func words(length: Int) -> Vector<String> {
+    var out = Vector<String>()
+    for bits in 0..1 << length {
+        var word = StringBuilder()
+        for place in 0..length {
+            try! word.append(if ((bits >> place) & 1) == 0 { "a" } else { "b" })
+        }
+        try! out.push(word.build())
+    }
+    move out
+}
+
+func agrees(text: String, needle: String) -> Bool {
+    if needle.len() > text.len() {
+        return text.index_of(needle) == None && text.last_index_of(needle) == None
+    }
+    let first = text.index_of(needle) ?? -1
+    let last = text.last_index_of(needle) ?? -1
+    first == naive_first(&text, &needle) && last == naive_last(&text, &needle)
+}
+
+func exhaustive() {
+    var checked = 0
+    var wrong = 0
+    for m in 1..7 {
+        let needles = words(m)
+        for n in 0..10 {
+            for text in words(n) {
+                for needle in needles {
+                    checked += 1
+                    if not agrees(text, needle) { wrong += 1 }
+                }
+            }
+        }
+    }
+    print("exhaustive: {} wrong of {}", wrong, checked)
+}
+
+// A needle that opens with four copies of a unit, in a text that opens with
+// many runs of three: the plain scan gives up there and the two-way search
+// takes the rest, forwards and, mirrored, backwards.
+func repetitive() {
+    var checked = 0
+    var wrong = 0
+    let units: Vector<String> = ["a", "ab", "aab", "abaab"]
+    for unit in units {
+        let head = try! unit.repeat(count: 4)
+        let run = try! "{unit}{unit}{unit}c".repeat(count: 150)
+        let mirrored = try! "c{unit}{unit}{unit}".repeat(count: 150)
+        for m in 1..5 {
+            for tail in words(m) {
+                for n in 0..5 {
+                    for end in words(n) {
+                        checked += 4
+                        if not agrees("{run}{end}{head}{end}", "{head}{tail}") { wrong += 1 }
+                        if not agrees("{end}{head}{end}{mirrored}", "{tail}{head}") { wrong += 1 }
+                        if not agrees("{run}{end}{head}{tail}", "{head}{tail}") { wrong += 1 }
+                        if not agrees("{tail}{head}{end}{mirrored}", "{tail}{head}") { wrong += 1 }
+                    }
+                }
+            }
+        }
+    }
+    print("repetitive: {} wrong of {}", wrong, checked)
+}
+
+func main() {
+    let text = "one two one"
+    print("first: {} {} {}", text.index_of("one") ?? -1, text.index_of(needle: "two") ?? -1, text.index_of("e") ?? -1)
+    print("last: {} {} {}", text.last_index_of("one") ?? -1, text.last_index_of(needle: "two") ?? -1,
+          text.last_index_of("e") ?? -1)
+    print("absent: {} {} {} {}", text.index_of("three") == None, text.last_index_of("three") == None,
+          "".index_of("a") == None, "ab".last_index_of("abc") == None)
+    print("empty needle: {} {} {} {}", "hello".index_of("") ?? -1, "hello".last_index_of("") ?? -1,
+          "".index_of("") ?? -1, "".last_index_of("") ?? -1)
+    print("whole: {} {}", text.index_of(text) ?? -1, text.last_index_of(text) ?? -1)
+
+    // `é` is two bytes and `😀` four: the offsets are the characters' first bytes.
+    let accents = "né é 😀é"
+    print("scalars: {} {} {}", accents.index_of("é") ?? -1, accents.index_of("😀") ?? -1,
+          accents.last_index_of("é") ?? -1)
+    print("bytes: {} {}", "a/b/c".index_of(47) ?? -1, "a/b/c".last_index_of(47) ?? -1)
+    print("overlapping: {} {}", "aaaa".index_of("aa") ?? -1, "aaaa".last_index_of("aa") ?? -1)
+    print("interior NUL: {} {}", "a\0b\0b".index_of("b\0") ?? -1, "a\0b\0b".last_index_of("b\0") ?? -1)
+    print("contains: {} {} {}", text.contains("two"), text.contains(""), text.contains("owt"))
+    print("split: {} pieces, replace: {}", (try! "a--b--c".split("--")).len(), "aa-aa-c".replace("aa", "b"))
+
+    exhaustive()
+    repetitive()
+
+    // Text a search that restarts at each position compares again and again.
+    let run = try! "a".repeat(count: 10_000)
+    let long = "{run}{run}b"
+    print("long: {} {} {}", long.index_of("{run}b") ?? -1, long.index_of(run) ?? -1,
+          long.index_of("b{run}") == None && long.last_index_of("b{run}") == None)
+}

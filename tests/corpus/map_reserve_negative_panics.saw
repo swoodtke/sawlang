@@ -1,0 +1,8 @@
+// `Map.reserve` panics on a negative count, as `Vector.reserve` does.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: Map.reserve: additional -1 is negative
+
+func main() {
+    var m = Map<Int, Int>()
+    try! m.reserve(additional: -1)
+}

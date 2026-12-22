@@ -1,0 +1,8 @@
+// Conformance row T37: a negative index panics in `Vector.insert`.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: Vector.insert: index out of range: -1 (len 0)
+
+func main() {
+    var v = Vector<Int>()
+    try! v.insert(at: -1, value: 1)
+}

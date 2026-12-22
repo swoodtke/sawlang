@@ -136,6 +136,55 @@ extension Map<K, V, A: Allocator = GlobalAllocator> {
         value_of(move old)
     }
 
+    /// Removes every entry, destroying its key and value, and keeps the
+    /// capacity.
+    public func clear(&var self) {
+        var i = 0
+        while i < self.capacity {
+            let _ = self.take_slot(i)
+            i = i + 1
+        }
+        self.live = 0
+        self.used = 0
+    }
+
+    /// Makes room for `additional` more entries, so that inserting that many
+    /// new keys cannot fail.
+    ///
+    /// Returns `Err(AllocError)` when `A` refuses; the map is then unchanged.
+    /// Panics if `additional` is negative.
+    public func reserve(&var self, additional: Int) -> Result<Void, AllocError> {
+        if additional < 0 {
+            panic("Map.reserve: additional {} is negative", additional)
+        }
+        let slot_bytes = sizeof<MapSlot<K, V>>()
+        // A count whose table an `Int` cannot measure is refused as the
+        // allocator would refuse it.
+        let refused = AllocError(size: Int.max, align: alignof<MapSlot<K, V>>())
+        if additional > Int.max / 4 - self.used {
+            return refused
+        }
+        // The test each insert makes, for the last of them: a removed entry's
+        // slot counts as used until a rehash clears it.
+        if (self.used + additional) * 4 <= self.capacity * 3 {
+            return
+        }
+        // Three quarters of the table must hold every entry: `wanted * 4 <=
+        // target * 3`, divided so that a large `target` does not overflow.
+        let wanted = self.live + additional
+        var target = if self.capacity == 0 { FIRST_TABLE_SLOTS } else { self.capacity }
+        while target <= (wanted * 4 - 1) / 3 {
+            if target > Int.max / 2 / slot_bytes {
+                return refused
+            }
+            target = target * 2
+        }
+        if not self.rehash(target) {
+            return AllocError(size: target * slot_bytes, align: alignof<MapSlot<K, V>>())
+        }
+        return
+    }
+
     // Declared rather than derived: the setitem a place accessor derives
     // replaces and panics on a missing key, where `m[k] = v` inserts.
     /// Stores `value` under `key`: `m[k] = v` inserts a new entry, or

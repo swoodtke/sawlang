@@ -1,0 +1,9 @@
+// Conformance row T37: `Vector.remove` on a vector that never allocated panics
+// with the index and the length.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: Vector.remove: index out of range: 0 (len 0)
+
+func main() {
+    var v = Vector<String>()
+    print(v.remove(at: 0))
+}

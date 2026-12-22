@@ -72,6 +72,28 @@ func vector_append_buffer_empty() -> Never {
     panic("Vector.append: buffer is empty")
 }
 
+func vector_insert_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Vector.insert: index out of range: {} (len {})", index, length)
+}
+
+func vector_insert_buffer_empty() -> Never {
+    panic("Vector.insert: buffer is empty")
+}
+
+func vector_remove_index_out_of_range(index: Int, length: Int) -> Never {
+    panic("Vector.remove: index out of range: {} (len {})", index, length)
+}
+
+func vector_remove_buffer_empty() -> Never {
+    panic("Vector.remove: buffer is empty")
+}
+
+// The most elements whose bytes an `Int` counts. A request past it is refused
+// without asking the allocator, with `Int.max` for its size.
+func most_elements<T>() -> Int {
+    if sizeof<T>() == 0 { Int.max } else { Int.max / sizeof<T>() }
+}
+
 /// A growable array of `T`, allocated through `A`.
 public struct Vector<T, A: Allocator = GlobalAllocator> {
     private buffer: UnsafePointer<T>?
@@ -99,6 +121,9 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     public init(capacity: Int) unsafe -> Result<Vector<T, A>, AllocError> {
         if capacity <= 0 {
             return Vector<T, A>(buffer: None, length: 0, capacity: 0)
+        }
+        if capacity > most_elements<T>() {
+            return AllocError(size: Int.max, align: alignof<T>())
         }
         let bytes = capacity * sizeof<T>()
         if let raw = A().alloc(bytes, alignof<T>()) {
@@ -346,6 +371,9 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
         if additional < 0 {
             panic("Vector.reserve: additional {} is negative", additional)
         }
+        if additional > most_elements<T>() - self.length {
+            return AllocError(size: Int.max, align: alignof<T>())
+        }
         let wanted = self.length + additional
         if not self.reserve_slots(wanted) {
             return AllocError(size: self.grow_target(wanted) * sizeof<T>(), align: alignof<T>())
@@ -372,6 +400,101 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     public func clear(&var self) {
         while self.length > 0 {
             let _ = self.pop()
+        }
+    }
+
+    /// Lends the first element read-only, or nothing when the vector is empty.
+    public func first(&self) unsafe borrows -> &T? {
+        if self.length == 0 {
+            return None
+        }
+        guard let buf = self.buffer else {
+            return None
+        }
+        lend buf[0]
+    }
+
+    /// Lends the last element read-only, or nothing when the vector is empty.
+    public func last(&self) unsafe borrows -> &T? {
+        if self.length == 0 {
+            return None
+        }
+        guard let buf = self.buffer else {
+            return None
+        }
+        lend buf[self.length - 1]
+    }
+
+    /// Inserts `value` at index `at`, moving the elements from `at` on one
+    /// place later. An `at` of `len()` appends.
+    ///
+    /// Returns `Err(AllocError)` when the buffer must grow and `A` refuses; the
+    /// vector is then unchanged and `value` is destroyed. Panics if `at` is
+    /// outside `0...len()`.
+    public func insert(&var self, at: Int, value: T) unsafe -> Result<Void, AllocError> {
+        if at < 0 || at > self.length {
+            vector_insert_index_out_of_range(at, self.length)
+        }
+        try self.reserve(1)
+        guard let buf = self.buffer else {
+            vector_insert_buffer_empty()
+        }
+        // Each move leaves the slot below it vacant, so no placement here
+        // releases an occupant.
+        var i = self.length
+        while i > at {
+            buf[i] = move buf[i - 1]
+            i = i - 1
+        }
+        buf[at] = move value
+        self.length = self.length + 1
+        return
+    }
+
+    /// Removes the element at index `at` and returns it, moving the elements
+    /// after it one place earlier. The capacity is kept.
+    ///
+    /// Panics if `at` is outside `0..<len()`.
+    public func remove(&var self, at: Int) unsafe -> T {
+        if at < 0 || at >= self.length {
+            vector_remove_index_out_of_range(at, self.length)
+        }
+        guard let buf = self.buffer else {
+            vector_remove_buffer_empty()
+        }
+        let removed = move buf[at]
+        let last = self.length - 1
+        var i = at
+        while i < last {
+            buf[i] = move buf[i + 1]
+            i = i + 1
+        }
+        self.length = last
+        move removed
+    }
+
+    /// Removes the elements past the first `to`, destroying each, last first,
+    /// and keeps the capacity.
+    ///
+    /// Does nothing when the vector holds `to` elements or fewer. Panics if
+    /// `to` is negative.
+    public func truncate(&var self, to: Int) {
+        if to < 0 {
+            panic("Vector.truncate: length {} is negative", to)
+        }
+        while self.length > to {
+            let _ = self.pop()
+        }
+    }
+
+    /// Reverses the order of the elements in place. Nothing is copied.
+    public func reverse(&var self) {
+        var low = 0
+        var high = self.length - 1
+        while low < high {
+            self.swap(low, high)
+            low = low + 1
+            high = high - 1
         }
     }
 
@@ -502,6 +625,66 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     /// allocates nothing.
     public func sort_by(&var self, compare: (&T, &T) -> Ordering) unsafe {
         merge_sort(&var self, &ClosureOrder<T>(), compare)
+    }
+
+    // `merge_sort` asks only whether one element orders strictly after
+    // another, so a pair that does not is answered `Equal`.
+    /// Sorts the elements in place, in ascending order of the key `key`
+    /// returns for each. `key` is lent the element as `&T`.
+    ///
+    /// The sort is stable: elements with equal keys keep their order. It
+    /// allocates nothing, so no key is kept: `key` is called twice for each of
+    /// the O(n log n) comparisons. The elements move by O(n log² n) swaps.
+    ///
+    /// Inside a spawned task `key` may not suspend: the call is refused there as
+    /// `coro.spawn-not-send`. `sort_by`, whose `compare` may suspend, does the
+    /// same sort.
+    public func sort_by_key<K: Comparable>(&var self, key: (&T) -> K) {
+        self.sort_by({ left, right in
+            let left_key = key(&left)
+            let right_key = key(&right)
+            if left_key > right_key { Ordering.Greater } else { Ordering.Equal }
+        })
+    }
+
+    // The kept elements move down over the removed ones, so `keep` runs once
+    // for each element and none is copied. While the walk is under way the
+    // slots `kept..<i` are vacant; `length` is lowered at the end, which is
+    // sound because a panic in `keep` or in an element's `deinit` ends the
+    // process, so no vector with vacant slots is ever dropped. The buffer is
+    // read afresh at each use, since `keep` may suspend (SL-1203).
+    /// Removes, in place, every element `keep` returns false for, destroying
+    /// each. The rest keep their order, and the capacity is kept.
+    ///
+    /// `keep` is called once for each element, in order, and is lent it as
+    /// `&T`. Nothing is copied, so any element type works.
+    public func retain(&var self, keep: (&T) -> Bool) unsafe {
+        if self.buffer == None {
+            return
+        }
+        let count = self.length
+        var kept = 0
+        var i = 0
+        while i < count {
+            if keep(&self.buffer![i]) {
+                if kept != i {
+                    self.relocate(i, kept)
+                }
+                kept = kept + 1
+            } else {
+                drop_in_place((&var self.buffer![i]) as UnsafePointer<T>)
+            }
+            i = i + 1
+        }
+        self.length = kept
+    }
+
+    // Moves the element in slot `from` to the vacant slot `target`, leaving
+    // `from` vacant.
+    func relocate(&var self, from: Int, target: Int) unsafe {
+        if let buf = self.buffer {
+            buf[target] = move buf[from]
+        }
     }
 
     // Exchanges the blocks `low..<middle` and `middle..<high` by swapping
@@ -746,6 +929,43 @@ extension Vector<T: Copy, A: Allocator = GlobalAllocator> {
     public func enumerated(&self) borrows -> EnumeratedIterator<T, A> {
         EnumeratedIterator<T, A>(vector: lends self, index: 0)
     }
+
+    /// Returns a new vector of copies of the elements `keep` returns true for,
+    /// in order, allocated through the same `A`.
+    ///
+    /// `keep` is lent the element as `&T`. Returns `Err(AllocError)` when the
+    /// new vector cannot grow; the partial result is destroyed. `retain` is the
+    /// form that works in place, on any element type.
+    public func filter(&self, keep: (&T) -> Bool) -> Result<Vector<T, A>, AllocError> {
+        var result = Vector<T, A>()
+        var i = 0
+        while i < self.length {
+            if keep(&self[i]) {
+                try result.push(self[i])
+            }
+            i = i + 1
+        }
+        return move result
+    }
+}
+
+extension Vector<T: Equatable, A: Allocator = GlobalAllocator> {
+    /// Returns whether an element equal to `value` is present.
+    public func contains(&self, value: &T) -> Bool {
+        self.index_of(&value).is_some()
+    }
+
+    /// Returns the index of the first element equal to `value`, or `None`.
+    public func index_of(&self, value: &T) -> Int? {
+        var i = 0
+        for element in self.iter() {
+            if element == value {
+                return i
+            }
+            i = i + 1
+        }
+        None
+    }
 }
 
 extension Vector<String> {
@@ -874,6 +1094,32 @@ extension Vector<T: Comparable, A: Allocator = GlobalAllocator> {
     /// nothing. No element is copied, so a NoCopy element type sorts.
     public func sort(&var self) {
         merge_sort(&var self, &NaturalOrder<T>(), { a, b in Ordering.Equal })
+    }
+
+    /// Returns the index of the first element equal to `value`, or `None`, by
+    /// binary search.
+    ///
+    /// The elements must be in ascending order, as `sort()` leaves them; over
+    /// any others the answer is unspecified. It makes O(log n) comparisons.
+    public func binary_search(&self, value: &T) -> Int? {
+        var low = 0
+        var high = self.length
+        while low < high {
+            let middle = low + (high - low) / 2
+            // Named in a block: `self[middle]` as an operand would read the
+            // element out, which only a Copy one allows.
+            let below = borrow let element = self[middle] { element < value }
+            if below {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        if low == self.length {
+            return None
+        }
+        let present = borrow let element = self[low] { element == value }
+        if present { low } else { None }
     }
 }
 

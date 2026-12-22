@@ -1,0 +1,7 @@
+// `String.repeat` panics on a negative count.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: String.repeat: count -1 is negative
+
+func main() {
+    print((try! "ab".repeat(count: -1)).len())
+}

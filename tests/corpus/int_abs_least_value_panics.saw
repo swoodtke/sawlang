@@ -1,0 +1,11 @@
+// `abs` of a signed width's least value panics: its magnitude does not fit.
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// 127
+// EXPECT-PANIC-CONTAINS: overflow
+
+func main() {
+    let near: Int8 = -127
+    print(near.abs())
+    print(Int8.min.abs())
+}

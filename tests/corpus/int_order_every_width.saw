@@ -1,0 +1,117 @@
+// `min`, `max`, `abs` and `clamp` at every integer width. An unsigned value is
+// its own absolute value.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// Int8: -3 -3 9 3 4 7 5
+// Int8 limits: -128 127 127
+// Int16: -3 -3 9 3 4 7 5
+// Int16 limits: -32768 32767 32767
+// Int32: -3 -3 9 3 4 7 5
+// Int32 limits: -2147483648 2147483647 2147483647
+// Int64: -3 -3 9 3 4 7 5
+// Int64 limits: -9223372036854775808 9223372036854775807 9223372036854775807
+// UInt8: 3 3 9 3 4 7 5
+// UInt8 limits: 0 255 255
+// UInt16: 3 3 9 3 4 7 5
+// UInt16 limits: 0 65535 65535
+// UInt32: 3 3 9 3 4 7 5
+// UInt32 limits: 0 4294967295 4294967295
+// UInt64: 3 3 9 3 4 7 5
+// UInt64 limits: 0 18446744073709551615 18446744073709551615
+// Int: -3 -3 9 3 4 7 5
+// Int limits: -9223372036854775808 9223372036854775807 9223372036854775807
+// UInt: 3 3 9 3 4 7 5
+// UInt limits: 0 18446744073709551615 18446744073709551615
+
+func order_int8() {
+    let a: Int8 = -3
+    let b: Int8 = 9
+    print("Int8: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as Int8).clamp(low: 5, high: 5))
+    print("Int8 limits: {} {} {}", Int8.min.min(Int8.max), Int8.min.max(Int8.max), Int8.max.abs())
+}
+
+func order_int16() {
+    let a: Int16 = -3
+    let b: Int16 = 9
+    print("Int16: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as Int16).clamp(low: 5, high: 5))
+    print("Int16 limits: {} {} {}", Int16.min.min(Int16.max), Int16.min.max(Int16.max), Int16.max.abs())
+}
+
+func order_int32() {
+    let a: Int32 = -3
+    let b: Int32 = 9
+    print("Int32: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as Int32).clamp(low: 5, high: 5))
+    print("Int32 limits: {} {} {}", Int32.min.min(Int32.max), Int32.min.max(Int32.max), Int32.max.abs())
+}
+
+func order_int64() {
+    let a: Int64 = -3
+    let b: Int64 = 9
+    print("Int64: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as Int64).clamp(low: 5, high: 5))
+    print("Int64 limits: {} {} {}", Int64.min.min(Int64.max), Int64.min.max(Int64.max), Int64.max.abs())
+}
+
+func order_uint8() {
+    let a: UInt8 = 3
+    let b: UInt8 = 9
+    print("UInt8: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as UInt8).clamp(low: 5, high: 5))
+    print("UInt8 limits: {} {} {}", UInt8.min.min(UInt8.max), UInt8.min.max(UInt8.max), UInt8.max.abs())
+}
+
+func order_uint16() {
+    let a: UInt16 = 3
+    let b: UInt16 = 9
+    print("UInt16: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as UInt16).clamp(low: 5, high: 5))
+    print("UInt16 limits: {} {} {}", UInt16.min.min(UInt16.max), UInt16.min.max(UInt16.max), UInt16.max.abs())
+}
+
+func order_uint32() {
+    let a: UInt32 = 3
+    let b: UInt32 = 9
+    print("UInt32: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as UInt32).clamp(low: 5, high: 5))
+    print("UInt32 limits: {} {} {}", UInt32.min.min(UInt32.max), UInt32.min.max(UInt32.max), UInt32.max.abs())
+}
+
+func order_uint64() {
+    let a: UInt64 = 3
+    let b: UInt64 = 9
+    print("UInt64: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as UInt64).clamp(low: 5, high: 5))
+    print("UInt64 limits: {} {} {}", UInt64.min.min(UInt64.max), UInt64.min.max(UInt64.max), UInt64.max.abs())
+}
+
+func order_int() {
+    let a: Int = -3
+    let b: Int = 9
+    print("Int: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as Int).clamp(low: 5, high: 5))
+    print("Int limits: {} {} {}", Int.min.min(Int.max), Int.min.max(Int.max), Int.max.abs())
+}
+
+func order_uint() {
+    let a: UInt = 3
+    let b: UInt = 9
+    print("UInt: {} {} {} {} {} {} {}", a.min(b), b.min(a), a.max(b), a.abs(), a.clamp(low: 4, high: 7), b.clamp(low: 4, high: 7),
+          (5 as UInt).clamp(low: 5, high: 5))
+    print("UInt limits: {} {} {}", UInt.min.min(UInt.max), UInt.min.max(UInt.max), UInt.max.abs())
+}
+
+func main() {
+    order_int8()
+    order_int16()
+    order_int32()
+    order_int64()
+    order_uint8()
+    order_uint16()
+    order_uint32()
+    order_uint64()
+    order_int()
+    order_uint()
+}

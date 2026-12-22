@@ -1,0 +1,113 @@
+// Conformance row V185: an element `insert`, `remove`, `truncate`, `reverse`,
+// `retain` or `sort_by_key` moves inside a Vector stays one value. Each NoCopy
+// element is destroyed exactly once: by the call that discards it, by the owner
+// `remove` hands it to, or with the vector.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// insert: 1 2 3 4 5
+// first 1 last 5
+// removed 3
+// drop 3
+// remove: 1 2 4 5
+// removed first 1
+// drop 1
+// removed last 5
+// drop 5
+// left: 2 4
+// refill: 2 4 6 7 8 9
+// drop 9
+// drop 8
+// truncate: 2 4 6 7
+// truncate past the end: 2 4 6 7
+// reverse: 7 6 4 2
+// drop 7
+// retain: 6 4 2
+// drop 4
+// retain middle: 6 2
+// sorted by key: 2 6
+// drop 6
+// drop 2
+// retain none: len 0
+// drop 11
+// truncate to 0: len 0
+// drop 12
+// scope end
+// drop 21
+// drop 20
+// done
+
+struct Res { id: Int }
+
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop {}", self.id) }
+}
+
+func show(label: String, v: &Vector<Res>) {
+    var out = StringBuilder()
+    try! out.append(label)
+    try! out.append(":")
+    for r in v {
+        try! out.append(" ")
+        try! out.append(r.id)
+    }
+    print(out.build())
+}
+
+// The removed element is this function's, and dies at its end.
+func take_out(v: &var Vector<Res>, at: Int, label: String) {
+    let taken = v.remove(at: at)
+    print("{} {}", label, taken.id)
+}
+
+func scope_end() {
+    var v = Vector<Res>()
+    try! v.insert(at: 0, value: Res(id: 21))
+    try! v.insert(at: 0, value: Res(id: 20))
+    // Kept elements that move down over a removed one keep their one drop.
+    try! v.insert(at: 0, value: Res(id: 12))
+    v.retain({ r in r.id != 12 })
+    print("scope end")
+    v.reverse()
+}
+
+func main() {
+    var v = Vector<Res>()
+    try! v.insert(at: 0, value: Res(id: 2))       // into an empty vector
+    try! v.insert(at: 0, value: Res(id: 1))       // at the front
+    try! v.insert(at: 2, value: Res(id: 5))       // at `len()`, an append
+    try! v.insert(at: 2, value: Res(id: 3))       // in the middle
+    try! v.insert(at: 3, value: Res(id: 4))       // the growth past four slots
+    show("insert", &v)
+    if let a = v.first() {
+        if let b = v.last() { print("first {} last {}", a.id, b.id) }
+    }
+    take_out(&var v, 2, "removed")
+    show("remove", &v)
+    take_out(&var v, 0, "removed first")
+    let end = v.len() - 1
+    take_out(&var v, end, "removed last")
+    show("left", &v)
+    for i in 6..10 { try! v.push(Res(id: i)) }
+    show("refill", &v)
+    v.truncate(to: 4)
+    show("truncate", &v)
+    v.truncate(to: 4)
+    v.truncate(to: 9)
+    show("truncate past the end", &v)
+    v.reverse()
+    show("reverse", &v)
+    v.retain({ r in r.id != 7 })
+    show("retain", &v)
+    v.retain({ r in r.id != 4 })
+    show("retain middle", &v)
+    v.sort_by_key({ r in r.id })
+    show("sorted by key", &v)
+    v.reverse()
+    v.retain({ r in false })
+    print("retain none: len {}", v.len())
+    try! v.push(Res(id: 11))
+    v.truncate(to: 0)
+    print("truncate to 0: len {}", v.len())
+    scope_end()
+    print("done")
+}
