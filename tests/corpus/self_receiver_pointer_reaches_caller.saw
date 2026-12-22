@@ -29,8 +29,8 @@ extension Buf {
         (&self.data) as UnsafeConstPointer<Int8> as Int
     }
 
-    func mark_ptr(&self) unsafe -> UnsafePointer<Int> {
-        (&self.mark) as UnsafePointer<Int>
+    func mark_ptr(&self) unsafe -> UnsafeConstPointer<Int> {
+        (&self.mark) as UnsafeConstPointer<Int>
     }
 
     func poke(&var self, v: Int) unsafe {

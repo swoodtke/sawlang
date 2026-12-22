@@ -63,8 +63,8 @@
     (step 38:6
       (39:5-39:6 IntLit Int value temp))
     (address 42:6
-      (43:9-43:10 BindingName UnsafePointer<Int> place temp)
-      (43:13-43:36 Cast UnsafePointer<Int> value temp)
+      (43:9-43:10 BindingName UnsafeConstPointer<Int> place temp)
+      (43:13-43:41 Cast UnsafeConstPointer<Int> value temp)
       (43:13-43:14 Name &Int place copy)
       (44:5-44:6 IntLit Int value temp))
     (UnsafeReg.read 54:10

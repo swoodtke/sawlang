@@ -1,0 +1,12 @@
+// refuses: unsafe.writable-pointer at 8:5
+// a shared reference parameter converts to the read-only pointer only
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+func shared(box: &Slot) unsafe -> UnsafePointer<Slot> {
+    box as UnsafePointer<Slot>
+}
+
+func main() {
+}

@@ -1,0 +1,13 @@
+// refuses: mutability.read-only-pointer at 9:5
+// a field reached through an alias of the pointer type
+// message: this assignment writes `p[0].n`
+
+struct Slot { n: Int }
+type ReadSlot = UnsafeConstPointer<Slot>
+
+func poke(p: ReadSlot) unsafe {
+    p[0].n = 7
+}
+
+func main() {
+}

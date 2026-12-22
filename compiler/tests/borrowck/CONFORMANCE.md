@@ -130,6 +130,10 @@ INDEX.md, or when an owner is not one of the words below.
 | R51 | typecheck | `escaping.stored` (SL-1151): `compiler/tests/typecheck/refuse/escaping.stored.generic-argument-result.saw` |
 | R52 | typecheck | `escaping.stored` (SL-1151): `compiler/tests/typecheck/refuse/escaping.stored.untyped-position.saw` |
 | R53 | typecheck | `escaping.stored` (SL-1157): `compiler/tests/typecheck/refuse/escaping.stored.alias-construction.saw` |
+| R54 | typecheck | `unsafe.writable-pointer` (SL-1296), one fixture per position: `compiler/tests/typecheck/refuse/unsafe.writable-pointer.accessor-receiver.saw`; beside it, `.by-value-parameter`, `.capture`, `.for-binding`, `.lend-window`, `.let-binding`, `.let-element`, `.let-field`, `.pattern-binding`, `.raw-pointer-place`, `.shared-element`, `.shared-nested`, `.shared-parameter`, `.shared-self`, `.var-accessor-receiver`, `.var-field`, `.var-local-element`, `.var-local`, `.var-parameter-element`, `.var-parameter`, `.var-self-field`, `.var-self` |
+| R55 | typecheck | `unsafe.writable-pointer` (SL-1296): `compiler/tests/typecheck/refuse/unsafe.writable-pointer.const-alias.saw`; beside it, `.const-chained`, `.const-element-place`, `.const-field-place`, `.const-parameter`, `.const-retyped`; the integer escape, `compiler/tests/typecheck/warn/pointer_from_shared_quiet.saw` |
+| R56 | typecheck | accepted: a cell's named accessor (SL-1296): the run program `tests/corpus/pointer_writable_from_named_accessors.saw` |
+| R57 | typecheck | `mutability.read-only-pointer` (SL-1296): `compiler/tests/typecheck/refuse/mutability.read-only-pointer.saw`; beside it, `.alias-field`, `.alias`, `.borrow-var`, `.capture`, `.compound`, `.deref`, `.exclusive-receiver-field`, `.exclusive-receiver`, `.exclusive-ref-field`, `.exclusive-ref`, `.exclusive-reference`, `.field-compound`, `.field`, `.inner`, `.lend`, `.range-view`, `.shared-reference`, `.window-read`, `.window`; the legal uses, the run program `tests/corpus/pointer_read_only_uses.saw` |
 
 ## The Law of Exclusivity
 

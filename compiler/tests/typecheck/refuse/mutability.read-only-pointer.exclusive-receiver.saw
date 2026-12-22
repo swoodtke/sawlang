@@ -1,0 +1,18 @@
+// refuses: mutability.read-only-pointer at 14:5
+// a `&var self` method on the pointee
+// message: this exclusive borrow of `p[0]` would let it be written
+
+struct Slot { n: Int }
+
+extension Slot {
+    func bump(&var self) {
+        self.n += 1
+    }
+}
+
+func poke(p: UnsafeConstPointer<Slot>) unsafe {
+    p[0].bump()
+}
+
+func main() {
+}

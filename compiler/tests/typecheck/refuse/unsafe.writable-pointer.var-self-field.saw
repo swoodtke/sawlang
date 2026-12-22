@@ -1,0 +1,14 @@
+// refuses: unsafe.writable-pointer at 9:10
+// a field of `self` in a `&var self` method
+// message: write `&var self.n`
+
+struct Slot { n: Int }
+
+extension Slot {
+    func cell(&var self) unsafe -> UnsafePointer<Int> {
+        (&self.n) as UnsafePointer<Int>
+    }
+}
+
+func main() {
+}

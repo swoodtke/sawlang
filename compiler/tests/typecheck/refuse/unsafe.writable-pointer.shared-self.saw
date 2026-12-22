@@ -1,0 +1,14 @@
+// refuses: unsafe.writable-pointer at 9:10
+// `self` in a `&self` method is shared
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+extension Slot {
+    func cell(&self) unsafe -> UnsafePointer<Int> {
+        (&self.n) as UnsafePointer<Int>
+    }
+}
+
+func main() {
+}

@@ -1,0 +1,10 @@
+// refuses: unsafe.writable-pointer at 6:6
+// a `&var` parameter
+// message: write `&var out`
+
+func parameter(out: &var Int) unsafe -> UnsafePointer<Int> {
+    (&out) as UnsafePointer<Int>
+}
+
+func main() {
+}

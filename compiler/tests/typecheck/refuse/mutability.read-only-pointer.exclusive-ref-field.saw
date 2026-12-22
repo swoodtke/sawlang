@@ -1,0 +1,16 @@
+// refuses: mutability.read-only-pointer at 12:14
+// `&var` of a field of the pointee
+// message: this exclusive borrow of `p[0].n` would let it be written
+
+struct Slot { n: Int }
+
+func set(word: &var Int) {
+    word = 7
+}
+
+func poke(p: UnsafeConstPointer<Slot>) unsafe {
+    set(&var p[0].n)
+}
+
+func main() {
+}

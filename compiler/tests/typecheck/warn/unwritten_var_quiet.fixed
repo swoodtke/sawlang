@@ -4,7 +4,7 @@
 // a compound assignment, an optional-chain assignment, a field assignment,
 // `&var`, a `&var self` method, `take()`, `swap`, a `[&var x]` capture, a read
 // through an exclusive-only accessor, a `for` head, and a pointer cast of the
-// shared (`(&x) as UnsafePointer`) or the exclusive spelling; and for the
+// exclusive spelling (`(&var x) as UnsafePointer`); and for the
 // binders it leaves alone: `if var` and a `case` pattern's `var`.
 // A destructuring with one written name keeps all of them (SL-1292)
 
@@ -70,11 +70,9 @@ func iterates() {
 }
 
 func pointers() unsafe {
-    var shared = 0
-    poke((&shared) as UnsafePointer<Int>)
     var exclusive = 0
     poke((&var exclusive) as UnsafePointer<Int>)
-    print(shared + exclusive)
+    print(exclusive)
 }
 
 func binders(maybe: Int?) {

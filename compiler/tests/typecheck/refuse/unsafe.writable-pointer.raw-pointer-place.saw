@@ -1,0 +1,12 @@
+// refuses: unsafe.writable-pointer at 8:6
+// a place through a raw pointer
+// message: write `&var block[0].n`
+
+struct Slot { n: Int }
+
+func through(block: UnsafePointer<Slot>) unsafe -> UnsafePointer<Int> {
+    (&block[0].n) as UnsafePointer<Int>
+}
+
+func main() {
+}

@@ -1,0 +1,12 @@
+// refuses: mutability.read-only-pointer at 8:5
+// a read-only pointer read out of a writable pointee: the pointer nearest the place decides
+// message: `p[0].at` is a read-only pointer (`UnsafeConstPointer<Int>`)
+
+struct Link { at: UnsafeConstPointer<Int> }
+
+func poke(p: UnsafePointer<Link>) unsafe {
+    p[0].at[0] = 7
+}
+
+func main() {
+}

@@ -1,0 +1,15 @@
+// refuses: unsafe.writable-pointer at 9:17
+// a `for` binding over a shared reference
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+func for_binding(items: &Vector<Slot>) unsafe -> UnsafePointer<Int> {
+    for s in items {
+        return (&s.n) as UnsafePointer<Int>
+    }
+    0 as UnsafePointer<Int>
+}
+
+func main() {
+}

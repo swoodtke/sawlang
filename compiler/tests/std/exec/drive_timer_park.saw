@@ -46,11 +46,11 @@ func drop_nothing(at: UnsafePointer<UInt8>) unsafe {
 }
 
 func run() unsafe {
-    let sleeper = FrameDescriptor(resume: { f, c in sleeper_resume(f, c) },
+    var sleeper = FrameDescriptor(resume: { f, c in sleeper_resume(f, c) },
                                   size: sizeof<Sleeper>(), align: alignof<Sleeper>(),
                                   result_offset: 0, result_size: 0, result_align: 1,
                                   drop_result: { p in drop_nothing(p) }, backtrace: -1, thread_bound: 0)
-    let d = (&sleeper) as UnsafePointer<FrameDescriptor>
+    let d = (&var sleeper) as UnsafePointer<FrameDescriptor>
     var storage = Sleeper(state: 0, deadline: 0)
     let frame = (&var storage) as UnsafePointer<UInt8>
     print("{} steps", __saw_exec_drive_steps(d, frame, "`__saw_drive_steps(...)` at the site"))

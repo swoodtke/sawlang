@@ -18,7 +18,7 @@ struct Raw {
 }
 
 func make_raw(n: &var Int) unsafe -> Raw {
-    Raw(p: (&n) as UnsafePointer<Int>)
+    Raw(p: (&var n) as UnsafePointer<Int>)
 }
 
 func main() {

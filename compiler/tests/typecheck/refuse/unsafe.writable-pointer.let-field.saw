@@ -1,0 +1,13 @@
+// refuses: unsafe.writable-pointer at 9:6
+// a field of a `let` struct
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+func let_field() unsafe -> UnsafePointer<Int> {
+    let s = Slot(n: 1)
+    (&s.n) as UnsafePointer<Int>
+}
+
+func main() {
+}

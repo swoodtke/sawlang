@@ -1,0 +1,11 @@
+// refuses: unsafe.writable-pointer at 7:6
+// a `let` is never written through a pointer
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+func binding() unsafe -> UnsafePointer<Int> {
+    let count = 0
+    (&count) as UnsafePointer<Int>
+}
+
+func main() {
+}

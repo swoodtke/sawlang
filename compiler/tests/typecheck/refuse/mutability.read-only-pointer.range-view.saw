@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:5
+// an element of a range view of the pointer
+// message: this assignment writes `p[0..2][1]`
+
+func poke(p: UnsafeConstPointer<Int>) unsafe {
+    p[0..2][1] = 7
+}
+
+func main() {
+}

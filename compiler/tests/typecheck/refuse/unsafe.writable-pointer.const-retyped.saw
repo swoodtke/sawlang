@@ -1,0 +1,12 @@
+// refuses: unsafe.writable-pointer at 8:6
+// a read-only pointer retyped first
+// message: casts through `Int`
+
+struct Slot { n: Int }
+
+func through(p: UnsafeConstPointer<Slot>) unsafe -> UnsafePointer<Int> {
+    (p as UnsafeConstPointer<Int>) as UnsafePointer<Int>
+}
+
+func main() {
+}

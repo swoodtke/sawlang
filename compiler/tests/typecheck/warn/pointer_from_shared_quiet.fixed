@@ -1,6 +1,7 @@
 // warns: 0
 // lint: pointer-from-shared
-// `pointer-from-shared` stays quiet for a read-only pointer taken from `&x`, a
+// the category records nothing now; the refusals are the typecheck lane's
+// `unsafe.writable-pointer` fixtures. It stays quiet for a read-only pointer taken from `&x`, a
 // writable one taken from `&var x`, a pointer converted to another pointer,
 // and an address converted to a pointer, a read-only pointer's included when
 // it passes through `Int`, the explicit escape
@@ -34,6 +35,26 @@ func address(a: Int) unsafe -> UnsafePointer<Int> {
 
 func escape(p: UnsafeConstPointer<Int>) unsafe -> UnsafePointer<Int> {
     (p as Int) as UnsafePointer<Int>
+}
+
+// the named accessors on a cell are the one way from `&self` to a writable
+// pointer
+
+struct Counter {
+    cell: UnsafeMutableInterior<Int>
+    word: Atomic<Int>
+}
+
+extension Counter: NoCopy {}
+
+extension Counter {
+    func cell_address(&self) unsafe -> UnsafePointer<Int> {
+        self.cell.ptr()
+    }
+
+    func word_address(&self) unsafe -> UnsafePointer<Int> {
+        self.word.pointer()
+    }
 }
 
 func main() {

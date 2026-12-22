@@ -1,0 +1,11 @@
+// refuses: unsafe.writable-pointer at 7:6
+// a `var` local: the message writes `&var count`
+// message: write `&var count`
+
+func local() unsafe -> UnsafePointer<Int> {
+    var count = 0
+    (&count) as UnsafePointer<Int>
+}
+
+func main() {
+}

@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:5
+// an element compound-assigned through a read-only pointer
+// message: this compound assignment writes `p[0]`
+
+func poke(p: UnsafeConstPointer<Int>) unsafe {
+    p[0] += 7
+}
+
+func main() {
+}

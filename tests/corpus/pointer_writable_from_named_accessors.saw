@@ -1,0 +1,48 @@
+// What the writable-pointer rule leaves legal: a read-only pointer from a
+// shared reference of any binding, a writable pointer from `&var`, and a
+// writable pointer from `&self` only through a cell's named accessor,
+// `UnsafeMutableInterior<T>.ptr()` or `Atomic<T>.pointer()`.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 4
+// 9
+// 11
+// 7
+
+struct Counter {
+    cell: UnsafeMutableInterior<Int>
+    word: Atomic<Int>
+}
+
+extension Counter: NoCopy {}
+
+extension Counter {
+    func cell_address(&self) unsafe -> UnsafePointer<Int> {
+        self.cell.ptr()
+    }
+
+    func word_address(&self) unsafe -> UnsafePointer<Int> {
+        self.word.pointer()
+    }
+}
+
+func read(p: UnsafeConstPointer<Int>) unsafe -> Int {
+    p[0]
+}
+
+func main() unsafe {
+    let fixed = 4
+    print(read((&fixed) as UnsafeConstPointer<Int>))
+
+    let c = Counter(cell: UnsafeMutableInterior(0), word: Atomic(0))
+    c.cell_address()[0] = 9
+    print(c.cell_address()[0])
+
+    c.word.store(11)
+    print(c.word_address()[0])
+
+    var local = 0
+    let p = (&var local) as UnsafePointer<Int>
+    p[0] = 7
+    print(local)
+}

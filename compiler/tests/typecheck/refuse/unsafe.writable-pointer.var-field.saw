@@ -1,0 +1,12 @@
+// refuses: unsafe.writable-pointer at 8:6
+// a field of a `&var` struct
+// message: write `&var box.n`
+
+struct Slot { n: Int }
+
+func field(box: &var Slot) unsafe -> UnsafePointer<Int> {
+    (&box.n) as UnsafePointer<Int>
+}
+
+func main() {
+}

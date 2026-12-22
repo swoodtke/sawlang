@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:11
+// `&var` of an element, which would launder the pointer into a writable one with no integer round trip
+// message: casts through `Int`, `p as Int as UnsafePointer<T>`
+
+func launder(p: UnsafeConstPointer<Int>) unsafe -> UnsafePointer<Int> {
+    (&var p[0]) as UnsafePointer<Int>
+}
+
+func main() {
+}

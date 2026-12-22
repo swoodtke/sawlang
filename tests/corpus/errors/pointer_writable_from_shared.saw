@@ -1,0 +1,17 @@
+// A writable pointer comes from a writable reference: `(&x) as UnsafePointer<T>`
+// is refused whatever `x` is, a `let` included, because the shared reference
+// promised nobody would write through it.
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.writable-pointer
+// EXPECT-ERROR-CONTAINS: a shared reference is converted to the writable pointer `UnsafePointer<Int>`
+// EXPECT-ERROR-CONTAINS: use `UnsafeConstPointer` where the pointer is only read
+
+func poke(p: UnsafePointer<Int>) unsafe {
+    p[0] = 7
+}
+
+func main() unsafe {
+    let status = 0
+    poke((&status) as UnsafePointer<Int>)
+    print(status)
+}

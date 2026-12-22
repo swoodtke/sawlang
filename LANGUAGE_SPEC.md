@@ -10836,8 +10836,8 @@ the multi-task `TaskGroup` (designs 44/45/52/52b, below).
   capture whose type is already a reference, through a closure's own `&var`
   parameter, and to a closure's own locals. A by-value capture is judged
   exactly as a `let` of its type would be, so its one unsafe allowance is a
-  `let`'s: a write to a captured raw pointer's pointee (`p[0] = v`, `*p = v`)
-  stays legal. A `&var self` method of a captured unsafe-typed value, such as
+  `let`'s: a write to a captured `UnsafePointer`'s pointee (`p[0] = v`,
+  `*p = v`) stays legal. A `&var self` method of a captured unsafe-typed value, such as
   an `UnsafeRef`'s `deref()`, is refused as it is on a `let`.
 - **An escaping closure never consumes a capture.** Its environment is shared
   by every copy of the closure and outlives each call, so a value taken out of
@@ -17207,8 +17207,8 @@ wherever a category's is.
 | `unused-private` | unused | a module-private declaration (function, static, struct, enum, trait, type alias, extension member or field) that nothing in its module names; `main`, `@export`/`@section`/`@weak` declarations, test declarations, members that meet a trait requirement and fields a `@synthesize`d body reads are exempt. A field that only assembly, hardware or a layout reads takes `@lint(allow=unused-private)` on the field (see [`@lint`](#lint)) | no | on |
 | `unused-binding` | unused | a local, parameter or pattern binding whose value is never read, including a `var` that is only assigned; a `_`-prefixed name, a value whose drop runs a hand-written `deinit`, a closure parameter and the parameters of a conformance member, a trait's default body or an `@export` function are exempt | no | on |
 | `unreachable-code` | unused | the first statement after one that never completes (`return`, `break`, `continue`, `panic`, a call of a `-> Never` function, a `while` with no `break`), once per block. The fix-it deletes it and every statement after it to the end of the block, with the comment that ends each of their lines | yes | on |
-| `pointer-from-shared` | migration | a shared reference `&x` converted to a writable `UnsafePointer<T>`, which the Unsafe Code rule makes `&var x`; the fix-it writes `&var` where `x` is writable today, and a `let` or shared place has none (see [Writable pointers](#writable-pointers-come-from-writable-references)) | yes | on |
-| `unwritten-var` | redundant | a `var` statement, or a tuple destructuring `var`, whose names nothing writes, so `let` says the same; a write is every use the writability check judges (an assignment, a compound or `?.` assignment, `&var`, a `&var self` receiver such as `take()`, a `[&var x]` capture, an exclusive window or exclusive-only accessor read, a `lend`), a `for` head, and a shared reference cast to `UnsafePointer`. `if var`, `while var`, `case` patterns, `for var` and `borrow var` are left alone | yes | on |
+| `pointer-from-shared` | migration | nothing: a shared reference `&x` converted to a writable `UnsafePointer<T>` is the compile error `unsafe.writable-pointer` (see [Writable pointers](#writable-pointers-come-from-writable-references)). The name stays registered, so an `@lint(allow=pointer-from-shared)` that is left over is reported by `unused-lint` | no | on |
+| `unwritten-var` | redundant | a `var` statement, or a tuple destructuring `var`, whose names nothing writes, so `let` says the same; a write is every use the writability check judges (an assignment, a compound or `?.` assignment, `&var`, a `&var self` receiver such as `take()`, a `[&var x]` capture, an exclusive window or exclusive-only accessor read, a `lend`), and a `for` head. `if var`, `while var`, `case` patterns, `for var` and `borrow var` are left alone | yes | on |
 | `redundant-copy` | redundant | `e.copy()` where `e` is a place of a Copy type (a type parameter bounded `Copy` included) handed on whole as a `let`'s initializer, a call argument, an assignment's right side or a `return`'s value, so the implicit copy does the same; a call's result, a receiver, a `&` operand and a place read through a reference are not reported | yes | on |
 | `redundant-unsafe` | redundant | an `unsafe` function whose signature, default values and body (a closure's included) touch no unsafe type or `unsafe static var`, which is the same contact rule that requires `unsafe` ([Unsafe Code](#unsafe-code--unsafe-types-and-the-functions-that-touch-them)); the conformer of an `unsafe` requirement, a requirement, a trait's default body, and a function whose signature names a type parameter are exempt | yes | on |
 | `extern-in-safe` | migration | nothing: naming an `extern` function not declared `safe` from a function not declared `unsafe` is the compile error `unsafe.undeclared` in every module (see [Safe externs](#safe-externs)). The name stays registered, so an `@lint(allow=extern-in-safe)` that is left over is reported by `unused-lint` | no | on |
@@ -19117,17 +19117,63 @@ read-only pointer, `(&x) as UnsafeConstPointer<T>`. `(&x) as UnsafePointer<T>`
 is refused, whatever `x`'s type: there is no exception for cells, and a
 writable pointer to an `Atomic` from `&self` comes from `Atomic.pointer()`.
 `x` must be a place `&var x` accepts: a `var`, a place reached through `&var`,
-or a place reached through a raw pointer (`&var block[0].wait` with `block`
+or a place reached through a writable pointer (`&var block[0].wait` with `block`
 an `UnsafePointer`). A `let` is never written through a pointer, except one
-whose address passed through an integer; take `UnsafeConstPointer`, or make the
-binding `var`. A read-only pointer does not convert to a writable one either:
-`p as UnsafePointer<T>` with `p: UnsafeConstPointer<U>` (through any type alias)
-is refused by the same rule, with no fix-it. The explicit escape for address
-plumbing is the round trip through an integer, `p as Int as UnsafePointer<T>`.
+whose address passed through an integer: nothing is written through an
+`UnsafeConstPointer`, the one pointer a `let` converts to. Take
+`UnsafeConstPointer`, or make the binding `var`. A read-only pointer does not
+convert to a writable one either: `p as UnsafePointer<T>` with
+`p: UnsafeConstPointer<U>` (through any type alias) is refused by the same rule,
+with no fix-it. The explicit escape for address plumbing is the round trip
+through an integer, `p as Int as UnsafePointer<T>`.
 Where a pointer reaches an
 `extern` or helper that only reads, that parameter is
-`UnsafeConstPointer<T>`, as C's `const`. (`sawc` reports this as the
-`pointer-from-shared` lint; the compile error is SL-1296.)
+`UnsafeConstPointer<T>`, as C's `const`.
+
+```saw-error
+// error-rule: unsafe.writable-pointer
+// error-contains: write `&var count`
+func poke() unsafe -> UnsafePointer<Int> {
+    var count = 0
+    (&count) as UnsafePointer<Int>
+}
+```
+
+```saw-error
+// error-rule: unsafe.writable-pointer
+// error-contains: use `UnsafeConstPointer` where the pointer is only read
+func poke() unsafe -> UnsafePointer<Int> {
+    let count = 0
+    (&count) as UnsafePointer<Int>
+}
+```
+
+Both conversions are the compile error `unsafe.writable-pointer`. Its message
+writes `&var x` where `x` accepts it, and a `let` or a shared place has no such
+spelling. The only writable pointer a shared reference yields is a named
+`unsafe` accessor on a cell, `UnsafeMutableInterior<T>.ptr()` or
+`Atomic<T>.pointer()`. The `pointer-from-shared` lint category stays
+registered and records nothing, so an `@lint(allow=pointer-from-shared)` that
+is left over is reported by `unused-lint`.
+
+A place reached through an `UnsafeConstPointer` is not writable. An
+assignment, a compound assignment, `&var`, a `&var self` method and an
+exclusive window (a writable lend) of `p[0]`, `p[0].n`, `*p` or a range view of
+`p` are the compile error `mutability.read-only-pointer`, whether `p` is named
+directly, through a type alias or behind a reference:
+
+```saw-error
+// error-rule: mutability.read-only-pointer
+// error-contains: `p` is a read-only pointer (`UnsafeConstPointer<Int>`), through which nothing is written
+func poke(p: UnsafeConstPointer<Int>) unsafe {
+    p[0] = 7
+}
+```
+
+Reading, `&p[0].n`, a `&self` method and assigning a `var p` another pointer
+are legal. The pointer nearest the place decides: where the pointee of a
+read-only pointer holds an `UnsafePointer`, a write through that one is legal,
+and a read-only pointer held in a writable pointee writes nothing.
 
 #### Alignment of a raw pointer's target
 
@@ -19708,9 +19754,12 @@ is what forces that declaration.
 bridge references, raw pointers, and integer addresses — the plumbing a slab
 allocator needs over a `static` region:
 
-- `(&expr) as UnsafePointer<T>` reinterprets a reference (notably `&STATIC_ARRAY`)
-  as a raw pointer to the referent's storage. Both are addresses; the cast is the
-  visible unsafe bridge that lets a static region back an allocator.
+- `(&var expr) as UnsafePointer<T>` and `(&expr) as UnsafeConstPointer<T>`
+  reinterpret a reference as a raw pointer to the referent's storage, writable
+  or read-only as the reference is (see [Writable pointers come from writable
+  references](#writable-pointers-come-from-writable-references)). Both are
+  addresses; the cast is the visible unsafe bridge that lets a static region
+  back an allocator.
 - `ptr as Int` / `addr as UnsafePointer<T>` round-trip a pointer through its
   integer address (`ptrtoint` / `inttoptr`) — how a slab threads freed-chunk
   addresses through an `Atomic<Int>` free-list.
@@ -20170,13 +20219,13 @@ is a zero-field unit struct wiring its own statics in ~10 lines:
 import std.slab.*
 
 struct Job { n: Int }
-static JOB_REGION: [Int8; 64]                                  // 4 chunks × 16B, .bss
+unsafe static var JOB_REGION: [Int8; 64] = [0; 64]             // 4 chunks × 16B, .bss
 static JOB_HEAD: SlabHead = SlabHead(bump: Atomic(0), free: Atomic(0))
 
 struct JobSlab {}
 extension JobSlab: Allocator {
     func alloc(&self, size: Int, align: Int) unsafe -> UnsafePointer<Int8>? {
-        slab_alloc((&JOB_REGION) as UnsafePointer<Int8>, 4, 16, &JOB_HEAD)
+        slab_alloc((&var JOB_REGION) as UnsafePointer<Int8>, 4, 16, &JOB_HEAD)
     }
     func dealloc(&self, ptr: UnsafePointer<Int8>, size: Int, align: Int) unsafe {
         slab_dealloc(ptr, &JOB_HEAD)

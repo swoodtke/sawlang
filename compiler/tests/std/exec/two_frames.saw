@@ -72,16 +72,16 @@ func spawn_counter(d: UnsafePointer<FrameDescriptor>, name: Int, steps: Int) uns
 }
 
 func run() unsafe {
-    let counter = FrameDescriptor(resume: { f, c in counter_resume(f, c) }, size: sizeof<Counter>(),
+    var counter = FrameDescriptor(resume: { f, c in counter_resume(f, c) }, size: sizeof<Counter>(),
                                   align: alignof<Counter>(), result_offset: counter_offset(),
                                   result_size: sizeof<Int>(), result_align: alignof<Int>(),
                                   drop_result: { p in drop_int(p) }, backtrace: -1, thread_bound: 0)
-    let looper = FrameDescriptor(resume: { f, c in looper_resume(f, c) }, size: sizeof<Looper>(),
+    var looper = FrameDescriptor(resume: { f, c in looper_resume(f, c) }, size: sizeof<Looper>(),
                                  align: alignof<Looper>(), result_offset: 0, result_size: 0,
                                  result_align: 1, drop_result: { p in drop_nothing(p) },
                                  backtrace: -1, thread_bound: 0)
-    let cd = (&counter) as UnsafePointer<FrameDescriptor>
-    let ld = (&looper) as UnsafePointer<FrameDescriptor>
+    let cd = (&var counter) as UnsafePointer<FrameDescriptor>
+    let ld = (&var looper) as UnsafePointer<FrameDescriptor>
 
     let a = spawn_counter(cd, 1, 3)
     let b = spawn_counter(cd, 2, 2)

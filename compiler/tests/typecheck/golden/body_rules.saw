@@ -40,7 +40,7 @@ func step() sync -> Int {
 }
 
 func address(x: &Int) unsafe -> Int {
-    let p = x as UnsafePointer<Int>
+    let p = x as UnsafeConstPointer<Int>
     0
 }
 

@@ -48,15 +48,15 @@ func hold(d: UnsafePointer<FrameDescriptor>, v: UnsafePointer<FrameDescriptor>) 
 
 // The descriptors outlive every task of theirs, as the compiler's constants do.
 func run() unsafe {
-    let answer = FrameDescriptor(resume: { f, c in answer_resume(f, c) }, size: sizeof<Answer>(),
+    var answer = FrameDescriptor(resume: { f, c in answer_resume(f, c) }, size: sizeof<Answer>(),
                                  align: alignof<Answer>(), result_offset: 0,
                                  result_size: sizeof<Int>(), result_align: alignof<Int>(),
                                  drop_result: { p in drop_int(p) }, backtrace: -1, thread_bound: 0)
-    let empty = FrameDescriptor(resume: { f, c in answer_resume(f, c) }, size: sizeof<Answer>(),
+    var empty = FrameDescriptor(resume: { f, c in answer_resume(f, c) }, size: sizeof<Answer>(),
                                 align: alignof<Answer>(), result_offset: 0, result_size: 0,
                                 result_align: 1, drop_result: { p in drop_nothing(p) },
                                 backtrace: -1, thread_bound: 0)
-    hold((&answer) as UnsafePointer<FrameDescriptor>, (&empty) as UnsafePointer<FrameDescriptor>)
+    hold((&var answer) as UnsafePointer<FrameDescriptor>, (&var empty) as UnsafePointer<FrameDescriptor>)
     print("dropped")
     __saw_exec_close_background()
     print("closed")

@@ -13,7 +13,7 @@ struct Ring {
 
 extension Ring {
     func base(&self) unsafe -> UnsafePointer<Int> {
-        (&self.store) as UnsafePointer<Int>
+        (&self.store) as UnsafeConstPointer<Int> as Int as UnsafePointer<Int>
     }
 
     /// Lends the elements in `range` where they sit.

@@ -60,11 +60,11 @@ func drop_nothing(at: UnsafePointer<UInt8>) unsafe {
 }
 
 func run() unsafe {
-    let descriptor = FrameDescriptor(resume: { f, c in level_resume(f, c) },
+    var descriptor = FrameDescriptor(resume: { f, c in level_resume(f, c) },
                                      size: sizeof<Level>(), align: alignof<Level>(),
                                      result_offset: 0, result_size: 0, result_align: 1,
                                      drop_result: { p in drop_nothing(p) }, backtrace: -1, thread_bound: 0)
-    let d = (&descriptor) as UnsafePointer<FrameDescriptor>
+    let d = (&var descriptor) as UnsafePointer<FrameDescriptor>
     var shared = Shared(a: 0, b: 0, c: 0)
     let sh_ptr = (&var shared) as UnsafePointer<Shared>
     let sh = sh_ptr as Int

@@ -486,8 +486,8 @@ def check_fix(lane, prefixed):
     lane.check("KEPT\t0" in out, "-Wno-all hides the kept prefixes too")
 
 
-# Writes through a pointer taken from a shared spelling of every place the
-# fix-it reaches: a local, a `&var` parameter, a field and a `&var self`.
+# Writes through a pointer taken from the shared spelling of every place a
+# `&var` accepts: a local, a `&var` parameter, a field and a `&var self`.
 POINTER_RUN = """struct Pair { a: Int, b: Int }
 
 func poke(p: UnsafePointer<Int>, v: Int) unsafe {
@@ -521,30 +521,31 @@ func main() {
 
 
 def check_pointer_from_shared(lane):
-    """`pointer-from-shared`: a build under `-W` refuses the shared spelling,
-    and `sawc fix` rewrites it to `&var` with the program printing what it
-    printed before."""
+    """`pointer-from-shared` records nothing: the shared spelling is the compile
+    error `unsafe.writable-pointer` in `build` and `lint` with no flag,
+    and the `&var` spelling builds and prints the same at -O0 and -O2."""
     original = write("pointer/original/main.saw", POINTER_RUN)
-    copy = write("pointer/fixed/main.saw", POINTER_RUN)
+    fixed_text = POINTER_RUN
+    for old, new in (("(&self.b)", "(&var self.b)"), ("(&out)", "(&var out)"), ("(&local)", "(&var local)")):
+        fixed_text = fixed_text.replace(old, new)
+    fixed = write("pointer/fixed/main.saw", fixed_text)
     exe = os.path.join(WORK, "pointer", "exe")
-    code, out, err = sawc(["build", "-O0", "-W", "pointer-from-shared", original, "-o", exe])
-    lane.check(code == 1 and any("pointer-from-shared" in l for l in lines(out, "ERROR")) and not os.path.exists(exe),
-               "a build under -W pointer-from-shared fails with its ERROR record: %d, %s" % (code, (out + err)[:300]))
+    for flags in ([], ["-W", "pointer-from-shared"]):
+        code, out, err = sawc(["build", "-O0"] + flags + [original, "-o", exe])
+        lane.check(code == 1 and len([l for l in lines(out, "ERROR") if "unsafe.writable-pointer" in l]) == 3
+                   and not os.path.exists(exe),
+                   "build %s refuses each shared spelling as `unsafe.writable-pointer`: %d, %s"
+                   % (" ".join(flags), code, (out + err)[:300]))
+    code, out, err = sawc(["lint", original])
+    lane.check(code == 3 and "unsafe.writable-pointer" in out, "lint reports the refusal and exits 3: %d, %s" % (code, out[:200]))
     printed = []
-    for path in (original, None):
-        if path is None:
-            code, out, err = sawc(["fix", "-Wno-all", "-W", "pointer-from-shared", copy])
-            lane.check(code == 0 and "FIXED\t3" in out and "&var" in read(copy).decode(),
-                       "fix rewrites each shared spelling: %s" % (out + err)[-200:])
-            path = copy
-        for opt in ("-O0", "-O2"):
-            code, out, err = sawc(["build", opt, path, "-o", exe])
-            lane.check(code == 0, "%s builds at %s: %s" % (path, opt, (out + err)[:300]))
-            run_out = subprocess.run([exe], capture_output=True, text=True, timeout=TIMEOUT).stdout
-            printed.append(run_out)
+    for opt in ("-O0", "-O2"):
+        code, out, err = sawc(["build", opt, fixed, "-o", exe])
+        lane.check(code == 0, "%s builds at %s: %s" % (fixed, opt, (out + err)[:300]))
+        printed.append(subprocess.run([exe], capture_output=True, text=True, timeout=TIMEOUT).stdout)
     lane.check(printed[0].strip() == "5 6 1 7" and len(set(printed)) == 1,
-               "the program prints the same before and after the fix, at -O0 and -O2: %r" % printed)
-    lane.lint("the fixed program is clean", ["-Wno-all", "-W", "pointer-from-shared", copy], 0, findings=0)
+               "the `&var` program prints the same at -O0 and -O2: %r" % printed)
+    lane.lint("the `&var` program is clean", ["-W", "pointer-from-shared", fixed], 0, findings=0)
 
 
 # One finding of each `redundant` category: a `var` nothing writes, a `.copy()`

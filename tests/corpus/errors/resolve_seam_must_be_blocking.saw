@@ -24,8 +24,8 @@ func naked() unsafe -> Int {
     // "localhost", NUL-terminated, as the seam's C string.
     var host: [Int8; 10] = [108, 111, 99, 97, 108, 104, 111, 115, 116, 0]
     var found: [UInt32; 1] = [0; 1]
-    __saw_rt_resolve_ipv4((&host) as UnsafePointer<Int8>,
-                          (&found) as UnsafePointer<UInt32>, 1)
+    __saw_rt_resolve_ipv4((&var host) as UnsafePointer<Int8>,
+                          (&var found) as UnsafePointer<UInt32>, 1)
 }
 
 func main() {

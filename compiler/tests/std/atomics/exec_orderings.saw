@@ -139,36 +139,36 @@ func exercise_pointer(at: UnsafePointer<UnsafePointer<Int>>, first: UnsafePointe
 
 func main() unsafe {
     var int8: Int8 = 0
-    exercise<Int8>("Int8", (&int8) as UnsafePointer<Int8>, -5, 3, 100)
+    exercise<Int8>("Int8", (&var int8) as UnsafePointer<Int8>, -5, 3, 100)
     var uint8: UInt8 = 0
-    exercise<UInt8>("UInt8", (&uint8) as UnsafePointer<UInt8>, 200, 3, 100)
+    exercise<UInt8>("UInt8", (&var uint8) as UnsafePointer<UInt8>, 200, 3, 100)
     var int16: Int16 = 0
-    exercise<Int16>("Int16", (&int16) as UnsafePointer<Int16>, -300, 3, 1000)
+    exercise<Int16>("Int16", (&var int16) as UnsafePointer<Int16>, -300, 3, 1000)
     var uint16: UInt16 = 0
-    exercise<UInt16>("UInt16", (&uint16) as UnsafePointer<UInt16>, 60_000, 3, 1000)
+    exercise<UInt16>("UInt16", (&var uint16) as UnsafePointer<UInt16>, 60_000, 3, 1000)
     var int32: Int32 = 0
-    exercise<Int32>("Int32", (&int32) as UnsafePointer<Int32>, -70_000, 3, 100_000)
+    exercise<Int32>("Int32", (&var int32) as UnsafePointer<Int32>, -70_000, 3, 100_000)
     var uint32: UInt32 = 0
-    exercise<UInt32>("UInt32", (&uint32) as UnsafePointer<UInt32>, 4_000_000_000, 3, 100_000)
+    exercise<UInt32>("UInt32", (&var uint32) as UnsafePointer<UInt32>, 4_000_000_000, 3, 100_000)
     var int64: Int64 = 0
-    exercise<Int64>("Int64", (&int64) as UnsafePointer<Int64>, -5_000_000_000, 3, 100_000_000_000)
+    exercise<Int64>("Int64", (&var int64) as UnsafePointer<Int64>, -5_000_000_000, 3, 100_000_000_000)
     var uint64: UInt64 = 0
-    exercise<UInt64>("UInt64", (&uint64) as UnsafePointer<UInt64>, 10_000_000_000_000_000_000, 3, 100_000_000_000)
+    exercise<UInt64>("UInt64", (&var uint64) as UnsafePointer<UInt64>, 10_000_000_000_000_000_000, 3, 100_000_000_000)
     var word: Int = 0
-    exercise<Int>("Int", (&word) as UnsafePointer<Int>, -5, 3, 100)
+    exercise<Int>("Int", (&var word) as UnsafePointer<Int>, -5, 3, 100)
     var unsigned_word: UInt = 0
-    exercise<UInt>("UInt", (&unsigned_word) as UnsafePointer<UInt>, 200, 3, 100)
-    constants<Int8>("Int8", (&int8) as UnsafePointer<Int8>, -5, 3, 100, 4)
-    constants<UInt16>("UInt16", (&uint16) as UnsafePointer<UInt16>, 60_000, 3, 1000, 2)
-    constants<Int32>("Int32", (&int32) as UnsafePointer<Int32>, -70_000, 3, 100_000, 0)
-    constants<UInt64>("UInt64", (&uint64) as UnsafePointer<UInt64>, 7, 3, 100_000_000_000, 1)
+    exercise<UInt>("UInt", (&var unsigned_word) as UnsafePointer<UInt>, 200, 3, 100)
+    constants<Int8>("Int8", (&var int8) as UnsafePointer<Int8>, -5, 3, 100, 4)
+    constants<UInt16>("UInt16", (&var uint16) as UnsafePointer<UInt16>, 60_000, 3, 1000, 2)
+    constants<Int32>("Int32", (&var int32) as UnsafePointer<Int32>, -70_000, 3, 100_000, 0)
+    constants<UInt64>("UInt64", (&var uint64) as UnsafePointer<UInt64>, 7, 3, 100_000_000_000, 1)
     var flag = false
-    exercise_bool((&flag) as UnsafePointer<Bool>)
+    exercise_bool((&var flag) as UnsafePointer<Bool>)
     var one: Int = 1
     var two: Int = 2
-    var cell: UnsafePointer<Int> = (&one) as UnsafePointer<Int>
-    exercise_pointer((&cell) as UnsafePointer<UnsafePointer<Int>>, (&one) as UnsafePointer<Int>,
-                     (&two) as UnsafePointer<Int>)
+    var cell: UnsafePointer<Int> = (&var one) as UnsafePointer<Int>
+    exercise_pointer((&var cell) as UnsafePointer<UnsafePointer<Int>>, (&var one) as UnsafePointer<Int>,
+                     (&var two) as UnsafePointer<Int>)
     var fence: UInt8 = 0
     while fence < 5 {
         probe_fence(fence)

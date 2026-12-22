@@ -58,7 +58,7 @@ extension Tracked: NoCopy {
 }
 
 func address_of(t: &Tracked) unsafe -> Int {
-    t as UnsafePointer<Tracked> as Int
+    t as UnsafeConstPointer<Tracked> as Int
 }
 
 // A map entry's value, which a shared lend cannot write, so its address is

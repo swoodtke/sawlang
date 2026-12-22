@@ -1,0 +1,12 @@
+// refuses: unsafe.writable-pointer at 8:5
+// a read-only pointer named through a type alias
+// message: casts through `Int`
+
+type ConstWord = UnsafeConstPointer<Int>
+
+func aliased(p: ConstWord) unsafe -> UnsafePointer<Int> {
+    p as UnsafePointer<Int>
+}
+
+func main() {
+}

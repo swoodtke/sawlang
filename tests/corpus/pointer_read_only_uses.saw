@@ -1,0 +1,61 @@
+// What a read-only pointer allows: reading an element or a field, `&` of one,
+// a `&self` method, a read-only view, a cell's own `&self` write, and binding
+// the pointer again. A writable pointer held in the pointee still writes its
+// own, and the integer round trip is the explicit escape.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 4 4
+// 4
+// 11
+// 5
+// 30
+// 21
+// 9
+
+struct Slot {
+    n: Int
+    count: Atomic<Int>
+    word: UnsafePointer<Int>
+}
+
+extension Slot: NoCopy {}
+
+extension Slot {
+    func read(&self) -> Int {
+        self.n
+    }
+}
+
+func see(n: &Int) -> Int {
+    n
+}
+
+func sum(words: &[Int]) -> Int {
+    words[0] + words[1]
+}
+
+func read_only(p: UnsafeConstPointer<Slot>) unsafe {
+    print("{} {}", p[0].n, see(&p[0].n))
+    print(p[0].read())
+    let _ = p[0].count.fetch_add(1)
+    print(p[0].count.load())
+    p[0].word[0] = 4
+    p[0].word[0] += 1
+}
+
+func main() unsafe {
+    var word = 0
+    let slot = Slot(n: 4, count: Atomic(10), word: (&var word) as UnsafePointer<Int>)
+    read_only((&slot) as UnsafeConstPointer<Slot>)
+    print(word)
+
+    let words = [10, 20, 1]
+    var p = (&words) as UnsafeConstPointer<Int>
+    print(sum(&p[0..2]))
+    p = p + 1
+    print(p[0] + p[1])
+
+    let forged = ((&word) as UnsafeConstPointer<Int>) as Int as UnsafePointer<Int>
+    forged[0] = 9
+    print(word)
+}

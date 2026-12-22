@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:5
+// the prefix spelling of the pointee
+// message: this assignment writes `*p`
+
+func poke(p: UnsafeConstPointer<Int>) unsafe {
+    *p = 7
+}
+
+func main() {
+}

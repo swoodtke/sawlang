@@ -1,0 +1,12 @@
+// refuses: unsafe.writable-pointer at 8:6
+// a field reached through a read-only pointer: `&var p[0].n` is refused too, so the message does not advise it
+// message: a writable pointer comes from a writable reference; use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+func through(p: UnsafeConstPointer<Slot>) unsafe -> UnsafePointer<Int> {
+    (&p[0].n) as UnsafePointer<Int>
+}
+
+func main() {
+}

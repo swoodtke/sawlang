@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 9:14
+// a writable lend of the pointee
+// message: `self.at` is a read-only pointer
+
+struct Reader { at: UnsafeConstPointer<Int> }
+
+extension Reader {
+    func word(&self) unsafe borrows -> &var Int {
+        lend self.at[0]
+    }
+}
+
+func main() {
+}

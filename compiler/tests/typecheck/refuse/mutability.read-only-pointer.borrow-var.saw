@@ -1,0 +1,12 @@
+// refuses: mutability.read-only-pointer at 6:23
+// a `borrow var` block over an element
+// message: this exclusive borrow of `p[0]` would let it be written
+
+func poke(p: UnsafeConstPointer<Int>) unsafe {
+    borrow var word = p[0] {
+        word = 7
+    }
+}
+
+func main() {
+}

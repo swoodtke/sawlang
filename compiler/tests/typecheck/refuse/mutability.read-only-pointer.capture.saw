@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:11
+// a write in a closure that captured the pointer
+// message: this assignment writes `p[0]`
+
+func run(body: () sync -> Void) {
+    body()
+}
+
+func poke(p: UnsafeConstPointer<Int>) unsafe {
+    run({ p[0] = 7 })
+}
+
+func main() {
+}

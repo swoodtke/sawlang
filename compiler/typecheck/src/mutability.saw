@@ -64,7 +64,19 @@ enum TcWriteRefusal {
     // The static a function lends shared as its `borrows(ROOT)`, in its body.
     case SharedRoot,
     // A bare `borrow` statement, which lends its place shared.
-    case SharedBorrow
+    case SharedBorrow,
+    // A place reached through an `UnsafeConstPointer`.
+    case ReadOnlyPointer
+}
+
+extension TcWriteRefusal {
+    // The rule a write refused for this reason is reported under.
+    func rule(&self) -> String {
+        match self {
+            case ReadOnlyPointer -> "mutability.read-only-pointer",
+            case _ -> "mutability.immutable"
+        }
+    }
 }
 
 // The per-check tables over the layer's nodes: each node's parent and each
@@ -82,8 +94,10 @@ extension TcProgram {
     // THE writability funnel: each write-shaped use of a place asks whether
     // the place is writable, through one walk from the place to its root.
     // `&self` is read-only all the way down: storage the receiver points at
-    // is as unwritable as its own fields, and only a raw pointer's pointee,
-    // or a place a `&self` accessor lends, is written through it (SL-483).
+    // is as unwritable as its own fields, and only an `UnsafePointer`'s
+    // pointee, or a place a `&self` accessor lends, is written through it. An
+    // `UnsafeConstPointer`'s pointee is never written, whatever holds the
+    // pointer (pinned by the `mutability.read-only-pointer` fixtures).
     // A capture is judged as its closure declares it: a by-value, `move` or
     // `copy` capture is judged exactly as a `let` of its type in every
     // closure, and a `[&var x]` capture or an implicit `self` under
@@ -191,8 +205,8 @@ extension TcProgram {
     // THE `unwritten-var` rule: a `var` statement whose every binding no
     // write-shaped use reaches the root of, so `let` says the same. A write is
     // whatever the funnel above judged: every `place_verdict` walk ends at the
-    // root binding's `binding_verdict`, which marks it, the pointer-from-shared
-    // casts' included (the pointer writes). A `for` head advances an iterator
+    // root binding's `binding_verdict`, which marks it, an `&var` cast to a
+    // pointer's included (the pointer writes). A `for` head advances an iterator
     // place in place and counts too. `if var`, `while var`, `case var`, `for
     // var` and `borrow var` are left alone: over a lend, `var` picks a
     // different accessor body than `let`.
@@ -311,16 +325,17 @@ extension TcProgram {
         self.lint_record(m, names[0], Lint.UnwrittenVar, "var", msg.build(), start, end, "let", false)
     }
 
-    // THE `pointer-from-shared` rule: a shared reference converted to a
-    // writable pointer. `cast_expr` is the one place a reference becomes a
+    // THE `unsafe.writable-pointer` rule: a writable pointer comes from a
+    // writable reference. `cast_expr` is the one place a reference becomes a
     // pointer (`UnsafePointer<T>` is the only writable pointer type, and `as`
     // the only conversion), so this pass reads each cast it typed, once
     // captures are settled and the writability funnel can judge the place.
-    // A cast from `UnsafeConstPointer<T>` is the same finding with no fix-it.
-    // The fix-it `&x` to `&var x` is offered only where an exclusive borrow of
-    // `x` passes `place_verdict` today, and keeps the address the cast yields.
+    // A shared reference and an `UnsafeConstPointer<T>` (through any alias)
+    // are both refused; the integer round trip is the one explicit escape.
+    // The message names `&var x` only where an exclusive borrow of `x` passes
+    // `place_verdict` today.
     // ENTRY POINTS:
-    //     check_mutability
+    //     check_mutability (every `as` cast to `UnsafePointer<T>`)
     func check_pointer_casts(&var self, skipped: &TcNodeTable<Bool>, tables: &var TcMutTables, layer: &FrontLayer) {
         var k = layer.node_first
         let n = self.res.nodes.len()
@@ -346,14 +361,47 @@ extension TcProgram {
                 source = self.alias_parent(source)
             }
             if source >= 0 && self.nominal_decl(source) == self.known.unsafe_const_pointer {
-                self.record_pointer_from_const(e, to)
+                self.refuse_pointer_from_const(e, to)
                 continue
             }
             if self.kind_of(own) != TcKind.Ref || self.types.ty(own).a == 1 {
                 continue
             }
-            self.record_pointer_from_shared(e, operand, to, &var tables)
+            if self.is_cell_storage(operand) {
+                continue
+            }
+            self.refuse_pointer_from_shared(e, operand, to, &var tables)
         }
+    }
+
+    // Whether `operand` is `&cell.value` of an `UnsafeMutableInterior`: the
+    // storage the cell's own `ptr(&self)` hands out, the one conversion of a
+    // shared reference to a writable pointer the language makes. The field is
+    // private to the prelude, so no other code can spell it.
+    func is_cell_storage(&self, operand: Int) -> Bool {
+        var head = operand
+        while self.has_alt(head, Alt.Expr_Paren) {
+            head = self.res.first_node_child(head)
+        }
+        if not self.has_alt(head, Alt.Expr_Ref_Shared) {
+            return false
+        }
+        var place = self.res.first_node_child(head)
+        while place >= 0 && self.has_alt(place, Alt.Expr_Paren) {
+            place = self.res.first_node_child(place)
+        }
+        if place < 0 || not self.has_alt(place, Alt.Expr_Member) {
+            return false
+        }
+        let base = self.final_type(self.res.first_node_child(place))
+        if base < 0 {
+            return false
+        }
+        var cell = base
+        while self.is_reference(cell) {
+            cell = self.deref_type(cell)
+        }
+        self.nominal_decl(cell) == self.known.interior
     }
 
     // Whether `&var place` is accepted where `&place` stands. `place_verdict`
@@ -407,8 +455,11 @@ extension TcProgram {
                 return true
             }
             let receiver = self.call_receiver(node)
-            if receiver < 0 || self.points(receiver) {
+            if receiver < 0 {
                 return true
+            }
+            if let pointee = self.pointee_verdict(receiver) {
+                return pointee.ok
             }
             if not self.expr_place[receiver] && not self.is_reference(self.expr_types[receiver]) {
                 return true
@@ -421,21 +472,20 @@ extension TcProgram {
         true
     }
 
-    // Records the finding, with no fix-it, for cast `e` from a read-only
-    // pointer to writable pointer type `to`. A cast through `Int` is the
-    // explicit escape and never reaches here.
-    func record_pointer_from_const(&var self, e: Int, to: Int) {
+    // Refuses cast `e` from a read-only pointer to writable pointer type `to`.
+    // A cast through `Int` is the explicit escape and never reaches here.
+    func refuse_pointer_from_const(&var self, e: Int, to: Int) {
         let m = self.node_module(e)
         var msg = StringBuilder()
         try! msg.append("a read-only pointer is converted to the writable pointer `")
         try! msg.append(self.type_text(to))
         try! msg.append("`: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge one casts through `Int`, `p as Int as UnsafePointer<T>`")
-        self.lint_record(m, e, Lint.PointerFromShared, "const-pointer", msg.build(), -1, -1, "", false)
+        self.refuse_in(m, e, "unsafe.writable-pointer", msg.build())
     }
 
-    // Records the finding for cast `e`, whose shared-reference `operand` is
-    // turned into pointer type `to`.
-    func record_pointer_from_shared(&var self, e: Int, operand: Int, to: Int, tables: &var TcMutTables) {
+    // Refuses cast `e`, whose shared-reference `operand` is turned into
+    // pointer type `to`.
+    func refuse_pointer_from_shared(&var self, e: Int, operand: Int, to: Int, tables: &var TcMutTables) {
         var head = operand
         while self.has_alt(head, Alt.Expr_Paren) {
             head = self.res.first_node_child(head)
@@ -449,17 +499,16 @@ extension TcProgram {
             let place = self.res.first_node_child(head)
             if place >= 0 && self.expr_place[place] && self.exclusive_borrow_ok(place, &var tables) {
                 let text = self.res.module_text(m)
-                let r = self.res.nodes[head]
                 let at = self.res.nodes[place]
                 try! msg.append("; write `&var ")
                 try! msg.append(text.substring(at.start, at.end))
                 try! msg.append("`")
-                self.lint_record(m, head, Lint.PointerFromShared, "writable", msg.build(), r.start, at.start, "&var ", false)
+                self.refuse_in(m, head, "unsafe.writable-pointer", msg.build())
                 return
             }
         }
         try! msg.append("; use `UnsafeConstPointer` where the pointer is only read, or make the place writable (a `var`, or a `&var` parameter) and write `&var`")
-        self.lint_record(m, head, Lint.PointerFromShared, "read-only", msg.build(), -1, -1, "", false)
+        self.refuse_in(m, head, "unsafe.writable-pointer", msg.build())
     }
 
     // Every window through an accessor that borrows its receiver
@@ -580,7 +629,8 @@ extension TcProgram {
     }
 
     // Whether place `e` may be written, walked to its root. The walk stops
-    // where nothing above decides: a raw pointer's pointee, a `&var`
+    // where nothing above decides: a raw pointer's pointee, which the pointer's
+    // own type judges (`pointee_verdict`), a `&var`
     // reference that is no field, and a place a `&self` accessor lends,
     // whose receiver is only read, as the accessor's own `lend` was judged
     // (SL:borrowing §3).
@@ -591,8 +641,8 @@ extension TcProgram {
         // A range view writes where its base does, as an element does.
         if self.is_range_view(e) {
             let base = self.res.first_node_child(e)
-            if self.points(base) {
-                return TcWriteVerdict.ok()
+            if let pointee = self.pointee_verdict(base) {
+                return pointee
             }
             return self.place_verdict(base, &var tables)
         }
@@ -627,7 +677,8 @@ extension TcProgram {
             return self.place_verdict(inner, &var tables)
         }
         if self.has_alt(e, Alt.Expr_Deref) {
-            return TcWriteVerdict.ok()
+            let pointer = self.res.first_node_child(e)
+            return self.pointee_verdict(pointer) ?? TcWriteVerdict.ok()
         }
         if self.has_alt(e, Alt.Expr_Name) || self.has_alt(e, Alt.Expr_NameRef) {
             let leaf = self.res.first_leaf(e)
@@ -662,8 +713,8 @@ extension TcProgram {
         let subscript = self.has_alt(e, Alt.Expr_Subscript_Single) || self.has_alt(e, Alt.Expr_Subscript_Multi)
         if subscript && c.role == TcRole.BuiltinOperator {
             let base = self.res.first_node_child(e)
-            if self.points(base) {
-                return TcWriteVerdict.ok()
+            if let pointee = self.pointee_verdict(base) {
+                return pointee
             }
             return self.place_verdict(base, &var tables)
         }
@@ -696,19 +747,32 @@ extension TcProgram {
         self.place_verdict(receiver, &var tables)
     }
 
-    // Whether expression `e`'s value is a raw pointer, through which a
-    // subscript writes the pointee whatever binding holds the pointer.
-    func points(&self, e: Int) -> Bool {
+    // THE raw-pointer step of the funnel: whether the pointee of pointer
+    // expression `e` may be written, or `None` when `e`'s value is no raw
+    // pointer. The pointer type alone decides, whatever binding, alias or
+    // reference holds it: an `UnsafePointer` writes, an `UnsafeConstPointer`
+    // never does. A walk stops at the first pointer it meets from the place, so
+    // a writable pointer read out of a read-only pointee still writes its own.
+    // ENTRY POINTS:
+    //     place_verdict (a range view's base, a subscript's base, `*p`)
+    //     exclusive_borrow_ok (an accessor's receiver)
+    func pointee_verdict(&self, e: Int) -> TcWriteVerdict? {
         var t = self.final_type(e)
-        if t < 0 {
-            return false
-        }
         let r = self.referent(t)
         if r >= 0 {
             t = r
         }
-        let info = self.types.ty(t)
-        info.kind == TcKind.Nominal && (info.decl == self.known.unsafe_pointer || info.decl == self.known.unsafe_const_pointer)
+        let d = self.nominal_decl(t)
+        if d < 0 {
+            return None
+        }
+        if d == self.known.unsafe_const_pointer {
+            return TcWriteVerdict.refused(TcWriteRefusal.ReadOnlyPointer, e)
+        }
+        if d == self.known.unsafe_pointer {
+            return TcWriteVerdict.ok()
+        }
+        None
     }
 
     // A name's place: a local's binding, or a static.
@@ -873,7 +937,7 @@ extension TcProgram {
         if lends && verdict.reason == TcWriteRefusal.SharedReceiver {
             try! msg.append(". `borrows -> &var T` lends a place a use site may WRITE through, which a shared receiver cannot give; a `&self` accessor may still lend read-only: `borrows -> &T`")
         }
-        self.refuse_in(m, e, "mutability.immutable", msg.build())
+        self.refuse_in(m, e, verdict.reason.rule(), msg.build())
     }
 
     // A read through accessor `d`, which borrows its receiver exclusively at
@@ -890,7 +954,7 @@ extension TcProgram {
             try! msg.append(self.text(m, e))
             try! msg.append("` would let its receiver be written")
             self.append_write_reason(&var msg, verdict)
-            self.refuse_in(m, e, "mutability.immutable", msg.build())
+            self.refuse_in(m, e, verdict.reason.rule(), msg.build())
             return
         }
         try! msg.append("`")
@@ -900,11 +964,11 @@ extension TcProgram {
         try! msg.append("` would let its receiver be written")
         self.append_write_reason(&var msg, verdict)
         try! msg.append("; or give the accessor a shared twin, `@synthesize(shared)` or a `&self` overload")
-        self.refuse_in(m, e, "mutability.immutable", msg.build())
+        self.refuse_in(m, e, verdict.reason.rule(), msg.build())
     }
 
     // Why a write `verdict` refuses is refused, appended to `msg`.
-    func append_write_reason(&self, msg: &var StringBuilder, verdict: TcWriteVerdict) {
+    func append_write_reason(&var self, msg: &var StringBuilder, verdict: TcWriteVerdict) {
         let at = verdict.at
         let am = self.node_module(at)
         let name = if at >= 0 { self.text(am, at) } else { "" }
@@ -963,6 +1027,19 @@ extension TcProgram {
                 try! msg.append(", and `")
                 try! msg.append(name)
                 try! msg.append("` borrows its place shared, which never writes: write `borrow var`")
+            },
+            case ReadOnlyPointer -> {
+                var t = self.final_type(at)
+                if self.is_reference(t) {
+                    t = self.deref_type(t)
+                }
+                // An alias's own name does not say the pointer is read-only.
+                t = self.types.unaliased(t)
+                try! msg.append(", and `")
+                try! msg.append(name)
+                try! msg.append("` is a read-only pointer (`")
+                try! msg.append(self.type_text(t))
+                try! msg.append("`), through which nothing is written: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge one casts through `Int`, `p as Int as UnsafePointer<T>`")
             },
             case Allowed -> {}
         }

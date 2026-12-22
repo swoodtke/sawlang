@@ -1,0 +1,12 @@
+// refuses: unsafe.writable-pointer at 8:6
+// a field of an element reached through a shared reference
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+func shared_nested(items: &Vector<Slot>) unsafe -> UnsafePointer<Int> {
+    (&items[0].n) as UnsafePointer<Int>
+}
+
+func main() {
+}

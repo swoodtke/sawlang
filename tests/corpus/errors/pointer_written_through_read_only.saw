@@ -1,0 +1,31 @@
+// Nothing is written through a read-only pointer: an assignment, a compound
+// assignment, `&var` and a `&var self` method are refused, for an element and
+// for a field.
+// EXPECT: error
+// EXPECT-ERROR-RULE: mutability.read-only-pointer
+// EXPECT-ERROR-CONTAINS: `p` is a read-only pointer
+// EXPECT-ERROR-CONTAINS: through which nothing is written
+// EXPECT-ERROR-CONTAINS: casts through `Int`
+
+struct Slot { n: Int }
+
+extension Slot {
+    func bump(&var self) {
+        self.n += 1
+    }
+}
+
+func set(word: &var Int) {
+    word = 7
+}
+
+func poke(p: UnsafeConstPointer<Slot>, words: UnsafeConstPointer<Int>) unsafe {
+    words[0] = 7
+    words[0] += 1
+    set(&var words[0])
+    p[0].n = 7
+    p[0].bump()
+}
+
+func main() {
+}

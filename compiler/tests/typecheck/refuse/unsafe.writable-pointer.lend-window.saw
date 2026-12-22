@@ -1,0 +1,13 @@
+// refuses: unsafe.writable-pointer at 7:17
+// a lend window's binding
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+func lend_window(v: &var Vector<UInt8>) unsafe -> UnsafePointer<UInt8> {
+    borrow let w = v[0] {
+        return (&w) as UnsafePointer<UInt8>
+    }
+    0 as UnsafePointer<UInt8>
+}
+
+func main() {
+}

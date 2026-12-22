@@ -1,0 +1,10 @@
+// refuses: unsafe.writable-pointer at 6:6
+// an element reached through a read-only pointer
+// message: a writable pointer comes from a writable reference; use `UnsafeConstPointer` where the pointer is only read
+
+func through(p: UnsafeConstPointer<Int>) unsafe -> UnsafePointer<Int> {
+    (&p[0]) as UnsafePointer<Int>
+}
+
+func main() {
+}

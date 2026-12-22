@@ -1,0 +1,18 @@
+// refuses: mutability.read-only-pointer at 14:5
+// a read through an accessor that borrows its receiver exclusively at every use
+// message: is a read-only pointer
+
+struct Row { cells: [Int; 4] }
+
+extension Row {
+    func cell(&var self, i: Int) borrows -> &var Int {
+        lend self.cells[i]
+    }
+}
+
+func peek(p: UnsafeConstPointer<Row>) unsafe -> Int {
+    p[0].cell(1)
+}
+
+func main() {
+}

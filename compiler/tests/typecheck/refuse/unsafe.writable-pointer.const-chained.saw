@@ -1,0 +1,11 @@
+// refuses: unsafe.writable-pointer at 7:6
+// a chain of casts through a read-only pointer
+// message: casts through `Int`
+
+func chained() unsafe -> UnsafePointer<Int> {
+    let count = 0
+    ((&count) as UnsafeConstPointer<Int>) as UnsafePointer<Int>
+}
+
+func main() {
+}

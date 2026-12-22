@@ -1,0 +1,11 @@
+// refuses: unsafe.writable-pointer at 7:6
+// an element of a `let` vector
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+func let_element() unsafe -> UnsafePointer<UInt8> {
+    let v = Vector<UInt8>()
+    (&v[0]) as UnsafePointer<UInt8>
+}
+
+func main() {
+}

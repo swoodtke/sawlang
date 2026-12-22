@@ -1,0 +1,16 @@
+// refuses: unsafe.writable-pointer at 11:10
+// an element lent by an accessor of a `&self` receiver
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Holder { items: Vector<UInt8> }
+
+extension Holder: NoCopy {}
+
+extension Holder {
+    func first(&self) unsafe -> UnsafePointer<UInt8> {
+        (&self.items[0]) as UnsafePointer<UInt8>
+    }
+}
+
+func main() {
+}

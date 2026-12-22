@@ -1,0 +1,13 @@
+// refuses: mutability.read-only-pointer at 9:5
+// an alias of an alias of the pointer type: the message names the type it stands for
+// message: `p` is a read-only pointer (`UnsafeConstPointer<Int>`)
+
+type ReadWord = UnsafeConstPointer<Int>
+type ReadOnlyWord = ReadWord
+
+func poke(p: ReadOnlyWord) unsafe {
+    p[0] = 7
+}
+
+func main() {
+}

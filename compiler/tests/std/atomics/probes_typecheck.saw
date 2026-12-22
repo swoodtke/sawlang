@@ -5,7 +5,7 @@ import std.prelude.*
 
 func main() unsafe {
     var byte: UInt8 = 7
-    let at = (&byte) as UnsafePointer<UInt8>
+    let at = (&var byte) as UnsafePointer<UInt8>
     let old = probe_load(at, 0)
     probe_store(at, old, 4)
     let swapped = probe_swap(at, 3, 1)
@@ -23,16 +23,16 @@ func main() unsafe {
     probe_compiler_fence(1)
     let counted = probe_bytes(at)
     var flag = false
-    let was = probe_flag((&flag) as UnsafePointer<Bool>)
+    let was = probe_flag((&var flag) as UnsafePointer<Bool>)
     var word: Int = 0
     var other: Int = 1
-    let word_at = (&word) as UnsafePointer<Int>
+    let word_at = (&var word) as UnsafePointer<Int>
     var cell: UnsafePointer<Int> = word_at
-    let cell_at = (&cell) as UnsafePointer<UnsafePointer<Int>>
-    let previous = probe_pointer(cell_at, (&other) as UnsafePointer<Int>)
+    let cell_at = (&var cell) as UnsafePointer<UnsafePointer<Int>>
+    let previous = probe_pointer(cell_at, (&var other) as UnsafePointer<Int>)
     let moved = probe_pointer_cas(cell_at, previous, word_at)
     var wide: Int64 = -1
-    let wide_at = (&wide) as UnsafePointer<Int64>
+    let wide_at = (&var wide) as UnsafePointer<Int64>
     let low = probe_min(wide_at, 0, 4)
     let order: UInt8 = 4
     let signed = probe_max(wide_at, 5, order)

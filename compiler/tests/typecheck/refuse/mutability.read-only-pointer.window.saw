@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:5
+// a `borrows` accessor picked exclusive by the use that writes its place
+// message: this assignment writes `p[0].items[0]`
+
+struct Row { items: Vector<Int> }
+
+extension Row: NoCopy {}
+
+func poke(p: UnsafeConstPointer<Row>) unsafe {
+    p[0].items[0] = 7
+}
+
+func main() {
+}

@@ -8,9 +8,9 @@
 // None of them can alias, and all of them are trivial-tier anyway, so a
 // checkpoint that fired here would tax the unsafe-tier idioms for nothing.
 //
-// The pointer rows matter most: `(&x) as UnsafePointer<T>` is the ONLY
+// The pointer rows matter most: a reference cast to a pointer is the ONLY
 // address-of the language has (DF-163f) and the chained
-// `(&self) as UnsafePointer<T> as Int` is the token idiom std and the runtime
+// `(&self) as UnsafeConstPointer<T> as Int` is the token idiom std and the runtime
 // are written in. A forwarding rule that caught them would have broken the
 // runtime seam.
 //

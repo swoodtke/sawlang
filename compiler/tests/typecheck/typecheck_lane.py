@@ -70,7 +70,7 @@ TIMEOUT = 300
 
 # Categories that stay registered and record nothing, so no fixture draws a
 # finding of them: their rule is a compile error (SL-1312).
-RECORDS_NOTHING = ("extern-in-safe",)
+RECORDS_NOTHING = ("extern-in-safe", "pointer-from-shared")
 
 _HEADER = re.compile(r"^// refuses: (\S+)(?: at ((?:[\w.-]+\.saw:)?\d+:\d+))?$")
 _FLAGS = re.compile(r"^// flags: (.*)$")

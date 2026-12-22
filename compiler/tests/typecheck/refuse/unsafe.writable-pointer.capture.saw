@@ -1,0 +1,16 @@
+// refuses: unsafe.writable-pointer at 12:23
+// a capture of a shared reference
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+func apply(f: () -> Void) {
+    f()
+}
+
+func captured(r: &Slot) unsafe {
+    apply({ let _p = (&r.n) as UnsafePointer<Int> })
+}
+
+func main() {
+}

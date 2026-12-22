@@ -3,6 +3,6 @@
 // in its signature, is declared `unsafe` (designs 130 and 136)
 
 func address(x: &Int) -> Int {
-    let p = x as UnsafePointer<Int>
+    let p = x as UnsafeConstPointer<Int>
     0
 }

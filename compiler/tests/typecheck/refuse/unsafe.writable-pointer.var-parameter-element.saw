@@ -1,0 +1,10 @@
+// refuses: unsafe.writable-pointer at 6:6
+// an element of a `&var` vector parameter
+// message: write `&var v[0]`
+
+func element(v: &var Vector<UInt8>) unsafe -> UnsafePointer<UInt8> {
+    (&v[0]) as UnsafePointer<UInt8>
+}
+
+func main() {
+}

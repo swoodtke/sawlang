@@ -1,0 +1,15 @@
+// refuses: unsafe.writable-pointer at 9:17
+// a pattern binding is a `let`
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+struct Slot { n: Int }
+
+func pattern_binding(o: Slot?) unsafe -> UnsafePointer<Int> {
+    if let s = o {
+        return (&s.n) as UnsafePointer<Int>
+    }
+    0 as UnsafePointer<Int>
+}
+
+func main() {
+}

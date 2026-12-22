@@ -15,7 +15,7 @@ extern "C" {
 
 func fill() unsafe sync -> Int {
     var scratch: [Int8; 16] = [0; 16]
-    slow_into((&scratch) as UnsafePointer<Int8>, 16)
+    slow_into((&var scratch) as UnsafePointer<Int8>, 16)
 }
 
 func main() {}

@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:5
+// the pointer behind a shared reference
+// message: `p` is a read-only pointer (`UnsafeConstPointer<Int>`)
+
+func poke(p: &UnsafeConstPointer<Int>) unsafe {
+    p[0] = 7
+}
+
+func main() {
+}

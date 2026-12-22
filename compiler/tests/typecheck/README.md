@@ -1265,7 +1265,8 @@ which lends its place shared (SL-487), an exclusive `lend`, the window of a
 `borrows` accessor opened exclusive, a window read through an accessor that
 borrows its receiver exclusively at every use (a `&var self` one with no
 shared twin, SL-470), and a `[&var x]` capture. Under
-`mutability.immutable`:
+`mutability.immutable`, or `mutability.read-only-pointer` where an
+`UnsafeConstPointer` is what refuses:
 
 | row | verdict | covered by |
 |---|---|---|
@@ -1326,7 +1327,9 @@ shared twin, SL-470), and a `[&var x]` capture. Under
 | an exclusive `borrows` accessor through a `[move h]` capture of a handle, as through a `let h` | refused | mutability.immutable.capture-unsafe-handle |
 | a move into a place window, `slots[0].push(move h)`; the non-escaping `[move v]` idiom `var w = move v` | allowed | capture_rules |
 | an `unsafe static var` | allowed | mutability |
-| a raw pointer's pointee, through a `let` pointer or a `&self` receiver | allowed | mutability |
+| an `UnsafePointer`'s pointee, through a `let` pointer or a `&self` receiver | allowed | mutability |
+| an `UnsafeConstPointer`'s pointee (SL-1296): an element, `*p` and a field, assigned and compound-assigned; `&var` of an element and of a field; a `&var self` method on it and on a field; an exclusive window, one that only reads, a `borrow var` block, a writable `lend`; a range view; a write in a closure; through an alias, behind a `&` or a `&var`; one read out of a writable pointee | refused | mutability.read-only-pointer, -compound, -deref, -field, -field-compound, -exclusive-ref, -exclusive-ref-field, -exclusive-receiver, -exclusive-receiver-field, -window, -window-read, -borrow-var, -lend, -range-view, -capture, -alias, -alias-field, -shared-reference, -exclusive-reference, -inner |
+| an `UnsafePointer`'s pointee, the pointer held in an `UnsafeConstPointer`'s pointee | allowed | corpus `pointer_read_only_uses` |
 | `&self` writing storage the receiver points at (SL:borrowing §9, SL-483): a `Vector` field's element assigned, compound-assigned, passed `borrow var`, opened in a `borrow var` block; a `&var self` method of one; a hand-written accessor lending out of a `Vector`; a nested chain; a `[&self]` capture's write; a prologue write in a `&self` `borrows` body; a read through a `&var self` accessor with no shared twin | refused | mutability.immutable.shared-receiver-heap, -heap-compound, -heap-argument, -heap-block, -heap-method, -heap-accessor, -heap-chain, mutability.immutable.shared-capture-heap, mutability.immutable.shared-accessor-heap, mutability.immutable.exclusive-only-heap |
 | a borrowing struct's `&var` field written through `&self` or a `&Cells` parameter, assigned or passed `&var` (SL-871) | refused | mutability.immutable.exclusive-field-shared-self, -shared-parameter, -shared-self-argument |
 | a `for` head through an exclusive borrowing struct's `&var self` producer on a `let` root or a `&` parameter (SL-871) | refused | mutability.immutable.exclusive-carrier-let-root, -shared-parameter-root |
@@ -1773,6 +1776,8 @@ category `sawc lint --categories` lists needs a fixture.
 | `loop.outside` | a `break` or `continue` with no loop around it in its own function body, a closure body or spawn brace counting as a body of its own (the message adds the closure clause when a loop lies outside one); `check_break` and `check_continue` reach it through `in_loop` (SL-1276) |
 | `for.not-iterator` | a `for` operand whose type does not conform to `Iterator`, a type with a `next` and no conformance included (`.next-without-conformance`, `.other-trait`); the operand is an iterator by conformance alone, and its item is the conformance's `Item` (SL-1217) |
 | `mutability.immutable` | a write or an exclusive borrow of a place nothing makes writable: rooted in a `let`, a pattern's, a `for` loop's or a closure parameter's binding, a parameter taken by value, a plain `static`, `self` under `&self`, a binding a closure captured by value (in every closure, SL-472) or by shared borrow, or reached through a shared reference or a read-only lend (the mutability matrix) |
+| `mutability.read-only-pointer` | a write or an exclusive borrow of a place reached through an `UnsafeConstPointer`, named through any alias or behind a reference (the mutability matrix; spec, "Writable pointers come from writable references"; SL-1296) |
+| `unsafe.writable-pointer` | a shared reference or an `UnsafeConstPointer` converted to an `UnsafePointer`, at the reference or the cast; the message writes `&var x` only where `&var x` is accepted, so a place reached through a read-only pointer is not told to (`.const-field-place`, `.const-element-place`; SL-1296) |
 | `type.reference-position` | a reference where a type is stored, returned or bound: every written position but a parameter, a function type's parameter, a `borrows` lend and a borrowing struct's `&T` or `&var T` field, at any depth; a bare `&` outside a call argument or a pointer cast; a binding inferred to name one; a call instantiated at one (the reference-position matrix) |
 | `transfer.partial-move` | a spelled `move` of a part of a binding: a field, a tuple element, an element, an optional field's payload, at any depth (the field move-out matrix) |
 | `transfer.move-from-borrow` | a spelled `move` of a binding that owns nothing: a reference, a closure's reference parameter, a `borrow` binding, a `[&x]` or `[&var x]` capture, a pattern's binding aliasing a part of a borrowed scrutinee, which a name reading through a borrow is as a scrutinee (spec, Reference Semantics; DF-288a) |

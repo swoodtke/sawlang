@@ -1,0 +1,10 @@
+// refuses: mutability.read-only-pointer at 6:5
+// an element assigned through a read-only pointer
+// message: `p` is a read-only pointer (`UnsafeConstPointer<Int>`), through which nothing is written: a writable pointer comes from a writable reference, `&var x`
+
+func poke(p: UnsafeConstPointer<Int>) unsafe {
+    p[0] = 7
+}
+
+func main() {
+}

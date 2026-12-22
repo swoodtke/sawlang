@@ -1,0 +1,10 @@
+// refuses: unsafe.writable-pointer at 6:6
+// a by-value parameter is a `let`
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+func by_value(n: Int) unsafe -> UnsafePointer<Int> {
+    (&n) as UnsafePointer<Int>
+}
+
+func main() {
+}

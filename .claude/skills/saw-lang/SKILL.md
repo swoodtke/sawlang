@@ -848,10 +848,12 @@ var u = w.copy()       // explicit duplicate
   `&`. A WRITABLE pointer comes from a writable reference: `(&var x) as
   UnsafePointer<T>`; a read-only one from `(&x) as UnsafeConstPointer<T>`
   (an `extern`/helper that only reads takes `UnsafeConstPointer`).
-  `(&x) as UnsafePointer<T>` draws the `pointer-from-shared` lint (a compile
-  error later, SL-1296); an atomic's writable pointer from `&self` is
-  `Atomic.pointer()`. A cast from `UnsafeConstPointer` to `UnsafePointer` draws the
-  same lint (no fix-it); `p as Int as UnsafePointer<T>` is the explicit escape.
+  `(&x) as UnsafePointer<T>` is the compile error `unsafe.writable-pointer`
+  (no exception for any type); an atomic's writable pointer from `&self` is
+  `Atomic.pointer()`. A cast from `UnsafeConstPointer` to `UnsafePointer` is
+  the same error; `p as Int as UnsafePointer<T>` is the explicit escape, and
+  a write, `&var` or `&var self` call through an `UnsafeConstPointer` (`p[0] = v`,
+  `p[0].n = v`) is `mutability.read-only-pointer`.
   Call sites mirror the sigil: `f(&x)` / `f(&var x)` (and `x`
   must be `var`). Mutate through `&var` via compound assignment, methods, or
   whole-referent REPLACEMENT `x = v` (design 110 — uniform across functions,

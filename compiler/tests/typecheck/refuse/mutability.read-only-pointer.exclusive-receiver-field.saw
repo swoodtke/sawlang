@@ -1,0 +1,14 @@
+// refuses: mutability.read-only-pointer at 10:10
+// a `&var self` method on a field of the pointee
+// message: this exclusive borrow of `p[0].items` would let it be written
+
+struct Row { items: Vector<Int> }
+
+extension Row: NoCopy {}
+
+func poke(p: UnsafeConstPointer<Row>) unsafe {
+    try! p[0].items.push(7)
+}
+
+func main() {
+}

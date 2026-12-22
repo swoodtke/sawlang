@@ -1,0 +1,13 @@
+// A read-only pointer does not convert to a writable one: the integer round
+// trip, `p as Int as UnsafePointer<T>`, is the one explicit escape.
+// EXPECT: error
+// EXPECT-ERROR-RULE: unsafe.writable-pointer
+// EXPECT-ERROR-CONTAINS: a read-only pointer is converted to the writable pointer `UnsafePointer<Int>`
+// EXPECT-ERROR-CONTAINS: casts through `Int`
+
+func forge(p: UnsafeConstPointer<Int>) unsafe -> UnsafePointer<Int> {
+    p as UnsafePointer<Int>
+}
+
+func main() {
+}

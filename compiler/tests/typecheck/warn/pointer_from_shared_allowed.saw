@@ -1,0 +1,14 @@
+// warns: 1
+// lint: unused-lint
+// `pointer-from-shared` is a registered category that records nothing, so a
+// stale `@lint(allow=pointer-from-shared)` suppresses no finding and draws
+// `unused-lint`
+// message: `@lint(allow=pointer-from-shared)` suppresses no finding
+
+@lint(allow=pointer-from-shared)
+func read(box: &Int) unsafe -> UnsafeConstPointer<Int> {
+    (&box) as UnsafeConstPointer<Int>
+}
+
+func main() {
+}

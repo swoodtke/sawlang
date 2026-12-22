@@ -1,0 +1,10 @@
+// refuses: unsafe.writable-pointer at 6:5
+// a read-only pointer parameter
+// message: casts through `Int`
+
+func forged(p: UnsafeConstPointer<Int>) unsafe -> UnsafePointer<Int> {
+    p as UnsafePointer<Int>
+}
+
+func main() {
+}

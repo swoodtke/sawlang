@@ -1,0 +1,10 @@
+// refuses: unsafe.writable-pointer at 6:6
+// an element reached through a shared reference
+// message: use `UnsafeConstPointer` where the pointer is only read
+
+func shared_element(v: &Vector<UInt8>) unsafe -> UnsafePointer<UInt8> {
+    (&v[0]) as UnsafePointer<UInt8>
+}
+
+func main() {
+}
