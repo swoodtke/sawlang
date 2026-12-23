@@ -25,6 +25,8 @@ static READ_CONTINUATION: Int = 128
 static READ_SIX_BITS: Int = 64
 static READ_ONE_BYTE_LIMIT: Int = 128
 static READ_TWO_BYTE_LIMIT: Int = 2048
+static READ_SURROGATE_FIRST: Int = 0xD800
+static READ_SURROGATE_LAST: Int = 0xDFFF
 
 // What a node's Kind makes of the leaves inside it.
 enum Frame {
@@ -120,7 +122,9 @@ extension DumpReader {
     // a doc line also escapes `\\` and `\"`. Any other backslash starts one of
     // a literal's escapes, which stays as written, both of its characters; a
     // refusal case's quoted body keeps its `\\` and `\"` that way too, and is
-    // read as a token whose spelling renders the same bytes again.
+    // read as a token whose spelling renders the same bytes again. A dump is a
+    // file anyone may write, so a `\u` that names a surrogate, which has no
+    // UTF-8, fails the read.
     func unescape(&var self, start: Int, end: Int, doc: Bool) {
         var i = start
         while i < end {
@@ -138,6 +142,9 @@ extension DumpReader {
             if hex2 >= 0 {
                 self.put_scalar(hex2)
                 i = i + 4
+            } else if hex4 >= READ_SURROGATE_FIRST && hex4 <= READ_SURROGATE_LAST {
+                self.fail("a `\\u` escape names a surrogate, which is no character")
+                return
             } else if hex4 >= 0 {
                 self.put_scalar(hex4)
                 i = i + 6

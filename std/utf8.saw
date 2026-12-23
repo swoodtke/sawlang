@@ -25,6 +25,7 @@ static OVERLONG_FOUR_LEAD: Int = 240
 static OVERLONG_FOUR_LOW: Int = 144
 static MAX_SCALAR_LEAD: Int = 244
 static MAX_SCALAR_HIGH: Int = 143
+static LONGEST_SEQUENCE: Int = 4
 
 /// Returns the byte offset at which the first malformed sequence in the
 /// `count` bytes at `bytes` begins, or `None` when all of them are UTF-8.
@@ -92,4 +93,18 @@ public(package) func utf8_sequence_width(bytes: UnsafeConstPointer<Int8>, count:
         k = k + 1
     }
     width
+}
+
+/// Returns how many of the `count` bytes at `bytes` to keep when the last one
+/// has to go: all the others, or, when that byte continues a character, the
+/// ones before the character, so the cut falls between two.
+public(package) func utf8_cut_before_last(bytes: UnsafeConstPointer<Int8>, count: Int) unsafe -> Int {
+    let last = count - 1
+    var at = last
+    while at > 0 && last - at < LONGEST_SEQUENCE - 1 && utf8_byte_in(bytes, at, CONTINUATION_LOW, CONTINUATION_HIGH) {
+        at = at - 1
+    }
+    let width = utf8_sequence_width(bytes, count, at)
+    let end = at + if width < 0 { -width } else { width }
+    if end == count { at } else { last }
 }

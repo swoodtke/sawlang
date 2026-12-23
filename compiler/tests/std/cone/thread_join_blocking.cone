@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/thread_join_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 79 declarations in 11 modules
+# 89 declarations in 12 modules
 
 std.alloc: 6
   extern __saw_rt_alloc
@@ -53,19 +53,21 @@ std.scalar: 2
   method Scalar.value
   struct Scalar
 
-std.string: 10
+std.string: 11
   extern __saw_rt_dealloc
   func string_byte_out_of_range
   func string_bytes
   func string_length
   func string_literal
   method String.byte_at
+  method String.c_bytes
   method String.copy
   method String.deinit
   method String.len
   struct String
 
-std.stringbuilder: 15
+std.stringbuilder: 20
+  enum BuilderMark
   init StringBuilder.init
   method StringBuilder.append
   method StringBuilder.append_byte
@@ -73,13 +75,17 @@ std.stringbuilder: 15
   method StringBuilder.append_decimal_wide
   method StringBuilder.append_scalar_bytes
   method StringBuilder.append_text
+  method StringBuilder.cut_before
   method StringBuilder.deinit
   method StringBuilder.grow_target
+  method StringBuilder.has
   method StringBuilder.is_continuation
+  method StringBuilder.is_truncated
   method StringBuilder.mark_truncated
   method StringBuilder.overflow
   method StringBuilder.place_byte
   method StringBuilder.reserve_bytes
+  method StringBuilder.set
   struct StringBuilder
 
 std.systemerror: 1
@@ -102,3 +108,9 @@ std.thread: 16
   struct PosixThread
   struct Thread
   struct ThreadControlBlock
+
+std.utf8: 4
+  func utf8_byte
+  func utf8_byte_in
+  func utf8_cut_before_last
+  func utf8_sequence_width

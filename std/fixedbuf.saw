@@ -5,12 +5,26 @@
 //! formats into one, so a message can be assembled on a kernel stack or with the
 //! allocator refusing every request.
 
+import std.mem.{copy_bytes}
 import std.string.{string_from_bytes}
+import std.stringbuilder.{BuilderMark}
+import std.utf8.{utf8_cut_before_last, utf8_error_offset}
 
 // `set`'s failure path, one out-of-line call so the message setup stays out
 // of the checked operation (SL-1254).
 func fixedbuf_index_out_of_range(index: Int, length: Int) -> Never {
     panic("FixedBuf.set: index out of range: {} (len {})", index, length)
+}
+
+// `as_string` for text with raw bytes in it, which panics unless it is UTF-8.
+// Out of line for the same reason: any other text pays for the test of its
+// flag alone.
+@inline(never)
+func fixed_string_builder_checked_text(text: UnsafeConstPointer<Int8>, count: Int) unsafe -> String {
+    if let offset = utf8_error_offset(text, count) {
+        panic("FixedStringBuilder.as_string: invalid UTF-8 at byte offset {}; String.validate_utf8 checks bytes before they are appended", offset)
+    }
+    string_from_bytes(text, count)
 }
 
 // The truncation marker a full builder stamps: `…` (U+2026), whose UTF-8
@@ -26,6 +40,7 @@ static RESERVED_TAIL: Int = 4
 // UTF-8's continuation bytes (0b10xxxxxx).
 static CONTINUATION_FIRST: Int = 128
 static CONTINUATION_END: Int = 192
+static ONE_BYTE_END: Byte = 128
 
 static ASCII_ZERO: Int = 48
 static MINUS_SIGN: Int = 45
@@ -159,7 +174,8 @@ extension FixedBufIterator<N>: LendingIterator {
 public struct FixedStringBuilder<const N: Int> {
     private storage: FixedBuf<N>
     private length: Int
-    private truncated: Bool
+    // The `BuilderMark`s that hold.
+    private marks: UInt8
 }
 
 extension FixedStringBuilder<N> {
@@ -168,7 +184,7 @@ extension FixedStringBuilder<N> {
         // The marker, the terminator and one byte of text.
         static_assert(N >= 5,
                       "FixedStringBuilder needs at least 5 bytes: the truncation marker and terminator take four")
-        FixedStringBuilder<N>(storage: FixedBuf<N>(), length: 0, truncated: false)
+        FixedStringBuilder<N>(storage: FixedBuf<N>(), length: 0, marks: 0)
     }
 
     /// The buffer size, `N`.
@@ -182,7 +198,7 @@ extension FixedStringBuilder<N> {
 
     /// Appends the bytes of `s`, cutting and marking if they do not fit.
     public func append(&var self, s: String) {
-        if self.truncated {
+        if self.is_truncated() {
             return
         }
         let n = s.len()
@@ -195,12 +211,7 @@ extension FixedStringBuilder<N> {
                 fits = fits - 1
             }
         }
-        var i = 0
-        while i < fits {
-            self.storage.data[self.length + i] = s.byte_at(i)
-            i = i + 1
-        }
-        self.length = self.length + fits
+        self.place_text(&s, fits)
         self.storage.data[self.length] = Byte(0)
         if fits < n {
             self.mark_truncated()
@@ -243,7 +254,16 @@ extension FixedStringBuilder<N> {
     /// The `Byte` parameter is the discrimination against the `Int`/`UInt`
     /// siblings above, which render digits: `append(65)` writes `65` and
     /// `append(Byte(65))` writes `A`.
+    ///
+    /// A byte of 0x80 or more is one part of a character, and `as_string`
+    /// panics if the parts do not make one. Check bytes that come from outside
+    /// the program with `String.validate_utf8(&bytes)` first: it returns a
+    /// `Result` and allocates nothing.
     public func append(&var self, b: Byte) {
+        if b >= ONE_BYTE_END {
+            self.place_raw(b)
+            return
+        }
         self.place(b as Int)
     }
 
@@ -256,13 +276,21 @@ extension FixedStringBuilder<N> {
     /// Whether content has been cut to fit. Once true it stays true until
     /// `clear`, and the text ends in `…`.
     public func is_truncated(&self) -> Bool {
-        self.truncated
+        self.has(BuilderMark.Truncated)
+    }
+
+    func has(&self, mark: BuilderMark) -> Bool {
+        (self.marks & (mark as UInt8)) != 0
+    }
+
+    func set(&var self, mark: BuilderMark) {
+        self.marks = self.marks | (mark as UInt8)
     }
 
     /// Empties the buffer and clears any truncation.
     public func clear(&var self) {
         self.length = 0
-        self.truncated = false
+        self.marks = 0
         self.storage.data[0] = Byte(0)
     }
 
@@ -271,8 +299,42 @@ extension FixedStringBuilder<N> {
     /// This is the one operation here that allocates; the builder itself never
     /// does. On a path that must not allocate at all, write the bytes out
     /// through the buffer instead of building a String from them.
+    ///
+    /// Panics if the bytes given to `append(b: Byte)` leave text that is not
+    /// UTF-8, naming the offset where it stops being so; text from every other
+    /// `append` always is. `String.validate_utf8(&bytes)` checks bytes before
+    /// they are appended and returns a `Result`. Panics too if the allocator
+    /// refuses the `String`.
     public func as_string(&var self) unsafe -> String {
-        string_from_bytes(self.storage.ptr() as UnsafeConstPointer<Int8>, self.length)
+        let text = self.storage.ptr() as UnsafeConstPointer<Int8>
+        if self.has(BuilderMark.RawBytes) {
+            return fixed_string_builder_checked_text(text, self.length)
+        }
+        string_from_bytes(text, self.length)
+    }
+
+    // Writes one byte of 0x80 or more at the end. A full builder is cut before
+    // it: when the byte continues a character, the bytes of it already placed
+    // go too, so the text is cut between characters. The marker's room holds
+    // the byte while that is decided.
+    func place_raw(&var self, b: Byte) unsafe {
+        if self.is_truncated() {
+            return
+        }
+        if self.length + 1 > N - RESERVED_TAIL {
+            self.storage.data[self.length] = b
+            self.length = utf8_cut_before_last(self.storage.ptr() as UnsafeConstPointer<Int8>, self.length + 1)
+            self.mark_truncated()
+            return
+        }
+        self.set(BuilderMark.RawBytes)
+        self.place(b as Int)
+    }
+
+    // Copies the first `count` bytes of `s`, which fit, onto the end.
+    func place_text(&var self, s: &String, count: Int) unsafe {
+        copy_bytes(s.c_bytes(), (&var self.storage.data[self.length]) as UnsafePointer<Byte> as UnsafePointer<Int8>, count)
+        self.length = self.length + count
     }
 
     // Writes one byte at the end, or seals the builder when the text limit is
@@ -287,13 +349,14 @@ extension FixedStringBuilder<N> {
         self.storage.data[self.length] = Byte(0)
     }
 
-    // Stamps `…` after the text and seals the builder: its length then sits at
-    // the text limit, so every later append returns early.
+    // Stamps `…` after the text and seals the builder. A cut gives up at most
+    // three bytes of the text limit and the marker takes three, so the length
+    // is then at the limit or past it, and every later append returns early.
     func mark_truncated(&var self) {
-        if self.truncated {
+        if self.is_truncated() {
             return
         }
-        self.truncated = true
+        self.set(BuilderMark.Truncated)
         self.storage.data[self.length] = Byte(MARKER_BYTE_0)
         self.storage.data[self.length + 1] = Byte(MARKER_BYTE_1)
         self.storage.data[self.length + 2] = Byte(MARKER_BYTE_2)

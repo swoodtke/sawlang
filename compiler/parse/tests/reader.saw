@@ -1,0 +1,16 @@
+// The dump reader over dumps no renderer wrote: text outside ASCII comes back
+// as it was, and an escape that names a surrogate is an error of the read, not
+// bytes that are no text.
+import sawparse.reader.{redump}
+
+func main() {
+    let kept = "(File (Name aé日))\n"
+    assert(redump(kept) == kept, "text outside ASCII: `{}`", redump(kept))
+    let named = redump("(File (Name a\\u00e9b))\n")
+    assert(named == "(File (Name aéb))\n", "an escaped scalar: `{}`", named)
+    let surrogates: Vector<String> = ["\\ud800", "\\uDBFF", "\\udc00", "\\uDFFF"]
+    for escape in surrogates {
+        let got = redump("(File (Name a{escape}b))\n")
+        assert(got.starts_with("REREAD-ERROR\ta `\\u` escape names a surrogate"), "{}: `{}`", escape, got)
+    }
+}

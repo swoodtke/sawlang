@@ -1655,6 +1655,7 @@ file_open_modes.saw	pass	judged by its own directives	-
 file_open_read_write_surfaced.saw	pass	judged by its own directives	-
 file_simple.saw	pass	judged by its own directives	-
 fixed_string_builder.saw	pass	judged by its own directives	-
+fixed_string_builder_raw_bytes_not_utf8_panic.saw	pass	judged by its own directives	-
 fixed_string_builder_too_small_error.saw	pass	judged by its own directives	static_assert.failed: static assertion failed: FixedStringBuilder needs at least 5 bytes: the truncation marker and terminator take four, at `std.fixedbuf.FixedStringBuilder.init() args 4`
 fixed_width_arith_literal.saw	pass	judged by its own directives	-
 fixed_width_enum_payload_out_of_range_error.saw	pass	judged by its own directives	type.mismatch: integer literal 999 does not fit in `Int8` (range -128..=127)
@@ -2537,6 +2538,8 @@ stringbuilder_append_scalar.saw	pass	judged by its own directives	-
 stringbuilder_build_append.saw	pass	judged by its own directives	-
 stringbuilder_fixed.saw	pass	judged by its own directives	-
 stringbuilder_independence.saw	pass	judged by its own directives	-
+stringbuilder_raw_bytes_build_text.saw	pass	judged by its own directives	-
+stringbuilder_raw_bytes_not_utf8_panic.saw	pass	judged by its own directives	-
 stringbuilder_simple.saw	pass	judged by its own directives	-
 struct_field_deinit.saw	pass	judged by its own directives	-
 struct_field_deinit_nested.saw	pass	judged by its own directives	-

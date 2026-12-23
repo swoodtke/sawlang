@@ -1,0 +1,18 @@
+// `FixedStringBuilder.as_string` panics when raw bytes leave text that is not
+// UTF-8, and names the offset. Here a character is cut short by the text after
+// it, not by the end of the storage, so the builder keeps its bytes and the
+// text is refused although it is full and marked.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: FixedStringBuilder.as_string: invalid UTF-8 at byte offset 2; String.validate_utf8 checks bytes before they are appended
+
+import std.fixedbuf.{FixedStringBuilder}
+
+func main() {
+    var out = FixedStringBuilder<8>()
+    out.append("ab")
+    out.append(Byte(0xE2))
+    out.append(Byte(0x82))    // two of the three bytes of "€"
+    out.append("cd")
+    assert(out.is_truncated(), "the storage is full")
+    print(out.as_string())
+}

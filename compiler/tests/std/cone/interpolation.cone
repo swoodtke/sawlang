@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/interpolation.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 65 declarations in 9 modules
+# 77 declarations in 10 modules
 
 std.alloc: 6
   extern __saw_rt_alloc
@@ -53,7 +53,7 @@ std.scalar: 2
   method Scalar.value
   struct Scalar
 
-std.string: 12
+std.string: 13
   extern __saw_rt_alloc
   extern __saw_rt_dealloc
   func string_byte_out_of_range
@@ -62,12 +62,15 @@ std.string: 12
   func string_length
   func string_literal
   method String.byte_at
+  method String.c_bytes
   method String.copy
   method String.deinit
   method String.len
   struct String
 
-std.stringbuilder: 16
+std.stringbuilder: 22
+  enum BuilderMark
+  func stringbuilder_checked_text
   init StringBuilder.init
   method StringBuilder.append
   method StringBuilder.append_byte
@@ -76,11 +79,22 @@ std.stringbuilder: 16
   method StringBuilder.append_scalar_bytes
   method StringBuilder.append_text
   method StringBuilder.build
+  method StringBuilder.cut_before
   method StringBuilder.deinit
   method StringBuilder.grow_target
+  method StringBuilder.has
   method StringBuilder.is_continuation
+  method StringBuilder.is_truncated
   method StringBuilder.mark_truncated
   method StringBuilder.overflow
   method StringBuilder.place_byte
   method StringBuilder.reserve_bytes
+  method StringBuilder.set
   struct StringBuilder
+
+std.utf8: 5
+  func utf8_byte
+  func utf8_byte_in
+  func utf8_cut_before_last
+  func utf8_error_offset
+  func utf8_sequence_width

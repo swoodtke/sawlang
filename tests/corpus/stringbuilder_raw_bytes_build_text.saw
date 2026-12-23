@@ -1,0 +1,144 @@
+// Raw bytes that make whole characters build as any text does, in a growable
+// and in each fixed builder, whatever was appended between them, and a full
+// fixed builder is cut between characters when it is fed a byte at a time: at
+// every capacity the text is a prefix of the source and ends in `…`, and
+// nothing is written after the marker.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// aé日😀!42é
+// ok after a clear
+// [ab…] [ab…] [ab…]
+// 23 capacities of a StringBuilder
+// 11 capacities of a FixedStringBuilder
+// quoted: say \"é\"
+// refused: invalid UTF-8 at byte offset 1
+
+import std.data
+import std.fixedbuf.{FixedStringBuilder}
+import std.string.{Utf8Error}
+
+func source() -> String { "aé日😀bü€𝄞" }
+
+func feed(out: &var StringBuilder, text: String) {
+    for b in text.bytes() {
+        try! out.append(b)
+    }
+}
+
+// The example of `StringBuilder.append(b: Byte)`'s documentation.
+func quoted(line: &[UInt8]) -> Result<String, Utf8Error> {
+    try String.validate_utf8(&line)
+    var out = StringBuilder()
+    for i in 0..line.len() {
+        if line[i] == 34 {
+            try! out.append("\\")
+        }
+        try! out.append(Byte(line[i]))
+    }
+    return out.build()
+}
+
+// Holds `built`, made of `source()`'s bytes in a builder with room for `room`
+// of them, to the longest prefix of it that fits and ends between two
+// characters.
+func check_cut(built: String, room: Int) {
+    let text = source()
+    var end = 0
+    for scalar in text.scalars() {
+        let next = end + scalar.to_string().len()
+        if next > room {
+            break
+        }
+        end = next
+    }
+    let want = if end == text.len() { text } else { "{text.substring(0, end)}…" }
+    assert(built == want, "room {}: `{}`, not `{}`", room, built, want)
+    let bytes = try! built.to_data()
+    assert(String.validate_utf8(&bytes).is_ok(), "the cut text is UTF-8")
+}
+
+func check_fixed<const N: Int>() {
+    var out = FixedStringBuilder<N>()
+    for b in source().bytes() {
+        out.append(b)
+    }
+    let truncated = out.is_truncated()
+    out.append(Byte(33))
+    out.append("!")
+    out.append(7)
+    if truncated {
+        check_cut(out.as_string(), N - 4)
+    } else {
+        out.clear()
+        for b in source().bytes() {
+            out.append(b)
+        }
+        check_cut(out.as_string(), N - 4)
+    }
+}
+
+func main() unsafe {
+    var out = StringBuilder()
+    feed(&var out, "aé日😀")
+    try! out.append("!")
+    try! out.append(42)
+    feed(&var out, "é")
+    print(out.build())
+
+    // A stray byte is forgotten with the text it stood in.
+    out.clear()
+    try! out.append(Byte(255))
+    out.clear()
+    try! out.append("ok after a clear")
+    print(out.build())
+
+    // There is room for all but the last byte of `é`, `日` or `😀`, so none of
+    // its bytes stay.
+    var store: [Int8; 64] = [0; 64]
+    let bytes = (&var store) as UnsafePointer<Int8>
+    var shown = StringBuilder()
+    let tails: Vector<String> = ["é", "日", "😀"]
+    for (i, tail) in tails.enumerated() {
+        var fixed = StringBuilder(bytes: bytes, capacity: 5 + tail.len())
+        feed(&var fixed, "ab{tail}")
+        if i > 0 {
+            try! shown.append(" ")
+        }
+        try! shown.append("[{fixed.build()}]")
+    }
+    print(shown.build())
+
+    var capacities = 0
+    for capacity in 5..28 {
+        var fixed = StringBuilder(bytes: bytes, capacity: capacity)
+        feed(&var fixed, source())
+        if fixed.is_truncated() {
+            try! fixed.append(Byte(33))
+            try! fixed.append("!")
+            try! fixed.append(7)
+        }
+        check_cut(fixed.build(), capacity - 4)
+        capacities += 1
+    }
+    print("{} capacities of a StringBuilder", capacities)
+    check_fixed<5>()
+    check_fixed<6>()
+    check_fixed<7>()
+    check_fixed<8>()
+    check_fixed<9>()
+    check_fixed<10>()
+    check_fixed<11>()
+    check_fixed<12>()
+    check_fixed<13>()
+    check_fixed<14>()
+    check_fixed<64>()
+    print("11 capacities of a FixedStringBuilder")
+
+    let line = try! "say \"é\"".to_data()
+    print("quoted: {}", try! quoted(&line))
+    let latin: [UInt8; 2] = [97, 233]
+    match quoted(&latin) {
+        case Ok(text) -> print("unexpected: {}", text),
+        case Err(e) -> print("refused: {}", e)
+    }
+}

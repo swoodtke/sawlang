@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 429 declarations in 26 modules
+# 436 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -387,7 +387,9 @@ std.string: 55
   struct String
   struct Utf8Error
 
-std.stringbuilder: 18
+std.stringbuilder: 24
+  enum BuilderMark
+  func stringbuilder_checked_text
   init StringBuilder.init
   method StringBuilder.append
   method StringBuilder.append_byte
@@ -397,14 +399,18 @@ std.stringbuilder: 18
   method StringBuilder.append_text
   method StringBuilder.build
   method StringBuilder.clear
+  method StringBuilder.cut_before
   method StringBuilder.deinit
   method StringBuilder.grow_target
+  method StringBuilder.has
   method StringBuilder.is_continuation
+  method StringBuilder.is_truncated
   method StringBuilder.len
   method StringBuilder.mark_truncated
   method StringBuilder.overflow
   method StringBuilder.place_byte
   method StringBuilder.reserve_bytes
+  method StringBuilder.set
   struct StringBuilder
 
 std.systemerror: 9
@@ -444,9 +450,10 @@ std.time: 6
   method Instant.now
   struct Instant
 
-std.utf8: 4
+std.utf8: 5
   func utf8_byte
   func utf8_byte_in
+  func utf8_cut_before_last
   func utf8_error_offset
   func utf8_sequence_width
 

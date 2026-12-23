@@ -5634,6 +5634,10 @@ construct in the owner and lend `&driver` down.
   (`Result<Void, Utf8Error>`) checks and allocates nothing. Each takes a
   `Vector<UInt8>`, a `Data`, an array or a range of one (`&d[4..]`).
   `Data.to_string()` is the same check over a whole `Data`.
+  **`append(b: Byte)` DOES NOT CHECK, `build()` AND `as_string()` DO, AND THEY
+  PANIC** on text that is not UTF-8. So validate bytes from a file, a socket or a
+  child before the loop that appends them; a byte out of a `String` is safe when
+  every byte of its character is appended.
 - `index_of_char`/`last_index_of_char`/`append_char` are GONE (design 250):
   `index_of(b: UInt8)`, `last_index_of(b: UInt8)`, `append(b: Byte)`. The
   "char" names lied — each was one byte of a possibly multi-byte scalar.

@@ -96,9 +96,27 @@ target triple = "arm64-apple-macosx11.0.0"
 @.bytes.48 = private unnamed_addr constant [6 x i8] c" (len "
 @.bytes.49 = private unnamed_addr constant [1 x i8] c")"
 @.bytes.50 = private unnamed_addr constant [0 x i8] c""
+@"static std.stringbuilder.ONE_BYTE_END" = internal global i64 128
+@.bytes.51 = private unnamed_addr constant [8 x i8] c"utf8.saw"
+@"static std.utf8.LONGEST_SEQUENCE" = internal global i64 4
+@"static std.utf8.CONTINUATION_LOW" = internal global i64 128
+@"static std.utf8.CONTINUATION_HIGH" = internal global i64 191
+@"static std.utf8.ASCII_END" = internal global i64 128
+@"static std.utf8.TWO_BYTE_LEAD_LOW" = internal global i64 194
+@"static std.utf8.THREE_BYTE_LEAD_LOW" = internal global i64 224
+@"static std.utf8.LEAD_END" = internal global i64 245
+@"static std.utf8.OVERLONG_THREE_LEAD" = internal global i64 224
+@"static std.utf8.FOUR_BYTE_LEAD_LOW" = internal global i64 240
+@"static std.utf8.OVERLONG_THREE_LOW" = internal global i64 160
+@"static std.utf8.SURROGATE_LEAD" = internal global i64 237
+@"static std.utf8.SURROGATE_HIGH" = internal global i64 159
+@"static std.utf8.OVERLONG_FOUR_LEAD" = internal global i64 240
+@"static std.utf8.OVERLONG_FOUR_LOW" = internal global i64 144
+@"static std.utf8.MAX_SCALAR_LEAD" = internal global i64 244
+@"static std.utf8.MAX_SCALAR_HIGH" = internal global i64 143
 @__saw_bt_table = constant [33 x i8] c"SAWB\01\00@\00\00\00\00\00 \00\00\00 \00\00\00 \00\00\00\01\00\00\00\00\00\00\00\00", section "__TEXT,__sawbt", align 8
 @llvm.used = appending global [1 x ptr] [ptr @__saw_bt_table], section "llvm.metadata"
-@.bytes.51 = private unnamed_addr constant [13 x i8] c"try! failed: "
+@.bytes.52 = private unnamed_addr constant [13 x i8] c"try! failed: "
 
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)
@@ -883,7 +901,7 @@ bb1:
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 40, i1 false)
   ret void
 bb2:
-  call void @__saw_fail(ptr @.bytes.5, i64 17, i64 81, ptr @.bytes.6, i64 68)
+  call void @__saw_fail(ptr @.bytes.5, i64 17, i64 105, ptr @.bytes.6, i64 68)
   unreachable
   unreachable
 bb3:
@@ -1998,16 +2016,13 @@ entry:
   %l20 = alloca [16 x i8], align 8
   %l21 = alloca [24 x i8], align 8
   %l22 = alloca ptr, align 8
-  %l23 = alloca i64, align 8
-  %l24 = alloca i8, align 1
+  %l23 = alloca ptr, align 8
+  %l24 = alloca ptr, align 8
   %l25 = alloca i64, align 8
-  %l26 = alloca i64, align 8
+  %l26 = alloca ptr, align 8
   %l27 = alloca ptr, align 8
-  %l28 = alloca i8, align 1
-  %l29 = alloca i8, align 1
-  %l30 = alloca i64, align 8
-  %l31 = alloca i64, align 8
-  %l32 = alloca i64, align 8
+  %l28 = alloca i64, align 8
+  %l29 = alloca i64, align 8
   store ptr %p1, ptr %l1
   store ptr %p2, ptr %l2
   br label %bb0
@@ -2038,7 +2053,7 @@ bb2:
   %t15 = extractvalue { i64, i1 } %t13, 1
   br i1 %t15, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 119)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 151)
   unreachable
 checked.1:
   store i64 %t14, ptr %l8
@@ -2048,7 +2063,7 @@ checked.1:
   %t19 = extractvalue { i64, i1 } %t17, 1
   br i1 %t19, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 119)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 151)
   unreachable
 checked.3:
   store i64 %t18, ptr %l9
@@ -2142,94 +2157,59 @@ bb15:
   %t55 = getelementptr i8, ptr %t54, i64 8
   %t56 = load ptr, ptr %t55
   store ptr %t56, ptr %l22
-  store i64 0, ptr %l23
+  %t57 = load ptr, ptr %l2
+  store ptr %t57, ptr %l23
+  %t58 = load ptr, ptr %l23
+  %t59 = call ptr @"saw std.string.String.c_bytes()"(ptr %t58)
+  store ptr %t59, ptr %l24
   br label %bb17
 bb16:
   br label %bb14
 bb17:
-  %t57 = load i64, ptr %l23
-  %t58 = load i64, ptr %l3
-  %t59 = icmp slt i64 %t57, %t58
-  %t60 = zext i1 %t59 to i8
-  store i8 %t60, ptr %l24
-  %t61 = load i8, ptr %l24
-  %t62 = icmp ne i8 %t61, 0
-  br i1 %t62, label %bb19, label %bb18
+  %t60 = load ptr, ptr %l1
+  %t61 = getelementptr i8, ptr %t60, i64 16
+  %t62 = load i64, ptr %t61
+  store i64 %t62, ptr %l25
+  %t63 = load ptr, ptr %l22
+  %t64 = load i64, ptr %l25
+  %t65 = mul i64 %t64, 1
+  %t66 = getelementptr i8, ptr %t63, i64 %t65
+  store ptr %t66, ptr %l26
+  %t67 = load ptr, ptr %l26
+  store ptr %t67, ptr %l27
+  %t68 = load ptr, ptr %l24
+  %t69 = load ptr, ptr %l27
+  %t70 = load i64, ptr %l3
+  call void @"saw std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)"(ptr %t68, ptr %t69, i64 %t70)
+  br label %bb18
 bb18:
-  %t63 = load ptr, ptr %l1
-  %t64 = getelementptr i8, ptr %t63, i64 16
-  %t65 = load i64, ptr %t64
-  %t66 = load i64, ptr %l3
-  %t67 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t65, i64 %t66)
-  %t68 = extractvalue { i64, i1 } %t67, 0
-  %t69 = extractvalue { i64, i1 } %t67, 1
-  br i1 %t69, label %check.5, label %checked.6
+  %t71 = load ptr, ptr %l1
+  %t72 = getelementptr i8, ptr %t71, i64 16
+  %t73 = load i64, ptr %t72
+  %t74 = load i64, ptr %l3
+  %t75 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t73, i64 %t74)
+  %t76 = extractvalue { i64, i1 } %t75, 0
+  %t77 = extractvalue { i64, i1 } %t75, 1
+  br i1 %t77, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 133)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 161)
   unreachable
 checked.6:
-  store i64 %t68, ptr %l31
-  %t70 = load ptr, ptr %l1
-  %t71 = getelementptr i8, ptr %t70, i64 16
-  %t72 = load i64, ptr %l31
-  store i64 %t72, ptr %t71
-  %t73 = load ptr, ptr %l1
-  %t74 = getelementptr i8, ptr %t73, i64 16
-  %t75 = load i64, ptr %t74
-  store i64 %t75, ptr %l32
-  %t76 = load ptr, ptr %l22
-  %t77 = load i64, ptr %l32
-  %t78 = mul i64 %t77, 1
-  %t79 = getelementptr i8, ptr %t76, i64 %t78
-  store i8 0, ptr %t79
+  store i64 %t76, ptr %l28
+  %t78 = load ptr, ptr %l1
+  %t79 = getelementptr i8, ptr %t78, i64 16
+  %t80 = load i64, ptr %l28
+  store i64 %t80, ptr %t79
+  %t81 = load ptr, ptr %l1
+  %t82 = getelementptr i8, ptr %t81, i64 16
+  %t83 = load i64, ptr %t82
+  store i64 %t83, ptr %l29
+  %t84 = load ptr, ptr %l22
+  %t85 = load i64, ptr %l29
+  %t86 = mul i64 %t85, 1
+  %t87 = getelementptr i8, ptr %t84, i64 %t86
+  store i8 0, ptr %t87
   br label %bb14
-bb19:
-  br label %bb20
-bb20:
-  %t80 = load ptr, ptr %l1
-  %t81 = getelementptr i8, ptr %t80, i64 16
-  %t82 = load i64, ptr %t81
-  %t83 = load i64, ptr %l23
-  %t84 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t82, i64 %t83)
-  %t85 = extractvalue { i64, i1 } %t84, 0
-  %t86 = extractvalue { i64, i1 } %t84, 1
-  br i1 %t86, label %check.7, label %checked.8
-check.7:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 130)
-  unreachable
-checked.8:
-  store i64 %t85, ptr %l25
-  %t87 = load i64, ptr %l23
-  store i64 %t87, ptr %l26
-  %t88 = load ptr, ptr %l2
-  store ptr %t88, ptr %l27
-  %t89 = load ptr, ptr %l27
-  %t90 = load i64, ptr %l26
-  %t91 = call i8 @"saw std.string.String.byte_at(index: Int)"(ptr %t89, i64 %t90)
-  store i8 %t91, ptr %l28
-  br label %bb21
-bb21:
-  %t92 = load i8, ptr %l28
-  store i8 %t92, ptr %l29
-  %t93 = load ptr, ptr %l22
-  %t94 = load i64, ptr %l25
-  %t95 = mul i64 %t94, 1
-  %t96 = getelementptr i8, ptr %t93, i64 %t95
-  %t97 = load i8, ptr %l29
-  store i8 %t97, ptr %t96
-  %t98 = load i64, ptr %l23
-  %t99 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t98, i64 1)
-  %t100 = extractvalue { i64, i1 } %t99, 0
-  %t101 = extractvalue { i64, i1 } %t99, 1
-  br i1 %t101, label %check.9, label %checked.10
-check.9:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 131)
-  unreachable
-checked.10:
-  store i64 %t100, ptr %l30
-  %t102 = load i64, ptr %l30
-  store i64 %t102, ptr %l23
-  br label %bb17
 }
 
 define internal void @"saw std.systemerror.append_subject(into: &var std.stringbuilder.StringBuilder, subject: String)"(ptr noalias %p1, ptr align 8 dereferenceable(8) %p2) #0 {
@@ -2766,7 +2746,7 @@ bb3:
   %t10 = extractvalue { i64, i1 } %t8, 1
   br i1 %t10, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 254)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 282)
   unreachable
 checked.1:
   store i64 %t9, ptr %l5
@@ -2798,7 +2778,7 @@ bb7:
   %t24 = icmp eq i64 10, 0
   br i1 %t24, label %check.2, label %checked.3
 check.2:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 259)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 287)
   unreachable
 checked.3:
   %t25 = icmp eq i64 %t23, -9223372036854775808
@@ -2806,7 +2786,7 @@ checked.3:
   %t27 = and i1 %t25, %t26
   br i1 %t27, label %check.4, label %checked.5
 check.4:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 259)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 287)
   unreachable
 checked.5:
   %t28 = sdiv i64 %t23, 10
@@ -2819,7 +2799,7 @@ checked.5:
   %t33 = extractvalue { i64, i1 } %t31, 1
   br i1 %t33, label %check.6, label %checked.7
 check.6:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 260)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 288)
   unreachable
 checked.7:
   store i64 %t32, ptr %l12
@@ -2831,7 +2811,7 @@ checked.7:
   %t38 = extractvalue { i64, i1 } %t36, 1
   br i1 %t38, label %check.8, label %checked.9
 check.8:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 261)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 289)
   unreachable
 checked.9:
   store i64 %t37, ptr %l13
@@ -2848,7 +2828,7 @@ bb8:
   %t46 = extractvalue { i64, i1 } %t44, 1
   br i1 %t46, label %check.10, label %checked.11
 check.10:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 264)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 292)
   unreachable
 checked.11:
   store i64 %t45, ptr %l17
@@ -2859,7 +2839,7 @@ checked.11:
   %t51 = extractvalue { i64, i1 } %t49, 1
   br i1 %t51, label %check.12, label %checked.13
 check.12:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 264)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 292)
   unreachable
 checked.13:
   store i64 %t50, ptr %l18
@@ -2869,7 +2849,7 @@ checked.13:
   %t55 = extractvalue { i64, i1 } %t53, 1
   br i1 %t55, label %check.14, label %checked.15
 check.14:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 264)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 292)
   unreachable
 checked.15:
   store i64 %t54, ptr %l19
@@ -2980,7 +2960,7 @@ bb26:
   %t98 = icmp eq i64 %t97, 0
   br i1 %t98, label %check.16, label %checked.17
 check.16:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 272)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 300)
   unreachable
 checked.17:
   %t99 = icmp eq i64 %t96, -9223372036854775808
@@ -2988,7 +2968,7 @@ checked.17:
   %t101 = and i1 %t99, %t100
   br i1 %t101, label %check.18, label %checked.19
 check.18:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 272)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 300)
   unreachable
 checked.19:
   %t102 = sdiv i64 %t96, %t97
@@ -2997,7 +2977,7 @@ checked.19:
   %t104 = icmp eq i64 10, 0
   br i1 %t104, label %check.20, label %checked.21
 check.20:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 272)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 300)
   unreachable
 checked.21:
   %t105 = icmp eq i64 %t103, -9223372036854775808
@@ -3005,7 +2985,7 @@ checked.21:
   %t107 = and i1 %t105, %t106
   br i1 %t107, label %check.22, label %checked.23
 check.22:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 272)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 300)
   unreachable
 checked.23:
   %t108 = srem i64 %t103, 10
@@ -3016,7 +2996,7 @@ checked.23:
   %t112 = extractvalue { i64, i1 } %t110, 1
   br i1 %t112, label %check.24, label %checked.25
 check.24:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 272)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 300)
   unreachable
 checked.25:
   store i64 %t111, ptr %l38
@@ -3029,7 +3009,7 @@ checked.25:
   %t118 = extractvalue { i64, i1 } %t116, 1
   br i1 %t118, label %check.26, label %checked.27
 check.26:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 273)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 301)
   unreachable
 checked.27:
   store i64 %t117, ptr %l39
@@ -3044,7 +3024,7 @@ bb27:
   %t123 = icmp eq i64 10, 0
   br i1 %t123, label %check.28, label %checked.29
 check.28:
-  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 274)
+  call void @__saw_fail_divide(ptr @.bytes.5, i64 17, i64 302)
   unreachable
 checked.29:
   %t124 = icmp eq i64 %t122, -9223372036854775808
@@ -3052,7 +3032,7 @@ checked.29:
   %t126 = and i1 %t124, %t125
   br i1 %t126, label %check.30, label %checked.31
 check.30:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 274)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 302)
   unreachable
 checked.31:
   %t127 = sdiv i64 %t122, 10
@@ -3281,7 +3261,7 @@ bb2:
   %t19 = extractvalue { i64, i1 } %t17, 1
   br i1 %t19, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 442)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 521)
   unreachable
 checked.1:
   store i64 %t18, ptr %l4
@@ -3437,7 +3417,7 @@ bb3:
   %t19 = extractvalue { i64, i1 } %t17, 1
   br i1 %t19, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 429)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 508)
   unreachable
 checked.1:
   store i64 %t18, ptr %l5
@@ -3464,259 +3444,341 @@ entry:
   %l2 = alloca ptr, align 8
   %l3 = alloca i64, align 8
   %l4 = alloca ptr, align 8
-  %l5 = alloca i64, align 8
-  %l6 = alloca i64, align 8
+  %l5 = alloca i8, align 1
+  %l6 = alloca ptr, align 8
   %l7 = alloca i64, align 8
   %l8 = alloca i64, align 8
-  %l9 = alloca i8, align 1
-  %l10 = alloca i8, align 1
+  %l9 = alloca i64, align 8
+  %l10 = alloca i64, align 8
   %l11 = alloca i8, align 1
-  %l12 = alloca i64, align 8
-  %l13 = alloca ptr, align 8
-  %l14 = alloca i8, align 1
-  %l15 = alloca i64, align 8
-  %l16 = alloca ptr, align 8
-  %l17 = alloca i8, align 1
-  %l18 = alloca i64, align 8
-  %l19 = alloca i64, align 8
-  %l20 = alloca i8, align 1
+  %l12 = alloca i8, align 1
+  %l13 = alloca i8, align 1
+  %l14 = alloca i64, align 8
+  %l15 = alloca ptr, align 8
+  %l16 = alloca i8, align 1
+  %l17 = alloca i64, align 8
+  %l18 = alloca ptr, align 8
+  %l19 = alloca i8, align 1
+  %l20 = alloca i64, align 8
   %l21 = alloca i64, align 8
-  %l22 = alloca i64, align 8
-  %l23 = alloca ptr, align 8
-  %l24 = alloca i8, align 1
-  %l25 = alloca i8, align 1
-  %l26 = alloca i64, align 8
-  %l27 = alloca i64, align 8
-  %l28 = alloca ptr, align 8
+  %l22 = alloca i8, align 1
+  %l23 = alloca i64, align 8
+  %l24 = alloca i64, align 8
+  %l25 = alloca ptr, align 8
+  %l26 = alloca i8, align 1
+  %l27 = alloca i8, align 1
+  %l28 = alloca i64, align 8
+  %l29 = alloca i64, align 8
+  %l30 = alloca ptr, align 8
   store ptr %p1, ptr %l1
   store ptr %p2, ptr %l2
   store i64 %p3, ptr %l3
   br label %bb0
 bb0:
   %t0 = load ptr, ptr %l1
-  %t1 = getelementptr i8, ptr %t0, i64 33
-  %t2 = load i8, ptr %t1
-  %t3 = icmp ne i8 %t2, 0
-  br i1 %t3, label %bb2, label %bb3
+  store ptr %t0, ptr %l4
+  %t1 = load ptr, ptr %l4
+  %t2 = call i8 @"saw std.stringbuilder.StringBuilder.is_truncated()"(ptr %t1)
+  store i8 %t2, ptr %l5
+  br label %bb2
 bb1:
-  %t4 = load ptr, ptr %l1
-  %t5 = load i8, ptr %t4
-  %t6 = zext i8 %t5 to i64
-  switch i64 %t6, label %nocase.0 [ i64 1, label %bb5 i64 0, label %bb6 ]
+  %t3 = load ptr, ptr %l1
+  %t4 = load i8, ptr %t3
+  %t5 = zext i8 %t4 to i64
+  switch i64 %t5, label %nocase.0 [ i64 1, label %bb6 i64 0, label %bb7 ]
 nocase.0:
   unreachable
 bb2:
-  ret void
+  %t6 = load i8, ptr %l5
+  %t7 = icmp ne i8 %t6, 0
+  br i1 %t7, label %bb3, label %bb4
 bb3:
-  br label %bb1
+  ret void
 bb4:
-  %t7 = load ptr, ptr %l1
-  store ptr %t7, ptr %l28
-  %t8 = load ptr, ptr %l28
-  call void @"saw std.stringbuilder.StringBuilder.mark_truncated()"(ptr %t8)
-  br label %bb24
+  br label %bb1
 bb5:
-  %t9 = load ptr, ptr %l1
-  %t10 = getelementptr i8, ptr %t9, i64 8
-  %t11 = load ptr, ptr %t10
-  store ptr %t11, ptr %l4
-  %t12 = load ptr, ptr %l1
-  %t13 = getelementptr i8, ptr %t12, i64 24
-  %t14 = load i64, ptr %t13
-  %t15 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t14, i64 1)
-  %t16 = extractvalue { i64, i1 } %t15, 0
-  %t17 = extractvalue { i64, i1 } %t15, 1
-  br i1 %t17, label %check.1, label %checked.2
+  %t8 = load ptr, ptr %l1
+  store ptr %t8, ptr %l30
+  %t9 = load ptr, ptr %l30
+  call void @"saw std.stringbuilder.StringBuilder.mark_truncated()"(ptr %t9)
+  br label %bb25
+bb6:
+  %t10 = load ptr, ptr %l1
+  %t11 = getelementptr i8, ptr %t10, i64 8
+  %t12 = load ptr, ptr %t11
+  store ptr %t12, ptr %l6
+  %t13 = load ptr, ptr %l1
+  %t14 = getelementptr i8, ptr %t13, i64 24
+  %t15 = load i64, ptr %t14
+  %t16 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t15, i64 1)
+  %t17 = extractvalue { i64, i1 } %t16, 0
+  %t18 = extractvalue { i64, i1 } %t16, 1
+  br i1 %t18, label %check.1, label %checked.2
 check.1:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 389)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 452)
   unreachable
 checked.2:
-  store i64 %t16, ptr %l6
-  %t18 = load i64, ptr %l6
-  %t19 = load i64, ptr @"static std.stringbuilder.MARKER_LEN"
-  %t20 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t18, i64 %t19)
-  %t21 = extractvalue { i64, i1 } %t20, 0
-  %t22 = extractvalue { i64, i1 } %t20, 1
-  br i1 %t22, label %check.3, label %checked.4
+  store i64 %t17, ptr %l8
+  %t19 = load i64, ptr %l8
+  %t20 = load i64, ptr @"static std.stringbuilder.MARKER_LEN"
+  %t21 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t19, i64 %t20)
+  %t22 = extractvalue { i64, i1 } %t21, 0
+  %t23 = extractvalue { i64, i1 } %t21, 1
+  br i1 %t23, label %check.3, label %checked.4
 check.3:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 389)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 452)
   unreachable
 checked.4:
-  store i64 %t21, ptr %l7
-  %t23 = load i64, ptr %l7
-  %t24 = load ptr, ptr %l1
-  %t25 = getelementptr i8, ptr %t24, i64 16
-  %t26 = load i64, ptr %t25
-  %t27 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t23, i64 %t26)
-  %t28 = extractvalue { i64, i1 } %t27, 0
-  %t29 = extractvalue { i64, i1 } %t27, 1
-  br i1 %t29, label %check.5, label %checked.6
+  store i64 %t22, ptr %l9
+  %t24 = load i64, ptr %l9
+  %t25 = load ptr, ptr %l1
+  %t26 = getelementptr i8, ptr %t25, i64 16
+  %t27 = load i64, ptr %t26
+  %t28 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t24, i64 %t27)
+  %t29 = extractvalue { i64, i1 } %t28, 0
+  %t30 = extractvalue { i64, i1 } %t28, 1
+  br i1 %t30, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 389)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 452)
   unreachable
 checked.6:
-  store i64 %t28, ptr %l8
-  %t30 = load i64, ptr %l8
-  store i64 %t30, ptr %l5
-  %t31 = load i64, ptr %l5
-  %t32 = load i64, ptr %l3
-  %t33 = icmp sgt i64 %t31, %t32
-  %t34 = zext i1 %t33 to i8
-  store i8 %t34, ptr %l9
-  %t35 = load i8, ptr %l9
-  %t36 = icmp ne i8 %t35, 0
-  br i1 %t36, label %bb8, label %bb9
-bb6:
-  br label %bb4
+  store i64 %t29, ptr %l10
+  %t31 = load i64, ptr %l10
+  store i64 %t31, ptr %l7
+  %t32 = load i64, ptr %l7
+  %t33 = load i64, ptr %l3
+  %t34 = icmp sgt i64 %t32, %t33
+  %t35 = zext i1 %t34 to i8
+  store i8 %t35, ptr %l11
+  %t36 = load i8, ptr %l11
+  %t37 = icmp ne i8 %t36, 0
+  br i1 %t37, label %bb9, label %bb10
 bb7:
-  br label %bb10
+  br label %bb5
 bb8:
-  %t37 = load i64, ptr %l3
-  store i64 %t37, ptr %l5
-  br label %bb7
+  br label %bb11
 bb9:
-  br label %bb7
+  %t38 = load i64, ptr %l3
+  store i64 %t38, ptr %l7
+  br label %bb8
 bb10:
-  %t38 = load i64, ptr %l5
-  %t39 = icmp sgt i64 %t38, 0
-  %t40 = zext i1 %t39 to i8
-  store i8 %t40, ptr %l11
-  %t41 = load i8, ptr %l11
-  %t42 = icmp ne i8 %t41, 0
-  br i1 %t42, label %bb13, label %bb14
+  br label %bb8
 bb11:
-  store i64 0, ptr %l19
-  br label %bb19
+  %t39 = load i64, ptr %l7
+  %t40 = icmp sgt i64 %t39, 0
+  %t41 = zext i1 %t40 to i8
+  store i8 %t41, ptr %l13
+  %t42 = load i8, ptr %l13
+  %t43 = icmp ne i8 %t42, 0
+  br i1 %t43, label %bb14, label %bb15
 bb12:
-  %t43 = load i8, ptr %l10
-  %t44 = icmp ne i8 %t43, 0
-  br i1 %t44, label %bb17, label %bb11
+  store i64 0, ptr %l21
+  br label %bb20
 bb13:
-  %t45 = load i64, ptr %l5
-  store i64 %t45, ptr %l12
-  %t46 = load ptr, ptr %l2
-  store ptr %t46, ptr %l13
-  %t47 = load ptr, ptr %l13
-  %t48 = load i64, ptr %l12
-  %t49 = call i8 @"saw std.string.String.byte_at(index: Int)"(ptr %t47, i64 %t48)
-  store i8 %t49, ptr %l14
-  br label %bb15
+  %t44 = load i8, ptr %l12
+  %t45 = icmp ne i8 %t44, 0
+  br i1 %t45, label %bb18, label %bb12
 bb14:
-  store i8 0, ptr %l10
-  br label %bb12
-bb15:
-  %t50 = load i8, ptr %l14
-  %t51 = zext i8 %t50 to i64
-  %t52 = trunc i64 %t51 to i8
-  %t53 = icmp eq i8 %t52, %t50
-  %t54 = icmp sge i64 %t51, 0
-  %t55 = and i1 %t53, %t54
-  %t56 = zext i8 %t50 to i64
-  store i64 %t56, ptr %l15
-  %t57 = load ptr, ptr %l1
-  store ptr %t57, ptr %l16
-  %t58 = load ptr, ptr %l16
-  %t59 = load i64, ptr %l15
-  %t60 = call i8 @"saw std.stringbuilder.StringBuilder.is_continuation(b: Int)"(ptr %t58, i64 %t59)
-  store i8 %t60, ptr %l17
+  %t46 = load i64, ptr %l7
+  store i64 %t46, ptr %l14
+  %t47 = load ptr, ptr %l2
+  store ptr %t47, ptr %l15
+  %t48 = load ptr, ptr %l15
+  %t49 = load i64, ptr %l14
+  %t50 = call i8 @"saw std.string.String.byte_at(index: Int)"(ptr %t48, i64 %t49)
+  store i8 %t50, ptr %l16
   br label %bb16
+bb15:
+  store i8 0, ptr %l12
+  br label %bb13
 bb16:
-  %t61 = load i8, ptr %l17
-  store i8 %t61, ptr %l10
-  br label %bb12
+  %t51 = load i8, ptr %l16
+  %t52 = zext i8 %t51 to i64
+  %t53 = trunc i64 %t52 to i8
+  %t54 = icmp eq i8 %t53, %t51
+  %t55 = icmp sge i64 %t52, 0
+  %t56 = and i1 %t54, %t55
+  %t57 = zext i8 %t51 to i64
+  store i64 %t57, ptr %l17
+  %t58 = load ptr, ptr %l1
+  store ptr %t58, ptr %l18
+  %t59 = load ptr, ptr %l18
+  %t60 = load i64, ptr %l17
+  %t61 = call i8 @"saw std.stringbuilder.StringBuilder.is_continuation(b: Int)"(ptr %t59, i64 %t60)
+  store i8 %t61, ptr %l19
+  br label %bb17
 bb17:
-  br label %bb18
+  %t62 = load i8, ptr %l19
+  store i8 %t62, ptr %l12
+  br label %bb13
 bb18:
-  %t62 = load i64, ptr %l5
-  %t63 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t62, i64 1)
-  %t64 = extractvalue { i64, i1 } %t63, 0
-  %t65 = extractvalue { i64, i1 } %t63, 1
-  br i1 %t65, label %check.7, label %checked.8
+  br label %bb19
+bb19:
+  %t63 = load i64, ptr %l7
+  %t64 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t63, i64 1)
+  %t65 = extractvalue { i64, i1 } %t64, 0
+  %t66 = extractvalue { i64, i1 } %t64, 1
+  br i1 %t66, label %check.7, label %checked.8
 check.7:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 394)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 457)
   unreachable
 checked.8:
-  store i64 %t64, ptr %l18
-  %t66 = load i64, ptr %l18
-  store i64 %t66, ptr %l5
-  br label %bb10
-bb19:
-  %t67 = load i64, ptr %l19
-  %t68 = load i64, ptr %l5
-  %t69 = icmp slt i64 %t67, %t68
-  %t70 = zext i1 %t69 to i8
-  store i8 %t70, ptr %l20
-  %t71 = load i8, ptr %l20
-  %t72 = icmp ne i8 %t71, 0
-  br i1 %t72, label %bb21, label %bb20
+  store i64 %t65, ptr %l20
+  %t67 = load i64, ptr %l20
+  store i64 %t67, ptr %l7
+  br label %bb11
 bb20:
-  %t73 = load ptr, ptr %l1
-  %t74 = getelementptr i8, ptr %t73, i64 16
-  %t75 = load i64, ptr %t74
-  %t76 = load i64, ptr %l5
-  %t77 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t75, i64 %t76)
-  %t78 = extractvalue { i64, i1 } %t77, 0
-  %t79 = extractvalue { i64, i1 } %t77, 1
-  br i1 %t79, label %check.9, label %checked.10
+  %t68 = load i64, ptr %l21
+  %t69 = load i64, ptr %l7
+  %t70 = icmp slt i64 %t68, %t69
+  %t71 = zext i1 %t70 to i8
+  store i8 %t71, ptr %l22
+  %t72 = load i8, ptr %l22
+  %t73 = icmp ne i8 %t72, 0
+  br i1 %t73, label %bb22, label %bb21
+bb21:
+  %t74 = load ptr, ptr %l1
+  %t75 = getelementptr i8, ptr %t74, i64 16
+  %t76 = load i64, ptr %t75
+  %t77 = load i64, ptr %l7
+  %t78 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t76, i64 %t77)
+  %t79 = extractvalue { i64, i1 } %t78, 0
+  %t80 = extractvalue { i64, i1 } %t78, 1
+  br i1 %t80, label %check.9, label %checked.10
 check.9:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 401)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 464)
   unreachable
 checked.10:
-  store i64 %t78, ptr %l27
-  %t80 = load ptr, ptr %l1
-  %t81 = getelementptr i8, ptr %t80, i64 16
-  %t82 = load i64, ptr %l27
-  store i64 %t82, ptr %t81
-  br label %bb4
-bb21:
-  br label %bb22
+  store i64 %t79, ptr %l29
+  %t81 = load ptr, ptr %l1
+  %t82 = getelementptr i8, ptr %t81, i64 16
+  %t83 = load i64, ptr %l29
+  store i64 %t83, ptr %t82
+  br label %bb5
 bb22:
-  %t83 = load ptr, ptr %l1
-  %t84 = getelementptr i8, ptr %t83, i64 16
-  %t85 = load i64, ptr %t84
-  %t86 = load i64, ptr %l19
-  %t87 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t85, i64 %t86)
-  %t88 = extractvalue { i64, i1 } %t87, 0
-  %t89 = extractvalue { i64, i1 } %t87, 1
-  br i1 %t89, label %check.11, label %checked.12
-check.11:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 398)
-  unreachable
-checked.12:
-  store i64 %t88, ptr %l21
-  %t90 = load i64, ptr %l19
-  store i64 %t90, ptr %l22
-  %t91 = load ptr, ptr %l2
-  store ptr %t91, ptr %l23
-  %t92 = load ptr, ptr %l23
-  %t93 = load i64, ptr %l22
-  %t94 = call i8 @"saw std.string.String.byte_at(index: Int)"(ptr %t92, i64 %t93)
-  store i8 %t94, ptr %l24
   br label %bb23
 bb23:
-  %t95 = load i8, ptr %l24
-  store i8 %t95, ptr %l25
-  %t96 = load ptr, ptr %l4
-  %t97 = load i64, ptr %l21
-  %t98 = mul i64 %t97, 1
-  %t99 = getelementptr i8, ptr %t96, i64 %t98
-  %t100 = load i8, ptr %l25
-  store i8 %t100, ptr %t99
-  %t101 = load i64, ptr %l19
-  %t102 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t101, i64 1)
-  %t103 = extractvalue { i64, i1 } %t102, 0
-  %t104 = extractvalue { i64, i1 } %t102, 1
-  br i1 %t104, label %check.13, label %checked.14
+  %t84 = load ptr, ptr %l1
+  %t85 = getelementptr i8, ptr %t84, i64 16
+  %t86 = load i64, ptr %t85
+  %t87 = load i64, ptr %l21
+  %t88 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t86, i64 %t87)
+  %t89 = extractvalue { i64, i1 } %t88, 0
+  %t90 = extractvalue { i64, i1 } %t88, 1
+  br i1 %t90, label %check.11, label %checked.12
+check.11:
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 461)
+  unreachable
+checked.12:
+  store i64 %t89, ptr %l23
+  %t91 = load i64, ptr %l21
+  store i64 %t91, ptr %l24
+  %t92 = load ptr, ptr %l2
+  store ptr %t92, ptr %l25
+  %t93 = load ptr, ptr %l25
+  %t94 = load i64, ptr %l24
+  %t95 = call i8 @"saw std.string.String.byte_at(index: Int)"(ptr %t93, i64 %t94)
+  store i8 %t95, ptr %l26
+  br label %bb24
+bb24:
+  %t96 = load i8, ptr %l26
+  store i8 %t96, ptr %l27
+  %t97 = load ptr, ptr %l6
+  %t98 = load i64, ptr %l23
+  %t99 = mul i64 %t98, 1
+  %t100 = getelementptr i8, ptr %t97, i64 %t99
+  %t101 = load i8, ptr %l27
+  store i8 %t101, ptr %t100
+  %t102 = load i64, ptr %l21
+  %t103 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t102, i64 1)
+  %t104 = extractvalue { i64, i1 } %t103, 0
+  %t105 = extractvalue { i64, i1 } %t103, 1
+  br i1 %t105, label %check.13, label %checked.14
 check.13:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 399)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 462)
   unreachable
 checked.14:
-  store i64 %t103, ptr %l26
-  %t105 = load i64, ptr %l26
-  store i64 %t105, ptr %l19
-  br label %bb19
-bb24:
+  store i64 %t104, ptr %l28
+  %t106 = load i64, ptr %l28
+  store i64 %t106, ptr %l21
+  br label %bb20
+bb25:
   ret void
+}
+
+define internal ptr @"saw std.string.String.c_bytes()"(ptr noalias %p1) #0 {
+entry:
+  %l0 = alloca ptr, align 8
+  %l1 = alloca ptr, align 8
+  store ptr %p1, ptr %l1
+  br label %bb0
+bb0:
+  %t0 = load ptr, ptr %l1
+  %t1 = load ptr, ptr %t0
+  store ptr %t1, ptr %l0
+  %t2 = load ptr, ptr %l0
+  ret ptr %t2
+}
+
+define internal void @"saw std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)"(ptr %p1, ptr %p2, i64 %p3) #0 {
+entry:
+  %l0 = alloca [0 x i8], align 1
+  %l1 = alloca ptr, align 8
+  %l2 = alloca ptr, align 8
+  %l3 = alloca i64, align 8
+  %l4 = alloca i64, align 8
+  %l5 = alloca i8, align 1
+  %l6 = alloca i64, align 8
+  %l7 = alloca i64, align 8
+  %l8 = alloca i64, align 8
+  store ptr %p1, ptr %l1
+  store ptr %p2, ptr %l2
+  store i64 %p3, ptr %l3
+  br label %bb0
+bb0:
+  store i64 0, ptr %l4
+  br label %bb1
+bb1:
+  %t0 = load i64, ptr %l4
+  %t1 = load i64, ptr %l3
+  %t2 = icmp slt i64 %t0, %t1
+  %t3 = zext i1 %t2 to i8
+  store i8 %t3, ptr %l5
+  %t4 = load i8, ptr %l5
+  %t5 = icmp ne i8 %t4, 0
+  br i1 %t5, label %bb3, label %bb2
+bb2:
+  ret void
+bb3:
+  br label %bb4
+bb4:
+  %t6 = load i64, ptr %l4
+  store i64 %t6, ptr %l6
+  %t7 = load i64, ptr %l4
+  store i64 %t7, ptr %l7
+  %t8 = load ptr, ptr %l2
+  %t9 = load i64, ptr %l6
+  %t10 = mul i64 %t9, 1
+  %t11 = getelementptr i8, ptr %t8, i64 %t10
+  %t12 = load ptr, ptr %l1
+  %t13 = load i64, ptr %l7
+  %t14 = mul i64 %t13, 1
+  %t15 = getelementptr i8, ptr %t12, i64 %t14
+  %t16 = load i8, ptr %t15
+  store i8 %t16, ptr %t11
+  %t17 = load i64, ptr %l4
+  %t18 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t17, i64 1)
+  %t19 = extractvalue { i64, i1 } %t18, 0
+  %t20 = extractvalue { i64, i1 } %t18, 1
+  br i1 %t20, label %check.0, label %checked.1
+check.0:
+  call void @__saw_fail_overflow(ptr @.bytes.46, i64 7, i64 17)
+  unreachable
+checked.1:
+  store i64 %t19, ptr %l8
+  %t21 = load i64, ptr %l8
+  store i64 %t21, ptr %l4
+  br label %bb1
 }
 
 define internal i8 @"saw std.string.String.byte_at(index: Int)"(ptr noalias %p1, i64 %p2) alwaysinline #0 {
@@ -3882,7 +3944,7 @@ bb3:
   %t14 = extractvalue { i64, i1 } %t12, 1
   br i1 %t14, label %check.1, label %checked.2
 check.1:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 370)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 433)
   unreachable
 checked.2:
   store i64 %t13, ptr %l4
@@ -3895,7 +3957,7 @@ checked.2:
   %t21 = extractvalue { i64, i1 } %t19, 1
   br i1 %t21, label %check.3, label %checked.4
 check.3:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 370)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 433)
   unreachable
 checked.4:
   store i64 %t20, ptr %l5
@@ -3948,7 +4010,7 @@ bb9:
   %t47 = extractvalue { i64, i1 } %t45, 1
   br i1 %t47, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 376)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 439)
   unreachable
 checked.6:
   store i64 %t46, ptr %l11
@@ -3997,65 +4059,29 @@ bb1:
   ret void
 }
 
-define internal void @"saw std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)"(ptr %p1, ptr %p2, i64 %p3) #0 {
+define internal i8 @"saw std.stringbuilder.StringBuilder.is_truncated()"(ptr noalias %p1) #0 {
 entry:
-  %l0 = alloca [0 x i8], align 1
+  %l0 = alloca i8, align 1
   %l1 = alloca ptr, align 8
-  %l2 = alloca ptr, align 8
-  %l3 = alloca i64, align 8
-  %l4 = alloca i64, align 8
-  %l5 = alloca i8, align 1
-  %l6 = alloca i64, align 8
-  %l7 = alloca i64, align 8
-  %l8 = alloca i64, align 8
+  %l2 = alloca i8, align 1
+  %l3 = alloca ptr, align 8
+  %l4 = alloca i8, align 1
   store ptr %p1, ptr %l1
-  store ptr %p2, ptr %l2
-  store i64 %p3, ptr %l3
   br label %bb0
 bb0:
-  store i64 0, ptr %l4
+  store i8 1, ptr %l2
+  %t0 = load ptr, ptr %l1
+  store ptr %t0, ptr %l3
+  %t1 = load ptr, ptr %l3
+  %t2 = load i8, ptr %l2
+  %t3 = call i8 @"saw std.stringbuilder.StringBuilder.has(mark: std.stringbuilder.BuilderMark)"(ptr %t1, i8 %t2)
+  store i8 %t3, ptr %l4
   br label %bb1
 bb1:
-  %t0 = load i64, ptr %l4
-  %t1 = load i64, ptr %l3
-  %t2 = icmp slt i64 %t0, %t1
-  %t3 = zext i1 %t2 to i8
-  store i8 %t3, ptr %l5
-  %t4 = load i8, ptr %l5
-  %t5 = icmp ne i8 %t4, 0
-  br i1 %t5, label %bb3, label %bb2
-bb2:
-  ret void
-bb3:
-  br label %bb4
-bb4:
-  %t6 = load i64, ptr %l4
-  store i64 %t6, ptr %l6
-  %t7 = load i64, ptr %l4
-  store i64 %t7, ptr %l7
-  %t8 = load ptr, ptr %l2
-  %t9 = load i64, ptr %l6
-  %t10 = mul i64 %t9, 1
-  %t11 = getelementptr i8, ptr %t8, i64 %t10
-  %t12 = load ptr, ptr %l1
-  %t13 = load i64, ptr %l7
-  %t14 = mul i64 %t13, 1
-  %t15 = getelementptr i8, ptr %t12, i64 %t14
-  %t16 = load i8, ptr %t15
-  store i8 %t16, ptr %t11
-  %t17 = load i64, ptr %l4
-  %t18 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t17, i64 1)
-  %t19 = extractvalue { i64, i1 } %t18, 0
-  %t20 = extractvalue { i64, i1 } %t18, 1
-  br i1 %t20, label %check.0, label %checked.1
-check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.46, i64 7, i64 17)
-  unreachable
-checked.1:
-  store i64 %t19, ptr %l8
-  %t21 = load i64, ptr %l8
-  store i64 %t21, ptr %l4
-  br label %bb1
+  %t4 = load i8, ptr %l4
+  store i8 %t4, ptr %l0
+  %t5 = load i8, ptr %l0
+  ret i8 %t5
 }
 
 define internal void @"saw std.stringbuilder.StringBuilder.mark_truncated()"(ptr noalias %p1) #0 {
@@ -4063,127 +4089,141 @@ entry:
   %l0 = alloca [0 x i8], align 1
   %l1 = alloca ptr, align 8
   %l2 = alloca ptr, align 8
-  %l3 = alloca i64, align 8
+  %l3 = alloca i8, align 1
   %l4 = alloca i8, align 1
-  %l5 = alloca i64, align 8
-  %l6 = alloca i8, align 1
+  %l5 = alloca ptr, align 8
+  %l6 = alloca ptr, align 8
   %l7 = alloca i64, align 8
   %l8 = alloca i8, align 1
   %l9 = alloca i64, align 8
-  %l10 = alloca i64, align 8
+  %l10 = alloca i8, align 1
+  %l11 = alloca i64, align 8
+  %l12 = alloca i8, align 1
+  %l13 = alloca i64, align 8
+  %l14 = alloca i64, align 8
   store ptr %p1, ptr %l1
   br label %bb0
 bb0:
   %t0 = load ptr, ptr %l1
-  %t1 = getelementptr i8, ptr %t0, i64 33
-  %t2 = load i8, ptr %t1
-  %t3 = icmp ne i8 %t2, 0
-  br i1 %t3, label %bb2, label %bb3
+  store ptr %t0, ptr %l2
+  %t1 = load ptr, ptr %l2
+  %t2 = call i8 @"saw std.stringbuilder.StringBuilder.is_truncated()"(ptr %t1)
+  store i8 %t2, ptr %l3
+  br label %bb2
 bb1:
-  %t4 = load ptr, ptr %l1
-  %t5 = getelementptr i8, ptr %t4, i64 33
-  store i8 1, ptr %t5
-  %t6 = load ptr, ptr %l1
-  %t7 = load i8, ptr %t6
-  %t8 = zext i8 %t7 to i64
-  switch i64 %t8, label %nocase.0 [ i64 1, label %bb5 i64 0, label %bb6 ]
+  store i8 1, ptr %l4
+  %t3 = load ptr, ptr %l1
+  store ptr %t3, ptr %l5
+  %t4 = load ptr, ptr %l5
+  %t5 = load i8, ptr %l4
+  call void @"saw std.stringbuilder.StringBuilder.set(mark: std.stringbuilder.BuilderMark)"(ptr %t4, i8 %t5)
+  br label %bb5
+bb2:
+  %t6 = load i8, ptr %l3
+  %t7 = icmp ne i8 %t6, 0
+  br i1 %t7, label %bb3, label %bb4
+bb3:
+  ret void
+bb4:
+  br label %bb1
+bb5:
+  %t8 = load ptr, ptr %l1
+  %t9 = load i8, ptr %t8
+  %t10 = zext i8 %t9 to i64
+  switch i64 %t10, label %nocase.0 [ i64 1, label %bb7 i64 0, label %bb8 ]
 nocase.0:
   unreachable
-bb2:
+bb6:
   ret void
-bb3:
-  br label %bb1
-bb4:
-  ret void
-bb5:
-  %t9 = load ptr, ptr %l1
-  %t10 = getelementptr i8, ptr %t9, i64 8
-  %t11 = load ptr, ptr %t10
-  store ptr %t11, ptr %l2
-  %t12 = load ptr, ptr %l1
-  %t13 = getelementptr i8, ptr %t12, i64 16
-  %t14 = load i64, ptr %t13
-  store i64 %t14, ptr %l3
-  %t15 = load i64, ptr @"static std.stringbuilder.MARKER_BYTE_0"
-  %t16 = trunc i64 %t15 to i8
-  store i8 %t16, ptr %l4
-  %t17 = load ptr, ptr %l2
-  %t18 = load i64, ptr %l3
-  %t19 = mul i64 %t18, 1
-  %t20 = getelementptr i8, ptr %t17, i64 %t19
-  %t21 = load i8, ptr %l4
-  store i8 %t21, ptr %t20
-  %t22 = load ptr, ptr %l1
-  %t23 = getelementptr i8, ptr %t22, i64 16
-  %t24 = load i64, ptr %t23
-  %t25 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t24, i64 1)
-  %t26 = extractvalue { i64, i1 } %t25, 0
-  %t27 = extractvalue { i64, i1 } %t25, 1
-  br i1 %t27, label %check.1, label %checked.2
+bb7:
+  %t11 = load ptr, ptr %l1
+  %t12 = getelementptr i8, ptr %t11, i64 8
+  %t13 = load ptr, ptr %t12
+  store ptr %t13, ptr %l6
+  %t14 = load ptr, ptr %l1
+  %t15 = getelementptr i8, ptr %t14, i64 16
+  %t16 = load i64, ptr %t15
+  store i64 %t16, ptr %l7
+  %t17 = load i64, ptr @"static std.stringbuilder.MARKER_BYTE_0"
+  %t18 = trunc i64 %t17 to i8
+  store i8 %t18, ptr %l8
+  %t19 = load ptr, ptr %l6
+  %t20 = load i64, ptr %l7
+  %t21 = mul i64 %t20, 1
+  %t22 = getelementptr i8, ptr %t19, i64 %t21
+  %t23 = load i8, ptr %l8
+  store i8 %t23, ptr %t22
+  %t24 = load ptr, ptr %l1
+  %t25 = getelementptr i8, ptr %t24, i64 16
+  %t26 = load i64, ptr %t25
+  %t27 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t26, i64 1)
+  %t28 = extractvalue { i64, i1 } %t27, 0
+  %t29 = extractvalue { i64, i1 } %t27, 1
+  br i1 %t29, label %check.1, label %checked.2
 check.1:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 415)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 494)
   unreachable
 checked.2:
-  store i64 %t26, ptr %l5
-  %t28 = load i64, ptr @"static std.stringbuilder.MARKER_BYTE_1"
-  %t29 = trunc i64 %t28 to i8
-  store i8 %t29, ptr %l6
-  %t30 = load ptr, ptr %l2
-  %t31 = load i64, ptr %l5
-  %t32 = mul i64 %t31, 1
-  %t33 = getelementptr i8, ptr %t30, i64 %t32
-  %t34 = load i8, ptr %l6
-  store i8 %t34, ptr %t33
-  %t35 = load ptr, ptr %l1
-  %t36 = getelementptr i8, ptr %t35, i64 16
-  %t37 = load i64, ptr %t36
-  %t38 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t37, i64 2)
-  %t39 = extractvalue { i64, i1 } %t38, 0
-  %t40 = extractvalue { i64, i1 } %t38, 1
-  br i1 %t40, label %check.3, label %checked.4
+  store i64 %t28, ptr %l9
+  %t30 = load i64, ptr @"static std.stringbuilder.MARKER_BYTE_1"
+  %t31 = trunc i64 %t30 to i8
+  store i8 %t31, ptr %l10
+  %t32 = load ptr, ptr %l6
+  %t33 = load i64, ptr %l9
+  %t34 = mul i64 %t33, 1
+  %t35 = getelementptr i8, ptr %t32, i64 %t34
+  %t36 = load i8, ptr %l10
+  store i8 %t36, ptr %t35
+  %t37 = load ptr, ptr %l1
+  %t38 = getelementptr i8, ptr %t37, i64 16
+  %t39 = load i64, ptr %t38
+  %t40 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t39, i64 2)
+  %t41 = extractvalue { i64, i1 } %t40, 0
+  %t42 = extractvalue { i64, i1 } %t40, 1
+  br i1 %t42, label %check.3, label %checked.4
 check.3:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 416)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 495)
   unreachable
 checked.4:
-  store i64 %t39, ptr %l7
-  %t41 = load i64, ptr @"static std.stringbuilder.MARKER_BYTE_2"
-  %t42 = trunc i64 %t41 to i8
-  store i8 %t42, ptr %l8
-  %t43 = load ptr, ptr %l2
-  %t44 = load i64, ptr %l7
-  %t45 = mul i64 %t44, 1
-  %t46 = getelementptr i8, ptr %t43, i64 %t45
-  %t47 = load i8, ptr %l8
-  store i8 %t47, ptr %t46
-  %t48 = load ptr, ptr %l1
-  %t49 = getelementptr i8, ptr %t48, i64 16
-  %t50 = load i64, ptr %t49
-  %t51 = load i64, ptr @"static std.stringbuilder.MARKER_LEN"
-  %t52 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t50, i64 %t51)
-  %t53 = extractvalue { i64, i1 } %t52, 0
-  %t54 = extractvalue { i64, i1 } %t52, 1
-  br i1 %t54, label %check.5, label %checked.6
+  store i64 %t41, ptr %l11
+  %t43 = load i64, ptr @"static std.stringbuilder.MARKER_BYTE_2"
+  %t44 = trunc i64 %t43 to i8
+  store i8 %t44, ptr %l12
+  %t45 = load ptr, ptr %l6
+  %t46 = load i64, ptr %l11
+  %t47 = mul i64 %t46, 1
+  %t48 = getelementptr i8, ptr %t45, i64 %t47
+  %t49 = load i8, ptr %l12
+  store i8 %t49, ptr %t48
+  %t50 = load ptr, ptr %l1
+  %t51 = getelementptr i8, ptr %t50, i64 16
+  %t52 = load i64, ptr %t51
+  %t53 = load i64, ptr @"static std.stringbuilder.MARKER_LEN"
+  %t54 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t52, i64 %t53)
+  %t55 = extractvalue { i64, i1 } %t54, 0
+  %t56 = extractvalue { i64, i1 } %t54, 1
+  br i1 %t56, label %check.5, label %checked.6
 check.5:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 417)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 496)
   unreachable
 checked.6:
-  store i64 %t53, ptr %l9
-  %t55 = load ptr, ptr %l1
-  %t56 = getelementptr i8, ptr %t55, i64 16
-  %t57 = load i64, ptr %l9
-  store i64 %t57, ptr %t56
-  %t58 = load ptr, ptr %l1
-  %t59 = getelementptr i8, ptr %t58, i64 16
-  %t60 = load i64, ptr %t59
-  store i64 %t60, ptr %l10
-  %t61 = load ptr, ptr %l2
-  %t62 = load i64, ptr %l10
-  %t63 = mul i64 %t62, 1
-  %t64 = getelementptr i8, ptr %t61, i64 %t63
-  store i8 0, ptr %t64
-  br label %bb4
-bb6:
-  br label %bb4
+  store i64 %t55, ptr %l13
+  %t57 = load ptr, ptr %l1
+  %t58 = getelementptr i8, ptr %t57, i64 16
+  %t59 = load i64, ptr %l13
+  store i64 %t59, ptr %t58
+  %t60 = load ptr, ptr %l1
+  %t61 = getelementptr i8, ptr %t60, i64 16
+  %t62 = load i64, ptr %t61
+  store i64 %t62, ptr %l14
+  %t63 = load ptr, ptr %l6
+  %t64 = load i64, ptr %l14
+  %t65 = mul i64 %t64, 1
+  %t66 = getelementptr i8, ptr %t63, i64 %t65
+  store i8 0, ptr %t66
+  br label %bb6
+bb8:
+  br label %bb6
 }
 
 define internal i8 @"saw std.stringbuilder.StringBuilder.is_continuation(b: Int)"(ptr noalias %p1, i64 %p2) #0 {
@@ -4252,14 +4292,21 @@ entry:
   %l6 = alloca ptr, align 8
   %l7 = alloca i8, align 1
   %l8 = alloca i8, align 1
-  %l9 = alloca ptr, align 8
-  %l10 = alloca i64, align 8
-  %l11 = alloca ptr, align 8
-  %l12 = alloca i64, align 8
-  %l13 = alloca [16 x i8], align 8
-  %l14 = alloca [24 x i8], align 8
-  %l15 = alloca i64, align 8
-  %l16 = alloca ptr, align 8
+  %l9 = alloca i64, align 8
+  %l10 = alloca ptr, align 8
+  %l11 = alloca i64, align 8
+  %l12 = alloca ptr, align 8
+  %l13 = alloca i64, align 8
+  %l14 = alloca [16 x i8], align 8
+  %l15 = alloca [24 x i8], align 8
+  %l16 = alloca i8, align 1
+  %l17 = alloca i8, align 1
+  %l18 = alloca ptr, align 8
+  %l19 = alloca ptr, align 8
+  %l20 = alloca i64, align 8
+  %l21 = alloca i8, align 1
+  %l22 = alloca i64, align 8
+  %l23 = alloca i64, align 8
   store ptr %p1, ptr %l1
   store i64 %p2, ptr %l2
   br label %bb0
@@ -4272,7 +4319,7 @@ bb0:
   %t5 = extractvalue { i64, i1 } %t3, 1
   br i1 %t5, label %check.0, label %checked.1
 check.0:
-  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 290)
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 338)
   unreachable
 checked.1:
   store i64 %t4, ptr %l4
@@ -4289,67 +4336,860 @@ checked.1:
   br label %bb2
 bb1:
   %t12 = load i64, ptr %l2
-  store i64 %t12, ptr %l15
-  %t13 = load ptr, ptr %l1
-  store ptr %t13, ptr %l16
-  %t14 = load ptr, ptr %l16
-  %t15 = load i64, ptr %l15
-  call void @"saw std.stringbuilder.StringBuilder.place_byte(b: Int)"(ptr %t14, i64 %t15)
-  br label %bb10
+  %t13 = load i64, ptr @"static std.stringbuilder.ONE_BYTE_END"
+  %t14 = icmp sge i64 %t12, %t13
+  %t15 = zext i1 %t14 to i8
+  store i8 %t15, ptr %l16
+  %t16 = load i8, ptr %l16
+  %t17 = icmp ne i8 %t16, 0
+  br i1 %t17, label %bb11, label %bb12
 bb2:
-  %t16 = load i8, ptr %l7
-  %t17 = xor i8 %t16, 1
-  store i8 %t17, ptr %l8
-  %t18 = load i8, ptr %l8
-  %t19 = icmp ne i8 %t18, 0
-  br i1 %t19, label %bb3, label %bb4
+  %t18 = load i8, ptr %l7
+  %t19 = xor i8 %t18, 1
+  store i8 %t19, ptr %l8
+  %t20 = load i8, ptr %l8
+  %t21 = icmp ne i8 %t20, 0
+  br i1 %t21, label %bb3, label %bb4
 bb3:
-  %t20 = load ptr, ptr %l1
-  %t21 = getelementptr i8, ptr %t20, i64 32
-  %t22 = load i8, ptr %t21
-  %t23 = icmp ne i8 %t22, 0
-  br i1 %t23, label %bb6, label %bb7
+  %t22 = load ptr, ptr %l1
+  %t23 = getelementptr i8, ptr %t22, i64 32
+  %t24 = load i8, ptr %t23
+  %t25 = icmp ne i8 %t24, 0
+  br i1 %t25, label %bb6, label %bb7
 bb4:
   br label %bb1
 bb5:
-  %t24 = load i64, ptr %l3
-  store i64 %t24, ptr %l10
-  %t25 = load ptr, ptr %l1
-  store ptr %t25, ptr %l11
-  %t26 = load ptr, ptr %l11
-  %t27 = load i64, ptr %l10
-  %t28 = call i64 @"saw std.stringbuilder.StringBuilder.grow_target(wanted: Int)"(ptr %t26, i64 %t27)
-  store i64 %t28, ptr %l12
+  %t26 = load i64, ptr %l3
+  store i64 %t26, ptr %l11
+  %t27 = load ptr, ptr %l1
+  store ptr %t27, ptr %l12
+  %t28 = load ptr, ptr %l12
+  %t29 = load i64, ptr %l11
+  %t30 = call i64 @"saw std.stringbuilder.StringBuilder.grow_target(wanted: Int)"(ptr %t28, i64 %t29)
+  store i64 %t30, ptr %l13
   br label %bb9
 bb6:
-  %t29 = load ptr, ptr %l1
-  store ptr %t29, ptr %l9
-  %t30 = load ptr, ptr %l9
-  call void @"saw std.stringbuilder.StringBuilder.mark_truncated()"(ptr %t30)
+  %t31 = load i64, ptr %l2
+  store i64 %t31, ptr %l9
+  %t32 = load ptr, ptr %l1
+  store ptr %t32, ptr %l10
+  %t33 = load ptr, ptr %l10
+  %t34 = load i64, ptr %l9
+  call void @"saw std.stringbuilder.StringBuilder.cut_before(b: Int)"(ptr %t33, i64 %t34)
   br label %bb8
 bb7:
   br label %bb5
 bb8:
   store i32 0, ptr %l0
-  %t31 = getelementptr i8, ptr %l0, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
-  ret void
-bb9:
-  %t32 = load i64, ptr %l12
-  store i64 %t32, ptr %l13
-  %t33 = getelementptr i8, ptr %l13, i64 8
-  store i64 1, ptr %t33
-  store i32 1, ptr %l14
-  %t34 = getelementptr i8, ptr %l14, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t34, ptr align 8 %l13, i64 16, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l14, i64 24, i1 false)
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
-  ret void
-bb10:
-  store i32 0, ptr %l0
   %t35 = getelementptr i8, ptr %l0, i64 8
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
   ret void
+bb9:
+  %t36 = load i64, ptr %l13
+  store i64 %t36, ptr %l14
+  %t37 = getelementptr i8, ptr %l14, i64 8
+  store i64 1, ptr %t37
+  store i32 1, ptr %l15
+  %t38 = getelementptr i8, ptr %l15, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %t38, ptr align 8 %l14, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %l0, ptr align 8 %l15, i64 24, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
+  ret void
+bb10:
+  %t39 = load ptr, ptr %l1
+  %t40 = load i8, ptr %t39
+  %t41 = zext i8 %t40 to i64
+  switch i64 %t41, label %nocase.2 [ i64 1, label %bb15 i64 0, label %bb16 ]
+nocase.2:
+  unreachable
+bb11:
+  store i8 2, ptr %l17
+  %t42 = load ptr, ptr %l1
+  store ptr %t42, ptr %l18
+  %t43 = load ptr, ptr %l18
+  %t44 = load i8, ptr %l17
+  call void @"saw std.stringbuilder.StringBuilder.set(mark: std.stringbuilder.BuilderMark)"(ptr %t43, i8 %t44)
+  br label %bb13
+bb12:
+  br label %bb10
+bb13:
+  br label %bb10
+bb14:
+  store i32 0, ptr %l0
+  %t45 = getelementptr i8, ptr %l0, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %ret, ptr align 8 %l0, i64 24, i1 false)
+  ret void
+bb15:
+  %t46 = load ptr, ptr %l1
+  %t47 = getelementptr i8, ptr %t46, i64 8
+  %t48 = load ptr, ptr %t47
+  store ptr %t48, ptr %l19
+  %t49 = load ptr, ptr %l1
+  %t50 = getelementptr i8, ptr %t49, i64 16
+  %t51 = load i64, ptr %t50
+  store i64 %t51, ptr %l20
+  %t52 = load i64, ptr %l2
+  %t53 = trunc i64 %t52 to i8
+  store i8 %t53, ptr %l21
+  %t54 = load ptr, ptr %l19
+  %t55 = load i64, ptr %l20
+  %t56 = mul i64 %t55, 1
+  %t57 = getelementptr i8, ptr %t54, i64 %t56
+  %t58 = load i8, ptr %l21
+  store i8 %t58, ptr %t57
+  %t59 = load ptr, ptr %l1
+  %t60 = getelementptr i8, ptr %t59, i64 16
+  %t61 = load i64, ptr %t60
+  %t62 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t61, i64 1)
+  %t63 = extractvalue { i64, i1 } %t62, 0
+  %t64 = extractvalue { i64, i1 } %t62, 1
+  br i1 %t64, label %check.3, label %checked.4
+check.3:
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 351)
+  unreachable
+checked.4:
+  store i64 %t63, ptr %l22
+  %t65 = load ptr, ptr %l1
+  %t66 = getelementptr i8, ptr %t65, i64 16
+  %t67 = load i64, ptr %l22
+  store i64 %t67, ptr %t66
+  %t68 = load ptr, ptr %l1
+  %t69 = getelementptr i8, ptr %t68, i64 16
+  %t70 = load i64, ptr %t69
+  store i64 %t70, ptr %l23
+  %t71 = load ptr, ptr %l19
+  %t72 = load i64, ptr %l23
+  %t73 = mul i64 %t72, 1
+  %t74 = getelementptr i8, ptr %t71, i64 %t73
+  store i8 0, ptr %t74
+  br label %bb14
+bb16:
+  br label %bb14
+}
+
+define internal i8 @"saw std.stringbuilder.StringBuilder.has(mark: std.stringbuilder.BuilderMark)"(ptr noalias %p1, i8 %p2) #0 {
+entry:
+  %l0 = alloca i8, align 1
+  %l1 = alloca ptr, align 8
+  %l2 = alloca i8, align 1
+  %l3 = alloca i8, align 1
+  %l4 = alloca i8, align 1
+  %l5 = alloca i8, align 1
+  %l6 = alloca i8, align 1
+  store ptr %p1, ptr %l1
+  store i8 %p2, ptr %l2
+  br label %bb0
+bb0:
+  %t0 = load ptr, ptr %l1
+  %t1 = getelementptr i8, ptr %t0, i64 33
+  %t2 = load i8, ptr %t1
+  store i8 %t2, ptr %l3
+  %t3 = load i8, ptr %l2
+  %t4 = icmp eq i8 %t3, %t3
+  store i8 %t3, ptr %l4
+  %t5 = load i8, ptr %l3
+  %t6 = load i8, ptr %l4
+  %t7 = and i8 %t5, %t6
+  store i8 %t7, ptr %l5
+  %t8 = load i8, ptr %l5
+  %t9 = icmp ne i8 %t8, 0
+  %t10 = zext i1 %t9 to i8
+  store i8 %t10, ptr %l6
+  %t11 = load i8, ptr %l6
+  store i8 %t11, ptr %l0
+  %t12 = load i8, ptr %l0
+  ret i8 %t12
+}
+
+define internal void @"saw std.stringbuilder.StringBuilder.set(mark: std.stringbuilder.BuilderMark)"(ptr noalias %p1, i8 %p2) #0 {
+entry:
+  %l0 = alloca [0 x i8], align 1
+  %l1 = alloca ptr, align 8
+  %l2 = alloca i8, align 1
+  %l3 = alloca i8, align 1
+  %l4 = alloca i8, align 1
+  %l5 = alloca i8, align 1
+  store ptr %p1, ptr %l1
+  store i8 %p2, ptr %l2
+  br label %bb0
+bb0:
+  %t0 = load ptr, ptr %l1
+  %t1 = getelementptr i8, ptr %t0, i64 33
+  %t2 = load i8, ptr %t1
+  store i8 %t2, ptr %l3
+  %t3 = load i8, ptr %l2
+  %t4 = icmp eq i8 %t3, %t3
+  store i8 %t3, ptr %l4
+  %t5 = load i8, ptr %l3
+  %t6 = load i8, ptr %l4
+  %t7 = or i8 %t5, %t6
+  store i8 %t7, ptr %l5
+  %t8 = load ptr, ptr %l1
+  %t9 = getelementptr i8, ptr %t8, i64 33
+  %t10 = load i8, ptr %l5
+  store i8 %t10, ptr %t9
+  ret void
+}
+
+define internal void @"saw std.stringbuilder.StringBuilder.cut_before(b: Int)"(ptr noalias %p1, i64 %p2) #0 {
+entry:
+  %l0 = alloca [0 x i8], align 1
+  %l1 = alloca ptr, align 8
+  %l2 = alloca i64, align 8
+  %l3 = alloca ptr, align 8
+  %l4 = alloca i8, align 1
+  %l5 = alloca ptr, align 8
+  %l6 = alloca i64, align 8
+  %l7 = alloca i8, align 1
+  %l8 = alloca ptr, align 8
+  %l9 = alloca i64, align 8
+  %l10 = alloca i64, align 8
+  %l11 = alloca ptr, align 8
+  store ptr %p1, ptr %l1
+  store i64 %p2, ptr %l2
+  br label %bb0
+bb0:
+  %t0 = load ptr, ptr %l1
+  store ptr %t0, ptr %l3
+  %t1 = load ptr, ptr %l3
+  %t2 = call i8 @"saw std.stringbuilder.StringBuilder.is_truncated()"(ptr %t1)
+  store i8 %t2, ptr %l4
+  br label %bb2
+bb1:
+  %t3 = load ptr, ptr %l1
+  %t4 = load i8, ptr %t3
+  %t5 = zext i8 %t4 to i64
+  switch i64 %t5, label %nocase.0 [ i64 1, label %bb6 i64 0, label %bb7 ]
+nocase.0:
+  unreachable
+bb2:
+  %t6 = load i8, ptr %l4
+  %t7 = icmp ne i8 %t6, 0
+  br i1 %t7, label %bb3, label %bb4
+bb3:
+  ret void
+bb4:
+  br label %bb1
+bb5:
+  %t8 = load ptr, ptr %l1
+  store ptr %t8, ptr %l11
+  %t9 = load ptr, ptr %l11
+  call void @"saw std.stringbuilder.StringBuilder.mark_truncated()"(ptr %t9)
+  br label %bb9
+bb6:
+  %t10 = load ptr, ptr %l1
+  %t11 = getelementptr i8, ptr %t10, i64 8
+  %t12 = load ptr, ptr %t11
+  store ptr %t12, ptr %l5
+  %t13 = load ptr, ptr %l1
+  %t14 = getelementptr i8, ptr %t13, i64 16
+  %t15 = load i64, ptr %t14
+  store i64 %t15, ptr %l6
+  %t16 = load i64, ptr %l2
+  %t17 = trunc i64 %t16 to i8
+  store i8 %t17, ptr %l7
+  %t18 = load ptr, ptr %l5
+  %t19 = load i64, ptr %l6
+  %t20 = mul i64 %t19, 1
+  %t21 = getelementptr i8, ptr %t18, i64 %t20
+  %t22 = load i8, ptr %l7
+  store i8 %t22, ptr %t21
+  %t23 = load ptr, ptr %l5
+  store ptr %t23, ptr %l8
+  %t24 = load ptr, ptr %l1
+  %t25 = getelementptr i8, ptr %t24, i64 16
+  %t26 = load i64, ptr %t25
+  %t27 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t26, i64 1)
+  %t28 = extractvalue { i64, i1 } %t27, 0
+  %t29 = extractvalue { i64, i1 } %t27, 1
+  br i1 %t29, label %check.1, label %checked.2
+check.1:
+  call void @__saw_fail_overflow(ptr @.bytes.5, i64 17, i64 479)
+  unreachable
+checked.2:
+  store i64 %t28, ptr %l9
+  %t30 = load ptr, ptr %l8
+  %t31 = load i64, ptr %l9
+  %t32 = call i64 @"saw std.utf8.utf8_cut_before_last(bytes: UnsafeConstPointer<Int8>, count: Int)"(ptr %t30, i64 %t31)
+  store i64 %t32, ptr %l10
+  br label %bb8
+bb7:
+  br label %bb5
+bb8:
+  %t33 = load ptr, ptr %l1
+  %t34 = getelementptr i8, ptr %t33, i64 16
+  %t35 = load i64, ptr %l10
+  store i64 %t35, ptr %t34
+  br label %bb5
+bb9:
+  ret void
+}
+
+define internal i64 @"saw std.utf8.utf8_cut_before_last(bytes: UnsafeConstPointer<Int8>, count: Int)"(ptr %p1, i64 %p2) #0 {
+entry:
+  %l0 = alloca i64, align 8
+  %l1 = alloca ptr, align 8
+  %l2 = alloca i64, align 8
+  %l3 = alloca i64, align 8
+  %l4 = alloca i64, align 8
+  %l5 = alloca i64, align 8
+  %l6 = alloca i8, align 1
+  %l7 = alloca i8, align 1
+  %l8 = alloca i64, align 8
+  %l9 = alloca i64, align 8
+  %l10 = alloca i8, align 1
+  %l11 = alloca i8, align 1
+  %l12 = alloca i64, align 8
+  %l13 = alloca i64, align 8
+  %l14 = alloca i64, align 8
+  %l15 = alloca i64, align 8
+  %l16 = alloca i64, align 8
+  %l17 = alloca i64, align 8
+  %l18 = alloca i8, align 1
+  %l19 = alloca i64, align 8
+  %l20 = alloca i64, align 8
+  %l21 = alloca i8, align 1
+  store ptr %p1, ptr %l1
+  store i64 %p2, ptr %l2
+  br label %bb0
+bb0:
+  %t0 = load i64, ptr %l2
+  %t1 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t0, i64 1)
+  %t2 = extractvalue { i64, i1 } %t1, 0
+  %t3 = extractvalue { i64, i1 } %t1, 1
+  br i1 %t3, label %check.0, label %checked.1
+check.0:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 102)
+  unreachable
+checked.1:
+  store i64 %t2, ptr %l4
+  %t4 = load i64, ptr %l4
+  store i64 %t4, ptr %l3
+  %t5 = load i64, ptr %l3
+  store i64 %t5, ptr %l5
+  br label %bb1
+bb1:
+  %t6 = load i64, ptr %l5
+  %t7 = icmp sgt i64 %t6, 0
+  %t8 = zext i1 %t7 to i8
+  store i8 %t8, ptr %l7
+  %t9 = load i8, ptr %l7
+  %t10 = icmp ne i8 %t9, 0
+  br i1 %t10, label %bb4, label %bb5
+bb2:
+  %t11 = load ptr, ptr %l1
+  %t12 = load i64, ptr %l2
+  %t13 = load i64, ptr %l5
+  %t14 = call i64 @"saw std.utf8.utf8_sequence_width(bytes: UnsafeConstPointer<Int8>, count: Int, at: Int)"(ptr %t11, i64 %t12, i64 %t13)
+  store i64 %t14, ptr %l14
+  br label %bb11
+bb3:
+  %t15 = load i8, ptr %l6
+  %t16 = icmp ne i8 %t15, 0
+  br i1 %t16, label %bb9, label %bb2
+bb4:
+  %t17 = load i64, ptr %l3
+  %t18 = load i64, ptr %l5
+  %t19 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t17, i64 %t18)
+  %t20 = extractvalue { i64, i1 } %t19, 0
+  %t21 = extractvalue { i64, i1 } %t19, 1
+  br i1 %t21, label %check.2, label %checked.3
+check.2:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 104)
+  unreachable
+checked.3:
+  store i64 %t20, ptr %l8
+  %t22 = load i64, ptr @"static std.utf8.LONGEST_SEQUENCE"
+  %t23 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t22, i64 1)
+  %t24 = extractvalue { i64, i1 } %t23, 0
+  %t25 = extractvalue { i64, i1 } %t23, 1
+  br i1 %t25, label %check.4, label %checked.5
+check.4:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 104)
+  unreachable
+checked.5:
+  store i64 %t24, ptr %l9
+  %t26 = load i64, ptr %l8
+  %t27 = load i64, ptr %l9
+  %t28 = icmp slt i64 %t26, %t27
+  %t29 = zext i1 %t28 to i8
+  store i8 %t29, ptr %l10
+  %t30 = load i8, ptr %l10
+  %t31 = icmp ne i8 %t30, 0
+  br i1 %t31, label %bb6, label %bb7
+bb5:
+  store i8 0, ptr %l6
+  br label %bb3
+bb6:
+  %t32 = load ptr, ptr %l1
+  %t33 = load i64, ptr %l5
+  %t34 = load i64, ptr @"static std.utf8.CONTINUATION_LOW"
+  %t35 = load i64, ptr @"static std.utf8.CONTINUATION_HIGH"
+  %t36 = call i8 @"saw std.utf8.utf8_byte_in(bytes: UnsafeConstPointer<Int8>, at: Int, low: Int, high: Int)"(ptr %t32, i64 %t33, i64 %t34, i64 %t35)
+  store i8 %t36, ptr %l11
+  br label %bb8
+bb7:
+  store i8 0, ptr %l6
+  br label %bb3
+bb8:
+  %t37 = load i8, ptr %l11
+  store i8 %t37, ptr %l6
+  br label %bb3
+bb9:
+  br label %bb10
+bb10:
+  %t38 = load i64, ptr %l5
+  %t39 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 %t38, i64 1)
+  %t40 = extractvalue { i64, i1 } %t39, 0
+  %t41 = extractvalue { i64, i1 } %t39, 1
+  br i1 %t41, label %check.6, label %checked.7
+check.6:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 105)
+  unreachable
+checked.7:
+  store i64 %t40, ptr %l12
+  %t42 = load i64, ptr %l12
+  store i64 %t42, ptr %l5
+  br label %bb1
+bb11:
+  %t43 = load i64, ptr %l14
+  store i64 %t43, ptr %l13
+  %t44 = load i64, ptr %l5
+  store i64 %t44, ptr %l16
+  %t45 = load i64, ptr %l13
+  %t46 = icmp slt i64 %t45, 0
+  %t47 = zext i1 %t46 to i8
+  store i8 %t47, ptr %l18
+  %t48 = load i8, ptr %l18
+  %t49 = icmp ne i8 %t48, 0
+  br i1 %t49, label %bb13, label %bb14
+bb12:
+  %t50 = load i64, ptr %l16
+  %t51 = load i64, ptr %l17
+  %t52 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t50, i64 %t51)
+  %t53 = extractvalue { i64, i1 } %t52, 0
+  %t54 = extractvalue { i64, i1 } %t52, 1
+  br i1 %t54, label %check.8, label %checked.9
+check.8:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 108)
+  unreachable
+checked.9:
+  store i64 %t53, ptr %l20
+  %t55 = load i64, ptr %l20
+  store i64 %t55, ptr %l15
+  %t56 = load i64, ptr %l15
+  %t57 = load i64, ptr %l2
+  %t58 = icmp eq i64 %t56, %t57
+  %t59 = zext i1 %t58 to i8
+  store i8 %t59, ptr %l21
+  %t60 = load i8, ptr %l21
+  %t61 = icmp ne i8 %t60, 0
+  br i1 %t61, label %bb16, label %bb17
+bb13:
+  %t62 = load i64, ptr %l13
+  %t63 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 0, i64 %t62)
+  %t64 = extractvalue { i64, i1 } %t63, 0
+  %t65 = extractvalue { i64, i1 } %t63, 1
+  br i1 %t65, label %check.10, label %checked.11
+check.10:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 108)
+  unreachable
+checked.11:
+  store i64 %t64, ptr %l19
+  %t66 = load i64, ptr %l19
+  store i64 %t66, ptr %l17
+  br label %bb12
+bb14:
+  %t67 = load i64, ptr %l13
+  store i64 %t67, ptr %l17
+  br label %bb12
+bb15:
+  %t68 = load i64, ptr %l0
+  ret i64 %t68
+bb16:
+  %t69 = load i64, ptr %l5
+  store i64 %t69, ptr %l0
+  br label %bb15
+bb17:
+  %t70 = load i64, ptr %l3
+  store i64 %t70, ptr %l0
+  br label %bb15
+}
+
+define internal i64 @"saw std.utf8.utf8_sequence_width(bytes: UnsafeConstPointer<Int8>, count: Int, at: Int)"(ptr %p1, i64 %p2, i64 %p3) #0 {
+entry:
+  %l0 = alloca i64, align 8
+  %l1 = alloca ptr, align 8
+  %l2 = alloca i64, align 8
+  %l3 = alloca i64, align 8
+  %l4 = alloca i64, align 8
+  %l5 = alloca i64, align 8
+  %l6 = alloca i8, align 1
+  %l7 = alloca i8, align 1
+  %l8 = alloca i8, align 1
+  %l9 = alloca i8, align 1
+  %l10 = alloca i64, align 8
+  %l11 = alloca i64, align 8
+  %l12 = alloca i8, align 1
+  %l13 = alloca i8, align 1
+  %l14 = alloca i64, align 8
+  %l15 = alloca i64, align 8
+  %l16 = alloca i8, align 1
+  %l17 = alloca i8, align 1
+  %l18 = alloca i8, align 1
+  %l19 = alloca i8, align 1
+  %l20 = alloca i64, align 8
+  %l21 = alloca i8, align 1
+  %l22 = alloca i8, align 1
+  %l23 = alloca i64, align 8
+  %l24 = alloca i8, align 1
+  %l25 = alloca ptr, align 8
+  %l26 = alloca i64, align 8
+  %l27 = alloca i8, align 1
+  %l28 = alloca i8, align 1
+  %l29 = alloca i64, align 8
+  %l30 = alloca i64, align 8
+  store ptr %p1, ptr %l1
+  store i64 %p2, ptr %l2
+  store i64 %p3, ptr %l3
+  br label %bb0
+bb0:
+  %t0 = load ptr, ptr %l1
+  %t1 = load i64, ptr %l3
+  %t2 = call i64 @"saw std.utf8.utf8_byte(bytes: UnsafeConstPointer<Int8>, at: Int)"(ptr %t0, i64 %t1)
+  store i64 %t2, ptr %l5
+  br label %bb1
+bb1:
+  %t3 = load i64, ptr %l5
+  store i64 %t3, ptr %l4
+  %t4 = load i64, ptr %l4
+  %t5 = load i64, ptr @"static std.utf8.ASCII_END"
+  %t6 = icmp slt i64 %t4, %t5
+  %t7 = zext i1 %t6 to i8
+  store i8 %t7, ptr %l6
+  %t8 = load i8, ptr %l6
+  %t9 = icmp ne i8 %t8, 0
+  br i1 %t9, label %bb3, label %bb4
+bb2:
+  %t10 = load i64, ptr %l4
+  %t11 = load i64, ptr @"static std.utf8.TWO_BYTE_LEAD_LOW"
+  %t12 = icmp slt i64 %t10, %t11
+  %t13 = zext i1 %t12 to i8
+  store i8 %t13, ptr %l8
+  %t14 = load i8, ptr %l8
+  %t15 = icmp ne i8 %t14, 0
+  br i1 %t15, label %bb8, label %bb7
+bb3:
+  store i64 1, ptr %l0
+  %t16 = load i64, ptr %l0
+  ret i64 %t16
+bb4:
+  br label %bb2
+bb5:
+  %t17 = load i64, ptr %l4
+  %t18 = load i64, ptr @"static std.utf8.THREE_BYTE_LEAD_LOW"
+  %t19 = icmp slt i64 %t17, %t18
+  %t20 = zext i1 %t19 to i8
+  store i8 %t20, ptr %l12
+  %t21 = load i8, ptr %l12
+  %t22 = icmp ne i8 %t21, 0
+  br i1 %t22, label %bb12, label %bb13
+bb6:
+  %t23 = load i8, ptr %l7
+  %t24 = icmp ne i8 %t23, 0
+  br i1 %t24, label %bb9, label %bb10
+bb7:
+  %t25 = load i64, ptr %l4
+  %t26 = load i64, ptr @"static std.utf8.LEAD_END"
+  %t27 = icmp sge i64 %t25, %t26
+  %t28 = zext i1 %t27 to i8
+  store i8 %t28, ptr %l9
+  %t29 = load i8, ptr %l9
+  store i8 %t29, ptr %l7
+  br label %bb6
+bb8:
+  store i8 1, ptr %l7
+  br label %bb6
+bb9:
+  store i64 -1, ptr %l10
+  %t30 = load i64, ptr %l10
+  store i64 %t30, ptr %l0
+  %t31 = load i64, ptr %l0
+  ret i64 %t31
+bb10:
+  br label %bb5
+bb11:
+  %t32 = load i64, ptr @"static std.utf8.CONTINUATION_LOW"
+  store i64 %t32, ptr %l14
+  %t33 = load i64, ptr @"static std.utf8.CONTINUATION_HIGH"
+  store i64 %t33, ptr %l15
+  %t34 = load i64, ptr %l4
+  %t35 = load i64, ptr @"static std.utf8.OVERLONG_THREE_LEAD"
+  %t36 = icmp eq i64 %t34, %t35
+  %t37 = zext i1 %t36 to i8
+  store i8 %t37, ptr %l16
+  %t38 = load i8, ptr %l16
+  %t39 = icmp ne i8 %t38, 0
+  br i1 %t39, label %bb17, label %bb18
+bb12:
+  store i64 2, ptr %l11
+  br label %bb11
+bb13:
+  %t40 = load i64, ptr %l4
+  %t41 = load i64, ptr @"static std.utf8.FOUR_BYTE_LEAD_LOW"
+  %t42 = icmp slt i64 %t40, %t41
+  %t43 = zext i1 %t42 to i8
+  store i8 %t43, ptr %l13
+  %t44 = load i8, ptr %l13
+  %t45 = icmp ne i8 %t44, 0
+  br i1 %t45, label %bb14, label %bb15
+bb14:
+  store i64 3, ptr %l11
+  br label %bb11
+bb15:
+  store i64 4, ptr %l11
+  br label %bb11
+bb16:
+  store i64 1, ptr %l20
+  br label %bb25
+bb17:
+  %t46 = load i64, ptr @"static std.utf8.OVERLONG_THREE_LOW"
+  store i64 %t46, ptr %l14
+  br label %bb16
+bb18:
+  %t47 = load i64, ptr %l4
+  %t48 = load i64, ptr @"static std.utf8.SURROGATE_LEAD"
+  %t49 = icmp eq i64 %t47, %t48
+  %t50 = zext i1 %t49 to i8
+  store i8 %t50, ptr %l17
+  %t51 = load i8, ptr %l17
+  %t52 = icmp ne i8 %t51, 0
+  br i1 %t52, label %bb19, label %bb20
+bb19:
+  %t53 = load i64, ptr @"static std.utf8.SURROGATE_HIGH"
+  store i64 %t53, ptr %l15
+  br label %bb16
+bb20:
+  %t54 = load i64, ptr %l4
+  %t55 = load i64, ptr @"static std.utf8.OVERLONG_FOUR_LEAD"
+  %t56 = icmp eq i64 %t54, %t55
+  %t57 = zext i1 %t56 to i8
+  store i8 %t57, ptr %l18
+  %t58 = load i8, ptr %l18
+  %t59 = icmp ne i8 %t58, 0
+  br i1 %t59, label %bb21, label %bb22
+bb21:
+  %t60 = load i64, ptr @"static std.utf8.OVERLONG_FOUR_LOW"
+  store i64 %t60, ptr %l14
+  br label %bb16
+bb22:
+  %t61 = load i64, ptr %l4
+  %t62 = load i64, ptr @"static std.utf8.MAX_SCALAR_LEAD"
+  %t63 = icmp eq i64 %t61, %t62
+  %t64 = zext i1 %t63 to i8
+  store i8 %t64, ptr %l19
+  %t65 = load i8, ptr %l19
+  %t66 = icmp ne i8 %t65, 0
+  br i1 %t66, label %bb23, label %bb24
+bb23:
+  %t67 = load i64, ptr @"static std.utf8.MAX_SCALAR_HIGH"
+  store i64 %t67, ptr %l15
+  br label %bb16
+bb24:
+  br label %bb16
+bb25:
+  %t68 = load i64, ptr %l20
+  %t69 = load i64, ptr %l11
+  %t70 = icmp slt i64 %t68, %t69
+  %t71 = zext i1 %t70 to i8
+  store i8 %t71, ptr %l21
+  %t72 = load i8, ptr %l21
+  %t73 = icmp ne i8 %t72, 0
+  br i1 %t73, label %bb27, label %bb26
+bb26:
+  %t74 = load i64, ptr %l11
+  store i64 %t74, ptr %l0
+  %t75 = load i64, ptr %l0
+  ret i64 %t75
+bb27:
+  br label %bb28
+bb28:
+  %t76 = load i64, ptr %l3
+  %t77 = load i64, ptr %l20
+  %t78 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t76, i64 %t77)
+  %t79 = extractvalue { i64, i1 } %t78, 0
+  %t80 = extractvalue { i64, i1 } %t78, 1
+  br i1 %t80, label %check.0, label %checked.1
+check.0:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 88)
+  unreachable
+checked.1:
+  store i64 %t79, ptr %l23
+  %t81 = load i64, ptr %l23
+  %t82 = load i64, ptr %l2
+  %t83 = icmp sge i64 %t81, %t82
+  %t84 = zext i1 %t83 to i8
+  store i8 %t84, ptr %l24
+  %t85 = load i8, ptr %l24
+  %t86 = icmp ne i8 %t85, 0
+  br i1 %t86, label %bb32, label %bb31
+bb29:
+  %t87 = load i64, ptr @"static std.utf8.CONTINUATION_LOW"
+  store i64 %t87, ptr %l14
+  %t88 = load i64, ptr @"static std.utf8.CONTINUATION_HIGH"
+  store i64 %t88, ptr %l15
+  %t89 = load i64, ptr %l20
+  %t90 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t89, i64 1)
+  %t91 = extractvalue { i64, i1 } %t90, 0
+  %t92 = extractvalue { i64, i1 } %t90, 1
+  br i1 %t92, label %check.2, label %checked.3
+check.2:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 93)
+  unreachable
+checked.3:
+  store i64 %t91, ptr %l30
+  %t93 = load i64, ptr %l30
+  store i64 %t93, ptr %l20
+  br label %bb25
+bb30:
+  %t94 = load i8, ptr %l22
+  %t95 = icmp ne i8 %t94, 0
+  br i1 %t95, label %bb34, label %bb35
+bb31:
+  %t96 = load ptr, ptr %l1
+  store ptr %t96, ptr %l25
+  %t97 = load i64, ptr %l3
+  %t98 = load i64, ptr %l20
+  %t99 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %t97, i64 %t98)
+  %t100 = extractvalue { i64, i1 } %t99, 0
+  %t101 = extractvalue { i64, i1 } %t99, 1
+  br i1 %t101, label %check.4, label %checked.5
+check.4:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 88)
+  unreachable
+checked.5:
+  store i64 %t100, ptr %l26
+  %t102 = load ptr, ptr %l25
+  %t103 = load i64, ptr %l26
+  %t104 = load i64, ptr %l14
+  %t105 = load i64, ptr %l15
+  %t106 = call i8 @"saw std.utf8.utf8_byte_in(bytes: UnsafeConstPointer<Int8>, at: Int, low: Int, high: Int)"(ptr %t102, i64 %t103, i64 %t104, i64 %t105)
+  store i8 %t106, ptr %l27
+  br label %bb33
+bb32:
+  store i8 1, ptr %l22
+  br label %bb30
+bb33:
+  %t107 = load i8, ptr %l27
+  %t108 = xor i8 %t107, 1
+  store i8 %t108, ptr %l28
+  %t109 = load i8, ptr %l28
+  store i8 %t109, ptr %l22
+  br label %bb30
+bb34:
+  %t110 = load i64, ptr %l20
+  %t111 = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 0, i64 %t110)
+  %t112 = extractvalue { i64, i1 } %t111, 0
+  %t113 = extractvalue { i64, i1 } %t111, 1
+  br i1 %t113, label %check.6, label %checked.7
+check.6:
+  call void @__saw_fail_overflow(ptr @.bytes.51, i64 8, i64 89)
+  unreachable
+checked.7:
+  store i64 %t112, ptr %l29
+  %t114 = load i64, ptr %l29
+  store i64 %t114, ptr %l0
+  %t115 = load i64, ptr %l0
+  ret i64 %t115
+bb35:
+  br label %bb29
+}
+
+define internal i8 @"saw std.utf8.utf8_byte_in(bytes: UnsafeConstPointer<Int8>, at: Int, low: Int, high: Int)"(ptr %p1, i64 %p2, i64 %p3, i64 %p4) #0 {
+entry:
+  %l0 = alloca i8, align 1
+  %l1 = alloca ptr, align 8
+  %l2 = alloca i64, align 8
+  %l3 = alloca i64, align 8
+  %l4 = alloca i64, align 8
+  %l5 = alloca i64, align 8
+  %l6 = alloca i64, align 8
+  %l7 = alloca i8, align 1
+  %l8 = alloca i8, align 1
+  %l9 = alloca i8, align 1
+  store ptr %p1, ptr %l1
+  store i64 %p2, ptr %l2
+  store i64 %p3, ptr %l3
+  store i64 %p4, ptr %l4
+  br label %bb0
+bb0:
+  %t0 = load ptr, ptr %l1
+  %t1 = load i64, ptr %l2
+  %t2 = call i64 @"saw std.utf8.utf8_byte(bytes: UnsafeConstPointer<Int8>, at: Int)"(ptr %t0, i64 %t1)
+  store i64 %t2, ptr %l6
+  br label %bb1
+bb1:
+  %t3 = load i64, ptr %l6
+  store i64 %t3, ptr %l5
+  %t4 = load i64, ptr %l5
+  %t5 = load i64, ptr %l3
+  %t6 = icmp sge i64 %t4, %t5
+  %t7 = zext i1 %t6 to i8
+  store i8 %t7, ptr %l8
+  %t8 = load i8, ptr %l8
+  %t9 = icmp ne i8 %t8, 0
+  br i1 %t9, label %bb3, label %bb4
+bb2:
+  %t10 = load i8, ptr %l7
+  store i8 %t10, ptr %l0
+  %t11 = load i8, ptr %l0
+  ret i8 %t11
+bb3:
+  %t12 = load i64, ptr %l5
+  %t13 = load i64, ptr %l4
+  %t14 = icmp sle i64 %t12, %t13
+  %t15 = zext i1 %t14 to i8
+  store i8 %t15, ptr %l9
+  %t16 = load i8, ptr %l9
+  store i8 %t16, ptr %l7
+  br label %bb2
+bb4:
+  store i8 0, ptr %l7
+  br label %bb2
+}
+
+define internal i64 @"saw std.utf8.utf8_byte(bytes: UnsafeConstPointer<Int8>, at: Int)"(ptr %p1, i64 %p2) #0 {
+entry:
+  %l0 = alloca i64, align 8
+  %l1 = alloca ptr, align 8
+  %l2 = alloca i64, align 8
+  %l3 = alloca i64, align 8
+  %l4 = alloca i8, align 1
+  %l5 = alloca i64, align 8
+  store ptr %p1, ptr %l1
+  store i64 %p2, ptr %l2
+  br label %bb0
+bb0:
+  %t0 = load i64, ptr %l2
+  store i64 %t0, ptr %l3
+  %t1 = load ptr, ptr %l1
+  %t2 = load i64, ptr %l3
+  %t3 = mul i64 %t2, 1
+  %t4 = getelementptr i8, ptr %t1, i64 %t3
+  %t5 = load i8, ptr %t4
+  store i8 %t5, ptr %l4
+  %t6 = load i8, ptr %l4
+  %t7 = zext i8 %t6 to i64
+  %t8 = trunc i64 %t7 to i8
+  %t9 = icmp eq i8 %t8, %t6
+  %t10 = icmp sge i64 %t7, 0
+  %t11 = and i1 %t9, %t10
+  %t12 = zext i8 %t6 to i64
+  store i64 %t12, ptr %l5
+  %t13 = load i64, ptr %l5
+  store i64 %t13, ptr %l0
+  %t14 = load i64, ptr %l0
+  ret i64 %t14
 }
 
 define internal void @"saw try failure std.alloc.AllocError"(ptr %file, i64 %file_len, i64 %line, ptr %error) noinline noreturn #0 {
@@ -4370,7 +5210,7 @@ entry:
   store ptr %t7, ptr %t9
   %t10 = getelementptr i8, ptr %t8, i64 16
   store i64 %t2, ptr %t10
-  call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr @.bytes.51, i64 13, ptr %t8, i64 1)
+  call void @__saw_fail_parts(ptr %file, i64 %file_len, i64 %line, ptr @.bytes.52, i64 13, ptr %t8, i64 1)
   unreachable
 }
 

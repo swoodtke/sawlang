@@ -1,6 +1,6 @@
 # The cone of compiler/tests/std/cone/process_wait_blocking.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 123 declarations in 13 modules
+# 132 declarations in 14 modules
 
 std.alloc: 8
   extern __saw_rt_alloc
@@ -109,7 +109,8 @@ std.string: 11
   method String.len
   struct String
 
-std.stringbuilder: 15
+std.stringbuilder: 20
+  enum BuilderMark
   init StringBuilder.init
   method StringBuilder.append
   method StringBuilder.append_byte
@@ -117,13 +118,17 @@ std.stringbuilder: 15
   method StringBuilder.append_decimal_wide
   method StringBuilder.append_scalar_bytes
   method StringBuilder.append_text
+  method StringBuilder.cut_before
   method StringBuilder.deinit
   method StringBuilder.grow_target
+  method StringBuilder.has
   method StringBuilder.is_continuation
+  method StringBuilder.is_truncated
   method StringBuilder.mark_truncated
   method StringBuilder.overflow
   method StringBuilder.place_byte
   method StringBuilder.reserve_bytes
+  method StringBuilder.set
   struct StringBuilder
 
 std.systemerror: 6
@@ -133,6 +138,12 @@ std.systemerror: 6
   method SystemError.of
   method SystemError.raised
   struct SystemError
+
+std.utf8: 4
+  func utf8_byte
+  func utf8_byte_in
+  func utf8_cut_before_last
+  func utf8_sequence_width
 
 std.vector: 15
   func most_elements

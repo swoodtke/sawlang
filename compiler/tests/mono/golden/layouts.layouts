@@ -8,6 +8,7 @@
 &std.stringbuilder.StringBuilder: size 8 align 8 pointer
 &std.vector.Vector<Int, std.alloc.GlobalAllocator>: size 8 align 8 pointer
 &var Int: size 8 align 8 pointer
+&var Int8: size 8 align 8 pointer
 &var Result<Int, Int>: size 8 align 8 pointer
 &var Result<Int32, Int8>: size 8 align 8 pointer
 &var Result<Void, std.alloc.AllocError>: size 8 align 8 pointer
@@ -51,5 +52,6 @@ std.alloc.AllocError: size 16 align 8 record offsets 0 8
 std.alloc.GlobalAllocator: size 0 align 1 record offsets
 std.atomic.LoadOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, SequentiallyConsistent=4
 std.atomic.MemoryOrder: size 1 align 1 int tag 1, Relaxed=0, Acquire=1, Release=2, AcquireRelease=3, SequentiallyConsistent=4
+std.stringbuilder.BuilderMark: size 1 align 1 int tag 1, Truncated=1, RawBytes=2
 std.stringbuilder.StringBuilder: size 40 align 8 record offsets 0 16 24 32 33
 std.vector.Vector<Int, std.alloc.GlobalAllocator>: size 32 align 8 record offsets 0 16 24

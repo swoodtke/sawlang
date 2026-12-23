@@ -1,0 +1,18 @@
+// `StringBuilder.build` panics when raw bytes leave text that is not UTF-8, and
+// names the offset where it stops being so: a `String` is always UTF-8. The
+// same bytes given to `String.validate_utf8` are an error, not a panic.
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: StringBuilder.build: invalid UTF-8 at byte offset 3; String.validate_utf8 checks bytes before they are appended
+
+func main() {
+    let latin: [UInt8; 5] = [99, 97, 102, 233, 33]    // "café!" in Latin-1
+    match String.validate_utf8(&latin) {
+        case Ok(_) -> print("valid"),
+        case Err(e) -> print("{}", e)
+    }
+    var out = StringBuilder()
+    for i in 0..latin.len() {
+        try! out.append(Byte(latin[i]))
+    }
+    print(out.build())
+}

@@ -10,6 +10,7 @@
 import std.float.{float_append}
 import std.mem.{copy_bytes}
 import std.string.{string_from_bytes}
+import std.utf8.{utf8_cut_before_last, utf8_error_offset}
 
 static ASCII_ZERO: Int = 48
 static MINUS_SIGN: Int = 45
@@ -45,6 +46,28 @@ static SIX_BITS: Int = 64
 static TWELVE_BITS: Int = 4096
 static EIGHTEEN_BITS: Int = 262144
 
+// What a builder's `marks` record, a bit each, here and in
+// `FixedStringBuilder`.
+public(package) enum BuilderMark: UInt8 {
+    // A fixed builder's text was cut and ends in `…`.
+    case Truncated = 1 << 0,
+    // A byte of 0x80 or more came through `append(b: Byte)`. That is the one
+    // way in for bytes that may not be UTF-8, so the text of a builder with
+    // this mark, and of no other, is checked before it is a `String`.
+    case RawBytes = 1 << 1
+}
+
+// `build` for text with raw bytes in it, which panics unless it is UTF-8. One
+// out-of-line call, so any other text pays for the test of its mark alone
+// (SL-1254).
+@inline(never)
+func stringbuilder_checked_text(text: UnsafeConstPointer<Int8>, count: Int) unsafe -> String {
+    if let offset = utf8_error_offset(text, count) {
+        panic("StringBuilder.build: invalid UTF-8 at byte offset {}; String.validate_utf8 checks bytes before they are appended", offset)
+    }
+    string_from_bytes(text, count)
+}
+
 /// A buffer of UTF-8 text, growable or over fixed storage.
 public struct StringBuilder {
     private buffer: UnsafePointer<Int8>?  // `render_fixed` reads this as field 0; moving it changes codegen
@@ -53,7 +76,8 @@ public struct StringBuilder {
     // The buffer is caller storage, never grown and never freed; overflow
     // truncates and marks instead of reallocating.
     private fixed: Bool
-    private truncated: Bool
+    // The `BuilderMark`s that hold.
+    private marks: UInt8
 }
 
 // The buffer pointer blocks the derivation, but a builder owns its bytes: every
@@ -65,7 +89,7 @@ extension StringBuilder {
     /// Creates an empty growable builder, which allocates nothing until text
     /// arrives.
     public init() unsafe -> StringBuilder {
-        StringBuilder(buffer: None, length: 0, capacity: 0, fixed: false, truncated: false)
+        StringBuilder(buffer: None, length: 0, capacity: 0, fixed: false, marks: 0)
     }
 
     /// Creates a builder over caller storage that never allocates.
@@ -81,7 +105,7 @@ extension StringBuilder {
             panic("StringBuilder(bytes:capacity:): capacity is too small to format into")
         }
         bytes[0] = 0
-        StringBuilder(buffer: bytes, length: 0, capacity: capacity, fixed: true, truncated: false)
+        StringBuilder(buffer: bytes, length: 0, capacity: capacity, fixed: true, marks: 0)
     }
 
     /// Returns the number of bytes appended so far.
@@ -99,7 +123,15 @@ extension StringBuilder {
     /// Always `false` for a growable builder. Once `true` it stays so until
     /// `clear`, and the built text ends in `…`.
     public func is_truncated(&self) -> Bool {
-        self.truncated
+        self.has(BuilderMark.Truncated)
+    }
+
+    func has(&self, mark: BuilderMark) -> Bool {
+        (self.marks & (mark as UInt8)) != 0
+    }
+
+    func set(&var self, mark: BuilderMark) {
+        self.marks = self.marks | (mark as UInt8)
     }
 
     /// Appends the bytes of `s`.
@@ -125,11 +157,7 @@ extension StringBuilder {
             return AllocError(size: self.grow_target(needed), align: 1)
         }
         if let buf = self.buffer {
-            var i = 0
-            while i < n {
-                buf[self.length + i] = Int8.from(truncating: s.byte_at(i))
-                i = i + 1
-            }
+            copy_bytes(s.c_bytes(), (&var buf[self.length]) as UnsafePointer<Int8>, n)
             self.length = self.length + n
             buf[self.length] = 0
         }
@@ -282,6 +310,26 @@ extension StringBuilder {
     /// `append(Byte(65))` writes `A`. Returns `Err(AllocError)` when a
     /// growable builder cannot grow, leaving it unchanged; a fixed builder
     /// that is full truncates instead.
+    ///
+    /// A byte of 0x80 or more is one part of a character, and `build` panics if
+    /// the parts do not make one. Check bytes that come from outside the
+    /// program first, so that bad input is an error and not a panic:
+    ///
+    /// ```saw
+    /// import std.string.{Utf8Error}
+    ///
+    /// func quoted(line: &[UInt8]) -> Result<String, Utf8Error> {
+    ///     try String.validate_utf8(&line)
+    ///     var out = StringBuilder()
+    ///     for i in 0..line.len() {
+    ///         if line[i] == 34 {
+    ///             try! out.append("\\")
+    ///         }
+    ///         try! out.append(Byte(line[i]))
+    ///     }
+    ///     return out.build()
+    /// }
+    /// ```
     public func append(&var self, b: Byte) -> Result<Void, AllocError> {
         self.append_byte(b as Int)
     }
@@ -290,12 +338,19 @@ extension StringBuilder {
         let needed = self.length + 2
         if not self.reserve_bytes(needed) {
             if self.fixed {
-                self.mark_truncated()
+                self.cut_before(b)
                 return
             }
             return AllocError(size: self.grow_target(needed), align: 1)
         }
-        self.place_byte(b)
+        if b >= ONE_BYTE_END {
+            self.set(BuilderMark.RawBytes)
+        }
+        if let buf = self.buffer {
+            buf[self.length] = Int8.from(truncating: b)
+            self.length = self.length + 1
+            buf[self.length] = 0
+        }
         return
     }
 
@@ -347,7 +402,7 @@ extension StringBuilder {
     /// truncated afterwards.
     public func clear(&var self) unsafe {
         self.length = 0
-        self.truncated = false
+        self.marks = 0
         if let buf = self.buffer {
             buf[0] = 0
         }
@@ -355,11 +410,19 @@ extension StringBuilder {
 
     /// Returns the text appended so far as a new `String`.
     ///
-    /// Panics if the String's allocation is refused, as every String producer
-    /// does.
+    /// Panics if the bytes given to `append(b: Byte)` leave text that is not
+    /// UTF-8, naming the offset where it stops being so; text from every other
+    /// `append` always is. `String.validate_utf8(&bytes)` checks bytes before
+    /// they are appended and returns a `Result`, and `String.from_utf8(&bytes)`
+    /// makes a `String` of them with no builder. Panics too if the String's
+    /// allocation is refused, as every String producer does.
     public func build(&self) unsafe -> String {
         if let buf = self.buffer {
-            return string_from_bytes(buf as UnsafeConstPointer<Int8>, self.length)
+            let text = buf as UnsafeConstPointer<Int8>
+            if self.has(BuilderMark.RawBytes) {
+                return stringbuilder_checked_text(text, self.length)
+            }
+            return string_from_bytes(text, self.length)
         }
         ""
     }
@@ -382,7 +445,7 @@ extension StringBuilder {
     // UTF-8 boundary, then the marker. The marker's room is held back by
     // `reserve_bytes`, so no placed text is overwritten.
     func overflow(&var self, s: &String, n: Int) unsafe {
-        if self.truncated {
+        if self.is_truncated() {
             return
         }
         if let buf = self.buffer {
@@ -403,13 +466,29 @@ extension StringBuilder {
         self.mark_truncated()
     }
 
-    // Stamps `…` at the end and seals a fixed builder; once marked, its length
-    // sits at the text limit, so every later append returns here.
-    func mark_truncated(&var self) unsafe {
-        if self.truncated {
+    // A full fixed builder's next raw byte `b`, for which there is no room.
+    // When `b` continues a character, the bytes of it already placed go too,
+    // so the text is cut between characters. The marker's room holds `b` while
+    // that is decided.
+    func cut_before(&var self, b: Int) unsafe {
+        if self.is_truncated() {
             return
         }
-        self.truncated = true
+        if let buf = self.buffer {
+            buf[self.length] = Int8.from(truncating: b)
+            self.length = utf8_cut_before_last(buf as UnsafeConstPointer<Int8>, self.length + 1)
+        }
+        self.mark_truncated()
+    }
+
+    // Stamps `…` at the end and seals a fixed builder. A cut gives up at most
+    // three bytes of the text limit and the marker takes three, so the length
+    // is then at the limit or past it, and every later append returns here.
+    func mark_truncated(&var self) unsafe {
+        if self.is_truncated() {
+            return
+        }
+        self.set(BuilderMark.Truncated)
         if let buf = self.buffer {
             buf[self.length] = Int8.from(truncating: MARKER_BYTE_0)
             buf[self.length + 1] = Int8.from(truncating: MARKER_BYTE_1)

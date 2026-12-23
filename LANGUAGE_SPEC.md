@@ -1552,11 +1552,12 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   rejected *at lex time*, so a literal can never hold an invalid scalar. It
   composes with interpolation: `"{x} \u{2713}"`. Source files with CRLF
   (`\r\n`) line endings lex cleanly — a `\r` between tokens is line whitespace.
-- **UTF-8 guarantee.** A `String` always holds valid UTF-8. Two doors admit
-  bytes and both enforce it: **string literals** are validated for free — source
+- **UTF-8 guarantee.** A `String` always holds valid UTF-8. Three doors admit
+  bytes and each enforces it: **string literals** are validated for free — source
   files are decoded as UTF-8 before lexing, and the only escape that introduces
   a code point (`\u{...}`) is scalar-validated at lex time (there are no
-  byte/`\x` escapes), so an invalid-UTF-8 literal cannot be written; and
+  byte/`\x` escapes), so an invalid-UTF-8 literal cannot be written; a builder's
+  `append(b: Byte)` is checked when the text is built (below); and
   **`String.from_utf8(bytes: &[UInt8]) -> Result<String, Utf8Error>`** copies
   the bytes into a fresh string after a full runtime UTF-8 scan (rejecting
   invalid lead/continuation bytes, overlong encodings, UTF-16 surrogates,
@@ -1589,6 +1590,39 @@ language with no `move` discipline — `greet(s)` does not consume `s`.
   }
   print(String.from_utf8(&reply, replacement: "?"))     // prints: caf?!
   print(String.validate_utf8(&reply[..3]).is_ok())      // prints: true
+  ```
+
+  `StringBuilder.append(b: Byte)` and `FixedStringBuilder.append(b: Byte)` add
+  one raw byte, so a builder can hold bytes that are not UTF-8. `build()` and
+  `as_string()` check the text when a byte of 0x80 or more came in that way, and
+  panic naming the offset:
+  `StringBuilder.build: invalid UTF-8 at byte offset 3; String.validate_utf8 checks bytes before they are appended`.
+  No other `append` can add an invalid byte, so other text is not scanned. A
+  program that builds text from bytes it did not make checks them with
+  `String.validate_utf8` first, which makes bad input an error to handle:
+
+  ```saw
+  import std.string.{Utf8Error}
+
+  func quoted(line: &[UInt8]) -> Result<String, Utf8Error> {
+      try String.validate_utf8(&line)
+      var out = StringBuilder()
+      for i in 0..line.len() {
+          if line[i] == 34 {
+              try! out.append("\\")
+          }
+          try! out.append(Byte(line[i]))
+      }
+      return out.build()
+  }
+
+  func main() {
+      let bad: [UInt8; 2] = [97, 233]
+      match quoted(&bad) {
+          case Ok(text) -> print(text),
+          case Err(e) -> print("{}", e)    // prints: invalid UTF-8 at byte offset 1
+      }
+  }
   ```
 
   The std operations that take text from the operating system (an environment
@@ -3610,8 +3644,10 @@ produce the same bytes at every width.
 **Status: implemented.** `StringBuilder(bytes:capacity:)` builds over
 caller-provided storage instead of the heap. It never grows and never frees:
 content that does not fit is cut on a UTF-8 boundary and the marker `…` is
-stamped in its place, so a shortened result says it was shortened.
-`is_truncated()` reports it, and stays true until `clear()`.
+stamped in its place, so a shortened result says it was shortened. A character
+appended one byte at a time is kept whole or dropped whole too: when a byte of
+it does not fit, the ones already placed are taken back. `is_truncated()`
+reports a cut, and stays true until `clear()`.
 
 ```saw
 func main() unsafe {
