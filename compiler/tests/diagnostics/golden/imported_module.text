@@ -1,0 +1,6 @@
+shapes.saw:3:5: cannot find `sdie` in scope; did you mean `side`?
+    3 |     sdie * side
+      |     ^^^^
+  [name.undefined]
+
+1 error

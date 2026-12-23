@@ -39,13 +39,17 @@ public func ll_level_word(level: LlLevel) -> String {
 
 // One entry of a list file: the level its file names, its text (a symbol, a
 // qualified name or `module.*`), whether a `?` allows it to match nothing,
-// and where it was written.
+// where it was written, and the file's whole text with the bytes of the
+// entry's line it takes, its `?` included.
 public struct LlLevelEntry {
     level: LlLevel
     text: String
     optional: Bool
     file: String
     line: Int
+    source: String
+    start: Int
+    end: Int
 }
 
 // Reads `text`, the contents of the list file `file` for `level`, into
@@ -54,9 +58,12 @@ public struct LlLevelEntry {
 // closure's symbol (`closure#0 of ...`) keeps its own.
 public func ll_parse_function_list(level: LlLevel, file: String, text: String, entries: &var Vector<LlLevelEntry>) {
     let lines = try! text.split("\n")
+    var next = 0
     var n = 0
     while n < lines.len() {
         let raw = lines[n]
+        let start = next
+        next = start + raw.len() + 1
         n = n + 1
         var cut = raw.len()
         var at = 0
@@ -77,6 +84,7 @@ public func ll_parse_function_list(level: LlLevel, file: String, text: String, e
         if entry.len() == 0 {
             continue
         }
-        try! entries.push(LlLevelEntry(level: level, text: entry, optional: optional, file: file, line: n))
+        try! entries.push(LlLevelEntry(level: level, text: entry, optional: optional, file: file, line: n, source: text,
+                                       start: start, end: start + raw.substring(0, cut).trim_end().len()))
     }
 }

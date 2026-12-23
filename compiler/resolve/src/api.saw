@@ -1,6 +1,7 @@
 // The resolve stage's entry points: a program resolved from its entry file,
 // and the record `sawc resolve` prints for it.
 
+import sawparse.report.{Report, ReportEntry, ReportKind, report_one_line}
 import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_same_binding}
 import sawresolve.lang.{ResLang}
@@ -136,14 +137,16 @@ public func resolve_record_from(out: &var StringBuilder, p: &var ResProgram, sta
     var layer = front_layer(FrontLayerKind.Program)
     res_run_layer(&var p, &var layer, &inputs)
     let first = if start.verified_std { layer.module_first } else { 0 }
+    var report = Report()
     var k = 0
     while k < p.diags.len() {
         let d = p.diags[k]
         if not d.note || options.notes {
-            append_res_diag(out: &var out, p: &p, d: &d)
+            append_res_diag(out: &var report, p: &p, d: &d)
         }
         k = k + 1
     }
+    try! out.append(report.records())
     try! out.append(start.checked)
     var m = first
     while m < p.module_count() {
@@ -176,39 +179,23 @@ public func resolve_record_from(out: &var StringBuilder, p: &var ResProgram, sta
     0
 }
 
-// A record's message: a tab or a line break in the source a refusal repeats
-// would end its field, or the record, so each control character is a space.
+// THE REPORT ENTRY of bytes `start ..< end` of module `m`: its file, its
+// position and its text as program `p` holds them. A module whose file could
+// not be read has no text.
 // ENTRY POINTS:
 //     append_res_diag
 //     append_tc_diag
 //     mir_append_diag
-public func res_append_message(out: &var StringBuilder, message: &String) {
-    var from = 0
-    var k = 0
-    while k < message.len() {
-        if (message.byte_at(k) as Int) < 32 {
-            try! out.append(message.substring(from, k))
-            try! out.append(" ")
-            from = k + 1
-        }
-        k = k + 1
-    }
-    try! out.append(message.substring(from, message.len()))
+//     append_lint_findings
+//     driver_fix_module
+public func res_report_entry(p: &ResProgram, m: Int, start: Int, end: Int, kind: ReportKind, id: String,
+                             message: String) -> ReportEntry {
+    let source: String? = if p.module(m).line_count == 0 { None } else { p.module_text(m) }
+    ReportEntry(kind: kind, id: id, file: p.module_file(m), at: p.position(m, start), source: source, start: start,
+                end: end, message: message, form: "")
 }
 
-// `ERROR<TAB>id<TAB>file:line:col<TAB>message`, or `NOTE` for a note.
-public func append_res_diag(out: &var StringBuilder, p: &ResProgram, d: &ResDiag) {
-    if d.note {
-        try! out.append("NOTE\t")
-    } else {
-        try! out.append("ERROR\t")
-    }
-    try! out.append(d.id)
-    try! out.append("\t")
-    try! out.append(p.module_file(d.module))
-    try! out.append(":")
-    try! out.append(p.position_text(d.module, d.start))
-    try! out.append("\t")
-    res_append_message(&var out, &d.message)
-    try! out.append("\n")
+public func append_res_diag(out: &var Report, p: &ResProgram, d: &ResDiag) {
+    let kind = if d.note { ReportKind.Note } else { ReportKind.Error }
+    out.add(res_report_entry(&p, d.module, d.start, d.end, kind, d.id, report_one_line(d.message)))
 }

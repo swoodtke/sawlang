@@ -61,6 +61,8 @@ Steps, each printed, the first failure ending the run:
      (hosted and image) and not `blade test`; a dependency's `[lint]` is not read; a name in two
      lists, an unknown name and a wrong type are refused. `blade lint` and `blade fix` compile as
      `blade build` does (a runtime package, an `[sos]` image under `--target`, `--module-path`).
+  5k. `blade build` of a program that is refused shows sawc's diagnostics as text with the source
+     line on a pseudo-terminal, and as records through a pipe.
   6. `blade new` and `blade run` make and run a package in a directory under
      `.build/`.
 
@@ -91,6 +93,7 @@ import build  # noqa: E402
 import child_groups  # noqa: E402
 import gate_report  # noqa: E402
 import patch_gate  # noqa: E402
+import pseudo_terminal  # noqa: E402
 
 BLADE_DIR = os.path.join(REPO, "blade")
 LIBS_DIR = os.path.join(REPO, "libs")
@@ -3614,6 +3617,25 @@ def check_blade_test_diagnostics(binary=None):
         raise Failure("blade test should report broken as FAILED and fine as ok\n%s" % out)
 
 
+def check_blade_diagnostics_form(binary=None):
+    """sawc inherits Blade's standard output, so `blade build` on a terminal shows each diagnostic
+    with its source line and through a pipe prints records."""
+    binary = binary or SELF_BUILT
+    work = os.path.join(WORK_DIR, "diagnostics_form")
+    shutil.rmtree(work, ignore_errors=True)
+    write_text(os.path.join(work, "Saw.toml"), '[package]\nname = "form"\nversion = "0.1.0"\n')
+    write_text(os.path.join(work, "src", "main.saw"),
+               "func main() {\n    let count = 3\n    print(cuont + 1)\n}\n")
+    print("blade: blade build shows source lines on a terminal and prints records through a pipe", flush=True)
+    code, piped = run_blade(binary, ["build"], work)
+    if code == 0 or "ERROR\tname.undefined\t" not in piped or "^" in piped:
+        raise Failure("blade build through a pipe exited %s without sawc's record\n%s" % (code, piped))
+    terminal_code, shown = pseudo_terminal.run([binary, "build"], work, blade_environment(), BUILD_TIMEOUT_S)
+    if (terminal_code != code or "    3 |     print(cuont + 1)\n      |           ^^^^^\n  [name.undefined]\n" not in shown
+            or "\n1 error\n" not in shown or "ERROR\t" in shown):
+        raise Failure("blade build on a terminal exited %s without the source line\n%s" % (terminal_code, shown))
+
+
 def check_blade_test_debug_map(binary=None):
     """`blade test` of a package with its own `[native]` C sources links the test without the debug
     map naming an object that is not there (a warning on arm64 macOS only)."""
@@ -3690,6 +3712,7 @@ def lane():
         check_blade_lint()
         check_lz4_image()
         check_blade_test_diagnostics()
+        check_blade_diagnostics_form()
         check_blade_test_debug_map()
         shutil.rmtree(SMOKE_DIR, ignore_errors=True)
         os.makedirs(SMOKE_DIR)

@@ -10,6 +10,7 @@ import sawasserts.layout.{asserts_inputs}
 import sawmono.api.{mono_append_findings, mono_from_front, mono_front_program, mono_front_std}
 import sawmono.dump
 import sawmono.frontimage.{FrontCut, front_image_decode, front_image_encode}
+import sawparse.report.{Report}
 import sawtarget.layout.{target_front_end}
 import std.data.{Data}
 
@@ -68,18 +69,14 @@ public func pin_load_equals_run(path: String, names: &Vector<String>, dirs: &Vec
     mono_front_program(&var loaded, &inputs, false)
     assert(same(&image_of(&run), &image_of(&loaded)),
            "{}: the front end's state after the program's layer differs once std's image is read", path)
-    var computed_out = StringBuilder()
-    let computed = mono_from_front(out: &var computed_out, front: move run, notes: false)
-    var loaded_out = StringBuilder()
-    let mono = mono_from_front(out: &var loaded_out, front: move loaded, notes: false)
-    var a = StringBuilder()
-    try! a.append(computed_out.build())
+    var a = Report()
+    let computed = mono_from_front(out: &var a, front: move run, notes: false)
+    var b = Report()
+    let mono = mono_from_front(out: &var b, front: move loaded, notes: false)
     mono_append_findings(out: &var a, mono: &computed)
-    var b = StringBuilder()
-    try! b.append(loaded_out.build())
     mono_append_findings(out: &var b, mono: &mono)
-    let record = a.build()
-    assert(record.equals(b.build()), "{}: the record differs once std's image is read", path)
+    let record = a.records()
+    assert(record.equals(b.records()), "{}: the record differs once std's image is read", path)
     assert(computed.blocked == refused && mono.blocked == refused, "{}: refused is {}, not {}", path,
            computed.blocked, refused)
     if refused {

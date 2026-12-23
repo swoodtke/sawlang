@@ -23,6 +23,7 @@ import sawmono.api.{mono_append_findings, mono_from_front, mono_lower_cut, mono_
 import sawmono.frontimage.{FrontCut}
 import sawmono.program.{MonoProgram}
 import sawmono.worklist.{mono_rules}
+import sawparse.report.{Report}
 import sawtarget.layout.{Target}
 import sawtypecheck.program.{TcTarget}
 
@@ -75,7 +76,7 @@ public func coro_lower_cut(out: &var StringBuilder, front: FrontCut, path: Strin
 
 // `coro_lower_cut` for `front`, the whole front end with every layer already
 // run, as the driver brings it from the front cache.
-public func coro_lower_front(out: &var StringBuilder, front: FrontCut, notes: Bool) -> CoroProgram {
+public func coro_lower_front(out: &var Report, front: FrontCut, notes: Bool) -> CoroProgram {
     let mono = mono_from_front(out: &var out, front: move front, notes: notes)
     coro_decide(move mono)
 }
@@ -166,7 +167,9 @@ public func coro_record(out: &var StringBuilder, front: FrontCut, path: String, 
     var coro = coro_lower_cut(out: &var out, front: move front, path: path, notes: options.notes, names: &names,
                               dirs: &dirs, no_hidden_alloc: options.no_hidden_alloc)
     coro.max_task_frame = options.max_task_frame
-    coro_append_findings(out: &var out, coro: &coro)
+    var report = Report()
+    coro_append_findings(out: &var report, coro: &coro)
+    try! out.append(report.records())
     var status = 0
     if coro.blocked || coro.diags.len() > 0 || coro.problems.len() > 0 {
         status = 1
@@ -181,13 +184,15 @@ public func coro_record(out: &var StringBuilder, front: FrontCut, path: String, 
         coro_check_task_frames(&var coro)
         // A frame that does not fit, or a task's frame over the limit, is
         // refused as the layout meets it.
+        var refused = Report()
         var d = seen
         while d < coro.diags.len() {
             let diag = coro.diags[d]
-            mir_append_diag(out: &var out, p: &coro.mono.dp.bc.mir, d: &diag)
+            mir_append_diag(out: &var refused, p: &coro.mono.dp.bc.mir, d: &diag)
             status = 1
             d = d + 1
         }
+        try! out.append(refused.records())
         coro_dump_layouts(&coro, &var out)
     }
     if options.lowered && not coro.blocked {
@@ -211,7 +216,7 @@ public func coro_record(out: &var StringBuilder, front: FrontCut, path: String, 
 
 // Mono's refusals and the invariants it met, then this stage's, each in the
 // order met.
-public func coro_append_findings(out: &var StringBuilder, coro: &CoroProgram) {
+public func coro_append_findings(out: &var Report, coro: &CoroProgram) {
     mono_append_findings(out: &var out, mono: &coro.mono)
     var k = 0
     while k < coro.diags.len() {
@@ -219,11 +224,13 @@ public func coro_append_findings(out: &var StringBuilder, coro: &CoroProgram) {
         mir_append_diag(out: &var out, p: &coro.mono.dp.bc.mir, d: &d)
         k = k + 1
     }
+    var lines = StringBuilder()
     k = 0
     while k < coro.problems.len() {
-        try! out.append("INVARIANT\tcoro\t")
-        try! out.append(coro.problems.get(k) ?? "")
-        try! out.append("\n")
+        try! lines.append("INVARIANT\tcoro\t")
+        try! lines.append(coro.problems.get(k) ?? "")
+        try! lines.append("\n")
         k = k + 1
     }
+    out.add_invariants(lines.build())
 }

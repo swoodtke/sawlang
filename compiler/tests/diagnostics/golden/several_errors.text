@@ -1,0 +1,16 @@
+main.saw:3:11: cannot find `cuont` in scope; did you mean `count`?
+    3 |     print(cuont + 1)
+      |           ^^^^^
+  [name.undefined]
+
+main.saw:4:21: expected `Int`, the type of the annotated binding, and found `String`
+    4 |     let text: Int = "three"
+      |                     ^^^^^^^
+  [type.mismatch]
+
+main.saw:5:8: a condition is a `Bool`, and this is `Int`
+    5 |     if count { print(1) }
+      |        ^^^^^
+  [type.mismatch]
+
+3 errors

@@ -1,0 +1,3 @@
+FILE	main.saw
+ERROR	name.undefined	main.saw:2:314	cannot find `missing` in scope
+# 3 newlines end it

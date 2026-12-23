@@ -1,0 +1,5 @@
+FILE	main.saw
+ERROR	resolve.parse-refused	shapes.saw:3:1	expected an expression (parse-error)
+ERROR	import.unavailable	main.saw:1:8	module `shapes` could not be read or parsed, so nothing can be imported from it
+ERROR	import.unknown-symbol	main.saw:4:18	`area` is not defined in `shapes`
+# 3 newlines end it

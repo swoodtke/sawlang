@@ -11,6 +11,7 @@ import saweval.program.{EvalEnd, EvalProgram, eval_program}
 import saweval.interp.{eval_step_budget}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawmir.api.{mir_append_diag, mir_append_invariants, mir_empty_front, mir_status}
+import sawparse.report.{Report}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, FrontStep, front_inputs, front_layer}
 import sawmono.dump.{mono_dump_layouts}
 import sawmono.frontimage.{FrontCut}
@@ -69,7 +70,10 @@ public func mono_lower_cut(out: &var StringBuilder, front: FrontCut, path: Strin
     var program = move front
     let inputs = mono_program_inputs(path, &names, &dirs)
     mono_front_program(&var program, &inputs, no_hidden_alloc)
-    mono_from_front(out: &var out, front: move program, notes: notes)
+    var report = Report()
+    let mono = mono_from_front(out: &var report, front: move program, notes: notes)
+    try! out.append(report.records())
+    move mono
 }
 
 // What the program's layer loads for entry file `path`: the entry and the
@@ -197,10 +201,10 @@ func mono_layer(p: &var DropsProgram, ev: &var EvalProgram, layer: &var FrontLay
     blocked
 }
 
-// The front end's report appended to `out`, as `sawc drops --check` prints it,
+// The front end's report added to `out`, as `sawc drops --check` prints it,
 // then mono over `front` unless the report blocks it. The program is lowered
 // once, and the program's `lowerings` says so.
-public func mono_from_front(out: &var StringBuilder, front: FrontCut, notes: Bool) -> MonoProgram {
+public func mono_from_front(out: &var Report, front: FrontCut, notes: Bool) -> MonoProgram {
     let checked_text = front.checked
     let verified_text = front.verified
     let elaborated_text = front.elaborated
@@ -212,19 +216,17 @@ public func mono_from_front(out: &var StringBuilder, front: FrontCut, notes: Boo
     try! verified.append(verified_text)
     var elaborated = StringBuilder()
     try! elaborated.append(elaborated_text)
-    var head = StringBuilder()
+    var head = Report()
     let status = drops_append_front(&var head, &p, notes, &checked, &verified)
-    let before = head.build()
-    try! out.append(before)
-    if status != 0 || drops_has_invariant(before) {
+    out.join(&head)
+    if status != 0 || head.has_invariants() {
         blocked = true
     }
     if not blocked {
-        var tail = StringBuilder()
+        var tail = Report()
         let refused = drops_append_elaboration(&var tail, &p, &elaborated)
-        let after = tail.build()
-        try! out.append(after)
-        if refused != 0 || drops_has_invariant(after) {
+        out.join(&tail)
+        if refused != 0 || tail.has_invariants() {
             blocked = true
         }
     }
@@ -398,7 +400,9 @@ public func mono_record(out: &var StringBuilder, front: FrontCut, path: String, 
     if mono.blocked {
         status = 1
     }
-    mono_append_findings(out: &var out, mono: &mono)
+    var report = Report()
+    mono_append_findings(out: &var report, mono: &mono)
+    try! out.append(report.records())
     if mono.diags.len() > 0 {
         status = 1
     }
@@ -416,18 +420,20 @@ public func mono_record(out: &var StringBuilder, front: FrontCut, path: String, 
 }
 
 // Mono's refusals and the invariants it met, in the order met.
-public func mono_append_findings(out: &var StringBuilder, mono: &MonoProgram) {
+public func mono_append_findings(out: &var Report, mono: &MonoProgram) {
     var k = 0
     while k < mono.diags.len() {
         let d = mono.diags[k]
         mir_append_diag(out: &var out, p: &mono.dp.bc.mir, d: &d)
         k = k + 1
     }
+    var lines = StringBuilder()
     k = 0
     while k < mono.problems.len() {
-        try! out.append("INVARIANT\tmono\t")
-        try! out.append(mono.problems.get(k) ?? "")
-        try! out.append("\n")
+        try! lines.append("INVARIANT\tmono\t")
+        try! lines.append(mono.problems.get(k) ?? "")
+        try! lines.append("\n")
         k = k + 1
     }
+    out.add_invariants(lines.build())
 }

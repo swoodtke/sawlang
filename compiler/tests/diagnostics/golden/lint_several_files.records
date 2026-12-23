@@ -1,0 +1,10 @@
+FILE	main.saw
+WARNING	borrow-prefix	main.saw:6:5	this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `v[0].n`
+LINT	1
+
+FILE	broken.saw
+ERROR	name.undefined	broken.saw:2:11	cannot find `missing` in scope
+
+FILE	clean.saw
+LINT	0
+# 2 newlines end it

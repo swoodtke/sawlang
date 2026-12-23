@@ -1,0 +1,11 @@
+main.saw:6:5: warning: this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `v[0].n`
+    6 |     borrow var v[0].n = 10
+      |     ^^^^^^^^^^^^^^^^^
+  [borrow-prefix]
+
+broken.saw:2:11: cannot find `missing` in scope
+    2 |     print(missing)
+      |           ^^^^^^^
+  [name.undefined]
+
+1 error, 1 finding

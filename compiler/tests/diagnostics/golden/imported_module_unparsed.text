@@ -1,0 +1,16 @@
+shapes.saw:3:1: expected an expression (parse-error)
+    3 | }
+      | ^
+  [resolve.parse-refused]
+
+main.saw:1:8: module `shapes` could not be read or parsed, so nothing can be imported from it
+    1 | import shapes
+      |        ^^^^^^
+  [import.unavailable]
+
+main.saw:4:18: `area` is not defined in `shapes`
+    4 |     print(shapes.area())
+      |                  ^^^^
+  [import.unknown-symbol]
+
+3 errors

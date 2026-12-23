@@ -8,7 +8,8 @@ import sawmir.lower.{mir_lower_program}
 import sawmir.model.{MirDiag}
 import sawmir.program.{MirProgram, mir_program}
 import sawmir.verify.{mir_verify_module}
-import sawresolve.api.{append_res_diag, res_append_message}
+import sawparse.report.{Report, ReportKind, report_one_line}
+import sawresolve.api.{append_res_diag, res_report_entry}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_layer, front_layers}
 import sawresolve.verify.{res_verify_module}
 import sawasserts.layout.{asserts_inputs, asserts_run_layer}
@@ -101,7 +102,9 @@ public func mir_record_from(out: &var StringBuilder, p: &var MirProgram, checked
     mir_run_layer(&var p, &var layer, &inputs)
     lowerings = lowerings + 1
     let first = if verified_std { layer.module_first } else { 0 }
-    mir_append_refusals(out: &var out, p: &p, notes: options.notes)
+    var report = Report()
+    mir_append_refusals(out: &var report, p: &p, notes: options.notes)
+    try! out.append(report.records())
     try! out.append(checked)
     mir_append_module_checks(out: &var out, p: &var p, first: first)
     if options.dump {
@@ -123,15 +126,6 @@ public func mir_append_dumps(out: &var StringBuilder, p: &MirProgram, spans: Boo
     }
 }
 
-// A lowered program's refusals, `NOTE` lines when asked for, and every
-// verifier's `INVARIANT` lines, as `mir_record` describes; returns 0 when
-// nothing was refused and 1 otherwise.
-public func mir_append_checks(out: &var StringBuilder, p: &var MirProgram, notes: Bool) -> Int {
-    mir_append_refusals(out: &var out, p: &p, notes: notes)
-    mir_append_module_checks(out: &var out, p: &var p, first: 0)
-    mir_status(&p)
-}
-
 // 0 when nothing in lowered program `p` is refused, 1 otherwise.
 public func mir_status(p: &MirProgram) -> Int {
     if p.tc.error_count() > 0 || p.diags.len() > 0 {
@@ -140,9 +134,9 @@ public func mir_status(p: &MirProgram) -> Int {
     0
 }
 
-// Resolve's, typecheck's and the lowering's refusals, each an `ERROR` line,
-// with `NOTE` lines when asked for.
-public func mir_append_refusals(out: &var StringBuilder, p: &MirProgram, notes: Bool) {
+// Resolve's, typecheck's and the lowering's refusals, with the notes when asked
+// for.
+public func mir_append_refusals(out: &var Report, p: &MirProgram, notes: Bool) {
     var k = 0
     while k < p.tc.res.diags.len() {
         let d = p.tc.res.diags[k]
@@ -228,15 +222,6 @@ public func mir_append_invariants(out: &var StringBuilder, p: &MirProgram, m: In
     }
 }
 
-// `ERROR<TAB>id<TAB>file:line:col<TAB>message`.
-public func mir_append_diag(out: &var StringBuilder, p: &MirProgram, d: &MirDiag) {
-    try! out.append("ERROR\t")
-    try! out.append(d.id)
-    try! out.append("\t")
-    try! out.append(p.tc.res.module_file(d.module))
-    try! out.append(":")
-    try! out.append(p.tc.res.position_text(d.module, d.start))
-    try! out.append("\t")
-    res_append_message(&var out, &d.message)
-    try! out.append("\n")
+public func mir_append_diag(out: &var Report, p: &MirProgram, d: &MirDiag) {
+    out.add(res_report_entry(&p.tc.res, d.module, d.start, d.end, ReportKind.Error, d.id, report_one_line(d.message)))
 }

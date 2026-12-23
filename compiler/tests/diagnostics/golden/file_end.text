@@ -1,0 +1,6 @@
+main.saw:6:1: expected a declaration (parse-error)
+    6 |
+      | ^
+  [resolve.parse-refused]
+
+1 error

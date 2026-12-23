@@ -1,0 +1,11 @@
+main.saw:3:12: cannot find `b` in scope
+    3 | 	print(	a,	b)
+      | 	      	  	^
+  [name.undefined]
+
+main.saw:3:9: a message with format arguments is a string literal whose `{}` slots they fill
+    3 | 	print(	a,	b)
+      | 	      	^
+  [format.slot-count]
+
+2 errors

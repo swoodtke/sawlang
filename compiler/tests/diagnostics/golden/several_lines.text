@@ -1,0 +1,6 @@
+main.saw:4:21: expected `String`, the type of the annotated binding, and found `Int`
+    4 |     let n: String = total(
+      |                     ^^^^^^
+  [type.mismatch]
+
+1 error

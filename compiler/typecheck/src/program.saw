@@ -1203,8 +1203,8 @@ extension TcProgram {
         if not self.lint_sites.seen.mark(m, n.start * 64 + (lint as Int)) {
             return
         }
-        try! self.warnings.push(TcWarning(module: m, start: n.start, lint: lint, message: message, form: form,
-                                          fix_start: fix_start, fix_end: fix_end, fix_text: fix_text,
+        try! self.warnings.push(TcWarning(module: m, start: n.start, end: n.end, lint: lint, message: message,
+                                          form: form, fix_start: fix_start, fix_end: fix_end, fix_text: fix_text,
                                           kept: kept))
     }
 

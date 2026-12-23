@@ -1,0 +1,4 @@
+main.saw:1:1: cannot read `main.saw`
+  [import.unreadable]
+
+1 error

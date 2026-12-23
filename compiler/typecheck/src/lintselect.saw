@@ -1,6 +1,8 @@
 // Which recorded lint findings a command shows, gates or fixes: the one
 // selection every printing, gating and fixing path goes through (SL-1292).
 
+import sawparse.report.{Report, ReportKind}
+import sawresolve.api.{res_report_entry}
 import sawtypecheck.lint.{Lint, LintConfig, lint_enabled}
 import sawtypecheck.model.{TcLintAllow, TcWarning}
 import sawtypecheck.program.{TcProgram}
@@ -156,8 +158,8 @@ func lint_unused(p: &TcProgram, config: &LintConfig, used: &var Vector<Bool>, fo
         try! form.append("allow=")
         try! form.append(name)
         let fix = lint_unused_fix(&p, &reported, e)
-        try! found.push(TcWarning(module: a.module, start: a.name_start, lint: Lint.UnusedLint, message: msg.build(),
-                                  form: form.build(), fix_start: fix.0, fix_end: fix.1, fix_text: "", kept: false))
+        try! found.push(TcWarning(module: a.module, start: a.name_start, end: a.name_end, lint: Lint.UnusedLint,
+                                  message: msg.build(), form: form.build(), fix_start: fix.0, fix_end: fix.1, fix_text: "", kept: false))
     }
 }
 
@@ -253,23 +255,13 @@ public func tc_module_is_std(p: &TcProgram, m: Int) -> Bool {
     name.starts_with("std.") || name.equals("std") || m == p.res.builtin
 }
 
-// One `KIND<TAB>CATEGORY<TAB>file:line:col<TAB>message` line per finding of
-// `selection`: `WARNING` where the command reports them and `ERROR` where a
-// build refuses on them.
-public func append_lint_findings(out: &var StringBuilder, p: &TcProgram, selection: &LintSelection, kind: String) {
+// One entry per finding of `selection`, its rule the category: `Warning` where
+// the command reports them and `Error` where a build refuses on them.
+public func append_lint_findings(out: &var Report, p: &TcProgram, selection: &LintSelection, kind: ReportKind) {
     var k = 0
     while k < selection.found.len() {
         let w = selection.found[k]
         k = k + 1
-        try! out.append(kind)
-        try! out.append("\t")
-        try! out.append(w.lint.name())
-        try! out.append("\t")
-        try! out.append(p.res.module_file(w.module))
-        try! out.append(":")
-        try! out.append(p.res.position_text(w.module, w.start))
-        try! out.append("\t")
-        try! out.append(w.message)
-        try! out.append("\n")
+        out.add(res_report_entry(&p.res, w.module, w.start, w.end, kind, w.lint.name(), w.message))
     }
 }

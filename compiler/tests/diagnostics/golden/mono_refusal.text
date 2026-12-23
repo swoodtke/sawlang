@@ -1,0 +1,6 @@
+main.saw:2:19: static assertion failed: too few, at `main.check() inst 1`
+    2 |     static_assert(N > 2, "too few")
+      |                   ^^^^^
+  [static_assert.failed]
+
+1 error

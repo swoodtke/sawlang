@@ -1,0 +1,4 @@
+FILE	main.saw
+ERROR	name.undefined	main.saw:2:18	cannot find `missing` in scope
+ERROR	format.slot-count	main.saw:2:11	the format string has 0 `{}` slots, and 1 arguments follow it; each slot takes one argument
+# 3 newlines end it

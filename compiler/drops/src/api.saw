@@ -13,6 +13,7 @@ import sawasserts.layout.{asserts_inputs}
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
 import sawmir.api.{mir_append_diag, mir_append_invariants, mir_append_module_checks, mir_append_refusals,
                        mir_empty_front, mir_run_layer, mir_status}
+import sawparse.report.{Report}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_layer}
 import sawresolve.model.{ResModuleKind}
 import sawtypecheck.program.{TcTarget}
@@ -78,14 +79,15 @@ public func drops_record_from(out: &var StringBuilder, p: &var DropsProgram, pri
     var elaborated = StringBuilder()
     try! elaborated.append(state.elaborated)
     lowerings = lowerings + 1
-    var head = StringBuilder()
+    var head = Report()
     let status = drops_append_front(&var head, &p, options.notes, &checked, &verified)
-    let before = head.build()
-    try! out.append(before)
-    if status != 0 || drops_has_invariant(before) {
+    try! out.append(head.records())
+    if status != 0 || head.has_invariants() {
         return status
     }
-    let done = drops_append_elaboration(&var out, &p, &elaborated)
+    var tail = Report()
+    let done = drops_append_elaboration(&var tail, &p, &elaborated)
+    try! out.append(tail.records())
     if options.dump {
         var m = 0
         while m < p.bc.mir.tc.res.module_count() {
@@ -210,17 +212,17 @@ public func drops_layer_elaborate(p: &var DropsProgram, layer: &FrontLayer, out:
 // lines each layer appended to `checked`, the borrow check's refusals, then
 // its verifier's lines from `verified`. Returns 0 when nothing was refused
 // and 1 otherwise.
-public func drops_append_front(out: &var StringBuilder, p: &DropsProgram, notes: Bool, checked: &StringBuilder,
+public func drops_append_front(out: &var Report, p: &DropsProgram, notes: Bool, checked: &StringBuilder,
                                verified: &StringBuilder) -> Int {
     mir_append_refusals(out: &var out, p: &p.bc.mir, notes: notes)
-    try! out.append(checked.build())
+    out.add_invariants(checked.build())
     var k = 0
     while k < p.bc.diags.len() {
         let d = p.bc.diags[k]
         mir_append_diag(out: &var out, p: &p.bc.mir, d: &d)
         k = k + 1
     }
-    try! out.append(verified.build())
+    out.add_invariants(verified.build())
     if mir_status(&p.bc.mir) != 0 || p.bc.diags.len() > 0 {
         return 1
     }
@@ -276,14 +278,14 @@ func drops_mark(out: &var StringBuilder, what: String, value: Int) {
 
 // Drop elaboration's refusals, then the lines each layer's elaboration
 // appended to `elaborated`; returns 1 when elaboration refused anything.
-public func drops_append_elaboration(out: &var StringBuilder, p: &DropsProgram, elaborated: &StringBuilder) -> Int {
+public func drops_append_elaboration(out: &var Report, p: &DropsProgram, elaborated: &StringBuilder) -> Int {
     var k = 0
     while k < p.diags.len() {
         let d = p.diags[k]
         mir_append_diag(out: &var out, p: &p.bc.mir, d: &d)
         k = k + 1
     }
-    try! out.append(elaborated.build())
+    out.add_invariants(elaborated.build())
     if p.diags.len() > 0 {
         return 1
     }

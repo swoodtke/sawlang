@@ -17800,7 +17800,8 @@ sawc lint --categories
 `sawc lint` lints each FILE as the entry of its own program, taking the build
 flags that shape the front end (`--std-root`, `--target`, `--module-path`, and
 the rest). It prints the file, a `WARNING` record per finding and a `LINT`
-line with their count. Its exit status is 0 when no file has a finding, 1 when
+line with their count, or on a terminal each finding with its source line (see
+[Diagnostics](#diagnostics)). Its exit status is 0 when no file has a finding, 1 when
 some file has one, 2 for a usage error, and 3 when some file does not
 typecheck: its `ERROR` records print and nothing is linted. `sawc lint` runs
 the front end through type checking only, so a program that typechecks but
@@ -17955,7 +17956,8 @@ rewrites every file `sawc lint` with the same flags reports on: the entry file,
 the modules beside it, and the `--module-path` modules `--lint-module` names,
 never std or another package. Each file is written once; `--check` rewrites
 none. Its `FIX` and `KEEP` lines name their file, and the `FIXED` and `KEPT`
-counts at the end of a record cover all of them. A fix-it removes or replaces tokens and does
+counts at the end of a record cover all of them; on a terminal it shows each
+with its source line (see [Diagnostics](#diagnostics)). A fix-it removes or replaces tokens and does
 not change what the program does. A category whose remedy needs someone to
 write something reports its findings and has no fix-it. `-Wno-all -W
 borrow-prefix` is the fix of old `borrow` prefixes alone.
@@ -21040,6 +21042,7 @@ sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--std-root DIR]
            [-W NAME | -Wno-NAME]... [--lint-module NAME]...
            [--time-stages] [--codegen-units=1|module] [--lto=thin|full|none]
            [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE]
+           [--diagnostics=records|text|auto]
            [--module-path NAME=DIR]... [--link-object FILE]... [--link-archive FILE]...
            [--link-library NAME]... [--link-library-path DIR]... [--link-framework NAME]...
            [--link-flag FLAG]... (FILE [-o OUT] | --emit-ll FILE)
@@ -21096,6 +21099,8 @@ sawc --build-id [--std-root DIR]
   recognize as a processor. The checking subcommands take it beside
   `--target-features`. `sawc tools` prints a `cpu NAME` line, after `triple`, for
   a triple with a table (see Profiles).
+- `--diagnostics=records|text|auto` chooses how `build`, `lint` and `fix` print
+  diagnostics (see [Diagnostics](#diagnostics)).
 - `--module-path NAME=DIR` maps package NAME to source directory DIR
   (`import NAME` -> `DIR/lib.saw`, `import NAME.sub` -> `DIR/sub.saw`).
   Repeatable; this is how the package manager wires dependencies, and how a
@@ -21165,6 +21170,63 @@ sawc --build-id [--std-root DIR]
   that stage and `--dump` its result or `--check` it; `sawc coro --check FILE`
   checks a file through every stage before code generation, with no `main`
   needed. `sawc --help` lists every form and flag.
+
+### Diagnostics
+
+**Status:** implemented.
+
+`sawc build`, `lint` and `fix` print diagnostics on standard output in one of
+two forms. `--diagnostics=records` is for tools: a `FILE` line, then one line
+per diagnostic with tab-separated fields.
+
+```
+FILE	main.saw
+ERROR	name.undefined	main.saw:4:11	cannot find `cuont` in scope; did you mean `count`?
+```
+
+`--diagnostics=text` is for a person. Each diagnostic is its position and
+message, the source line with carets under the span, and the rule or lint
+category in brackets. A blank line follows each one, and the last line counts
+them.
+
+```
+main.saw:4:11: cannot find `cuont` in scope; did you mean `count`?
+    4 |     print(cuont + 1)
+      |           ^^^^^
+  [name.undefined]
+
+1 error
+```
+
+`--diagnostics=auto`, the default, is the text when standard output is a
+terminal and the records otherwise. A written `records` or `text` holds wherever
+the output goes, and the last of several flags wins. Any other value is a usage
+error. The two forms list the same diagnostics in the same order with the same
+exit status. In the text form, `lint` prints nothing for a file with no finding,
+and a run over several files closes with one count, such as
+`2 errors, 1 finding`.
+
+- A finding of `sawc lint` says `warning:` before its message. `sawc fix --check`
+  says `warning:` for a finding it would fix, and `sawc fix` says `fixed:` for one
+  it fixed and shows the line as it was. An old spelling it leaves says `kept:`,
+  and a file it leaves whole says `skipped:`.
+- A span over several lines has carets to the end of its first line. An empty
+  span, or one at the end of a line or of the file, has one caret.
+- A tab is copied into the caret line. Any other control character prints as a
+  space, U+0080 to U+009F among them, and so does one that turns the direction of
+  the text around it, such as U+202E: in the source line, the message and the
+  file's name. The records keep the message's. A column is one Unicode scalar, so a character a terminal draws two
+  columns wide shifts the carets after it.
+- A line longer than 200 columns is cut around the span, with `…` at each cut.
+- The source line is the text the compiler checked; the file is not read again.
+  A diagnostic about a file it could not read, or about the command line, has no
+  source line.
+- An `INVARIANT` line, which reports a bug in the compiler, prints unchanged and
+  is not counted. When there is one and no error, the last line is
+  `the compiler stopped on an internal error; please report it`.
+
+The stage subcommands, `sawc runtime` and `sawc tools` take no `--diagnostics`,
+and print the same wherever their output goes.
 
 ### Native inputs in `sawc`
 

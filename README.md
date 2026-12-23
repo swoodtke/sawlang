@@ -842,6 +842,7 @@ and flag, including one subcommand per compiler stage (`lex`, `parse`,
 sawc build [-O0 | -O1 | -O2 | -Os | -Oz] [-g | -g0] [-c] [--target TRIPLE]
            [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime]
            [--max-task-frame=SIZE] [--module-path NAME=DIR]... [-W NAME | -Wno-NAME]...
+           [--diagnostics=records|text|auto]
            [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...
            [--link-library-path DIR]... [--link-framework NAME]... [--link-flag FLAG]... (FILE [-o OUT] | --emit-ll FILE)
 sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [BUILD-FLAG]... FILE...
@@ -871,6 +872,22 @@ sawc compiles that target for. `sawc --build-id` prints one line that
 identifies the compiler binary, the std it compiles against and its runtime
 records, which Blade uses to tell a rebuilt toolchain from the one that made
 the last build.
+
+On a terminal, `sawc build`, `lint` and `fix` show each diagnostic with its
+source line:
+
+```
+main.saw:4:11: cannot find `cuont` in scope; did you mean `count`?
+    4 |     print(cuont + 1)
+      |           ^^^^^
+  [name.undefined]
+
+1 error
+```
+
+Through a pipe they print tab-separated records for tools to read.
+`--diagnostics=text` and `--diagnostics=records` ask for one form wherever the
+output goes.
 
 `sawc lint FILE...` reports lint findings and exits 1 when it finds any, 3 when
 a file does not typecheck (a later pass's errors are `build`'s). `sawc build` ignores findings unless `-W NAME` turns

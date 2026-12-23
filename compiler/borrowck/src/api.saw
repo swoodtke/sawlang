@@ -8,6 +8,7 @@ import sawborrowck.verify.{borrowck_verify_module}
 import sawasserts.layout.{asserts_inputs}
 import sawmir.api.{mir_append_diag, mir_append_invariants, mir_append_module_checks, mir_append_refusals,
                        mir_empty_front, mir_run_layer, mir_status}
+import sawparse.report.{Report}
 import sawresolve.layer.{FrontLayerKind, front_layer}
 import sawresolve.model.{ResModuleKind}
 import sawtypecheck.program.{TcTarget}
@@ -66,16 +67,20 @@ public func borrowck_record_from(out: &var StringBuilder, p: &var BorrowckProgra
     // A layer that verified std as it ran leaves the lines of std's modules;
     // only the program's are verified here.
     let first = if start.verified_std { layer.module_first } else { 0 }
-    mir_append_refusals(out: &var out, p: &p.mir, notes: options.notes)
+    var report = Report()
+    mir_append_refusals(out: &var report, p: &p.mir, notes: options.notes)
+    try! out.append(report.records())
     try! out.append(start.checked)
     mir_append_module_checks(out: &var out, p: &var p.mir, first: first)
     var status = mir_status(&p.mir)
+    var own = Report()
     var k = 0
     while k < p.diags.len() {
         let d = p.diags[k]
-        mir_append_diag(out: &var out, p: &p.mir, d: &d)
+        mir_append_diag(out: &var own, p: &p.mir, d: &d)
         k = k + 1
     }
+    try! out.append(own.records())
     if p.diags.len() > 0 {
         status = 1
     }

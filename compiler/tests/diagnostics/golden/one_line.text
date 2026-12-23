@@ -1,0 +1,6 @@
+main.saw:3:11: cannot find `cuont` in scope; did you mean `count`?
+    3 |     print(cuont + 1)
+      |           ^^^^^
+  [name.undefined]
+
+1 error

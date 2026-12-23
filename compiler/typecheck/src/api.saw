@@ -2,7 +2,8 @@
 // checked, and the record `sawc typecheck` prints for it.
 
 import sawlex.stagetime.{StageTime, stagetime_begin, stagetime_end}
-import sawresolve.api.{append_res_diag, res_append_message, res_run_layer}
+import sawparse.report.{Report, ReportKind, report_one_line}
+import sawresolve.api.{append_res_diag, res_report_entry, res_run_layer}
 import sawresolve.lang.{ResLang}
 import sawresolve.layer.{FrontInputs, FrontLayer, FrontLayerKind, front_inputs, front_layers}
 import sawresolve.program.{res_program}
@@ -288,6 +289,31 @@ public func typecheck_record(out: &var StringBuilder, p: &TcProgram, options: &T
 // here; the problems the phases recorded print for every module.
 public func typecheck_record_from(out: &var StringBuilder, p: &TcProgram, options: &TypecheckOptions,
                                   first: Int) -> Int {
+    var report = Report()
+    let status = typecheck_report(out: &var report, p: &p, options: &options, first: first)
+    try! out.append(report.records())
+    if options.summaries {
+        p.summary_lines(&var out)
+    }
+    if options.dump {
+        let visible = tc_extension_sets(&p)
+        var m = 0
+        while m < p.res.module_count() {
+            let info = p.res.module(m)
+            if info.available && (options.interfaces || not info.interface_only) {
+                tc_dump_module(&p, &var out, m, &visible)
+                try! out.append("\n")
+            }
+            m = m + 1
+        }
+    }
+    status
+}
+
+// What `typecheck_record_from` prints before any summary or dump: the
+// refusals, the findings the options' lint flags show, and the verifiers'
+// problems. Returns 0 when nothing was refused and 1 otherwise.
+public func typecheck_report(out: &var Report, p: &TcProgram, options: &TypecheckOptions, first: Int) -> Int {
     var k = 0
     while k < p.res.diags.len() {
         let d = p.res.diags[k]
@@ -305,16 +331,17 @@ public func typecheck_record_from(out: &var StringBuilder, p: &TcProgram, option
         k = k + 1
     }
     let shown = lint_select(&p, &options.lint)
-    append_lint_findings(out: &var out, p: &p, selection: &shown, kind: "WARNING")
+    append_lint_findings(out: &var out, p: &p, selection: &shown, kind: ReportKind.Warning)
+    var lines = StringBuilder()
     var m = 0
     while m < p.res.module_count() {
         if m >= first {
             let found = res_verify_module(&p.res, m)
-            append_invariants(out: &var out, p: &p, m: m, problems: &found)
+            append_invariants(out: &var lines, p: &p, m: m, problems: &found)
             let own = tc_verify_module(&p, m)
-            append_invariants(out: &var out, p: &p, m: m, problems: &own)
+            append_invariants(out: &var lines, p: &p, m: m, problems: &own)
             let bodies = tc_verify_bodies(&p, m)
-            append_invariants(out: &var out, p: &p, m: m, problems: &bodies)
+            append_invariants(out: &var lines, p: &p, m: m, problems: &bodies)
         }
         var summarized = Vector<String>()
         var j = 0
@@ -324,7 +351,7 @@ public func typecheck_record_from(out: &var StringBuilder, p: &TcProgram, option
             }
             j = j + 1
         }
-        append_invariants(out: &var out, p: &p, m: m, problems: &summarized)
+        append_invariants(out: &var lines, p: &p, m: m, problems: &summarized)
         var early = Vector<String>()
         j = 0
         while j < p.phase_problems.len() {
@@ -333,24 +360,10 @@ public func typecheck_record_from(out: &var StringBuilder, p: &TcProgram, option
             }
             j = j + 1
         }
-        append_invariants(out: &var out, p: &p, m: m, problems: &early)
+        append_invariants(out: &var lines, p: &p, m: m, problems: &early)
         m = m + 1
     }
-    if options.summaries {
-        p.summary_lines(&var out)
-    }
-    if options.dump {
-        let visible = tc_extension_sets(&p)
-        m = 0
-        while m < p.res.module_count() {
-            let info = p.res.module(m)
-            if info.available && (options.interfaces || not info.interface_only) {
-                tc_dump_module(&p, &var out, m, &visible)
-                try! out.append("\n")
-            }
-            m = m + 1
-        }
-    }
+    out.add_invariants(lines.build())
     if p.error_count() > 0 {
         return 1
     }
@@ -369,19 +382,7 @@ func append_invariants(out: &var StringBuilder, p: &TcProgram, m: Int, problems:
     }
 }
 
-// `ERROR<TAB>id<TAB>file:line:col<TAB>message`, or `NOTE` for a note.
-public func append_tc_diag(out: &var StringBuilder, p: &TcProgram, d: &TcDiag) {
-    if d.note {
-        try! out.append("NOTE\t")
-    } else {
-        try! out.append("ERROR\t")
-    }
-    try! out.append(d.id)
-    try! out.append("\t")
-    try! out.append(p.res.module_file(d.module))
-    try! out.append(":")
-    try! out.append(p.res.position_text(d.module, d.start))
-    try! out.append("\t")
-    res_append_message(&var out, &d.message)
-    try! out.append("\n")
+public func append_tc_diag(out: &var Report, p: &TcProgram, d: &TcDiag) {
+    let kind = if d.note { ReportKind.Note } else { ReportKind.Error }
+    out.add(res_report_entry(&p.res, d.module, d.start, d.end, kind, d.id, report_one_line(d.message)))
 }

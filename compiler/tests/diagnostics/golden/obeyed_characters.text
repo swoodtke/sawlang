@@ -1,0 +1,16 @@
+main.saw:3:17: cannot find `missing` in scope
+    3 |     print("  ", missing)
+      |                 ^^^^^^^
+  [name.undefined]
+
+main.saw:2:19: static assertion failed: a 31m b
+    2 |     static_assert(false, "a 31m b")
+      |                   ^^^^^
+  [static_assert.failed]
+
+main.saw:3:11: the format string has 0 `{}` slots, and 1 arguments follow it; each slot takes one argument
+    3 |     print("  ", missing)
+      |           ^^^^
+  [format.slot-count]
+
+3 errors

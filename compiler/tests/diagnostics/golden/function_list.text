@@ -1,0 +1,6 @@
+hot.txt:2:1: `main.gone` matches no function this program defines: a list names a function by its symbol, its qualified name, or `module.*`, and `? ENTRY` lets an entry match nothing
+    2 |   main.gone  # why
+      | ^^^^^^^^^^^
+  [driver.optimize-functions-unmatched]
+
+1 error

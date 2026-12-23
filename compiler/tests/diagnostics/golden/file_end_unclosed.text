@@ -1,0 +1,6 @@
+main.saw:1:13: this bracket is never closed (syntax.lex.unclosed-bracket)
+    1 | func main() {
+      |             ^
+  [resolve.parse-refused]
+
+1 error

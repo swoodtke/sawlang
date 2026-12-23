@@ -45,6 +45,8 @@
 //   sawc build --link-flag FLAG FILE  the executable's link ends with `-Wl,FLAG`; with -c or --freestanding
 //                                  the flag is only checked (`driver_link_flag_problem`)
 //   sawc build --freestanding FILE the entry file's program compiled under the freestanding profile to an ELF object
+//   sawc build --diagnostics=records|text|auto FILE  its refusals as records, as text with each source line, or, the
+//                                  default, as text on a terminal and as records elsewhere; `lint` and `fix` take it too
 //   sawc build --runtime FILE      the entry file built as its own runtime, linked with none of sawc's
 //   sawc runtime --out DIR         the host's, or --target's, runtime objects built into DIR
 //   sawc runtime --emit-ll FILE    one runtime source as one `.ll` on standard output
@@ -97,13 +99,15 @@ import sawmono.api.{MonoOptions, mono_front_layer, mono_front_std, mono_record}
 import sawmono.frontimage.{FRONT_IMAGE_FORMAT, FrontCut, front_image_decode, front_image_encode}
 import sawparse.api.{ParseOptions, parse_record}
 import sawparse.reader.{redump}
-import sawresolve.api.{ResolveOptions, ResolveStart, resolve_record_from}
+import sawparse.report.{Report, ReportCount, ReportEntry, ReportKind}
+import sawparse.source.{Position}
+import sawresolve.api.{ResolveOptions, ResolveStart, res_report_entry, resolve_record_from}
 import sawtarget.layout.{Target, TargetFeatureState, target_bare_metal, target_clang_triple, target_cpu, target_cpu_refusal,
                          target_effective_features, target_feature_state, target_front_end, target_known,
                          target_mach_o, target_object_machine, target_triples, target_word_bytes}
 import sawtypecheck.model.{TcWarning}
 import sawtypecheck.program.{TcProgram, TcTarget}
-import sawtypecheck.api.{TypecheckOptions, typecheck_record_from}
+import sawtypecheck.api.{TypecheckOptions, typecheck_record_from, typecheck_report}
 import sawtypecheck.lint.{Lint, LintConfig, LintMode, lint_config_apply, lint_config_start}
 import sawtypecheck.lintselect.{LintSelection, append_lint_findings, lint_select, tc_module_is_std}
 import sawtypecheck.runtimeabi.{tc_runtime_abi_rows, tc_runtime_shim_seams, tc_runtime_sources}
@@ -124,6 +128,8 @@ static DRIVER_NEWLINE: Int = 10
 static DRIVER_AT: Int = 64
 static DRIVER_EQUALS: Int = 61
 static DRIVER_SLASH: Int = 47
+static DRIVER_STANDARD_OUTPUT: Int32 = 1
+
 func driver_usage() -> Int {
     print("usage: sawc lex [--docs] <file.saw>")
     print("       sawc lex --kinds")
@@ -138,13 +144,15 @@ func driver_usage() -> Int {
     print("                      [--module-path NAME=DIR]... [FILE | @LIST]...")
     print("       sawc lint [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR] [--target TRIPLE]")
     print("                 [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime] [--no-hidden-alloc]")
-    print("                 [--no-front-cache] [--module-path NAME=DIR]... [BUILD-FLAG]... (FILE | @LIST)...")
+    print("                 [--no-front-cache] [--diagnostics=records|text|auto] [--module-path NAME=DIR]... [BUILD-FLAG]...")
+    print("                 (FILE | @LIST)...")
     print("       sawc lint --categories")
     print("       (lint exits 0 clean, 1 on a finding, 2 for usage, 3 when a file does not typecheck; errors of the")
     print("        passes after typecheck are `sawc build`'s)")
     print("       sawc fix [--check] [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--std-root DIR] [--target TRIPLE]")
     print("                [--target-features FEATURES] [--target-cpu NAME] [--freestanding] [--runtime] [--no-hidden-alloc]")
-    print("                [--no-front-cache] [--module-path NAME=DIR]... [BUILD-FLAG]... (FILE | @LIST)...")
+    print("                [--no-front-cache] [--diagnostics=records|text|auto] [--module-path NAME=DIR]... [BUILD-FLAG]...")
+    print("                (FILE | @LIST)...")
     print("       (fix rewrites every file lint would report on, with lint's flags)")
     print("       sawc mir (--dump | --check) [--notes] [--spans] [--lowerings] [--std-root DIR] [--target TRIPLE]")
     print("                [--target-features FEATURES] [--target-cpu NAME] [--module-path NAME=DIR]... [FILE | @LIST]...")
@@ -168,6 +176,7 @@ func driver_usage() -> Int {
     print("                  [-W NAME | -Wno-NAME]... [--lint-module NAME]... [--time-stages] [--codegen-units=1|module]")
     print("                  [--lto=thin|full|none]")
     print("                  [--no-object-cache] [--no-front-cache] [--max-task-frame=SIZE] [--module-path NAME=DIR]...")
+    print("                  [--diagnostics=records|text|auto]")
     print("                  [--optimize-functions LEVEL=FILE]...")
     print("                  [--link-object FILE]... [--link-archive FILE]... [--link-library NAME]...")
     print("                  [--link-library-path DIR]... [--link-framework NAME]... [--link-flag FLAG]...")
@@ -191,6 +200,9 @@ func driver_usage() -> Int {
     print("                               refused. With -c or --freestanding it is checked and passed on to the caller's link")
     print("       --max-task-frame=SIZE   the most bytes a task's frame may take, in bytes or with a `KiB`, `MiB` or")
     print("                               `GiB` suffix; the default is 1MiB hosted and 4KiB freestanding")
+    print("       --diagnostics=FORM      how `build`, `lint` and `fix` print diagnostics on standard output: `records`, a")
+    print("                               tab-separated line each, for tools; `text`, each with its source line and carets")
+    print("                               under the span; or `auto`, the default, `text` on a terminal and `records` elsewhere")
     print("       -W NAME, -WNAME         turn on the lint category or group NAME (`all` is every one); -W no-NAME and")
     print("                               -Wno-NAME turn it off. Flags apply left to right. `sawc lint` and `sawc fix`")
     print("                               start with each category at its default, `sawc build` with all off, and a")
@@ -276,8 +288,8 @@ func driver_add_function_list(spec: String, lists: &var Vector<LlLevelEntry>, ra
 // (`driver_check_feature_names`).
 // `--sanitize address` builds it under AddressSanitizer, its frames poisoned
 // outside their values' lifetimes; it is the one value the flag takes. A
-// refusal prints its record and exits 1, and a failing clang's exit status
-// is the build's (compiler/tests/run/README.md). `--freestanding` builds an
+// refusal is printed in `--diagnostics`'s form (`driver_show`) and exits 1, and
+// a failing clang's exit status is the build's (compiler/tests/run/README.md). `--freestanding` builds an
 // object under the freestanding profile: the exports are its roots, a Mach-O
 // triple is refused (`driver_refuse_mach_o`), and the target's default
 // features apply when none are named (`target_effective_features`).
@@ -333,6 +345,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     var docs = false
     var docs_all = false
     var task_frame = 0
+    var form = DriverForm.Auto
     var inputs = driver_link_inputs()
     var link_flag = ""
     var lists = Vector<LlLevelEntry>()
@@ -356,6 +369,10 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                 return DRIVER_EXIT_USAGE
             }
             task_frame = size
+        } else if arg.starts_with("--diagnostics=") {
+            if not driver_form_arg("sawc build", arg, &var form) {
+                return DRIVER_EXIT_USAGE
+            }
         } else if arg.equals("-c") {
             object = true
         } else if arg.equals("-g") {
@@ -449,6 +466,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
     // clang runs is what `driver_pipeline_level` makes of it and the lists.
     let base = speed
     speed = driver_pipeline_level(base, lists_given, lists_raise)
+    var shown = driver_shown(form)
     if docs {
         let conflict = if object { "-c" } else if emit { "--emit-ll" } else if provider { "--runtime" } else { "" }
         if conflict.len() > 0 {
@@ -460,7 +478,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         }
         let docs_triple = if triple.len() > 0 { triple } else { driver_check_triple() }
         return driver_emit_docs(path, out, std_root, docs_triple, cpu, features, &names, &dirs, freestanding,
-                                hidden, no_front, docs_all)
+                                hidden, no_front, docs_all, &var shown)
     }
     if path.len() == 0 || (emit && out.len() > 0) {
         return driver_usage()
@@ -525,7 +543,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         }
     }
     if freestanding && target_mach_o(triple) {
-        return driver_refuse_mach_o(path, triple)
+        return driver_refuse_mach_o(path, triple, &var shown)
     }
     if not driver_check_link_inputs(triple, &inputs) {
         return DRIVER_EXIT_USAGE
@@ -546,7 +564,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                                     freestanding: freestanding, provider: provider, no_hidden_alloc: hidden,
                                     sanitize_address: sanitize, debug_info: debug, features: features, cpu: cpu,
                                     object: object, max_task_frame: task_frame, base: base, listed: move lists)
-        return driver_emit(path, &var front, &plan, &emitting, &lint)
+        return driver_emit(path, &var front, &plan, &emitting, &lint, &var shown)
     }
     // Another target links against its own runtime, which a manifest of its
     // own names once build.py's clang check has passed for it; the host's
@@ -594,7 +612,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
                                no_hidden_alloc: hidden, sanitize_address: sanitize, debug_info: debug,
                                features: features, cpu: cpu, object: object, max_task_frame: task_frame,
                                base: base, listed: move lists)
-    var record = StringBuilder()
+    var refused = Report()
     var ir = StringBuilder()
     let compiler = if cross { foreign_clang.build() } else { clang.build() }
     let token = driver_cache_token()
@@ -616,16 +634,16 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         }
     }
     let whole = driver_front_chain(&var front, &plan, true, hidden)
-    if driver_build_lint_gate(path, &whole.drops.bc.mir.tc, &lint) {
+    if driver_build_lint_gate(path, &whole.drops.bc.mir.tc, &lint, &var shown) {
         return 1
     }
     var exports = Vector<String>()
     var unit_plan = LlUnitPlan()
-    let built = llvm_build_exporting(out: &var record, ir: &var ir, exports: &var exports, plan: &var unit_plan,
+    let built = llvm_build_exporting(out: &var refused, ir: &var ir, exports: &var exports, plan: &var unit_plan,
                                      split: split, front: move whole, options: &options)
     if split {
         if built != 0 {
-            driver_print_refusal(path, &var record)
+            driver_print_refusal(path, &refused, &var shown)
             return built
         }
         // An ASan unit's object names the path clang reads it at, which no
@@ -657,7 +675,7 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
         return driver_split_build(&job, &unit_plan, &text, &objects, &inputs)
     }
     if built != 0 {
-        driver_print_refusal(path, &var record)
+        driver_print_refusal(path, &refused, &var shown)
         return built
     }
     if not driver_make_default_directory(defaulted) {
@@ -694,54 +712,55 @@ func driver_build(args: &Vector<String>, first: Int) -> Int {
 }
 
 // `sawc build --emit-ll FILE`: the program's `.ll` on standard output, or
-// the record of what refused it and its status.
+// what refused it, and its status.
 func driver_emit(path: String, front: &var DriverFront, plan: &ResLayerPlan, options: &BuildOptions,
-                 lint: &LintConfig) -> Int {
-    var record = StringBuilder()
+                 lint: &LintConfig, shown: &var DriverShown) -> Int {
+    var refused = Report()
     var ir = StringBuilder()
     let whole = driver_front_chain(&var front, &plan, true, options.no_hidden_alloc)
-    if driver_build_lint_gate(path, &whole.drops.bc.mir.tc, &lint) {
+    if driver_build_lint_gate(path, &whole.drops.bc.mir.tc, &lint, &var shown) {
         return 1
     }
     var exports = Vector<String>()
     var units = LlUnitPlan()
-    let status = llvm_build_exporting(out: &var record, ir: &var ir, exports: &var exports, plan: &var units,
+    let status = llvm_build_exporting(out: &var refused, ir: &var ir, exports: &var exports, plan: &var units,
                                       split: false, front: move whole, options: &options)
     if status != 0 {
-        driver_print_refusal(path, &var record)
+        driver_print_refusal(path, &refused, &var shown)
         return status
     }
     print(ir.build())
     0
 }
 
-// Refuses a freestanding build for the Mach-O triple `triple`, printing the
-// record a refusal prints and returning 1: the profile places each function
+// Refuses a freestanding build for the Mach-O triple `triple`, printing what
+// a refusal prints and returning 1: the profile places each function
 // in a section of its own for a kernel's linker to collect, which Mach-O's
 // section names cannot spell. The ELF triples it names are the bare-metal
 // ones sawc describes (`target_bare_metal`).
-func driver_refuse_mach_o(path: String, triple: String) -> Int {
-    var record = StringBuilder()
-    try! record.append("FILE\t")
-    try! record.append(path)
-    try! record.append("\nERROR\tdriver.freestanding-mach-o\t")
-    try! record.append(path)
-    try! record.append(":1:1\t`--freestanding` cannot target the Mach-O triple `")
-    try! record.append(triple)
-    try! record.append("`: the freestanding profile writes an ELF object, each function in a section of its own, and Mach-O names a section by segment; build for a bare-metal ELF triple instead:")
+func driver_refuse_mach_o(path: String, triple: String, shown: &var DriverShown) -> Int {
+    var message = StringBuilder()
+    try! message.append("`--freestanding` cannot target the Mach-O triple `")
+    try! message.append(triple)
+    try! message.append("`: the freestanding profile writes an ELF object, each function in a section of its own, and Mach-O names a section by segment; build for a bare-metal ELF triple instead:")
     let known = target_triples()
     var k = 0
     while k < known.len() {
         let one = known.get(k) ?? ""
         if target_bare_metal(one) {
-            try! record.append(" `--target ")
-            try! record.append(one)
-            try! record.append("`")
+            try! message.append(" `--target ")
+            try! message.append(one)
+            try! message.append("`")
         }
         k = k + 1
     }
-    try! record.append("\n")
-    print(record.build())
+    // The flags are refused before any file is read.
+    var refused = Report()
+    refused.add(ReportEntry(kind: ReportKind.Error, id: "driver.freestanding-mach-o", file: path,
+                            at: Position(line: 1, col: 1), source: None, start: 0, end: 0, message: message.build(),
+                            form: ""))
+    driver_show(driver_file_line(path), &refused, "", &var shown)
+    driver_show_count(&shown)
     1
 }
 
@@ -797,13 +816,13 @@ func driver_lint_scope(config: &var LintConfig, path: String, names: &Vector<Str
 }
 
 // THE BUILD GATE: prints the findings `config` enables for the program `p`
-// that a build of `path` checked, each as an `ERROR` record headed by the
-// file, and returns true, so the build stops before it generates code. A
-// program with a refusal of its own is left to the build, which reports it.
+// that a build of `path` checked, each as an error, and returns true, so the
+// build stops before it generates code. A program with a refusal of its own is
+// left to the build, which reports it.
 // ENTRY POINTS:
 //     driver_build
 //     driver_emit
-func driver_build_lint_gate(path: String, p: &TcProgram, config: &LintConfig) -> Bool {
+func driver_build_lint_gate(path: String, p: &TcProgram, config: &LintConfig, shown: &var DriverShown) -> Bool {
     if p.error_count() > 0 {
         return false
     }
@@ -811,24 +830,109 @@ func driver_build_lint_gate(path: String, p: &TcProgram, config: &LintConfig) ->
     if selection.found.len() == 0 {
         return false
     }
-    var record = StringBuilder()
-    try! record.append("FILE\t")
-    try! record.append(path)
-    try! record.append("\n")
-    append_lint_findings(out: &var record, p: &p, selection: &selection, kind: "ERROR")
-    print(record.build())
+    var found = Report()
+    append_lint_findings(out: &var found, p: &p, selection: &selection, kind: ReportKind.Error)
+    driver_show(driver_file_line(path), &found, "", &var shown)
+    driver_show_count(&shown)
     true
 }
 
-// Prints the record `sawc mono --check` would, headed by its file.
-func driver_print_refusal(path: String, found: &var StringBuilder) {
-    try! found.append("\n")
-    var record = StringBuilder()
-    try! record.append("FILE\t")
-    try! record.append(path)
-    try! record.append("\n")
-    try! record.append(found.build())
-    print(record.build())
+// Prints what refused a build of `path`, in the build's form; the records are
+// the ones `sawc mono --check` prints.
+func driver_print_refusal(path: String, refused: &Report, shown: &var DriverShown) {
+    driver_show(driver_file_line(path), &refused, "\n", &var shown)
+    driver_show_count(&shown)
+}
+
+extern "C" {
+    func isatty(fd: Int32) safe -> Int32
+}
+
+// What `--diagnostics` names.
+enum DriverForm {
+    case Auto,
+    case Records,
+    case Text
+}
+
+// The form a command prints its diagnostics in, and what it has printed of
+// them so far, for the line that closes the text.
+struct DriverShown {
+    text: Bool
+    count: ReportCount
+}
+
+// Reads `arg`, a `--diagnostics=` flag, into `form`; false once a value it
+// does not take is refused, the message headed by `command`.
+func driver_form_arg(command: String, arg: String, form: &var DriverForm) -> Bool {
+    let value = arg.substring(14, arg.len())
+    if value.equals("auto") {
+        form = DriverForm.Auto
+    } else if value.equals("records") {
+        form = DriverForm.Records
+    } else if value.equals("text") {
+        form = DriverForm.Text
+    } else {
+        print("{}: --diagnostics takes `records`, a line per diagnostic for tools, `text`, each one with its source line, or `auto`, text on a terminal and records elsewhere, not `{}`", command, value)
+        return false
+    }
+    true
+}
+
+// Nothing printed yet, in form `form`; `auto` asks here, once, whether
+// standard output is a terminal.
+func driver_shown(form: DriverForm) -> DriverShown {
+    let text = match form {
+        case Auto -> isatty(DRIVER_STANDARD_OUTPUT) != 0,
+        case Records -> false,
+        case Text -> true
+    }
+    DriverShown(text: text, count: ReportCount())
+}
+
+// The line that heads a file's records.
+func driver_file_line(path: String) -> String {
+    var line = StringBuilder()
+    try! line.append("FILE\t")
+    try! line.append(path)
+    try! line.append("\n")
+    line.build()
+}
+
+// THE DIAGNOSTIC PRINTER: prints `report` in the form `shown` names, either
+// its records between `head` and `tail`, which only the records have, or its
+// text, whose entries are added to the count `driver_show_count` prints last.
+// ENTRY POINTS:
+//     driver_refuse_mach_o
+//     driver_build_lint_gate
+//     driver_print_refusal
+//     driver_emit_docs
+//     driver_lint_file
+//     driver_fix_checked
+func driver_show(head: String, report: &Report, tail: String, shown: &var DriverShown) {
+    if not shown.text {
+        var out = StringBuilder()
+        try! out.append(head)
+        try! out.append(report.records())
+        try! out.append(tail)
+        print(out.build())
+        return
+    }
+    shown.count.add(&report)
+    let text = report.text()
+    if text.len() > 0 {
+        // `print` ends the last line itself.
+        print(text.substring(0, text.len() - 1))
+    }
+}
+
+// The line that closes a command's text: how many of each sort it printed.
+// Nothing for the records, or when it printed none.
+func driver_show_count(shown: &DriverShown) {
+    let closing = shown.count.text()
+    if closing.len() > 0 {
+        print(closing)
+    }
 }
 
 // Makes `.build` when `defaulted` says the output path is sawc's own choice
@@ -4879,17 +4983,19 @@ func driver_runtime(args: &Vector<String>) -> Int {
         return DRIVER_EXIT_USAGE
     }
     var front = driver_front(std_root, target_front_end(host, ""), true, false, false, front_on == 1, false)
+    // Its readers are tools, so it takes no `--diagnostics`.
+    var shown = driver_shown(DriverForm.Records)
     if emit.len() > 0 {
-        var record = StringBuilder()
+        var refused = Report()
         var ir = StringBuilder()
         let plan = driver_plan(&front, emit, &names, &dirs)
         var exports = Vector<String>()
         var units = LlUnitPlan()
-        let status = llvm_build_exporting(out: &var record, ir: &var ir, exports: &var exports, plan: &var units,
+        let status = llvm_build_exporting(out: &var refused, ir: &var ir, exports: &var exports, plan: &var units,
                                           split: false, front: driver_front_chain(&var front, &plan, true, false),
                                           options: &options)
         if status != 0 {
-            driver_print_refusal(emit, &var record)
+            driver_print_refusal(emit, &refused, &var shown)
             return status
         }
         print(ir.build())
@@ -4915,16 +5021,16 @@ func driver_runtime(args: &Vector<String>) -> Int {
         let ll = driver_path(out_dir, stem, ".ll")
         let object = driver_path(out_dir, stem, ".o")
         k = k + 1
-        var record = StringBuilder()
+        var refused = Report()
         var ir = StringBuilder()
         var exports = Vector<String>()
         let plan = driver_plan(&front, source, &names, &dirs)
         var units = LlUnitPlan()
-        let built = llvm_build_exporting(out: &var record, ir: &var ir, exports: &var exports, plan: &var units,
+        let built = llvm_build_exporting(out: &var refused, ir: &var ir, exports: &var exports, plan: &var units,
                                          split: false, front: driver_front_chain(&var front, &plan, true, false),
                                          options: &options)
         if built != 0 {
-            driver_print_refusal(source, &var record)
+            driver_print_refusal(source, &refused, &var shown)
             status = 1
             continue
         }
@@ -5664,7 +5770,7 @@ func driver_resolve(args: &Vector<String>, stage: Int) -> Int {
 // JSON. `--module-path` and `--std-root` apply as for a build.
 func driver_emit_docs(path: String, out: String, std_root_given: String, triple: String, cpu: String,
                       features: String, names: &Vector<String>, dirs: &Vector<String>, freestanding: Bool,
-                      hidden: Bool, no_front: Bool, all: Bool) -> Int {
+                      hidden: Bool, no_front: Bool, all: Bool, shown: &var DriverShown) -> Int {
     guard let target = driver_check_target("sawc build", triple, cpu, features, freestanding) else {
         return DRIVER_EXIT_USAGE
     }
@@ -5685,10 +5791,10 @@ func driver_emit_docs(path: String, out: String, std_root_given: String, triple:
     asserts_program_layer(&var cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, hidden)
     let checking = TypecheckOptions(std_root: std_root, dump: false, notes: false, interfaces: false,
                                     summaries: false, lint: lint_config_start(LintMode.Build))
-    var record = StringBuilder()
-    let result = typecheck_record_from(out: &var record, p: &cut.drops.bc.mir.tc, options: &checking, first: first)
-    if result != 0 {
-        let _ = driver_print_record(&var record, result)
+    var refused = Report()
+    if typecheck_report(out: &var refused, p: &cut.drops.bc.mir.tc, options: &checking, first: first) != 0 {
+        driver_show("", &refused, "", &var shown)
+        driver_show_count(&shown)
         return 1
     }
     let json = docs_json(&cut.drops.bc.mir.tc, all)
@@ -5709,6 +5815,7 @@ func driver_emit_docs(path: String, out: String, std_root_given: String, triple:
 // findings, so they read the same command line (`driver_lint_flags`).
 struct DriverLintFlags {
     lint: LintConfig
+    form: DriverForm
     categories: Bool
     check: Bool
     no_front: Bool
@@ -5727,7 +5834,7 @@ struct DriverLintFlags {
 extension DriverLintFlags: NoCopy {}
 
 func driver_lint_flags_start(mode: LintMode) -> DriverLintFlags {
-    DriverLintFlags(lint: lint_config_start(mode), categories: false, check: false, no_front: false,
+    DriverLintFlags(lint: lint_config_start(mode), form: DriverForm.Auto, categories: false, check: false, no_front: false,
                     provider: false, freestanding: false, hidden: false, std_root: "",
                     triple: driver_check_triple(), features: "", cpu: "", names: Vector<String>(),
                     dirs: Vector<String>(), inputs: Vector<DriverInput>())
@@ -5753,6 +5860,10 @@ func driver_lint_flags(args: &Vector<String>, command: String, fixing: Bool, fla
             flags.check = true
         } else if arg.equals("--no-front-cache") {
             flags.no_front = true
+        } else if arg.starts_with("--diagnostics=") {
+            if not driver_form_arg(command, arg, &var flags.form) {
+                return DRIVER_EXIT_USAGE
+            }
         } else if arg.equals("--lint-module") || arg.starts_with("-W") {
             let taken = driver_lint_arg(&args, i, &var flags.lint, command)
             if taken < 0 {
@@ -5811,7 +5922,8 @@ func driver_lint_flags(args: &Vector<String>, command: String, fixing: Bool, fla
 // alone. One record per FILE lists `FIX` per site rewritten and `KEEP` per old
 // prefix left, each naming its file, with why, and closes with the totals over
 // every file; `--check` rewrites nothing. A file the parser or resolve refuses
-// is listed `SKIP`, since its tree and its names' types are what decide.
+// is listed `SKIP`, since its tree and its names' types are what decide. The
+// text form lists the same sites, each with its source line as it was read.
 func driver_fix(args: &Vector<String>) -> Int {
     var flags = driver_lint_flags_start(LintMode.Fix)
     let parsed = driver_lint_flags(&args, "sawc fix", true, &var flags)
@@ -5835,31 +5947,33 @@ func driver_fix(args: &Vector<String>) -> Int {
     }
     var front = driver_front(flags.std_root, checked_for, false, flags.freestanding, flags.provider,
                              front_on == 1, false)
+    var shown = driver_shown(flags.form)
     var status = 0
     var k = 0
     while k < flags.inputs.len() {
         if let input = flags.inputs.get(k) {
             driver_lint_scope(&var flags.lint, input.path, &flags.names)
             if not driver_fix_file(input.path, &var front, flags.check, &flags.names, &flags.dirs, &flags.lint,
-                                   flags.hidden) {
+                                   flags.hidden, &var shown) {
                 status = 1
             }
         }
         k = k + 1
     }
+    driver_show_count(&shown)
     status
 }
 
 // One entry of `sawc fix`, its program's layer typechecked from std's cut for
 // `front`; false when a file could not be written.
 func driver_fix_file(path: String, front: &var DriverFront, check: Bool, names: &Vector<String>,
-                     dirs: &Vector<String>, lint: &LintConfig, hidden: Bool) -> Bool {
+                     dirs: &Vector<String>, lint: &LintConfig, hidden: Bool, shown: &var DriverShown) -> Bool {
     let plan = driver_plan(&front, path, &names, &dirs)
     let entry_names = driver_entry_names(&plan)
     let entry_dirs = driver_entry_dirs(&plan)
     var cut = driver_front_chain(&var front, &plan, false, hidden)
     asserts_program_layer(&var cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, hidden)
-    driver_fix_checked(path, &cut.drops.bc.mir.tc, check, &lint)
+    driver_fix_checked(path, &cut.drops.bc.mir.tc, check, &lint, &var shown)
 }
 
 // The first resolve refusal in module `m` (any module when `m` is negative) as
@@ -5896,11 +6010,9 @@ func driver_fix_mark(found: &Vector<TcWarning>, loud: &var Vector<Bool>) {
 // loud, so the files fixed are the files `sawc lint` reports on; each is
 // edited once, latest fix-it first, with the entry's record first and the
 // other modules in the program's module order.
-func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintConfig) -> Bool {
-    var record = StringBuilder()
-    try! record.append("FILE\t")
-    try! record.append(path)
-    try! record.append("\n")
+func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintConfig, shown: &var DriverShown) -> Bool {
+    let head = driver_file_line(path)
+    var report = Report()
     var entry = -1
     var k = 0
     while k < p.res.module_count() {
@@ -5913,19 +6025,13 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintCon
     // names would give decide whether a prefix is redundant.
     let refusal = driver_fix_unresolved(&p, entry)
     if refusal.len() > 0 {
-        try! record.append("SKIP\t")
-        try! record.append(path)
-        try! record.append("\tit does not resolve (")
-        try! record.append(refusal)
-        try! record.append("), and the types it would give decide each prefix; a module the build supplies is given with --module-path NAME=DIR\n")
-        print(record.build())
+        report.add(driver_fix_skipped(path, driver_fix_unresolved_text(refusal)))
+        driver_show(head, &report, "", &var shown)
         return true
     }
     if entry < 0 {
-        try! record.append("SKIP\t")
-        try! record.append(path)
-        try! record.append("\tno module of the program is this file\n")
-        print(record.build())
+        report.add(driver_fix_skipped(path, "no module of the program is this file"))
+        driver_show(head, &report, "", &var shown)
         return true
     }
     let selection = lint_select(&p, &lint)
@@ -5958,33 +6064,46 @@ func driver_fix_checked(path: String, p: &TcProgram, check: Bool, lint: &LintCon
         if m != entry {
             let other = driver_fix_unresolved(&p, m)
             if other.len() > 0 {
-                try! record.append("SKIP\t")
-                try! record.append(file)
-                try! record.append("\tit does not resolve (")
-                try! record.append(other)
-                try! record.append("), and the types it would give decide each prefix; a module the build supplies is given with --module-path NAME=DIR\n")
+                report.add(driver_fix_skipped(file, driver_fix_unresolved_text(other)))
                 continue
             }
         }
-        if not driver_fix_module(&p, &selection, m, check, &var record, &var fixed, &var kept) {
+        if not driver_fix_module(&p, &selection, m, check, &var report, &var fixed, &var kept) {
             ok = false
         }
     }
-    try! record.append("FIXED\t")
-    try! record.append(fixed)
-    try! record.append("\tKEPT\t")
-    try! record.append(kept)
-    try! record.append("\n")
-    print(record.build())
+    var totals = StringBuilder()
+    try! totals.append("FIXED\t")
+    try! totals.append(fixed)
+    try! totals.append("\tKEPT\t")
+    try! totals.append(kept)
+    try! totals.append("\n")
+    driver_show(head, &report, totals.build(), &var shown)
     ok
+}
+
+// Why a file with the resolve refusal `refusal` is left whole.
+func driver_fix_unresolved_text(refusal: String) -> String {
+    var why = StringBuilder()
+    try! why.append("it does not resolve (")
+    try! why.append(refusal)
+    try! why.append("), and the types it would give decide each prefix; a module the build supplies is given with --module-path NAME=DIR")
+    why.build()
+}
+
+// The entry of the file `file`, which `sawc fix` leaves whole for the reason
+// `why`.
+func driver_fix_skipped(file: String, why: String) -> ReportEntry {
+    ReportEntry(kind: ReportKind.Skipped, id: "", file: file, at: Position(line: 1, col: 1), source: None, start: 0,
+                end: 0, message: why, form: "")
 }
 
 // One module's share of `sawc fix`: its fix-its taken latest first, so each
 // edit leaves the offsets of those before it standing, and one that overlaps
-// an edit already taken is left. Its `FIX` and `KEEP` lines go to `record`, the
+// an edit already taken is left. Its fixes and kept spellings go to `report`, the
 // counts add to `fixed` and `kept`, and the file is written once unless `check`
 // or nothing was fixed; false when it could not be written.
-func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: Bool, record: &var StringBuilder,
+func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: Bool, report: &var Report,
                        fixed: &var Int, kept: &var Int) -> Bool {
     let file = p.res.module_file(m)
     var order = Vector<Int>()
@@ -6020,13 +6139,8 @@ func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: 
         out = next.build()
         limit = w.fix_start
         count = count + 1
-        try! record.append("FIX\t")
-        try! record.append(file)
-        try! record.append(":")
-        try! record.append(p.res.position_text(m, w.start))
-        try! record.append("\t")
-        try! record.append(w.form)
-        try! record.append("\n")
+        let kind = if check { ReportKind.Fixable } else { ReportKind.Fixed }
+        report.add(driver_fix_entry(&p, &w, kind))
     }
     k = 0
     while k < selection.kept.len() {
@@ -6036,15 +6150,7 @@ func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: 
             continue
         }
         kept = kept + 1
-        try! record.append("KEEP\t")
-        try! record.append(file)
-        try! record.append(":")
-        try! record.append(p.res.position_text(m, w.start))
-        try! record.append("\t")
-        try! record.append(w.form)
-        try! record.append("\t")
-        try! record.append(w.message)
-        try! record.append("\n")
+        report.add(driver_fix_entry(&p, &w, ReportKind.Kept))
     }
     fixed = fixed + count
     if check || count == 0 {
@@ -6053,9 +6159,18 @@ func driver_fix_module(p: &TcProgram, selection: &LintSelection, m: Int, check: 
     driver_write_file(file, out)
 }
 
+// Finding `w` of the program `p` as `sawc fix` lists it, a fix or a spelling
+// kept.
+func driver_fix_entry(p: &TcProgram, w: &TcWarning, kind: ReportKind) -> ReportEntry {
+    var entry = res_report_entry(&p.res, w.module, w.start, w.end, kind, w.lint.name(), w.message)
+    entry.form = w.form
+    entry
+}
+
 // `sawc lint`: each FILE typechecked as the entry of its own program and its
 // lint findings printed, a `FILE` line, a `WARNING` line per finding and a
-// `LINT<TAB>N` line closing the record. The build flags that shape the front
+// `LINT<TAB>N` line closing the record, or each finding's text and one count
+// for every file (`driver_show`). The build flags that shape the front
 // end (`--std-root`, `--target`, `--module-path` and the rest) are taken as
 // `sawc typecheck` takes them; the ones that only shape code generation are
 // accepted and ignored, so a build's flags serve a lint of the same program.
@@ -6091,26 +6206,28 @@ func driver_lint(args: &Vector<String>) -> Int {
     }
     var front = driver_front(flags.std_root, checked_for, false, flags.freestanding, flags.provider,
                              front_on == 1, false)
+    var shown = driver_shown(flags.form)
     var status = 0
     var k = 0
     while k < flags.inputs.len() {
         if let input = flags.inputs.get(k) {
             driver_lint_scope(&var flags.lint, input.path, &flags.names)
             let found = driver_lint_file(input.path, &var front, &flags.names, &flags.dirs, &flags.lint,
-                                         flags.std_root, flags.hidden)
+                                         flags.std_root, flags.hidden, &var shown)
             if found == 3 || (found == 1 && status != 3) {
                 status = found
             }
         }
         k = k + 1
     }
+    driver_show_count(&shown)
     status
 }
 
 // One file of `sawc lint`: 0 when it has no finding, 1 when it has some, and
 // 3 after printing its refusals when the program does not typecheck.
 func driver_lint_file(path: String, front: &var DriverFront, names: &Vector<String>, dirs: &Vector<String>,
-                      lint: &LintConfig, std_root: String, hidden: Bool) -> Int {
+                      lint: &LintConfig, std_root: String, hidden: Bool, shown: &var DriverShown) -> Int {
     let plan = driver_plan(&front, path, &names, &dirs)
     let entry_names = driver_entry_names(&plan)
     let entry_dirs = driver_entry_dirs(&plan)
@@ -6119,21 +6236,20 @@ func driver_lint_file(path: String, front: &var DriverFront, names: &Vector<Stri
     asserts_program_layer(&var cut.drops.bc.mir.tc, path, &entry_names, &entry_dirs, hidden)
     let checking = TypecheckOptions(std_root: std_root, dump: false, notes: false, interfaces: false,
                                     summaries: false, lint: lint_config_start(LintMode.Build))
-    var record = StringBuilder()
-    try! record.append("FILE\t")
-    try! record.append(path)
-    try! record.append("\n")
-    let result = typecheck_record_from(out: &var record, p: &cut.drops.bc.mir.tc, options: &checking, first: first)
-    if drops_record_status(record.build(), result) != 0 {
-        print(record.build())
+    let head = driver_file_line(path)
+    var report = Report()
+    let refused = typecheck_report(out: &var report, p: &cut.drops.bc.mir.tc, options: &checking, first: first)
+    if refused != 0 || report.has_invariants() {
+        driver_show(head, &report, "", &var shown)
         return 3
     }
     let selection = lint_select(&cut.drops.bc.mir.tc, &lint)
-    append_lint_findings(out: &var record, p: &cut.drops.bc.mir.tc, selection: &selection, kind: "WARNING")
-    try! record.append("LINT\t")
-    try! record.append(selection.found.len())
-    try! record.append("\n")
-    print(record.build())
+    append_lint_findings(out: &var report, p: &cut.drops.bc.mir.tc, selection: &selection, kind: ReportKind.Warning)
+    var total = StringBuilder()
+    try! total.append("LINT\t")
+    try! total.append(selection.found.len())
+    try! total.append("\n")
+    driver_show(head, &report, total.build(), &var shown)
     if selection.found.len() > 0 {
         return 1
     }

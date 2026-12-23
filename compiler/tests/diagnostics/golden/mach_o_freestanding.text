@@ -1,0 +1,4 @@
+main.saw:1:1: `--freestanding` cannot target the Mach-O triple `arm64-apple-darwin`: the freestanding profile writes an ELF object, each function in a section of its own, and Mach-O names a section by segment; build for a bare-metal ELF triple instead: `--target aarch64-unknown-none-elf` `--target riscv32-unknown-none-elf` `--target xtensa-esp-unknown-elf`
+  [driver.freestanding-mach-o]
+
+1 error

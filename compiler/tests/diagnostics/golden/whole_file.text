@@ -1,0 +1,6 @@
+main.saw:1:1: the program declares no `main`: it starts at a top-level `func main()`, and a test-only `main` is not one
+    1 | func start() {
+      | ^^^^^^^^^^^^^^
+  [entry.missing]
+
+1 error

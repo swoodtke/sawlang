@@ -3,6 +3,7 @@
 // all, so each phase is a set of methods on it.
 
 import sawparse.grammar.{Alt}
+import sawparse.source.{Position}
 import sawparse.tree.{AstNode, AstTree, is_leaf_shape}
 import sawresolve.kinds.{res_is_type_alt}
 import sawresolve.model.{ResBinding, ResBindKind, ResCall, ResConformance, ResDecl, ResDeclKind, ResDiag, ResExport, ResHeader, ResImport, ResLocal, ResModule, ResName, ResPending, ResQualifierShadow, ResSymbol, ResTwin}
@@ -366,9 +367,19 @@ extension ResProgram {
     // The 1-based line and scalar column of byte `offset` in module `m`, as
     // `L:C`.
     public func position_text(&self, m: Int, offset: Int) -> String {
+        let at = self.position(m, offset)
+        var out = StringBuilder()
+        try! out.append(at.line)
+        try! out.append(":")
+        try! out.append(at.col)
+        out.build()
+    }
+
+    // The 1-based line and scalar column of byte `offset` in module `m`.
+    public func position(&self, m: Int, offset: Int) -> Position {
         let info = self.modules[m]
         if info.line_count == 0 {
-            return "1:1"
+            return Position(line: 1, col: 1)
         }
         var lo = 0
         var hi = info.line_count - 1
@@ -397,11 +408,7 @@ extension ResProgram {
                 i = i + 1
             }
         }
-        var out = StringBuilder()
-        try! out.append(lo + 1)
-        try! out.append(":")
-        try! out.append(col)
-        out.build()
+        Position(line: lo + 1, col: col)
     }
 
     // `L:C` of where node `id` of module `m` starts.
@@ -659,7 +666,13 @@ extension ResProgram {
     // A refusal with no node: an unreadable file, a missing module.
     public func refuse_at(&var self, m: Int, offset: Int, rule: String, message: String,
                           note: Bool) {
-        try! self.diags.push(ResDiag(module: m, start: offset, end: offset, id: rule,
+        self.refuse_span(m, offset, offset, rule, message, note)
+    }
+
+    // A refusal of bytes `start ..< end` of module `m`, which no node covers.
+    public func refuse_span(&var self, m: Int, start: Int, end: Int, rule: String, message: String,
+                            note: Bool) {
+        try! self.diags.push(ResDiag(module: m, start: start, end: end, id: rule,
                                      message: message, note: note))
     }
 

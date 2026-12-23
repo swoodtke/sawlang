@@ -12,6 +12,7 @@ import sawmono.frontimage.{FrontCut}
 import sawmono.program.{MonoProgram}
 import sawmir.model.{MirOperandKind, MirTermKind}
 import sawmir.program.{MirProgram}
+import sawparse.report.{Report}
 import sawtarget.layout.{target_front_end}
 // For the extension writing `copy_requirement`.
 import sawtypecheck.summaries.{TcAcc}
@@ -104,9 +105,9 @@ func silence_the_copy(p: &var MirProgram) -> Bool {
 
 // The problems mono met over `front`.
 func problems_of(front: FrontCut) -> Vector<String> {
-    var out = StringBuilder()
+    var out = Report()
     let mono = mono_from_front(out: &var out, front: move front, notes: false)
-    assert(not mono.blocked, "the fixture is refused before mono: {}", out.build())
+    assert(not mono.blocked, "the fixture is refused before mono: {}", out.records())
     mono.problems.copy()
 }
 

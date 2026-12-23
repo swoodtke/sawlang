@@ -98,7 +98,7 @@ public static FRONT_IMAGE_DEPTH: Int = 16
 // The image's format number, its first line's second field: a reader
 // requires its own, and the std front cache's key carries it, so an image of
 // another layout is never looked up.
-public static FRONT_IMAGE_FORMAT: Int = 4
+public static FRONT_IMAGE_FORMAT: Int = 5
 
 static FRONT_IMAGE_NEWLINE: UInt8 = 10
 // The digest's starting value, and SplitMix64's finalizer constants

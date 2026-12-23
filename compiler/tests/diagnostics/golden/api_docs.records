@@ -1,0 +1,2 @@
+ERROR	name.undefined	main.saw:1:29	cannot find `sdie` in scope
+# 2 newlines end it

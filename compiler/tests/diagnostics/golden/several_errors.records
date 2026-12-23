@@ -1,0 +1,5 @@
+FILE	main.saw
+ERROR	name.undefined	main.saw:3:11	cannot find `cuont` in scope; did you mean `count`?
+ERROR	type.mismatch	main.saw:4:21	expected `Int`, the type of the annotated binding, and found `String`
+ERROR	type.mismatch	main.saw:5:8	a condition is a `Bool`, and this is `Int`
+# 3 newlines end it

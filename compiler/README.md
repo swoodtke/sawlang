@@ -109,6 +109,10 @@ compiler/
                       parse's checks (interface_pin.py)
     typecheck/        the typecheck lane (typecheck_lane.py): the dump's
                       specification (README.md), golden dumps and refusal fixtures
+    diagnostics/      the diagnostics lane (diagnostics_lane.py): a golden of each
+                      form of `--diagnostics` per span shape and per place a
+                      build refuses a program, `auto` through a pipe and on a
+                      pseudo-terminal, and the two forms' agreement
     lint/             the lint lane (lint_lane.py): `sawc lint`'s exit codes, the
                       `-W` flags of `build`, `typecheck` and `fix` and their
                       precedence, which modules are reported, `--categories`
@@ -544,6 +548,14 @@ it (SL-662).
 
 A lex error prints one `ERROR` record and exits 1, and so does a file the parser
 refuses. A usage or I/O failure exits 2.
+
+`sawc build`, `lint` and `fix` print diagnostics as records or, on a terminal, as
+text with each source line; `--diagnostics=records|text|auto` chooses (the spec's
+Appendix 0, Diagnostics). The stages add what they refuse to one `Report`
+(`parse/src/report.saw`), and `Report.records` and `Report.text` are its two
+renderings, which `driver_show` picks between. `entry_text` makes one entry's
+text from the entry alone and prints nothing. The stage subcommands print the
+same records and take no flag.
 
 ## Testing
 

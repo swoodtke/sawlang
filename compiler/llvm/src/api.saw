@@ -10,6 +10,7 @@ import sawllvm.levels.{LlLevelEntry}
 import sawllvm.listing.{ll_resolve_levels}
 import sawllvm.program.{llvm_emit_leveled}
 import sawllvm.units.{LlUnitPlan, ll_unit_plan}
+import sawparse.report.{Report}
 import sawmono.frontimage.{FrontCut}
 
 // How `sawc build` treats its entry file.
@@ -64,11 +65,11 @@ extension BuildOptions: NoCopy {}
 // `ir`, returning 0, with the C symbol of each function the module defines
 // for C added to `exports`, in declaration order, and with `split`, the plan
 // of its codegen units (`ll_unit_plan`) in `plan`, which `ll_split` cuts the
-// `.ll` by; or, when any stage refused it, the record `sawc mono --check`
-// would print into `out`, returning 1. The driver brings `front` layer by
+// `.ll` by; or, when any stage refused it, what `sawc mono --check` would
+// report into `out`, returning 1. The driver brings `front` layer by
 // layer through the front cache, for the options' std root and profile and
 // for `target_front_end(options.target, options.features)`.
-public func llvm_build_exporting(out: &var StringBuilder, ir: &var StringBuilder, exports: &var Vector<String>,
+public func llvm_build_exporting(out: &var Report, ir: &var StringBuilder, exports: &var Vector<String>,
                                  plan: &var LlUnitPlan, split: Bool, front: FrontCut, options: &BuildOptions) -> Int {
     llvm_build_planned(out: &var out, ir: &var ir, exports: &var exports, plan: &var plan, split: split,
                        front: move front, options: &options)
@@ -80,13 +81,12 @@ public func llvm_build_exporting(out: &var StringBuilder, ir: &var StringBuilder
 //
 // ENTRY POINTS:
 //   llvm_build_exporting
-func llvm_build_planned(out: &var StringBuilder, ir: &var StringBuilder, exports: &var Vector<String>,
+func llvm_build_planned(out: &var Report, ir: &var StringBuilder, exports: &var Vector<String>,
                         plan: &var LlUnitPlan, split: Bool, front: FrontCut, options: &BuildOptions) -> Int {
-    var record = StringBuilder()
-    var coro = coro_lower_front(out: &var record, front: move front, notes: false)
-    let head = record.build()
+    var head = Report()
+    var coro = coro_lower_front(out: &var head, front: move front, notes: false)
     if coro.blocked || coro.diags.len() > 0 || coro.problems.len() > 0 {
-        try! out.append(head)
+        out.join(&head)
         coro_append_findings(out: &var out, coro: &coro)
         return 1
     }
@@ -95,15 +95,15 @@ func llvm_build_planned(out: &var StringBuilder, ir: &var StringBuilder, exports
     coro.max_task_frame = options.max_task_frame
     coro_lower_for(&var coro, &var target)
     if coro.diags.len() > 0 || coro.problems.len() > 0 {
-        try! out.append(head)
+        out.join(&head)
         coro_append_findings(out: &var out, coro: &coro)
         return 1
     }
-    var refused = StringBuilder()
+    var refused = Report()
     let levels = ll_resolve_levels(&coro.mono, &options.listed, &var refused)
-    if refused.len() > 0 {
-        try! out.append(head)
-        try! out.append(refused.build())
+    if refused.items.len() > 0 {
+        out.join(&head)
+        out.join(&refused)
         return 1
     }
     stagetime_begin(StageTime.Llvm)
@@ -115,7 +115,7 @@ func llvm_build_planned(out: &var StringBuilder, ir: &var StringBuilder, exports
                                  options.module_triple, lines, options.cpu, options.features, options.object)
     stagetime_end(StageTime.Llvm)
     if text.len() == 0 {
-        try! out.append(head)
+        out.join(&head)
         coro_append_findings(out: &var out, coro: &coro)
         return 1
     }

@@ -5,6 +5,8 @@ import sawllvm.levels.{LlLevel, LlLevelEntry, ll_level_word}
 import sawllvm.module.{ll_export_symbol}
 import sawmir.model.{MirFuncKind}
 import sawmono.program.{MonoItemKind, MonoProgram}
+import sawparse.report.{Report, ReportEntry, ReportKind}
+import sawparse.source.{Position}
 import sawresolve.model.{ResDeclKind}
 // For the extension writing `TcProgram.target_text`.
 import sawtypecheck.bodydump.{tc_dump_bodies}
@@ -86,23 +88,16 @@ func ll_entry_names(entry: &LlLevelEntry, listing: &LlListing) -> Bool {
         (listing.exported.len() > 0 && text.equals(listing.exported))
 }
 
-// The refusal record of one list entry.
-func ll_entry_refusal(out: &var StringBuilder, rule: String, entry: &LlLevelEntry, message: String) {
-    try! out.append("ERROR\tdriver.")
-    try! out.append(rule)
-    try! out.append("\t")
-    try! out.append(entry.file)
-    try! out.append(":")
-    try! out.append(entry.line)
-    try! out.append(":1\t")
-    try! out.append(message)
-    try! out.append("\n")
+// The refusal of one list entry.
+func ll_entry_refusal(out: &var Report, rule: String, entry: &LlLevelEntry, message: String) {
+    out.add(ReportEntry(kind: ReportKind.Error, id: rule, file: entry.file, at: Position(line: entry.line, col: 1),
+                        source: entry.source, start: entry.start, end: entry.end, message: message, form: ""))
 }
 
 // THE LEVEL RESOLUTION: the level of every item of `mono`, from `entries`.
 // A function no entry names keeps `Base`; a closure and every instance of a
 // generic function take the level of the function they are written in. The
-// refusals go into `out` as records, each naming what it found: an entry with
+// refusals go into `out`, each naming what it found: an entry with
 // no `?` that names no function the program defines, and a function two
 // entries of different levels name. Nothing is refused when `out` is left
 // empty.
@@ -110,7 +105,7 @@ func ll_entry_refusal(out: &var StringBuilder, rule: String, entry: &LlLevelEntr
 // ENTRY POINTS:
 //   llvm_build_planned
 public func ll_resolve_levels(mono: &MonoProgram, entries: &Vector<LlLevelEntry>,
-                              out: &var StringBuilder) -> Vector<LlLevel> {
+                              out: &var Report) -> Vector<LlLevel> {
     var levels = Vector<LlLevel>()
     var owners = Vector<Int>()
     var hit = Vector<Bool>()
@@ -167,7 +162,7 @@ public func ll_resolve_levels(mono: &MonoProgram, entries: &Vector<LlLevelEntry>
                         try! message.append("` by `")
                         try! message.append(entry.text)
                         try! message.append("`: a function takes one level")
-                        ll_entry_refusal(&var out, "optimize-functions-conflict", &entry, message.build())
+                        ll_entry_refusal(&var out, "driver.optimize-functions-conflict", &entry, message.build())
                     }
                 }
             }
@@ -183,7 +178,7 @@ public func ll_resolve_levels(mono: &MonoProgram, entries: &Vector<LlLevelEntry>
             try! message.append("`")
             try! message.append(entry.text)
             try! message.append("` matches no function this program defines: a list names a function by its symbol, its qualified name, or `module.*`, and `? ENTRY` lets an entry match nothing")
-            ll_entry_refusal(&var out, "optimize-functions-unmatched", &entry, message.build())
+            ll_entry_refusal(&var out, "driver.optimize-functions-unmatched", &entry, message.build())
         }
         e = e + 1
     }

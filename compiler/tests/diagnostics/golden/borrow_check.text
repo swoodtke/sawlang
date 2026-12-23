@@ -1,0 +1,6 @@
+main.saw:5:11: `w` is used after it may have been moved (moved at 4:13); a moved value is gone until it is assigned again
+    5 |     print(w.len() + u.len())
+      |           ^^^^^^^
+  [move.use-after]
+
+1 error

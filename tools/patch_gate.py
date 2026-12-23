@@ -110,6 +110,7 @@ SUITE_INPUTS = {
         "tools/blade_lane.py",           # the lane
         "tools/child_groups.py",
         "tools/gate_jobs.py",
+        "tools/pseudo_terminal.py",
     ),
     "freestanding": (
         "tests/freestanding/",           # the cases, the three modules, the boot stubs and link scripts
@@ -134,6 +135,7 @@ SUITE_INPUTS = {
         "tools/blade_lane.py",
         "tools/child_groups.py",
         "tools/gate_jobs.py",
+        "tools/pseudo_terminal.py",
     ),
 }
 

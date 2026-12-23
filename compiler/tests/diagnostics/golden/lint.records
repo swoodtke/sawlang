@@ -1,0 +1,4 @@
+FILE	main.saw
+WARNING	borrow-prefix	main.saw:6:5	this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `v[0].n`
+LINT	1
+# 2 newlines end it

@@ -1,0 +1,8 @@
+FILE	main.saw
+FIX	main.saw:10:5	place
+KEEP	main.saw:6:16	place	the prefix copies the lend out, and an unprefixed `if let` or `while let` binds the place for its block: hoist the copy, `let c = …`, to keep this meaning
+FIXED	1	KEPT	1
+
+FILE	broken.saw
+SKIP	broken.saw	it does not resolve (name.undefined: cannot find `missing` in scope), and the types it would give decide each prefix; a module the build supplies is given with --module-path NAME=DIR
+# 2 newlines end it

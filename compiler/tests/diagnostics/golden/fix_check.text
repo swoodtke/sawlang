@@ -1,0 +1,13 @@
+main.saw:10:5: warning: this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `v[0].n`
+   10 |     borrow var v[0].n = 10
+      |     ^^^^^^^^^^^^^^^^^
+  [borrow-prefix]
+
+main.saw:6:16: kept: the prefix copies the lend out, and an unprefixed `if let` or `while let` binds the place for its block: hoist the copy, `let c = …`, to keep this meaning
+    6 |     if let c = borrow v.find(0) {
+      |                ^^^^^^^^^^^^^^^^
+  [borrow-prefix]
+
+broken.saw: skipped: it does not resolve (name.undefined: cannot find `missing` in scope), and the types it would give decide each prefix; a module the build supplies is given with --module-path NAME=DIR
+
+1 finding, 1 kept

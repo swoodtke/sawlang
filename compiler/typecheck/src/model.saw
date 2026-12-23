@@ -715,6 +715,7 @@ public struct TcDiag {
 public struct TcWarning {
     module: Int
     start: Int
+    end: Int
     lint: Lint
     message: String
     form: String

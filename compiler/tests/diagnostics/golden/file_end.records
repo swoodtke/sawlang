@@ -1,0 +1,3 @@
+FILE	main.saw
+ERROR	resolve.parse-refused	main.saw:6:1	expected a declaration (parse-error)
+# 3 newlines end it

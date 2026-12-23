@@ -1,0 +1,210 @@
+// The report's two renderings where a golden (compiler/tests/diagnostics/)
+// cannot reach: an entry whose file is not on the disk, the cut of a long line
+// at every place its span can start, and the lines that close a report.
+
+import sawparse.report.{Report, ReportCount, ReportEntry, ReportKind, entry_text}
+import sawparse.source.{source_file}
+
+func entry(kind: ReportKind, source: String?, start: Int, end: Int) -> ReportEntry {
+    let file = source_file("gone.saw", source ?? "")
+    ReportEntry(kind: kind, id: "some.rule", file: "gone.saw", at: file.position(start), source: source, start: start,
+                end: end, message: "a message", form: "a form")
+}
+
+// The line of `text` at index `k`.
+func line_of(text: &String, k: Int) -> String {
+    var at = 0
+    for line in text.lines() {
+        if at == k {
+            return line
+        }
+        at = at + 1
+    }
+    ""
+}
+
+func check(name: String, got: String, want: String) {
+    assert(got.equals(want), "{}: got\n{}\nwant\n{}", name, got, want)
+}
+
+// `n` scalars of two bytes each, no two neighbours alike.
+func long_line(n: Int) -> String {
+    var out = StringBuilder()
+    var k = 0
+    while k < n {
+        try! out.append(if k % 2 == 0 { "é" } else { "ß" })
+        k = k + 1
+    }
+    out.build()
+}
+
+// The text is made from the entry alone, so a file that is gone, or was never
+// on the disk, shows its line; with no text held there is no line to show.
+func check_held_text() {
+    let held = entry(ReportKind.Error, "let a = 1\nlet b = a + c\n", 22, 23)
+    check("held text", entry_text(&held),
+          "gone.saw:2:13: a message\n    2 | let b = a + c\n      |             ^\n  [some.rule]\n")
+    let unread = entry(ReportKind.Error, None, 0, 0)
+    check("no text held", entry_text(&unread), "gone.saw:1:1: a message\n  [some.rule]\n")
+    // Offsets past the text, as a stale entry's are, show its last line.
+    let past = entry(ReportKind.Error, "let a = 1", 40, 50)
+    check("past the end", line_of(&entry_text(&past), 2), "      |          ^")
+}
+
+func check_line_number_width() {
+    var out = StringBuilder()
+    var k = 0
+    while k < 123_455 {
+        try! out.append("\n")
+        k = k + 1
+    }
+    try! out.append("abc")
+    let e = entry(ReportKind.Error, out.build(), 123_456, 123_458)
+    check("a line number wider than the margin", entry_text(&e),
+          "gone.saw:123456:2: a message\n123456 | abc\n       |  ^^\n  [some.rule]\n")
+}
+
+// Tabs: before the span, in it, and all of it.
+func check_tabs() {
+    let before = entry(ReportKind.Error, "\ta\tbc", 3, 5)
+    check("tabs before the span", line_of(&entry_text(&before), 2), "      | \t \t^^")
+    let inside = entry(ReportKind.Error, "ab\tcd", 1, 4)
+    check("a tab in the span", line_of(&entry_text(&inside), 2), "      |  ^\t^")
+    let whole = entry(ReportKind.Error, "a\t\tb", 1, 3)
+    check("a span of tabs", line_of(&entry_text(&whole), 2), "      |  ^")
+}
+
+// Wherever a span starts on a line of 500 columns, the line shown is 200 wide
+// at most, the first caret stands under the span's first character, and an `…`
+// marks each end that was cut.
+func check_long_lines() {
+    let source = long_line(500)
+    let margin = 8
+    let lengths = [0, 1, 150, 198, 199, 300]
+    var l = 0
+    while l < 6 {
+        let length = lengths[l]
+        l = l + 1
+        var first = 0
+        while first <= 500 {
+            let last = (first + length).min(500)
+            let text = entry_text(&entry(ReportKind.Error, source, first * 2, last * 2))
+            let shown = line_of(&text, 1)
+            let carets = line_of(&text, 2)
+            var width = 0
+            var under = ""
+            var at = 0
+            let caret = carets.index_of("^")!
+            for ch in shown.scalars() {
+                if at >= margin {
+                    width = width + 1
+                }
+                if at == caret {
+                    under = ch.to_string()
+                }
+                at = at + 1
+            }
+            assert(width == 200, "{} from {}: {} columns shown", length, first, width)
+            let want = if first == 500 { "" } else if first % 2 == 0 { "é" } else { "ß" }
+            assert(under.equals(want), "{} from {}: the caret is under `{}`, not `{}`", length, first, under, want)
+            let count = carets.len() - caret
+            assert(count >= 1 && count <= length.max(1), "{} from {}: {} carets", length, first, count)
+            assert(count == (last - first).max(1) || shown.ends_with("…"), "{} from {}: {} carets, and nothing cut",
+                   length, first, count)
+            assert(first > 0 || not shown.contains("| …"), "{} from {}: the start is cut", length, first)
+            assert(first < 500 || shown.contains("| …"), "{} from {}: the start is whole", length, first)
+            first = first + 1
+        }
+    }
+    let whole = entry(ReportKind.Error, long_line(200), 398, 400)
+    assert(not entry_text(&whole).contains("…"), "a line of 200 columns is cut")
+}
+
+func check_kinds() {
+    let source = "x"
+    let kinds = [ReportKind.Error, ReportKind.Warning, ReportKind.Note, ReportKind.Fixable, ReportKind.Fixed,
+                 ReportKind.Kept, ReportKind.Skipped]
+    let words = ["gone.saw:1:1: a", "gone.saw:1:1: warning: a", "gone.saw:1:1: note: a", "gone.saw:1:1: warning: a",
+                 "gone.saw:1:1: fixed: a", "gone.saw:1:1: kept: a", "gone.saw: skipped: a"]
+    let records = ["ERROR\tsome.rule\tgone.saw:1:1\ta message\n", "WARNING\tsome.rule\tgone.saw:1:1\ta message\n",
+                   "NOTE\tsome.rule\tgone.saw:1:1\ta message\n", "FIX\tgone.saw:1:1\ta form\n",
+                   "FIX\tgone.saw:1:1\ta form\n", "KEEP\tgone.saw:1:1\ta form\ta message\n",
+                   "SKIP\tgone.saw\ta message\n"]
+    var k = 0
+    while k < 7 {
+        let e = entry(kinds[k], source, 0, 1)
+        assert(entry_text(&e).starts_with(words[k]), "kind {}: {}", k, entry_text(&e))
+        var one = Report()
+        one.add(e)
+        check("a record", one.records(), records[k])
+        k = k + 1
+    }
+}
+
+func counted(errors: Int, findings: Int, fixed: Int, kept: Int, broken: Bool) -> String {
+    ReportCount(errors: errors, findings: findings, fixed: fixed, kept: kept, broken: broken).text()
+}
+
+// An `INVARIANT` line has no place in the source: both forms print it as it
+// is, where it stands, and no count takes it in.
+func check_invariants() {
+    let line = "INVARIANT\tmain\tsomething does not hold\n"
+    let e = entry(ReportKind.Error, None, 0, 0)
+    var report = Report()
+    report.add(e)
+    report.add_invariants(line)
+    report.add_invariants("")
+    report.add(e)
+    let record = "ERROR\tsome.rule\tgone.saw:1:1\ta message\n"
+    let text = entry_text(&e)
+    check("records around an invariant", report.records(), "{record}{line}{record}")
+    check("text around an invariant", report.text(), "{text}\n{line}\n{text}\n")
+    assert(report.has_invariants(), "an `INVARIANT` line is not seen")
+    var count = ReportCount()
+    count.add(&report)
+    check("an invariant beside errors", count.text(), "2 errors")
+    check("an invariant alone", counted(0, 0, 0, 0, true),
+          "the compiler stopped on an internal error; please report it")
+}
+
+func check_counts() {
+    check("nothing", counted(0, 0, 0, 0, false), "")
+    check("one error", counted(1, 0, 0, 0, false), "1 error")
+    check("errors and a finding", counted(2, 1, 0, 0, false), "2 errors, 1 finding")
+    check("findings", counted(0, 3, 0, 0, false), "3 findings")
+    check("a fix run", counted(0, 0, 1, 2, false), "1 finding fixed, 2 kept")
+    check("fixes", counted(0, 0, 2, 0, false), "2 findings fixed")
+}
+
+// Nothing a terminal obeys is printed: a C0 or a C1 control, or a character
+// that turns the direction of the text, in the line, the message and the name.
+// The characters beside each range are shown.
+func check_obeyed_characters() {
+    let obeyed = ["\u{1b}", "\u{7f}", "\u{80}", "\u{9b}", "\u{9f}", "\u{61c}", "\u{200e}", "\u{200f}", "\u{2028}",
+                  "\u{202e}", "\u{2066}", "\u{2069}"]
+    for k in 0..obeyed.len() {
+        var e = entry(ReportKind.Error, "a{obeyed[k]}b", 0, 1)
+        e.message = "says {obeyed[k]}[31m"
+        e.file = "x{obeyed[k]}.saw"
+        check("an obeyed character", entry_text(&e),
+              "x .saw:1:1: says  [31m\n    1 | a b\n      | ^\n  [some.rule]\n")
+    }
+    let shown = ["\u{a0}", "\u{61b}", "\u{200d}", "\u{2010}", "\u{2027}", "\u{202f}", "\u{2065}", "\u{206a}", "é", "日"]
+    for k in 0..shown.len() {
+        var e = entry(ReportKind.Error, "a{shown[k]}b", 0, 1)
+        e.message = "says {shown[k]}"
+        check("a character beside them", entry_text(&e),
+              "gone.saw:1:1: says {shown[k]}\n    1 | a{shown[k]}b\n      | ^\n  [some.rule]\n")
+    }
+}
+
+func main() {
+    check_obeyed_characters()
+    check_held_text()
+    check_line_number_width()
+    check_tabs()
+    check_long_lines()
+    check_kinds()
+    check_invariants()
+    check_counts()
+}

@@ -1,0 +1,451 @@
+// What a command reports of a program: one list, in the order the stages made
+// it, and its two renderings. `Report.records` gives the tab-separated lines
+// tools read; `Report.text` gives a person each entry with its source line
+// (LANGUAGE_SPEC, "Diagnostics"). An entry's text is `entry_text`'s, a String
+// made from the entry alone, so a reader that prints nothing can call it.
+
+import sawparse.source.{Position}
+
+static REPORT_NEWLINE: Int = 10
+static REPORT_RETURN: Int = 13
+static REPORT_TAB: Int = 9
+static REPORT_SPACE: Int = 32
+static REPORT_DELETE: Int = 127
+
+// The columns of a source line the text shows; a longer line is cut.
+static REPORT_LINE_COLUMNS: Int = 200
+
+// The columns a line number is set right in.
+static REPORT_NUMBER_COLUMNS: Int = 5
+
+public enum ReportKind: UInt8 {
+    case Error = 0,
+    case Warning = 1,
+    // About an interface module; it refuses nothing.
+    case Note = 2,
+    // A finding `sawc fix --check` would fix, and one `sawc fix` fixed.
+    case Fixable = 3,
+    case Fixed = 4,
+    // An old spelling `sawc fix` leaves as written.
+    case Kept = 5,
+    // A file `sawc fix` leaves whole. It names no place in the file.
+    case Skipped = 6
+}
+
+public struct ReportEntry {
+    kind: ReportKind
+    // The rule that refuses, or the lint category; "" for a skipped file.
+    id: String
+    file: String
+    at: Position
+    // The text of the file as the front end read it, or None when it holds
+    // none. The disk is never read again: the file may have changed since.
+    source: String?
+    // The span, as byte offsets into `source`. `end` may be no more than
+    // `start`, for a place between two characters.
+    start: Int
+    end: Int
+    // As the record prints it.
+    message: String
+    // The form of a fix or a kept spelling, which its record names; else "".
+    form: String
+}
+
+public enum ReportItem {
+    case Entry(entry: ReportEntry),
+    // `INVARIANT` lines, each ending in a newline: a broken invariant is a bug
+    // in the compiler and has no place in the source.
+    case Invariants(lines: String)
+}
+
+public struct Report {
+    items: Vector<ReportItem>
+}
+
+extension Report: NoCopy {}
+
+// How many entries of each sort reports held, for the line that closes them.
+public struct ReportCount {
+    errors: Int
+    findings: Int
+    fixed: Int
+    kept: Int
+    broken: Bool
+}
+
+// `message` on one line: a tab or a line break in the source it repeats would
+// end its field, or the record, so each control character is a space.
+public func report_one_line(message: String) -> String {
+    var out = StringBuilder()
+    var from = 0
+    var k = 0
+    while k < message.len() {
+        if (message.byte_at(k) as Int) < REPORT_SPACE {
+            try! out.append(message.substring(from, k))
+            try! out.append(" ")
+            from = k + 1
+        }
+        k = k + 1
+    }
+    try! out.append(message.substring(from, message.len()))
+    out.build()
+}
+
+extension Report {
+    public init() -> Report {
+        Report(items: Vector<ReportItem>())
+    }
+
+    public func add(&var self, entry: ReportEntry) {
+        try! self.items.push(ReportItem.Entry(entry: entry))
+    }
+
+    // Adds `lines`, the `INVARIANT` lines a verifier left; none when it is "".
+    public func add_invariants(&var self, lines: String) {
+        if lines.len() > 0 {
+            try! self.items.push(ReportItem.Invariants(lines: lines))
+        }
+    }
+
+    // Adds what `other` holds, after what is here.
+    public func join(&var self, other: &Report) {
+        var k = 0
+        while k < other.items.len() {
+            try! self.items.push(other.items[k])
+            k = k + 1
+        }
+    }
+
+    public func has_invariants(&self) -> Bool {
+        var k = 0
+        while k < self.items.len() {
+            if let _ = self.invariants_at(k) {
+                return true
+            }
+            k = k + 1
+        }
+        false
+    }
+
+    func invariants_at(&self, k: Int) -> String? {
+        match self.items[k] {
+            case Invariants(lines) -> lines,
+            case Entry(_) -> None
+        }
+    }
+
+    // THE RECORDS: one line per entry, and each `INVARIANT` line as it is.
+    public func records(&self) -> String {
+        var out = StringBuilder()
+        var k = 0
+        while k < self.items.len() {
+            match self.items[k] {
+                case Entry(entry) -> append_entry_record(&var out, &entry),
+                case Invariants(lines) -> { try! out.append(lines) }
+            }
+            k = k + 1
+        }
+        out.build()
+    }
+
+    // THE TEXT: each entry's `entry_text` and each `INVARIANT` line as it is,
+    // a blank line after each.
+    public func text(&self) -> String {
+        var out = StringBuilder()
+        var k = 0
+        while k < self.items.len() {
+            match self.items[k] {
+                case Entry(entry) -> { try! out.append(entry_text(&entry)) },
+                case Invariants(lines) -> { try! out.append(lines) }
+            }
+            try! out.append("\n")
+            k = k + 1
+        }
+        out.build()
+    }
+}
+
+extension ReportCount {
+    public init() -> ReportCount {
+        ReportCount(errors: 0, findings: 0, fixed: 0, kept: 0, broken: false)
+    }
+
+    public func add(&var self, report: &Report) {
+        var k = 0
+        while k < report.items.len() {
+            match report.items[k] {
+                case Entry(entry) -> self.add_entry(entry.kind),
+                case Invariants(_) -> { self.broken = true }
+            }
+            k = k + 1
+        }
+    }
+
+    func add_entry(&var self, kind: ReportKind) {
+        match kind {
+            case Error -> { self.errors = self.errors + 1 },
+            case Warning -> { self.findings = self.findings + 1 },
+            case Fixable -> { self.findings = self.findings + 1 },
+            case Fixed -> { self.fixed = self.fixed + 1 },
+            case Kept -> { self.kept = self.kept + 1 },
+            case Note -> {},
+            case Skipped -> {}
+        }
+    }
+
+    // The line that closes the text, such as `2 errors, 1 finding`; "" when
+    // there is nothing to count.
+    public func text(&self) -> String {
+        if self.broken && self.errors == 0 {
+            return "the compiler stopped on an internal error; please report it"
+        }
+        var out = StringBuilder()
+        append_count(&var out, self.errors, if self.errors == 1 { "error" } else { "errors" })
+        append_count(&var out, self.findings, if self.findings == 1 { "finding" } else { "findings" })
+        append_count(&var out, self.fixed, if self.fixed == 1 { "finding fixed" } else { "findings fixed" })
+        append_count(&var out, self.kept, "kept")
+        out.build()
+    }
+}
+
+func append_count(out: &var StringBuilder, n: Int, noun: String) {
+    if n == 0 {
+        return
+    }
+    if out.len() > 0 {
+        try! out.append(", ")
+    }
+    try! out.append(n)
+    try! out.append(" ")
+    try! out.append(noun)
+}
+
+// `WORD<TAB>id<TAB>file:line:col<TAB>message`; a fix or a kept spelling names
+// its form in place of its category, and a fix has no message.
+func append_entry_record(out: &var StringBuilder, e: &ReportEntry) {
+    match e.kind {
+        case Error -> try! out.append("ERROR\t"),
+        case Warning -> try! out.append("WARNING\t"),
+        case Note -> try! out.append("NOTE\t"),
+        case Fixable -> try! out.append("FIX\t"),
+        case Fixed -> try! out.append("FIX\t"),
+        case Kept -> try! out.append("KEEP\t"),
+        case Skipped -> try! out.append("SKIP\t")
+    }
+    let fixes = e.kind == ReportKind.Fixable || e.kind == ReportKind.Fixed
+    let formed = fixes || e.kind == ReportKind.Kept
+    if not formed && e.kind != ReportKind.Skipped {
+        try! out.append(e.id)
+        try! out.append("\t")
+    }
+    try! out.append(e.file)
+    if e.kind != ReportKind.Skipped {
+        append_position(&var out, e.at)
+    }
+    if formed {
+        try! out.append("\t")
+        try! out.append(e.form)
+    }
+    if not fixes {
+        try! out.append("\t")
+        try! out.append(e.message)
+    }
+    try! out.append("\n")
+}
+
+func append_position(out: &var StringBuilder, at: Position) {
+    try! out.append(":")
+    try! out.append(at.line)
+    try! out.append(":")
+    try! out.append(at.col)
+}
+
+// What a person reads of entry `e`: its position and message, the first line
+// of its span with carets under it when the text is held, and its rule. Every
+// line ends in a newline.
+public func entry_text(e: &ReportEntry) -> String {
+    var out = StringBuilder()
+    try! out.append(shown_text(&e.file))
+    if e.kind != ReportKind.Skipped {
+        append_position(&var out, e.at)
+    }
+    try! out.append(": ")
+    match e.kind {
+        case Error -> {},
+        case Warning -> try! out.append("warning: "),
+        case Note -> try! out.append("note: "),
+        case Fixable -> try! out.append("warning: "),
+        case Fixed -> try! out.append("fixed: "),
+        case Kept -> try! out.append("kept: "),
+        case Skipped -> try! out.append("skipped: ")
+    }
+    try! out.append(shown_text(&e.message))
+    try! out.append("\n")
+    if let source = e.source {
+        append_snippet(&var out, &source, e.at.line, e.start, e.end)
+    }
+    if e.id.len() > 0 {
+        try! out.append("  [")
+        try! out.append(e.id)
+        try! out.append("]\n")
+    }
+    out.build()
+}
+
+func is_control(b: Int) -> Bool { b < REPORT_SPACE || b == REPORT_DELETE }
+
+// Whether the scalar at `at ..< next` of `source` is one a terminal obeys
+// rather than shows: a control character, U+0080 to U+009F among them, or one
+// that turns the direction of the text around it.
+func is_obeyed(source: &String, at: Int, next: Int) -> Bool {
+    let b = source.byte_at(at) as Int
+    if next == at + 1 {
+        return is_control(b)
+    }
+    let c = source.byte_at(at + 1) as Int
+    if next == at + 2 {
+        // U+0080 to U+009F, and U+061C.
+        return (b == 0xC2 && c < 0xA0) || (b == 0xD8 && c == 0x9C)
+    }
+    if next != at + 3 || b != 0xE2 {
+        return false
+    }
+    let d = source.byte_at(at + 2) as Int
+    // U+200E, U+200F, U+2028 to U+202E, and U+2066 to U+2069.
+    (c == 0x80 && (d == 0x8E || d == 0x8F || (d >= 0xA8 && d <= 0xAE))) || (c == 0x81 && d >= 0xA6 && d <= 0xA9)
+}
+
+// `text`, a message or a file's name, as a person reads it: on one line, and
+// with a space for each character a terminal obeys.
+func shown_text(text: &String) -> String {
+    var out = StringBuilder()
+    var at = 0
+    while at < text.len() {
+        let next = scalar_end(&text, at)
+        try! out.append(if is_obeyed(&text, at, next) { " " } else { text.substring(at, next) })
+        at = next
+    }
+    out.build()
+}
+
+// The byte after the scalar at byte `at` of `source`.
+func scalar_end(source: &String, at: Int) -> Int {
+    var next = at + 1
+    while next < source.len() && (source.byte_at(next) as Int) / 64 == 2 {
+        next = next + 1
+    }
+    next
+}
+
+// `value`, or the bound it passes.
+func bounded(value: Int, low: Int, high: Int) -> Int {
+    if value < low { low } else if value > high { high } else { value }
+}
+
+func scalar_count(source: &String, from: Int, to: Int) -> Int {
+    var n = 0
+    var at = from
+    while at < to {
+        at = scalar_end(&source, at)
+        n = n + 1
+    }
+    n
+}
+
+// Line `number` of `source`, which byte `start` stands in, and a line of
+// carets under the part of the span that is on it: at least one, so an empty
+// span or one at the line's end shows its place. A tab is copied into the
+// caret line, so the two align whatever its width; any other character a
+// terminal obeys is a space. A column is one scalar, so a wide character moves the carets.
+func append_snippet(out: &var StringBuilder, source: &String, number: Int, start: Int, end: Int) {
+    let n = source.len()
+    var from = bounded(start, 0, n)
+    var low = from
+    while low > 0 && (source.byte_at(low - 1) as Int) != REPORT_NEWLINE {
+        low = low - 1
+    }
+    var high = from
+    while high < n && (source.byte_at(high) as Int) != REPORT_NEWLINE {
+        high = high + 1
+    }
+    if high > low && (source.byte_at(high - 1) as Int) == REPORT_RETURN {
+        high = high - 1
+    }
+    from = bounded(from, low, high)
+    let first = scalar_count(&source, low, from)
+    let after = first + scalar_count(&source, from, bounded(end, from, high))
+    let columns = first + scalar_count(&source, from, high)
+    // The columns shown are `left ..< right`, the first or the last of them an
+    // `…` where the line goes on. The span's first column is never that one.
+    var left = 0
+    var right = columns
+    if columns > REPORT_LINE_COLUMNS {
+        let spanned = bounded(after - first, 1, REPORT_LINE_COLUMNS - 2)
+        left = bounded(first - (REPORT_LINE_COLUMNS - spanned) / 2, 0, columns - REPORT_LINE_COLUMNS)
+        right = left + REPORT_LINE_COLUMNS
+    }
+    var line = StringBuilder()
+    var carets = StringBuilder()
+    var marked = false
+    var at = low
+    var col = 0
+    while col < right {
+        let next = scalar_end(&source, at)
+        if col >= left {
+            let b = source.byte_at(at) as Int
+            let cut = (col == left && left > 0) || (col == right - 1 && right < columns)
+            if cut {
+                try! line.append("…")
+            } else if b == REPORT_TAB {
+                try! line.append("\t")
+            } else if is_obeyed(&source, at, next) {
+                try! line.append(" ")
+            } else {
+                try! line.append(source.substring(at, next))
+            }
+            if col < after && not cut && b != REPORT_TAB && col >= first {
+                try! carets.append("^")
+                marked = true
+            } else if col < first {
+                try! carets.append(if b == REPORT_TAB && not cut { "\t" } else { " " })
+            } else if col < after && not cut && marked {
+                try! carets.append("\t")
+            } else if col == first {
+                // The span starts at a tab, or is empty: one caret there.
+                try! carets.append("^")
+                marked = true
+            }
+        }
+        at = next
+        col = col + 1
+    }
+    if not marked {
+        try! carets.append("^")
+    }
+    let label = number.to_string()
+    var gutter = StringBuilder()
+    var k = label.len()
+    while k < REPORT_NUMBER_COLUMNS {
+        try! gutter.append(" ")
+        k = k + 1
+    }
+    let margin = gutter.build()
+    let shown = line.build().trim_end()
+    try! out.append(margin)
+    try! out.append(label)
+    try! out.append(" |")
+    if shown.len() > 0 {
+        try! out.append(" ")
+        try! out.append(shown)
+    }
+    try! out.append("\n")
+    try! out.append(margin)
+    k = 0
+    while k < label.len() {
+        try! out.append(" ")
+        k = k + 1
+    }
+    try! out.append(" | ")
+    try! out.append(carets.build().trim_end())
+    try! out.append("\n")
+}

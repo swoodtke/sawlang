@@ -1,0 +1,11 @@
+main.saw:2:21: cannot find `missing` in scope
+    2 |     print(" [31m ", missing)
+      |                     ^^^^^^^
+  [name.undefined]
+
+main.saw:2:11: the format string has 0 `{}` slots, and 1 arguments follow it; each slot takes one argument
+    2 |     print(" [31m ", missing)
+      |           ^^^^^^^^
+  [format.slot-count]
+
+2 errors

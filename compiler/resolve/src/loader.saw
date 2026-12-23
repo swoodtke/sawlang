@@ -750,7 +750,7 @@ extension ResProgram {
                 try! msg.append(path)
                 try! msg.append("` lists them")
             }
-            self.refuse_at(m, d.start, "resolve.parse-refused", msg.build(), info.interface_only)
+            self.refuse_span(m, d.start, d.end, "resolve.parse-refused", msg.build(), info.interface_only)
             k = k + 1
         }
     }
@@ -774,7 +774,7 @@ extension ResProgram {
                 try! msg.append(")")
             }
             try! msg.append(", so it is not available")
-            self.refuse_at(m, d.start, "resolve.parse-refused", msg.build(), true)
+            self.refuse_span(m, d.start, d.end, "resolve.parse-refused", msg.build(), true)
             k = k + 1
         }
     }

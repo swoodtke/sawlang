@@ -14,6 +14,7 @@ import sawcoro.program.{CoroProgram}
 import sawmir.model.{MirTermKind}
 // For the extension writing `item_name`.
 import sawmono.dump.{mono_dump_layouts}
+import sawparse.report.{Report}
 
 // Whether `text` holds `word` at some byte.
 func holds(text: &String, word: String) -> Bool {
@@ -79,9 +80,9 @@ func main() {
     coro_decide_lowering(&var coro)
     coro_refuse_unlowered(&var coro)
     assert(coro.diags.len() == 2, "{} refusals, not `caller`'s and `main`'s", coro.diags.len())
-    var out = StringBuilder()
+    var out = Report()
     coro_append_findings(out: &var out, coro: &coro)
-    let found = out.build()
+    let found = out.records()
     assert(holds(&found, "coro.not-yet"), "the refusal is not coro.not-yet: {}", found)
     assert(holds(&found, "`caller` suspends (caller -> poke), so it needs a coroutine frame, which is not lowered yet"),
            "`caller`'s refusal does not name its call of `poke`: {}", found)

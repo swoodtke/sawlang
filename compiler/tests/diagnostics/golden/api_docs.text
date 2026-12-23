@@ -1,0 +1,6 @@
+main.saw:1:29: cannot find `sdie` in scope
+    1 | public func area() -> Int { sdie }
+      |                             ^^^^
+  [name.undefined]
+
+1 error

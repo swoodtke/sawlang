@@ -1,0 +1,6 @@
+main.saw:3:5: expected the function's name (parse-error)
+    3 | func
+      |     ^
+  [resolve.parse-refused]
+
+1 error

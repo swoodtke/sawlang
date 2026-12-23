@@ -1,0 +1,6 @@
+main.saw:2:12: expected an expression (parse-error)
+    2 |     let a =
+      |            ^
+  [resolve.parse-refused]
+
+1 error

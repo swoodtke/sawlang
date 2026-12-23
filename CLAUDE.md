@@ -97,6 +97,9 @@ bin/sawc --help                        # every form and flag, --optimize-functio
 bin/sawc --version ; bin/sawc --build-id   # the release (held equal to .sawtracker/version by run.py);
                                        # an identity of the compiler, std and runtime, for a freshness check
 ```
+`build`, `lint` and `fix` print tab-separated records through a pipe and, on a
+terminal, text with each source line; `--diagnostics=` asks for one form
+wherever the output goes (the spec's Appendix 0, Diagnostics).
 With no `--std-root`, it compiles against the checkout's `std/`. A sandboxed
 agent can't write `~/.cache/sawc`, so it exports `SAWC_CACHE_DIR=<worktree>/
 .build/cache` in the same shell call as every sawc, build or lane command. The lanes
