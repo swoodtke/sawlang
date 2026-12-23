@@ -4390,9 +4390,12 @@ _BYTES = bytes(range(256)) * 1000
 _MANY = b"".join(b"line %04d\n" % n for n in range(3000))
 _CANCELLED = b"read failed (interrupted)\n"
 _CLOSED = b"read failed (invalid descriptor)\n"
+# What a step does in place of a write: the FIFO's writer goes, a new one comes,
+# or nothing for a while, in which a reader that waits says nothing either.
+_CLOSE, _OPEN, _PAUSE = "close", "open", "pause"
 # Each kind of standard input `check_console_input` feeds: what it is called,
 # the program's mode, the kind, what is fed, and the output it must give. A
-# `pipe`'s and a `terminal`'s feed is steps, each the output to wait for, then
+# `pipe`'s, a `fifo`'s and a `terminal`'s feed is steps, each the output to wait for, then
 # the bytes to write, so that a slow machine changes no answer.
 CONSOLE_INPUTS = (
     ("a pipe's lines", "lines", "pipe", [(b"", _TEXT)], _TEXT_LINES),
@@ -4413,6 +4416,27 @@ CONSOLE_INPUTS = (
      b"3000 lines\n"),
     ("two threads' lines", "threads", "pipe", [(b"", _MANY[k:k + 700]) for k in range(0, len(_MANY), 700)],
      b"3000 lines\n"),
+    # A FIFO, whose end macOS's poll(2) and kqueue never report. Where the feed
+    # ends with nothing after the ticks, the writer goes while the reader waits.
+    ("a FIFO's lines", "lines", "fifo", [(b"", _TEXT)], _TEXT_LINES),
+    ("a FIFO's bytes, and its end again", "all", "fifo", [(b"", _BYTES)], b"256000 bytes, sum 32640000\n0 bytes, sum 0\n"),
+    ("a FIFO beside a sibling", "beside", "fifo", [(_TICKS, b"late\n")], _TICKS + b"[late]\n"),
+    ("a cancelled line of a FIFO", "cancelled", "fifo", [(b"", b"par"), (_CANCELLED, b"tial\n")],
+     _CANCELLED + b"[partial]\n"),
+    ("a FIFO's end, its reader waiting", "beside", "fifo", [(_TICKS, b"")], _TICKS + b"[end]\n"),
+    ("a FIFO's end, a read to it waiting", "beside-all", "fifo", [(_TICKS, b"")], _TICKS + b"0 bytes, sum 0\n"),
+    ("a FIFO's end behind a last line", "beside", "fifo", [(b"", b"last"), (_TICKS, b"")], _TICKS + b"[last]\n"),
+    ("a FIFO's end, a thread waiting", "thread-beside", "fifo", [(_TICKS, b"")], _TICKS + b"[end]\n"),
+    ("a FIFO's end, a thread's read to it waiting", "thread-beside-all", "fifo", [(_TICKS, b"")],
+     _TICKS + b"0 bytes, sum 0\n"),
+    ("a nonblocking FIFO, a thread waiting", "thread-beside", "fifo-nonblocking", [(_TICKS, b"late\n")],
+     _TICKS + b"[late]\n"),
+    ("a nonblocking FIFO's end, a thread waiting", "thread-beside", "fifo-nonblocking", [(_TICKS, b"")],
+     _TICKS + b"[end]\n"),
+    ("a FIFO opened again after its end", "past-end", "fifo",
+     [(b"", b"one\n"), (b"[one]\n", _CLOSE), (b"[end]\n", _OPEN), (b"", b"two\n"), (b"[two]\n", _PAUSE),
+      (b"", b"three\n")], b"[one]\n[end]\n[two]\n[three]\n[end]\n"),
+    ("a FIFO whose end another reader took, read by threads", "thread", "fifo-ended", None, b"[end]\n0 bytes, sum 0\n"),
     ("a file's lines", "lines", "file", _TEXT, _TEXT_LINES),
     ("a file's bytes", "all", "file", _BYTES, b"256000 bytes, sum 32640000\n0 bytes, sum 0\n"),
     ("/dev/null", "lines", "null", None, b"end\n"),
@@ -4452,8 +4476,19 @@ def console_run(binary, mode, kind, feed):
     command = [binary, mode]
     writer = None
     held = []
+    path = tempfile.mktemp(prefix="console_input.", dir=OUT)
     if kind == "pipe":
         reader, writer = os.pipe()
+    elif kind.startswith("fifo"):
+        os.mkfifo(path)
+        # An open for reading waits for a writer unless it is nonblocking.
+        reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        writer = os.open(path, os.O_WRONLY)
+        os.set_blocking(reader, kind != "fifo-nonblocking")
+        if kind == "fifo-ended":
+            os.close(writer)
+            writer = None
+            os.read(reader, 1)
     elif kind in ("terminal", "controlling"):
         writer, reader = pty.openpty()
         # Nothing reads the echo, and macOS holds the exit of a process that
@@ -4465,7 +4500,6 @@ def console_run(binary, mode, kind, feed):
             # A session's leader takes the first terminal it opens for its own.
             command = ["/bin/sh", "-c", 'exec <"$2" && exec "$0" "$1" </dev/tty'] + command + [os.ttyname(reader)]
     elif kind == "file":
-        path = os.path.join(OUT, "console_input.txt")
         with open(path, "wb") as fh:
             fh.write(feed)
         reader = os.open(path, os.O_RDONLY)
@@ -4490,13 +4524,26 @@ def console_run(binary, mode, kind, feed):
                     if not chunk:
                         break
                     out += chunk
-            os.write(writer, data)
-        if kind == "pipe":
+            if data == _CLOSE:
+                os.close(writer)
+                writer = None
+            elif data == _OPEN:
+                # Nonblocking, so that it fails once the program has gone.
+                writer = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+                os.set_blocking(writer, True)
+            elif data == _PAUSE:
+                time.sleep(0.05)
+            elif data:
+                # Never an empty write: right before a FIFO's last close it can
+                # lose macOS the wake-up of a reader that waits in read(2).
+                os.write(writer, data)
+        if writer is not None and kind.startswith(("pipe", "fifo")):
             os.close(writer)
             writer = None
         rest, err = child.communicate(timeout=max(1, deadline - time.monotonic()))
         return child.returncode, out + rest, err
-    except BrokenPipeError:
+    except OSError:
+        # The program has gone, and what it printed says why.
         rest, err = child.communicate()
         return child.returncode, out + rest, err
     except subprocess.TimeoutExpired:
@@ -4507,6 +4554,8 @@ def console_run(binary, mode, kind, feed):
         child_groups.forget(child)
         for fd in held + ([writer] if writer is not None else []):
             os.close(fd)
+        if os.path.exists(path):
+            os.unlink(path)
 
 
 def check_console_input(failures, counts):

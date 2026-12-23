@@ -38,6 +38,9 @@ extern "C" {
     func poll(fds: UnsafePointer<PollDescriptor>, count: UInt, timeout: Int32) -> Int32
     func select(count: Int32, readable: UnsafePointer<Int32>, writable: UnsafePointer<Int32>,
                 failed: UnsafePointer<Int32>, timeout: UnsafePointer<SelectTimeout>) -> Int32
+    // Whether `fd` is a FIFO whose other end can go away without poll(2) or
+    // the reactor saying so (shim.c).
+    func __saw_fifo_end_unseen(fd: Int) safe -> Int
     func exit(status: Int32) safe -> Never
     // Hostname resolution; see `rt_resolve_ipv4` for why it may block.
     func getaddrinfo(node: UnsafePointer<Int8>, service: UnsafePointer<Int8>,
@@ -744,26 +747,40 @@ static SELECT_WORD_BITS: Int = 32
 static READ_WOULD_WAIT: Int = 0
 static READ_WOULD_RETURN: Int = 1
 static READ_WOULD_WAIT_UNWATCHED: Int = 2
+static READ_WOULD_WAIT_END_UNSEEN: Int = 3
 
 // Whether a read of `fd` would return without waiting: 1, 0 for one that
-// would wait, or 2 for one that would wait where the reactor cannot say when.
-// A descriptor poll(2) reports an error or a hang-up on answers 1 too, since a
-// read then says what is wrong. A nonzero `wait` stays until the answer is 1.
-// A signal's interruption is retried.
+// would wait, 2 for one that would wait where the reactor cannot say when, or
+// 3 for one the reactor wakes for bytes and not for the end. A descriptor
+// poll(2) reports an error or a hang-up on answers 1 too, since a read then
+// says what is wrong. A nonzero `wait` stays until the answer is 1. A signal's
+// interruption is retried.
 @export("__saw_rt_fs_readable")
 func rt_fs_readable(fd: Int, wait: Int) unsafe -> Int {
     if not descriptor_in_range(fd) {
         return invalid_argument()
     }
-    let timeout = if wait != 0 { POLL_UNBOUNDED } else { POLL_AT_ONCE }
+    var timeout = POLL_AT_ONCE
     var asked = PollDescriptor(fd: fd as Int32, events: POLL_IN, revents: 0)
     while {
         let ready = poll((&var asked) as UnsafePointer<PollDescriptor>, 1, timeout)
-        if ready > (0 as Int32) && (asked.revents & POLL_NOT_VALID) != 0 {
-            return select_readable(fd, wait)
+        if ready > (0 as Int32) {
+            if (asked.revents & POLL_NOT_VALID) != 0 {
+                return select_readable(fd, wait, READ_WOULD_WAIT_UNWATCHED)
+            }
+            return READ_WOULD_RETURN
         }
-        if ready >= (0 as Int32) {
-            return if ready == (0 as Int32) { READ_WOULD_WAIT } else { READ_WOULD_RETURN }
+        if ready == (0 as Int32) {
+            // Asked before the unbounded wait too, which would never hear of
+            // such a FIFO's end.
+            if __saw_fifo_end_unseen(fd) != 0 {
+                return select_readable(fd, wait, READ_WOULD_WAIT_END_UNSEEN)
+            }
+            if wait == 0 {
+                return READ_WOULD_WAIT
+            }
+            timeout = POLL_UNBOUNDED
+            continue
         }
         let tag = __saw_rt_last_syserror()
         if tag != ((SysError.Interrupted as UInt8) as Int) {
@@ -772,12 +789,13 @@ func rt_fs_readable(fd: Int, wait: Int) unsafe -> Int {
     }
 }
 
-// The same question where poll(2) says the descriptor is not valid, put to
-// select(2). macOS answers so for a closed descriptor, which select refuses,
-// and for an open `/dev/tty`: its poll is a kqueue's, which cannot watch one,
-// so the reactor cannot either. A descriptor past what an `fd_set` holds is
-// left to the read.
-func select_readable(fd: Int, wait: Int) unsafe -> Int {
+// The same question put to select(2), which answers `waiting` for a read that
+// would wait. Two descriptors come here, both macOS's, whose poll is a
+// kqueue's and so knows what the reactor knows. One poll calls not valid is
+// closed, which select refuses, or `/dev/tty`, which a kqueue cannot watch. A
+// FIFO's end a kqueue never reports, and select does. A descriptor past what an
+// `fd_set` holds is left to the read.
+func select_readable(fd: Int, wait: Int, waiting: Int) unsafe -> Int {
     if fd >= SELECT_DESCRIPTORS {
         return READ_WOULD_RETURN
     }
@@ -791,7 +809,7 @@ func select_readable(fd: Int, wait: Int) unsafe -> Int {
         let timeout = if wait != 0 { 0 as UnsafePointer<SelectTimeout> } else { (&var at_once) as UnsafePointer<SelectTimeout> }
         let ready = select((fd + 1) as Int32, words, nowhere, nowhere, timeout)
         if ready >= (0 as Int32) {
-            return if ready == (0 as Int32) { READ_WOULD_WAIT_UNWATCHED } else { READ_WOULD_RETURN }
+            return if ready == (0 as Int32) { waiting } else { READ_WOULD_RETURN }
         }
         let tag = __saw_rt_last_syserror()
         if tag != ((SysError.Interrupted as UInt8) as Int) {

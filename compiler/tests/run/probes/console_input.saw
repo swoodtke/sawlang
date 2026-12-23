@@ -1,5 +1,5 @@
 // probe: custom
-// about: `std.console` reads standard input whatever it is, a pipe, a terminal, `/dev/tty`, a file, `/dev/null` or a closed descriptor, without stalling a sibling task or losing a byte to a failed or cancelled read (SL-1365)
+// about: `std.console` reads standard input whatever it is, a pipe, a FIFO, a terminal, `/dev/tty`, a file, `/dev/null` or a closed descriptor, without stalling a sibling task or losing a byte to a failed or cancelled read (SL-1365)
 // The first argument names what the program does; the lane feeds it each kind of
 // standard input and holds what it prints (`check_console_input`).
 import std.console
@@ -104,6 +104,21 @@ func end_after_a_cancel(whole: Bool) {
     print("[{}]", one_line())
 }
 
+// Reads on past a FIFO's end, which stays the end until a new writer sends
+// something, and is no end while that writer may still send more.
+func read_past_end() {
+    print("[{}]", one_line())
+    print("[{}]", one_line())
+    var line = one_line()
+    while line == "end" {
+        sleep(Duration.ms(5))
+        line = one_line()
+    }
+    print("[{}]", line)
+    print("[{}]", one_line())
+    print("[{}]", one_line())
+}
+
 func main() {
     let mode = try! Env.argument(1)
     if mode == "lines" {
@@ -120,6 +135,21 @@ func main() {
         let ticks = group.spawn(tick(5))
         print("[{}]", one_line())
         ticks.join()
+    } else if mode == "beside-all" {
+        var group = TaskGroup()
+        let ticks = group.spawn(tick(5))
+        everything()
+        ticks.join()
+    } else if mode == "past-end" {
+        read_past_end()
+    } else if mode == "thread-beside" {
+        var reader = try! Thread.spawn { one_line() }
+        tick(5)
+        print("[{}]", reader.join())
+    } else if mode == "thread-beside-all" {
+        var reader = try! Thread.spawn { everything() }
+        tick(5)
+        reader.join()
     } else if mode == "thread" {
         var reader = try! Thread.spawn { one_line() }
         print("[{}]", reader.join())

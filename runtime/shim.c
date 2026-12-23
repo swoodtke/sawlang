@@ -1097,6 +1097,28 @@ long __saw_rt_fs_metadata(const char *path, long follow, int64_t *out) {
     return 0;
 }
 
+/* ---- Named FIFOs -------------------------------------------------------
+ * Whether `fd` is a FIFO that has a name in a file system, as against a pipe,
+ * where the host's poll and kqueue report its bytes and its room but not that
+ * the other end has gone. macOS is such a host; on Linux a FIFO is a pipe in
+ * every way, so the answer is always 0. A pipe is in no file system, which is
+ * what tells the two apart. In C because `struct stat`'s layout and the
+ * file-type bits are per host (DF-113a). */
+#ifdef __APPLE__
+#include <sys/mount.h>
+#endif
+
+long __saw_fifo_end_unseen(long fd) {
+#ifdef __APPLE__
+    struct stat st;
+    struct statfs fs;
+    return fstat((int)fd, &st) == 0 && S_ISFIFO(st.st_mode) && fstatfs((int)fd, &fs) == 0;
+#else
+    (void)fd;
+    return 0;
+#endif
+}
+
 /* ---- The processor count ------------------------------------------------
  * The processors online, or the negated tag; a count below one is no answer.
  * In C because `_SC_NPROCESSORS_ONLN` is a macro numbered per host (DF-113a). */

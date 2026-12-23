@@ -19,13 +19,16 @@
 //! ```
 //!
 //! A task that finds an empty pipe, terminal or socket parks until bytes
-//! arrive, so its siblings keep running, and a cancel ends the wait. macOS's
-//! `/dev/tty` cannot wake a task, so there the task looks again on a timer, at
-//! most 32 milliseconds apart. A regular file never makes a reader wait for a
-//! writer, so it is read directly, as `std.file` reads one. In a
-//! `Thread.spawn` body or a `blocking` function a wait blocks the thread
-//! instead. A `main` that reads suspends, and so runs the executor;
-//! `func main() blocking` reads in thread context.
+//! arrive, so its siblings keep running, and a cancel ends the wait. A regular
+//! file never makes a reader wait for a writer, so it is read directly, as
+//! `std.file` reads one. In a `Thread.spawn` body or a `blocking` function a
+//! wait blocks the thread instead. A `main` that reads suspends, and so runs
+//! the executor; `func main() blocking` reads in thread context.
+//!
+//! On macOS `/dev/tty` cannot wake a task, and a FIFO cannot wake one for its
+//! end, so there the task looks again on a timer, at most 32 milliseconds
+//! apart. macOS tells only one reader of a FIFO's end: a task that starts to
+//! read after another process has read that end waits for new bytes.
 //!
 //! Every reader in the process shares one buffer, so mixing the two functions
 //! loses nothing, and neither does a read that fails or is cancelled: what it
@@ -45,12 +48,14 @@ extern "C" {
     // One read(2): the count (0 at the end of input) or a negated tag.
     func __saw_rt_fs_read(fd: Int, buf: UnsafePointer<Int8>, count: Int) -> Int
     // Whether a read would return without waiting: 1, 0, 2 when it would wait
-    // where the reactor cannot say when, or a negated tag. A nonzero `wait`
-    // blocks the thread until it would (runtime/ABI.md).
+    // where the reactor cannot say when, 3 when the reactor would report bytes
+    // and not the end, or a negated tag. A nonzero `wait` blocks the thread
+    // until it would (runtime/ABI.md).
     func __saw_rt_fs_readable(fd: Int, wait: Int) safe -> Int
     // The calling thread's identity: positive, and distinct between any two
     // threads alive at once.
     func __saw_rt_lock_owner() safe -> Int
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
     // Parks the calling thread for the given nanoseconds.
     func __saw_rt_sleep_ns(ns: UInt64) safe
     // The io budget (runtime/common/op_budget.saw): a tick answers nonzero
@@ -64,6 +69,7 @@ static ASK_ONLY: Int = 0
 static WAIT_FOR_BYTES: Int = 1
 static WOULD_WAIT: Int = 0
 static WOULD_WAIT_UNWATCHED: Int = 2
+static WOULD_WAIT_END_UNSEEN: Int = 3
 static READ_INTEREST: Int = 0
 static PARK_NO_DEADLINE: UInt64 = 0
 // The room each read is offered.
@@ -71,8 +77,8 @@ static READ_CHUNK: Int = 65_536
 static LINE_FEED: Int8 = 10
 static CARRIAGE_RETURN: Int8 = 13
 // How long a reader naps, in milliseconds, before it looks again for what
-// nothing wakes it for: its turn, or input the reactor cannot watch. Doubling
-// to a ceiling that bounds how late it notices.
+// nothing wakes it for: its turn, input the reactor cannot watch, or an end it
+// does not report. Doubling to a ceiling that bounds how late it notices.
 static NAP_START_MS: UInt64 = 1
 static NAP_MAX_MS: UInt64 = 32
 static NANOS_PER_MS: UInt64 = 1_000_000
@@ -91,6 +97,10 @@ struct ConsoleInput {
     // Whether the input ended behind the last line handed out, which nobody has
     // been told yet. A terminal would otherwise ask its user to end it twice.
     ended: Bool
+    // Whether the last read(2) found the end. macOS reports a FIFO's end until
+    // it has been read once and never again, so the next reader is told from
+    // here.
+    at_end: Bool
     slot: [Int; 4]
 }
 
@@ -108,6 +118,8 @@ enum ConsoleStep {
     case Empty,
     // The same, where the reactor cannot say when there will be.
     case Unwatched,
+    // The same, where the reactor reports bytes and not the end of the input.
+    case EndUnseen,
     case Failed(error: SystemError)
 }
 
@@ -175,6 +187,12 @@ public func read_line() unsafe -> Result<String?, SystemError> {
                 nap = console_longer(nap)
                 __saw_rt_op_budget_reset()
             },
+            case EndUnseen -> {
+                // Bytes and a cancel end the park early; the end is looked for.
+                let _ = io_wait(STANDARD_INPUT, READ_INTEREST, console_instant(nap))
+                nap = console_longer(nap)
+                __saw_rt_op_budget_reset()
+            },
             case Failed(error) -> {
                 console_end_turn(move held)
                 return error
@@ -191,13 +209,14 @@ public func read_line() unsafe blocking -> Result<String?, SystemError> {
             return console_finish_line(move held, end)
         }
         searched = held.len()
-        match console_step(&var held) {
+        match console_step(&var held, may_block: true) {
             case Again -> {},
             case Ended -> {
                 return console_finish_last_line(move held)
             },
             case Empty -> console_block_for_bytes(),
             case Unwatched -> console_block_for_bytes(),
+            case EndUnseen -> console_block_for_bytes(),
             case Failed(error) -> {
                 console_end_turn(move held)
                 return error
@@ -261,6 +280,12 @@ public func read_all() unsafe -> Result<Data, SystemError> {
                 nap = console_longer(nap)
                 __saw_rt_op_budget_reset()
             },
+            case EndUnseen -> {
+                // Bytes and a cancel end the park early; the end is looked for.
+                let _ = io_wait(STANDARD_INPUT, READ_INTEREST, console_instant(nap))
+                nap = console_longer(nap)
+                __saw_rt_op_budget_reset()
+            },
             case Failed(error) -> {
                 console_end_turn(move held)
                 return error
@@ -272,7 +297,7 @@ public func read_all() unsafe -> Result<Data, SystemError> {
 public func read_all() unsafe blocking -> Result<Data, SystemError> {
     var held = console_await_turn("read_all")
     while {
-        match console_step(&var held) {
+        match console_step(&var held, may_block: true) {
             case Again -> {},
             case Ended -> {
                 console_end_turn(Data())
@@ -280,6 +305,7 @@ public func read_all() unsafe blocking -> Result<Data, SystemError> {
             },
             case Empty -> console_block_for_bytes(),
             case Unwatched -> console_block_for_bytes(),
+            case EndUnseen -> console_block_for_bytes(),
             case Failed(error) -> {
                 console_end_turn(move held)
                 return error
@@ -333,6 +359,11 @@ func console_block_for_bytes() sync {
     let _ = __saw_rt_fs_readable(STANDARD_INPUT, WAIT_FOR_BYTES)
 }
 
+// The monotonic instant `nap` milliseconds from now, for a park to end at.
+func console_instant(nap: UInt64) sync -> UInt64 {
+    (__saw_rt_clock_monotonic_nanos() as UInt64) + nap * NANOS_PER_MS
+}
+
 func console_longer(nap: UInt64) sync -> UInt64 {
     if nap < NAP_MAX_MS { nap * 2 } else { nap }
 }
@@ -353,8 +384,10 @@ func console_end_turn(left: Data, ended: Bool = false) unsafe sync {
 
 // Reads what standard input has onto the end of `held`, never waiting for a
 // writer: it asks first, since the descriptor is shared with whatever started
-// the process and so is never made nonblocking.
-func console_step(held: &var Data) unsafe sync -> ConsoleStep {
+// the process and so is never made nonblocking. With `may_block`, which only a
+// wait in thread context passes, a FIFO whose end may go unreported is read at
+// once, since the read itself always finds the end.
+func console_step(held: &var Data, may_block: Bool = false) unsafe sync -> ConsoleStep {
     if console_already_ended() {
         return ConsoleStep.Ended
     }
@@ -368,6 +401,9 @@ func console_step(held: &var Data) unsafe sync -> ConsoleStep {
     if ready == WOULD_WAIT_UNWATCHED {
         return ConsoleStep.Unwatched
     }
+    if ready == WOULD_WAIT_END_UNSEEN && not may_block {
+        return if console_at_end() { ConsoleStep.Ended } else { ConsoleStep.EndUnseen }
+    }
     match held.reserve(READ_CHUNK) {
         case Ok(_) -> {},
         case Err(_) -> {
@@ -377,19 +413,30 @@ func console_step(held: &var Data) unsafe sync -> ConsoleStep {
     let n = __saw_rt_fs_read(STANDARD_INPUT, held.spare(), READ_CHUNK)
     if n > 0 {
         held.grow(n)
+        console_note_end(false)
         return ConsoleStep.Again
     }
     if n == 0 {
+        console_note_end(true)
         return ConsoleStep.Ended
     }
     match system_error_kind(0 - n) {
         case Interrupted -> ConsoleStep.Again,
         // A parent may have made the descriptor nonblocking, and another
         // process may have taken the bytes the question saw. The next question
-        // says how to wait.
-        case WouldBlock -> ConsoleStep.Again,
+        // says how to wait, except for a FIFO read without heeding it.
+        case WouldBlock -> if ready == WOULD_WAIT_END_UNSEEN { ConsoleStep.EndUnseen } else { ConsoleStep.Again },
         case _ -> ConsoleStep.Failed(error: SystemError.of("read", 0 - n))
     }
+}
+
+// Whether the last read(2) of standard input found its end.
+func console_at_end() sync -> Bool {
+    borrow var input = CONSOLE_INPUT.lock() { input.at_end }
+}
+
+func console_note_end(found: Bool) sync {
+    borrow var input = CONSOLE_INPUT.lock() { input.at_end = found }
 }
 
 // Whether the end is known and not yet reported, reporting it.

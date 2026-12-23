@@ -835,15 +835,22 @@ files and supplies none of them.
   or `stat(2)`, in `shim.c`, since `struct stat` is laid out per host and per architecture.
 - `__saw_rt_fs_readable(fd: word, wait: word) -> word` — whether a read of `fd`
   would return without waiting: `1`, `0` for one that would wait, `2` for one
-  that would wait on a descriptor `__saw_rt_reactor_register` refuses, or
-  `-tag`. An end of file, an error and a hang-up answer `1`, since a read
-  reports each at once. A caller that finds `2` asks again on a timer. With a nonzero `wait` the call blocks the thread until the answer is
+  that would wait on a descriptor `__saw_rt_reactor_register` refuses, `3` for
+  one that would wait on a descriptor the reactor wakes for bytes and not for
+  the end, or `-tag`. An end of file, an error and a hang-up answer `1`, since a
+  read reports each at once. A caller that finds `2` asks again on a timer, and
+  one that finds `3` parks on the reactor with a deadline and then asks again.
+  With a nonzero `wait` the call blocks the thread until the answer is
   `1`. std asks before it reads standard input, whose descriptor the process
   shares with its parent and so never sets nonblocking. The hosted body is
   `poll(2)`, which answers `1` for every regular file; a signal's interruption
-  is retried. Where `poll` calls the descriptor not valid the body asks
-  `select(2)`, which refuses a closed one and answers for macOS's `/dev/tty`, the
-  one known to need `2`; a descriptor `select` cannot take, 1024 or above,
+  is retried. Two of macOS's descriptors are put to `select(2)` instead. One
+  `poll` calls not valid is closed, which `select` refuses, or `/dev/tty`, the one
+  known to need `2`. A FIFO with a name is the one known to need `3`: macOS's
+  `poll` and kqueue report its bytes and never that its last writer has gone.
+  `select` does, until a read has returned that end once, by whichever process;
+  from then on the answer is `3` until new bytes arrive, so a caller remembers an
+  end it has read. A descriptor `select` cannot take, 1024 or above,
   answers `1`. A descriptor outside 0..`Int32.max` is `-Invalid`.
 
 ## Process spawn (design 122)
@@ -1940,6 +1947,7 @@ a flag bit.
 | SL-1342 | `__saw_rt_fs_lock` (blocking), `__saw_rt_fs_try_lock` and `__saw_rt_fs_unlock`: three new symbols, status-carrying like `__saw_rt_fs_open`, behind `File.lock`, `File.try_lock` and `File.unlock`. A hosted runtime owes all three; no existing signature moved |
 | SL-1365 | `__saw_rt_fs_metadata`, `__saw_rt_fs_readable`, `__saw_rt_core_count` and `__saw_rt_exit`: four new symbols, behind `File.metadata`, `std.console`, `Env.core_count` and `Process.exit`. A hosted runtime owes all four. `__saw_rt_write_error` gains a caller, `print_error`, which writes its line through it under the output lock pair, so a freestanding runtime supplies the three when a program calls `print_error`. No existing signature moved |
 | SL-1093 | `__saw_rt_proc_start`, `__saw_rt_proc_exit_status`, `__saw_rt_proc_reap` and `__saw_rt_pipe_open`: four new symbols, a launch described by a record, a child's end read without the reap, the reap, and a child's pipe. A hosted runtime owes all four. `__saw_rt_proc_spawn` and `__saw_rt_proc_spawn_env` **changed** contract with the same signatures: the child starts with every signal at its default and none blocked, where it inherited those the program ignored or blocked, and a launch restores `SIGCHLD`'s default. The hosted bodies call `posix_spawn` (SL-911). No existing signature moved |
+| SL-900 | `__saw_rt_fs_readable` gains the answer `3`, a FIFO whose end the reactor does not report, on macOS alone; a caller that read `3` as ready would hold its thread. `std.console` is its caller. No signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2153,7 +2161,8 @@ and moves to Saw when its gap closes:
   (`__saw_ai_next`, `__saw_ai_ipv4`, `__saw_gai_tag`),
   `__saw_environ_get` (and `_set`, which only the bootstrap seed's pinned
   runtime still calls), the socket-option and SIGPIPE helpers,
-  `__saw_socket_pending_error` (a socket's `SO_ERROR`), the
+  `__saw_socket_pending_error` (a socket's `SO_ERROR`),
+  `__saw_fifo_end_unseen` (whether the host hides a FIFO's end), the
   signal family, `__saw_classify_code` (an error number a call returned,
   stored into the per-host errno macro and classified by
   `__saw_rt_last_syserror`), the launch's C half (`__saw_launch`, over

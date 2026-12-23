@@ -18406,8 +18406,10 @@ the line after it; `read_all` decodes nothing, so it returns such input as it
 came. Each is a pair (see [Pairs](#pairs)). A task that finds an empty pipe,
 terminal or socket parks on the reactor, so its siblings run, and a cancel ends
 the wait with `Interrupted`. On macOS nothing can wake a task that waits on
-`/dev/tty`, so the task looks again on a timer, at most 32 milliseconds apart,
-and its siblings run meanwhile. In thread context the wait blocks the thread. A
+`/dev/tty`, or that waits on a FIFO whose last writer goes, so the task looks
+again on a timer, at most 32 milliseconds apart, and its siblings run meanwhile.
+macOS also reports a FIFO's end to one reader only, so a task that starts to
+read one after another process has read its end waits for new bytes. In thread context the wait blocks the thread. A
 regular file is read directly, as `File.read` reads one. The descriptor is never
 set nonblocking, since the process shares it with whatever started it. Every
 reader shares one buffer, so a read that failed or was cancelled leaves to the
