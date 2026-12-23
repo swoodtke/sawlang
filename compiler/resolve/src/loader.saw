@@ -815,7 +815,7 @@ public func res_std_modules() -> Vector<String> {
     res_push_all(&var out, "prelude alloc mem box arc panic scalar string stringbuilder vector utf8 data")
     res_push_all(&var out, "systemerror path env file directory process duration map set thread task")
     res_push_all(&var out, "taskgroup")
-    res_push_all(&var out, "channel net signal time spinlock mutex once numeric float slab serialize json cbor fixedbuf atomic")
+    res_push_all(&var out, "channel net signal time spinlock mutex once numeric float slab serialize json cbor fixedbuf atomic console")
     move out
 }
 

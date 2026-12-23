@@ -1,0 +1,14 @@
+// probe: stated
+// about: `Env.core_count` is the processor count getconf(1) prints (SL-1365)
+// speeds: -O0 -O2
+// prints: agrees: true
+import std.env.{Env}
+import std.process.{Command}
+
+func main() {
+    var asked = Command(program: "getconf")
+    try! asked.arg("_NPROCESSORS_ONLN")
+    let said = try! asked.output()
+    let count = said.stdout.trim().to_int() ?? 0
+    print("agrees: {}", count >= 1 && Env.core_count() == count)
+}

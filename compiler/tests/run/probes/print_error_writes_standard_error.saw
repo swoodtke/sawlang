@@ -1,0 +1,47 @@
+// probe: stated
+// about: `print_error` writes the line `print` would, on standard error: a literal, a String, each number, a `{}` format with a rendered type, a one-argument render, a `terminator:` and an empty call, while `print` keeps standard output (SL-1365)
+// speeds: -O0 -O2
+// prints: out 1
+// prints: out 2
+// stderr: plain
+// stderr: owned text
+// stderr: 42
+// stderr: true
+// stderr: -7 18446744073709551615 1.5 at (3, 4)
+// stderr: at (3, 4)
+// stderr: loading... done
+// stderr:
+// stderr: from a helper
+// Both streams are read apart, so a line on the wrong one fails here.
+struct Point { x: Int, y: Int }
+
+extension Point: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append("at (")
+        try! into.append(self.x)
+        try! into.append(", ")
+        try! into.append(self.y)
+        try! into.append(")")
+    }
+}
+
+func report(message: String) sync {
+    print_error("{}", message)
+}
+
+func main() {
+    let p = Point(x: 3, y: 4)
+    let owned = "owned {"text"}"
+    print("out 1")
+    print_error("plain")
+    print_error(owned)
+    print_error(42)
+    print_error(true)
+    print_error("{} {} {} {}", -7, UInt64.max, 1.5, p)
+    print_error(p)
+    print_error("loading", terminator: "...")
+    print_error(" {}", "done")
+    print_error()
+    report("from a helper")
+    print("out 2")
+}

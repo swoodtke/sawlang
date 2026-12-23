@@ -1,0 +1,9 @@
+// probe: panics
+// about: `Process.exit` with a code outside 0...255 panics, since the system keeps eight bits of it (SL-1365)
+// speeds: -O0 -O2
+// panics: Process.exit: code 256, which is outside 0...255
+import std.process.{Process}
+
+func main() {
+    Process.exit(code: 256)
+}

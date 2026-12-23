@@ -10,7 +10,7 @@
 // prints: remove non-empty: other error
 // prints: still there: true
 // prints: file created
-// prints: exists on a file: true
+// prints: exists on a file: false
 // prints: remove inner: ok
 // prints: remove: ok
 // prints: after remove: false
@@ -76,7 +76,7 @@ func main() {
     }
     print("still there: {}", Directory.exists(dir))
 
-    // exists answers for a file too.
+    // A file is no directory.
     let file = dir.join("plain_file")
     match File.create(file) {
         case Ok(_) -> print("file created"),

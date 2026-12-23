@@ -1,0 +1,15 @@
+// probe: stated
+// about: a `print_error` whose standard error is closed writes nothing and the program goes on, since standard error is where the failure would be reported (SL-1365)
+// speeds: -O0 -O2
+// prints: still running
+extern "C" {
+    func close(fd: Int32) -> Int32
+}
+
+static STANDARD_ERROR: Int32 = 2
+
+func main() unsafe {
+    let _ = close(STANDARD_ERROR)
+    print_error("lost")
+    print("still running")
+}

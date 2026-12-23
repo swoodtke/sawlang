@@ -1,0 +1,81 @@
+// probe: stated
+// about: `Directory.exists` is true for a directory and a link to one, and false for a file, a link to a file and a link to nothing, where `File.exists` answers for all but the last (SL-1365)
+// speeds: -O0 -O2
+// prints: folder: true true
+// prints: folder/: true true
+// prints: linked: true true
+// prints: sealed: true true
+// prints: plain: false true
+// prints: aliased: false true
+// prints: dangling: false false
+// prints: missing: false false
+// prints: : false false
+// prints: .: true true
+// prints: /: true true
+// prints: /dev/null: false true
+// prints: longest: true true true true
+// prints: past it: false
+// `sealed` has no permission bits, so an answer that listed the directory would
+// miss it. One that added a `/` would miss the longest path the system takes.
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// `name`'s value, or `fallback` when it is not set; any other failure panics.
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func shell(script: String) {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    assert(try! c.wait() == 0, "the shell step failed")
+}
+
+// The bytes a path may take here, its ending NUL left out.
+func longest_path() -> Int {
+    var c = Command(program: "getconf")
+    try! c.arg("PATH_MAX")
+    try! c.arg("/")
+    (try! c.output()).stdout.trim().to_int()! - 1
+}
+
+func main() {
+    let root = Path(s: env_or("TMPDIR", "/tmp")).join("saw_directory_exists_{getpid()}")
+    try! Directory.create(root)
+    try! Directory.set_current(root)
+    shell("mkdir folder sealed && : > plain && chmod 0 sealed")
+    shell("ln -s folder linked && ln -s plain aliased && ln -s nowhere dangling")
+
+    let names: Vector<String> = ["folder", "folder/", "linked", "sealed", "plain", "aliased", "dangling",
+                                 "missing", "", ".", "/", "/dev/null"]
+    for name in names {
+        let path = Path(s: name)
+        print("{}: {} {}", name, Directory.exists(path), File.exists(path))
+    }
+
+    // Names of 99 bytes, each with its separator, and what is left.
+    let longest = longest_path()
+    let name = try! "d".repeat(99)
+    let above = try! "{name}/".repeat(longest / 100)
+    let rest = try! "d".repeat(longest % 100)
+    let deep = Path(s: "{above}{rest}")
+    print("longest: {} {} {} {}", Directory.create_all(deep).is_ok(), Directory.exists(deep),
+          Directory.create_all(deep).is_ok(), File.exists(deep))
+    print("past it: {}", Directory.exists(Path(s: "{above}{rest}d")))
+
+    try! Directory.set_current(Path(s: "/"))
+    shell("rm -rf '{root.as_string()}'")
+}

@@ -17,6 +17,8 @@
 //! A wait that is cancelled leaves its child running. The child's record is
 //! kept on a process-wide list, and each later spawn reaps the children on it
 //! that have exited, so a cancelled `wait` or `output` leaves no zombie behind.
+//!
+//! `Process.exit` ends this process.
 
 import std.data.{Data}
 import std.spinlock.{SpinLock}
@@ -50,6 +52,8 @@ extern "C" {
     // exits later is never reaped. Std calls it only when the orphan list
     // cannot take the job.
     func __saw_rt_proc_release(job: Int)
+    // Ends the process with the status, through the C library's exit(3).
+    func __saw_rt_exit(status: Int) safe -> Never
     // Parks the calling thread for the given nanoseconds.
     func __saw_rt_sleep_ns(ns: UInt64) safe
     // The io budget (runtime/common/op_budget.saw): a tick answers nonzero
@@ -79,6 +83,8 @@ static POLL_MAX_NS: UInt64 = 32_000_000
 static PARK_POLL_START_MS: UInt64 = 1
 static PARK_POLL_MAX_MS: UInt64 = 32
 static ARGV_END_BYTE: Int8 = 0
+// The largest status a parent can read back.
+static MAX_EXIT_CODE: Int = 255
 // `=`, which ends an environment entry's name, so a name may not hold one.
 static NAME_END: Byte = 61
 // The most one read of the child's stdout takes.
@@ -104,6 +110,36 @@ struct ProcessOrphans {
 // pull the task executor into sawc's own driver, which reaches this module and
 // must not depend on it (SL-1202).
 static PROCESS_ORPHANS: SpinLock<ProcessOrphans>
+
+/// This process, as static methods; never constructed.
+public struct Process {
+    private unused: Int
+}
+
+extension Process {
+    /// Ends the process at once with exit status `code`.
+    ///
+    /// It returns to nobody, so nothing of the program's own is cleaned up. No
+    /// `deinit` runs, for a local, a static or a value a task owns: a file's
+    /// descriptor is closed by the system, and a temporary file is not removed.
+    /// Background tasks and task groups are neither cancelled nor joined, and
+    /// other threads stop wherever they are. A child process keeps running. Return a
+    /// status from `main` instead when the program should unwind first.
+    ///
+    /// Output already printed is not lost: `print`, `print_error` and
+    /// `File.write` hand every byte to the system before they return. The C
+    /// library's own exit work still runs, so text C code left in a stdio buffer
+    /// is written and its `atexit` handlers are called.
+    ///
+    /// Panics if `code` is outside 0...255, as a status `main` returns does: the
+    /// system keeps eight bits, so 256 would read as success.
+    public static func exit(code: Int) -> Never {
+        if code < 0 || code > MAX_EXIT_CODE {
+            panic("Process.exit: code {}, which is outside 0...255", code)
+        }
+        __saw_rt_exit(code)
+    }
+}
 
 /// A program to run as a child process, with its arguments.
 public struct Command {

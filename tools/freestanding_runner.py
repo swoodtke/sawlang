@@ -749,6 +749,16 @@ TEST_CASES = [
         "expect_clean_exit": True,
     },
     {
+        # `print_error` through the runtime's error stream, allocating nothing.
+        "name": "print_error",
+        "expect_out": ["fs: on the console",
+                       "fs: a literal",
+                       "fs: 42 text tag 3",
+                       "fs: ended by a terminator",
+                       "fs done print_error ok"],
+        "expect_clean_exit": True,
+    },
+    {
         # Float text with no libc: the formatter is Saw over integer tables.
         "name": "float_text",
         "expect_out": ["fs check integral=1",

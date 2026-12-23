@@ -1,0 +1,20 @@
+// probe: stated
+// about: `Process.exit(code: 0)` called on a spawned thread ends the whole process with status 0 while `main` waits for that thread (SL-1365)
+// speeds: -O0 -O2
+// exits: 0
+// prints: the thread leaves
+import std.process.{Process}
+import std.thread.{Thread}
+
+func work(leaving: Bool) -> Int {
+    print("the thread leaves")
+    if leaving {
+        Process.exit(code: 0)
+    }
+    1
+}
+
+func main() {
+    var worker = try! Thread.spawn { work(true) }
+    print("UNEXPECTED: joined {}", worker.join())
+}

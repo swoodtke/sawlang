@@ -434,7 +434,7 @@ public struct MirCall {
     // that suspends only at some instantiation is judged there per instance
     // by typecheck, and mono holds it to that (SL-1203).
     sync_window: Bool
-    // A `print` call whose last operand is its `terminator:` value, written
+    // A `print` or `print_error` call whose last operand is its `terminator:` value, written
     // in place of the line break.
     terminated: Bool
 }

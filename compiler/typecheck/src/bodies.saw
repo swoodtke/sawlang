@@ -22,7 +22,7 @@ import sawresolve.dump.{res_sort_strings}
 import sawresolve.imports.{res_decl_binding}
 import sawresolve.kinds.{res_is_statement_alt, res_is_type_alt}
 import sawresolve.layer.{FrontLayer}
-import sawresolve.prelude.{res_is_test_driver, res_is_test_intrinsic, res_is_word_division}
+import sawresolve.prelude.{res_is_print, res_is_test_driver, res_is_test_intrinsic, res_is_word_division}
 import sawresolve.model.{ResBindKind, ResBinding, ResCallClass, ResDeclKind,
                              ResImportForm, ResModuleKind}
 import sawtypecheck.adjust.{TC_FIT_AMBIGUOUS, TC_FIT_CONVERTED, TC_FIT_EXACT, TC_FIT_NONE,
@@ -15129,6 +15129,17 @@ public func tc_dominates(scores: &Vector<Int>, a: Int, b: Int, width: Int) -> Bo
     better
 }
 
+// `before`, then builtin `name` in backquotes, then `after`.
+func tc_naming(name: String, before: String, after: String) -> String {
+    var out = StringBuilder()
+    try! out.append(before)
+    try! out.append("`")
+    try! out.append(name)
+    try! out.append("`")
+    try! out.append(after)
+    out.build()
+}
+
 // Builtin functions and subscripts.
 extension TcProgram {
     // A builtin function (SL:open-questions D12): `print`, `panic` and
@@ -15140,14 +15151,15 @@ extension TcProgram {
         let name_id = self.res.decls[d].name
         let name = self.name_text(name_id)
         var k = 0
-        // `print`'s `terminator:` argument, or -1; `count` is the arguments
+        // A print's `terminator:` argument, or -1; `count` is the arguments
         // before the first label, the message and its format arguments.
+        let printing = res_is_print(name)
         var terminator = -1
         var count = args.values.len()
         var labelled = false
         var spelled = 0
         while k < args.labels.len() {
-            if args.labels[k] >= 0 && name.equals("print") && self.name_text(args.labels[k]).equals("terminator") {
+            if args.labels[k] >= 0 && printing && self.name_text(args.labels[k]).equals("terminator") {
                 spelled = spelled + 1
             }
             k = k + 1
@@ -15155,7 +15167,7 @@ extension TcProgram {
         k = 0
         while k < args.labels.len() {
             if args.labels[k] >= 0 {
-                let is_terminator = name.equals("print") && self.name_text(args.labels[k]).equals("terminator")
+                let is_terminator = printing && self.name_text(args.labels[k]).equals("terminator")
                 if not labelled {
                     count = k
                     if is_terminator && k == args.labels.len() - 1 {
@@ -15164,12 +15176,12 @@ extension TcProgram {
                 }
                 if is_terminator {
                     if labelled {
-                        self.refuse(args.values[k], "format.terminator", "`print` takes `terminator:` once")
+                        self.refuse(args.values[k], "format.terminator", tc_naming(name, "", " takes `terminator:` once"))
                     } else if terminator < 0 && spelled == 1 {
-                        self.refuse(args.values[k], "format.terminator", "`terminator:` is the last argument of `print`, after the format arguments")
+                        self.refuse(args.values[k], "format.terminator", tc_naming(name, "`terminator:` is the last argument of ", ", after the format arguments"))
                     }
-                } else if name.equals("print") {
-                    self.refuse(args.values[k], "call.label", "`print` takes no label but `terminator:`")
+                } else if printing {
+                    self.refuse(args.values[k], "call.label", tc_naming(name, "", " takes no label but `terminator:`"))
                 } else {
                     self.refuse(args.values[k], "call.label", "a builtin function's arguments take no labels")
                 }
@@ -15227,7 +15239,7 @@ extension TcProgram {
         if res_is_test_driver(name) {
             return self.test_drive(e, d, name, &args)
         }
-        if not (name.equals("print") || name.equals("panic") || name.equals("assert")) {
+        if not (printing || name.equals("panic") || name.equals("assert")) {
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(name)
@@ -15245,7 +15257,7 @@ extension TcProgram {
                 self.check_condition(args.values[0])
             }
             start = 1
-        } else if count == 0 && not name.equals("print") {
+        } else if count == 0 && not printing {
             var msg = StringBuilder()
             try! msg.append("`")
             try! msg.append(name)
@@ -15269,8 +15281,9 @@ extension TcProgram {
                     self.string_position(fmt, TcStringPosition.Argument)
                 } else if self.renders_through_to_string(ft) {
                     self.string_position(fmt, TcStringPosition.Rendered)
-                    if name.equals("print") {
-                        self.refuse_hidden_allocation(fmt, TcHiddenAlloc.Rendered, ft)
+                    if printing {
+                        let kind = if name.equals("print") { TcHiddenAlloc.Rendered } else { TcHiddenAlloc.RenderedError }
+                        self.refuse_hidden_allocation(fmt, kind, ft)
                     }
                 }
                 if self.is_string(ft) || self.has_error(ft) {
@@ -15337,7 +15350,7 @@ extension TcProgram {
         self.set_type(e, t, false)
     }
 
-    // `print`'s `terminator:` value: a `String` written after the message
+    // A print's `terminator:` value: a `String` written after the message
     // under the same output lock.
     func check_terminator(&var self, v: Int) {
         let _ = self.expr(v, TC_WANT_NONE)
@@ -17206,13 +17219,15 @@ public enum TcHiddenAlloc {
     // An escaping closure's captured environment.
     case Environment,
     // The `to_string()` a one-argument `print` of a Printable renders through.
-    case Rendered
+    case Rendered,
+    // The same of a one-argument `print_error`.
+    case RenderedError
 }
 
 extension TcProgram {
     // THE HIDDEN-ALLOCATION FUNNEL: under `--no-hidden-alloc`, refuses node
-    // `e`, a site of the allocation `kind` (`t`, for `Rendered`, the type the
-    // `print` renders), naming the allocation and the spelling that makes
+    // `e`, a site of the allocation `kind` (`t`, for the rendered ones, the
+    // type the print renders), naming the allocation and the spelling that makes
     // none. The program's own source is judged: std is written on the
     // allocation-free path already, so a site in a std module is not.
     // ENTRY POINTS:
@@ -17237,13 +17252,16 @@ extension TcProgram {
             }
             k = k + 1
         }
+        let printer = if kind == TcHiddenAlloc.RenderedError { "print_error" } else { "print" }
         var msg = StringBuilder()
         if kind == TcHiddenAlloc.Interpolation {
             try! msg.append("string interpolation allocates a String")
         } else if kind == TcHiddenAlloc.Environment {
             try! msg.append("an escaping closure heap-allocates its captured environment")
         } else {
-            try! msg.append("`print` renders `")
+            try! msg.append("`")
+            try! msg.append(printer)
+            try! msg.append("` renders `")
             try! msg.append(self.type_text(t))
             try! msg.append("` through `to_string()`, which allocates a String")
         }
@@ -17253,7 +17271,9 @@ extension TcProgram {
         } else if kind == TcHiddenAlloc.Environment {
             try! msg.append("pass the closure straight to the call that runs it (a non-escaping closure keeps its environment on the stack), drop the captures and take the values as parameters, or hold the shared state in an explicit `Box` or `Arc` so the allocation is written down")
         } else {
-            try! msg.append("write `print(\"\{\}\", value)` — the format-argument spelling streams the value through its own `format` into stack scratch")
+            try! msg.append("write `")
+            try! msg.append(printer)
+            try! msg.append("(\"\{\}\", value)` — the format-argument spelling streams the value through its own `format` into stack scratch")
         }
         self.refuse_in(m, e, "alloc.hidden", msg.build())
     }

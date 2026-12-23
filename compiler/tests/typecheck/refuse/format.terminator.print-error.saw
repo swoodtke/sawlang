@@ -1,0 +1,7 @@
+// refuses: format.terminator at 6:34
+// message: `terminator:` is the last argument of `print_error`, after the format arguments
+// `print_error` takes `print`'s arguments, and its refusals name it.
+
+func main() {
+    print_error("a", terminator: ", ", 1)
+}

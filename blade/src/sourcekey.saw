@@ -155,13 +155,7 @@ extension SourceWalk {
                 continue
             }
             let called = if under.is_empty() { name } else { "{under}/{name}" }
-            // Listing is the directory test (`Directory.exists` answers true
-            // for a file too): opendir(3) on a regular file fails.
-            let is_directory = match Directory.list(e) {
-                case Ok(_) -> true,
-                case Err(_) -> false
-            }
-            if is_directory {
+            if Directory.exists(e) {
                 self.append_directory(&var b, i, called, entry)
             } else if name.ends_with(".saw") || name.equals("Saw.toml") {
                 let real = real_path(entry)

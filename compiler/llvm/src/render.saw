@@ -624,33 +624,48 @@ extension LlEmitter {
     }
 
     // One line on standard error: `lead`, then each run of `parts`, then a
-    // line break, under the output lock so no other thread's line lands
-    // inside it. The write is best-effort, as the seam is: a status that
-    // could not be reported has nowhere else to go (runtime/ABI.md,
-    // `__saw_rt_write_error`).
+    // line break.
     func write_error_line(&var self, lead: String, parts: &LlParts) {
-        self.declare("__saw_rt_output_lock", "declare void @__saw_rt_output_lock()")
-        self.declare("__saw_rt_output_unlock", "declare void @__saw_rt_output_unlock()")
+        var runs = Vector<String>()
+        var lengths = Vector<String>()
+        let lead_bytes = self.text_bytes(lead)
+        var lead_len = StringBuilder()
+        try! lead_len.append(lead_bytes.len())
+        try! runs.push(self.pooled(&lead_bytes, false, 0))
+        try! lengths.push(lead_len.build())
+        var k = 0
+        while k < parts.kinds.len() {
+            try! runs.push(parts.firsts.get(k) ?? "")
+            try! lengths.push(parts.seconds.get(k) ?? "")
+            k = k + 1
+        }
+        let line_break = self.text_bytes("\n")
+        try! runs.push(self.pooled(&line_break, false, 0))
+        try! lengths.push("1")
+        self.write_error_parts(&runs, &lengths)
+    }
+
+    // Each run, its address and its length, written to standard error in
+    // order, under one claim of the output lock so no other thread's line
+    // lands inside them. The write is best-effort, as the seam is: standard
+    // error is where a failure to write it would be reported (runtime/ABI.md,
+    // `__saw_rt_write_error`).
+    // ENTRY POINTS:
+    //   write_error_line
+    //   print_call
+    public func write_error_parts(&var self, runs: &Vector<String>, lengths: &Vector<String>) {
         var declaration = StringBuilder()
         try! declaration.append("declare void @__saw_rt_write_error(ptr, ")
         try! declaration.append(self.word)
         try! declaration.append(")")
         self.declare("__saw_rt_write_error", declaration.build())
-        self.put("call void @__saw_rt_output_lock()")
-        let lead_bytes = self.text_bytes(lead)
-        var lead_len = StringBuilder()
-        try! lead_len.append(lead_bytes.len())
-        let lead_at = self.pooled(&lead_bytes, false, 0)
-        self.write_error_run(lead_at, lead_len.build())
+        self.output_lock()
         var k = 0
-        while k < parts.kinds.len() {
-            self.write_error_run(parts.firsts.get(k) ?? "", parts.seconds.get(k) ?? "")
+        while k < runs.len() {
+            self.write_error_run(runs[k], lengths[k])
             k = k + 1
         }
-        let line_break = self.text_bytes("\n")
-        let line_break_at = self.pooled(&line_break, false, 0)
-        self.write_error_run(line_break_at, "1")
-        self.put("call void @__saw_rt_output_unlock()")
+        self.output_unlock()
     }
 
     func write_error_run(&var self, bytes: String, length: String) {

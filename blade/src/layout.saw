@@ -95,7 +95,7 @@ extension Path {
                 case Err(e) -> { return e }
             }
         }
-        if not Directory.exists(self) {
+        if not File.exists(self) {
             return
         }
         // Listing is also the directory test: opendir(3) on a regular file

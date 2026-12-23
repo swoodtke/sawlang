@@ -364,7 +364,7 @@ public enum TcRole: UInt8 {
     case Memberwise = 1,
     // An enum case's construction.
     case Case = 2,
-    // A builtin function: `print`, `panic`, `assert`, `sizeof`, `alignof`.
+    // A builtin function: `print`, `print_error`, `panic`, `assert`, `sizeof`, `alignof`.
     case Builtin = 3,
     // A conversion no declaration writes: a raw-backed enum's `from(raw:)`
     // (design 145), an integer's `from` and `from(truncating:)` (design

@@ -1,0 +1,36 @@
+// probe: custom
+// about: two threads each write 1000 numbered `print_error` lines longer than a pipe's atomic write, and every line arrives whole, in each thread's order (SL-1365)
+// Each line is the thread's number, the line's number and `LINE_WIDTH` bytes of
+// `x`, written in parts. The lane runs the program many times at each level and
+// reads every line of standard error back, so a line split by another
+// thread's fails it (`check_print_error_lines`).
+import std.thread.{Thread}
+
+static LINES: Int = 1000
+static LINE_WIDTH: Int = 5000
+
+// `LINE_WIDTH` bytes of `x`.
+func filler() -> String {
+    var text = StringBuilder()
+    for _ in 0..LINE_WIDTH {
+        try! text.append("x")
+    }
+    text.build()
+}
+
+// Writes this thread's lines; returns how many.
+func write_lines(thread: Int) -> Int {
+    let text = filler()
+    for n in 0..LINES {
+        print_error("{} {} {}", thread, n, text)
+    }
+    LINES
+}
+
+func main() {
+    let one = 1
+    let two = 2
+    var first = try! Thread.spawn { [one] in write_lines(one) }
+    var second = try! Thread.spawn { [two] in write_lines(two) }
+    let _ = first.join() + second.join()
+}

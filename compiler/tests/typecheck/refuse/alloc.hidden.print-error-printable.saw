@@ -1,0 +1,19 @@
+// refuses: alloc.hidden at 18:17
+// flags: --std-root std --no-hidden-alloc
+// message: `print_error` renders `alloc.hidden.print-error-printable.Point` through `to_string()`, which allocates a String
+// message: write `print_error("{}", value)`
+// One-argument `print_error` of a user Printable allocates as `print`'s does.
+
+struct Point { x: Int, y: Int }
+
+extension Point: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append(self.x)
+        try! into.append(self.y)
+    }
+}
+
+func main() {
+    let p = Point(x: 1, y: 2)
+    print_error(p)
+}

@@ -92,6 +92,8 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_fs_lock",
     "__saw_rt_fs_try_lock",
     "__saw_rt_fs_unlock",
+    "__saw_rt_fs_metadata",
+    "__saw_rt_fs_readable",
     "__saw_rt_env_set",
     "__saw_rt_env_unset",
     "__saw_rt_env_get",
@@ -148,6 +150,9 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_get_argv",
     # The executable's path.
     "__saw_rt_executable_path",
+    # The processors online, and the process's end.
+    "__saw_rt_core_count",
+    "__saw_rt_exit",
 })
 
 # The seams std defines weakly in a freestanding image, which a runtime's own

@@ -21,6 +21,7 @@ import sawresolve.collect.{res_is_top_level}
 import sawresolve.kinds.{res_is_statement_alt}
 import sawresolve.layer.{FrontLayer}
 import sawresolve.model.{ResBindKind, ResCallClass, ResDeclKind}
+import sawresolve.prelude.{res_is_print}
 import sawtypecheck.adjust.{TC_FIT_NONE}
 import sawtypecheck.binders.{tc_binding_pattern}
 import sawtypecheck.bodies.{TcCand, TcCandKind}
@@ -4773,7 +4774,7 @@ extension MirProgram {
         self.call_arguments(e, &c, false)
     }
 
-    // A builtin: `print`, `panic`, `assert`, `sizeof`, `alignof`, a
+    // A builtin: `print`, `print_error`, `panic`, `assert`, `sizeof`, `alignof`, a
     // construction through a bound (`T(args)`, `Self(args)`), and the methods
     // no declaration writes (`take`, `is_some`, `is_none`, `copy`, `len`,
     // `swap`).
@@ -4858,7 +4859,7 @@ extension MirProgram {
             let format_at = self.format_position(e, &name)
             let args = self.builtin_operands_from(e, format_at)
             self.append_all(&var all, &args)
-            call.terminated = name.equals("print") && self.print_terminated(e)
+            call.terminated = res_is_print(name) && self.print_terminated(e)
         }
         call.arg_first = self.push_args(&all)
         call.arg_count = all.len()
@@ -4940,7 +4941,7 @@ extension MirProgram {
         MirVal(operand: self.op_const(MirConstKind.Unit, "()", t))
     }
 
-    // Whether `print` call `e` ends in a labelled argument, which typecheck
+    // Whether print call `e` ends in a labelled argument, which typecheck
     // admits only as `terminator:`.
     func print_terminated(&self, e: Int) -> Bool {
         let callee = self.tc.res.first_node_child(e)
@@ -4958,13 +4959,13 @@ extension MirProgram {
     }
 
     // Which written argument of builtin call `e`, named `name`, is a format
-    // string, or -1: the message of `print`, `panic` or `assert` that format
+    // string, or -1: the message of a print, `panic` or `assert` that format
     // arguments follow or that holds `{}` slots. It renders through stack
     // scratch and allocates nothing (design 137), so it is a constant of its
     // own and never an interpolation.
     func format_position(&self, e: Int, name: &String) -> Int {
         var at = -1
-        if name.equals("print") || name.equals("panic") {
+        if res_is_print(name) || name.equals("panic") {
             at = 0
         } else if name.equals("assert") {
             at = 1
@@ -4974,7 +4975,7 @@ extension MirProgram {
         }
         let written = self.written_arguments(e)
         var count = written.len()
-        if name.equals("print") && self.print_terminated(e) {
+        if res_is_print(name) && self.print_terminated(e) {
             count = count - 1
         }
         if count <= at {

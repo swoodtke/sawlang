@@ -1,0 +1,12 @@
+// A program that reads standard input in thread context alone, running no task:
+// a `blocking` main takes the twins of `console.read_line` and
+// `console.read_all`, so its cone reaches no task module and none of the
+// executor's seams.
+import std.console
+
+func main() blocking {
+    let line = try! console.read_line()
+    print(line ?? "")
+    let rest = try! console.read_all()
+    print(rest.len())
+}

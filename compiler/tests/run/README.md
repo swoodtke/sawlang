@@ -1097,7 +1097,12 @@ directory, and must print its binary's real path, which no header can state:
 what the manifest lookup rests on. `print_lines_stay_whole.saw` is run 50
 times at -O0 and at -O2; its two threads' lines, each longer than a pipe's
 atomic write, must all come back whole and in each thread's order, an
-interleaving no header can state. `print_terminator_stays_whole.saw` is the same check for calls ending in a `terminator:`. `print_beside_a_panic.saw` must end by
+interleaving no header can state. `print_terminator_stays_whole.saw` is the same check for calls ending in a `terminator:`, and
+`print_error_lines_stay_whole.saw` for `print_error`'s lines on standard error.
+`console_input.saw` is run over each kind of standard input, a pipe, a terminal,
+`/dev/tty`, a file, `/dev/null` and a closed descriptor, some fed only once the
+program has printed what shows a sibling task ran or a read was cancelled, and
+must print what `CONSOLE_INPUTS` states, or panic as `CONSOLE_PANICS` does. `print_beside_a_panic.saw` must end by
 SIGABRT with its panic beside a thread printing in a loop, once with both
 streams merged and drained (every line whole, the panic between lines) and
 once with standard output a pipe nobody reads.

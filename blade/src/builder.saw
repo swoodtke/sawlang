@@ -1325,7 +1325,7 @@ extension Builder {
             guard let entry = self.module_paths.get(m) else {
                 break
             }
-            if not Directory.exists(Path(s: entry.dir)) {
+            if not File.exists(Path(s: entry.dir)) {
                 return BuildError(msg: "blade {command}: `--module-path {entry.name}={entry.dir}`: no such directory `{entry.dir}`")
             }
             match Directory.list(Path(s: entry.dir)) {

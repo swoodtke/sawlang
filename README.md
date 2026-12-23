@@ -590,7 +590,7 @@ public struct Account {
 ```
 
 A curated core (primitives, `Vector`/`Map`/`Set`, `Optional`/`Result`/`Box`/
-`Arc`, `print`/`panic`/`assert`, the concurrency primitives and
+`Arc`, `print`/`print_error`/`panic`/`assert`, the concurrency primitives and
 `StringBuilder`) needs no import. Everything else, such as `File` and
 `Channel`, does.
 
@@ -663,12 +663,16 @@ modules do.
 - **std.file**, **std.directory**, **std.path**, **std.env**: the filesystem
   and environment; every fallible operation returns a `Result`. `File` has an
   exclusive advisory lock (`lock`, `try_lock`, `unlock`) that the system
-  releases when the process dies.
+  releases when the process dies. `File.metadata(path:)` gives a size, a
+  modification time and a kind, and `Env.core_count()` the machine's cores.
+- **std.console**: standard input. `read_line()` returns `None` at the end of
+  input, and `read_all()` the bytes that are left. A task waiting for a pipe or
+  a terminal parks. `print_error`, in the prelude, is `print` to standard error.
 - **std.signal**: OS signals as suspending events. `SignalWatch.watch(which:)`
   takes a `Signal` case such as `.Terminate` and returns a `Result` holding a
   watch whose `next()` suspends until the signal arrives.
-- **std.process**, **std.time**: child processes, and `Instant` and
-  `unix_timestamp`.
+- **std.process**, **std.time**: child processes and `Process.exit(code:)`, and
+  `Instant` and `unix_timestamp`.
 - **std.json**, **std.cbor**, **std.serialize**: `JsonValue` with `parse` and
   `to_json_string`, deterministic CBOR (RFC 8949), and the `Serialize` /
   `Deserialize` seam with `@synthesize` derivation.

@@ -1,0 +1,98 @@
+// probe: stated
+// about: `Directory.create_all` makes every missing directory of a path, succeeds on one already there, and names the one it could not make (SL-1365)
+// speeds: -O0 -O2
+// prints: nested: true true
+// prints: again: true
+// prints: one more level: true
+// prints: spelled with extra separators: true
+// prints: through dots: true
+// prints: through a link: true
+// prints: absolute: true
+// prints: root: true
+// prints: a file in the way: mkdir "plain" failed (already exists)
+// prints: a file above: mkdir "plain" failed (already exists)
+// prints: a link to nothing: mkdir "dangling" failed (already exists)
+// prints: empty: mkdir "" failed (not found)
+// prints: nul: invalid argument, made nothing: true
+// prints: two threads: true true true
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemError, SystemErrorKind}
+import std.thread.{Thread}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// `name`'s value, or `fallback` when it is not set; any other failure panics.
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func shell(script: String) {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    assert(try! c.wait() == 0, "the shell step failed")
+}
+
+func there(name: String) -> Bool {
+    Directory.exists(Path(s: name))
+}
+
+func made(name: String) -> Result<Void, SystemError> {
+    Directory.create_all(path: Path(s: name))
+}
+
+func refusal(name: String) -> SystemError {
+    match made(name) {
+        case Ok(_) -> panic("create_all made `{}`", name),
+        case Err(e) -> e
+    }
+}
+
+func make_many(top: String) -> Bool {
+    var all = true
+    for i in 0..50 {
+        all = all && made("{top}/{i}/x/y/z").is_ok()
+    }
+    all
+}
+
+func main() {
+    let root = Path(s: env_or("TMPDIR", "/tmp")).join("saw_directory_create_all_{getpid()}")
+    try! Directory.create_all(path: root)
+    try! Directory.set_current(root)
+    let absolute = root.join("p/q").as_string()
+
+    print("nested: {} {}", made("a/b/c").is_ok(), there("a/b/c"))
+    print("again: {}", made("a/b/c").is_ok())
+    print("one more level: {}", made("a/b/c/d").is_ok() && there("a/b/c/d"))
+    print("spelled with extra separators: {}", made("e//f/").is_ok() && there("e/f"))
+    print("through dots: {}", made("g/../h/./i").is_ok() && there("g") && there("h/i"))
+    shell("ln -s a linked && ln -s nowhere dangling && : > plain")
+    print("through a link: {}", made("linked/new").is_ok() && there("a/new"))
+    print("absolute: {}", made(absolute).is_ok() && there("p/q"))
+    print("root: {}", made("/").is_ok())
+
+    print("a file in the way: {}", refusal("plain"))
+    print("a file above: {}", refusal("plain/below"))
+    print("a link to nothing: {}", refusal("dangling/below"))
+    print("empty: {}", refusal(""))
+    print("nul: {}, made nothing: {}", refusal("fresh/x\u{0}y").kind().describe(), not there("fresh"))
+
+    // Each asks for the same paths, so each finds some made meanwhile.
+    var first = try! Thread.spawn { make_many("race") }
+    var second = try! Thread.spawn { make_many("race") }
+    print("two threads: {} {} {}", first.join(), second.join(), there("race/49/x/y/z"))
+
+    try! Directory.set_current(Path(s: "/"))
+    shell("rm -rf '{root.as_string()}'")
+}

@@ -1,0 +1,6 @@
+// refuses: call.label at 5:27
+// message: `print_error` takes no label but `terminator:`
+
+func main() {
+    print_error("a", end: "")
+}

@@ -26,6 +26,7 @@ import sawmir.dump.{mir_dump_module}
 import sawmir.model.{MirAggregate, MirCallKind, MirConstKind, MirFuncKind, MirOperandKind, MirProjKind,
                      MirRvalue, MirRvalueKind, MirSpawnForm, MirStmtKind, MirTermKind}
 import sawmono.program.{MONO_KEY_COPY, MONO_KEY_DROP, MonoItemKind}
+import sawresolve.prelude.{res_is_print}
 // For `MonoProgram.erased_dealloc`, an extension of that module's.
 import sawmono.worklist.{mono_rules}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
@@ -1052,7 +1053,7 @@ func coro_builtin_targets(coro: &CoroProgram, call: Int, out: &var CoroReachSet)
     let c = coro.mono.dp.bc.mir.calls[call]
     let name = coro.mono.dp.bc.mir.tc.res.name_text(c.spelling)
     let sweep = coro.mono.items.len()
-    if name.equals("print") || name.equals("panic") || name.equals("assert") {
+    if res_is_print(name) || name.equals("panic") || name.equals("assert") {
         // An integer, a `Bool` or a `String` argument the backend writes as it
         // is; any other renders into a fixed builder through its `format`.
         var a = 0

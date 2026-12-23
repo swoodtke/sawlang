@@ -111,13 +111,16 @@ what its own header lines state.
 import fcntl
 import glob
 import os
+import pty
 import re
+import select
 import shutil
 import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1054,8 +1057,8 @@ def check_default_std_root(failures, counts):
 def check_default_output(failures, counts):
     """With no `-o`, sawc makes the `.build/` directory it chose and writes
     `.build/NAME` (`.build/NAME.o` for `-c`) there; a `.build` it cannot
-    make is refused naming where the default output goes, and a regular file
-    of that name fails at the first path under it (SL-1052)."""
+    make, a regular file of that name among them, is refused naming where the
+    default output goes (SL-1052)."""
     work = os.path.join(OUT, "default-output")
     shutil.rmtree(work, ignore_errors=True)
     fresh = os.path.join(work, "fresh")
@@ -1085,26 +1088,19 @@ def check_default_output(failures, counts):
     shutil.copy2(os.path.join(HERE, "hello.saw"), os.path.join(blocked, "hello.saw"))
     with open(os.path.join(blocked, ".build"), "w") as fh:
         fh.write("a file\n")
-    # An existing file reads as an existing directory to the driver (std cannot
-    # tell them apart), so the build fails at the first file it writes there.
-    r = subprocess.run([build.SAWC, "build"] + target_flags() + ["hello.saw"], cwd=blocked,
-                       capture_output=True, text=True, timeout=BUILD_TIMEOUT)
-    if r.returncode != 1 or ".build/hello" not in r.stdout + r.stderr or os.path.exists(
-            os.path.join(blocked, ".build", "hello")):
-        failures.append("run default output: a regular file named .build exits %d printing %r, not 1 naming a "
-                        "path under .build" % (r.returncode, (r.stdout + r.stderr)[:300]))
-    # A symbolic link to nothing is no directory and cannot be made one, so the
-    # refusal names where the default output goes.
+    # Neither a file nor a symbolic link to nothing is a directory, and neither
+    # can be made one, so the refusal names where the default output goes.
     dangling = os.path.join(work, "dangling")
     os.makedirs(dangling)
     shutil.copy2(os.path.join(HERE, "hello.saw"), os.path.join(dangling, "hello.saw"))
     os.symlink("nowhere", os.path.join(dangling, ".build"))
-    r = subprocess.run([build.SAWC, "build"] + target_flags() + ["hello.saw"], cwd=dangling,
-                       capture_output=True, text=True, timeout=BUILD_TIMEOUT)
     want = "sawc build: cannot create .build: "
-    if r.returncode != 1 or not r.stdout.startswith(want) or ", where the default output goes" not in r.stdout:
-        failures.append("run default output: a .build that cannot be made exits %d printing %r, not 1 and %r..."
-                        % (r.returncode, (r.stdout + r.stderr)[:300], want))
+    for what, where in (("a file", blocked), ("a link to nothing", dangling)):
+        r = subprocess.run([build.SAWC, "build"] + target_flags() + ["hello.saw"], cwd=where,
+                           capture_output=True, text=True, timeout=BUILD_TIMEOUT)
+        if r.returncode != 1 or not r.stdout.startswith(want) or ", where the default output goes" not in r.stdout:
+            failures.append("run default output: a .build that is %s exits %d printing %r, not 1 and %r..."
+                            % (what, r.returncode, (r.stdout + r.stderr)[:300], want))
     # The directory is made when the build first writes under it, so a refused
     # program leaves none.
     refused = os.path.join(work, "refused")
@@ -4345,7 +4341,14 @@ def check_print_terminated_lines(failures, counts):
     check_whole_lines(failures, counts, "print_terminator_stays_whole.saw", _WHOLE_TERMINATED_LINE)
 
 
-def check_whole_lines(failures, counts, name, whole):
+def check_print_error_lines(failures, counts):
+    """The same check for `print_error`, whose lines are read from standard
+    error: a line's parts and its line break are one claim of the output lock
+    (SL-1365)."""
+    check_whole_lines(failures, counts, "print_error_lines_stay_whole.saw", _WHOLE_LINE, to_error=True)
+
+
+def check_whole_lines(failures, counts, name, whole, to_error=False):
     probe = os.path.join(PROBES, name)
     for speed in PRINT_STRESS_SPEEDS:
         where = "run %s %s" % (rel(probe), speed)
@@ -4356,6 +4359,8 @@ def check_whole_lines(failures, counts, name, whole):
             continue
         for k in range(PRINT_STRESS_RUNS):
             code, out, err = execute(binary)
+            if to_error:
+                out, err = err, out
             problem = None
             next_line = {b"1": 0, b"2": 0}
             for line in lines_of(out.decode("latin-1")):
@@ -4369,11 +4374,178 @@ def check_whole_lines(failures, counts, name, whole):
                 next_line[m.group(1)] += 1
             if problem is None and (code != 0 or err or next_line != {b"1": PRINT_STRESS_LINES,
                                                                        b"2": PRINT_STRESS_LINES}):
-                problem = "exit %s, %r on standard error, lines per thread %r" % (code, err[:200], next_line)
+                problem = "exit %s, %r on the other stream, lines per thread %r" % (code, err[:200], next_line)
             if problem:
                 failures.append("%s: run %d of %d: %s" % (where, k + 1, PRINT_STRESS_RUNS, problem))
                 break
             counts["run print stress runs whole"] = counts.get("run print stress runs whole", 0) + 1
+
+
+CONSOLE_PROBE = "console_input.saw"
+CONSOLE_COUNT = "run console inputs read as stated"
+_TICKS = b"".join(b"tick %d\n" % n for n in range(5))
+_TEXT = b"one\n\ntwo\r\nth\rree\n\xff\xfe\nafter\nlast"
+_TEXT_LINES = (b"[one]\n[]\n[two]\n[th\rree]\nread failed (not valid UTF-8)\n[after]\n[last]\nend\n")
+_BYTES = bytes(range(256)) * 1000
+_MANY = b"".join(b"line %04d\n" % n for n in range(3000))
+_CANCELLED = b"read failed (interrupted)\n"
+_CLOSED = b"read failed (invalid descriptor)\n"
+# Each kind of standard input `check_console_input` feeds: what it is called,
+# the program's mode, the kind, what is fed, and the output it must give. A
+# `pipe`'s and a `terminal`'s feed is steps, each the output to wait for, then
+# the bytes to write, so that a slow machine changes no answer.
+CONSOLE_INPUTS = (
+    ("a pipe's lines", "lines", "pipe", [(b"", _TEXT)], _TEXT_LINES),
+    ("an empty pipe", "lines", "pipe", [], b"end\n"),
+    ("a line cut into pieces", "lines", "pipe", [(b"", b"a"), (b"", b"b\r"), (b"", b"\nc")], b"[ab]\n[c]\nend\n"),
+    ("a line longer than a read", "lines", "pipe", [(b"", b"x" * 200000 + b"\r\nshort\n")],
+     b"[" + b"x" * 200000 + b"]\n[short]\nend\n"),
+    ("a pipe's bytes", "all", "pipe", [(b"", _BYTES)], b"256000 bytes, sum 32640000\n0 bytes, sum 0\n"),
+    ("a line, then the rest", "mixed", "pipe", [(b"", b"first\nsecond\xff\nthird")],
+     b"[first]\n13 bytes, sum 1440\n[end]\n"),
+    ("a pipe beside a sibling", "beside", "pipe", [(_TICKS, b"late\n")], _TICKS + b"[late]\n"),
+    ("a pipe read by threads", "thread", "pipe", [(b"", b"par"), (b"", b"tial\nre"), (b"[partial]\n", b"st")],
+     b"[partial]\n4 bytes, sum 446\n"),
+    ("a cancelled line", "cancelled", "pipe", [(b"", b"par"), (_CANCELLED, b"tial\n")], _CANCELLED + b"[partial]\n"),
+    ("a cancelled read to the end", "cancelled-all", "pipe", [(b"", b"par"), (_CANCELLED, b"tial\n")],
+     _CANCELLED + b"[partial]\n"),
+    ("two tasks' lines", "tasks", "pipe", [(b"", _MANY[k:k + 700]) for k in range(0, len(_MANY), 700)],
+     b"3000 lines\n"),
+    ("two threads' lines", "threads", "pipe", [(b"", _MANY[k:k + 700]) for k in range(0, len(_MANY), 700)],
+     b"3000 lines\n"),
+    ("a file's lines", "lines", "file", _TEXT, _TEXT_LINES),
+    ("a file's bytes", "all", "file", _BYTES, b"256000 bytes, sum 32640000\n0 bytes, sum 0\n"),
+    ("/dev/null", "lines", "null", None, b"end\n"),
+    ("/dev/null's bytes", "all", "null", None, b"0 bytes, sum 0\n0 bytes, sum 0\n"),
+    ("a closed descriptor", "lines", "closed", None, _CLOSED),
+    ("a closed descriptor's bytes", "all", "closed", None, _CLOSED * 2),
+    ("a terminal beside a sibling", "beside", "terminal", [(_TICKS, b"typed\n")], _TICKS + b"[typed]\n"),
+    # An end typed after text hands the text over; one typed alone ends it.
+    ("a terminal's lines", "lines", "terminal",
+     [(b"", b"typed\n"), (b"[typed]\n", b"no newline\x04\x04")], b"[typed]\n[no newline]\nend\n"),
+    ("a terminal's end past a cancelled line", "end-after-cancel", "terminal", [(b"", b"abc\x04\x04")],
+     b"[abc]\n" + _CANCELLED + b"[end]\n"),
+    ("a terminal's end past a cancelled read to it", "end-after-cancel-all", "terminal", [(b"", b"abc\x04\x04")],
+     b"[abc]\n" + _CANCELLED + b"[end]\n"),
+    ("a thread beside another thread's task", "other-thread", "pipe", [(b"both wait\n", b"first\nsecond\n")],
+     b"both wait\n[first]\n[second]\n"),
+    # `/dev/tty`, which neither poll(2) nor kqueue takes on macOS.
+    ("/dev/tty beside a sibling", "beside", "controlling", [(_TICKS, b"typed\n")], _TICKS + b"[typed]\n"),
+    ("/dev/tty's lines", "lines", "controlling",
+     [(b"", b"typed\n"), (b"[typed]\n", b"no newline\x04\x04")], b"[typed]\n[no newline]\nend\n"),
+    ("/dev/tty's bytes", "all", "controlling", [(b"", b"typed\n\x04"), (b"6 bytes, sum 560\n", b"\x04")],
+     b"6 bytes, sum 560\n0 bytes, sum 0\n"),
+    ("a cancelled line of /dev/tty", "cancelled", "controlling", [(_CANCELLED, b"typed\n")], _CANCELLED + b"[typed]\n"),
+    ("/dev/tty read by threads", "thread", "controlling", [(b"", b"typed\n"), (b"[typed]\n", b"rest\n\x04")],
+     b"[typed]\n5 bytes, sum 456\n"),
+)
+# The reads that panic: a thread's own, over its task's.
+CONSOLE_PANICS = (("a thread's line over its own task's", "own-task", b"console.read_line: "),
+                  ("a thread's read to the end over its own task's", "own-task-all", b"console.read_all: "))
+CONSOLE_PANIC = b"a task of this thread is part way through a read of standard input"
+
+
+def console_run(binary, mode, kind, feed):
+    """The (exit status, output, error) of `binary mode` over standard input
+    of `kind` fed `feed` (CONSOLE_INPUTS). The status is None when the program
+    outlives RUN_TIMEOUT, and is killed."""
+    command = [binary, mode]
+    writer = None
+    held = []
+    if kind == "pipe":
+        reader, writer = os.pipe()
+    elif kind in ("terminal", "controlling"):
+        writer, reader = pty.openpty()
+        # Nothing reads the echo, and macOS holds the exit of a process that
+        # leads the terminal's session until it has been read.
+        settings = termios.tcgetattr(reader)
+        settings[3] &= ~termios.ECHO
+        termios.tcsetattr(reader, termios.TCSANOW, settings)
+        if kind == "controlling":
+            # A session's leader takes the first terminal it opens for its own.
+            command = ["/bin/sh", "-c", 'exec <"$2" && exec "$0" "$1" </dev/tty'] + command + [os.ttyname(reader)]
+    elif kind == "file":
+        path = os.path.join(OUT, "console_input.txt")
+        with open(path, "wb") as fh:
+            fh.write(feed)
+        reader = os.open(path, os.O_RDONLY)
+    else:
+        reader = os.open(os.devnull, os.O_RDONLY)
+        if kind == "closed":
+            command = ["/bin/sh", "-c", '"$0" "$1" <&-'] + command
+    held.append(reader)
+    begin = child_groups.start if kind == "controlling" else subprocess.Popen
+    child = begin(command, cwd=OUT, stdin=reader, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # A terminal's own end stays open: macOS drops what is still queued once
+    # the last holder closes it.
+    if kind not in ("terminal", "controlling"):
+        os.close(held.pop())
+    deadline = time.monotonic() + RUN_TIMEOUT
+    out = b""
+    try:
+        for wanted, data in feed if writer is not None else ():
+            while wanted not in out and time.monotonic() < deadline:
+                if select.select([child.stdout], [], [], 0.1)[0]:
+                    chunk = os.read(child.stdout.fileno(), 1 << 16)
+                    if not chunk:
+                        break
+                    out += chunk
+            os.write(writer, data)
+        if kind == "pipe":
+            os.close(writer)
+            writer = None
+        rest, err = child.communicate(timeout=max(1, deadline - time.monotonic()))
+        return child.returncode, out + rest, err
+    except BrokenPipeError:
+        rest, err = child.communicate()
+        return child.returncode, out + rest, err
+    except subprocess.TimeoutExpired:
+        child.kill()
+        rest, err = child.communicate()
+        return None, out + rest, err
+    finally:
+        child_groups.forget(child)
+        for fd in held + ([writer] if writer is not None else []):
+            os.close(fd)
+
+
+def check_console_input(failures, counts):
+    """`std.console` over each standard input of CONSOLE_INPUTS: lines without
+    their endings, an end apart from an empty line and from an error, bytes left
+    as they came, a sibling task that keeps running while a pipe or a terminal
+    has nothing, and no byte or end lost to a cancelled read or a second reader.
+    A thread's read over its own task's panics (CONSOLE_PANICS). No header line
+    can state what a program's standard input is. A target that is not the
+    host's runs under Rosetta, which opens the program's file as descriptor 0
+    when that is closed, as a C program shows too, so the closed descriptor is
+    left out there (SL-1365)."""
+    probe = os.path.join(PROBES, CONSOLE_PROBE)
+    emulated = TARGET is not None and TARGET != build.host_triple()
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        ok, binary, log = build_new(probe, speed)
+        if not ok or log:
+            failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                  log[:300]))
+            continue
+        for label, mode, kind, feed, want in CONSOLE_INPUTS:
+            if emulated and kind == "closed":
+                continue
+            code, out, err = console_run(binary, mode, kind, feed)
+            if code != 0 or out != want or err:
+                failures.append("%s: %s: exit %s; output: %s; %r on standard error"
+                                % (where, label, code, output_difference(out, want), err[:200]))
+                continue
+            counts[CONSOLE_COUNT] = counts.get(CONSOLE_COUNT, 0) + 1
+        for label, mode, name in CONSOLE_PANICS:
+            # The step waits for output that never comes, which holds the pipe
+            # open and empty until the program ends.
+            code, out, err = console_run(binary, mode, "pipe", [(b"no such output", b"")])
+            if code != -signal.SIGABRT or out != b"tick 0\ntick 1\n" or name + CONSOLE_PANIC not in err:
+                failures.append("%s: %s: exit %s, output %r, standard error %r, not SIGABRT after two ticks saying %r"
+                                % (where, label, code, out[:200], err[:300], name + CONSOLE_PANIC))
+                continue
+            counts[CONSOLE_COUNT] = counts.get(CONSOLE_COUNT, 0) + 1
 
 
 def check_teardown_park_reported(failures, counts):
@@ -7510,6 +7682,8 @@ CUSTOM_PROBES = {
     "leaks_check_sees_a_leak.saw": check_leak_detection,
     "print_lines_stay_whole.saw": check_print_lines,
     "print_terminator_stays_whole.saw": check_print_terminated_lines,
+    "print_error_lines_stay_whole.saw": check_print_error_lines,
+    CONSOLE_PROBE: check_console_input,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
     STACK_OVERFLOW_PROBE: check_stack_overflow,
     OVERFLOW_MESSAGE_PROBE: check_stack_overflow_message,

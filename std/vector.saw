@@ -499,8 +499,12 @@ extension Vector<T, A: Allocator = GlobalAllocator> {
     }
 
     // The capacity a growth to `wanted` elements allocates: double, from a
-    // floor, unless more was asked for.
+    // floor, unless more was asked for or an `Int` cannot count what doubling
+    // comes to. `wanted` is `most_elements` at most.
     func grow_target(&self, wanted: Int) -> Int {
+        if self.capacity > most_elements<T>() / 2 {
+            return wanted
+        }
         let doubled = if self.capacity == 0 { FIRST_SLOTS } else { self.capacity * 2 }
         if doubled < wanted {
             wanted

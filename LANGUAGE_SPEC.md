@@ -794,6 +794,16 @@ A handful of functions are compiler-known (no import needed):
   error, and the runtime keeps that default, so `prog | head -1` ends quietly.
   `BrokenPipe` reaches `print` only when the process started with `SIGPIPE`
   ignored.
+- `print_error(value?, terminator: String = "\n")` — `print` to standard error.
+  It takes what `print` takes, format arguments included, renders it the same
+  way, and allocates exactly where `print` does. A call's output is written
+  before it returns, under the same output lock, so neither another thread's
+  `print` nor its `print_error` lands inside it.
+
+  It differs in one way: a write that fails is not reported, since standard
+  error is where the report would go. The program goes on. In a freestanding
+  image it needs `__saw_rt_write_error` and the output lock pair from the
+  environment, the seams a `main` that returns a `Result` needs.
 - `panic(message) -> Never` — abort with `message` (design 49). It
   routes through the freestanding-safe `__saw_rt_panic` runtime seam and **diverges**:
   its type is `Never`, so a function ending in `panic(...)` needs no return
@@ -3534,7 +3544,7 @@ what it returns.
 
 #### Format arguments and the allocation-free path
 
-**Status: implemented.** `print`, `panic` and `assert` take a literal format
+**Status: implemented.** `print`, `print_error`, `panic` and `assert` take a literal format
 string with `{}` placeholders followed by one value per placeholder:
 
 ```saw-fragment
@@ -12655,8 +12665,9 @@ such calls: a pool's `join()` and `Deinit`, and in thread context
 `Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
 tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
-`Command.wait()` and `Child.wait()` are such calls: in thread context they
-block the thread and run none of its tasks.
+`Command.wait()`, `Child.wait()`, and `std.console`'s `read_line()` and
+`read_all()` are such calls: in thread context they block the thread and run
+none of its tasks.
 
 **A public function says so.** A `public` function whose body blocks must
 declare `blocking`, because its signature is what a caller in another module
@@ -15647,7 +15658,8 @@ program triggers its own shutdown path, and how a test exercises a watch.
 There is no exit registry. Cleanup rides cancellation and deinits: a task
 watches the signal, cancels the rest of the work, values are destroyed
 deterministically as tasks unwind, and `main` returns normally.
-`process.exit(code)` remains the escape hatch that runs no cleanup at all.
+`Process.exit(code:)` (`std.process`) remains the escape hatch that runs no
+cleanup at all.
 
 ### `std.once`
 
@@ -16921,7 +16933,7 @@ Not all of std is auto-visible. The **prelude** — the names usable without an
   (`Optional`, `Result`, `Box`, `Arc`, `Allocator`, `GlobalAllocator`);
 - core traits (the Copy family, `Deinit`, `Iterator`, `Equatable`, `Comparable`,
   `Hashable`, `Printable`, `Error`, `Send`, `Sync`, `ZeroInit`);
-- the builtins (`print`/`panic`/`assert`/`sizeof`/`alignof`/`static_assert`) and
+- the builtins (`print`/`print_error`/`panic`/`assert`/`sizeof`/`alignof`/`static_assert`) and
   the concurrency primitives (`TaskGroup`, `sleep`, `cancelled`, `Atomic`),
   with `Thread.spawn` and `Task.spawn` as forms, not importable names (a bare
   `spawn` is retired, and `Task` is a reserved name); `StringBuilder` (common
@@ -16935,7 +16947,7 @@ whole `net` surface (`TcpListener`/`TcpStream`), `yield_now` (std.task —
 design 114), `FixedBuf`/`FixedStringBuilder` (std.fixedbuf),
 `CborEncoder`/`CborDecoder` (std.cbor), `SlabHead` and the slab free
 functions (std.slab), and the
-`process`/`env`/`time` contents. These stay compiler-known for codegen but are not injected into a
+`process`/`env`/`time`/`console` contents. These stay compiler-known for codegen but are not injected into a
 user namespace without an import of its module. A bare reference to one is a
 clean error ("`TcpStream` is not in the prelude and must be imported") naming
 the three import forms that supply it (`sawc` still reports `name.undefined` for
@@ -17989,7 +18001,7 @@ so the module list below is also the import list: a leaf name is what
 Actually shipped today: `String`, `StringBuilder`, `Vector<T, A>`,
 `Map<K, V, A>`, `Set<T, A>`, `Arc<T>`, `Box<T, A>`, `Mutex<T>`, `Channel<T>`,
 `Thread<T>`, `TaskGroup`, `File`, `Directory`, `Path`, `Data`, `Env`,
-`Command`/`Child`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
+`Process`/`Command`/`Child`/`CommandOutput`/`CommandByteOutput` (std.process — a real argv spawn, never a shell: one
 `arg()` is one argv element and nothing in it is split, expanded or executed;
 run `/bin/sh -c` explicitly if a shell is what you want, design 122. `env(name:
 value:)` sets one environment variable in the child's environment only, under
@@ -18028,12 +18040,12 @@ Cancelling a task parked in a `wait()` or an `output()` ends the WAIT, on the
 pipe or on the exit, with `Interrupted`. The child keeps running, and a later
 spawn reaps it once it has exited. After an `output()` its standard output is
 closed, so a later write of its own raises `SIGPIPE`),
-`std.net` (`TcpListener`/`TcpStream`),
+`std.net` (`TcpListener`/`TcpStream`), `std.console` (standard input),
 `std.duration` (`Duration`) and `std.time` (`Instant`), plus the integers' and
 `Float`'s numeric extensions and the
 `Equatable`/`Comparable`/`Hashable`/`Printable`/`Error` traits (and
-`Result`/optionals as language features). `RwLock` and I/O beyond files and
-sockets are still planned. There is no `async`/`future`
+`Result`/optionals as language features). `RwLock` and I/O beyond files,
+sockets and standard input are still planned. There is no `async`/`future`
 module: concurrency is colorless (no `async`/`await`).
 
 **`Env` across threads.** `Env.get`, `Env.contains`, `Env.set` and
@@ -18075,6 +18087,65 @@ lseek, so it reads regular files, pipes and terminals alike: it returns what tha
 read gave, fewer bytes when fewer are there, and an empty `Ok` at end of file. A
 `size` that is not positive panics, since the empty `Ok` a zero-byte read
 answers would read as end of file. Both report a failure as `SystemError`.
+
+**What a path names.** `File.metadata(path:) -> Result<FileMetadata,
+SystemError>` reports a `size` in bytes, `modified`, the time the contents last
+changed in seconds since the Unix epoch, as `unix_timestamp()` counts them, and
+a `kind`: `FileKind.File`, `.Directory`, `.SymbolicLink` or `.Other`. It does not
+follow a link in the last component, so a link is `SymbolicLink` whether or not
+its target exists; `Path.canonical()` first asks about the target.
+`Directory.exists(path)` is true for a directory and for a link to one, and
+false for a file; `File.exists(path)` is true for either.
+`Directory.create_all(path:) -> Result<Void, SystemError>` makes a directory and
+every missing one above it, and succeeds on one already there. Its error names
+the directory that could not be made.
+
+**Standard input (`std.console`).** `read_line() -> Result<String?,
+SystemError>` hands back one line without its `\n` or `\r\n`, and `None` at the
+end of input, so an empty line, the end and a failure are three answers.
+`read_all() -> Result<Data, SystemError>` reads to the end:
+
+```saw
+import std.console
+import std.systemerror.{SystemError}
+
+func main() -> Result<Void, SystemError> {
+    print("Name: ", terminator: "")
+    guard let name = try console.read_line() else {
+        print_error("no name given")
+        return
+    }
+    print("Hello, {}", name)
+    return
+}
+```
+
+A line that is not UTF-8 is `Err` of kind `InvalidUtf8`, and the next call reads
+the line after it; `read_all` decodes nothing, so it returns such input as it
+came. Each is a pair (see [Pairs](#pairs)). A task that finds an empty pipe,
+terminal or socket parks on the reactor, so its siblings run, and a cancel ends
+the wait with `Interrupted`. On macOS nothing can wake a task that waits on
+`/dev/tty`, so the task looks again on a timer, at most 32 milliseconds apart,
+and its siblings run meanwhile. In thread context the wait blocks the thread. A
+regular file is read directly, as `File.read` reads one. The descriptor is never
+set nonblocking, since the process shares it with whatever started it. Every
+reader shares one buffer, so a read that failed or was cancelled leaves to the
+next one its bytes, and an end of input it did not report. Readers in several
+tasks or threads take turns, each getting whole lines. A read in thread
+context panics when a task of the same thread is part way through one: that task
+could not finish until the read returned, and the read waits for its turn.
+
+**Ending the process.** `Process.exit(code:) -> Never` ends the process at once.
+No deinit runs, no background task or group is cancelled or joined, and other
+threads stop where they are; output already printed is out, and the C
+library's own exit work, its stdio flush and `atexit` handlers, still runs. A
+code outside 0...255 panics, as a status `main` returns does
+([The entry point](#the-entry-point)). A program that should unwind first
+returns its status from `main`.
+
+**`Env.core_count() -> Int`** is the number of processor cores the machine has
+online, at least 1. It counts the machine's cores, not those an affinity mask or
+a container's quota leaves the process.
 
 **An error names what its operation was given.** A `SystemError` or `IoError`
 from an operation handed a path, a program, a variable's name, a host or a
@@ -18124,10 +18195,11 @@ need one of the three [import forms](#imports).
 | `std.mutex` / `std.spinlock` | `Mutex<T>`, `SpinLock<T>` | no |
 | `std.once` | `Once<T>` | no |
 | `std.data` | `Data` | no |
-| `std.file` / `std.directory` / `std.path` | `File`, `Directory`, `Path` | no |
+| `std.file` / `std.directory` / `std.path` | `File`, `FileMetadata`, `FileKind`, `Directory`, `Path` | no |
+| `std.console` | `read_line`, `read_all` | no |
 | `std.net` | `TcpListener`, `TcpStream`, `IoError`, `Timed<T>` | no |
 | `std.signal` | `Signal`, `SignalWatch` | no |
-| `std.process` / `std.env` | `Command`, `CommandOutput`, `Env` | no |
+| `std.process` / `std.env` | `Process`, `Command`, `CommandOutput`, `Env` | no |
 | `std.duration` | `Duration` | yes |
 | `std.time` | `Instant`, `unix_timestamp` | no |
 | `std.fixedbuf` | `FixedBuf<N>`, `FixedStringBuilder<N>` | no |
@@ -18254,7 +18326,7 @@ references no `__atomic_*` routine at any width it accepts. Freestanding
 programs may use `core` and the `alloc`-layer types (`String`, `Vector`, `Map`,
 `Data`, `StringBuilder`, `Path`), which allocate only through the seams; the
 hosted-only modules (`File`, `process` (`Command`), `Env`, `Directory`, `time`,
-`net`, `signal`) are unavailable: importing one is refused at the import
+`net`, `signal`, `console`) are unavailable: importing one is refused at the import
 (`import.hosted-only`). See `designs/19-freestanding-profile.md` for the full design.
 
 A freestanding object defines the C routines LLVM calls on its own, so the

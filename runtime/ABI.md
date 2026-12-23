@@ -109,7 +109,8 @@ own. std declares these seams `safe`, and every runtime, sawos's included, owes
 the promise for them: none may fault, corrupt memory or leave the process in an
 undefined state for any value of its arguments.
 
-- Queries and counters: `__saw_rt_get_argc`, `__saw_rt_lock_owner`,
+- Queries and counters: `__saw_rt_get_argc`, `__saw_rt_core_count`,
+  `__saw_rt_lock_owner`,
   `__saw_rt_last_raw_code`, `__saw_rt_op_budget_tick`,
   `__saw_rt_op_budget_reset`, `__saw_rt_thread_executor`.
 - Clocks and waits: `__saw_rt_clock_monotonic_nanos`,
@@ -121,6 +122,8 @@ undefined state for any value of its arguments.
 - File locks: `__saw_rt_fs_lock`, `__saw_rt_fs_try_lock`,
   `__saw_rt_fs_unlock`. They take a descriptor and no pointer, and a
   descriptor that is wrong or closed is reported through the status word.
+- A descriptor's readiness: `__saw_rt_fs_readable`, on the same terms.
+- The process's end: `__saw_rt_exit`.
 
 An argument the signature admits but the operation cannot hold is answered
 `-Invalid`, the status the runtime reports for an invalid argument, and is never
@@ -243,13 +246,14 @@ and polling fd 2 for room when it is non-blocking and full (a long line is not
 cut at a pipe's capacity), so nothing waits in a buffer an abort discards. It takes no lock. It is
 best-effort and returns nothing by design: its callers are on the way to an
 abort, or writing the one `error: ` line of a `main` that returned an `Err`
-just before the exit status 1, and a failed write there has no one left to
-report to. Everything a
+just before the exit status 1, or writing a `print_error` line, and standard
+error is where a failed write there would be reported. Everything a
 panic prints goes through it, the message and the task dump the executor
 writes after it. A freestanding runtime must supply it when a program links
-the executor (`std.taskgroup`), whose panic sink calls it, and when its `main`
+the executor (`std.taskgroup`), whose panic sink calls it, when its `main`
 returns a `Result`, whose `Err` line the program entry writes through it (see
-"The program entry").
+"The program entry"), and when it calls `print_error`, which writes its line one
+part per call between `__saw_rt_output_lock` and `__saw_rt_output_unlock`.
 
 ### `__saw_rt_panic(ptr: i8*, len: word) -> ! (noreturn)`
 The panic sink. Takes the output lock, writes the message at `ptr` to standard
@@ -819,9 +823,30 @@ or `-tag`.
 - `__saw_rt_fs_unlock(fd: word) -> word` — releases the lock `fd`'s open file
   holds (`LOCK_UN`): `0`, or `-tag`. Releasing a lock not held is `0`.
 
-The hosted bodies are in `runtime/common/os_ops.saw`; the operation bits are
-the same on macOS and Linux. A freestanding runtime has no files and supplies
-none of the three.
+The hosted bodies of the three are in `runtime/common/os_ops.saw`; the
+operation bits are the same on macOS and Linux. A freestanding runtime has no
+files and supplies none of them.
+
+- `__saw_rt_fs_metadata(path: i8*, follow: word, out: Int64*) -> word` — what
+  the system records of the file `path` names: a symbolic link itself when
+  `follow` is `0`, and what it leads to when it is not. `0`, or `-tag` with
+  `out` untouched. `out` addresses three `Int64`s: the kind
+  (`0` a regular file, `1` a directory, `2` a symbolic link, `3` anything else),
+  the size in bytes, and the modification time in seconds since the Unix epoch,
+  as `__saw_rt_unix_timestamp_secs` counts them. The hosted body is `lstat(2)`
+  or `stat(2)`, in `shim.c`, since `struct stat` is laid out per host and per architecture.
+- `__saw_rt_fs_readable(fd: word, wait: word) -> word` — whether a read of `fd`
+  would return without waiting: `1`, `0` for one that would wait, `2` for one
+  that would wait on a descriptor `__saw_rt_reactor_register` refuses, or
+  `-tag`. An end of file, an error and a hang-up answer `1`, since a read
+  reports each at once. A caller that finds `2` asks again on a timer. With a nonzero `wait` the call blocks the thread until the answer is
+  `1`. std asks before it reads standard input, whose descriptor the process
+  shares with its parent and so never sets nonblocking. The hosted body is
+  `poll(2)`, which answers `1` for every regular file; a signal's interruption
+  is retried. Where `poll` calls the descriptor not valid the body asks
+  `select(2)`, which refuses a closed one and answers for macOS's `/dev/tty`, the
+  one known to need `2`; a descriptor `select` cannot take, 1024 or above,
+  answers `1`. A descriptor outside 0..`Int32.max` is `-Invalid`.
 
 ## Process spawn (design 122)
 
@@ -1752,6 +1777,22 @@ turns NULL into `Err(SystemError)` of that kind.
 > **Amended in sawc 0.16.0 (SL-768):** it took no parameter, and std reported
 > every NULL as kind `Unknown`.
 
+## The processor count and the process's end
+
+### `__saw_rt_core_count() -> word`
+The processors online, at least `1`, or `-tag` when the host cannot say. The
+hosted body is `sysconf(_SC_NPROCESSORS_ONLN)`, in `shim.c` because the constant
+is a per-host C macro. It counts what the machine has online, not what an
+affinity mask or a container's quota leaves this process.
+
+### `__saw_rt_exit(status: word) -> ! (noreturn)`
+Ends the process with `status`, which std has checked is 0...255. No task is
+cancelled or joined, no other thread is waited for, and no Saw deinit runs. The
+hosted body is libc's `exit`, so C code's `atexit` handlers run and what it left
+in a stdio buffer is written; `print` leaves nothing there. A freestanding
+runtime supplies neither seam: `std.env` and `std.process`, which call them, are
+hosted-only.
+
 ---
 
 ## v1 → v2 deprecation table (design 117)
@@ -1820,6 +1861,7 @@ a flag bit.
 | SL-1202 | `__saw_rt_lock_try_acquire`: one new symbol, the non-blocking take of the one-word lock, which `Mutex` needs to wait as a task; a freestanding runtime that links `Mutex` supplies it. `__saw_rt_lock_owner`'s contract gains "top bit clear". No existing signature moved |
 | SL-313 | `__saw_rt_main_start`: one new symbol, which the hosted C entry of every program calls before `__saw_main`, so every hosted provider with a `main` defines it; the hosted body arms the message of a stack overflow. `__saw_rt_thread_spawn` **changed** behaviour with the same signature and contract: its hosted body runs the entry through a trampoline, on a stack larger by the trampoline's frame. A freestanding object calls no new symbol, and no existing signature moved |
 | SL-1342 | `__saw_rt_fs_lock` (blocking), `__saw_rt_fs_try_lock` and `__saw_rt_fs_unlock`: three new symbols, status-carrying like `__saw_rt_fs_open`, behind `File.lock`, `File.try_lock` and `File.unlock`. A hosted runtime owes all three; no existing signature moved |
+| SL-1365 | `__saw_rt_fs_metadata`, `__saw_rt_fs_readable`, `__saw_rt_core_count` and `__saw_rt_exit`: four new symbols, behind `File.metadata`, `std.console`, `Env.core_count` and `Process.exit`. A hosted runtime owes all four. `__saw_rt_write_error` gains a caller, `print_error`, which writes its line through it under the output lock pair, so a freestanding runtime supplies the three when a program calls `print_error`. No existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2019,6 +2061,8 @@ and moves to Saw when its gap closes:
   pointer.
 - `__saw_rt_thread_detach`: DF-113b's reason plus an atomic exchange over raw
   memory (see its entry).
+- `__saw_rt_fs_metadata` and `__saw_rt_core_count`: a per-host struct layout
+  and a per-host C macro (DF-113a).
 - `__saw_rt_set_nonblocking`: calls the variadic `fcntl(fd, F_SETFL, ...)`.
   It is in C for a reason that no longer holds (DF-113c): Saw does declare
   variadic externs now (`open` in `rt/common/os_ops.saw`).

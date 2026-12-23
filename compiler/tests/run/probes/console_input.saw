@@ -1,0 +1,171 @@
+// probe: custom
+// about: `std.console` reads standard input whatever it is, a pipe, a terminal, `/dev/tty`, a file, `/dev/null` or a closed descriptor, without stalling a sibling task or losing a byte to a failed or cancelled read (SL-1365)
+// The first argument names what the program does; the lane feeds it each kind of
+// standard input and holds what it prints (`check_console_input`).
+import std.console
+import std.env.{Env}
+import std.systemerror.{SystemErrorKind}
+import std.thread.{Thread}
+
+// Every line, bracketed so that a kept line ending shows.
+func each_line() {
+    while {
+        match console.read_line() {
+            case Ok(found) -> {
+                guard let line = found else {
+                    print("end")
+                    return
+                }
+                print("[{}]", line)
+            },
+            case Err(e) -> {
+                print("{}", e)
+                if e.kind() != SystemErrorKind.InvalidUtf8 {
+                    return
+                }
+            }
+        }
+    }
+}
+
+// The bytes of all that is left, and their sum.
+func everything() {
+    match console.read_all() {
+        case Ok(data) -> {
+            var sum = 0
+            for b in data.iter() {
+                sum = sum + (b as Int)
+            }
+            print("{} bytes, sum {}", data.len(), sum)
+        },
+        case Err(e) -> print("{}", e)
+    }
+}
+
+func one_line() -> String {
+    match console.read_line() {
+        case Ok(found) -> found ?? "end",
+        case Err(e) -> "{e}"
+    }
+}
+
+func tick(times: Int) {
+    for i in 0..times {
+        sleep(Duration.ms(5))
+        print("tick {}", i)
+    }
+}
+
+// Lines until the end of the input, counted.
+func count_lines(width: Int) -> Int {
+    var n = 0
+    while let line = try! console.read_line() {
+        assert(line.len() == width, "a torn line of {} bytes", line.len())
+        n = n + 1
+    }
+    n
+}
+
+func counted_on_threads() -> Int {
+    var first = try! Thread.spawn { count_lines(9) }
+    var second = try! Thread.spawn { count_lines(9) }
+    first.join() + second.join()
+}
+
+// A task of this thread waits for input with the turn, and then the thread
+// reads for itself, which could only wait for that task.
+func read_over_own_task(whole: Bool) {
+    var group = TaskGroup()
+    let line = group.spawn(one_line())
+    let ticks = group.spawn(tick(2))
+    ticks.join()
+    if whole {
+        everything()
+    } else {
+        print("[{}]", one_line())
+    }
+    print("[{}]", line.join())
+}
+
+// At the end of input typed behind a last line, a read cancelled before it
+// starts: the next one is told of the end without anyone typing it again.
+func end_after_a_cancel(whole: Bool) {
+    print("[{}]", one_line())
+    var group = TaskGroup()
+    if whole {
+        let all = group.spawn(everything())
+        all.cancel()
+        all.join()
+    } else {
+        let line = group.spawn(one_line())
+        line.cancel()
+        print("{}", line.join())
+    }
+    print("[{}]", one_line())
+}
+
+func main() {
+    let mode = try! Env.argument(1)
+    if mode == "lines" {
+        each_line()
+    } else if mode == "all" {
+        everything()
+        everything()
+    } else if mode == "mixed" {
+        print("[{}]", one_line())
+        everything()
+        print("[{}]", one_line())
+    } else if mode == "beside" {
+        var group = TaskGroup()
+        let ticks = group.spawn(tick(5))
+        print("[{}]", one_line())
+        ticks.join()
+    } else if mode == "thread" {
+        var reader = try! Thread.spawn { one_line() }
+        print("[{}]", reader.join())
+        var rest = try! Thread.spawn { everything() }
+        rest.join()
+    } else if mode == "cancelled" {
+        var group = TaskGroup()
+        let line = group.spawn(one_line())
+        sleep(Duration.ms(50))
+        line.cancel()
+        print("{}", line.join())
+        print("[{}]", one_line())
+    } else if mode == "cancelled-all" {
+        var group = TaskGroup()
+        let all = group.spawn(everything())
+        sleep(Duration.ms(50))
+        all.cancel()
+        all.join()
+        print("[{}]", one_line())
+    } else if mode == "end-after-cancel" {
+        end_after_a_cancel(whole: false)
+    } else if mode == "end-after-cancel-all" {
+        end_after_a_cancel(whole: true)
+    } else if mode == "own-task" {
+        var reader = try! Thread.spawn { read_over_own_task(whole: false) }
+        reader.join()
+    } else if mode == "own-task-all" {
+        var reader = try! Thread.spawn { read_over_own_task(whole: true) }
+        reader.join()
+    } else if mode == "other-thread" {
+        var group = TaskGroup()
+        let line = group.spawn(one_line())
+        sleep(Duration.ms(20))
+        var reader = try! Thread.spawn { one_line() }
+        sleep(Duration.ms(20))
+        print("both wait")
+        print("[{}]", line.join())
+        print("[{}]", reader.join())
+    } else if mode == "tasks" {
+        var group = TaskGroup()
+        let first = group.spawn(count_lines(9))
+        let second = group.spawn(count_lines(9))
+        print("{} lines", first.join() + second.join())
+    } else if mode == "threads" {
+        print("{} lines", counted_on_threads())
+    } else {
+        panic("no mode `{}`", mode)
+    }
+}

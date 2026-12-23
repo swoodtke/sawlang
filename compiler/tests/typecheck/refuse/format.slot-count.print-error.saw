@@ -1,0 +1,6 @@
+// refuses: format.slot-count at 5:17
+// message: the format string has 2 `{}` slots, and 1 arguments follow it
+
+func main() {
+    print_error("{} {}", 1)
+}

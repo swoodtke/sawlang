@@ -5,6 +5,7 @@
 // EXPECT-OUTPUT:
 // vector: refused refused refused, 1 element
 // empty elements: ok
+// empty elements past half: ok ok ok
 // map: refused refused refused, 1 found
 // set: refused refused refused, true
 // string: refused refused refused
@@ -30,6 +31,10 @@ func main() {
     print("vector: {} {} {}, {} element", told(v.reserve(sizes[0])), told(v.reserve(sizes[1])), told(v.reserve(sizes[2])), v.len())
     var none = Vector<Nothing>()
     print("empty elements: {}", told(none.reserve(3)))
+    // Doubling a capacity past half of `Int.max` has no `Int` to land on.
+    var many = Vector<Nothing>()
+    print("empty elements past half: {} {} {}", told(many.reserve(Int.max / 2 + 2)),
+          told(many.reserve(Int.max / 2 + 3)), told(many.reserve(Int.max)))
 
     var m: Map<Int, Int> = {1: 2}
     print("map: {} {} {}, {} found", told(m.reserve(sizes[0])), told(m.reserve(sizes[1])), told(m.reserve(sizes[2])),

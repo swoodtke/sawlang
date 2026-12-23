@@ -97,8 +97,8 @@ def main() -> int:
                 f"{name}: unrecognized ABI type spelling(s) {bad} — "
                 f"runtime_table.ABI_CLASSES does not map them, so no Saw "
                 f"signature can ever match")
-        if ret == "noreturn" and name != "__saw_rt_panic":
-            failures.append(f"{name}: documented as noreturn; only panic is")
+        if ret == "noreturn" and name not in ("__saw_rt_panic", "__saw_rt_exit"):
+            failures.append(f"{name}: documented as noreturn; only panic and exit are")
 
     failures += defaulted_failures()
 

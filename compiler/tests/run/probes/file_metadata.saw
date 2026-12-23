@@ -1,0 +1,112 @@
+// probe: stated
+// about: `File.metadata` reports a file's size, whole-second modification time and kind, a link itself and never its target, and the cause when it cannot (SL-1365)
+// speeds: -O0 -O2
+// prints: file: 5 file
+// prints: fresh: true
+// prints: grown: 9 file
+// prints: touched: 946684800 file
+// prints: before the epoch: -86400
+// prints: directory: directory
+// prints: link to the file: link, 5 bytes
+// prints: link to the directory: link, 6 bytes
+// prints: link to nothing: link, 7 bytes
+// prints: through the link: file
+// prints: fifo: other
+// prints: device: other
+// prints: empty: 0 file
+// prints: missing: lstat "missing" failed (not found)
+// prints: under a file: true
+// prints: nul: invalid argument
+// The program works in a scratch directory of its own, so each path is a bare
+// name and an error's text is the same on every host. touch(1) sets the times,
+// under `TZ=UTC` so that they are fixed.
+import std.data
+import std.directory.{Directory}
+import std.env.{Env}
+import std.file.{File, FileKind, FileMetadata}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemErrorKind}
+import std.time.{unix_timestamp}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+// `name`'s value, or `fallback` when it is not set; any other failure panics.
+func env_or(name: String, fallback: String) -> String {
+    match Env.get(name) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func shell(script: String) {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    try! c.env("TZ", "UTC")
+    assert(try! c.wait() == 0, "the shell step failed")
+}
+
+func write(name: String, text: String) {
+    var f = try! File.create(Path(s: name))
+    let _ = try! f.write(try! text.to_data())
+    try! f.close()
+}
+
+func kind_name(kind: FileKind) -> String {
+    match kind {
+        case File -> "file",
+        case Directory -> "directory",
+        case SymbolicLink -> "link",
+        case Other -> "other"
+    }
+}
+
+func about(name: String) -> FileMetadata {
+    try! File.metadata(path: Path(s: name))
+}
+
+func main() {
+    let root = Path(s: env_or("TMPDIR", "/tmp")).join("saw_file_metadata_{getpid()}")
+    try! Directory.create(root)
+    try! Directory.set_current(root)
+
+    let before = unix_timestamp()
+    write("plain", "hello")
+    let plain = about("plain")
+    print("file: {} {}", plain.size, kind_name(plain.kind))
+    print("fresh: {}", plain.modified >= before - 2 && plain.modified <= unix_timestamp() + 2)
+    write("plain", "nine byte")
+    print("grown: {} {}", about("plain").size, kind_name(about("plain").kind))
+
+    shell("touch -t 200001010000.00 plain && touch -t 196912310000.00 old && mkdir folder")
+    shell("ln -s plain a && ln -s folder b && ln -s nowhere c && mkfifo pipe")
+    print("touched: {} {}", about("plain").modified, kind_name(about("plain").kind))
+    print("before the epoch: {}", about("old").modified)
+    print("directory: {}", kind_name(about("folder").kind))
+    print("link to the file: {}, {} bytes", kind_name(about("a").kind), about("a").size)
+    print("link to the directory: {}, {} bytes", kind_name(about("b").kind), about("b").size)
+    print("link to nothing: {}, {} bytes", kind_name(about("c").kind), about("c").size)
+    let target = try! Path(s: "a").canonical()
+    print("through the link: {}", kind_name((try! File.metadata(path: target)).kind))
+    print("fifo: {}", kind_name(about("pipe").kind))
+    print("device: {}", kind_name(about("/dev/null").kind))
+    write("plain", "")
+    print("empty: {} {}", about("plain").size, kind_name(about("plain").kind))
+
+    match File.metadata(path: Path(s: "missing")) {
+        case Ok(_) -> print("missing UNEXPECTED ok"),
+        case Err(e) -> print("missing: {}", e)
+    }
+    print("under a file: {}", (File.metadata(path: Path(s: "plain/x"))).is_err())
+    match File.metadata(path: Path(s: "plain\u{0}rest")) {
+        case Ok(_) -> print("nul UNEXPECTED ok"),
+        case Err(e) -> print("nul: {}", e.kind().describe())
+    }
+
+    try! Directory.set_current(Path(s: "/"))
+    shell("rm -rf '{root.as_string()}'")
+}

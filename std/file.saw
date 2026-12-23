@@ -1,4 +1,5 @@
-//! `File`: a file opened for reading, or created for writing or appending.
+//! `File`: a file opened for reading, or created for writing or appending, and
+//! what the system records about a path (`File.metadata`).
 //!
 //! Every operation but `lock` is synchronous: none suspends, so the calling
 //! thread waits in the system call until it returns. `lock` parks a calling
@@ -27,6 +28,10 @@ extern "C" {
     blocking func __saw_rt_fs_lock(fd: Int) safe -> Int
     func __saw_rt_fs_try_lock(fd: Int) safe -> Int
     func __saw_rt_fs_unlock(fd: Int) safe -> Int
+    // Three words through `out`: the kind, the size and the modification time
+    // of what `path` names, or, with a nonzero `follow`, of what a link there
+    // leads to. 0, or a negated portable tag.
+    func __saw_rt_fs_metadata(path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>) -> Int
     func access(path: UnsafePointer<Int8>, mode: Int32) -> Int32
     // No runtime seam closes a descriptor, so the C library's close(2) does.
     func close(fd: Int32) -> Int32
@@ -54,6 +59,38 @@ static NO_PERMISSION: Int = 0
 static CREATED_PERMISSION: Int = 420
 // The descriptor of a closed file, which the deinit leaves alone.
 static CLOSED: Int = -1
+
+/// What a path names, as `File.metadata` reports it.
+public enum FileKind {
+    /// A regular file.
+    case File,
+    /// A directory.
+    case Directory,
+    /// A symbolic link, whatever it leads to.
+    case SymbolicLink,
+    /// Anything else, such as a pipe, a socket or a device.
+    case Other
+}
+
+/// What the system records about the file a path names.
+public struct FileMetadata {
+    /// The size in bytes. For a symbolic link it is the length of the path the
+    /// link holds; for a directory or a device it is whatever the system
+    /// reports, which says nothing portable.
+    size: Int
+    /// When the contents last changed, in seconds since the Unix epoch, as
+    /// `std.time.unix_timestamp` counts them.
+    modified: Int64
+    /// What the path names.
+    kind: FileKind
+}
+
+// The kind and size the metadata seam writes, then the time, in its order.
+struct RawMetadata {
+    kind: Int64
+    size: Int64
+    modified: Int64
+}
 
 /// A file opened for reading or created for writing, its descriptor
 /// released when it is destroyed.
@@ -260,6 +297,22 @@ extension File {
         }
     }
 
+    /// Returns the size, the modification time and the kind of what `path`
+    /// names, without opening it.
+    ///
+    /// The last component is not followed: a symbolic link is reported as
+    /// `SymbolicLink`, with its own size and time, whether or not its target
+    /// exists. Resolve the path with `Path.canonical` first to ask about the
+    /// target. The search permission of each directory on the way is needed,
+    /// and no permission on the file itself.
+    ///
+    /// Returns `Err(SystemError)` naming `path` with the cause of a failing
+    /// lstat(2), such as `NotFound`, or `InvalidArgument` for a path holding a
+    /// NUL byte.
+    public static func metadata(path: Path) -> Result<FileMetadata, SystemError> {
+        read_metadata("lstat", path, follow: false)
+    }
+
     /// Removes the file at `path`.
     ///
     /// Returns `Err(SystemError)` with the cause of a failing unlink(2), or
@@ -367,6 +420,32 @@ extension File {
             return SystemError.raised("close", SystemErrorKind.Unknown)
         }
         return
+    }
+}
+
+// What the system records of what `path` names, or, with `follow`, of what a
+// symbolic link there leads to.
+public(package) func read_metadata(operation: String, path: Path, follow: Bool) unsafe -> Result<FileMetadata, SystemError> {
+    let text = path.as_string()
+    var raw = RawMetadata(kind: 0, size: 0, modified: 0)
+    if borrow let name = text.c_string() {
+        let status = __saw_rt_fs_metadata(name, if follow { 1 } else { 0 }, (&var raw) as UnsafePointer<Int64>)
+        if status != 0 {
+            return SystemError.of(operation, 0 - status, text)
+        }
+        return FileMetadata(size: raw.size as Int, modified: raw.modified, kind: file_kind(raw.kind))
+    } else {
+        return SystemError.raised(operation, SystemErrorKind.InvalidArgument, text)
+    }
+}
+
+// The kind the metadata seam's number stands for (runtime/ABI.md).
+func file_kind(number: Int64) -> FileKind {
+    match number {
+        case 0 -> FileKind.File,
+        case 1 -> FileKind.Directory,
+        case 2 -> FileKind.SymbolicLink,
+        case _ -> FileKind.Other
     }
 }
 

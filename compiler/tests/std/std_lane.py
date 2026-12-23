@@ -64,8 +64,8 @@ profile, and the lang-item table.
   nothing of `std.alloc` and no task module, `spinlock`'s neither the
   allocator nor any runtime seam but the panic sink, `interpolation`'s reaches
   the builder and the allocator, and none holds a task module;
-  `thread_detach`'s, `thread_join_blocking`'s and `process_wait_blocking`'s,
-  which run no task, reach no reactor, executor-record or clock seam;
+  `thread_detach`'s, `thread_join_blocking`'s, `process_wait_blocking`'s and
+  `console_blocking`'s, which run no task, reach no reactor, executor-record or clock seam;
 - each `cone/parking/` program calls a pair where its body is not known to run
   in thread context, and its cone holds the task modules the driver's may not;
 - sawc's own build (the driver with every stage package, the resolve loader
@@ -173,7 +173,7 @@ SEAM_FREE_CONES = {"spinlock": ("__saw_rt_panic", "__saw_rt_lock_owner", "__saw_
                                 "__saw_rt_dealloc")}
 # The cones of programs that wait only in thread context and run no task, which
 # must reach none of the task executor's seams (SL-965).
-EXECUTOR_FREE_CONES = ("thread_detach", "thread_join_blocking", "process_wait_blocking")
+EXECUTOR_FREE_CONES = ("thread_detach", "thread_join_blocking", "process_wait_blocking", "console_blocking")
 EXECUTOR_SEAMS = re.compile(r"__saw_rt_reactor_\w+|__saw_rt_thread_executor|__saw_rt_clock_monotonic_nanos")
 # The cone of a program that interpolates, which reaches the builder and the
 # allocator.

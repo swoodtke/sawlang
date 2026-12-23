@@ -55,6 +55,7 @@ let raw = id as Int        // explicit projection toward underlying
 print("hi {name}: {p}")    // interpolation; user types need Printable
 print("{#file}:{#line} - msg")  // #file/#line/#function: definition-site consts
 print("Name: ", terminator: "")  // no newline; `terminator:` goes last, after format args
+print_error("bad line {}", n)     // `print` to standard error, same arguments (prelude)
 ```
 - `#file`/`#line`/`#function` (design 98) are compile-time magic literals
   expanding at their DEFINITION site (zero runtime cost): `#file` → source
@@ -1983,6 +1984,19 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   (other error, errno 9)` for a closed stdout. A closed PIPE (`| head`) ends
   the process by SIGPIPE first (the default is kept). A program that must
   survive a lost stdout writes through a `Result`-returning std handle.
+- `print_error(...)` takes what `print` takes and writes standard error under
+  the same lock; a failed write there is NOT reported (no panic). It is a
+  prelude name, so a top-level `func print_error` is refused.
+- **STANDARD INPUT: `import std.console`**, hosted only. `console.read_line() ->
+  Result<String?, SystemError>` (`None` at the end; the `\n` or `\r\n` is gone),
+  `console.read_all() -> Result<Data, SystemError>`. The loop is `while let line
+  = try console.read_line() { … }`. Non-UTF-8: `read_line` is
+  `Err(InvalidUtf8)` and skips that line; `read_all` returns the bytes. Both are
+  pairs: a task parks on a pipe or terminal (cancel gives `Interrupted`, no byte
+  lost), a `Thread.spawn` body or `func main() blocking` blocks (and PANICS when a
+  task of its own thread is part way through a read: join that task first), a
+  `sync` function may not call them. `prog < /dev/tty` works in a task too.
+  Don't mix with a `File` on `/dev/stdin`: the module reads ahead.
 - `panic(msg) -> Never`; `assert(cond, msg)`. Overflow/bounds/shift/div-zero
   violations panic ALWAYS (wrap intentionally with `&+ &- &*`; an out-of-range
   integer CAST panics too — see above). EVERY panic —
@@ -1995,7 +2009,7 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   — which is the point, since a refused `Vector.push` panics. 508 bytes of
   message; a longer one is cut and marked `…`.
 - **FORMAT ARGUMENTS (design 137) — `{}` placeholders, the alloc-free spelling.**
-  `print`/`panic`/`assert` take a LITERAL format string with `{}` slots plus one
+  `print`/`print_error`/`panic`/`assert` take a LITERAL format string with `{}` slots plus one
   value each: `print("x = {}", x)`, `panic("out of {}: wanted {}", "frames", 64)`,
   `assert(a == b, "want {} got {}", a, b)`. Monomorphized generics, not varargs —
   slot count vs argument count is a COMPILE error (`print("{} and {}", 1)` →
@@ -2064,6 +2078,7 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   NEVER a sentinel that collides with a valid value (an empty `Data` must not mean
   BOTH EOF and error). A genuine boolean QUESTION (`exists`, `contains`) stays
   `Bool`. std follows this: `File.remove/rename`, `Directory.create/remove`,
+  `Directory.create_all` (`mkdir -p`; Ok when it is there),
   `Directory.set_current`, `Env.set/unset` → `Result<Void, SystemError>` (`import
   std.systemerror.{SystemError}`; `e.kind()` is the branchable
   `SystemErrorKind`); net read/write/accept → `Result<_, IoError>` (see the net
@@ -2090,6 +2105,11 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   (`Ok(false)` = another holder) / `unlock()`; the OS frees the lock on close
   and on process death. `Directory.list` →
   `Result<Vector<Path>, SystemError>`.
+  `File.metadata(path:)` → `Result<FileMetadata, SystemError>`: `size`,
+  `modified` (Int64 seconds, as `unix_timestamp()`), `kind` (`FileKind.File`,
+  `Directory`, `SymbolicLink`, `Other`), a link reported itself.
+  `Directory.exists` is false for a FILE (older builds said true); `File.exists`
+  is true for either.
   There is no `if let` over a Result, so bind them with `try`, an inline
   catch, or `match`:
   ```saw-fragment
@@ -2996,8 +3016,8 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   like a written `copy()`. std's pairs are
   `Channel.receive`, `Thread.join()`, `Task.join()` and `TaskGroup.join()` (a
   task's join PARKS, a cancel does not end it; `Task.join`'s twin sweeps the
-  thread's tasks), and `Command.wait()` and `Child.wait()` (a cancel DOES end
-  a parked one; the twin blocks and runs none of the thread's tasks). A
+  thread's tasks), and `Command.wait()`, `Child.wait()`, `console.read_line()`
+  and `console.read_all()` (a cancel DOES end a parked one; the twin blocks and runs none of the thread's tasks). A
   `main` that joins a thread or a task therefore suspends and is a task root,
   so it may not call a `blocking` function or drop a blocking value, and a
   `sync` function, a non-`blocking` `deinit`, a lock window or
@@ -3123,7 +3143,7 @@ dump_tasks()                // every live task's logical backtrace (std.task)
   one watch plus a `Channel`. Deliveries COALESCE and no count is reported.
   NO EXIT REGISTRY: shutdown is a task that watches, `cancel()`s the work (which
   wakes io-parked tasks, design 102) and lets deinits run as tasks unwind;
-  `process.exit(code)` is the no-cleanup escape hatch.
+  `Process.exit(code:)` (std.process) is the no-cleanup escape hatch.
   A lone parked watcher is a CORRECT state that looks like a hang — it is an
   ordinary io park, so the deadlock walk leaves it alone.
 - Cooperative net (design 84, std.net, hosted-only): use the SAFE OWNING TYPES —
@@ -4117,7 +4137,7 @@ public import wire.{Header}  // RE-EXPORT: `Header` joins THIS module's surface
   `Equatable`/`Comparable`/`Hashable`/`Printable`/`Error`/`Send`/`Sync`,
   `Serialize`/`Deserialize` (std.serialize — design 169; `Encoder`, `Decoder`
   and the four error types need `import std.serialize`),
-  `print`/`panic`/`assert`/`sizeof`/`alignof`/`static_assert`, `TaskGroup`/
+  `print`/`print_error`/`panic`/`assert`/`sizeof`/`alignof`/`static_assert`, `TaskGroup`/
   `Task<T>`/`sleep`/`cancelled` (`Thread.spawn`/`Task.spawn` are
   FORMS, not importable names), `StringBuilder`, `Duration` (std.duration —
   design 180; `sleep` takes one, so gating it would gate `sleep`).
@@ -4144,7 +4164,8 @@ public import wire.{Header}  // RE-EXPORT: `Header` joins THIS module's surface
   `yield_now` (std.task — design 114; the wrapper over the stdlib-internal
   cooperative-yield intrinsic) and `dump_tasks` (std.task — design 158),
   `Thread` (std.thread — the handle's TYPE; the `Thread.spawn` form needs no
-  import), `Command` (std.process), `Env` (std.env),
+  import), `Command`/`Process` (std.process), `Env` (std.env; `Env.core_count()` is
+  the machine's cores), `read_line`/`read_all` (std.console),
   `FixedBuf`/`FixedStringBuilder` (std.fixedbuf — design 148),
   `CborEncoder`/`CborDecoder` (std.cbor — design 169),
   `JsonEncoder`/`JsonDecoder`/`JsonValue`/`encode` (std.json) and

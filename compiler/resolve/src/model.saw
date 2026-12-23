@@ -77,7 +77,7 @@ public enum ResDeclKind: UInt8 {
     // A type nothing declares: the primitives, `String`, `Void`, `Never`, the
     // pointer types (SL:open-questions D12).
     case Primitive = 15,
-    // A function nothing declares: `print`, `panic`, `assert`, `sizeof`, `alignof`.
+    // A function nothing declares: `print`, `print_error`, `panic`, `assert`, `sizeof`, `alignof`.
     case BuiltinFunc = 16,
     // A trait's `init(...)` with no body, which a conformance meets with an
     // `init` or a struct's memberwise construction (spec, Init requirements).

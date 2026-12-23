@@ -31,6 +31,7 @@ public func res_declare_synthetic_builtins(p: &var ResProgram) {
     // whose values are compiled bodies (spec, Function pointers).
     p.builtin_type("FuncPointer")
     p.builtin_function("print")
+    p.builtin_function("print_error")
     p.builtin_function("panic")
     p.builtin_function("assert")
     p.builtin_function("sizeof")
@@ -100,6 +101,13 @@ public func res_atomic_family() -> Vector<String> {
     try! out.push("__saw_atomic_fence")
     try! out.push("__saw_atomic_compiler_fence")
     move out
+}
+
+// Whether `text` names a builtin that writes a line: `print`, on standard
+// output, or `print_error`, on standard error. The two take the same arguments
+// and differ only in what the backend hands the finished line to.
+public func res_is_print(text: String) -> Bool {
+    text.equals("print") || text.equals("print_error")
 }
 
 // Whether `text` names an intrinsic of the new std's builtin module that only
@@ -183,6 +191,7 @@ public func res_declare_prelude(p: &var ResProgram) {
     p.prelude_name("Optional", "builtin")
     p.prelude_name("Result", "builtin")
     p.prelude_name("print", "builtin")
+    p.prelude_name("print_error", "builtin")
     p.prelude_name("panic", "builtin")
     p.prelude_name("assert", "builtin")
     p.prelude_name("sizeof", "builtin")

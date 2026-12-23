@@ -530,13 +530,8 @@ func script_file_digest(path: String) -> String {
     if head.len() == 2 && head[0] == 35 && head[1] == 33 { file_digest(path) } else { "" }
 }
 
-// Whether `path` lists as a directory. Listing is the directory test:
-// `Directory.exists` answers true for a file too.
 func is_directory(path: String) -> Bool {
-    match Directory.list(Path(s: path)) {
-        case Ok(_) -> true,
-        case Err(_) -> false
-    }
+    Directory.exists(Path(s: path))
 }
 
 // The paths one value of `kind` stands for in the package `package` whose root

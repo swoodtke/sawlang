@@ -5,7 +5,7 @@
 //! disk, and unbounded on a network filesystem that has stopped answering.
 
 import std.env.{c_string_length}
-import std.file.{File}
+import std.file.{FileKind, read_metadata}
 import std.path.{Path, system_text}
 import std.systemerror.{SystemError, SystemErrorKind}
 
@@ -34,6 +34,7 @@ extern "C" {
 // which a file's creation permission leaves out.
 static DIRECTORY_MODE: Int = 493
 static DOT: Int8 = 46
+static SEPARATOR: Byte = 47
 
 /// Directory operations, as static methods; never constructed.
 public struct Directory {
@@ -113,6 +114,47 @@ extension Directory {
         }
     }
 
+    /// Creates the directory at `path` and every missing directory above it,
+    /// each with permission 0755.
+    ///
+    /// A directory already there is success, one another process makes
+    /// meanwhile included. Returns `Err(SystemError)` naming the directory that
+    /// could not be made, with the reason mkdir(2) refused: `AlreadyExists` when
+    /// something that is not a directory has its name. The directories made
+    /// before a failure stay. An empty path is `NotFound`, and a path holding a
+    /// NUL byte is `InvalidArgument` and makes nothing.
+    public static func create_all(path: Path) unsafe -> Result<Void, SystemError> {
+        if Directory.exists(path) {
+            return
+        }
+        let text = path.as_string()
+        // Checked whole, so that no directory above a refused name is made.
+        if text.index_of(0).is_some() {
+            return SystemError.raised("mkdir", SystemErrorKind.InvalidArgument, text)
+        }
+        var k = 1
+        while k < text.len() {
+            if text.byte_at(k) == SEPARATOR && text.byte_at(k - 1) != SEPARATOR {
+                try Directory.create_missing(Path(s: text.substring(0, k)))
+            }
+            k = k + 1
+        }
+        Directory.create_missing(path)
+    }
+
+    // Creates the directory at `path` unless one is there. The second question
+    // settles a race: whoever else made it, it exists.
+    static func create_missing(path: Path) unsafe -> Result<Void, SystemError> {
+        if Directory.exists(path) {
+            return
+        }
+        let made = Directory.create(path)
+        if made.is_err() && Directory.exists(path) {
+            return
+        }
+        made
+    }
+
     /// Removes the empty directory at `path`.
     ///
     /// Returns `Err(SystemError)` with the reason rmdir(2) refused, such as
@@ -166,11 +208,16 @@ extension Directory {
         }
     }
 
-    /// Returns whether a file or directory exists at `path` and the process
-    /// may reach it, as `File.exists` does; a path holding a NUL byte names
-    /// nothing.
-    public static func exists(path: Path) unsafe -> Bool {
-        File.exists(path)
+    /// Returns whether `path` names a directory the process may reach.
+    ///
+    /// A symbolic link to a directory counts. A file does not, nor a link to
+    /// one: `File.exists` answers for either, and `File.metadata` says which a
+    /// path names. A path holding a NUL byte names nothing.
+    public static func exists(path: Path) -> Bool {
+        match read_metadata("stat", path, follow: true) {
+            case Ok(found) -> found.kind == FileKind.Directory,
+            case Err(_) -> false
+        }
     }
 }
 

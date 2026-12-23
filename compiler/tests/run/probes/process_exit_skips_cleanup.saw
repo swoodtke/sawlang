@@ -1,0 +1,55 @@
+// probe: stated
+// about: `Process.exit` ends the process with its code from inside a helper: every line already printed is out, C's own buffered text is flushed, and no deinit runs, no background task is joined and nothing after it runs (SL-1365)
+// speeds: -O0 -O2
+// exits: 7
+// prints: before
+// prints: buffered by C
+// stderr: and on standard error
+// `printf` leaves its text in stdio's buffer when standard output is a pipe, as
+// the lane's is, so the line shows that libc's exit ran. A background task that
+// never ends would hang a `main` that returned without cancelling it.
+import std.process.{Process}
+import std.task.{yield_now}
+
+extern "C" {
+    func puts(text: UnsafePointer<Int8>) -> Int32
+}
+
+struct Guard { name: String }
+
+extension Guard: NoCopy {
+    func deinit(&var self) {
+        print("deinit {}", self.name)
+    }
+}
+
+func forever(guard_name: String) -> Int {
+    let held = Guard(name: guard_name)
+    var n = 0
+    while n >= 0 {
+        yield_now()
+        n = (n + 1) % 1000
+    }
+    held.name.len()
+}
+
+func leave(code: Int) unsafe -> Never {
+    let inner = Guard(name: "helper")
+    if borrow let text = "buffered by C".c_string() {
+        let _ = puts(text)
+    }
+    print_error("and on standard error")
+    Process.exit(code: code + inner.name.len() - 6)
+}
+
+func main() {
+    let outer = Guard(name: "main")
+    let task = Task.spawn(forever("task"))
+    task.detach()
+    yield_now()
+    print("before")
+    if outer.name.len() == 4 {
+        leave(7)
+    }
+    print("UNEXPECTED: after exit")
+}

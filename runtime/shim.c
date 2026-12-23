@@ -869,6 +869,36 @@ long __saw_rt_thread_detach(void *ctrl) {
     return prev < 0 ? 1 : 0;
 }
 
+/* ---- File metadata ------------------------------------------------------
+ * `struct stat` differs between macOS and Linux and between Linux's
+ * architectures, and the file-type bits are macros. What std reads of it goes
+ * out in a layout of the ABI's own (rt/ABI.md): the kind (0 a file, 1 a
+ * directory, 2 a symbolic link, 3 anything else), the size in bytes, and the
+ * modification time in seconds since the Unix epoch. A nonzero `follow`
+ * describes what a link leads to, stat(2), and zero the link itself, lstat(2).
+ * Returns 0, or the negated tag, `out` then untouched.
+ * In C because Saw sees neither the layout nor the macros (DF-113a). */
+#include <stdint.h>
+#include <sys/stat.h>
+
+long __saw_rt_fs_metadata(const char *path, long follow, int64_t *out) {
+    struct stat st;
+    if ((follow ? stat(path, &st) : lstat(path, &st)) != 0) return -__saw_rt_last_syserror();
+    out[0] = S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? 1 : S_ISLNK(st.st_mode) ? 2 : 3;
+    out[1] = (int64_t)st.st_size;
+    out[2] = (int64_t)st.st_mtime;
+    return 0;
+}
+
+/* ---- The processor count ------------------------------------------------
+ * The processors online, or the negated tag; a count below one is no answer.
+ * In C because `_SC_NPROCESSORS_ONLN` is a macro numbered per host (DF-113a). */
+long __saw_rt_core_count(void) {
+    errno = 0;
+    long count = sysconf(_SC_NPROCESSORS_ONLN);
+    return count > 0 ? count : -__saw_rt_last_syserror();
+}
+
 /* ---- DF-113c: variadic fcntl -------------------------------------------
  * `fcntl` is variadic, and a fixed-arity declaration of a variadic function
  * is wrong on some ABIs: on Apple arm64 the F_SETFL argument would go in a

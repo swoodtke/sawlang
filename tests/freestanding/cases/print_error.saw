@@ -1,0 +1,24 @@
+// `print_error` in a freestanding image: the same line `print` writes, through
+// the runtime's error stream (`__saw_rt_write_error` under the output lock
+// pair), which on this board is the one console. The case builds under
+// `--no-hidden-alloc`, so its renderings allocate nothing.
+
+import fscore.*
+
+struct Tag { id: Int }
+
+extension Tag: Printable {
+    func format(&self, into: &var StringBuilder) {
+        try! into.append("tag ")
+        try! into.append(self.id)
+    }
+}
+
+@export("fs_main")
+func fs_main() unsafe {
+    print("fs: on the console")
+    print_error("fs: a literal")
+    print_error("fs: {} {} {}", 42, "text", Tag(id: 3))
+    print_error("fs: ended by", terminator: " a terminator\n")
+    finish("print_error")
+}

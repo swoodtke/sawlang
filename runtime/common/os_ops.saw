@@ -33,6 +33,12 @@ extern "C" {
     func getcwd(buffer: UnsafePointer<Int8>, size: Int) -> UnsafePointer<Int8>?
     func realpath(path: UnsafePointer<Int8>, resolved: UnsafePointer<Int8>) -> UnsafePointer<Int8>?
     func flock(fd: Int32, operation: Int32) -> Int32
+    // `nfds_t` is 32 bits on macOS and 64 on Linux; both take a word-wide
+    // count the same way.
+    func poll(fds: UnsafePointer<PollDescriptor>, count: UInt, timeout: Int32) -> Int32
+    func select(count: Int32, readable: UnsafePointer<Int32>, writable: UnsafePointer<Int32>,
+                failed: UnsafePointer<Int32>, timeout: UnsafePointer<SelectTimeout>) -> Int32
+    func exit(status: Int32) safe -> Never
     // Hostname resolution; see `rt_resolve_ipv4` for why it may block.
     func getaddrinfo(node: UnsafePointer<Int8>, service: UnsafePointer<Int8>,
                      hints: UnsafePointer<Int8>, res: UnsafePointer<Int8>) -> Int32
@@ -708,4 +714,95 @@ func rt_fs_unlock(fd: Int) unsafe -> Int {
         return invalid_argument()
     }
     return flock_retrying(fd, LOCK_RELEASE)
+}
+
+// `struct pollfd`, laid out alike on both hosts, as are the bits below.
+struct PollDescriptor {
+    fd: Int32
+    events: Int16
+    revents: Int16
+}
+
+static POLL_IN: Int16 = 1
+// What poll(2) answers for a descriptor it cannot ask about.
+static POLL_NOT_VALID: Int16 = 0x20
+// poll(2)'s timeouts: answer at once, and wait without end.
+static POLL_AT_ONCE: Int32 = 0
+static POLL_UNBOUNDED: Int32 = -1
+
+// `struct timeval`, both of its words, which are 16 bytes on either host.
+struct SelectTimeout {
+    seconds: Int
+    microseconds: Int
+}
+
+// `fd_set`: one bit a descriptor, in words of 32.
+static SELECT_DESCRIPTORS: Int = 1024
+static SELECT_WORD_BITS: Int = 32
+
+// The answers of `__saw_rt_fs_readable` (runtime/ABI.md).
+static READ_WOULD_WAIT: Int = 0
+static READ_WOULD_RETURN: Int = 1
+static READ_WOULD_WAIT_UNWATCHED: Int = 2
+
+// Whether a read of `fd` would return without waiting: 1, 0 for one that
+// would wait, or 2 for one that would wait where the reactor cannot say when.
+// A descriptor poll(2) reports an error or a hang-up on answers 1 too, since a
+// read then says what is wrong. A nonzero `wait` stays until the answer is 1.
+// A signal's interruption is retried.
+@export("__saw_rt_fs_readable")
+func rt_fs_readable(fd: Int, wait: Int) unsafe -> Int {
+    if not descriptor_in_range(fd) {
+        return invalid_argument()
+    }
+    let timeout = if wait != 0 { POLL_UNBOUNDED } else { POLL_AT_ONCE }
+    var asked = PollDescriptor(fd: fd as Int32, events: POLL_IN, revents: 0)
+    while {
+        let ready = poll((&var asked) as UnsafePointer<PollDescriptor>, 1, timeout)
+        if ready > (0 as Int32) && (asked.revents & POLL_NOT_VALID) != 0 {
+            return select_readable(fd, wait)
+        }
+        if ready >= (0 as Int32) {
+            return if ready == (0 as Int32) { READ_WOULD_WAIT } else { READ_WOULD_RETURN }
+        }
+        let tag = __saw_rt_last_syserror()
+        if tag != ((SysError.Interrupted as UInt8) as Int) {
+            return 0 - tag
+        }
+    }
+}
+
+// The same question where poll(2) says the descriptor is not valid, put to
+// select(2). macOS answers so for a closed descriptor, which select refuses,
+// and for an open `/dev/tty`: its poll is a kqueue's, which cannot watch one,
+// so the reactor cannot either. A descriptor past what an `fd_set` holds is
+// left to the read.
+func select_readable(fd: Int, wait: Int) unsafe -> Int {
+    if fd >= SELECT_DESCRIPTORS {
+        return READ_WOULD_RETURN
+    }
+    let nowhere = 0 as UnsafePointer<Int32>
+    while {
+        // select(2) writes over the set and may write over the timeout.
+        var asked: [Int32; SELECT_DESCRIPTORS / SELECT_WORD_BITS] = [0; SELECT_DESCRIPTORS / SELECT_WORD_BITS]
+        let words = (&var asked) as UnsafePointer<Int32>
+        words[fd / SELECT_WORD_BITS] = Int32.from(truncating: 1 << (fd % SELECT_WORD_BITS))
+        var at_once = SelectTimeout(seconds: 0, microseconds: 0)
+        let timeout = if wait != 0 { 0 as UnsafePointer<SelectTimeout> } else { (&var at_once) as UnsafePointer<SelectTimeout> }
+        let ready = select((fd + 1) as Int32, words, nowhere, nowhere, timeout)
+        if ready >= (0 as Int32) {
+            return if ready == (0 as Int32) { READ_WOULD_WAIT_UNWATCHED } else { READ_WOULD_RETURN }
+        }
+        let tag = __saw_rt_last_syserror()
+        if tag != ((SysError.Interrupted as UInt8) as Int) {
+            return 0 - tag
+        }
+    }
+}
+
+// Ends the process with `status`, through libc's exit(3), so what C code left
+// in a stdio buffer is written and its `atexit` handlers run.
+@export("__saw_rt_exit")
+func rt_exit(status: Int) -> Never {
+    exit(Int32.from(truncating: status))
 }

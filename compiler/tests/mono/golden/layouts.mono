@@ -982,44 +982,68 @@ fn -> Int {
     let _0: Int;  // return
     let _1: &std.vector.Vector<Int, std.alloc.GlobalAllocator>;  // self
     let _2: Int;  // param wanted
-    let _3: Int;  // doubled
-    let _4: Bool;
+    let _3: Int;
+    let _4: Int;
     let _5: Int;
     let _6: Bool;
+    let _7: Int;  // doubled
+    let _8: Bool;
+    let _9: Int;
+    let _10: Bool;
 
     bb0: {
-        _4 = Eq(copy (*_1).capacity, const 0: Int);
-        switch move _4 -> [true: bb2, false: bb3];
+        _3 = copy (*_1).capacity;
+        _4 = call std.vector.most_elements() (inst Int) [] -> [return: bb2]; => #39
     }
 
     bb1: {
-        _6 = Lt(copy _3, copy _2);
-        switch move _6 -> [true: bb5, false: bb6];
+        _8 = Eq(copy (*_1).capacity, const 0: Int);
+        switch move _8 -> [true: bb6, false: bb7];
     }
 
     bb2: {
-        _3 = copy static std.vector.FIRST_SLOTS;
-        goto -> bb1;
+        _5 = Div(move _4, const 2: Int);
+        _6 = Gt(move _3, move _5);
+        switch move _6 -> [true: bb3, false: bb4];
     }
 
     bb3: {
-        _5 = Mul(copy (*_1).capacity, const 2: Int);
-        _3 = move _5;
-        goto -> bb1;
-    }
-
-    bb4: {
+        _0 = copy _2;
         return;
     }
 
+    bb4: {
+        goto -> bb1;
+    }
+
     bb5: {
-        _0 = copy _2;
-        goto -> bb4;
+        _10 = Lt(copy _7, copy _2);
+        switch move _10 -> [true: bb9, false: bb10];
     }
 
     bb6: {
-        _0 = copy _3;
-        goto -> bb4;
+        _7 = copy static std.vector.FIRST_SLOTS;
+        goto -> bb5;
+    }
+
+    bb7: {
+        _9 = Mul(copy (*_1).capacity, const 2: Int);
+        _7 = move _9;
+        goto -> bb5;
+    }
+
+    bb8: {
+        return;
+    }
+
+    bb9: {
+        _0 = copy _2;
+        goto -> bb8;
+    }
+
+    bb10: {
+        _0 = copy _7;
+        goto -> bb8;
     }
 }
 
@@ -1091,7 +1115,7 @@ fn -> Void {
         _5 = copy _3;
         _6 = ref(exclusive, _2[_5]);
         _7 = cast(move _6 as UnsafePointer<Int>);
-        call std.mem.drop_in_place(at: UnsafePointer<T>) (inst Int) [move _7] -> [return: bb8]; => #39
+        call std.mem.drop_in_place(at: UnsafePointer<T>) (inst Int) [move _7] -> [return: bb8]; => #40
     }
 
     bb8: {
@@ -1133,7 +1157,7 @@ fn -> Int {
 
     bb0: {
         _3 = ref(shared, (*_1).value);
-        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb1]; => #40
+        _4 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _3] -> [return: bb1]; => #41
     }
 
     bb1: {
@@ -1164,7 +1188,7 @@ fn -> Result<Int, Int> {
 
     bb0: {
         _6 = ref(shared, (*_1).value);
-        _7 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _6] -> [return: bb1]; => #40
+        _7 = call UnsafeMutableInterior.ptr() (owner UnsafeMutableInterior<Int>) [move _6] -> [return: bb1]; => #41
     }
 
     bb1: {
@@ -1203,7 +1227,7 @@ fn -> Void {
     let _4: Int;  // param align
 
     bb0: {
-        call std.alloc.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [copy _2, copy _3, copy _4] -> [return: bb1]; => #41
+        call std.alloc.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [copy _2, copy _3, copy _4] -> [return: bb1]; => #42
     }
 
     bb1: {
@@ -1264,7 +1288,7 @@ fn -> Result<Void, std.alloc.AllocError> {
         _7 = move _9;
         _10 = copy _7;
         _11 = ref(exclusive, (*_1));
-        _12 = call std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _11, move _10] -> [return: bb6]; => #42
+        _12 = call std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _11, move _10] -> [return: bb6]; => #43
     }
 
     bb3: {
@@ -1296,14 +1320,14 @@ fn -> Result<Void, std.alloc.AllocError> {
     bb9: {
         _17 = copy _7;
         _18 = ref(shared, (*_1));
-        _19 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _18, move _17] -> [return: bb13]; => #43
+        _19 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _18, move _17] -> [return: bb13]; => #44
     }
 
     bb10: {
         _14 = ref(shared, (*_2));
         _15 = copy _3;
         _16 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.overflow(s: &String, n: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _14, move _15] -> [return: bb12]; => #44
+        call std.stringbuilder.StringBuilder.overflow(s: &String, n: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _14, move _15] -> [return: bb12]; => #45
     }
 
     bb11: {
@@ -1359,7 +1383,7 @@ fn -> Result<Void, std.alloc.AllocError> {
         _25 = Add(copy (*_1).length, copy _23);
         _26 = copy _23;
         _27 = ref(shared, (*_2));
-        _28 = call std.string.String.byte_at(index: Int) (owner String) [move _27, move _26] -> [return: bb21]; => #45
+        _28 = call std.string.String.byte_at(index: Int) (owner String) [move _27, move _26] -> [return: bb21]; => #46
     }
 
     bb21: {
@@ -1379,7 +1403,7 @@ fn -> Void {
 
     bb0: {
         _2 = ref(exclusive, (*_1));
-        call std.string.String.deinit() (owner String) [move _2] -> [return: bb1]; => #46
+        call std.string.String.deinit() (owner String) [move _2] -> [return: bb1]; => #47
     }
 
     bb1: {
@@ -1488,7 +1512,7 @@ fn -> Result<Void, std.alloc.AllocError> {
         _16 = move _19;
         _21 = copy _16;
         _22 = ref(exclusive, (*_1));
-        _23 = call std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _22, move _21] -> [return: bb13]; => #42
+        _23 = call std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _22, move _21] -> [return: bb13]; => #43
     }
 
     bb9: {
@@ -1529,7 +1553,7 @@ fn -> Result<Void, std.alloc.AllocError> {
     bb16: {
         _26 = copy _16;
         _27 = ref(shared, (*_1));
-        _28 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _27, move _26] -> [return: bb18]; => #43
+        _28 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _27, move _26] -> [return: bb18]; => #44
     }
 
     bb17: {
@@ -1550,7 +1574,7 @@ fn -> Result<Void, std.alloc.AllocError> {
     bb20: {
         _32 = copy static std.stringbuilder.MINUS_SIGN;
         _33 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _33, move _32] -> [return: bb22]; => #47
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _33, move _32] -> [return: bb22]; => #48
     }
 
     bb21: {
@@ -1583,7 +1607,7 @@ fn -> Result<Void, std.alloc.AllocError> {
         _35 = move _38;
         _39 = Add(copy static std.stringbuilder.ASCII_ZERO, copy _35);
         _40 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _40, move _39] -> [return: bb27]; => #47
+        call std.stringbuilder.StringBuilder.place_byte(b: Int) (owner std.stringbuilder.StringBuilder) [move _40, move _39] -> [return: bb27]; => #48
     }
 
     bb27: {
@@ -1602,7 +1626,7 @@ fn -> UnsafePointer<Int8>? {
     let _4: UnsafePointer<Int8>?;
 
     bb0: {
-        _4 = call std.alloc.__saw_rt_alloc(size: Int, align: Int) [copy _2, copy _3] -> [return: bb1]; => #48
+        _4 = call std.alloc.__saw_rt_alloc(size: Int, align: Int) [copy _2, copy _3] -> [return: bb1]; => #49
     }
 
     bb1: {
@@ -1611,7 +1635,44 @@ fn -> UnsafePointer<Int8>? {
     }
 }
 
-item #39: std.mem.drop_in_place(at: UnsafePointer<T>) inst Int  (from #31)
+item #39: std.vector.most_elements() inst Int  (from #29)
+fn -> Int {
+    let _0: Int;  // return
+    let _1: Int;
+    let _2: Bool;
+    let _3: Int;
+    let _4: Int;
+
+    bb0: {
+        _1 = call builtin sizeof (inst Int) [] -> [return: bb2];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _2 = Eq(copy _1, const 0: Int);
+        switch move _2 -> [true: bb3, false: bb4];
+    }
+
+    bb3: {
+        _0 = const Int.max: Int;
+        goto -> bb1;
+    }
+
+    bb4: {
+        _3 = call builtin sizeof (inst Int) [] -> [return: bb5];
+    }
+
+    bb5: {
+        _4 = Div(const Int.max: Int, move _3);
+        _0 = move _4;
+        goto -> bb1;
+    }
+}
+
+item #40: std.mem.drop_in_place(at: UnsafePointer<T>) inst Int  (from #31)
 fn -> Void {
     let _0: Void;  // return
     let _1: UnsafePointer<Int>;  // param at
@@ -1624,7 +1685,7 @@ fn -> Void {
     }
 }
 
-item #40: UnsafeMutableInterior.ptr() args Int  (from #32)
+item #41: UnsafeMutableInterior.ptr() args Int  (from #32)
 fn -> UnsafePointer<Int> {
     let _0: UnsafePointer<Int>;  // return
     let _1: &UnsafeMutableInterior<Int>;  // self
@@ -1639,9 +1700,9 @@ fn -> UnsafePointer<Int> {
     }
 }
 
-item #41: extern __saw_rt_dealloc  (from #34)
+item #42: extern __saw_rt_dealloc  (from #34)
 
-item #42: std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int)  (from #35)
+item #43: std.stringbuilder.StringBuilder.reserve_bytes(wanted: Int)  (from #35)
 fn -> Bool {
     let _0: Bool;  // return
     let _1: &var std.stringbuilder.StringBuilder;  // self
@@ -1691,7 +1752,7 @@ fn -> Bool {
     bb4: {
         _8 = copy _2;
         _9 = ref(shared, (*_1));
-        _10 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _9, move _8] -> [return: bb7]; => #43
+        _10 = call std.stringbuilder.StringBuilder.grow_target(wanted: Int) (owner std.stringbuilder.StringBuilder) [move _9, move _8] -> [return: bb7]; => #44
     }
 
     bb5: {
@@ -1735,7 +1796,7 @@ fn -> Bool {
 
     bb12: {
         _16 = copy ((*_1).buffer as Some).0;
-        call std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int) [copy _16, copy _15, copy (*_1).length] -> [return: bb14]; => #49
+        call std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int) [copy _16, copy _15, copy (*_1).length] -> [return: bb14]; => #50
     }
 
     bb13: {
@@ -1757,7 +1818,7 @@ fn -> Bool {
     }
 }
 
-item #43: std.stringbuilder.StringBuilder.grow_target(wanted: Int)  (from #35)
+item #44: std.stringbuilder.StringBuilder.grow_target(wanted: Int)  (from #35)
 fn -> Int {
     let _0: Int;  // return
     let _1: &std.stringbuilder.StringBuilder;  // self
@@ -1803,7 +1864,7 @@ fn -> Int {
     }
 }
 
-item #44: std.stringbuilder.StringBuilder.overflow(s: &String, n: Int)  (from #35)
+item #45: std.stringbuilder.StringBuilder.overflow(s: &String, n: Int)  (from #35)
 fn -> Void {
     let _0: Void;  // return
     let _1: &var std.stringbuilder.StringBuilder;  // self
@@ -1853,7 +1914,7 @@ fn -> Void {
 
     bb4: {
         _28 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _28] -> [return: bb24]; => #50
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _28] -> [return: bb24]; => #51
     }
 
     bb5: {
@@ -1900,7 +1961,7 @@ fn -> Void {
     bb13: {
         _12 = copy _5;
         _13 = ref(shared, (*_2));
-        _14 = call std.string.String.byte_at(index: Int) (owner String) [move _13, move _12] -> [return: bb15]; => #45
+        _14 = call std.string.String.byte_at(index: Int) (owner String) [move _13, move _12] -> [return: bb15]; => #46
     }
 
     bb14: {
@@ -1911,7 +1972,7 @@ fn -> Void {
     bb15: {
         _15 = cast(move _14 as Int);
         _16 = ref(shared, (*_1));
-        _17 = call std.stringbuilder.StringBuilder.is_continuation(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb16]; => #51
+        _17 = call std.stringbuilder.StringBuilder.is_continuation(b: Int) (owner std.stringbuilder.StringBuilder) [move _16, move _15] -> [return: bb16]; => #52
     }
 
     bb16: {
@@ -1950,7 +2011,7 @@ fn -> Void {
         _21 = Add(copy (*_1).length, copy _19);
         _22 = copy _19;
         _23 = ref(shared, (*_2));
-        _24 = call std.string.String.byte_at(index: Int) (owner String) [move _23, move _22] -> [return: bb23]; => #45
+        _24 = call std.string.String.byte_at(index: Int) (owner String) [move _23, move _22] -> [return: bb23]; => #46
     }
 
     bb23: {
@@ -1966,7 +2027,7 @@ fn -> Void {
     }
 }
 
-item #45: std.string.String.byte_at(index: Int)  (from #35)
+item #46: std.string.String.byte_at(index: Int)  (from #35)
 fn -> Byte {
     let _0: Byte;  // return
     let _1: &String;  // self
@@ -2029,11 +2090,11 @@ fn -> Byte {
     }
 
     bb8: {
-        call std.string.string_byte_out_of_range(index: Int, length: Int) [move _9, move _11] -> !; => #52
+        call std.string.string_byte_out_of_range(index: Int, length: Int) [move _9, move _11] -> !; => #53
     }
 }
 
-item #46: std.string.String.deinit()  (from #36)
+item #47: std.string.String.deinit()  (from #36)
 fn -> Void {
     let _0: Void;  // return
     let _1: &var String;  // self
@@ -2134,7 +2195,7 @@ fn -> Void {
         _22 = copy static std.string.LENGTH_SLOT;
         _23 = Add(move _21, copy _2[_22]);
         _24 = Add(move _23, const 1: Int);
-        call std.string.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [move _20, move _24, copy static std.string.BLOCK_ALIGN] -> [return: bb14]; => #41
+        call std.string.__saw_rt_dealloc(ptr: UnsafePointer<Int8>, size: Int, align: Int) [move _20, move _24, copy static std.string.BLOCK_ALIGN] -> [return: bb14]; => #42
     }
 
     bb14: {
@@ -2142,7 +2203,7 @@ fn -> Void {
     }
 }
 
-item #47: std.stringbuilder.StringBuilder.place_byte(b: Int)  (from #37)
+item #48: std.stringbuilder.StringBuilder.place_byte(b: Int)  (from #37)
 fn -> Void {
     let _0: Void;  // return
     let _1: &var std.stringbuilder.StringBuilder;  // self
@@ -2185,7 +2246,7 @@ fn -> Void {
 
     bb5: {
         _7 = ref(exclusive, (*_1));
-        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _7] -> [return: bb7]; => #50
+        call std.stringbuilder.StringBuilder.mark_truncated() (owner std.stringbuilder.StringBuilder) [move _7] -> [return: bb7]; => #51
     }
 
     bb6: {
@@ -2217,9 +2278,9 @@ fn -> Void {
     }
 }
 
-item #48: extern __saw_rt_alloc  (from #38)
+item #49: extern __saw_rt_alloc  (from #38)
 
-item #49: std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)  (from #42)
+item #50: std.mem.copy_bytes(source: UnsafePointer<Int8>, target: UnsafePointer<Int8>, count: Int)  (from #43)
 fn -> Void {
     let _0: Void;  // return
     let _1: UnsafePointer<Int8>;  // param source
@@ -2260,7 +2321,7 @@ fn -> Void {
     }
 }
 
-item #50: std.stringbuilder.StringBuilder.mark_truncated()  (from #44)
+item #51: std.stringbuilder.StringBuilder.mark_truncated()  (from #45)
 fn -> Void {
     let _0: Void;  // return
     let _1: &var std.stringbuilder.StringBuilder;  // self
@@ -2318,7 +2379,7 @@ fn -> Void {
     }
 }
 
-item #51: std.stringbuilder.StringBuilder.is_continuation(b: Int)  (from #44)
+item #52: std.stringbuilder.StringBuilder.is_continuation(b: Int)  (from #45)
 fn -> Bool {
     let _0: Bool;  // return
     let _1: &std.stringbuilder.StringBuilder;  // self
@@ -2349,7 +2410,7 @@ fn -> Bool {
     }
 }
 
-item #52: std.string.string_byte_out_of_range(index: Int, length: Int)  (from #45)
+item #53: std.string.string_byte_out_of_range(index: Int, length: Int)  (from #46)
 fn -> Never {
     let _0: Never;  // return
     let _1: Int;  // param index

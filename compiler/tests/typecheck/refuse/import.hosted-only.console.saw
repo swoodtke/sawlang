@@ -1,0 +1,11 @@
+// refuses: import.hosted-only at 6:1
+// flags: --std-root std --freestanding
+// message: `std.console` is hosted-only
+// Standard input is an operating system's, which a freestanding image has none of
+
+import std.console
+
+@export("entry")
+func entry(n: Int) -> Int {
+    n + 1
+}

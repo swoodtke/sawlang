@@ -1506,7 +1506,7 @@ func driver_split_build(split: &DriverSplit, plan: &LlUnitPlan, text: &String, o
     try! named.append(".units")
     let dir = named.build()
     // A directory sawc made and an earlier build left is sawc's still.
-    let existed = Directory.exists(Path(s: dir))
+    let existed = driver_directory_exists(dir)
     let ours = not existed || File.exists(Path(s: driver_made_marker(dir)))
     if existed {
         driver_reclaim_leftovers(dir)
@@ -1677,7 +1677,7 @@ func driver_split_units(split: &DriverSplit, plan: &LlUnitPlan, text: &String, o
     try! named.append(split.out)
     try! named.append(".units")
     let dir = named.build()
-    if not Directory.exists(Path(s: dir)) {
+    if not driver_directory_exists(dir) {
         if not driver_make_marked(dir) {
             return 1
         }
@@ -2177,6 +2177,20 @@ func driver_cache_open(split: &DriverSplit) unsafe -> DriverCache {
                 fingerprint: fingerprint, entries: split.cache_entries, token: driver_cache_token())
 }
 
+// Whether `path` names a directory, or a link to one. A path that ends in a
+// separator resolves only when what comes before it is a directory (POSIX,
+// Pathname Resolution). `Directory.exists` asks a runtime seam the seed's
+// runtime lacks, and Stage 1 links that runtime (SL-1365).
+func driver_directory_exists(path: String) -> Bool {
+    if path.is_empty() {
+        return false
+    }
+    var entered = StringBuilder()
+    try! entered.append(path)
+    try! entered.append("/")
+    File.exists(Path(s: entered.build()))
+}
+
 // Makes the directory `path` and each missing one above it; the reason one
 // cannot be made, or "". One another build makes meanwhile is no failure.
 func driver_make_directories(path: String) unsafe -> String {
@@ -2184,11 +2198,11 @@ func driver_make_directories(path: String) unsafe -> String {
     while k <= path.len() {
         if k == path.len() || (path.byte_at(k) as Int) == DRIVER_SLASH {
             let prefix = path.substring(0, k)
-            if not Directory.exists(Path(s: prefix)) {
+            if not driver_directory_exists(prefix) {
                 match Directory.create(Path(s: prefix)) {
                     case Ok(_) -> {},
                     case Err(e) -> {
-                        if not Directory.exists(Path(s: prefix)) {
+                        if not driver_directory_exists(prefix) {
                             return "cannot create {prefix}: {e}"
                         }
                     }
@@ -2589,7 +2603,7 @@ func driver_cache_rotate(cache: &DriverCache) unsafe {
     match Directory.create(Path(s: next)) {
         case Ok(_) -> {},
         case Err(e) -> {
-            if not Directory.exists(Path(s: next)) {
+            if not driver_directory_exists(next) {
                 driver_cache_warning("the {cache.kind.what} cannot start a generation: cannot create {next}: {e}")
                 return
             }
@@ -2641,7 +2655,7 @@ func driver_cache_remove_generation(cache: &DriverCache, n: Int) unsafe {
                 case Ok(found) -> found.len(),
                 case Err(_) -> 0
             }
-            if Directory.exists(Path(s: dir)) && left == 0 {
+            if driver_directory_exists(dir) && left == 0 {
                 driver_cache_warning("cannot remove the {what} generation {dir}: {e}")
             }
         }

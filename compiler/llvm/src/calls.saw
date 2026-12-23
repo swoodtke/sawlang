@@ -1,8 +1,8 @@
 // Terminators and calls: a goto, return, switch or unreachable is its LLVM
 // twin; a call reaches the item mono resolved it to, an extern by the C
 // convention the target gives, a function value through its code and
-// environment, a dispatch through its receiver's vtable, and a builtin by its fixed lowering: `print` writes each piece
-// and rendered argument through the write seam, `panic` and `assert` hand
+// environment, a dispatch through its receiver's vtable, and a builtin by its fixed lowering: `print` and `print_error` write
+// each piece and rendered argument through their stream's write seam, `panic` and `assert` hand
 // their message's parts to the failure funnel (design 137).
 
 import sawllvm.prims.{LL_PART_BOOL, LL_PART_RENDER, LL_PART_RUN, LL_PART_SIGNED,
@@ -19,6 +19,7 @@ import sawllvm.render.{ll_spelled}
 import sawllvm.text.{ll_format_pieces, ll_integer_value, ll_string_bytes}
 import sawllvm.attributes.{ll_address_attributes, ll_function_attributes}
 import sawcoro.program.{CoroPoint}
+import sawresolve.prelude.{res_is_print}
 import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirOperandKind, MirSwitchKind}
 import sawmono.program.{MONO_KEY_DROP, MonoItemKind, MonoProgram, MonoThreadSpawn}
 import sawtarget.layout.{Target, TargetCClass, TargetKind, TargetLayout, TargetShape,
@@ -1451,8 +1452,8 @@ extension LlEmitter {
         let name = mono.dp.bc.mir.tc.res.name_text(info.spelling)
         if name.equals("Thread.spawn") {
             self.thread_spawn(&var mono, &var target, c, &info)
-        } else if name.equals("print") {
-            self.print_call(&var mono, &var target, &info)
+        } else if res_is_print(name) {
+            self.print_call(&var mono, &var target, &info, name.equals("print_error"))
         } else if name.equals("panic") {
             self.panic_call(&var mono, &var target, &info, 0, "")
         } else if name.equals("assert") {
@@ -1886,7 +1887,11 @@ extension LlEmitter {
     // `move` is the call's to drop. A call with a `terminator:` writes its
     // parts and the terminator as separate writes inside one claim of the
     // output lock, in place of the line seam's line break (`write_terminated`).
-    func print_call(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall) {
+    //
+    // With `to_error` the call is `print_error`: the same parts, then the
+    // terminator or a line break, as writes to standard error inside one claim
+    // of the output lock (`write_error_parts`), whose seam reports no status.
+    func print_call(&var self, mono: &var MonoProgram, target: &var Target, info: &MirCall, to_error: Bool) {
         let node = info.node
         var parts = LlParts()
         var limit = info.arg_count
@@ -1903,8 +1908,9 @@ extension LlEmitter {
         // The table and the integer scratches end with the line, so two print
         // sites overlap in the frame (SL-1243).
         let record = 2 * target.word
+        let separate = info.terminated || to_error
         var table = "null"
-        if count > 0 && not info.terminated {
+        if count > 0 && not separate {
             table = self.marked_slot(count * record, target.word)
             ll_parts_keep(&var parts, table, count * record)
         }
@@ -1925,7 +1931,7 @@ extension LlEmitter {
                 ll_parts_keep(&var parts, run, 24)
                 length = self.render_integer(run, first, kind)
             }
-            if info.terminated {
+            if separate {
                 try! runs.push(run)
                 try! lengths.push(length)
             } else {
@@ -1937,25 +1943,29 @@ extension LlEmitter {
             }
             k = k + 1
         }
-        var status = ""
-        if info.terminated {
-            status = self.write_terminated(&runs, &lengths)
+        if to_error {
+            if not info.terminated {
+                let line_break = self.text_bytes("\n")
+                try! runs.push(self.pooled(&line_break, false, 0))
+                try! lengths.push("1")
+            }
+            self.write_error_parts(&runs, &lengths)
         } else {
-            status = self.write_line(table, count)
+            let status = if info.terminated { self.write_terminated(&runs, &lengths) } else { self.write_line(table, count) }
+            var failed = StringBuilder()
+            try! failed.append("icmp ne ")
+            try! failed.append(self.word)
+            try! failed.append(" ")
+            try! failed.append(status)
+            try! failed.append(", 0")
+            let bit = self.assign(failed.build())
+            let fail = self.new_label("print.failed")
+            let written = self.new_label("print.written")
+            self.branch(bit, fail, written)
+            self.put_label(fail)
+            self.fail_print(&var mono, node, status)
+            self.put_label(written)
         }
-        var failed = StringBuilder()
-        try! failed.append("icmp ne ")
-        try! failed.append(self.word)
-        try! failed.append(" ")
-        try! failed.append(status)
-        try! failed.append(", 0")
-        let bit = self.assign(failed.build())
-        let fail = self.new_label("print.failed")
-        let written = self.new_label("print.written")
-        self.branch(bit, fail, written)
-        self.put_label(fail)
-        self.fail_print(&var mono, node, status)
-        self.put_label(written)
         self.parts_release(&var mono, &parts)
         k = 0
         while k < parts.live.len() {

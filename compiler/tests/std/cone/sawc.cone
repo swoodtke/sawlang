@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 430 declarations in 26 modules
+# 429 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -94,7 +94,7 @@ std.data: 32
   method String.to_data
   struct Data
 
-std.directory: 17
+std.directory: 16
   extern __saw_rt_fs_chdir
   extern __saw_rt_fs_dirent_name
   extern __saw_rt_fs_getcwd
@@ -107,7 +107,6 @@ std.directory: 17
   func is_dot_entry
   method Directory.create
   method Directory.current
-  method Directory.exists
   method Directory.list
   method Directory.remove
   method Directory.set_current

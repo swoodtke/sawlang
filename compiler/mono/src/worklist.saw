@@ -31,6 +31,7 @@ import sawtypecheck.spell.{tc_effects_text}
 import sawtypecheck.typeops.{TcClient}
 import sawresolve.lang.{ResLang}
 import sawresolve.model.{ResDeclKind, ResModuleKind}
+import sawresolve.prelude.{res_is_print}
 import sawtypecheck.conform.{TcSubst}
 import sawtypecheck.effects
 import sawtypecheck.erasure.{tc_check_object_safety}
@@ -68,7 +69,7 @@ public func mono_rules() -> Vector<String> {
 // ENTRY POINTS:
 //     resolve_call
 func mono_builtin_supported(name: String) -> Bool {
-    name.equals("print") || name.equals("panic") || name.equals("assert") || name.equals("init") || name.equals("len") || name.equals("swap") || name.equals("copy") || name.equals("sizeof") || name.equals("alignof") || name.equals("__saw_atomic_add_i64") || name.equals("__saw_atomic_sub_i64_release") || name.equals("__saw_atomic_fence_acquire") || name.equals("__saw_atomic_fence_seq_cst") || name.equals("__saw_atomic_load_i64_relaxed") || mono_seq_cst_atomic(name) || mono_generic_atomic(name) || mono_test_suspension(name) || name.equals("Thread.spawn") || mono_memory_accessor(name) || name.equals("func_pointer_address") || mono_word_division(name)
+    res_is_print(name) || name.equals("panic") || name.equals("assert") || name.equals("init") || name.equals("len") || name.equals("swap") || name.equals("copy") || name.equals("sizeof") || name.equals("alignof") || name.equals("__saw_atomic_add_i64") || name.equals("__saw_atomic_sub_i64_release") || name.equals("__saw_atomic_fence_acquire") || name.equals("__saw_atomic_fence_seq_cst") || name.equals("__saw_atomic_load_i64_relaxed") || mono_seq_cst_atomic(name) || mono_generic_atomic(name) || mono_test_suspension(name) || name.equals("Thread.spawn") || mono_memory_accessor(name) || name.equals("func_pointer_address") || mono_word_division(name)
 }
 
 // A view's accessors, which the backend lowers by the view's concrete type
@@ -3151,13 +3152,13 @@ extension MonoProgram {
         false
     }
 
-    // A format argument of `print`, `panic` or `assert`: an integer, a `Bool`
+    // A format argument of a print, `panic` or `assert`: an integer, a `Bool`
     // or a `String`, or a reference to one, the backend writes as it is; any
     // other value renders through its `Printable.format` into a fixed builder
     // over stack scratch (design 137).
     func check_format_arguments(&var self, k: Int, c: Int, name: &String) {
         let info = self.dp.bc.mir.calls[c]
-        let printing = name.equals("print") || name.equals("panic") || name.equals("assert")
+        let printing = res_is_print(name) || name.equals("panic") || name.equals("assert")
         if not printing {
             return
         }
