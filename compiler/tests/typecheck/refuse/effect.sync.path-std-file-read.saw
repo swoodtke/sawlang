@@ -1,0 +1,14 @@
+// refuses: effect.sync at 13:5
+// flags: --std-root std
+// message: it calls `File.read`, which may suspend (`File.read` → `io_wait` (parks the task))
+// a `sync` body reading a file in pieces: `File.read(size:)` is a pair whose
+// default parks on a stream, and the effect is the call's whatever the file is,
+// conformance row K350 (SL-900)
+
+import std.data.{Data}
+import std.file.{File}
+import std.systemerror.{SystemError}
+
+func head(f: &var File) sync -> Result<Data, SystemError> {
+    f.read(size: 64)
+}

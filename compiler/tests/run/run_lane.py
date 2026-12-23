@@ -116,6 +116,7 @@ import re
 import select
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -4487,8 +4488,12 @@ def console_run(binary, mode, kind, feed):
     writer = None
     held = []
     path = tempfile.mktemp(prefix="console_input.", dir=OUT)
-    if kind == "pipe":
+    if kind.startswith("pipe"):
         reader, writer = os.pipe()
+        os.set_blocking(reader, kind != "pipe-nonblocking")
+    elif kind == "socket":
+        ends = socket.socketpair()
+        reader, writer = ends[0].detach(), ends[1].detach()
     elif kind.startswith("fifo"):
         os.mkfifo(path)
         # An open for reading waits for a writer unless it is nonblocking.
@@ -4547,7 +4552,7 @@ def console_run(binary, mode, kind, feed):
                 # Never an empty write: right before a FIFO's last close it can
                 # lose macOS the wake-up of a reader that waits in read(2).
                 os.write(writer, data)
-        if writer is not None and kind.startswith(("pipe", "fifo")):
+        if writer is not None and kind.startswith(("pipe", "fifo", "socket")):
             os.close(writer)
             writer = None
         rest, err = child.communicate(timeout=max(1, deadline - time.monotonic()))
@@ -4605,6 +4610,249 @@ def check_console_input(failures, counts):
                                 % (where, label, code, out[:200], err[:300], name + CONSOLE_PANIC))
                 continue
             counts[CONSOLE_COUNT] = counts.get(CONSOLE_COUNT, 0) + 1
+
+
+FILE_STREAMS_PROBE = "file_stream_reads.saw"
+FILE_STREAMS_COUNT = "run file streams read as stated"
+_LATE = [(_TICKS, b"late\n")]
+# What a task's read of a FIFO says that only another file, or a new writer,
+# could end: macOS tells one read of a FIFO's end, and Linux each.
+_MACOS = sys.platform == "darwin"
+# As CONSOLE_INPUTS, for `check_file_streams`.
+FILE_STREAMS = tuple(
+    ("a %s beside a sibling" % kind, "beside", kind, _LATE, _TICKS + b"[late|]\n")
+    for kind in ("pipe", "pipe-nonblocking", "fifo", "terminal")) + tuple(
+    ("a %s's end beside a sibling" % kind, "beside", kind, [(_TICKS, b"")], _TICKS + b"[end]\n")
+    for kind in ("pipe", "fifo", "fifo-nonblocking")) + tuple(
+    ("a %s's end, a thread waiting" % kind, "thread", kind, [(_TICKS, b"")], _TICKS + b"[end]\n")
+    for kind in ("pipe", "fifo", "fifo-nonblocking")) + tuple(
+    ("a %s, its read cancelled" % kind, "cancelled", kind, [(_CANCELLED * 2, b"late\n")],
+     _CANCELLED * 2 + b"[late|]\n") for kind in ("pipe", "fifo", "terminal")) + tuple(
+    ("a %s to its end" % kind, "all", kind, [(b"", _BYTES)], b"256000 bytes\n") for kind in ("pipe", "fifo")) + tuple(
+    ("a %s in a thread" % kind, "thread", kind, _LATE, _TICKS + b"[late|]\n")
+    for kind in ("pipe", "pipe-nonblocking", "fifo", "fifo-nonblocking", "terminal")) + (
+    ("a pipe to its end in a thread", "thread-all", "pipe", [(b"", _BYTES)], b"256000 bytes\n"),
+    ("/dev/tty beside a sibling", "beside-tty", "controlling", _LATE, _TICKS + b"[late|]\n"),
+    ("/dev/tty, its read cancelled", "cancelled-tty", "controlling", [(_CANCELLED * 2, b"late\n")],
+     _CANCELLED * 2 + b"[late|]\n"),
+    ("/dev/tty in a thread", "thread-tty", "controlling", _LATE, _TICKS + b"[late|]\n"),
+    ("a file to its end", "all", "file", _BYTES, b"256000 bytes\n"),
+    ("a file read by a cancelled task", "file", "file", b"content\n", b"[content|]\n"),
+    ("devices with a position", "devices", "null", None, b"null: 0\nurandom: 16\n"),
+    ("two files on one FIFO", "two-files", "null", None,
+     b"first: 1, second: 1\nfirst: end\nsecond: %s\nfirst: end\nsecond on a thread: end\n"
+     % (_CANCELLED.strip() if _MACOS else b"end")),
+    ("a FIFO's new writer", "new-writer", "null", None,
+     b"ab\nend\nnothing written: %s\ncd\nnothing more: %s\nend\nend\n"
+     % (b"end" if _MACOS else _CANCELLED.strip(), _CANCELLED.strip()))) + ((
+    # Linux opens no socket by a path.
+    ("a socket beside a sibling", "beside", "socket", _LATE, _TICKS + b"[late|]\n"),
+    ("a socket, its read cancelled", "cancelled", "socket", [(_CANCELLED * 2, b"late\n")],
+     _CANCELLED * 2 + b"[late|]\n"),
+    ("a socket to its end", "all", "socket", [(b"", _BYTES)], b"256000 bytes\n")) if _MACOS else ())
+
+
+def check_file_streams(failures, counts):
+    """`File.read(size:)` over each stream of FILE_STREAMS: a sibling task that
+    keeps running while there is nothing to read, a cancelled read that takes
+    nothing, each end told, and a file with a position read at once. No header
+    line can state what a program's standard input is (SL-900)."""
+    probe = os.path.join(PROBES, FILE_STREAMS_PROBE)
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        ok, binary, log = build_new(probe, speed)
+        if not ok or log:
+            failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                  log[:300]))
+            continue
+        for label, mode, kind, feed, want in FILE_STREAMS:
+            code, out, err = console_run(binary, mode, kind, feed)
+            if code != 0 or out != want or err:
+                failures.append("%s: %s: exit %s; output: %s; %r on standard error"
+                                % (where, label, code, output_difference(out, want), err[:200]))
+                continue
+            counts[FILE_STREAMS_COUNT] = counts.get(FILE_STREAMS_COUNT, 0) + 1
+
+
+STREAM_WRITES_PROBE = "file_stream_writes.saw"
+STREAM_WRITES_COUNT = "run file stream writes as stated"
+_BROKEN = b"write failed (broken pipe)\n"
+_WRITE_CANCELLED = b"write failed (interrupted)"
+# What each mode of `check_file_stream_writes`'s program prints, and its exit.
+STREAM_WRITES = (
+    ("beside a sibling that reads", "beside", b"wrote 300000\nruns 300000\n", 0),
+    ("cancelled", "cancelled", _TICKS + _WRITE_CANCELLED + b"\n" + _WRITE_CANCELLED + b"\n1000\n"
+     b"runs 2, some of the first, then 1000\n", 0),
+    ("whose turn passes on", "turn", _TICKS + b"waiting for the turn: " + _WRITE_CANCELLED + b"\nhaving it: "
+     + _WRITE_CANCELLED + b"\nnext: 20000\nruns 2, then 20000\n", 0),
+    ("of six tasks", "tasks", b"wrote 720000, torn 0\n", 0),
+    ("of six tasks on a pool", "pool", b"wrote 720000, torn 0\n", 0),
+    ("beside a thread's", "thread", _TICKS + b"task 5000, thread 300000\nafter both 700\nruns 3\n", 0),
+    ("whose reader goes, SIGPIPE ignored", "broken", _TICKS + _BROKEN, 0),
+    ("whose reader goes", "sigpipe", _TICKS, -signal.SIGPIPE),
+    ("of no bytes", "empty", b"beside a waiting write: 0\nfrom a thread: 0\n" + _WRITE_CANCELLED
+     + b"\nto a closed file: 0\n", 0),
+    ("of a file with a position, by a cancelled task", "file", b"5000 7\n5000\n", 0),
+)
+STREAM_WRITES_HELD = 300000
+_HELD_LINES = (b"a" * 59 + b"\n") * (STREAM_WRITES_HELD // 60)
+STREAM_LINES = 3000
+
+
+def opens_for_writing(path):
+    """Whether this process may open `path`, a descriptor's or a terminal's, for
+    writing, which a sandbox can refuse."""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_NOCTTY))
+    except PermissionError:
+        return False
+    return True
+
+
+def written_to_stream(binary, mode, kind):
+    """The (exit status, what was read, standard error) of `binary mode PATH`
+    over a stream of `kind` that is read only once the program's five ticks are
+    on standard error, or None when this process may not open one."""
+    command = [binary, mode]
+    terminal = kind in ("terminal", "controlling")
+    if terminal:
+        reader, writer = pty.openpty()
+        path = os.ttyname(writer)
+        allowed = opens_for_writing(path)
+        if kind == "controlling":
+            # As in `console_run`: a session's leader takes the first terminal
+            # it opens.
+            command = ["/bin/sh", "-c", 'exec <"$2" && exec "$0" "$1" /dev/tty'] + command
+    else:
+        reader, writer = os.pipe()
+        os.set_blocking(writer, kind != "pipe-nonblocking")
+        path = "/dev/stdout"
+        allowed = opens_for_writing("/dev/fd/%d" % writer)
+    if not allowed:
+        os.close(reader)
+        os.close(writer)
+        return None
+    begin = child_groups.start if kind == "controlling" else subprocess.Popen
+    child = begin(command + [path], cwd=OUT, stdin=subprocess.DEVNULL,
+                  stdout=subprocess.DEVNULL if terminal else writer, stderr=subprocess.PIPE)
+    if not terminal:
+        os.close(writer)
+    deadline = time.monotonic() + RUN_TIMEOUT
+    err, got = b"", b""
+    try:
+        while _TICKS not in err and time.monotonic() < deadline:
+            if select.select([child.stderr], [], [], 0.1)[0]:
+                chunk = os.read(child.stderr.fileno(), 1 << 16)
+                if not chunk:
+                    break
+                err += chunk
+        while got.count(b"\n") < _HELD_LINES.count(b"\n") and time.monotonic() < deadline:
+            if select.select([reader], [], [], 0.1)[0]:
+                chunk = os.read(reader, 1 << 16)
+                if not chunk:
+                    break
+                got += chunk
+        rest = child.communicate(timeout=max(1, deadline - time.monotonic()))[1]
+        # A terminal puts a carriage return before each line feed, and macOS's
+        # puts two where the write waited between them, a C program's too.
+        return child.returncode, got.replace(b"\r", b"") == _HELD_LINES, err + rest
+    except subprocess.TimeoutExpired:
+        child.kill()
+        return None, False, err + child.communicate()[1]
+    finally:
+        child_groups.forget(child)
+        os.close(reader)
+        if terminal:
+            os.close(writer)
+
+
+def two_writers(binary, kind):
+    """What two processes of `binary lines` that write one stream of `kind` at
+    once do to each other's lines, or None when neither may open it. The reader
+    pauses, so the stream stays nearly full."""
+    path = "/dev/stdout"
+    if kind == "fifo":
+        path = os.path.join(OUT, "file_stream_lines.fifo")
+        if os.path.exists(path):
+            os.unlink(path)
+        os.mkfifo(path)
+        reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        writer = os.open(path, os.O_WRONLY)
+        os.set_blocking(reader, True)
+    else:
+        reader, writer = os.pipe()
+        if not opens_for_writing("/dev/fd/%d" % writer):
+            os.close(reader)
+            os.close(writer)
+            return None
+    writers = [subprocess.Popen([binary, "lines", path, letter], cwd=OUT, stdin=subprocess.DEVNULL, stdout=writer,
+                                stderr=subprocess.PIPE) for letter in "ab"]
+    deadline = time.monotonic() + RUN_TIMEOUT
+    got, reads = b"", 0
+    while len(got) < STREAM_LINES * 800 and time.monotonic() < deadline:
+        if select.select([reader], [], [], 0.1)[0]:
+            got += os.read(reader, 4096)
+            reads += 1
+            if reads % 8 == 0:
+                time.sleep(0.001)
+    for child in writers:
+        if time.monotonic() >= deadline:
+            child.kill()
+    errors = [child.communicate()[1] for child in writers]
+    os.close(reader)
+    os.close(writer)
+    whole = {b"a" * 399: 0, b"b" * 399: 0}
+    torn = 0
+    for line in got.split(b"\n")[:-1]:
+        if line in whole:
+            whole[line] += 1
+        else:
+            torn += 1
+    if torn or list(whole.values()) != [STREAM_LINES] * 2 or any(errors):
+        return "%d lines torn, %r whole, %r on standard error" % (torn, list(whole.values()), errors)
+    return ""
+
+
+def check_file_stream_writes(failures, counts):
+    """`File.write` in each way of STREAM_WRITES, over a FIFO the program makes,
+    and over a pipe and a terminal made here that nobody reads until a sibling
+    task has printed, and two processes' lines to one stream. No header line can
+    state who reads a program's output, or the signal that ends it (SL-900)."""
+    probe = os.path.join(PROBES, STREAM_WRITES_PROBE)
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        ok, binary, log = build_new(probe, speed)
+        if not ok or log:
+            failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                  log[:300]))
+            continue
+        for label, mode, want, status in STREAM_WRITES:
+            code, out, err = console_run(binary, mode, "null", None)
+            if code != status or out != want or err:
+                failures.append("%s: a write %s: exit %s; output: %s; %r on standard error"
+                                % (where, label, code, output_difference(out, want), err[:200]))
+                continue
+            counts[STREAM_WRITES_COUNT] = counts.get(STREAM_WRITES_COUNT, 0) + 1
+        for kind in ("pipe", "pipe-nonblocking", "terminal", "controlling"):
+            for mode in ("to", "to-from-thread"):
+                found = written_to_stream(binary, mode, kind)
+                if found is None:
+                    counts["run file stream writes left out, a sandbox"] = (
+                        counts.get("run file stream writes left out, a sandbox", 0) + 1)
+                    continue
+                want = (0, True, _TICKS + b"wrote %d\n" % STREAM_WRITES_HELD)
+                if found != want:
+                    failures.append("%s: %s to a %s: exit %s, every byte read: %s, %r on standard error"
+                                    % (where, mode, kind, found[0], found[1], found[2][:300]))
+                    continue
+                counts[STREAM_WRITES_COUNT] = counts.get(STREAM_WRITES_COUNT, 0) + 1
+        for kind in ("fifo", "pipe"):
+            problem = two_writers(binary, kind)
+            if problem:
+                failures.append("%s: two processes' lines to one %s: %s" % (where, kind, problem))
+                continue
+            key = STREAM_WRITES_COUNT if problem == "" else "run file stream writes left out, a sandbox"
+            counts[key] = counts.get(key, 0) + 1
 
 
 def check_teardown_park_reported(failures, counts):
@@ -7779,6 +8027,8 @@ CUSTOM_PROBES = {
     "print_terminator_stays_whole.saw": check_print_terminated_lines,
     "print_error_lines_stay_whole.saw": check_print_error_lines,
     CONSOLE_PROBE: check_console_input,
+    FILE_STREAMS_PROBE: check_file_streams,
+    STREAM_WRITES_PROBE: check_file_stream_writes,
     NO_PROGRAM_PROBE: check_launch_of_no_program,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
     STACK_OVERFLOW_PROBE: check_stack_overflow,

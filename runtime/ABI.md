@@ -853,6 +853,45 @@ files and supplies none of them.
   end it has read. A descriptor `select` cannot take, 1024 or above,
   answers `1`. A descriptor outside 0..`Int32.max` is `-Invalid`.
 
+- `__saw_rt_fs_write_now(fd: word, bytes: i8*, count: word) -> word` — one write
+  of what a stream takes of `count` bytes now, without waiting: how many it
+  wrote, or why none:
+  - `1` to `count`: that many were written.
+  - `0`: it would wait, and a write registration with the reactor wakes when it
+    would not.
+  - `-256`: it would wait, and the reactor cannot say until when, because it
+    refuses the descriptor or would report room that is too little. The caller
+    asks again on a timer.
+  - `-257`: it would wait, and the reactor wakes for room and not when the reader
+    has gone. The caller parks with a deadline and asks again.
+  - `-tag` of a write that failed, `-BrokenPipe` once the reader has gone among
+    them, after the signal write(2) raises for it, and `-Invalid` for a `count`
+    below `1` or a descriptor outside 0..`Int32.max`. A tag is above `-256`.
+
+  A `count` of at most the host's `PIPE_BUF` is written whole or not at all to a
+  pipe or FIFO, which never splits such a write either; a larger one is written
+  in pieces. It never waits while nobody else writes: another process may fill
+  the pipe first, and the write then waits in the call. std writes a stream for a
+  task with it, whose open file another process may share and which is so never
+  set nonblocking. Its thread-context writes use `__saw_rt_fs_write`.
+
+  On Linux the hosted body asks `poll(2)`: a pipe or FIFO it calls writable has a
+  page free, so at most `4096` bytes are written. A terminal it calls writable
+  has room for one of the pieces the kernel cuts a write into, and each line feed
+  is one, so no length is safe. The body opens the terminal again through
+  `/proc/self/fd`, nonblocking, writes there and closes it, which changes nobody
+  else's open file. Where that open fails (no `/proc`, no permission on the
+  device, a terminal marked exclusive) it writes at most `4096` bytes to `fd`
+  itself, which may wait once the terminal is full.
+
+  On macOS `poll` calls a FIFO writable with one byte free, so the body asks a
+  kqueue made for the question, whose write filter says how many bytes are free,
+  and writes at most half of them, or `512` if that is more, of a larger `count`,
+  which leaves room for what another process writes meanwhile. `select(2)` answers
+  for `/dev/tty`, which a kqueue refuses, and for a FIFO without room, whose
+  reader's going only it reports. A terminal takes at most `128` bytes at a time
+  there, for which it has room even when each becomes two.
+
 ## Process spawn (design 122)
 
 The operation crosses the boundary and its status has to come back with it, as
@@ -1853,6 +1892,7 @@ a flag bit.
 | SL-1093 | `__saw_rt_proc_start`, `__saw_rt_proc_exit_status`, `__saw_rt_proc_reap` and `__saw_rt_pipe_open`: four new symbols, a launch described by a record, a child's end read without the reap, the reap, and a child's pipe. A hosted runtime owes all four. `__saw_rt_proc_spawn` and `__saw_rt_proc_spawn_env` **changed** contract with the same signatures: the child starts with every signal at its default and none blocked, where it inherited those the program ignored or blocked, and a launch restores `SIGCHLD`'s default. The hosted bodies call `posix_spawn` (SL-911). No existing signature moved |
 | SL-900 | `__saw_rt_fs_readable` gains the answer `3`, a FIFO whose end the reactor does not report, on macOS alone; a caller that read `3` as ready would hold its thread. `std.console` is its caller. No signature moved |
 | SL-1093 (jobs) | `__saw_rt_proc_{spawn,spawn_env,read_stdout,take_stdout,wait_fd,try_wait,release}` **removed**: std launches and waits through the four seams above and `__saw_rt_proc_exit_fd`, which stays, so a runtime need not provide any of the seven |
+| SL-900 | `__saw_rt_fs_write_now`: one new symbol, a write that does not wait, behind `File.write` in a task. A hosted runtime owes it; no signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2066,7 +2106,8 @@ and moves to Saw when its gap closes:
   (`__saw_ai_next`, `__saw_ai_ipv4`, `__saw_gai_tag`),
   `__saw_environ_get`, the socket-option and SIGPIPE helpers,
   `__saw_socket_pending_error` (a socket's `SO_ERROR`),
-  `__saw_fifo_end_unseen` (whether the host hides a FIFO's end), the
+  `__saw_fifo_end_unseen` (whether the host hides a FIFO's end), on Linux
+  `__saw_open_terminal_again` (a terminal's second open file), the
   signal family, `__saw_classify_code` (an error number a call returned,
   stored into the per-host errno macro and classified by
   `__saw_rt_last_syserror`), the launch's C half (`__saw_launch`, over

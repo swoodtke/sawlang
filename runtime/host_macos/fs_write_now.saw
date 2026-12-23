@@ -1,0 +1,150 @@
+// One write that does not wait — macOS, authored in Saw.
+//
+// std never sets a file's descriptor nonblocking, since the open file behind
+// it may be another process's too, so a task's write asks first how much would
+// be taken at once. poll(2) and select(2) only say that some would: a
+// FIFO is writable to poll with one byte free, and a longer write then waits.
+// A kqueue's write filter says how many bytes are free, so this asks one made
+// for the question.
+
+extern "C" {
+    func kqueue() safe -> Int32
+    func kevent(kq: Int32, changelist: UnsafePointer<Int8>, nchanges: Int32, eventlist: UnsafePointer<Int8>, nevents: Int32, timeout: UnsafePointer<Int8>) -> Int32
+    func close(fd: Int32) -> Int32
+    func isatty(fd: Int32) safe -> Int32
+    func write(fd: Int32, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    func select(count: Int32, readable: UnsafePointer<Int32>, writable: UnsafePointer<Int32>,
+                failed: UnsafePointer<Int32>, timeout: UnsafePointer<SelectTimeout>) -> Int32
+    func __saw_rt_last_syserror() safe -> Int
+    // Whether `fd` is a FIFO, whose reader can go without a kqueue saying so
+    // (shim.c).
+    func __saw_fifo_end_unseen(fd: Int) safe -> Int
+}
+
+// struct kevent; keep in step with host_macos/reactor.saw.
+struct KEvent {
+    ident: Int
+    filter: Int16
+    flags: UInt16
+    fflags: UInt32
+    data: Int
+    udata: Int
+}
+
+struct TimeSpec {
+    sec: Int
+    nsec: Int
+}
+
+struct SelectTimeout {
+    seconds: Int
+    microseconds: Int
+}
+
+static EVFILT_WRITE: Int16 = -2
+static EV_ADD: UInt16 = 0x0001
+// The kqueue refused the descriptor; `data` is the errno.
+static EV_ERROR: UInt16 = 0x4000
+// The other end has gone, which a write reports at once.
+static EV_EOF: UInt16 = 0x8000
+
+static MAX_DESCRIPTOR: Int = 2147483647
+static SELECT_DESCRIPTORS: Int = 1024
+static SELECT_WORD_BITS: Int = 32
+static INVALID_TAG: Int = 14
+static INPUT_OUTPUT_FAILED_TAG: Int = 23
+
+// PIPE_BUF: the system never splits a write this long or shorter to a pipe or
+// FIFO, so neither does the answer. What select calls writable takes this much.
+static UNSPLIT_WRITE: Int = 512
+// What a terminal called writable takes even when each byte becomes two, as a
+// line feed does. Its free room is not what a kqueue says at every speed.
+static TERMINAL_WRITE: Int = 128
+
+// The answers below zero that are not tags (runtime/ABI.md).
+static WRITE_WOULD_WAIT_UNWATCHED: Int = -256
+static WRITE_WOULD_WAIT_END_UNSEEN: Int = -257
+
+// Writes what `fd` takes of the `count` bytes now, without waiting: how many, or
+// why none (runtime/ABI.md).
+@export("__saw_rt_fs_write_now")
+func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    if fd < 0 || fd > MAX_DESCRIPTOR || count < 1 {
+        return 0 - INVALID_TAG
+    }
+    let room = free_room(fd, count)
+    if room <= 0 {
+        return room
+    }
+    let written = write(fd as Int32, bytes, room)
+    if written > 0 {
+        return written
+    }
+    // A write that takes none of its bytes and says nothing made no progress.
+    if written == 0 { 0 - INPUT_OUTPUT_FAILED_TAG } else { 0 - __saw_rt_last_syserror() }
+}
+
+// How many of `count` bytes a write of `fd` takes without waiting, or why none.
+func free_room(fd: Int, count: Int) unsafe -> Int {
+    let kq = kqueue()
+    if kq < (0 as Int32) {
+        // No descriptor is left to ask with, and the write needs none.
+        return selected_room(fd, count, WRITE_WOULD_WAIT_UNWATCHED)
+    }
+    var event = KEvent(ident: fd, filter: EVFILT_WRITE, flags: EV_ADD, fflags: 0, data: 0, udata: 0)
+    var at_once = TimeSpec(sec: 0, nsec: 0)
+    let at = (&var event) as UnsafePointer<Int8>
+    let found = kevent(kq, at, 1, at, 1, (&var at_once) as UnsafePointer<Int8>)
+    let tag = if found < (0 as Int32) { __saw_rt_last_syserror() } else { 0 }
+    let _ = close(kq)
+    if tag != 0 {
+        return 0 - tag
+    }
+    if found == (0 as Int32) {
+        if __saw_fifo_end_unseen(fd) != 0 {
+            return selected_room(fd, count, WRITE_WOULD_WAIT_END_UNSEEN)
+        }
+        return 0
+    }
+    if (event.flags & EV_ERROR) != 0 {
+        return selected_room(fd, count, WRITE_WOULD_WAIT_UNWATCHED)
+    }
+    if (event.flags & EV_EOF) != 0 {
+        return count
+    }
+    if isatty(fd as Int32) != (0 as Int32) {
+        return count.min(TERMINAL_WRITE)
+    }
+    if count > UNSPLIT_WRITE {
+        // Half the room is left, so that what another process writes before
+        // this one does seldom makes it wait. Such a write may be split anyway.
+        return count.min(event.data).min((event.data / 2).max(UNSPLIT_WRITE))
+    }
+    if event.data < count {
+        // Only a FIFO is writable with less than this free. The reactor would
+        // report that room at once, and never that there is enough.
+        return selected_room(fd, count, WRITE_WOULD_WAIT_UNWATCHED)
+    }
+    count
+}
+
+// The same question put to select(2), which answers `waiting` for no room. It
+// is asked of a descriptor no kqueue takes, `/dev/tty` or a closed one, and of
+// a FIFO, whose reader's going only it reports. A descriptor past what an
+// `fd_set` holds is left to the write.
+func selected_room(fd: Int, count: Int, waiting: Int) unsafe -> Int {
+    let room = count.min(if isatty(fd as Int32) != (0 as Int32) { TERMINAL_WRITE } else { UNSPLIT_WRITE })
+    if fd >= SELECT_DESCRIPTORS {
+        return room
+    }
+    let nowhere = 0 as UnsafePointer<Int32>
+    var asked: [Int32; SELECT_DESCRIPTORS / SELECT_WORD_BITS] = [0; SELECT_DESCRIPTORS / SELECT_WORD_BITS]
+    let words = (&var asked) as UnsafePointer<Int32>
+    words[fd / SELECT_WORD_BITS] = Int32.from(truncating: 1 << (fd % SELECT_WORD_BITS))
+    var at_once = SelectTimeout(seconds: 0, microseconds: 0)
+    let ready = select((fd + 1) as Int32, nowhere, words, nowhere, (&var at_once) as UnsafePointer<SelectTimeout>)
+    if ready < (0 as Int32) {
+        return 0 - __saw_rt_last_syserror()
+    }
+    if ready == (0 as Int32) { waiting } else { room }
+}

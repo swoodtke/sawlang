@@ -250,7 +250,12 @@ func write_std_image(args: &Vector<String>) -> Int {
     }
     let target = target_front_end(host(), "")
     let inputs = asserts_inputs(entry, &names, &dirs, target, false)
-    let image = image_of(&mono_front_std("std", target, &inputs))
+    write_image(out_path, image_of(&mono_front_std("std", target, &inputs)))
+}
+
+// Writes `image` to the file at `out_path`: 0, or 1 once the reason it could not
+// is printed.
+func write_image(out_path: String, image: Data) blocking -> Int {
     match file.File.create(Path(s: out_path)) {
         case Ok(f) -> {
             var out = move f

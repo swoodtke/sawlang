@@ -1,0 +1,17 @@
+// refuses: loan.exclusive-twice at 15:36
+// two tasks that read one file: a read takes the file exclusively, so a second
+// reader waits for the first one's join, conformance row K353 (SL-900)
+import std.file.{File}
+import std.path.{Path}
+
+func piece(f: &var File) -> Int {
+    (try! f.read(size: 10)).len()
+}
+
+func main() {
+    var f = try! File.open(Path(s: "/dev/stdin"))
+    var group = TaskGroup()
+    let first = group.spawn(piece(&var f))
+    let second = group.spawn(piece(&var f))
+    print(first.join() + second.join())
+}

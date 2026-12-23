@@ -1,0 +1,116 @@
+// probe: stated
+// about: `__saw_rt_fs_write_now` writes lines to a terminal nobody reads without waiting, keeps their order beside plain writes, gives nobody a controlling terminal, still writes where the terminal cannot be opened again, and reports one that has hung up (SL-900)
+// speeds: -O0 -O2
+// prints: full, and each line read back
+// prints: 200 lines in order, by turns with write(2)
+// prints: no controlling terminal
+// prints: with no permission on the device: 10 lines
+// prints: hung up: failed
+extern "C" {
+    func __saw_rt_fs_write_now(fd: Int, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func setsid() safe -> Int32
+    func posix_openpt(flags: Int32) -> Int32
+    func grantpt(fd: Int32) -> Int32
+    func unlockpt(fd: Int32) -> Int32
+    func ptsname(fd: Int32) -> UnsafePointer<Int8>
+    func chmod(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func open(path: UnsafePointer<Int8>, flags: Int32, ...) -> Int32
+    func read(fd: Int32, into: UnsafePointer<UInt8>, count: Int) -> Int
+    func write(fd: Int32, from: UnsafePointer<UInt8>, count: Int) -> Int
+    func close(fd: Int32) -> Int32
+    func access(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func alarm(seconds: UInt32) safe -> UInt32
+}
+
+static READ_AND_WRITE: Int32 = 2
+static NOBODY: Int32 = 0
+static OWNER_ONLY: Int32 = 0x180
+static INPUT_OUTPUT_FAILED: Int = -23
+// A line whose last byte becomes two on its way.
+static LINE: Int = 60
+
+unsafe static var TEXT: [UInt8; LINE] = [0; LINE]
+unsafe static var BACK: [UInt8; 4096] = [0; 4096]
+
+func line(k: Int) unsafe -> UnsafePointer<UInt8> {
+    for i in 0..LINE - 1 { TEXT[i] = (97 + k % 26) as UInt8 }
+    TEXT[LINE - 1] = 10
+    (&var TEXT) as UnsafePointer<UInt8>
+}
+
+// Reads `count` lines from the terminal's other end, numbered from `first`.
+func read_lines(master: Int32, first: Int, count: Int) unsafe {
+    let back = (&var BACK) as UnsafePointer<UInt8>
+    var at = 0
+    while at < count * (LINE + 1) {
+        let n = read(master, back, 1)
+        assert(n == 1, "the terminal ended")
+        let place = at % (LINE + 1)
+        let letter = (97 + (first + at / (LINE + 1)) % 26) as UInt8
+        let want: UInt8 = if place < LINE - 1 { letter } else { if place == LINE - 1 { 13 } else { 10 } }
+        assert(back[0] == want, "byte {} is {}, not {}", at, back[0], want)
+        at += 1
+    }
+}
+
+func main() {
+    // A write that waits would be the last thing this does.
+    let _ = alarm(60)
+    terminal()
+}
+
+func terminal() unsafe {
+    // This process leads a session with no terminal, so an open could give it one.
+    assert(setsid() > 0, "no session")
+    let master = posix_openpt(READ_AND_WRITE | no_controlling_terminal())
+    assert(master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0, "no terminal")
+    let path = ptsname(master)
+    let slave = open(path, READ_AND_WRITE | no_controlling_terminal())
+    assert(slave >= 0, "no terminal")
+
+    var lines = 0
+    var part = 0
+    while {
+        let n = __saw_rt_fs_write_now(slave as Int, line(lines) + part, LINE - part)
+        if n <= 0 { break }
+        part += n
+        if part == LINE { lines += 1; part = 0 }
+    }
+    assert(lines > 0, "nothing was written")
+    read_lines(master, 0, lines)
+    // The rest of a line cut short.
+    if part > 0 {
+        assert(write(slave, line(lines) + part, LINE - part) == LINE - part, "a short write")
+        read_lines(master, lines, 1)
+    }
+    print("full, and each line read back")
+
+    for k in 0..200 {
+        let text = line(k)
+        let n = if k % 2 == 0 { __saw_rt_fs_write_now(slave as Int, text, LINE) } else { write(slave, text, LINE) }
+        assert(n == LINE, "line {} wrote {}", k, n)
+        if k % 2 == 1 { read_lines(master, k - 1, 2) }
+    }
+    print("200 lines in order, by turns with write(2)")
+
+    assert(open("/dev/tty".c_string()!, READ_AND_WRITE) < 0, "the session has a terminal")
+    print("no controlling terminal")
+
+    assert(chmod(path, NOBODY) == 0, "chmod failed")
+    for k in 0..10 {
+        assert(__saw_rt_fs_write_now(slave as Int, line(k), LINE) == LINE, "line {} is short", k)
+        read_lines(master, k, 1)
+    }
+    let _ = chmod(path, OWNER_ONLY)
+    print("with no permission on the device: 10 lines")
+
+    let _ = close(master)
+    let n = __saw_rt_fs_write_now(slave as Int, line(0), LINE)
+    assert(n == INPUT_OUTPUT_FAILED, "hung up, told {}", n)
+    print("hung up: failed")
+}
+
+// O_NOCTTY, by host (fcntl.h on each); only Linux has a /proc.
+func no_controlling_terminal() unsafe -> Int32 {
+    if access("/proc/self".c_string()!, 0) == 0 { 0x100 } else { 0x20000 }
+}

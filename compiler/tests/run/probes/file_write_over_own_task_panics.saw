@@ -1,0 +1,56 @@
+// probe: panics
+// about: a write in thread context panics when a task of the same thread is part way through a write to the same stream, since that task could not go on while the write holds the thread, conformance row K352 (SL-900)
+// speeds: -O0 -O2
+// prints: the task's write waits
+// panics: File.write: a task of this thread writes to this file or waits to, ahead of this write
+
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func open(path: UnsafePointer<Int8>, flags: Int32, ...) -> Int32
+    func getpid() safe -> Int32
+    func __saw_rt_fs_readable(fd: Int, wait: Int) safe -> Int
+}
+
+static OWNER_ONLY: Int32 = 0x180
+static READ_AND_WRITE: Int32 = 2
+
+// A new FIFO at `path`, opened both ways, so that no open of it waits.
+func fifo(path: String) unsafe -> Int {
+    assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "mkfifo failed")
+    let both = open(path.c_string()!, READ_AND_WRITE)
+    assert(both >= 0, "no FIFO")
+    both as Int
+}
+
+func more_than_held() -> Data {
+    var data = Data()
+    for _ in 0..300_000 { try! data.push(97) }
+    data
+}
+
+func write_to(f: Arc<File>, data: Data) -> Int {
+    try! f.value().write(data)
+}
+
+func nap() {
+    sleep(Duration.ms(1))
+}
+
+func main() blocking {
+    // The lane may run the two builds at once.
+    let path = "file_write_over_own_task.{getpid()}.fifo"
+    let both = fifo(path)
+    let shared = try! Arc(value: try! File.create(Path(s: path)))
+    try! File.remove(Path(s: path))
+    var group = TaskGroup()
+    let filling = group.spawn(write_to(shared, more_than_held()))
+    // Bytes in the FIFO show the write begun, and it cannot have ended.
+    while __saw_rt_fs_readable(both, 0) != 1 { group.spawn(nap()).join() }
+    print("the task's write waits")
+    print(try! shared.value().write(try! "more".to_data()))
+    print(filling.join())
+}

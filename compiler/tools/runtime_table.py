@@ -94,6 +94,7 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_fs_unlock",
     "__saw_rt_fs_metadata",
     "__saw_rt_fs_readable",
+    "__saw_rt_fs_write_now",
     "__saw_rt_env_set",
     "__saw_rt_env_unset",
     "__saw_rt_env_get",

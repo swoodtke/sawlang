@@ -1,0 +1,18 @@
+// refuses: loan.exclusive-twice at 16:13
+// a file closed while a task reads it: the task holds the file exclusively
+// until its join, so its descriptor cannot go, or be reused, under a parked
+// read, conformance row K353 (SL-900)
+import std.file.{File}
+import std.path.{Path}
+
+func piece(f: &var File) -> Int {
+    (try! f.read(size: 10)).len()
+}
+
+func main() {
+    var f = try! File.open(Path(s: "/dev/stdin"))
+    var group = TaskGroup()
+    let reading = group.spawn(piece(&var f))
+    let _ = f.close()
+    print(reading.join())
+}

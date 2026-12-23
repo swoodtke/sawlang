@@ -58,6 +58,12 @@ func main() {
 - `read()` returns the rest of a regular file. `read(size: n)` returns at most
   `n` bytes from anything, and an empty `Data` at the end. `write` returns the
   count written.
+- `read(size:)` parks a task while a pipe, a FIFO or a terminal has nothing, and
+  `write` while it is full. A cancelled read loses no bytes; a cancelled write
+  leaves what it had written. In thread context both block the thread. A `sync`
+  function can't call either, even for a regular file, and neither can a task
+  inside a `Mutex.lock()` block. To share a log between tasks, use an `Arc<File>`:
+  `write` takes `&self`, and each write is whole.
 - `File.open` reads, `create` truncates, `open_append` appends. The file closes
   when its value dies; `close()` reports the error.
 - `lock()` waits for a whole-file lock, and parks a task; `try_lock()` returns

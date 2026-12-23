@@ -1212,7 +1212,8 @@ func driver_parse_manifest(command: String, at: String, text: String, objects: &
 
 // Writes `text` to the file at `path`, or prints why it could not and
 // returns false.
-func driver_write_file(path: String, text: String) -> Bool {
+// The driver runs no executor, so the write blocks its thread.
+func driver_write_file(path: String, text: String) blocking -> Bool {
     let created = File.create(Path(s: path))
     var file = match created {
         case Ok(handle) -> move handle,
@@ -2775,7 +2776,8 @@ func driver_read_bytes(path: String) unsafe -> Result<Data, SystemError> {
 }
 
 // Writes `bytes` to the file at `path`, replacing what it holds.
-func driver_write_bytes(path: String, bytes: Data) unsafe -> Result<Void, SystemError> {
+// The driver runs no executor, so the write blocks its thread.
+func driver_write_bytes(path: String, bytes: Data) unsafe blocking -> Result<Void, SystemError> {
     var file = try File.create(Path(s: path))
     let _ = try file.write(bytes)
     try file.close()
@@ -4476,7 +4478,8 @@ func driver_link_file_problem(flag: String, path: String, triple: String) unsafe
 }
 
 // The first `size` bytes of the file at `path`.
-func driver_read_head(path: String, size: Int) unsafe -> Result<Data, SystemError> {
+// The driver runs no executor, so the read blocks its thread.
+func driver_read_head(path: String, size: Int) unsafe blocking -> Result<Data, SystemError> {
     var file = try File.open(Path(s: path))
     let bytes = try file.read(size)
     try file.close()

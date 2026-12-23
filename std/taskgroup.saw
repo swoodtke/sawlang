@@ -227,6 +227,7 @@ func park_on(address: Int, tag: Int, what: String) -> Int {
 // ENTRY POINTS:
 //   Channel.park_word
 //   drive_until_set
+//   writer_park_word (std/file.saw)
 public(package) func __saw_exec_channel_park(word: UnsafePointer<Int>) unsafe -> Int {
     park_on(word as Int, PARK_TAG_CHANNEL, "a channel's readiness word")
 }

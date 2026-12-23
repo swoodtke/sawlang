@@ -83,7 +83,7 @@ func long_source(ifs: Int) -> String {
     text.build()
 }
 
-func write_long(path: String, ifs: Int) {
+func write_long(path: String, ifs: Int) blocking {
     let text = long_source(ifs)
     let created = File.create(Path(s: path))
     var file = match created {

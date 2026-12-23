@@ -1,6 +1,6 @@
 # The cone of compiler/driver/src/main.saw against the new std (std): every std declaration its
 # functions reach, read off sawc's typecheck dump by compiler/tools/std_cone.py.
-# 445 declarations in 26 modules
+# 481 declarations in 26 modules
 
 std.alloc: 9
   extern __saw_rt_alloc
@@ -60,7 +60,7 @@ std.cbor: 40
   struct CborLevel
   struct CborScanFrame
 
-std.data: 32
+std.data: 33
   func data_bytes
   func data_capacity
   func data_of_string
@@ -78,6 +78,7 @@ std.data: 32
   method Data.grow
   method Data.grown
   method Data.has_room
+  method Data.is_empty
   method Data.is_unique
   method Data.len
   method Data.place
@@ -132,7 +133,8 @@ std.env: 12
   method Env.get
   struct Env
 
-std.file: 22
+std.file: 56
+  enum Asked
   enum OpenMode
   enum SeekOrigin
   extern __saw_rt_fs_lseek
@@ -141,20 +143,53 @@ std.file: 22
   extern __saw_rt_fs_rename
   extern __saw_rt_fs_unlink
   extern __saw_rt_fs_write
+  extern __saw_rt_lock_owner
+  extern __saw_rt_pthread_cond_broadcast
+  extern __saw_rt_pthread_cond_destroy
+  extern __saw_rt_pthread_cond_init_default
+  extern __saw_rt_pthread_cond_wait
+  extern __saw_rt_pthread_mutex_destroy
+  extern __saw_rt_pthread_mutex_init_default
+  extern __saw_rt_pthread_mutex_lock
+  extern __saw_rt_pthread_mutex_unlock
+  extern __saw_rt_sleep_ns
   extern access
   extern close
+  func close_gate
+  func file_check_size
   func file_interrupted
+  func file_longer
+  func gate_condition
+  func grant
+  func open_gate
+  func own_task_ahead
+  func sleep_on_gate
+  func unlink_writer
+  func waiting_writer
+  func wake_from_gate
+  func wake_writers
+  func writer_address
+  func writer_is_ready
+  method File.ask_turn
+  method File.await_turn_blocking
   method File.close
   method File.create
   method File.deinit
+  method File.end_turn
   method File.exists
   method File.open
   method File.opened
   method File.read
+  method File.read_blocking
   method File.remove
   method File.rename
   method File.write
+  method File.write_blocking
   struct File
+  struct NextWriters
+  struct WaitingWriter
+  struct WriteTurns
+  struct WriterGate
 
 std.float: 14
   func __float_decimal_length
@@ -330,10 +365,11 @@ std.set: 6
   method Set.insert
   struct Set
 
-std.spinlock: 7
+std.spinlock: 8
   enum LockState
   extern __saw_rt_lock_owner
   extern __saw_rt_thread_yield
+  init SpinLock.init
   method SpinLock.acquire
   method SpinLock.lock
   method SpinLock.release

@@ -1,0 +1,98 @@
+// probe: stated
+// about: `__saw_rt_fs_write_now` writes a pipe, a FIFO and a socket without waiting at every level they are filled to, and a write of at most `PIPE_BUF` bytes whole or not at all, and a full stream whose reader has gone is an error and no wait (SL-900)
+// speeds: -O0 -O2
+// prints: pipe: whole
+// prints: fifo: whole
+// prints: socket: whole
+// prints: a closed descriptor and no bytes are refused
+extern "C" {
+    func __saw_rt_fs_write_now(fd: Int, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func signal(number: Int32, handler: Int) -> Int
+    func pipe(ends: UnsafePointer<Int32>) -> Int32
+    func socketpair(domain: Int32, kind: Int32, protocol: Int32, ends: UnsafePointer<Int32>) -> Int32
+    func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func unlink(path: UnsafePointer<Int8>) -> Int32
+    func open(path: UnsafePointer<Int8>, flags: Int32, ...) -> Int32
+    func read(fd: Int32, into: UnsafePointer<UInt8>, count: Int) -> Int
+    func close(fd: Int32) -> Int32
+    func getpid() safe -> Int32
+}
+
+static LOCAL_STREAM: Int32 = 1
+static OWNER_ONLY: Int32 = 0x180
+static READ_AND_WRITE: Int32 = 2
+static ONLY_WRITE: Int32 = 1
+// POSIX's least PIPE_BUF.
+static UNSPLIT: Int = 512
+static INVALID: Int = -14
+static BROKEN_PIPE: Int = -8
+static SIGPIPE: Int32 = 13
+static IGNORED: Int = 1
+static BUFFER: Int = 100_000
+
+unsafe static var BYTES: [UInt8; BUFFER] = [0; BUFFER]
+
+// The next of a fixed run of numbers below `limit`.
+func next(state: &var Int, limit: Int) -> Int {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+    (state / 65_536) % limit
+}
+
+// Fills and drains the stream by turns. A write that waited would never return,
+// since only this thread reads.
+func check(name: String, reader: Int32, writer: Int32) unsafe {
+    let bytes = (&var BYTES) as UnsafePointer<UInt8>
+    var state = 7
+    var held = 0
+    for _ in 0..20_000 {
+        let asked = match next(&var state, 4) {
+            case 0 -> 1 + next(&var state, 100),
+            case 1 -> UNSPLIT - next(&var state, 3),
+            case 2 -> UNSPLIT + 1 + next(&var state, 5000),
+            case _ -> BUFFER
+        }
+        let wrote = __saw_rt_fs_write_now(writer as Int, bytes, asked)
+        if wrote > 0 {
+            assert(wrote <= asked && (asked > UNSPLIT || wrote == asked), "asked {}, wrote {}", asked, wrote)
+            held += wrote
+        } else {
+            assert(held > 0, "an empty stream has no room: {}", wrote)
+            let most = if next(&var state, 2) == 0 { 700 } else { 9000 }
+            held -= read(reader, bytes, 1 + next(&var state, most))
+        }
+    }
+    while __saw_rt_fs_write_now(writer as Int, bytes, UNSPLIT) > 0 {}
+    let _ = close(reader)
+    let gone = __saw_rt_fs_write_now(writer as Int, bytes, 100)
+    assert(gone == BROKEN_PIPE, "with its reader gone, told {}", gone)
+    let _ = close(writer)
+    print("{}: whole", name)
+}
+
+func main() {
+    each_kind()
+}
+
+func each_kind() unsafe {
+    let _ = signal(SIGPIPE, IGNORED)
+    var ends: [Int32; 2] = [0; 2]
+    assert(pipe((&var ends) as UnsafePointer<Int32>) == 0, "no pipe")
+    check("pipe", ends[0], ends[1])
+    // The lane may run the two builds at once.
+    let path = "fs_write_now.{getpid()}.fifo"
+    assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "no FIFO")
+    // An open for reading alone would wait for the writer.
+    let both = open(path.c_string()!, READ_AND_WRITE)
+    let writer = open(path.c_string()!, ONLY_WRITE)
+    let reader = open(path.c_string()!, 0)
+    let _ = close(both)
+    let _ = unlink(path.c_string()!)
+    check("fifo", reader, writer)
+    assert(socketpair(LOCAL_STREAM, LOCAL_STREAM, 0, (&var ends) as UnsafePointer<Int32>) == 0, "no socket")
+    check("socket", ends[0], ends[1])
+    let bytes = (&var BYTES) as UnsafePointer<UInt8>
+    let closed = __saw_rt_fs_write_now(-1, bytes, 10)
+    let nothing = __saw_rt_fs_write_now(1, bytes, 0)
+    assert(closed == INVALID && nothing == INVALID, "told {} and {}", closed, nothing)
+    print("a closed descriptor and no bytes are refused")
+}

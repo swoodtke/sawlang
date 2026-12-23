@@ -1,0 +1,190 @@
+// probe: custom
+// about: `File.read(size:)` waits for a stream, a pipe, a FIFO, a terminal, `/dev/tty` or a socket, without stalling a sibling task or losing a byte to a cancelled read, and reads a file that has a position at once, cancelled or not, conformance row K350 (SL-900)
+// The first argument names what the program does; the lane makes each kind of
+// stream its standard input and holds what it prints (`check_file_streams`).
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+}
+
+static OWNER_ONLY: Int32 = 0x180
+
+func opened(path: String) -> File {
+    try! File.open(Path(s: path))
+}
+
+// What one read of at most 100 bytes gives, its line ends shown.
+func piece(f: &var File) -> String {
+    match f.read(size: 100) {
+        case Ok(data) -> {
+            if data.is_empty() { return "end" }
+            (try! data.to_string()).replace("\n", "|")
+        },
+        case Err(e) -> "{e}"
+    }
+}
+
+func one_piece(path: String) -> String {
+    var f = opened(path)
+    piece(&var f)
+}
+
+// The bytes to the end, and that the end stays the end.
+func to_the_end(path: String) -> Int {
+    var f = opened(path)
+    var n = 0
+    while {
+        let data = try! f.read(size: 1000)
+        if data.is_empty() {
+            assert((try! f.read(size: 1)).is_empty(), "bytes past the end")
+            return n
+        }
+        n = n + data.len()
+    }
+}
+
+func tick(times: Int) {
+    for i in 0..times {
+        sleep(Duration.ms(5))
+        print("tick {}", i)
+    }
+}
+
+func beside(path: String) {
+    var group = TaskGroup()
+    let ticks = group.spawn(tick(5))
+    print("[{}]", one_piece(path))
+    ticks.join()
+}
+
+// A read cancelled while it waits, one cancelled before it starts, and then
+// the bytes, whole.
+func cancelled_reads(path: String) {
+    var f = opened(path)
+    var group = TaskGroup()
+    let waiting = group.spawn(piece(&var f))
+    sleep(Duration.ms(50))
+    waiting.cancel()
+    print("{}", waiting.join())
+    let unstarted = group.spawn(piece(&var f))
+    unstarted.cancel()
+    print("{}", unstarted.join())
+    print("[{}]", piece(&var f))
+}
+
+// What a read in a task gives, which is cancelled when it has not ended in half
+// a second.
+func piece_or_cancelled(f: &var File) -> String {
+    let done = Atomic(false)
+    var group = TaskGroup()
+    let reading = group.spawn(piece_noted(&var f, &done))
+    var naps = 0
+    while not done.load() && naps < 100 {
+        sleep(Duration.ms(5))
+        naps += 1
+    }
+    reading.cancel()
+    reading.join()
+}
+
+func piece_noted(f: &var File, done: &Atomic<Bool>) -> String {
+    let got = piece(&var f)
+    done.store(true)
+    got
+}
+
+func make_fifo(path: String) unsafe {
+    let _ = File.remove(Path(s: path))
+    assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "mkfifo failed")
+}
+
+func writer_of(path: String) -> File {
+    try! File.create(Path(s: path))
+}
+
+func text(s: String) -> Data { try! s.to_data() }
+
+// Both ends of a new FIFO, each opened while the other waits for it.
+func both_ends(path: String) -> (File, File) {
+    make_fifo(path)
+    var writing = try! Thread.spawn { [path] in writer_of(path) }
+    let reader = opened(path)
+    (move reader, writing.join())
+}
+
+// Two files open on one FIFO when its writer goes.
+func two_files(path: String) {
+    var (first, writer) = both_ends(path)
+    var second = opened(path)
+    let _ = try! writer.write(text("ab"))
+    print("first: {}, second: {}", (try! first.read(size: 1)).len(), (try! second.read(size: 1)).len())
+    try! writer.close()
+    print("first: {}", piece(&var first))
+    print("second: {}", piece_or_cancelled(&var second))
+    print("first: {}", piece(&var first))
+    var on_thread = try! Thread.spawn { [move second] in
+        var file = move second
+        piece(&var file)
+    }
+    print("second on a thread: {}", on_thread.join())
+}
+
+// A FIFO that gets a new writer after its end.
+func new_writer(path: String) {
+    var (reader, first) = both_ends(path)
+    let _ = try! first.write(text("ab"))
+    print("{}", piece(&var reader))
+    try! first.close()
+    print("{}", piece(&var reader))
+    var second = writer_of(path)
+    print("nothing written: {}", piece_or_cancelled(&var reader))
+    let _ = try! second.write(text("cd"))
+    print("{}", piece(&var reader))
+    print("nothing more: {}", piece_or_cancelled(&var reader))
+    try! second.close()
+    print("{}", piece(&var reader))
+    print("{}", piece(&var reader))
+}
+
+// A cancelled task still reads a file that has a position.
+func cancelled_file(path: String) {
+    var f = opened(path)
+    var group = TaskGroup()
+    let reading = group.spawn(piece(&var f))
+    reading.cancel()
+    print("[{}]", reading.join())
+}
+
+func main() {
+    let mode = try! Env.argument(1)
+    let path = if mode.ends_with("tty") { "/dev/tty" } else { "/dev/stdin" }
+    if mode.starts_with("beside") {
+        beside(path)
+    } else if mode.starts_with("cancelled") {
+        cancelled_reads(path)
+    } else if mode == "all" {
+        print("{} bytes", to_the_end(path))
+    } else if mode == "thread-all" {
+        var reader = try! Thread.spawn { [path] in to_the_end(path) }
+        print("{} bytes", reader.join())
+    } else if mode.starts_with("thread") {
+        var reader = try! Thread.spawn { [path] in one_piece(path) }
+        tick(5)
+        print("[{}]", reader.join())
+    } else if mode == "file" {
+        cancelled_file(path)
+    } else if mode == "two-files" {
+        two_files("file_stream_reads.fifo")
+    } else if mode == "new-writer" {
+        new_writer("file_stream_reads.fifo")
+    } else if mode == "devices" {
+        print("null: {}", (try! opened("/dev/null").read(size: 16)).len())
+        print("urandom: {}", (try! opened("/dev/urandom").read(size: 16)).len())
+    } else {
+        panic("no mode `{}`", mode)
+    }
+}

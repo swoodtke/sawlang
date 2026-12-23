@@ -1,15 +1,27 @@
 //! `File`: a file opened for reading, or created for writing or appending, and
 //! what the system records about a path (`File.metadata`).
 //!
-//! Every operation but `lock` is synchronous: none suspends, so the calling
-//! thread waits in the system call until it returns. `lock` parks a calling
-//! task while a worker thread waits. A write is unbuffered, and `close`
-//! reports what closing the file found; the deinit only releases the
-//! descriptor (SL:hazards S28).
+//! A file that has a position (a regular file, `/dev/null`, `/dev/urandom`) is
+//! read and written directly, in the time the disk takes. A stream has none (a
+//! pipe, a FIFO, a terminal, a socket), and may make its reader or writer wait
+//! for ever, so in a task `read(size:)` parks until bytes arrive and `write`
+//! until there is room: the task's siblings keep running, and a cancel ends the
+//! wait. In a `Thread.spawn` body or a `blocking` function either blocks the
+//! thread. A `main` that calls one suspends, and so runs the executor, whatever
+//! the file is; `func main() blocking` reads and writes in thread context.
+//!
+//! `lock` parks a calling task while a worker thread waits. Every other
+//! operation is synchronous. Opening a FIFO waits for its other end, and holds
+//! the thread meanwhile. A write is unbuffered, and `close` reports what closing
+//! the file found; the deinit only releases the descriptor (SL:hazards S28).
 
 import std.data.{Data}
 import std.path.{Path}
+import std.spinlock.{SpinLock}
 import std.systemerror.{SystemError, SystemErrorKind, system_error_kind}
+import std.task.{__saw_park_channel, io_wait, yield_now}
+import std.taskgroup.{__saw_exec_channel_park}
+import std.thread.{ThreadEvent, notify_observer}
 
 extern "C" {
     // Each returns its natural non-negative result (a descriptor, a byte
@@ -32,6 +44,36 @@ extern "C" {
     // of what `path` names, or, with a nonzero `follow`, of what a link there
     // leads to. 0, or a negated portable tag.
     func __saw_rt_fs_metadata(path: UnsafePointer<Int8>, follow: Int, out: UnsafePointer<Int64>) -> Int
+    // Whether a read would return without waiting: 1, 0, 2 when it would wait
+    // where the reactor cannot say when, 3 when the reactor would report bytes
+    // and not the end, or a negated tag. A nonzero `wait` blocks the thread
+    // until it would.
+    func __saw_rt_fs_readable(fd: Int, wait: Int) safe -> Int
+    // Writes what a stream takes now, without waiting: how many bytes, or 0 when
+    // it would wait; `WRITE_UNWATCHED` when it would where the reactor cannot
+    // say when it would not, `WRITE_END_UNSEEN` when the reactor would report
+    // room and not that the reader has gone, or a negated tag.
+    func __saw_rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    // The calling thread's identity: positive, and distinct between any two
+    // threads alive at once.
+    func __saw_rt_lock_owner() safe -> Int
+    func __saw_rt_clock_monotonic_nanos() safe -> Int64
+    // Parks the calling thread for the given nanoseconds.
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    // The io budget (runtime/common/op_budget.saw): a tick answers nonzero
+    // once a run of operations that never parked has used the budget up.
+    func __saw_rt_op_budget_tick() safe -> Int
+    func __saw_rt_op_budget_reset() safe
+    // The mutex and condition variable a queued thread waits on: 0, or the
+    // negated tag of a refused initialization.
+    func __saw_rt_pthread_mutex_init_default(m: UnsafePointer<UInt8>) -> Int
+    func __saw_rt_pthread_cond_init_default(c: UnsafePointer<UInt8>) -> Int
+    func __saw_rt_pthread_mutex_lock(m: UnsafePointer<UInt8>)
+    func __saw_rt_pthread_mutex_unlock(m: UnsafePointer<UInt8>)
+    func __saw_rt_pthread_mutex_destroy(m: UnsafePointer<UInt8>)
+    func __saw_rt_pthread_cond_wait(c: UnsafePointer<UInt8>, m: UnsafePointer<UInt8>)
+    func __saw_rt_pthread_cond_broadcast(c: UnsafePointer<UInt8>)
+    func __saw_rt_pthread_cond_destroy(c: UnsafePointer<UInt8>)
     func access(path: UnsafePointer<Int8>, mode: Int32) -> Int32
     // No runtime seam closes a descriptor, so the C library's close(2) does.
     func close(fd: Int32) -> Int32
@@ -59,6 +101,23 @@ static NO_PERMISSION: Int = 0
 static CREATED_PERMISSION: Int = 420
 // The descriptor of a closed file, which the deinit leaves alone.
 static CLOSED: Int = -1
+
+static ASK_ONLY: Int = 0
+static WOULD_WAIT: Int = 0
+static WOULD_WAIT_UNWATCHED: Int = 2
+static WOULD_WAIT_END_UNSEEN: Int = 3
+static WRITE_UNWATCHED: Int = -256
+static WRITE_END_UNSEEN: Int = -257
+// The readiness a park waits for, as `io_wait` numbers it, and its deadline
+// when it has none.
+static READ_INTEREST: Int = 0
+static WRITE_INTEREST: Int = 1
+static PARK_NO_DEADLINE: UInt64 = 0
+// How long a wait naps, in milliseconds, before it looks again for what
+// nothing wakes it for. Doubling to a ceiling that bounds how late it notices.
+static NAP_START_MS: UInt64 = 1
+static NAP_MAX_MS: UInt64 = 32
+static NANOS_PER_MS: UInt64 = 1_000_000
 
 /// What a path names, as `File.metadata` reports it.
 public enum FileKind {
@@ -96,6 +155,66 @@ struct RawMetadata {
 /// released when it is destroyed.
 public struct File {
     private descriptor: Int
+    // Whether this is a stream: a file with no position, whose reads and
+    // writes may wait without end. Settled at the open, so a file with one
+    // pays nothing for the question later.
+    private stream: Bool
+    // Whether the last read of a stream found its end. macOS reports a FIFO's
+    // end until it has been read once and never again.
+    private at_end: Bool
+    // Who writes a stream, and who waits to. A task's write has the stream to
+    // itself: the reactor keeps one waiter for a descriptor, and room a task was
+    // told of must still be there when it writes. A thread's write needs
+    // neither, so threads write side by side.
+    private turns: SpinLock<WriteTurns>
+}
+
+// The writers of one stream, in the order they asked. A writer that would have
+// to wait, or that finds another waiting, queues behind it, and whoever ends a
+// write starts the next (`grant`). Zero is a stream nobody writes.
+struct WriteTurns {
+    // The thread (`__saw_rt_lock_owner`) of the task that is writing, or zero.
+    task: Int
+    // How many threads are in a write of their own; none beside a task.
+    threads: Int
+    // The first and the last waiting writer's address, or zero.
+    first: Int
+    last: Int
+}
+
+// One waiting writer: a local of its own wait, in the task's frame or on the
+// thread's stack, so its address holds until its turn comes or it leaves. The
+// links are read and written under the queue's lock.
+struct WaitingWriter {
+    // Nonzero once the turn is this writer's. First, since a task parks on its
+    // address, and written atomically, since the executor reads it unlocked. A
+    // task may go on, and free this, as soon as it is written.
+    ready: Int
+    before: Int
+    after: Int
+    // The thread whose task or whose own write this is.
+    thread: Int
+    is_task: Bool
+    // What the thread sleeps on, or zero for a task, and for a thread the
+    // system refused one, which looks at `ready` on a timer.
+    gate: Int
+}
+
+// A queued thread's mutex, and its condition variable a slot further on, each
+// in as many bytes as a channel's gate gives them (runtime/ABI.md).
+static GATE_SLOT_WORDS: Int = 8
+struct WriterGate {
+    words: [Int; 2 * GATE_SLOT_WORDS]
+}
+
+// What one read of a stream came to.
+enum StreamRead {
+    case Bytes(data: Data),
+    // A signal cut the read short.
+    case Again,
+    // Nothing was there after all.
+    case Nothing,
+    case Failed(error: SystemError)
 }
 
 extension File {
@@ -133,7 +252,9 @@ extension File {
             if fd < 0 {
                 return SystemError.of("open", 0 - fd, text)
             }
-            return File(descriptor: fd)
+            // lseek(2) refuses exactly the streams.
+            let position = __saw_rt_fs_lseek(fd, 0, (SeekOrigin.Current as UInt8) as Int)
+            return File(descriptor: fd, stream: position < 0, at_end: false, turns: SpinLock(value: WriteTurns(task: 0, threads: 0, first: 0, last: 0)))
         } else {
             return SystemError.raised("open", SystemErrorKind.InvalidArgument, text)
         }
@@ -191,32 +312,132 @@ extension File {
     ///
     /// Returns what that read gave, which may be fewer bytes than asked: a
     /// pipe or a terminal answers with what has arrived, a regular file with
-    /// what is left. It never consults lseek(2), so it reads pipes, FIFOs and
-    /// terminals as it reads regular files, waiting in read(2) until bytes
-    /// arrive or the writer closes. An empty `Ok` means end of file. A
-    /// signal's interruption is retried, not reported.
+    /// what is left. An empty `Ok` means end of file. A signal's interruption
+    /// is retried, not reported.
+    ///
+    /// While a pipe, a FIFO, a terminal or a socket has nothing to read, parks
+    /// the task until bytes arrive or the last writer closes. In a
+    /// `Thread.spawn` body or a `blocking` function it blocks the thread
+    /// instead, and runs none of that thread's tasks meanwhile. A regular file
+    /// is read at once in either.
+    ///
+    /// On macOS only one read is told that a FIFO's last writer has closed. The
+    /// `File` that made it gives the end again until new bytes arrive, even once
+    /// a new writer has opened the FIFO. A task that reads the FIFO through
+    /// another `File`, or after another process has read the end, waits for new
+    /// bytes. In thread context, and on Linux, every reader is told.
+    ///
+    /// Cancelling the task ends the wait with `Interrupted` and takes nothing:
+    /// what arrives later is there for the next read. A task cancelled before it
+    /// reads a stream is told the same. A regular file is read whether or not
+    /// the task is cancelled.
     ///
     /// Returns `Err(SystemError)` with the cause of a failing read(2), and
     /// `ResourcesExhausted` when the `size`-byte buffer cannot be allocated.
     /// Panics if `size` is not positive.
     public func read(&var self, size: Int) unsafe -> Result<Data, SystemError> {
-        // A zero-byte read answers an empty `Ok`, which would read as end of
-        // file, so zero is refused with the negative counts.
-        if size <= 0 {
-            panic("File.read: size {} is not positive", size)
+        file_check_size(size)
+        if not self.stream {
+            return self.read_blocking(size)
         }
+        // The descriptor is asked and never made nonblocking: the open file
+        // behind it may be the parent process's too, or a child's.
+        var nap = NAP_START_MS
+        while {
+            if cancelled() {
+                return SystemError.raised("read", SystemErrorKind.Interrupted)
+            }
+            let ready = __saw_rt_fs_readable(self.descriptor, ASK_ONLY)
+            if ready < 0 {
+                return SystemError.of("read", 0 - ready)
+            }
+            if ready == WOULD_WAIT_END_UNSEEN && self.at_end {
+                return Data()
+            }
+            if ready == WOULD_WAIT {
+                // A cancel ends the park, and the next turn of the loop sees it.
+                let _ = io_wait(self.descriptor, READ_INTEREST, PARK_NO_DEADLINE)
+            } else if ready == WOULD_WAIT_END_UNSEEN {
+                let _ = io_wait(self.descriptor, READ_INTEREST, file_instant(nap))
+                nap = file_longer(nap)
+            } else if ready == WOULD_WAIT_UNWATCHED {
+                sleep(Duration.ms(nap))
+                nap = file_longer(nap)
+            } else {
+                match self.read_stream(size) {
+                    case Bytes(data) -> {
+                        // A stream that always has bytes must not keep the
+                        // task's siblings from running.
+                        if __saw_rt_op_budget_tick() != 0 {
+                            yield_now()
+                        }
+                        return data
+                    },
+                    case Again -> {},
+                    case Nothing -> {
+                        // Another process took the bytes, or the terminal holds
+                        // them back until it has as many as it was told to.
+                        sleep(Duration.ms(nap))
+                        nap = file_longer(nap)
+                    },
+                    case Failed(error) -> {
+                        return error
+                    }
+                }
+                continue
+            }
+            __saw_rt_op_budget_reset()
+        }
+    }
+
+    public func read(&var self, size: Int) unsafe blocking -> Result<Data, SystemError> {
+        file_check_size(size)
+        self.read_blocking(size)
+    }
+
+    // One read(2) that waits in the call, for a file that never waits long or
+    // a thread that may.
+    func read_blocking(&var self, size: Int) unsafe sync -> Result<Data, SystemError> {
         guard var data = Data.reserved(size) else {
             return SystemError.raised("read", SystemErrorKind.ResourcesExhausted)
         }
+        var nap = NAP_START_MS
         while {
             let n = __saw_rt_fs_read(self.descriptor, data.spare(), size)
             if n >= 0 {
                 data.grow(n)
                 return data
             }
-            if not file_interrupted(0 - n) {
-                return SystemError.of("read", 0 - n)
+            match system_error_kind(0 - n) {
+                case Interrupted -> {},
+                // Another process that shares the open file made it
+                // nonblocking, so the wait the read would have made is made here.
+                case WouldBlock -> {
+                    __saw_rt_sleep_ns(nap * NANOS_PER_MS)
+                    nap = file_longer(nap)
+                },
+                case _ -> {
+                    return SystemError.of("read", 0 - n)
+                }
             }
+        }
+    }
+
+    // One read(2) of a stream that said it would not wait.
+    func read_stream(&var self, size: Int) unsafe sync -> StreamRead {
+        guard var data = Data.reserved(size) else {
+            return StreamRead.Failed(error: SystemError.raised("read", SystemErrorKind.ResourcesExhausted))
+        }
+        let n = __saw_rt_fs_read(self.descriptor, data.spare(), size)
+        if n >= 0 {
+            self.at_end = n == 0
+            data.grow(n)
+            return StreamRead.Bytes(data: data)
+        }
+        match system_error_kind(0 - n) {
+            case Interrupted -> StreamRead.Again,
+            case WouldBlock -> StreamRead.Nothing,
+            case _ -> StreamRead.Failed(error: SystemError.of("read", 0 - n))
         }
     }
 
@@ -225,26 +446,246 @@ extension File {
     ///
     /// The bytes reach the file before it returns: nothing is buffered. A
     /// write that takes fewer bytes than offered repeats with the rest, and a
-    /// signal's interruption is retried. Returns `Err(SystemError)` with the
-    /// cause of a failing write(2).
+    /// signal's interruption is retried.
+    ///
+    /// While a pipe, a FIFO, a terminal or a socket is full, parks the task
+    /// until there is room. In a `Thread.spawn` body or a `blocking` function
+    /// it blocks the thread instead, and runs none of that thread's tasks
+    /// meanwhile. A regular file is written at once in either.
+    ///
+    /// Cancelling the task ends the wait with `Interrupted`. The bytes already
+    /// written stay written, and how many is not reported, so a task that must
+    /// know writes in pieces. A task cancelled before it writes to a stream
+    /// writes nothing. A regular file is written whole whether or not the task
+    /// is cancelled.
+    ///
+    /// Tasks and threads that write one stream through a shared `File` write in
+    /// the order they asked, each writing all of its `data`. So a write waits at
+    /// most for those asked for before it, and one writer that never stops does
+    /// not keep the others out. Threads with no task between them write side by
+    /// side. A task that has to read the other end before the write in progress
+    /// can finish must not write first: each would wait for the other. A write
+    /// in thread context panics when it would wait for a task of the same thread
+    /// that is writing or waits ahead of it, since that task cannot go on while
+    /// this one holds the thread.
+    ///
+    /// Another process that writes the same pipe never lands inside a write of
+    /// at most the system's PIPE_BUF (512 bytes on macOS, 4,096 on Linux), and
+    /// may land inside a longer one. If it fills the room a task was about to
+    /// use, the task's write holds its thread until the reader makes more. So
+    /// does a write to a full terminal that Linux does not let this process open
+    /// again: with no `/proc`, or after `su`, when the terminal is still the
+    /// first user's.
+    ///
+    /// Returns `Err(SystemError)` with the cause of a failing write(2). Writing
+    /// to a pipe or FIFO with no reader left raises SIGPIPE, which ends a
+    /// process that has not chosen otherwise, and is `BrokenPipe` in one that
+    /// has.
     public func write(&self, data: Data) unsafe -> Result<Int, SystemError> {
+        if not self.stream || data.is_empty() {
+            return self.write_blocking(data)
+        }
+        if not self.await_turn() {
+            return SystemError.raised("write", SystemErrorKind.Interrupted)
+        }
+        // A task cancelled as its turn came writes nothing, and ends here too.
+        let written = self.write_stream(data)
+        self.end_turn(of_task: true)
+        written
+    }
+
+    public func write(&self, data: Data) unsafe blocking -> Result<Int, SystemError> {
+        if not self.stream || data.is_empty() {
+            return self.write_blocking(data)
+        }
+        self.await_turn_blocking()
+        let written = self.write_blocking(data)
+        self.end_turn(of_task: false)
+        written
+    }
+
+    // Writes all of `data` in calls that wait themselves, for a file that never
+    // waits long or a thread that may. No bytes make no call: an empty write to
+    // a FIFO can lose macOS the wake-up of the reader its close then owes.
+    func write_blocking(&self, data: Data) unsafe sync -> Result<Int, SystemError> {
         let total = data.count()
         guard let bytes = data.first_byte() else {
             return 0
         }
+        var nap = NAP_START_MS
         var done = 0
         while done < total {
             let from = (&var bytes[done]) as UnsafePointer<Int8>
             let n = __saw_rt_fs_write(self.descriptor, from, total - done)
             if n > 0 {
                 done = done + n
+                nap = NAP_START_MS
             } else if n == 0 {
                 return SystemError.raised("write", SystemErrorKind.UnexpectedEnd)
-            } else if not file_interrupted(0 - n) {
-                return SystemError.of("write", 0 - n)
+            } else {
+                match system_error_kind(0 - n) {
+                    case Interrupted -> {},
+                    // As in `read_blocking`.
+                    case WouldBlock -> {
+                        __saw_rt_sleep_ns(nap * NANOS_PER_MS)
+                        nap = file_longer(nap)
+                    },
+                    case _ -> {
+                        return SystemError.of("write", 0 - n)
+                    }
+                }
             }
         }
         done
+    }
+
+    // Writes all of `data` to a stream whose turn the task has, parking while
+    // it is full.
+    func write_stream(&self, data: Data) unsafe -> Result<Int, SystemError> {
+        let total = data.count()
+        var nap = NAP_START_MS
+        var done = 0
+        while done < total {
+            if cancelled() {
+                return SystemError.raised("write", SystemErrorKind.Interrupted)
+            }
+            let n = __saw_rt_fs_write_now(self.descriptor, data.byte_ptr() + done, total - done)
+            if n > 0 {
+                done = done + n
+                nap = NAP_START_MS
+                // As in `read`: a stream that always has room cedes.
+                if __saw_rt_op_budget_tick() != 0 {
+                    yield_now()
+                }
+                continue
+            }
+            if n == 0 {
+                // A cancel ends the park, and the next turn of the loop sees it.
+                let _ = io_wait(self.descriptor, WRITE_INTEREST, PARK_NO_DEADLINE)
+            } else if n == WRITE_END_UNSEEN {
+                let _ = io_wait(self.descriptor, WRITE_INTEREST, file_instant(nap))
+                nap = file_longer(nap)
+            } else if n == WRITE_UNWATCHED {
+                sleep(Duration.ms(nap))
+                nap = file_longer(nap)
+            } else {
+                match system_error_kind(0 - n) {
+                    case Interrupted -> {
+                        continue
+                    },
+                    // The descriptor is nonblocking, and another process took
+                    // the room.
+                    case WouldBlock -> {
+                        sleep(Duration.ms(nap))
+                        nap = file_longer(nap)
+                    },
+                    case _ -> {
+                        return SystemError.of("write", 0 - n)
+                    }
+                }
+            }
+            __saw_rt_op_budget_reset()
+        }
+        done
+    }
+
+    // Waits for the running task's turn to write, or answers false once it is
+    // cancelled, out of the queue. True means the turn is the task's, and it must
+    // end it, cancelled or not.
+    func await_turn(&self) unsafe -> Bool {
+        var waiter = WaitingWriter(ready: 0, before: 0, after: 0, thread: 0, is_task: true, gate: 0)
+        match self.ask_turn(&var waiter, may_queue: true) {
+            case Granted -> {
+                return true
+            },
+            case _ -> {}
+        }
+        while {
+            // The turn or a cancel ends the park.
+            __saw_park_channel(writer_park_word(&var waiter))
+            if writer_is_ready(&waiter) {
+                return true
+            }
+            if cancelled() {
+                return not self.leave_queue(&var waiter)
+            }
+        }
+    }
+
+    // Waits for the calling thread's turn, blocking it. The thread runs none of
+    // its tasks here, so it panics rather than wait behind one: a task of its own
+    // that writes, or that waits ahead of it, whoever that one waits for. No task
+    // of its own can join the queue ahead of it later, and one behind it waits
+    // for it and not the other way round.
+    func await_turn_blocking(&self) unsafe sync {
+        var waiter = WaitingWriter(ready: 0, before: 0, after: 0, thread: 0, is_task: false, gate: 0)
+        // A gate is made only for a wait, and before the queue shows it.
+        match self.ask_turn(&var waiter, may_queue: false) {
+            case Granted -> {
+                return
+            },
+            case _ -> {}
+        }
+        var gate = WriterGate(words: [0; 2 * GATE_SLOT_WORDS])
+        waiter.gate = open_gate(&var gate)
+        match self.ask_turn(&var waiter, may_queue: true) {
+            case Granted -> {},
+            case Behind -> sleep_on_gate(&waiter),
+            case BehindOwnTask -> panic("File.write: a task of this thread writes to this file or waits to, ahead of this write, and cannot go on while this write holds the thread; join the task first, or write from a task")
+        }
+        close_gate(waiter.gate)
+    }
+
+    // Gives `waiter` the turn when nobody writes or waits that it would have to
+    // wait for, and queues it last otherwise, when it may.
+    func ask_turn(&self, waiter: &var WaitingWriter, may_queue: Bool) unsafe sync -> Asked {
+        let me = __saw_rt_lock_owner()
+        waiter.thread = me
+        borrow var turns = self.turns.lock() {
+            if turns.first == 0 && turns.task == 0 && (turns.threads == 0 || not waiter.is_task) {
+                if waiter.is_task { turns.task = me } else { turns.threads += 1 }
+                return Asked.Granted
+            }
+            if not waiter.is_task && own_task_ahead(&turns, me) {
+                return Asked.BehindOwnTask
+            }
+            if not may_queue {
+                return Asked.Behind
+            }
+            let mine = writer_address(&waiter)
+            waiter.before = turns.last
+            if turns.last == 0 {
+                turns.first = mine
+            } else {
+                waiting_writer(turns.last)[0].after = mine
+            }
+            turns.last = mine
+            Asked.Behind
+        }
+    }
+
+    // Ends the caller's write, which starts the next writer's.
+    func end_turn(&self, of_task: Bool) unsafe sync {
+        let next = borrow var turns = self.turns.lock() {
+            if of_task { turns.task = 0 } else { turns.threads -= 1 }
+            grant(&var turns)
+        }
+        wake_writers(next)
+    }
+
+    // Takes a cancelled task's `waiter` out of the queue, wherever it stands, or
+    // answers false when its turn came first. What it held up may then start: a
+    // thread behind it needs no wait for threads that write.
+    func leave_queue(&self, waiter: &var WaitingWriter) unsafe sync -> Bool {
+        let next = borrow var turns = self.turns.lock() {
+            if writer_is_ready(&waiter) {
+                return false
+            }
+            unlink_writer(&var turns, &waiter)
+            grant(&var turns)
+        }
+        wake_writers(next)
+        true
     }
 
     /// Moves the position to `offset` bytes from the start of the file, and
@@ -416,6 +857,8 @@ extension File {
         }
         let fd = self.descriptor
         self.descriptor = CLOSED
+        // What is asked of a closed file now fails in its own call at once.
+        self.stream = false
         if close(fd as Int32) != 0 {
             return SystemError.raised("close", SystemErrorKind.Unknown)
         }
@@ -447,6 +890,192 @@ func file_kind(number: Int64) -> FileKind {
         case 2 -> FileKind.SymbolicLink,
         case _ -> FileKind.Other
     }
+}
+
+// Refuses a read of no bytes: it answers an empty `Ok`, which would read as
+// end of file.
+func file_check_size(size: Int) sync {
+    if size <= 0 {
+        panic("File.read: size {} is not positive", size)
+    }
+}
+
+func file_longer(nap: UInt64) sync -> UInt64 {
+    if nap < NAP_MAX_MS { nap * 2 } else { nap }
+}
+
+// The monotonic instant `nap` milliseconds from now, for a park to end at.
+func file_instant(nap: UInt64) sync -> UInt64 {
+    (__saw_rt_clock_monotonic_nanos() as UInt64) + nap * NANOS_PER_MS
+}
+
+// What asking for the turn to write came to.
+enum Asked {
+    case Granted,
+    case Behind,
+    // The writer would wait for a task that it keeps from running itself.
+    case BehindOwnTask
+}
+
+func waiting_writer(at: Int) unsafe sync -> UnsafePointer<WaitingWriter> {
+    at as UnsafePointer<WaitingWriter>
+}
+
+func writer_address(waiter: &WaitingWriter) unsafe sync -> Int {
+    ((&waiter) as UnsafeConstPointer<WaitingWriter>) as Int
+}
+
+func writer_is_ready(waiter: &WaitingWriter) unsafe sync -> Bool {
+    __saw_atomic_load_i64_seq_cst(waiting_writer(writer_address(&waiter)) as UnsafePointer<Int>) != 0
+}
+
+// The park word of a queued task: its ready word's address, in the encoding of a
+// channel's, since a cancel ends a channel's park.
+func writer_park_word(waiter: &var WaitingWriter) unsafe sync -> Int {
+    __saw_exec_channel_park((&var waiter.ready) as UnsafePointer<Int>)
+}
+
+// Whether a task of thread `me` writes or waits, with the queue's lock held.
+func own_task_ahead(turns: &WriteTurns, me: Int) unsafe sync -> Bool {
+    if turns.task == me {
+        return true
+    }
+    var at = turns.first
+    while at != 0 {
+        let writer = waiting_writer(at)
+        if writer[0].is_task && writer[0].thread == me {
+            return true
+        }
+        at = writer[0].after
+    }
+    false
+}
+
+func unlink_writer(turns: &var WriteTurns, waiter: &WaitingWriter) unsafe sync {
+    if waiter.before == 0 {
+        turns.first = waiter.after
+    } else {
+        waiting_writer(waiter.before)[0].after = waiter.after
+    }
+    if waiter.after == 0 {
+        turns.last = waiter.before
+    } else {
+        waiting_writer(waiter.after)[0].before = waiter.before
+    }
+}
+
+// Whom `grant` gave the turn: the first of the threads, linked by `after`, which
+// sleep until `wake_writers`, or zero; or a task, whose executor may be blocked.
+struct NextWriters {
+    threads: Int
+    a_task: Bool
+}
+
+// Gives the turn to the first waiting writer that may have it, with the queue's
+// lock held: a task once nobody writes, or every thread up to the next task once
+// no task does. A task's ready word is written here, since a cancelled one takes
+// the lock to learn whether it has the turn and may free its waiter after.
+//
+// ENTRY POINTS:
+//   end_turn
+//   leave_queue
+func grant(turns: &var WriteTurns) unsafe sync -> NextWriters {
+    var next = NextWriters(threads: 0, a_task: false)
+    var last = 0
+    while turns.first != 0 && turns.task == 0 {
+        let at = turns.first
+        let writer = waiting_writer(at)
+        if writer[0].is_task && turns.threads != 0 {
+            break
+        }
+        unlink_writer(&var turns, &writer[0])
+        if writer[0].is_task {
+            turns.task = writer[0].thread
+            next.a_task = true
+            __saw_atomic_store_i64_seq_cst(at as UnsafePointer<Int>, 1)
+            break
+        }
+        turns.threads += 1
+        writer[0].after = 0
+        if last == 0 {
+            next.threads = at
+        } else {
+            waiting_writer(last)[0].after = at
+        }
+        last = at
+    }
+    next
+}
+
+// Starts the threads `grant` gave the turn, and rouses the executor of the task
+// it gave it to, with the queue's lock released. A program with no executor has
+// no observer and no such task.
+func wake_writers(next: NextWriters) unsafe sync {
+    var at = next.threads
+    while at != 0 {
+        let writer = waiting_writer(at)
+        // The thread goes on, and its stack with it, once it is woken.
+        at = writer[0].after
+        wake_from_gate(writer)
+    }
+    if next.a_task {
+        let _ = notify_observer(ThreadEvent.WordSet, 0)
+    }
+}
+
+// Makes the mutex and the condition variable in `gate`, and answers the address,
+// or zero when the system refuses one.
+func open_gate(gate: &var WriterGate) unsafe sync -> Int {
+    let mutex = (&var gate) as UnsafePointer<UInt8>
+    if __saw_rt_pthread_mutex_init_default(mutex) != 0 {
+        return 0
+    }
+    if __saw_rt_pthread_cond_init_default(gate_condition(mutex as Int)) != 0 {
+        __saw_rt_pthread_mutex_destroy(mutex)
+        return 0
+    }
+    mutex as Int
+}
+
+func gate_condition(gate: Int) unsafe sync -> UnsafePointer<UInt8> {
+    (gate + GATE_SLOT_WORDS * sizeof<Int>()) as UnsafePointer<UInt8>
+}
+
+func close_gate(gate: Int) unsafe sync {
+    if gate != 0 {
+        __saw_rt_pthread_cond_destroy(gate_condition(gate))
+        __saw_rt_pthread_mutex_destroy(gate as UnsafePointer<UInt8>)
+    }
+}
+
+func sleep_on_gate(waiter: &WaitingWriter) unsafe sync {
+    var nap = NAP_START_MS
+    while waiter.gate == 0 && not writer_is_ready(&waiter) {
+        __saw_rt_sleep_ns(nap * NANOS_PER_MS)
+        nap = file_longer(nap)
+    }
+    if waiter.gate == 0 {
+        return
+    }
+    let mutex = waiter.gate as UnsafePointer<UInt8>
+    __saw_rt_pthread_mutex_lock(mutex)
+    while not writer_is_ready(&waiter) {
+        __saw_rt_pthread_cond_wait(gate_condition(waiter.gate), mutex)
+    }
+    __saw_rt_pthread_mutex_unlock(mutex)
+}
+
+func wake_from_gate(writer: UnsafePointer<WaitingWriter>) unsafe sync {
+    let gate = writer[0].gate
+    if gate == 0 {
+        __saw_atomic_store_i64_seq_cst(writer as UnsafePointer<Int>, 1)
+        return
+    }
+    let mutex = gate as UnsafePointer<UInt8>
+    __saw_rt_pthread_mutex_lock(mutex)
+    __saw_atomic_store_i64_seq_cst(writer as UnsafePointer<Int>, 1)
+    __saw_rt_pthread_cond_broadcast(gate_condition(gate))
+    __saw_rt_pthread_mutex_unlock(mutex)
 }
 
 // Whether a portable tag reports a call a signal interrupted.

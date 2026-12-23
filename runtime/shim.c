@@ -1044,6 +1044,28 @@ long __saw_fifo_end_unseen(long fd) {
 #endif
 }
 
+/* ---- A terminal's second open file --------------------------------------
+ * Opens the terminal `fd` has open again, for writing and nonblocking: an open
+ * file of its own, so the flag is on nobody else's. -1 when it cannot, as with
+ * no /proc, with no permission on the device, or once the terminal has hung up,
+ * and when what opened is not the same terminal. Never makes it the session's
+ * controlling terminal. In C because the `O_*` flags are macros numbered per
+ * host and `struct stat` is laid out per architecture (DF-113a). */
+#ifdef __linux__
+long __saw_open_terminal_again(long fd) {
+    char path[40];
+    struct stat first, second;
+    snprintf(path, sizeof path, "/proc/self/fd/%ld", fd);
+    int again = open(path, O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (again < 0) return -1;
+    if (fstat((int)fd, &first) == 0 && fstat(again, &second) == 0 && S_ISCHR(second.st_mode)
+        && first.st_rdev == second.st_rdev)
+        return again;
+    close(again);
+    return -1;
+}
+#endif
+
 /* ---- The processor count ------------------------------------------------
  * The processors online, or the negated tag; a count below one is no answer.
  * In C because `_SC_NPROCESSORS_ONLN` is a macro numbered per host (DF-113a). */

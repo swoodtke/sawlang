@@ -323,6 +323,7 @@ public(package) func install_thread_observer(observer: FuncPointer<(ThreadEvent,
 //   thread_finished
 //   Channel.wait_ready
 //   Channel.wake_receivers
+//   wake_writers (std/file.saw)
 public(package) func notify_observer(event: ThreadEvent, word: Int) unsafe -> Bool {
     let at = THREAD_OBSERVER.load()
     if at == 0 {

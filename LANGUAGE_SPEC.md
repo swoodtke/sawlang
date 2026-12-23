@@ -13143,8 +13143,8 @@ such calls: a pool's `join()` and `Deinit`, and in thread context
 `Task.join()`, `Thread.join()` and `Channel.receive()`, run the thread's
 tasks while it has any (see [Cooperative
 tasks](#cooperative-tasks-taskgroup), *Multi-threaded execution*).
-`Command.wait()`, `Child.wait()`, and `std.console`'s `read_line()` and
-`read_all()` are such calls: in thread context they block the thread and run
+`Command.wait()`, `Child.wait()`, `File.read(size:)`, `File.write()`, and
+`std.console`'s `read_line()` and `read_all()` are such calls: in thread context they block the thread and run
 none of its tasks.
 
 **A public function says so.** A `public` function whose body blocks must
@@ -13179,7 +13179,8 @@ redundant, the way `constexpr sync` is, and a `sync` function may call a
 
 One operation may need to suspend in a task and block in a thread;
 `Channel.receive`, `Thread.join`, `Task.join`, `TaskGroup.join`,
-`Command.wait` and `Child.wait` are std's. It is declared
+`Command.wait`, `Child.wait`, `File.read(size:)` and `File.write` are among
+std's. It is declared
 twice: the DEFAULT declaration, and a `blocking` TWIN with the same signature.
 
 ```saw-fragment
@@ -14429,9 +14430,9 @@ saw tasks: 2 live (unsynchronized snapshot)
 advancing across dumps is a slot that has been reused. The last word is the
 task's state: `running` (resumed right now, on some thread), `ready` (runnable,
 waiting its turn), `sleeping` (a timer), `io-parked` (a descriptor),
-`channel-parked` (a channel), `lock-parked` (a `Mutex`), `joining` (a
-`Thread.join` or a `Task.join`), `offload-parked` (an
-offloaded `blocking` call), or `unrecorded` (it suspended without recording a
+`channel-parked` (a channel, or a `File.write` that waits for those asked for
+before it), `lock-parked` (a `Mutex`), `joining` (a `Thread.join` or a
+`Task.join`), `offload-parked` (an offloaded `blocking` call), or `unrecorded` (it suspended without recording a
 park). A lock-parked task names its holder's kind, `lock-parked (held by a
 task)` or `lock-parked (held by a thread)`, read from the owner word's low bit;
 the holder itself is never dereferenced.
@@ -14718,8 +14719,10 @@ invariant is about latency-UNBOUNDED waits, not IO in general.
 
 **File and directory IO is prompt by policy, and the policy has a cost worth
 stating.** Nothing in `std.file` or `std.directory` suspends, except
-`File.lock`, so the calling thread stays inside the system call until it
-returns. `File.lock` takes an exclusive advisory lock on the whole file
+`File.lock` and a stream's `File.read(size:)` and `File.write`, so the calling
+thread stays inside the system call until it returns. A stream, a file with no
+position such as a pipe or a terminal, makes its reader wait for a writer and its
+writer for a reader, and a task that waits for one parks (see [Standard Library Overview](#9-standard-library-overview)). `File.lock` takes an exclusive advisory lock on the whole file
 (`flock(2)`), waits for as long as another holder has it, and is offloaded like
 a `blocking` extern: a task that calls it parks while a worker thread waits.
 `File.try_lock` does not wait and answers `Ok(false)` while another holder has
@@ -14730,10 +14733,10 @@ page-cache read costs less than the thread hop an offload would add, and the
 freestanding profile has no thread to hop to, so a file API whose correctness
 depended on one could not exist there. The cost is that the promise is a property
 of the FILESYSTEM, not of the call. On a network filesystem that has stopped
-answering, on a FUSE mount, on a device node, or on a FIFO (`File.open` on one
-waits for a writer even locally), a read is unbounded — and a cooperative task
-that issues one holds its executor thread for the duration, with every sibling
-task on that thread waiting behind it. There is no per-call opt-out; code that
+answering, on a FUSE mount, or on a device that has a position, a read is
+unbounded, and so is `File.open` on a FIFO, which waits for a writer even
+locally — and a cooperative task that issues one holds its executor thread for
+the duration, with every sibling task on that thread waiting behind it. There is no per-call opt-out; code that
 knows it is on such a mount should do that work in a `Thread.spawn` body, whose
 own thread is then the one that waits.
 
@@ -18567,11 +18570,38 @@ working directory is `NotFound`. A file's contents stay bytes:
 
 **`File` reads.** `read()` reads the rest of a regular file, sized by the length
 lseek(2) reports, so a pipe or FIFO, which has no length, is its `Err`.
-`read(size:)` makes one read(2) of at most `size` bytes and never consults
-lseek, so it reads regular files, pipes and terminals alike: it returns what that
-read gave, fewer bytes when fewer are there, and an empty `Ok` at end of file. A
-`size` that is not positive panics, since the empty `Ok` a zero-byte read
-answers would read as end of file. Both report a failure as `SystemError`.
+`read(size:)` makes one read(2) of at most `size` bytes, of a regular file, a
+pipe and a terminal alike: it returns what that read gave, fewer bytes when fewer
+are there, and an empty `Ok` at end of file. A `size` that is not positive panics,
+since the empty `Ok` a zero-byte read answers would read as end of file. Both
+report a failure as `SystemError`.
+
+`read(size:)` is a pair (see [Pairs](#pairs)). A **stream** is a file with no
+position: a pipe, a FIFO, a terminal or a socket. A task that finds one empty
+parks until bytes arrive or the last writer closes, so its siblings run, and a
+cancel ends the wait with `Interrupted` and takes nothing. In thread context the
+wait blocks the thread. A file that has a position, a regular file or
+`/dev/null`, is read at once, whether or not the task is cancelled. The
+descriptor is never set nonblocking, since another process may share the open
+file. macOS cannot wake a task for `/dev/tty` or for a FIFO's end, so there it
+looks again on a timer, at most 32 milliseconds apart. macOS also tells only one
+read of a FIFO's end. The `File` that made that read gives the end again until
+new bytes arrive, and a task that reads the FIFO through another `File` waits for
+them.
+
+**`File.write`** writes all of its `data` and returns the count. It is a pair on
+the same terms: a task that finds a stream full parks until there is room, a
+thread waits in the call, and a file that has a position is written at once.
+Cancelling the task ends the wait with `Interrupted`, and what was already
+written stays written. Tasks and threads that share a `File` write a stream in
+the order they asked, each writing all of its data, so a write waits at most for
+those asked for before it, and a task must not write before it reads what the
+write in progress is waiting to have read. A write in thread context panics when
+it would wait for a task of the same thread, which is writing or waits ahead of
+it. A write of at most the system's `PIPE_BUF` bytes to a pipe is never split. If
+another process fills the pipe just before a task writes, the write holds the
+task's thread until the reader makes room, and so does a full terminal that Linux
+does not let the process open again.
 
 **What a path names.** `File.metadata(path:) -> Result<FileMetadata,
 SystemError>` reports a `size` in bytes, `modified`, the time the contents last

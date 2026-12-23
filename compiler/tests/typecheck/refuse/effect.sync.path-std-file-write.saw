@@ -1,0 +1,14 @@
+// refuses: effect.sync at 13:5
+// flags: --std-root std
+// message: it calls `File.write`, which may suspend (`File.write` → `File.await_turn` (parks the task))
+// a `sync` body writing a file: `File.write` is a pair whose default parks while
+// a stream is full or others asked to write it first, and the effect is the
+// call's whatever the file is, conformance row K352 (SL-900)
+
+import std.data.{Data}
+import std.file.{File}
+import std.systemerror.{SystemError}
+
+func note(f: &File, line: Data) sync -> Result<Int, SystemError> {
+    f.write(line)
+}

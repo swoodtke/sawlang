@@ -1,0 +1,325 @@
+// probe: custom
+// about: `File.write` waits for a full stream, a FIFO, a pipe or a terminal, without stalling a sibling task, keeps each task's write whole, and hands a cancelled write's turn on, conformance row K352 (SL-900)
+// The first argument names what the program does, and the lane holds what it
+// prints (`check_file_stream_writes`).
+import std.data.{Data}
+import std.env.{Env}
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func signal(number: Int32, handler: Int) -> Int
+}
+
+static OWNER_ONLY: Int32 = 0x180
+static SIGPIPE: Int32 = 13
+static IGNORED: Int = 1
+// More than any pipe, FIFO or terminal here holds.
+static MORE_THAN_HELD: Int = 300_000
+
+func writer_of(path: String) -> File {
+    try! File.create(Path(s: path))
+}
+
+// Both ends of a new FIFO, each opened while the other waits for it.
+func both_ends() unsafe -> (File, File) {
+    let path = "file_stream_writes.fifo"
+    let _ = File.remove(Path(s: path))
+    assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "mkfifo failed")
+    var writing = try! Thread.spawn { [path] in writer_of(path) }
+    let reader = try! File.open(Path(s: path))
+    (move reader, writing.join())
+}
+
+func repeated(letter: UInt8, count: Int) -> Data {
+    var data = Data()
+    for _ in 0..count { try! data.push(letter) }
+    data
+}
+
+// What a write gives: its count, or its error.
+func written(f: &File, data: Data) -> String {
+    match f.write(data) {
+        case Ok(count) -> "{count}",
+        case Err(e) -> "{e}"
+    }
+}
+
+func written_shared(f: Arc<File>, letter: UInt8, count: Int, times: Int) -> Int {
+    var total = 0
+    for _ in 0..times {
+        total += try! f.value().write(repeated(letter, count))
+    }
+    total
+}
+
+// The lengths of the runs of one letter in what is read to the end.
+func runs(f: &var File) -> Vector<Int> {
+    var lengths = Vector<Int>()
+    var last: Int = -1
+    while {
+        let piece = try! f.read(size: 5000)
+        if piece.is_empty() { return move lengths }
+        for b in piece.iter() {
+            if (b as Int) != last {
+                try! lengths.push(0)
+                last = b as Int
+            }
+            lengths[lengths.len() - 1] += 1
+        }
+    }
+}
+
+func show(lengths: &Vector<Int>) -> String {
+    var out = ""
+    for n in lengths { out = "{out} {n}" }
+    out
+}
+
+func tick(times: Int) {
+    for i in 0..times {
+        sleep(Duration.ms(5))
+        print("tick {}", i)
+    }
+}
+
+// Closes a file every task and thread that shared it is done with.
+func finish(f: Arc<File>) {
+    var last = move f
+    try! last.unique()!.close()
+}
+
+// One task writes more than the FIFO holds, and its sibling reads it.
+func beside() {
+    var (reader, writer) = both_ends()
+    var group = TaskGroup()
+    let writing = group.spawn(write_and_close(move writer, repeated(97, MORE_THAN_HELD)))
+    let reading = group.spawn(runs(&var reader))
+    print("wrote {}", writing.join())
+    print("runs{}", show(&reading.join()))
+}
+
+func write_and_close(f: File, data: Data) -> String {
+    let answer = written(&f, data)
+    answer
+}
+
+// A write nobody makes room for is cancelled, as is one not yet begun, and the
+// next write is whole.
+func cancelled_writes() {
+    var (reader, writer) = both_ends()
+    var group = TaskGroup()
+    let writing = group.spawn(written(&writer, repeated(97, MORE_THAN_HELD)))
+    let ticks = group.spawn(tick(5))
+    ticks.join()
+    writing.cancel()
+    print("{}", writing.join())
+    let unstarted = group.spawn(written(&writer, repeated(98, 10)))
+    unstarted.cancel()
+    print("{}", unstarted.join())
+    let reading = group.spawn(runs(&var reader))
+    print("{}", written(&writer, repeated(99, 1000)))
+    try! writer.close()
+    let lengths = reading.join()
+    print("runs {}, some of the first, then {}", lengths.len(), lengths[1])
+    assert(lengths[0] > 0 && lengths[0] < MORE_THAN_HELD, "the first run is {} long", lengths[0])
+}
+
+// The write that has the turn is cancelled while it waits, and the one behind
+// it, cancelled or not, goes on.
+func turn_passes_on() {
+    var (reader, writer) = both_ends()
+    let shared = try! Arc(value: move writer)
+    var group = TaskGroup()
+    let first = group.spawn(written_by(shared, 97, MORE_THAN_HELD))
+    let second = group.spawn(written_by(shared, 98, 10))
+    let third = group.spawn(written_by(shared, 99, 20_000))
+    let ticks = group.spawn(tick(5))
+    ticks.join()
+    second.cancel()
+    print("waiting for the turn: {}", second.join())
+    first.cancel()
+    print("having it: {}", first.join())
+    let reading = group.spawn(runs(&var reader))
+    print("next: {}", third.join())
+    finish(move shared)
+    let lengths = reading.join()
+    print("runs {}, then {}", lengths.len(), lengths[1])
+}
+
+func written_by(f: Arc<File>, letter: UInt8, count: Int) -> String {
+    written(&f.value(), repeated(letter, count))
+}
+
+// Every write of every task is whole, however many share the file.
+func tasks_take_turns(threads: Int) {
+    var (reader, writer) = both_ends()
+    let shared = try! Arc(value: move writer)
+    var reading = try! Thread.spawn { [move reader] in
+        var file = move reader
+        let lengths = runs(&var file)
+        var torn = 0
+        for n in lengths {
+            if n % 3000 != 0 { torn += 1 }
+        }
+        torn
+    }
+    var total = 0
+    if threads == 1 {
+        var group = TaskGroup()
+        total = sum_of_writers(&var group, shared)
+    } else {
+        var group = try! TaskGroup(threads: threads)
+        total = sum_of_writers(&var group, shared)
+    }
+    finish(move shared)
+    print("wrote {}, torn {}", total, reading.join())
+}
+
+func sum_of_writers(group: &var TaskGroup, shared: Arc<File>) -> Int {
+    var handles = Vector<Task<Int>>()
+    for i in 0..6 {
+        try! handles.push(group.spawn(written_shared(shared, (97 + i) as UInt8, 3000, 40)))
+    }
+    var total = 0
+    while handles.len() > 0 { total += handles.pop()!.join() }
+    total
+}
+
+// A thread that waits in its write does not hold a task that waits for its
+// turn behind it, and neither tears the other's.
+func beside_a_thread() {
+    var (reader, writer) = both_ends()
+    let shared = try! Arc(value: move writer)
+    var on_thread = try! Thread.spawn { [shared] in try! shared.value().write(repeated(97, MORE_THAN_HELD)) }
+    var group = TaskGroup()
+    let ticks = group.spawn(tick(5))
+    let writing = group.spawn(written_by(shared, 98, 5000))
+    ticks.join()
+    let reading = group.spawn(runs(&var reader))
+    print("task {}, thread {}", writing.join(), on_thread.join())
+    print("after both {}", written_by(shared, 99, 700))
+    finish(move shared)
+    let lengths = reading.join()
+    print("runs {}", lengths.len())
+}
+
+// A write whose reader goes while it waits, with SIGPIPE ignored.
+func reader_goes(ignored: Bool) unsafe {
+    if ignored { signal(SIGPIPE, IGNORED) }
+    var (reader, writer) = both_ends()
+    var group = TaskGroup()
+    let writing = group.spawn(written(&writer, repeated(97, MORE_THAN_HELD)))
+    let ticks = group.spawn(tick(5))
+    ticks.join()
+    try! reader.close()
+    print("{}", writing.join())
+}
+
+// A write of no bytes makes no call and waits for no turn.
+func empty_writes() {
+    var (reader, writer) = both_ends()
+    let shared = try! Arc(value: move writer)
+    var group = TaskGroup()
+    let filling = group.spawn(written_by(shared, 97, MORE_THAN_HELD))
+    sleep(Duration.ms(20))
+    print("beside a waiting write: {}", written(&shared.value(), Data()))
+    var on_thread = try! Thread.spawn { [shared] in written(&shared.value(), Data()) }
+    print("from a thread: {}", on_thread.join())
+    filling.cancel()
+    print("{}", filling.join())
+    var closed = writer_of("/dev/null")
+    try! closed.close()
+    print("to a closed file: {}", written(&closed, Data()))
+}
+
+// A file with a position is written whole by a cancelled task.
+func cancelled_file() {
+    let path = "file_stream_writes.txt"
+    let file = writer_of(path)
+    let nowhere = writer_of("/dev/null")
+    var group = TaskGroup()
+    let writing = group.spawn(written(&file, repeated(97, 5000)))
+    writing.cancel()
+    let nulled = group.spawn(written(&nowhere, repeated(97, 7)))
+    nulled.cancel()
+    print("{} {}", writing.join(), nulled.join())
+    var back = try! File.open(Path(s: path))
+    print("{}", (try! back.read()).len())
+}
+
+// Lines of 60 bytes, more of them than a stream the lane made holds, which it
+// empties once the ticks have come.
+func many_lines() -> Data {
+    var data = Data()
+    for i in 0..MORE_THAN_HELD { try! data.push(if i % 60 == 59 { 10 } else { 97 }) }
+    data
+}
+
+func to_path(path: String) {
+    let file = writer_of(path)
+    var group = TaskGroup()
+    let writing = group.spawn(written(&file, many_lines()))
+    let ticks = group.spawn(tick_error(5))
+    ticks.join()
+    print_error("wrote {}", writing.join())
+}
+
+// The ticks where standard output is the stream written.
+func tick_error(times: Int) {
+    for i in 0..times {
+        sleep(Duration.ms(5))
+        print_error("tick {}", i)
+    }
+}
+
+func to_path_from_thread(path: String) {
+    var writing = try! Thread.spawn { [path] in written(&writer_of(path), many_lines()) }
+    tick_error(5)
+    print_error("wrote {}", writing.join())
+}
+
+// Lines of 400 bytes of one letter, each in one write, beside another process
+// that writes its own to the same stream.
+func lines_to(path: String, letter: UInt8) {
+    let file = writer_of(path)
+    var line = repeated(letter, 399)
+    try! line.push(10)
+    for _ in 0..3000 {
+        assert((try! file.write(line)) == 400, "a short write")
+    }
+}
+
+func main() {
+    let mode = try! Env.argument(1)
+    if mode == "beside" {
+        beside()
+    } else if mode == "cancelled" {
+        cancelled_writes()
+    } else if mode == "turn" {
+        turn_passes_on()
+    } else if mode == "tasks" {
+        tasks_take_turns(threads: 1)
+    } else if mode == "pool" {
+        tasks_take_turns(threads: 4)
+    } else if mode == "thread" {
+        beside_a_thread()
+    } else if mode == "broken" {
+        reader_goes(ignored: true)
+    } else if mode == "sigpipe" {
+        reader_goes(ignored: false)
+    } else if mode == "empty" {
+        empty_writes()
+    } else if mode == "file" {
+        cancelled_file()
+    } else if mode == "to" {
+        to_path(try! Env.argument(2))
+    } else if mode == "lines" {
+        lines_to(try! Env.argument(2), (try! Env.argument(3)).byte_at(0))
+    } else if mode == "to-from-thread" {
+        to_path_from_thread(try! Env.argument(2))
+    } else {
+        panic("no mode `{}`", mode)
+    }
+}

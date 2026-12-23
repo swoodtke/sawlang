@@ -1,0 +1,93 @@
+// One write that does not wait — Linux, authored in Saw.
+//
+// std never sets a file's descriptor nonblocking, since the open file behind
+// it may be another process's too, so a task's write asks poll(2) first. A pipe
+// or FIFO it calls writable has a whole page free, so a write of a page or less
+// returns at once.
+//
+// A terminal it calls writable has room for one of the pieces the kernel makes
+// of a write, and each line feed is a piece, so a write of lines may wait
+// however short it is. It is written through a second open file of the same
+// terminal, which is nonblocking and nobody else's.
+
+extern "C" {
+    func poll(fds: UnsafePointer<PollDescriptor>, count: UInt, timeout: Int32) -> Int32
+    func isatty(fd: Int32) safe -> Int32
+    func write(fd: Int32, bytes: UnsafePointer<Int8>, count: Int) -> Int
+    func close(fd: Int32) -> Int32
+    func __saw_rt_last_syserror() safe -> Int
+    // A second open file of the terminal `fd` has open, for writing and
+    // nonblocking, or -1 (shim.c).
+    func __saw_open_terminal_again(fd: Int) safe -> Int
+}
+
+// `struct pollfd`; keep in step with common/os_ops.saw.
+struct PollDescriptor {
+    fd: Int32
+    events: Int16
+    revents: Int16
+}
+
+static POLL_OUT: Int16 = 4
+static POLL_AT_ONCE: Int32 = 0
+
+static MAX_DESCRIPTOR: Int = 2147483647
+static WOULD_BLOCK_TAG: Int = 1
+static INVALID_TAG: Int = 14
+static INPUT_OUTPUT_FAILED_TAG: Int = 23
+
+// PIPE_BUF: the system never splits a write this long or shorter to a pipe or
+// FIFO, so neither does this. A pipe poll calls writable takes this much.
+static UNSPLIT_WRITE: Int = 4096
+
+// It would wait, where the reactor cannot say when it would not
+// (runtime/ABI.md).
+static WRITE_WOULD_WAIT_UNWATCHED: Int = -256
+
+// Writes what `fd` takes of the `count` bytes now, without waiting: how many, or
+// why none (runtime/ABI.md). An error or a hang-up is room, since a write
+// reports each at once. A terminal that cannot be opened again is written as a
+// pipe is, and may wait.
+@export("__saw_rt_fs_write_now")
+func rt_fs_write_now(fd: Int, bytes: UnsafePointer<Int8>, count: Int) unsafe -> Int {
+    if fd < 0 || fd > MAX_DESCRIPTOR || count < 1 {
+        return 0 - INVALID_TAG
+    }
+    let ready = would_take(fd)
+    if ready <= 0 {
+        return ready
+    }
+    if isatty(fd as Int32) != (0 as Int32) {
+        let again = __saw_open_terminal_again(fd)
+        if again >= 0 {
+            let written = outcome(write(again as Int32, bytes, count))
+            let _ = close(again as Int32)
+            if written != 0 - WOULD_BLOCK_TAG {
+                return written
+            }
+            // Another write has the terminal, or it filled meanwhile. Only the
+            // second is an event the reactor reports.
+            return if would_take(fd) == 0 { 0 } else { WRITE_WOULD_WAIT_UNWATCHED }
+        }
+    }
+    outcome(write(fd as Int32, bytes, count.min(UNSPLIT_WRITE)))
+}
+
+// What write(2) answered, as the seam says it, before anything else moves errno.
+// A write that takes none of its bytes and says nothing made no progress.
+func outcome(written: Int) unsafe -> Int {
+    if written > 0 {
+        return written
+    }
+    if written == 0 { 0 - INPUT_OUTPUT_FAILED_TAG } else { 0 - __saw_rt_last_syserror() }
+}
+
+// 1 when poll(2) calls `fd` writable, 0 when it does not, or the negated tag.
+func would_take(fd: Int) unsafe -> Int {
+    var asked = PollDescriptor(fd: fd as Int32, events: POLL_OUT, revents: 0)
+    let ready = poll((&var asked) as UnsafePointer<PollDescriptor>, 1, POLL_AT_ONCE)
+    if ready < (0 as Int32) {
+        return 0 - __saw_rt_last_syserror()
+    }
+    ready as Int
+}

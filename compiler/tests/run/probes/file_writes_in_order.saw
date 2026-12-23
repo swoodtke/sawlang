@@ -1,0 +1,351 @@
+// probe: stated
+// about: tasks and threads that share a `File` write a stream in the order they asked: a line asked for beside a writer that never stops comes out before that writer's next block, from a task or a thread, on one thread and on a pool; no writer of many lines keeps the others out; and a waiting write that is cancelled, wherever it stands in the queue and even as its turn comes, holds nobody up, conformance row K352 (SL-900)
+// speeds: -O0 -O2
+// prints: a task's line, one thread: after block 1
+// prints: a task's line, a pool: before the last block
+// prints: a thread's line: before the last block
+// prints: a task's line beside threads: before the last block
+// prints: many lines, one thread: each writer began before one ended
+// prints: many lines, a pool: each writer began before one ended
+// prints: cancelled first, in the middle and last: a200000 c1000 e1000
+// prints: cancelled as its turn comes: write failed (interrupted), a200000 c1000
+// prints: cancelled about when its turn comes, a pool: the last write is whole
+// prints: the reader goes: write failed (broken pipe), write failed (broken pipe)
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func getpid() safe -> Int32
+    func signal(number: Int32, handler: Int) -> Int
+}
+
+static OWNER_ONLY: Int32 = 0x180
+static SIGPIPE: Int32 = 13
+static IGNORED: Int = 1
+// More than a FIFO holds, so whoever writes one waits part way through.
+static BLOCK: Int = 200_000
+static BLOCKS: Int = 20
+static LINES: Int = 10_000
+
+static ASKING: Atomic<Int>
+static BEGUN: Atomic<Int>
+
+// Both ends of a new FIFO, each opened while the other waits for it.
+func both_ends() unsafe -> (File, Arc<File>) {
+    // The lane may run the two builds at once.
+    let path = "file_writes_in_order.{getpid()}.fifo"
+    assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "mkfifo failed")
+    var writing = try! Thread.spawn { [path] in try! File.create(Path(s: path)) }
+    let reader = try! File.open(Path(s: path))
+    let writer = try! Arc(value: writing.join())
+    try! File.remove(Path(s: path))
+    (move reader, writer)
+}
+
+func repeated(letter: UInt8, count: Int) -> Data {
+    var data = Data()
+    for _ in 0..count { try! data.push(letter) }
+    data
+}
+
+func close_last(f: Arc<File>) {
+    var last = move f
+    try! last.unique()!.close()
+}
+
+func write_blocks(f: Arc<File>, block: Data, times: Int) -> Int {
+    var total = 0
+    for _ in 0..times { total += try! f.value().write(block) }
+    total
+}
+
+func write_line(f: Arc<File>, line: Data) -> Int {
+    ASKING.store(1)
+    try! f.value().write(line)
+}
+
+func answer(f: Arc<File>, data: Data) -> String {
+    match f.value().write(data) {
+        case Ok(count) -> "{count}",
+        case Err(e) -> "{e}"
+    }
+}
+
+// Reads to the end, and says after how many of the writer's `a`s the line of
+// `b`s came. It pauses, so that a writer slow to ask has the time to.
+func letters_before_line(reader: &var File) -> Int {
+    var before = 0
+    while {
+        let piece = try! reader.read(size: 65_536)
+        assert(not piece.is_empty(), "no line came")
+        for byte in piece.iter() {
+            if byte == 98 {
+                while not (try! reader.read(size: 65_536)).is_empty() {}
+                return before
+            }
+            before += 1
+        }
+        sleep(Duration.ms(1))
+    }
+}
+
+func where_line_came(before: Int) -> String {
+    if before == BLOCK { return "after block 1" }
+    if before <= (BLOCKS - 1) * BLOCK { return "before the last block" }
+    "after {before} bytes"
+}
+
+// Until the line's writer is about to ask, and a while for it to.
+func await_asking() {
+    while ASKING.load() == 0 { sleep(Duration.ms(1)) }
+    ASKING.store(0)
+    sleep(Duration.ms(50))
+}
+
+// One task writes blocks, one after another, and a line is asked for while it
+// waits part way through the first.
+func line_behind_blocks(threads: Int, from_thread: Bool) -> String {
+    var (reader, shared) = both_ends()
+    var group = try! TaskGroup(threads: threads)
+    let blocks = group.spawn(write_blocks(shared, repeated(97, BLOCK), BLOCKS))
+    let first = try! reader.read(size: 1)
+    assert(first.len() == 1, "no first byte")
+    var before = 0
+    let line = repeated(98, 10)
+    if from_thread {
+        var writing = try! Thread.spawn { [shared, line] in write_line(shared, line) }
+        await_asking()
+        let reading = group.spawn(rest_before_line(move reader))
+        assert(writing.join() == 10, "a short line")
+        assert(blocks.join() == BLOCK * BLOCKS, "short blocks")
+        close_last(move shared)
+        before = reading.join()
+    } else {
+        let writing = group.spawn(write_line(shared, line))
+        await_asking()
+        let reading = group.spawn(rest_before_line(move reader))
+        assert(writing.join() == 10, "a short line")
+        assert(blocks.join() == BLOCK * BLOCKS, "short blocks")
+        close_last(move shared)
+        before = reading.join()
+    }
+    where_line_came(before + 1)
+}
+
+func rest_before_line(reader: File) -> Int {
+    var file = move reader
+    letters_before_line(&var file)
+}
+
+// Two threads write blocks side by side, and a task asks for a line.
+func line_behind_threads() -> String {
+    var (reader, shared) = both_ends()
+    let block = repeated(97, BLOCK)
+    var one = try! Thread.spawn { [shared, block] in write_blocks(shared, block, BLOCKS / 2) }
+    var two = try! Thread.spawn { [shared, block] in write_blocks(shared, block, BLOCKS / 2) }
+    let first = try! reader.read(size: 1)
+    assert(first.len() == 1, "no first byte")
+    var group = TaskGroup()
+    let writing = group.spawn(write_line(shared, repeated(98, 10)))
+    await_asking()
+    let reading = group.spawn(rest_before_line(move reader))
+    assert(writing.join() == 10, "a short line")
+    assert(one.join() + two.join() == BLOCK * BLOCKS, "short blocks")
+    close_last(move shared)
+    where_line_came(reading.join() + 1)
+}
+
+func write_lines(f: Arc<File>, letter: UInt8) -> Int {
+    let line = repeated(letter, 8)
+    let _ = BEGUN.fetch_add(1)
+    write_blocks(f, line, LINES)
+}
+
+// Behind a write that waits, three tasks ask to write many lines each: every one
+// has written some before the first of them has written all of its own.
+func many_lines(threads: Int) -> String {
+    var (reader, shared) = both_ends()
+    BEGUN.store(0)
+    var group = try! TaskGroup(threads: threads)
+    let _ = group.spawn(write_blocks(shared, repeated(100, BLOCK), 1))
+    assert((try! reader.read(size: 1)).len() == 1, "no first byte")
+    for i in 0..3 { let _ = group.spawn(write_lines(shared, (97 + i) as UInt8)) }
+    while BEGUN.load() < 3 { sleep(Duration.ms(1)) }
+    sleep(Duration.ms(50))
+    let reading = group.spawn(begun_before_one_ended(move reader))
+    // The tasks' copies end with them, and the file closes with the last.
+    let _ = move shared
+    if reading.join() { "each writer began before one ended" } else { "one writer kept another out" }
+}
+
+// Whether each of `a`, `b` and `c` has come before all of any one of them has.
+func begun_before_one_ended(reader: File) -> Bool {
+    var file = move reader
+    var seen: [Int; 4] = [0; 4]
+    var fair = true
+    while {
+        let piece = try! file.read(size: 4096)
+        if piece.is_empty() { return fair && seen[0] + seen[1] + seen[2] == 3 * 8 * LINES }
+        for byte in piece.iter() {
+            let i = (byte as Int) - 97
+            seen[i] += 1
+            if i < 3 && seen[i] == 8 * LINES && (seen[0] == 0 || seen[1] == 0 || seen[2] == 0) { fair = false }
+        }
+    }
+}
+
+// Each run of one letter in what is read to the end, with its length.
+func sequence(reader: File) -> String {
+    var file = move reader
+    var out = ""
+    var letter = Byte(0)
+    var count = 0
+    while {
+        let piece = try! file.read(size: 65_536)
+        for byte in piece.iter() {
+            if byte != letter {
+                if count > 0 { out = "{out} {letter_name(letter)}{count}" }
+                letter = byte
+                count = 0
+            }
+            count += 1
+        }
+        if piece.is_empty() { return "{out} {letter_name(letter)}{count}" }
+    }
+}
+
+func letter_name(letter: Byte) -> String {
+    (try! Scalar(value: letter as Int)).to_string()
+}
+
+// Behind a write that waits stand five; the first, the third and the last of
+// them are cancelled. One thread runs each task until it waits, so each has
+// asked, in turn, once a sleep is over.
+func cancelled_in_the_queue() -> String {
+    var (reader, shared) = both_ends()
+    var group = TaskGroup()
+    let first = group.spawn(answer(shared, repeated(97, BLOCK)))
+    var waiting = Vector<Task<String>>()
+    for i in 0..5 { try! waiting.push(group.spawn(answer(shared, repeated((98 + i) as UInt8, 1000)))) }
+    sleep(Duration.ms(1))
+    // The last of them first, so that each still stands at its number.
+    for back in 0..3 {
+        waiting[4 - 2 * back].cancel()
+        let said = waiting.remove(at: 4 - 2 * back).join()
+        assert(said == "write failed (interrupted)", "the cancelled write says {}", said)
+    }
+    let reading = group.spawn(sequence(move reader))
+    assert(first.join() == "{BLOCK}", "the first write is short")
+    while waiting.len() > 0 { assert(waiting.pop()!.join() == "1000", "a write is short") }
+    close_last(move shared)
+    reading.join()
+}
+
+func set_cancel(address: Int) unsafe {
+    (address as UnsafePointer<Bool>)[0] = true
+}
+
+static CANCEL_AT: Atomic<Int>
+
+// Ends its write, which gives the next task the turn, and cancels that task
+// before it has run again: nothing between the two suspends.
+func write_then_cancel_next(f: Arc<File>, data: Data) -> Int {
+    let count = try! f.value().write(data)
+    set_cancel(CANCEL_AT.load())
+    count
+}
+
+func cancelled_with_the_turn() -> String {
+    var (reader, shared) = both_ends()
+    var group = TaskGroup()
+    let first = group.spawn(write_then_cancel_next(shared, repeated(97, BLOCK)))
+    let next = group.spawn(answer(shared, repeated(98, 1000)))
+    CANCEL_AT.store(next.cancel_addr())
+    let last = group.spawn(answer(shared, repeated(99, 1000)))
+    sleep(Duration.ms(1))
+    let reading = group.spawn(sequence(move reader))
+    let _ = first.join()
+    let said = next.join()
+    assert(last.join() == "1000", "the last write is short")
+    close_last(move shared)
+    "{said},{reading.join()}"
+}
+
+static STOP: Atomic<Int>
+
+func write_until_stopped(f: Arc<File>, line: Data) {
+    while STOP.load() == 0 { let _ = try! f.value().write(line) }
+}
+
+func read_all(reader: File) -> Int {
+    var file = move reader
+    var total = 0
+    while {
+        let piece = try! file.read(size: 65_536)
+        if piece.is_empty() { return total }
+        total += piece.len()
+    }
+}
+
+// Behind a writer on another thread that never stops, one write after another is
+// asked for and cancelled at once, so that some are cancelled in the moment the
+// turn comes to them. A turn lost that way would leave the last write waiting.
+func cancelled_about_then() -> String {
+    var (reader, shared) = both_ends()
+    var group = try! TaskGroup(threads: 4)
+    let reading = group.spawn(read_all(move reader))
+    let line = repeated(97, 100)
+    let busy = group.spawn(write_until_stopped(shared, line))
+    var whole = 0
+    for k in 0..500 {
+        let asked = group.spawn(answer(shared, line))
+        var spins = 0
+        while spins < k * 7 % 400 { spins += 1 }
+        asked.cancel()
+        let said = asked.join()
+        if said == "100" { whole += 1 } else { assert(said == "write failed (interrupted)", "a write says {}", said) }
+    }
+    STOP.store(1)
+    busy.join()
+    let last = group.spawn(answer(shared, line)).join()
+    close_last(move shared)
+    assert(reading.join() % 100 == 0, "a torn line")
+    if last == "100" { "the last write is whole" } else { last }
+}
+
+// The write that waits for room ends by an error, and the one behind it has its
+// turn, to learn the same.
+func reader_goes() -> String {
+    ignore_broken_pipe()
+    var (reader, shared) = both_ends()
+    var group = TaskGroup()
+    let first = group.spawn(answer(shared, repeated(97, BLOCK)))
+    let next = group.spawn(answer(shared, repeated(98, 10)))
+    sleep(Duration.ms(1))
+    try! reader.close()
+    "{first.join()}, {next.join()}"
+}
+
+func ignore_broken_pipe() unsafe {
+    let _ = signal(SIGPIPE, IGNORED)
+}
+
+func main() {
+    print("a task's line, one thread: {}", line_behind_blocks(threads: 1, from_thread: false))
+    print("a task's line, a pool: {}", soon(line_behind_blocks(threads: 4, from_thread: false)))
+    print("a thread's line: {}", soon(line_behind_blocks(threads: 1, from_thread: true)))
+    print("a task's line beside threads: {}", soon(line_behind_threads()))
+    print("many lines, one thread: {}", many_lines(threads: 1))
+    print("many lines, a pool: {}", many_lines(threads: 4))
+    print("cancelled first, in the middle and last:{}", cancelled_in_the_queue())
+    print("cancelled as its turn comes: {}", cancelled_with_the_turn())
+    print("cancelled about when its turn comes, a pool: {}", cancelled_about_then())
+    print("the reader goes: {}", reader_goes())
+}
+
+// On another thread the line may be asked for a little later than it says.
+func soon(came: String) -> String {
+    if came == "after block 1" { "before the last block" } else { came }
+}

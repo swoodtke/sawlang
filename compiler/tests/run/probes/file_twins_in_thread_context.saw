@@ -1,0 +1,60 @@
+// probe: stated
+// about: in thread context `File.read(size:)` and `File.write` take their `blocking` twins, from a `Thread.spawn` body, a `blocking` `main` and a helper either calls, and a program that uses them only there asks no stream whether it is ready and links none of the task executor, conformance row K351 (SL-900)
+// speeds: -O0 -O2
+// ll omits: __saw_rt_fs_readable
+// ll omits: __saw_rt_fs_write_now
+// ll omits: __saw_rt_reactor_create
+// ll omits: __saw_rt_reactor_poll
+// ll omits: __saw_rt_set_thread_executor
+// ll omits: saw std.taskgroup.sweep
+// ll omits: saw std.taskgroup.this_executor
+// prints: main's: 5
+// prints: a thread's: 5
+// prints: a file's: 0
+// prints: a thread wrote: 5
+// prints: main read: 5
+import std.data.{Data}
+import std.file.{File}
+import std.path.{Path}
+
+extern "C" {
+    func mkfifo(path: UnsafePointer<Int8>, mode: Int32) -> Int32
+    func getpid() safe -> Int32
+}
+
+static OWNER_ONLY: Int32 = 0x180
+
+// Both ends of a new FIFO, each opened while the other waits for it.
+func both_ends() unsafe blocking -> (File, File) {
+    // The lane may run the two builds at once.
+    let path = "file_twins.{getpid()}.fifo"
+    assert(mkfifo(path.c_string()!, OWNER_ONLY) == 0, "mkfifo failed")
+    var writing = try! Thread.spawn { [path] in try! File.create(Path(s: path)) }
+    let reader = try! File.open(Path(s: path))
+    let writer = writing.join()
+    try! File.remove(Path(s: path))
+    (move reader, move writer)
+}
+
+func piece(f: &var File) -> Int {
+    (try! f.read(size: 100)).len()
+}
+
+func main() blocking {
+    var (reader, writer) = both_ends()
+    let hello = try! "hello".to_data()
+    let _ = try! writer.write(hello)
+    print("main's: {}", piece(&var reader))
+    var on_thread = try! Thread.spawn { [move reader] in
+        var file = move reader
+        piece(&var file)
+    }
+    let _ = try! writer.write(hello)
+    print("a thread's: {}", on_thread.join())
+    var empty = try! File.open(Path(s: "/dev/null"))
+    print("a file's: {}", piece(&var empty))
+    var (reading, writing) = both_ends()
+    var from_thread = try! Thread.spawn { [move writing] in try! writing.write(try! "hello".to_data()) }
+    print("a thread wrote: {}", from_thread.join())
+    print("main read: {}", piece(&var reading))
+}
