@@ -1,0 +1,12 @@
+// refuses: type.mismatch at 9:55
+// `borrows -> &var Int??` lends an `Int?`, so a stored `Int??` is one layer too
+// deep (SL-1357)
+// message: hands out a place of type `Int??`, and this accessor lends `Int?`
+
+struct Holder { r: Int?? }
+
+extension Holder {
+    func slot(&var self) borrows -> &var Int?? { lend self.r }
+}
+
+func main() {}

@@ -1,0 +1,13 @@
+// refuses: type.mismatch at 10:54
+// `lend self.r` of a stored `Int?` where the accessor lends an `Int` that may
+// be absent: the payload is what is lent (SL-1357)
+// message: `borrows -> &var Int?` lends a value that may be absent, never the Optional that stores it
+// message: `match self.r { case Some(var value) -> { lend value }, case None -> { return None } }`
+
+struct Holder { r: Int? }
+
+extension Holder {
+    func slot(&var self) borrows -> &var Int? { lend self.r }
+}
+
+func main() {}

@@ -1,0 +1,13 @@
+// refuses: type.mismatch at 10:54
+// a stored Optional element, lent read-only: a shared `match` on the subscript
+// may copy it, so the message names the element first (SL-1357)
+// message: `borrow let place = self.cells[i] { match place { case Some(value) -> { lend value }, case None -> { return None } } }`
+
+struct Row { cells: Vector<Int?> }
+extension Row: NoCopy {}
+
+extension Row {
+    func cell(&self, i: Int) borrows -> &Int? { lend self.cells[i] }
+}
+
+func main() {}

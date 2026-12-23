@@ -38,7 +38,7 @@ import sawtypecheck.binders.{TcBinder, tc_binder_of, tc_binder_text, tc_binding_
 import sawtypecheck.fold.{TcFold}
 import sawtypecheck.infer.{TcSolve, tc_solve}
 import sawtypecheck.lint.{Lint}
-import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT, TC_FLAG_STATIC, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
+import sawtypecheck.model.{TC_ANY_DEPTH, TC_BIND_DEFAULT, TC_EFFECT_BORROWS, TC_EFFECT_CONSUMES, TC_EFFECT_ESCAPING, TC_EFFECT_SENDABLE, TC_EFFECT_SYNC, TC_EFFECT_UNSAFE, TC_FLAG_BLOCKING, TC_FLAG_BORROWS_STRUCT, TC_FLAG_DERIVED_TWIN, TC_FLAG_STATIC, TC_FLAG_SYNTHESIZE_SHARED, TC_FLAG_UNSAFE_VAR, TC_FLAG_VARIADIC,
                                TC_TIER_EXPLICIT, TC_TIER_NOCOPY, TcAdjustKind, TcAllowance, TcCall, TcCapture, TcCaptureBlock, TcConstPosition, TcHeadKind, TcLend,
                                TcPendingConstant, TcReceiver, TcRole, TcSig, TcSource, TcStaticTyping, TcStatusKind, TcStaticVerdict, TcUse}
 import sawtypecheck.nodetable.{TcNodeTable, tc_node_table}
@@ -1815,7 +1815,12 @@ extension TcProgram {
         if slices && self.types.ty(t).b == self.types.ty(wanted).b {
             return
         }
-        if t != wanted && t != also && not self.has_error(wanted) {
+        let stored = t == also && sig.lending == TcLend.ConditionalPlace && not self.whole_optional_place(self.unparen(e))
+        if stored && self.expr_place[e] {
+            self.refuse_optional_lend(e, wanted, &sig)
+            return
+        }
+        if stored || (t != wanted && t != also && not self.has_error(wanted)) {
             var msg = StringBuilder()
             try! msg.append("`lend` hands out a place of type `")
             try! msg.append(self.type_text(t))
@@ -1824,6 +1829,77 @@ extension TcProgram {
             try! msg.append("`")
             self.refuse(e, "type.mismatch", msg.build())
         }
+    }
+
+    // `lend self.r` of a stored `T?` where the accessor lends a `T`: `-> &T?`
+    // is the lend of a `T` that may be absent, so the stored Optional is
+    // tested and its payload lent. A shared read of a subscript may copy its
+    // element, whose payload no accessor can lend, so there the element is
+    // named by a `borrow let` block first. A `@synthesize(shared)` body is
+    // checked in both modes, which no `var` payload binding meets, so it tests
+    // the Optional and lends through `!`; there too an element is named before
+    // it is tested, since a method on it would copy it where its type is open.
+    func refuse_optional_lend(&var self, e: Int, wanted: Int, sig: &TcSig) {
+        let exclusive = sig.lending_exclusive
+        let both_modes = (sig.flags & (TC_FLAG_SYNTHESIZE_SHARED | TC_FLAG_DERIVED_TWIN)) != 0
+        let place = self.text(self.current, e)
+        let element = self.subscript_in_chain(e)
+        let named = not exclusive && element
+        var msg = StringBuilder()
+        try! msg.append("`lend` hands out a place of type `")
+        try! msg.append(self.type_text(wanted))
+        try! msg.append("?`, and this accessor lends `")
+        try! msg.append(self.type_text(wanted))
+        try! msg.append("`: `borrows -> ")
+        try! msg.append(if exclusive { "&var " } else { "&" })
+        try! msg.append(self.type_text(wanted))
+        try! msg.append("?` lends a value that may be absent, never the Optional that stores it. Lend the payload where there is one: `")
+        if both_modes && element {
+            try! msg.append("borrow let place = ")
+            try! msg.append(place)
+            try! msg.append(" \{ if place.is_none() \{ return None \} \}`, then `lend ")
+            try! msg.append(place)
+            try! msg.append("!`")
+            self.refuse(e, "type.mismatch", msg.build())
+            return
+        }
+        if both_modes {
+            try! msg.append("if ")
+            try! msg.append(place)
+            try! msg.append(".is_none() \{ return None \}`, then `lend ")
+            try! msg.append(place)
+            try! msg.append("!`")
+            self.refuse(e, "type.mismatch", msg.build())
+            return
+        }
+        if named {
+            try! msg.append("borrow let place = ")
+            try! msg.append(place)
+            try! msg.append(" \{ match place")
+        } else {
+            try! msg.append("match ")
+            try! msg.append(place)
+        }
+        try! msg.append(" \{ case Some(")
+        try! msg.append(if exclusive { "var " } else { "" })
+        try! msg.append("value) -> \{ lend value \}, case None -> \{ return None \} \}")
+        if named {
+            try! msg.append(" \}")
+        }
+        try! msg.append("`")
+        self.refuse(e, "type.mismatch", msg.build())
+    }
+
+    // Whether place `e` is read through a subscript.
+    func subscript_in_chain(&self, e: Int) -> Bool {
+        var at = e
+        while at >= 0 && not self.is_leaf(at) {
+            if self.has_alt(at, Alt.Expr_Subscript_Single) || self.has_alt(at, Alt.Expr_Subscript_Multi) {
+                return true
+            }
+            at = self.res.first_node_child(at)
+        }
+        false
     }
 
     // `guard let x = e else { ... }`: the binding outlives the guard.

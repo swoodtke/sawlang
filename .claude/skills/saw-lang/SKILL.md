@@ -1099,7 +1099,11 @@ var u = w.copy()       // explicit duplicate
   the method. Fence: a second `?` hop past the lend is not supported — bind
   first.
   **`borrows -> &T?` / `-> &var T?` is the CONDITIONAL lend**: each path either `lend`s or
-  plainly `return None`. The absent path opens NO window and runs NO epilogue.
+  plainly `return None`. It lends a `T`, so `lend self.r` of a stored `r: T?` is
+  `type.mismatch`: write `match self.r { case Some(var value) -> { lend value },
+  case None -> { return None } }` (no `var` under `-> &T?`; in a
+  `@synthesize(shared)` body, `if self.r.is_none() { return None }` then
+  `lend self.r!`). The absent path opens NO window and runs NO epilogue.
   An `if let`/`if var` over one BINDS THE PLACE: `if let c = g.at(i) { … } else { … }`,
   `if var e = m.find(&k) { e.n += 1 }` (the write lands in the map),
   `case Some(var x) ->`, `while var e = it.find(&k) { … }` (re-lends each

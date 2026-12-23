@@ -1,0 +1,14 @@
+// refuses: type.mismatch at 11:46
+// the same through a `&self` accessor (SL-1357)
+// message: `match self.r { case Some(value) -> { lend value }, case None -> { return None } }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Holder { r: Res? }
+extension Holder: NoCopy {}
+
+extension Holder {
+    func slot(&self) borrows -> &Res? { lend self.r }
+}
+
+func main() {}

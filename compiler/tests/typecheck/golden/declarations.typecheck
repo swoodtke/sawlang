@@ -96,10 +96,10 @@
       (48:14-48:18 SelfExpr declarations.Account place project)
       (48:27-48:32 Name Int place copy))
     (Account.find 51:17
-      (52:14-52:37 Call.paren Int? value borrow (call std.vector.Vector.get(index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>)))
+      (52:14-52:38 Call.paren Int? place borrow (call std.vector.Vector.find(index: Int) (owner std.vector.Vector<Int, std.alloc.GlobalAllocator>)))
       (52:14-52:26 Member std.vector.Vector<Int, std.alloc.GlobalAllocator> (borrow &std.vector.Vector<Int, std.alloc.GlobalAllocator>) place borrow)
       (52:14-52:18 SelfExpr declarations.Account place project)
-      (52:31-52:36 Name Int place copy))
+      (52:32-52:37 Name Int place copy))
     (Account.held 55:17
       (56:14-56:21 Member Int place borrow)
       (56:14-56:18 SelfExpr declarations.Account place project))

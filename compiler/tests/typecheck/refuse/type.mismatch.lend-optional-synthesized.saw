@@ -1,0 +1,13 @@
+// refuses: type.mismatch at 10:54
+// a stored Optional in a `@synthesize(shared)` body, which holds in both modes
+// (SL-1357)
+// message: `if self.r.is_none() { return None }`, then `lend self.r!`
+
+struct Holder { r: Int? }
+
+extension Holder {
+    @synthesize(shared)
+    func slot(&var self) borrows -> &var Int? { lend self.r }
+}
+
+func main() {}

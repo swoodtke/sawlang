@@ -7433,6 +7433,44 @@ func main() {}
 splits in two: an ordinary function finds the index, and the accessor lends it.
 `libs/toml` is the worked example (`TomlTable`'s search beside `table`).
 
+**A conditional lend lends a `T`, never a stored `T?`.** `-> &var Int?` is the
+lend of an `Int` that may be absent, so `lend self.r` on a field `r: Int?` is
+refused: it hands out the Optional. Lend the payload where there is one:
+
+```saw-error
+// error-rule: type.mismatch
+// error-contains: never the Optional that stores it
+struct Holder { r: Int? }
+
+extension Holder {
+    func slot(&var self) borrows -> &var Int? { lend self.r }
+    // error: `lend` hands out a place of type `Int?`, and this accessor lends
+    //        `Int`: ... Lend the payload where there is one: `match self.r {
+    //        case Some(var value) -> { lend value }, case None -> { return None } }`
+}
+
+func main() {}
+```
+
+```saw
+struct Holder { r: Int? }
+
+extension Holder {
+    func slot(&var self) borrows -> &var Int? {
+        match self.r {
+            case Some(var value) -> { lend value },
+            case None -> { return None }
+        }
+    }
+}
+
+func main() {
+    var h = Holder(r: 3)
+    if var value = h.slot() { value += 1 }
+    print(h.r ?? 0)                          // prints: 4
+}
+```
+
 **The absent path opens no window and runs no epilogue.** There is nothing to
 lend, so there is nothing to close; the caller decides what absence means. A
 value read means `None`; a chain that reached *through* the place with `!` has

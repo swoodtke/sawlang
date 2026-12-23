@@ -1,0 +1,16 @@
+// refuses: type.mismatch at 13:52
+// a stored Optional element of an open type in a `@synthesize(shared)` body:
+// a method on the subscript would copy the element, so the message names it
+// first (SL-1357)
+// message: `borrow let place = self.v[0] { if place.is_none() { return None } }`, then `lend self.v[0]!`
+
+struct Holder<T> { v: Vector<T?> }
+extension Holder<T>: NoCopy {}
+
+extension Holder<T> {
+    // Lent in either mode.
+    @synthesize(shared)
+    func slot(&var self) borrows -> &var T? { lend self.v[0] }
+}
+
+func main() {}
