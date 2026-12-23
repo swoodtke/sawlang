@@ -1,0 +1,66 @@
+// probe: stated
+// about: a child starts with every signal at its default and none blocked, whatever the program that launches it ignores, blocks or watches, and a program started with SIGCHLD ignored still reads its children's exit codes, conformance row K330 (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_child_signals.c
+// prints: this program ignores or blocks its five signals: true
+// prints: signals its child ignores or blocks: 0
+// prints: ignored here, SIGTERM ends the child: 143
+// prints: blocked here, SIGQUIT ends the child: 131
+// prints: watched here, SIGINT ends the child: 130
+// prints: the watch hears this program's own signal: true
+// prints: with SIGCHLD ignored, a child's exit code: 5
+// Whoever starts this program may have it ignore more of them (Python ignores
+// SIGXFSZ), so only the child's count is exact.
+// The counting child is this program again, run with `count`. Each of the
+// others is a shell that sends itself the signal, so its end, 128 plus the
+// signal's number, is there only when the signal's default ran.
+import std.env.{Env}
+import std.process.{Command}
+import std.signal.{Signal, SignalWatch}
+import std.systemerror.{SystemErrorKind}
+
+// What `probe_signals_disturb` ignores or blocks.
+static DISTURBED: Int = 5
+
+extern "C" {
+    func probe_signals_disturb() safe
+    func probe_child_signal_ignore() safe
+    func probe_signals_disturbed() safe -> Int
+}
+
+// The argument at `index`, or `fallback` when there is none; any other
+// failure panics.
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func shell_exit(script: String) -> Int32 {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    try! c.wait()
+}
+
+func main() -> Int {
+    if argument_or(1, "").equals("count") {
+        return probe_signals_disturbed()
+    }
+    let watch = try! SignalWatch.watch(Signal.Interrupt)
+    probe_signals_disturb()
+    print("this program ignores or blocks its five signals: {}", probe_signals_disturbed() >= DISTURBED)
+    var counting = Command(program: try! Env.executable_path())
+    try! counting.arg("count")
+    print("signals its child ignores or blocks: {}", try! counting.wait())
+    print("ignored here, SIGTERM ends the child: {}", shell_exit("kill -TERM $$; exit 0"))
+    print("blocked here, SIGQUIT ends the child: {}", shell_exit("ulimit -c 0; kill -QUIT $$; exit 0"))
+    print("watched here, SIGINT ends the child: {}", shell_exit("kill -INT $$; exit 0"))
+    try! Signal.Interrupt.send_to_self()
+    print("the watch hears this program's own signal: {}", watch.next().is_ok())
+    probe_child_signal_ignore()
+    print("with SIGCHLD ignored, a child's exit code: {}", shell_exit("exit 5"))
+    0
+}

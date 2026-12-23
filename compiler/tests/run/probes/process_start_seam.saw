@@ -1,0 +1,376 @@
+// probe: stated
+// about: `__saw_rt_proc_start` puts each part of its record in place, the directory, the environment's changes, the standard streams, passed descriptors at their numbers and nothing else, a group or a session, and names what it could not do, conformance row K330; and a child's end is read any number of times before the reap that frees its pid (SL-1093)
+// speeds: -O0 -O2
+// c helper: process_start_seam.c
+// prints: environment: added, removed, kept
+// prints: cleared environment: added, unset
+// prints: directory: runs here, writes to the pipe
+// prints: null device: read nothing, wrote nothing: 0
+// prints: standard error follows standard output: out err
+// prints: passed at 30 and 50, nothing else: 30 50
+// prints: two passed at each other's numbers: ba
+// prints: a group of its own: true
+// prints: a session of its own: true
+// prints: neither: false
+// prints: no such program: -266
+// prints: a directory that is not there: -522
+// prints: a file as the directory: -528
+// prints: a directory as the program: -267
+// prints: a descriptor that is not open: -22
+// prints: a closed one whose number the directory would take: -22
+// prints: a closed one whose number the null device would take: -22
+// prints: a flag nobody defines: -14
+// prints: a number passed twice: -14
+// prints: a standard number passed: -14
+// prints: while it runs: status -1, reap -1
+// prints: while it is stopped: status -1
+// prints: at its end, asked twice: 7 7
+// prints: its pid is held: true
+// prints: reaped: 0
+// prints: its pid is free: true
+// prints: ended by SIGKILL: 265
+// prints: no process: -14 -14
+// prints: with standard input closed, a pipe's ends are above the streams: true
+// The seams are called as std calls them (runtime/ABI.md, "Process spawn").
+// The child that lists its descriptors is this program again, run with
+// `holds`, since a shell reads only single-digit descriptors.
+import std.directory.{Directory}
+import std.env.{Env}
+import std.path.{Path}
+import std.systemerror.{SystemErrorKind}
+
+struct Request {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<UnsafePointer<Int8>>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+}
+
+extern "C" {
+    func __saw_rt_proc_start(request: UnsafePointer<Request>) -> Int
+    func __saw_rt_proc_exit_status(pid: Int) -> Int
+    func __saw_rt_proc_reap(pid: Int) -> Int
+    func __saw_rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) -> Int
+    func __saw_rt_sleep_ns(ns: UInt64) safe
+    func close(fd: Int32) -> Int32
+    func dup(from: Int32) -> Int32
+    func dup2(from: Int32, to: Int32) -> Int32
+    func read(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func write(fd: Int32, bytes: UnsafePointer<UInt8>, count: Int) -> Int
+    func fcntl(fd: Int32, command: Int32, value: Int32) safe -> Int32
+    func strdup(text: UnsafePointer<Int8>) -> UnsafePointer<Int8>
+    func getpid() safe -> Int32
+    func getpgrp() safe -> Int32
+    func getsid(pid: Int32) safe -> Int32
+    func kill(pid: Int32, signal: Int32) -> Int32
+    func probe_await_stopped(pid: Int)
+    func probe_continue(pid: Int)
+}
+
+static INHERITED: Int = -1
+static NULL_DEVICE: Int = -2
+static FOLLOWS_OUTPUT: Int = -3
+static CLEAR_ENVIRONMENT: Int = 1
+static LEADS_GROUP: Int = 2
+static LEADS_SESSION: Int = 4
+static WOULD_BLOCK: Int = -1
+static TICK_NANOS: UInt64 = 1_000_000
+static F_GETFD: Int32 = 1
+static LETTER_A: UInt8 = 97
+static LETTER_B: UInt8 = 98
+// Above what an emulated program starts with: Rosetta opens a few of its own.
+static LOWEST_LOOKED_AT: Int32 = 20
+static HIGHEST_LOOKED_AT: Int32 = 100
+
+// The argument at `index`, or `fallback` when there is none; any other
+// failure panics.
+func argument_or(index: Int, fallback: String) -> String {
+    match Env.argument(index) {
+        case Ok(value) -> value,
+        case Err(e) if e.kind() == SystemErrorKind.NotFound -> fallback,
+        case Err(e) -> panic("{}", e)
+    }
+}
+
+func pipe_ends(ours: Int) unsafe -> (Int, Int) {
+    var ends: [Int; 2] = [0; 2]
+    let opened = __saw_rt_pipe_open((&var ends) as UnsafePointer<Int>, ours)
+    if opened != 0 {
+        panic("pipe_open answered {}", opened)
+    }
+    (ends[0], ends[1])
+}
+
+// What a child is started with beside its program and arguments.
+struct Setup {
+    environment: Vector<String>
+    directory: String
+    input: Int
+    output: Int
+    error: Int
+    passed: Vector<Int>
+    flags: Int
+}
+extension Setup: NoCopy {}
+
+extension Setup {
+    init() -> Setup {
+        Setup(environment: [], directory: "", input: INHERITED, output: INHERITED, error: INHERITED, passed: [],
+              flags: 0)
+    }
+}
+
+// `text` as a C string that lives as long as the program.
+func c_text(text: String) unsafe -> UnsafePointer<Int8> {
+    strdup(text.c_string()!)
+}
+
+func start(program: String, arguments: Vector<String>, setup: &Setup) unsafe -> Int {
+    var argv = Vector<UnsafePointer<Int8>>()
+    try! argv.push(c_text(program))
+    for a in arguments { try! argv.push(c_text(a)) }
+    try! argv.push(0 as UnsafePointer<Int8>)
+    var changes = Vector<UnsafePointer<Int8>>()
+    for e in setup.environment { try! changes.push(c_text(e)) }
+    try! changes.push(0 as UnsafePointer<Int8>)
+    var passed: Vector<Int> = setup.passed.copy()
+    let count = passed.len() / 2
+    try! passed.push(0)
+    var request = Request(program: c_text(program), arguments: (&var argv[0]) as UnsafePointer<UnsafePointer<Int8>>,
+                          environment: ((&var changes[0]) as UnsafePointer<UnsafePointer<Int8>>) as Int,
+                          directory: if setup.directory.is_empty() { 0 } else { c_text(setup.directory) as Int },
+                          standard_input: setup.input, standard_output: setup.output, standard_error: setup.error,
+                          passed: ((&var passed[0]) as UnsafePointer<Int>) as Int, passed_count: count,
+                          flags: setup.flags)
+    __saw_rt_proc_start((&var request) as UnsafePointer<Request>)
+}
+
+func ended(pid: Int) unsafe -> Int {
+    let status = unreaped(pid)
+    if __saw_rt_proc_reap(pid) != 0 {
+        panic("a child that ended is reaped at once")
+    }
+    status
+}
+
+func collected(fd: Int) unsafe -> String {
+    var text = StringBuilder()
+    var byte: [UInt8; 1] = [0; 1]
+    while {
+        let n = read(fd as Int32, (&var byte) as UnsafePointer<UInt8>, 1)
+        if n == 1 {
+            try! text.append(Byte(byte[0]))
+        } else if n == 0 {
+            break
+        } else {
+            __saw_rt_sleep_ns(TICK_NANOS)
+        }
+    }
+    text.build().trim()
+}
+
+// What the child wrote to its standard output, once it has ended.
+func said(program: String, arguments: Vector<String>, setup: Setup) unsafe -> String {
+    let (ours, theirs) = pipe_ends(0)
+    var given = move setup
+    given.output = theirs
+    let pid = start(program, move arguments, &given)
+    let _ = close(theirs as Int32)
+    if pid < 0 {
+        panic("the child did not start: {}", pid)
+    }
+    let text = collected(ours)
+    let _ = close(ours as Int32)
+    let _ = ended(pid)
+    text
+}
+
+func shell_said(script: String, setup: Setup) unsafe -> String {
+    said("/bin/sh", ["-c", script], move setup)
+}
+
+func lead_said(program: String, flags: Int) unsafe -> String {
+    var setup = Setup()
+    setup.flags = flags
+    said(program, ["leads"], move setup)
+}
+
+// The answer to a start that fails.
+func refusal(program: String, setup: Setup) unsafe -> Int {
+    let pid = start(program, [], &setup)
+    if pid > 0 {
+        let _ = ended(pid)
+    }
+    pid
+}
+
+// The descriptors from LOWEST_LOOKED_AT up this process holds, on one line.
+func holds() -> String {
+    var text = StringBuilder()
+    var fd: Int32 = LOWEST_LOOKED_AT
+    while fd < HIGHEST_LOOKED_AT {
+        if fcntl(fd, F_GETFD, 0) >= 0 {
+            try! text.append("{fd} ")
+        }
+        fd = fd + 1
+    }
+    text.build()
+}
+
+func child_mode(program: String) unsafe -> Bool {
+    let mode = argument_or(1, "")
+    if mode.equals("holds") {
+        print(holds())
+    } else if mode.equals("leads") {
+        print("{} {}", getpgrp() == getpid(), getsid(0) == getpid())
+    } else {
+        return false
+    }
+    true
+}
+
+func descriptors(program: String) unsafe {
+    let (a, a_write) = pipe_ends(1)
+    let (b, b_write) = pipe_ends(1)
+    var letter: [UInt8; 1] = [LETTER_A]
+    let _ = write(a_write as Int32, (&var letter) as UnsafePointer<UInt8>, 1)
+    letter[0] = LETTER_B
+    let _ = write(b_write as Int32, (&var letter) as UnsafePointer<UInt8>, 1)
+
+    // Strays below, between and above the numbers passed, none close-on-exec.
+    let strays: Vector<Int32> = [25, 40, 49, 51, 90]
+    for stray in strays { let _ = dup2(a as Int32, stray) }
+    var setup = Setup()
+    setup.passed = [a, 30, b, 50]
+    print("passed at 30 and 50, nothing else: {}", said(program, ["holds"], move setup))
+    for stray in strays { let _ = close(stray) }
+
+    // 8 and 9 here, each passed at the other's number.
+    let _ = dup2(a as Int32, 8)
+    let _ = dup2(b as Int32, 9)
+    var swapped = Setup()
+    swapped.passed = [8, 9, 9, 8]
+    print("two passed at each other's numbers: {}", shell_said("head -c 1 <&8; head -c 1 <&9", move swapped))
+    let own: Vector<Int> = [8, 9, a, a_write, b, b_write]
+    for fd in own { let _ = close(fd as Int32) }
+}
+
+func refusals() unsafe {
+    var absent = Setup()
+    absent.directory = "/no/such/directory"
+    print("no such program: {}", refusal("/no/such/program", Setup()))
+    print("a directory that is not there: {}", refusal("/bin/sh", move absent))
+    var file = Setup()
+    file.directory = "/etc/hosts"
+    print("a file as the directory: {}", refusal("/bin/sh", move file))
+    print("a directory as the program: {}", refusal("/etc", Setup()))
+    var closed = Setup()
+    closed.passed = [9999, 7, 2, 9999]
+    print("a descriptor that is not open: {}", refusal("/bin/sh", move closed))
+    // What a launch opens for itself takes the lowest free number, which must
+    // not stand in for the one the request names.
+    let free = dup(1)
+    let _ = close(free)
+    var before_directory = Setup()
+    before_directory.directory = "/"
+    before_directory.input = free as Int
+    print("a closed one whose number the directory would take: {}", refusal("/bin/sh", move before_directory))
+    var before_null = Setup()
+    before_null.input = NULL_DEVICE
+    before_null.passed = [free as Int, 30]
+    print("a closed one whose number the null device would take: {}", refusal("/bin/sh", move before_null))
+    var unknown = Setup()
+    unknown.flags = 1024
+    print("a flag nobody defines: {}", refusal("/bin/sh", move unknown))
+    var twice = Setup()
+    twice.passed = [0, 7, 1, 7]
+    print("a number passed twice: {}", refusal("/bin/sh", move twice))
+    var standard = Setup()
+    standard.passed = [0, 2]
+    print("a standard number passed: {}", refusal("/bin/sh", move standard))
+}
+
+func unreaped(pid: Int) unsafe -> Int {
+    var status = __saw_rt_proc_exit_status(pid)
+    while status == WOULD_BLOCK {
+        __saw_rt_sleep_ns(TICK_NANOS)
+        status = __saw_rt_proc_exit_status(pid)
+    }
+    status
+}
+
+// A child that waits on its standard input, a pipe this program holds open,
+// after it stops itself once.
+func ends() unsafe {
+    let (theirs, ours) = pipe_ends(1)
+    var gated = Setup()
+    gated.input = theirs
+    let pid = start("/bin/sh", ["-c", "kill -STOP $$; read gate; exit 7"], &gated)
+    let _ = close(theirs as Int32)
+    probe_await_stopped(pid)
+    let stopped = __saw_rt_proc_exit_status(pid)
+    probe_continue(pid)
+    print("while it runs: status {}, reap {}", __saw_rt_proc_exit_status(pid), __saw_rt_proc_reap(pid))
+    print("while it is stopped: status {}", stopped)
+    let _ = close(ours as Int32)
+    print("at its end, asked twice: {} {}", unreaped(pid), __saw_rt_proc_exit_status(pid))
+    print("its pid is held: {}", kill(pid as Int32, 0) == 0)
+    print("reaped: {}", __saw_rt_proc_reap(pid))
+    print("its pid is free: {}", kill(pid as Int32, 0) != 0)
+    print("ended by SIGKILL: {}", ended(start("/bin/sh", ["-c", "kill -KILL $$"], &Setup())))
+    print("no process: {} {}", __saw_rt_proc_exit_status(0), __saw_rt_proc_reap(-1))
+}
+
+func main() unsafe {
+    let program = try! Env.executable_path()
+    if child_mode(program) {
+        return
+    }
+    try! Env.set("SAW_PROBE_GONE", "here")
+    try! Env.set("SAW_PROBE_KEPT", "kept")
+    var changed = Setup()
+    changed.environment = ["SAW_PROBE_NEW=added", "SAW_PROBE_GONE"]
+    let script = "echo \"$SAW_PROBE_NEW, $\{SAW_PROBE_GONE-removed\}, $SAW_PROBE_KEPT\""
+    print("environment: {}", shell_said(script, move changed))
+    var cleared = Setup()
+    cleared.environment = ["SAW_PROBE_NEW=added"]
+    cleared.flags = CLEAR_ENVIRONMENT
+    print("cleared environment: {}", shell_said("echo \"$SAW_PROBE_NEW, $\{SAW_PROBE_KEPT-unset\}\"", move cleared))
+
+    let root = Path(s: "/tmp")
+    let place = root.join("saw_probe_start_{getpid()}")
+    try! Directory.create(place)
+    let dir = place.as_string()
+    let _ = shell_said("cd '{dir}' && printf '#!/bin/sh\\necho runs here, writes to the pipe\\n' > tool && chmod +x tool",
+                       Setup())
+    var placed = Setup()
+    placed.directory = dir
+    print("directory: {}", said("./tool", [], move placed))
+    let _ = shell_said("rm -rf '{dir}'", Setup())
+
+    var quiet = Setup()
+    quiet.input = NULL_DEVICE
+    quiet.output = NULL_DEVICE
+    quiet.error = NULL_DEVICE
+    let pid = start("/bin/sh", ["-c", "echo shown; echo shown >&2; read line && exit 1; exit 0"], &quiet)
+    print("null device: read nothing, wrote nothing: {}", ended(pid))
+    var merged = Setup()
+    merged.error = FOLLOWS_OUTPUT
+    print("standard error follows standard output: {}",
+          shell_said("echo out; echo err >&2", move merged).replace("\n", " "))
+    descriptors(program)
+    print("a group of its own: {}", lead_said(program, LEADS_GROUP).starts_with("true"))
+    print("a session of its own: {}", lead_said(program, LEADS_SESSION).equals("true true"))
+    print("neither: {}", lead_said(program, 0).starts_with("true"))
+    refusals()
+    ends()
+    let _ = close(0)
+    let (low, high) = pipe_ends(0)
+    print("with standard input closed, a pipe's ends are above the streams: {}", low > 2 && high > 2)
+}

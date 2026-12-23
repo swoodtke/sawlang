@@ -6,9 +6,6 @@
 // prints: subject: ./missing
 // prints: not executable: launch "./plain" failed (permission denied)
 // prints: a directory: launch "./adir" failed (permission denied)
-// prints: no #! line: launch "./script" failed (not an executable)
-// prints: not a program: launch "./object" failed (not an executable)
-// prints: kind NotExecutable: true
 // prints: exits 127: Ok(127)
 // prints: NUL in the program: spawn "./pl\0ain" failed (invalid argument)
 // prints: NUL in an argument: spawn "/bin/echo" failed (invalid argument)
@@ -18,9 +15,10 @@
 // prints: PATH passes a refusal by: Ok(7)
 // prints: PATH holding only a refusal: launch "tool" failed (permission denied)
 // prints: an empty PATH entry is the working directory: Ok(5)
+// A file that is no program is process_launch_of_no_program.saw's.
 // The fixtures live in a scratch directory of the program's own, which it
 // makes its working directory, so every subject is a short relative name.
-import std.data.{Data}
+import std.data
 import std.directory.{Directory}
 import std.env.{Env}
 import std.file.{File}
@@ -68,22 +66,12 @@ func main() {
     try! Directory.set_current(dir)
     put("plain", "#!/bin/sh\nexit 0\n")
     try! Directory.create(Path(s: "adir"))
-    put("script", "exit 3\n")
-    var object = try! File.create(Path(s: "object"))
-    var junk = Data()
-    var b = 1
-    while b < 17 {
-        try! junk.push(b as UInt8)
-        b = b + 1
-    }
-    let _ = try! object.write(junk)
-    try! object.close()
     try! Directory.create(Path(s: "d1"))
     try! Directory.create(Path(s: "d2"))
     put("d1/tool", "#!/bin/sh\nexit 1\n")
     put("d2/tool", "#!/bin/sh\nexit 7\n")
     put("five", "#!/bin/sh\nexit 5\n")
-    run_shell("chmod +x script object d2/tool five")
+    run_shell("chmod +x d2/tool five")
 
     print("not found on PATH: {}", waited(Command(program: "saw_probe_no_such_program")))
     match Command(program: "./missing").wait() {
@@ -95,14 +83,6 @@ func main() {
     }
     print("not executable: {}", waited(Command(program: "./plain")))
     print("a directory: {}", waited(Command(program: "./adir")))
-    print("no #! line: {}", waited(Command(program: "./script")))
-    match Command(program: "./object").wait() {
-        case Ok(code) -> print("not a program UNEXPECTED Ok({})", code),
-        case Err(e) -> {
-            print("not a program: {}", e)
-            print("kind NotExecutable: {}", e.kind() == SystemErrorKind.NotExecutable)
-        }
-    }
     var exits = Command(program: "/bin/sh")
     try! exits.arg("-c")
     try! exits.arg("exit 127")

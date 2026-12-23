@@ -98,7 +98,12 @@ RUNTIME_SEAMS = frozenset({
     "__saw_rt_env_unset",
     "__saw_rt_env_get",
     "__saw_rt_env_contains",
-    # Process spawn, and the child wait no thread sits in.
+    # A child's launch, its end read without the reap, the reap, and its pipes.
+    "__saw_rt_proc_start",
+    "__saw_rt_proc_exit_status",
+    "__saw_rt_proc_reap",
+    "__saw_rt_pipe_open",
+    # The same launch behind a job, and the child wait no thread sits in.
     "__saw_rt_proc_spawn",
     "__saw_rt_proc_spawn_env",
     "__saw_rt_proc_read_stdout",

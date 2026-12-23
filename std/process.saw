@@ -3,12 +3,14 @@
 //! The child is spawned with a real argument vector, never a shell command
 //! line, so each argument reaches it as one element, whatever bytes it holds.
 //! It inherits this process's standard input, output and error and no other
-//! descriptor. Every failure names the program, and a program that cannot be
-//! executed is a failure of its own, so an exit status is always the child's.
-//! `wait` runs the program to its exit; `spawn` starts the child and returns at
-//! once, and its `Child` is waited for the same way. Either wait parks a task
-//! on the child's exit, so siblings run for the child's whole life, and blocks
-//! the thread in a `Thread.spawn` body or a `blocking` function.
+//! descriptor, and it starts with every signal at its default and none
+//! blocked, whatever this process ignores, blocks or watches. Every failure
+//! names the program, and a program that cannot be executed is a failure of
+//! its own, so an exit status is always the child's. `wait` runs the program
+//! to its exit; `spawn` starts the child and returns at once, and its `Child`
+//! is waited for the same way. Either wait parks a task on the child's exit, so
+//! siblings run for the child's whole life, and blocks the thread in a
+//! `Thread.spawn` body or a `blocking` function.
 //! `output` and `output_bytes` park on the child's pipe and on its exit, and a
 //! `sync` function or a `Thread.spawn` body cannot call them.
 //! `env` sets a variable in the child's environment only. A `Command` holds no
@@ -17,6 +19,8 @@
 //! A wait that is cancelled leaves its child running. The child's record is
 //! kept on a process-wide list, and each later spawn reaps the children on it
 //! that have exited, so a cancelled `wait` or `output` leaves no zombie behind.
+//! A spawn in a process started with `SIGCHLD` ignored restores the default,
+//! since the system would otherwise reap the child before its `wait`.
 //!
 //! `Process.exit` ends this process.
 

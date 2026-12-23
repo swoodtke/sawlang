@@ -765,12 +765,10 @@ captured right after). C-string args.
 **The environment lock (SL-737).** libc's `setenv`/`unsetenv`/`getenv` are
 not thread-safe against each other: a set may reallocate `environ`, or free a
 value, while another thread's get walks it. A runtime therefore serializes
-these four seams and both spawn seams with one process-global lock, and a
-read copies what it needs before the lock is released. A spawn holds it in
-the parent across `fork`, so the child's copy of the environment is never
-caught half rewritten; the child inherits it held and never takes or
-releases it, so nothing between `fork` and `exec` may reach an environment
-seam. std reaches the environment through these seams alone. The lock covers
+these four seams and every launch of a child with one process-global lock, and
+a read copies what it needs before the lock is released. A launch copies the
+environment it hands its child in the same way, so the child never gets one
+caught half rewritten. std reaches the environment through these seams alone. The lock covers
 Saw's own calls only: C code that calls `getenv`/`setenv` on other threads,
 and libc's own internal readers (the resolver behind
 `__saw_rt_resolve_ipv4` reads `LOCALDOMAIN` and `RES_OPTIONS` on glibc), do
@@ -851,20 +849,26 @@ files and supplies none of them.
 ## Process spawn (design 122)
 
 The operation crosses the boundary and its status has to come back with it, as
-for the fs/env ops. The spawn is a real argv spawn: **no shell is involved at
+for the fs/env ops. The launch is a real argv launch: **no shell is involved at
 any point**, on any implementation, and one `argv` element is one argument,
 whatever bytes it holds.
 
-A **job** is an opaque heap record owning the child's pid and, when capturing,
-the read end of its stdout pipe. Single-owner discipline, as in the offload
-family: `spawn` creates the job, the reap destroys it. The hosted bodies are
-`fork` + `execve` (`rt/common/proc.saw`, OS-independent); between fork and exec
-the child touches only async-signal-safe calls (`close`/`dup2`/`execve`/
-`access`/`write`/`_exit`). The parent holds the environment lock across the
-`fork` (see the environment ops above), and makes the spawn's pipes under it,
-close-on-exec. The child closes every descriptor but its standard three before
-it executes anything (SL-910), so it inherits nothing the program had open,
-whichever thread opened it.
+The hosted body plans the launch in Saw (`rt/common/proc.saw`,
+OS-independent) and makes it with `posix_spawn` (`shim.c`, SL-911), so no code
+of this process runs in the child. On Linux it needs glibc 2.34, for
+`posix_spawn_file_actions_addclosefrom_np`.
+
+**What a child starts with.** Two promises every implementation makes,
+whatever the program ignores, blocks, watches or has open:
+
+- **Signals:** every disposition is the default and none is blocked. A caught
+  signal would be reset by the exec, but an ignored or a blocked one would be
+  inherited: under `nohup` a child is ended by `SIGHUP` as any program is.
+- **Descriptors:** the standard three and those the request passes, and nothing
+  else (SL-910). macOS starts the child with every other one closed
+  (`POSIX_SPAWN_CLOEXEC_DEFAULT`); Linux closes each number between the ones it
+  is given and every number above. A standard stream that is closed in this
+  process, or close-on-exec, is closed in the child.
 
 **The PATH search is the runtime's, by `execvp`'s rules.** A name holding `/`
 (or an empty one) is executed as it is; otherwise each entry of the PATH in the
@@ -872,26 +876,111 @@ environment the child gets, or `_PATH_DEFPATH` when that sets none, is tried in
 order, an empty entry naming the current directory. A failure on a file that is
 not there moves the search on; a permission refusal moves it on too and is
 reported only if no later entry runs; any other failure on an existing file
-stops it. There is no `/bin/sh` fallback: a file the kernel refuses with
-`ENOEXEC` is reported as `NotExecutable` (tag 24), since a shell running it
-would break "no shell is involved at any point".
+stops it. A relative name or entry is looked up from the directory the request
+names, as after `cd`. There is no `/bin/sh` fallback: a file the kernel refuses
+with `ENOEXEC` is reported as `NotExecutable` (tag 24), since a shell running
+it would break "no shell is involved at any point".
 
-**A program that cannot be executed is the spawn's failure, never an exit
-status (SL-898).** The hosted body passes the child a close-on-exec pipe; a
-child whose search executes nothing writes the errno there and exits, and the parent,
-which reads the pipe before it returns, reaps that child and answers
-`-(256 + tag)`: the tag of exec's errno, biased so std can tell "could not
-execute the program" from a spawn that never forked, with the raw code stamped
-for `__saw_rt_last_raw_code`. End of file on the pipe means the exec happened,
-so every exit status a job reports is the program's own, 127 included. A
-runtime that never answers the biased form is still correct; std then reports
-a launch failure as a spawn failure.
+**A program that cannot be executed is the launch's failure, never an exit
+status (SL-898).** It answers `-(256 + tag)`: the tag of exec's error, biased
+so std can tell "could not execute the program" from a launch that could not
+make a child, with the raw code stamped for `__saw_rt_last_raw_code`. A
+directory that cannot be entered answers `-(512 + tag)` in the same way. So
+every exit status a child reports is the program's own, 127 included. `EAGAIN`
+(the process limit), `ENOMEM`, `EBADF`, `EMFILE` and `ENFILE` are failures to
+make a child, `-tag`, though an exec may give some of them too.
 
-**The child wait uses no thread (design 182).** `try_wait` reaps with `WNOHANG`
-and answers `-WouldBlock` while the child lives, and a caller that has to wait
-asks for a descriptor (`wait_fd`) and parks it on the reactor with the ordinary
-read-interest registration. A runtime that cannot hand out a wait descriptor is
-still correct: `try_wait` alone is a poll, slower but never wedging anything.
+One host cannot keep that promise whole. An x86_64 Linux program under Rosetta
+gets no error from `posix_spawn` when the exec fails, because Rosetta's `vfork`
+shares no memory; the child exits 127 instead. The hosted body looks at the
+file before it starts one, so a missing file, a directory and a file without
+execute permission are reported there too. A file that is no program, a missing
+`#!` interpreter and an argument list the kernel refuses are not: there they
+read as a child that exited with 127.
+
+**A process id is held until the reap.** A child that has ended keeps its id,
+and its group's, until this process reaps it (POSIX.1-2024, Base Definitions
+4.17), so a holder may signal or ask after it without racing the id's reuse.
+`__saw_rt_proc_exit_status` never reaps, and `__saw_rt_proc_reap` is called
+once, when nothing will use the id again. A process started with `SIGCHLD`
+ignored has its children reaped by the system, so every launch first restores
+the default (and clears `SA_NOCLDWAIT`). C code in the same process that reaps
+every child (`waitpid(-1)`) breaks this.
+
+**The child wait uses no thread (design 182).** `__saw_rt_proc_exit_status` and
+`try_wait` answer `-WouldBlock` while the child lives, and a caller that has to
+wait asks for a descriptor (`__saw_rt_proc_exit_fd`, or `wait_fd` of a job) and
+parks it on the reactor with the ordinary read-interest registration. A runtime
+that cannot hand out a wait descriptor is still correct: asking again is a
+poll, slower but never wedging anything.
+
+### `__saw_rt_proc_start(request: word*) -> word`
+Start the program `request` describes: its process id once it is running,
+`-tag` when no child could be made, or the two biased answers above. The caller
+reaps it (`__saw_rt_proc_reap`). Everything `request` points at is read before
+the call returns.
+
+`request` is a record of ten `word`s:
+
+| word | field | meaning |
+|------|-------|---------|
+| 0 | program | `i8*`: the program, a path or a name to look for on PATH |
+| 1 | arguments | `i8**`, NULL-terminated; `[0]` is the program's name |
+| 2 | environment | `i8**`, NULL-terminated, or NULL for no change: `NAME=VALUE` sets a variable, and a bare `NAME` removes it. Each name appears once |
+| 3 | directory | `i8*`: the directory the child starts in, or NULL for this process's |
+| 4 | standard input | a descriptor of this process, `-1` to inherit, `-2` for the null device |
+| 5 | standard output | the same |
+| 6 | standard error | the same, or `-3`: wherever standard output goes |
+| 7 | passed | `word*`: (descriptor here, number in the child) pairs, or NULL |
+| 8 | passed count | how many pairs. A number is 3 or more and appears once |
+| 9 | flags | `1` the child inherits no variable, only those `environment` sets; `2` it leads a new process group; `4` it leads a new session, and so a new group |
+
+A request outside this table, a flag it does not name included, is `-Invalid`,
+so a newer std never has a field ignored by an older runtime. A field added to
+this record needs a flag of its own for the same reason: an older runtime
+refuses a flag it does not know and cannot see a word it does not know. Every
+descriptor a request names is looked at before the launch opens anything, and
+one that is not open is `-InvalidDescriptor`. The child gets
+duplicates: every descriptor named stays the caller's, open and unchanged. A
+`-3` while standard output is inherited and closed leaves standard error as it
+is.
+
+The child's environment is copied under the environment lock (above), which is
+given back before the launch, so a slow exec holds up no other reader of the
+environment.
+
+### `__saw_rt_proc_exit_status(pid: word) -> word`
+How the child `pid` ended, **without reaping it**: `0`..`255` for an exit code,
+`256 + n` for one signal `n` ended, `-WouldBlock` while it runs (stopped
+included), or `-tag`. Any number of callers may ask, at once or later, and get
+the same answer until the reap. The hosted body is `waitid` with `WNOWAIT`, in
+`shim.c`.
+
+### `__saw_rt_proc_reap(pid: word) -> word`
+Reap the child `pid` if it has ended: `0`, which frees its process id,
+`-WouldBlock` while it runs, or `-tag`. Never waits.
+
+### `__saw_rt_pipe_open(ends_out: word*, ours: word) -> word`
+A pipe between this process and a child it is about to start: `0` with the read
+end in `ends_out[0]` and the write end in `ends_out[1]`, or `-tag` with nothing
+left open. `ours` says which end this process keeps, `0` the read end and `1`
+the write end, and that end is non-blocking, so a task parks on it as on a
+socket. The other blocks, as the child expects. Both are close-on-exec, and
+neither is 0, 1 or 2: a program started with a standard stream closed would
+otherwise have its child inherit an end as that stream. The caller owns both,
+hands the child's end to `__saw_rt_proc_start` as a standard stream, and then
+closes it.
+
+### The job seams
+
+The launch above behind an opaque handle. std moves to the four seams above
+once the bootstrap seed's runtime defines them, and these seven go with that
+change; they are kept until then because Stage 1 links the seed's runtime
+(compiler/README.md, "The seed").
+
+A **job** is an opaque heap record owning the child's pid and, when capturing,
+the read end of its stdout pipe. Single-owner discipline, as in the offload
+family: `spawn` creates the job, the reap destroys it.
 
 **The stdout drain uses no thread either (SL-896).** std takes the pipe's read
 end out of the job (`take_stdout`), makes it nonblocking and parks on it like a
@@ -901,9 +990,9 @@ caller that wants it offloaded. The v1 blocking reap `__saw_rt_proc_wait` is
 not part of this contract (see the change table).
 
 ### `__saw_rt_proc_spawn(path: i8*, argv: i8**, flags: word) -> word`
-Spawn `path` with the NULL-terminated `argv` array (`argv[0]` is the program
+Launch `path` with the NULL-terminated `argv` array (`argv[0]` is the program
 name, as `execvp` expects). Returns the job handle (`> 0`), `-tag` when the
-spawn failed, or `-(256 + tag)` when the child could not execute the program
+launch failed, or `-(256 + tag)` when the program could not be executed
 (above).
 
 `flags` is a redirection bit set, one bit per stream (`0` and `1` mean what
@@ -917,27 +1006,15 @@ they meant before bit 1 existed):
 Bit 1 exists because a spawner that captures a child's output but inherits its
 diagnostics cannot keep its own output clean: a tool that runs many children it
 expects some of to fail would interleave their error text with its own report.
-Discarding stderr and capturing it separately are not expressible (DF-155a).
 
 ### `__saw_rt_proc_spawn_env(path: i8*, argv: i8**, envp: i8**, flags: word) -> word`
-The same spawn with environment overrides (design 155): the seam behind
-`std.process.Command.env(name:value:)`, a seam because only the runtime can
-reach the process environment. `envp` is a NULL-terminated `NAME=VALUE` array;
-the child gets the spawning process's environment **with each of those names
-set to the given value and everything else inherited**, not a replacement
-environment. Names are unique (std replaces rather than appends), so no
-precedence question reaches the seam. Returns what `__saw_rt_proc_spawn`
-returns, and `-Exhausted` when the merged array cannot be allocated.
-
-The merge runs in the parent, before the fork, under the environment lock
-(above), and copies every parent entry it keeps, so no later `setenv` on
-another thread can free a string the child is handed; the child does nothing
-but point `environ` at the result before `execvp`. That ordering is the contract, not an
-implementation detail: a spawning process may be multi-threaded, and the window
-between fork and exec may only touch async-signal-safe calls, which a merge that
-allocates is not. Pointing `environ` at a pre-built array is how a portable
-`execvpe` is written, and it is what keeps the PATH search (`execvp` takes the
-new image's environment from `environ`).
+The same launch with environment overrides (design 155). `envp` is a
+NULL-terminated `NAME=VALUE` array; the child gets the spawning process's
+environment **with each of those names set to the given value and everything
+else inherited**, not a replacement environment. Names are unique (std replaces
+rather than appends), so no precedence question reaches the seam. Returns what
+`__saw_rt_proc_spawn` returns, and `-Exhausted` when the merged array cannot be
+allocated.
 
 ### `__saw_rt_proc_read_stdout(job: word, buf: i8*, len: word) -> word`
 Read up to `len` bytes of the child's captured stdout: the byte count (`0` =
@@ -1862,6 +1939,7 @@ a flag bit.
 | SL-313 | `__saw_rt_main_start`: one new symbol, which the hosted C entry of every program calls before `__saw_main`, so every hosted provider with a `main` defines it; the hosted body arms the message of a stack overflow. `__saw_rt_thread_spawn` **changed** behaviour with the same signature and contract: its hosted body runs the entry through a trampoline, on a stack larger by the trampoline's frame. A freestanding object calls no new symbol, and no existing signature moved |
 | SL-1342 | `__saw_rt_fs_lock` (blocking), `__saw_rt_fs_try_lock` and `__saw_rt_fs_unlock`: three new symbols, status-carrying like `__saw_rt_fs_open`, behind `File.lock`, `File.try_lock` and `File.unlock`. A hosted runtime owes all three; no existing signature moved |
 | SL-1365 | `__saw_rt_fs_metadata`, `__saw_rt_fs_readable`, `__saw_rt_core_count` and `__saw_rt_exit`: four new symbols, behind `File.metadata`, `std.console`, `Env.core_count` and `Process.exit`. A hosted runtime owes all four. `__saw_rt_write_error` gains a caller, `print_error`, which writes its line through it under the output lock pair, so a freestanding runtime supplies the three when a program calls `print_error`. No existing signature moved |
+| SL-1093 | `__saw_rt_proc_start`, `__saw_rt_proc_exit_status`, `__saw_rt_proc_reap` and `__saw_rt_pipe_open`: four new symbols, a launch described by a record, a child's end read without the reap, the reap, and a child's pipe. A hosted runtime owes all four. `__saw_rt_proc_spawn` and `__saw_rt_proc_spawn_env` **changed** contract with the same signatures: the child starts with every signal at its default and none blocked, where it inherited those the program ignored or blocked, and a launch restores `SIGCHLD`'s default. The hosted bodies call `posix_spawn` (SL-911). No existing signature moved |
 
 ## The compiler → executor boundary (design 118)
 
@@ -2020,8 +2098,8 @@ runtime/
   common/       OS-independent bodies: mem.saw (alloc, dealloc, deny_after),
                 sleep.saw, op_budget.saw, thread_executor.saw (the
                 per-thread executor word), pthread.saw (mutex/cond init and
-                operations, thread_join, lock_owner), offload.saw, proc.saw (fork/exec argv spawn,
-                WNOHANG reap, the env_* ops and the environment lock),
+                operations, thread_join, lock_owner), offload.saw, proc.saw (the argv launch's
+                plan, the reap, the env_* ops and the environment lock),
                 os_ops.saw (the status-carrying tcp_*/fs_* ops, socket
                 options, resolve_ipv4)
   host_macos/   kqueue reactor + macOS specifics: clock, net_os (errno→tag,
@@ -2061,8 +2139,9 @@ and moves to Saw when its gap closes:
   pointer.
 - `__saw_rt_thread_detach`: DF-113b's reason plus an atomic exchange over raw
   memory (see its entry).
-- `__saw_rt_fs_metadata` and `__saw_rt_core_count`: a per-host struct layout
-  and a per-host C macro (DF-113a).
+- `__saw_rt_fs_metadata`, `__saw_rt_core_count` and
+  `__saw_rt_proc_exit_status`: a per-host struct layout (`stat`, `siginfo_t`)
+  or a per-host C macro (DF-113a).
 - `__saw_rt_set_nonblocking`: calls the variadic `fcntl(fd, F_SETFL, ...)`.
   It is in C for a reason that no longer holds (DF-113c): Saw does declare
   variadic externs now (`open` in `rt/common/os_ops.saw`).
@@ -2077,10 +2156,13 @@ and moves to Saw when its gap closes:
   `__saw_socket_pending_error` (a socket's `SO_ERROR`), the
   signal family, `__saw_classify_code` (an error number a call returned,
   stored into the per-host errno macro and classified by
-  `__saw_rt_last_syserror`), the spawn's child-side helpers (`__saw_errno`,
-  the raw errno, which a forked child may not classify; `__saw_exec_next`,
-  the PATH search's per-errno rule; `__saw_default_path`;
-  `__saw_close_inherited`, with `__saw_fd_limit` read in the parent), the
+  `__saw_rt_last_syserror`), the launch's C half (`__saw_launch`, over
+  `posix_spawn`'s opaque types; `__saw_launch_next`, the PATH search's
+  per-errno rule; `__saw_default_path`; `__saw_directory_open`,
+  `__saw_descriptor_above`, `__saw_null_device` and
+  `__saw_keep_ended_children`), the helpers only the bootstrap seed's pinned
+  runtime, which forks, still calls (`__saw_errno`, `__saw_exec_next`,
+  `__saw_fd_limit`, `__saw_close_inherited`), the
   close-on-exec family (`__saw_pipe_cloexec`, `__saw_accept_cloexec`,
   `__saw_socket_cloexec_type`, `__saw_mark_cloexec`), and on Linux
   `__saw_epoll_event_size`/`_data_offset`.

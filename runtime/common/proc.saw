@@ -1,34 +1,30 @@
-// Process spawn seams (design 122), authored in Saw.
+// Process seams, authored in Saw.
 //
-// A real argv spawn: the caller passes a NULL-terminated `char**` and the child
-// `execve`s the program directly, found on PATH by `execvp`'s rules but
-// without its `/bin/sh` fallback. No shell is involved, so one array element
-// is exactly one argument whatever bytes it holds.
+// A child is started by `posix_spawn` from a real argument vector: the caller
+// passes a NULL-terminated `char**`, and the program is executed directly,
+// found on PATH by `execvp`'s rules but without its `/bin/sh` fallback. No
+// shell is involved, so one array element is exactly one argument whatever
+// bytes it holds. This file plans the launch, whose request is a record
+// (`ProcRequest`), and shim.c makes the call, whose types are the C library's.
 //
-// `spawn` returns an opaque job handle (a heap record owning the child's pid
-// and, when capturing, the read end of its stdout pipe); `read_stdout` drains
-// that pipe; `try_wait` reaps the child, releases the record and returns the
-// raw POSIX wait status, which std decodes so a signal death never reads as
-// exit 0. Spawn creates the job; the reap or `release` destroys it.
+// A program that cannot be executed, and a directory that cannot be entered,
+// are the launch's own failures, never an exit status, so a child's own exit
+// status, 127 included, is only ever its own.
 //
-// A program that cannot be executed is the spawn's own failure, not an exit
-// status: the child writes exec's errno on a close-on-exec pipe, and the
-// parent, reading end of file there, knows the exec succeeded. So a child's
-// own exit status, 127 included, is only ever its own.
+// A child's end is read without reaping it (`__saw_rt_proc_exit_status`,
+// shim.c), and `reap` alone frees its process id. The wait uses no thread: a
+// caller asks `__saw_rt_proc_exit_fd` for a descriptor that goes readable when
+// the child exits and parks on the reactor as it would for a socket (design
+// 182).
 //
-// The wait uses no thread (design 182). `try_wait` is `waitpid(WNOHANG)` and
-// answers `-WouldBlock` while the child is alive; a caller that must wait asks
-// `wait_fd` for a descriptor that goes readable when the child exits and parks
-// on the reactor as it would for a socket. That descriptor
-// (`__saw_rt_proc_exit_fd`) is the one host-divergent piece; the rest is
-// identical POSIX on both hosts.
+// The `spawn` family is the same launch behind an opaque job handle, a heap
+// record owning the child's pid and, when capturing, the read end of its
+// stdout pipe: `try_wait` reaps the child, releases the record and returns the
+// raw POSIX wait status. Spawn creates the job; the reap or `release` destroys
+// it. `read_stdout` blocks the calling thread, because its pipe is blocking; a
+// caller that must be able to stop waiting takes the pipe (`take_stdout`).
 //
-// `read_stdout` blocks the calling thread, because this pipe descriptor is
-// blocking; a caller declares it `blocking`, so it runs on a worker thread
-// while the task parks. A caller that must be able to stop waiting takes the
-// pipe instead (`take_stdout`) and parks on it as it would on a socket.
-//
-// The environment seams live here too, beside the spawn that reads `environ`
+// The environment seams live here too, beside the launch that reads `environ`
 // for a child, because every one of them takes the one environment lock and
 // a file's statics are its own.
 //
@@ -47,29 +43,28 @@ extern "C" {
     func __saw_rt_lock_release(state: UnsafePointer<Int>)
     func close(fd: Int32) -> Int32
     func read(fd: Int32, buf: UnsafePointer<Int8>, count: Int) -> Int
-    func write(fd: Int32, buf: UnsafePointer<Int8>, count: Int) -> Int
-    func dup2(oldfd: Int32, newfd: Int32) -> Int32
-    func fork() -> Int32
-    func execve(file: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp: UnsafePointer<UnsafePointer<Int8>>) -> Int32
-    func _exit(code: Int32) safe
     func waitpid(pid: Int32, status: UnsafePointer<Int32>, options: Int32) -> Int32
     func __saw_rt_last_syserror() safe -> Int
-    // The raw errno, and a number classified as `__saw_rt_last_syserror`
-    // classifies errno, its raw code stamped (shim.c).
-    func __saw_errno() safe -> Int
+    // An error number classified as `__saw_rt_last_syserror` classifies errno,
+    // its raw code stamped (shim.c).
     func __saw_classify_code(code: Int) safe -> Int
+    func __saw_rt_set_nonblocking(fd: Int) -> Int
     // The host-divergent child-exit descriptor (host_macos/host_linux
     // proc_wait.saw).
     func __saw_rt_proc_exit_fd(pid: Int) safe -> Int
-    // The spawn's per-host facts (shim.c): a close-on-exec pipe (0 or -tag);
-    // the PATH search's rule for an `execve` errno and its default PATH; and
-    // the child's close of every descriptor it inherited, bounded by the
-    // limit read in the parent.
+    // The launch's C half (shim.c). `__saw_launch` starts one candidate, its
+    // pid or a negated error number, and `__saw_launch_next` says what that
+    // number means to the PATH search. `__saw_directory_open` answers a
+    // negated error number too; the two descriptor helpers a negated tag.
+    func __saw_launch(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>) -> Int
+    func __saw_launch_next(launch: UnsafePointer<Launch>, path: UnsafePointer<Int8>, code: Int) -> Int
+    func __saw_directory_open(path: UnsafePointer<Int8>) -> Int
+    func __saw_descriptor_above(fd: Int, lowest: Int) safe -> Int
+    func __saw_null_device(write: Int) safe -> Int
+    func __saw_keep_ended_children() safe
+    // A close-on-exec pipe (0 or -tag), and the default PATH.
     func __saw_pipe_cloexec(fds: UnsafePointer<Int8>) -> Int
-    func __saw_exec_next(code: Int, candidate: UnsafePointer<Int8>) -> Int
     func __saw_default_path() -> UnsafePointer<Int8>
-    func __saw_fd_limit() safe -> Int
-    func __saw_close_inherited(keep: Int, limit: Int)
 
     // The process environment. Saw cannot name a C global, so the accessor
     // lives in shim.c (DF-113a).
@@ -115,17 +110,15 @@ static WNOHANG: Int32 = 1
 
 // `=`, the byte that ends the NAME of a `NAME=VALUE` environment entry.
 static EQUALS_BYTE: Int8 = 61
-// The null `char**`, as a word. Passed AS an environment it means "leave the
-// child's `environ` alone"; returned BY `merge_environ` it means the array
-// allocation was refused.
-static NULL_ENVP: Int = 0
+// The address no block has: an allocation refused, or a pointer a request
+// leaves out.
+static NULL_ADDRESS: Int = 0
 
-static STDOUT_FILENO: Int32 = 1
-static STDERR_FILENO: Int32 = 2
-// The status a child whose exec failed exits with, after it has reported the
-// errno; the spawn reaps it, so no caller sees this status.
-static EXEC_FAILED_STATUS: Int32 = 127
 static NO_FD: Int32 = -1
+// A descriptor and a process id are C `int`s.
+static MAX_INT32: Int = 2147483647
+// The standard streams are the descriptors below this.
+static STANDARD_STREAMS: Int = 3
 // `/` and `:`: a program name holding a slash is a path and is not searched
 // for, and a colon separates PATH's entries.
 static SLASH_BYTE: Int8 = 47
@@ -133,19 +126,39 @@ static COLON_BYTE: Int8 = 58
 // `PATH`, the name of the variable a search reads.
 static PATH_NAME: [Int8; 4] = [80, 65, 84, 72]
 
-// What `__saw_exec_next` answers for an `execve` errno (shim.c).
-enum ExecNext: UInt8 {
-    // Stop the search and report this errno.
+// What `__saw_launch_next` answers for a candidate's error (shim.c).
+enum LaunchNext: UInt8 {
+    // Stop the search and report this error.
     case Stops = 0,
     // Try the next candidate.
     case TriesOn = 1,
-    // Try the next candidate, and report this errno if none of them runs.
-    case TriesOnRefused = 2
+    // Try the next candidate, and report this error if none of them runs.
+    case TriesOnRefused = 2,
+    // No child could be made, whatever the program.
+    case NoChild = 3
 }
-// What a spawn adds to the tag of an exec failure before negating it, so std
-// can tell a program that could not be executed from a spawn that never
-// forked (ABI.md, "Process spawn").
+// What a launch adds to the tag of a failure before negating it, so std can
+// tell a program that could not be executed, and a directory that could not be
+// entered, from a launch that could not make a child (ABI.md, "Process
+// spawn").
 static EXEC_FAILED_BIAS: Int = 256
+static DIRECTORY_FAILED_BIAS: Int = 512
+
+// What stands at a standard stream, beside a descriptor of zero or more
+// (ABI.md). `StandardOutput` is standard error's alone.
+enum Stream: Int {
+    case Inherited = -1,
+    case NullDevice = -2,
+    case StandardOutput = -3
+}
+
+// The bits of a request's `flags` (ABI.md). A bit outside them is refused.
+enum RequestFlag: UInt8 {
+    case ClearEnvironment = 1 << 0,
+    case LeadsGroup = 1 << 1,
+    case LeadsSession = 1 << 2
+}
+static REQUEST_FLAGS: Int = 7
 
 // The spawn `flags` word, one bit per redirection (ABI.md). The enum is the
 // single source of the bit values; `flags` stays the plain integer set,
@@ -155,11 +168,49 @@ enum RedirectFlag: UInt8 {
     case MergeStderr = 2
 }
 
+// What `__saw_rt_proc_start` is given (ABI.md, which fixes this layout). A
+// pointer it leaves out is NULL_ADDRESS.
+struct ProcRequest {
+    program: UnsafePointer<Int8>
+    arguments: UnsafePointer<Int8>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    flags: Int
+}
+static_assert(sizeof<ProcRequest>() == 10 * sizeof<Int>(), "a request is ten words")
+
+// One launch as shim.c's `saw_launch` lays it out, every descriptor in it
+// clear of the numbers the child is given (`clear_of_given`).
+struct Launch {
+    arguments: UnsafePointer<Int8>
+    environment: Int
+    directory: Int
+    standard_input: Int
+    standard_output: Int
+    standard_error: Int
+    passed: Int
+    passed_count: Int
+    leads_group: Int
+    leads_session: Int
+}
+
+// The descriptors a launch opened for itself, which this process closes once
+// the child has its own copies.
+struct Opened {
+    list: UnsafePointer<Int>
+    count: Int
+}
+
 // The lock every environment access Saw makes is serialized by. libc's
 // setenv may reallocate `environ`, or free a value, while another thread's
 // getenv walks it, so no read or write of the environment happens outside it,
-// and a read copies the value out before releasing it; a spawn holds it
-// across `fork`. Zero is unlocked, as the one-word lock requires. C code
+// and a read copies the value out before releasing it; a launch hands its
+// child such a copy. Zero is unlocked, as the one-word lock requires. C code
 // calling getenv or setenv itself takes no part in it. (SL-737)
 // ENTRY POINTS:
 //   rt_env_set
@@ -167,8 +218,6 @@ enum RedirectFlag: UInt8 {
 //   rt_env_get
 //   rt_env_contains
 //   merge_environ
-//   rt_proc_spawn
-//   rt_proc_spawn_env
 unsafe static var ENV_LOCK_STATE: Int = 0
 
 func env_lock_take() unsafe sync {
@@ -183,6 +232,11 @@ func env_lock_give() unsafe sync {
 struct PipeFds {
     r: Int32
     w: Int32
+}
+
+// The negated tag a failing seam answers.
+func failed(tag: SysError) sync -> Int {
+    0 - ((tag as UInt8) as Int)
 }
 
 // The value of the `PATH=` entry in the NULL-terminated environment `env`, as
@@ -212,13 +266,12 @@ func holds_byte(text: UnsafePointer<Int8>, byte: Int8) unsafe sync -> Bool {
     false
 }
 
-// The files a spawn's child tries to execute, in order, as one malloc'd block
-// (a NULL-terminated array of C strings, then their bytes) for the caller to
+// The files a launch tries to execute, in order, as one malloc'd block (a
+// NULL-terminated array of C strings, then their bytes) for the caller to
 // free, or 0 when it cannot be allocated. By `execvp`'s rules: an empty name
 // or one holding `/` is its own only candidate; otherwise each entry of the
 // PATH that `env` sets, or the default one, joined with the name, an empty
-// entry naming the current directory. Built in the parent, since it
-// allocates.
+// entry naming the current directory.
 func exec_candidates(name: UnsafePointer<Int8>, env: UnsafePointer<UnsafePointer<Int8>>) unsafe -> Int {
     let slot = sizeof<UnsafePointer<Int8>>()
     let name_len = strlen(name)
@@ -279,68 +332,454 @@ func exec_candidates(name: UnsafePointer<Int8>, env: UnsafePointer<UnsafePointer
     raw as Int
 }
 
-// In the child: executes the first candidate that runs, by `execvp`'s rules,
-// and returns the errno to report when none did. A permission refusal is
-// reported only once the rest of PATH has been tried.
-func exec_search(candidates: UnsafePointer<UnsafePointer<Int8>>, argv: UnsafePointer<Int8>,
-                 env: UnsafePointer<UnsafePointer<Int8>>) unsafe sync -> Int {
+// Does the `NAME=VALUE` entry `entry` name the variable the change `change`
+// is for, itself `NAME=VALUE` or the bare NAME of one to remove? Only the NAME
+// is compared, so `PATH=/bin` and `PATHOLOGY=x` do not collide.
+func same_env_name(entry: UnsafePointer<Int8>, change: UnsafePointer<Int8>) unsafe sync -> Bool {
+    var i = 0
+    while change[i] != EQUALS_BYTE && change[i] != (0 as Int8) {
+        // The entry's own NUL differs from every byte of a name.
+        if entry[i] != change[i] {
+            return false
+        }
+        i = i + 1
+    }
+    entry[i] == EQUALS_BYTE
+}
+
+// The child's environment: this process's, or nothing when `cleared`, with
+// each `NAME=VALUE` of the NULL-terminated `changes` replacing the entry of
+// that name (added when there is none) and each bare `NAME` removing it.
+// `changes` may be NULL_ADDRESS. Names in `changes` are unique.
+//
+// Returns one malloc'd block as a word, or NULL_ADDRESS when the allocation
+// was refused: the NULL-terminated array, then copies of the entries of this
+// process it keeps. They are copied under the environment lock because another
+// thread's setenv may free them once it is released; the changes BORROW the
+// caller's strings, which outlive the launch. The caller frees the block, and
+// nothing inside it is freed separately.
+func merge_environ(changes: Int, cleared: Bool) unsafe -> Int {
+    let changed = changes as UnsafePointer<UnsafePointer<Int8>>
+    var n_changes = 0
+    while changes != NULL_ADDRESS && (changed[n_changes] as Int) != 0 {
+        n_changes = n_changes + 1
+    }
+
+    env_lock_take()
+    let parent = __saw_environ_get()
+    var n_parent = 0
+    var text_bytes = 0
+    // `environ` itself is null in a process whose C code cleared it.
+    while not cleared && (parent as Int) != 0 && (parent[n_parent] as Int) != 0 {
+        text_bytes = text_bytes + strlen(parent[n_parent]) + 1
+        n_parent = n_parent + 1
+    }
+
+    let slot = sizeof<UnsafePointer<Int8>>()
+    let table_bytes = (n_parent + n_changes + 1) * slot
+    let raw = malloc(table_bytes + text_bytes)
+    if (raw as Int) == NULL_ADDRESS {
+        env_lock_give()
+        return NULL_ADDRESS
+    }
+    let out = raw as UnsafePointer<UnsafePointer<Int8>>
+    let text = raw + table_bytes
+
+    var used = 0
+    var w = 0
+    var i = 0
+    while i < n_parent {
+        let entry = parent[i]
+        var kept = true
+        var k = 0
+        while k < n_changes {
+            if same_env_name(entry, changed[k]) {
+                kept = false
+            }
+            k = k + 1
+        }
+        if kept {
+            let size = strlen(entry) + 1
+            let copy = text + used
+            let _ = memcpy(copy, entry, size)
+            out[w] = copy
+            used = used + size
+            w = w + 1
+        }
+        i = i + 1
+    }
+    env_lock_give()
+
+    var j = 0
+    while j < n_changes {
+        if holds_byte(changed[j], EQUALS_BYTE) {
+            out[w] = changed[j]
+            w = w + 1
+        }
+        j = j + 1
+    }
+    out[w] = 0 as UnsafePointer<Int8>
+    raw as Int
+}
+
+// Whether the child of `request` is given a descriptor numbered `number`: a
+// standard stream, or one passed.
+func is_given(request: UnsafePointer<ProcRequest>, number: Int) unsafe sync -> Bool {
+    if number < STANDARD_STREAMS {
+        return true
+    }
+    let pairs = request[0].passed as UnsafePointer<Int>
+    var i = 0
+    while i < request[0].passed_count {
+        if pairs[2 * i + 1] == number {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// Whether `request` says what ABI.md allows: only the flags it names, a stream
+// it names or a descriptor, and passed numbers of 3 or more, each once.
+func is_valid(request: UnsafePointer<ProcRequest>) unsafe sync -> Bool {
+    let r = request
+    if (r[0].flags & ~REQUEST_FLAGS) != 0 || r[0].passed_count < 0 {
+        return false
+    }
+    let null = Stream.NullDevice as Int
+    if r[0].standard_input < null || r[0].standard_output < null || r[0].standard_error < (Stream.StandardOutput as Int) {
+        return false
+    }
+    if r[0].standard_input > MAX_INT32 || r[0].standard_output > MAX_INT32 || r[0].standard_error > MAX_INT32 {
+        return false
+    }
+    let pairs = r[0].passed as UnsafePointer<Int>
+    var i = 0
+    while i < r[0].passed_count {
+        let from = pairs[2 * i]
+        let number = pairs[2 * i + 1]
+        if from < 0 || from > MAX_INT32 || number < STANDARD_STREAMS || number > MAX_INT32 {
+            return false
+        }
+        var k = 0
+        while k < i {
+            if pairs[2 * k + 1] == number {
+                return false
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    true
+}
+
+func opened_add(opened: &var Opened, fd: Int) unsafe {
+    opened.list[opened.count] = fd
+    opened.count = opened.count + 1
+}
+
+func opened_close(opened: &var Opened) unsafe {
+    while opened.count > 0 {
+        opened.count = opened.count - 1
+        let _ = close(opened.list[opened.count] as Int32)
+    }
+}
+
+// `fd`, or a duplicate of it whose number the child is not given, so that
+// putting one descriptor in its place never overwrites another still to be
+// placed. The negated tag when it cannot be duplicated.
+func clear_of_given(request: UnsafePointer<ProcRequest>, fd: Int, opened: &var Opened) unsafe -> Int {
+    if not is_given(request, fd) {
+        return fd
+    }
+    var lowest = STANDARD_STREAMS
+    while {
+        let copy = __saw_descriptor_above(fd, lowest)
+        if copy < 0 {
+            return copy
+        }
+        if not is_given(request, copy) {
+            opened_add(&var opened, copy)
+            return copy
+        }
+        let _ = close(copy as Int32)
+        lowest = copy + 1
+    }
+}
+
+// What the launch puts at the standard stream `number` for the request's
+// `asked`: a descriptor clear of the given numbers, or `asked` itself for a
+// stream that needs none. A negated tag past the `Stream` values is reported
+// through `status`.
+func stream_source(request: UnsafePointer<ProcRequest>, number: Int, asked: Int, opened: &var Opened, status: &var Int) unsafe -> Int {
+    var from = asked
+    if asked == (Stream.NullDevice as Int) {
+        from = __saw_null_device(if number == 0 { 0 } else { 1 })
+        if from < 0 {
+            status = from
+            return asked
+        }
+        opened_add(&var opened, from)
+    }
+    if from < 0 {
+        return from
+    }
+    let clear = clear_of_given(request, from, &var opened)
+    if clear < 0 {
+        status = clear
+    }
+    clear
+}
+
+// Tries each of `candidates` in order: the child's pid, or a biased or plain
+// negated tag. A permission refusal is reported only once the rest of PATH has
+// been tried.
+func launch_search(launch: UnsafePointer<Launch>, candidates: UnsafePointer<UnsafePointer<Int8>>) unsafe -> Int {
     var refused = 0
     var last = 0
     var i = 0
     var going = true
     while going && (candidates[i] as Int) != 0 {
-        let _ = execve(candidates[i], argv, env)
-        last = __saw_errno()
-        let next = __saw_exec_next(last, candidates[i])
-        if next == ((ExecNext.Stops as UInt8) as Int) {
+        let answer = __saw_launch(launch, candidates[i])
+        if answer > 0 {
+            return answer
+        }
+        last = 0 - answer
+        let next = __saw_launch_next(launch, candidates[i], last)
+        if next == ((LaunchNext.NoChild as UInt8) as Int) {
+            // EAGAIN means the process limit: an exhausted resource a retry
+            // will not fix, not the WouldBlock the shared classifier names. The
+            // raw code stays stamped by the classifier (SL-768).
+            let tag = __saw_classify_code(last)
+            if tag == ((SysError.WouldBlock as UInt8) as Int) {
+                return failed(SysError.Exhausted)
+            }
+            return 0 - tag
+        }
+        if next == ((LaunchNext.Stops as UInt8) as Int) {
             going = false
         } else {
-            if next == ((ExecNext.TriesOnRefused as UInt8) as Int) {
+            if next == ((LaunchNext.TriesOnRefused as UInt8) as Int) {
                 refused = last
             }
             i = i + 1
         }
     }
     if going && refused != 0 {
-        return refused
+        last = refused
     }
-    last
+    0 - (EXEC_FAILED_BIAS + __saw_classify_code(last))
 }
 
-// The errno a child whose exec failed wrote on the launch pipe `fd`, or 0 when
-// the pipe reached end of file with nothing on it: the exec succeeded, or the
-// child died before it, which its wait status reports. A write this small to a
-// pipe is atomic, so the errno arrives whole or not at all. A read that fails
-// for any reason but a signal is taken as end of file too, leaving the verdict
-// to the child's wait status.
-func exec_errno(fd: Int32) unsafe sync -> Int {
-    var code: Int32 = 0
-    let buf = (&var code) as UnsafePointer<Int8>
-    let want = sizeof<Int32>()
-    var got = 0
-    while got < want {
-        let n = read(fd, buf + got, want - got)
-        if n > 0 {
-            got = got + n
-        } else if n == 0 {
-            return 0
-        } else if __saw_rt_last_syserror() != ((SysError.Interrupted as UInt8) as Int) {
-            return 0
+// Whether descriptor `fd`, which a request names, is open. Asked before the
+// launch opens anything, since what it opens takes the lowest free numbers and
+// would stand in for a closed one.
+func is_open(fd: Int) unsafe -> Bool {
+    let copy = __saw_descriptor_above(fd, STANDARD_STREAMS)
+    if copy < 0 {
+        return copy != failed(SysError.InvalidDescriptor)
+    }
+    let _ = close(copy as Int32)
+    true
+}
+
+// Whether every descriptor `request` names is open.
+func names_open(request: UnsafePointer<ProcRequest>) unsafe -> Bool {
+    let streams: [Int; 3] = [request[0].standard_input, request[0].standard_output, request[0].standard_error]
+    var i = 0
+    while i < STANDARD_STREAMS {
+        if streams[i] >= 0 && not is_open(streams[i]) { return false }
+        i = i + 1
+    }
+    let pairs = request[0].passed as UnsafePointer<Int>
+    i = 0
+    while i < request[0].passed_count {
+        if not is_open(pairs[2 * i]) { return false }
+        i = i + 1
+    }
+    true
+}
+
+// Fills `launch` from `request`: enters the directory, and finds each
+// descriptor the child is given. 0, or the launch's answer when it cannot go
+// on. `pairs` holds the request's passed pairs, their sources to be moved
+// clear.
+func launch_plan(request: UnsafePointer<ProcRequest>, launch: &var Launch, pairs: UnsafePointer<Int>, opened: &var Opened) unsafe -> Int {
+    if request[0].directory != NULL_ADDRESS {
+        let fd = __saw_directory_open(request[0].directory as UnsafePointer<Int8>)
+        if fd < 0 {
+            return 0 - (DIRECTORY_FAILED_BIAS + __saw_classify_code(0 - fd))
+        }
+        opened_add(&var opened, fd)
+        launch.directory = fd
+    }
+    var status = 0
+    launch.standard_input = stream_source(request, 0, request[0].standard_input, &var opened, &var status)
+    launch.standard_output = stream_source(request, 1, request[0].standard_output, &var opened, &var status)
+    launch.standard_error = stream_source(request, 2, request[0].standard_error, &var opened, &var status)
+    let asked = request[0].passed as UnsafePointer<Int>
+    var i = 0
+    while i < request[0].passed_count && status == 0 {
+        let from = clear_of_given(request, asked[2 * i], &var opened)
+        if from < 0 {
+            status = from
+        }
+        pairs[2 * i] = from
+        pairs[2 * i + 1] = asked[2 * i + 1]
+        i = i + 1
+    }
+    status
+}
+
+// The launch every start of a child goes through. Nothing it opens outlives
+// it, and the child is given nothing it does not name, whatever another thread
+// opens meanwhile.
+// ENTRY POINTS:
+//   rt_proc_start
+//   proc_spawn_job
+func proc_launch(request: UnsafePointer<ProcRequest>) unsafe -> Int {
+    if not is_valid(request) {
+        return failed(SysError.Invalid)
+    }
+    if not names_open(request) {
+        return failed(SysError.InvalidDescriptor)
+    }
+    __saw_keep_ended_children()
+    let flags = request[0].flags
+    let env = merge_environ(request[0].environment, (flags & ((RequestFlag.ClearEnvironment as UInt8) as Int)) != 0)
+    if env == NULL_ADDRESS {
+        return failed(SysError.Exhausted)
+    }
+    let count = request[0].passed_count
+    // The passed pairs, then at most one descriptor for the directory, two for
+    // each stream and one for each passed.
+    let words = malloc((2 * count + 1 + 2 * STANDARD_STREAMS + count) * sizeof<Int>())
+    if (words as Int) == NULL_ADDRESS {
+        free(env as UnsafePointer<Int8>)
+        return failed(SysError.Exhausted)
+    }
+    let pairs = words as UnsafePointer<Int>
+    var opened = Opened(list: pairs + 2 * count, count: 0)
+    let inherited = Stream.Inherited as Int
+    var launch = Launch(arguments: request[0].arguments, environment: env, directory: NO_FD as Int,
+                        standard_input: inherited, standard_output: inherited, standard_error: inherited,
+                        passed: words as Int, passed_count: count,
+                        leads_group: flags & ((RequestFlag.LeadsGroup as UInt8) as Int),
+                        leads_session: flags & ((RequestFlag.LeadsSession as UInt8) as Int))
+    var answer = launch_plan(request, &var launch, pairs, &var opened)
+    if answer == 0 {
+        let candidates = exec_candidates(request[0].program, env as UnsafePointer<UnsafePointer<Int8>>)
+        if candidates == NULL_ADDRESS {
+            answer = failed(SysError.Exhausted)
+        } else {
+            answer = launch_search((&var launch) as UnsafePointer<Launch>, candidates as UnsafePointer<UnsafePointer<Int8>>)
+            free(candidates as UnsafePointer<Int8>)
         }
     }
-    code as Int
+    opened_close(&var opened)
+    free(words)
+    free(env as UnsafePointer<Int8>)
+    answer
 }
 
-// Reaps the child `pid`, which has exited or is about to, blocking until it
-// has. Only an exec-failed child is reaped this way.
-func reap_exited(pid: Int32) unsafe sync {
+// Starts the program `request` describes and returns once it is running: its
+// pid, `-tag`, `-(256 + tag)` when the program could not be executed or
+// `-(512 + tag)` when the directory could not be entered. The child is this
+// process's to reap.
+@export("__saw_rt_proc_start")
+func rt_proc_start(request: UnsafePointer<Int8>) unsafe -> Int {
+    proc_launch(request as UnsafePointer<ProcRequest>)
+}
+
+// Reaps the child `pid` if it has ended, which frees its process id: 0,
+// `-WouldBlock` while it runs, or -tag.
+@export("__saw_rt_proc_reap")
+func rt_proc_reap(pid: Int) unsafe -> Int {
+    if pid < 1 || pid > MAX_INT32 {
+        return failed(SysError.Invalid)
+    }
     var status: Int32 = 0
-    let sp = (&var status) as UnsafePointer<Int32>
-    while waitpid(pid, sp, 0 as Int32) < (0 as Int32) {
-        if __saw_rt_last_syserror() != ((SysError.Interrupted as UInt8) as Int) {
-            return
+    reaped(pid as Int32, &var status)
+}
+
+// One `waitpid(WNOHANG)` of `pid`, a signal's interruption retried so that it
+// never loses the child's status: 0 with the raw status stored, `-WouldBlock`
+// while the child runs, or -tag.
+func reaped(pid: Int32, status: &var Int32) unsafe -> Int {
+    while {
+        let r = waitpid(pid, (&var status) as UnsafePointer<Int32>, WNOHANG)
+        if r > (0 as Int32) {
+            return 0
+        }
+        if r == (0 as Int32) {
+            return failed(SysError.WouldBlock)
+        }
+        let tag = __saw_rt_last_syserror()
+        if tag != ((SysError.Interrupted as UInt8) as Int) {
+            return 0 - tag
         }
     }
+}
+
+// A close-on-exec pipe, both ends clear of the standard streams: in a program
+// started with one closed, `pipe` hands its number out, and the child would
+// then inherit an end as that stream. 0, or -tag with nothing left open.
+func pipe_make(fds: &var PipeFds) unsafe -> Int {
+    let made = __saw_pipe_cloexec((&var fds) as UnsafePointer<Int8>)
+    if made != 0 {
+        return made
+    }
+    let r = moved_above_streams(fds.r as Int)
+    let w = moved_above_streams(fds.w as Int)
+    if r < 0 || w < 0 {
+        if r >= 0 {
+            let _ = close(r as Int32)
+        }
+        if w >= 0 {
+            let _ = close(w as Int32)
+        }
+        return if r < 0 { r } else { w }
+    }
+    fds.r = r as Int32
+    fds.w = w as Int32
+    0
+}
+
+// `fd`, or, for one of the standard streams' numbers, a duplicate above them
+// with `fd` closed; the negated tag, `fd` closed, when there is no room.
+func moved_above_streams(fd: Int) unsafe -> Int {
+    if fd >= STANDARD_STREAMS {
+        return fd
+    }
+    let copy = __saw_descriptor_above(fd, STANDARD_STREAMS)
+    let _ = close(fd as Int32)
+    copy
+}
+
+// A pipe between this process and a child it is about to start. `ends_out`
+// gets the read end, then the write end; `ours`, 0 or 1, says which of them
+// this process keeps, and that one is made non-blocking, so a task parks on
+// it. 0, or -tag with nothing left open.
+@export("__saw_rt_pipe_open")
+func rt_pipe_open(ends_out: UnsafePointer<Int>, ours: Int) unsafe -> Int {
+    if ours != 0 && ours != 1 {
+        return failed(SysError.Invalid)
+    }
+    var fds = PipeFds(r: NO_FD, w: NO_FD)
+    let made = pipe_make(&var fds)
+    if made != 0 {
+        return made
+    }
+    let kept = if ours == 0 { fds.r } else { fds.w }
+    let set = __saw_rt_set_nonblocking(kept as Int)
+    if set < 0 {
+        let _ = close(fds.r)
+        let _ = close(fds.w)
+        return set
+    }
+    ends_out[0] = fds.r as Int
+    ends_out[1] = fds.w as Int
+    0
 }
 
 // The opaque job record handed back to std as a word.
@@ -368,245 +807,45 @@ func proc_job_close(p: UnsafePointer<ProcJob>) unsafe sync {
     }
 }
 
-// Does the `NAME=VALUE` entry `entry` name the same variable as the override
-// `spec` (also `NAME=VALUE`)? Only the NAME is compared — the bytes up to the
-// override's `=` — so `PATH=/bin` and `PATHOLOGY=x` do not collide.
-func same_env_name(entry: UnsafePointer<Int8>, spec: UnsafePointer<Int8>) unsafe sync -> Bool {
-    var i = 0
-    var same = false
-    var scanning = true
-    while scanning {
-        let s = spec[i]
-        let e = entry[i]
-        if s == EQUALS_BYTE {
-            // The override's NAME ends here, so the entry's must end here too.
-            same = e == EQUALS_BYTE
-            scanning = false
-        } else if s == (0 as Int8) || e != s {
-            // A spec with no `=` names no variable (std never builds one), and
-            // any differing byte — the entry's own NUL included — decides it.
-            scanning = false
-        } else {
-            i = i + 1
-        }
-    }
-    same
-}
-
-// The child's environment: the parent's, with every `NAME=VALUE` in `overrides`
-// replacing the entry of that name (appended when the parent had none).
-//
-// Returns one malloc'd block as a word, or NULL_ENVP when the allocation was
-// refused: the NULL-terminated array, then copies of the parent's entries it
-// keeps. The parent's entries are copied under the environment lock because
-// another thread's setenv may free them once it is released; the override
-// slots BORROW the caller's strings, which outlive the spawn. The caller frees
-// the block, and nothing inside it is freed separately.
-//
-// This runs in the PARENT, before the fork, because it allocates: everything
-// the child then does with the result is a pointer store.
-func merge_environ(overrides: UnsafePointer<UnsafePointer<Int8>>) unsafe -> Int {
-    var n_over = 0
-    while (overrides[n_over] as Int) != 0 {
-        n_over = n_over + 1
-    }
-
-    env_lock_take()
-    let parent = __saw_environ_get()
-    var n_parent = 0
-    var text_bytes = 0
-    while (parent[n_parent] as Int) != 0 {
-        text_bytes = text_bytes + strlen(parent[n_parent]) + 1
-        n_parent = n_parent + 1
-    }
-
-    let slot = sizeof<UnsafePointer<Int8>>()
-    let table_bytes = (n_parent + n_over + 1) * slot
-    let raw = malloc(table_bytes + text_bytes)
-    if (raw as Int) == NULL_ENVP {
-        env_lock_give()
-        return NULL_ENVP
-    }
-    let out = raw as UnsafePointer<UnsafePointer<Int8>>
-    let text = raw + table_bytes
-
-    var used = 0
-    var w = 0
-    var i = 0
-    while i < n_parent {
-        let entry = parent[i]
-        var overridden = false
-        var k = 0
-        while k < n_over {
-            if same_env_name(entry, overrides[k]) {
-                overridden = true
-            }
-            k = k + 1
-        }
-        if not overridden {
-            let size = strlen(entry) + 1
-            let copy = text + used
-            let _ = memcpy(copy, entry, size)
-            out[w] = copy
-            used = used + size
-            w = w + 1
-        }
-        i = i + 1
-    }
-    env_lock_give()
-
-    var j = 0
-    while j < n_over {
-        out[w] = overrides[j]
-        w = w + 1
-        j = j + 1
-    }
-
-    // Terminate with a NULL pointer, written as a slot of zero bytes (there is
-    // no null-pointer literal, and the element type is not optional).
-    let bytes = raw as UnsafePointer<Int8>
-    let end = w * slot
-    var b = 0
-    while b < slot {
-        bytes[end + b] = 0 as Int8
-        b = b + 1
-    }
-    raw as Int
-}
-
-// The spawn body both seams share. `envp` is NULL_ENVP to inherit the parent
-// environment, or a merged `char**` as a word, which the child is executed
-// with and whose PATH it is searched for on.
-func proc_spawn_impl(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp: Int, flags: Int) unsafe -> Int {
-    let capture = flags & ((RedirectFlag.CaptureStdout as UInt8) as Int)
-    let merge_stderr = flags & ((RedirectFlag.MergeStderr as UInt8) as Int)
-
-    // The job record is allocated before the pipe and the fork: a refusal here
-    // leaves no descriptor or child to undo (SL-768).
+// The launch both spawn seams share, behind a job. `envp` is NULL_ADDRESS to
+// inherit this process's environment, or the changes to it.
+func proc_spawn_job(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp: Int, flags: Int) unsafe -> Int {
+    // The job record is allocated before the pipe and the launch: a refusal
+    // here leaves no descriptor or child to undo (SL-768).
     let raw = malloc(sizeof<ProcJob>())
     if raw as Int == 0 {
-        return 0 - ((SysError.Exhausted as UInt8) as Int)
+        return failed(SysError.Exhausted)
     }
     let p = raw as UnsafePointer<ProcJob>
-
-    // The parent holds the environment lock across `fork`, so the child's
-    // copy of `environ` is never one another thread's setenv left half made;
-    // the parent alone releases it. Every spawn's pipes are made under it too,
-    // and the parent's write ends are closed before it is released, so no
-    // other spawn's child can inherit one: a write end held elsewhere would
-    // keep its pipe from ever reading end of file.
-    env_lock_take()
-    var env = __saw_environ_get()
-    if envp != NULL_ENVP {
-        env = envp as UnsafePointer<UnsafePointer<Int8>>
-    }
-    let candidates = exec_candidates(path, env)
-    if candidates == 0 {
-        env_lock_give()
-        free(raw)
-        return 0 - ((SysError.Exhausted as UInt8) as Int)
-    }
+    let inherited = Stream.Inherited as Int
+    var request = ProcRequest(program: path, arguments: argv, environment: envp, directory: NULL_ADDRESS,
+                              standard_input: inherited, standard_output: inherited, standard_error: inherited,
+                              passed: NULL_ADDRESS, passed_count: 0, flags: 0)
     var fds = PipeFds(r: NO_FD, w: NO_FD)
-    if capture != 0 {
-        let e = __saw_pipe_cloexec((&var fds) as UnsafePointer<Int8>)
-        if e != 0 {
-            env_lock_give()
-            free(candidates as UnsafePointer<Int8>)
+    if (flags & ((RedirectFlag.CaptureStdout as UInt8) as Int)) != 0 {
+        let made = pipe_make(&var fds)
+        if made != 0 {
             free(raw)
-            return e
+            return made
         }
+        request.standard_output = fds.w as Int
     }
-    // The launch pipe: a child whose exec fails writes the errno on it, and
-    // one whose exec succeeds closes it by exec, so the parent learns which.
-    var launch = PipeFds(r: NO_FD, w: NO_FD)
-    let launch_failed = __saw_pipe_cloexec((&var launch) as UnsafePointer<Int8>)
-    if launch_failed != 0 {
-        env_lock_give()
-        if capture != 0 {
-            let _ = close(fds.r)
-            let _ = close(fds.w)
-        }
-        free(candidates as UnsafePointer<Int8>)
-        free(raw)
-        return launch_failed
+    if (flags & ((RedirectFlag.MergeStderr as UInt8) as Int)) != 0 {
+        request.standard_error = Stream.StandardOutput as Int
     }
-    let fd_limit = __saw_fd_limit()
-
-    let pid = fork()
-    if pid < (0 as Int32) {
-        // EAGAIN from fork means the process limit: an exhausted resource a
-        // retry will not fix, not the WouldBlock the shared classifier names.
-        // The raw code stays stamped by the classifier (SL-768).
-        var e = __saw_rt_last_syserror()
-        if e == ((SysError.WouldBlock as UInt8) as Int) {
-            e = (SysError.Exhausted as UInt8) as Int
-        }
-        env_lock_give()
-        if capture != 0 {
-            let _ = close(fds.r)
-            let _ = close(fds.w)
-        }
-        let _ = close(launch.r)
-        let _ = close(launch.w)
-        free(candidates as UnsafePointer<Int8>)
-        free(raw)
-        return 0 - e
-    }
-
-    if pid == (0 as Int32) {
-        // Child. Everything here is async-signal-safe (dup2/close/execve/
-        // write/_exit), as the window between fork and exec requires. The
-        // child inherits the environment lock HELD and never takes or
-        // releases it, so nothing between `fork` and `exec` may reach an env
-        // seam.
-        let _ = close(launch.r)
-        if capture != 0 {
-            let _ = close(fds.r)
-            let _ = dup2(fds.w, STDOUT_FILENO)
-            if merge_stderr != 0 {
-                let _ = dup2(fds.w, STDERR_FILENO)
-            }
-            let _ = close(fds.w)
-        } else if merge_stderr != 0 {
-            // Nothing to capture into, so the bit means what `2>&1` means: the
-            // child's stderr goes wherever its inherited stdout goes.
-            let _ = dup2(STDOUT_FILENO, STDERR_FILENO)
-        }
-        // Whatever any thread opened, close-on-exec or not, stays with the
-        // parent (SL-910).
-        __saw_close_inherited(launch.w as Int, fd_limit)
-        let failed = exec_search(candidates as UnsafePointer<UnsafePointer<Int8>>, argv, env)
-        // Reached only when nothing could be executed. The errno is read raw:
-        // classifying it here would stamp thread-specific data, which is not
-        // async-signal-safe.
-        var code = failed as Int32
-        let _ = write(launch.w, (&var code) as UnsafePointer<Int8>, sizeof<Int32>())
-        _exit(EXEC_FAILED_STATUS)
-        return 0
-    }
-
-    // Parent: the write ends belong to the child now.
-    if capture != 0 {
+    let pid = proc_launch((&var request) as UnsafePointer<ProcRequest>)
+    // The write end is the child's now.
+    if fds.w >= (0 as Int32) {
         let _ = close(fds.w)
     }
-    let _ = close(launch.w)
-    env_lock_give()
-    // The child has its own copy of the candidates (fork copies the address
-    // space).
-    free(candidates as UnsafePointer<Int8>)
-    let errno_of_exec = exec_errno(launch.r)
-    let _ = close(launch.r)
-    if errno_of_exec != 0 {
-        // The child exits as soon as it has written, so this wait is short.
-        reap_exited(pid)
-        if capture != 0 {
+    if pid < 0 {
+        if fds.r >= (0 as Int32) {
             let _ = close(fds.r)
         }
         free(raw)
-        // Classified last, so the raw code stamped is the exec's errno.
-        return 0 - (EXEC_FAILED_BIAS + __saw_classify_code(errno_of_exec))
+        return pid
     }
-    p[0].pid = pid
+    p[0].pid = pid as Int32
     p[0].stdout_fd = fds.r
     p[0].wait_fd = NO_FD
     raw as Int
@@ -617,28 +856,18 @@ func proc_spawn_impl(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp:
 // environment. `flags` is the redirection bit set (ABI.md): bit 0 sends the
 // child's stdout into a pipe this job owns, bit 1 sends its stderr wherever its
 // stdout goes. Returns the job handle (> 0), -tag, or -(EXEC_FAILED_BIAS +
-// tag) when the child could not execute the program.
+// tag) when the program could not be executed.
 @export("__saw_rt_proc_spawn")
 func rt_proc_spawn(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, flags: Int) unsafe -> Int {
-    proc_spawn_impl(path, argv, NULL_ENVP, flags)
+    proc_spawn_job(path, argv, NULL_ADDRESS, flags)
 }
 
 // The same spawn with environment overrides. `envp` is a NULL-terminated
 // `NAME=VALUE` array; the child inherits this process's environment with each
-// of those names set. The merge runs here in the parent, before the fork, so
-// the child only stores a pointer and the fork-to-exec window stays
-// async-signal-safe in a multi-threaded parent.
+// of those names set.
 @export("__saw_rt_proc_spawn_env")
 func rt_proc_spawn_env(path: UnsafePointer<Int8>, argv: UnsafePointer<Int8>, envp: UnsafePointer<Int8>, flags: Int) unsafe -> Int {
-    let merged = merge_environ(envp as UnsafePointer<UnsafePointer<Int8>>)
-    if merged == NULL_ENVP {
-        return 0 - ((SysError.Exhausted as UInt8) as Int)
-    }
-    let job = proc_spawn_impl(path, argv, merged, flags)
-    // The child has its own copy of the array (fork copies the address space),
-    // so the parent's is finished with either way.
-    free(merged as UnsafePointer<Int8>)
-    job
+    proc_spawn_job(path, argv, envp as Int, flags)
 }
 
 // Read up to `len` bytes of the child's captured stdout. Returns the byte count
@@ -706,34 +935,14 @@ func rt_proc_wait_fd(job: Int) unsafe -> Int {
 func rt_proc_try_wait(job: Int) unsafe -> Int {
     let p = job as UnsafePointer<ProcJob>
     var status: Int32 = 0
-    let sp = (&var status) as UnsafePointer<Int32>
-    var tag = 0
-    var running = false
-    var waiting = true
-    while waiting {
-        let r = waitpid(p[0].pid, sp, WNOHANG)
-        if r > (0 as Int32) {
-            waiting = false
-        } else if r == (0 as Int32) {
-            running = true
-            waiting = false
-        } else {
-            tag = __saw_rt_last_syserror()
-            // A signal delivered to us must not lose the child's status.
-            if tag != ((SysError.Interrupted as UInt8) as Int) {
-                waiting = false
-            } else {
-                tag = 0
-            }
-        }
-    }
-    if running {
-        return 0 - ((SysError.WouldBlock as UInt8) as Int)
+    let answer = reaped(p[0].pid, &var status)
+    if answer == failed(SysError.WouldBlock) {
+        return answer
     }
     proc_job_close(p)
     free(job as UnsafePointer<Int8>)
-    if tag != 0 {
-        return 0 - tag
+    if answer != 0 {
+        return answer
     }
     status as Int
 }

@@ -4585,6 +4585,42 @@ def check_teardown_park_reported(failures, counts):
         counts["run teardown parks reported"] = counts.get("run teardown parks reported", 0) + 1
 
 
+NO_PROGRAM_PROBE = "process_launch_of_no_program.saw"
+NO_PROGRAM_LINES = (b'no #! line: launch "./script" failed (not an executable)\n'
+                    b'not a program: launch "./object" failed (not an executable)\n'
+                    b"kind NotExecutable: true\n"
+                    b'no interpreter: launch "./orphan" failed (not found)\n')
+
+
+def check_launch_of_no_program(failures, counts):
+    """`probes/process_launch_of_no_program.saw` prints NO_PROGRAM_LINES: the
+    launches only the exec itself can refuse. A target that is not the host's
+    runs under Rosetta, whose `vfork` shares no memory, so the C library's
+    `posix_spawn` reports no failed exec there and the child exits 127, as a C
+    program shows too; the probe is left out (SL-1093)."""
+    if TARGET is not None and TARGET != build.host_triple():
+        counts["run launches of no program left out under Rosetta"] = 1
+        return
+    probe = os.path.join(PROBES, NO_PROGRAM_PROBE)
+    for speed in ("-O0", "-O2"):
+        where = "run %s %s" % (rel(probe), speed)
+        ok, binary, log = build_new(probe, speed)
+        if not ok or log:
+            failures.append("%s: sawc %s: %s" % (where, "builds it but prints" if ok else "does not build it",
+                                                  log[:300]))
+            continue
+        try:
+            r = subprocess.run([binary], cwd=OUT, capture_output=True, timeout=RUN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            failures.append("%s: it did not end in %ds" % (where, RUN_TIMEOUT))
+            continue
+        if r.returncode != 0 or r.stdout != NO_PROGRAM_LINES:
+            failures.append("%s: exit %s; output: %s" % (where, r.returncode,
+                                                         output_difference(r.stdout, NO_PROGRAM_LINES)))
+            continue
+        counts["run launches of no program named"] = counts.get("run launches of no program named", 0) + 1
+
+
 STACK_OVERFLOW_PROBE = "stack_overflow_stops_at_guard.saw"
 # Each way a build reaches machine code: whole or split, with either LTO or
 # none, since the inliner and a link-time compile each carry the attribute on.
@@ -7684,6 +7720,7 @@ CUSTOM_PROBES = {
     "print_terminator_stays_whole.saw": check_print_terminated_lines,
     "print_error_lines_stay_whole.saw": check_print_error_lines,
     CONSOLE_PROBE: check_console_input,
+    NO_PROGRAM_PROBE: check_launch_of_no_program,
     "print_beside_a_panic.saw": check_print_beside_a_panic,
     STACK_OVERFLOW_PROBE: check_stack_overflow,
     OVERFLOW_MESSAGE_PROBE: check_stack_overflow_message,

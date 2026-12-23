@@ -321,26 +321,13 @@ long __saw_classify_code(long code) {
     return __saw_rt_last_syserror();
 }
 
-/* ---- DF-113a: errno is a per-host macro --------------------------------
- * The raw errno, unclassified, for a forked child whose exec failed: the
- * child reports the number to its parent and must not classify it, since
- * the classifier stamps thread-specific data and the window between fork
- * and exec allows only async-signal-safe calls. */
-long __saw_errno(void) {
-    return errno;
-}
-
 /* ---- DF-113a: no C macro (SL-910) --------------------------------------
  * Every descriptor the runtime makes is close-on-exec, so a child keeps only
  * what a spawn hands it. Linux makes each one so atomically (`pipe2`,
  * `accept4`, `SOCK_CLOEXEC`); macOS has none of those, so each is marked
- * right after it is made, and a spawn's child closes whatever it inherited
- * anyway (`__saw_close_inherited`), which is the guarantee these are the
+ * right after it is made, and a spawn closes every descriptor its child is
+ * not given anyway (`__saw_launch`), which is the guarantee these are the
  * defense in depth for. */
-#include <sys/resource.h>
-#ifdef __linux__
-#include <sys/syscall.h>
-#endif
 
 /* Marks `fd` close-on-exec: 0, or the negated tag. */
 long __saw_mark_cloexec(long fd) {
@@ -406,14 +393,250 @@ const char *__saw_default_path(void) {
     return _PATH_DEFPATH;
 }
 
-/* How a spawn's PATH search goes on after `execve(candidate)` failed with
- * `code`, by execvp's rules (macOS libc's, which glibc's agree with on every
- * file that exists): 0 stops there and reports `code`; 1 tries the next
- * entry; 2 tries the next entry and reports `code` if no later one runs,
- * which is how a permission refusal waits for the rest of PATH. A failure on
- * a file that is not there, whatever its errno (a restricted directory
- * answers EPERM), only moves the search on. Runs in a forked child, so only
- * async-signal-safe calls: `access` is one. */
+/* ---- Opaque C types and per-host C macros ------------------------------
+ * The launch of a child, for rt/common/proc.saw, which plans it: posix_spawn's
+ * attributes and file actions are opaque types whose size is the C library's,
+ * and `waitid` fills a `siginfo_t` whose layout is per host (DF-113a). */
+#include <signal.h>
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+
+/* What stands at a standard stream that is given nothing of its own. */
+#define SAW_STREAM_INHERITED (-1)
+#define SAW_STREAM_FOLLOWS_STDOUT (-3)
+
+/* One launch, as rt/common/proc.saw's `Launch` lays it out. No descriptor in
+ * `stream` or `passed` has the number of any descriptor the child is given, so
+ * no `dup2` here can overwrite one still to be read. */
+typedef struct {
+    char *const *argv;
+    char *const *env;
+    long directory;     /* a descriptor, or -1 to stay in this process's */
+    long stream[3];     /* a descriptor, or a SAW_STREAM_* value */
+    const long *passed; /* (descriptor, number) pairs */
+    long passed_count;
+    long leads_group;
+    long leads_session;
+} saw_launch;
+
+#ifndef __APPLE__
+static int saw_launch_passes(const saw_launch *l, long number) {
+    for (long i = 0; i < l->passed_count; i++) {
+        if (l->passed[2 * i + 1] == number) return 1;
+    }
+    return 0;
+}
+#endif
+
+/* Whether descriptor `fd` is open and would outlive an exec. */
+static int saw_outlives_exec(int fd) {
+    int flags = fcntl(fd, F_GETFD, 0);
+    return flags >= 0 && (flags & FD_CLOEXEC) == 0;
+}
+
+/* Fills `actions`: the directory first, so a relative program is looked up
+ * from it; then the standard streams, the passed descriptors, and the close of
+ * everything else. 0, or an error number. */
+static int saw_launch_actions(const saw_launch *l, posix_spawn_file_actions_t *actions) {
+    int rc = 0;
+    /* macOS 26 renames this one and deprecates the name every earlier macOS
+     * has. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    if (l->directory >= 0) rc = posix_spawn_file_actions_addfchdir_np(actions, (int)l->directory);
+#pragma clang diagnostic pop
+    for (int i = 0; i < 3 && rc == 0; i++) {
+        long from = l->stream[i];
+        if (from >= 0) {
+            rc = posix_spawn_file_actions_adddup2(actions, (int)from, i);
+        } else if (from == SAW_STREAM_FOLLOWS_STDOUT && (l->stream[1] >= 0 || saw_outlives_exec(1))) {
+            rc = posix_spawn_file_actions_adddup2(actions, 1, i);
+#ifdef __APPLE__
+        } else if (saw_outlives_exec(i)) {
+            /* POSIX_SPAWN_CLOEXEC_DEFAULT closes the standard three as well,
+             * and naming one that is not open here fails the launch. */
+            rc = posix_spawn_file_actions_addinherit_np(actions, i);
+#endif
+        }
+    }
+    long highest = 2;
+    for (long i = 0; i < l->passed_count && rc == 0; i++) {
+        long number = l->passed[2 * i + 1];
+        rc = posix_spawn_file_actions_adddup2(actions, (int)l->passed[2 * i], (int)number);
+        if (number > highest) highest = number;
+    }
+#ifndef __APPLE__
+    for (long fd = 3; fd < highest && rc == 0; fd++) {
+        if (!saw_launch_passes(l, fd)) rc = posix_spawn_file_actions_addclose(actions, (int)fd);
+    }
+    if (rc == 0) rc = posix_spawn_file_actions_addclosefrom_np(actions, (int)highest + 1);
+#endif
+    return rc;
+}
+
+/* Starts the program at `path`, exactly that file and no shell: its pid, or
+ * the negated error number. The child has every signal at its default and none
+ * blocked, whatever this process ignores, blocks or watches.
+ *
+ * A file that is not there or may not be executed is answered before the
+ * spawn, with the error the exec would give, so that a PATH search makes no
+ * child for each entry it passes by, and so that these are reported where the
+ * C library cannot report a failed exec: an x86_64 Linux program under
+ * Rosetta, whose `vfork` shares no memory. Any other refusal of the check is
+ * left to the exec. */
+long __saw_launch(const saw_launch *l, const char *path) {
+    int from = l->directory >= 0 ? (int)l->directory : AT_FDCWD;
+    struct stat st;
+    int refused = 0;
+    if (fstatat(from, path, &st, 0) != 0) refused = errno;
+    else if (S_ISDIR(st.st_mode)) refused = EACCES;
+    else if (faccessat(from, path, X_OK, AT_EACCESS) != 0) refused = errno;
+    if (refused == ENOENT || refused == ENOTDIR || refused == ELOOP || refused == ENAMETOOLONG || refused == EACCES) {
+        return -refused;
+    }
+
+    posix_spawn_file_actions_t actions;
+    posix_spawnattr_t attributes;
+    int rc = posix_spawn_file_actions_init(&actions);
+    if (rc != 0) return -rc;
+    rc = posix_spawnattr_init(&attributes);
+    if (rc != 0) {
+        posix_spawn_file_actions_destroy(&actions);
+        return -rc;
+    }
+    sigset_t all, none;
+    sigfillset(&all);
+    sigemptyset(&none);
+    short flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
+#ifdef __APPLE__
+    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+    if (l->leads_session) flags |= POSIX_SPAWN_SETSID;
+    else if (l->leads_group) flags |= POSIX_SPAWN_SETPGROUP;
+    pid_t pid = -1;
+    rc = saw_launch_actions(l, &actions);
+    if (rc == 0) rc = posix_spawnattr_setsigdefault(&attributes, &all);
+    if (rc == 0) rc = posix_spawnattr_setsigmask(&attributes, &none);
+    if (rc == 0) rc = posix_spawnattr_setpgroup(&attributes, 0);
+    if (rc == 0) rc = posix_spawnattr_setflags(&attributes, flags);
+    if (rc == 0) rc = posix_spawn(&pid, path, &actions, &attributes, l->argv, l->env);
+    posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&actions);
+    return rc == 0 ? (long)pid : -(long)rc;
+}
+
+/* What a failed launch of `path` with error `code` says to the PATH search, by
+ * execvp's rules (macOS libc's, which glibc's agree with on every file that
+ * exists): 0 stops there and reports `code`; 1 tries the next entry; 2 tries
+ * the next entry and reports `code` if no later one runs, which is how a
+ * permission refusal waits for the rest of PATH; 3, no child could be made,
+ * whatever the program. A failure on a file that is not there, whatever its
+ * error (a restricted directory answers EPERM), only moves the search on. */
+long __saw_launch_next(const saw_launch *l, const char *path, long code) {
+    switch (code) {
+    case EAGAIN:
+    case ENOMEM:
+    case EBADF:
+    case EMFILE:
+    case ENFILE:
+        return 3;
+    case ENOENT:
+    case ENOTDIR:
+    case ELOOP:
+    case ENAMETOOLONG:
+        return 1;
+    case E2BIG:
+        return 0;
+    default:
+        if (faccessat(l->directory >= 0 ? (int)l->directory : AT_FDCWD, path, F_OK, 0) != 0) return 1;
+        return code == EACCES ? 2 : 0;
+    }
+}
+
+/* A close-on-exec descriptor for the directory `path`, good for looking files
+ * up from it and for entering it, which needs no permission to list it; or the
+ * negated error number `chdir` would give. */
+long __saw_directory_open(const char *path) {
+#ifdef __APPLE__
+    int fd = open(path, O_SEARCH | O_DIRECTORY | O_CLOEXEC);
+#else
+    int fd = open(path, O_PATH | O_DIRECTORY | O_CLOEXEC);
+#endif
+    if (fd < 0) return -errno;
+    if (faccessat(fd, ".", X_OK, AT_EACCESS) != 0) {
+        int saved = errno;
+        close(fd);
+        return -saved;
+    }
+    return fd;
+}
+
+/* A close-on-exec duplicate of `fd` at `lowest` or above, or the negated
+ * tag. */
+long __saw_descriptor_above(long fd, long lowest) {
+    int copy = fcntl((int)fd, F_DUPFD_CLOEXEC, (int)lowest);
+    return copy < 0 ? -__saw_rt_last_syserror() : copy;
+}
+
+/* The null device, close-on-exec, for a child to read (`write` 0) or write:
+ * the descriptor, or the negated tag. */
+long __saw_null_device(long write) {
+    int fd = open(_PATH_DEVNULL, (write ? O_WRONLY : O_RDONLY) | O_CLOEXEC);
+    return fd < 0 ? -__saw_rt_last_syserror() : fd;
+}
+
+/* Makes this process one whose ended children wait to be reaped, as every
+ * pid a caller holds needs: a program started with SIGCHLD ignored has them
+ * reaped by the system, which frees their pids. */
+void __saw_keep_ended_children(void) {
+    struct sigaction now;
+    if (sigaction(SIGCHLD, NULL, &now) != 0) return;
+    int ignored = (now.sa_flags & SA_SIGINFO) == 0 && now.sa_handler == SIG_IGN;
+    if (!ignored && (now.sa_flags & SA_NOCLDWAIT) == 0) return;
+    if (ignored) now.sa_handler = SIG_DFL;
+    now.sa_flags &= ~SA_NOCLDWAIT;
+    (void)sigaction(SIGCHLD, &now, NULL);
+}
+
+/* How the child `pid` ended, leaving it to be reaped: rt/ABI.md. macOS reports
+ * a stopped child too, which `waitid` was not asked for and which has not
+ * ended. */
+long __saw_rt_proc_exit_status(long pid) {
+    if (pid < 1 || pid > INT_MAX) return -__saw_classify_code(EINVAL);
+    siginfo_t info;
+    for (;;) {
+        memset(&info, 0, sizeof info);
+        if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT | WNOHANG) == 0) break;
+        if (errno != EINTR) return -__saw_rt_last_syserror();
+    }
+    if (info.si_pid != 0) {
+        if (info.si_code == CLD_EXITED) return info.si_status & 255;
+        if (info.si_code == CLD_KILLED || info.si_code == CLD_DUMPED) return 256 + info.si_status;
+    }
+    return -__saw_classify_code(EAGAIN);
+}
+
+/* ---- What the bootstrap seed's pinned runtime still calls --------------
+ * The tree's runtime starts a child with posix_spawn, but the seed's IR of
+ * rt/common/proc.saw forks, and the seed links against this file, so its
+ * helpers stay until a seed bump retires them: the raw errno in the forked
+ * child; the PATH search's rule for it, `__saw_launch_next`'s from the
+ * child's side; the descriptor limit; and the close of every descriptor from
+ * 3 up but `keep`, which on macOS lists the ones it has with `proc_pidinfo`
+ * where a loop to the limit would take tens of milliseconds. */
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
+#ifdef __APPLE__
+#include <libproc.h>
+#include <sys/proc_info.h>
+#endif
+
+long __saw_errno(void) {
+    return errno;
+}
+
 long __saw_exec_next(long code, const char *candidate) {
     switch (code) {
     case ENOENT:
@@ -430,10 +653,6 @@ long __saw_exec_next(long code, const char *candidate) {
     }
 }
 
-/* The number of descriptors this process may have open, which bounds the
- * close loop below. Read in the parent: getrlimit is not on the list of calls
- * a forked child may make. macOS caps descriptor numbers at
- * `kern.maxfilesperproc`, which `getdtablesize` folds in. */
 long __saw_fd_limit(void) {
     return getdtablesize();
 }
@@ -441,18 +660,6 @@ long __saw_fd_limit(void) {
 /* How many open descriptors the macOS child lists at once before it falls
  * back to the close loop. */
 #define SAW_LISTED_FDS 512
-
-/* In a forked child, before exec: closes every descriptor from 3 up but
- * `keep`. Linux has `close_range`. macOS has nothing like it, and a close of
- * every number below `limit` costs tens of milliseconds a spawn when the
- * descriptor limit is raised (it is often 245760), so the child lists the
- * descriptors it actually has with `proc_pidinfo`, a bare system call that
- * takes no lock and allocates nothing, and closes those; a table too big for
- * the list falls back to the loop. */
-#ifdef __APPLE__
-#include <libproc.h>
-#include <sys/proc_info.h>
-#endif
 
 void __saw_close_inherited(long keep, long limit) {
 #if defined(__linux__) && defined(SYS_close_range)

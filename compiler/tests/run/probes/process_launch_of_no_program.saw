@@ -1,0 +1,60 @@
+// probe: custom
+// about: a file a Command may execute that is no program is a `launch` failure of its own kind, with no shell asked to try it, and a missing `#!` interpreter is one too (SL-898)
+// The fixtures live in a scratch directory of the program's own, which it
+// makes its working directory, so every subject is a short relative name.
+import std.data.{Data}
+import std.directory.{Directory}
+import std.file.{File}
+import std.path.{Path}
+import std.process.{Command}
+import std.systemerror.{SystemErrorKind}
+
+extern "C" {
+    func getpid() safe -> Int32
+}
+
+func put(name: String, bytes: Data) {
+    var f = try! File.create(Path(s: name))
+    let _ = try! f.write(bytes)
+    try! f.close()
+}
+
+func run_shell(script: String) {
+    var c = Command(program: "/bin/sh")
+    try! c.arg("-c")
+    try! c.arg(script)
+    let _ = try! c.wait()
+}
+
+func waited(program: String) -> String {
+    match Command(program: program).wait() {
+        case Ok(code) -> "Ok({code})",
+        case Err(e) -> "{e}"
+    }
+}
+
+func main() {
+    let root = Path(s: "/tmp")
+    let dir = root.join("saw_probe_no_program_{getpid()}")
+    try! Directory.create(dir)
+    try! Directory.set_current(dir)
+    put("script", try! "exit 3\n".to_data())
+    put("orphan", try! "#!/no/such/interpreter\n".to_data())
+    var junk = Data()
+    var b = 1
+    while b < 17 {
+        try! junk.push(b as UInt8)
+        b = b + 1
+    }
+    put("object", junk)
+    run_shell("chmod +x script orphan object")
+    print("no #! line: {}", waited("./script"))
+    print("not a program: {}", waited("./object"))
+    match Command(program: "./object").output() {
+        case Ok(_) -> print("output UNEXPECTED ok"),
+        case Err(e) -> print("kind NotExecutable: {}", e.kind() == SystemErrorKind.NotExecutable)
+    }
+    print("no interpreter: {}", waited("./orphan"))
+    try! Directory.set_current(root)
+    run_shell("rm -rf '{dir.as_string()}'")
+}

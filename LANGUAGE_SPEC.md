@@ -18205,7 +18205,12 @@ that cannot be executed is a `launch` failure carrying exec's own cause
 execute permission or a directory), so every exit code `wait()` returns,
 127 included, is the program's own; a spawn that never started a child is a
 `spawn` failure, and every error names the program. The child inherits
-standard input, output and error and no other descriptor the program holds.
+standard input, output and error and no other descriptor the program holds,
+and it starts with every signal at its default and none blocked, whatever the
+program ignores, blocks or watches: a child of a program run under `nohup` is
+ended by `SIGHUP`. A program started with `SIGCHLD` ignored has the default
+restored by its first spawn, since the system would otherwise reap its children
+before their `wait()`.
 Cancelling a task parked in a `wait()` or an `output()` ends the WAIT, on the
 pipe or on the exit, with `Interrupted`. The child keeps running, and a later
 spawn reaps it once it has exited. After an `output()` its standard output is
@@ -18332,8 +18337,8 @@ usable when the allocator refuses everything.
 
 **Descriptors stay with the program.** Every descriptor the hosted runtime
 opens (a file, a socket, an accepted connection, a pipe) is close-on-exec, and
-a child that `Command` launches closes every descriptor but its standard three
-before it executes the program. A child cannot hold a file, a listener's port
+a child that `Command` launches starts with its standard three and no other.
+A child cannot hold a file, a listener's port
 or another launch's pipe open, so an `output()` reads end of file when its own
 child exits and not when some other child does.
 

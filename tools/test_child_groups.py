@@ -285,7 +285,8 @@ def bypasses():
     `child_groups.start`, which a TERM to its runner would leave behind."""
     names = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True,
                            text=True, check=True).stdout.split("\0")
-    exempt = {"tools/child_groups.py", "tools/test_child_groups.py"}
+    # The runtime makes a group only for a program whose launch asks for one.
+    exempt = {"tools/child_groups.py", "tools/test_child_groups.py", "runtime/shim.c"}
     found = []
     for name in names:
         if not name or name in exempt or name.endswith(PROSE) or name.startswith(".sawtracker/"):

@@ -366,9 +366,6 @@ runtime/common/op_budget.saw	refs.position	1	Cooperative-scheduler fairness back
 runtime/common/op_budget.saw	refs.position	1	reset would discard another's progress (design 225). The loop-backedge budget needs no
 runtime/common/os_ops.saw	refs.position	1	Close-on-exec (shim.c, SL-910): the type bit that makes a socket so at
 runtime/common/os_ops.saw	refs.position	1	Status-carrying OS operations (design 117), authored in Saw.
-runtime/common/proc.saw	refs.count	1	The wait uses no thread (design 182). `try_wait` is `waitpid(WNOHANG)` and
-runtime/common/proc.saw	refs.position	1	Process spawn seams (design 122), authored in Saw.
-runtime/common/proc.saw	refs.position	1	The wait uses no thread (design 182). `try_wait` is `waitpid(WNOHANG)` and
 runtime/common/pthread.saw	refs.count	1	because it takes a raw C function pointer, which Saw cannot name (DF-113b).
 runtime/common/pthread.saw	refs.position	1	The pthread wrapper seams (design 113b), authored in Saw.
 runtime/common/sleep.saw	refs.count	1	any executor (design 180).
@@ -391,7 +388,6 @@ runtime/shim.c	refs.count	1	Three rules hold for the block as a whole. Design 27
 runtime/shim.c	refs.count	1	code stays stamped (SL-768).
 runtime/shim.c	refs.count	1	in std/file.saw. Every mode is close-on-exec (SL-910).
 runtime/shim.c	refs.count	1	synthesized thunk that reads its arguments from `job->args` (design 183),
-runtime/shim.c	refs.position	1	---- DF-113a: errno is a per-host macro --------------------------------
 runtime/shim.c	refs.position	2	---- DF-113a: no C macro (SL-910) --------------------------------------
 runtime/shim.c	refs.position	2	---- DF-113a: no C macro (design 272) ----------------------------------
 runtime/shim.c	refs.position	1	---- DF-113a: no C macro -----------------------------------------------

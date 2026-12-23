@@ -31,8 +31,8 @@
 // SIGPIPE is not a case: the runtime suppresses it, so a write to a hung-up
 // peer is `Err(IoError)` of kind `BrokenPipe`.
 //
-// SIGCHLD is not a case: std.process owns child reaping with `waitpid`, so
-// its disposition is left alone rather than shared with a watcher.
+// SIGCHLD is not a case: std.process reaps children, and a spawn keeps its
+// disposition the default, so it is not shared with a watcher.
 
 import std.net.{IoError, IoErrorKind}
 import std.task.{IoWaitOutcome, io_wait, yield_now}

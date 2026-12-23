@@ -5818,7 +5818,9 @@ construct in the owner and lend `&driver` down.
   A spawn that never made a child is a `spawn` failure: `InvalidArgument` for a
   NUL byte in the program or an argument, `ResourcesExhausted` at the process
   limit. The child inherits stdin/stdout/stderr and NO other descriptor of
-  yours (SL-910). SUSPECT an older build: every exec failure read
+  yours (SL-910), and starts with every signal at its default and none blocked,
+  whatever you ignore, block or watch (SL-1093; an older build passed an
+  ignored or blocked signal on). SUSPECT an older build: every exec failure read
   `exec failed (the program could not be launched)`, a child's own 127 read as
   that too, a file without a `#!` line ran under `/bin/sh`, and children
   inherited every open file, listener and other launch's pipe.
