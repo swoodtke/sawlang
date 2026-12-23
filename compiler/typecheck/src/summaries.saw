@@ -3573,7 +3573,7 @@ extension TcProgram {
                     block = c
                 }
             }
-        } else if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Expr_For_Var) || self.has_alt(id, Alt.Borrow_For_Let) || self.has_alt(id, Alt.Borrow_For_Var) {
+        } else if self.has_alt(id, Alt.Expr_For_Plain) || self.has_alt(id, Alt.Expr_For_Var) || self.has_alt(id, Alt.Expr_For_Reference) || self.has_alt(id, Alt.Borrow_For_Let) || self.has_alt(id, Alt.Borrow_For_Var) {
             let target = self.res.first_node_child(id)
             block = self.res.last_node_child(id)
             let n = self.child_count(id)
@@ -3585,10 +3585,11 @@ extension TcProgram {
                     accessor = self.sync_lender(c)
                 }
             }
-        } else if self.lend_heads[id] || self.has_alt(id, Alt.Expr_While_Borrow) {
-            // A `while let` or `while var` over a lend, or `while borrow`.
+        } else if self.lend_heads[id] || self.has_alt(id, Alt.Expr_While_Borrow) || self.has_alt(id, Alt.Expr_While_Reference) {
+            // A `while let` or `while var` over a lend, `while &var` or `while
+            // borrow`.
             var head = id
-            if self.has_alt(id, Alt.Expr_While_Borrow) {
+            if not self.lend_heads[id] {
                 head = self.res.first_node_child(id)
             }
             accessor = self.sync_lender(self.res.last_node_child(head))
@@ -3605,7 +3606,7 @@ extension TcProgram {
     }
 
     // Each arm of `if` node `id` whose head binds a `borrows(sync)` lend for
-    // its block: `if let`, `if var` or `if borrow`.
+    // its block: `if let`, `if var`, `if &var` or `if borrow`.
     public func sync_if_arms(&self, id: Int, blocks: &var Vector<Int>, accessors: &var Vector<Int>) {
         var accessor = -1
         let n = self.child_count(id)
@@ -3622,7 +3623,7 @@ extension TcProgram {
                     try! accessors.push(accessor)
                 }
                 accessor = -1
-            } else if self.lend_heads[c] || self.has_alt(c, Alt.Borrow_Unwrap_Let) || self.has_alt(c, Alt.Borrow_Unwrap_Var) {
+            } else if self.lend_heads[c] || self.has_alt(c, Alt.Expr_ReferenceBinding_Name) || self.has_alt(c, Alt.Borrow_Unwrap_Let) || self.has_alt(c, Alt.Borrow_Unwrap_Var) {
                 accessor = self.sync_lender(self.res.last_node_child(c))
             }
         }

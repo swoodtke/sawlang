@@ -1,0 +1,21 @@
+// refuses: transfer.move-from-borrow at 17:18
+// a plain name beside a `&var` reads its part where it stands, and moves nothing (SL-1383)
+// message: cannot move out of `b`: it names a part of `o`, which a `&var` in this `match` keeps in place, so `o` still ends it; read or borrow it instead, or give the owner a move-out (`take()` on an optional, `swap_out` on an indexed place)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+enum Two { case Both(a: Res, b: Res), case One(a: Res) }
+extension Two: NoCopy {}
+
+func sink(r: Res) {}
+
+func main() {
+    var o = Two.Both(a: Res(n: 1), b: Res(n: 2))
+    match o {
+        case Both(&var a, b) -> {
+            a.n = 5
+            sink(move b)
+        }
+        case One(_) -> {}
+    }
+}

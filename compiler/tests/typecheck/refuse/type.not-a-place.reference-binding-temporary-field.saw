@@ -1,0 +1,15 @@
+// refuses: type.not-a-place at 14:17
+// a field of a temporary is part of a value that ends with the block (SL-1383)
+// message: `make().part` gives a value nothing else holds, so a write through `&var p` would be lost: write `if var p = make().part { … }` for a value of your own
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Part { n: Int }
+struct Holder { res: Res?, part: Part? }
+extension Holder: NoCopy {}
+
+func make() -> Holder { Holder(res: None, part: Part(n: 1)) }
+
+func main() {
+    if &var p = make().part { p.n = 9 }
+}

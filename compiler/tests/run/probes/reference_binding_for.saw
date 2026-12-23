@@ -1,0 +1,295 @@
+// probe: stated
+// about: `for &var c in e` writes each element where it stands, at every copy tier, with no copy: through `continue`, `break`, `return`, a whole replacement and a suspension; a replaced element ends once, and the rest with the container (SL-1383)
+// speeds: -O0 -O2
+// prints: plain: writes 111213, replaces 70203, suspends 121314, returns 90203
+// prints: plain: 0 copies, 0 ended
+// prints: shared: writes 111213, replaces 70203, suspends 121314, returns 90203
+// prints: shared: 0 copies, 13 ended
+// prints: spelled: writes 111213, replaces 70203, suspends 121314, returns 90203
+// prints: spelled: 0 copies, 26 ended
+// prints: single: writes 111213, replaces 70203, suspends 121314, returns 90203
+// prints: single: 0 copies, 39 ended
+
+import std.task.{yield_now}
+
+static COPIES: Atomic<Int>
+static ENDS: Atomic<Int>
+
+struct Plain { n: Int }
+
+struct Shared { n: Int }
+extension Shared: Copy {
+    func copy(&self) -> Shared {
+        let _ = COPIES.fetch_add(1)
+        Shared(n: self.n)
+    }
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+
+struct Spelled { n: Int }
+extension Spelled: ExplicitCopy {
+    func copy(&self) -> Spelled {
+        let _ = COPIES.fetch_add(1)
+        Spelled(n: self.n)
+    }
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+
+struct Single { n: Int }
+extension Single: NoCopy {
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+
+struct Grid<T> { cells: Vector<T> }
+extension Grid<T>: NoCopy {}
+
+borrows struct Cells<T> {
+    private grid: &var Grid<T>
+    private index: Int
+}
+
+extension Cells<T>: LendingIterator {
+    type Item = T
+
+    public func next(&var self) borrows -> &var T? {
+        if self.index >= self.grid.cells.len() {
+            return None
+        }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.cells[i]
+    }
+}
+
+extension Grid<T> {
+    func cells(&var self) borrows -> Cells<T> {
+        Cells<T>(grid: lends self, index: 0)
+    }
+}
+
+func plain_grid() -> Grid<Plain> {
+    var g = Grid<Plain>(cells: Vector<Plain>())
+    try! g.cells.push(Plain(n: 1))
+    try! g.cells.push(Plain(n: 2))
+    try! g.cells.push(Plain(n: 3))
+    move g
+}
+
+func plain_sum(g: &Grid<Plain>) -> Int {
+    var sum = 0
+    for c in g.cells { sum = sum * 100 + c.n }
+    sum
+}
+
+func plain_writes() -> Int {
+    var g = plain_grid()
+    for &var c in g.cells() { c.n += 10 }
+    plain_sum(&g)
+}
+
+func plain_replaces() -> Int {
+    var g = plain_grid()
+    for &var c in g.cells() {
+        if c.n == 2 { continue }
+        c = Plain(n: 7)
+        if c.n == 7 { break }
+    }
+    plain_sum(&g)
+}
+
+func plain_suspends() -> Int {
+    var g = plain_grid()
+    for &var c in g.cells() {
+        c.n += 10
+        yield_now()
+        c.n += 1
+    }
+    plain_sum(&g)
+}
+
+func plain_first(g: &var Grid<Plain>) -> Int {
+    for &var c in g.cells() {
+        c.n = 9
+        return c.n
+    }
+    0
+}
+
+func plain_returns() -> Int {
+    var g = plain_grid()
+    let _ = plain_first(&var g)
+    plain_sum(&g)
+}
+
+func shared_grid() -> Grid<Shared> {
+    var g = Grid<Shared>(cells: Vector<Shared>())
+    try! g.cells.push(Shared(n: 1))
+    try! g.cells.push(Shared(n: 2))
+    try! g.cells.push(Shared(n: 3))
+    move g
+}
+
+func shared_sum(g: &Grid<Shared>) -> Int {
+    var sum = 0
+    for c in g.cells { sum = sum * 100 + c.n }
+    sum
+}
+
+func shared_writes() -> Int {
+    var g = shared_grid()
+    for &var c in g.cells() { c.n += 10 }
+    shared_sum(&g)
+}
+
+func shared_replaces() -> Int {
+    var g = shared_grid()
+    for &var c in g.cells() {
+        if c.n == 2 { continue }
+        c = Shared(n: 7)
+        if c.n == 7 { break }
+    }
+    shared_sum(&g)
+}
+
+func shared_suspends() -> Int {
+    var g = shared_grid()
+    for &var c in g.cells() {
+        c.n += 10
+        yield_now()
+        c.n += 1
+    }
+    shared_sum(&g)
+}
+
+func shared_first(g: &var Grid<Shared>) -> Int {
+    for &var c in g.cells() {
+        c.n = 9
+        return c.n
+    }
+    0
+}
+
+func shared_returns() -> Int {
+    var g = shared_grid()
+    let _ = shared_first(&var g)
+    shared_sum(&g)
+}
+
+func spelled_grid() -> Grid<Spelled> {
+    var g = Grid<Spelled>(cells: Vector<Spelled>())
+    try! g.cells.push(Spelled(n: 1))
+    try! g.cells.push(Spelled(n: 2))
+    try! g.cells.push(Spelled(n: 3))
+    move g
+}
+
+func spelled_sum(g: &Grid<Spelled>) -> Int {
+    var sum = 0
+    for c in g.cells { sum = sum * 100 + c.n }
+    sum
+}
+
+func spelled_writes() -> Int {
+    var g = spelled_grid()
+    for &var c in g.cells() { c.n += 10 }
+    spelled_sum(&g)
+}
+
+func spelled_replaces() -> Int {
+    var g = spelled_grid()
+    for &var c in g.cells() {
+        if c.n == 2 { continue }
+        c = Spelled(n: 7)
+        if c.n == 7 { break }
+    }
+    spelled_sum(&g)
+}
+
+func spelled_suspends() -> Int {
+    var g = spelled_grid()
+    for &var c in g.cells() {
+        c.n += 10
+        yield_now()
+        c.n += 1
+    }
+    spelled_sum(&g)
+}
+
+func spelled_first(g: &var Grid<Spelled>) -> Int {
+    for &var c in g.cells() {
+        c.n = 9
+        return c.n
+    }
+    0
+}
+
+func spelled_returns() -> Int {
+    var g = spelled_grid()
+    let _ = spelled_first(&var g)
+    spelled_sum(&g)
+}
+
+func single_grid() -> Grid<Single> {
+    var g = Grid<Single>(cells: Vector<Single>())
+    try! g.cells.push(Single(n: 1))
+    try! g.cells.push(Single(n: 2))
+    try! g.cells.push(Single(n: 3))
+    move g
+}
+
+func single_sum(g: &Grid<Single>) -> Int {
+    var sum = 0
+    for c in g.cells { sum = sum * 100 + c.n }
+    sum
+}
+
+func single_writes() -> Int {
+    var g = single_grid()
+    for &var c in g.cells() { c.n += 10 }
+    single_sum(&g)
+}
+
+func single_replaces() -> Int {
+    var g = single_grid()
+    for &var c in g.cells() {
+        if c.n == 2 { continue }
+        c = Single(n: 7)
+        if c.n == 7 { break }
+    }
+    single_sum(&g)
+}
+
+func single_suspends() -> Int {
+    var g = single_grid()
+    for &var c in g.cells() {
+        c.n += 10
+        yield_now()
+        c.n += 1
+    }
+    single_sum(&g)
+}
+
+func single_first(g: &var Grid<Single>) -> Int {
+    for &var c in g.cells() {
+        c.n = 9
+        return c.n
+    }
+    0
+}
+
+func single_returns() -> Int {
+    var g = single_grid()
+    let _ = single_first(&var g)
+    single_sum(&g)
+}
+
+func main() {
+    print("plain: writes {}, replaces {}, suspends {}, returns {}", plain_writes(), plain_replaces(), plain_suspends(), plain_returns())
+    print("plain: {} copies, {} ended", COPIES.load(), ENDS.load())
+    print("shared: writes {}, replaces {}, suspends {}, returns {}", shared_writes(), shared_replaces(), shared_suspends(), shared_returns())
+    print("shared: {} copies, {} ended", COPIES.load(), ENDS.load())
+    print("spelled: writes {}, replaces {}, suspends {}, returns {}", spelled_writes(), spelled_replaces(), spelled_suspends(), spelled_returns())
+    print("spelled: {} copies, {} ended", COPIES.load(), ENDS.load())
+    print("single: writes {}, replaces {}, suspends {}, returns {}", single_writes(), single_replaces(), single_suspends(), single_returns())
+    print("single: {} copies, {} ended", COPIES.load(), ENDS.load())
+}

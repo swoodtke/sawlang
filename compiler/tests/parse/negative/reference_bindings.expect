@@ -1,0 +1,71 @@
+// case: syntax.stmt.refused-reference-tuple/if-head
+refuses syntax.stmt.refused-reference-tuple
+
+// case: syntax.stmt.refused-reference-tuple/while-head
+refuses syntax.stmt.refused-reference-tuple
+
+// case: syntax.stmt.refused-reference-tuple/for-head
+refuses syntax.stmt.refused-reference-tuple
+
+// case: syntax.stmt.refused-reference-tuple/payload
+refuses syntax.stmt.refused-reference-tuple
+
+// case: syntax.rule.discard-binding/if-reference
+refuses syntax.rule.discard-binding at 2:13
+
+// case: syntax.rule.discard-binding/else-if-reference
+refuses syntax.rule.discard-binding at 3:20
+
+// case: syntax.rule.discard-binding/while-reference
+refuses syntax.rule.discard-binding at 2:16
+
+// case: syntax.rule.discard-binding/for-reference
+refuses syntax.rule.discard-binding at 2:14
+
+// case: syntax.rule.discard-binding/payload-reference
+refuses syntax.rule.discard-binding at 3:24
+
+// case: syntax.stmt.refused-guard-reference/plain-place
+refuses syntax.stmt.refused-guard-reference
+
+// case: syntax.stmt.refused-guard-reference/lookup
+refuses syntax.stmt.refused-guard-reference
+
+// case: syntax.stmt.refused-guard-reference/tuple
+refuses syntax.stmt.refused-guard-reference
+
+// case: syntax.stmt.refused-reference-let/let-statement
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.refused-reference-let/var-statement-with-a-type
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.refused-reference-let/if-let
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.refused-reference-let/while-var
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.refused-reference-let/guard-let
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.refused-reference-let/for-var
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.refused-reference-let/borrow-block
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.pat.reference-binding/at-a-case-top-level
+refuses parse-error at 3:14
+
+// case: syntax.pat.reference-binding/in-a-tuple-payload
+refuses parse-error at 3:20
+
+// case: syntax.pat.reference-binding/shared-mark
+refuses parse-error at 3:20
+
+// case: syntax.expr.reference-binding/shared-mark-at-an-if-head
+refuses parse-error at 2:11
+
+// case: syntax.expr.reference-binding/no-head
+refuses parse-error at 4:1

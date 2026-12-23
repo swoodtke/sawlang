@@ -77,7 +77,8 @@ class BorrowPlace(A.Expression):
 
 @dataclasses.dataclass
 class BorrowUnwrap(A.Expression):
-    """`if borrow var x = place { }` or a `while` head of that shape."""
+    """`if &var x = place { }`, `if borrow var x = place { }`, or a `while`
+    head of either shape."""
     name: str = ""
     place: object = None
     mutable: bool = False
@@ -1479,10 +1480,10 @@ class Reader:
             name, pattern = self.binding_target(kids[0])
             return ("let", name, pattern, self.binding_subject(head, kids[1:]),
                     head.kind == "LetArm.var")
-        if head.base == "BorrowArm":
+        if head.base in ("RefArm", "BorrowArm"):
             kids = nodes(head)
             return ("borrow", unescape_leaf(leaves(kids[0])[0]), self.expr(kids[1]),
-                    head.kind == "BorrowArm.var")
+                    head.kind != "BorrowArm.let")
         return ("cond", self.expr(head))
 
     def make_if(self, line, reading, then, else_branch):
@@ -1503,11 +1504,11 @@ class Reader:
         kids = nodes(n)
         if n.kind == "While.infinite":
             return A.WhileExpr(condition=None, body=self.block(kids[0]), line=line)
-        if n.kind == "While.borrow":
+        if n.kind in ("While.reference", "While.borrow"):
             arm, body = kids
             ak = nodes(arm)
             return BorrowUnwrap(name=unescape_leaf(leaves(ak[0])[0]), place=self.expr(ak[1]),
-                                mutable=arm.kind == "BorrowArm.var", then_branch=self.block(body),
+                                mutable=arm.kind != "BorrowArm.let", then_branch=self.block(body),
                                 is_loop=True, line=line)
         return A.WhileExpr(condition=self.expr(kids[0]), body=self.block(kids[1]), line=line)
 
@@ -1734,6 +1735,9 @@ class Reader:
             name = unescape_leaf(leaves(n)[0])
             return BorrowBindingPattern(name=name, mutable=n.kind == "BorrowBindPat.var",
                                         line=self.anchor(n, "BORROW"))
+        if b == "RefBindPat":
+            name = unescape_leaf(leaves(n)[0])
+            return BorrowBindingPattern(name=name, mutable=True, line=self.start_line(n))
         if b == "VarBindPat":
             name = unescape_leaf(leaves(n)[0])
             return A.BindingPattern(name=name, line=self.anchor(n, "VAR"))

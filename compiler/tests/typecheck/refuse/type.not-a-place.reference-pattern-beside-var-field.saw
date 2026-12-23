@@ -1,0 +1,16 @@
+// refuses: type.not-a-place at 12:27
+// over a field an unmarked `var` writes in place, so beside a `&var` it says one
+// thing and does another (SL-1383)
+// message: `var b` beside `&var a` would write the original too: write `case Both(&var a, &var b)` to change both where they stand, or `b` alone to read it, and copy it into a `var` of your own
+
+struct Part { n: Int }
+enum Two { case Both(a: Part, b: Part), case Neither }
+struct Holder { two: Two }
+
+func write(h: &var Holder) {
+    match h.two {
+        case Both(&var a, var b) -> { a.n = 10; b.n = 20 }
+        case Neither -> {}
+    }
+}
+func main() {}

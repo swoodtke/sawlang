@@ -1,0 +1,10 @@
+// refuses: borrows.unconditional-test at 9:8
+// `if &var` over a lend that is always present names the `borrow` block (SL-1383)
+// message: `v[0]` always lends a place, so there is nothing for `&var` to test. Use `borrow var p = v[0] { … }`
+
+struct Part { n: Int }
+
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    if &var p = v[0] { p.n = 9 }
+}

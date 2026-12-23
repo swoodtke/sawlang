@@ -1,12 +1,12 @@
 // warns: 5
 // lint: borrow-prefix
-// the binding heads' prefixes: `if borrow let|var` becomes `if let|var`,
-// `while borrow var` becomes `while var`, and a payload's `borrow let x` and
-// `borrow var x` become `x` and `var x` over a lent scrutinee
-// (SL:borrowing §12.2)
-// message: write `var e = m.find(&"a")`
+// the binding heads' prefixes: `if borrow let` becomes `if let`, `if borrow
+// var` and `while borrow var` become `if &var` and `while &var`, and a payload's
+// `borrow let x` and `borrow var x` become `x` and `&var x` over a lent
+// scrutinee (SL:borrowing §12.2, SL-1383)
+// message: `&var` on the name says that the binding writes the original; write `&var e = m.find(&"a")`
 // message: write `let e = m.find(&"a")`
-// message: write `var x`
+// message: write `&var x`
 
 struct Cell { n: Int }
 struct Hit { hits: Int }

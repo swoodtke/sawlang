@@ -1,0 +1,7 @@
+// refuses: for.borrow-owned at 6:19
+// `for &var` over a range, whose items nothing else holds (SL-1383)
+// message: `Range` hands out values, and nothing else holds one, so a write through `&var` would be lost: write `for var i in 0..3 { … }` for a value of your own
+
+func main() {
+    for &var i in 0..3 { i = 9 }
+}

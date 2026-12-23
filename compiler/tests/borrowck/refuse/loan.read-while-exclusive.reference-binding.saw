@@ -1,0 +1,13 @@
+// refuses: loan.read-while-exclusive at 10:15
+// a place an `if &var` holds, read before the binding's last use (SL-1383)
+// message: `o` is borrowed here while the borrow at 9:13 holds `o!` exclusively until its last use; an exclusive borrow admits no other access while it is live
+
+struct Part { n: Int }
+
+func main() {
+    var o: Part? = Part(n: 1)
+    if &var p = o {
+        print(o.is_some())
+        p.n = 9
+    }
+}

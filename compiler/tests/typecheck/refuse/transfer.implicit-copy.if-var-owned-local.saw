@@ -1,0 +1,13 @@
+// refuses: transfer.implicit-copy at 11:12
+// `if var` over a local whose payload does not copy names `&var` first, then
+// the `move` (SL-1383)
+// message: write `if &var p = o { … }` to change the original, or `if var p = move o { … }` to take it
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func main() {
+    var o: Res? = Res(n: 1)
+    if var p = o { p.n = 9 }
+    o = None
+}

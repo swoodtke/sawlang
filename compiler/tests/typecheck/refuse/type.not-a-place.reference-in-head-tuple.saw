@@ -1,0 +1,12 @@
+// refuses: type.not-a-place at 11:18
+// a `&var` in the tuple an `if let` takes apart, over a call's result:
+// the spelling to write is the head's, not a `case` (SL-1383)
+// message: `make()` gives a value nothing else holds, so a write through `&var p` would be lost: write `if let (Some(var p), _)` for a value of your own
+
+struct Part { n: Int }
+
+func make() -> (Part?, Int)? { Optional<(Part?, Int)>.Some((Part(n: 1), 1)) }
+
+func main() {
+    if let (Some(&var p), _) = make() { p.n = 9 }
+}

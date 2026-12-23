@@ -1,0 +1,14 @@
+// refuses: mutability.immutable at 11:41
+// an exclusive argument in a guard is a write as well (SL-1383)
+// message: this exclusive borrow of `p` would let it be written, and a guard only reads `p`, since a later arm must find the value unchanged when it fails: write it in the arm's body
+
+struct Part { n: Int }
+func raise(p: &var Part) -> Bool { p.n += 10; p.n > 15 }
+
+func main() {
+    var o: Part? = Part(n: 6)
+    match o {
+        case Some(&var p) if raise(&var p) -> { print(p.n) }
+        case _ -> {}
+    }
+}

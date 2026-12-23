@@ -1,0 +1,12 @@
+// refuses: transfer.implicit-copy at 9:12
+// an ExplicitCopy payload has a third way out, its `.copy()` (SL-1383)
+// message: write `if &var names = s.names { … }` to change the original, or `if var names = s.names.take() { … }` to take it, or `if var names = s.names.copy() { … }` to copy it
+
+struct Shelf { names: Vector<String>? }
+extension Shelf: NoCopy {}
+
+func f(s: &var Shelf) {
+    if var names = s.names { try! names.push("x") }
+}
+
+func main() {}

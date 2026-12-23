@@ -1,0 +1,13 @@
+// refuses: type.not-a-place at 10:19
+// a `&var` payload of a `match` over a copying getter (SL-1383)
+// message: `v.get(0)` gives a copy, so a write through `&var p` would be lost: match on `v.find(0)` to reach the original, or write `case Some(var p)` for a value of your own
+
+struct Part { n: Int }
+
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    match v.get(0) {
+        case Some(&var p) -> { p.n = 9 }
+        case None -> {}
+    }
+}

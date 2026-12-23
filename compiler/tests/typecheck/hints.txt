@@ -652,3 +652,224 @@ func main() { print(25e-4) }
 // text: !ready
 // says: a negation is written `not`, as in `not ready`
 func main() { let ready = true; print(!ready) }
+
+=== reference-binding-over-a-call
+// text: if &var p = make()
+// apply: if var p = make()
+struct Part { n: Int }
+func make() -> Part? { Part(n: 1) }
+func main() { if &var p = make() { p.n = 9 } }
+
+=== reference-binding-in-a-loop
+// text: while &var p = make()
+// apply: while var p = make()
+struct Part { n: Int }
+func make() -> Part? { Part(n: 1) }
+func main() { while &var p = make() { p.n = 9; break } }
+
+=== reference-binding-over-a-move
+// text: if &var p = move r
+// apply: if var p = move r
+struct Res { n: Int }
+extension Res: NoCopy {}
+func main() {
+    let r: Res? = Res(n: 1)
+    if &var p = move r { p.n = 9 }
+}
+
+=== reference-binding-over-a-getter
+// text: if &var p = v.get(0)
+// apply: if &var p = v.find(0)
+// apply: if var p = v.get(0)
+struct Part { n: Int }
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    if &var p = v.get(0) { p.n = 9 }
+    v.clear()
+}
+
+=== reference-binding-over-a-map-getter
+// text: if &var p = m.get(k)
+// apply: if &var p = m.find(&k)
+// apply: if var p = m.get(k)
+struct Part { n: Int }
+func main() {
+    var m = {"a": Part(n: 1)}
+    let k = "a"
+    if &var p = m.get(k) { p.n = 9 }
+    m.clear()
+}
+
+=== reference-binding-over-a-literal-key
+// text: if &var p = m.get("a")
+// also: let first = 0 => let key = "a"
+// apply: if &var p = m.find(&key)
+// apply: if var p = m.get("a")
+// says: name the key, `let key = "a"`, then
+struct Part { n: Int }
+func main() {
+    var m = {"a": Part(n: 1)}
+    let first = 0
+    if &var p = m.get("a") { p.n = 9 }
+    m.clear()
+}
+
+=== reference-pattern-over-a-getter
+// text: case Some(&var p)
+// apply: case Some(var p)
+// says: match on `v.find(0)` to reach the original
+struct Part { n: Int }
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    match v.get(0) { case Some(&var p) -> { p.n = 9 }, case None -> {} }
+    v.clear()
+}
+
+=== reference-pattern-over-a-built-tuple
+// text: case (Some(&var p), _)
+// apply: case (Some(var p), _)
+// says: write `match h.part { … }` over that part alone
+struct Part { n: Int }
+struct Holder { part: Part? }
+func f(h: &var Holder) {
+    match (h.part, 1) { case (Some(&var p), _) -> { p.n = 9 }, case _ -> {} }
+}
+func main() { }
+
+=== reference-pattern-beside-a-taking-var
+// text: case Both(&var a, var b)
+// apply: case Both(&var a, &var b)
+// apply: case Both(var a, var b)
+struct Res { n: Int }
+extension Res: NoCopy {}
+enum Two { case Both(a: Res, b: Res), case One(a: Res) }
+extension Two: NoCopy {}
+func main() {
+    var t = Two.Both(a: Res(n: 1), b: Res(n: 2))
+    match t { case Both(&var a, var b) -> { a.n = 5; b.n = 6 }, case One(_) -> {} }
+}
+
+=== reference-pattern-beside-a-writing-var
+// text: case Both(&var a, var b)
+// apply: case Both(&var a, &var b)
+struct Part { n: Int }
+enum Two { case Both(a: Part, b: Part), case Neither }
+struct Holder { two: Two }
+func f(h: &var Holder) {
+    match h.two { case Both(&var a, var b) -> { a.n = 5; b.n = 6 }, case Neither -> {} }
+}
+func main() { }
+
+=== reference-binding-over-an-element-of-a-temporary
+// text: if &var p = make()[0]
+// apply: if let p = make()[0]
+struct Res { n: Int }
+extension Res: NoCopy {}
+func make() -> [Res?; 1] { [Res(n: 1)] }
+func main() { if &var p = make()[0] { print(p.n) } }
+
+=== reference-pattern-in-another-arm
+// text: case One(var b)
+// apply: case One(&var b)
+struct Res { n: Int }
+extension Res: NoCopy {}
+enum Two { case Both(a: Res, b: Res), case One(a: Res) }
+extension Two: NoCopy {}
+func main() {
+    var t = Two.Both(a: Res(n: 1), b: Res(n: 2))
+    match t { case Both(&var a, _) -> { a.n = 5 }, case One(var b) -> { b.n = 6 } }
+}
+
+=== reference-binding-in-a-guard-tuple
+// text: guard let (Some(&var p), _) = pair else { return }
+// also: p.n = 9 => { p.n = 9 } else { return }
+// apply: if let (Some(&var p), _) = pair
+struct Part { n: Int }
+func f(pair: &var (Part?, Int)?) {
+    guard let (Some(&var p), _) = pair else { return }
+    p.n = 9
+}
+func main() { }
+
+=== reference-binding-over-a-present-lend
+// text: if &var p = v[0]
+// apply: borrow var p = v[0]
+struct Part { n: Int }
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    if &var p = v[0] { p.n = 9 }
+}
+
+=== reference-for-over-owned-items
+// text: for &var i in 0..3
+// apply: for var i in 0..3
+func main() { for &var i in 0..3 { i += 9 } }
+
+=== reference-for-over-a-vector
+// text: for &var p in v
+// also: p.n = 9 => v[i].n = 9
+// apply: for i in 0..v.len()
+// says: and write `v[i]`
+struct Part { n: Int }
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    for &var p in v { p.n = 9 }
+}
+
+=== var-binding-of-a-field-that-does-not-copy
+// text: if var p = h.res
+// apply: if &var p = h.res
+// apply: if var p = h.res.take()
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+func f(h: &var Holder) { if var p = h.res { p.n = 9 } }
+func main() { }
+
+=== var-binding-of-a-local-that-does-not-copy
+// text: if var p = o
+// apply: if &var p = o
+// apply: if var p = move o
+struct Res { n: Int }
+extension Res: NoCopy {}
+func main() {
+    var o: Res? = Res(n: 1)
+    if var p = o { p.n = 9 }
+}
+
+=== var-binding-of-an-explicit-copy
+// text: if var names = s.names
+// apply: if &var names = s.names
+// apply: if var names = s.names.take()
+// apply: if var names = s.names.copy()
+struct Shelf { names: Vector<String>? }
+extension Shelf: NoCopy {}
+func f(s: &var Shelf) { if var names = s.names { try! names.push("x") } }
+func main() { }
+
+=== var-binding-of-a-read-only-place
+// text: if var p = h.res
+// also: p.n = 9 => print(p.n)
+// apply: if let p = h.res
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+func f(h: &Holder) { if var p = h.res { p.n = 9 } }
+func main() { }
+
+=== reference-binding-at-a-guard
+// says: write `if &var p = h.part { … } else { … }`, or test it, `guard let _ = h.part else { … }`, and write through `h.part!`
+struct Holder { part: Int? }
+func f(h: &var Holder) {
+    guard &var p = h.part else { return }
+    p = 1
+}
+func main() { }
+
+=== reference-binding-after-let
+// says: as `let` and `var` are
+// says: write `if &var p = … { … }`
+func f(o: &var Int?) { if let &var p = o { p = 1 } }
+func main() { }

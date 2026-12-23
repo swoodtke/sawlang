@@ -1,0 +1,13 @@
+// refuses: loan.window-root at 11:14
+// a lent place is held to the `}`, past the binding's last use (SL-1383)
+// message: `v` is borrowed exclusively here while the window of `find` opened at 9:5 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root is reached only through the window's binding
+
+struct Part { n: Int }
+
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    if &var p = v.find(0) {
+        p.n = 9
+        try! v.push(Part(n: 2))
+    }
+}

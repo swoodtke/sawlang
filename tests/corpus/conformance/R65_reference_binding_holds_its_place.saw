@@ -1,0 +1,79 @@
+// Conformance row R65 — a `&var` binding holds a plain place exclusively to the
+// name's last use, and a lend to the end of its block: before that use the place
+// is not read, written, moved or lent again, and after it a plain place is free.
+// `after` does each past the last use, where none is refused (SL-1383).
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `o` is written here while the borrow
+// EXPECT-ERROR-CONTAINS: `h.res` is borrowed here while the borrow
+// EXPECT-ERROR-CONTAINS: `r` is moved here while the borrow
+// EXPECT-ERROR-CONTAINS: `s` is dropped here while the borrow
+// EXPECT-ERROR-CONTAINS: `v` is borrowed exclusively here while the window of `find`
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+enum State { case Both(a: Res, b: Res), case Neither }
+extension State: NoCopy {}
+
+func sink(o: Res?) {}
+
+func writes(o: &var Int?) {
+    if &var n = o {
+        o = None
+        n = 1
+    }
+}
+
+func reads(h: &var Holder) {
+    while &var r = h.res {
+        print(h.res.is_some())
+        r.id = 1
+    }
+}
+
+func moves() {
+    var r: Res? = Res(id: 1)
+    if &var x = r {
+        sink(move r)
+        x.id = 2
+    }
+}
+
+func replaces(s: &var State) {
+    match s {
+        case Both(&var a, b) -> {
+            s = State.Neither
+            a.id = b.id
+        }
+        case Neither -> {}
+    }
+}
+
+func grows(v: &var Vector<Res>) {
+    if &var r = v.find(0) {
+        r.id = 1
+        try! v.push(Res(id: 2))
+    }
+}
+
+func after(o: &var Int?, h: &var Holder, s: &var State) {
+    if &var n = o {
+        n = 1
+        o = None
+    }
+    while &var r = h.res {
+        r.id += 1
+        h.res = None
+    }
+    match s {
+        case Both(&var a, b) -> {
+            a.id += 5
+            if a.id > b.id { s = State.Neither }
+        }
+        case Neither -> {}
+    }
+}
+
+func main() {}

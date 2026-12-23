@@ -1,0 +1,1701 @@
+// probe: stated
+// about: `&var` in an `if`, `else if`, `while` and `match` writes a trivial payload in place, over each kind of place and across a suspension: every write is read back from the place, nothing is copied, and nothing ends in the block (SL-1383)
+// speeds: -O0 -O2
+// prints: local: if 11, else if 11, while 11, match 11
+// prints: field: if 11, else if 11, while 11, match 11
+// prints: nested_field: if 11, else if 11, while 11, match 11
+// prints: tuple_part: if 11, else if 11, while 11, match 11
+// prints: array_element: if 11, else if 11, while 11, match 11
+// prints: vector_element: if 11, else if 11, while 11, match 11
+// prints: conditional_lend: if 11, else if 11, while 11, match 11
+// prints: borrow_binding: if 11, else if 11, while 11, match 11
+// prints: exclusive_reference: if 11, else if 11, while 11, match 11
+// prints: receiver: if 11, else if 11, while 11, match 11
+// prints: pointee: if 11, else if 11, while 11, match 11
+// prints: box: if 11, else if 11, while 11, match 11
+// prints: forced: if 11, else if 11, while 11, match 11
+// prints: capture: if 11, else if 11, while 11, match 11
+// prints: lock: if 11, else if 11, while 11, match 11
+// prints: local_suspends: if 12, else if 12, while 12, match 12
+// prints: field_suspends: if 12, else if 12, while 12, match 12
+// prints: nested_field_suspends: if 12, else if 12, while 12, match 12
+// prints: tuple_part_suspends: if 12, else if 12, while 12, match 12
+// prints: array_element_suspends: if 12, else if 12, while 12, match 12
+// prints: vector_element_suspends: if 12, else if 12, while 12, match 12
+// prints: conditional_lend_suspends: if 12, else if 12, while 12, match 12
+// prints: borrow_binding_suspends: if 12, else if 12, while 12, match 12
+// prints: exclusive_reference_suspends: if 12, else if 12, while 12, match 12
+// prints: receiver_suspends: if 12, else if 12, while 12, match 12
+// prints: pointee_suspends: if 12, else if 12, while 12, match 12
+// prints: box_suspends: if 12, else if 12, while 12, match 12
+// prints: forced_suspends: if 12, else if 12, while 12, match 12
+// prints: capture_suspends: if 12, else if 12, while 12, match 12
+// prints: 0 copies, 0 ended in a block, 0 in all
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+static COPIES: Atomic<Int>
+static ENDS: Atomic<Int>
+static SEEN: Atomic<Int>
+static INSIDE: Atomic<Int>
+
+struct Part { n: Int }
+
+struct Shelf { item: Part?, pair: (Part?, Int), row: [Part?; 2], slots: Vector<Part?>, parts: Vector<Part> }
+extension Shelf: NoCopy {}
+
+struct Room { shelf: Shelf }
+extension Room: NoCopy {}
+
+func make() -> Part? { Part(n: 1) }
+
+func shelf() -> Shelf {
+    var slots = Vector<Part?>()
+    try! slots.push(Part(n: 1))
+    var parts = Vector<Part>()
+    try! parts.push(Part(n: 1))
+    Shelf(item: Part(n: 1), pair: (Part(n: 1), 0), row: [Part(n: 1), None], slots: move slots, parts: move parts)
+}
+
+func never() -> Bool { false }
+func run(body: () -> Void) { body() }
+
+func value(o: &Part?) -> Int {
+    match o {
+        case Some(p) -> p.n
+        case None -> -1
+    }
+}
+
+func start() { SEEN.store(ENDS.load()) }
+
+// At the end of a block: what ended while it ran.
+func leave() { let _ = INSIDE.fetch_add(ENDS.load() - SEEN.load()) }
+
+func report(name: String, a: Int, b: Int, c: Int, d: Int) {
+    print("{}: if {}, else if {}, while {}, match {}", name, a, b, c, d)
+}
+
+func local_if() -> Int {
+    var o = make()
+    start()
+    if &var r = o {
+        r.n += 10
+        leave()
+    }
+    value(&o)
+}
+
+func local_else_if() -> Int {
+    var o = make()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = o {
+        r.n += 10
+        leave()
+    }
+    value(&o)
+}
+
+func local_while() -> Int {
+    var o = make()
+    start()
+    while &var r = o {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&o)
+}
+
+func local_match() -> Int {
+    var o = make()
+    start()
+    match o {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&o)
+}
+
+func field_if() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.item {
+        r.n += 10
+        leave()
+    }
+    value(&s.item)
+}
+
+func field_else_if() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.item {
+        r.n += 10
+        leave()
+    }
+    value(&s.item)
+}
+
+func field_while() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.item {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&s.item)
+}
+
+func field_match() -> Int {
+    var s = shelf()
+    start()
+    match s.item {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.item)
+}
+
+func nested_field_if() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    if &var r = room.shelf.item {
+        r.n += 10
+        leave()
+    }
+    value(&room.shelf.item)
+}
+
+func nested_field_else_if() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    if never() {
+        print("never")
+    } else if &var r = room.shelf.item {
+        r.n += 10
+        leave()
+    }
+    value(&room.shelf.item)
+}
+
+func nested_field_while() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    while &var r = room.shelf.item {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&room.shelf.item)
+}
+
+func nested_field_match() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    match room.shelf.item {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&room.shelf.item)
+}
+
+func tuple_part_if() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.pair.0 {
+        r.n += 10
+        leave()
+    }
+    value(&s.pair.0)
+}
+
+func tuple_part_else_if() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.pair.0 {
+        r.n += 10
+        leave()
+    }
+    value(&s.pair.0)
+}
+
+func tuple_part_while() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.pair.0 {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&s.pair.0)
+}
+
+func tuple_part_match() -> Int {
+    var s = shelf()
+    start()
+    match s.pair.0 {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.pair.0)
+}
+
+func array_element_if() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.row[0] {
+        r.n += 10
+        leave()
+    }
+    value(&s.row[0])
+}
+
+func array_element_else_if() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.row[0] {
+        r.n += 10
+        leave()
+    }
+    value(&s.row[0])
+}
+
+func array_element_while() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.row[0] {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&s.row[0])
+}
+
+func array_element_match() -> Int {
+    var s = shelf()
+    start()
+    match s.row[0] {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.row[0])
+}
+
+func vector_element_if() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.slots[0] {
+        r.n += 10
+        leave()
+    }
+    value(&s.slots[0])
+}
+
+func vector_element_else_if() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.slots[0] {
+        r.n += 10
+        leave()
+    }
+    value(&s.slots[0])
+}
+
+func vector_element_while() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.slots[0] {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&s.slots[0])
+}
+
+func vector_element_match() -> Int {
+    var s = shelf()
+    start()
+    match s.slots[0] {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.slots[0])
+}
+
+func conditional_lend_if() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.parts.find(0) {
+        r.n += 10
+        leave()
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func conditional_lend_else_if() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.parts.find(0) {
+        r.n += 10
+        leave()
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func conditional_lend_while() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.parts.find(0) {
+        r.n += 10
+        leave()
+        break
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func conditional_lend_match() -> Int {
+    var s = shelf()
+    start()
+    match s.parts.find(0) {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func borrow_binding_if() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        if &var r = e {
+            r.n += 10
+            leave()
+        }
+    }
+    value(&s.slots[0])
+}
+
+func borrow_binding_else_if() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        if never() {
+            print("never")
+        } else if &var r = e {
+            r.n += 10
+            leave()
+        }
+    }
+    value(&s.slots[0])
+}
+
+func borrow_binding_while() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        while &var r = e {
+            r.n += 10
+            leave()
+            break
+        }
+    }
+    value(&s.slots[0])
+}
+
+func borrow_binding_match() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        match e {
+            case Some(&var r) -> {
+                r.n += 10
+                leave()
+            }
+            case None -> {}
+        }
+    }
+    value(&s.slots[0])
+}
+
+func exclusive_reference_if_in(o: &var Part?) {
+    if &var r = o {
+        r.n += 10
+        leave()
+    }
+}
+
+func exclusive_reference_if() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_if_in(&var o)
+    value(&o)
+}
+
+func exclusive_reference_else_if_in(o: &var Part?) {
+    if never() {
+        print("never")
+    } else if &var r = o {
+        r.n += 10
+        leave()
+    }
+}
+
+func exclusive_reference_else_if() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_else_if_in(&var o)
+    value(&o)
+}
+
+func exclusive_reference_while_in(o: &var Part?) {
+    while &var r = o {
+        r.n += 10
+        leave()
+        break
+    }
+}
+
+func exclusive_reference_while() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_while_in(&var o)
+    value(&o)
+}
+
+func exclusive_reference_match_in(o: &var Part?) {
+    match o {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+}
+
+func exclusive_reference_match() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_match_in(&var o)
+    value(&o)
+}
+
+extension Shelf {
+    func receiver_if_in(&var self) {
+        if &var r = self.item {
+            r.n += 10
+            leave()
+        }
+    }
+}
+
+func receiver_if() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_if_in()
+    value(&s.item)
+}
+
+extension Shelf {
+    func receiver_else_if_in(&var self) {
+        if never() {
+            print("never")
+        } else if &var r = self.item {
+            r.n += 10
+            leave()
+        }
+    }
+}
+
+func receiver_else_if() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_else_if_in()
+    value(&s.item)
+}
+
+extension Shelf {
+    func receiver_while_in(&var self) {
+        while &var r = self.item {
+            r.n += 10
+            leave()
+            break
+        }
+    }
+}
+
+func receiver_while() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_while_in()
+    value(&s.item)
+}
+
+extension Shelf {
+    func receiver_match_in(&var self) {
+        match self.item {
+            case Some(&var r) -> {
+                r.n += 10
+                leave()
+            }
+            case None -> {}
+        }
+    }
+}
+
+func receiver_match() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_match_in()
+    value(&s.item)
+}
+
+func pointee_if_in(p: UnsafePointer<Part?>) unsafe {
+    if &var r = p[0] {
+        r.n += 10
+        leave()
+    }
+}
+
+func pointee_if() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_if_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func pointee_else_if_in(p: UnsafePointer<Part?>) unsafe {
+    if never() {
+        print("never")
+    } else if &var r = p[0] {
+        r.n += 10
+        leave()
+    }
+}
+
+func pointee_else_if() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_else_if_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func pointee_while_in(p: UnsafePointer<Part?>) unsafe {
+    while &var r = p[0] {
+        r.n += 10
+        leave()
+        break
+    }
+}
+
+func pointee_while() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_while_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func pointee_match_in(p: UnsafePointer<Part?>) unsafe {
+    match p[0] {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+}
+
+func pointee_match() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_match_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func box_if() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    if &var r = b.value() {
+        r.n += 10
+        leave()
+    }
+    value(&b.value())
+}
+
+func box_else_if() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    if never() {
+        print("never")
+    } else if &var r = b.value() {
+        r.n += 10
+        leave()
+    }
+    value(&b.value())
+}
+
+func box_while() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    while &var r = b.value() {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&b.value())
+}
+
+func box_match() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    match b.value() {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&b.value())
+}
+
+func forced_if() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    if &var r = o! {
+        r.n += 10
+        leave()
+    }
+    value(&o!)
+}
+
+func forced_else_if() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    if never() {
+        print("never")
+    } else if &var r = o! {
+        r.n += 10
+        leave()
+    }
+    value(&o!)
+}
+
+func forced_while() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    while &var r = o! {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&o!)
+}
+
+func forced_match() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    match o! {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&o!)
+}
+
+func capture_if() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        if &var r = o {
+            r.n += 10
+            leave()
+        }
+    })
+    value(&o)
+}
+
+func capture_else_if() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        if never() {
+            print("never")
+        } else if &var r = o {
+            r.n += 10
+            leave()
+        }
+    })
+    value(&o)
+}
+
+func capture_while() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        while &var r = o {
+            r.n += 10
+            leave()
+            break
+        }
+    })
+    value(&o)
+}
+
+func capture_match() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        match o {
+            case Some(&var r) -> {
+                r.n += 10
+                leave()
+            }
+            case None -> {}
+        }
+    })
+    value(&o)
+}
+
+func lock_if() -> Int {
+    let m = Mutex<Part?>(value: make())
+    start()
+    if &var r = m.lock() {
+        r.n += 10
+        leave()
+    }
+    value(&m.lock())
+}
+
+func lock_else_if() -> Int {
+    let m = Mutex<Part?>(value: make())
+    start()
+    if never() {
+        print("never")
+    } else if &var r = m.lock() {
+        r.n += 10
+        leave()
+    }
+    value(&m.lock())
+}
+
+func lock_while() -> Int {
+    let m = Mutex<Part?>(value: make())
+    start()
+    while &var r = m.lock() {
+        r.n += 10
+        leave()
+        break
+    }
+    value(&m.lock())
+}
+
+func lock_match() -> Int {
+    let m = Mutex<Part?>(value: make())
+    start()
+    match m.lock() {
+        case Some(&var r) -> {
+            r.n += 10
+            leave()
+        }
+        case None -> {}
+    }
+    value(&m.lock())
+}
+
+func local_if_suspends() -> Int {
+    var o = make()
+    start()
+    if &var r = o {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&o)
+}
+
+func local_else_if_suspends() -> Int {
+    var o = make()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = o {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&o)
+}
+
+func local_while_suspends() -> Int {
+    var o = make()
+    start()
+    while &var r = o {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&o)
+}
+
+func local_match_suspends() -> Int {
+    var o = make()
+    start()
+    match o {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&o)
+}
+
+func field_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.item {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.item)
+}
+
+func field_else_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.item {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.item)
+}
+
+func field_while_suspends() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.item {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&s.item)
+}
+
+func field_match_suspends() -> Int {
+    var s = shelf()
+    start()
+    match s.item {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.item)
+}
+
+func nested_field_if_suspends() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    if &var r = room.shelf.item {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&room.shelf.item)
+}
+
+func nested_field_else_if_suspends() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    if never() {
+        print("never")
+    } else if &var r = room.shelf.item {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&room.shelf.item)
+}
+
+func nested_field_while_suspends() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    while &var r = room.shelf.item {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&room.shelf.item)
+}
+
+func nested_field_match_suspends() -> Int {
+    var room = Room(shelf: shelf())
+    start()
+    match room.shelf.item {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&room.shelf.item)
+}
+
+func tuple_part_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.pair.0 {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.pair.0)
+}
+
+func tuple_part_else_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.pair.0 {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.pair.0)
+}
+
+func tuple_part_while_suspends() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.pair.0 {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&s.pair.0)
+}
+
+func tuple_part_match_suspends() -> Int {
+    var s = shelf()
+    start()
+    match s.pair.0 {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.pair.0)
+}
+
+func array_element_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.row[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.row[0])
+}
+
+func array_element_else_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.row[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.row[0])
+}
+
+func array_element_while_suspends() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.row[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&s.row[0])
+}
+
+func array_element_match_suspends() -> Int {
+    var s = shelf()
+    start()
+    match s.row[0] {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.row[0])
+}
+
+func vector_element_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.slots[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.slots[0])
+}
+
+func vector_element_else_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.slots[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&s.slots[0])
+}
+
+func vector_element_while_suspends() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.slots[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&s.slots[0])
+}
+
+func vector_element_match_suspends() -> Int {
+    var s = shelf()
+    start()
+    match s.slots[0] {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&s.slots[0])
+}
+
+func conditional_lend_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if &var r = s.parts.find(0) {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func conditional_lend_else_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    if never() {
+        print("never")
+    } else if &var r = s.parts.find(0) {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func conditional_lend_while_suspends() -> Int {
+    var s = shelf()
+    start()
+    while &var r = s.parts.find(0) {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func conditional_lend_match_suspends() -> Int {
+    var s = shelf()
+    start()
+    match s.parts.find(0) {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    borrow let p = s.parts[0] { p.n }
+}
+
+func borrow_binding_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        if &var r = e {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+    }
+    value(&s.slots[0])
+}
+
+func borrow_binding_else_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        if never() {
+            print("never")
+        } else if &var r = e {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+    }
+    value(&s.slots[0])
+}
+
+func borrow_binding_while_suspends() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        while &var r = e {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+            break
+        }
+    }
+    value(&s.slots[0])
+}
+
+func borrow_binding_match_suspends() -> Int {
+    var s = shelf()
+    start()
+    borrow var e = s.slots[0] {
+        match e {
+            case Some(&var r) -> {
+                r.n += 10
+                yield_now()
+                r.n += 1
+                leave()
+            }
+            case None -> {}
+        }
+    }
+    value(&s.slots[0])
+}
+
+func exclusive_reference_if_suspends_in(o: &var Part?) {
+    if &var r = o {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+}
+
+func exclusive_reference_if_suspends() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_if_suspends_in(&var o)
+    value(&o)
+}
+
+func exclusive_reference_else_if_suspends_in(o: &var Part?) {
+    if never() {
+        print("never")
+    } else if &var r = o {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+}
+
+func exclusive_reference_else_if_suspends() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_else_if_suspends_in(&var o)
+    value(&o)
+}
+
+func exclusive_reference_while_suspends_in(o: &var Part?) {
+    while &var r = o {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+}
+
+func exclusive_reference_while_suspends() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_while_suspends_in(&var o)
+    value(&o)
+}
+
+func exclusive_reference_match_suspends_in(o: &var Part?) {
+    match o {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+}
+
+func exclusive_reference_match_suspends() -> Int {
+    var o = make()
+    start()
+    exclusive_reference_match_suspends_in(&var o)
+    value(&o)
+}
+
+extension Shelf {
+    func receiver_if_suspends_in(&var self) {
+        if &var r = self.item {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+    }
+}
+
+func receiver_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_if_suspends_in()
+    value(&s.item)
+}
+
+extension Shelf {
+    func receiver_else_if_suspends_in(&var self) {
+        if never() {
+            print("never")
+        } else if &var r = self.item {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+    }
+}
+
+func receiver_else_if_suspends() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_else_if_suspends_in()
+    value(&s.item)
+}
+
+extension Shelf {
+    func receiver_while_suspends_in(&var self) {
+        while &var r = self.item {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+            break
+        }
+    }
+}
+
+func receiver_while_suspends() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_while_suspends_in()
+    value(&s.item)
+}
+
+extension Shelf {
+    func receiver_match_suspends_in(&var self) {
+        match self.item {
+            case Some(&var r) -> {
+                r.n += 10
+                yield_now()
+                r.n += 1
+                leave()
+            }
+            case None -> {}
+        }
+    }
+}
+
+func receiver_match_suspends() -> Int {
+    var s = shelf()
+    start()
+    s.receiver_match_suspends_in()
+    value(&s.item)
+}
+
+func pointee_if_suspends_in(p: UnsafePointer<Part?>) unsafe {
+    if &var r = p[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+}
+
+func pointee_if_suspends() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_if_suspends_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func pointee_else_if_suspends_in(p: UnsafePointer<Part?>) unsafe {
+    if never() {
+        print("never")
+    } else if &var r = p[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+}
+
+func pointee_else_if_suspends() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_else_if_suspends_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func pointee_while_suspends_in(p: UnsafePointer<Part?>) unsafe {
+    while &var r = p[0] {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+}
+
+func pointee_while_suspends() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_while_suspends_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func pointee_match_suspends_in(p: UnsafePointer<Part?>) unsafe {
+    match p[0] {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+}
+
+func pointee_match_suspends() unsafe -> Int {
+    var o = make()
+    start()
+    pointee_match_suspends_in((&var o) as UnsafePointer<Part?>)
+    value(&o)
+}
+
+func box_if_suspends() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    if &var r = b.value() {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&b.value())
+}
+
+func box_else_if_suspends() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    if never() {
+        print("never")
+    } else if &var r = b.value() {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&b.value())
+}
+
+func box_while_suspends() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    while &var r = b.value() {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&b.value())
+}
+
+func box_match_suspends() -> Int {
+    var b = try! Box<Part?>.make(make())
+    start()
+    match b.value() {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&b.value())
+}
+
+func forced_if_suspends() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    if &var r = o! {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&o!)
+}
+
+func forced_else_if_suspends() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    if never() {
+        print("never")
+    } else if &var r = o! {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+    }
+    value(&o!)
+}
+
+func forced_while_suspends() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    while &var r = o! {
+        r.n += 10
+        yield_now()
+        r.n += 1
+        leave()
+        break
+    }
+    value(&o!)
+}
+
+func forced_match_suspends() -> Int {
+    var o: Part?? = Optional<Part?>.Some(make())
+    start()
+    match o! {
+        case Some(&var r) -> {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+        case None -> {}
+    }
+    value(&o!)
+}
+
+func capture_if_suspends() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        if &var r = o {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+    })
+    value(&o)
+}
+
+func capture_else_if_suspends() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        if never() {
+            print("never")
+        } else if &var r = o {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+        }
+    })
+    value(&o)
+}
+
+func capture_while_suspends() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        while &var r = o {
+            r.n += 10
+            yield_now()
+            r.n += 1
+            leave()
+            break
+        }
+    })
+    value(&o)
+}
+
+func capture_match_suspends() -> Int {
+    var o = make()
+    start()
+    run({ [&var o] in
+        match o {
+            case Some(&var r) -> {
+                r.n += 10
+                yield_now()
+                r.n += 1
+                leave()
+            }
+            case None -> {}
+        }
+    })
+    value(&o)
+}
+
+func main() {
+    report("local", local_if(), local_else_if(), local_while(), local_match())
+    report("field", field_if(), field_else_if(), field_while(), field_match())
+    report("nested_field", nested_field_if(), nested_field_else_if(), nested_field_while(), nested_field_match())
+    report("tuple_part", tuple_part_if(), tuple_part_else_if(), tuple_part_while(), tuple_part_match())
+    report("array_element", array_element_if(), array_element_else_if(), array_element_while(), array_element_match())
+    report("vector_element", vector_element_if(), vector_element_else_if(), vector_element_while(), vector_element_match())
+    report("conditional_lend", conditional_lend_if(), conditional_lend_else_if(), conditional_lend_while(), conditional_lend_match())
+    report("borrow_binding", borrow_binding_if(), borrow_binding_else_if(), borrow_binding_while(), borrow_binding_match())
+    report("exclusive_reference", exclusive_reference_if(), exclusive_reference_else_if(), exclusive_reference_while(), exclusive_reference_match())
+    report("receiver", receiver_if(), receiver_else_if(), receiver_while(), receiver_match())
+    report("pointee", pointee_if(), pointee_else_if(), pointee_while(), pointee_match())
+    report("box", box_if(), box_else_if(), box_while(), box_match())
+    report("forced", forced_if(), forced_else_if(), forced_while(), forced_match())
+    report("capture", capture_if(), capture_else_if(), capture_while(), capture_match())
+    report("lock", lock_if(), lock_else_if(), lock_while(), lock_match())
+    report("local_suspends", local_if_suspends(), local_else_if_suspends(), local_while_suspends(), local_match_suspends())
+    report("field_suspends", field_if_suspends(), field_else_if_suspends(), field_while_suspends(), field_match_suspends())
+    report("nested_field_suspends", nested_field_if_suspends(), nested_field_else_if_suspends(), nested_field_while_suspends(), nested_field_match_suspends())
+    report("tuple_part_suspends", tuple_part_if_suspends(), tuple_part_else_if_suspends(), tuple_part_while_suspends(), tuple_part_match_suspends())
+    report("array_element_suspends", array_element_if_suspends(), array_element_else_if_suspends(), array_element_while_suspends(), array_element_match_suspends())
+    report("vector_element_suspends", vector_element_if_suspends(), vector_element_else_if_suspends(), vector_element_while_suspends(), vector_element_match_suspends())
+    report("conditional_lend_suspends", conditional_lend_if_suspends(), conditional_lend_else_if_suspends(), conditional_lend_while_suspends(), conditional_lend_match_suspends())
+    report("borrow_binding_suspends", borrow_binding_if_suspends(), borrow_binding_else_if_suspends(), borrow_binding_while_suspends(), borrow_binding_match_suspends())
+    report("exclusive_reference_suspends", exclusive_reference_if_suspends(), exclusive_reference_else_if_suspends(), exclusive_reference_while_suspends(), exclusive_reference_match_suspends())
+    report("receiver_suspends", receiver_if_suspends(), receiver_else_if_suspends(), receiver_while_suspends(), receiver_match_suspends())
+    report("pointee_suspends", pointee_if_suspends(), pointee_else_if_suspends(), pointee_while_suspends(), pointee_match_suspends())
+    report("box_suspends", box_if_suspends(), box_else_if_suspends(), box_while_suspends(), box_match_suspends())
+    report("forced_suspends", forced_if_suspends(), forced_else_if_suspends(), forced_while_suspends(), forced_match_suspends())
+    report("capture_suspends", capture_if_suspends(), capture_else_if_suspends(), capture_while_suspends(), capture_match_suspends())
+    print("{} copies, {} ended in a block, {} in all", COPIES.load(), INSIDE.load(), ENDS.load())
+}

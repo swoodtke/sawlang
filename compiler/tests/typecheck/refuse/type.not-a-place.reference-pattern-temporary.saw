@@ -1,0 +1,14 @@
+// refuses: type.not-a-place at 11:19
+// a `&var` payload of a `match` over a call's result (SL-1383)
+// message: `make()` gives a value nothing else holds, so a write through `&var p` would be lost: write `case Some(var p)` for a value of your own
+
+struct Part { n: Int }
+
+func make() -> Part? { Part(n: 1) }
+
+func main() {
+    match make() {
+        case Some(&var p) -> { p.n = 9 }
+        case None -> {}
+    }
+}

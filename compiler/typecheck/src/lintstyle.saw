@@ -463,6 +463,7 @@ extension TcProgram {
 
     func is_loop_or_closure(&self, id: Int) -> Bool {
         self.res.is_alt(id, Alt.Expr_Closure) || self.res.is_alt(id, Alt.Expr_While_Conditional) ||
+            self.res.is_alt(id, Alt.Expr_While_Reference) || self.res.is_alt(id, Alt.Expr_For_Reference) ||
             self.res.is_alt(id, Alt.Expr_While_Borrow) || self.res.is_alt(id, Alt.Expr_While_Infinite) ||
             self.res.is_alt(id, Alt.Expr_WhileLet_Let) || self.res.is_alt(id, Alt.Expr_WhileLet_Var) ||
             self.res.is_alt(id, Alt.Expr_For_Plain) || self.res.is_alt(id, Alt.Expr_For_Var) ||

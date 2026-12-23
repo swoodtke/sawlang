@@ -1,0 +1,18 @@
+// refuses: type.not-a-place at 13:20
+// a tuple built in the head holds copies: the message names the one field (SL-1383)
+// message: the tuple `(h.part, 1)` is a copy, so a write through `&var p` would not reach `h.part`: write `match h.part { … }` over that part alone, or `case (Some(var p), _)` for a value of your own
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Part { n: Int }
+struct Holder { res: Res?, part: Part? }
+extension Holder: NoCopy {}
+
+func f(h: &var Holder) {
+    match (h.part, 1) {
+        case (Some(&var p), _) -> { p.n = 9 }
+        case _ -> {}
+    }
+}
+
+func main() {}

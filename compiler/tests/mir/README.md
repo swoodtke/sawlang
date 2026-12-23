@@ -519,7 +519,9 @@ as a `match` arm that binds nothing does, and copies nothing (SL-1386): golden
 `presence_tests`.
 
 An `if let` or `while let` over a place whose payload does not copy aliases it as
-a borrowed scrutinee's arm does (SL-1357): golden `if_let_places`. A by-value
+a borrowed scrutinee's arm does (SL-1357): golden `if_let_places`. A `&var` binding is
+an exclusive reference to the payload at every tier, and keeps an owned scrutinee
+in place (SL-1383): golden `reference_bindings`. A by-value
 binding of a NoCopy payload is refused by typecheck under `guard let`
 (`transfer.implicit-copy`), so that head has no alias row. A user's `move` of an aliased binding is typecheck's to refuse
 (`transfer.move-from-borrow`); one it missed would lower through the alias,

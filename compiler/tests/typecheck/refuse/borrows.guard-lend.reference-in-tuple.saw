@@ -1,0 +1,12 @@
+// refuses: borrows.guard-lend at 8:21
+// a `&var` inside a `guard let` tuple pattern, whose binding no block bounds (SL-1383)
+// message: a `guard` takes no `&var` binding, since nothing would show how long it holds the original: write `if let (Some(&var p), _) = pair { … } else { … }`
+
+struct Part { n: Int }
+
+func f(pair: &var (Part?, Int)?) {
+    guard let (Some(&var p), _) = pair else { return }
+    p.n = 9
+}
+
+func main() {}

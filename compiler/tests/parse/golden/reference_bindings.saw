@@ -1,0 +1,72 @@
+// case: syntax.expr.reference-binding/if-and-else-if-heads
+func f() {
+    if &var p = best {
+        p.score = 9
+    } else if &var e = m.find(&k) {
+        e.count += 1
+    } else {
+        g()
+    }
+}
+
+// case: syntax.expr.reference-binding/while-head
+func f() {
+    while &var e = it.find(&k) {
+        e.count += 1
+    }
+}
+
+// case: syntax.expr.reference-binding/same-name
+func f() {
+    if &var best = best {
+        best.score = 9
+    }
+}
+
+// case: syntax.expr.reference-binding/head-with-an-operator
+func f() {
+    if &var p = a ?? b {
+        g(&var p)
+    }
+}
+
+// case: syntax.expr.reference-binding/value-position
+func f() {
+    let n = if &var p = best { p.score } else { 0 }
+}
+
+// case: syntax.expr.reference-binding/a-reference-in-a-condition-is-an-expression
+func f() {
+    if &var p == q {
+        g()
+    }
+    while &var p {
+        g()
+    }
+}
+
+// case: syntax.expr.for/reference
+func f() {
+    for &var c in grid.cells() {
+        c.weight = 1
+    }
+}
+
+// case: syntax.pat.reference-binding/payloads
+func f() {
+    match g.best {
+        case Some(&var p) -> { p.score = 9 }
+        case Pair(&var a, b,) -> a.set(b)
+        case Slot(_, Some(&var r)) if r.live -> g(&var r)
+        case Mixed(&var a, var b, borrow let c) -> g(a)
+        case None -> {}
+    }
+}
+
+// case: syntax.pat.reference-binding/payload-inside-a-tuple-pattern
+func f() {
+    match (s.a, t) {
+        case (Some(&var p), _) -> g(p)
+        case _ -> {}
+    }
+}

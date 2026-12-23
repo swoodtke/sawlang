@@ -1,0 +1,17 @@
+// refuses: transfer.move-from-borrow at 15:18
+// a `&var` in one arm keeps the local for the whole `match`, so a `var` in
+// another takes no part out of it (SL-1383)
+// message: `var b` would take its part out of `o`, which a `&var` in another arm keeps in place: write `case One(&var b)` to change it where it stands, or `var` in every arm to take the parts
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+enum Two { case Both(a: Res, b: Res), case One(a: Res) }
+extension Two: NoCopy {}
+
+func main() {
+    var o = Two.One(a: Res(n: 1))
+    match o {
+        case Both(&var a, _) -> { a.n = 5 }
+        case One(var b) -> { b.n = 6 }
+    }
+}

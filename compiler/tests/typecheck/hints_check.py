@@ -19,6 +19,9 @@ mistake each, in cases:
     // silent             the message gives nothing to write
     --- FILE              another file of the case, up to the next marker
 
+A head's spelling ends in ` { … }`, or ` { … } else { … }`, for the blocks the
+source has: `apply` and `text` leave that off, and so stop at the head.
+
 A message's own `write `X``, `spell it `X`` and `did you mean `X`` are read too:
 one that no `apply` line lists fails, so a new spelling cannot go unbuilt. A
 spelling with `...` or a placeholder in it is a form, not source, and is listed
@@ -43,6 +46,16 @@ TIMEOUT = 300
 # What the message tells the reader to write, in backquotes.
 _TOLD = re.compile(r"(?:write|spell it|did you mean|as|value is|set is|vector is|map is|braces,|brackets,|decimal,) "
                    r"`((?:[^`]|`(?=[^\s,;.?)]))+)`")
+# The blocks a head's spelling stands before, which the source keeps.
+_BLOCKS = (" { … } else { … }", " { … }")
+
+
+def head_of(spelling):
+    """`spelling` without the blocks that stand for the source's own."""
+    for blocks in _BLOCKS:
+        if spelling.endswith(blocks):
+            return spelling[:-len(blocks)]
+    return spelling
 
 
 class Case:
@@ -144,12 +157,12 @@ def run(failures, counts, only=()):
         listed = [spelling for spelling, _ in case.applies]
         for told in _TOLD.findall(message):
             form = "..." in told or any(told in said for said in case.says)
-            if told not in listed and not form:
+            if head_of(told) not in listed and not form:
                 failures.append("%s: no `apply` line for `%s`: %s" % (where, told, message))
         if case.silent and case.applies:
             failures.append("%s: `silent` beside an `apply` line" % where)
         for k, (spelling, also) in enumerate(case.applies):
-            if "`%s`" % spelling not in message:
+            if not any("`%s%s`" % (spelling, blocks) in message for blocks in ("",) + _BLOCKS):
                 failures.append("%s: the message does not give `%s`: %s" % (where, spelling, message))
                 continue
             text = replaced(files["main.saw"], case.text or "", spelling, line, col)

@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:17
+// over a `let` vector `v.find(0)` could not lend for writing either, so only the
+// copy is named (SL-1383)
+// message: `v.get(0)` gives a copy, so a write through `&var p` would be lost: write `if var p = v.get(0) { … }` for a value of your own
+
+struct Part { n: Int }
+
+func main() {
+    let v: Vector<Part> = [Part(n: 1)]
+    if &var p = v.get(0) { p.n = 9 }
+}

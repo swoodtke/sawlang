@@ -251,6 +251,18 @@
               (VariantPat c (VarBindPat d))
               (Name e))))))))
 
+// case: syntax.pat.payload.reference/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (Match
+            (Name b)
+            (MatchArm
+              (VariantPat c (RefBindPat d))
+              (Name e))))))))
+
 // case: syntax.pat.payload.borrow/alt
 (File
   (Declaration.func
@@ -273,6 +285,18 @@
             (Name b)
             (MatchArm
               (VariantPat c (VarBindPat d))
+              (Name e))))))))
+
+// case: syntax.pat.reference-binding/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (Match
+            (Name b)
+            (MatchArm
+              (VariantPat c (RefBindPat d))
               (Name e))))))))
 
 // case: syntax.pat.name/alt

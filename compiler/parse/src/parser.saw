@@ -860,12 +860,14 @@ func continues_postfix(kind: TokenKind) -> Bool {
 func is_loop_alt(alt: Alt) -> Bool {
     match alt {
         case Expr_While_Conditional -> true,
+        case Expr_While_Reference -> true,
         case Expr_While_Borrow -> true,
         case Expr_While_Infinite -> true,
         case Expr_WhileLet_Let -> true,
         case Expr_WhileLet_Var -> true,
         case Expr_For_Plain -> true,
         case Expr_For_Var -> true,
+        case Expr_For_Reference -> true,
         case Borrow_For_Let -> true,
         case Borrow_For_Var -> true,
         case _ -> false
@@ -1082,6 +1084,16 @@ extension Parser {
         }
         let t = self.tokens[at]
         self.builder.tree.source.span_is(t.start, t.end, word)
+    }
+
+    // The spelling of the token `ahead` tokens on.
+    func word_text(&self, ahead: Int) -> String {
+        self.token_text(self.pos + ahead, self.pos + ahead + 1)
+    }
+
+    // The source from the token at `first` to the end of the one before `last`.
+    func token_text(&self, first: Int, last: Int) -> String {
+        self.builder.tree.source.slice(self.tokens[first].start, self.tokens[last - 1].end)
     }
 
     // The current token's spelling, for the tables that read a word by it.
@@ -5358,9 +5370,11 @@ extension Parser {
     //     parse_optional_binding
     //     parse_guard
     //     parse_while
+    //     parse_reference_binding
     //     parse_borrow_unwrap
     //     parse_borrow_binding
     //     parse_for
+    //     parse_for_reference
     //     parse_for_borrow
     func refused_var_discard(&var self, ahead: Int, rule: Rule, hint: String) -> Bool {
         if self.kind_at(ahead) != TokenKind.Var || not self.word_at(ahead + 1, "_") {
@@ -5383,6 +5397,9 @@ extension Parser {
             return false
         }
         self.advance()
+        if self.reference_ahead(0) && self.kind_at(2) == TokenKind.Ident {
+            return self.refuse_reference_let("borrow var", " = … \{ … \}")
+        }
         if self.kind() != TokenKind.Ident {
             return self.error("expected the binding's name")
         }
@@ -5634,14 +5651,18 @@ extension Parser {
         self.kind_at(ahead) == TokenKind.If
     }
 
-    // `if-head ::= head-expr | optional-binding | borrow-unwrap`. A binding
-    // after `borrow` is the unwrap, never a `borrow` block read as the
-    // condition (syntax.rule.borrow-form).
+    // `if-head ::= head-expr | optional-binding | reference-binding |
+    // borrow-unwrap`. A binding after `borrow` is the unwrap, never a `borrow`
+    // block read as the condition (syntax.rule.borrow-form).
     func parse_if_head(&var self) -> Bool {
         let kind = self.kind()
         if kind == TokenKind.Let || kind == TokenKind.Var {
             self.see(Alt.Expr_IfHead_Binding)
             return self.parse_optional_binding()
+        }
+        if self.reference_binding_end(0) > 0 {
+            self.see(Alt.Expr_IfHead_Reference)
+            return self.parse_reference_binding()
         }
         if self.borrow_binding_end(0) > 0 {
             self.see(Alt.Expr_IfHead_Borrow)
@@ -5661,7 +5682,26 @@ extension Parser {
         if self.kind_at(ahead) != TokenKind.Borrow || (mode != TokenKind.Let && mode != TokenKind.Var) {
             return -1
         }
-        var k = ahead + 2
+        self.binding_equals(ahead + 2)
+    }
+
+    // How many tokens on the `=` of the reference binding that begins `ahead`
+    // tokens on stands: `&`, `var`, a binding target and `=`; or -1 when no
+    // binding stands there, and `&var` begins an expression, which no bare `=`
+    // continues at a head.
+    func reference_binding_end(&self, ahead: Int) -> Int {
+        if self.reference_ahead(ahead) { self.binding_equals(ahead + 2) } else { -1 }
+    }
+
+    // Whether `&var` stands `ahead` tokens on.
+    func reference_ahead(&self, ahead: Int) -> Bool {
+        self.kind_at(ahead) == TokenKind.Ampersand && self.kind_at(ahead + 1) == TokenKind.Var
+    }
+
+    // How many tokens on the `=` after the binding target that begins `first`
+    // tokens on stands, or -1 when no target and `=` stand there.
+    func binding_equals(&self, first: Int) -> Int {
+        var k = first
         if self.kind_at(k) == TokenKind.Ident {
             k = k + 1
         } else if self.kind_at(k) == TokenKind.LParen {
@@ -5685,6 +5725,57 @@ extension Parser {
             return -1
         }
         if self.kind_at(k) == TokenKind.Assign { k } else { -1 }
+    }
+
+    // `reference-binding ::= "&" "var" binding-name "=" head-expr`, at an
+    // `if`, `else if` or `while` head.
+    func parse_reference_binding(&var self) -> Bool {
+        if self.kind_at(2) != TokenKind.Ident {
+            return self.refuse_reference_tuple()
+        }
+        if self.refused_var_discard(1, Rule.Rule_DiscardBinding, "write `let _`") {
+            return false
+        }
+        self.see(Alt.Expr_ReferenceBinding_Name)
+        let start = self.here()
+        let mark = self.builder.mark()
+        self.advance()
+        self.advance()
+        let _ = self.binding_name()
+        self.advance()
+        if not self.parse_head_expr(TokenKind.LBrace) {
+            return false
+        }
+        self.close(mark, Alt.Expr_ReferenceBinding_Name, start)
+        true
+    }
+
+    // `&var` before a tuple, which a reference binding never takes: it refers
+    // to one place (syntax.stmt.refused-reference-tuple).
+    // ENTRY POINTS:
+    //     parse_reference_binding
+    //     parse_for_reference
+    //     payload_pattern
+    func refuse_reference_tuple(&var self) -> Bool {
+        let at = self.pos
+        self.refuse(Rule.Stmt_RefusedReferenceTuple, at,
+                    "`&var` refers to one place, so it binds one name, never a tuple",
+                    "write `&var pair`, then reach the parts as `pair.0` and `pair.1`")
+    }
+
+    // `let` or `var` before `&var`: the mark is the binding's mode, as they
+    // are (syntax.stmt.refused-reference-let). `head` and `tail` stand around
+    // the name in the spelling to write.
+    // ENTRY POINTS:
+    //     parse_let
+    //     parse_binding_target
+    //     parse_borrow_place
+    func refuse_reference_let(&var self, head: String, tail: String) -> Bool {
+        let at = self.pos
+        let name = self.word_text(2)
+        self.refuse(Rule.Stmt_RefusedReferenceLet, at,
+                    "`&var` is the binding's mode, as `let` and `var` are, so neither stands before it",
+                    "write `{head} {name}{tail}`")
     }
 
     // A borrow binding at an `if`, `else if` or `while` head, which only a
@@ -5727,7 +5818,7 @@ extension Parser {
         let start = self.here()
         let mark = self.builder.mark()
         self.advance()
-        if not self.parse_binding_target() {
+        if not self.parse_binding_target("if &var", " = … \{ … \}") {
             return false
         }
         if self.kind() != TokenKind.Assign {
@@ -5741,8 +5832,13 @@ extension Parser {
         true
     }
 
-    // `binding-target ::= binding-name | tuple-pattern`
-    func parse_binding_target(&var self) -> Bool {
+    // `binding-target ::= binding-name | tuple-pattern`, at a head whose
+    // `&var` binding is spelled `head`, the name and `tail`. A `&var` here
+    // stands after a `let` or a `var`.
+    func parse_binding_target(&var self, head: String, tail: String) -> Bool {
+        if self.reference_ahead(0) && self.kind_at(2) == TokenKind.Ident {
+            return self.refuse_reference_let(head, tail)
+        }
         if self.kind() == TokenKind.LParen {
             self.see(Alt.Stmt_BindingTarget_Tuple)
             return self.parse_tuple_pattern()
@@ -5897,6 +5993,9 @@ extension Parser {
         if self.borrow_binding_end(1) > 0 {
             return self.refuse_guard_borrow()
         }
+        if self.reference_binding_end(1) > 0 {
+            return self.refuse_guard_reference()
+        }
         let start = self.here()
         let mark = self.builder.mark()
         var alt = Alt.Stmt_Guard_Condition
@@ -5908,7 +6007,7 @@ extension Parser {
             self.see(alt)
             self.advance()
             self.advance()
-            if not self.parse_binding_target() {
+            if not self.parse_binding_target("if &var", " = … \{ … \} else \{ … \}") {
                 return false
             }
             if self.kind() != TokenKind.Assign {
@@ -5973,6 +6072,56 @@ extension Parser {
                     "parenthesize a `borrow` block condition: `guard (borrow let e = … \{ … \}) else \{ … \}`")
     }
 
+    // A reference binding at a `guard` head, read through its head to the
+    // `else` (syntax.stmt.refused-guard-reference). Over a plain place, a name
+    // or `self` and its fields, a presence test then a write reaches the
+    // payload too; over anything else the head may lend, which no guard holds.
+    func refuse_guard_reference(&var self) -> Bool {
+        let word = self.pos + 1
+        let named = self.kind_at(3) == TokenKind.Ident
+        let name = if named { self.word_text(3) } else { "p" }
+        let steps = self.reference_binding_end(1) + 1
+        var k = 0
+        while k < steps {
+            self.advance()
+            k = k + 1
+        }
+        let first = self.pos
+        if not self.parse_head_expr(TokenKind.Else) {
+            return false
+        }
+        let last = self.pos
+        if not self.else_ahead() {
+            return self.error("expected `else` and a block that leaves the scope")
+        }
+        let head = self.token_text(first, last)
+        var hint = "write `if &var {name} = {head} \{ … \} else \{ … \}`"
+        if self.plain_place(first, last) {
+            hint = "{hint}, or test it, `guard let _ = {head} else \{ … \}`, and write through `{head}!`"
+        }
+        self.refuse(Rule.Stmt_RefusedGuardReference, word,
+                    "a `guard` takes no `&var` binding, since nothing would show how long it holds the original",
+                    hint)
+    }
+
+    // Whether the tokens from `first` up to `last` are a name or `self` and
+    // field or tuple-part hops.
+    func plain_place(&self, first: Int, last: Int) -> Bool {
+        let lead = self.tokens[first].kind
+        if lead != TokenKind.Ident && lead != TokenKind.SelfKw {
+            return false
+        }
+        var k = first + 1
+        while k + 1 < last {
+            let part = self.tokens[k + 1].kind
+            if self.tokens[k].kind != TokenKind.Dot || (part != TokenKind.Ident && part != TokenKind.IntLit) {
+                return false
+            }
+            k = k + 2
+        }
+        k == last
+    }
+
     // `while-expr` and `while-let-expr`: a conditional loop, one with no
     // condition, or one that binds while its subject is present, which takes
     // no `else` (syntax.expr.refused-while-let-else). One level held to the
@@ -6000,6 +6149,13 @@ extension Parser {
             if not self.parse_borrow_unwrap() {
                 return false
             }
+        } else if self.reference_binding_end(1) > 0 {
+            alt = Alt.Expr_While_Reference
+            self.see(alt)
+            self.advance()
+            if not self.parse_reference_binding() {
+                return false
+            }
         } else if next == TokenKind.Let || next == TokenKind.Var {
             if self.refused_var_discard(1, Rule.Rule_DiscardBinding, "write `let _`") {
                 return false
@@ -6008,7 +6164,7 @@ extension Parser {
             self.see(alt)
             self.advance()
             self.advance()
-            if not self.parse_binding_target() {
+            if not self.parse_binding_target("while &var", " = … \{ … \}") {
                 return false
             }
             if self.kind() != TokenKind.Assign {
@@ -6108,6 +6264,9 @@ extension Parser {
         if self.kind() == TokenKind.Borrow {
             return self.parse_for_borrow(mark, start)
         }
+        if self.reference_ahead(0) {
+            return self.parse_for_reference(mark, start)
+        }
         if self.refused_var_discard(0, Rule.Rule_DiscardBinding, "write `for _ in`") {
             return false
         }
@@ -6118,7 +6277,7 @@ extension Parser {
         }
         self.see(alt)
         let at = self.pos
-        if not self.parse_binding_target() {
+        if not self.parse_binding_target("for &var", " in … \{ … \}") {
             return false
         }
         if self.kind() == TokenKind.Comma {
@@ -6154,6 +6313,36 @@ extension Parser {
         self.refuse(Rule.Expr_RefusedForNames, at,
                     "a `for` head destructures its item with a tuple pattern",
                     "write `for (key, value) in m`, the names in parentheses")
+    }
+
+    // `"for" "&" "var" binding-name "in" head-expr NEWLINE* block`, after its
+    // `for`, with the one level `parse_for` took.
+    func parse_for_reference(&var self, mark: Int, start: Int) -> Bool {
+        if self.kind_at(2) == TokenKind.LParen {
+            return self.refuse_reference_tuple()
+        }
+        if self.refused_var_discard(1, Rule.Rule_DiscardBinding, "write `for _ in`") {
+            return false
+        }
+        self.see(Alt.Expr_For_Reference)
+        self.advance()
+        self.advance()
+        if not self.binding_name() {
+            return false
+        }
+        if self.kind() != TokenKind.In {
+            return self.error("expected `in` and what to iterate")
+        }
+        self.advance()
+        if not self.parse_head_expr(TokenKind.LBrace) {
+            return false
+        }
+        if not self.parse_body() {
+            return false
+        }
+        self.close(mark, Alt.Expr_For_Reference, start)
+        self.leave_level()
+        true
     }
 
     // `for-borrow ::= "for" "borrow" ("let" | "var") binding-name "in" head-expr
@@ -6265,6 +6454,9 @@ extension Parser {
         }
         if self.kind() == TokenKind.RBrace || self.kind() == TokenKind.Eof {
             return true
+        }
+        if is_assignment(self.kind()) {
+            return self.refuse_target()
         }
         self.error("expected `,`, a line break or `case` after the arm")
     }
@@ -6542,8 +6734,10 @@ extension Parser {
         true
     }
 
-    // `payload-pattern ::= pattern | var-binding-pattern | borrow-binding-pattern`,
-    // with `var-binding-pattern ::= "var" IDENT` and
+    // `payload-pattern ::= pattern | var-binding-pattern |
+    // reference-binding-pattern | borrow-binding-pattern`, with
+    // `var-binding-pattern ::= "var" IDENT`,
+    // `reference-binding-pattern ::= "&" "var" IDENT` and
     // `borrow-binding-pattern ::= "borrow" ("let" | "var") IDENT`, which only a
     // payload takes (GRAMMAR.md sections 8 and 9).
     func payload_pattern(&var self) -> Bool {
@@ -6561,6 +6755,28 @@ extension Parser {
             self.advance()
             self.take_leaf()
             self.close(mark, Alt.Pat_VarBinding, start)
+            return true
+        }
+        if self.reference_ahead(0) {
+            if self.kind_at(2) == TokenKind.LParen {
+                return self.refuse_reference_tuple()
+            }
+            if self.kind_at(2) != TokenKind.Ident {
+                self.advance()
+                self.advance()
+                return self.error("a reference binding in a payload is `&var` and a name")
+            }
+            if self.refused_var_discard(1, Rule.Rule_DiscardBinding, "write `_`") {
+                return false
+            }
+            self.see(Alt.Pat_Payload_Reference)
+            self.see(Alt.Pat_ReferenceBinding)
+            let start = self.here()
+            let mark = self.builder.mark()
+            self.advance()
+            self.advance()
+            self.take_leaf()
+            self.close(mark, Alt.Pat_ReferenceBinding, start)
             return true
         }
         if self.kind() != TokenKind.Borrow {
@@ -7995,7 +8211,14 @@ extension Parser {
     // knows whether it is an assignment target and of which production.
     func parse_borrow_place(&var self, spine: Bool) -> Bool {
         let open = self.pos
-        if self.kind_at(1) == TokenKind.Let {
+        let mode = self.kind_at(1)
+        let marked = self.reference_ahead(2) && self.kind_at(4) == TokenKind.Ident
+        if marked && (mode == TokenKind.Let || mode == TokenKind.Var) {
+            self.advance()
+            self.advance()
+            return self.refuse_reference_let("borrow var", " = … \{ … \}")
+        }
+        if mode == TokenKind.Let {
             return self.refuse(Rule.Expr_RefusedBorrowLetUnbound, open,
                                "`let` after `borrow` introduces a name, and none is bound",
                                "write `borrow place` for a shared borrow, or `borrow let x = place \{ … \}` to bind it")
@@ -8069,7 +8292,7 @@ extension Parser {
         let start = self.here()
         let mark = self.builder.mark()
         self.advance()
-        if not self.parse_binding_target() {
+        if not self.parse_binding_target("borrow var", " = … \{ … \}") {
             return false
         }
         if self.kind() != TokenKind.Assign {

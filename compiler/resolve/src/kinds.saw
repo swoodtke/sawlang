@@ -191,8 +191,8 @@ public func res_is_closure_param(alt: Alt?) -> Bool {
     }
 }
 
-// Whether a node recording `alt` is a head that binds: an optional binding or
-// a borrow binding.
+// Whether a node recording `alt` is a head that binds: an optional binding, a
+// reference binding or a borrow binding.
 public func res_is_head_binding(alt: Alt?) -> Bool {
     guard let a = alt else {
         return false
@@ -200,6 +200,7 @@ public func res_is_head_binding(alt: Alt?) -> Bool {
     match a {
         case Expr_OptionalBinding_Let -> true,
         case Expr_OptionalBinding_Var -> true,
+        case Expr_ReferenceBinding_Name -> true,
         case Borrow_Unwrap_Let -> true,
         case Borrow_Unwrap_Var -> true,
         case Borrow_Binding_Let -> true,

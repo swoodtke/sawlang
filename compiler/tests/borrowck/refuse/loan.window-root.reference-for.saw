@@ -1,0 +1,36 @@
+// refuses: loan.window-root at 32:14
+// the collection a `for &var` walks is held for the whole loop (SL-1383)
+// message: `g.cells` is borrowed exclusively here while the window of `cells_of` opened at 30:19 holds `g` exclusively until the window closes; a window charges its whole root until it closes, so the root is reached only through the window's binding
+
+struct Part { n: Int }
+
+struct Grid { cells: Vector<Part> }
+extension Grid: NoCopy {}
+
+borrows struct Cells {
+    grid: &var Grid
+    index: Int
+}
+
+extension Cells: LendingIterator {
+    type Item = Part
+    func next(&var self) borrows -> &var Part? {
+        if self.index >= self.grid.cells.len() { return None }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.cells[i]
+    }
+}
+
+extension Grid {
+    func cells_of(&var self) borrows -> Cells { Cells(grid: lends self, index: 0) }
+}
+
+func f(g: &var Grid) {
+    for &var c in g.cells_of() {
+        c.n = 9
+        try! g.cells.push(Part(n: 2))
+    }
+}
+
+func main() {}

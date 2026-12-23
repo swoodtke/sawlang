@@ -96,4 +96,43 @@ func main() {
     // A refusal unit takes statements and declarations, separated as statements are.
     expect_ids("func g() \{\n\}; let x = 1\n", true, "")
     expect_ids("let x = 1;\n", true, "syntax.rule.statement-separator")
+    reference_bindings()
+}
+
+// Each refusal of a `&var` binding names the spelling to write (SL-1383).
+func reference_bindings() {
+    let tuple = "`&var` refers to one place, so it binds one name, never a tuple\twrite `&var pair`, then reach the parts as `pair.0` and `pair.1`\n"
+    expect_record("func f() \{\n    if &var (a, b) = o \{ \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-tuple\t2:8\t{tuple}")
+    expect_record("func f() \{\n    for &var (a, b) in o \{ \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-tuple\t2:9\t{tuple}")
+    expect_record("func f() \{\n    match o \{ case Some(&var (a, b)) -> a \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-tuple\t2:25\t{tuple}")
+    let mode = "`&var` is the binding's mode, as `let` and `var` are, so neither stands before it\twrite"
+    expect_record("func f() \{\n    let &var p = o\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-let\t2:9\t{mode} `borrow var p = … \{ … \}`\n")
+    expect_record("func f() \{\n    borrow var &var p = o \{ \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-let\t2:16\t{mode} `borrow var p = … \{ … \}`\n")
+    expect_record("func f() \{\n    if let &var p = o \{ \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-let\t2:12\t{mode} `if &var p = … \{ … \}`\n")
+    expect_record("func f() \{\n    while var &var p = o \{ \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-let\t2:15\t{mode} `while &var p = … \{ … \}`\n")
+    expect_record("func f() \{\n    guard let &var p = o else \{ return \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-let\t2:15\t{mode} `if &var p = … \{ … \} else \{ … \}`\n")
+    expect_record("func f() \{\n    for var &var p in o \{ \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-reference-let\t2:13\t{mode} `for &var p in … \{ … \}`\n")
+    // A `guard` over a plain place may test it and write through `!`; a lookup
+    // may lend, which no guard holds.
+    let guard_message = "a `guard` takes no `&var` binding, since nothing would show how long it holds the original\twrite"
+    expect_record("func f() \{\n    guard &var p = s.best else \{ return \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-guard-reference\t2:11\t{guard_message} `if &var p = s.best \{ … \} else \{ … \}`, or test it, `guard let _ = s.best else \{ … \}`, and write through `s.best!`\n")
+    expect_record("func f() \{\n    guard &var p = v.find(0) else \{ return \}\n\}\n",
+                  "ERROR\tsyntax.stmt.refused-guard-reference\t2:11\t{guard_message} `if &var p = v.find(0) \{ … \} else \{ … \}`\n")
+    let discard = "`_` binds nothing, so there is nothing to mutate\twrite"
+    expect_record("func f() \{\n    if &var _ = o \{ \}\n\}\n",
+                  "ERROR\tsyntax.rule.discard-binding\t2:9\t{discard} `let _`\n")
+    expect_record("func f() \{\n    for &var _ in o \{ \}\n\}\n",
+                  "ERROR\tsyntax.rule.discard-binding\t2:10\t{discard} `for _ in`\n")
+    expect_record("func f() \{\n    match o \{ case Some(&var _) -> 1 \}\n\}\n",
+                  "ERROR\tsyntax.rule.discard-binding\t2:26\t{discard} `_`\n")
 }

@@ -343,7 +343,7 @@ func main() {
     var copy = v[0]                              // copies the element out
     copy.n = 99
     borrow var item = v[1] { item.n *= 10 }      // names the element for a block
-    if var found = v.find(0) { found.n += 5 }    // `find` lends it when present
+    if &var found = v.find(0) { found.n += 5 }   // `find` lends it when present
     print("{v[0].n} {v[1].n} {copy.n}")          // prints: 7 20 99
 }
 ```
@@ -364,7 +364,8 @@ func main() {
 - A `borrow` block is an expression whose value is its tail:
   `let total = borrow var c = counter.lock() { c += 1; c }`.
 - `borrow` before an unnamed lend, a `for` or an `if let` over one is an old
-  spelling: `borrow-prefix` reports it and `sawc fix` removes it.
+  spelling: `borrow-prefix` reports it, and `sawc fix` removes it or writes
+  `&var` for a binding's `borrow var`.
 
 ## Closures
 
@@ -438,7 +439,37 @@ func main() {
 - Matching an owned value of a move-only enum consumes it, where an `if let`
   over an owned Optional borrows. Matching through a reference or a field
   borrows, and `move` of a binding there is refused.
-- `case Some(var x)` writes in place when the scrutinee is borrowed.
+- **`&var` on a bound name is the original**; a `var` is your own copy:
+
+```saw
+struct Player { score: Int }
+
+func main() {
+    var best: Player? = Player(score: 1)
+    if var p = best { p.score = 50 }             // a copy; `best` keeps its value
+    if &var p = best { p.score += 1 }            // the value inside `best`
+    match best {
+        case Some(&var p) -> { p.score += 1 },
+        case None -> {}
+    }
+    print(best!.score)                           // prints: 3
+}
+```
+
+- It works in `if`, `while`, `for` and a `match` payload, over a local, a field,
+  an element or a lend, and copies and moves nothing. The place must be
+  writable. `for &var x` needs an iterator that lends `&var`, which no std
+  collection has: walk `0..v.len()` and write `v[i]`.
+- The name is a reference: pass it on as `&var p`, never store or return it. A
+  plain place is held to the name's last use, a lend to the `}`.
+- Refused, each naming what to write: a value nothing else holds (`make()`,
+  `v.get(0)`), `guard &var`, and a tuple pattern or `_` after `&var`.
+- A `match` with a `&var` in any arm leaves an owned local in place, so a `var`
+  beside it that would move its part out is refused. Over a field, an element or
+  a lend, no `var` stands beside a `&var` at all. A guard writes no binding.
+- An unmarked `var` over a lend, or as a payload of a borrowed scrutinee, still
+  writes in place. That is the older spelling, and a later release refuses it:
+  never write it.
 - `guard let x = maybe else { return }` and `guard cond else { … }` must leave
   the scope. `while let` has no `else`.
 - There is no `if let` over a `Result`: use `try?`, `match` or an inline catch.
@@ -541,7 +572,7 @@ func main() {
 - To own the payload, write `if let x = move o` or `if let x = s.item.take()`.
   `guard let` over a stored payload that isn't Copy needs one of the two.
 - `if var n = s.count` changes a copy. Write a stored payload through
-  `s.count! += 1` or `case Some(var n)`.
+  `if &var n = s.count { n += 1 }` or `s.count! += 1`.
 - A pattern that names nothing (`if let _ = o`, `case Some(_)`) copies nothing
   and holds nothing in its block, not even a lock.
 - A `?.` chain stops at the first `None`, arguments included, and yields one
@@ -768,7 +799,7 @@ func main() {
 
     var lists: Map<String, Vector<Int>> = {:}
     let key = "x"
-    if var list = lists.find(&key) { try! list.push(1) } else { lists[key] = [1] }
+    if &var list = lists.find(&key) { try! list.push(1) } else { lists[key] = [1] }
     try! lists[key].push(2)
     print(lists[key].len())
 

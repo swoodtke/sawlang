@@ -1,0 +1,73 @@
+// A `&var` binding at an `if`, `while` and `for` head and in a payload: an
+// exclusive reference to the original where it stands, so nothing is moved or
+// copied and the owner alone drops it. An owned local a `match` marks is not
+// consumed; a `var` beside the mark copies a part that copies; a lend's window
+// closes at the end of the block, and on the absent edge before the `else`
+// (SL-1383).
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+enum Slot { case Full(key: Int, res: Res), case Empty }
+extension Slot: NoCopy {}
+
+struct Holder { res: Res?, slot: Slot }
+extension Holder: NoCopy {}
+
+func field(h: &var Holder) {
+    if &var r = h.res { r.n = 1 }
+}
+
+func each_pass(h: &var Holder) {
+    while &var r = h.res {
+        r.n = 2
+        h.res = None
+    }
+}
+
+func copied_payload() -> Int {
+    var o: Int? = 1
+    if &var n = o { n = 2 }
+    o!
+}
+
+func element(v: &var Vector<Res>) {
+    if &var r = v.find(0) { r.n = 3 } else { print(0) }
+}
+
+func owned_local() -> Int {
+    var s = Slot.Full(key: 1, res: Res(n: 1))
+    match s {
+        case Full(var k, &var r) -> {
+            k += 1
+            r.n = k
+        }
+        case Empty -> {}
+    }
+    match s {
+        case Full(k, _) -> k
+        case Empty -> 0
+    }
+}
+
+func receiver_part(h: &var Holder) {
+    match h.slot {
+        case Full(&var k, r) -> { k = r.n }
+        case Empty -> {}
+    }
+}
+
+func generic<T>(o: &var T?, with: T) {
+    if &var x = o { x = move with }
+}
+
+func main() {
+    var h = Holder(res: Res(n: 1), slot: Slot.Empty)
+    field(&var h)
+    each_pass(&var h)
+    var v = Vector<Res>()
+    element(&var v)
+    receiver_part(&var h)
+    generic(&var h.res, Res(n: 9))
+    print(copied_payload() + owned_local())
+}

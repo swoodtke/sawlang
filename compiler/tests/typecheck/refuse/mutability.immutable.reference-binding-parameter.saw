@@ -1,0 +1,11 @@
+// refuses: mutability.immutable at 8:20
+// a parameter taken by value is never written (SL-1383)
+// message: this exclusive borrow of `o` would let it be written, and `o` is a parameter taken by value, which is never written: copy it into a `var`, or take it as `&var`
+
+struct Part { n: Int }
+
+func f(o: Part?) {
+    while &var p = o { p.n = 9 }
+}
+
+func main() {}

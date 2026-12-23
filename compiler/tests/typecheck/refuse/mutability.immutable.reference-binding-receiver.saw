@@ -1,0 +1,17 @@
+// refuses: mutability.immutable at 13:21
+// a field of a `&self` receiver (SL-1383)
+// message: this exclusive borrow of `self.part` would let it be written, and this method's receiver is `&self`, a shared borrow that writes neither the storage it borrows nor storage reached through it: declare the receiver `&var self`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Part { n: Int }
+struct Holder { res: Res?, part: Part? }
+extension Holder: NoCopy {}
+
+extension Holder {
+    func f(&self) {
+        if &var p = self.part { p.n = 9 }
+    }
+}
+
+func main() {}

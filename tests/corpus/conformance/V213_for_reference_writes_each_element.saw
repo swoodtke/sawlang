@@ -1,0 +1,51 @@
+// Conformance row V213 — `for &var c in e` binds each element where it stands
+// over an iterator whose `next` lends `-> &var T?`: a write lands in the
+// collection, a whole replacement ends the old element once, and nothing is
+// copied (SL-1383).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// drop 12
+// cell 11
+// cell 70
+// cell 13
+// drop 11
+// drop 70
+// drop 13
+
+struct Cell { n: Int }
+extension Cell: NoCopy {
+    func deinit(&var self) { print("drop {}", self.n) }
+}
+
+struct Grid { cells: Vector<Cell> }
+extension Grid: NoCopy {}
+
+borrows struct Cells {
+    grid: &var Grid
+    index: Int
+}
+
+extension Cells: LendingIterator {
+    type Item = Cell
+    func next(&var self) borrows -> &var Cell? {
+        if self.index >= self.grid.cells.len() { return None }
+        let i = self.index
+        self.index = i + 1
+        lend self.grid.cells[i]
+    }
+}
+
+extension Grid {
+    func each_cell(&var self) borrows -> Cells { Cells(grid: lends self, index: 0) }
+}
+
+func main() {
+    var g = Grid(cells: Vector<Cell>())
+    for i in 1..=3 { try! g.cells.push(Cell(n: i)) }
+    for &var c in g.each_cell() {
+        c.n += 10
+        if c.n == 12 { c = Cell(n: 70) }
+    }
+    for c in g.cells { print("cell {}", c.n) }
+}

@@ -1247,9 +1247,11 @@ func mir_is_control_alt(alt: Alt) -> Bool {
         case Expr_While_Infinite -> true,
         case Expr_WhileLet_Let -> true,
         case Expr_WhileLet_Var -> true,
+        case Expr_While_Reference -> true,
         case Expr_While_Borrow -> true,
         case Expr_For_Plain -> true,
         case Expr_For_Var -> true,
+        case Expr_For_Reference -> true,
         case Expr_For_Borrow -> true,
         case Borrow_Block -> true,
         case Expr_Try_Catch -> true,
@@ -6692,9 +6694,11 @@ extension MirProgram {
             case Expr_While_Infinite -> self.lower_while(e),
             case Expr_WhileLet_Let -> self.lower_while_let(e),
             case Expr_WhileLet_Var -> self.lower_while_let(e),
+            case Expr_While_Reference -> self.lower_while_borrow(e),
             case Expr_While_Borrow -> self.lower_while_borrow(e),
             case Expr_For_Plain -> self.lower_for(e),
             case Expr_For_Var -> self.lower_for(e),
+            case Expr_For_Reference -> self.lower_for(e),
             case Expr_For_Borrow -> self.lower_for_borrow(e),
             case Borrow_Block -> self.lower_borrow_block(e, dest),
             case Expr_Try_Catch -> self.lower_try_catch(e, dest),
@@ -6793,11 +6797,11 @@ extension MirProgram {
     }
 
     // Whether binding head `head` binds the place its subject lends for its
-    // block, so its window stays open there: `if borrow`, or an `if let`,
+    // block, so its window stays open there: `if &var`, `if borrow`, or an `if let`,
     // `if var`, `while let` or `while var` whose subject is a lend or a place
     // whose payload it borrows (typecheck's `lend_heads`).
     func binds_lend(&self, head: Int) -> Bool {
-        if self.tc.has_alt(head, Alt.Borrow_Unwrap_Let) || self.tc.has_alt(head, Alt.Borrow_Unwrap_Var) {
+        if self.tc.has_alt(head, Alt.Expr_ReferenceBinding_Name) || self.tc.has_alt(head, Alt.Borrow_Unwrap_Let) || self.tc.has_alt(head, Alt.Borrow_Unwrap_Var) {
             return true
         }
         head >= 0 && head < self.tc.lend_heads.len() && self.tc.lend_heads[head]
@@ -7300,8 +7304,8 @@ extension MirProgram {
         self.lower_while_binding(e, e, target, subject, block)
     }
 
-    // `while borrow let x = e { }` and `while borrow var`, the deprecated
-    // spelling of `while let` and `while var` over a lend.
+    // `while &var x = e { }`, and the deprecated `while borrow let` and `while
+    // borrow var`: a loop around a head node of its own.
     func lower_while_borrow(&var self, e: Int) {
         let arm = self.tc.res.first_node_child(e)
         let block = self.tc.res.last_node_child(e)

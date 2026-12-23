@@ -1,0 +1,15 @@
+// refuses: mutability.immutable at 12:17
+// a field behind a `&` reference (SL-1383)
+// message: this exclusive borrow of `h.part` would let it be written, and `h` is a shared reference, through which nothing is written: take it as `&var`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Part { n: Int }
+struct Holder { res: Res?, part: Part? }
+extension Holder: NoCopy {}
+
+func f(h: &Holder) {
+    if &var p = h.part { p.n = 9 }
+}
+
+func main() {}

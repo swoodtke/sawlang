@@ -1,7 +1,7 @@
 // refuses: borrows.guard-lend at 21:9
 // `guard var` over a lent optional place: a guard's binding would hold the
 // place to the end of the scope (SL:borrowing §12.2)
-// message: a `guard` would keep it to the end of the scope. Use `if var x = e { … } else { … }`
+// message: a `guard` would keep it to the end of the scope. Use `if &var x = e { … } else { … }`
 
 struct P { n: Int }
 

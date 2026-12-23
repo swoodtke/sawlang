@@ -1,0 +1,158 @@
+// case: syntax.stmt.refused-reference-tuple/if-head
+func f() {
+    if &var (a, b) = pair {
+        g(a)
+    }
+}
+
+// case: syntax.stmt.refused-reference-tuple/while-head
+func f() {
+    while &var (a, b) = pair {
+        g(a)
+    }
+}
+
+// case: syntax.stmt.refused-reference-tuple/for-head
+func f() {
+    for &var (a, b) in pairs {
+        g(a)
+    }
+}
+
+// case: syntax.stmt.refused-reference-tuple/payload
+func f() {
+    match x {
+        case Some(&var (a, b)) -> g(a)
+        case None -> {}
+    }
+}
+
+// case: syntax.rule.discard-binding/if-reference
+func f() {
+    if &var _ = best {
+    }
+}
+
+// case: syntax.rule.discard-binding/else-if-reference
+func f() {
+    if a {
+    } else if &var _ = best {
+    }
+}
+
+// case: syntax.rule.discard-binding/while-reference
+func f() {
+    while &var _ = best {
+    }
+}
+
+// case: syntax.rule.discard-binding/for-reference
+func f() {
+    for &var _ in best {
+    }
+}
+
+// case: syntax.rule.discard-binding/payload-reference
+func f() {
+    match x {
+        case Some(&var _) -> g(a)
+        case None -> {}
+    }
+}
+
+// case: syntax.stmt.refused-guard-reference/plain-place
+func f() {
+    guard &var p = s.best else {
+        return
+    }
+}
+
+// case: syntax.stmt.refused-guard-reference/lookup
+func f() {
+    guard &var p = m.find(&k) else {
+        return
+    }
+}
+
+// case: syntax.stmt.refused-guard-reference/tuple
+func f() {
+    guard &var (a, b) = pair else {
+        return
+    }
+}
+
+// case: syntax.stmt.refused-reference-let/let-statement
+func f() {
+    let &var p = best
+}
+
+// case: syntax.stmt.refused-reference-let/var-statement-with-a-type
+func f() {
+    var &var p: Player = best
+}
+
+// case: syntax.stmt.refused-reference-let/if-let
+func f() {
+    if let &var p = best {
+    }
+}
+
+// case: syntax.stmt.refused-reference-let/while-var
+func f() {
+    while var &var p = best {
+    }
+}
+
+// case: syntax.stmt.refused-reference-let/guard-let
+func f() {
+    guard let &var p = best else {
+        return
+    }
+}
+
+// case: syntax.stmt.refused-reference-let/for-var
+func f() {
+    for var &var p in best {
+    }
+}
+
+// case: syntax.stmt.refused-reference-let/borrow-block
+func f() {
+    borrow var &var p = best {
+    }
+}
+
+// case: syntax.pat.reference-binding/at-a-case-top-level
+func f() {
+    match x {
+        case &var p -> g(p)
+    }
+}
+
+// case: syntax.pat.reference-binding/in-a-tuple-payload
+func f() {
+    match x {
+        case Some((&var a, b)) -> g(a)
+        case None -> {}
+    }
+}
+
+// case: syntax.pat.reference-binding/shared-mark
+func f() {
+    match x {
+        case Some(&p) -> g(p)
+        case None -> {}
+    }
+}
+
+// case: syntax.expr.reference-binding/shared-mark-at-an-if-head
+func f() {
+    if &p = best {
+    }
+}
+
+// case: syntax.expr.reference-binding/no-head
+func f() {
+    if &var p = {
+    }
+}

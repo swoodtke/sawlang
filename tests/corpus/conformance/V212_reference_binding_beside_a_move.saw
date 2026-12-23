@@ -1,0 +1,43 @@
+// Conformance row V212 — a `&var` in a `match` over an owned local keeps the
+// local in place, so no `var` in the `match` moves a part out of it: beside the
+// `&var` the original would end with the arm, and the write with it, and in
+// another arm the local would be half consumed. A `var` whose part copies is
+// its own value, and a plain name reads (SL-1383).
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: transfer.move-from-borrow
+// EXPECT-ERROR-CONTAINS: write `case Both(&var a, &var b)` to change both where they stand, or `case Both(var a, var b)` to take both
+// EXPECT-ERROR-CONTAINS: `var b` would take its part out of `other`, which a `&var` in another arm keeps in place
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+enum Two { case Both(a: Res, b: Res), case One(a: Res, n: Int) }
+extension Two: NoCopy {}
+
+func legal() {
+    var t = Two.One(a: Res(id: 1), n: 2)
+    match t {
+        case One(&var a, var n) -> {
+            n += 1
+            a.id = n
+        }
+        case Both(&var a, b) -> { a.id = b.id }
+    }
+}
+
+func main() {
+    legal()
+    var t = Two.Both(a: Res(id: 1), b: Res(id: 2))
+    match t {
+        case Both(&var a, var b) -> {
+            a.id = 5
+            b.id = 6
+        }
+        case One(_, _) -> {}
+    }
+    var other = Two.One(a: Res(id: 1), n: 2)
+    match other {
+        case Both(&var a, _) -> { a.id = 5 }
+        case One(var b, _) -> { b.id = 6 }
+    }
+}

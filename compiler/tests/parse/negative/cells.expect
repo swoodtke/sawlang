@@ -706,6 +706,114 @@ refuses parse-error at 1:15
 // case: syntax.expr.optional-binding/cell:cap
 refuses parse-error at 2:16
 
+// case: syntax.expr.reference-binding/cell:stmt
+refuses syntax.rule.assignment-target at 2:12
+
+// case: syntax.expr.reference-binding/cell:tail
+refuses syntax.rule.assignment-target at 2:12
+
+// case: syntax.expr.reference-binding/cell:clos
+refuses syntax.rule.assignment-target at 3:16
+
+// case: syntax.expr.reference-binding/cell:catch
+refuses syntax.rule.assignment-target at 5:16
+
+// case: syntax.expr.reference-binding/cell:arm
+refuses syntax.rule.assignment-target at 3:26
+
+// case: syntax.expr.reference-binding/cell:opnd
+refuses syntax.rule.assignment-target at 2:20
+
+// case: syntax.expr.reference-binding/cell:rhs
+refuses syntax.rule.assignment-target at 2:25
+
+// case: syntax.expr.reference-binding/cell:arg
+refuses parse-error at 2:14
+
+// case: syntax.expr.reference-binding/cell:larg
+refuses parse-error at 2:17
+
+// case: syntax.expr.reference-binding/cell:elem
+refuses parse-error at 2:21
+
+// case: syntax.expr.reference-binding/cell:recv
+refuses syntax.rule.assignment-target at 2:20
+
+// case: syntax.expr.reference-binding/cell:idx
+refuses parse-error at 2:22
+
+// case: syntax.expr.reference-binding/cell:interp
+refuses syntax.rule.interpolation-whole at 2:20
+
+// case: syntax.expr.reference-binding/cell:subj
+refuses parse-error at 2:23
+
+// case: syntax.expr.reference-binding/cell:scrut
+refuses parse-error at 2:18
+
+// case: syntax.expr.reference-binding/cell:aguard
+refuses parse-error at 3:26
+
+// case: syntax.expr.reference-binding/cell:iter
+refuses parse-error at 2:21
+
+// case: syntax.expr.reference-binding/cell:rend
+refuses parse-error at 2:21
+
+// case: syntax.expr.reference-binding/cell:bhead
+refuses syntax.rule.borrow-form at 2:27
+
+// case: syntax.expr.reference-binding/cell:init
+refuses syntax.rule.assignment-target at 2:20
+
+// case: syntax.expr.reference-binding/cell:asgn
+refuses syntax.rule.assignment-target at 2:16
+
+// case: syntax.expr.reference-binding/cell:crhs
+refuses syntax.rule.assignment-target at 2:17
+
+// case: syntax.expr.reference-binding/cell:atgt
+refuses syntax.rule.assignment-target at 2:12
+
+// case: syntax.expr.reference-binding/cell:ret
+refuses syntax.rule.assignment-target at 2:19
+
+// case: syntax.expr.reference-binding/cell:brk
+refuses syntax.rule.assignment-target at 3:22
+
+// case: syntax.expr.reference-binding/cell:lend
+refuses syntax.rule.assignment-target at 2:17
+
+// case: syntax.expr.reference-binding/cell:try
+refuses syntax.rule.assignment-target at 2:24
+
+// case: syntax.expr.reference-binding/cell:dflt
+refuses parse-error at 1:22
+
+// case: syntax.expr.reference-binding/cell:sinit
+refuses parse-error at 1:22
+
+// case: syntax.expr.reference-binding/cell:alen
+refuses parse-error at 2:23
+
+// case: syntax.expr.reference-binding/cell:rcnt
+refuses parse-error at 2:24
+
+// case: syntax.expr.reference-binding/cell:cgen
+refuses parse-error at 2:21
+
+// case: syntax.expr.reference-binding/cell:raw
+refuses parse-error at 2:21
+
+// case: syntax.expr.reference-binding/cell:aarg
+refuses parse-error at 1:15
+
+// case: syntax.expr.reference-binding/cell:sassert
+refuses parse-error at 1:22
+
+// case: syntax.expr.reference-binding/cell:cap
+refuses parse-error at 2:23
+
 // case: syntax.borrow.unwrap/cell:stmt
 refuses syntax.rule.borrow-form at 3:5
 

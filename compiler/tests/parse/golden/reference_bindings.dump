@@ -1,0 +1,184 @@
+// case: syntax.expr.reference-binding/if-and-else-if-heads
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (RefArm.name (BindingName p) (Name best))
+            (Block
+              (Assign
+                (Member (Name p) score)
+                (IntLit 9)))
+            (IfArm
+              (RefArm.name
+                (BindingName e)
+                (Call.paren
+                  (Member (Name m) find)
+                  (Arg.positional
+                    (Ref.shared (Name k)))))
+              (Block
+                (CompoundAssign
+                  (Member (Name e) count)
+                  +=
+                  (IntLit 1))))
+            else
+            (Block
+              (ExprStmt
+                (Call.paren (Name g))))))))))
+
+// case: syntax.expr.reference-binding/while-head
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (While.reference
+            (RefArm.name
+              (BindingName e)
+              (Call.paren
+                (Member (Name it) find)
+                (Arg.positional
+                  (Ref.shared (Name k)))))
+            (Block
+              (CompoundAssign
+                (Member (Name e) count)
+                +=
+                (IntLit 1)))))))))
+
+// case: syntax.expr.reference-binding/same-name
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (RefArm.name (BindingName best) (Name best))
+            (Block
+              (Assign
+                (Member (Name best) score)
+                (IntLit 9)))))))))
+
+// case: syntax.expr.reference-binding/head-with-an-operator
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (RefArm.name
+              (BindingName p)
+              (Coalesce (Name a) ?? (Name b)))
+            (Block
+              (ExprStmt
+                (Call.paren
+                  (Name g)
+                  (Arg.positional
+                    (Ref.exclusive (Name p))))))))))))
+
+// case: syntax.expr.reference-binding/value-position
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (Let.immutable
+          (BindingName n)
+          (If
+            (RefArm.name (BindingName p) (Name best))
+            (Block
+              (ExprStmt
+                (Member (Name p) score)))
+            else
+            (Block
+              (ExprStmt (IntLit 0)))))))))
+
+// case: syntax.expr.reference-binding/a-reference-in-a-condition-is-an-expression
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (Binary.pair
+              (Ref.exclusive (Name p))
+              ==
+              (Name q))
+            (Block
+              (ExprStmt
+                (Call.paren (Name g))))))
+        (ExprStmt
+          (While.conditional
+            (Ref.exclusive (Name p))
+            (Block
+              (ExprStmt
+                (Call.paren (Name g))))))))))
+
+// case: syntax.expr.for/reference
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (For.reference
+            (BindingName c)
+            (Call.paren
+              (Member (Name grid) cells))
+            (Block
+              (Assign
+                (Member (Name c) weight)
+                (IntLit 1)))))))))
+
+// case: syntax.pat.reference-binding/payloads
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Match
+            (Member (Name g) best)
+            (MatchArm
+              (VariantPat Some (RefBindPat p))
+              (Block
+                (Assign
+                  (Member (Name p) score)
+                  (IntLit 9))))
+            (MatchArm
+              (VariantPat Pair (RefBindPat a) (NamePat b))
+              (Call.paren
+                (Member (Name a) set)
+                (Arg.positional (Name b))))
+            (MatchArm
+              (VariantPat Slot
+                (WildcardPat)
+                (VariantPat Some (RefBindPat r)))
+              if
+              (Member (Name r) live)
+              (Call.paren
+                (Name g)
+                (Arg.positional
+                  (Ref.exclusive (Name r)))))
+            (MatchArm
+              (VariantPat Mixed (RefBindPat a) (VarBindPat b) (BorrowBindPat.let c))
+              (Call.paren
+                (Name g)
+                (Arg.positional (Name a))))
+            (MatchArm (NonePat) (Block))))))))
+
+// case: syntax.pat.reference-binding/payload-inside-a-tuple-pattern
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (Match
+            (Tuple.positional
+              (Member (Name s) a)
+              (Name t))
+            (MatchArm
+              (TuplePat.positional
+                (VariantPat Some (RefBindPat p))
+                (WildcardPat))
+              (Call.paren
+                (Name g)
+                (Arg.positional (Name p))))
+            (MatchArm (WildcardPat) (Block))))))))

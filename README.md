@@ -492,7 +492,9 @@ the compiler checks that an exclusive reference does not overlap any other
 reference to the same value. A `borrows` method lends storage instead of a
 value, which is how `v[i] += 1` writes a `Vector` element where it sits. An
 unnamed lend lasts for its statement, and a named one
-(`if var e = m.find(&k) { e.count += 1 }`) for the block its binding opens.
+(`if &var e = m.find(&k) { e.count += 1 }`) for the block its binding opens. `&var`
+on a bound name means the original: `if &var p = best { p.score = 9 }` changes the
+value inside `best`, and `if var p = best` a copy of it.
 
 ```saw-fragment
 extension Document {

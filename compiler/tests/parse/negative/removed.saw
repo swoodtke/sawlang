@@ -83,8 +83,17 @@ func a() { self += b }
 // case: syntax.stmt.non-expr.refused-bare-lend
 func a() { lend }
 
+// case: syntax.stmt.let.refused-reference
+func a() { let & var b = c }
+
+// case: syntax.stmt.guard.refused-reference-let
+func a() { guard let & var b = c else { } }
+
 // case: syntax.stmt.guard.refused-borrow
 func a() { guard borrow let b = c else { } }
+
+// case: syntax.stmt.guard.refused-reference
+func a() { guard & var b = c else { } }
 
 // case: syntax.expr.compare.refused-chain
 func a() { b == c == d }
@@ -107,13 +116,28 @@ func a() { (b: c, d) }
 // case: syntax.expr.capture.refused-self
 func a() { { [self] in } }
 
+// case: syntax.expr.optional-binding.refused-reference
+func a() { if let & var b = c { } }
+
+// case: syntax.expr.reference-binding.refused-tuple
+func a() { while & var () = b { } }
+
 // case: syntax.expr.while.refused-brace-condition
 func a() {
     while {:}.b { }
 }
 
+// case: syntax.expr.while-let.refused-reference
+func a() { while let & var b = c { } }
+
 // case: syntax.expr.while-let.refused-else
 func a() { while let b = c { } else { } }
+
+// case: syntax.expr.for.refused-reference-var
+func a() { for var & var b in c { } }
+
+// case: syntax.expr.for.refused-reference-tuple
+func a() { for & var () in b { } }
 
 // case: syntax.expr.for.refused-names
 func a() { for b, c in d { } }
@@ -129,6 +153,12 @@ func a() { for (b: c) in d { } }
 
 // case: syntax.pat.tuple.refused-paren
 func a() { for (b) in c { } }
+
+// case: syntax.pat.payload.refused-reference-tuple
+func a() { match b { case c(& var ()) -> d } }
+
+// case: syntax.borrow.binding.refused-reference
+func a() { borrow let & var b = c { } }
 
 // case: syntax.borrow.place.refused-let
 func a() { borrow let b }
@@ -302,6 +332,15 @@ func a() { guard borrow let b = c else { } }
 
 // case: syntax.stmt.refused-guard-borrow.var
 func a() { guard borrow var b = c else { } }
+
+// case: syntax.stmt.refused-guard-reference
+func a() { guard & var b = c else { } }
+
+// case: syntax.stmt.refused-reference-let
+func a() { let & var b = c }
+
+// case: syntax.stmt.refused-reference-tuple
+func a() { for & var () in b { } }
 
 // case: syntax.pat.refused-named-tuple
 func a() { for (b: c) in d { } }

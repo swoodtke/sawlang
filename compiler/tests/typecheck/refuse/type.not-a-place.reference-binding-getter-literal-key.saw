@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:17
+// `m.get("a")`: a literal has no address for `find` to take, so the message
+// names the key first (SL-1383)
+// message: `m.get("a")` gives a copy, so a write through `&var p` would be lost: name the key, `let key = "a"`, then write `if &var p = m.find(&key) { … }` to reach the original, or `if var p = m.get("a") { … }` for a value of your own
+
+struct Part { n: Int }
+
+func main() {
+    var m = {"a": Part(n: 1)}
+    if &var p = m.get("a") { p.n = 9 }
+}

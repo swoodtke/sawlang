@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:17
+// `&var` over `v.get(0)`, which copies: the message names `v.find(0)`, the
+// lookup that lends the same element (SL-1383)
+// message: `v.get(0)` gives a copy, so a write through `&var p` would be lost: write `if &var p = v.find(0) { … }` to reach the original, or `if var p = v.get(0) { … }` for a value of your own
+
+struct Part { n: Int }
+
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    if &var p = v.get(0) { p.n = 9 }
+}

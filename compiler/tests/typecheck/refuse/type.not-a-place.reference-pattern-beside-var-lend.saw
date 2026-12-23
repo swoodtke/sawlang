@@ -1,0 +1,14 @@
+// refuses: type.not-a-place at 11:32
+// the same over a conditional lend (SL-1383)
+// message: `var b` beside `&var a` would write the original too: write `case Some(Both(&var a, &var b))` to change both where they stand, or `b` alone to read it, and copy it into a `var` of your own
+
+struct Part { n: Int }
+enum Two { case Both(a: Part, b: Part), case Neither }
+
+func main() {
+    var v: Vector<Two> = [Two.Neither]
+    match v.find(0) {
+        case Some(Both(&var a, var b)) -> { a.n = 10; b.n = 20 }
+        case _ -> {}
+    }
+}

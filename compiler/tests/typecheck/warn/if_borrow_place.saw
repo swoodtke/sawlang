@@ -1,11 +1,16 @@
-// warns: 3
+// warns: 6
 // lint: borrow-prefix
 // `if borrow let` and `while borrow let` over a place whose payload does not
 // copy bind what the unprefixed head binds, so the prefix is redundant; over a Copy payload the
-// unprefixed head copies, and `if borrow var` writes in place where `if var`
-// writes a copy, so those prefixes stay (SL-1357)
+// unprefixed head copies, so that prefix stays (SL-1357). `if borrow var` and
+// a payload's `borrow var x` over a place write what `&var` writes; over a
+// temporary, and in a `match` over an owned local, which `&var` would keep in
+// place and ask to be a `var`, those prefixes stay (SL-1383)
 // message: write `let r = h.res`
 // message: write `let r = o`
+// message: write `&var n = h.count`
+// message: write `&var n = c`
+// message: write `&var r = h.res`
 
 struct Res { n: Int }
 extension Res: NoCopy {}
@@ -24,4 +29,23 @@ func main() {
     if borrow let r = o { print(r.n) }
     if borrow let n = h.count { print(n) }
     if borrow var n = h.count { n += 1 }
+    while borrow var r = h.res {
+        r.n = 2
+        h.res = None
+    }
+    var c: Int? = 1
+    if borrow var n = c { n += 1 }
+    match c {
+        case Some(borrow var n) -> { n += 1 }
+        case None -> {}
+    }
+    if borrow var n = made() { n += 1 }
+    var q: Res? = Res(n: 4)
+    match q {
+        case Some(borrow var r) -> { r.n = 5 }
+        case None -> {}
+    }
+    q = None
 }
+
+func made() -> Int? { 1 }

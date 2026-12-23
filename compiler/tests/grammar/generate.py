@@ -789,6 +789,7 @@ INSTANCES = {
     "syntax.borrow.place": ("borrow a[0]", None),
     "syntax.borrow.block": ("borrow let x = a { x }", None),
     "syntax.expr.optional-binding": ("let x = a", None),
+    "syntax.expr.reference-binding": ("&var x = a", None),
     "syntax.borrow.unwrap": ("borrow let x = a", None),
     "syntax.stmt.let": ("let x = a", None),
     "syntax.stmt.destructure": ("let (x, y) = a", None),

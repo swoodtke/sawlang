@@ -1,0 +1,13 @@
+// refuses: capture.escaping-borrow at 10:20
+// an escaping closure cannot hold a `&var` binding (SL-1383)
+// message: an escaping closure cannot capture `p` by borrow, and a borrow may not outlive the frame it points into: pass the closure straight to a parameter that does not escape, or call it where it is written (`{ ... }()`), or copy what its body needs into locals and capture those
+
+struct Part { n: Int }
+
+func main() {
+    var o: Part? = Part(n: 1)
+    if &var p = o {
+        let f = { [&var p] in p.n = 9 }
+        f()
+    }
+}

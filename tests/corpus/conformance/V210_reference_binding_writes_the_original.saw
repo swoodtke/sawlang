@@ -1,0 +1,83 @@
+// Conformance row V210 — `&var` on a bound name binds the original, and a write
+// through it lands there: in `if`, `else if`, `while` and a `match` payload,
+// over a local, a field, a lend and a parameter, for a payload that copies and
+// one that does not. Nothing is copied or moved, an owned local a `match` marks
+// stays whole, and the owner destroys the payload once. The same head with an
+// unmarked `var` over a place is a value of the reader's own (SL-1383).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// if 9
+// own 20, kept 9
+// else-if 11
+// while 12
+// match 13
+// parameter 14
+// local kept 7
+// field 8
+// element 40
+// replaced 5
+// end
+// drop 8
+// drop 5
+
+struct Player { score: Int }
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop {}", self.id) }
+}
+
+struct Holder { res: Res?, best: Player? }
+extension Holder: NoCopy {}
+
+func parameter(o: &var Player?) {
+    match o {
+        case Some(&var p) -> { p.score += 1 }
+        case None -> {}
+    }
+}
+
+func main() {
+    var best: Player? = Player(score: 1)
+    if &var p = best { p.score = 9 }
+    print("if {}", best!.score)
+    if var p = best {
+        p.score = 20
+        print("own {}, kept {}", p.score, best!.score)
+    }
+    if best.is_none() { print("none") } else if &var p = best { p.score += 2 }
+    print("else-if {}", best!.score)
+    while &var p = best {
+        p.score += 1
+        break
+    }
+    print("while {}", best!.score)
+    match best {
+        case Some(&var p) -> { p.score += 1 }
+        case None -> {}
+    }
+    print("match {}", best!.score)
+    parameter(&var best)
+    print("parameter {}", best!.score)
+
+    var o: Res? = Res(id: 1)
+    match o {
+        case Some(&var r) -> { r.id = 6 }
+        case None -> {}
+    }
+    if &var r = o { r.id += 1 }
+    if let r = o { print("local kept {}", r.id) }
+    if &var r = o { r.id = 5 }
+
+    var h = Holder(res: Res(id: 2), best: None)
+    if &var r = h.res { r.id = 8 }
+    if let r = h.res { print("field {}", r.id) }
+
+    var team: Vector<Player> = [Player(score: 1), Player(score: 2)]
+    if &var p = team.find(1) { p.score = 40 }
+    print("element {}", team[1].score)
+    if &var p = team.find(0) { p = Player(score: 5) }
+    print("replaced {}", team[0].score)
+    print("end")
+}

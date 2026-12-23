@@ -1,0 +1,12 @@
+// refuses: transfer.implicit-copy at 9:35
+// a `&var` binding is a reference: it is never stored (SL-1383)
+// message: this reads a place of type `transfer.implicit-copy.reference-binding-stored.Res`, which is NoCopy, by value: only a Copy type copies silently; a binding that only borrows has nothing to move, so borrow it
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func f(o: &var Res?, out: &var Vector<Res>) {
+    if &var r = o { try! out.push(r) }
+}
+
+func main() {}

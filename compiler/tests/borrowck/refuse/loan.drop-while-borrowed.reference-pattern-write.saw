@@ -1,0 +1,20 @@
+// refuses: loan.drop-while-borrowed at 13:13
+// the scrutinee a `&var` payload holds, replaced before its last use (SL-1383)
+// message: `t` is dropped here while the borrow at 12:19 holds `t!` exclusively until its last use; a borrowed value cannot be dropped, by its scope's end or by an assignment, while the borrow is live
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+enum Two { case Both(a: Res, b: Res), case One(a: Res) }
+extension Two: NoCopy {}
+
+func f(t: &var Two) {
+    match t {
+        case Both(&var a, _) -> {
+            t = Two.One(a: Res(n: 1))
+            a.n = 9
+        }
+        case One(_) -> {}
+    }
+}
+
+func main() {}

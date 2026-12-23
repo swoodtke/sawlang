@@ -66,7 +66,9 @@ enum TcWriteRefusal {
     // A bare `borrow` statement, which lends its place shared.
     case SharedBorrow,
     // A place reached through an `UnsafeConstPointer`.
-    case ReadOnlyPointer
+    case ReadOnlyPointer,
+    // A pattern's binding, in the guard of its own arm.
+    case Guard
 }
 
 extension TcWriteRefusal {
@@ -223,7 +225,7 @@ extension TcProgram {
             if skipped[e] {
                 continue
             }
-            let plain = self.has_alt(e, Alt.Expr_For_Plain) || self.has_alt(e, Alt.Expr_For_Var)
+            let plain = self.has_alt(e, Alt.Expr_For_Plain) || self.has_alt(e, Alt.Expr_For_Var) || self.has_alt(e, Alt.Expr_For_Reference)
             if plain || self.has_alt(e, Alt.Borrow_For_Let) || self.has_alt(e, Alt.Borrow_For_Var) {
                 let count = self.res.child_count(e)
                 var j = 1
@@ -594,7 +596,7 @@ extension TcProgram {
             let verdict = self.place_verdict(receiver, &var tables)
             if not verdict.ok {
                 let up = tables.parents[e]
-                let for_var = up >= 0 && self.res.first_node_child(up) != e && (self.has_alt(up, Alt.Expr_For_Var) || self.has_alt(up, Alt.Borrow_For_Var))
+                let for_var = up >= 0 && self.res.first_node_child(up) != e && (self.has_alt(up, Alt.Expr_For_Var) || self.has_alt(up, Alt.Expr_For_Reference) || self.has_alt(up, Alt.Borrow_For_Var))
                 self.refuse_exclusive_window(e, c.target, verdict, for_var)
             }
         }
@@ -898,6 +900,9 @@ extension TcProgram {
             }
             at = tables.parents[at]
         }
+        if self.in_own_guard(binding, site, &tables) {
+            return TcWriteVerdict.refused(TcWriteRefusal.Guard, binding)
+        }
         if self.has_alt(binding, Alt.Decl_Param_Receiver) {
             let owner = tables.parents[binding]
             let d = if owner >= 0 { tables.decl_of_node[owner] } else { -1 }
@@ -914,6 +919,27 @@ extension TcProgram {
             return TcWriteVerdict.refused(TcWriteRefusal.Parameter, binding)
         }
         TcWriteVerdict(ok: false, reason: TcWriteRefusal.Immutable, at: binding, binder: kind, closure: -1)
+    }
+
+    // Whether `site` lies in the guard of the `match` arm whose pattern
+    // declares `binding`. A guard that fails leaves the scrutinee to the next
+    // arm, so it reads its bindings and never writes them.
+    func in_own_guard(&self, binding: Int, site: Int, tables: &TcMutTables) -> Bool {
+        let declared = self.res.nodes[binding]
+        var below = site
+        var at = tables.parents[site]
+        while at >= 0 {
+            if self.has_alt(at, Alt.Expr_MatchArm) {
+                let pattern = self.res.first_node_child(at)
+                let span = self.res.nodes[pattern]
+                if declared.start >= span.start && declared.end <= span.end {
+                    return below != pattern && below != self.res.last_node_child(at)
+                }
+            }
+            below = at
+            at = tables.parents[at]
+        }
+        false
     }
 
     // Whether a write through `&var` reference binding `binding` may be made
@@ -1086,6 +1112,11 @@ extension TcProgram {
             case ReadOnlyPointer -> {
                 self.append_read_only_pointer(&var msg, at)
                 try! msg.append(", through which nothing is written: a writable pointer comes from a writable reference, `&var x`; address plumbing that must forge one casts through `Int`, `p as Int as UnsafePointer<T>`")
+            },
+            case Guard -> {
+                try! msg.append(", and a guard only reads `")
+                try! msg.append(name)
+                try! msg.append("`, since a later arm must find the value unchanged when it fails: write it in the arm's body")
             },
             case Allowed -> {}
         }

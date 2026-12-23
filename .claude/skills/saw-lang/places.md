@@ -29,7 +29,7 @@ extension Ring<T, N> {
 func main() {
     var ring = Ring<Int, 3>(items: [1, 2, 3], start: 1)
     ring[2] += 10
-    if var first = ring.find(0) { first = 7 }
+    if &var first = ring.find(0) { first = 7 }
     let frozen = ring
     print("{frozen[2]} {frozen[0]}")             // prints: 11 7
 }
@@ -74,7 +74,7 @@ func main() {
   parameter is refused (`lend.root`).
 - `-> &var T?` lends a `T` that may be absent, never a stored `T?`, so
   `lend self.item` of an Optional field is `type.mismatch`. Lend its payload:
-  `match self.item { case Some(var x) -> { lend x }, case None -> { return None } }`.
+  `match self.item { case Some(&var x) -> { lend x }, case None -> { return None } }`.
   Under `@synthesize(shared)`, test it first: `if self.item.is_none() { return None }`,
   then `lend self.item!`.
 - Lend a slot enum's payload from a `match` arm:
@@ -87,7 +87,7 @@ extension Table {
     func at(&var self, i: Int) borrows -> &var Vector<Int>? {
         borrow var slot = self.slots[i] {
             match slot {
-                case Full(var items) -> { lend items },
+                case Full(&var items) -> { lend items },
                 case Empty -> { return None }
             }
         }
@@ -96,7 +96,7 @@ extension Table {
 
 func main() {
     var table = Table(slots: [Slot.Full(items: [1]), Slot.Empty])
-    if var items = table.at(0) { try! items.push(3) }
+    if &var items = table.at(0) { try! items.push(3) }
     if let items = table.at(1) { print(items.len()) } else { print("empty") }
     print(table.at(0)!.len())
     // prints: empty
@@ -105,7 +105,7 @@ func main() {
 ```
 
 - To forward another conditional accessor, bind and lend:
-  `if var x = self.inner.find(i) { lend x } else { return None }`. A direct
+  `if &var x = self.inner.find(i) { lend x } else { return None }`. A direct
   `lend self.inner.find(i)` is not built (SL-869).
 - `func []=(&var self, i: Int, value: T)` declares the setter that `c[i] = x`
   runs. Without one the assignment writes through the place. Don't give a method
@@ -195,7 +195,7 @@ func main() {
 }
 ```
 
-- For `for var c in grid.cells()`, make the field `&var Grid`, fill it from a
+- For `for &var c in grid.cells()`, make the field `&var Grid`, fill it from a
   `&var self` method and lend `&var Item?` from `next`. A struct with a
   `&var` field holds no other reference.
 - A borrowing struct can't be stored, returned by a plain function, put in an

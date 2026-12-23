@@ -1,0 +1,13 @@
+// refuses: mutability.immutable at 9:11
+// a `&var` payload of a `match` over a `let` (SL-1383)
+// message: this exclusive borrow of `o` would let it be written, and `o` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var` takes a new value
+
+struct Part { n: Int }
+
+func main() {
+    let o: Part? = Part(n: 1)
+    match o {
+        case Some(&var p) -> { p.n = 9 }
+        case None -> {}
+    }
+}

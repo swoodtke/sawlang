@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:20
+// `while &var` over a call's result names `while var` (SL-1383)
+// message: `make()` gives a value nothing else holds, so a write through `&var p` would be lost: write `while var p = make() { … }` for a value of your own
+
+struct Part { n: Int }
+
+func make() -> Part? { Part(n: 1) }
+
+func main() {
+    while &var p = make() { p.n = 9 }
+}

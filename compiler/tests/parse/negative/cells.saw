@@ -994,6 +994,201 @@ func f() {
     let c = { [let x = a] in x }
 }
 
+// case: syntax.expr.reference-binding/cell:stmt
+func f() {
+    &var x = a
+    x
+}
+
+// case: syntax.expr.reference-binding/cell:tail
+func f() {
+    &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:clos
+func f() {
+    let c = {
+        &var x = a
+        x
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:catch
+func f() {
+    try {
+        x
+    } catch {
+        &var x = a
+        x
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:arm
+func f() {
+    match x {
+        case _ -> &var x = a
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:opnd
+func f() {
+    let v = &var x = a * x
+}
+
+// case: syntax.expr.reference-binding/cell:rhs
+func f() {
+    let v = x && &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:arg
+func f() {
+    f(&var x = a)
+}
+
+// case: syntax.expr.reference-binding/cell:larg
+func f() {
+    f(a: &var x = a)
+}
+
+// case: syntax.expr.reference-binding/cell:elem
+func f() {
+    let v = [&var x = a]
+}
+
+// case: syntax.expr.reference-binding/cell:recv
+func f() {
+    let v = &var x = a.b
+}
+
+// case: syntax.expr.reference-binding/cell:idx
+func f() {
+    let v = a[&var x = a]
+}
+
+// case: syntax.expr.reference-binding/cell:interp
+func f() {
+    print("{&var x = a}")
+}
+
+// case: syntax.expr.reference-binding/cell:subj
+func f() {
+    if let x = &var x = a {
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:scrut
+func f() {
+    match &var x = a {
+        case _ -> x
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:aguard
+func f() {
+    match x {
+        case _ if &var x = a -> x
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:iter
+func f() {
+    for i in &var x = a {
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:rend
+func f() {
+    for i in &var x = a..x {
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:bhead
+func f() {
+    borrow let x = &var x = a {
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:init
+func f() {
+    let v = &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:asgn
+func f() {
+    v = &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:crhs
+func f() {
+    v += &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:atgt
+func f() {
+    &var x = a = x
+}
+
+// case: syntax.expr.reference-binding/cell:ret
+func f() {
+    return &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:brk
+func f() {
+    while x {
+        break &var x = a
+    }
+}
+
+// case: syntax.expr.reference-binding/cell:lend
+func f() {
+    lend &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:try
+func f() {
+    let v = try &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:dflt
+func f(p: T = &var x = a) {
+}
+
+// case: syntax.expr.reference-binding/cell:sinit
+static S: T = &var x = a
+
+// case: syntax.expr.reference-binding/cell:alen
+func f() {
+    let v: [T; &var x = a] = w
+}
+
+// case: syntax.expr.reference-binding/cell:rcnt
+func f() {
+    let v = [x; &var x = a]
+}
+
+// case: syntax.expr.reference-binding/cell:cgen
+func f() {
+    let v: A<&var x = a> = w
+}
+
+// case: syntax.expr.reference-binding/cell:raw
+enum E: T {
+    case A = &var x = a
+}
+
+// case: syntax.expr.reference-binding/cell:aarg
+@align(&var x = a)
+static S: T = x
+
+// case: syntax.expr.reference-binding/cell:sassert
+static_assert(&var x = a, "m")
+
+// case: syntax.expr.reference-binding/cell:cap
+func f() {
+    let c = { [&var x = a] in x }
+}
+
 // case: syntax.borrow.unwrap/cell:stmt
 func f() {
     borrow let x = a

@@ -299,10 +299,12 @@ Parameter discards are out of scope for now.
 discard has nothing to mutate. On a borrowed place a `var` binding may also
 take an exclusive borrow, and through `_` that borrow would belong to no name.
 Each position has its fix: a payload's `case Some(var _)` or
-`case Some(borrow var _)` is written `case Some(_)`; `if var _`, `else if var _`,
-`while var _`, `guard var _`, `if borrow var _` and `while borrow var _` are
+`case Some(borrow var _)` is written `case Some(_)`, and so is
+`case Some(&var _)`; `if var _`, `else if var _`, `while var _`, `guard var _`,
+`if &var _`, `while &var _`, `if borrow var _` and `while borrow var _` are
 written with `let _`; a `borrow` block's `var _` binding is written `let _`
-(`borrow let _ = v[0] { … }`); and `for var _ in` is written `for _ in`.
+(`borrow let _ = v[0] { … }`); and `for var _ in` and `for &var _ in` are
+written `for _ in`.
 
 ```saw-error
 // error-rule: syntax.rule.discard-binding
@@ -1120,11 +1122,10 @@ Binding rules are `if let`'s, applied once per iteration:
   each iteration: `while let r = s.item { print(r.id); s.item = None }` ends
   after one pass, since the borrow ends at the binding's last use. To take each
   payload out, write `while let r = s.item.take() { … }`.
-- `while var x = ...` binds mutably, as `if var` does. Over a conditional lend
-  (`while var e = it.find(&k)`) the binding is the lent place for each
-  iteration's body, as `if var`'s is for its block (see
-  [Lends and their windows](#lends-and-their-windows)), so a write lands in
-  the container.
+- `while var x = ...` binds a value of your own, as `if var` does, and
+  `while &var x = ...` binds the original afresh each iteration, so a write
+  lands in it: `while &var e = it.find(&k) { e.count += 1 }` (see
+  [Reference bindings](#reference-bindings-var)).
 - The same destruction. The bindings die at the end of each iteration, and a
   part the pattern discards with `_` dies right after them, before the
   scrutinee is evaluated again (see [The Deinit trait](#the-deinit-trait)).
@@ -2383,7 +2384,8 @@ func main() {
 
 The rest follows from treating what is left over as a binding:
 
-- A guard takes nothing. It reads its arm's bindings, and when it fails and a
+- A guard takes nothing and writes none of its arm's bindings
+  (`mutability.immutable`). It reads them, and when it fails and a
   later arm runs, the arm finally taken decides what is left over.
 - The `match` holds the scrutinee in storage of its own. Assigning the consumed
   variable inside an arm (a moved `var` revives on assignment) starts a new
@@ -2913,7 +2915,7 @@ The head lends, and an absent head opens no window and writes nothing; the RHS
 has already run. The `?` is the LEND's optionality, so inside the window the
 payload is simply there; the head is never read out as a value first, which is
 what would make the write land in a copy. To compute the value only when the
-place is present, write the block form, `if var p = v.find(0) { p.value = 8 }`.
+place is present, write the block form, `if &var p = v.find(0) { p.value = 8 }`.
 One fence: a second `?` hop past the lend (`m.find(&k)?.a?.b = v`) is not
 supported — bind the lend first.
 
@@ -3089,8 +3091,8 @@ func first_id(s: &Shelf) -> Int {
 
 `if var` over a place is a value read: it copies a trivial or `Copy` payload into
 a mutable binding of its own, and an `ExplicitCopy` or `NoCopy` one is refused.
-Over a conditional lend it binds the place (see
-[Lends and their windows](#lends-and-their-windows)).
+`if &var` writes the payload where it stands, at every tier (see
+[Reference bindings](#reference-bindings-var)).
 
 `a ?? b` yields an owned value, so both arms hand over their own reference.
 Whole-optional operations are unaffected: `let y = x`
@@ -6528,7 +6530,7 @@ and two rules say where its window ends:
    body runs, unless the lend is what the head binds.
 2. **A named lend lasts for the block its binding opens.** A lend may be named
    only by a binding that opens its own block: a `borrow` block, `if let` or
-   `if var`, `while let` or `while var`, a `for` loop, or a `match` arm. That
+   `if &var`, `while let` or `while &var`, a `for` loop, or a `match` arm. That
    block is the window. A `let`, `var` or `guard let` names a value for the
    rest of the enclosing scope, so it never holds a window: it copies the
    value out, or it is refused.
@@ -6597,7 +6599,7 @@ it, and they close in reverse order.
   closed, so its body may use the root. The window closes once on every way
   out of the arm. However the scrutinee is computed, a temporary it leaves
   lives to the end of the `match` and does not hold the window open. An
-  `if let`, `if var`, `while let` or `while var` over a lent place follows the
+  `if let`, `if &var`, `while let` or `while &var` over a lent place follows the
   same rule: its block keeps the window when its pattern binds the place, and
   its `else` runs with the window closed.
 - A conditional lend reached into inline needs `!`, which panics if the place
@@ -6606,7 +6608,7 @@ it, and they close in reverse order.
   whether or not the place is present, and drops the value when it is not.
   Every assignment has this one order, the right side and then the left
   window, and `?` skips only the write. To compute the value only when the
-  place is present, write `if var p = v.find(9) { p.value = loud(3) }`. The
+  place is present, write `if &var p = v.find(9) { p.value = loud(3) }`. The
   statement with `?` has type `Void?`, as a chained assignment does (see
   [Optionals](#optionals)).
 
@@ -6644,22 +6646,22 @@ taking the element out, and `let it = v.iter()` names `for x in v.iter()` and
 | Binding | Example | Window |
 |---|---|---|
 | `borrow let` / `borrow var` block | `borrow var slot = v[i] { slot.count += 1 }` | the block |
-| `if let` / `if var` over a conditional lend | `if var e = m.find(&k) { e.count += 1 } else { … }` | the then-block; a miss opens none |
+| `if let` / `if &var` over a conditional lend | `if &var e = m.find(&k) { e.count += 1 } else { … }` | the then-block; a miss opens none |
 | `if let` / `while let` over a lent Optional whose payload does not copy | `if let r = slots[0] { print(r.id) } else { … }` | the then-block, or each iteration's body; the `else` runs with it closed |
-| `while let` / `while var` | `while var e = it.find(&k) { e.count += 1 }` | each iteration's body |
-| `for x in` / `for var x in` | `for x in v { … }`, or `v.iter()` spelled out | each iteration's body; the iterator's own window is the whole loop |
-| a `match` arm binding a lent payload | `case Occupied(_, var v) -> { lend v }` | the arm |
+| `while let` / `while &var` | `while &var e = it.find(&k) { e.count += 1 }` | each iteration's body |
+| `for x in` / `for &var x in` | `for x in v { … }`, or `v.iter()` spelled out | each iteration's body; the iterator's own window is the whole loop |
+| a `match` arm binding a lent payload | `case Occupied(_, &var v) -> { lend v }` | the arm |
 | several bindings | `borrow var row = grid[r], var cell = row[c] { … }` | the block; they close in reverse |
 
-`let` in a binding reads the place and `var` may write it, through a `&var`
-lend.
+`let` in a binding reads the place, and `borrow var` and `&var` may write it,
+through a `&var` lend.
 
 - **The head decides lend or value.** A binding over a lend binds the lent
   place; over an owned value (`if let x = make()`) it binds the value. An
   `if let` or `while let` over any other place that stores an Optional copies a
   payload that copies and binds the place of one that does not (see
   [Payload reads](#payload-reads-the-place-rule)). So
-  `if let x = m.find(&k)` binds the place read-only, and `if var x = m.find(&k)`
+  `if let x = m.find(&k)` binds the place read-only, and `if &var x = m.find(&k)`
   binds it writable, the write landing in the map. `var x = v[0]` is a copy,
   and a write to it changes only the copy.
 - **`if let` and `while let` test a conditional lend** (`borrows -> &T?`). Over
@@ -6779,7 +6781,8 @@ of those spellings with the meaning it had;
 they are GRAMMAR.md's `deprecated` rows, and a later release refuses them.
 Each prefix these rules make redundant is a finding of the `borrow-prefix`
 [lint category](#lint-categories), with a fix-it naming the spelling that
-replaces it: the prefix dropped, or, at a by-reference argument, the
+replaces it: the prefix dropped, `&var` for a binding's `borrow var`
+(`if &var p = …`, `case Some(&var x)`), or, at a by-reference argument, the
 argument's sigil. `sawc lint` reports it and exits 1; `sawc build -W
 borrow-prefix` refuses the program over it. `sawc fix FILE...` applies those
 fix-its in place, and `--check` reports without writing. It prints a `FIX`
@@ -6795,7 +6798,8 @@ the unprefixed spelling lacks:
 - a prefix over a value that lends nothing (an owned subject or scrutinee),
   where the unprefixed binding would take or copy the value rather than bind its
   place. An `if borrow let` or `while borrow let` over a place whose payload does
-  not copy is not one, since the unprefixed head binds the same place;
+  not copy is not one, since the unprefixed head binds the same place, and an
+  `if borrow var` over a place never is one;
 - a prefix over a member that stands beside a plain one of the same name and
   parameters, which an unprefixed read would take.
 
@@ -6893,8 +6897,8 @@ last parameter is the value (`syntax.rule.subscript-declaration`):
   place otherwise; a call head (`find`, `as_array`) is always the lend.** So
   `v[i].n` over a Copy element reads the copied element's field, while a
   NoCopy element is read where it sits. A `match` on a subscript lends the
-  element like the other binding heads (`if var`, `borrow var`, `for`), at
-  every copy tier, so a `var` payload binding writes it; the local-copy
+  element like the other binding heads (`if &var`, `borrow var`, `for`), at
+  every copy tier, so a `&var` payload binding writes it; the local-copy
   spelling is `let m = v[i]` and then `match m`.
 
 ```saw-body
@@ -6903,7 +6907,7 @@ var v = Vector<Mode>()
 try! v.push(Mode.B(n: 3))
 match v[0] {
     case A -> { print("a") }
-    case B(var n) -> { n += 1 }       // writes the element
+    case B(&var n) -> { n += 1 }      // writes the element
 }
 let m = v[0]                          // a copy
 match m {
@@ -7406,6 +7410,116 @@ func main() {
 }
 ```
 
+#### Reference bindings (`&var`)
+
+**Status: implemented in sawc.** `&var` on a bound name means that the name
+refers to the original, and a write through it lands there. A name without
+`&var` is your own: what you do to it changes nothing else.
+
+```saw
+struct Player { score: Int }
+
+func main() {
+    var best: Player? = Player(score: 1)
+
+    if &var p = best { p.score = 9 }      // the value inside `best`
+    print(best!.score)                    // prints: 9
+
+    if var p = best { p.score = 20; print(p.score) }    // prints: 20
+    print(best!.score)                    // prints: 9
+
+    match best {
+        case Some(&var p) -> { p.score += 1 }
+        case None -> {}
+    }
+    print(best!.score)                    // prints: 10
+}
+```
+
+| Written | The name |
+|---|---|
+| `if let p = E`, `while let`, `case Some(p)` | reads, and is never written |
+| `if var p = E`, `while var`, `case Some(var p)` | your own value |
+| `if &var p = E`, `else if &var`, `while &var`, `for &var c in E`, `case Some(&var p)` | the original, and a write lands in it |
+
+The mark stands on the name because the name is the reference, as in a closure's
+`&var x: T` parameter. In a pattern it goes wherever `var x` does: a payload, at
+any depth of cases.
+
+- **Every copy tier means the same**, from a trivial payload to a `NoCopy` one,
+  and nothing is copied or moved. A `match` with a `&var` in any arm leaves an
+  owned local in place, where an unmarked `match` consumes a local that does not
+  copy.
+- **The place must be writable.** A `let`, a `&` parameter, a `&self` receiver
+  and a read-only lend (`v.first()`) are refused (`mutability.immutable`).
+- **The original is held as any borrow is.** A plain place, such as a local, a
+  field, an element of a fixed array or a parameter, is held to the name's last
+  use, so an arm may replace the value it matched once it is done with the parts,
+  and a loop may empty the place it reads:
+
+  ```saw-fragment
+  match h.state {
+      case Both(&var a, b) -> {
+          a.n += 5
+          if a.n > b.n { h.state = Own.Neither }     // `a` and `b` are done
+      }
+      case Neither -> {}
+  }
+  while &var p = q.item { p.n += 1; q.item = None }  // one pass
+  ```
+
+  A lend, such as `m.find(&k)`, is held to the `}` (see
+  [Lends and their windows](#lends-and-their-windows)).
+- **The name is a reference**, like a `&var` parameter. It is passed on with
+  `&var p`, and assigned whole (`p = Player(score: 3)`). It cannot be returned,
+  stored or captured by an escaping closure.
+- **Something else must hold the value.** Over a temporary, or a part of one,
+  the write would be lost, so it is refused (`type.not-a-place`), and the message
+  names what to write. A lend is held by its accessor, so `make().find(0)` is
+  accepted. For a getter that copies, that is the lookup that lends:
+
+  ```saw-error
+  // error-rule: type.not-a-place
+  // error-contains: write `if &var p = v.find(0) { … }` to reach the original
+  struct Player { score: Int }
+
+  func main() {
+      var v: Vector<Player> = [Player(score: 1)]
+      if &var p = v.get(0) { p.score = 9 }
+      // error: `v.get(0)` gives a copy, so a write through `&var p` would be
+      //        lost: write `if &var p = v.find(0) { … }` to reach the original,
+      //        or `if var p = v.get(0) { … }` for a value of your own
+  }
+  ```
+
+  A tuple built in the head holds copies, so `match (s.a, s.b)` takes no `&var`
+  for `s.a`: match on `s.a` alone.
+- **One pattern may mix them.** `case Pair(&var a, b)` writes `a` and reads `b`,
+  and over an owned local a `var` beside `&var` copies a part that copies
+  silently. One that would move its part out of the local is refused
+  (`transfer.move-from-borrow`), since the original would end with the arm: write
+  `&var` on both, or `var` on both. Over a lend, a field, an element, `self` or a
+  `&var` parameter, where an unmarked `var` writes in place, no `var` stands
+  beside a `&var` (`type.not-a-place`).
+- **`for &var c in e`** needs an iterator whose `next` lends `-> &var T?` (see
+  [Borrowing structs](#borrowing-structs)). `Vector` lends its elements to a loop
+  read-only, so `for &var c in v` is refused: walk the indices and write `v[i]`.
+- `&var` takes one name, never a tuple or `_`, and no `let` or `var` before it. A
+  `guard` takes none, since nothing would show how long it holds the original:
+  write `if &var p = e { … } else { … }`.
+
+**An unmarked `var` that writes in place.** Over a lend, `if var`, `while var`
+and `for var` bind the place itself, and so does a `var` payload in a `match`
+over a lend, a field, an element, `self` or a `&var` parameter. Those are the
+older spellings of `&var`, and a later release refuses them (SL-1383, which
+supersedes the part of SL:borrowing §12.2 that gave an unmarked `var` this
+meaning; the rest of that section stands):
+
+```saw-fragment
+if var e = m.find(&k) { e.count += 1 }     // older
+if &var e = m.find(&k) { e.count += 1 }    // the same write, marked
+```
+
 #### Conditional lends (`borrows -> &T?`)
 
 `borrows -> &T?` and `borrows -> &var T?` are the optional place, read-only and
@@ -7446,7 +7560,7 @@ extension Holder {
     func slot(&var self) borrows -> &var Int? { lend self.r }
     // error: `lend` hands out a place of type `Int?`, and this accessor lends
     //        `Int`: ... Lend the payload where there is one: `match self.r {
-    //        case Some(var value) -> { lend value }, case None -> { return None } }`
+    //        case Some(&var value) -> { lend value }, case None -> { return None } }`
 }
 
 func main() {}
@@ -7458,7 +7572,7 @@ struct Holder { r: Int? }
 extension Holder {
     func slot(&var self) borrows -> &var Int? {
         match self.r {
-            case Some(var value) -> { lend value },
+            case Some(&var value) -> { lend value },
             case None -> { return None }
         }
     }
@@ -7466,7 +7580,7 @@ extension Holder {
 
 func main() {
     var h = Holder(r: 3)
-    if var value = h.slot() { value += 1 }
+    if &var value = h.slot() { value += 1 }
     print(h.r ?? 0)                          // prints: 4
 }
 ```
@@ -7482,28 +7596,28 @@ if let c = g.at(4) { print(c.weight) }    // shared window on the present path
 if let c = g.at(99) { ... } else { ... }  // absent: no window, no epilogue
 ```
 
-**An `if let` or `if var` over a conditional lend binds the place.** Its
+**An `if let` or `if &var` over a conditional lend binds the place.** Its
 payload is itself a place, a reborrow of the lend, and the binding's `let` or
-`var` gives its capability:
+`&var` gives its capability:
 
 ```saw-fragment
-if var entry = m.find(&k) { entry.count += 1 }
+if &var entry = m.find(&k) { entry.count += 1 }
 else { let _ = try! m.insert(k, Entry(count: 1)) }   // absent: `m` is free
 ```
 
-- `if var x = m.find(&k) { … }` binds the place writable and
+- `if &var x = m.find(&k) { … }` binds the place writable and
   `if let x = m.find(&k) { … }` binds it read-only, and so does an `else if`
   arm. The head may also be a `borrow` block's optional-place binding, as in
-  `borrow var e = m.find(&k) { if var entry = e { … } }`.
+  `borrow var e = m.find(&k) { if &var entry = e { … } }`.
 - In a `match` over a lent place, a payload pattern binds the same way:
-  `case Some(var entry) -> …`, or `case Occupied(_, var v) -> { lend v }` (see
+  `case Some(&var entry) -> …`, or `case Occupied(_, &var v) -> { lend v }` (see
   [Lending an enum payload](#lending-an-enum-payload)). A plain name binds the
   payload's place read-only.
 - `if let _ = e` and `case Some(_)` bind nothing, so they read no payload and
   copy nothing. They are presence tests at every copy tier, NoCopy payloads
   included.
 - A `while` head binds the same way:
-  `while var e = it.find(&k) { e.count += 1 }` runs while the place is present.
+  `while &var e = it.find(&k) { e.count += 1 }` runs while the place is present.
   The window is the loop body, and the head is evaluated again at each
   iteration, after the previous body's window has closed, so each iteration
   lends afresh.
@@ -7531,7 +7645,7 @@ what serves a presence test on a non-copyable element and a write through an
 index that may be out of range. `Vector.find` and `KeyedPlace.find` each have a
 shared accessor beside the exclusive one, derived with `@synthesize(shared)`,
 so a presence test or a read under `if let` works on a `&Vector` or a `&Map`,
-and `if var` uses the exclusive accessor.
+and `if &var` uses the exclusive accessor.
 
 #### Value reads
 
@@ -7574,7 +7688,7 @@ tier, move-only elements included, and they emit no copy and no drop. A generic
 body needs no bound for one, whatever its element type is. A `match`
 on a lent place matches it where it sits, and an arm that binds a name
 reborrows that payload's place, read-only for a plain name and writable for
-`var` (see [Conditional lends](#conditional-lends-borrows---t)).
+`&var` (see [Conditional lends](#conditional-lends-borrows---t)).
 
 ```saw-fragment
 if let s = doc.find_section("package") { ... }   // present: no read at all
@@ -7638,8 +7752,8 @@ non-copyable element type is refused where it is written.
 #### Lending an enum payload
 
 A `match` on a lent place matches it where it sits, so a payload pattern binds
-the payload in place (above): a plain name read-only, and `var` writable
-(`syntax.pat.var-binding`). Over an owned scrutinee `var x` is an ordinary
+the payload in place (above): a plain name read-only, and `&var` writable
+(`syntax.pat.reference-binding`). Over an owned scrutinee `var x` is an ordinary
 mutable binding of the payload. A place binding can also be **lent**, which is
 how a container whose storage is a slot enum publishes an accessor at all:
 
@@ -7658,7 +7772,7 @@ extension Table {
         }
         borrow var slot = self.slots[i] {
             match slot {
-                case Filled(_, var r) -> { lend r },
+                case Filled(_, &var r) -> { lend r },
                 case Empty -> { return None }
             }
         }
@@ -7686,7 +7800,7 @@ rather than a write that goes nowhere:
 ```saw-fragment
 let built = self.fresh()
 match built {
-    case Filled(_, var r) -> { lend r },         // error: `lend r` names the
+    case Filled(_, &var r) -> { lend r },        // error: `lend r` names the
     case Empty -> { return None }                // payload of a `match` on
 }                                                // something other than the
                                                  // receiver's own storage
@@ -7902,21 +8016,22 @@ type. A type is an iterator, or a collection that `iter()` walks, never both.
 
 ```saw-fragment
 for s in sessions.iter() { print(s.name) }
-for var c in grid.cells() { c.weight += 1 }
+for &var c in grid.cells() { c.weight += 1 }
 ```
 
 - Over a `LendingIterator`, `for x in …` binds each element's place read-only
-  and `for var x in …` binds it writable (`syntax.expr.for.var`), so the write
+  and `for &var x in …` binds it writable (`syntax.expr.for.reference`), so the write
   lands in the collection. It needs a concrete `next` that lends `-> &var
   Item?`: over one that lends a read-only place it is refused
   (`for.var-needs-exclusive-lend`). The collection is charged for the whole
-  loop, exclusively for `for var`, so the body cannot read it or push to the
+  loop, exclusively for `for &var`, so the body cannot read it or push to the
   vector it is walking. Over a same-name `&self` and `&var self` producer pair,
-  `for var` takes the `&var self` one. Over an `Iterator`, `for var x in …` is
-  a mutable binding of each owned item.
+  `for &var` takes the `&var self` one. Over an `Iterator`, `for var x in …` is
+  a mutable binding of each owned item, and `for &var x in …` is refused
+  (`for.borrow-owned`), since nothing else holds the item.
 - `for borrow let x in …` and `for borrow var x in …` are v0.18.0's spellings
   (`syntax.borrow.for`, deprecated). `for borrow let x in …` means `for x in …`
-  and `for borrow var x in …` means `for var x in …`, each over a
+  and `for borrow var x in …` means `for &var x in …`, each over a
   `LendingIterator`; `for borrow let i in 0..n` and `for borrow var i in 0..n`
   are refused (`for.borrow-owned`), since a range has nothing to lend.
 

@@ -763,6 +763,7 @@ extension ResProgram {
             case Pat_BorrowBinding_Let -> self.bind_borrow_pattern(p, shadow, before),
             case Pat_BorrowBinding_Var -> self.bind_borrow_pattern(p, shadow, before),
             case Pat_VarBinding -> self.bind_borrow_pattern(p, shadow, before),
+            case Pat_ReferenceBinding -> self.bind_borrow_pattern(p, shadow, before),
             case Stmt_BindingName -> self.bind_binding_name(p, shadow, before),
             case _ -> {}
         }
@@ -1059,6 +1060,10 @@ extension ResProgram {
                 self.walk_expr_children(e)
                 self.unbound()
             },
+            case Expr_While_Reference -> {
+                self.walk_arm(e)
+                self.unbound()
+            },
             case Expr_While_Borrow -> {
                 self.walk_arm(e)
                 self.unbound()
@@ -1076,6 +1081,10 @@ extension ResProgram {
                 self.unbound()
             },
             case Expr_For_Var -> {
+                self.walk_for(e)
+                self.unbound()
+            },
+            case Expr_For_Reference -> {
                 self.walk_for(e)
                 self.unbound()
             },

@@ -1,0 +1,13 @@
+// refuses: loan.exclusive-twice at 10:9
+// a place an `if &var` holds, written before the binding's last use (SL-1383)
+// message: `o` is written here while the borrow at 9:13 holds `o!` exclusively until its last use; two exclusive borrows of one place cannot be live at once
+
+struct Part { n: Int }
+
+func main() {
+    var o: Part? = Part(n: 1)
+    if &var p = o {
+        o = None
+        p.n = 9
+    }
+}

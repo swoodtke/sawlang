@@ -669,7 +669,7 @@ extension BorrowckProgram {
         self.report_loan(f, a.node, rule, msg.build(), &var reported)
     }
 
-    // Whether source node `node` is the place a `borrow var` binding opens a
+    // Whether source node `node` is the place a `borrow var` or `&var` binding opens a
     // window on, which a `borrow let` window would not conflict with a pin.
     func opens_exclusive_window(&var self, node: Int) -> Bool {
         if node < 0 {
@@ -678,6 +678,9 @@ extension BorrowckProgram {
         self.node_parents()
         var at = node
         while at >= 0 {
+            if self.mir.tc.has_alt(at, Alt.Expr_ReferenceBinding_Name) || self.mir.tc.has_alt(at, Alt.Expr_For_Reference) {
+                return true
+            }
             if self.mir.tc.has_alt(at, Alt.Borrow_Binding_Var) || self.mir.tc.has_alt(at, Alt.Borrow_Unwrap_Var) || self.mir.tc.has_alt(at, Alt.Borrow_For_Var) {
                 return true
             }

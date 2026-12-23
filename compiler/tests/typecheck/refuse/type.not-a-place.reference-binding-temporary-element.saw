@@ -1,0 +1,12 @@
+// refuses: type.not-a-place at 11:17
+// an element of a temporary whose payload does not copy is only read there (SL-1383)
+// message: `make()[0]` gives a value nothing else holds, so a write through `&var p` would be lost: write `if let p = make()[0] { … }` to read it, or keep the whole value in a `var` first
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func make() -> [Res?; 1] { [Res(n: 1)] }
+
+func main() {
+    if &var p = make()[0] { p.n = 9 }
+}

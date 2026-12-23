@@ -1,0 +1,11 @@
+// refuses: mutability.immutable at 9:17
+// `v.first()` lends a read-only place (SL-1383)
+// message: this exclusive borrow of `v.first()` would let it be written, and `v.first()` lends a read-only place (`-> &T`): declare the accessor `-> &var T` to lend a writable one
+
+struct Part { n: Int }
+
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    if &var p = v.first() { p.n = 9 }
+    v.clear()
+}

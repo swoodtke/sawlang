@@ -4060,6 +4060,18 @@ refuses syntax.lex.unclosed-bracket at 1:10
 // case: syntax.expr.if-head.binding/alt/swap:4
 refuses syntax.lex.unclosed-bracket at 1:9
 
+// case: syntax.expr.if-head.reference/alt/drop:2
+refuses parse-error at 1:7
+
+// case: syntax.expr.if-head.reference/alt/dup:8
+refuses parse-error at 1:21
+
+// case: syntax.expr.if-head.reference/alt/swap:1
+refuses parse-error at 1:2
+
+// case: syntax.expr.if-head.reference/alt/close:13
+refuses syntax.lex.unclosed-bracket at 1:10
+
 // case: syntax.expr.if-head.borrow/alt/drop:1
 refuses parse-error at 1:3
 
@@ -4086,6 +4098,15 @@ refuses parse-error at 1:33
 
 // case: syntax.expr.optional-binding.var/alt/close:12
 refuses syntax.lex.unclosed-bracket at 1:10
+
+// case: syntax.expr.reference-binding.name/alt/drop:14
+refuses syntax.lex.unclosed-bracket at 1:10
+
+// case: syntax.expr.reference-binding.name/alt/dup:13
+refuses parse-error at 1:36
+
+// case: syntax.expr.reference-binding.name/alt/swap:1
+refuses parse-error at 1:2
 
 // case: syntax.expr.match/alt/drop:3
 refuses parse-error at 1:8
@@ -4204,6 +4225,15 @@ refuses parse-error at 1:20
 // case: syntax.expr.while.conditional/alt/swap:2
 refuses parse-error at 1:7
 
+// case: syntax.expr.while.reference/alt/drop:6
+refuses syntax.rule.assignment-target at 1:22
+
+// case: syntax.expr.while.reference/alt/dup:6
+refuses parse-error at 1:40
+
+// case: syntax.expr.while.reference/alt/close:4
+refuses syntax.lex.unclosed-bracket at 1:7
+
 // case: syntax.expr.while.borrow/alt/drop:10
 refuses parse-error at 1:33
 
@@ -4263,6 +4293,18 @@ refuses parse-error at 1:35
 
 // case: syntax.expr.for.var/alt/close:12
 refuses syntax.lex.unclosed-bracket at 1:10
+
+// case: syntax.expr.for.reference/alt/drop:11
+refuses parse-error at 1:33
+
+// case: syntax.expr.for.reference/alt/dup:3
+refuses syntax.lex.unclosed-bracket at 1:7
+
+// case: syntax.expr.for.reference/alt/swap:4
+refuses syntax.lex.unclosed-bracket at 1:9
+
+// case: syntax.expr.for.reference/alt/close:4
+refuses syntax.lex.unclosed-bracket at 1:7
 
 // case: syntax.expr.for.borrow/alt/drop:12
 refuses parse-error at 1:36
@@ -4501,6 +4543,18 @@ refuses parse-error at 1:11
 // case: syntax.pat.payload.var/alt/close:18
 refuses syntax.lex.unclosed-bracket at 1:10
 
+// case: syntax.pat.payload.reference/alt/drop:11
+refuses parse-error at 1:29
+
+// case: syntax.pat.payload.reference/alt/dup:13
+refuses parse-error at 1:35
+
+// case: syntax.pat.payload.reference/alt/swap:11
+refuses parse-error at 1:29
+
+// case: syntax.pat.payload.reference/alt/close:19
+refuses syntax.lex.unclosed-bracket at 1:10
+
 // case: syntax.pat.payload.borrow/alt/drop:5
 refuses parse-error at 1:12
 
@@ -4523,6 +4577,18 @@ refuses parse-error at 1:27
 refuses parse-error at 1:21
 
 // case: syntax.pat.var-binding/alt/close:17
+refuses syntax.lex.unclosed-bracket at 1:10
+
+// case: syntax.pat.reference-binding/alt/drop:6
+refuses parse-error at 1:18
+
+// case: syntax.pat.reference-binding/alt/dup:1
+refuses parse-error at 1:6
+
+// case: syntax.pat.reference-binding/alt/swap:12
+refuses parse-error at 1:36
+
+// case: syntax.pat.reference-binding/alt/close:18
 refuses syntax.lex.unclosed-bracket at 1:10
 
 // case: syntax.pat.name/alt/dup:9

@@ -103,6 +103,7 @@ tests/corpus/attr_on_struct_error.saw	FAIL	a-error: 7:1 refused by syntax.rule.a
 tests/corpus/attr_synthesize_arg_error.saw	FAIL	a-error: 8:13 refused by syntax.rule.attribute-position
 tests/corpus/attr_synthesize_on_func_error.saw	FAIL	a-error: 7:1 refused by syntax.rule.attribute-position
 tests/corpus/attr_unknown_error.saw	FAIL	a-error: 7:2 refused by syntax.rule.attribute-position
+tests/corpus/conformance/V214_reference_binding_spellings.saw	FAIL	a-error: 18:20 near ASSIGN '='
 tests/corpus/const_generic_specialized_extension_unsupported.saw	FAIL	a-error: 31:16 near INT '4'
 tests/corpus/discard_var_error.saw	FAIL	a-removed: syntax.stmt.refused-var-discard
 tests/corpus/doc_comment_module_placement_error.saw	LEXERR	a-error: 12:1 refused by syntax.lex.module-doc

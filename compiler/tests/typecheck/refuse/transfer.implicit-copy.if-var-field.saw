@@ -1,0 +1,16 @@
+// refuses: transfer.implicit-copy at 13:12
+// `if var` over a field whose payload does not copy names `&var` first, then
+// the `take()` (SL-1383)
+// message: write `if &var p = h.res { … }` to change the original, or `if var p = h.res.take() { … }` to take it
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Part { n: Int }
+struct Holder { res: Res?, part: Part? }
+extension Holder: NoCopy {}
+
+func f(h: &var Holder) {
+    if var p = h.res { p.n = 9 }
+}
+
+func main() {}

@@ -513,6 +513,8 @@ conformance/R48_closure_called_in_place_may_borrow.saw	pass	judged by its own di
 conformance/R60_move_out_through_a_pointer_a_reference_holds.saw	pass	judged by its own directives	-
 conformance/R61_if_let_payload_never_leaves.saw	pass	judged by its own directives	transfer.move-from-borrow: cannot move out of `a`: it names a payload this `if let` borrows in place, so the place's owner still ends it; read or borrow it instead, or give the owner a move-out (`take
 conformance/R62_if_let_holds_its_place.saw	pass	judged by its own directives	loan.drop-while-borrowed: `h.res` is dropped here while the borrow at 26:12 holds `h.res!` shared until its last use; a borrowed value cannot be dropped, by its scope's end or by an assignment, while
+conformance/R65_reference_binding_holds_its_place.saw	pass	judged by its own directives	loan.exclusive-twice: `o` is written here while the borrow at 23:13 holds `o!` exclusively until its last use; two exclusive borrows of one place cannot be live at once
+conformance/R66_reference_binding_never_leaves.saw	pass	judged by its own directives	transfer.move-from-borrow: cannot move out of `r`: it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it; read or borrow it
 conformance/S09_same_scope_redefinition_owning_across_suspend.saw	pass	judged by its own directives	-
 conformance/T10_vector_index_oob.saw	pass	judged by its own directives	-
 conformance/T11_vector_negative_index.saw	pass	judged by its own directives	-
@@ -595,6 +597,11 @@ conformance/V198_operator_left_operand_stays_borrowed.saw	pass	judged by its own
 conformance/V199_only_a_conformance_makes_an_operator.saw	pass	judged by its own directives	operator.undefined: `+` is not defined for `V199_only_a_conformance_makes_an_operator.Basket`, which does not conform to `Addable`; its `add` method is not used without the conformance
 conformance/V200_pattern_binding_nothing_copies_nothing.saw	pass	judged by its own directives	-
 conformance/V201_pattern_binding_nothing_holds_no_window.saw	pass	judged by its own directives	-
+conformance/V210_reference_binding_writes_the_original.saw	pass	judged by its own directives	-
+conformance/V211_reference_binding_needs_a_holder.saw	pass	judged by its own directives	type.not-a-place: `make()` gives a value nothing else holds, so a write through `&var p` would be lost: write `if var p = make() { … }` for a value of your own
+conformance/V212_reference_binding_beside_a_move.saw	pass	judged by its own directives	transfer.move-from-borrow: `var b` would take its part out of `t`, which then ends with this arm, and the write through `&var a` with it: write `case Both(&var a, &var b)` to change both where they st
+conformance/V213_for_reference_writes_each_element.saw	pass	judged by its own directives	-
+conformance/V214_reference_binding_spellings.saw	pass	judged by its own directives	resolve.parse-refused: `&var` refers to one place, so it binds one name, never a tuple (syntax.stmt.refused-reference-tuple): write `&var pair`, then reach the parts as `pair.0` and `pair.1`
 conformance/V21_optional_explicitcopy_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>?`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move o` to take it, `
 conformance/V25_implicitcopy_deinit_once.saw	pass	judged by its own directives	-
 conformance/V26_copy_atomic_local.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `Atomic<Int>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it

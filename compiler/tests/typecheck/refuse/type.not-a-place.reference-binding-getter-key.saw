@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:17
+// `m.get(k)` by a named key: `find` takes the key by reference (SL-1383)
+// message: `m.get(k)` gives a copy, so a write through `&var p` would be lost: write `if &var p = m.find(&k) { … }` to reach the original, or `if var p = m.get(k) { … }` for a value of your own
+
+struct Part { n: Int }
+
+func main() {
+    var m = {"a": Part(n: 1)}
+    let k = "a"
+    if &var p = m.get(k) { p.n = 9 }
+}

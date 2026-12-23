@@ -3108,6 +3108,16 @@
             (LetArm.let (BindingName b) (Name c))
             (Block)))))))
 
+// case: syntax.expr.if-head.reference/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (If
+            (RefArm.name (BindingName b) (Name c))
+            (Block)))))))
+
 // case: syntax.expr.if-head.borrow/alt
 (File
   (Declaration.func
@@ -3136,6 +3146,16 @@
         (ExprStmt
           (If
             (LetArm.var (BindingName b) (Name c))
+            (Block)))))))
+
+// case: syntax.expr.reference-binding.name/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.reference
+            (RefArm.name (BindingName b) (Name c))
             (Block)))))))
 
 // case: syntax.expr.match/alt
@@ -3540,6 +3560,46 @@
         (ExprStmt
           (While.conditional (Name b) (Block)))))))
 
+// case: syntax.expr.while.reference/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.reference
+            (RefArm.name (BindingName b) (Name c))
+            (Block)))))))
+
+// case: syntax.expr.while.reference/rep:2:NEWLINE*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.reference
+            (RefArm.name (BindingName b) (Name c))
+            (Block)))))))
+
+// case: syntax.expr.while.reference/rep:2:NEWLINE*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.reference
+            (RefArm.name (BindingName b) (Name c))
+            (Block)))))))
+
+// case: syntax.expr.while.reference/rep:2:NEWLINE*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (While.reference
+            (RefArm.name (BindingName b) (Name c))
+            (Block)))))))
+
 // case: syntax.expr.while.borrow/alt
 (File
   (Declaration.func
@@ -3715,6 +3775,38 @@
       (Block
         (ExprStmt
           (For.var (BindingName b) (Name c) (Block)))))))
+
+// case: syntax.expr.for.reference/alt
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (For.reference (BindingName b) (Name c) (Block)))))))
+
+// case: syntax.expr.for.reference/rep:6:NEWLINE*=0
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (For.reference (BindingName b) (Name c) (Block)))))))
+
+// case: syntax.expr.for.reference/rep:6:NEWLINE*=1
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (For.reference (BindingName b) (Name c) (Block)))))))
+
+// case: syntax.expr.for.reference/rep:6:NEWLINE*=many
+(File
+  (Declaration.func
+    (Func a
+      (Block
+        (ExprStmt
+          (For.reference (BindingName b) (Name c) (Block)))))))
 
 // case: syntax.expr.for.borrow/alt
 (File
@@ -20854,6 +20946,16 @@
         (ExprStmt
           (If
             (LetArm.let (BindingName x) (Name a))
+            (Block)))))))
+
+// case: syntax.expr.reference-binding/cell:cond
+(File
+  (Declaration.func
+    (Func f
+      (Block
+        (ExprStmt
+          (If
+            (RefArm.name (BindingName x) (Name a))
             (Block)))))))
 
 // case: syntax.expr.capture/cell:cap

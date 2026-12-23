@@ -1,0 +1,20 @@
+// refuses: transfer.move-from-borrow at 14:27
+// a `var` that would move its part out of a local beside a `&var`: the local
+// would end with the arm, and the write with it (SL-1383)
+// message: `var b` would take its part out of `o`, which then ends with this arm, and the write through `&var a` with it: write `case Both(&var a, &var b)` to change both where they stand, or `case Both(var a, var b)` to take both
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+enum Two { case Both(a: Res, b: Res), case One(a: Res) }
+extension Two: NoCopy {}
+
+func main() {
+    var o = Two.Both(a: Res(n: 1), b: Res(n: 2))
+    match o {
+        case Both(&var a, var b) -> {
+            a.n = 5
+            b.n = 6
+        }
+        case One(_) -> {}
+    }
+}

@@ -1,0 +1,16 @@
+// refuses: mutability.immutable at 13:29
+// nor through a `var` one, a copy of its own included (SL-1383)
+// message: this exclusive borrow of `p` would let it be written, and a guard only reads `p`, since a later arm must find the value unchanged when it fails: write it in the arm's body
+
+struct Part { n: Int }
+extension Part {
+    func raise(&var self) -> Bool { self.n += 10; self.n > 15 }
+}
+
+func main() {
+    var o: Part? = Part(n: 6)
+    match o {
+        case Some(var p) if p.raise() -> { print(p.n) }
+        case _ -> {}
+    }
+}

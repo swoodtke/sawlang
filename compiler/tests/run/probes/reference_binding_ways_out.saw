@@ -1,0 +1,252 @@
+// probe: stated
+// about: each spelling a refusal of a `&var` binding, or of the `var` it stands beside, tells the reader to write, compiled and run (SL-1383)
+// speeds: -O0 -O2
+// prints: made 11
+// prints: passes 3
+// prints: matched 11
+// prints: found 11
+// prints: matched find 12
+// prints: map 11, then 21
+// prints: copied 11, kept 21
+// prints: field of a copied tuple 11
+// prints: own tuple part 21, kept 11
+// prints: guarded 11
+// prints: absent
+// prints: tested 11
+// prints: tested part 12
+// prints: named 13
+// prints: both 6 7
+// prints: end 7
+// prints: end 6
+// prints: taken 6 8
+// prints: arms 5
+// prints: element 13
+// prints: indexed 11 12
+// prints: owned items 33
+// prints: in place 11
+// prints: took 1
+// prints: field took 2
+// prints: read 4
+// prints: copied 1, kept 0
+// prints: taken 1, left true
+// prints: end 4
+// prints: pair 11 12
+// prints: guard pair 13
+// prints: own part 11
+// leaks: none
+
+struct Part { n: Int }
+
+struct Res { n: Int }
+extension Res: NoCopy {
+    func deinit(&var self) {
+        if self.n > 3 { print("end {}", self.n) }
+    }
+}
+
+enum Two { case Both(a: Res, b: Res), case One(a: Res) }
+extension Two: NoCopy {}
+
+struct Holder { part: Part?, other: Part?, res: Res? }
+extension Holder: NoCopy {}
+
+func made_pair() -> (Part?, Int)? { Optional<(Part?, Int)>.Some((make(), 1)) }
+func make() -> Part? { Part(n: 1) }
+func holder() -> Holder { Holder(part: make(), other: make(), res: Res(n: 2)) }
+
+// `if &var p = make()`: a value of the reader's own.
+func temporaries() {
+    if var p = make() {
+        p.n += 10
+        print("made {}", p.n)
+    }
+    var left = 3
+    var passes = 0
+    while var n = (if left > 0 { Optional<Int>.Some(left) } else { None }) {
+        n -= 1
+        left = n
+        passes = passes + 1
+    }
+    print("passes {}", passes)
+    match make() {
+        case Some(var p) -> {
+            p.n += 10
+            print("matched {}", p.n)
+        }
+        case None -> {}
+    }
+}
+
+// `v.get(0)` and `m.get(k)`: the lookup that lends, or a copy.
+func getters() {
+    var v: Vector<Part> = [Part(n: 1)]
+    if &var p = v.find(0) { p.n += 10 }
+    print("found {}", v[0].n)
+    match v.find(0) {
+        case Some(&var p) -> { p.n += 1 }
+        case None -> {}
+    }
+    print("matched find {}", v[0].n)
+    var m = {"a": Part(n: 1)}
+    let k = "a"
+    if &var p = m.find(&k) { p.n += 10 }
+    let first = m[k].n
+    let key = "a"
+    if &var p = m.find(&key) { p.n += 10 }
+    print("map {}, then {}", first, m[k].n)
+    if var p = m.get(k) {
+        p.n = 11
+        print("copied {}, kept {}", p.n, m[k].n)
+    }
+}
+
+// `match (h.part, 1)`: the one part, or a copy of it.
+func built_tuple() {
+    var h = holder()
+    match h.part {
+        case Some(&var p) -> { p.n += 10 }
+        case None -> {}
+    }
+    print("field of a copied tuple {}", h.part!.n)
+    match (h.part, 1) {
+        case (Some(var p), _) -> {
+            p.n += 10
+            print("own tuple part {}, kept {}", p.n, h.part!.n)
+        }
+        case _ -> {}
+    }
+}
+
+// `guard &var p = …`: a block, or a test and a write through `!`.
+func guards() {
+    var h = holder()
+    if &var p = h.part { p.n += 10 } else { return }
+    print("guarded {}", h.part!.n)
+    var v = Vector<Part>()
+    if &var p = v.find(0) { p.n = 1 } else { print("absent") }
+    guard let _ = h.other else { return }
+    h.other!.n = 11
+    print("tested {}", h.other!.n)
+    var pair: (Part?, Int) = (make(), 0)
+    guard let _ = pair.0 else { return }
+    pair.0!.n = 12
+    print("tested part {}", pair.0!.n)
+}
+
+// `let &var p = h.part`: a named block.
+func statement() {
+    var h = holder()
+    borrow var p = h.part { p = Part(n: 13) }
+    print("named {}", h.part!.n)
+}
+
+// `Both(&var a, var b)` over an owned local: `&var` on both, or `var` on both.
+func mixed() {
+    var o = Two.Both(a: Res(n: 1), b: Res(n: 2))
+    match o {
+        case Both(&var a, &var b) -> {
+            a.n = 6
+            b.n = 7
+        }
+        case One(&var a) -> { a.n = 5 }
+    }
+    match o {
+        case Both(a, b) -> print("both {} {}", a.n, b.n)
+        case One(_) -> {}
+    }
+    let q = Two.Both(a: Res(n: 1), b: Res(n: 2))
+    match q {
+        case Both(var a, var b) -> {
+            a.n = 6
+            b.n = 8
+            print("taken {} {}", a.n, b.n)
+            a.n = 0
+            b.n = 0
+        }
+        case One(_) -> {}
+    }
+    var one = Two.One(a: Res(n: 1))
+    match one {
+        case Both(&var a, _) -> { a.n = 6 }
+        case One(&var a) -> { a.n = 5 }
+    }
+    match one {
+        case One(&var a) -> {
+            print("arms {}", a.n)
+            a.n = 0
+        }
+        case Both(_, _) -> {}
+    }
+}
+
+// An unconditional lend, a vector's loop and a loop over owned items.
+func lends() {
+    var v: Vector<Part> = [Part(n: 1), Part(n: 2)]
+    borrow var p = v[0] { p.n = 13 }
+    print("element {}", v[0].n)
+    v[0].n = 1
+    for i in 0..v.len() { v[i].n += 10 }
+    print("indexed {} {}", v[0].n, v[1].n)
+    var sum = 0
+    for var i in 0..3 {
+        i += 10
+        sum = sum + i
+    }
+    print("owned items {}", sum)
+}
+
+// `if var p = place` over a payload that does not copy: the original, or the
+// payload taken out, or a read.
+func owned() {
+    var h = holder()
+    if &var p = h.res { p.n = 11 }
+    if let p = h.res { print("in place {}", p.n) }
+    if &var p = h.res { p.n = 2 }
+    let r: Res? = Res(n: 1)
+    if var p = move r {
+        print("took {}", p.n)
+        p.n = 0
+    }
+    if var p = h.res.take() {
+        print("field took {}", p.n)
+        p.n = 0
+    }
+    let s: Res? = Res(n: 4)
+    if let p = s { print("read {}", p.n) }
+    var names: Vector<Int>? = Vector<Int>()
+    if var own = names.copy() {
+        try! own.push(1)
+        print("copied {}, kept {}", own.len(), names!.len())
+    }
+    if &var held = names { try! held.push(2) }
+    if var own = names.take() { print("taken {}, left {}", own.len(), names.is_none()) }
+}
+
+// `&var (a, b)`: one name, and its parts.
+func pairs() {
+    var pair: (Part, Part)? = (Part(n: 1), Part(n: 2))
+    if &var p = pair {
+        p.0.n += 10
+        p.1.n += 10
+    }
+    print("pair {} {}", pair!.0.n, pair!.1.n)
+    var nested: (Part?, Int)? = Optional<(Part?, Int)>.Some((make(), 1))
+    if let (Some(&var p), _) = nested { p.n = 13 } else { print("none") }
+    if let (Some(p), _) = nested { print("guard pair {}", p.n) }
+    if let (Some(var p), _) = made_pair() {
+        p.n += 10
+        print("own part {}", p.n)
+    }
+}
+
+func main() {
+    temporaries()
+    getters()
+    built_tuple()
+    guards()
+    statement()
+    mixed()
+    lends()
+    owned()
+    pairs()
+}

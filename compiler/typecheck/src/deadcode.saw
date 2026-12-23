@@ -356,8 +356,8 @@ extension TcProgram {
                     parameter = self.res.is_alt(parent, Alt.Decl_Param_Plain) || self.res.is_alt(parent, Alt.Decl_Param_Default)
                 }
                 // Assigning through an `&var` parameter hands the value to the
-                // caller.
-                if assigned[leaf] && self.kind_of(self.local_types[leaf]) == TcKind.Ref {
+                // caller, and through a binding of a place to what holds it.
+                if assigned[leaf] && (self.kind_of(self.local_types[leaf]) == TcKind.Ref || self.lent_bindings[leaf]) {
                     continue
                 }
                 var seen = Vector<Int>()

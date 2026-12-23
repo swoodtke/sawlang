@@ -997,6 +997,7 @@ value. No `var` binding, here or in any other position, is named `_`
 # syntax.stmt.let  status=current  spec="Variables and Mutability"  node=Let
 let-stmt ::= "let" binding-name type-annotation? "=" expr  @syntax.stmt.let.immutable
     | "var" binding-name type-annotation? "=" expr  @syntax.stmt.let.mutable
+    | ( "let" | "var" ) refused-reference-let type-annotation? "=" expr  @syntax.stmt.let.refused-reference
 
 # syntax.stmt.type-annotation  status=current  spec="Variables and Mutability"  node=-
 type-annotation ::= ":" type
@@ -1120,14 +1121,17 @@ the present one. A later stage refuses `guard let e = m.find(&k) else { … }`
 over a lend; the parser refuses v0.18.0's `guard borrow let e = … else { … }`
 (syntax.stmt.refused-guard-borrow), and so a bare `borrow` block there, which
 reads as that binding (§13, syntax.rule.borrow-form); a parenthesized `borrow`
-block is a boolean condition.
+block is a boolean condition. A reference binding, `guard &var p = e else { … }`,
+is refused for the same reason (syntax.stmt.refused-guard-reference).
 
 ```ebnf
 # syntax.stmt.guard  status=current  spec="Control Flow"  node=Guard
 guard-stmt ::= "guard" "let" binding-target "=" binding-subject NEWLINE* "else" NEWLINE* block  @syntax.stmt.guard.let
     | "guard" "var" binding-target "=" binding-subject NEWLINE* "else" NEWLINE* block  @syntax.stmt.guard.var
+    | "guard" ( "let" | "var" ) refused-reference-let "=" binding-subject NEWLINE* "else" NEWLINE* block  @syntax.stmt.guard.refused-reference-let
     | guard-condition  @syntax.stmt.guard.condition
     | refused-guard-borrow  @syntax.stmt.guard.refused-borrow
+    | refused-guard-reference  @syntax.stmt.guard.refused-reference
 
 # syntax.stmt.guard-condition  status=lockdown  spec="Control Flow"  node=-  ref="SL-400 c6"
 guard-condition ::= "guard" head-expr NEWLINE* "else" NEWLINE* block
@@ -1568,11 +1572,23 @@ closure-param ::= IDENT type-annotation?  @syntax.expr.closure-param.value
 ### 7.6 Conditionals and loops
 
 An `if` is one node with an ordered list of arms, so an `else if` chain is flat
-(§13, syntax.rule.flat-else-if). Each arm's head is a condition or an optional
-binding; an optional binding over a conditional lend binds the lent place, and an
-`if let` or `while let` over a stored Optional whose payload does not copy binds the payload's
-place, meanings later stages give it (SL:borrowing §12.2). v0.18.0's `if borrow let`
-head (syntax.borrow.unwrap) is deprecated.
+(§13, syntax.rule.flat-else-if). Each arm's head is a condition, an optional
+binding or a reference binding. An optional binding over a conditional lend
+binds the lent place, and an `if let` or `while let` over a stored Optional
+whose payload does not copy binds the payload's place, meanings later stages
+give it (SL:borrowing §12.2). v0.18.0's `if borrow let` head
+(syntax.borrow.unwrap) is deprecated.
+
+A reference binding, `if &var p = best { … }`, marks the name: `p` refers to
+the payload where it stands, so a write through `p` lands there. The mark stands
+before the name in an `if`, `else if`, `while` and `for` head and in a payload
+pattern (§8), and takes one name: a tuple after it is refused
+(syntax.stmt.refused-reference-tuple), and so is `_`
+(§13, syntax.rule.discard-binding). `let` and `var` do not stand before it
+(syntax.stmt.refused-reference-let). `&var p` begins an expression too, and
+no condition continues it with a bare `=`, so the `=` after the name makes the
+binding. SL-1383 supersedes the part of SL:borrowing §12.2 that let an unmarked
+`var` write the original.
 
 ```ebnf
 # syntax.expr.if  status=current  spec="Control Flow"  node=If
@@ -1587,11 +1603,17 @@ else-arm ::= NEWLINE* "else" NEWLINE* block
 # syntax.expr.if-head  status=current  spec="Control Flow"  node=-
 if-head ::= head-expr  @syntax.expr.if-head.condition
     | optional-binding  @syntax.expr.if-head.binding
+    | reference-binding  @syntax.expr.if-head.reference
     | borrow-unwrap  @syntax.expr.if-head.borrow
 
 # syntax.expr.optional-binding  status=current  spec="Optionals"  node=LetArm
 optional-binding ::= "let" binding-target "=" binding-subject  @syntax.expr.optional-binding.let
     | "var" binding-target "=" binding-subject  @syntax.expr.optional-binding.var
+    | ( "let" | "var" ) refused-reference-let "=" binding-subject  @syntax.expr.optional-binding.refused-reference
+
+# syntax.expr.reference-binding  status=lockdown  spec="Reference bindings (`&var`)"  node=RefArm  ref="SL-1383"
+reference-binding ::= "&" "var" binding-name "=" head-expr  @syntax.expr.reference-binding.name
+    | refused-reference-tuple "=" head-expr  @syntax.expr.reference-binding.refused-tuple
 ```
 
 A `match` takes arms that start with `case`. Arms are separated by a comma, a
@@ -1627,14 +1649,16 @@ A `{` right after `while` begins that loop's body, so a condition never starts
 with a brace (§13, syntax.rule.infinite-loop). `while let` repeats while its
 subject is present and has no `else`. Over a conditional lend,
 `while var e = it.find(&k) { … }` loops while the place is present, lending it
-afresh for each iteration (SL:borrowing §12.2). `for` binds a name or a tuple
-pattern per element, `for (key, value) in m` among them, and `for var` binds
-it writable. A list of names without parentheses, `for key, value in m`, is
-refused (syntax.expr.refused-for-names).
+afresh for each iteration (SL:borrowing §12.2), as `while &var e = it.find(&k)`
+does. `for` binds a name or a tuple pattern per element, `for (key, value) in m`
+among them, `for var` binds it writable, and `for &var c in e` binds a
+reference to each element an iterator lends. A list of names without
+parentheses, `for key, value in m`, is refused (syntax.expr.refused-for-names).
 
 ```ebnf
 # syntax.expr.while  status=current  spec="Control Flow"  node=While
 while-expr ::= "while" head-expr NEWLINE* block  @syntax.expr.while.conditional
+    | "while" reference-binding NEWLINE* block  @syntax.expr.while.reference
     | "while" borrow-unwrap NEWLINE* block  @syntax.expr.while.borrow
     | "while" block  @syntax.expr.while.infinite
     | refused-brace-condition  @syntax.expr.while.refused-brace-condition
@@ -1642,11 +1666,15 @@ while-expr ::= "while" head-expr NEWLINE* block  @syntax.expr.while.conditional
 # syntax.expr.while-let  status=current  spec="Optional binding in a loop header (`while let`)"  node=WhileLet
 while-let-expr ::= "while" "let" binding-target "=" head-expr NEWLINE* block  @syntax.expr.while-let.let
     | "while" "var" binding-target "=" head-expr NEWLINE* block  @syntax.expr.while-let.var
+    | "while" ( "let" | "var" ) refused-reference-let "=" head-expr NEWLINE* block  @syntax.expr.while-let.refused-reference
     | refused-while-let-else  @syntax.expr.while-let.refused-else
 
 # syntax.expr.for  status=current  spec="Control Flow"  node=For
 for-expr ::= "for" binding-target "in" head-expr NEWLINE* block  @syntax.expr.for.plain
     | "for" "var" binding-target "in" head-expr NEWLINE* block  @syntax.expr.for.var
+    | "for" "var" refused-reference-let "in" head-expr NEWLINE* block  @syntax.expr.for.refused-reference-var
+    | "for" "&" "var" binding-name "in" head-expr NEWLINE* block  @syntax.expr.for.reference
+    | "for" refused-reference-tuple "in" head-expr NEWLINE* block  @syntax.expr.for.refused-reference-tuple
     | for-borrow  @syntax.expr.for.borrow
     | refused-for-names  @syntax.expr.for.refused-names
 ```
@@ -1665,6 +1693,10 @@ optional trailing comma, `(a, b,)`. A pattern has no grouping parentheses, so a
 bare `(p)` is refused (syntax.pat.refused-paren). A variant's payload list takes
 an optional trailing comma too, so `Some(x)` and `Some(x,)` are one pattern, as
 the calls that build them are.
+
+`&var x` binds a reference to a payload where `var x` binds a variable: as one
+payload of a variant pattern, at any depth of cases, and never at the top level
+of a `case` or inside a tuple pattern.
 
 ```ebnf
 # syntax.pat.pattern  status=current  spec="Control Flow"  node=-
@@ -1707,10 +1739,15 @@ variant-pattern ::= IDENT "(" ( payload-pattern ( "," payload-pattern )* ","? )?
 # syntax.pat.payload  status=current  spec="Enums (Algebraic Data Types)"  node=-
 payload-pattern ::= pattern  @syntax.pat.payload.pattern
     | var-binding-pattern  @syntax.pat.payload.var
+    | reference-binding-pattern  @syntax.pat.payload.reference
+    | refused-reference-tuple  @syntax.pat.payload.refused-reference-tuple
     | borrow-binding-pattern  @syntax.pat.payload.borrow
 
 # syntax.pat.var-binding  status=lockdown  spec="Lending an enum payload"  node=VarBindPat  ref="SL:borrowing §12.2"
 var-binding-pattern ::= "var" IDENT
+
+# syntax.pat.reference-binding  status=lockdown  spec="Lending an enum payload"  node=RefBindPat  ref="SL-1383"
+reference-binding-pattern ::= "&" "var" IDENT
 
 # syntax.pat.name  status=current  spec="Enums (Algebraic Data Types)"  node=NamePat
 name-pattern ::= IDENT
@@ -1750,6 +1787,7 @@ borrow-block ::= "borrow" borrow-binding ( "," borrow-binding )* NEWLINE* block
 # syntax.borrow.binding  status=lockdown  spec="Places (`borrows` and `lend`)"  node=BorrowBinding  ref="SL:borrowing §2.3"
 borrow-binding ::= "let" binding-target "=" head-expr  @syntax.borrow.binding.let
     | "var" binding-target "=" head-expr  @syntax.borrow.binding.var
+    | ( "let" | "var" ) refused-reference-let "=" head-expr  @syntax.borrow.binding.refused-reference
 
 # syntax.borrow.place  status=deprecated  spec="Places (`borrows` and `lend`)"  node=BorrowPlace  ref="SL:borrowing §12"
 borrow-place ::= "borrow" postfix-expr  @syntax.borrow.place.shared
@@ -1911,6 +1949,15 @@ refused-bare-lend ::= "lend"
 refused-guard-borrow ::= "guard" "borrow" "let" binding-name "=" head-expr NEWLINE* "else" NEWLINE* block  @syntax.stmt.refused-guard-borrow.let
     | "guard" "borrow" "var" binding-name "=" head-expr NEWLINE* "else" NEWLINE* block  @syntax.stmt.refused-guard-borrow.var
 
+# syntax.stmt.refused-guard-reference  status=removed  spec="Reference bindings (`&var`)"  node=Error  ref="SL-1383"
+refused-guard-reference ::= "guard" "&" "var" binding-target "=" head-expr NEWLINE* "else" NEWLINE* block
+
+# syntax.stmt.refused-reference-let  status=removed  spec="Reference bindings (`&var`)"  node=Error  ref="SL-1383"
+refused-reference-let ::= "&" "var" binding-name
+
+# syntax.stmt.refused-reference-tuple  status=removed  spec="Reference bindings (`&var`)"  node=Error  ref="SL-1383"
+refused-reference-tuple ::= "&" "var" tuple-pattern
+
 # syntax.pat.refused-named-tuple  status=removed  spec="Composite Types"  node=Error
 refused-named-tuple-pattern ::= "(" IDENT ":" pattern ( "," IDENT ":" pattern )* ","? ")"
 
@@ -1970,6 +2017,9 @@ Each refused form, why it is refused, and what its diagnostic suggests:
 | syntax.stmt.refused-local-const | A local that never changes is a `let`. | `let x = 5` |
 | syntax.stmt.refused-compound-self | `self` is not a compound-assignment target; a receiver is replaced whole. | `self = …` |
 | syntax.stmt.refused-bare-lend | `lend` hands out a place, so it needs one. | `lend place` |
+| syntax.stmt.refused-reference-let | `&var` is the binding's mode, as `let` and `var` are, so neither stands before it. | `if &var p = e { … }`, `for &var c in e { … }`, or, for a name bound by a statement, `borrow var p = e { … }` |
+| syntax.stmt.refused-reference-tuple | A reference binding refers to one place, so it binds one name. | `if &var p = e { … }`, then `p.0` and `p.1` |
+| syntax.stmt.refused-guard-reference | A guard's braces run on the absent path, so on the present path the original would be held to the end of the enclosing block with no brace to show it. | `if &var p = e { … } else { … }` |
 | syntax.stmt.refused-guard-borrow | A guard's braces run on the absent path, so on the present path the binding would stay live to the end of the enclosing block, a window no rule defines (SL:borrowing §2.4). | `if borrow let e = … { … } else { … }` |
 | syntax.pat.refused-named-tuple | Patterns destructure tuples by position only. | `(a, b)` |
 | syntax.pat.refused-paren | A pattern has no grouping parentheses, and a one-element tuple pattern is written with its comma, as in expressions and types. | write `(p,)` |
@@ -1993,9 +2043,9 @@ that turns on type facts.
 | `print(borrow doc.section("net").name)`, a prefixed read | syntax.borrow.place | `print(doc.section("net").name)` |
 | `bump(borrow var g[4])`, a prefixed reference argument | syntax.borrow.place | `bump(&var g[4])` |
 | `borrow var m.find(&k)?.field = v`, a prefixed chain write | syntax.borrow.optional-target | `m.find(&k)?.field = v` |
-| `if borrow var x = m.find(&k) { … }`, a prefixed unwrap | syntax.borrow.unwrap | `if var x = m.find(&k) { … }` |
-| `for borrow var c in grid.cells() { … }` | syntax.borrow.for | `for var c in grid.cells() { … }` |
-| `case Some(borrow var x)`, a prefixed payload binding | syntax.pat.borrow-binding | `case Some(var x)` |
+| `if borrow var x = m.find(&k) { … }`, a prefixed unwrap | syntax.borrow.unwrap | `if &var x = m.find(&k) { … }` |
+| `for borrow var c in grid.cells() { … }` | syntax.borrow.for | `for &var c in grid.cells() { … }` |
+| `case Some(borrow var x)`, a prefixed payload binding | syntax.pat.borrow-binding | `case Some(&var x)` |
 
 ## 11. Nesting depth
 
@@ -2098,7 +2148,7 @@ generator covers every construct in every context the table allows.
 | idx | a subscript argument | none |
 | interp | an interpolation segment | parsed on its own; head restrictions do not carry in |
 | cond | the condition of `if`, `else if`, `while`, or a boolean `guard` | head |
-| subj | the subject of `if let`, `guard let`, `while let`, `if borrow` or `while borrow` | head |
+| subj | the subject of `if let`, `guard let`, `while let`, `if &var`, `while &var`, `if borrow` or `while borrow` | head |
 | scrut | the scrutinee of `match` | head |
 | aguard | a match-arm guard, `case p if g` | head |
 | iter | the iterable of `for` | head |
@@ -2196,6 +2246,7 @@ column:
 | syntax.borrow.place | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | H | H | H | H | S | H | S | Y | Y | Y | T | Y | Y | S | Y | S | S | S | S | N | S | S | S | N |
 | syntax.borrow.block | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | P | Y | Y | Y | Y | Y | S | Y | Y | Y | N | Y | Y | S | Y | S | S | S | S | N | S | S | S | N |
 | syntax.expr.optional-binding | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
+| syntax.expr.reference-binding | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.borrow.unwrap | N | N | N | N | N | N | N | N | N | N | N | N | N | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.let | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
 | syntax.stmt.destructure | Y | N | Y | Y | Y | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N | N |
@@ -2216,9 +2267,11 @@ The `cond` column covers four hosts, and two of its rows hold at some of them
 only. A `borrow` block (P) is a condition at every host when parenthesized; bare
 at an `if` or `while` head it reads as the unwrap, and at a `guard` head as the
 refused binding (syntax.rule.borrow-form). The unwrap, syntax.borrow.unwrap (Y),
-stands at an `if`, `else if` or `while` head, and at a `guard` head is refused
-(syntax.stmt.refused-guard-borrow). syntax.expr.optional-binding (Y) is the
-`if` host's; `guard let` and `while let` are productions of their own.
+and the reference binding, syntax.expr.reference-binding (Y), stand at an `if`,
+`else if` or `while` head, and at a `guard` head are refused
+(syntax.stmt.refused-guard-borrow, syntax.stmt.refused-guard-reference).
+syntax.expr.optional-binding (Y) is the `if` host's; `guard let` and
+`while let` are productions of their own.
 
 ## 13. Disambiguation
 
@@ -2287,7 +2340,7 @@ decides. The constructs column names the productions a rule governs.
 | syntax.rule.borrows-root | syntax.decl.borrows-effect, syntax.decl.borrows-sync, syntax.decl.borrows-root, syntax.decl.root-path | Inside `borrows(`, a lone `sync` is the window effect and never a root, so `borrows(sync)` keeps its meaning. With a root, `sync` comes first and a comma follows: `borrows(sync, ROOT)`. A static named `sync` cannot be a root. The root form stands where `borrows` stands, so the effect order is unchanged. A function type takes no root, so `(Int) borrows(X) -> T` is refused. | Lending a static; SL-1156 | pending |
 | syntax.rule.requirement-borrows | syntax.decl.requirement, syntax.decl.borrows-effect | A trait requirement may be `borrows` or `borrows(sync)`. It may not be `consumes`. | Traits; SL:borrowing §5.4 | lockdown |
 | syntax.rule.reference-position | syntax.expr.ref | `&x` and `&var x` stand only as a call argument, or as the operand of a cast to a pointer type. | Reference passing | current |
-| syntax.rule.discard-binding | syntax.stmt.let, syntax.stmt.refused-var-discard, syntax.pat.var-binding, syntax.pat.borrow-binding, syntax.expr.optional-binding, syntax.expr.while-let, syntax.stmt.guard, syntax.borrow.binding, syntax.borrow.unwrap, syntax.expr.for, syntax.borrow.for | `let _ = e` discards the value, and `_` is the wildcard pattern. No `var` binding is named `_`: `_` binds nothing, so there is nothing to mutate, and in a `match` on a borrowed place a `var` binding may take an exclusive borrow for a name that does not exist. The rule refuses `var _` wherever a `var` binding stands: a payload's `var _` and `borrow var _` (write `_`), `if var _`, `else if var _`, `while var _` and `guard var _` (write `let _`), `if borrow var _` and `while borrow var _` (write `let _`), a `borrow` block's `var _` binding (write `let _`, so `borrow let _` for the first), and `for var _` and `for borrow var _` (write `for _ in`). The statement `var _ = e` matches the refused form, never a binding, so its refusal is named by syntax.stmt.refused-var-discard; every other position is refused by this rule's name. | Variables and Mutability; SL-980 | current |
+| syntax.rule.discard-binding | syntax.stmt.let, syntax.stmt.refused-var-discard, syntax.pat.var-binding, syntax.pat.borrow-binding, syntax.expr.optional-binding, syntax.expr.while-let, syntax.stmt.guard, syntax.borrow.binding, syntax.borrow.unwrap, syntax.expr.reference-binding, syntax.pat.reference-binding, syntax.expr.for, syntax.borrow.for | `let _ = e` discards the value, and `_` is the wildcard pattern. No `var` binding is named `_`: `_` binds nothing, so there is nothing to mutate, and in a `match` on a borrowed place a `var` binding may take an exclusive borrow for a name that does not exist. The rule refuses `var _` wherever a `var` binding stands: a payload's `var _`, `&var _` and `borrow var _` (write `_`), `if var _`, `else if var _`, `while var _` and `guard var _` (write `let _`), `if &var _`, `while &var _`, `if borrow var _` and `while borrow var _` (write `let _`), a `borrow` block's `var _` binding (write `let _`, so `borrow let _` for the first), and `for var _`, `for &var _` and `for borrow var _` (write `for _ in`). The statement `var _ = e` matches the refused form, never a binding, so its refusal is named by syntax.stmt.refused-var-discard; every other position is refused by this rule's name. | Variables and Mutability; SL-980 | current |
 | syntax.rule.try-route-case | syntax.expr.try-route | The routing clause names an enum and a case, so its path has at least two segments: `try(as ConfigError.Alloc)`. | Error routing at `try` | current |
 | syntax.rule.import-names | syntax.decl.import-symbols, syntax.decl.import-symbol | One selective import binds each local name once, so `import m.{a, b as a}` is refused. | Imports | current |
 | syntax.rule.import-effect-only | syntax.decl.import, syntax.decl.import-target, syntax.decl.import-symbol | `as _` stands on a whole-module import that is not a `public import`: `import m as _` keeps the module in the program and binds no name. `_` is then no alias, so `import m as _` is the effect-only form and never a qualifier named `_`. `import m.{a as _}` and `public import m as _` are refused, since `_` binds nothing there to take or to re-export. `import m.* as _` is no import form. | Imports; SL-1329 | current |

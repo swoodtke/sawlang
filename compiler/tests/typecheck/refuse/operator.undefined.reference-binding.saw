@@ -1,0 +1,8 @@
+// refuses: operator.undefined at 7:17
+// `if &var` over a value that is no Optional (SL-1383)
+// message: a `&var` binding unwraps an Optional, and this is `Int`
+
+func main() {
+    var n = 3
+    if &var p = n { p = 9 }
+}

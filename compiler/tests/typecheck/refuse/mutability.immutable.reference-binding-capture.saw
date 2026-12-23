@@ -1,0 +1,14 @@
+// refuses: mutability.immutable at 12:23
+// a variable captured by value is a `let` in the closure's body: the message
+// names `[&var o]` (SL-1383)
+// message: to write the caller's binding, capture it with `[&var o]`; to change a value of the body's own, bind it there, as `var w = o`
+
+struct Part { n: Int }
+
+func run(body: () -> Void) { body() }
+
+func main() {
+    var o: Part? = Part(n: 1)
+    run({ if &var p = o { p.n = 9 } })
+    o = None
+}

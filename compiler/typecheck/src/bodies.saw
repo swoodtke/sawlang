@@ -186,6 +186,11 @@ public enum TcOrigin {
     // A scrutinee a `match` borrows, or a place an `if let` borrows its
     // payload from: each binding aliases its part.
     case Borrowed,
+    // An owned local whose value does not copy silently, that a `&var` in the
+    // pattern keeps in place: a plain name aliases its part, a `var` copies a
+    // part that copies silently, and one that would move its part out is
+    // refused, since the local would end before the write could be read.
+    case Kept,
     // An optional place an accessor lends, reached through a binding of the
     // lend and read by a `guard let`, which holds no window: the binding
     // copies its payload, as a place's does (SL:borrowing §12.2).
@@ -1306,12 +1311,16 @@ extension TcProgram {
             },
             case Temporary -> self.set_use(node, TcUse.Temp),
             case Owned -> self.set_use(node, TcUse.Move),
-            case Borrowed -> {
-                self.set_use(node, TcUse.Borrow)
-                if leaf >= 0 {
-                    self.aliasing_bindings[leaf] = true
-                }
-            }
+            case Borrowed -> self.alias_part(node, leaf),
+            case Kept -> self.alias_part(node, leaf)
+        }
+    }
+
+    // A name, at `node`, that aliases its part of a place it borrows.
+    func alias_part(&var self, node: Int, leaf: Int) {
+        self.set_use(node, TcUse.Borrow)
+        if leaf >= 0 {
+            self.aliasing_bindings[leaf] = true
         }
     }
 
@@ -1576,7 +1585,7 @@ extension TcProgram {
         }
         let past = hops[hops.len() - 2]
         self.refuse(past, "borrowing.lend-chain",
-                    "a `?.` hop past a conditional lend's own `?` is not supported: bind the lend first, as `if borrow var p = m.find(&k) \{ p.a?.b = v \}`")
+                    "a `?.` hop past a conditional lend's own `?` is not supported: bind the lend first, as `if &var p = m.find(&k) \{ p.a?.b = v \}`")
     }
 
     // An optional assignment's target whose top hop is `top`: a `?.` hop
@@ -1890,7 +1899,7 @@ extension TcProgram {
             try! msg.append(place)
         }
         try! msg.append(" \{ case Some(")
-        try! msg.append(if exclusive { "var " } else { "" })
+        try! msg.append(if exclusive { "&var " } else { "" })
         try! msg.append("value) -> \{ lend value \}, case None -> \{ return None \} \}")
         if named {
             try! msg.append(" \}")
@@ -3822,9 +3831,11 @@ extension TcProgram {
             case Expr_While_Infinite -> self.while_expr(e),
             case Expr_WhileLet_Let -> self.while_let_expr(e),
             case Expr_WhileLet_Var -> self.while_let_expr(e),
+            case Expr_While_Reference -> self.while_borrow_expr(e),
             case Expr_While_Borrow -> self.while_borrow_expr(e),
             case Expr_For_Plain -> self.for_expr(e, false, false),
             case Expr_For_Var -> self.for_expr(e, false, true),
+            case Expr_For_Reference -> self.for_expr(e, true, true),
             case Expr_For_Borrow -> self.for_borrow_expr(e, alt),
             case Borrow_Block -> self.borrow_block(e, want),
             case Borrow_Place_Shared -> self.borrow_place(e, false),
@@ -6941,12 +6952,38 @@ extension TcProgram {
             if head >= 0 {
                 return "it names a payload this `if let` borrows in place, so the place's owner still ends it"
             }
+            let kept = self.kept_scrutinee(binding)
+            if kept >= 0 {
+                let whole = self.text(self.node_module(kept), kept)
+                return "it names a part of `{whole}`, which a `&var` in this `match` keeps in place, so `{whole}` still ends it"
+            }
             return "it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it"
         }
         if borrowed {
             return "the closure captured it by borrow, so its owner outside the closure still ends it"
         }
         ""
+    }
+
+    // The scrutinee of the `match` one of whose patterns declares `binding`,
+    // when it is a local that a `&var` in some arm keeps in place, or -1.
+    func kept_scrutinee(&self, binding: Int) -> Int {
+        let path = self.path_to(binding)
+        var k = path.len()
+        while k > 0 {
+            k = k - 1
+            let at = path[k]
+            if self.has_alt(at, Alt.Expr_Match) {
+                let whole = self.unparen(self.res.first_node_child(at))
+                if not self.has_alt(whole, Alt.Expr_Name) || self.is_reference(self.expr_types[whole]) || not self.arm_marks(at) {
+                    return -1
+                }
+                let b = self.binding_at(self.res.first_leaf(whole))
+                let owned = b.kind == ResBindKind.Local && b.node >= 0 && not self.aliasing_bindings[b.node]
+                return if owned { whole } else { -1 }
+            }
+        }
+        -1
     }
 
     // The `if let` or `while let` head whose pattern declares `binding`, or
@@ -8902,7 +8939,8 @@ extension TcProgram {
         }
     }
 
-    // An `if` arm's head: a condition, `let x = e`, or `borrow let x = e`.
+    // An `if` arm's head: a condition, `let x = e`, `&var x = e`, or `borrow
+    // let x = e`.
     func check_if_head(&var self, head: Int) {
         if self.has_alt(head, Alt.Expr_OptionalBinding_Let) || self.has_alt(head, Alt.Expr_OptionalBinding_Var) {
             let target = self.res.first_node_child(head)
@@ -8910,8 +8948,9 @@ extension TcProgram {
             self.check_optional_binding(head, target, subject)
             return
         }
-        if self.has_alt(head, Alt.Borrow_Unwrap_Let) || self.has_alt(head, Alt.Borrow_Unwrap_Var) {
-            self.check_borrow_unwrap(head)
+        let reference = self.has_alt(head, Alt.Expr_ReferenceBinding_Name)
+        if reference || self.has_alt(head, Alt.Borrow_Unwrap_Let) || self.has_alt(head, Alt.Borrow_Unwrap_Var) {
+            self.check_borrow_unwrap(head, "if")
             return
         }
         self.check_condition(head)
@@ -8960,9 +8999,17 @@ extension TcProgram {
             return
         }
         let tupled = self.has_alt(target, Alt.Pat_Tuple_Positional)
+        let marks = self.first_mark(target) >= 0
+        if marks && guarded {
+            self.set_use(subject, TcUse.Borrow)
+            self.refuse_guard_mark(target, subject)
+            let poisoned = self.error_type
+            self.bind_target(target, poisoned, TcOrigin.Temporary)
+            return
+        }
         if place && (named || tupled) && not self.has_error(t) && self.is_optional(t) {
             self.lend_heads[head] = true
-            self.lend_mode(subject, writable)
+            self.lend_mode(subject, writable || marks)
             var kind = PatternHead.IfLet
             if guarded {
                 kind = PatternHead.GuardLet
@@ -8986,6 +9033,16 @@ extension TcProgram {
         }
         let payload = self.arg_of(t, 0)
         let from = self.unwrap_origin(head, subject, payload)
+        if marks {
+            if from == TcOrigin.Place || from == TcOrigin.Borrowed {
+                self.lend_heads[head] = true
+                self.lend_mode(subject, true)
+            }
+            self.bind_target(target, payload, from)
+            let loops = self.has_alt(head, Alt.Expr_WhileLet_Let) || self.has_alt(head, Alt.Expr_WhileLet_Var)
+            self.check_marks(target, subject, from, if loops { "while let " } else { "if let " })
+            return
+        }
         if from == TcOrigin.Borrowed && self.pattern_binds(target) != TcArmBinds.Nothing {
             self.lend_heads[head] = true
         }
@@ -8995,7 +9052,433 @@ extension TcProgram {
             self.bind_target(target, poisoned, TcOrigin.Temporary)
             return
         }
+        if from == TcOrigin.Place && writable && not guarded && named && not self.copies_silently(payload) {
+            self.refuse_var_copy(head, target, subject, payload)
+            let poisoned = self.error_type
+            self.bind_target(target, poisoned, TcOrigin.Temporary)
+            return
+        }
         self.bind_target(target, payload, from)
+    }
+
+    // Whether a pattern of `match` `e` holds a `&var` binding.
+    func arm_marks(&self, e: Int) -> Bool {
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            let arm = self.child(e, k)
+            k = k + 1
+            if self.has_alt(arm, Alt.Expr_MatchArm) && self.first_mark(self.res.first_node_child(arm)) >= 0 {
+                return true
+            }
+        }
+        false
+    }
+
+    // The first `&var` binding of pattern `p`, or -1.
+    func first_mark(&self, p: Int) -> Int {
+        self.first_pattern(p, Alt.Pat_ReferenceBinding)
+    }
+
+    // The first node of alternative `alt` in pattern `p`, in the order the
+    // pattern is written, or -1.
+    func first_pattern(&self, p: Int, alt: Alt) -> Int {
+        if p < 0 || self.is_leaf(p) {
+            return -1
+        }
+        if self.has_alt(p, alt) {
+            return p
+        }
+        let n = self.child_count(p)
+        var k = 0
+        while k < n {
+            let found = self.first_pattern(self.child(p, k), alt)
+            if found >= 0 {
+                return found
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    // THE PATTERN-MARK RULE: what a `&var` in checked pattern `p`, over
+    // `subject` with parts taken `from`, needs beyond a writable place, which
+    // the mutability walk judges at the subject. Something else must hold the
+    // value; no `var` beside it may write the original too, as an unmarked one
+    // over a borrowed place does; and none may take a part out of a local a
+    // `match` keeps, where an Optional head never takes one. `lead` is what the
+    // construct writes before the pattern.
+    // ENTRY POINTS:
+    //     match_expr
+    //     check_optional_binding
+    func check_marks(&var self, p: Int, subject: Int, from: TcOrigin, lead: String) {
+        let mark = self.first_mark(p)
+        if mark >= 0 && (from == TcOrigin.Temporary || (from != TcOrigin.Lent && not self.names_held_place(subject))) {
+            self.refuse_unheld_payload(p, mark, subject, lead)
+            return
+        }
+        if mark >= 0 && (from == TcOrigin.Borrowed || from == TcOrigin.Lent) {
+            self.refuse_writing_var(p, mark, lead)
+        }
+        if from == TcOrigin.Kept {
+            self.refuse_taken_parts(p, p, mark, subject)
+        }
+    }
+
+    // Refuses the first `var` of pattern `p` over a borrowed place, where it
+    // would write the original as `&var` binding `mark` beside it does.
+    func refuse_writing_var(&var self, p: Int, mark: Int, lead: String) {
+        let other = self.first_pattern(p, Alt.Pat_VarBinding)
+        if other < 0 {
+            return
+        }
+        let m = self.current
+        let name = self.text(m, self.res.first_leaf(other))
+        var msg = StringBuilder()
+        try! msg.append("`var ")
+        try! msg.append(name)
+        try! msg.append("` beside `")
+        try! msg.append(self.text(m, mark))
+        try! msg.append("` would write the original too: write `")
+        try! msg.append(lead)
+        try! msg.append(self.respelled(p, true))
+        try! msg.append("` to change both where they stand, or `")
+        try! msg.append(name)
+        try! msg.append("` alone to read it, and copy it into a `var` of your own")
+        self.refuse(other, "type.not-a-place", msg.build())
+    }
+
+    // Refuses each `var` in `p`, a part of `match` pattern `whole`, whose part
+    // does not copy silently: it would move out of `subject`, which `&var`
+    // binding `mark`, or another arm's when `mark` is -1, keeps in place.
+    func refuse_taken_parts(&var self, whole: Int, p: Int, mark: Int, subject: Int) {
+        if self.is_leaf(p) {
+            return
+        }
+        if not self.has_alt(p, Alt.Pat_VarBinding) {
+            let n = self.child_count(p)
+            var k = 0
+            while k < n {
+                self.refuse_taken_parts(whole, self.child(p, k), mark, subject)
+                k = k + 1
+            }
+            return
+        }
+        let t = self.expr_types[p]
+        if t < 0 || self.has_error(t) || self.copies_silently(t) {
+            return
+        }
+        let m = self.current
+        let name = self.text(m, self.res.first_leaf(p))
+        var msg = StringBuilder()
+        try! msg.append("`var ")
+        try! msg.append(name)
+        try! msg.append("` would take its part out of `")
+        try! msg.append(self.text(m, subject))
+        if mark >= 0 {
+            try! msg.append("`, which then ends with this arm, and the write through `")
+            try! msg.append(self.text(m, mark))
+            try! msg.append("` with it: write `case ")
+            try! msg.append(self.respelled(whole, true))
+            try! msg.append("` to change both where they stand, or `case ")
+            try! msg.append(self.respelled(whole, false))
+            try! msg.append("` to take both")
+        } else {
+            try! msg.append("`, which a `&var` in another arm keeps in place: write `case ")
+            try! msg.append(self.respelled(whole, true))
+            try! msg.append("` to change it where it stands, or `var` in every arm to take the parts")
+        }
+        self.refuse(p, "transfer.move-from-borrow", msg.build())
+    }
+
+    // Pattern `p` as written, with every `var` binding spelled `&var`
+    // (`marked`), or every `&var` spelled `var`.
+    func respelled(&self, p: Int, marked: Bool) -> String {
+        var edits = Vector<Int>()
+        self.collect_patterns(p, if marked { Alt.Pat_VarBinding } else { Alt.Pat_ReferenceBinding }, &var edits)
+        let text = self.res.module_text(self.node_module(p))
+        let whole = self.res.nodes[p]
+        var out = StringBuilder()
+        var at = whole.start
+        var k = 0
+        while k < edits.len() {
+            let start = self.res.nodes[edits[k]].start
+            k = k + 1
+            try! out.append(text.substring(at, start))
+            if marked {
+                try! out.append("&")
+                at = start
+            } else {
+                at = self.skip_spacing(&text, start + 1)
+            }
+        }
+        try! out.append(text.substring(at, whole.end))
+        out.build()
+    }
+
+    func collect_patterns(&self, p: Int, alt: Alt, out: &var Vector<Int>) {
+        if p < 0 || self.is_leaf(p) {
+            return
+        }
+        if self.has_alt(p, alt) {
+            try! out.push(p)
+            return
+        }
+        let n = self.child_count(p)
+        var k = 0
+        while k < n {
+            self.collect_patterns(self.child(p, k), alt, &var out)
+            k = k + 1
+        }
+    }
+
+    // Whether place expression `e` names storage something else holds, so a
+    // write through a binding of it can be read again: a named place, a lend,
+    // or a raw pointer's pointee, or a part of one. A part of a temporary is
+    // none: the temporary ends with the construct.
+    // ENTRY POINTS:
+    //     check_borrow_unwrap
+    //     check_marks
+    func names_held_place(&self, e: Int) -> Bool {
+        var at = self.unparen(e)
+        var steps = 0
+        while at >= 0 && steps < 10_000 {
+            steps = steps + 1
+            if self.calls_lend(at) {
+                return true
+            }
+            let subscript = self.has_alt(at, Alt.Expr_Subscript_Single) || self.has_alt(at, Alt.Expr_Subscript_Multi)
+            let step = subscript || self.has_alt(at, Alt.Expr_Member) || self.has_alt(at, Alt.Expr_TupleIndex) || self.has_alt(at, Alt.Expr_Force) || self.has_alt(at, Alt.Expr_Paren)
+            if not step {
+                return self.expr_place[at] || self.is_reference(self.expr_types[at])
+            }
+            if not self.expr_place[at] && not self.has_alt(at, Alt.Expr_Paren) {
+                return false
+            }
+            at = self.res.first_node_child(at)
+            if subscript && self.is_pointer_type(self.expr_types[at]) {
+                return true
+            }
+        }
+        false
+    }
+
+    // Whether `e` is a call of a `borrows` accessor, a subscript aside: its
+    // window's root is judged as any lend's is.
+    func calls_lend(&self, e: Int) -> Bool {
+        let c = self.call_at[e]
+        if c < 0 || self.calls[c].target < 0 || not self.has_alt(e, Alt.Expr_Call_Paren) {
+            return false
+        }
+        (self.sigs[self.calls[c].target].effects & TC_EFFECT_BORROWS) != 0
+    }
+
+    // `if &var x = e` or `while &var x = e` over a value nothing else holds.
+    func refuse_unheld_head(&var self, word: String, target: Int, subject: Int) {
+        let m = self.current
+        let name = self.text(m, target)
+        var msg = StringBuilder()
+        self.append_unheld(&var msg, subject, name)
+        let lookup = self.lending_lookup(&var msg, subject)
+        try! msg.append("write `")
+        try! msg.append(word)
+        if lookup.len() > 0 {
+            try! msg.append(" &var ")
+            try! msg.append(name)
+            try! msg.append(" = ")
+            try! msg.append(lookup)
+            try! msg.append(" \{ … \}` to reach the original, or `")
+            try! msg.append(word)
+        }
+        // An element of a temporary is a place, so a payload that does not copy
+        // silently is not taken out of it: `var` is refused there too.
+        let t = self.through_refs(subject)
+        let copied = not self.expr_place[subject] || not self.is_optional(t) || self.copies_silently(self.arg_of(t, 0))
+        try! msg.append(if copied { " var " } else { " let " })
+        try! msg.append(name)
+        try! msg.append(" = ")
+        try! msg.append(self.text(m, subject))
+        try! msg.append(if copied { " \{ … \}` for a value of your own" } else { " \{ … \}` to read it, or keep the whole value in a `var` first" })
+        self.refuse(subject, "type.not-a-place", msg.build())
+    }
+
+    // `&var` binding `mark` of pattern `p` over a `subject` nothing else
+    // holds. A tuple built in the head holds copies of its parts, so the
+    // construct is written over the one part instead.
+    func refuse_unheld_payload(&var self, p: Int, mark: Int, subject: Int, lead: String) {
+        let m = self.current
+        let name = self.text(m, self.res.first_leaf(mark))
+        let built = self.unparen(subject)
+        var msg = StringBuilder()
+        let part = self.tuple_part(p, mark, built)
+        if part >= 0 && self.names_held_place(part) {
+            let written = self.text(m, part)
+            try! msg.append("the tuple `")
+            try! msg.append(self.text(m, built))
+            try! msg.append("` is a copy, so a write through `&var ")
+            try! msg.append(name)
+            try! msg.append("` would not reach `")
+            try! msg.append(written)
+            try! msg.append("`: write `match ")
+            try! msg.append(written)
+            try! msg.append(" \{ … \}` over that part alone, or `")
+            try! msg.append(lead)
+            try! msg.append(self.respelled(p, false))
+            try! msg.append("` for a value of your own")
+            self.refuse(mark, "type.not-a-place", msg.build())
+            return
+        }
+        self.append_unheld(&var msg, subject, name)
+        let lookup = self.lending_lookup(&var msg, subject)
+        if lookup.len() > 0 {
+            try! msg.append("match on `")
+            try! msg.append(lookup)
+            try! msg.append("` to reach the original, or ")
+        }
+        try! msg.append("write `")
+        try! msg.append(lead)
+        try! msg.append(self.respelled(p, false))
+        try! msg.append("` for a value of your own")
+        self.refuse(mark, "type.not-a-place", msg.build())
+    }
+
+    // The element of tuple expression `built` that `mark`'s element of tuple
+    // pattern `p` stands at, or -1.
+    func tuple_part(&self, p: Int, mark: Int, built: Int) -> Int {
+        if not self.has_alt(p, Alt.Pat_Tuple_Positional) || not self.has_alt(built, Alt.Expr_Tuple_Positional) {
+            return -1
+        }
+        let at = self.res.nodes[mark].start
+        var index = 0
+        var k = 0
+        var found = -1
+        while k < self.child_count(p) {
+            let c = self.child(p, k)
+            k = k + 1
+            if self.is_leaf(c) {
+                continue
+            }
+            if self.res.nodes[c].start <= at && at < self.res.nodes[c].end {
+                found = index
+            }
+            index = index + 1
+        }
+        index = 0
+        k = 0
+        while k < self.child_count(built) {
+            let c = self.child(built, k)
+            k = k + 1
+            if self.is_leaf(c) {
+                continue
+            }
+            if index == found {
+                return self.unparen(c)
+            }
+            index = index + 1
+        }
+        -1
+    }
+
+    // Why a write through `&var name` over `subject` would be lost.
+    func append_unheld(&self, msg: &var StringBuilder, subject: Int, name: String) {
+        try! msg.append("`")
+        try! msg.append(self.text(self.current, subject))
+        try! msg.append(if self.is_getter(subject) { "` gives a copy" } else { "` gives a value nothing else holds" })
+        try! msg.append(", so a write through `&var ")
+        try! msg.append(name)
+        try! msg.append("` would be lost: ")
+    }
+
+    // Whether `subject` calls a method that reads its receiver through
+    // `&self`.
+    func is_getter(&self, subject: Int) -> Bool {
+        let at = self.unparen(subject)
+        let c = self.call_at[at]
+        if c < 0 || self.calls[c].target < 0 || self.call_receiver(at) < 0 || not self.has_alt(at, Alt.Expr_Call_Paren) {
+            return false
+        }
+        self.sigs[self.calls[c].target].receiver == TcReceiver.Shared
+    }
+
+    // For copying getter `subject`, `c.get(k)`, over a place that can be
+    // written, the call of the receiver's lookup that lends the same element
+    // writable, `c.find(k)`, or "" when there is none. A key the lookup takes
+    // by reference is named first, in `msg`, when it is written as a value.
+    func lending_lookup(&var self, msg: &var StringBuilder, subject: Int) -> String {
+        let at = self.unparen(subject)
+        if not self.is_getter(at) {
+            return ""
+        }
+        let m = self.current
+        let receiver = self.call_receiver(at)
+        let callee = self.res.first_node_child(at)
+        if not self.text(m, self.res.last_leaf_of(callee)).equals("get") || self.child_count(at) != 2 {
+            return ""
+        }
+        var root = self.unparen(receiver)
+        var steps = 0
+        while steps < 10_000 && root >= 0 && not self.has_alt(root, Alt.Expr_Name) && not self.has_alt(root, Alt.Expr_Self) {
+            root = self.res.first_node_child(root)
+            steps = steps + 1
+        }
+        if root < 0 || not self.hint_root(root).writable {
+            return ""
+        }
+        var t = self.expr_types[receiver]
+        if self.referent(t) >= 0 {
+            t = self.referent(t)
+        }
+        var cands = Vector<TcCand>()
+        let find = self.res.intern("find")
+        self.method_candidates(&var cands, t, find, false)
+        var k = 0
+        while k < cands.len() {
+            let s = self.sigs[cands[k].decl]
+            let writes = s.lending == TcLend.ConditionalPlace && s.lending_exclusive
+            if writes && self.cand_param_count(cands[k]) == 1 {
+                let by_reference = self.kind_of(self.cand_param_type(cands[k], 0)) == TcKind.Ref
+                return self.find_call(&var msg, receiver, self.res.last_node_child(at), by_reference)
+            }
+            k = k + 1
+        }
+        ""
+    }
+
+    // `receiver.find(key)`, with `key`, a call's one argument, passed as the
+    // lookup takes it.
+    func find_call(&var self, msg: &var StringBuilder, receiver: Int, argument: Int, by_reference: Bool) -> String {
+        let m = self.current
+        let key = self.unparen(self.res.last_node_child(argument))
+        var out = StringBuilder()
+        try! out.append(self.text(m, receiver))
+        try! out.append(".find(")
+        let referenced = self.has_alt(key, Alt.Expr_Ref_Shared)
+        if by_reference && not referenced {
+            if self.expr_place[key] {
+                try! out.append("&")
+                try! out.append(self.text(m, key))
+            } else {
+                try! msg.append("name the key, `let key = ")
+                try! msg.append(self.text(m, key))
+                try! msg.append("`, then ")
+                try! out.append("&key")
+            }
+        } else {
+            try! out.append(self.text(m, key))
+        }
+        try! out.append(")")
+        out.build()
+    }
+
+    // A `&var` in the pattern `target` of a `guard`, whose bindings live to the
+    // end of the enclosing scope.
+    func refuse_guard_mark(&var self, target: Int, subject: Int) {
+        var msg = StringBuilder()
+        try! msg.append("a `guard` takes no `&var` binding, since nothing would show how long it holds the original: ")
+        self.append_head(&var msg, "write `", "if", target, " = ")
+        try! msg.append(self.text(self.current, subject))
+        try! msg.append(" \{ … \} else \{ … \}`")
+        self.refuse(self.first_mark(target), "borrows.guard-lend", msg.build())
     }
 
     // What the bindings of Optional head `head`, over a `subject` that is no
@@ -9138,6 +9621,67 @@ extension TcProgram {
         (s.effects & TC_EFFECT_BORROWS) != 0 && s.lending_exclusive
     }
 
+    // `if var p = place` or `while var p = place`, whose payload does not copy
+    // silently: a `var` is a value of its own, so it would copy the payload.
+    // The spellings that compile: `&var` writes it in place where the place
+    // can be written, and a plain `let` reads it where it cannot; `move` or
+    // `take()` takes it out, and `.copy()` copies an ExplicitCopy one.
+    func refuse_var_copy(&var self, head: Int, target: Int, subject: Int, payload: Int) {
+        let m = self.current
+        let place = self.unparen(subject)
+        let written = self.text(m, place)
+        let name = self.text(m, target)
+        let word = if self.has_alt(head, Alt.Expr_WhileLet_Var) { "while" } else { "if" }
+        var msg = StringBuilder()
+        try! msg.append("`var ")
+        try! msg.append(name)
+        try! msg.append("` is a value of its own, and `")
+        try! msg.append(written)
+        try! msg.append("` holds a `")
+        try! msg.append(self.type_text(payload))
+        try! msg.append("`")
+        let tier = self.established_tier(payload)
+        if tier.len() > 0 {
+            try! msg.append(", which is ")
+            try! msg.append(tier)
+        }
+        try! msg.append(", so it is not copied silently: ")
+        let takes = self.take_reaches(place)
+        if takes {
+            self.append_var_head(&var msg, "write `", word, " &var ", name, " = ")
+            try! msg.append(written)
+            try! msg.append(" \{ … \}` to change the original")
+        } else {
+            self.append_var_head(&var msg, "write `", word, " let ", name, " = ")
+            try! msg.append(written)
+            try! msg.append(" \{ … \}` to read it in place")
+        }
+        if self.owns_binding(place) && word.equals("if") {
+            self.append_var_head(&var msg, ", or `", word, " var ", name, " = move ")
+            try! msg.append(written)
+            try! msg.append(" \{ … \}` to take it")
+        } else if takes {
+            self.append_var_head(&var msg, ", or `", word, " var ", name, " = ")
+            try! msg.append(written)
+            try! msg.append(".take() \{ … \}` to take it")
+        }
+        if tier.equals("ExplicitCopy") {
+            self.append_var_head(&var msg, ", or `", word, " var ", name, " = ")
+            try! msg.append(written)
+            try! msg.append(".copy() \{ … \}` to copy it")
+        }
+        self.refuse(target, "transfer.implicit-copy", msg.build())
+    }
+
+    // `lead`, then an Optional head `word mode name`, then `joint`.
+    func append_var_head(&self, out: &var StringBuilder, lead: String, word: String, mode: String, name: String, joint: String) {
+        try! out.append(lead)
+        try! out.append(word)
+        try! out.append(mode)
+        try! out.append(name)
+        try! out.append(joint)
+    }
+
     // `lead`, then an Optional head `word let NAMES`, then `joint`.
     func append_head(&self, out: &var StringBuilder, lead: String, word: String, target: Int, joint: String) {
         try! out.append(lead)
@@ -9189,15 +9733,20 @@ extension TcProgram {
     func refuse_unconditional_test(&var self, head: Int, target: Int, subject: Int) {
         let m = self.current
         let place = self.text(m, subject)
+        let reference = self.has_alt(head, Alt.Expr_ReferenceBinding_Name)
         let word = if self.has_alt(head, Alt.Expr_WhileLet_Let) || self.has_alt(head, Alt.Expr_WhileLet_Var) { "while" } else { "if" }
-        let mode = if self.has_alt(head, Alt.Expr_OptionalBinding_Var) || self.has_alt(head, Alt.Expr_WhileLet_Var) { "var" } else { "let" }
+        let mode = if reference || self.has_alt(head, Alt.Expr_OptionalBinding_Var) || self.has_alt(head, Alt.Expr_WhileLet_Var) { "var" } else { "let" }
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(place)
         try! msg.append("` always lends a place, so there is nothing for `")
-        try! msg.append(word)
-        try! msg.append(" ")
-        try! msg.append(mode)
+        if reference {
+            try! msg.append("&var")
+        } else {
+            try! msg.append(word)
+            try! msg.append(" ")
+            try! msg.append(mode)
+        }
         try! msg.append("` to test. Use `borrow ")
         try! msg.append(mode)
         try! msg.append(" ")
@@ -9213,12 +9762,11 @@ extension TcProgram {
     func refuse_guard_lend(&var self, head: Int, target: Int, subject: Int) {
         let m = self.current
         let place = self.text(m, subject)
-        let mode = if self.has_alt(head, Alt.Stmt_Guard_Var) { "var" } else { "let" }
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(place)
         try! msg.append("` lends a place, and a `guard` would keep it to the end of the scope. Use `if ")
-        try! msg.append(mode)
+        try! msg.append(if self.has_alt(head, Alt.Stmt_Guard_Var) { "&var" } else { "let" })
         try! msg.append(" ")
         try! msg.append(self.text(m, target))
         try! msg.append(" = ")
@@ -9248,12 +9796,14 @@ extension TcProgram {
         false
     }
 
-    // `if borrow let x = e` and `while borrow var x = e`: `e` is an optional
-    // place, and `x` a place of its payload.
-    func check_borrow_unwrap(&var self, head: Int) {
+    // `if &var x = e` and `while &var x = e`, and the deprecated `if borrow
+    // let` and `while borrow var` heads: `e` is an optional place, and `x` a
+    // place of its payload. `word` is the construct's.
+    func check_borrow_unwrap(&var self, head: Int, word: String) {
         let target = self.res.first_node_child(head)
         let subject = self.res.last_node_child(head)
-        let exclusive = self.has_alt(head, Alt.Borrow_Unwrap_Var)
+        let reference = self.has_alt(head, Alt.Expr_ReferenceBinding_Name)
+        let exclusive = reference || self.has_alt(head, Alt.Borrow_Unwrap_Var)
         let outer = self.lend_head
         self.lend_head = subject
         let _ = self.expr(subject, TC_WANT_NONE)
@@ -9262,8 +9812,14 @@ extension TcProgram {
         let t = self.through_refs(subject)
         var payload = self.error_type
         if not self.has_error(t) {
-            if self.is_optional(t) {
+            if reference && self.head_lend(subject) == TC_HEAD_UNCONDITIONAL && not self.is_optional(t) {
+                self.refuse_unconditional_test(head, target, subject)
+            } else if reference && not self.names_held_place(subject) {
+                self.refuse_unheld_head(word, target, subject)
+            } else if self.is_optional(t) {
                 payload = self.arg_of(t, 0)
+            } else if reference {
+                self.refuse_operand(subject, "a `&var` binding unwraps an Optional", t)
             } else {
                 self.refuse_operand(subject, "`borrow` unwraps an optional place", t)
             }
@@ -9442,12 +9998,20 @@ extension TcProgram {
         let _ = self.expr(scrutinee, TC_WANT_NONE)
         self.set_use(scrutinee, TcUse.Test)
         let t = self.through_refs(scrutinee)
-        let from = self.scrutinee_origin(scrutinee, t)
+        var from = self.scrutinee_origin(scrutinee, t)
         // Over a place the match borrows, a `var` payload is the place's
         // writable lend, so the scrutinee is a write position; over an owned
         // one it is a mutable copy of the part.
         if (from == TcOrigin.Borrowed || from == TcOrigin.Lent) && self.arm_bindings(e) == TcArmBinds.Writes {
             self.lend_mode(scrutinee, true)
+        }
+        // A `&var` in any arm keeps an owned local in place for the whole
+        // `match`, which would otherwise consume or copy it.
+        if (from == TcOrigin.Owned || from == TcOrigin.Place) && self.arm_marks(e) {
+            self.lend_mode(scrutinee, true)
+            if from == TcOrigin.Owned {
+                from = TcOrigin.Kept
+            }
         }
         let stmt = want == TC_WANT_STMT
         var slot = -1
@@ -9483,6 +10047,7 @@ extension TcProgram {
             let pattern = self.res.first_node_child(arm)
             let body = self.res.last_node_child(arm)
             self.check_pattern(pattern, t, from)
+            self.check_marks(pattern, scrutinee, from, "case ")
             let an = self.child_count(arm)
             var j = 0
             while j < an {
@@ -9629,8 +10194,8 @@ extension TcProgram {
         self.set_type(e, t, false)
     }
 
-    // `while borrow let x = e { }` and `while borrow var`, the deprecated
-    // spelling of `while let` and `while var` over a lend.
+    // `while &var x = e { }`, and the deprecated `while borrow let` and `while
+    // borrow var`: a loop whose head node binds a place afresh each pass.
     func while_borrow_expr(&var self, e: Int) -> Int {
         try! self.loop_breaks.push(0)
         let n = self.child_count(e)
@@ -9644,7 +10209,7 @@ extension TcProgram {
             if self.has_alt(c, Alt.Stmt_Block) {
                 let _ = self.check_block(c, TC_WANT_STMT, TcTail.Plain)
             } else {
-                self.check_borrow_unwrap(c)
+                self.check_borrow_unwrap(c, "while")
             }
         }
         let _ = self.pop_loop()
@@ -9937,6 +10502,10 @@ extension TcProgram {
             lends = self.satisfies(t, lending, self.current_decl, self.current_ext, self.current, in_test)
         }
         let next_name = self.res.intern("next")
+        if conforms && self.has_alt(e, Alt.Expr_For_Reference) {
+            self.refuse_for_reference_owned(e, seq, t)
+            return self.error_type
+        }
         if conforms && spelled_borrow {
             var msg = StringBuilder()
             try! msg.append(if writable { "`for borrow var`" } else { "`for borrow let`" })
@@ -10028,15 +10597,42 @@ extension TcProgram {
 
     // `for var` over a lending iterator whose `next` lends a read-only place.
     func refuse_for_var_lend(&var self, e: Int, seq: Int, t: Int) {
+        let form = if self.has_alt(e, Alt.Expr_For_Reference) { "`for &var`" } else { "`for var`" }
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(self.type_text(t))
         if self.for_iter_call(e) >= 0 {
-            try! msg.append("` is walked through its `iter()`, which lends each element read-only (`for x in v` walks `v.iter()`); `for var` needs a `next` that lends `-> &var T?`")
+            try! msg.append("` is walked through its `iter()`, which lends each element read-only (`for x in v` walks `v.iter()`); ")
         } else {
-            try! msg.append(".next` lends a read-only place (`-> &T?`); `for var` needs a `next` that lends `-> &var T?`")
+            try! msg.append(".next` lends a read-only place (`-> &T?`); ")
+        }
+        try! msg.append(form)
+        try! msg.append(" needs a `next` that lends `-> &var T?`")
+        if self.for_iter_call(e) >= 0 && self.is_nominal_of(t, self.known.vector) && self.has_alt(e, Alt.Expr_For_Reference) {
+            // A vector's elements are reached for writing by index (SL-1382).
+            let place = self.text(self.current, seq)
+            try! msg.append(". Walk the indices, `for i in 0..")
+            try! msg.append(place)
+            try! msg.append(".len() \{ … \}`, and write `")
+            try! msg.append(place)
+            try! msg.append("[i]`")
         }
         self.refuse(seq, "for.var-needs-exclusive-lend", msg.build())
+    }
+
+    // `for &var x in seq` over an `Iterator`, whose items the loop owns: no
+    // original stands behind one.
+    func refuse_for_reference_owned(&var self, e: Int, seq: Int, t: Int) {
+        let m = self.current
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.type_text(t))
+        try! msg.append("` hands out values, and nothing else holds one, so a write through `&var` would be lost: write `for var ")
+        try! msg.append(self.text(m, self.res.first_node_child(e)))
+        try! msg.append(" in ")
+        try! msg.append(self.text(m, seq))
+        try! msg.append(" \{ … \}` for a value of your own")
+        self.refuse(seq, "for.borrow-owned", msg.build())
     }
 
     // The declaration that meets requirement `name` of `trait_decl` for `t`:
@@ -10993,7 +11589,7 @@ extension TcProgram {
             try! msg.append(receiver)
             try! msg.append(".value().lock() \{ p.")
             try! msg.append(method)
-            try! msg.append("(…) \}`, or on a `var` handle that is the only strong owner, as `if var p = ")
+            try! msg.append("(…) \}`, or on a `var` handle that is the only strong owner, as `if &var p = ")
             try! msg.append(receiver)
             try! msg.append(".unique() \{ p.")
             try! msg.append(method)
@@ -16467,6 +17063,7 @@ extension TcProgram {
                 self.bind_borrow(p, t, true)
             },
             case Pat_VarBinding -> self.var_pattern(p, t, from),
+            case Pat_ReferenceBinding -> self.bind_borrow(p, t, true),
             case Stmt_BindingName -> self.bind_target(p, t, from),
             case _ -> {
                 self.not_in_slice(p, alt)
@@ -16475,9 +17072,10 @@ extension TcProgram {
     }
 
     // A payload's `borrow let x` or `borrow var x`: over a lent or borrowed
-    // scrutinee, `x` or `var x` binds the same place, so the prefix is
+    // scrutinee, `x` or `&var x` binds the same place, so the prefix is
     // redundant; over an owned one, the unprefixed binding would take the
-    // part, so the prefix is kept (SL:borrowing §12.2).
+    // part, and `&var x` would keep the local the prefixed `match` ends and
+    // ask it to be a `var`, so the prefix is kept (SL:borrowing §12.2).
     func judge_prefix_pattern(&var self, p: Int, from: TcOrigin, exclusive: Bool) {
         let m = self.current
         let at = self.prefix_word(m, self.res.nodes[p].start, "borrow")
@@ -16486,10 +17084,10 @@ extension TcProgram {
         }
         if from == TcOrigin.Borrowed || from == TcOrigin.Lent {
             let end = self.prefix_end(m, at, not exclusive)
-            self.warn_prefix(m, p, "pattern", at, end, "", "")
+            self.warn_prefix(m, p, "pattern", at, end, if exclusive { "&" } else { "" }, exclusive)
             return
         }
-        self.keep_prefix(m, p, "pattern", "the scrutinee is owned, so an unprefixed binding would take its part rather than its place")
+        self.keep_prefix(m, p, "pattern", if exclusive { "the scrutinee is an owned local or a temporary: `var` would take or copy its part, and `&var` asks for a `var` local, which stays in place after the `match`" } else { "the scrutinee is owned, so an unprefixed binding would take its part rather than its place" })
     }
 
     // `var x` in a payload: over a lent or borrowed scrutinee, the writable
@@ -16501,6 +17099,10 @@ extension TcProgram {
             return
         }
         let leaf = self.res.first_leaf(p)
+        if from == TcOrigin.Kept && self.copies_silently(t) {
+            self.bind_part(p, leaf, t, TcOrigin.Place)
+            return
+        }
         self.bind_part(p, leaf, t, from)
     }
 
@@ -16935,7 +17537,7 @@ extension TcProgram {
         var msg = StringBuilder()
         try! msg.append("`")
         try! msg.append(place)
-        try! msg.append("` lends a place only when one is present, so no Optional is stored there to write. Write the element through its binding: `if var x = ")
+        try! msg.append("` lends a place only when one is present, so no Optional is stored there to write. Write the element through its binding: `if &var x = ")
         try! msg.append(place)
         try! msg.append(" \{ x = … \}`")
         self.refuse_in(m, e, "borrows.optional-place-write", msg.build())
@@ -17330,7 +17932,8 @@ extension TcProgram {
                 let at = self.prefix_word(m, start + 3, "borrow")
                 if at >= 0 {
                     let end = self.prefix_end(m, at, alt == Alt.Borrow_For_Let)
-                    self.warn_prefix(m, b, "for-borrow", at, end, "", "")
+                    let exclusive = alt == Alt.Borrow_For_Var
+                    self.warn_prefix(m, b, "for-borrow", at, end, if exclusive { "&" } else { "" }, exclusive)
                 }
             }
         }
@@ -17419,7 +18022,7 @@ extension TcProgram {
         if not exclusive && writes {
             return
         }
-        self.warn_prefix(m, b, form, at, end, sigil, "")
+        self.warn_prefix(m, b, form, at, end, sigil, false)
     }
 
     // Why subscript call `at`'s plain role, which an unprefixed read takes,
@@ -17440,8 +18043,9 @@ extension TcProgram {
         ""
     }
 
-    // `if borrow let x = e` and `while borrow var x = e`: unprefixed, the
-    // head binds the same place when `e` is a lend.
+    // `if borrow let x = e` and `while borrow var x = e`: `let x` binds the
+    // same place when `e` is a lend, or a place whose payload does not copy,
+    // and `&var x` wherever `e` names a place something holds.
     func judge_prefix_unwrap(&var self, b: Int, alt: Alt) {
         let m = self.node_module(b)
         let subject = self.res.last_node_child(b)
@@ -17451,20 +18055,22 @@ extension TcProgram {
             return
         }
         let end = self.prefix_end(m, at, false)
+        let exclusive = alt == Alt.Borrow_Unwrap_Var
         let lends = self.head_lend(subject) == TC_HEAD_CONDITIONAL || self.lent_place(subject)
-        if not lends && not self.binds_payload_in_place(subject, alt) {
+        let binds = if exclusive { self.names_held_place(subject) } else { self.binds_payload_in_place(subject) }
+        if not lends && not binds {
             self.keep_prefix(m, b, "if-borrow", "the subject lends nothing, so an unprefixed head would copy its payload")
             return
         }
-        self.warn_prefix(m, b, "if-borrow", at, end, "", "")
+        self.warn_prefix(m, b, "if-borrow", at, end, if exclusive { "&" } else { "" }, exclusive)
     }
 
     // Whether an unprefixed `if let` or `while let` over `subject` binds its
     // payload in place too, as the prefixed head does (`unwrap_origin`): a place whose
     // payload no instance copies silently. An open payload's answer needs the
     // bounds in scope, which this walk does not hold, so its prefix stays.
-    func binds_payload_in_place(&var self, subject: Int, alt: Alt) -> Bool {
-        if alt != Alt.Borrow_Unwrap_Let || not self.expr_place[subject] {
+    func binds_payload_in_place(&var self, subject: Int) -> Bool {
+        if not self.expr_place[subject] {
             return false
         }
         var t = self.expr_types[subject]
@@ -17514,8 +18120,9 @@ extension TcProgram {
     }
 
     // Records the `borrow-prefix` finding at node `b` of module
-    // `m`, whose fix-it replaces the bytes `at..<end` with `with`.
-    func warn_prefix(&var self, m: Int, b: Int, form: String, at: Int, end: Int, with: String, note: String) {
+    // `m`, whose fix-it replaces the bytes `at..<end` with `with`. `marks`
+    // says the replacement is a binding's `&var`.
+    func warn_prefix(&var self, m: Int, b: Int, form: String, at: Int, end: Int, with: String, marks: Bool) {
         let text = self.res.module_text(m)
         let n = self.res.nodes[b]
         var fixed = StringBuilder()
@@ -17523,10 +18130,13 @@ extension TcProgram {
         try! fixed.append(with)
         try! fixed.append(text.substring(end, n.end))
         var msg = StringBuilder()
-        try! msg.append("this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `")
+        if marks {
+            try! msg.append("this `borrow` prefix is deprecated: `&var` on the name says that the binding writes the original; write `")
+        } else {
+            try! msg.append("this `borrow` prefix is redundant: an unnamed lend lasts for its expression, and a binding that opens a block names the lend for it (SL:borrowing §12); write `")
+        }
         try! msg.append(fixed.build())
         try! msg.append("`")
-        try! msg.append(note)
         self.lint_record(m, b, Lint.BorrowPrefix, form, msg.build(), at, end, with, false)
     }
 
@@ -17625,7 +18235,7 @@ extension TcProgram {
             if self.has_alt(p, Alt.Stmt_BindingName) && not self.text(self.node_module(p), p).equals("_") {
                 found = TcArmBinds.Reads
             }
-            if self.has_alt(p, Alt.Pat_BorrowBinding_Var) || self.has_alt(p, Alt.Pat_VarBinding) {
+            if self.has_alt(p, Alt.Pat_BorrowBinding_Var) || self.has_alt(p, Alt.Pat_VarBinding) || self.has_alt(p, Alt.Pat_ReferenceBinding) {
                 return TcArmBinds.Writes
             }
             if self.has_alt(p, Alt.Pat_BorrowBinding_Let) {
@@ -17704,7 +18314,7 @@ extension TcProgram {
         guard let alt = self.node_alt(p) else {
             return false
         }
-        alt == Alt.Borrow_Place_Shared || alt == Alt.Borrow_Place_Var || alt == Alt.Borrow_OptionalTarget || alt == Alt.Borrow_Block || alt == Alt.Borrow_Binding_Let || alt == Alt.Borrow_Binding_Var || alt == Alt.Borrow_Unwrap_Let || alt == Alt.Borrow_Unwrap_Var || alt == Alt.Borrow_For_Let || alt == Alt.Borrow_For_Var || alt == Alt.Stmt_Lend || alt == Alt.Expr_Lends || alt == Alt.Expr_For_Plain || alt == Alt.Expr_For_Var || alt == Alt.Expr_For_Borrow
+        alt == Alt.Borrow_Place_Shared || alt == Alt.Borrow_Place_Var || alt == Alt.Borrow_OptionalTarget || alt == Alt.Borrow_Block || alt == Alt.Borrow_Binding_Let || alt == Alt.Borrow_Binding_Var || alt == Alt.Borrow_Unwrap_Let || alt == Alt.Borrow_Unwrap_Var || alt == Alt.Borrow_For_Let || alt == Alt.Borrow_For_Var || alt == Alt.Expr_ReferenceBinding_Name || alt == Alt.Stmt_Lend || alt == Alt.Expr_Lends || alt == Alt.Expr_For_Plain || alt == Alt.Expr_For_Var || alt == Alt.Expr_For_Reference || alt == Alt.Expr_For_Borrow
     }
 
     // Whether subscript `e` is the receiver of a `.copy()` call, which spells

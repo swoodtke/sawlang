@@ -1,0 +1,236 @@
+// probe: stated
+// about: a `&var` binding holds a plain place to its last use and a lend to the `}`, is passed on, assigned whole and replaced, frees the place on every way out of its block, sits beside a plain name and a copied `var`, and means the same in a generic body, a nested pattern, a guarded arm and over a static (SL-1383)
+// speeds: -O0 -O2
+// prints: end 2
+// prints: end 6
+// prints: replaced
+// prints: pass 4
+// prints: end 4
+// prints: pass 5
+// prints: end 5
+// prints: pass 6
+// prints: end 6
+// prints: passed 11
+// prints: end 11
+// prints: replaced 13
+// prints: same name 20
+// prints: end 13
+// prints: exits 5 -1 9
+// prints: absent 40
+// prints: end 3
+// prints: end 2
+// prints: end 1
+// prints: pair 0 31
+// prints: end 31
+// prints: leaf 31
+// prints: end 31
+// prints: end 50
+// prints: generic 51
+// prints: generic new 2
+// prints: end 51
+// prints: static 62
+// prints: task 72
+// prints: written 72
+// prints: end 72
+// leaks: none
+
+import std.task.{yield_now}
+
+struct Res { n: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.n) }
+}
+
+enum Own { case Both(a: Res, b: Res), case Neither }
+extension Own: NoCopy {}
+
+enum Deep { case Leaf(r: Res?), case Pair(k: Int, r: Res), case Empty }
+extension Deep: NoCopy {}
+
+struct Holder { state: Own, res: Res?, count: Int? }
+extension Holder: NoCopy {}
+
+struct Tally { n: Int }
+unsafe static var LAST: Tally?
+
+enum Fail { case Bad }
+extension Fail: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("bad") }
+}
+extension Fail: Error {}
+
+func holder() -> Holder { Holder(state: Own.Both(a: Res(n: 1), b: Res(n: 2)), res: Res(n: 3), count: 4) }
+func bump(r: &var Res) { r.n += 1 }
+func relay(r: &var Res) { bump(&var r) }
+func fail() -> Result<Int, Fail> { Fail.Bad }
+
+// The state a machine matches is replaced once the parts are done with.
+func state_machine(h: &var Holder) {
+    match h.state {
+        case Both(&var a, b) -> {
+            a.n += 5
+            if a.n > b.n { h.state = Own.Neither }
+        }
+        case Neither -> print("neither")
+    }
+    match h.state {
+        case Both(_, _) -> print("both")
+        case Neither -> print("replaced")
+    }
+}
+
+// A loop over a place ends when its body empties it.
+func drains(h: &var Holder) {
+    while &var r = h.res {
+        r.n += 1
+        print("pass {}", r.n)
+        h.res = if r.n < 6 { Res(n: r.n) } else { None }
+    }
+}
+
+// Passed on, assigned whole, and a `Copy` part read beside it.
+func reference() {
+    var o: Res? = Res(n: 10)
+    if &var r = o {
+        relay(&var r)
+        print("passed {}", r.n)
+        r = Res(n: 12)
+        relay(&var r)
+    }
+    if let r = o { print("replaced {}", r.n) }
+    var o2: Int? = 1
+    if &var o2 = o2 { o2 = 20 }
+    print("same name {}", o2!)
+}
+
+// Each way out of the block leaves the place free and written.
+func returns(h: &var Holder) -> Int {
+    if &var n = h.count {
+        n += 1
+        return n
+    }
+    0
+}
+func tries(h: &var Holder) -> Result<Int, Fail> {
+    if &var n = h.count {
+        n += 1
+        n += try fail()
+    }
+    return 0
+}
+func loops(h: &var Holder) {
+    for i in 0..4 {
+        if &var n = h.count {
+            n += 1
+            if i == 1 { continue }
+            if i == 2 { break }
+        }
+    }
+}
+func exits() {
+    var h = holder()
+    let first = returns(&var h)
+    let second = try tries(&var h) catch { -1 }
+    loops(&var h)
+    print("exits {} {} {}", first, second, h.count!)
+    h.count = None
+    if &var n = h.count { n = 1 } else { h.count = 40 }
+    print("absent {}", h.count!)
+}
+
+// A payload of a payload, a guarded arm, and a `var` that copies beside it.
+func nested(d: &var Deep) {
+    match d {
+        case Leaf(Some(&var r)) if r.n > 100 -> { r.n = 0 }
+        case Leaf(Some(&var r)) -> { r.n += 1 }
+        case Leaf(None) -> print("no leaf")
+        case Pair(&var k, &var r) -> {
+            r.n += k
+            k = 0
+        }
+        case Empty -> print("empty")
+    }
+}
+func local_pair() {
+    var d = Deep.Pair(k: 5, r: Res(n: 20))
+    match d {
+        case Pair(var k, &var r) -> {
+            k += 1
+            r.n += k
+        }
+        case _ -> {}
+    }
+    nested(&var d)
+    match d {
+        case Pair(k, r) -> print("pair {} {}", k, r.n)
+        case _ -> {}
+    }
+    d = Deep.Leaf(r: Res(n: 30))
+    nested(&var d)
+    match d {
+        case Leaf(Some(r)) -> print("leaf {}", r.n)
+        case _ -> {}
+    }
+}
+
+// One generic body, at a NoCopy, a Copy and a trivial argument.
+func replace<T>(o: &var T?, with: T) {
+    if &var x = o { x = move with }
+}
+func swap_first<T>(v: &var Vector<T?>, with: T) {
+    match v[0] {
+        case Some(&var x) -> { x = move with }
+        case None -> {}
+    }
+}
+func generics() {
+    var r: Res? = Res(n: 50)
+    replace(&var r, Res(n: 51))
+    if let r = r { print("generic {}", r.n) }
+    var s: String? = "old"
+    replace(&var s, "new")
+    var v = Vector<Int?>()
+    try! v.push(1)
+    swap_first(&var v, 2)
+    print("generic {} {}", s!, v[0]!)
+}
+
+func statics() unsafe {
+    if &var t = LAST { t.n = 1 } else { LAST = Tally(n: 60) }
+    if &var t = LAST { t.n += 1 }
+    match LAST {
+        case Some(&var t) -> { t.n += 1 }
+        case None -> {}
+    }
+    print("static {}", LAST!.n)
+}
+
+// Held across a suspension in a spawned task, which another task runs beside.
+func work(o: &var Res?) -> Int {
+    if &var r = o {
+        r.n += 1
+        yield_now()
+        r.n += 1
+        return r.n
+    }
+    0
+}
+func spawned() {
+    var o: Res? = Res(n: 70)
+    var group = TaskGroup()
+    let h = group.spawn(work(&var o))
+    print("task {}", h.join())
+    if let r = o { print("written {}", r.n) }
+}
+
+func main() {
+    var h = holder()
+    state_machine(&var h)
+    drains(&var h)
+    reference()
+    exits()
+    local_pair()
+    generics()
+    statics()
+    spawned()
+}

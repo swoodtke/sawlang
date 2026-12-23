@@ -8,7 +8,7 @@ public enum TcBinder {
     // Not a binding construct: the search goes on outward.
     case Unknown,
     // A `var` or `var` destructuring, `if var`, `guard var`, `while var`, a
-    // `borrow var` binding.
+    // `borrow var` binding, a `&var` binding.
     case Mutable,
     // A parameter taken by value.
     case Parameter,
@@ -25,7 +25,7 @@ public enum TcBinder {
 }
 
 public func tc_binder_of(alt: Alt) -> TcBinder {
-    if alt == Alt.Stmt_Let_Mutable || alt == Alt.Stmt_Destructure_Mutable || alt == Alt.Stmt_Guard_Var || alt == Alt.Expr_OptionalBinding_Var || alt == Alt.Expr_WhileLet_Var || alt == Alt.Borrow_Binding_Var || alt == Alt.Borrow_Unwrap_Var || alt == Alt.Borrow_For_Var || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding || alt == Alt.Expr_For_Var {
+    if alt == Alt.Stmt_Let_Mutable || alt == Alt.Stmt_Destructure_Mutable || alt == Alt.Stmt_Guard_Var || alt == Alt.Expr_OptionalBinding_Var || alt == Alt.Expr_WhileLet_Var || alt == Alt.Borrow_Binding_Var || alt == Alt.Borrow_Unwrap_Var || alt == Alt.Borrow_For_Var || alt == Alt.Pat_BorrowBinding_Var || alt == Alt.Pat_VarBinding || alt == Alt.Expr_For_Var || alt == Alt.Expr_ReferenceBinding_Name || alt == Alt.Expr_For_Reference || alt == Alt.Pat_ReferenceBinding {
         return TcBinder.Mutable
     }
     if alt == Alt.Decl_Param_Plain || alt == Alt.Decl_Param_Default {
@@ -61,7 +61,7 @@ public func tc_binder_of(alt: Alt) -> TcBinder {
 //     MIR's is_refutable
 //     MIR's bind_arm
 public func tc_binding_pattern(alt: Alt) -> Bool {
-    alt == Alt.Stmt_BindingName || alt == Alt.Pat_Name || alt == Alt.Pat_VarBinding || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var
+    alt == Alt.Stmt_BindingName || alt == Alt.Pat_Name || alt == Alt.Pat_VarBinding || alt == Alt.Pat_ReferenceBinding || alt == Alt.Pat_BorrowBinding_Let || alt == Alt.Pat_BorrowBinding_Var
 }
 
 // How a refusal names what declared an immutable binding.

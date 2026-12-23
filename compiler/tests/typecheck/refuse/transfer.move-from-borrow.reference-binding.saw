@@ -1,0 +1,13 @@
+// refuses: transfer.move-from-borrow at 9:28
+// a `&var` binding is a reference: it is never moved out (SL-1383)
+// message: cannot move out of `r`: it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it; read or borrow it instead, or give the owner a move-out (`take()` on an optional, `swap_out` on an indexed place)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func f(o: &var Res?) -> Res {
+    if &var r = o { return move r }
+    Res(n: 0)
+}
+
+func main() {}

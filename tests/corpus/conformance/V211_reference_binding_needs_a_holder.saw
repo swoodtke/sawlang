@@ -1,0 +1,42 @@
+// Conformance row V211 — `&var` over a value nothing else holds is refused, since
+// a write through it would be lost: a call's result, a part of a temporary, a
+// moved local, a getter's copy, a range's item, and a tuple built in the head.
+// Each refusal names what to write, and a copying getter's the lookup that
+// lends (SL-1383).
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.not-a-place
+// EXPECT-ERROR-CONTAINS: write `if var p = make() { … }` for a value of your own
+// EXPECT-ERROR-CONTAINS: write `while var p = holder().best { … }` for a value of your own
+// EXPECT-ERROR-CONTAINS: write `if var p = move o { … }` for a value of your own
+// EXPECT-ERROR-CONTAINS: write `if &var p = team.find(0) { … }` to reach the original
+// EXPECT-ERROR-CONTAINS: match on `team.find(0)` to reach the original
+// EXPECT-ERROR-CONTAINS: write `match h.best { … }` over that part alone
+// EXPECT-ERROR-CONTAINS: write `for var i in 0..3 { … }` for a value of your own
+
+struct Player { score: Int }
+struct Holder { best: Player? }
+
+func make() -> Player? { Player(score: 1) }
+func holder() -> Holder { Holder(best: make()) }
+
+func main() {
+    if &var p = make() { p.score = 9 }
+    while &var p = holder().best { p.score = 9 }
+    let o = make()
+    if &var p = move o { p.score = 9 }
+    var team: Vector<Player> = [Player(score: 1)]
+    if &var p = team.get(0) { p.score = 9 }
+    match team.get(0) {
+        case Some(&var p) -> { p.score = 9 }
+        case None -> {}
+    }
+    var h = holder()
+    match (h.best, 1) {
+        case (Some(&var p), _) -> { p.score = 9 }
+        case _ -> {}
+    }
+    h.best = None
+    team.clear()
+    for &var i in 0..3 { i = 9 }
+}

@@ -1,0 +1,51 @@
+// Conformance row V214 — `&var` marks one name, at a head or in a payload: a
+// tuple or `_` after it, a `let` or `var` before it, and a `guard` are refused,
+// each naming the spelling to write (SL-1383).
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: write `&var pair`, then reach the parts as `pair.0` and `pair.1`
+// EXPECT-ERROR-CONTAINS: write `borrow var p = … { … }`
+// EXPECT-ERROR-CONTAINS: write `if &var p = … { … }`
+// EXPECT-ERROR-CONTAINS: write `while &var p = … { … }`
+// EXPECT-ERROR-CONTAINS: write `for &var p in … { … }`
+// EXPECT-ERROR-CONTAINS: `_` binds nothing, so there is nothing to mutate
+// EXPECT-ERROR-CONTAINS: write `if &var p = s.best { … } else { … }`, or test it, `guard let _ = s.best else { … }`, and write through `s.best!`
+// EXPECT-ERROR-CONTAINS: write `if &var p = v.find(0) { … } else { … }`
+
+struct Team { best: Int? }
+
+func tuple(o: &var (Int, Int)?) {
+    if &var (a, b) = o { a = b }
+}
+
+func statement(o: &var Int?) {
+    let &var p = o
+}
+
+func head(o: &var Int?) {
+    if let &var p = o { p = 1 }
+}
+
+func loop_head(o: &var Int?) {
+    while var &var p = o { p = 1 }
+}
+
+func for_head(v: &var Vector<Int>) {
+    for var &var p in v { p = 1 }
+}
+
+func discard(o: &var Int?) {
+    if &var _ = o { print(1) }
+}
+
+func guarded(s: &var Team) {
+    guard &var p = s.best else { return }
+    p = 1
+}
+
+func guarded_lookup(v: &var Vector<Int>) {
+    guard &var p = v.find(0) else { return }
+    p = 1
+}
+
+func main() {}

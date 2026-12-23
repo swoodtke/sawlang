@@ -7,7 +7,7 @@ ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints
 ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:56:14	this reads a place of type `implicit_copy_hints.Res`, which is NoCopy, by value: only a Copy type copies silently; a binding that only borrows has nothing to move, so borrow it
 ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:62:13	this reads a place of type `S.Item`, which no bound in scope makes `Copy`, by value: only a Copy type copies silently; write `move v` to take it, or borrow it
 ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:63:13	this reads a place of type `S.Item`, which no bound in scope makes `Copy`, by value: only a Copy type copies silently; write `move v` to take it, or borrow it
-ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:68:12	this reads a place of type `implicit_copy_hints.Res`, which is NoCopy, by value: only a Copy type copies silently; match a `move` of the value when its binding owns it, or its `take()` when it is an optional place, or borrow it
+ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:68:12	`var r` is a value of its own, and `h.o` holds a `implicit_copy_hints.Res`, which is NoCopy, so it is not copied silently: write `if let r = h.o { … }` to read it in place
 ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:76:13	this reads a place of type `implicit_copy_hints.Res?`, which is NoCopy, by value: only a Copy type copies silently; write `h.o.take()` to take it and leave `None`, or borrow it
 ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:82:10	this reads a place of type `implicit_copy_hints.Res`, which is NoCopy, by value: only a Copy type copies silently; `h.o.take()!` would write `h`, a `let` binding, which is never written: move it into a `var` first, `var w = move h`, and take the payload from `w`, or borrow it
 ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints.saw:86:13	this reads a place of type `implicit_copy_hints.Res?`, which is NoCopy, by value: only a Copy type copies silently; write `h.o.take()` to take it and leave `None`, or borrow it
@@ -123,11 +123,11 @@ ERROR	transfer.implicit-copy	compiler/tests/typecheck/golden/implicit_copy_hints
       (64:5-64:6 IntLit Int value temp))
     (pattern 67:6
       (68:5-70:6 If Void value temp)
-      (68:12-68:13 BindingName implicit_copy_hints.Res place copy)
+      (68:12-68:13 BindingName (error) place temp)
       (68:16-68:19 Member implicit_copy_hints.Res? place test)
       (68:16-68:17 Name &implicit_copy_hints.Holder (deref implicit_copy_hints.Holder) place project)
-      (69:16-69:19 Member Int place copy)
-      (69:16-69:17 Name implicit_copy_hints.Res place project)
+      (69:16-69:19 Member (error) place copy)
+      (69:16-69:17 Name (error) place project)
       (71:5-71:6 IntLit Int value temp))
     (var_field 74:6
       (75:9-75:10 BindingName implicit_copy_hints.Holder place temp)

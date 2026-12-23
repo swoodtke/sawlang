@@ -1,0 +1,11 @@
+// refuses: for.var-needs-exclusive-lend at 10:19
+// `for &var` over a `Vector`, which lends its elements to a loop read-only
+// (SL-1382): the message names the indices (SL-1383)
+// message: `std.vector.Vector<for.var-needs-exclusive-lend.reference-vector.Part, std.alloc.GlobalAllocator>` is walked through its `iter()`, which lends each element read-only (`for x in v` walks `v.iter()`); `for &var` needs a `next` that lends `-> &var T?`. Walk the indices, `for i in 0..v.len() { … }`, and write `v[i]`
+
+struct Part { n: Int }
+
+func main() {
+    var v: Vector<Part> = [Part(n: 1)]
+    for &var p in v { p.n = 9 }
+}

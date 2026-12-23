@@ -82,8 +82,17 @@ refuses syntax.stmt.refused-compound-self
 // case: syntax.stmt.non-expr.refused-bare-lend
 refuses syntax.stmt.refused-bare-lend
 
+// case: syntax.stmt.let.refused-reference
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.guard.refused-reference-let
+refuses syntax.stmt.refused-reference-let
+
 // case: syntax.stmt.guard.refused-borrow
 refuses syntax.stmt.refused-guard-borrow
+
+// case: syntax.stmt.guard.refused-reference
+refuses syntax.stmt.refused-guard-reference
 
 // case: syntax.expr.compare.refused-chain
 refuses syntax.expr.refused-compare-chain
@@ -106,11 +115,26 @@ refuses syntax.expr.refused-partial-named-tuple
 // case: syntax.expr.capture.refused-self
 refuses syntax.expr.refused-capture-self
 
+// case: syntax.expr.optional-binding.refused-reference
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.expr.reference-binding.refused-tuple
+refuses syntax.stmt.refused-reference-tuple
+
 // case: syntax.expr.while.refused-brace-condition
 refuses syntax.expr.refused-brace-condition
 
+// case: syntax.expr.while-let.refused-reference
+refuses syntax.stmt.refused-reference-let
+
 // case: syntax.expr.while-let.refused-else
 refuses syntax.expr.refused-while-let-else
+
+// case: syntax.expr.for.refused-reference-var
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.expr.for.refused-reference-tuple
+refuses syntax.stmt.refused-reference-tuple
 
 // case: syntax.expr.for.refused-names
 refuses syntax.expr.refused-for-names
@@ -126,6 +150,12 @@ refuses syntax.pat.refused-named-tuple
 
 // case: syntax.pat.tuple.refused-paren
 refuses syntax.pat.refused-paren
+
+// case: syntax.pat.payload.refused-reference-tuple
+refuses syntax.stmt.refused-reference-tuple
+
+// case: syntax.borrow.binding.refused-reference
+refuses syntax.stmt.refused-reference-let
 
 // case: syntax.borrow.place.refused-let
 refuses syntax.expr.refused-borrow-let-unbound
@@ -297,6 +327,15 @@ refuses syntax.stmt.refused-guard-borrow
 
 // case: syntax.stmt.refused-guard-borrow.var
 refuses syntax.stmt.refused-guard-borrow
+
+// case: syntax.stmt.refused-guard-reference
+refuses syntax.stmt.refused-guard-reference
+
+// case: syntax.stmt.refused-reference-let
+refuses syntax.stmt.refused-reference-let
+
+// case: syntax.stmt.refused-reference-tuple
+refuses syntax.stmt.refused-reference-tuple
 
 // case: syntax.pat.refused-named-tuple
 refuses syntax.pat.refused-named-tuple

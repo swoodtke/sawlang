@@ -1,0 +1,16 @@
+// refuses: loan.move-while-borrowed at 13:9
+// an owned local an `if &var` holds, moved before the binding's last use (SL-1383)
+// message: `o` is moved here while the borrow at 12:13 holds `o!` exclusively until its last use; a borrowed value cannot leave while the borrow is live
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func sink(o: Res?) {}
+
+func main() {
+    var o: Res? = Res(n: 1)
+    if &var r = o {
+        sink(move o)
+        r.n = 9
+    }
+}

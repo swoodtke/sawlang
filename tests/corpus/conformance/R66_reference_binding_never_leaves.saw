@@ -1,0 +1,55 @@
+// Conformance row R66 — the name a `&var` binding makes is a reference: it is
+// never moved, returned, stored or captured by an escaping closure, and it binds
+// only a place that may be written, so a `let`, a `&` parameter, a `&self`
+// receiver and a read-only lend are refused (SL-1383).
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: cannot move out of `r`: it names a place it only borrows
+// EXPECT-ERROR-CONTAINS: a binding that only borrows has nothing to move, so borrow it
+// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `n` by borrow
+// EXPECT-ERROR-CONTAINS: `fixed` is a `let` binding, which is never written
+// EXPECT-ERROR-CONTAINS: `h` is a shared reference, through which nothing is written
+// EXPECT-ERROR-CONTAINS: this method's receiver is `&self`
+// EXPECT-ERROR-CONTAINS: `v.first()` lends a read-only place
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func moved(o: &var Res?) -> Res {
+    if &var r = o { return move r }
+    Res(id: 0)
+}
+
+func stored(o: &var Res?, out: &var Vector<Res>) {
+    if &var r = o { try! out.push(r) }
+}
+
+func escapes(o: &var Int?) {
+    if &var n = o {
+        let later = { [&var n] in n = 1 }
+        later()
+    }
+}
+
+func fixed_place() {
+    let fixed: Res? = Res(id: 1)
+    if &var r = fixed { r.id = 2 }
+}
+
+func shared(h: &Holder) {
+    if &var r = h.res { r.id = 2 }
+}
+
+extension Holder {
+    func receiver(&self) {
+        if &var r = self.res { r.id = 2 }
+    }
+}
+
+func lent(v: &var Vector<Res>) {
+    if &var r = v.first() { r.id = 2 }
+}
+
+func main() {}

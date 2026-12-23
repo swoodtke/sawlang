@@ -1,0 +1,15 @@
+// refuses: transfer.implicit-copy at 12:12
+// `if var` over a place that cannot be written names the plain `let` (SL-1383)
+// message: `var p` is a value of its own, and `h.res` holds a `transfer.implicit-copy.if-var-read-only.Res`, which is NoCopy, so it is not copied silently: write `if let p = h.res { … }` to read it in place
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Part { n: Int }
+struct Holder { res: Res?, part: Part? }
+extension Holder: NoCopy {}
+
+func f(h: &Holder) {
+    if var p = h.res { p.n = 9 }
+}
+
+func main() {}

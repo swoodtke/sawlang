@@ -1,0 +1,9 @@
+// refuses: for.var-needs-exclusive-lend at 7:19
+// `for &var` over a collection with no index: only the missing lend is named (SL-1383)
+// message: `std.set.Set<Int, std.alloc.GlobalAllocator>` is walked through its `iter()`, which lends each element read-only (`for x in v` walks `v.iter()`); `for &var` needs a `next` that lends `-> &var T?`
+
+func main() {
+    var s: Set<Int> = {1, 2}
+    for &var x in s { x = 9 }
+    s.clear()
+}

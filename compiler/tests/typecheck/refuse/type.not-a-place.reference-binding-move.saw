@@ -1,0 +1,11 @@
+// refuses: type.not-a-place at 10:17
+// `&var` over a `move`: the local gave its value up, so nothing holds it (SL-1383)
+// message: `move r` gives a value nothing else holds, so a write through `&var p` would be lost: write `if var p = move r { … }` for a value of your own
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func main() {
+    let r: Res? = Res(n: 1)
+    if &var p = move r { p.n = 9 }
+}

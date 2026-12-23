@@ -1,0 +1,12 @@
+// refuses: type.not-a-place at 11:17
+// `if &var` over a call's result: nothing else holds the value, so the message
+// names `if var` (SL-1383)
+// message: `make()` gives a value nothing else holds, so a write through `&var p` would be lost: write `if var p = make() { … }` for a value of your own
+
+struct Part { n: Int }
+
+func make() -> Part? { Part(n: 1) }
+
+func main() {
+    if &var p = make() { p.n = 9 }
+}
