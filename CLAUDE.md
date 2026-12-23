@@ -190,8 +190,11 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   NAME[,NAME]` (e.g. `mir`, `typechecker`, `programs`), never the whole of it
   nor the battery's `compiler` stage, which stays for manual runs; every
   local run holds the one suite lock the server's gate also waits on. No
-  branch owes the full battery; it will run on main periodically, never per
-  merge, once sawtracker schedules it (ST-45, open).
+  branch owes the full battery, and no merge waits for it: sawtracker runs
+  `./build.sh battery` on main at night once `.sawtracker/tests.json` has a
+  `periodic` block (add it only when the LIVE server knows the key: an older
+  one refuses the file, and every patch with it), and tells the chat of a red
+  run. `sawtracker gate battery SL` runs one by hand.
   SawOS work happens in the sawos repo under
   its own gate (`make sos-test` there) and its own CLAUDE.md. XFAIL policy (user, Aug 7): a
   `// XFAIL: reason` test is legal ONLY as a pin of a filed finding —
@@ -227,6 +230,7 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   tools/battery.sh --quick        # skips the slow two (gmgate/linux)
   tools/battery.sh compiler corpusdiff   # named stages
   tools/battery.sh --list
+  ./build.sh battery [STAGE...]   # the same under the suite lock, which it takes itself
   ```
   Stages: `compiler` (`compiler/tests/run.py`: the self-hosted compiler's
   unit programs, its golden token fixtures with their kind coverage, the
@@ -243,7 +247,8 @@ JSON, which `tools/sawdoc.py html|page|pdf` renders.
   238 unit 4: the sawlang-artifact resolver — four steps, the pin's version
   check, the refusal), `suitelock` (`tools/suite_lock.sh`'s holder line,
   heartbeat and wait, build.sh handing the wait to the gate, and a TERMed
-  gate giving the lock back, against a lock directory of its own),
+  gate giving the lock back, and `build.sh battery` stopped, KILLed and
+  handing the lock over, against a lock directory of its own),
   `patchgate` (`tools/test_patch_gate.py`: the gate's decision per changed
   path, the unread list against what the compiler tests scan, the parts'
   order, the reprinted failures, a hung `leaks`, every script a part runs
@@ -419,19 +424,24 @@ commit messages. HANDOFF.md is session state — never commit it.
 
 **THE SUITE LOCK (machine-wide, sawlang's):** all suite-shaped invocations
 in THIS repo (`compiler/tests/run.py`, battery.sh; `./build.sh
-test` takes it itself) serialize through a mkdir lock at
+test` and `./build.sh battery` take it themselves) serialize through a mkdir lock at
 `/private/tmp/claude-<uid>/saw-suite-lock` (uid = `id -u`; the sawos repo
 has its OWN lock path so the two never queue on each other), taken and
 given back with `tools/suite_lock.sh`:
 - `acquire '<what>'` waits for the lock, naming its holder, with a heartbeat
   every five minutes. `release` gives it back, and refuses a lock taken from
   another directory, so run it from the checkout that took the lock; `status`
-  names the holder.
+  names the holder, and `free` exits 0 only when nobody holds the lock.
 - Local agent runs acquire with `--yield-to-gate`, which also waits while the
   server's SL gate runs or has a run queued, up to a budget (45 minutes in
   total by default, `SAW_SUITE_YIELD_BUDGET` in minutes), then queues like a
   plain acquire; it falls back to the plain acquire, saying so, when the
-  tracker cannot be read. `build.sh`'s own acquire never yields.
+  tracker cannot be read. `build.sh`'s own acquire never yields. The periodic
+  battery does not count as a gate run: between two stages it hands the lock to
+  a run that waits for it (`hand-over`).
+- `release-if --run` is the server's cleanup after a KILL: it gives the lock
+  back only when the holder file names the run in `SAWTRACKER_RUN` and that
+  run's process group is gone. It never forces.
 - The waiter gives up WITHOUT the lock once the process it waits for
   (`--pid`, by default the calling shell) is gone.
 - Acquire + gate + release in ONE chained FOREGROUND command:

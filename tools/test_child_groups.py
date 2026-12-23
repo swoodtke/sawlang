@@ -67,9 +67,18 @@ RUNNERS = {
     "oracle_build": (child_groups.GRACE_SECONDS, "script", None),
     # compiler/tests/run.py itself, its steps each in a process of its own.
     "run_steps": (child_groups.RUNNER_GRACE_SECONDS, "steps", "driver.log"),
+    # `./build.sh battery`, whose stage starts the hanging child: the battery
+    # waits for its stage's handler, then gives its lock back.
+    "battery": (child_groups.GRACE_SECONDS, "script", None),
     "recognizer_workers": (0.0, "group", None),
     "fixpoint_twin": (0.0, "group", None),
 }
+# The interpreter the battery is given: the battery itself runs, and its one
+# stage is the driver.
+BATTERY_PYTHON = """#!/bin/sh
+case "$1" in tools/run_battery.py) exec "%s" "$@" ;; esac
+exec "%s" "%s" --drive battery "%s" "%s"
+"""
 HANDLER_LINE = "SIGTERM: ended its child process groups"
 
 
@@ -107,6 +116,8 @@ def drive(runner, work, pidfile):
         twin.run_both(["lex"])
         return
     child_groups.install()
+    if runner == "battery":
+        child_groups.start([hang]).wait()
     if runner in ("oracle_run", "oracle_build"):
         sys.path.insert(0, os.path.join(REPO, "compiler", "tests"))
         import sawc_run
@@ -240,6 +251,14 @@ def run_case(runner):
     # A budget of its own, two wide, so the case's pools run side by side.
     env = gate_jobs.child_env(2)
     env.pop(gate_jobs.TOKENS, None)
+    lock = os.path.join(work, "lock")
+    if runner == "battery":
+        python = os.path.join(work, "python")
+        with open(python, "w") as fh:
+            fh.write(BATTERY_PYTHON % (sys.executable, sys.executable, os.path.abspath(__file__), work, pidfile))
+        os.chmod(python, 0o755)
+        env.update(SAW_PYTHON=python, SAW_SUITE_LOCK=lock)
+        cmd = ["./build.sh", "battery", "gmgate"]
     steps_before = _step_results()
     with open(log_path, "w") as log:
         driver = child_groups.start(cmd, cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -268,6 +287,8 @@ def run_case(runner):
             with open(os.path.join(work, handler_log)) as fh:
                 if HANDLER_LINE not in fh.read():
                     problem = "%s does not show the runner's own handler ending its groups" % handler_log
+        if problem is None and runner == "battery" and (os.path.exists(lock) or "suite lock: released" not in output):
+            problem = "the battery did not give its lock back"
         shutil.rmtree(work, ignore_errors=True)
     return problem, output
 

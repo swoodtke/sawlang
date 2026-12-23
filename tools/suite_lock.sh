@@ -4,9 +4,15 @@
 #
 #   tools/suite_lock.sh acquire [--yield-to-gate] [--pid PID] COMMAND...
 #                                        wait for the lock, then take it
-#   tools/suite_lock.sh release [--force]
+#   tools/suite_lock.sh release [--force | --pid PID]
 #                                        give it back
+#   tools/suite_lock.sh release-if --run give it back for a run that was KILLed
+#   tools/suite_lock.sh hand-over --pid PID
+#                                        let a waiting run go first, then take
+#                                        it again
 #   tools/suite_lock.sh status           who holds it, if anyone
+#   tools/suite_lock.sh free             exit 0 when nobody holds it, 1 when
+#                                        somebody does
 #
 # --yield-to-gate, for local runs, also waits while the server's SL patch gate
 # is running or has a runnable run queued (tools/gate_status.py), and checks
@@ -34,17 +40,39 @@
 # caller's own directory: each agent and each server run works in a checkout of
 # its own, while the pid is a shell that has often exited by then. For any other
 # holder it changes nothing, names the holder and exits 1. --force clears a lock
-# whose holder is verified dead, whoever took it.
+# whose holder is verified dead, whoever took it. --pid gives back only the lock
+# this checkout took for PID, which tells apart two runs of one checkout; a
+# caller that may have lost the lock on the way releases with it.
+#
+# release-if --run is the merge server's cleanup after it KILLed a run. The
+# server names the run in SAWTRACKER_RUN, which the holder file records at the
+# acquire, and the process group it KILLed in SAWTRACKER_KILLED_PGID. The lock
+# goes back only when the holder file names that run and that group is gone;
+# anything else is refused, with the holder named, and there is no force.
+#
+# hand-over is for a long holder with a point where it can pause. When a run
+# waits for the lock it gives the lock up, lets that run take it, and waits to
+# take it again; with nobody waiting it does nothing. A waiter is known by its
+# file in the directory beside the lock, named for its process, so one that is
+# KILLed is recognized as gone. It exits 0 only while PID holds the lock.
+#
+# free answers for a caller that starts work only on an idle machine. A holder
+# known dead still counts: its lock is held until somebody clears it.
 #
 # SAW_SUITE_LOCK names another lock directory, SAW_SUITE_LOCK_HEARTBEAT and
-# SAW_SUITE_LOCK_POLL the heartbeat and polling intervals in seconds, and
-# SAW_GATE_STATUS_CMD the gate status command (tools/test_suite_lock.py).
+# SAW_SUITE_LOCK_POLL the heartbeat and polling intervals in seconds,
+# SAW_SUITE_LOCK_HANDOVER how long a waiting run has to take a lock handed over,
+# and SAW_GATE_STATUS_CMD the gate status command (tools/test_suite_lock.py).
 set -u
 
 LOCK="${SAW_SUITE_LOCK:-/private/tmp/claude-$(id -u)/saw-suite-lock}"
 HOLDER="$LOCK/holder"
+WAITERS="$LOCK.waiters"
 HEARTBEAT="${SAW_SUITE_LOCK_HEARTBEAT:-300}"
 POLL="${SAW_SUITE_LOCK_POLL:-15}"
+# A waiter looks once per poll, and one that yields to the gate asks the tracker
+# before it takes the lock.
+HANDOVER="${SAW_SUITE_LOCK_HANDOVER:-$((POLL * 2 + 30))}"
 BUDGET="${SAW_SUITE_YIELD_BUDGET_SECONDS:-$(( ${SAW_SUITE_YIELD_BUDGET:-45} * 60 ))}"
 TOOLS=$(dirname "$0")
 CHECKOUT=$(cd "$TOOLS/.." && pwd -P)
@@ -53,7 +81,7 @@ GATE_PROJECT=SL
 say() { echo "suite lock: $*"; }
 
 usage() {
-    echo "usage: tools/suite_lock.sh acquire [--yield-to-gate] [--pid PID] COMMAND... | release [--force] | status" >&2
+    echo "usage: tools/suite_lock.sh acquire [--yield-to-gate] [--pid PID] COMMAND... | release [--force | --pid PID] | release-if --run | hand-over --pid PID | status | free" >&2
     exit 2
 }
 
@@ -159,7 +187,8 @@ field() {
 describe() {
     if [ -f "$HOLDER" ]; then
         since=$(field started | sed 's/ .*//')
-        what="pid $(field pid) ($(field command), in $(field cwd))"
+        run=$(field run)
+        what="pid $(field pid) ($(field command), in $(field cwd)${run:+, run $run})"
     else
         since=$(mtime "$LOCK")
         what="an unknown holder (no holder file)"
@@ -171,10 +200,46 @@ describe() {
     fi
 }
 
+# The one way a lock taken with a holder file ends. The rename frees the lock
+# and its holder file in one step, so a KILL can't leave a lock that names no
+# holder; the subshell ignores what a signalled process group would otherwise
+# end halfway.
+give_back() {
+    (
+        trap '' HUP INT TERM
+        mv "$LOCK" "$LOCK.released.$$" && rm -rf "$LOCK.released.$$"
+    )
+}
+
+# A run waiting for the lock leaves a file named for its own process, which
+# hand-over looks for. A run that yields to the gate would not take a free lock,
+# so it is no waiter while it does.
+register() {
+    if [ "$why" = held ]; then
+        mkdir -p "$WAITERS" && : > "$WAITERS/$$"
+    else
+        unregister
+    fi
+}
+
+unregister() { rm -f "$WAITERS/$$"; }
+
+somebody_waits() {
+    for file in "$WAITERS"/*; do
+        [ -e "$file" ] || continue
+        alive "${file##*/}" && return 0
+        rm -f "$file"
+    done
+    return 1
+}
+
+# A second signal often follows the first, one to the group and one to this
+# process: it must not end the EXIT trap's `rm`, which would leave the waiter's
+# file behind.
 abandon() {
+    trap '' HUP INT TERM
     if [ "$took" = 1 ]; then
-        rm -f "$HOLDER" "$LOCK/.holder.$$"
-        rmdir "$LOCK" 2>/dev/null
+        give_back
         say "released at once: a signal arrived before the caller held it"
     fi
     exit "$1"
@@ -208,8 +273,10 @@ acquire() {
     trap 'abandon 129' HUP
     trap 'abandon 130' INT
     trap 'abandon 143' TERM
+    trap unregister EXIT
     if ! take; then
         busy=1
+        register
         say "$(waiting_for); waiting"
         beat=$start
         prev=$start
@@ -224,6 +291,7 @@ acquire() {
                 last=$why
                 say "now $(waiting_for); waiting"
             fi
+            register
             sleep "$POLL"
             now=$(date +%s)
             # Time passed over to the gate counts against the budget; a held
@@ -246,15 +314,17 @@ acquire() {
         done
     fi
     now=$(date +%s)
-    # Written aside and renamed, so a reader never sees half a holder file.
-    printf 'pid: %s\ncommand: %s\ncwd: %s\ncheckout: %s\nstarted: %s (%s)\n' \
-        "$pid" "$*" "$(pwd)" "$CHECKOUT" "$now" "$(utc "$now")" > "$LOCK/.holder.$$"
+    # Written aside and renamed, so a reader never sees half a holder file. The
+    # command is any text, and one of several lines could name a run.
+    command=$(printf '%s' "$*" | tr '\n' ' ')
+    printf 'pid: %s\n%scommand: %s\ncwd: %s\ncheckout: %s\nstarted: %s (%s)\n' \
+        "$pid" "${SAWTRACKER_RUN:+run: $SAWTRACKER_RUN
+}" "$command" "$(pwd)" "$CHECKOUT" "$now" "$(utc "$now")" > "$LOCK/.holder.$$"
     mv "$LOCK/.holder.$$" "$HOLDER"
     # The owner can die between the last poll and the mkdir; nothing would
     # ever release a lock taken for it.
     if ! alive "$pid"; then
-        rm -f "$HOLDER"
-        rmdir "$LOCK"
+        give_back
         took=0
         say "released at once: pid $pid, which it waited for, is gone"
         exit 1
@@ -272,20 +342,86 @@ mine() {
     [ "$(field cwd)" = "$(pwd)" ] && [ "$(field checkout)" = "$CHECKOUT" ]
 }
 
+# Whether the holder file says this checkout's script took the lock for pid $1.
+taken_for() {
+    [ "$(field pid)" = "$1" ] && [ "$(field checkout)" = "$CHECKOUT" ]
+}
+
+# release own | force | pid PID
 release() {
-    if [ -d "$LOCK" ] && [ "$1" != force ] && ! mine; then
-        theirs=$(field checkout)
-        say "NOT released: checkout $CHECKOUT did not take it from $(pwd). It is held by $(describe)${theirs:+, checkout $theirs}. Once that holder is verified dead, clear it with: release --force"
+    if [ ! -d "$LOCK" ]; then
+        say "nothing to release: nobody holds it"
         exit 1
     fi
+    case $1 in
+        own) mine || refuse "checkout $CHECKOUT did not take it from $(pwd)" ;;
+        pid) taken_for "$2" || refuse "checkout $CHECKOUT did not take it for pid $2" ;;
+    esac
+    free_it
+}
+
+refuse() {
+    theirs=$(field checkout)
+    say "NOT released: $1. It is held by $(describe)${theirs:+, checkout $theirs}. Once that holder is verified dead, clear it with: release --force"
+    exit 1
+}
+
+free_it() {
     held=""
     if [ -f "$HOLDER" ]; then
         since=$(field started | sed 's/ .*//')
         [ -n "$since" ] && held=" after holding it $(duration $(($(date +%s) - since)))"
     fi
-    rm -f "$HOLDER" "$LOCK"/.holder.*
-    rmdir "$LOCK" || exit 1
+    give_back || exit 1
     say "released$held"
+}
+
+# Whether no process of group $1 is left. The group of a KILLed run can hold a
+# process that is dead but not reaped, which macOS refuses to signal and pgrep
+# doesn't list.
+group_gone() {
+    kill -0 "-$1" 2>/dev/null && return 1
+    [ -z "$(pgrep -g "$1" 2>/dev/null)" ]
+}
+
+release_if_run() {
+    run=${SAWTRACKER_RUN:-}
+    group=${SAWTRACKER_KILLED_PGID:-}
+    if [ ! -d "$LOCK" ]; then
+        say "nothing to release: nobody holds it"
+        exit 0
+    fi
+    if [ ! -f "$HOLDER" ]; then
+        say "lock held with no holder file; not released; clear it the verified-dead way"
+        exit 1
+    fi
+    [ -n "$run" ] || refuse "SAWTRACKER_RUN names no run"
+    [ "$(field run)" = "$run" ] || refuse "run $run does not hold it"
+    # Group 0 is the caller's own and 1 is init's.
+    case $group in
+        ''|0|1|*[!0-9]*) refuse "SAWTRACKER_KILLED_PGID names no process group, so run $run is not known to be gone" ;;
+    esac
+    tries=0
+    until group_gone "$group"; do
+        tries=$((tries + 1))
+        [ "$tries" -le 10 ] || refuse "process group $group of run $run is still there"
+        sleep 1
+    done
+    [ "$(field run)" = "$run" ] || refuse "run $run does not hold it"
+    free_it
+}
+
+hand_over() {
+    taken_for "$1" || refuse "checkout $CHECKOUT did not take it for pid $1"
+    somebody_waits || return 0
+    command=$(field command)
+    say "handing it over: another run waits for it"
+    free_it
+    offered=$(date +%s)
+    while [ ! -d "$LOCK" ] && somebody_waits && [ $(($(date +%s) - offered)) -lt "$HANDOVER" ]; do
+        sleep 1
+    done
+    acquire --pid "$1" "$command"
 }
 
 status() {
@@ -302,8 +438,18 @@ case "${1:-}" in
         case "$#${2:-}" in
             1) release own ;;
             2--force) release force ;;
+            3--pid) release pid "$3" ;;
             *) usage ;;
         esac ;;
+    release-if) [ "$#${2:-}" = 2--run ] || usage; release_if_run ;;
+    hand-over) [ "$#${2:-}" = 3--pid ] || usage; hand_over "$3" ;;
     status) [ $# -eq 1 ] || usage; status ;;
+    free)
+        [ $# -eq 1 ] || usage
+        if [ -d "$LOCK" ]; then
+            status
+            exit 1
+        fi
+        say "free" ;;
     *) usage ;;
 esac

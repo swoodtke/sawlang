@@ -18,6 +18,9 @@ Checks, with no sawc built and no part run:
   never a user's, an enclosing run's kept;
 - every script a part runs exists, every directory sawc is built from is an
   input of the corpus differential, and every freestanding input exists;
+- what `.sawtracker/tests.json` names can run: each command starts with a
+  script git records as executable, and build.sh and tools/suite_lock.sh know
+  the words after it;
 - `corpusdiff.regressions`, the baseline's rule, over synthetic rows: a new
   bucket or key fails, an improvement included, as does a program the
   baseline lacks and a baseline row nothing measured; a changed detail does
@@ -32,6 +35,7 @@ import ast
 import contextlib
 import glob
 import io
+import json
 import os
 import re
 import signal
@@ -873,8 +877,43 @@ def check_fixpoint_mode():
                 os.environ[k] = v
 
 
+def check_server_commands():
+    """The server starts these from a fresh worktree, so a script's mode counts
+    as much as its words. The battery's three are held to the same before
+    tests.json names them."""
+    with open(os.path.join(REPO, ".sawtracker", "tests.json"), encoding="utf-8") as fh:
+        config = json.load(fh)
+    battery = {"command": ["sh", "-c", "./build.sh battery"],
+               "cleanup": ["tools/suite_lock.sh", "release-if", "--run"],
+               "idle_check": ["tools/suite_lock.sh", "free"]}
+    given = [config, battery] + [config[key] for key in ("periodic",) if key in config]
+    # A lock that is held, so no command can run what it names.
+    with tempfile.TemporaryDirectory() as root:
+        env = dict(os.environ, SAW_SUITE_LOCK=os.path.join(root, "lock"))
+        env.pop("SAWTRACKER_RUN", None)
+        env.pop("SAWTRACKER_KILLED_PGID", None)
+        os.mkdir(env["SAW_SUITE_LOCK"])
+        for block in given:
+            for key in ("command", "cleanup", "idle_check"):
+                argv = block.get(key)
+                if argv is None:
+                    continue
+                words = argv[2].split() if argv[:2] == ["sh", "-c"] else argv
+                script = words[0][2:] if words[0].startswith("./") else words[0]
+                mode = subprocess.run(["git", "ls-files", "-s", "--", script], cwd=REPO, capture_output=True,
+                                      text=True).stdout[:6]
+                check(mode == "100755", "%s: %s is not an executable script git tracks (mode %r)" % (key, script, mode))
+                if script == "build.sh":
+                    # The option that decides and lists, and takes no lock.
+                    words = words + [{"test": "--dry-run", "battery": "--list"}.get(words[1], "")]
+                r = subprocess.run(words, cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
+                check(r.returncode == (0 if script == "build.sh" else 1) and "usage: tools/suite_lock.sh" not in r.stderr,
+                      "%s: `%s` exits %d: %s" % (key, " ".join(words), r.returncode, (r.stdout + r.stderr)[:300]))
+
+
 def main():
     check_fixpoint_mode()
+    check_server_commands()
     check_plans()
     check_unread_list()
     check_parts()

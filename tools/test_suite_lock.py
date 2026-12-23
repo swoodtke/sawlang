@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The suite lock reports its holder, a heartbeat and the wait, and build.sh
-hands the wait to the gate.
+"""The suite lock reports its holder, a heartbeat and the wait, build.sh hands
+the wait to the gate, and a battery that is stopped or KILLed gives it back.
 
     python tools/test_suite_lock.py
 
@@ -8,13 +8,16 @@ Every case runs against a lock directory of its own (SAW_SUITE_LOCK), so this
 never touches, or waits on, the machine-wide lock. The build.sh case points
 SAW_PYTHON at a stub that stands in for patch_gate.py and reports what it saw.
 The --yield-to-gate cases point SAW_GATE_STATUS_CMD at a scripted tracker, so
-no case ever asks the real one.
+no case ever asks the real one. The battery cases run the real
+`./build.sh battery` and tools/battery.sh with a stub interpreter whose stages
+do what the case says.
 """
 import json
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,14 +39,31 @@ def check(cond, what, output=""):
         failures.append("%s%s" % (what, ("\n    " + output.replace("\n", "\n    ")) if output else ""))
 
 
-def env_for(lock):
-    return dict(os.environ, SAW_SUITE_LOCK=lock, SAW_SUITE_LOCK_HEARTBEAT="1",
-                SAW_SUITE_LOCK_POLL="1")
+def env_for(lock, **more):
+    """An environment for `lock`, without what a battery that runs this very
+    lane was given."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("SAWTRACKER_RUN", "SAWTRACKER_KILLED_PGID"))}
+    return dict(env, SAW_SUITE_LOCK=lock, SAW_SUITE_LOCK_HEARTBEAT="1", SAW_SUITE_LOCK_POLL="1", **more)
 
 
-def lock_tool(lock, *args, cwd=REPO):
-    return subprocess.run(["sh", LOCK_TOOL] + list(args), cwd=cwd, env=env_for(lock),
+def lock_tool(lock, *args, cwd=REPO, **more):
+    return subprocess.run(["sh", LOCK_TOOL] + list(args), cwd=cwd, env=env_for(lock, **more),
                           capture_output=True, text=True)
+
+
+def holder_of(lock):
+    try:
+        with open(os.path.join(lock, "holder")) as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def gone_pid():
+    """The pid of a process that has ended."""
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    return proc.pid
 
 
 def waiter(lock, command):
@@ -193,11 +213,31 @@ def lost_lock(root):
         lock_tool(lock, "release", "--force")
 
 
+def lost_to_its_own_checkout(root):
+    """A gate leaves the lock that a second run of its own checkout took: the
+    directory is the same, so only the pid tells the two apart."""
+    lock = os.path.join(root, "same")
+    stub = lock + ".python"
+    with open(stub, "w") as fh:
+        fh.write('#!/bin/sh\nsh "%s" release --force\nsh "%s" acquire --pid %s "the next run"\nexit 0\n'
+                 % (LOCK_TOOL, LOCK_TOOL, ME))
+    os.chmod(stub, 0o755)
+    r = subprocess.run(["./build.sh", "test"], cwd=REPO, env=env_for(lock, SAW_PYTHON=stub), capture_output=True,
+                       text=True, timeout=60)
+    check("command: the next run" in holder_of(lock) and "NOT released" in r.stdout,
+          "a gate leaves the lock that another run of its checkout took", r.stdout + r.stderr + holder_of(lock))
+    lock_tool(lock, "release", "--force")
+
+
+BATTERY_ENTRY = {"kind": "periodic", "label": "SL periodic main@4f2a9c1", "project": "SL", "run": "SL-r812"}
+
+
 def gate_report(running=None, queued=(), held=(), superseded=()):
     """A `sawtracker gate --json` report with one SL runner, plus another
     project's busy runner that a yielding acquire must ignore. Held and
     superseded entries follow the runnable ones in the same queue, with no
-    position, as the tracker lists them."""
+    position, as the tracker lists them. `running` is a patch, or a whole
+    entry such as BATTERY_ENTRY."""
     sl = {"runner": 0, "projects": ["SL"], "queued": [
         {"patch": p, "project": "SL", "position": i + 1} for i, p in enumerate(queued)]}
     sl["queued"] += [{"patch": p, "project": "SL", "held": "changes requested", "position": None,
@@ -205,7 +245,7 @@ def gate_report(running=None, queued=(), held=(), superseded=()):
     sl["queued"] += [{"patch": p, "project": "SL", "superseded": "revised", "position": None,
                       "eta": None} for p in superseded]
     if running:
-        sl["running"] = {"patch": running, "project": "SL", "elapsed": 30}
+        sl["running"] = running if isinstance(running, dict) else {"patch": running, "project": "SL", "elapsed": 30}
     other = {"runner": 1, "projects": ["SO"], "running": {"patch": "SO-9.p1", "project": "SO"},
              "queued": [{"patch": "SO-10.p1", "project": "SO", "position": 1}]}
     return json.dumps({"runners": [sl, other], "totals": {}})
@@ -425,11 +465,11 @@ def yield_budget(root):
     tracker = Tracker(root, "budget-holder")
     tracker.answer(gate_report())
     lock_tool(lock, "acquire", "--pid", ME, "scripted holder")
-    env = dict(tracker.env(lock), SAW_SUITE_YIELD_BUDGET_SECONDS="3")
+    env = dict(tracker.env(lock), SAW_SUITE_YIELD_BUDGET_SECONDS="6")
     proc = subprocess.Popen(["sh", LOCK_TOOL, "acquire", "--yield-to-gate", "--pid", ME, "outlived"],
                             cwd=REPO, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True)
-    time.sleep(5)
+    time.sleep(8)
     tracker.answer(gate_report(queued=["SL-672.p1"]))
     lock_tool(lock, "release")
     time.sleep(2)
@@ -500,16 +540,26 @@ def yield_status_failure(root):
 
 
 def status_exit_codes(root):
-    """gate_status.py answers 0 idle and 3 busy; 1 is the interpreter's own."""
+    """gate_status.py answers 0 idle and 3 busy; 1 is the interpreter's own.
+    The battery is not busy, a patch queued behind it is, and an entry with no
+    patch is named by its label."""
     tracker = Tracker(root, "codes")
-    for report, want in ((gate_report(), 0), (gate_report(running="SL-1.p1"), 3),
-                         (gate_report(queued=["SL-2.p1"]), 3)):
+    queued_battery = json.loads(gate_report())
+    queued_battery["runners"][0]["queued"] = [BATTERY_ENTRY]
+    labelled = {"kind": "other", "label": "SL something else", "project": "SL"}
+    for report, want, said in ((gate_report(), 0, ""), (gate_report(running="SL-1.p1"), 3, "SL-1.p1 running\n"),
+                               (gate_report(queued=["SL-2.p1"]), 3, "1 queued: SL-2.p1\n"),
+                               (gate_report(running=BATTERY_ENTRY), 0, ""),
+                               (json.dumps(queued_battery), 0, ""),
+                               (gate_report(running=BATTERY_ENTRY, queued=["SL-3.p1"]), 3, "1 queued: SL-3.p1\n"),
+                               (gate_report(running=labelled), 3, "SL something else running\n")):
         tracker.answer(report)
         r = subprocess.run([sys.executable, os.path.join(REPO, "tools", "gate_status.py"), "SL"],
                            cwd=REPO, env=tracker.env(os.path.join(root, "codes-lock")),
                            capture_output=True, text=True)
-        check(r.returncode == want, "gate_status.py exits %d for this report, not %d" % (want, r.returncode),
-              r.stdout + r.stderr)
+        check(r.returncode == want and r.stdout == said,
+              "gate_status.py exits %d for this report and says %r, not %d" % (want, said, r.returncode),
+              r.stdout + r.stderr + report)
 
 
 def yield_broken_script(root):
@@ -660,15 +710,580 @@ def dead_owner_at_acquire(root):
         lock_tool(lock, "release")
 
 
+def free_command(root):
+    """`free` is 0 with no lock and 1 with one, whoever holds it, and at once."""
+    lock = os.path.join(root, "asked")
+    r = lock_tool(lock, "free")
+    check(r.returncode == 0 and r.stdout == "suite lock: free\n", "free exits 0 when nobody holds the lock",
+          r.stdout + r.stderr)
+    lock_tool(lock, "acquire", "--pid", ME, "a holder")
+    asked = time.monotonic()
+    r = lock_tool(lock, "free")
+    took = time.monotonic() - asked
+    check(r.returncode == 1 and "held by pid %s (a holder" % ME in r.stdout, "free exits 1 and names the holder",
+          r.stdout + r.stderr)
+    check(took < 5, "free answers well inside ten seconds, not in %.1f" % took)
+    path = os.path.join(lock, "holder")
+    text = holder_of(lock).replace("pid: " + ME, "pid: %d" % gone_pid())
+    with open(path, "w") as fh:
+        fh.write(text)
+    check(lock_tool(lock, "free").returncode == 1, "a lock whose holder is dead is still held")
+    os.remove(path)
+    check(lock_tool(lock, "free").returncode == 1, "a lock with no holder file is still held")
+    lock_tool(lock, "release", "--force")
+
+
+def release_for_pid(root):
+    """`release --pid` tells apart two runs of one checkout and directory."""
+    lock = os.path.join(root, "for-pid")
+    lock_tool(lock, "acquire", "--pid", ME, "another run of this checkout")
+    r = lock_tool(lock, "release", "--pid", str(os.getppid()))
+    check(r.returncode == 1 and "NOT released" in r.stdout and "pid: " + ME in holder_of(lock),
+          "a release for another pid leaves the lock", r.stdout + r.stderr)
+    r = lock_tool(lock, "release", "--pid", ME)
+    check(r.returncode == 0 and not os.path.exists(lock), "a release for the holder's pid gives it back",
+          r.stdout + r.stderr)
+    r = lock_tool(lock, "release", "--pid", ME)
+    check(r.returncode == 1 and r.stdout == "suite lock: nothing to release: nobody holds it\n" and r.stderr == "",
+          "a release of a free lock says so", r.stdout + r.stderr)
+
+
+def release_if(lock, run=None, group=None):
+    more = {}
+    if run is not None:
+        more["SAWTRACKER_RUN"] = run
+    if group is not None:
+        more["SAWTRACKER_KILLED_PGID"] = str(group)
+    r = lock_tool(lock, "release-if", "--run", **more)
+    return r.returncode, r.stdout + r.stderr
+
+
+def release_if_run(root):
+    """release-if gives back the lock of the run it is told of, once that
+    run's group is gone, and refuses everything else."""
+    lock = os.path.join(root, "release-if")
+    gone = gone_pid()
+    rc, out = release_if(lock, "SL-r812", gone)
+    check(rc == 0 and "nobody holds it" in out, "release-if with no lock has nothing to do", out)
+
+    def refused(what, says, *told):
+        before = holder_of(lock)
+        rc, out = release_if(lock, *told)
+        check(rc == 1 and says in out and os.path.isdir(lock) and holder_of(lock) == before,
+              "release-if refuses %s" % what, out)
+
+    os.mkdir(lock)
+    refused("a lock with no holder file",
+            "lock held with no holder file; not released; clear it the verified-dead way", "SL-r812", gone)
+    os.rmdir(lock)
+    lock_tool(lock, "acquire", "--pid", ME, "a local run\nrun: SL-r812")
+    refused("a local run's lock, whatever its command says", "run SL-r812 does not hold it", "SL-r812", gone)
+    refused("a lock that names no run when it is told of none", "SAWTRACKER_RUN names no run", None, gone)
+    lock_tool(lock, "release", "--force")
+    lock_tool(lock, "acquire", "--pid", ME, "the battery", SAWTRACKER_RUN="SL-r812")
+    check("run: SL-r812\n" in holder_of(lock), "the holder file records the run", holder_of(lock))
+    refused("another run's lock", "run SL-r81 does not hold it. It is held by pid %s (the battery" % ME, "SL-r81", gone)
+    for group in (None, "", "0", "1", "-1", "x"):
+        refused("the group %r" % group, "names no process group", "SL-r812", group)
+    living = child_groups.start(["sleep", "60"])
+    try:
+        refused("a group that is still there", "process group %d of run SL-r812 is still there" % living.pid,
+                "SL-r812", living.pid)
+        # Dead and not reaped, as a KILLed group is at first.
+        child_groups.kill(living)
+        time.sleep(0.5)
+        rc, out = release_if(lock, "SL-r812", living.pid)
+        check(rc == 0 and not os.path.exists(lock) and "suite lock: released" in out,
+              "release-if gives back the KILLed run's lock", out)
+    finally:
+        end_group(living)
+        living.wait()
+    r = lock_tool(lock, "release-if")
+    check(r.returncode == 2, "release-if without --run is a usage error", r.stdout + r.stderr)
+
+
+def start_battery(root, name, stages, body, args=(), **more):
+    """(the process, its lock) of `./build.sh battery STAGES` as sawtracker
+    starts it, in a session of its own, with `body` run in place of each
+    stage's Python: $1 is the script and $L the lock's path, and the default
+    is to pass."""
+    lock = os.path.join(root, name)
+    stub = lock + ".python"
+    with open(stub, "w") as fh:
+        fh.write('#!/bin/sh\nPYTHON="%s"\nL="$SAW_SUITE_LOCK"\n'
+                 'case "$1" in tools/run_battery.py) exec "$PYTHON" "$@" ;; esac\n'
+                 'echo "$1" >> "$L.ran"\n%s\nexit 0\n' % (sys.executable, body))
+    os.chmod(stub, 0o755)
+    env = env_for(lock, SAW_PYTHON=stub, **more)
+    command = " ".join(["./build.sh", "battery"] + list(stages) + list(args))
+    return child_groups.start(["sh", "-c", command], cwd=REPO, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True), lock
+
+
+def ran(lock):
+    try:
+        with open(lock + ".ran") as fh:
+            return fh.read().split()
+    except OSError:
+        return []
+
+
+def await_until(cond, seconds=30):
+    deadline = time.monotonic() + seconds
+    while not cond() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return cond()
+
+
+def cache_of(out):
+    """The sawc cache a battery's output names, or None."""
+    m = re.search(r"^battery: sawc cache (/.*/\.build/gate-cache/battery-\d+) \(fresh", out, re.M)
+    return m and m.group(1)
+
+
+def drop_cache(out):
+    """A KILLed battery leaves its sawc cache."""
+    if cache_of(out):
+        shutil.rmtree(cache_of(out), ignore_errors=True)
+
+
+def battery_whole(root):
+    """A battery with nothing in its way runs every stage under the lock, and
+    exits with battery.sh's status."""
+    proc, lock = start_battery(root, "whole", (), 'cat "$L/holder" >> "$L.holders"', SAWTRACKER_RUN="SL-r1")
+    rc, out = finish(proc)
+    end_group(proc)
+    holders = open(lock + ".holders").read()
+    check(rc == 0 and re.search(r"battery: \d+ stage\(s\) GREEN", out), "a green battery exits 0, not %d" % rc, out)
+    for script in ("compiler/tests/run.py", "tools/gmgate.py", "tools/linux.py"):
+        check(script in ran(lock), "the battery runs %s" % script, out)
+    check(holders.count("command: ./build.sh battery\n") == len(ran(lock)) and "run: SL-r1\n" in holders,
+          "every stage runs under the battery's lock, which names the run", holders)
+    check(not os.path.exists(lock) and "handing it over" not in out, "it gives the lock back, once", out)
+    proc, lock = start_battery(root, "red", ("abidoc", "citations"), '[ "$1" != tools/check_citations.py ] || exit 7')
+    rc, out = finish(proc)
+    end_group(proc)
+    check(rc == 1 and "1 of 2 stage(s) FAILED" in out and not os.path.exists(lock),
+          "a red battery exits with the number of failed stages, not %d" % rc, out)
+    r = subprocess.run(["./build.sh", "battery", "--list"], cwd=REPO, env=env_for(os.path.join(root, "listed")),
+                       capture_output=True, text=True)
+    check(r.returncode == 0 and "gmgate" in r.stdout and "suite lock: " not in r.stdout,
+          "the list of the stages takes no lock", r.stdout + r.stderr)
+
+
+# A stage's child that leads a group of its own and ignores TERM.
+OWN_GROUP = """import os, sys
+sys.path.insert(0, os.path.join(%r, "tools"))
+import child_groups
+child_groups.install()
+child_groups.start(["sh", "-c", "trap '' TERM; echo $$ > %s.own.new; mv %s.own.new %s.own; sleep 60"]).wait()
+"""
+HANGING_LIMACTL = """#!/bin/sh
+if [ "$1" = list ]; then echo '{"name":"sawlang-linux","status":"Running"}'; exit 0; fi
+touch "$SAW_SUITE_LOCK.started"
+sleep 60
+"""
+# What a stage does on its way out: it says whether the lock is still held.
+LEAVING = 'if [ -f "$L/holder" ]; then echo held > "$L.end"; else echo free > "$L.end"; fi'
+# case -> (the stage and the one after it, what stands in for them, the file that
+# says the first runs). The Linux stage is the last.
+MID_STAGE = {
+    "a stage that ignores TERM for a while":
+        ("fixpoint abidoc", 'trap "" TERM; touch "$L.started"; sleep 1.5; mkdir -p "$SAWC_CACHE_DIR/late"; ' + LEAVING,
+         ".started"),
+    "a stage whose child in the same group outlives it":
+        ("corpusdiff abidoc", '(trap "" TERM; touch "$L.started"; sleep 1.5; ' + LEAVING + ') & sleep 60', ".started"),
+    "a stage with a child in a group of its own":
+        ("gmgate bench", 'exec "$PYTHON" "$L.own.py"', ".own"),
+    "a stage that is a function of two commands":
+        ("freestanding bench", 'case "$1" in tools/freestanding_runner.py) touch "$L.started"; sleep 60 ;; esac',
+         ".started"),
+    "the Linux stage inside a limactl call":
+        ("linux", '[ "$1" = tools/test_linux.py ] || exec "$PYTHON" "$@"', ".started"),
+}
+
+
+def battery_term_in_stage(root):
+    """A TERM to the battery's group inside a stage ends it with 143, and the
+    lock comes free once nothing of the stage is left."""
+    for number, (what, (stages, body, sign)) in enumerate(MID_STAGE.items()):
+        name = "mid-%d" % number
+        lock = os.path.join(root, name)
+        with open(lock + ".own.py", "w") as fh:
+            fh.write(OWN_GROUP % (REPO, lock, lock, lock))
+        tools = lock + ".bin"
+        os.mkdir(tools)
+        limactl = os.path.join(tools, "limactl")
+        with open(limactl, "w") as fh:
+            fh.write(HANGING_LIMACTL)
+        os.chmod(limactl, stat.S_IRWXU)
+        proc, lock = start_battery(root, name, stages.split(), body, PATH=tools + os.pathsep + os.environ["PATH"])
+        try:
+            started = await_path(lock + sign, proc)
+            held = "command: ./build.sh battery %s\n" % stages in holder_of(lock)
+            child_groups.kill(proc, signal.SIGTERM)
+            rc, out = finish(proc)
+        finally:
+            end_group(proc)
+        check(started and held, "%s: it ran, under the lock" % what, out)
+        check(rc == 143, "%s: a TERMed battery exits 143, not %s" % (what, rc), out)
+        check(not os.path.exists(lock) and "suite lock: released" in out, "%s: the lock comes free" % what, out)
+        check(cache_of(out) and not os.path.exists(cache_of(out)), "%s: its sawc cache is gone" % what, out)
+        check(not any("\n  %s — " % stage in out for stage in stages.split()[1:]), "%s: no later stage runs" % what, out)
+        if LEAVING in body:
+            end = open(lock + ".end").read() if os.path.exists(lock + ".end") else "never written"
+            check(end == "held\n", "%s: the lock is held until its last process ends, not %r" % (what, end), out)
+        if sign == ".own" and started:
+            own = int(open(lock + ".own").read())
+            check(not alive(own), "%s: that child is gone" % what, out)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def battery_term_alone(root):
+    """A TERM that reaches only the battery's first process ends the rest too,
+    and a stage that never ends is KILLed with what it started."""
+    proc, lock = start_battery(root, "alone", ("gmgate",), 'exec "$PYTHON" "$L.own.py"')
+    with open(lock + ".own.py", "w") as fh:
+        fh.write(OWN_GROUP % (REPO, lock, lock, lock))
+    try:
+        started = await_path(lock + ".own", proc)
+        proc.send_signal(signal.SIGTERM)
+        rc, out = finish(proc)
+    finally:
+        end_group(proc)
+    check(started and rc == 143 and not os.path.exists(lock), "a TERM to build.sh alone ends the battery, %s" % rc, out)
+    check(started and not alive(int(open(lock + ".own").read())), "and its stage's child", out)
+    proc, lock = start_battery(root, "stuck", ("gmgate",), 'trap "" TERM; touch "$L.started"; sleep 60; sleep 60',
+                               SAW_BATTERY_STOP_SECONDS="1")
+    try:
+        started = await_path(lock + ".started", proc)
+        child_groups.kill(proc, signal.SIGTERM)
+        rc, out = finish(proc)
+        left = child_groups._group_alive(proc.pid)
+    finally:
+        end_group(proc)
+    check(started and rc == 143 and not left and "battery: KILLed 1s after the signal: " in out
+          and not os.path.exists(lock), "a stage that ignores TERM for good is KILLed, then the lock comes free", out)
+
+
+# A runner that ignores TERM, with a child in a session of its own.
+STUCK_RUNNER = """import signal, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+sys.path.insert(0, "tools")
+import child_groups
+child = child_groups.start(["sleep", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+with open(sys.argv[1] + ".pid", "w") as fh:
+    fh.write(str(child.pid))
+open(sys.argv[1] + ".started", "w").close()
+time.sleep(60)
+"""
+
+
+def battery_stuck_with_a_group(root):
+    """A runner that ignores TERM is KILLed with its child in a session of its
+    own, so nothing of the stage outlives the lock."""
+    script = os.path.join(root, "stuck_runner.py")
+    with open(script, "w") as fh:
+        fh.write(STUCK_RUNNER)
+    proc, lock = start_battery(root, "stuck-own", ("gmgate",), 'exec "$PYTHON" "%s" "$L"' % script,
+                               SAW_BATTERY_STOP_SECONDS="1")
+    try:
+        started = await_path(lock + ".started", proc)
+        child_groups.kill(proc, signal.SIGTERM)
+        rc, out = finish(proc)
+    finally:
+        end_group(proc)
+    child = int(open(lock + ".pid").read()) if started else 0
+    gone = started and await_until(lambda: not alive(child), seconds=5)
+    if started and not gone:
+        os.kill(child, signal.SIGKILL)
+    check(started and rc == 143 and gone, "a stuck runner's child in a session of its own is KILLed too, exit %s" % rc,
+          out)
+
+
+# An interpreter for a battery whose one stage never ends by itself.
+def endless_stage(lock):
+    stub = lock + ".python"
+    with open(stub, "w") as fh:
+        fh.write('#!/bin/sh\ncase "$1" in tools/run_battery.py) exec "%s" "$@" ;; esac\n'
+                 'touch "$SAW_SUITE_LOCK.started"\nsleep 60\n' % sys.executable)
+    os.chmod(stub, 0o755)
+    return env_for(lock, SAW_PYTHON=stub)
+
+
+def battery_among_others(root):
+    """A battery in a group that its caller leads ends its own processes and
+    leaves the caller's."""
+    lock = os.path.join(root, "guest")
+    script = ('sleep 30 & echo $! > "$SAW_SUITE_LOCK.sibling"\n'
+              './build.sh battery abidoc & echo $! > "$SAW_SUITE_LOCK.battery"\n'
+              'wait $!; echo "battery $?"\n'
+              'kill -0 $(cat "$SAW_SUITE_LOCK.sibling") && echo sibling lives\n'
+              'kill $(cat "$SAW_SUITE_LOCK.sibling")')
+    proc = child_groups.start(["sh", "-c", script], cwd=REPO, env=endless_stage(lock), stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+    try:
+        started = await_path(lock + ".started", proc)
+        if started:
+            os.kill(int(open(lock + ".battery").read()), signal.SIGTERM)
+        else:
+            child_groups.kill(proc)
+        _, out = finish(proc)
+    finally:
+        end_group(proc)
+    check(started and "battery 143" in out and "sibling lives" in out and not os.path.exists(lock),
+          "a battery in its caller's group ends only its own", out)
+
+
+def battery_piped(root):
+    """`./build.sh battery | tee log`: the reader shares the battery's group,
+    and gets the last lines."""
+    lock = os.path.join(root, "piped")
+    script = 'mkfifo "$SAW_SUITE_LOCK.pipe"; cat < "$SAW_SUITE_LOCK.pipe" > "$SAW_SUITE_LOCK.read" & ' \
+             'exec ./build.sh battery abidoc > "$SAW_SUITE_LOCK.pipe" 2>&1'
+    proc = child_groups.start(["sh", "-c", script], cwd=REPO, env=endless_stage(lock), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL)
+    said = ""
+    try:
+        started = await_path(lock + ".started", proc)
+        proc.send_signal(signal.SIGTERM)
+        rc = proc.wait(timeout=60)
+
+        def last_line():
+            nonlocal said
+            said = open(lock + ".read").read() if os.path.exists(lock + ".read") else ""
+            return "battery: stopped by SIGTERM" in said
+        read = await_until(last_line, seconds=5)
+    finally:
+        end_group(proc)
+    check(started and rc == 143 and read, "the other end of the battery's pipe reads to its end, exit %s" % rc, said)
+
+
+def battery_term_anywhere(root):
+    """A TERM at any moment of a battery of short stages, so between two of
+    them as well, frees the lock."""
+    stages = ("citations", "toolchain", "abidoc", "patchgate", "childgroups", "floatvectors")
+    ends = []
+    for step in range(12):
+        proc, lock = start_battery(root, "any-%d" % step, stages, "", STEP=str(step))
+        try:
+            await_path(lock, proc)
+            time.sleep(0.04 * step)
+            child_groups.kill(proc, signal.SIGTERM)
+            rc, out = finish(proc)
+        finally:
+            end_group(proc)
+        ends.append((rc, len(ran(lock))))
+        check(rc in (0, 143) and not os.path.exists(lock), "a TERM %d ms after the lock is taken frees it (exit %s)"
+              % (40 * step, rc), out)
+    check(any(rc == 143 and 0 < stages_run < len(stages) for rc, stages_run in ends),
+          "no TERM of the sweep came between the first stage and the last: %r" % ends)
+
+
+def battery_term_waiting(root):
+    """A TERM to a battery that waits for the lock leaves the holder's alone."""
+    lock = os.path.join(root, "battery-waits")
+    lock_tool(lock, "acquire", "--pid", ME, "scripted holder")
+    proc, _ = start_battery(root, "battery-waits", ("abidoc",), "")
+    try:
+        waits = await_until(lambda: os.listdir(lock + ".waiters") if os.path.isdir(lock + ".waiters") else [])
+        child_groups.kill(proc, signal.SIGTERM)
+        rc, out = finish(proc)
+    finally:
+        end_group(proc)
+    check(waits and rc == 143 and "released" not in out
+          and "pid: " + ME in holder_of(lock) and not ran(lock),
+          "a TERM to a battery that waits leaves the holder's lock, exit %s" % rc, out + holder_of(lock))
+    check(os.listdir(lock + ".waiters") == [], "it is no waiter any more", repr(os.listdir(lock + ".waiters")))
+    lock_tool(lock, "release")
+
+
+def battery_killed(root):
+    """A KILLed battery leaves its lock held; release-if gives it back for
+    that run and no other."""
+    proc, lock = start_battery(root, "killed", ("gmgate",), 'touch "$L.started"; sleep 60', SAWTRACKER_RUN="SL-r7")
+    started = await_path(lock + ".started", proc)
+    child_groups.kill(proc)
+    rc, out = finish(proc)
+    end_group(proc)
+    drop_cache(out)
+    check(started and rc == -signal.SIGKILL and "run: SL-r7\n" in holder_of(lock), "a KILL leaves the lock held", out)
+    rc, out = release_if(lock, "SL-r8", proc.pid)
+    check(rc == 1 and "run: SL-r7\n" in holder_of(lock), "another run's cleanup leaves the lock", out)
+    rc, out = release_if(lock, "SL-r7", proc.pid)
+    check(rc == 0 and not os.path.exists(lock), "the KILLed run's cleanup gives it back", out)
+
+
+# The first stage ends once a run waits for the lock.
+UNTIL_WAITER = ('case "$1" in tools/check_citations.py)\n'
+                '    touch "$L.started"\n'
+                '    until [ -n "$(ls "$L.waiters" 2>/dev/null)" ]; do sleep 0.1; done ;; esac')
+
+
+def hand_over_to(root, name, report=None, later=None):
+    """(battery, lock, tracker, waiter) once a yielding local run waits behind
+    the first of a battery's two stages; `later` is what the tracker answers
+    from the waiter's second look on."""
+    proc, lock = start_battery(root, name, ("citations", "abidoc"), UNTIL_WAITER, SAWTRACKER_RUN="SL-r9")
+    await_path(lock + ".started", proc)
+    tracker = Tracker(root, name)
+    tracker.answer(report or gate_report(running=BATTERY_ENTRY))
+    return proc, lock, tracker, yielder(lock, tracker, "a local run")
+
+
+def battery_hands_over(root):
+    """Between two stages a waiting local run gets the lock, and the battery
+    goes on once it has it again."""
+    proc, lock, _, local = hand_over_to(root, "over")
+    try:
+        rc, out = finish(local)
+        taken = "command: a local run" in holder_of(lock)
+        time.sleep(2)
+        kept = "command: a local run" in holder_of(lock) and "tools/test_runtime_abi_doc.py" not in ran(lock)
+        lock_tool(lock, "release")
+        battery_rc, said = finish(proc)
+    finally:
+        end_group(proc)
+    check(rc == 0 and taken and "yielding" not in out, "a yielding run takes the lock between two stages", out + said)
+    check(kept, "no stage runs while that run holds the lock", said)
+    check("handing it over: another run waits for it" in said and "held by pid %s (a local run" % ME in said
+          and "acquired after waiting" in said, "the battery says what it waits for", said)
+    check(battery_rc == 0 and "tools/test_runtime_abi_doc.py" in ran(lock) and not os.path.exists(lock),
+          "the battery then ends as it would have, exit %s" % battery_rc, said)
+
+
+def battery_lost_its_lock(root):
+    """A battery whose lock was cleared and taken inside a stage runs no other
+    stage, leaves the new holder's lock and fails."""
+    proc, lock = start_battery(root, "cleared", ("citations", "abidoc"),
+                               'case "$1" in tools/check_citations.py)\n'
+                               '    touch "$L.started"\n'
+                               '    until [ -f "$L.go" ]; do sleep 0.1; done ;; esac')
+    try:
+        await_path(lock + ".started", proc)
+        lock_tool(lock, "release", "--force")
+        lock_tool(lock, "acquire", "--pid", ME, "the next run")
+        open(lock + ".go", "w").close()
+        rc, out = finish(proc)
+    finally:
+        end_group(proc)
+    check(rc != 0 and "tools/test_runtime_abi_doc.py" not in ran(lock) and "no other stage runs" in out,
+          "a battery that lost its lock runs no other stage, exit %s" % rc, out)
+    check("command: the next run" in holder_of(lock), "and leaves the new holder's lock", holder_of(lock) + out)
+    lock_tool(lock, "release", "--force")
+
+
+def battery_stopped_without_lock(root):
+    """A battery ended while a local run has the lock it handed over leaves
+    that run's lock, by TERM and by KILL with its cleanup."""
+    for name, sig in (("over-term", signal.SIGTERM), ("over-kill", signal.SIGKILL)):
+        proc, lock, _, local = hand_over_to(root, name)
+        try:
+            finish(local)
+            await_until(lambda: os.listdir(lock + ".waiters"))
+            child_groups.kill(proc, sig)
+            rc, out = finish(proc)
+        finally:
+            end_group(proc)
+        drop_cache(out)
+        if sig == signal.SIGTERM:
+            check(rc == 143, "%s: exit 143, not %s" % (name, rc), out)
+        else:
+            code, said = release_if(lock, "SL-r9", proc.pid)
+            check(code == 1 and "run SL-r9 does not hold it. It is held by pid %s (a local run" % ME in said,
+                  "%s: the cleanup refuses the local run's lock" % name, said)
+        check("command: a local run" in holder_of(lock) and "tools/test_runtime_abi_doc.py" not in ran(lock),
+              "%s: the local run keeps its lock" % name, out + holder_of(lock))
+        lock_tool(lock, "release")
+        # A battery KILLed while it waited left its waiter file behind.
+        lock_tool(lock, "acquire", "--pid", ME, "the next holder")
+        r = lock_tool(lock, "hand-over", "--pid", ME)
+        check(r.returncode == 0 and r.stdout == "", "%s: a dead waiter is no waiter" % name, r.stdout + r.stderr)
+        lock_tool(lock, "release")
+
+
+def battery_lock_retaken(root):
+    """A KILL in the stage after a hand-over: the lock taken again names the
+    run as the first one did."""
+    lock = os.path.join(root, "retaken")
+    body = UNTIL_WAITER + '\n[ "$1" != tools/test_runtime_abi_doc.py ] || { touch "$L.second"; sleep 60; }'
+    proc, _ = start_battery(root, "retaken", ("citations", "abidoc"), body, SAWTRACKER_RUN="SL-r9")
+    try:
+        await_path(lock + ".started", proc)
+        lock_tool(lock, "acquire", "--pid", ME, "a local run")
+        lock_tool(lock, "release")
+        second = await_path(lock + ".second", proc)
+        child_groups.kill(proc)
+        _, out = finish(proc)
+    finally:
+        end_group(proc)
+    drop_cache(out)
+    check(second and "pid: %d\nrun: SL-r9\ncommand: ./build.sh battery citations abidoc\n" % proc.pid
+          in holder_of(lock), "the lock taken again names the battery and its run", out + holder_of(lock))
+    rc, said = release_if(lock, "SL-r9", proc.pid)
+    check(rc == 0 and not os.path.exists(lock), "and its cleanup gives it back", said)
+
+
+def hand_over_alone(root):
+    """hand-over needs the caller to hold the lock, and takes the lock back
+    when the run that waited does not want it after all."""
+    lock = os.path.join(root, "hand-over")
+    r = lock_tool(lock, "hand-over", "--pid", ME)
+    check(r.returncode == 1 and not os.path.exists(lock), "hand-over without the lock fails", r.stdout + r.stderr)
+    lock_tool(lock, "acquire", "--pid", str(os.getppid()), "another run")
+    r = lock_tool(lock, "hand-over", "--pid", ME)
+    check(r.returncode == 1 and "command: another run" in holder_of(lock), "hand-over leaves another run's lock",
+          r.stdout + r.stderr)
+    lock_tool(lock, "release", "--force")
+    lock_tool(lock, "acquire", "--pid", ME, "a long run")
+    os.makedirs(lock + ".waiters", exist_ok=True)
+    never = os.path.join(lock + ".waiters", ME)
+    open(never, "w").close()
+    started = time.monotonic()
+    r = lock_tool(lock, "hand-over", "--pid", ME, SAW_SUITE_LOCK_HANDOVER="2")
+    took = time.monotonic() - started
+    check(r.returncode == 0 and "command: a long run" in holder_of(lock) and 1 < took < 10,
+          "a waiter that never takes the lock holds it up for the bound, not %.1f s" % took, r.stdout + r.stderr)
+    os.remove(never)
+    # Behind a holder a yielding run waits for the lock; once it is free, it
+    # turns to the patch that is queued, and is no waiter any more.
+    tracker = Tracker(root, "turned")
+    tracker.answer(gate_report(queued=["SL-680.p1"]))
+    proc = yielder(lock, tracker, "a local run")
+    await_until(lambda: os.listdir(lock + ".waiters"))
+    r = lock_tool(lock, "hand-over", "--pid", ME, SAW_SUITE_LOCK_HANDOVER="20")
+    check(r.returncode == 0 and "command: a long run" in holder_of(lock) and "handing it over" in r.stdout,
+          "the lock comes back when the waiter turns to the gate", r.stdout + r.stderr)
+    tracker.answer(gate_report())
+    lock_tool(lock, "release")
+    rc, out = finish(proc)
+    check(rc == 0 and "now yielding to the server's SL gate (1 queued: SL-680.p1)" in out
+          and "command: a local run" in holder_of(lock), "that run takes it later", out)
+    lock_tool(lock, "release")
+
+
 def main():
     child_groups.install()
     root = tempfile.mkdtemp(prefix="suite-lock-test-")
     try:
-        for case in (free_lock, other_checkout, held_lock, unknown_holder, build_sh, lost_lock, orphaned_waiter,
+        for case in (free_lock, other_checkout, held_lock, unknown_holder, build_sh, lost_lock,
+                     lost_to_its_own_checkout, orphaned_waiter,
                      term_releases, term_while_waiting, dead_owner_at_acquire, yield_idle,
                      yield_queued, yield_held, yield_running, yield_gives_back, yield_behind_holder,
                      yield_budget, yield_fallback, yield_status_failure, status_exit_codes,
-                     yield_broken_script):
+                     yield_broken_script, free_command, release_for_pid, release_if_run, battery_whole,
+                     battery_term_in_stage, battery_term_alone, battery_stuck_with_a_group,
+                     battery_among_others, battery_piped, battery_term_anywhere, battery_term_waiting,
+                     battery_killed, battery_hands_over, battery_lost_its_lock,
+                     battery_stopped_without_lock, battery_lock_retaken,
+                     hand_over_alone):
             case(root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -679,7 +1294,9 @@ def main():
     print("suite lock: OK: holder, another checkout's release, heartbeat, wait, unknown holder, build.sh, a lost lock, orphaned waiter, "
           "TERMed gate, TERMed waiter, dead owner, yield to an idle/queued/held/running gate, "
           "give back on a race, yield behind a holder, the yield budget, fallback, "
-          "a failing status command, the exit codes, a status script that is broken")
+          "a failing status command, the exit codes, a status script that is broken, "
+          "free, release for a pid and for a KILLed run, a battery: whole, TERMed in a stage, between two and "
+          "while waiting, stuck, among others, piped, KILLed, handing the lock over, losing it, stopped without it")
     return 0
 
 

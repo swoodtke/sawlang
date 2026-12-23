@@ -11,6 +11,10 @@ plain acquire on everything else, so a tracker it cannot read never costs a
 local run more than the plain lock would. Busy is not 1 because 1 is what the
 interpreter answers for its own failures (a syntax error, a failed import).
 
+The project's periodic battery is not busy, running or queued: it hands the
+suite lock over between its stages, so a local run waits for the lock and not
+for the whole battery.
+
 SAW_GATE_STATUS_CMD replaces `sawtracker gate --project PROJECT --json`, which
 is how tools/test_suite_lock.py stands a fixture in for the tracker.
 """
@@ -44,8 +48,18 @@ def query(project):
     return r.stdout, None
 
 
+def gates(entry, project):
+    """Whether `entry` is a run of `project` that local runs yield to."""
+    return isinstance(entry, dict) and entry.get("project") == project and entry.get("kind") != "periodic"
+
+
+def name(entry):
+    """A patch's id; what is no patch has a label instead."""
+    return str(entry.get("patch") or entry.get("label") or "?")
+
+
 def busy_runs(text, project):
-    """(running, queued) patch names for `project`; ValueError when the
+    """(running, queued) run names for `project`; ValueError when the
     report cannot answer the question."""
     report = json.loads(text)
     runners = report.get("runners") if isinstance(report, dict) else None
@@ -56,8 +70,8 @@ def busy_runs(text, project):
         if not isinstance(runner, dict):
             raise ValueError("a gate runner is not an object")
         run = runner.get("running")
-        if isinstance(run, dict) and run.get("project") == project:
-            running.append(str(run.get("patch", "?")))
+        if gates(run, project):
+            running.append(name(run))
         waiting = runner.get("queued") or []
         if not isinstance(waiting, list):
             raise ValueError("a gate runner's queue is not a list")
@@ -65,9 +79,8 @@ def busy_runs(text, project):
             # A held (changes requested) or superseded entry shares the queue
             # but never runs as it stands, so yielding to it would wait on
             # nothing.
-            if (isinstance(entry, dict) and entry.get("project") == project
-                    and not entry.get("held") and not entry.get("superseded")):
-                queued.append(str(entry.get("patch", "?")))
+            if gates(entry, project) and not entry.get("held") and not entry.get("superseded"):
+                queued.append(name(entry))
     return running, queued
 
 

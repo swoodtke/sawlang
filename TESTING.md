@@ -570,6 +570,25 @@ A KILL can't be caught, so a gate killed that way leaves the lock held. Release
 it with `tools/suite_lock.sh release --force` once `status` names a holder that
 is gone.
 
+`./build.sh battery` runs the full battery (below) under the same lock. A TERM,
+INT or HUP ends it with 128 plus the signal's number too, and it gives the lock
+back once the processes of the stage it was in are gone
+(`tools/run_battery.py`). It KILLs what is still there after 60 seconds, so
+whoever KILLs the battery itself should wait longer than that. Between two
+stages it gives the lock to a run that waits for it, and goes on once it has
+the lock again. So `--yield-to-gate` doesn't count a running or queued battery
+as a busy gate: a waiting run gets its turn at the end of the current stage.
+
+sawtracker's periodic battery uses two more commands:
+
+- `tools/suite_lock.sh free` exits 0 when nobody holds the lock and 1 when
+  somebody does, a dead holder included.
+- `tools/suite_lock.sh release-if --run` gives back the lock of a battery that
+  was KILLed. The holder file has to name the run in `SAWTRACKER_RUN`, and no
+  process of the group in `SAWTRACKER_KILLED_PGID` may be left. Otherwise it
+  changes nothing, says why and exits 1. A lock with no holder file is refused
+  too, since nothing says whose it is.
+
 ### Where each run gets its sawc cache
 
 sawc keeps std's front end (the std front cache) and split builds' unit
@@ -661,6 +680,7 @@ tools/battery.sh                     # everything
 tools/battery.sh --quick             # skip the slow lanes (gmgate, linux)
 tools/battery.sh compiler corpusdiff # named stages only
 tools/battery.sh --list              # what the stages are
+./build.sh battery                   # everything, holding the suite lock
 ```
 
 Everything a design brief runs before it is called landed, in one tracked

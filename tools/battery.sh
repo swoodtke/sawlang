@@ -17,6 +17,10 @@
 #   tools/battery.sh compiler fixpoint  # named stages only
 #   tools/battery.sh --list             # what the stages are
 #
+# sawtracker's periodic run on main is `./build.sh battery`, which holds the
+# suite lock around this script. The script itself takes no lock: by hand, use
+# `./build.sh battery [STAGE...]`, or take the lock first.
+#
 # The interpreter comes from $SAW_PYTHON, else ./.venv/bin/python under the
 # repo root, else python3 — so this runs from a worktree with no venv of its
 # own by pointing SAW_PYTHON at the main checkout's:
@@ -53,7 +57,7 @@ STAGES=(
     "corpusdiff|no|every tests/corpus program through sawc against v0.18.0's recorded snapshot: no verdict moved from the baseline|$PY compiler/tests/corpusdiff/corpusdiff.py gate"
     "citations|no|the files nothing compiles: stale DF/SL citations, committed conflict markers|$PY tools/check_citations.py"
     "toolchain|no|the toolchain resolver: four steps, the version check, the refusal|$PY tools/test_toolchain.py"
-    "suitelock|no|the suite lock names its holder, heartbeats, reports its wait; build.sh hands the wait to the gate and gives the lock back on a TERM|$PY tools/test_suite_lock.py"
+    "suitelock|no|the suite lock names its holder, heartbeats, reports its wait; build.sh hands the wait to the gate and gives the lock back on a TERM; a battery that is stopped or KILLed gives it back and lets a waiting run go first|$PY tools/test_suite_lock.py"
     "patchgate|no|the per-patch gate's decision per changed path, and the corpusdiff baseline's regression rule|$PY tools/test_patch_gate.py"
     "childgroups|no|a TERM to a runner ends every child group it started in a session of its own|$PY tools/test_child_groups.py"
     "floatvectors|no|the Float<->text vectors against CPython's own conversions|$PY tools/sawfloat.py verify --rule"
@@ -135,6 +139,18 @@ else
     echo "battery: sawc cache $SAWC_CACHE_DIR (fresh for this run, removed when it ends)"
 fi
 
+# Under `./build.sh battery` this names the process that holds the suite lock,
+# and a run that waits for the lock goes first between two stages. Unset for the
+# stages: a battery that one of them starts holds no lock to hand over.
+LOCK_PID="${SAW_BATTERY_LOCK_PID:-}"
+unset SAW_BATTERY_LOCK_PID
+give_way() {
+    [ -n "$LOCK_PID" ] || return 0
+    sh tools/suite_lock.sh hand-over --pid "$LOCK_PID" && return 0
+    echo "battery: the suite lock is not this run's any more, so no other stage runs"
+    exit $(( ${#FAILED[@]} + 1 ))
+}
+
 echo "battery: $REPO"
 echo "battery: python $PY"
 started=$(date +%s)
@@ -153,6 +169,7 @@ for entry in "${STAGES[@]}"; do
         SKIPPED+=("$name")
         continue
     fi
+    [ "$RAN" -eq 0 ] || give_way
     echo
     echo "=============================================================="
     echo "  $name — $desc"
