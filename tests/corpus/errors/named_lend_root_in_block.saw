@@ -12,7 +12,7 @@ func main() {
     var v = Vector<Cell>()
     try! v.push(Cell(n: 1))
     var i = 0
-    while var e = v.find(i) {
+    while &var e = v.find(i) {
         e.n += 1
         try! v.push(Cell(n: 0))
         i += 1

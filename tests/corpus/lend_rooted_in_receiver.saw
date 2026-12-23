@@ -55,7 +55,7 @@ extension Board {
         if i < 0 || i >= self.slots.len() { return None }
         borrow var entry = self.slots[i] {
             match entry {
-                case Filled(var c) -> { lend c },
+                case Filled(&var c) -> { lend c },
                 case Empty -> { return None }
             }
         }

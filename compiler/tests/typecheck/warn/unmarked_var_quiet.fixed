@@ -1,0 +1,46 @@
+// warns: 0
+// lint: unmarked-var
+// a `var` that is a value of the reader's own, and a `&var`, draw nothing: over a
+// local, a field that copies, a temporary, a getter's copy and an owned item, as
+// the payload of an owned local or a temporary, beside a `&var` whose local
+// stays in place, and a `borrow` block's (SL-1383)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+enum Slot { case Full(key: Int, res: Res), case Empty }
+extension Slot: NoCopy {}
+
+struct Shelf { count: Int?, res: Res? }
+extension Shelf: NoCopy {}
+
+func make() -> Int? { 1 }
+
+func main() {
+    var o = make()
+    if var n = o { n += 1; print(n) }
+    if &var n = o { n += 1 }
+    var s = Shelf(count: 1, res: Res(n: 1))
+    if var n = s.count { n += 1; print(n) }
+    if &var r = s.res { r.n = 2 }
+    while var n = make() { n += 1; print(n); break }
+    if var r = s.res.take() { r.n = 3; print(r.n) }
+    var v: Vector<Int> = [1]
+    if var n = v.get(0) { n += 1; print(n) }
+    if &var n = v.find(0) { n += 1 }
+    for var i in 0..2 { i += 1; print(i) }
+    match make() {
+        case Some(var n) -> { n += 1; print(n) }
+        case None -> {}
+    }
+    var kept = Slot.Full(key: 1, res: Res(n: 1))
+    match kept {
+        case Full(var k, &var r) -> { k += 1; r.n = k }
+        case Empty -> {}
+    }
+    match kept {
+        case Full(var k, var r) -> { k += 1; r.n = k; print(r.n) }
+        case Empty -> {}
+    }
+    borrow var n = v[0] { n += 1 }
+}

@@ -11,7 +11,7 @@ func reenter(l: &SpinLock<Int>) -> Int {
 func main() {
     let a = try! Arc<SpinLock<Int>>(value: SpinLock<Int>(value: 0))
     let b = a.copy()
-    let r = if var o = a.value().try_lock() {
+    let r = if &var o = a.value().try_lock() {
         o = 10
         reenter(&b.value())
     } else {

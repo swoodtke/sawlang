@@ -111,7 +111,7 @@ func looping(t: &var Table) {
 
 func bound(t: &var Table) {
     match t[1].kind {
-        case A(var k) -> {
+        case A(&var k) -> {
             print("bound {}", k)
             k = 9
         },
@@ -122,7 +122,7 @@ func bound(t: &var Table) {
 func unbound(t: &var Table) {
     t[1].kind = Kind.B
     match t[1].kind {
-        case A(var k) -> { k = 0 },
+        case A(&var k) -> { k = 0 },
         case B -> {
             print("unbound b")
             t[3].n = 2

@@ -419,10 +419,10 @@ fn spawn_in_window.closes_nothing(m: &var spawn_in_window.Meter) {
     loan L37: exclusive _4;  // ref at 77:13
     loan L38: exclusive _4;  // window w6 at 77:13
     loan L39: shared _75;  // argument at 78:22
-    loan L40: exclusive (*_76);  // ref at 77:20
-    loan L41: exclusive (*_78);  // argument at 77:49
-    loan L42: shared _2;  // argument at 77:36
-    loan L43: shared _2;  // handle at 77:36
+    loan L40: exclusive (*_76);  // ref at 77:21
+    loan L41: exclusive (*_78);  // argument at 77:50
+    loan L42: shared _2;  // argument at 77:37
+    loan L43: shared _2;  // handle at 77:37
     loan L44: exclusive _4;  // argument at 69:13
     loan L45: shared _2;  // argument at 69:13
     loan L46: exclusive _6;  // argument at 70:13
@@ -435,8 +435,8 @@ fn spawn_in_window.closes_nothing(m: &var spawn_in_window.Meter) {
     loan L53: shared _2;  // argument at 73:13
     loan L54: shared _4;  // argument at 75:13
     loan L55: shared _2;  // argument at 75:13
-    loan L56: exclusive _4;  // argument at 77:36
-    loan L57: shared _2;  // argument at 77:36
+    loan L56: exclusive _4;  // argument at 77:37
+    loan L57: shared _2;  // argument at 77:37
 
     bb0: {
         [U U U U U U U U U U U U U U U U U U U U U U U U U U U U U U] {} _3 = call std.taskgroup.TaskGroup.init() (owner std.taskgroup.TaskGroup) [] -> [return: bb1];

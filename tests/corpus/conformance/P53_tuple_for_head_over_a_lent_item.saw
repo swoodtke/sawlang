@@ -84,7 +84,7 @@ func main() {
     }
 
     var grid = Grid(pairs: move pairs)
-    for var (n, _) in grid.walk() {
+    for var (n, _) in grid.walk() {    // unmarked: `&var` takes no tuple (SL-1383)
         n = n * 100
     }
     print("written {} {}", grid.pairs[0].0, grid.pairs[1].0)

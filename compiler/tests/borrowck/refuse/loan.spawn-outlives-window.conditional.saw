@@ -19,7 +19,7 @@ func bump(n: &var Int) -> Int {
 func main() {
     var m = Meter(value: 0, uses: 0)
     var g = TaskGroup()
-    if var x = m.counted(true) {
+    if &var x = m.counted(true) {
         let _ = g.spawn(bump(&var x))
     }
     g.join()

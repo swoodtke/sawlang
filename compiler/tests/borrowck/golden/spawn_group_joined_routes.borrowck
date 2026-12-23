@@ -332,7 +332,7 @@ fn spawn_group_joined_routes.arc_route() {
     place (_5 as Ok).0: std.arc.Arc<std.taskgroup.TaskGroup>;  // (_5 as Ok).0
     loan L0: exclusive _3;  // ref at 81:5
     loan L1: exclusive _3;  // window w0 at 81:5
-    loan L2: exclusive (*(_7 as Some).0);  // ref at 82:16
+    loan L2: exclusive (*(_7 as Some).0);  // ref at 82:17
     loan L3: shared _1;  // argument at 83:36
     loan L4: shared (*_9);  // argument at 83:21
     loan L5: shared (*_9);  // handle at 83:21

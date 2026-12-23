@@ -19,7 +19,7 @@ struct Table { slots: [Slot; 1] }
 extension Table {
     func find(&var self) borrows -> &var Cell? {
         match self.slots[0] {
-            case Full(_, var v) -> { lend v },
+            case Full(_, &var v) -> { lend v },
             case Empty -> { return None }
         }
     }
@@ -28,14 +28,14 @@ extension Table {
 func main() {
     var m = Map<String, Hit>()
     m["a"] = Hit(hits: 1)
-    if var e = m.find(&"a") { e.hits += 1 } else { m["a"] = Hit(hits: 0) }
-    if var e = m.find(&"zz") { e.hits += 1 } else { m["zz"] = Hit(hits: 9) }
+    if &var e = m.find(&"a") { e.hits += 1 } else { m["a"] = Hit(hits: 0) }
+    if &var e = m.find(&"zz") { e.hits += 1 } else { m["zz"] = Hit(hits: 9) }
     print("{m["a"].hits} {m["zz"].hits}")
     var v = Vector<Cell>()
     try! v.push(Cell(n: 1))
     try! v.push(Cell(n: 2))
     var i = 0
-    while var e = v.find(i) {
+    while &var e = v.find(i) {
         e.n += 10
         i += 1
     }

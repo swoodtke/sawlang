@@ -38,7 +38,7 @@ extension C {
 func main() {
     var c = C(slot: fresh(), sl: Sl.Full(e: fresh()))
     match c.find(0) {
-        case Some(var e) -> {
+        case Some(&var e) -> {
             if let x = c.find(0) {
                 borrow let r = x.items[0] {
                     grow(&var e.items)

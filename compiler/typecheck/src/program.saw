@@ -1195,6 +1195,7 @@ extension TcProgram {
     // ENTRY POINTS:
     //     warn_prefix
     //     keep_prefix
+    //     record_unmarked
     public func lint_record(&var self, m: Int, id: Int, lint: Lint, form: String, message: String,
                             fix_start: Int, fix_end: Int, fix_text: String, kept: Bool) {
         let n = self.res.nodes[id]

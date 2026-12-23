@@ -28,14 +28,14 @@ struct Table { slots: [Slot; 1] }
 extension Table {
     func value(&var self) borrows -> &var Entry? {
         match self.slots[0] {
-            case Full(_, var v) -> { lend v },
+            case Full(_, &var v) -> { lend v },
             case Empty -> { return None }
         }
     }
 }
 
 func forms(st: &var Store, t: &var Table) -> Int {
-    if var e = st.find(0) {
+    if &var e = st.find(0) {
         e.n += 1
     } else {
         st.items[0] = Entry(n: 0)
@@ -44,12 +44,12 @@ func forms(st: &var Store, t: &var Table) -> Int {
         print(e.n)
     }
     var i = 0
-    while var e = st.find(i) {
+    while &var e = st.find(i) {
         e.bump()
         i += 1
     }
     borrow var e = st.find(0) {
-        if var x = e {
+        if &var x = e {
             x.n += 2
         }
     }

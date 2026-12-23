@@ -1,0 +1,17 @@
+// warns: 2
+// lint: unmarked-var
+// fix: none
+// a tuple whose `var` writes the parts of the original is reported and left as
+// written, since `&var` takes one name (SL-1383)
+// message: `var (a, b)` binds the parts of the original, and a later release refuses it unmarked: bind the whole, `if &var pair = …`, and write `pair.0`
+// message: bind the whole, `while &var pair = …`, and write `pair.0`
+
+func main() {
+    var pairs: Vector<(Int, Int)> = [(1, 2)]
+    if var (a, b) = pairs.find(0) { a = b }
+    while var (a, _) = pairs.find(0) {
+        a = 3
+        break
+    }
+    print(pairs[0].0)
+}

@@ -28,7 +28,7 @@ func peek(s: &Slot) -> Int {
 
 func poke(s: &var Slot) {
     match s {
-        case Full(var c) -> { c.n = 9 },
+        case Full(&var c) -> { c.n = 9 },
         case Empty -> {}
     }
 }

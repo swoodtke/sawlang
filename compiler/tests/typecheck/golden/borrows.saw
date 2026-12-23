@@ -25,7 +25,7 @@ func forms(r: &var Row, o: Int?) -> Int {
         cell + 1
     }
     r[1] += before
-    if var found = r.find(2) {
+    if &var found = r.find(2) {
         found += 1
     }
     match o {

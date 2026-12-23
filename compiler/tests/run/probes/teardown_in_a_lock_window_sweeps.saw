@@ -29,7 +29,7 @@ func dumping_member() -> Int {
 func in_an_arm() -> Int {
     yield_now()
     match LOCK.try_lock() {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             var g = TaskGroup()
             let _ = g.spawn(work())
             c += 1

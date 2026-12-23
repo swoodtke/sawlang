@@ -49,7 +49,7 @@ func fresh() -> Row {
 
 func matched(r: &var Row, i: Int) -> Int {
     match r.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             c.n += 1
             c.n
         },
@@ -59,7 +59,7 @@ func matched(r: &var Row, i: Int) -> Int {
 
 func matched_var(r: &var Row, i: Int) -> Int {
     match r.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             c.n += 2
             c.n
         },
@@ -75,7 +75,7 @@ func present(r: &var Row, i: Int) -> Int {
 }
 
 func unwrapped(r: &var Row, i: Int) -> Int {
-    if var c = r.find(i) {
+    if &var c = r.find(i) {
         c.n += 3
         c.n
     } else {
@@ -85,7 +85,7 @@ func unwrapped(r: &var Row, i: Int) -> Int {
 
 func nested(r: &var Row, other: &var Row, i: Int) -> Int {
     match r.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             match other.find(i + 1) {
                 case Some(d) -> c.n * 10 + d.n * 5 + 5,
                 case None -> -1
@@ -128,7 +128,7 @@ func assigned(r: &var Row, i: Int) -> Int {
 
 func blocked(r: &var Row, i: Int) -> Int {
     borrow var e = r.find(i) {
-        if var c = e {
+        if &var c = e {
             c.n += 1
             c.n
         } else {
@@ -146,7 +146,7 @@ func guarded(r: &var Row, i: Int) -> Int {
 
 func driven_matched(r: &var Row, i: Int) -> Int {
     match r.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             yield_now()
             c.n += 1
             c.n
@@ -160,7 +160,7 @@ func driven_matched(r: &var Row, i: Int) -> Int {
 
 func driven_matched_var(r: &var Row, i: Int) -> Int {
     match r.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             yield_now()
             c.n += 2
             c.n
@@ -186,7 +186,7 @@ func driven_present(r: &var Row, i: Int) -> Int {
 }
 
 func driven_unwrapped(r: &var Row, i: Int) -> Int {
-    if var c = r.find(i) {
+    if &var c = r.find(i) {
         yield_now()
         c.n += 3
         c.n
@@ -198,7 +198,7 @@ func driven_unwrapped(r: &var Row, i: Int) -> Int {
 
 func driven_nested(r: &var Row, other: &var Row, i: Int) -> Int {
     match r.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             yield_now()
             match other.find(i + 1) {
                 case Some(d) -> {
@@ -235,7 +235,7 @@ func driven_let_bound(r: &var Row, i: Int) -> Int {
 func driven_blocked(r: &var Row, i: Int) -> Int {
     borrow var e = r.find(i) {
         yield_now()
-        if var c = e {
+        if &var c = e {
             yield_now()
             c.n += 1
             c.n

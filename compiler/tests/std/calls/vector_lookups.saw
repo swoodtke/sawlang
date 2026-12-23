@@ -25,7 +25,7 @@ func main() -> Int {
     let got = v.get(0) ?? Entry(n: 0)
     let missing = v.get(5)
     v.find(0)!.n += 10
-    if var e = v.find(0) {
+    if &var e = v.find(0) {
         e.n += 1
     }
     var toks = Vector<Token>()

@@ -1,6 +1,7 @@
 // probe: stated
 // about: a `match` arm's `var` payload over a lent place writes it in place through the exclusive accessor, direct, nested, beside a `let` arm, guarded, over an unconditional lend and a forced one, a subscript and a `&var` root, with each half of a hand-written pair saying which ran (SL-906)
 // speeds: -O0 -O2
+// Kept in the unmarked spelling, which this release still takes and a later one refuses (SL-1383)
 // leaks: none
 // prints: synthesized 5 6 7 8 9 10
 // prints: find exclusive

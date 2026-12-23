@@ -90,7 +90,7 @@ extension Table {
         }
         self.run_gate()
         match self.slots[i] {
-            case Filled(var v) -> { lend v },
+            case Filled(&var v) -> { lend v },
             case Empty -> { return None }
         }
     }

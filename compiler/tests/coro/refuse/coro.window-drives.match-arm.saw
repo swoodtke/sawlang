@@ -26,7 +26,7 @@ func work() -> Int {
 func bump() -> Int {
     yield_now()
     match boot_slot(true) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             var g = TaskGroup()
             let _ = g.spawn(work())
             c += 1

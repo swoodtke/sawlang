@@ -24,7 +24,8 @@ public enum Lint: UInt8 {
     case UnwrittenVar = 14,
     case RedundantCopy = 15,
     case RedundantUnsafe = 16,
-    case ExternInSafe = 17
+    case ExternInSafe = 17,
+    case UnmarkedVar = 18
 }
 
 @synthesize
@@ -44,7 +45,7 @@ public enum LintGroup: UInt8 {
 }
 
 // How many categories and groups the registry holds.
-public static LINT_COUNT: Int = 18
+public static LINT_COUNT: Int = 19
 public static LINT_GROUP_COUNT: Int = 6
 
 extension Lint {
@@ -68,7 +69,8 @@ extension Lint {
             case UnwrittenVar -> "unwritten-var",
             case RedundantCopy -> "redundant-copy",
             case RedundantUnsafe -> "redundant-unsafe",
-            case ExternInSafe -> "extern-in-safe"
+            case ExternInSafe -> "extern-in-safe",
+            case UnmarkedVar -> "unmarked-var"
         }
     }
 
@@ -91,7 +93,8 @@ extension Lint {
             case UnwrittenVar -> LintGroup.Redundant,
             case RedundantCopy -> LintGroup.Redundant,
             case RedundantUnsafe -> LintGroup.Redundant,
-            case ExternInSafe -> LintGroup.Migration
+            case ExternInSafe -> LintGroup.Migration,
+            case UnmarkedVar -> LintGroup.Migration
         }
     }
 
@@ -115,7 +118,8 @@ extension Lint {
             case UnwrittenVar -> true,
             case RedundantCopy -> true,
             case RedundantUnsafe -> true,
-            case ExternInSafe -> true
+            case ExternInSafe -> true,
+            case UnmarkedVar -> true
         }
     }
 
@@ -139,7 +143,8 @@ extension Lint {
             case UnwrittenVar -> true,
             case RedundantCopy -> true,
             case RedundantUnsafe -> true,
-            case ExternInSafe -> false
+            case ExternInSafe -> false,
+            case UnmarkedVar -> true
         }
     }
 
@@ -163,7 +168,8 @@ extension Lint {
             case UnwrittenVar -> "a `var` binding that nothing writes, which `let` spells",
             case RedundantCopy -> "a `.copy()` of a place of a Copy type where an implicit copy does the same",
             case RedundantUnsafe -> "an `unsafe` function whose signature and body touch no unsafe type",
-            case ExternInSafe -> "nothing: naming an extern not declared `safe` from a function not declared `unsafe` is a compile error, and the name stays registered so a stale allow is reported as unused"
+            case ExternInSafe -> "nothing: naming an extern not declared `safe` from a function not declared `unsafe` is a compile error, and the name stays registered so a stale allow is reported as unused",
+            case UnmarkedVar -> "a `var` binding that writes the original in place, which `&var` marks"
         }
     }
 

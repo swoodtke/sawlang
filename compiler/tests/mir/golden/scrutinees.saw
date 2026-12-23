@@ -71,7 +71,7 @@ func match_borrow_let_copy(tags: &Vector<Tag>, i: Int) -> Int {
 func match_borrow_var(slots: &var Vector<Slot>, i: Int) -> Int {
     borrow var lent = slots[i] { match lent {
         case Empty -> 0,
-        case Occupied(var k) -> k.name.len()
+        case Occupied(&var k) -> k.name.len()
     } }
 }
 
@@ -95,7 +95,7 @@ func match_parameter(s: &Slot) -> Int {
 func match_parameter_var(s: &var Slot) -> Int {
     match s {
         case Empty -> 0,
-        case Occupied(var k) -> k.name.len()
+        case Occupied(&var k) -> k.name.len()
     }
 }
 
@@ -137,7 +137,7 @@ extension Holder {
     func match_field_var(&var self) -> Int {
         match self.slot {
             case Empty -> 0,
-            case Occupied(var k) -> k.name.len()
+            case Occupied(&var k) -> k.name.len()
         }
     }
 

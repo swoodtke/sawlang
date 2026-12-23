@@ -32,7 +32,7 @@ func main() {
     var g = TaskGroup()
     let element = g.spawn(bump(&var v[1]))
     print("element {}", element.join())
-    if var x = v.find(0) {
+    if &var x = v.find(0) {
         let _ = g.spawn(bump(&var x))
     }
     g.join()

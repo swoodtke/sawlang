@@ -7513,7 +7513,9 @@ and `for var` bind the place itself, and so does a `var` payload in a `match`
 over a lend, a field, an element, `self` or a `&var` parameter. Those are the
 older spellings of `&var`, and a later release refuses them (SL-1383, which
 supersedes the part of SL:borrowing §12.2 that gave an unmarked `var` this
-meaning; the rest of that section stands):
+meaning; the rest of that section stands). The
+`unmarked-var` [lint category](#lint-categories) reports each one, and
+`sawc fix` writes the `&var`:
 
 ```saw-fragment
 if var e = m.find(&k) { e.count += 1 }     // older
@@ -17835,6 +17837,7 @@ wherever a category's is.
 | `redundant-copy` | redundant | `e.copy()` where `e` is a place of a Copy type (a type parameter bounded `Copy` included) handed on whole as a `let`'s initializer, a call argument, an assignment's right side or a `return`'s value, so the implicit copy does the same; a call's result, a receiver, a `&` operand and a place read through a reference are not reported | yes | on |
 | `redundant-unsafe` | redundant | an `unsafe` function whose signature, default values and body (a closure's included) touch no unsafe type or `unsafe static var`, which is the same contact rule that requires `unsafe` ([Unsafe Code](#unsafe-code--unsafe-types-and-the-functions-that-touch-them)); the conformer of an `unsafe` requirement, a requirement, a trait's default body, and a function whose signature names a type parameter are exempt | yes | on |
 | `extern-in-safe` | migration | nothing: naming an `extern` function not declared `safe` from a function not declared `unsafe` is the compile error `unsafe.undeclared` in every module (see [Safe externs](#safe-externs)). The name stays registered, so an `@lint(allow=extern-in-safe)` that is left over is reported by `unused-lint` | no | on |
+| `unmarked-var` | migration | a `var` binding that writes the original in place: over a lend in an `if`, `while` or `for` head, and as a payload in a `match` over a lend, a field, an element, `self` or a `&var` parameter (see [Reference bindings](#reference-bindings-var)). The fix-it writes `&var`. A tuple there (`if var (a, b) = …`) is reported with no fix-it, since `&var` takes one name | yes | on |
 
 The groups are `redundant`, `unused`, `suspicious`, `style`, `docs` and
 `migration`. No category's name starts with `no-`.

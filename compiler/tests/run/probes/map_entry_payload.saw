@@ -42,7 +42,7 @@ func main() {
     }
 
     let nine = name(9)
-    if var f = m.find(&nine) {
+    if &var f = m.find(&nine) {
         try! f.push(90)
     }
     borrow var eleven = m[name(11)] {

@@ -469,7 +469,7 @@ func main() {
   a lend, no `var` stands beside a `&var` at all. A guard writes no binding.
 - An unmarked `var` over a lend, or as a payload of a borrowed scrutinee, still
   writes in place. That is the older spelling, and a later release refuses it:
-  never write it.
+  never write it. `unmarked-var` reports it and `sawc fix` writes the `&var`.
 - `guard let x = maybe else { return }` and `guard cond else { … }` must leave
   the scope. `while let` has no `else`.
 - There is no `if let` over a `Result`: use `try?`, `match` or an inline catch.

@@ -29,7 +29,7 @@ func main() {
 
     var shared = try! Arc(value: TaskGroup())
     borrow var u = shared.unique() {
-        if var g = u {
+        if &var g = u {
             let h = g.spawn(reader(&v))
             print("arc task read {}", h.join())
         }

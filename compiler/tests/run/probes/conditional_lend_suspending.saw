@@ -31,7 +31,7 @@ extension Gate {
 }
 
 func bump(v: &var Vector<Int>) -> Int {
-    if var e = v.find(1) {
+    if &var e = v.find(1) {
         yield_now()
         e += 100
         e
@@ -43,7 +43,7 @@ func bump(v: &var Vector<Int>) -> Int {
 func bump_block(v: &var Vector<Int>) -> Int {
     borrow var e = v.find(2) {
         yield_now()
-        if var x = e {
+        if &var x = e {
             yield_now()
             x += 200
             x
@@ -73,7 +73,7 @@ func looked(m: &Map<String, Int>) -> Int {
 }
 
 func uniquely(a: &var Arc<Int>) -> Int {
-    if var p = a.unique() {
+    if &var p = a.unique() {
         yield_now()
         p += 1
         p
@@ -84,7 +84,7 @@ func uniquely(a: &var Arc<Int>) -> Int {
 
 func locked(l: &SpinLock<Int>) -> Int {
     yield_now()
-    if var n = l.try_lock() {
+    if &var n = l.try_lock() {
         n
     } else {
         0
@@ -92,7 +92,7 @@ func locked(l: &SpinLock<Int>) -> Int {
 }
 
 func shut(g: &var Gate, open: Bool) -> Int {
-    if var x = g.through(open) {
+    if &var x = g.through(open) {
         x
     } else {
         yield_now()

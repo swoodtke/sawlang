@@ -1,0 +1,26 @@
+// warns: 1
+// lint: unmarked-var
+// `@lint(allow=unmarked-var)` and its group keep the older spelling where it
+// stands; the function beside them is still reported (SL-1383)
+// message: write `if &var n`
+
+@lint(allow=unmarked-var)
+func kept(v: &var Vector<Int>) {
+    if var n = v.find(0) { n += 1 }
+}
+
+@lint(allow=migration)
+func kept_by_group(v: &var Vector<Int>) {
+    if var n = v.find(0) { n += 1 }
+}
+
+func reported(v: &var Vector<Int>) {
+    if &var n = v.find(0) { n += 1 }
+}
+
+func main() {
+    var v: Vector<Int> = [1]
+    kept(&var v)
+    kept_by_group(&var v)
+    reported(&var v)
+}

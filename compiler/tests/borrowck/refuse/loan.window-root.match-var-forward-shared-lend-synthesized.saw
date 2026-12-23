@@ -43,7 +43,7 @@ extension O: NoCopy {}
 extension O {
     func get(&var self) borrows -> &E {
         match self.inner.sat(0) {
-            case Full(var e) -> {
+            case Full(&var e) -> {
                 if let xs = self.inner.sfind(0) {
                     match xs {
                         case Full(x) -> {

@@ -45,12 +45,12 @@ func main() {
         try! xs.push(3)
     }
     print("pushed {}", lists["xs"].len())
-    if var found = lists.find(&"xs") {
+    if &var found = lists.find(&"xs") {
         try! found.push(4)
     }
     print("found {}", lists["xs"].len())
 
-    if var ys = lists.find(&"ys") {
+    if &var ys = lists.find(&"ys") {
         try! ys.push(0)
     } else {
         let _ = try! lists.insert("ys", [9])
@@ -70,7 +70,7 @@ func main() {
         entry.hits += 1
         try! entry.log.push("second")
     }
-    if var again = ledgers.find(&"main") {
+    if &var again = ledgers.find(&"main") {
         again.hits += 1
         try! again.log.push("third")
     }

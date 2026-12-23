@@ -79,7 +79,7 @@ func arc_route() -> Int {
     var v: Vector<Int> = [1, 2, 3]
     var shared = try! Arc(value: TaskGroup())
     borrow var u = shared.unique() {
-        if var g = u {
+        if &var g = u {
             let _ = g.spawn(reader(&v))
             g.join()
         }

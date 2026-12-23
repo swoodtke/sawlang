@@ -9016,6 +9016,9 @@ extension TcProgram {
             } else if self.has_alt(head, Alt.Expr_WhileLet_Let) || self.has_alt(head, Alt.Expr_WhileLet_Var) {
                 kind = PatternHead.WhileLet
             }
+            if writable {
+                self.record_unmarked(head, target, if kind == PatternHead.WhileLet { "while" } else { "if" }, " = ")
+            }
             self.bind_place_pattern(target, self.arg_of(t, 0), writable, kind)
             return
         }
@@ -10274,6 +10277,8 @@ extension TcProgram {
             if writable && not self.next_lends_exclusively(e) {
                 self.refuse_for_var_lend(e, seq, t)
                 exclusive = false
+            } else if self.has_alt(e, Alt.Expr_For_Var) {
+                self.record_unmarked(e, target, "for", " in ")
             }
             self.bind_place_pattern(target, item, exclusive, PatternHead.For)
         } else {
@@ -17096,6 +17101,7 @@ extension TcProgram {
     func var_pattern(&var self, p: Int, t: Int, from: TcOrigin) {
         if from == TcOrigin.Borrowed || from == TcOrigin.Lent {
             self.bind_borrow(p, t, true)
+            self.record_unmarked(p, p, "", "")
             return
         }
         let leaf = self.res.first_leaf(p)
@@ -17104,6 +17110,50 @@ extension TcProgram {
             return
         }
         self.bind_part(p, leaf, t, from)
+    }
+
+    // THE `unmarked-var` rule: a `var` that binds the original in place, the
+    // older spelling of `&var`. `at` is the head, whose construct is `word`
+    // and whose subject follows `joint`, or a payload's own pattern, with no
+    // `word`. The fix-it writes the `&`; a tuple, which takes no `&var`, has
+    // none.
+    // ENTRY POINTS:
+    //     check_optional_binding (`if var`, `while var` over a lend)
+    //     for_expr (`for var` over an iterator that lends `&var`)
+    //     var_pattern (a payload of a borrowed scrutinee)
+    func record_unmarked(&var self, at: Int, target: Int, word: String, joint: String) {
+        let m = self.current
+        // An `if` head begins at its own `var`; a loop's node begins at its
+        // keyword.
+        let loops = word.equals("while") || word.equals("for")
+        let mark = self.prefix_word(m, self.res.nodes[at].start + (if loops { word.len() } else { 0 }), "var")
+        if mark < 0 {
+            return
+        }
+        var msg = StringBuilder()
+        if self.has_alt(target, Alt.Pat_Tuple_Positional) {
+            try! msg.append("`var ")
+            try! msg.append(self.text(m, target))
+            try! msg.append("` binds the parts of the original, and a later release refuses it unmarked: bind the whole, `")
+            try! msg.append(word)
+            try! msg.append(" &var pair")
+            try! msg.append(joint)
+            try! msg.append("…`, and write `pair.0`")
+            self.lint_record(m, at, Lint.UnmarkedVar, "tuple", msg.build(), -1, -1, "", false)
+            return
+        }
+        let name = self.text(m, self.res.first_leaf(target))
+        try! msg.append("`var ")
+        try! msg.append(name)
+        try! msg.append("` binds the original, so a write through it lands there, and a later release refuses it unmarked: write `")
+        if word.len() > 0 {
+            try! msg.append(word)
+            try! msg.append(" ")
+        }
+        try! msg.append("&var ")
+        try! msg.append(name)
+        try! msg.append("`")
+        self.lint_record(m, at, Lint.UnmarkedVar, if word.len() > 0 { "head" } else { "pattern" }, msg.build(), mark, mark, "&", false)
     }
 
     // A pattern that tests its value and binds nothing.

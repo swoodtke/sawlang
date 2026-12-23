@@ -36,7 +36,7 @@ func inc(n: &var Int) {
 }
 
 func exclusive(g: &var Grid) -> Int {
-    if var r = g.slot() {
+    if &var r = g.slot() {
         r += 1
     }
     inc(&var g.slot()!)

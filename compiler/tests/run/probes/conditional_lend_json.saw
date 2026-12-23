@@ -23,7 +23,7 @@ func main() {
     if let fields = list.as_object() { print("object {}", fields.len()) } else { print("not an object") }
     if let fields = record.as_object() { print("object {}", fields.len()) } else { print("not an object") }
     if let items = record.as_array() { print("array {}", items.len()) } else { print("not an array") }
-    if var items = list.as_array() {
+    if &var items = list.as_array() {
         let _ = items.push(JsonValue.Number(value: 4))
         print("grown {}", items.len())
     }

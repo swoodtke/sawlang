@@ -1,0 +1,88 @@
+// warns: 12
+// lint: unmarked-var
+// a `var` that binds the original in place draws `&var`: an `if`, `else if`
+// and `while` head over a lend, a `for` over an iterator that lends `&var`,
+// and a payload over a lend, a field, an element, `self`, a `&var` parameter
+// and a `borrow` binding, at any depth (SL-1383)
+// message: `var e` binds the original, so a write through it lands there, and a later release refuses it unmarked: write `if &var e`
+// message: write `while &var e`
+// message: write `for &var c`
+// message: write `&var r`
+// message: write `&var k`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+enum Slot { case Full(key: Int, res: Res), case Nested(inner: Res?), case Empty }
+extension Slot: NoCopy {}
+
+struct Shelf { slot: Slot, slots: Vector<Slot>, counts: Vector<Int> }
+extension Shelf: NoCopy {}
+
+borrows struct Counts {
+    shelf: &var Shelf
+    index: Int
+}
+
+extension Counts: LendingIterator {
+    type Item = Int
+    func next(&var self) borrows -> &var Int? {
+        if self.index >= self.shelf.counts.len() { return None }
+        let i = self.index
+        self.index = i + 1
+        lend self.shelf.counts[i]
+    }
+}
+
+extension Shelf {
+    func each_count(&var self) borrows -> Counts { Counts(shelf: lends self, index: 0) }
+
+    func receiver(&var self) {
+        match self.slot {
+            case Full(var k, var r) -> {
+                r.n = k
+                k = 0
+            }
+            case Nested(Some(var r)) -> { r.n = 1 }
+            case _ -> {}
+        }
+    }
+}
+
+func parameter(o: &var Res?) {
+    match o {
+        case Some(var r) -> { r.n = 1 }
+        case None -> {}
+    }
+}
+
+func main() {
+    var s = Shelf(slot: Slot.Empty, slots: Vector<Slot>(), counts: Vector<Int>())
+    if var e = s.counts.find(0) { e += 1 } else if var e = s.counts.find(1) { e += 1 }
+    while var e = s.counts.find(0) {
+        e += 1
+        break
+    }
+    for var c in s.each_count() { c += 1 }
+    match s.counts.find(0) {
+        case Some(var n) -> { n += 1 }
+        case None -> {}
+    }
+    match s.slots[0] {
+        case Full(_, var r) -> { r.n = 1 }
+        case _ -> {}
+    }
+    borrow var slot = s.slots[0] {
+        match slot {
+            case Full(_, var r) -> { r.n = 1 }
+            case _ -> {}
+        }
+    }
+    match (s.slot) {
+        case Full(var k, _) -> { k = 1 }
+        case _ -> {}
+    }
+    s.receiver()
+    var o: Res? = None
+    parameter(&var o)
+}

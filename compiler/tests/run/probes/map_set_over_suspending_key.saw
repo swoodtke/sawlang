@@ -190,7 +190,7 @@ func make_map_find() -> Map<Pk, Int> {
 func run_map_find(m: Map<Pk, Int>) -> Int {
     var mm = move m
     let key = Pk(k: 1)
-    if var e = mm.find(&key) { e += 1 }
+    if &var e = mm.find(&key) { e += 1 }
     mm.len()
 }
 

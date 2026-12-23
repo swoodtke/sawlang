@@ -1315,20 +1315,20 @@ func open_header(t: &var TomlTable, parts: &Vector<KeyPart>, i: Int, is_array: B
     let prefix = rendered_parts(&parts, i + 1)
     borrow var e = t.entries[idx] {
         match e.item.value {
-            case Table(var sub) -> {
+            case Table(&var sub) -> {
                 if sub.origin == TableOrigin.Inline {
                     return header_through(part.at, header, prefix, &sub)
                 }
                 return open_header(&var sub, &parts, i + 1, is_array, depth + 1, max_depth)
             },
-            case Array(var a) -> {
+            case Array(&var a) -> {
                 if not a.of_tables {
                     return redefinition(part.at, "[{header}] names the array written at {a.made_at}, not a table")
                 }
                 let last = a.items.len() - 1
                 borrow var el = a.items[last] {
                     match el.value {
-                        case Table(var sub) -> {
+                        case Table(&var sub) -> {
                             return open_header(&var sub, &parts, i + 1, is_array, depth + 2, max_depth)
                         },
                         case _ -> { panic("toml: an array of tables holds a value that is not a table") }
@@ -1378,7 +1378,7 @@ func header_leaf(t: &var TomlTable, parts: &Vector<KeyPart>, i: Int, is_array: B
     let header = rendered_parts(&parts, parts.len())
     borrow var e = t.entries[idx] {
         match e.item.value {
-            case Table(var sub) -> {
+            case Table(&var sub) -> {
                 if is_array {
                     return redefinition(part.at, "[[{header}]] names the table [{header}] defined at {sub.made_at}")
                 }
@@ -1402,7 +1402,7 @@ func header_leaf(t: &var TomlTable, parts: &Vector<KeyPart>, i: Int, is_array: B
                     case Root -> { panic("toml: the root table is named by a header") }
                 }
             },
-            case Array(var a) -> {
+            case Array(&var a) -> {
                 if is_array {
                     if not a.of_tables {
                         return redefinition(part.at, "[[{header}]] cannot add to the array `{header}` written at {a.made_at}; only an array made by [[{header}]] takes more tables")
@@ -1445,14 +1445,14 @@ func insert_current(t: &var TomlTable, current: &Vector<KeyPart>, i: Int, keys: 
     }
     borrow var e = t.entries[idx] {
         match e.item.value {
-            case Table(var sub) -> {
+            case Table(&var sub) -> {
                 return insert_current(&var sub, &current, i + 1, &keys, move item)
             },
-            case Array(var a) -> {
+            case Array(&var a) -> {
                 let last = a.items.len() - 1
                 borrow var el = a.items[last] {
                     match el.value {
-                        case Table(var sub) -> {
+                        case Table(&var sub) -> {
                             return insert_current(&var sub, &current, i + 1, &keys, move item)
                         },
                         case _ -> { panic("toml: an array of tables holds a value that is not a table") }
@@ -1493,7 +1493,7 @@ func insert_dotted(t: &var TomlTable, keys: &Vector<KeyPart>, i: Int, item: Toml
     let prefix = rendered_parts(&keys, i + 1)
     borrow var e = t.entries[idx] {
         match e.item.value {
-            case Table(var sub) -> {
+            case Table(&var sub) -> {
                 if sub.origin == TableOrigin.Implied {
                     sub.origin = TableOrigin.Dotted
                     sub.made_at = part.at

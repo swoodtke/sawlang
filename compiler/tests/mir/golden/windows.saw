@@ -46,7 +46,7 @@ func statement_form(r: &var Row) -> Int {
 }
 
 func conditional(r: &var Row) -> Int {
-    if var found = r.find(2) {
+    if &var found = r.find(2) {
         found += 1
     }
     let first = r.find(0) ?? 0

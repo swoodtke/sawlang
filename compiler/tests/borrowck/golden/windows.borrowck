@@ -132,7 +132,7 @@ fn windows.nested(b: &var std.vector.Vector<std.vector.Vector<windows.Cell, std.
 fn windows.absent(r: &var windows.Row, i: Int) {
     loan L0: exclusive (*_1);  // ref at 36:5
     loan L1: exclusive (*_1);  // window w0 at 36:5
-    loan L2: exclusive (*_4);  // ref at 36:12
+    loan L2: exclusive (*_4);  // ref at 36:13
 
     bb0: {
         [] {} _3 = copy _2;

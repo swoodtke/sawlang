@@ -217,7 +217,7 @@ extension HolderB {
 
 func block_form_P(h: &var HolderP, i: Int) -> Int {
     borrow var c = h.find(i) {
-        if var x = c {
+        if &var x = c {
             x += 1
             x
         } else {
@@ -229,7 +229,7 @@ func block_form_P(h: &var HolderP, i: Int) -> Int {
 
 func block_form_B(h: &var HolderB, i: Int) -> Int {
     borrow var c = h.find(i) {
-        if var x = c {
+        if &var x = c {
             x += 1
             x
         } else {
@@ -241,7 +241,7 @@ func block_form_B(h: &var HolderB, i: Int) -> Int {
 
 func match_borrow_var_P(h: &var HolderP, i: Int) -> Int {
     match h.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             c += 1
             c
         },
@@ -254,7 +254,7 @@ func match_borrow_var_P(h: &var HolderP, i: Int) -> Int {
 
 func match_borrow_var_B(h: &var HolderB, i: Int) -> Int {
     match h.find(i) {
-        case Some(var c) -> {
+        case Some(&var c) -> {
             c += 1
             c
         },

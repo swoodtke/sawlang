@@ -44,7 +44,7 @@ extension C {
 func main() {
     var c = C(slot: fresh(), sl: Sl.Full(e: fresh()))
     match c.sfind(0) {
-        case Some(Full(var e)) -> {
+        case Some(Full(&var e)) -> {
             if let xs = c.sfind(0) {
                 match xs {
                     case Full(x) -> {

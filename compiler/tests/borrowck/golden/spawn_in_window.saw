@@ -74,7 +74,7 @@ func closes_nothing(m: &var Meter) -> Int {
     let first = a.join() + b.join() + c.join() + d.join() + e.join()
     let f = g.spawn(total(&v[1..]))
     let second = f.join()
-    let h = if var x = v.find(0) { g.spawn(bump(&var x)) } else { return 0 }
+    let h = if &var x = v.find(0) { g.spawn(bump(&var x)) } else { return 0 }
     first + second + h.join()
 }
 

@@ -54,7 +54,7 @@ extension OS: NoCopy {}
 extension OS {
     func get(&var self) borrows -> &var E {
         match self.inner.sat() {
-            case Full(var e) -> {
+            case Full(&var e) -> {
                 e.n = e.n + 1
                 lend e
             },
@@ -63,7 +63,7 @@ extension OS {
     }
     func peek(&var self) borrows -> &E {
         match self.inner.sat() {
-            case Full(var e) -> {
+            case Full(&var e) -> {
                 e.n = e.n + 1
                 lend e
             },
@@ -77,7 +77,7 @@ extension OP: NoCopy {}
 extension OP {
     func get(&var self) borrows -> &var E {
         match self.inner.sat() {
-            case Full(var e) -> {
+            case Full(&var e) -> {
                 e.n = e.n + 1
                 lend e
             },
@@ -86,7 +86,7 @@ extension OP {
     }
     func peek(&var self) borrows -> &E {
         match self.inner.sat() {
-            case Full(var e) -> {
+            case Full(&var e) -> {
                 e.n = e.n + 1
                 lend e
             },

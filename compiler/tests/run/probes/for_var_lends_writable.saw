@@ -1,6 +1,7 @@
 // probe: stated
 // about: `for var` over a LendingIterator whose `next` lends `&var` writes each element where it sits: the container shows it after the loop, through break, continue, return, a suspending body and `for borrow var`; over an Iterator it is a mutable owned binding, and it picks the `&var self` producer of a same-name pair (SL-871)
 // speeds: -O0 -O2
+// Kept in the unmarked spelling, which this release still takes and a later one refuses (SL-1383)
 // `Cells` borrows a `Grid` exclusively and lends each cell `&var`, which
 // meets the trait's `&Item?` (the one relaxation of the conformance check).
 // prints: cells 10 20 30

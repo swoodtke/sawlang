@@ -1,6 +1,7 @@
 // probe: stated
 // about: a binding that opens a block names the lend for it: `if var` and `while var` over a conditional lend write the place in place, a miss opens no window so `else` may write the root, a `match` arm's `var v` lends the payload, and a `borrow let` block may bind an optional place, SL:borrowing §12.2 and §12.7's P3 (SL-897)
 // speeds: -O0 -O2
+// Kept in the unmarked spelling, which this release still takes and a later one refuses (SL-1383)
 // leaks: none
 // prints: 23
 // prints: 2 9

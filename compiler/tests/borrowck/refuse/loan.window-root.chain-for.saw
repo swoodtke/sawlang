@@ -34,7 +34,7 @@ func main() {
     var cells = Vector<Int>()
     try! cells.push(1)
     try! g.push(Grid(cells: move cells))
-    for var x in g[0].cells() {
+    for &var x in g[0].cells() {
         x = g.len()
     }
 }

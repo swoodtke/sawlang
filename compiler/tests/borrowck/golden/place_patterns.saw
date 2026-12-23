@@ -72,7 +72,7 @@ func main() {
         try! vals.push(2)
         print("borrow var {}", vals.len())
     }
-    if var (_, vals) = t.entry_if_mut() {
+    if var (_, vals) = t.entry_if_mut() {    // unmarked: `&var` takes no tuple (SL-1383)
         try! vals.push(3)
         print("if var {}", vals.len())
     }

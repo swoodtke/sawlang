@@ -33,7 +33,7 @@ func nested(b: &var Vector<Vector<Cell>>) -> Int {
 }
 
 func absent(r: &var Row, i: Int) -> Int {
-    if var found = r.find(i) {
+    if &var found = r.find(i) {
         found += 1
     } else {
         r.cells[0] = 9

@@ -30,7 +30,7 @@ extension Grid {
 
 func main() {
     var grid = Grid(cells: Vector<Int>())
-    for var x in grid.cells() {
+    for &var x in grid.cells() {
         x = x + grid.cells.len()
     }
 }
