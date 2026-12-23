@@ -1,5 +1,6 @@
 path	why the borrow check does not refuse it
 tests/corpus/conformance/K79_unconsumed_thread_handle_is_refused.saw	§3.7: drop elaboration refuses it, not the borrow check (`drop.must-consume` at the spawn site, SL-765)
+tests/corpus/conformance/R61_if_let_payload_never_leaves.saw	SL-462: moving a payload out through a borrow is a source rule
 tests/corpus/conformance/V31_move_out_of_vector_element.saw	SL-462: moving out of an element is a source rule; refused first by result.discarded, a migration artifact
 tests/corpus/conformance/V61_match_self_payload_move_refused.saw	SL-462: moving a payload out through a borrow is a source rule
 tests/corpus/conformance/V62_borrowed_payload_move_is_tier_blind.saw	SL-462: moving a payload out through a borrow is a source rule

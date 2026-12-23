@@ -1,0 +1,20 @@
+// refuses: loan.sync-suspend at 15:9
+// an `if let` over a field of the place a lock lends holds the lock for its
+// block, so a suspension there is refused (SL-1357)
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func wait(m: &Mutex<Holder>) {
+    if let r = m.lock().res {
+        yield_now()
+        print(r.n)
+    }
+}
+
+func main() {}

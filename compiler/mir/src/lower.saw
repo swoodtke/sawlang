@@ -6672,8 +6672,8 @@ extension MirProgram {
 
     // Whether binding head `head` binds the place its subject lends for its
     // block, so its window stays open there: `if borrow`, or an `if let`,
-    // `if var`, `while let` or `while var` whose subject is a lend
-    // (typecheck's `lend_heads`).
+    // `if var`, `while let` or `while var` whose subject is a lend or a place
+    // whose payload it borrows (typecheck's `lend_heads`).
     func binds_lend(&self, head: Int) -> Bool {
         if self.tc.has_alt(head, Alt.Borrow_Unwrap_Let) || self.tc.has_alt(head, Alt.Borrow_Unwrap_Var) {
             return true

@@ -375,7 +375,8 @@ public struct TcProgram {
     // (`lend_window`).
     lend_tops: Vector<Int>
     // Per node: whether an `if let`, `if var`, `while let` or `while var`
-    // head binds the place its subject lends, for the block (`lend_window`).
+    // head binds a place its subject names, a lend's or one whose payload it
+    // borrows, so a window under it stays open for the block (`lend_window`).
     lend_heads: Vector<Bool>
     // The other member of a plain/`borrows` pair the overload filter set
     // aside, which the call's record keeps as its `pair` (SL-684).

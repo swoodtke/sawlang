@@ -1,0 +1,1421 @@
+// probe: stated
+// about: `if let`, `else if let` and `while let` over each kind of place bind a NoCopy or ExplicitCopy payload in place: no copy, and one destruction, by its owner; a temporary's and a `move`'s binding owns it (SL-1357)
+// speeds: -O0 -O2
+// prints: local: 0 copies, 0 ended in the block, 1 in all
+// prints: local_else_if: 0 copies, 0 ended in the block, 1 in all
+// prints: local_while: 0 copies, 0 ended in the block, 1 in all
+// prints: local_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: local_while_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: parameter: 0 copies, 0 ended in the block, 1 in all
+// prints: parameter_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: reference: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_else_if: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_while: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_while_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: exclusive_reference: 0 copies, 0 ended in the block, 1 in all
+// prints: exclusive_reference_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: receiver_field: 0 copies, 0 ended in the block, 1 in all
+// prints: receiver_field_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: field: 0 copies, 0 ended in the block, 1 in all
+// prints: field_else_if: 0 copies, 0 ended in the block, 1 in all
+// prints: field_while: 0 copies, 0 ended in the block, 1 in all
+// prints: field_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: field_while_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: nested_field: 0 copies, 0 ended in the block, 1 in all
+// prints: nested_field_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: tuple_element: 0 copies, 0 ended in the block, 1 in all
+// prints: tuple_element_while: 0 copies, 0 ended in the block, 1 in all
+// prints: tuple_element_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: array_element: 0 copies, 0 ended in the block, 1 in all
+// prints: array_element_while: 0 copies, 0 ended in the block, 1 in all
+// prints: array_element_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_else_if: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_while: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_while_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_field: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_field_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: box_field: 0 copies, 0 ended in the block, 1 in all
+// prints: box_field_while: 0 copies, 0 ended in the block, 1 in all
+// prints: box_field_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: forced_field: 0 copies, 0 ended in the block, 1 in all
+// prints: forced_field_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: lock: 0 copies, 0 ended in the block, 1 in all
+// prints: lock_while: 0 copies, 0 ended in the block, 1 in all
+// prints: pointee: 0 copies, 0 ended in the block, 1 in all
+// prints: pointee_while: 0 copies, 0 ended in the block, 1 in all
+// prints: borrow_capture: 0 copies, 0 ended in the block, 1 in all
+// prints: borrow_capture_while: 0 copies, 0 ended in the block, 1 in all
+// prints: borrow_capture_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: move_capture: 0 copies, 0 ended in the block, 1 in all
+// prints: move_capture_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_else_if: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_while: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_while_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: moved_local: 0 copies, 0 ended in the block, 1 in all
+// prints: moved_local_suspends: 0 copies, 0 ended in the block, 1 in all
+// prints: local_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: local_else_if_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: local_while_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: local_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: local_while_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: parameter_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: parameter_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_else_if_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_while_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: reference_while_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: exclusive_reference_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: exclusive_reference_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: receiver_field_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: receiver_field_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: field_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: field_else_if_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: field_while_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: field_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: field_while_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: nested_field_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: nested_field_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: tuple_element_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: tuple_element_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: array_element_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: array_element_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_else_if_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_while_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_while_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_field_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: vector_element_field_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: box_field_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: box_field_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: forced_field_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: forced_field_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: lock_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: pointee_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: borrow_capture_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: borrow_capture_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: move_capture_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: move_capture_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_else_if_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_while_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_while_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: moved_local_copyable: 0 copies, 0 ended in the block, 1 in all
+// prints: moved_local_suspends_copyable: 0 copies, 0 ended in the block, 1 in all
+// leaks: none
+
+import std.task.{yield_now}
+import std.mutex.{Mutex}
+
+static COPIES: Atomic<Int>
+static ENDS: Atomic<Int>
+static IN_BLOCK: Atomic<Int>
+
+struct Only { n: Int }
+extension Only: NoCopy {
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+func make_Only() -> Only? { Only(n: 7) }
+struct Hold_Only { o: Only? }
+extension Hold_Only: NoCopy {}
+struct Outer_Only { i: Hold_Only }
+extension Outer_Only: NoCopy {}
+struct Spelled { n: Int }
+extension Spelled: ExplicitCopy {
+    func copy(&self) -> Spelled {
+        let _ = COPIES.fetch_add(1)
+        return Spelled(n: self.n)
+    }
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+func make_Spelled() -> Spelled? { Spelled(n: 7) }
+struct Hold_Spelled { o: Spelled? }
+extension Hold_Spelled: NoCopy {}
+struct Outer_Spelled { i: Hold_Spelled }
+extension Outer_Spelled: NoCopy {}
+
+func zero() -> Int { 0 }
+func run(body: () -> Void) { body() }
+
+// The payload as a head's block reads it, and the destructions so far.
+func see(n: Int) {
+    if n != 7 { print("read {}", n) }
+    IN_BLOCK.store(ENDS.load())
+}
+
+func begin() {
+    COPIES.store(0)
+    ENDS.store(0)
+    IN_BLOCK.store(-1)
+}
+
+func end(name: String) {
+    print("{}: {} copies, {} ended in the block, {} in all", name, COPIES.load(), IN_BLOCK.load(), ENDS.load())
+}
+
+func local() {
+    let o: Only? = make_Only()
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_else_if() {
+    let o: Only? = make_Only()
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while() {
+    let o: Only? = make_Only()
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+
+func local_suspends() {
+    let o: Only? = make_Only()
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while_suspends() {
+    let o: Only? = make_Only()
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func parameter(o: Only?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter() {
+    var o: Only? = make_Only()
+    parameter(move o)
+}
+
+func parameter_suspends(o: Only?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter_suspends() {
+    var o: Only? = make_Only()
+    parameter_suspends(move o)
+}
+
+func reference(o: &Only?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference() {
+    var o: Only? = make_Only()
+    reference(&o)
+}
+
+func reference_else_if(o: &Only?) {
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_else_if() {
+    var o: Only? = make_Only()
+    reference_else_if(&o)
+}
+
+func reference_while(o: &Only?) {
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+func with_reference_while() {
+    var o: Only? = make_Only()
+    reference_while(&o)
+}
+
+func reference_suspends(o: &Only?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_suspends() {
+    var o: Only? = make_Only()
+    reference_suspends(&o)
+}
+
+func reference_while_suspends(o: &Only?) {
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+func with_reference_while_suspends() {
+    var o: Only? = make_Only()
+    reference_while_suspends(&o)
+}
+
+func exclusive_reference(o: &var Only?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_exclusive_reference() {
+    var o: Only? = make_Only()
+    exclusive_reference(&var o)
+}
+
+func exclusive_reference_suspends(o: &var Only?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_exclusive_reference_suspends() {
+    var o: Only? = make_Only()
+    exclusive_reference_suspends(&var o)
+}
+
+extension Hold_Only {
+    func receiver_field(&self) {
+        if let r = self.o {
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field() {
+    let s = Hold_Only(o: make_Only())
+    s.receiver_field()
+}
+
+extension Hold_Only {
+    func receiver_field_suspends(&self) {
+        if let r = self.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field_suspends() {
+    let s = Hold_Only(o: make_Only())
+    s.receiver_field_suspends()
+}
+
+func field() {
+    let s = Hold_Only(o: make_Only())
+    if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_else_if() {
+    let s = Hold_Only(o: make_Only())
+    if zero() > 0 { print("no") } else if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while() {
+    let s = Hold_Only(o: make_Only())
+    while let r = s.o {
+        see(r.n)
+        break
+    }
+}
+
+func field_suspends() {
+    let s = Hold_Only(o: make_Only())
+    if let r = s.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while_suspends() {
+    let s = Hold_Only(o: make_Only())
+    while let r = s.o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func nested_field() {
+    let d = Outer_Only(i: Hold_Only(o: make_Only()))
+    if let r = d.i.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func nested_field_suspends() {
+    let d = Outer_Only(i: Hold_Only(o: make_Only()))
+    if let r = d.i.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func tuple_element() {
+    let t: (Only?, Int) = (make_Only(), 5)
+    if let r = t.0 {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func tuple_element_while() {
+    let t: (Only?, Int) = (make_Only(), 5)
+    while let r = t.0 {
+        see(r.n)
+        break
+    }
+}
+
+func tuple_element_suspends() {
+    let t: (Only?, Int) = (make_Only(), 5)
+    if let r = t.0 {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func array_element() {
+    let a: [Only?; 2] = [make_Only(), None]
+    if let r = a[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func array_element_while() {
+    let a: [Only?; 2] = [make_Only(), None]
+    while let r = a[0] {
+        see(r.n)
+        break
+    }
+}
+
+func array_element_suspends() {
+    let a: [Only?; 2] = [make_Only(), None]
+    if let r = a[0] {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element() {
+    var v = Vector<Only?>()
+    try! v.push(make_Only())
+    if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_else_if() {
+    var v = Vector<Only?>()
+    try! v.push(make_Only())
+    if zero() > 0 { print("no") } else if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while() {
+    var v = Vector<Only?>()
+    try! v.push(make_Only())
+    while let r = v[0] {
+        see(r.n)
+        break
+    }
+}
+
+func vector_element_suspends() {
+    var v = Vector<Only?>()
+    try! v.push(make_Only())
+    if let r = v[0] {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while_suspends() {
+    var v = Vector<Only?>()
+    try! v.push(make_Only())
+    while let r = v[0] {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func vector_element_field() {
+    var v = Vector<Hold_Only>()
+    try! v.push(Hold_Only(o: make_Only()))
+    if let r = v[0].o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_field_suspends() {
+    var v = Vector<Hold_Only>()
+    try! v.push(Hold_Only(o: make_Only()))
+    if let r = v[0].o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func box_field() {
+    let b = try! Box<Hold_Only>.make(Hold_Only(o: make_Only()))
+    if let r = b.value().o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func box_field_while() {
+    let b = try! Box<Hold_Only>.make(Hold_Only(o: make_Only()))
+    while let r = b.value().o {
+        see(r.n)
+        break
+    }
+}
+
+func box_field_suspends() {
+    let b = try! Box<Hold_Only>.make(Hold_Only(o: make_Only()))
+    if let r = b.value().o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func forced_field() {
+    let q: Hold_Only? = Hold_Only(o: make_Only())
+    if let r = q!.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func forced_field_suspends() {
+    let q: Hold_Only? = Hold_Only(o: make_Only())
+    if let r = q!.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func lock() {
+    let m = try! Arc<Mutex<Hold_Only>>(value: Mutex<Hold_Only>(value: Hold_Only(o: make_Only())))
+    if let r = m.value().lock().o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func lock_while() {
+    let m = try! Arc<Mutex<Hold_Only>>(value: Mutex<Hold_Only>(value: Hold_Only(o: make_Only())))
+    while let r = m.value().lock().o {
+        see(r.n)
+        break
+    }
+}
+
+func pointee(p: UnsafePointer<Hold_Only>) unsafe {
+    if let r = (*p).o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_pointee() unsafe {
+    var s = Hold_Only(o: make_Only())
+    pointee((&var s) as UnsafePointer<Hold_Only>)
+}
+
+func pointee_while(p: UnsafePointer<Hold_Only>) unsafe {
+    while let r = (*p).o {
+        see(r.n)
+        break
+    }
+}
+func with_pointee_while() unsafe {
+    var s = Hold_Only(o: make_Only())
+    pointee_while((&var s) as UnsafePointer<Hold_Only>)
+}
+
+func borrow_capture() {
+    let s = Hold_Only(o: make_Only())
+    run({ [&s] in
+        if let r = s.o {
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func borrow_capture_while() {
+    let s = Hold_Only(o: make_Only())
+    run({ [&s] in
+        while let r = s.o {
+            see(r.n)
+            break
+        }
+    })
+}
+
+func borrow_capture_suspends() {
+    let s = Hold_Only(o: make_Only())
+    run({ [&s] in
+        if let r = s.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func move_capture() {
+    let s = Hold_Only(o: make_Only())
+    run({ [move s] in
+        if let r = s.o {
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func move_capture_suspends() {
+    let s = Hold_Only(o: make_Only())
+    run({ [move s] in
+        if let r = s.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func temporary() {
+    if let r = make_Only() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_else_if() {
+    if zero() > 0 { print("no") } else if let r = make_Only() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while() {
+    while let r = make_Only() {
+        see(r.n)
+        break
+    }
+}
+
+func temporary_suspends() {
+    if let r = make_Only() {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while_suspends() {
+    while let r = make_Only() {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func moved_local() {
+    let o: Only? = make_Only()
+    if let r = move o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func moved_local_suspends() {
+    let o: Only? = make_Only()
+    if let r = move o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_copyable() {
+    let o: Spelled? = make_Spelled()
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_else_if_copyable() {
+    let o: Spelled? = make_Spelled()
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while_copyable() {
+    let o: Spelled? = make_Spelled()
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+
+func local_suspends_copyable() {
+    let o: Spelled? = make_Spelled()
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while_suspends_copyable() {
+    let o: Spelled? = make_Spelled()
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func parameter_copyable(o: Spelled?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter_copyable() {
+    var o: Spelled? = make_Spelled()
+    parameter_copyable(move o)
+}
+
+func parameter_suspends_copyable(o: Spelled?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter_suspends_copyable() {
+    var o: Spelled? = make_Spelled()
+    parameter_suspends_copyable(move o)
+}
+
+func reference_copyable(o: &Spelled?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_copyable() {
+    var o: Spelled? = make_Spelled()
+    reference_copyable(&o)
+}
+
+func reference_else_if_copyable(o: &Spelled?) {
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_else_if_copyable() {
+    var o: Spelled? = make_Spelled()
+    reference_else_if_copyable(&o)
+}
+
+func reference_while_copyable(o: &Spelled?) {
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+func with_reference_while_copyable() {
+    var o: Spelled? = make_Spelled()
+    reference_while_copyable(&o)
+}
+
+func reference_suspends_copyable(o: &Spelled?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_suspends_copyable() {
+    var o: Spelled? = make_Spelled()
+    reference_suspends_copyable(&o)
+}
+
+func reference_while_suspends_copyable(o: &Spelled?) {
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+func with_reference_while_suspends_copyable() {
+    var o: Spelled? = make_Spelled()
+    reference_while_suspends_copyable(&o)
+}
+
+func exclusive_reference_copyable(o: &var Spelled?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_exclusive_reference_copyable() {
+    var o: Spelled? = make_Spelled()
+    exclusive_reference_copyable(&var o)
+}
+
+func exclusive_reference_suspends_copyable(o: &var Spelled?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_exclusive_reference_suspends_copyable() {
+    var o: Spelled? = make_Spelled()
+    exclusive_reference_suspends_copyable(&var o)
+}
+
+extension Hold_Spelled {
+    func receiver_field_copyable(&self) {
+        if let r = self.o {
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    s.receiver_field_copyable()
+}
+
+extension Hold_Spelled {
+    func receiver_field_suspends_copyable(&self) {
+        if let r = self.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field_suspends_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    s.receiver_field_suspends_copyable()
+}
+
+func field_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_else_if_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    if zero() > 0 { print("no") } else if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    while let r = s.o {
+        see(r.n)
+        break
+    }
+}
+
+func field_suspends_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    if let r = s.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while_suspends_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    while let r = s.o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func nested_field_copyable() {
+    let d = Outer_Spelled(i: Hold_Spelled(o: make_Spelled()))
+    if let r = d.i.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func nested_field_suspends_copyable() {
+    let d = Outer_Spelled(i: Hold_Spelled(o: make_Spelled()))
+    if let r = d.i.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func tuple_element_copyable() {
+    let t: (Spelled?, Int) = (make_Spelled(), 5)
+    if let r = t.0 {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func tuple_element_suspends_copyable() {
+    let t: (Spelled?, Int) = (make_Spelled(), 5)
+    if let r = t.0 {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func array_element_copyable() {
+    let a: [Spelled?; 2] = [make_Spelled(), None]
+    if let r = a[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func array_element_suspends_copyable() {
+    let a: [Spelled?; 2] = [make_Spelled(), None]
+    if let r = a[0] {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_copyable() {
+    var v = Vector<Spelled?>()
+    try! v.push(make_Spelled())
+    if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_else_if_copyable() {
+    var v = Vector<Spelled?>()
+    try! v.push(make_Spelled())
+    if zero() > 0 { print("no") } else if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while_copyable() {
+    var v = Vector<Spelled?>()
+    try! v.push(make_Spelled())
+    while let r = v[0] {
+        see(r.n)
+        break
+    }
+}
+
+func vector_element_suspends_copyable() {
+    var v = Vector<Spelled?>()
+    try! v.push(make_Spelled())
+    if let r = v[0] {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while_suspends_copyable() {
+    var v = Vector<Spelled?>()
+    try! v.push(make_Spelled())
+    while let r = v[0] {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func vector_element_field_copyable() {
+    var v = Vector<Hold_Spelled>()
+    try! v.push(Hold_Spelled(o: make_Spelled()))
+    if let r = v[0].o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_field_suspends_copyable() {
+    var v = Vector<Hold_Spelled>()
+    try! v.push(Hold_Spelled(o: make_Spelled()))
+    if let r = v[0].o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func box_field_copyable() {
+    let b = try! Box<Hold_Spelled>.make(Hold_Spelled(o: make_Spelled()))
+    if let r = b.value().o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func box_field_suspends_copyable() {
+    let b = try! Box<Hold_Spelled>.make(Hold_Spelled(o: make_Spelled()))
+    if let r = b.value().o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func forced_field_copyable() {
+    let q: Hold_Spelled? = Hold_Spelled(o: make_Spelled())
+    if let r = q!.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func forced_field_suspends_copyable() {
+    let q: Hold_Spelled? = Hold_Spelled(o: make_Spelled())
+    if let r = q!.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func lock_copyable() {
+    let m = try! Arc<Mutex<Hold_Spelled>>(value: Mutex<Hold_Spelled>(value: Hold_Spelled(o: make_Spelled())))
+    if let r = m.value().lock().o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func pointee_copyable(p: UnsafePointer<Hold_Spelled>) unsafe {
+    if let r = (*p).o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_pointee_copyable() unsafe {
+    var s = Hold_Spelled(o: make_Spelled())
+    pointee_copyable((&var s) as UnsafePointer<Hold_Spelled>)
+}
+
+func borrow_capture_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    run({ [&s] in
+        if let r = s.o {
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func borrow_capture_suspends_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    run({ [&s] in
+        if let r = s.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func move_capture_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    run({ [move s] in
+        if let r = s.o {
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func move_capture_suspends_copyable() {
+    let s = Hold_Spelled(o: make_Spelled())
+    run({ [move s] in
+        if let r = s.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func temporary_copyable() {
+    if let r = make_Spelled() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_else_if_copyable() {
+    if zero() > 0 { print("no") } else if let r = make_Spelled() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while_copyable() {
+    while let r = make_Spelled() {
+        see(r.n)
+        break
+    }
+}
+
+func temporary_suspends_copyable() {
+    if let r = make_Spelled() {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while_suspends_copyable() {
+    while let r = make_Spelled() {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func moved_local_copyable() {
+    let o: Spelled? = make_Spelled()
+    if let r = move o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func moved_local_suspends_copyable() {
+    let o: Spelled? = make_Spelled()
+    if let r = move o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func work() unsafe {
+    begin()
+    local()
+    end("local")
+    begin()
+    local_else_if()
+    end("local_else_if")
+    begin()
+    local_while()
+    end("local_while")
+    begin()
+    local_suspends()
+    end("local_suspends")
+    begin()
+    local_while_suspends()
+    end("local_while_suspends")
+    begin()
+    with_parameter()
+    end("parameter")
+    begin()
+    with_parameter_suspends()
+    end("parameter_suspends")
+    begin()
+    with_reference()
+    end("reference")
+    begin()
+    with_reference_else_if()
+    end("reference_else_if")
+    begin()
+    with_reference_while()
+    end("reference_while")
+    begin()
+    with_reference_suspends()
+    end("reference_suspends")
+    begin()
+    with_reference_while_suspends()
+    end("reference_while_suspends")
+    begin()
+    with_exclusive_reference()
+    end("exclusive_reference")
+    begin()
+    with_exclusive_reference_suspends()
+    end("exclusive_reference_suspends")
+    begin()
+    with_receiver_field()
+    end("receiver_field")
+    begin()
+    with_receiver_field_suspends()
+    end("receiver_field_suspends")
+    begin()
+    field()
+    end("field")
+    begin()
+    field_else_if()
+    end("field_else_if")
+    begin()
+    field_while()
+    end("field_while")
+    begin()
+    field_suspends()
+    end("field_suspends")
+    begin()
+    field_while_suspends()
+    end("field_while_suspends")
+    begin()
+    nested_field()
+    end("nested_field")
+    begin()
+    nested_field_suspends()
+    end("nested_field_suspends")
+    begin()
+    tuple_element()
+    end("tuple_element")
+    begin()
+    tuple_element_while()
+    end("tuple_element_while")
+    begin()
+    tuple_element_suspends()
+    end("tuple_element_suspends")
+    begin()
+    array_element()
+    end("array_element")
+    begin()
+    array_element_while()
+    end("array_element_while")
+    begin()
+    array_element_suspends()
+    end("array_element_suspends")
+    begin()
+    vector_element()
+    end("vector_element")
+    begin()
+    vector_element_else_if()
+    end("vector_element_else_if")
+    begin()
+    vector_element_while()
+    end("vector_element_while")
+    begin()
+    vector_element_suspends()
+    end("vector_element_suspends")
+    begin()
+    vector_element_while_suspends()
+    end("vector_element_while_suspends")
+    begin()
+    vector_element_field()
+    end("vector_element_field")
+    begin()
+    vector_element_field_suspends()
+    end("vector_element_field_suspends")
+    begin()
+    box_field()
+    end("box_field")
+    begin()
+    box_field_while()
+    end("box_field_while")
+    begin()
+    box_field_suspends()
+    end("box_field_suspends")
+    begin()
+    forced_field()
+    end("forced_field")
+    begin()
+    forced_field_suspends()
+    end("forced_field_suspends")
+    begin()
+    lock()
+    end("lock")
+    begin()
+    lock_while()
+    end("lock_while")
+    begin()
+    with_pointee()
+    end("pointee")
+    begin()
+    with_pointee_while()
+    end("pointee_while")
+    begin()
+    borrow_capture()
+    end("borrow_capture")
+    begin()
+    borrow_capture_while()
+    end("borrow_capture_while")
+    begin()
+    borrow_capture_suspends()
+    end("borrow_capture_suspends")
+    begin()
+    move_capture()
+    end("move_capture")
+    begin()
+    move_capture_suspends()
+    end("move_capture_suspends")
+    begin()
+    temporary()
+    end("temporary")
+    begin()
+    temporary_else_if()
+    end("temporary_else_if")
+    begin()
+    temporary_while()
+    end("temporary_while")
+    begin()
+    temporary_suspends()
+    end("temporary_suspends")
+    begin()
+    temporary_while_suspends()
+    end("temporary_while_suspends")
+    begin()
+    moved_local()
+    end("moved_local")
+    begin()
+    moved_local_suspends()
+    end("moved_local_suspends")
+    begin()
+    local_copyable()
+    end("local_copyable")
+    begin()
+    local_else_if_copyable()
+    end("local_else_if_copyable")
+    begin()
+    local_while_copyable()
+    end("local_while_copyable")
+    begin()
+    local_suspends_copyable()
+    end("local_suspends_copyable")
+    begin()
+    local_while_suspends_copyable()
+    end("local_while_suspends_copyable")
+    begin()
+    with_parameter_copyable()
+    end("parameter_copyable")
+    begin()
+    with_parameter_suspends_copyable()
+    end("parameter_suspends_copyable")
+    begin()
+    with_reference_copyable()
+    end("reference_copyable")
+    begin()
+    with_reference_else_if_copyable()
+    end("reference_else_if_copyable")
+    begin()
+    with_reference_while_copyable()
+    end("reference_while_copyable")
+    begin()
+    with_reference_suspends_copyable()
+    end("reference_suspends_copyable")
+    begin()
+    with_reference_while_suspends_copyable()
+    end("reference_while_suspends_copyable")
+    begin()
+    with_exclusive_reference_copyable()
+    end("exclusive_reference_copyable")
+    begin()
+    with_exclusive_reference_suspends_copyable()
+    end("exclusive_reference_suspends_copyable")
+    begin()
+    with_receiver_field_copyable()
+    end("receiver_field_copyable")
+    begin()
+    with_receiver_field_suspends_copyable()
+    end("receiver_field_suspends_copyable")
+    begin()
+    field_copyable()
+    end("field_copyable")
+    begin()
+    field_else_if_copyable()
+    end("field_else_if_copyable")
+    begin()
+    field_while_copyable()
+    end("field_while_copyable")
+    begin()
+    field_suspends_copyable()
+    end("field_suspends_copyable")
+    begin()
+    field_while_suspends_copyable()
+    end("field_while_suspends_copyable")
+    begin()
+    nested_field_copyable()
+    end("nested_field_copyable")
+    begin()
+    nested_field_suspends_copyable()
+    end("nested_field_suspends_copyable")
+    begin()
+    tuple_element_copyable()
+    end("tuple_element_copyable")
+    begin()
+    tuple_element_suspends_copyable()
+    end("tuple_element_suspends_copyable")
+    begin()
+    array_element_copyable()
+    end("array_element_copyable")
+    begin()
+    array_element_suspends_copyable()
+    end("array_element_suspends_copyable")
+    begin()
+    vector_element_copyable()
+    end("vector_element_copyable")
+    begin()
+    vector_element_else_if_copyable()
+    end("vector_element_else_if_copyable")
+    begin()
+    vector_element_while_copyable()
+    end("vector_element_while_copyable")
+    begin()
+    vector_element_suspends_copyable()
+    end("vector_element_suspends_copyable")
+    begin()
+    vector_element_while_suspends_copyable()
+    end("vector_element_while_suspends_copyable")
+    begin()
+    vector_element_field_copyable()
+    end("vector_element_field_copyable")
+    begin()
+    vector_element_field_suspends_copyable()
+    end("vector_element_field_suspends_copyable")
+    begin()
+    box_field_copyable()
+    end("box_field_copyable")
+    begin()
+    box_field_suspends_copyable()
+    end("box_field_suspends_copyable")
+    begin()
+    forced_field_copyable()
+    end("forced_field_copyable")
+    begin()
+    forced_field_suspends_copyable()
+    end("forced_field_suspends_copyable")
+    begin()
+    lock_copyable()
+    end("lock_copyable")
+    begin()
+    with_pointee_copyable()
+    end("pointee_copyable")
+    begin()
+    borrow_capture_copyable()
+    end("borrow_capture_copyable")
+    begin()
+    borrow_capture_suspends_copyable()
+    end("borrow_capture_suspends_copyable")
+    begin()
+    move_capture_copyable()
+    end("move_capture_copyable")
+    begin()
+    move_capture_suspends_copyable()
+    end("move_capture_suspends_copyable")
+    begin()
+    temporary_copyable()
+    end("temporary_copyable")
+    begin()
+    temporary_else_if_copyable()
+    end("temporary_else_if_copyable")
+    begin()
+    temporary_while_copyable()
+    end("temporary_while_copyable")
+    begin()
+    temporary_suspends_copyable()
+    end("temporary_suspends_copyable")
+    begin()
+    temporary_while_suspends_copyable()
+    end("temporary_while_suspends_copyable")
+    begin()
+    moved_local_copyable()
+    end("moved_local_copyable")
+    begin()
+    moved_local_suspends_copyable()
+    end("moved_local_suspends_copyable")
+}
+
+func main() { work() }

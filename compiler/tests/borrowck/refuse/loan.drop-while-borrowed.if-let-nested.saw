@@ -1,0 +1,20 @@
+// refuses: loan.drop-while-borrowed at 16:13
+// a nested `if let` over a borrowed payload holds the outer place too
+// (SL-1357)
+
+struct Part { n: Int }
+extension Part: NoCopy {}
+struct Res { part: Part? }
+extension Res: NoCopy {}
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func main() {
+    var h = Holder(res: Res(part: Part(n: 1)))
+    if let r = h.res {
+        if let p = r.part {
+            h.res = None
+            print(p.n)
+        }
+    }
+}

@@ -510,6 +510,8 @@ conformance/R40_var_self_capture_needs_var_receiver.saw	pass	judged by its own d
 conformance/R41_explicit_self_capture_escaping_error.saw	pass	judged by its own directives	capture.escaping-borrow: an escaping closure cannot capture `self`: a method's receiver is a borrow of storage the caller owns, and a borrow may not outlive the frame it points into: pass the closure
 conformance/R48_closure_called_in_place_may_borrow.saw	pass	judged by its own directives	-
 conformance/R60_move_out_through_a_pointer_a_reference_holds.saw	pass	judged by its own directives	-
+conformance/R61_if_let_payload_never_leaves.saw	pass	judged by its own directives	transfer.move-from-borrow: cannot move out of `a`: it names a payload this `if let` borrows in place, so the place's owner still ends it; read or borrow it instead, or give the owner a move-out (`take
+conformance/R62_if_let_holds_its_place.saw	pass	judged by its own directives	loan.drop-while-borrowed: `h.res` is dropped here while the borrow at 26:12 holds `h.res!` shared until its last use; a borrowed value cannot be dropped, by its scope's end or by an assignment, while
 conformance/S09_same_scope_redefinition_owning_across_suspend.saw	pass	judged by its own directives	-
 conformance/T10_vector_index_oob.saw	pass	judged by its own directives	-
 conformance/T11_vector_negative_index.saw	pass	judged by its own directives	-
@@ -581,6 +583,9 @@ conformance/V182_deinit_sees_declaration_bounds_only.saw	pass	judged by its own 
 conformance/V183_deinit_owes_no_copy_requirement.saw	pass	judged by its own directives	deinit.copy-requirement: `Wrap.deinit` copies `T` with nothing written, as it copies one at tests/corpus/conformance/V183_deinit_owes_no_copy_requirement.saw:28:22, and a `deinit` runs for every `Wrap
 conformance/V18_discard_nocopy_without_move.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.box.Box<Int, std.alloc.GlobalAllocator>`, which is NoCopy, by value: only a Copy type copies silently; write `move b` to take it, or borrow it
 conformance/V190_var_payload_of_a_temporary_is_owned.saw	pass	judged by its own directives	-
+conformance/V191_if_let_borrows_payload_in_place.saw	pass	judged by its own directives	-
+conformance/V192_guard_let_borrows_no_payload.saw	pass	judged by its own directives	transfer.implicit-copy: `h.res` holds a `V192_guard_let_borrows_no_payload.Res`, which is NoCopy, so its binding could only borrow it, and a `guard` would keep that borrow to the end of the scope: tak
+conformance/V193_generic_if_let_follows_its_bounds.saw	pass	judged by its own directives	-
 conformance/V21_optional_explicitcopy_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>?`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move o` to take it, `
 conformance/V25_implicitcopy_deinit_once.saw	pass	judged by its own directives	-
 conformance/V26_copy_atomic_local.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `Atomic<Int>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
@@ -2806,7 +2811,7 @@ while_let_drain.saw	pass	judged by its own directives	-
 while_let_move_scrutinee.saw	pass	judged by its own directives	move.use-after: `slot` is used after it may have been moved (moved at 17:5); a moved value is gone until it is assigned again
 while_let_no_else_clause.saw	pass	judged by its own directives	resolve.parse-refused: a `while let` loop takes no `else`: it ends when the binding fails (syntax.expr.refused-while-let-else): write `if let … else` for a single test; the parser refuses `tests/corpu
 while_let_non_optional_scrutinee.saw	pass	judged by its own directives	operator.undefined: an optional binding unwraps an Optional, and this is `Int`
-while_let_payload_read_tier.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `while_let_payload_read_tier.Token`, which is NoCopy, by value: only a Copy type copies silently; match a `move` of the value when its binding owns i
+while_let_payload_read_tier.saw	pass	judged by its own directives	-
 while_let_shadow_rules.saw	pass	judged by its own directives	name.shadowing: `x` shadows the binding declared at tests/corpus/while_let_shadow_rules.saw:14:9 without deriving from it; pick another name, or mention `x` in the initializer
 while_let_suspending.saw	pass	judged by its own directives	-
 while_let_suspending_mt.saw	pass	judged by its own directives	-

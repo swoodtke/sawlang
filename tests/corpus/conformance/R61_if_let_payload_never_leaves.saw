@@ -1,0 +1,44 @@
+// Conformance row R61 — a payload an `if let` borrows is a borrow, whatever
+// the place: it is not moved, returned by value, captured by value or by an
+// escaping closure, or written (SL-1357).
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: cannot move out of `a`: it names a payload this `if let` borrows in place
+// EXPECT-ERROR-CONTAINS: or let the head take it, `if let a = move o { … }`
+// EXPECT-ERROR-CONTAINS: this reads a place of type
+// EXPECT-ERROR-CONTAINS: and `c` only borrows it: capture it with `[&c]` in a closure that does not escape
+// EXPECT-ERROR-CONTAINS: an escaping closure cannot capture `d` by borrow
+// EXPECT-ERROR-CONTAINS: this assignment writes `e.id`
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func sink(r: Res) {}
+func run(body: () -> Void) { body() }
+
+func moves() {
+    let o: Res? = Res(id: 1)
+    if let a = o { sink(move a) }
+}
+
+func returns(h: &Holder) -> Res? {
+    if let b = h.res { return b }
+    None
+}
+
+func captures(h: &Holder) {
+    if let c = h.res { run({ print(c.id) }) }
+    if let d = h.res {
+        let show = { [&d] in print(d.id) }
+        show()
+    }
+}
+
+func writes(h: &var Holder) {
+    if let e = h.res { e.id = 2 }
+}
+
+func main() {}

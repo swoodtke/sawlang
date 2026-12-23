@@ -1,0 +1,15 @@
+// refuses: loan.window-root at 13:14
+// a `while let` over a vector's element holds the vector for each body
+// (SL-1357)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func main() {
+    var v = Vector<Res?>()
+    try! v.push(Res(n: 1))
+    while let r = v[0] {
+        print(r.n)
+        try! v.push(None)
+    }
+}

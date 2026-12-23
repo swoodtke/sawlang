@@ -5,7 +5,7 @@
 // the root is written (a `var`, a `&var` parameter, `&var self`) and a move
 // of the root into a `var` where it is not (a by-value parameter, a `let`);
 // a local's optional payload, `move o!`; a read through a reference, a
-// borrow alone; a projection, no tier and no `.copy()`; a pattern binding
+// borrow alone; a projection, no tier and no `.copy()`; an `if var` taking
 // a place's payload. golden/implicit_copy_fixes applies each fix.
 
 struct Res { n: Int }
@@ -65,7 +65,7 @@ func projected<S: Source>(s: &var S) -> Int {
 }
 
 func pattern(h: &Holder) -> Int {
-    if let r = h.o {
+    if var r = h.o {
         return r.n
     }
     0

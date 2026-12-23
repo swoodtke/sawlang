@@ -1,0 +1,19 @@
+// refuses: loan.write-while-shared at 16:15
+// the root of a place an `if let` borrows, passed `&var` while the binding is
+// in use (SL-1357)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func reset(h: &var Holder) { h.res = None }
+
+func main() {
+    var h = Holder(res: Res(n: 1))
+    if let r = h.res {
+        reset(&var h)
+        print(r.n)
+    }
+}

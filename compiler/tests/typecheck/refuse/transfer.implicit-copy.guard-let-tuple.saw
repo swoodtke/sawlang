@@ -1,0 +1,16 @@
+// refuses: transfer.implicit-copy at 14:19
+// a `guard let` tuple pattern naming a NoCopy part of a place's payload
+// (SL-1357)
+// message: `guard let (n, r) = p.pair.take() else { … }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Pairs { pair: (Int, Res)? }
+extension Pairs: NoCopy {}
+
+func main() {
+    var p = Pairs(pair: (1, Res(n: 2)))
+    guard let (n, r) = p.pair else { return }
+    print(n + r.n)
+}

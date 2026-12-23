@@ -1,0 +1,84 @@
+// Conformance row R62 — the place an `if let` or `while let` borrows is held
+// shared until its binding's last use: before it a write of the place, a move
+// of its owner, a `take()` and a `&var` of its root are refused, and so is
+// growing the vector an element was lent from anywhere in the block. `after`
+// does each past the last use, where none is refused (SL-1357).
+//
+// EXPECT: error
+// EXPECT-ERROR-CONTAINS: `h.res` is dropped here while the borrow
+// EXPECT-ERROR-CONTAINS: `o` is moved here while the borrow
+// EXPECT-ERROR-CONTAINS: `h.res` is borrowed exclusively here while the borrow
+// EXPECT-ERROR-CONTAINS: `h` is borrowed exclusively here while the borrow
+// EXPECT-ERROR-CONTAINS: `r` now holds `v[0]`'s place for this block, so `v` is borrowed until the `}`
+// EXPECT-ERROR-CONTAINS: `w.res` is dropped here while the borrow
+// EXPECT-ERROR-CONTAINS: `if let r = v[0].take() { … }` leaves `None` behind
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func sink(o: Res?) {}
+func reset(h: &var Holder) { h.res = None }
+
+func writes(h: &var Holder) {
+    if let r = h.res {
+        h.res = None
+        print(r.id)
+    }
+}
+
+func moves() {
+    let o: Res? = Res(id: 1)
+    if let r = o {
+        sink(move o)
+        print(r.id)
+    }
+}
+
+func takes(h: &var Holder) {
+    if let r = h.res {
+        let t = h.res.take()
+        print(r.id)
+    }
+}
+
+func lends(h: &var Holder) {
+    if let r = h.res {
+        reset(&var h)
+        print(r.id)
+    }
+}
+
+func grows(v: &var Vector<Res?>) {
+    if let r = v[0] {
+        try! v.push(None)
+        print(r.id)
+    }
+}
+
+func loops(w: &var Holder) {
+    while let r = w.res {
+        w.res = None
+        print(r.id)
+    }
+}
+
+func after(a: &var Holder) {
+    if let r = a.res {
+        print(r.id)
+        reset(&var a)
+    }
+    while let r = a.res {
+        print(r.id)
+        a.res = None
+    }
+    let o: Res? = Res(id: 2)
+    if let r = o {
+        print(r.id)
+        sink(move o)
+    }
+}
+
+func main() {}

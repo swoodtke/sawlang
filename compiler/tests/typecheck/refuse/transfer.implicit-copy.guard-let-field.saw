@@ -1,0 +1,18 @@
+// refuses: transfer.implicit-copy at 14:15
+// a `guard let` over a place holding a NoCopy payload: its binding would keep
+// the borrow to the end of the scope, so it is refused, naming the `take()` and
+// the `if let` that compile (SL-1357)
+// message: so its binding could only borrow it, and a `guard` would keep that borrow to the end of the scope: take the payload out, `guard let r = h.res.take() else { … }`, or borrow it for a block, `if let r = h.res { … } else { … }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func f(h: &var Holder) -> Int {
+    guard let r = h.res else { return 0 }
+    r.n
+}
+
+func main() {}

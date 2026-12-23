@@ -1,0 +1,54 @@
+// `if let` and `while let` over a place whose payload does not copy: the binding is a shared
+// reference to the payload where it sits, so nothing is moved or copied and
+// the owner alone drops it. An owned local is borrowed too, where a `match`
+// consumes it; an element's window closes at the end of the block, and on the
+// absent edge before the `else`. A Copy payload is copied (SL-1357).
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res?, name: String? }
+extension Holder: NoCopy {}
+
+func field(h: &Holder) -> Int {
+    if let r = h.res { r.n } else { 0 }
+}
+
+func field_else_if(h: &Holder, quick: Bool) -> Int {
+    if quick { 1 } else if let r = h.res { r.n } else { 0 }
+}
+
+func owned_local() -> Int {
+    let o: Res? = Res(n: 1)
+    if let r = o { r.n } else { 0 }
+}
+
+func element(v: &Vector<Res?>) -> Int {
+    if let r = v[0] { r.n } else { 0 }
+}
+
+func each_pass(h: &var Holder) {
+    while let r = h.res {
+        print(r.n)
+        h.res = None
+    }
+}
+
+func copied(h: &Holder) -> Int {
+    if let name = h.name { name.len() } else { 0 }
+}
+
+func generic<T>(o: &T?) -> Int {
+    if let v = o { 1 } else { 0 }
+}
+
+func generic_copied<T: Copy>(o: &T?) -> Int {
+    if let v = o { 1 } else { 0 }
+}
+
+func main() {
+    var h = Holder(res: Res(n: 1), name: "n")
+    let o: Res? = None
+    print(field(&h) + field_else_if(&h, false) + owned_local() + copied(&h) + generic(&o) + generic_copied(&h.name))
+    each_pass(&var h)
+}

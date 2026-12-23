@@ -1,0 +1,18 @@
+// refuses: transfer.move-from-borrow at 17:31
+// an `if let` over an owned local borrows its payload, so a `move` of the
+// binding is refused, naming the head that takes it (SL-1357)
+// message: cannot move out of `r`: it names a payload this `if let` borrows in place
+// message: or let the head take it, `if let r = move o { … }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func sink(r: Res) -> Int { r.n }
+
+func main() {
+    let o: Res? = Res(n: 1)
+    if let r = o { print(sink(move r)) }
+}

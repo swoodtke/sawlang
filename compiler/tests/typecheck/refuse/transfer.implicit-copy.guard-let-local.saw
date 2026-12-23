@@ -1,0 +1,16 @@
+// refuses: transfer.implicit-copy at 14:15
+// a `guard let` over an owned `let` names the `move` that takes its payload
+// (SL-1357)
+// message: take the payload out, `guard let r = move o else { … }`, or borrow it for a block, `if let r = o { … } else { … }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func main() {
+    let o: Res? = Res(n: 1)
+    guard let r = o else { return }
+    print(r.n)
+}

@@ -1,0 +1,19 @@
+// refuses: loan.move-while-borrowed at 16:9
+// an owned local an `if let` borrows is not consumed, and does not move while
+// the binding is in use (SL-1357)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func sink(o: Res?) {}
+
+func main() {
+    let o: Res? = Res(n: 1)
+    if let r = o {
+        sink(move o)
+        print(r.n)
+    }
+}

@@ -1,0 +1,16 @@
+// refuses: transfer.implicit-copy at 12:31
+// a payload an `if let` borrows, returned by value (SL-1357)
+// message: a binding that only borrows has nothing to move
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func f(h: &Holder) -> Res? {
+    if let r = h.res { return r }
+    None
+}
+
+func main() {}

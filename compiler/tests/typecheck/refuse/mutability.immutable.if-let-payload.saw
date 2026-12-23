@@ -1,0 +1,13 @@
+// refuses: mutability.immutable at 12:24
+// an `if let` binds a payload it borrows read-only (SL-1357)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func main() {
+    var h = Holder(res: Res(n: 1))
+    if let r = h.res { r.n = 5 }
+}

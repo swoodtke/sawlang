@@ -1,0 +1,330 @@
+// probe: stated
+// about: a place an `if let` or `while let` borrows is free in an `else`, past the binding's last use and past every way out of the block, and its owner destroys the payload once: `return`, `break`, `continue`, `try`, a cancelled suspension, a nested head, a borrow capture, a lock, a static, a tuple, a generic body (SL-1357)
+// speeds: -O0 -O2
+// prints: else wrote 2
+// prints: end 2
+// prints: read 1
+// prints: end 1
+// prints: read 3
+// prints: end 3
+// prints: twice 1 1
+// prints: took 1
+// prints: end 1
+// prints: read 4
+// prints: moved 4
+// prints: end 4
+// prints: read 5
+// prints: emptied
+// prints: end 5
+// prints: pass 1
+// prints: end 1
+// prints: pass 2
+// prints: end 2
+// prints: skipped 2, then 1
+// prints: end 1
+// prints: broke 1
+// prints: end 1
+// prints: parked 1
+// prints: end 1
+// prints: parked and left 1
+// prints: end 1
+// prints: returned 1
+// prints: end 1
+// prints: pass 2
+// prints: left at 3
+// prints: end 1
+// prints: failed
+// prints: tried 2
+// prints: end 1
+// prints: cancelled 1
+// prints: end 1
+// prints: outer 1 inner 10
+// prints: end 1
+// prints: end inner 10
+// prints: captured 1
+// prints: end 1
+// prints: locked 1
+// prints: locked again 1
+// prints: end 1
+// prints: static 4
+// prints: pair 5 1
+// prints: tag only 5
+// prints: matched 5
+// prints: refuted
+// prints: end 6
+// prints: end 1
+// prints: generic
+// prints: end 1
+// prints: generic
+// prints: generic
+// prints: elements 1
+// prints: end 1
+// prints: end 9
+// leaks: none
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+struct Inner { n: Int }
+extension Inner: NoCopy {
+    func deinit(&var self) { print("end inner {}", self.n) }
+}
+
+struct Res { n: Int, inner: Inner? }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.n) }
+}
+
+struct Holder { res: Res?, count: Int? }
+extension Holder: NoCopy {}
+
+func res(n: Int) -> Res { Res(n: n, inner: None) }
+func holding(n: Int) -> Holder { Holder(res: res(n), count: 1) }
+func take(r: Res) { print("took {}", r.n) }
+func run(body: () -> Void) { body() }
+
+// The root is written in the `else`, inside the block after the binding's
+// last use, and after the block.
+func writes() {
+    var h = Holder(res: None, count: 1)
+    if let r = h.res { print(r.n) } else {
+        h.res = res(2)
+        print("else wrote 2")
+    }
+    h.res = None
+    h.res = res(1)
+    if let r = h.res {
+        h.count = 7
+        print("read {}", r.n)
+        h.res = None
+    }
+    h.res = res(3)
+    if let r = h.res { print("read {}", r.n) }
+    h.res = None
+}
+
+// An owned local is borrowed by each head, and stays whole for a move.
+func local() {
+    var o: Res? = res(1)
+    let first = if let r = o { r.n } else { 0 }
+    let second = if let r = o { r.n } else { 0 }
+    print("twice {} {}", first, second)
+    if let r = move o { take(move r) }
+}
+
+func hand(o: Res?) {
+    if let r = o { print("moved {}", r.n) }
+}
+
+// Past the binding's last use the place moves, and lends itself `&var`.
+func after_the_last_use() {
+    let o: Res? = res(4)
+    if let r = o {
+        print("read {}", r.n)
+        hand(move o)
+    }
+    var h = holding(5)
+    if let r = h.res {
+        let id = r.n
+        print("read {}", id)
+        reset(&var h)
+    }
+}
+func reset(h: &var Holder) {
+    print("emptied")
+    h.res = None
+}
+
+// A `while let` borrows afresh each pass: a body that replaces the place and
+// then empties it, one that `continue`s, one that `break`s.
+func while_lets() {
+    var h = holding(1)
+    while let r = h.res {
+        let n = r.n
+        print("pass {}", n)
+        h.res = if n == 1 { res(2) } else { None }
+    }
+    var turns = 0
+    h.res = res(1)
+    while let r = h.res {
+        turns += 1
+        if turns < 3 { continue }
+        print("skipped 2, then {}", r.n)
+        h.res = None
+    }
+    h.res = res(1)
+    while let r = h.res {
+        print("broke {}", r.n)
+        break
+    }
+    h.res = None
+}
+
+func parks(leaves: Bool) {
+    var h = holding(1)
+    while let r = h.res {
+        yield_now()
+        if leaves {
+            yield_now()
+            print("parked and left {}", r.n)
+            break
+        }
+        print("parked {}", r.n)
+        h.res = None
+        yield_now()
+    }
+}
+
+func while_lets_suspend() {
+    var group = TaskGroup()
+    let first = group.spawn(parks(false))
+    first.join()
+    let second = group.spawn(parks(true))
+    second.join()
+}
+
+func returns(h: &Holder) -> Int {
+    if let r = h.res { return r.n }
+    0
+}
+
+func loops() {
+    var h = holding(1)
+    var i = 0
+    while i < 5 {
+        i += 1
+        if let r = h.res {
+            if i == 1 { continue }
+            if i > 2 { break }
+            print("pass {}", i * r.n)
+        }
+    }
+    print("left at {}", i)
+    h.res = None
+}
+
+func check(fail: Bool) -> Result<Int, String> {
+    if fail { return "failed" }
+    return 1
+}
+
+func tries(h: &Holder, fail: Bool) -> Result<Int, String> {
+    if let r = h.res {
+        let n = try check(fail)
+        return n + r.n
+    }
+    return 0
+}
+
+func waits() {
+    let h = holding(1)
+    if let r = h.res {
+        while not cancelled() { yield_now() }
+        print("cancelled {}", r.n)
+    }
+}
+
+func cancels() {
+    var group = TaskGroup()
+    let task = group.spawn(waits())
+    yield_now()
+    task.cancel()
+    group.join()
+}
+
+func nests() {
+    let h = Holder(res: Res(n: 1, inner: Inner(n: 10)), count: None)
+    if let r = h.res {
+        if let i = r.inner { print("outer {} inner {}", r.n, i.n) }
+    }
+}
+
+func captures() {
+    let h = holding(1)
+    if let r = h.res { run({ [&r] in print("captured {}", r.n) }) }
+}
+
+// The lock is held for the block alone, so a second head takes it again.
+func locks() {
+    let m = try! Arc<Mutex<Res?>>(value: Mutex<Res?>(value: res(1)))
+    if let r = m.value().lock() { print("locked {}", r.n) }
+    if let r = m.value().lock() { print("locked again {}", r.n) }
+}
+
+struct Handle { fd: Int }
+extension Handle: NoCopy {}
+struct Slot { handle: Handle? }
+extension Slot: NoCopy {}
+unsafe static var SLOT: Slot
+
+func statics() unsafe {
+    SLOT.handle = Handle(fd: 4)
+    if let h = SLOT.handle { print("static {}", h.fd) }
+}
+
+struct Pairs { pair: (Int?, Res)? }
+extension Pairs: NoCopy {}
+func pair(tag: Int?, n: Int) -> (Int?, Res) { (tag, res(n)) }
+
+func tuples() {
+    var p = Pairs(pair: pair(5, 1))
+    if let (tag, r) = p.pair { print("pair {} {}", tag ?? 0, r.n) }
+    if let (tag, _) = p.pair { print("tag only {}", tag ?? 0) }
+    if let (Some(tag), _) = p.pair { print("matched {}", tag) }
+    var q = Pairs(pair: pair(None, 6))
+    if let (Some(tag), r) = q.pair { print("{} {}", tag, r.n) } else {
+        print("refuted")
+        q.pair = None
+    }
+}
+
+// No bound says `T` copies, so every instance borrows its payload.
+struct Cell<T> { item: T? }
+extension Cell<T>: NoCopy {}
+func look<T>(t: &T) { print("generic") }
+extension Cell<T> {
+    func show(&self) { if let v = self.item { look(&v) } }
+}
+
+func generics() {
+    Cell<Res>(item: res(1)).show()
+    Cell<String>(item: "s").show()
+    Cell<Int>(item: 4).show()
+}
+
+func elements() {
+    var v = Vector<Res?>()
+    try! v.push(res(1))
+    try! v.push(None)
+    if let r = v[0] { print("elements {}", r.n) }
+    if let r = v[1] { print(r.n) } else { v[1] = res(9) }
+}
+
+func main() {
+    writes()
+    local()
+    after_the_last_use()
+    while_lets()
+    while_lets_suspend()
+    let h = holding(1)
+    print("returned {}", returns(&h))
+    ended(move h)
+    loops()
+    failures()
+    cancels()
+    nests()
+    captures()
+    locks()
+    statics()
+    tuples()
+    generics()
+    elements()
+}
+
+func ended(h: Holder) {}
+
+func failures() {
+    let h = holding(1)
+    match tries(&h, true) { case Ok(n) -> print(n), case Err(e) -> print(e) }
+    match tries(&h, false) { case Ok(n) -> print("tried {}", n), case Err(e) -> print(e) }
+}

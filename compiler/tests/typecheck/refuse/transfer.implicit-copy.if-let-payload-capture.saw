@@ -1,0 +1,17 @@
+// refuses: transfer.implicit-copy at 16:36
+// a payload an `if let` borrows, captured by value: the message names the
+// `[&r]` that compiles, never a `[move r]` (SL-1357)
+// message: and `r` only borrows it: capture it with `[&r]` in a closure that does not escape
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func run(body: () -> Void) { body() }
+
+func main() {
+    var h = Holder(res: Res(n: 1))
+    if let r = h.res { run({ print(r.n) }) }
+}

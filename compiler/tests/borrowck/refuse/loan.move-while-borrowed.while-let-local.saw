@@ -1,0 +1,20 @@
+// refuses: loan.move-while-borrowed at 16:9
+// an owned local a `while let` borrows, moved before its binding's last use
+// (SL-1357)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func sink(o: Res?) {}
+
+func main() {
+    let o: Res? = Res(n: 1)
+    while let r = o {
+        sink(move o)
+        print(r.n)
+        break
+    }
+}

@@ -1,0 +1,16 @@
+// refuses: loan.drop-while-borrowed at 13:9
+// the place an `if let` borrows, written while its binding is in use (SL-1357)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func main() {
+    var h = Holder(res: Res(n: 1))
+    if let r = h.res {
+        h.res = None
+        print(r.n)
+    }
+}

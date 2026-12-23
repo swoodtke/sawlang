@@ -2,13 +2,13 @@
 // about: `move c.at[0]` empties the slot once, copying nothing, wherever a reference holds the pointer (SL-1375)
 // speeds: -O0 -O2
 // prints: Copy holders [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] live 0 copies 0
-// prints: Copy takers [1, 2, 3, 4, 5, 6, 7, 8, 9] live 0 copies 0
+// prints: Copy takers [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] live 0 copies 0
 // prints: Copy elements [1, 2, 3, 4] live 0 copies 0
 // prints: ExplicitCopy holders [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] live 0 copies 0
-// prints: ExplicitCopy takers [1, 2, 3, 4, 5, 6, 7, 8, 9] live 0 copies 0
+// prints: ExplicitCopy takers [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] live 0 copies 0
 // prints: ExplicitCopy elements [1, 2, 3, 4] live 0 copies 0
 // prints: NoCopy holders [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] live 0 copies 0
-// prints: NoCopy takers [1, 2, 3, 4, 5, 6, 7, 8, 9] live 0 copies 0
+// prints: NoCopy takers [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] live 0 copies 0
 // prints: NoCopy elements [1, 2, 3, 4] live 0 copies 0
 // `LIVE` counts the values made, by an `init` or a copy, less those destroyed.
 // A slot is given up once and never destroyed by its keeper, so a move that
@@ -83,6 +83,10 @@ extension Keep<T>: NoCopy {}
 enum Slot<T> { case Full(v: T), case Empty }
 
 extension Slot<T>: NoCopy {}
+
+enum Two<T> { case Pair(a: T, b: T), case Gone }
+
+extension Two<T>: NoCopy {}
 
 func room<T>() unsafe -> UnsafePointer<T> {
     guard let raw = GlobalAllocator().alloc(sizeof<T>(), alignof<T>()) else {
@@ -209,6 +213,18 @@ func matched<T: Counted>(c: &Cup<Slot<T>>) unsafe -> Int {
     }
 }
 
+// A `var` payload of the moved value, written, beside a plain one: each part is
+// taken once, and the one written over is destroyed there (SL-1370).
+func rewritten<T: Counted>(c: &Cup<Two<T>>) unsafe -> Int {
+    match move c.at[0] {
+        case Pair(var a, b) -> {
+            a = T(mark: a.mark() + b.mark())
+            a.mark()
+        },
+        case Gone -> 0
+    }
+}
+
 func unwrapped<T: Counted>(c: &Cup<T?>) unsafe -> Int {
     if let v = move c.at[0] { v.mark() } else { 0 }
 }
@@ -230,7 +246,8 @@ func takers<T: Counted>() unsafe -> Vector<Int> {
      matched(&Cup<Slot<T>>(at: place(Slot<T>.Full(v: T(mark: 5))))),
      unwrapped(&Cup<T?>(at: place(Optional<T>.Some(T(mark: 6))))),
      forced(&Cup<T?>(at: place(Optional<T>.Some(T(mark: 7))))),
-     split(&Cup<(T, T)>(at: place((T(mark: 8), T(mark: 0))))), captured(&Cup<T>(at: place(T(mark: 9))))]
+     split(&Cup<(T, T)>(at: place((T(mark: 8), T(mark: 0))))), captured(&Cup<T>(at: place(T(mark: 9)))),
+     rewritten(&Cup<Two<T>>(at: place(Two<T>.Pair(a: T(mark: 4), b: T(mark: 6)))))]
 }
 
 // A pointer read out of a `Vector` is a temporary, whose pointee is no part of

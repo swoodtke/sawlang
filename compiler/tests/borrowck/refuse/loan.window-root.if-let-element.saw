@@ -1,0 +1,16 @@
+// refuses: loan.window-root at 14:14
+// an `if let` over a vector's element holds the vector for the block, and the
+// refusal names the `take()` that frees it (SL-1357)
+// message: `r` now holds `v[0]`'s place for this block, so `v` is borrowed until the `}`. To work on `v` inside it, take the payload out first: `if let r = v[0].take() { … }` leaves `None` behind
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func main() {
+    var v = Vector<Res?>()
+    try! v.push(Res(n: 1))
+    if let r = v[0] {
+        print(r.n)
+        try! v.push(None)
+    }
+}

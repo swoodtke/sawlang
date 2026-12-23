@@ -178,8 +178,8 @@ public enum TcOrigin {
     case Temporary,
     // An owned local a `match` consumes: each binding owns its part.
     case Owned,
-    // A borrowed scrutinee, a field or a receiver: each binding aliases its
-    // part.
+    // A scrutinee a `match` borrows, or a place an `if let` borrows its
+    // payload from: each binding aliases its part.
     case Borrowed,
     // An optional place an accessor lends, reached through a binding of the
     // lend and read by a `guard let`, which holds no window: the binding
@@ -1593,7 +1593,7 @@ extension TcProgram {
 
     // Whether `e` calls or subscripts a `borrows` accessor that may lend
     // nothing.
-    func lends_conditionally(&self, e: Int) -> Bool {
+    public func lends_conditionally(&self, e: Int) -> Bool {
         if e < 0 || self.call_at[e] < 0 {
             return false
         }
@@ -6536,7 +6536,7 @@ extension TcProgram {
         if reason.len() > 0 {
             let m = self.current
             let written = self.text(m, name)
-            self.refuse_move_from_borrow(e, written, reason)
+            self.refuse_move_from_borrow(e, written, local, reason)
         }
     }
 
@@ -6550,6 +6550,13 @@ extension TcProgram {
             return "it is a reference, which borrows storage its caller owns and ends"
         }
         if binding >= 0 && self.aliasing_bindings[binding] {
+            let head = self.unwrapping_head(binding)
+            if head >= 0 && self.has_alt(head, Alt.Expr_WhileLet_Let) {
+                return "it names a payload this `while let` borrows in place, so the place's owner still ends it"
+            }
+            if head >= 0 {
+                return "it names a payload this `if let` borrows in place, so the place's owner still ends it"
+            }
             return "it names a place it only borrows, a `borrow` binding or a part of a scrutinee a match borrows, so the place's owner still ends it"
         }
         if borrowed {
@@ -6558,13 +6565,42 @@ extension TcProgram {
         ""
     }
 
-    func refuse_move_from_borrow(&var self, at: Int, name: String, reason: String) {
+    // The `if let` or `while let` head whose pattern declares `binding`, or
+    // -1.
+    func unwrapping_head(&self, binding: Int) -> Int {
+        let path = self.path_to(binding)
+        var k = path.len()
+        while k > 0 {
+            k = k - 1
+            let at = path[k]
+            if self.has_alt(at, Alt.Expr_OptionalBinding_Let) || self.has_alt(at, Alt.Expr_WhileLet_Let) {
+                return at
+            }
+            if let alt = self.node_alt(at) {
+                if tc_binder_of(alt) != TcBinder.Unknown {
+                    return -1
+                }
+            }
+        }
+        -1
+    }
+
+    // `binding`, the leaf that declares `name`, or -1: an `if let` over a
+    // binding that owns its value names the head that takes the payload.
+    func refuse_move_from_borrow(&var self, at: Int, name: String, binding: Int, reason: String) {
         var msg = StringBuilder()
         try! msg.append("cannot move out of `")
         try! msg.append(name)
         try! msg.append("`: ")
         try! msg.append(reason)
         try! msg.append("; read or borrow it instead, or give the owner a move-out (`take()` on an optional, `swap_out` on an indexed place)")
+        let head = if binding >= 0 && self.aliasing_bindings[binding] { self.unwrapping_head(binding) } else { -1 }
+        if head >= 0 && self.has_alt(head, Alt.Expr_OptionalBinding_Let) && self.owns_binding(self.unparen(self.head_subject(head))) {
+            let m = self.current
+            self.append_head(&var msg, ", or let the head take it, `", "if", self.res.first_node_child(head), " = move ")
+            try! msg.append(self.text(m, self.unparen(self.head_subject(head))))
+            try! msg.append(" \{ … \}`")
+        }
         self.refuse(at, "transfer.move-from-borrow", msg.build())
     }
 
@@ -8496,10 +8532,10 @@ extension TcProgram {
     // place a binding names, an `if` or `while` head binds the lent place
     // for its block, `let` read-only and `var` writable, and a `guard`,
     // whose binding would outlive any block, is refused (`lend_window`).
-    // Over any other Optional, `x` is its payload, copied out of a place
-    // (design 131). An optional assignment as the subject, `let _ = a?.b =
-    // v`, is tested by its `Void?`, present where it wrote (spec, Optionals,
-    // "Chained assignment").
+    // Over any other Optional, `x` is its payload, taken from a temporary,
+    // and copied out of a place or borrowed in it (`unwrap_origin`). An
+    // optional assignment as the subject, `let _ = a?.b = v`, is tested by its
+    // `Void?`, present where it wrote (spec, Optionals, "Chained assignment").
     func check_optional_binding(&var self, head: Int, target: Int, subject: Int) {
         let chain = self.chain_subject(head)
         if chain >= 0 {
@@ -8559,11 +8595,133 @@ extension TcProgram {
             return
         }
         let payload = self.arg_of(t, 0)
-        var from = if self.expr_place[subject] { TcOrigin.Place } else { TcOrigin.Temporary }
-        if self.lent_place(subject) {
-            from = TcOrigin.Lent
+        let from = self.unwrap_origin(head, subject, payload)
+        if from == TcOrigin.Borrowed && self.pattern_binds(target) != TcArmBinds.Nothing {
+            self.lend_heads[head] = true
+        }
+        if from == TcOrigin.Place && self.has_alt(head, Alt.Stmt_Guard_Let) && self.uncopied_part(target, payload) >= 0 {
+            self.refuse_guard_borrow(target, subject, payload)
+            let poisoned = self.error_type
+            self.bind_target(target, poisoned, TcOrigin.Temporary)
+            return
         }
         self.bind_target(target, payload, from)
+    }
+
+    // What the bindings of Optional head `head`, over a `subject` that is no
+    // lend, take the payload, of type `payload`, from. An `if let` or a `while
+    // let` over a place borrows a payload its bounds and tier do not make
+    // `Copy`, as a `match` borrows its scrutinee; an owned local is borrowed
+    // too, since the head spells no `move`. A `guard`'s binding outlives every
+    // block, so it never borrows: it copies a Copy payload and is refused
+    // otherwise (SL-1357).
+    func unwrap_origin(&var self, head: Int, subject: Int, payload: Int) -> TcOrigin {
+        if self.lent_place(subject) {
+            return TcOrigin.Lent
+        }
+        if not self.expr_place[subject] {
+            return TcOrigin.Temporary
+        }
+        let bounded = self.has_alt(head, Alt.Expr_OptionalBinding_Let) || self.has_alt(head, Alt.Expr_WhileLet_Let)
+        if bounded && not self.proven_copy(payload) {
+            return TcOrigin.Borrowed
+        }
+        TcOrigin.Place
+    }
+
+    // Whether every instance of type `t` copies silently: a closed type by
+    // its tier, and one a type parameter, `Self` or a projection leaves open
+    // by the bounds in scope, so one rule serves every instantiation.
+    func proven_copy(&var self, t: Int) -> Bool {
+        if not self.open_tier(t) {
+            return self.copies_silently(t)
+        }
+        let copy = self.known.copy
+        let env = self.current_decl
+        let ext = self.current_ext
+        let viewer = self.current
+        let in_test = self.current_test
+        copy >= 0 && self.satisfies(t, copy, env, ext, viewer, in_test)
+    }
+
+    // The subject of Optional head `head`: the node after its pattern. A
+    // `while let` or a `guard let` holds its block after it.
+    func head_subject(&self, head: Int) -> Int {
+        self.node_after(head, self.res.first_node_child(head))
+    }
+
+    // The first name head pattern `p` binds to a part of `t` that does not
+    // copy silently, or -1.
+    func uncopied_part(&var self, p: Int, t: Int) -> Int {
+        if self.has_alt(p, Alt.Pat_Tuple_Positional) {
+            let info = self.types.ty(t)
+            if info.kind != TcKind.Tuple {
+                return -1
+            }
+            var part = 0
+            let n = self.child_count(p)
+            var k = 0
+            while k < n && part < info.count {
+                let c = self.child(p, k)
+                k = k + 1
+                if self.is_leaf(c) {
+                    continue
+                }
+                let found = self.uncopied_part(c, self.types.arg(t, part))
+                if found >= 0 {
+                    return found
+                }
+                part = part + 1
+            }
+            return -1
+        }
+        let named = self.has_alt(p, Alt.Stmt_BindingName) || self.has_alt(p, Alt.Pat_Name)
+        if not named || self.pattern_binds(p) == TcArmBinds.Nothing || self.copies_silently(t) {
+            return -1
+        }
+        p
+    }
+
+    // A `guard let` over place `subject`, whose payload, of type `payload`,
+    // does not copy silently: why the guard cannot borrow it, and the
+    // spellings that compile. The refusal stands on the binding.
+    func refuse_guard_borrow(&var self, target: Int, subject: Int, payload: Int) {
+        let m = self.current
+        let at = self.uncopied_part(target, payload)
+        let place = self.unparen(subject)
+        let written = self.text(m, place)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(written)
+        try! msg.append("` holds a `")
+        try! msg.append(self.type_text(payload))
+        try! msg.append("`")
+        let tier = self.established_tier(payload)
+        if tier.len() > 0 {
+            try! msg.append(", which is ")
+            try! msg.append(tier)
+        }
+        try! msg.append(", so its binding could only borrow it, and a `guard` would keep that borrow to the end of the scope: ")
+        let takes = self.hint_root(place).writable
+        if takes || self.owns_binding(place) {
+            self.append_head(&var msg, "take the payload out, `", "guard", target, if takes { " = " } else { " = move " })
+            try! msg.append(written)
+            try! msg.append(if takes { ".take()" } else { "" })
+            try! msg.append(" else \{ … \}`, or ")
+        }
+        self.append_head(&var msg, "borrow it for a block, `", "if", target, " = ")
+        try! msg.append(written)
+        try! msg.append(" \{ … \} else \{ … \}`")
+        self.refuse(at, "transfer.implicit-copy", msg.build())
+    }
+
+    // `lead`, then an Optional head `word let NAMES`, then `joint`.
+    func append_head(&self, out: &var StringBuilder, lead: String, word: String, target: Int, joint: String) {
+        try! out.append(lead)
+        try! out.append(word)
+        try! out.append(" let ")
+        try! out.append(self.text(self.current, target))
+        try! out.append(joint)
     }
 
     // What a binding head's subject `e` lends (`lend_window`): a conditional
@@ -16789,11 +16947,32 @@ extension TcProgram {
             return
         }
         let end = self.prefix_end(m, at, false)
-        if self.head_lend(subject) != TC_HEAD_CONDITIONAL && not self.lent_place(subject) {
+        let lends = self.head_lend(subject) == TC_HEAD_CONDITIONAL || self.lent_place(subject)
+        if not lends && not self.binds_payload_in_place(subject, alt) {
             self.keep_prefix(m, b, "if-borrow", "the subject lends nothing, so an unprefixed head would copy its payload")
             return
         }
         self.warn_prefix(m, b, "if-borrow", at, end, "", "")
+    }
+
+    // Whether an unprefixed `if let` or `while let` over `subject` binds its
+    // payload in place too, as the prefixed head does (`unwrap_origin`): a place whose
+    // payload no instance copies silently. An open payload's answer needs the
+    // bounds in scope, which this walk does not hold, so its prefix stays.
+    func binds_payload_in_place(&var self, subject: Int, alt: Alt) -> Bool {
+        if alt != Alt.Borrow_Unwrap_Let || not self.expr_place[subject] {
+            return false
+        }
+        var t = self.expr_types[subject]
+        let inner = self.referent(t)
+        if inner >= 0 {
+            t = inner
+        }
+        if self.has_error(t) || not self.is_optional(t) {
+            return false
+        }
+        let payload = self.arg_of(t, 0)
+        not self.open_tier(payload) && not self.copies_silently(payload)
     }
 
     // The byte offset of `word` at or after `from` in module `m`'s source,
@@ -16852,9 +17031,13 @@ extension TcProgram {
     }
 
     // Whether `e` is a `match`'s scrutinee and some arm's pattern binds a
-    // name: the arm reads a part, where one binding nothing tests a tag.
+    // name, or the subject of a head that binds its payload in place: the
+    // binding reads a part, where one binding nothing tests a tag.
     func scrutinizes_bound(&self, e: Int, parents: &TcNodeTable<Int>) -> Bool {
         let m = parents[e]
+        if m >= 0 && self.lend_heads[m] && self.head_subject(m) == e {
+            return true
+        }
         if m < 0 || not self.has_alt(m, Alt.Expr_Match) || self.res.first_node_child(m) != e {
             return false
         }
@@ -16863,7 +17046,6 @@ extension TcProgram {
 
     // What match `m`'s arm patterns bind, at any depth.
     func arm_bindings(&self, m: Int) -> TcArmBinds {
-        var found = TcArmBinds.Nothing
         var stack = Vector<Int>()
         var k = 0
         while k < self.child_count(m) {
@@ -16882,12 +17064,29 @@ extension TcProgram {
                 }
             }
         }
+        self.patterns_bind(move stack)
+    }
+
+    // What one binding pattern `p` binds: an arm's, or an Optional head's
+    // name or tuple.
+    func pattern_binds(&self, p: Int) -> TcArmBinds {
+        var stack = Vector<Int>()
+        try! stack.push(p)
+        self.patterns_bind(move stack)
+    }
+
+    func patterns_bind(&self, patterns: Vector<Int>) -> TcArmBinds {
+        var found = TcArmBinds.Nothing
+        var stack = move patterns
         var top = stack.len()
         while top > 0 {
             top = top - 1
             let p = stack[top]
             if p < 0 || self.is_leaf(p) {
                 continue
+            }
+            if self.has_alt(p, Alt.Stmt_BindingName) && not self.text(self.node_module(p), p).equals("_") {
+                found = TcArmBinds.Reads
             }
             if self.has_alt(p, Alt.Pat_BorrowBinding_Var) || self.has_alt(p, Alt.Pat_VarBinding) {
                 return TcArmBinds.Writes
@@ -17680,7 +17879,7 @@ extension TcProgram {
             let reason = self.move_from_borrow_reason(t, binding, borrowed)
             if reason.len() > 0 {
                 let name = self.capture_name(binding)
-                self.refuse_move_from_borrow(entry, name, reason)
+                self.refuse_move_from_borrow(entry, name, binding, reason)
                 frame = false
             }
         } else if entry >= 0 && self.has_alt(entry, Alt.Expr_Capture_Copy) {
@@ -17891,9 +18090,17 @@ extension TcProgram {
         try! msg.append(self.type_text(t))
         try! msg.append("` is ")
         try! msg.append(self.tier_word(t))
-        try! msg.append(", which does not copy silently: capture it with `[move ")
-        try! msg.append(name)
-        try! msg.append("]`, or copy it into a local the closure captures")
+        if self.aliasing_bindings[binding] {
+            try! msg.append(", which does not copy silently, and `")
+            try! msg.append(name)
+            try! msg.append("` only borrows it: capture it with `[&")
+            try! msg.append(name)
+            try! msg.append("]` in a closure that does not escape, or copy it into a local the closure captures")
+        } else {
+            try! msg.append(", which does not copy silently: capture it with `[move ")
+            try! msg.append(name)
+            try! msg.append("]`, or copy it into a local the closure captures")
+        }
         self.refuse(site, "transfer.implicit-copy", msg.build())
     }
 

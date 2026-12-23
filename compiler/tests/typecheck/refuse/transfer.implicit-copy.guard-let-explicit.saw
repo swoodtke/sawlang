@@ -1,0 +1,10 @@
+// refuses: transfer.implicit-copy at 8:15
+// a `guard let` over an owned `let` of an ExplicitCopy payload (SL-1357)
+// message: which is ExplicitCopy, so its binding could only borrow it
+// message: `guard let v = move o else { … }`, or borrow it for a block, `if let v = o { … } else { … }`
+
+func main() {
+    let o: Vector<Int>? = Vector<Int>()
+    guard let v = o else { return }
+    print(v.len())
+}

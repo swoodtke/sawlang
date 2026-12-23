@@ -1,0 +1,18 @@
+// refuses: borrows.sync-window at 13:9
+// an `if let` over the place a lock lends holds the lock for its block, so a
+// suspension there is refused (SL-1357)
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func wait(m: &Mutex<Res?>) {
+    if let r = m.lock() {
+        yield_now()
+        print(r.n)
+    }
+}
+
+func main() {}

@@ -1,0 +1,17 @@
+// refuses: transfer.implicit-copy at 13:15
+// a `guard let` over a place nothing may write offers the block alone, since
+// no `take()` or `move` compiles there (SL-1357)
+// message: to the end of the scope: borrow it for a block, `if let r = h.res { … } else { … }`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func f(h: &Holder) -> Int {
+    guard let r = h.res else { return 0 }
+    r.n
+}
+
+func main() {}

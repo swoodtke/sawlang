@@ -1,0 +1,1018 @@
+// probe: stated
+// about: `if let`, `else if let` and `while let` over a place copy a trivial or Copy payload, and each copy is destroyed once (SL-1357)
+// speeds: -O0 -O2
+// prints: local: 0 copies, 0 ended in the block, 0 in all
+// prints: local_else_if: 0 copies, 0 ended in the block, 0 in all
+// prints: local_while: 0 copies, 0 ended in the block, 0 in all
+// prints: local_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: local_while_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: parameter: 0 copies, 0 ended in the block, 0 in all
+// prints: parameter_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: reference: 0 copies, 0 ended in the block, 0 in all
+// prints: reference_else_if: 0 copies, 0 ended in the block, 0 in all
+// prints: reference_while: 0 copies, 0 ended in the block, 0 in all
+// prints: reference_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: reference_while_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: receiver_field: 0 copies, 0 ended in the block, 0 in all
+// prints: receiver_field_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: field: 0 copies, 0 ended in the block, 0 in all
+// prints: field_else_if: 0 copies, 0 ended in the block, 0 in all
+// prints: field_while: 0 copies, 0 ended in the block, 0 in all
+// prints: field_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: field_while_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: tuple_element: 0 copies, 0 ended in the block, 0 in all
+// prints: tuple_element_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: vector_element: 0 copies, 0 ended in the block, 0 in all
+// prints: vector_element_else_if: 0 copies, 0 ended in the block, 0 in all
+// prints: vector_element_while: 0 copies, 0 ended in the block, 0 in all
+// prints: vector_element_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: vector_element_while_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: box_field: 0 copies, 0 ended in the block, 0 in all
+// prints: box_field_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: pointee: 0 copies, 0 ended in the block, 0 in all
+// prints: borrow_capture: 0 copies, 0 ended in the block, 0 in all
+// prints: borrow_capture_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: temporary: 0 copies, 0 ended in the block, 0 in all
+// prints: temporary_else_if: 0 copies, 0 ended in the block, 0 in all
+// prints: temporary_while: 0 copies, 0 ended in the block, 0 in all
+// prints: temporary_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: temporary_while_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: moved_local: 0 copies, 0 ended in the block, 0 in all
+// prints: moved_local_suspends: 0 copies, 0 ended in the block, 0 in all
+// prints: local_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: local_else_if_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: local_while_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: local_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: local_while_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: parameter_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: parameter_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: reference_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: reference_else_if_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: reference_while_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: reference_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: reference_while_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: receiver_field_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: receiver_field_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: field_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: field_else_if_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: field_while_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: field_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: field_while_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: tuple_element_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: tuple_element_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: vector_element_shared: 2 copies, 0 ended in the block, 3 in all
+// prints: vector_element_else_if_shared: 2 copies, 0 ended in the block, 3 in all
+// prints: vector_element_while_shared: 2 copies, 0 ended in the block, 3 in all
+// prints: vector_element_suspends_shared: 2 copies, 0 ended in the block, 3 in all
+// prints: vector_element_while_suspends_shared: 2 copies, 0 ended in the block, 3 in all
+// prints: box_field_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: box_field_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: pointee_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: borrow_capture_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: borrow_capture_suspends_shared: 1 copies, 0 ended in the block, 2 in all
+// prints: temporary_shared: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_else_if_shared: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_while_shared: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_suspends_shared: 0 copies, 0 ended in the block, 1 in all
+// prints: temporary_while_suspends_shared: 0 copies, 0 ended in the block, 1 in all
+// prints: moved_local_shared: 0 copies, 0 ended in the block, 1 in all
+// prints: moved_local_suspends_shared: 0 copies, 0 ended in the block, 1 in all
+// leaks: none
+
+import std.task.{yield_now}
+
+static COPIES: Atomic<Int>
+static ENDS: Atomic<Int>
+static IN_BLOCK: Atomic<Int>
+
+struct Bits { n: Int }
+func make_Bits() -> Bits? { Bits(n: 7) }
+struct Hold_Bits { o: Bits? }
+struct Outer_Bits { i: Hold_Bits }
+struct Shared { n: Int }
+extension Shared: Copy {
+    func copy(&self) -> Shared {
+        let _ = COPIES.fetch_add(1)
+        return Shared(n: self.n)
+    }
+    func deinit(&var self) { let _ = ENDS.fetch_add(1) }
+}
+func make_Shared() -> Shared? { Shared(n: 7) }
+struct Hold_Shared { o: Shared? }
+@synthesize
+extension Hold_Shared: Copy {}
+struct Outer_Shared { i: Hold_Shared }
+@synthesize
+extension Outer_Shared: Copy {}
+
+func zero() -> Int { 0 }
+func run(body: () -> Void) { body() }
+
+// The payload as a head's block reads it, and the destructions so far.
+func see(n: Int) {
+    if n != 7 { print("read {}", n) }
+    IN_BLOCK.store(ENDS.load())
+}
+
+func begin() {
+    COPIES.store(0)
+    ENDS.store(0)
+    IN_BLOCK.store(-1)
+}
+
+func end(name: String) {
+    print("{}: {} copies, {} ended in the block, {} in all", name, COPIES.load(), IN_BLOCK.load(), ENDS.load())
+}
+
+func local() {
+    let o: Bits? = make_Bits()
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_else_if() {
+    let o: Bits? = make_Bits()
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while() {
+    let o: Bits? = make_Bits()
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+
+func local_suspends() {
+    let o: Bits? = make_Bits()
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while_suspends() {
+    let o: Bits? = make_Bits()
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func parameter(o: Bits?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter() {
+    var o: Bits? = make_Bits()
+    parameter(move o)
+}
+
+func parameter_suspends(o: Bits?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter_suspends() {
+    var o: Bits? = make_Bits()
+    parameter_suspends(move o)
+}
+
+func reference(o: &Bits?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference() {
+    var o: Bits? = make_Bits()
+    reference(&o)
+}
+
+func reference_else_if(o: &Bits?) {
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_else_if() {
+    var o: Bits? = make_Bits()
+    reference_else_if(&o)
+}
+
+func reference_while(o: &Bits?) {
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+func with_reference_while() {
+    var o: Bits? = make_Bits()
+    reference_while(&o)
+}
+
+func reference_suspends(o: &Bits?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_suspends() {
+    var o: Bits? = make_Bits()
+    reference_suspends(&o)
+}
+
+func reference_while_suspends(o: &Bits?) {
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+func with_reference_while_suspends() {
+    var o: Bits? = make_Bits()
+    reference_while_suspends(&o)
+}
+
+extension Hold_Bits {
+    func receiver_field(&self) {
+        if let r = self.o {
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field() {
+    let s = Hold_Bits(o: make_Bits())
+    s.receiver_field()
+}
+
+extension Hold_Bits {
+    func receiver_field_suspends(&self) {
+        if let r = self.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field_suspends() {
+    let s = Hold_Bits(o: make_Bits())
+    s.receiver_field_suspends()
+}
+
+func field() {
+    let s = Hold_Bits(o: make_Bits())
+    if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_else_if() {
+    let s = Hold_Bits(o: make_Bits())
+    if zero() > 0 { print("no") } else if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while() {
+    let s = Hold_Bits(o: make_Bits())
+    while let r = s.o {
+        see(r.n)
+        break
+    }
+}
+
+func field_suspends() {
+    let s = Hold_Bits(o: make_Bits())
+    if let r = s.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while_suspends() {
+    let s = Hold_Bits(o: make_Bits())
+    while let r = s.o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func tuple_element() {
+    let t: (Bits?, Int) = (make_Bits(), 5)
+    if let r = t.0 {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func tuple_element_suspends() {
+    let t: (Bits?, Int) = (make_Bits(), 5)
+    if let r = t.0 {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element() {
+    var v = Vector<Bits?>()
+    try! v.push(make_Bits())
+    if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_else_if() {
+    var v = Vector<Bits?>()
+    try! v.push(make_Bits())
+    if zero() > 0 { print("no") } else if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while() {
+    var v = Vector<Bits?>()
+    try! v.push(make_Bits())
+    while let r = v[0] {
+        see(r.n)
+        break
+    }
+}
+
+func vector_element_suspends() {
+    var v = Vector<Bits?>()
+    try! v.push(make_Bits())
+    if let r = v[0] {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while_suspends() {
+    var v = Vector<Bits?>()
+    try! v.push(make_Bits())
+    while let r = v[0] {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func box_field() {
+    let b = try! Box<Hold_Bits>.make(Hold_Bits(o: make_Bits()))
+    if let r = b.value().o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func box_field_suspends() {
+    let b = try! Box<Hold_Bits>.make(Hold_Bits(o: make_Bits()))
+    if let r = b.value().o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func pointee(p: UnsafePointer<Hold_Bits>) unsafe {
+    if let r = (*p).o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_pointee() unsafe {
+    var s = Hold_Bits(o: make_Bits())
+    pointee((&var s) as UnsafePointer<Hold_Bits>)
+}
+
+func borrow_capture() {
+    let s = Hold_Bits(o: make_Bits())
+    run({ [&s] in
+        if let r = s.o {
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func borrow_capture_suspends() {
+    let s = Hold_Bits(o: make_Bits())
+    run({ [&s] in
+        if let r = s.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func temporary() {
+    if let r = make_Bits() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_else_if() {
+    if zero() > 0 { print("no") } else if let r = make_Bits() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while() {
+    while let r = make_Bits() {
+        see(r.n)
+        break
+    }
+}
+
+func temporary_suspends() {
+    if let r = make_Bits() {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while_suspends() {
+    while let r = make_Bits() {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func moved_local() {
+    let o: Bits? = make_Bits()
+    if let r = move o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func moved_local_suspends() {
+    let o: Bits? = make_Bits()
+    if let r = move o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_shared() {
+    let o: Shared? = make_Shared()
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_else_if_shared() {
+    let o: Shared? = make_Shared()
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while_shared() {
+    let o: Shared? = make_Shared()
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+
+func local_suspends_shared() {
+    let o: Shared? = make_Shared()
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func local_while_suspends_shared() {
+    let o: Shared? = make_Shared()
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func parameter_shared(o: Shared?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter_shared() {
+    var o: Shared? = make_Shared()
+    parameter_shared(move o)
+}
+
+func parameter_suspends_shared(o: Shared?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_parameter_suspends_shared() {
+    var o: Shared? = make_Shared()
+    parameter_suspends_shared(move o)
+}
+
+func reference_shared(o: &Shared?) {
+    if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_shared() {
+    var o: Shared? = make_Shared()
+    reference_shared(&o)
+}
+
+func reference_else_if_shared(o: &Shared?) {
+    if zero() > 0 { print("no") } else if let r = o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_else_if_shared() {
+    var o: Shared? = make_Shared()
+    reference_else_if_shared(&o)
+}
+
+func reference_while_shared(o: &Shared?) {
+    while let r = o {
+        see(r.n)
+        break
+    }
+}
+func with_reference_while_shared() {
+    var o: Shared? = make_Shared()
+    reference_while_shared(&o)
+}
+
+func reference_suspends_shared(o: &Shared?) {
+    if let r = o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+func with_reference_suspends_shared() {
+    var o: Shared? = make_Shared()
+    reference_suspends_shared(&o)
+}
+
+func reference_while_suspends_shared(o: &Shared?) {
+    while let r = o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+func with_reference_while_suspends_shared() {
+    var o: Shared? = make_Shared()
+    reference_while_suspends_shared(&o)
+}
+
+extension Hold_Shared {
+    func receiver_field_shared(&self) {
+        if let r = self.o {
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    s.receiver_field_shared()
+}
+
+extension Hold_Shared {
+    func receiver_field_suspends_shared(&self) {
+        if let r = self.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    }
+}
+func with_receiver_field_suspends_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    s.receiver_field_suspends_shared()
+}
+
+func field_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_else_if_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    if zero() > 0 { print("no") } else if let r = s.o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    while let r = s.o {
+        see(r.n)
+        break
+    }
+}
+
+func field_suspends_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    if let r = s.o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func field_while_suspends_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    while let r = s.o {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func tuple_element_shared() {
+    let t: (Shared?, Int) = (make_Shared(), 5)
+    if let r = t.0 {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func tuple_element_suspends_shared() {
+    let t: (Shared?, Int) = (make_Shared(), 5)
+    if let r = t.0 {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_shared() {
+    var v = Vector<Shared?>()
+    try! v.push(make_Shared())
+    if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_else_if_shared() {
+    var v = Vector<Shared?>()
+    try! v.push(make_Shared())
+    if zero() > 0 { print("no") } else if let r = v[0] {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while_shared() {
+    var v = Vector<Shared?>()
+    try! v.push(make_Shared())
+    while let r = v[0] {
+        see(r.n)
+        break
+    }
+}
+
+func vector_element_suspends_shared() {
+    var v = Vector<Shared?>()
+    try! v.push(make_Shared())
+    if let r = v[0] {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func vector_element_while_suspends_shared() {
+    var v = Vector<Shared?>()
+    try! v.push(make_Shared())
+    while let r = v[0] {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func box_field_shared() {
+    let b = try! Box<Hold_Shared>.make(Hold_Shared(o: make_Shared()))
+    if let r = b.value().o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func box_field_suspends_shared() {
+    let b = try! Box<Hold_Shared>.make(Hold_Shared(o: make_Shared()))
+    if let r = b.value().o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func pointee_shared(p: UnsafePointer<Hold_Shared>) unsafe {
+    if let r = (*p).o {
+        see(r.n)
+    } else { print("absent") }
+}
+func with_pointee_shared() unsafe {
+    var s = Hold_Shared(o: make_Shared())
+    pointee_shared((&var s) as UnsafePointer<Hold_Shared>)
+}
+
+func borrow_capture_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    run({ [&s] in
+        if let r = s.o {
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func borrow_capture_suspends_shared() {
+    let s = Hold_Shared(o: make_Shared())
+    run({ [&s] in
+        if let r = s.o {
+            yield_now()
+            see(r.n)
+        } else { print("absent") }
+    })
+}
+
+func temporary_shared() {
+    if let r = make_Shared() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_else_if_shared() {
+    if zero() > 0 { print("no") } else if let r = make_Shared() {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while_shared() {
+    while let r = make_Shared() {
+        see(r.n)
+        break
+    }
+}
+
+func temporary_suspends_shared() {
+    if let r = make_Shared() {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func temporary_while_suspends_shared() {
+    while let r = make_Shared() {
+        yield_now()
+        see(r.n)
+        break
+    }
+}
+
+func moved_local_shared() {
+    let o: Shared? = make_Shared()
+    if let r = move o {
+        see(r.n)
+    } else { print("absent") }
+}
+
+func moved_local_suspends_shared() {
+    let o: Shared? = make_Shared()
+    if let r = move o {
+        yield_now()
+        see(r.n)
+    } else { print("absent") }
+}
+
+func work() unsafe {
+    begin()
+    local()
+    end("local")
+    begin()
+    local_else_if()
+    end("local_else_if")
+    begin()
+    local_while()
+    end("local_while")
+    begin()
+    local_suspends()
+    end("local_suspends")
+    begin()
+    local_while_suspends()
+    end("local_while_suspends")
+    begin()
+    with_parameter()
+    end("parameter")
+    begin()
+    with_parameter_suspends()
+    end("parameter_suspends")
+    begin()
+    with_reference()
+    end("reference")
+    begin()
+    with_reference_else_if()
+    end("reference_else_if")
+    begin()
+    with_reference_while()
+    end("reference_while")
+    begin()
+    with_reference_suspends()
+    end("reference_suspends")
+    begin()
+    with_reference_while_suspends()
+    end("reference_while_suspends")
+    begin()
+    with_receiver_field()
+    end("receiver_field")
+    begin()
+    with_receiver_field_suspends()
+    end("receiver_field_suspends")
+    begin()
+    field()
+    end("field")
+    begin()
+    field_else_if()
+    end("field_else_if")
+    begin()
+    field_while()
+    end("field_while")
+    begin()
+    field_suspends()
+    end("field_suspends")
+    begin()
+    field_while_suspends()
+    end("field_while_suspends")
+    begin()
+    tuple_element()
+    end("tuple_element")
+    begin()
+    tuple_element_suspends()
+    end("tuple_element_suspends")
+    begin()
+    vector_element()
+    end("vector_element")
+    begin()
+    vector_element_else_if()
+    end("vector_element_else_if")
+    begin()
+    vector_element_while()
+    end("vector_element_while")
+    begin()
+    vector_element_suspends()
+    end("vector_element_suspends")
+    begin()
+    vector_element_while_suspends()
+    end("vector_element_while_suspends")
+    begin()
+    box_field()
+    end("box_field")
+    begin()
+    box_field_suspends()
+    end("box_field_suspends")
+    begin()
+    with_pointee()
+    end("pointee")
+    begin()
+    borrow_capture()
+    end("borrow_capture")
+    begin()
+    borrow_capture_suspends()
+    end("borrow_capture_suspends")
+    begin()
+    temporary()
+    end("temporary")
+    begin()
+    temporary_else_if()
+    end("temporary_else_if")
+    begin()
+    temporary_while()
+    end("temporary_while")
+    begin()
+    temporary_suspends()
+    end("temporary_suspends")
+    begin()
+    temporary_while_suspends()
+    end("temporary_while_suspends")
+    begin()
+    moved_local()
+    end("moved_local")
+    begin()
+    moved_local_suspends()
+    end("moved_local_suspends")
+    begin()
+    local_shared()
+    end("local_shared")
+    begin()
+    local_else_if_shared()
+    end("local_else_if_shared")
+    begin()
+    local_while_shared()
+    end("local_while_shared")
+    begin()
+    local_suspends_shared()
+    end("local_suspends_shared")
+    begin()
+    local_while_suspends_shared()
+    end("local_while_suspends_shared")
+    begin()
+    with_parameter_shared()
+    end("parameter_shared")
+    begin()
+    with_parameter_suspends_shared()
+    end("parameter_suspends_shared")
+    begin()
+    with_reference_shared()
+    end("reference_shared")
+    begin()
+    with_reference_else_if_shared()
+    end("reference_else_if_shared")
+    begin()
+    with_reference_while_shared()
+    end("reference_while_shared")
+    begin()
+    with_reference_suspends_shared()
+    end("reference_suspends_shared")
+    begin()
+    with_reference_while_suspends_shared()
+    end("reference_while_suspends_shared")
+    begin()
+    with_receiver_field_shared()
+    end("receiver_field_shared")
+    begin()
+    with_receiver_field_suspends_shared()
+    end("receiver_field_suspends_shared")
+    begin()
+    field_shared()
+    end("field_shared")
+    begin()
+    field_else_if_shared()
+    end("field_else_if_shared")
+    begin()
+    field_while_shared()
+    end("field_while_shared")
+    begin()
+    field_suspends_shared()
+    end("field_suspends_shared")
+    begin()
+    field_while_suspends_shared()
+    end("field_while_suspends_shared")
+    begin()
+    tuple_element_shared()
+    end("tuple_element_shared")
+    begin()
+    tuple_element_suspends_shared()
+    end("tuple_element_suspends_shared")
+    begin()
+    vector_element_shared()
+    end("vector_element_shared")
+    begin()
+    vector_element_else_if_shared()
+    end("vector_element_else_if_shared")
+    begin()
+    vector_element_while_shared()
+    end("vector_element_while_shared")
+    begin()
+    vector_element_suspends_shared()
+    end("vector_element_suspends_shared")
+    begin()
+    vector_element_while_suspends_shared()
+    end("vector_element_while_suspends_shared")
+    begin()
+    box_field_shared()
+    end("box_field_shared")
+    begin()
+    box_field_suspends_shared()
+    end("box_field_suspends_shared")
+    begin()
+    with_pointee_shared()
+    end("pointee_shared")
+    begin()
+    borrow_capture_shared()
+    end("borrow_capture_shared")
+    begin()
+    borrow_capture_suspends_shared()
+    end("borrow_capture_suspends_shared")
+    begin()
+    temporary_shared()
+    end("temporary_shared")
+    begin()
+    temporary_else_if_shared()
+    end("temporary_else_if_shared")
+    begin()
+    temporary_while_shared()
+    end("temporary_while_shared")
+    begin()
+    temporary_suspends_shared()
+    end("temporary_suspends_shared")
+    begin()
+    temporary_while_suspends_shared()
+    end("temporary_while_suspends_shared")
+    begin()
+    moved_local_shared()
+    end("moved_local_shared")
+    begin()
+    moved_local_suspends_shared()
+    end("moved_local_suspends_shared")
+}
+
+func main() { work() }

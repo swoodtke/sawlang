@@ -1268,8 +1268,9 @@ extension BorrowckProgram {
 
     // A root reached inside the block of a head that binds a lend's place:
     // the head holds the place, and the root with it, until the block's `}`,
-    // which code written against v0.18.0's copying `if let` does not expect
-    // (SL:borrowing §12.5).
+    // which code written against v0.18.0's copying `if let` does not expect.
+    // Over a conditional lend the way out is an optional copy; over a stored
+    // Optional whose payload does not copy it is `take()` (SL:borrowing §12.5).
     func report_head_window(&var self, f: Int, a: &BorrowckAccess, n: Int, head: Int, facts: &var BorrowckLoans,
                             reported: &var Vector<Int>) {
         let loan = facts.loans[n]
@@ -1287,11 +1288,19 @@ extension BorrowckProgram {
         try! msg.append(root_text)
         try! msg.append("` is borrowed until the `\}`. To work on `")
         try! msg.append(root_text)
-        try! msg.append("` inside it, copy the value out first: `let ")
-        try! msg.append(self.mir.tc.text(m, target))
-        try! msg.append(" = ")
-        try! msg.append(lent)
-        try! msg.append("` (an optional copy)")
+        if self.mir.tc.has_alt(head, Alt.Expr_OptionalBinding_Let) && not self.mir.tc.lends_conditionally(self.mir.tc.res.last_node_child(head)) {
+            try! msg.append("` inside it, take the payload out first: `if let ")
+            try! msg.append(self.mir.tc.text(m, target))
+            try! msg.append(" = ")
+            try! msg.append(lent)
+            try! msg.append(".take() \{ … \}` leaves `None` behind")
+        } else {
+            try! msg.append("` inside it, copy the value out first: `let ")
+            try! msg.append(self.mir.tc.text(m, target))
+            try! msg.append(" = ")
+            try! msg.append(lent)
+            try! msg.append("` (an optional copy)")
+        }
         self.report_loan(f, a.node, "loan.window-root", msg.build(), &var reported)
     }
 

@@ -996,6 +996,8 @@ var u = w.copy()       // explicit duplicate
     (each body), `for x in v.iter() { … }`, a `match` arm over a lent place that binds a payload
     (`case Some(var x)`, `case Occupied(_, var v) -> { lend v }`); an arm binding nothing runs with the window CLOSED, so `match t[i].state { case Live -> { t[i].n = 7 } }` writes the root (patterns and guards run with it open). `let`
     reads, `var` writes (needs a `&var` lend).
+    An `if let r = slots[i]` over a STORED Optional whose payload does not copy
+    is one too: the block is the window (see PAYLOAD READS under Errors).
   - **Refusals that teach:** `if let x = v[i]` (unconditional:
     `borrows.unconditional-test`, use `borrow let`), `guard let e = m.find(&k)`
     (`borrows.guard-lend`, use `if let … else`).
@@ -1561,8 +1563,9 @@ match slot { case Some(var e) -> e.n += 1, case None -> {} }   // `var x` payloa
   to the head, so it re-evaluates too; a scrutinee reading a variable the body
   never changes loops forever, uncaught. Binding rules are `if let`'s, looped:
   the derived-shadow rule (`while let c = c.next()` is legal), the tuple pattern
-  (`while let (k, v) = pairs.pop()`), the payload-read tier, and `while var` for
-  a mutable binding. Over a CONDITIONAL LEND (`while var e = it.find(&k)`) the
+  (`while let (k, v) = pairs.pop()`), the payload rule (over a PLACE a Copy
+  payload is copied and any other borrowed in place each pass), and `while var`
+  for a mutable binding. Over a CONDITIONAL LEND (`while var e = it.find(&k)`) the
   binding is the lent PLACE for each body, so `e.n += 1` writes the container
   (see Ownership's PLACES). NO `else` clause exists (a parse error names
   `if let ... else`), and the loop produces NO VALUE — value position is a clean
@@ -1903,8 +1906,29 @@ if err.is<IoErr>() { if let io = err.take<IoErr>() { retry(io) } }  // downcast
   statement, like any temporary. In sawc (SL-883) a chain whose LAST hop is a
   `borrows` accessor (`o?.at()`) is still `slice.not-yet` (SL-917); passing
   through one (`o?.at().n`) works.
-- **PAYLOAD READS ARE PLACES (design 131).** `o!`, the `??` left operand, and an
-  `if let`/`guard let` binding all name storage the optional still owns, so the
+- **`if let` BORROWS A PAYLOAD IT CANNOT COPY (SL-1357).** Over any place that
+  stores an Optional, `if let` / `else if let` / `while let` copies a trivial or Copy payload
+  (so `if let n = self.count { self.count = None }` is fine) and binds an
+  ExplicitCopy/NoCopy one IN PLACE, read-only, as a `match` arm does. No
+  `match` with an empty `None` arm is needed:
+  ```saw-fragment
+  if let names = self.names { print(names.len()) } else { … }   // no copy, no move
+  if let r = o { look(&r) }          // an owned local is BORROWED, `o` stays whole
+  if let r = move o { take(move r) } // this one consumes it
+  if let r = self.item.take() { … }  // and this empties a field
+  while let r = s.item { print(r.id); s.item = None }   // fine: `r`'s last use is past
+  ```
+  The place is held shared until the binding's LAST USE (a lent one, `v[0]` or
+  `m.lock()`, to the `}`): writing, moving or `&var`-passing it before that is a
+  loan error and after it is fine; the `else` holds nothing. `move r`,
+  `return r` and a by-value capture of the binding are refused: capture it
+  `[&r]`. **`guard let` over such a place is REFUSED**
+  (`transfer.implicit-copy`): write `guard let r = s.item.take() else { … }` or
+  the `if let`. A generic body follows its BOUNDS: `T: Copy` copies, no bound
+  borrows at every instance. A tuple pattern follows the whole payload.
+  `if var` is a copy of a Copy payload, never the place.
+- **PAYLOAD READS ARE PLACES (design 131).** `o!`, the `??` left operand, and a
+  `guard let` binding all name storage the optional still owns, so the
   payload's copy tier decides the read — same table as everywhere else. BORROW
   (`o!.m()`, `&o!`, `o!.field`, a `?.` hop) is always free. A VALUE READ
   (`let a = o!`, a by-value arg, a return, an operand) is bitwise for trivial,

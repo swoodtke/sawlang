@@ -1,0 +1,33 @@
+// Conformance row V192 — a `guard let` over a place never binds a payload that
+// does not copy: its binding lives to the end of the scope, and the borrow with
+// it. Each refusal names the `take()` or `move` that takes the payload out and
+// the `if let` that borrows it (SL-1357).
+//
+// EXPECT: error
+// EXPECT-ERROR-RULE: transfer.implicit-copy
+// EXPECT-ERROR-CONTAINS: a `guard` would keep that borrow to the end of the scope
+// EXPECT-ERROR-CONTAINS: `guard let r = h.res.take() else { … }`
+// EXPECT-ERROR-CONTAINS: `guard let r = move o else { … }`
+// EXPECT-ERROR-CONTAINS: borrow it for a block, `if let r = o { … } else { … }`
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func first(h: &var Holder) -> Int {
+    guard let r = h.res else { return 0 }
+    r.id
+}
+
+func owned() -> Int {
+    let o: Res? = Res(id: 1)
+    guard let r = o else { return 0 }
+    r.id
+}
+
+func main() {
+    var h = Holder(res: Res(id: 1))
+    print(first(&var h) + owned())
+}

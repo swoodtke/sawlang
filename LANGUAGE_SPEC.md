@@ -1115,9 +1115,11 @@ Binding rules are `if let`'s, applied once per iteration:
   shadowed name is a derived shadow and is allowed: `while let c = c.next()`.
 - The same pattern surface. A tuple pattern over an optional tuple works
   (`while let (key, value) = pairs.pop()`), over a *suspending* scrutinee too.
-- The same payload-read tier. A `Copy` payload retains; an `ExplicitCopy` or
-  `NoCopy` one needs `move`, `.copy()` or `take()` exactly where `if let` needs
-  it.
+- The same payload-read tier. Over a place, a trivial or `Copy` payload is
+  copied, and an `ExplicitCopy` or `NoCopy` one is borrowed in place, afresh
+  each iteration: `while let r = s.item { print(r.id); s.item = None }` ends
+  after one pass, since the borrow ends at the binding's last use. To take each
+  payload out, write `while let r = s.item.take() { … }`.
 - `while var x = ...` binds mutably, as `if var` does. Over a conditional lend
   (`while var e = it.find(&k)`) the binding is the lent place for each
   iteration's body, as `if var`'s is for its block (see
@@ -2291,7 +2293,9 @@ second `match`, is a use-after-move error, the same error a second `move s`
 gives. Matching through a `&`/`&var` parameter or a place borrows instead and
 consumes nothing; to keep an ExplicitCopy value past the match, write
 `match s.copy()`. Enums whose payloads are trivial or Copy are not
-consumed.
+consumed. An `if let` over an owned Optional borrows it instead, and
+`if let r = move o` is the form that consumes it (see
+[Payload reads](#payload-reads-the-place-rule)).
 
 A borrowed scrutinee's arm bindings are aliases, so `move` on one is a compile
 error: a `&` or `&var` parameter, a re-borrow of one, a `&self`/`&var self`
@@ -2933,6 +2937,8 @@ extraction form:
 | Use of the place | trivial | Copy | ExplicitCopy | NoCopy |
 |---|---|---|---|---|
 | Borrow in place (`o!.m()`, `&o!`, `o!.field`, a `?.` hop) | ok | ok | ok | ok |
+| `if let` / `else if let` / `while let` binding (`if let a = o { … }`) | bitwise | retain | in place | in place |
+| `guard let` binding | bitwise | retain | error | error |
 | Value read (`let a = o!`, by-value argument, return, operand) | bitwise | retain | error | error |
 | `o!.copy()` | — | ok | ok (deep) | rejected |
 | `move o!` | ok | ok | ok | ok |
@@ -2995,9 +3001,96 @@ func close_sink(l: &var Logger) {
 }
 ```
 
-An `if let` binding follows the value-read row; `if let a = move o` is its
-consuming form and retires `o`. `a ?? b` yields an owned value, so both arms hand
-over their own reference. Whole-optional operations are unaffected: `let y = x`
+**An `if let` borrows a payload it cannot copy.** `if let`, `else if let` and
+`while let` over a place read a trivial or `Copy` payload out as a copy, so the
+block may write the place at any point. An `ExplicitCopy` or `NoCopy` payload
+stays where it is, and the name is that place, read-only, as a `match` arm's
+binding is over a borrowed scrutinee:
+
+```saw
+struct Names { list: Vector<String>?, count: Int? }
+extension Names: NoCopy {}
+
+func main() {
+    var names = Names(list: ["Ada", "Grace"], count: 2)
+    if let list = names.list { print(list.len()) }      // prints: 2
+    if let list = names.list {
+        print(list[0])                                  // prints: Ada
+    } else {
+        names.list = Vector<String>()                   // nothing is held here
+    }
+    if let n = names.count { names.count = n + 1 }      // a copy: the write is legal
+    names.list = None                                   // the block has ended
+    print(names.count ?? 0)                             // prints: 3
+}
+```
+
+- The place is a local, a parameter, a reference, a field, a tuple element, an
+  array, `Vector` or slice element, a pointee, a static or a captured variable.
+  A temporary and a `move` are no place: their binding owns the payload.
+- An owned local is borrowed, not consumed, and stays whole after the block.
+  `if let a = move o` is the consuming form and retires `o`.
+- The place is held shared until the binding's last use. Before it, a write of
+  the place, a `move` of its owner and a `&var` borrow of either are refused;
+  after it, the rest of the block may do all three, and the `else` holds nothing
+  at all. A place reached through a lend (`v[0]`, `m.lock()`) keeps its window,
+  and the lend's root with it, to the end of the block.
+- Moving, returning or storing the binding is refused, since the place's owner
+  still ends the payload. `if let a = s.item.take()` takes it out of a field.
+- In a tuple pattern the whole payload decides: `if let (n, r) = s.pair` over a
+  `(Int, Res)?` binds both parts in place when `Res` is `NoCopy`.
+- In a generic body the bounds decide, once for every instantiation. `T: Copy`
+  copies the payload; without that bound `if let v = self.item` borrows a `T`,
+  whatever type it is instantiated with. An element of an open type,
+  `self.items[i]`, is still read through its getitem, as a `match` reads it, and
+  that copy requires `T: Copy` (see [Value reads](#value-reads)).
+
+```saw-error
+// error-rule: loan.drop-while-borrowed
+// error-contains: `s.item` is dropped here while the borrow
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Shelf { item: Res? }
+extension Shelf: NoCopy {}
+
+func main() {
+    var s = Shelf(item: Res(id: 1))
+    if let r = s.item {
+        s.item = None      // error: `s.item` is dropped here while the borrow
+        print(r.id)        //        … holds `s.item!` shared until its last use
+    }
+}
+```
+
+A `guard let` binding lives to the end of the enclosing scope, so it never
+borrows. Over a place whose payload it cannot copy it is refused, and the message
+names the `take()` or `move` that takes the payload out and the `if let` that
+borrows it:
+
+```saw-error
+// error-rule: transfer.implicit-copy
+// error-contains: a `guard` would keep that borrow to the end of the scope
+struct Res { id: Int }
+extension Res: NoCopy {}
+struct Shelf { item: Res? }
+extension Shelf: NoCopy {}
+
+func first_id(s: &Shelf) -> Int {
+    guard let r = s.item else { return 0 }
+    // error: `s.item` holds a `Res`, which is NoCopy, so its binding could only
+    //        borrow it, and a `guard` would keep that borrow to the end of the
+    //        scope: borrow it for a block, `if let r = s.item { … } else { … }`
+    r.id
+}
+```
+
+`if var` over a place is a value read: it copies a trivial or `Copy` payload into
+a mutable binding of its own, and an `ExplicitCopy` or `NoCopy` one is refused.
+Over a conditional lend it binds the place (see
+[Lends and their windows](#lends-and-their-windows)).
+
+`a ?? b` yields an owned value, so both arms hand over their own reference.
+Whole-optional operations are unaffected: `let y = x`
 on a `T?` already retained through the owning-enum rule, and `move x` already
 retired the binding.
 
@@ -6552,6 +6645,7 @@ taking the element out, and `let it = v.iter()` names `for x in v.iter()` and
 |---|---|---|
 | `borrow let` / `borrow var` block | `borrow var slot = v[i] { slot.count += 1 }` | the block |
 | `if let` / `if var` over a conditional lend | `if var e = m.find(&k) { e.count += 1 } else { … }` | the then-block; a miss opens none |
+| `if let` / `while let` over a lent Optional whose payload does not copy | `if let r = slots[0] { print(r.id) } else { … }` | the then-block, or each iteration's body; the `else` runs with it closed |
 | `while let` / `while var` | `while var e = it.find(&k) { e.count += 1 }` | each iteration's body |
 | `for x in` / `for var x in` | `for x in v { … }`, or `v.iter()` spelled out | each iteration's body; the iterator's own window is the whole loop |
 | a `match` arm binding a lent payload | `case Occupied(_, var v) -> { lend v }` | the arm |
@@ -6561,7 +6655,10 @@ taking the element out, and `let it = v.iter()` names `for x in v.iter()` and
 lend.
 
 - **The head decides lend or value.** A binding over a lend binds the lent
-  place; over an owned value (`if let x = opt`) it binds the value. So
+  place; over an owned value (`if let x = make()`) it binds the value. An
+  `if let` or `while let` over any other place that stores an Optional copies a
+  payload that copies and binds the place of one that does not (see
+  [Payload reads](#payload-reads-the-place-rule)). So
   `if let x = m.find(&k)` binds the place read-only, and `if var x = m.find(&k)`
   binds it writable, the write landing in the map. `var x = v[0]` is a copy,
   and a write to it changes only the copy.
@@ -6570,7 +6667,8 @@ lend.
   refusal (`borrows.unconditional-test`) names `borrow let x = v[i] { … }`.
 - **`guard let` takes no lend**, since its name would live to the end of the
   enclosing scope. The refusal (`borrows.guard-lend`) names
-  `if let e = m.find(&k) { … } else { … }`.
+  `if let e = m.find(&k) { … } else { … }`. For the same reason a `guard let`
+  over a place whose payload does not copy is refused.
 - **A lend cannot leave its block.** Returning it, storing it in a field or a
   collection, or capturing it in an escaping closure is refused. A
   non-escaping closure may capture it for the closure's call.
@@ -6695,7 +6793,9 @@ the unprefixed spelling lacks:
 - a prefix over an element whose hand-written `copy()` an unprefixed read
   would run;
 - a prefix over a value that lends nothing (an owned subject or scrutinee),
-  where the unprefixed binding would take the value rather than its place;
+  where the unprefixed binding would take or copy the value rather than bind its
+  place. An `if borrow let` or `while borrow let` over a place whose payload does
+  not copy is not one, since the unprefixed head binds the same place;
 - a prefix over a member that stands beside a plain one of the same name and
   parameters, which an unprefixed read would take.
 

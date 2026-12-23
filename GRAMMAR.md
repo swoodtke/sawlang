@@ -1569,8 +1569,9 @@ closure-param ::= IDENT type-annotation?  @syntax.expr.closure-param.value
 
 An `if` is one node with an ordered list of arms, so an `else if` chain is flat
 (§13, syntax.rule.flat-else-if). Each arm's head is a condition or an optional
-binding; an optional binding over a conditional lend binds the lent place, a
-meaning later stages give it (SL:borrowing §12.2). v0.18.0's `if borrow let`
+binding; an optional binding over a conditional lend binds the lent place, and an
+`if let` or `while let` over a stored Optional whose payload does not copy binds the payload's
+place, meanings later stages give it (SL:borrowing §12.2). v0.18.0's `if borrow let`
 head (syntax.borrow.unwrap) is deprecated.
 
 ```ebnf

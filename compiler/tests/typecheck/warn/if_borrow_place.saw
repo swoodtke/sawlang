@@ -1,0 +1,27 @@
+// warns: 3
+// lint: borrow-prefix
+// `if borrow let` and `while borrow let` over a place whose payload does not
+// copy bind what the unprefixed head binds, so the prefix is redundant; over a Copy payload the
+// unprefixed head copies, and `if borrow var` writes in place where `if var`
+// writes a copy, so those prefixes stay (SL-1357)
+// message: write `let r = h.res`
+// message: write `let r = o`
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res?, count: Int? }
+extension Holder: NoCopy {}
+
+func main() {
+    var h = Holder(res: Res(n: 1), count: 2)
+    if borrow let r = h.res { print(r.n) }
+    while borrow let r = h.res {
+        print(r.n)
+        h.res = None
+    }
+    let o: Res? = Res(n: 3)
+    if borrow let r = o { print(r.n) }
+    if borrow let n = h.count { print(n) }
+    if borrow var n = h.count { n += 1 }
+}

@@ -1,0 +1,60 @@
+// Conformance row V193 — an `if let` in a generic body binds its payload by
+// one rule at every instantiation: with no bound that says `T` copies it
+// borrows the payload, whatever `T` is, so a NoCopy argument needs nothing and
+// a Copy one runs no copy; under `T: Copy` it copies, so the place is free
+// (SL-1357).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// saw one
+// saw one
+// saw one
+// copy 8
+// emptied: true
+// end
+// drop 7
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop {}", self.id) }
+}
+
+struct Tag { id: Int }
+extension Tag: Copy {
+    func copy(&self) -> Tag {
+        print("copy {}", self.id)
+        return Tag(id: self.id)
+    }
+}
+
+struct Cell<T> { item: T? }
+extension Cell<T>: NoCopy {}
+
+func look<T>(value: &T) { print("saw one") }
+
+extension Cell<T> {
+    func show(&self) {
+        if let value = self.item { look(&value) }
+    }
+}
+
+struct Slot<T: Copy> { item: T? }
+extension Slot<T: Copy>: NoCopy {}
+extension Slot<T: Copy> {
+    func empty(&var self) {
+        if let value = self.item {
+            self.item = None
+            print("emptied: {}", self.item.is_none())
+        }
+    }
+}
+
+func main() {
+    let r = Cell<Res>(item: Res(id: 7))
+    r.show()
+    Cell<Tag>(item: Tag(id: 8)).show()
+    Cell<Int>(item: 9).show()
+    var s = Slot<Tag>(item: Tag(id: 8))
+    s.empty()
+    print("end")
+}

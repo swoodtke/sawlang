@@ -1,0 +1,72 @@
+// Conformance row V191 — an `if let`, `else if let` or `while let` over a place
+// binds a payload that does not copy in place: nothing is copied, nothing is moved,
+// and the place's owner destroys the payload once. An owned local is borrowed
+// too and stays whole, a Copy payload is still copied, and the binding of a
+// `move` or a temporary owns its payload (SL-1357).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// field 1
+// else-if 1
+// element 2
+// local 3
+// local again 3
+// taken 3
+// drop 3
+// counted 5, count is None: true
+// moved 4
+// drop 4
+// made 6
+// drop 6
+// pass 7
+// drop 7
+// pass 8
+// drop 8
+// end
+// drop 2
+// drop 1
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("drop {}", self.id) }
+}
+
+struct Holder { res: Res?, count: Int? }
+extension Holder: NoCopy {}
+
+func make(id: Int) -> Res? { Res(id: id) }
+
+func read(h: &Holder, quick: Bool) {
+    if let r = h.res { print("field {}", r.id) }
+    if quick { print("quick") } else if let r = h.res { print("else-if {}", r.id) }
+}
+
+func main() {
+    var h = Holder(res: Res(id: 1), count: 5)
+    read(&h, false)
+
+    var shelf = Vector<Res?>()
+    try! shelf.push(Res(id: 2))
+    if let r = shelf[0] { print("element {}", r.id) }
+
+    var o: Res? = Res(id: 3)
+    if let r = o { print("local {}", r.id) }
+    if let r = o { print("local again {}", r.id) }
+    if let r = o.take() { print("taken {}", r.id) }
+
+    if let n = h.count {
+        h.count = None
+        print("counted {}, count is None: {}", n, h.count.is_none())
+    }
+
+    let p: Res? = Res(id: 4)
+    if let r = move p { print("moved {}", r.id) }
+    if let r = make(6) { print("made {}", r.id) }
+    var shift: Res? = Res(id: 7)
+    while let r = shift {
+        let id = r.id
+        print("pass {}", id)
+        shift = if id == 7 { make(8) } else { None }
+    }
+    print("end")
+}

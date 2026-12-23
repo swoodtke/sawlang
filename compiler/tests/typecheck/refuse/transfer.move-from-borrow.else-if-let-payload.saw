@@ -1,0 +1,17 @@
+// refuses: transfer.move-from-borrow at 16:72
+// an `else if let` over a field borrows its payload, so a `move` of the
+// binding is refused; the field's owner has the `take()` (SL-1357)
+// message: give the owner a move-out (`take()` on an optional
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+struct Holder { res: Res? }
+extension Holder: NoCopy {}
+
+func sink(r: Res) -> Int { r.n }
+
+func main() {
+    var h = Holder(res: Res(n: 1))
+    if h.res.is_none() { print(0) } else if let r = h.res { print(sink(move r)) }
+}

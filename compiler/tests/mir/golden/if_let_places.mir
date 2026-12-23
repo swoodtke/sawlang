@@ -1,0 +1,355 @@
+module if_let_places
+
+fn if_let_places.field(h: &if_let_places.Holder) -> Int {
+    let _0: Int;  // return
+    let _1: &if_let_places.Holder;  // param h
+    let _2: &if_let_places.Res;  // ref r
+
+    bb0: {
+        switch discriminant((*_1).res) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _2 = ref(shared, ((*_1).res as Some).0);
+        _0 = copy (*_2).n;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.field_else_if(h: &if_let_places.Holder, quick: Bool) -> Int {
+    let _0: Int;  // return
+    let _1: &if_let_places.Holder;  // param h
+    let _2: Bool;  // param quick
+    let _3: &if_let_places.Res;  // ref r
+
+    bb0: {
+        switch copy _2 -> [true: bb2, false: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _0 = const 1: Int;
+        goto -> bb1;
+    }
+
+    bb3: {
+        switch discriminant((*_1).res) -> [Some: bb4, None: bb5];
+    }
+
+    bb4: {
+        _3 = ref(shared, ((*_1).res as Some).0);
+        _0 = copy (*_3).n;
+        goto -> bb1;
+    }
+
+    bb5: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.owned_local() -> Int {
+    let _0: Int;  // return
+    let _1: if_let_places.Res?;  // o
+    let _2: if_let_places.Res;
+    let _3: if_let_places.Res?;
+    let _4: &if_let_places.Res;  // ref r
+
+    bb0: {
+        _2 = if_let_places.Res { n: const 1: Int };
+        _3 = if_let_places.Res?::Some(move _2);
+        _1 = move _3;
+        switch discriminant(_1) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        drop(_1);
+        return;
+    }
+
+    bb2: {
+        _4 = ref(shared, (_1 as Some).0);
+        _0 = copy (*_4).n;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.element(v: &std.vector.Vector<if_let_places.Res?, std.alloc.GlobalAllocator>) -> Int {
+    let _0: Int;  // return
+    let _1: &std.vector.Vector<if_let_places.Res?, std.alloc.GlobalAllocator>;  // param v
+    let _2: &if_let_places.Res?;
+    let _3: &std.vector.Vector<if_let_places.Res?, std.alloc.GlobalAllocator>;
+    let _4: &if_let_places.Res;  // ref r
+    window w0: std.vector.Vector.[](index: Int) shared;
+
+    bb0: {
+        _3 = ref(shared, (*_1));
+        _2 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<if_let_places.Res?, std.alloc.GlobalAllocator>) [move _3, const 0: Int] -> [present: bb2];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        switch discriminant((*_2)) -> [Some: bb3, None: bb4];
+    }
+
+    bb3: {
+        _4 = ref(shared, ((*_2) as Some).0);
+        _0 = copy (*_4).n;
+        window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<if_let_places.Res?, std.alloc.GlobalAllocator>) -> [return: bb6];
+    }
+
+    bb4: {
+        window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<if_let_places.Res?, std.alloc.GlobalAllocator>) -> [return: bb5];
+    }
+
+    bb5: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+
+    bb6: {
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.each_pass(h: &var if_let_places.Holder) -> Void {
+    let _0: Void;  // return
+    let _1: &var if_let_places.Holder;  // param h
+    let _2: &if_let_places.Res;  // ref r
+    let _3: if_let_places.Res?;
+
+    bb0: {
+        goto -> bb1;
+    }
+
+    bb1: {
+        switch discriminant((*_1).res) -> [Some: bb3, None: bb4];
+    }
+
+    bb2: {
+        return;
+    }
+
+    bb3: {
+        _2 = ref(shared, ((*_1).res as Some).0);
+        budget(yield-capable);
+        goto -> bb5;
+    }
+
+    bb4: {
+        goto -> bb2;
+    }
+
+    bb5: {
+        call builtin print [copy (*_2).n] -> [return: bb6];
+    }
+
+    bb6: {
+        _3 = if_let_places.Res?::None;
+        drop((*_1).res);
+        (*_1).res = move _3;
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.copied(h: &if_let_places.Holder) -> Int {
+    let _0: Int;  // return
+    let _1: &if_let_places.Holder;  // param h
+    let _2: String;  // name
+    let _3: &String;
+    let _4: String;
+    let _5: &String;
+    let _6: Int;
+
+    bb0: {
+        switch discriminant((*_1).name) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _3 = ref(shared, ((*_1).name as Some).0);
+        _4 = call std.string.String.copy() (owner String) [move _3] -> [return: bb4];
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+
+    bb4: {
+        _2 = move _4;
+        _5 = ref(shared, _2);
+        _6 = call std.string.String.len() (owner String) [move _5] -> [return: bb5];
+    }
+
+    bb5: {
+        _0 = move _6;
+        drop(_2);
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.generic(o: &T?) -> Int {
+    let _0: Int;  // return
+    let _1: &T?;  // param o
+    let _2: &T;  // ref v
+
+    bb0: {
+        switch discriminant((*_1)) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _2 = ref(shared, ((*_1) as Some).0);
+        _0 = const 1: Int;
+        goto -> bb1;
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.generic_copied(o: &T?) -> Int {
+    let _0: Int;  // return
+    let _1: &T?;  // param o
+    let _2: T;  // v
+    let _3: &T;
+    let _4: T;
+
+    bb0: {
+        switch discriminant((*_1)) -> [Some: bb2, None: bb3];
+    }
+
+    bb1: {
+        return;
+    }
+
+    bb2: {
+        _3 = ref(shared, ((*_1) as Some).0);
+        _4 = call Copy.copy() (owner T) [move _3] -> [return: bb4] suspends when T.Copy.copy park? site;
+    }
+
+    bb3: {
+        _0 = const 0: Int;
+        goto -> bb1;
+    }
+
+    bb4: {
+        _2 = move _4;
+        _0 = const 1: Int;
+        drop(_2);
+        goto -> bb1;
+    }
+}
+
+fn if_let_places.main() -> Void {
+    let _0: Void;  // return
+    let _1: if_let_places.Holder;  // h
+    let _2: if_let_places.Res;
+    let _3: if_let_places.Res?;
+    let _4: String?;
+    let _5: if_let_places.Holder;
+    let _6: if_let_places.Res?;  // o
+    let _7: if_let_places.Res?;
+    let _8: &if_let_places.Holder;
+    let _9: Int;
+    let _10: &if_let_places.Holder;
+    let _11: Int;
+    let _12: Int;
+    let _13: Int;
+    let _14: Int;
+    let _15: &if_let_places.Holder;
+    let _16: Int;
+    let _17: Int;
+    let _18: &if_let_places.Res?;
+    let _19: Int;
+    let _20: Int;
+    let _21: &String?;
+    let _22: Int;
+    let _23: Int;
+    let _24: &var if_let_places.Holder;
+
+    bb0: {
+        _2 = if_let_places.Res { n: const 1: Int };
+        _3 = if_let_places.Res?::Some(move _2);
+        _4 = String?::Some(const "n": String);
+        _5 = if_let_places.Holder { res: move _3, name: move _4 };
+        _1 = move _5;
+        _7 = if_let_places.Res?::None;
+        _6 = move _7;
+        _8 = ref(shared, _1);
+        _9 = call if_let_places.field(h: &if_let_places.Holder) [move _8] -> [return: bb1];
+    }
+
+    bb1: {
+        _10 = ref(shared, _1);
+        _11 = call if_let_places.field_else_if(h: &if_let_places.Holder, quick: Bool) [move _10, const false: Bool] -> [return: bb2];
+    }
+
+    bb2: {
+        _12 = Add(move _9, move _11);
+        _13 = call if_let_places.owned_local() [] -> [return: bb3];
+    }
+
+    bb3: {
+        _14 = Add(move _12, move _13);
+        _15 = ref(shared, _1);
+        _16 = call if_let_places.copied(h: &if_let_places.Holder) [move _15] -> [return: bb4];
+    }
+
+    bb4: {
+        _17 = Add(move _14, move _16);
+        _18 = ref(shared, _6);
+        _19 = call if_let_places.generic(o: &T?) (inst if_let_places.Res) [move _18] -> [return: bb5];
+    }
+
+    bb5: {
+        _20 = Add(move _17, move _19);
+        _21 = ref(shared, _1.name);
+        _22 = call if_let_places.generic_copied(o: &T?) (inst String) [move _21] -> [return: bb6];
+    }
+
+    bb6: {
+        _23 = Add(move _20, move _22);
+        call builtin print [move _23] -> [return: bb7];
+    }
+
+    bb7: {
+        _24 = ref(exclusive, _1);
+        call if_let_places.each_pass(h: &var if_let_places.Holder) [move _24] -> [return: bb8];
+    }
+
+    bb8: {
+        drop(_6);
+        drop(_1);
+        return;
+    }
+}
