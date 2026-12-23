@@ -1753,7 +1753,8 @@ extension TcProgram {
         }
     }
 
-    // Every call under `block`, outside a closure, that may suspend.
+    // Every call under `block`, outside a closure, that may suspend; an
+    // operator's is recorded at its leaf (`record_operator_call`).
     func check_window_calls(&var self, block: Int, accessor: Int, d: Int) {
         var stack = Vector<Int>()
         try! stack.push(block)
@@ -1799,7 +1800,7 @@ extension TcProgram {
             var c = self.child_count(id) - 1
             while c >= 0 {
                 let child = self.child(id, c)
-                if not self.is_leaf(child) {
+                if not self.is_leaf(child) || self.call_at[child] >= 0 {
                     if depth < stack.len() {
                         stack[depth] = child
                     } else {

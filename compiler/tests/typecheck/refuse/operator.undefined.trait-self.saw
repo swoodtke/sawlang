@@ -1,0 +1,9 @@
+// refuses: operator.undefined at 6:35
+// message: `+` on `Self` needs this trait to refine `Addable`
+// an operator over `Self` in a default body whose trait does not refine the operator's (SL-1372)
+
+trait Growing {
+    func doubled(&self) -> Self { self + self }
+}
+
+func main() {}

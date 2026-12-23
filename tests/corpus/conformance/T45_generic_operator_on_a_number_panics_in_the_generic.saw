@@ -1,0 +1,32 @@
+// Conformance row T45 — a generic operator on a number is the built-in
+// operation, checked where the generic writes it
+//
+// Every integer width and `Float` conform to `Addable`, `Subtractable` and
+// `Multipliable`, and `total + x` in a generic body at a number is that
+// number's own checked operation: an overflow panics, and names the
+// generic's line, since no method stands between (SL-1372).
+// EXPECT: panic
+// EXPECT-OUTPUT:
+// 6
+// 200
+// 4.0
+// EXPECT-PANIC-CONTAINS: T45_generic_operator_on_a_number_panics_in_the_generic.saw:18: integer overflow
+
+func sum<T: Addable>(values: &Vector<T>, start: T) -> T {
+    var total = move start
+    for x in values.iter() {
+        total += x
+    }
+    move total
+}
+
+func main() {
+    let words: Vector<Int> = [1, 2, 3]
+    print(sum(&words, 0))
+    let bytes: Vector<UInt8> = [100, 100]
+    print(sum(&bytes, 0))
+    let floats: Vector<Float> = [1.5, 2.5]
+    print(sum(&floats, 0.0))
+    let more: Vector<UInt8> = [100, 100, 100]
+    print(sum(&more, 0))
+}

@@ -1,0 +1,16 @@
+// refuses: loan.window-root at 14:5
+// `v[0] += v[1]` over elements that do not copy: the right operand is
+// borrowed where it lies for the call, so its window and the target's meet on
+// `v`. A Copy element is read out first, and compiles (conformance V198)
+
+struct Token { n: Int }
+extension Token: NoCopy {}
+extension Token: Addable {
+    func add(&self, other: &Self) -> Self { Token(n: self.n + other.n) }
+}
+
+func main() {
+    var v: Vector<Token> = [Token(n: 1), Token(n: 2)]
+    v[0] += v[1]
+    print("{}", v[0].n)
+}

@@ -1,0 +1,14 @@
+// refuses: operator.undefined at 13:13
+// message: `+` is not defined for `operator.undefined.conditional-conformance.Wrap<String>`, which does not conform to `Addable`
+// a conditional conformance gives the operator only where its condition holds (SL-1372)
+
+struct Wrap<T> { value: T }
+
+extension Wrap<T: Addable>: Addable {
+    func add(&self, other: &Self) -> Self { Wrap(value: self.value + other.value) }
+}
+
+func main() {
+    let n = Wrap(value: 1) + Wrap(value: 2)
+    let s = Wrap(value: "a") + Wrap(value: "b")
+}

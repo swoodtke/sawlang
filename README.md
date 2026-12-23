@@ -346,6 +346,32 @@ func main() {
 }
 ```
 
+A type gets `+`, `-` or `*` by conforming to `Addable`, `Subtractable` or
+`Multipliable`. Integers and `Float` conform too, so one bound covers both:
+
+```saw
+struct Money { cents: Int }
+
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self {
+        Money(cents: self.cents + other.cents)
+    }
+}
+
+func sum<T: Addable>(values: &Vector<T>, start: T) -> T {
+    var total = move start
+    for x in values.iter() { total += x }
+    move total
+}
+
+func main() {
+    let bills: Vector<Money> = [Money(cents: 1200), Money(cents: 96)]
+    print(sum(&bills, Money(cents: 0)).cents)   // prints: 1296
+    let counts: Vector<Int> = [1, 2, 3]
+    print(sum(&counts, 0))                      // prints: 6
+}
+```
+
 See [Traits](LANGUAGE_SPEC.md#traits),
 [Generics](LANGUAGE_SPEC.md#7-metaprogramming), and
 [Functions](LANGUAGE_SPEC.md#functions) (overloading) in the spec.

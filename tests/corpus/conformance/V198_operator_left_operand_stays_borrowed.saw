@@ -1,0 +1,26 @@
+// Conformance row V198 — an operator's left operand stays borrowed while the
+// right one runs
+//
+// `a + change(&var a)` would hand the call a left side the right side had
+// written, so it is the exclusivity error `a == change(&var a)` is
+// (SL-1372). A number's left side is read before the right one runs, so the
+// same line over an `Int` compiles.
+// EXPECT: error
+// EXPECT-ERROR-RULE: loan.write-while-shared
+// EXPECT-ERROR-CONTAINS: `a` is borrowed exclusively here
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+func change(m: &var Money) -> Money {
+    m.cents = 100
+    Money(cents: 1)
+}
+
+func main() {
+    var a = Money(cents: 5)
+    let sum = a + change(&var a)
+    print(sum.cents)
+}

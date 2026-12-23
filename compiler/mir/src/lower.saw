@@ -1375,7 +1375,8 @@ extension MirProgram {
     }
 
     // `place op= value`: read and written in place, the value evaluated
-    // before the target's borrows open.
+    // before the target's borrows open. An operator a conformance answers
+    // borrows both and its result replaces the target's value.
     func lower_compound(&var self, s: Int) {
         let target = self.tc.res.first_node_child(s)
         let value = self.tc.res.last_node_child(s)
@@ -1383,6 +1384,14 @@ extension MirProgram {
         let _ = self.open_scope()
         var steps = Vector<MirStep>()
         self.prepare_target(target, &var steps)
+        let leaf = self.operator_leaf(s)
+        if self.tc.call_at[leaf] >= 0 {
+            let right = self.operator_operand(value)
+            let p = self.realize_all(&steps)
+            self.apply_operator(leaf, p, right)
+            self.close_scope()
+            return
+        }
         let o = self.operand(value)
         let p = self.realize_all(&steps)
         let t = self.place_type(p)
@@ -1442,7 +1451,9 @@ extension MirProgram {
         } else {
             let _ = self.prepare_base_before_hop(head, &var steps)
         }
-        let o = self.operand(value)
+        let step = if compound { self.operator_leaf(s) } else { -1 }
+        let called = step >= 0 && self.tc.call_at[step] >= 0
+        let o = if called { self.operator_operand(value) } else { self.operand(value) }
         let held = self.rv_use(o)
         let r = self.temp_of(held)
         let held_place = self.place_local(r)
@@ -1488,7 +1499,9 @@ extension MirProgram {
         }
         let t = self.place_type(p)
         let rp = self.place_local(r)
-        if compound {
+        if called {
+            self.apply_operator(step, p, self.op_move(rp))
+        } else if compound {
             let op = self.compound_op(s)
             let read = self.op_copy(p)
             var ops = Vector<Int>()
@@ -1579,19 +1592,87 @@ extension MirProgram {
 
     // The operator a compound assignment applies, its `=` dropped.
     func compound_op(&self, s: Int) -> String {
-        let m = self.tc.node_module(s)
+        let c = self.operator_leaf(s)
+        if c < 0 {
+            return ""
+        }
+        let text = self.tc.text(self.tc.node_module(s), c)
+        text.substring(0, text.len() - 1)
+    }
+
+    // The leaf that spells compound assignment `s`'s operator, or -1.
+    func operator_leaf(&self, s: Int) -> Int {
         let n = self.tc.child_count(s)
         var k = 0
         while k < n {
             let c = self.tc.child(s, k)
             if self.tc.is_leaf(c) {
-                let text = self.tc.text(m, c)
-                let size = text.len()
-                return text.substring(0, size - 1)
+                return c
             }
             k = k + 1
         }
-        ""
+        -1
+    }
+
+    // An operand of an operator a conformance answers, by reference: the
+    // place itself, or a temporary its statement drops. A Copy value
+    // typecheck has read out of an accessor's place is such a temporary, and
+    // the window it came through has closed.
+    //
+    // ENTRY POINTS:
+    //     lower_compound
+    //     lower_chain_write
+    //     operator_calls
+    func operator_operand(&var self, e: Int) -> Int {
+        if self.tc.expr_use[e] == TcUse.Borrow {
+            return self.operand_as(e, true)
+        }
+        let mark = self.scope.len()
+        let o = self.snapshot(self.operand(e))
+        self.close_argument_windows(mark)
+        let p = self.as_place(MirVal(operand: o), e)
+        self.shared_ref(p)
+    }
+
+    // Place `p` replaced by what the operator at `leaf` gives for it and
+    // `right`, a reference: the result is a value of its own before the old
+    // one drops.
+    //
+    // ENTRY POINTS:
+    //     lower_compound
+    //     lower_chain_write
+    func apply_operator(&var self, leaf: Int, p: Int, right: Int) {
+        let result = self.operator_step(leaf, self.shared_ref(p), right)
+        if self.owns(self.place_type(p)) {
+            self.emit_drop(p)
+        }
+        self.assign(p, self.rv_use(result))
+    }
+
+    // The call the operator at `leaf` makes, `left` and `right` references to
+    // its operands. Returns the operand that moves its result out of a
+    // temporary.
+    //
+    // ENTRY POINTS:
+    //     apply_operator
+    //     operator_calls
+    func operator_step(&var self, leaf: Int, left: Int, right: Int) -> Int {
+        let c = self.tc.calls[self.tc.call_at[leaf]]
+        let s = self.tc.sigs[c.target]
+        let l = self.new_temp(self.tc.call_subst(s.result, c.target, &c))
+        var args = Vector<Int>()
+        try! args.push(left)
+        try! args.push(right)
+        var call = self.blank_call(MirCallKind.Function, leaf)
+        call.target = c.target
+        call.owner = c.owner
+        self.instantiate(&var call, &c)
+        call.arg_first = self.push_args(&args)
+        call.arg_count = 2
+        call.dest = self.place_local(l)
+        self.suspension(leaf, &var call)
+        let _ = self.call_and_continue(call)
+        self.move_local(l)
     }
 
     // `return` and `return e`: the value into the return place, then every
@@ -1786,6 +1867,7 @@ extension MirProgram {
     //     builtin_operand
     //     format_operand
     //     operator_call
+    //     operator_operand
     //     present_comparison
     //     conversion_operand
     public func operand(&var self, e: Int) -> Int {
@@ -2793,6 +2875,8 @@ extension MirProgram {
     //     builtin_call
     //     value_call
     //     operator_call
+    //     operator_operand
+    //     operator_calls
     //     comparison
     //     interpolation
     func close_argument_windows(&var self, mark: Int) {
@@ -5134,12 +5218,17 @@ extension MirProgram {
     }
 
     // A flat chain of one precedence level's operators, left to right: each
-    // operator applies once the operand after it is evaluated.
+    // operator applies once the operand after it is evaluated. An operator a
+    // conformance answers borrows its operands, and a middle result is a
+    // temporary the statement drops.
     func arithmetic(&var self, e: Int) -> Int {
         let m = self.tc.node_module(e)
         let t = self.tc.expr_types[e]
         var operands = Vector<Int>()
         var ops = Vector<String>()
+        if self.tc.operator_call_in(e) >= 0 {
+            return self.operator_calls(e)
+        }
         let n = self.tc.child_count(e)
         var k = 0
         while k < n {
@@ -5166,6 +5255,39 @@ extension MirProgram {
             k = k + 1
         }
         acc
+    }
+
+    // Chain `e` over a type that is no number: a call for each operator, the
+    // result of one the left operand of the next. The windows an operator's
+    // operands open close once its call has read them, before the next operand
+    // is evaluated: that operand may need the same lock.
+    func operator_calls(&var self, e: Int) -> Int {
+        let mark = self.scope.len()
+        var leaf = -1
+        var result = -1
+        var left = -1
+        let n = self.tc.child_count(e)
+        var k = 0
+        while k < n {
+            let c = self.tc.child(e, k)
+            k = k + 1
+            if self.tc.is_leaf(c) {
+                leaf = c
+                continue
+            }
+            if leaf < 0 {
+                left = self.operator_operand(c)
+                continue
+            }
+            if result >= 0 {
+                let p = self.as_place(MirVal(operand: result), e)
+                left = self.shared_ref(p)
+            }
+            let right = self.operator_operand(c)
+            result = self.operator_step(leaf, left, right)
+            self.close_argument_windows(mark)
+        }
+        result
     }
 
     // `a && b`, `a || b`: each operand after the first evaluated only on the

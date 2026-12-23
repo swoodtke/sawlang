@@ -1,0 +1,19 @@
+// refuses: assign.rhs-borrow at 17:5
+// a compound assignment through a conformance reads its target after the
+// right side, which may not borrow it exclusively (conformance V198)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+func change(m: &var Money) -> Money {
+    m.cents = 100
+    Money(cents: 1)
+}
+
+func main() {
+    var n = Money(cents: 1)
+    n += change(&var n)
+    print("{}", n.cents)
+}

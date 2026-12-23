@@ -246,6 +246,18 @@ func tc_lang_expected(role: ResLang) -> Vector<String> {
         },
         case RangeFullStruct -> try! out.push("struct"),
         case ParkLockFunction -> try! out.push("func (signature (params (word Int owned)) -> Void)"),
+        case AddableTrait -> {
+            try! out.push("trait")
+            try! out.push("(requirement add (signature (receiver shared) (params (other &Self shared)) -> Self))")
+        },
+        case SubtractableTrait -> {
+            try! out.push("trait")
+            try! out.push("(requirement subtract (signature (receiver shared) (params (other &Self shared)) -> Self))")
+        },
+        case MultipliableTrait -> {
+            try! out.push("trait")
+            try! out.push("(requirement multiply (signature (receiver shared) (params (other &Self shared)) -> Self))")
+        },
         case FrameAllocFailureFunction -> {
             try! out.push("func (signature (params (desc UnsafePointer<std.taskgroup.FrameDescriptor> owned) (size Int owned) (align Int owned) (buf UnsafePointer<Int8> owned) (capacity Int owned)) (effects unsafe) -> Int)")
         }

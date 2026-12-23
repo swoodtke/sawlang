@@ -1,0 +1,17 @@
+// refuses: operator.undefined at 15:13
+// errors: 2
+// message: which does not conform to `Addable`; its `add` method is not used without the conformance
+// an `add` method makes no `+` and no `+=`: only the conformance does (SL-1372)
+
+struct Basket { items: Int }
+
+extension Basket {
+    func add(&self, other: &Self) -> Self { Basket(items: self.items + other.items) }
+}
+
+func main() {
+    var a = Basket(items: 1)
+    let b = Basket(items: 2)
+    let c = a + b
+    a += c
+}

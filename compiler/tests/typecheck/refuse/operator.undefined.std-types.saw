@@ -1,0 +1,15 @@
+// refuses: operator.undefined at 8:13
+// errors: 6
+// message: `+` is not defined for `std.vector.Vector<Int, std.alloc.GlobalAllocator>`, which does not conform to `Addable`
+// the std types that conform to no arithmetic trait: a collection, a `Bool`, an Optional, a tuple and an array, and a `String` with the numbers' own message (SL-1372)
+
+func main() {
+    let v: Vector<Int> = [1]
+    let a = v + v
+    let b = true + false
+    let o: Int? = 1
+    let c = o + o
+    let d = (1, 2) + (3, 4)
+    let e = [1, 2] + [3, 4]
+    let f = "a" + "b"
+}

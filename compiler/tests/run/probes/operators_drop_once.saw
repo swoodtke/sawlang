@@ -1,0 +1,102 @@
+// probe: stated
+// about: every value an operator reads or makes drops once, on a chain, a compound assignment, an early exit and an absent hop (SL-1372)
+// speeds: -O0 -O2
+// leaks: none
+// prints: chain 15, live 1
+// prints: discarded, live 1
+// prints: compound 20, live 1
+// prints: field 7, live 3
+// prints: element 9, live 5
+// prints: moved 11, live 6
+// prints: left early -1, live 6
+// prints: absent, live 6
+// prints: loop 45, live 6
+// prints: condition true, live 7
+// prints: end, live 0
+// Each `Token` owns a heap box, so a value dropped twice, or never, shows in
+// the leak check beside a wrong count.
+
+static LIVE: Atomic<Int> = Atomic(0)
+
+struct Token { held: Box<Int> }
+extension Token: NoCopy {
+    func deinit(&var self) { LIVE.fetch_sub(1) }
+}
+extension Token {
+    init(n: Int) -> Token {
+        LIVE.fetch_add(1)
+        Token(held: try! Box.make(n))
+    }
+    func count(&self) -> Int { self.held.value() }
+}
+extension Token: Addable {
+    func add(&self, other: &Self) -> Self { Token(n: self.count() + other.count()) }
+}
+extension Token: Subtractable {
+    func subtract(&self, other: &Self) -> Self { Token(n: self.count() - other.count()) }
+}
+
+struct Pair { left: Token, right: Token }
+extension Pair: NoCopy {}
+
+enum Refused { case Always }
+extension Refused: Printable {
+    func format(&self, into: &var StringBuilder) { try! into.append("refused") }
+}
+extension Refused: Error {}
+
+func say(what: String) {
+    print("{what}, live {LIVE.load()}")
+}
+
+func refused() -> Result<Token, Refused> { Refused.Always }
+
+func early(a: &Token) -> Result<Int, Refused> {
+    let sum = a + Token(n: 1) + try refused()
+    return sum.count()
+}
+
+func work() {
+    var total = Token(n: 1) + Token(n: 2) + Token(n: 3) - Token(n: 1) + Token(n: 10)
+    say("chain {total.count()}")
+    let _ = total + total
+    say("discarded")
+    total += Token(n: 2) + Token(n: 3)
+    say("compound {total.count()}")
+
+    var pair = Pair(left: Token(n: 3), right: Token(n: 4))
+    pair.left += pair.right
+    say("field {pair.left.count()}")
+
+    var tokens: Vector<Token> = [Token(n: 4), Token(n: 5)]
+    tokens[0] += Token(n: 5)
+    say("element {borrow let t = tokens[0] { t.count() }}")
+
+    let spare = Token(n: 7)
+    let taken = pair.right + move spare
+    say("moved {taken.count()}")
+
+    let left = match early(&taken) {
+        case Ok(n) -> n,
+        case Err(_) -> -1
+    }
+    say("left early {left}")
+
+    var none: Pair? = None
+    none?.left += Token(n: 1)
+    say("absent")
+
+    var sum = move taken
+    sum -= Token(n: 11)
+    for i in 0..10 {
+        if i == 20 { break }
+        sum += Token(n: i)
+    }
+    say("loop {sum.count()}")
+    say("condition {(sum + pair.right).count() > 10}")
+}
+
+func main() {
+    work()
+    say("end")
+}

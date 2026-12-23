@@ -67,7 +67,7 @@ syn keyword sawStdType UnsafePointer UnsafeConstPointer UnsafeMemory UnsafeMutab
 syn keyword sawStdType Data File Directory Path Instant Mutex Channel
 " The prelude's traits.
 syn keyword sawTrait Copy ExplicitCopy NoCopy Deinit ZeroInit Iterator
-syn keyword sawTrait Equatable Comparable Hashable Printable Error
+syn keyword sawTrait Equatable Comparable Hashable Addable Subtractable Multipliable Printable Error
 syn keyword sawTrait Send Sync UnsafeSend UnsafeSync
 syn keyword sawTrait Serialize Deserialize Encoder Decoder
 " The cases of Optional and Result.

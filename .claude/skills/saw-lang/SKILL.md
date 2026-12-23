@@ -583,6 +583,39 @@ func main() {
   `synthesize.required`. `Printable` is always written by hand.
 - An operator conformance takes the other side by reference:
   `func equals(&self, other: &Self) -> Bool`.
+- **`+`, `-` and `*` on your own type** come from `Addable`, `Subtractable` and
+  `Multipliable`, and `+=`, `-=` and `*=` with them. A method named `add` gives
+  no `+` without the conformance:
+
+```saw
+struct Money { cents: Int }
+
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+func sum<T: Addable>(values: &[T], start: T) -> T {
+    var total = start
+    for i in 0..values.len() { total += values[i] }
+    total
+}
+
+func main() {
+    var balance = Money(cents: 100) + Money(cents: 20)
+    balance += Money(cents: 5)
+    let all: Vector<Money> = [balance, balance]
+    print(sum(&all[..], Money(cents: 0)).cents)  // prints: 250
+    print(sum(&[1, 2, 3][..], 0))                // prints: 6
+}
+```
+
+- Both sides and the result are the one type: no `d * 3` on a `Duration` yet
+  (SL-990). Neither side is consumed, whatever its class. `a + f(&var a)` is
+  refused, as `a == f(&var a)` is.
+- `v[0] += v[1]` needs a Copy element; write `v[0] = v[0] + v[1]` for another.
+- An operator returns its value or panics. Name a method for one that can fail.
+  `/`, `%`, unary `-`, the wrapping, shift and bit operators take numbers only,
+  and `String`, `Vector` and `Optional` have no `+`.
 - Enums take methods, statics, `init`s and conformances like structs. A case is
   named on the type, `Shape.Dot`, or `.Dot` where the type is known.
 - A type may contain itself through a pointer: `next: Box<Node>?`,

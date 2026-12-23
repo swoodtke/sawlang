@@ -1,0 +1,24 @@
+// refuses: type.mismatch at 15:17
+// errors: 6
+// message: `type.mismatch.operator-right.Money` takes a `type.mismatch.operator-right.Money` on the right of `+`, and this is `Int`
+// the left side's type decides the right one: a literal, another type, an Optional of it, a type parameter's literal, and both compound forms (SL-1372)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+struct Purse { money: Money }
+
+func main() {
+    var m = Money(cents: 1)
+    let a = m + 5
+    let b = m + true
+    let o: Money? = Money(cents: 1)
+    let c = m + o
+    m += 5
+    var p: Purse? = Purse(money: Money(cents: 1))
+    p?.money += 5
+}
+
+func more<T: Addable>(a: T) -> T { a + 1 }

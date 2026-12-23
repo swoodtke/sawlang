@@ -1,0 +1,40 @@
+// Operators a conformance gives (SL-1372): each step of a chain a call whose
+// two operands are shared references, its result a temporary the statement
+// drops where it owns something; a compound assignment evaluating its right
+// side, opening its target's window once, calling, dropping the old value and
+// storing the result, on the present edge alone through a `?.`; a Copy
+// element on the right read out before the target's window opens.
+
+struct Token { n: Int }
+
+extension Token: NoCopy {
+    func deinit(&var self) {}
+}
+
+extension Token: Addable {
+    func add(&self, other: &Self) -> Self { Token(n: self.n + other.n) }
+}
+
+struct Money { cents: Int }
+
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+struct Holder { token: Token }
+
+extension Holder: NoCopy {}
+
+func make(n: Int) -> Token { Token(n: n) }
+
+func chain(a: &Token) -> Token { a + make(1) + make(2) }
+
+func compound(h: &var Holder) { h.token += make(3) }
+
+func hopped(o: &var Holder?) { o?.token += make(4) }
+
+func elements(v: &var Vector<Money>) { v[0] += v[1] }
+
+func generic<T: Addable>(a: T, b: T) -> T { a + b }
+
+func main() {}

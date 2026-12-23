@@ -382,6 +382,7 @@ conformance/K311_spawn_borrow_outlives_window.saw	pass	judged by its own directi
 conformance/K312_spawn_borrow_through_plain_accessor.saw	pass	judged by its own directives	-
 conformance/K313_spawn_borrow_joined_in_window.saw	pass	judged by its own directives	-
 conformance/K31_generic_arc_share_at_non_sync_refused.saw	pass	judged by its own directives	coro.spawn-not-send: cannot spawn `bump_many`: parameter `a` of type `std.arc.Arc<K31_generic_arc_share_at_non_sync_refused.Cell>` is not `Send`; `std.arc.Arc` is `Send` only when its payload is `Sync
+conformance/K320_suspending_operator_refused_in_sync.saw	pass	judged by its own directives	effect.sync: `total` is declared `sync`, and it calls `Reading.add`, which may suspend (`Reading.add` → `yield_now` (parks the task))
 conformance/K32_task_cell_result_and_cancel.saw	pass	judged by its own directives	-
 conformance/K33_suspending_enum_method_embedded.saw	pass	judged by its own directives	-
 conformance/K34_suspending_generic_struct_method_embedded.saw	pass	judged by its own directives	-
@@ -518,6 +519,7 @@ conformance/T11_vector_negative_index.saw	pass	judged by its own directives	-
 conformance/T12_vector_get_none.saw	pass	judged by its own directives	-
 conformance/T18_map_forced_absent_key.saw	pass	judged by its own directives	-
 conformance/T25_data_index_oob.saw	pass	judged by its own directives	-
+conformance/T45_generic_operator_on_a_number_panics_in_the_generic.saw	pass	judged by its own directives	-
 conformance/U02_plain_struct_unsafe_name.saw	pass	judged by its own directives	built
 conformance/U04_unsafe_param_undeclared.saw	pass	judged by its own directives	unsafe.undeclared: `f` is not declared `unsafe`, but its signature names a value of unsafe type (`UnsafePointer<Int>`): write `unsafe` after its parameter list, where every caller can see it
 conformance/U05_unsafe_return_undeclared.saw	pass	judged by its own directives	unsafe.undeclared: `f` is not declared `unsafe`, but its signature names a value of unsafe type (`UnsafePointer<Int>`): write `unsafe` after its parameter list, where every caller can see it
@@ -586,6 +588,11 @@ conformance/V190_var_payload_of_a_temporary_is_owned.saw	pass	judged by its own 
 conformance/V191_if_let_borrows_payload_in_place.saw	pass	judged by its own directives	-
 conformance/V192_guard_let_borrows_no_payload.saw	pass	judged by its own directives	transfer.implicit-copy: `h.res` holds a `V192_guard_let_borrows_no_payload.Res`, which is NoCopy, so its binding could only borrow it, and a `guard` would keep that borrow to the end of the scope: tak
 conformance/V193_generic_if_let_follows_its_bounds.saw	pass	judged by its own directives	-
+conformance/V195_operator_borrows_both_operands.saw	pass	judged by its own directives	-
+conformance/V196_operator_temporaries_drop_once.saw	pass	judged by its own directives	-
+conformance/V197_compound_operator_replaces_once.saw	pass	judged by its own directives	-
+conformance/V198_operator_left_operand_stays_borrowed.saw	pass	judged by its own directives	loan.write-while-shared: `a` is borrowed exclusively here while the argument at 24:15 holds `a` shared for its call; a shared borrow admits only reads while it is live
+conformance/V199_only_a_conformance_makes_an_operator.saw	pass	judged by its own directives	operator.undefined: `+` is not defined for `V199_only_a_conformance_makes_an_operator.Basket`, which does not conform to `Addable`; its `add` method is not used without the conformance
 conformance/V200_pattern_binding_nothing_copies_nothing.saw	pass	judged by its own directives	-
 conformance/V201_pattern_binding_nothing_holds_no_window.saw	pass	judged by its own directives	-
 conformance/V21_optional_explicitcopy_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>?`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move o` to take it, `

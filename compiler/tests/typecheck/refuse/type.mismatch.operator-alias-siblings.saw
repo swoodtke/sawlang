@@ -1,0 +1,18 @@
+// refuses: type.mismatch at 17:19
+// message: an operator's operands agree on one type
+// two sibling aliases of a conforming type are no peers, as two of a number's are none (SL-1372)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+type Price = Money
+type Fee = Money
+
+func main() {
+    let p = Price(Money(cents: 1))
+    let f = Fee(Money(cents: 2))
+    let own = p + p
+    let sum = p + f
+}

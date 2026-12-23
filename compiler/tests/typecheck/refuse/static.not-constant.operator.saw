@@ -1,0 +1,14 @@
+// refuses: static.not-constant at 10:23
+// message: `+` on a `static.not-constant.operator.Money` calls `Money.add`, and a call runs only at run time
+// an operator a conformance gives is a call, so it is no constant (SL-1372)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+static TOTAL: Money = Money(cents: 1) + Money(cents: 2)
+
+func main() {
+    print(TOTAL.cents)
+}

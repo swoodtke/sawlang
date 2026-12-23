@@ -2,14 +2,18 @@
 //!
 //! A `Duration` is a magnitude, held as whole nanoseconds in a UInt64. Build one
 //! with `Duration.ns`, `us`, `ms` or `secs`; read it back with the `as_*`
-//! accessors. Durations compare and print.
+//! accessors. Durations add with `+`, subtract with `-`, compare and print.
 //!
 //! `Duration` is in the prelude and needs no import, because `sleep` is in the
 //! prelude and this is the only type it takes. Nothing here allocates and
 //! nothing here touches the OS.
 
+// The seed's prelude list lacks the two, so they are imported until the next
+// seed bump (SL-1372).
+import std.prelude.{Addable, Subtractable}
+
 // The backing is unsigned: a span has no negative values, and each constructor
-// panics rather than wrap a request into a shorter span.
+// and operator panics rather than wrap a request into another span.
 static NANOS_PER_MICRO: UInt64 = 1000
 static NANOS_PER_MILLI: UInt64 = 1_000_000
 static NANOS_PER_SEC: UInt64 = 1_000_000_000
@@ -22,8 +26,8 @@ static MAX_SECS: UInt64 = 18_446_744_073
 
 /// A span of time, held as whole nanoseconds.
 ///
-/// Build one with `Duration.ns`, `us`, `ms` or `secs`. Durations compare and
-/// print.
+/// Build one with `Duration.ns`, `us`, `ms` or `secs`. `+` and `-` take a
+/// `Duration` on each side. Durations compare and print.
 public struct Duration {
     private nanos: UInt64
 }
@@ -85,6 +89,34 @@ extension Duration {
     /// Returns the span in nanoseconds, the unit it is stored in.
     public func as_nanos(&self) -> UInt64 {
         self.nanos
+    }
+}
+
+/// `a + b` is the two spans end to end.
+extension Duration: Addable {
+    /// Returns the sum of the two spans.
+    ///
+    /// Panics if the sum would run past the representable range, about 584
+    /// years.
+    public func add(&self, other: &Self) -> Duration {
+        if other.nanos > UInt64.max - self.nanos {
+            panic("Duration.add: {} + {} is past the representable span", self, other)
+        }
+        Duration(nanos: self.nanos + other.nanos)
+    }
+}
+
+/// `a - b` is what is left of `a` once `b` is taken from it.
+extension Duration: Subtractable {
+    /// Returns the span with `other` taken from it.
+    ///
+    /// Panics if `other` is the longer span, since a span is never negative.
+    /// Compare the two first where either may be the longer.
+    public func subtract(&self, other: &Self) -> Duration {
+        if other.nanos > self.nanos {
+            panic("Duration.subtract: {} - {} is less than zero, and a span is never negative", self, other)
+        }
+        Duration(nanos: self.nanos - other.nanos)
     }
 }
 

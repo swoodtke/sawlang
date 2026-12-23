@@ -2892,7 +2892,9 @@ evaluated first, then on the non-None path the field is read, the operator
 applied and the result written back, and on a None head the write is skipped.
 Every compound operator is available (`+= -= *= /= %= &= |= ^= <<= >>=`), the
 operand rules are the compound statement's (both integer operands agree in
-width and signedness; a bare literal adopts the field's type), and the result
+width and signedness; a bare literal adopts the field's type; `+=`, `-=` and `*=`
+on another type ask its conformance, see [Arithmetic operators on other
+types](#arithmetic-operators-on-other-types-addable-subtractable-multipliable)), and the result
 is the same `Void?`. A SUSPENDING RHS works in either spelling (design 224), and
 runs on both paths as any RHS does.
 
@@ -10245,6 +10247,109 @@ under a `T: Equatable`/`T: Comparable` bound instantiated at one. `String`'s own
 `equals`/`compare` keep a by-value `other`: `String` conforms builtin rather
 than through a written conformance, and those methods are its own API.
 
+### Arithmetic operators on other types (`Addable`, `Subtractable`, `Multipliable`)
+
+**Status: implemented (SL-1372).** A type that is no number gets `+`, `-` or `*`
+by conforming to the operator's trait, and the compound form with it:
+
+```saw-fragment
+trait Addable      { func add(&self, other: &Self) -> Self }        // + and +=
+trait Subtractable { func subtract(&self, other: &Self) -> Self }   // - and -=
+trait Multipliable { func multiply(&self, other: &Self) -> Self }   // * and *=
+```
+
+```saw
+struct Money { cents: Int }
+
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self {
+        Money(cents: self.cents + other.cents)
+    }
+}
+
+func sum<T: Addable>(values: &Vector<T>, start: T) -> T {
+    var total = move start
+    for x in values.iter() { total += x }
+    move total
+}
+
+func main() {
+    let price = Money(cents: 1200)
+    let tax = Money(cents: 96)
+    print((price + tax).cents)              // prints: 1296
+
+    var balance = Money(cents: 5000)
+    balance += price
+    print(balance.cents)                    // prints: 6200
+
+    let bills: Vector<Money> = [price, tax]
+    print(sum(&bills, Money(cents: 0)).cents)   // prints: 1296
+    let counts: Vector<Int> = [1, 2, 3]
+    print(sum(&counts, 0))                  // prints: 6
+}
+```
+
+- **Both operands and the result are the one type.** The left operand is typed
+  first and the right one is expected to be its type, so a literal there is
+  refused, as is any other type. A number on the left takes numbers alone.
+- **Only the conformance makes an operator.** A method that happens to be named
+  `add` gives a type no `+`. A generic body takes an operator from its
+  parameter's bound.
+
+```saw-error
+// error-rule: type.mismatch
+// error-contains: on the right of `+`, and this is `Int`
+func longer(limit: Duration) -> Duration {
+    limit + 5
+}
+// error: `std.duration.Duration` takes a `std.duration.Duration` on the right
+//        of `+`, and this is `Int`
+```
+
+```saw-error
+// error-rule: operator.undefined
+// error-contains: `+` on a `T` needs the bound `T: Addable`
+func twice<T>(value: &T) -> T {
+    value + value
+}
+```
+
+- **Neither operand is consumed**, at any copy tier: both are passed by shared
+  reference, as a comparison's are, so no `move` is written. A `move` that is
+  written still ends its binding. Because the left operand stays borrowed while
+  the right one is evaluated, `a + change(&var a)` is an exclusivity error. Over
+  numbers it is legal, since the left value is read first.
+- **A chain runs left to right**, one call per operator. A middle result is a
+  temporary, and the statement's temporaries are destroyed at its end, last made
+  first. A lend an operand reads through closes once its operator has run, so in
+  `m.lock() + a + f()` the lock is free when `f` runs.
+- **`a += b` means `a = a + b`**, with the target reached once: `b` is evaluated,
+  the target's borrow opens, `add` runs, and its result replaces the old value,
+  which deinits once. In `v[0] += v[1]` a `Copy` element on the right is read out
+  before the target's borrow opens. One of another tier is borrowed where it
+  lies, and two borrows of `v` conflict, so write `v[0] = v[0] + v[1]`. Through
+  a raw pointer they differ in one point: `p[0] += b` deinits the value it
+  replaces, where a plain store through a pointer never does.
+- **An operator returns its value or panics.** It reports no failure through a
+  `Result` or an Optional; a type whose addition can fail names a method for it.
+  A panic reports the line in the operator's body, not the caller's.
+- **An operator may suspend**, as `equals` may. `a + b` is then a suspension
+  point where it is written, which a `sync` function, a `Thread.spawn` body and
+  a `borrows(sync)` window refuse.
+- **An operator given by a conformance is a call**, so it is no constant
+  expression and a `static` initializer cannot use one.
+
+**Numbers conform builtin**: every integer type and `Float`, whose arithmetic is
+unchanged. In a generic body at a number, the operator is that number's own
+operation, checked, and an overflow reports the generic's line. A program's own
+trait may refine the three (`trait Numeric: Addable, Multipliable {}`), and
+`extension Int: Numeric {}` then writes no `add`.
+
+In std, `Duration` conforms to `Addable` and `Subtractable`. `String`, `Bool`,
+`Optional` and the collections do not, and the orphan rule keeps a program from
+conforming them. `/`, `%`, unary `-`, the wrapping operators, the shifts and the
+bit operators take numbers alone.
+
 ### Hashing (`Hashable`) and `Hasher`
 
 **Status: implemented** (`designs/48-ord-hash.md`). The `Hashable` trait gates
@@ -13003,7 +13108,7 @@ ordinary copy. A pair's effect at a call is the twin's, plus the park.
 |---|---|
 | a helper, method, generic function or `Mutex` method called from a frame, at any depth, on a concrete or generic receiver | the default, so the task parks |
 | a requirement call through a bound (`t.hash()` under `T: Hashable`), the hashing, comparing and iterating of std's generics included | the default when that instance's implementation locks, and the twin otherwise |
-| an operator or a `for` on a concrete type that reaches a written implementation (`==` to `equals`, `<`, `next`) | the default |
+| an operator or a `for` on a concrete type that reaches a written implementation (`==` to `equals`, `<`, `+` to `add`, `next`) | the default |
 | a slice call (`v[a..b].sort()`, `fill`, `copy`, `get`) | the default |
 | a `copy()` written at the copy site | the default |
 | a call before `lend` in a `borrows` accessor opened at a call that parks | the default |
@@ -17105,7 +17210,8 @@ Not all of std is auto-visible. The **prelude** — the names usable without an
   `Void`, `Never`), core containers (`Vector`, `Map`, `Set`), core wrappers
   (`Optional`, `Result`, `Box`, `Arc`, `Allocator`, `GlobalAllocator`);
 - core traits (the Copy family, `Deinit`, `Iterator`, `Equatable`, `Comparable`,
-  `Hashable`, `Printable`, `Error`, `Send`, `Sync`, `ZeroInit`);
+  `Hashable`, `Addable`, `Subtractable`, `Multipliable`, `Printable`, `Error`,
+  `Send`, `Sync`, `ZeroInit`);
 - the builtins (`print`/`print_error`/`panic`/`assert`/`sizeof`/`alignof`/`static_assert`) and
   the concurrency primitives (`TaskGroup`, `sleep`, `cancelled`, `Atomic`),
   with `Thread.spawn` and `Task.spawn` as forms, not importable names (a bare
@@ -18395,7 +18501,7 @@ Concurrency has no module of its own beyond those: it is colorless, with no
 cooperative one. See [§6 Concurrency](#6-concurrency) for the real API.
 
 `Iterator`, `LendingIterator`, `Iterable`, `Equatable`, `Comparable`, `Hashable`,
-`Printable`, `Error`, `Send` and `Sync` are prelude traits declared in `std/prelude.saw`, not module
+`Addable`, `Subtractable`, `Multipliable`, `Printable`, `Error`, `Send` and `Sync` are prelude traits declared in `std/prelude.saw`, not module
 contents. `Atomic<T>` is likewise declared in `std/prelude.saw`: prelude-bare,
 nothing to import (its orderings, value traits and fences are in `std.atomic`,
 which does need an import), and so is [`Byte`](#byte) — every byte API in std names it,
@@ -18437,12 +18543,14 @@ func main() {
 **`Duration`** is a span of time, `UInt64` whole nanoseconds, and is in the
 prelude. Build one with `Duration.ns`, `us`, `ms` or `secs`; read one back with
 `as_nanos`, `as_micros`, `as_millis`, `as_secs`. It is Equatable, Comparable and
-Printable, rendering a human form like `1.42s` or `230ms`.
+Printable, rendering a human form like `1.42s` or `230ms`, and `+` and `-` take a
+`Duration` on each side.
 
 ```saw-body
 let nap = Duration.ms(200)
 print("{nap}")              // prints: 200ms
 sleep(nap)
+print(Duration.secs(2) + nap - Duration.ms(700))   // prints: 1.50s
 ```
 
 The backing is unsigned because a span is a magnitude, and the whole u64
@@ -18453,6 +18561,14 @@ would scale past that range panics naming itself:
 ```saw-body
 let d = Duration.secs(18446744074)
 // panics: Duration.secs: 18446744074 seconds is past the representable span
+```
+
+A sum past that range panics the same way, and so does a difference whose right
+side is the longer span, since a span is never negative:
+
+```saw-body
+print(Duration.ms(5) - Duration.secs(2))
+// panics: Duration.subtract: 5ms - 2.00s is less than zero, and a span is never negative
 ```
 
 **`std.time`** is **implemented** (`designs/57`, `std/time.saw`) and

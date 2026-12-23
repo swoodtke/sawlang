@@ -1,0 +1,15 @@
+// refuses: operator.undefined at 14:13
+// message: which does not conform to `Addable`
+// ordinary code's `+` on a type only a test-only conformance makes `Addable` (SL-1372)
+
+struct Money { cents: Int }
+
+@test
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+func main() {
+    let a = Money(cents: 1)
+    let b = a + a
+}

@@ -346,7 +346,9 @@ Every result is a side table keyed by node id; the tree is never written
 and how its position uses it: a transfer (`move`, `copy`, `temp`) for a value
 use, a borrow, a projection, a write or a test otherwise. Per call, operator,
 subscript, `for` and pattern case: its target declaration, the type a member
-is instantiated at, and its own type arguments.
+is instantiated at, and its own type arguments. An arithmetic operator a
+conformance answers is recorded at its own leaf, so a chain has one record per
+step (`record_operator_call`; SL-1372).
 
 - **The expected-type funnel** is `expect`, and its docstring lists its entry
   points, one per literal-adoption position of SL:architecture §3.4. A
@@ -623,7 +625,8 @@ These are the reversible readings this unit made; SL-447's report lists them.
   the members, except that the interior cell itself derives no Sync, so a type
   holding one directly is Sync only by a declared `UnsafeSync` (spec,
   Interior mutability); the numbers, `Bool` and `String` meet the value traits
-  builtin, and the raw pointers only ExplicitCopy and Equatable.
+  builtin, the raw pointers only ExplicitCopy and Equatable, and the numbers
+  alone `Addable`, `Subtractable` and `Multipliable`.
 - A requirement's parents count: a conformance to `Error` is met by a
   `format` written for `Printable`, and a conformance to `NoCopy` or
   `ExplicitCopy` owes `Deinit`'s `deinit`, which is implicit. A requirement

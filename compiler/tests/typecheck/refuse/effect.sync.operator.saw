@@ -1,0 +1,27 @@
+// refuses: effect.sync at 16:45
+// errors: 5
+// message: it calls `Reading.add`, which may suspend
+// an operator that suspends in `sync` code: a plain one, a chain's second step, a compound one, and a generic one refused at the call that instantiates it (SL-1372)
+
+import std.task.{yield_now}
+
+struct Reading { n: Int }
+extension Reading: Addable {
+    func add(&self, other: &Self) -> Self {
+        yield_now()
+        Reading(n: self.n + other.n)
+    }
+}
+
+func plain(a: &Reading) sync -> Reading { a + a }
+
+func chain(a: &Reading) sync -> Reading { a + a + a }
+
+func compound(a: &var Reading) sync { a += Reading(n: 1) }
+
+func generic<T: Addable>(a: &T) sync -> T { a + a }
+
+func main() {
+    let r = Reading(n: 1)
+    print(generic(&r).n)
+}

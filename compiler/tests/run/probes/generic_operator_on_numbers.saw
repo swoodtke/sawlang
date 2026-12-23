@@ -1,0 +1,39 @@
+// probe: stated
+// about: `+`, `-` and `*` in a generic body at every integer width and `Float` are the built-in operations, and a number has the traits' methods (SL-1372)
+// speeds: -O0 -O2
+// prints: Int 11 Int8 11 Int16 11 Int32 11 Int64 11
+// prints: UInt 11 UInt8 11 UInt16 11 UInt32 11 UInt64 11 Float 11.0
+// prints: extremes 127 -128 255 0 18446744073709551615
+// prints: methods 7 3 10 4.0
+// prints: through a trait of the program's own 12 3.0
+// prints: alias 7
+
+trait Numeric: Addable, Subtractable, Multipliable {
+    func doubled(&self) -> Self { self + self }
+}
+extension Int: Numeric {}
+extension Float: Numeric {}
+
+type Count = Int
+
+func mixed<T: Addable + Subtractable + Multipliable>(a: T, b: T, c: T) -> T {
+    var x = a * b + c
+    x += b
+    x -= c - a
+    x *= b - a
+    x
+}
+
+func plus<T: Addable>(a: &T, b: &T) -> T { a.add(&b) }
+func minus<T: Subtractable>(a: T, b: T) -> T { a - b }
+
+func main() {
+    print("Int {mixed(2, 3, 11)} Int8 {mixed(2i8, 3, 11)} Int16 {mixed(2i16, 3, 11)} Int32 {mixed(2i32, 3, 11)} Int64 {mixed(2i64, 3, 11)}")
+    print("UInt {mixed(2 as UInt, 3, 11)} UInt8 {mixed(2u8, 3, 11)} UInt16 {mixed(2u16, 3, 11)} UInt32 {mixed(2u32, 3, 11)} UInt64 {mixed(2u64, 3, 11)} Float {mixed(2.0, 3.0, 11.0)}")
+    print("extremes {plus(&100i8, &27i8)} {minus(-100i8, 28i8)} {plus(&200u8, &55u8)} {minus(255u8, 255u8)} {plus(&UInt64.max, &0u64)}")
+    print("methods {3.add(&4)} {7.subtract(&4)} {5.multiply(&2)} {1.5.add(&2.5)}")
+    print("through a trait of the program's own {6.doubled()} {1.5.doubled()}")
+    let a = Count(3)
+    let b = Count(4)
+    print("alias {plus(&a, &b) as Int}")
+}

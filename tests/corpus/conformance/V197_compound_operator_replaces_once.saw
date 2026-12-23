@@ -1,0 +1,70 @@
+// Conformance row V197 — `a += b` drops the old value once and opens one
+// window
+//
+// A compound assignment on a type that is no number means `a = a + b`: the
+// right side runs first, then the target's window opens, once, for the call
+// and the write, and the target's old value is destroyed exactly once, after
+// the call that read it (SL-1372). An absent optional chain still runs the
+// right side and writes nothing.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// index
+// right
+// open 1
+// 2 + 10
+// drop 2
+// close 1
+// drop 10
+// now 12
+// right
+// drop 10
+// absent
+// 5 + 12
+// drop 5
+// field 17
+// drop 1
+// drop 12
+// drop 3
+// drop 17
+
+struct Token { n: Int }
+extension Token: NoCopy {
+    func deinit(&var self) { print("drop {self.n}") }
+}
+extension Token: Addable {
+    func add(&self, other: &Self) -> Self {
+        print("{self.n} + {other.n}")
+        Token(n: self.n + other.n)
+    }
+}
+
+struct Shelf { tokens: Vector<Token> }
+extension Shelf: NoCopy {}
+extension Shelf {
+    func at(&var self, i: Int) borrows -> &var Token {
+        print("open {i}")
+        lend self.tokens[i]
+        print("close {i}")
+    }
+}
+
+struct Holder { token: Token }
+extension Holder: NoCopy {}
+
+func index() -> Int { print("index"); 1 }
+
+func right() -> Token { print("right"); Token(n: 10) }
+
+func main() {
+    var holder = Holder(token: Token(n: 5))
+    var shelf = Shelf(tokens: [Token(n: 1), Token(n: 2), Token(n: 3)])
+    shelf.at(index()) += right()
+    print("now {shelf.tokens[1].n}")
+
+    var none: Holder? = None
+    none?.token += right()
+    print("absent")
+
+    holder.token += shelf.tokens[1]
+    print("field {holder.token.n}")
+}

@@ -1,0 +1,52 @@
+// probe: stated
+// about: an operator beside a static, a default value, a `Mutex` window, `self`, a closure, an annotated Optional, and in a tuple, an array and value branches (SL-1372)
+// speeds: -O0 -O2
+// prints: 6
+// prints: 5
+// prints: 10
+// prints: 6
+// prints: 4
+// prints: 12
+// prints: 11 -1
+// prints: 12
+// prints: 11
+// prints: 10
+// prints: 4
+// prints: 6
+// prints: 4
+
+import std.mutex.{Mutex}
+struct M { n: Int }
+extension M: Addable { func add(&self, other: &Self) -> Self { M(n: self.n + other.n) } }
+extension M: Subtractable { func subtract(&self, other: &Self) -> Self { M(n: self.n - other.n) } }
+extension M { func twice(&self) -> M { self + self }
+ func bump(&var self, by: M) { self = self + by } }
+static UNIT: M = M(n: 1)
+static BANK: Mutex<M>
+func dflt(a: M, b: M = UNIT) -> M { a - b }
+func each(v: &Vector<M>) -> M { v.fold(M(n: 0), { acc, m in acc + m }) }
+func main() {
+    let a = M(n: 5)
+    print((a + UNIT - UNIT + UNIT).n)
+    borrow var b = BANK.lock() { b += a + UNIT; b -= UNIT }
+    print(BANK.get().n)
+    print(a.twice().n)
+    var c = a
+    c.bump(by: UNIT)
+    print(c.n)
+    print(dflt(a).n)
+    let v: Vector<M> = [a, c, UNIT]
+    print(each(&v).n)
+    let t = (a + c, a - c)
+    print("{t.0.n} {t.1.n}")
+    let arr = [a + a, c + c]
+    print(arr[1].n)
+    let o: M? = a + c
+    print(o!.n)
+    let r = match (a + c).n { case 11 -> a + a, case _ -> c }
+    print(r.n)
+    let w = if a.n > 3 { a - UNIT } else { a }
+    print(w.n)
+    let u: Vector<M> = [a + UNIT, a - UNIT]
+    for m in u { print(m.n) }
+}

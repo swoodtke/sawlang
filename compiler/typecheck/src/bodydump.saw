@@ -176,6 +176,18 @@ extension TcProgram {
         if at >= 0 {
             self.append_call(&var out, at)
         }
+        // An operator a conformance answers is recorded at its leaf, one for
+        // each step of a chain.
+        if self.holds_operator_calls(id) {
+            var k = 0
+            while k < self.child_count(id) {
+                let c = self.child(id, k)
+                if self.is_leaf(c) && self.call_at[c] >= 0 {
+                    self.append_call(&var out, self.call_at[c])
+                }
+                k = k + 1
+            }
+        }
         // A `for` over an `Iterable` also holds its operand's synthesized
         // `iter()`, after the iterator's `next`.
         let iter = self.for_iters[id]

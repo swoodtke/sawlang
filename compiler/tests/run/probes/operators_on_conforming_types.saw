@@ -1,0 +1,163 @@
+// probe: stated
+// about: `+`, `-`, `*` and their compound forms over every operand position, at a plain, a Copy, an ExplicitCopy and a NoCopy type (SL-1372)
+// speeds: -O0 -O2
+// leaks: none
+// prints: plain operands [15, 4, 5, 25, 7, 6, 10, 12, 9, 8]
+// prints: plain targets [15, 12, 14, 24, 5, 10, 30, 8, 6]
+// prints: text operands [15, 4, 5, 25, 7, 6, 10, 12, 9, 8]
+// prints: text targets [15, 12, 14, 24, 5, 10, 30, 8, 6]
+// prints: buffer operands [15, 4, 5, 25, 7, 6, 10, 12, 9, 8]
+// prints: buffer targets [15, 12, 14, 24, 5, 10, 30, 8, 6]
+// prints: token operands [15, 4, 5, 25, 7, 6, 10, 12, 9, 8]
+// prints: token targets [15, 12, 14, 24, 5, 10, 30, 8, 6]
+// prints: copies text 7 text true
+// prints: element of a Copy type 6 9
+// One generic body per position group runs at each type, so the operator is a
+// bound's requirement there; the last lines take the same operators on the
+// concrete types.
+
+trait Counted: Addable, Subtractable, Multipliable {
+    static func of(n: Int) -> Self
+    func count(&self) -> Int
+}
+
+struct Plain { n: Int }
+extension Plain: Counted {
+    static func of(n: Int) -> Self { Plain(n: n) }
+    func count(&self) -> Int { self.n }
+    func add(&self, other: &Self) -> Self { Plain(n: self.n + other.n) }
+    func subtract(&self, other: &Self) -> Self { Plain(n: self.n - other.n) }
+    func multiply(&self, other: &Self) -> Self { Plain(n: self.n * other.n) }
+}
+
+struct Text { s: String, n: Int }
+extension Text {
+    static func made(n: Int) -> Text { Text(s: "a text on the heap, number {n}", n: n) }
+}
+extension Text: Counted {
+    static func of(n: Int) -> Self { Text.made(n) }
+    func count(&self) -> Int { self.n }
+    func add(&self, other: &Self) -> Self { Text.made(self.n + other.n) }
+    func subtract(&self, other: &Self) -> Self { Text.made(self.n - other.n) }
+    func multiply(&self, other: &Self) -> Self { Text.made(self.n * other.n) }
+}
+
+struct Buffer { items: Vector<Int> }
+@synthesize
+extension Buffer: ExplicitCopy {}
+extension Buffer: Counted {
+    static func of(n: Int) -> Self { Buffer(items: [n]) }
+    func count(&self) -> Int { self.items[0] }
+    func add(&self, other: &Self) -> Self { Buffer(items: [self.items[0] + other.items[0]]) }
+    func subtract(&self, other: &Self) -> Self { Buffer(items: [self.items[0] - other.items[0]]) }
+    func multiply(&self, other: &Self) -> Self { Buffer(items: [self.items[0] * other.items[0]]) }
+}
+
+struct Token { held: Box<Int> }
+extension Token: NoCopy {}
+extension Token: Counted {
+    static func of(n: Int) -> Self { Token(held: try! Box.make(n)) }
+    func count(&self) -> Int { self.held.value() }
+    func add(&self, other: &Self) -> Self { Token.of(self.count() + other.count()) }
+    func subtract(&self, other: &Self) -> Self { Token.of(self.count() - other.count()) }
+    func multiply(&self, other: &Self) -> Self { Token.of(self.count() * other.count()) }
+}
+
+struct Cell<T> { held: T, pair: (T, Int), room: [T; 2], items: Vector<T>, maybe: T? }
+extension Cell<T>: NoCopy {}
+
+extension Cell<T: Counted> {
+    static func filled() -> Cell<T> {
+        Cell(held: T.of(2), pair: (T.of(3), 0), room: [T.of(4), T.of(5)], items: [T.of(6), T.of(7)], maybe: T.of(8))
+    }
+
+    func at(&var self, i: Int) borrows -> &var T { lend self.items[i] }
+
+    func own(&self, other: &T) -> Int { (self.held + other).count() }
+
+    func grow(&var self, by: &T) { self.held += by }
+}
+
+func sum<T: Counted>(a: &T, b: &T) -> T { a + b }
+
+func product<T: Counted>(a: &T, b: &T) -> T {
+    return a * b
+}
+
+func operands<T: Counted>() -> Vector<Int> {
+    let a = T.of(5)
+    let b = T.of(10)
+    let cell = Cell<T>.filled()
+    var out = Vector<Int>()
+    try! out.push((a + b).count())
+    try! out.push((b - a - T.of(1)).count())
+    try! out.push((cell.held + cell.pair.0).count())
+    try! out.push((a * cell.room[1]).count())
+    try! out.push(cell.own(&a))
+    try! out.push((T.of(1) + sum(&cell.held, &cell.pair.0)).count())
+    try! out.push(product(&a, &cell.held).count())
+    let deferred = { [&cell] in borrow let e = cell.items[0] { (e + e).count() } }()
+    try! out.push(deferred)
+    if (a + cell.room[0]).count() == 9 { try! out.push(9) }
+    let taken = T.of(3) + move a
+    try! out.push(taken.count())
+    move out
+}
+
+func targets<T: Counted>() -> Vector<Int> {
+    var out = Vector<Int>()
+    var x = T.of(5)
+    x += T.of(10)
+    try! out.push(x.count())
+    x -= T.of(3)
+    try! out.push(x.count())
+    var cell = Cell<T>.filled()
+    cell.held *= T.of(7)
+    try! out.push(cell.held.count())
+    cell.grow(by: &T.of(10))
+    try! out.push(cell.held.count())
+    cell.pair.0 += T.of(2)
+    try! out.push(cell.pair.0.count())
+    cell.room[1] += cell.room[1]
+    try! out.push(cell.room[1].count())
+    cell.items[0] *= T.of(5)
+    try! out.push(borrow let e = cell.items[0] { e.count() })
+    cell.at(1) += T.of(1)
+    try! out.push(borrow let e = cell.items[1] { e.count() })
+    var o: Cell<T>? = move cell
+    o?.held -= T.of(18)
+    try! out.push(o!.held.count())
+    var none: Cell<T>? = None
+    none?.held += T.of(1)
+    move out
+}
+
+func shown(counts: &Vector<Int>) -> String {
+    var out = StringBuilder()
+    for (i, n) in counts.enumerated() {
+        if i > 0 { try! out.append(", ") }
+        try! out.append(n)
+    }
+    "[{out.build()}]"
+}
+
+func main() {
+    print("plain operands {shown(&operands<Plain>())}")
+    print("plain targets {shown(&targets<Plain>())}")
+    print("text operands {shown(&operands<Text>())}")
+    print("text targets {shown(&targets<Text>())}")
+    print("buffer operands {shown(&operands<Buffer>())}")
+    print("buffer targets {shown(&targets<Buffer>())}")
+    print("token operands {shown(&operands<Token>())}")
+    print("token targets {shown(&targets<Token>())}")
+
+    let a = Text.of(3)
+    var c = a + Text.of(4)
+    let kept = c
+    c += c
+    print("copies text {kept.n} text {c.n == 14}")
+    var v: Vector<Text> = [Text.of(2), Text.of(4)]
+    v[0] += v[1]
+    v[1] += Text.of(5)
+    print("element of a Copy type {v[0].n} {v[1].n}")
+}

@@ -1426,6 +1426,10 @@ extension TcProgram {
             }
             return
         }
+        if arithmetic && not op.equals("%=") && self.takes_operator_call(t) {
+            self.compound_operator(s, value, t, &op)
+            return
+        }
         self.check_compound_value(value, t)
         // `%=`, `&=`, `|=` and `^=` take integers alone, as their binary
         // operators do; a `Bool` takes the logical operators.
@@ -2598,8 +2602,8 @@ extension TcProgram {
             case Expr_Unary_Negate -> self.constant_parts(e, pos, d),
             case Expr_Unary_Complement -> self.constant_parts(e, pos, d),
             case Expr_Unary_Not -> self.constant_parts(e, pos, d),
-            case Expr_Additive -> self.constant_parts(e, pos, d),
-            case Expr_Multiplicative -> self.constant_parts(e, pos, d),
+            case Expr_Additive -> if self.operator_call_in(e) >= 0 { e } else { self.constant_parts(e, pos, d) },
+            case Expr_Multiplicative -> if self.operator_call_in(e) >= 0 { e } else { self.constant_parts(e, pos, d) },
             case Expr_Shift -> self.constant_parts(e, pos, d),
             case Expr_Bitand -> self.constant_parts(e, pos, d),
             case Expr_Bitor -> self.constant_parts(e, pos, d),
@@ -2853,6 +2857,19 @@ extension TcProgram {
             try! out.append("`")
             try! out.append(self.type_text(measured))
             try! out.append("` is laid out only by code generation, so `sizeof` and `alignof` measure it only in a `static_assert`; elsewhere they measure an integer, `Bool`, `Float`, `String` or a raw pointer")
+            return out.build()
+        }
+        let step = if self.has_alt(e, Alt.Expr_Additive) || self.has_alt(e, Alt.Expr_Multiplicative) { self.operator_call_in(e) } else { -1 }
+        if step >= 0 {
+            let c = self.calls[step]
+            var out = StringBuilder()
+            try! out.append("`")
+            try! out.append(self.name_text(c.spelling))
+            try! out.append("` on a `")
+            try! out.append(self.type_text(c.owner))
+            try! out.append("` calls `")
+            try! out.append(self.res.decl_path(c.target))
+            try! out.append("`, and a call runs only at run time")
             return out.build()
         }
         if self.has_alt(e, Alt.Expr_Call_Paren) {
@@ -5280,7 +5297,10 @@ extension TcProgram {
 
     // An arithmetic, shift or bit operator chain. Its operands agree on one
     // type: a constant operand adopts the others' (the funnel's mixed-operand
-    // entry), and a chain of constants adopts the expected integer type.
+    // entry), and a chain of constants adopts the expected integer type. An
+    // arithmetic chain leaves this path at its first operand that is no
+    // number: a raw pointer's for `pointer_offset`, any other type's for
+    // `operator_chain`.
     func arithmetic_expr(&var self, e: Int, want: Int) -> Int {
         let n = self.child_count(e)
         let spelling = self.operators_text(e)
@@ -5334,10 +5354,14 @@ extension TcProgram {
                 continue
             }
             let _ = self.expr(c, TC_WANT_NONE)
+            let own = self.through_refs(c)
+            let ct = self.types.unaliased(own)
+            if not self.is_numeric(ct) && self.takes_operator_call(ct) && (self.operator_kinds(e) & TC_OPS_ARITHMETIC) != 0 {
+                return self.operator_chain(e, operand, t)
+            }
             self.consume(c)
             // An alias operand is read at the type it names, and the result
             // is that type; two sibling aliases are no peers (design 250)
-            let own = self.through_refs(c)
             if self.is_alias(own) {
                 if named >= 0 && self.sibling_aliases(named, own) {
                     self.refuse_operands_disagree(c, named, own)
@@ -5345,7 +5369,6 @@ extension TcProgram {
                 }
                 named = self.deeper_alias(named, own)
             }
-            let ct = self.types.unaliased(own)
             let cd = self.nominal_decl(ct)
             if cd >= 0 && (cd == self.known.unsafe_pointer || cd == self.known.unsafe_const_pointer) {
                 return self.pointer_offset(e, ct, operand, spelling)
@@ -5410,12 +5433,274 @@ extension TcProgram {
         self.set_type(e, t, false)
     }
 
+    // Whether an arithmetic operator on a value of type `t` is a conformance's
+    // to answer, or to be refused for want of one. A `String` never conforms
+    // and is refused with the numbers' own message, a raw pointer takes its
+    // offset, and an expression that never yields a value settles nothing.
+    func takes_operator_call(&self, t: Int) -> Bool {
+        if t < 0 || self.has_error(t) || self.is_never(t) || self.is_string(t) || self.is_numeric(t) {
+            return false
+        }
+        let d = self.nominal_decl(t)
+        d < 0 || (d != self.known.unsafe_pointer && d != self.known.unsafe_const_pointer)
+    }
+
+    // The trait operator `op` (`+`, `-`, `*`) is found through, or -1 for an
+    // operator no trait gives.
+    func operator_trait(&self, op: &String) -> Int {
+        if op.equals("+") {
+            return self.known.addable
+        }
+        if op.equals("-") {
+            return self.known.subtractable
+        }
+        if op.equals("*") {
+            return self.known.multipliable
+        }
+        -1
+    }
+
+    // The requirement arithmetic trait `tr` declares, or -1.
+    func operator_requirement(&self, tr: Int) -> Int {
+        let members = self.members_of(tr)
+        var k = 0
+        while k < members.len() {
+            if self.res.decls[members[k]].kind == ResDeclKind.Requirement {
+                return members[k]
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    // THE OPERATOR-TRAIT FUNNEL: what `op` calls on a left side of type `t`,
+    // the member `t`'s conformance writes or, through a type parameter's
+    // bound, the requirement; -1 when `t` does not conform. Only the
+    // conformance is asked, so a method of the requirement's name makes no
+    // operator (SL-1372).
+    // ENTRY POINTS:
+    //     operator_chain
+    //     compound_operator
+    func operator_target(&var self, t: Int, op: &String) -> Int {
+        let tr = self.operator_trait(&op)
+        if tr < 0 {
+            return -1
+        }
+        let env = self.current_decl
+        let ext = self.current_ext
+        let m = self.current
+        let in_test = self.current_test
+        if not self.satisfies(t, tr, env, ext, m, in_test) {
+            return -1
+        }
+        let req = self.operator_requirement(tr)
+        if req < 0 {
+            return -1
+        }
+        self.build_decl(req)
+        let written = self.impl_of(t, req)
+        if written < 0 {
+            return req
+        }
+        self.build_decl(written)
+        written
+    }
+
+    // Records that the operator written at leaf `leaf`, spelled `op`, is a
+    // call of `target` on a left side of type `t`. A chain makes one call per
+    // operator, so each is recorded where its operator stands.
+    // ENTRY POINTS:
+    //     operator_chain
+    //     compound_operator
+    func record_operator_call(&var self, leaf: Int, target: Int, t: Int, op: &String) {
+        let none = Vector<Int>()
+        let at = self.record_call(leaf, target, TcRole.Operator, t, &none)
+        var c = self.calls[at]
+        c.spelling = self.res.intern(op)
+        self.calls[at] = c
+    }
+
+    // `a + b - c` and the other arithmetic chains over a type that is no
+    // number: one step at a time, left to right, each step the call its left
+    // side's conformance gives, whose result is the next step's left side.
+    // `first` is the first operand that is no number, typed already, and
+    // `number` the type of the numbers before it, -1 for none. Every operand
+    // is borrowed, as a comparison's are.
+    func operator_chain(&var self, e: Int, first: Int, number: Int) -> Int {
+        let m = self.current
+        let n = self.child_count(e)
+        var t = -1
+        var named = -1
+        var leaf = -1
+        var poisoned = false
+        var operand = 0
+        var k = 0
+        while k < n {
+            let c = self.child(e, k)
+            k = k + 1
+            if self.is_leaf(c) {
+                leaf = c
+                continue
+            }
+            operand = operand + 1
+            if operand < first {
+                t = if number >= 0 { number } else { self.int_type() }
+                if not self.is_typed(c) {
+                    let _ = self.check_operand(c, t)
+                }
+                continue
+            }
+            if operand == 1 {
+                let own = self.final_type(c)
+                t = self.types.unaliased(own)
+                named = if self.is_alias(own) { own } else { -1 }
+                self.read_at_representation(c, t)
+                self.set_use(c, TcUse.Borrow)
+                continue
+            }
+            let op = self.text(m, leaf)
+            if poisoned {
+                self.operand_alone(c)
+                continue
+            }
+            if operand == first {
+                self.refuse_number_operand(c, t, &op)
+                self.set_use(c, TcUse.Borrow)
+                poisoned = true
+                continue
+            }
+            let target = self.operator_target(t, &op)
+            if target < 0 {
+                self.refuse_no_operator(e, &op, t)
+                self.operand_alone(c)
+                poisoned = true
+            } else if self.operator_right(c, t, &op, named, false) {
+                self.record_operator_call(leaf, target, t, &op)
+            } else {
+                poisoned = true
+            }
+        }
+        let result = if poisoned { self.error_type } else { t }
+        self.set_type(e, result, false)
+    }
+
+    // Operand `c` of an operator already refused, typed so that none is left
+    // without a type, and borrowed, so its copy is not refused too.
+    func operand_alone(&var self, c: Int) {
+        if not self.is_typed(c) {
+            let hint = if self.needs_expectation(c) { self.error_type } else { TC_WANT_NONE }
+            let _ = self.expr(c, hint)
+        }
+        self.set_use(c, TcUse.Borrow)
+    }
+
+    // The right side `c` of operator `op` on a left side of type `t`: it
+    // expects `t` and is borrowed. Whether it is one. `named` is the left
+    // side's own type where that is an alias, else -1. A `compound`
+    // assignment opens its target's window after this side is evaluated, so a
+    // Copy value an accessor lends is read out first, as `a = a + b` reads
+    // it, and its own window has closed by then.
+    // ENTRY POINTS:
+    //     operator_chain
+    //     compound_operator
+    func operator_right(&var self, c: Int, t: Int, op: &String, named: Int, compound: Bool) -> Bool {
+        if not self.is_typed(c) {
+            let hint = if self.needs_expectation(c) { t } else { TC_WANT_NONE }
+            let _ = self.expr(c, hint)
+        }
+        let own = self.through_refs(c)
+        let ct = self.types.unaliased(own)
+        if compound && ct == t && self.reached_by_accessor(c) && self.bound_copies(t) {
+            self.consume(c)
+        } else {
+            self.set_use(c, TcUse.Borrow)
+        }
+        if self.has_error(ct) {
+            return false
+        }
+        if self.is_never(ct) {
+            let allow = self.allowance(TcPosition.Operand)
+            let _ = self.coerce(c, own, t, allow)
+            return true
+        }
+        if ct != t {
+            self.refuse_operator_right(c, t, ct, &op)
+            return false
+        }
+        if named >= 0 && self.sibling_aliases(named, own) {
+            self.refuse_operands_disagree(c, named, own)
+            return false
+        }
+        self.read_at_representation(c, t)
+        true
+    }
+
+    // Whether a value of type `t` copies silently wherever this body runs: a
+    // type parameter does where its bounds say so.
+    func bound_copies(&var self, t: Int) -> Bool {
+        let tr = self.known.copy
+        let env = self.current_decl
+        let ext = self.current_ext
+        let m = self.current
+        let in_test = self.current_test
+        self.satisfies(t, tr, env, ext, m, in_test)
+    }
+
+    // Whether place `c` is reached through a window: a subscript or a call
+    // on its path lends it, rather than a binding holding it.
+    func reached_by_accessor(&self, c: Int) -> Bool {
+        var at = self.unparen(c)
+        while at >= 0 && self.expr_place[at] {
+            if self.has_alt(at, Alt.Expr_Member) || self.has_alt(at, Alt.Expr_TupleIndex) || self.has_alt(at, Alt.Expr_Paren) {
+                at = self.res.first_node_child(at)
+                continue
+            }
+            let r = self.call_at[at]
+            if r < 0 {
+                return false
+            }
+            if self.calls[r].role != TcRole.BuiltinOperator {
+                return true
+            }
+            at = self.res.first_node_child(at)
+        }
+        false
+    }
+
+    // `a += b`, `a -= b` and `a *= b`, with `op` the whole operator, on a
+    // target of type `t` that is no number: `a = a + b`, the call borrowing
+    // both, whose result replaces the target's value.
+    func compound_operator(&var self, s: Int, value: Int, t: Int, op: &String) {
+        let plain = op.substring(0, op.len() - 1)
+        let target = self.operator_target(t, &plain)
+        if target < 0 {
+            self.refuse_no_operator(s, &op, t)
+            self.operand_alone(value)
+            return
+        }
+        if not self.operator_right(value, t, &op, -1, true) {
+            return
+        }
+        let n = self.child_count(s)
+        var k = 0
+        while k < n {
+            let c = self.child(s, k)
+            k = k + 1
+            if self.is_leaf(c) {
+                self.record_operator_call(c, target, t, &op)
+                return
+            }
+        }
+    }
+
     // Operand `c`, typed and read through its references, taken at `t` where
     // its own type is an alias of it: the projection an operator applies to an
     // alias value, which is read as the type it names (design 250).
     //
     // ENTRY POINTS (read_at_representation):
     //     arithmetic_expr
+    //     operator_chain
+    //     operator_right
     //     compare_expr
     //     unary_expr
     func read_at_representation(&var self, c: Int, t: Int) {
@@ -5824,6 +6109,7 @@ extension TcProgram {
     // peers, compared at the representation they share (design 250).
     // ENTRY POINTS:
     //     arithmetic_expr
+    //     operator_right
     //     compare_expr (sibling_operands)
     //     range_expr
     //     alias_construct
@@ -11307,7 +11593,8 @@ extension TcProgram {
 
     // The methods named `name` a type answers through a conformance no
     // extension writes: a builtin type's builtin ones (design 109), `n.format`
-    // and `7.to_string()` for Printable, `equals`, `compare`, `hash`; and a
+    // and `7.to_string()` for Printable, `equals`, `compare`, `hash`, a
+    // number's `add`, `subtract` and `multiply`; and a
     // trivially copyable type's automatic `Equatable` and `Hashable`.
     func primitive_requirements(&var self, out: &var Vector<TcCand>, t: Int, d: Int, name: Int, statics: Bool) {
         var traits = Vector<Int>()
@@ -11315,6 +11602,9 @@ extension TcProgram {
         try! traits.push(self.known.equatable)
         try! traits.push(self.known.comparable)
         try! traits.push(self.known.hashable)
+        try! traits.push(self.known.addable)
+        try! traits.push(self.known.subtractable)
+        try! traits.push(self.known.multipliable)
         let primitive = self.is_primitive_decl(d)
         var k = 0
         while k < traits.len() {
@@ -19860,6 +20150,17 @@ extension TcProgram {
         self.refuse(e, "operator.undefined", msg.build())
     }
 
+    // Whether `t` is a raw-backed enum, whose case adopts an integer slot as
+    // the constant of its backing (spec, Flag enums).
+    public func is_raw_backed(&self, t: Int) -> Bool {
+        let info = self.types.ty(t)
+        if info.kind != TcKind.Nominal || not self.is_enum_decl(info.decl) {
+            return false
+        }
+        let backing = self.sigs[info.decl].result
+        backing >= 0 && self.is_integer(backing)
+    }
+
     // The way out of operator `e` over values of enum `t`: the cast to the
     // enum's backing of each operand the operator reads at it, or that the
     // enum has none, so its cases are no numbers. "" for any other type
@@ -19961,6 +20262,92 @@ extension TcProgram {
         try! msg.append(self.type_text(t))
         try! msg.append("`")
         self.refuse(s, "operator.undefined", msg.build())
+    }
+
+    // Operator `op` on a left side of type `t` that no conformance answers,
+    // at `at`.
+    func refuse_no_operator(&var self, at: Int, op: &String, t: Int) {
+        let plain = if op.ends_with("=") { op.substring(0, op.len() - 1) } else { op }
+        let tr = self.operator_trait(&plain)
+        if tr < 0 && (plain.equals("&+") || plain.equals("&-") || plain.equals("&*")) {
+            self.refuse_operand(at, "a wrapping operator takes integers", t)
+            return
+        }
+        if tr < 0 {
+            self.refuse_operator_type(at, op, t)
+            return
+        }
+        let kind = self.kind_of(t)
+        let wanted = self.res.decl_path(tr)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(op)
+        if kind == TcKind.Param {
+            try! msg.append("` on a `")
+            try! msg.append(self.type_text(t))
+            try! msg.append("` needs the bound `")
+            try! msg.append(self.type_text(t))
+            try! msg.append(": ")
+            try! msg.append(wanted)
+            try! msg.append("`")
+        } else if kind == TcKind.SelfType {
+            try! msg.append("` on `Self` needs this trait to refine `")
+            try! msg.append(wanted)
+            try! msg.append("`")
+        } else {
+            try! msg.append("` is not defined for `")
+            try! msg.append(self.type_text(t))
+            try! msg.append("`, which does not conform to `")
+            try! msg.append(wanted)
+            try! msg.append("`")
+            let req = self.operator_requirement(tr)
+            if req >= 0 && kind == TcKind.Nominal {
+                let name = self.res.decls[req].name
+                let m = self.current
+                let in_test = self.current_test
+                let found = self.members_for(t, name, m, in_test)
+                if found.len() > 0 {
+                    try! msg.append("; its `")
+                    try! msg.append(self.name_text(name))
+                    try! msg.append("` method is not used without the conformance")
+                } else if self.is_raw_backed(t) && (self.has_alt(at, Alt.Expr_Additive) || self.has_alt(at, Alt.Expr_Multiplicative)) {
+                    try! msg.append(self.enum_operands_hint(at, t))
+                }
+            }
+        }
+        try! msg.append(self.deinit_scope_note(self.current_decl))
+        self.refuse(at, "operator.undefined", msg.build())
+    }
+
+    // Right operand `c` of operator `op`, of type `ct` where the left side's
+    // conformance takes a `t`.
+    func refuse_operator_right(&var self, c: Int, t: Int, ct: Int, op: &String) {
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.type_text(t))
+        try! msg.append("` takes a `")
+        try! msg.append(self.type_text(t))
+        try! msg.append("` on the right of `")
+        try! msg.append(op)
+        try! msg.append("`, and this is `")
+        try! msg.append(self.type_text(ct))
+        try! msg.append("`")
+        self.refuse(c, "type.mismatch", msg.build())
+    }
+
+    // Operand `c`, which is no number, right of operator `op` on a number of
+    // type `number`: the left side decides, and a number takes numbers.
+    func refuse_number_operand(&var self, c: Int, number: Int, op: &String) {
+        let own = self.final_type(c)
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(self.type_text(number))
+        try! msg.append("` takes no `")
+        try! msg.append(self.type_text(own))
+        try! msg.append("` on the right of `")
+        try! msg.append(op)
+        try! msg.append("`")
+        self.refuse(c, "type.mismatch", msg.build())
     }
 
     // `joined` is what the chain the operand stands in is written as instead

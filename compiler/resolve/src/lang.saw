@@ -115,7 +115,12 @@ public enum ResLang {
     // What a heap frame whose block the allocator refused renders its panic's
     // cause with: the frame's name and the refused size, written into stack
     // scratch (SL-322).
-    case FrameAllocFailureFunction
+    case FrameAllocFailureFunction,
+    // The traits `+`, `-` and `*` are looked up through on a type that is no
+    // number (SL-1372).
+    case AddableTrait,
+    case SubtractableTrait,
+    case MultipliableTrait
 }
 
 // One role's row: its index in the table, the name its declaration carries
@@ -188,6 +193,9 @@ public func res_lang_roles() -> Vector<ResLang> {
     try! out.push(ResLang.LendingIteratorTrait)
     try! out.push(ResLang.IterableTrait)
     try! out.push(ResLang.FrameAllocFailureFunction)
+    try! out.push(ResLang.AddableTrait)
+    try! out.push(ResLang.SubtractableTrait)
+    try! out.push(ResLang.MultipliableTrait)
     move out
 }
 
@@ -320,7 +328,10 @@ public func res_lang_row(role: ResLang) -> ResLangRow {
         case LendingIteratorTrait -> ResLangRow.new_vocabulary(52, "LendingIterator"),
         case IterableTrait -> ResLangRow.new_vocabulary(53, "Iterable"),
         case FrameAllocFailureFunction -> ResLangRow(index: 54, name: "frame_alloc_failure", home: "std.taskgroup",
-                                                     builtin_home: "builtin", builtin_name: "")
+                                                     builtin_home: "builtin", builtin_name: ""),
+        case AddableTrait -> ResLangRow.new_vocabulary(55, "Addable"),
+        case SubtractableTrait -> ResLangRow.new_vocabulary(56, "Subtractable"),
+        case MultipliableTrait -> ResLangRow.new_vocabulary(57, "Multipliable")
     }
 }
 

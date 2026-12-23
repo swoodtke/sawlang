@@ -1,0 +1,69 @@
+// Conformance row V195 — an operator consumes neither operand
+//
+// `+`, `-` and `*` on a type that conforms to `Addable`, `Subtractable` or
+// `Multipliable` pass both sides by reference (SL-1372), so both are usable
+// afterwards at every copy tier: a plain value, one holding a `String`, an
+// ExplicitCopy one and a NoCopy one, with no `move` written. A `move` that is
+// written still ends its binding, whose value dies with the statement.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// plain 3 1 2
+// text ab a b
+// buffer 2 1 1
+// token 3 1 2
+// drop 2
+// taken 5
+// drop 5
+// drop 3
+// drop 1
+
+struct Plain { n: Int }
+extension Plain: Addable {
+    func add(&self, other: &Self) -> Self { Plain(n: self.n + other.n) }
+}
+
+struct Text { s: String }
+extension Text: Addable {
+    func add(&self, other: &Self) -> Self { Text(s: "{self.s}{other.s}") }
+}
+
+struct Buffer { items: Vector<Int> }
+@synthesize
+extension Buffer: ExplicitCopy {}
+extension Buffer: Addable {
+    func add(&self, other: &Self) -> Self {
+        var items = self.items.copy()
+        try! items.append(&other.items)
+        Buffer(items: move items)
+    }
+}
+
+struct Token { n: Int }
+extension Token: NoCopy {
+    func deinit(&var self) { print("drop {self.n}") }
+}
+extension Token: Addable {
+    func add(&self, other: &Self) -> Self { Token(n: self.n + other.n) }
+}
+
+func main() {
+    let p = Plain(n: 1)
+    let q = Plain(n: 2)
+    print("plain {(p + q).n} {p.n} {q.n}")
+
+    let a = Text(s: "a")
+    let b = Text(s: "b")
+    print("text {(a + b).s} {a.s} {b.s}")
+
+    let x = Buffer(items: [1])
+    let y = Buffer(items: [2])
+    let z = x + y
+    print("buffer {z.items.len()} {x.items.len()} {y.items.len()}")
+
+    let s = Token(n: 1)
+    let t = Token(n: 2)
+    let sum = s + t
+    print("token {sum.n} {s.n} {t.n}")
+    let taken = sum + move t
+    print("taken {taken.n}")
+}

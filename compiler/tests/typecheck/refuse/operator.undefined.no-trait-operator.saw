@@ -1,0 +1,17 @@
+// refuses: operator.undefined at 13:13
+// errors: 4
+// message: `/` is not defined for `operator.undefined.no-trait-operator.Money`
+// an operator no trait gives, on a type that conforms to `Addable`: `/`, `/=`, `%` and `&+` take numbers alone (SL-1372)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+func main() {
+    var a = Money(cents: 1)
+    let b = a / a
+    a /= a
+    let c = a % a
+    let d = a + a &+ a
+}

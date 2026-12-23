@@ -1,5 +1,6 @@
-// refuses: operator.undefined at 10:13
-// an arithmetic operator over a type that is not a number
+// refuses: operator.undefined at 11:13
+// message: `+` is not defined for `operator.undefined.Point`, which does not conform to `Addable`
+// an arithmetic operator over a type that is not a number and conforms to no arithmetic trait
 
 struct Point {
     x: Int

@@ -939,6 +939,7 @@ extension TcProgram {
     //     check_formattable
     //     check_builtin_copy
     //     check_compound_operands
+    //     refuse_no_operator
     //     resolve_comparison
     public func deinit_scope_note(&var self, d: Int) -> String {
         if d < 0 || not self.is_deinit_decl(d) {
@@ -1131,7 +1132,8 @@ extension TcProgram {
     // (its Copy comes from `classify`). Equality and Hashing hold for every
     // primitive, and Ordering and Printable for every one but `Void`: the
     // numbers, `Bool`, `String`, the raw pointers and `FuncPointer`, a
-    // pointer by its address. `Send` and `Sync` hold for every primitive but
+    // pointer by its address. The arithmetic traits hold for the numbers
+    // alone. `Send` and `Sync` hold for every primitive but
     // the raw pointers, which are `Send` only through a type that asserts it.
     public func primitive_grants(&self, d: Int, tr: Int) -> Bool {
         let info = self.res.decls[d]
@@ -1147,6 +1149,9 @@ extension TcProgram {
         }
         if tr == k.send || tr == k.sync {
             return d != k.unsafe_pointer && d != k.unsafe_const_pointer
+        }
+        if self.is_arithmetic_trait(tr) {
+            return self.is_number_decl(d)
         }
         false
     }

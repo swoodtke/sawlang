@@ -1,0 +1,72 @@
+// probe: stated
+// about: an operator that suspends parks its task in every position, and its siblings run between the steps (SL-1372)
+// speeds: -O0 -O2
+// leaks: none
+// prints: chain a+b+c 6
+// prints: compound a+b 3
+// prints: element q+r 3
+// prints: chained x+y 3
+// prints: generic m+n+m 4
+// prints: condition true
+// prints: ticks true
+
+import std.task.*
+
+struct Reading { text: String, n: Int }
+extension Reading: Addable {
+    func add(&self, other: &Self) -> Self {
+        yield_now()
+        Reading(text: "{self.text}+{other.text}", n: self.n + other.n)
+    }
+}
+
+struct Holder { reading: Reading }
+
+static TICKS: Atomic<Int> = Atomic(0)
+static DONE: Atomic<Bool> = Atomic(false)
+
+func reading(text: String, n: Int) -> Reading {
+    yield_now()
+    Reading(text: text, n: n)
+}
+
+func twice<T: Addable>(a: &T, b: &T) -> T { a + b + a }
+
+func steps() -> Int {
+    let sum = reading("a", 1) + reading("b", 2) + reading("c", 3)
+    print("chain {sum.text} {sum.n}")
+
+    var total = Reading(text: "a", n: 1)
+    total += reading("b", 2)
+    print("compound {total.text} {total.n}")
+
+    var all: Vector<Reading> = [Reading(text: "q", n: 1), Reading(text: "r", n: 2)]
+    all[0] += all[1]
+    print("element {all[0].text} {all[0].n}")
+
+    var held: Holder? = Holder(reading: Reading(text: "x", n: 1))
+    held?.reading += reading("y", 2)
+    if let h = held { print("chained {h.reading.text} {h.reading.n}") }
+
+    let g = twice(&Reading(text: "m", n: 1), &Reading(text: "n", n: 2))
+    print("generic {g.text} {g.n}")
+
+    print("condition {(g + g).n > 7 && (g + total).n == 7}")
+    DONE.store(true)
+    sum.n
+}
+
+func tick() {
+    while not DONE.load() {
+        TICKS.fetch_add(1)
+        yield_now()
+    }
+}
+
+func main() {
+    var group = TaskGroup()
+    let work = group.spawn(steps())
+    group.spawn(tick())
+    let _ = work.join()
+    print("ticks {TICKS.load() > 8}")
+}

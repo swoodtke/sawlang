@@ -1,0 +1,21 @@
+// refuses: loan.write-while-shared at 19:28
+// an operator's left operand is borrowed for the call the operator makes, so
+// the right operand may not write it, as in `a == f(&var a)` (conformance
+// V198)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+func change(m: &var Money) -> Money {
+    m.cents = 100
+    Money(cents: 1)
+}
+
+func main() {
+    var n = Money(cents: 1)
+    let before = change(&var n) + n
+    let after = n + change(&var n)
+    print("{before.cents} {after.cents}")
+}

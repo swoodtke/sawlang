@@ -456,13 +456,25 @@ extension TcProgram {
         false
     }
 
-    // The items node `id` holds for unit `u`: a call, a copy of a place, a
+    // The items node `id` holds for unit `u`: a call, an operator's call at
+    // its leaf, a copy of a place, a
     // transfer's or one its position implies (`implied_copies`), a coercion
     // to an existential. Of a local's copies, one carries the
     // requirement (`settle_path_uses`).
     func note_items(&var self, id: Int, u: Int) {
         if self.call_at[id] >= 0 {
             try! self.items.push(TcItem(kind: TC_ITEM_CALL, node: id, unit: u))
+        }
+        if self.holds_operator_calls(id) {
+            let n = self.child_count(id)
+            var k = 0
+            while k < n {
+                let c = self.child(id, k)
+                k = k + 1
+                if self.is_leaf(c) && self.call_at[c] >= 0 {
+                    try! self.items.push(TcItem(kind: TC_ITEM_CALL, node: c, unit: u))
+                }
+            }
         }
         let implied = id < self.implied_copies.len() && self.implied_copies[id] >= 0
         if (implied || (self.expr_use[id] == TcUse.Copy && self.expr_types[id] >= 0)) && self.copy_partner[id] != TC_COPY_COVERED {
@@ -1937,42 +1949,6 @@ extension TcProgram {
         s.self_type = r
         self.bound_projections(d, r, &var s)
         self.subst(t, &s)
-    }
-
-    // The declaration that implements requirement `req` for concrete type
-    // `t`: the member its conformance's status names, the requirement itself
-    // for a default body, or -1 for a derivation, a builtin conformance or
-    // none.
-    public func impl_of(&self, t: Int, req: Int) -> Int {
-        if self.kind_of(t) != TcKind.Nominal {
-            return -1
-        }
-        let d = self.nominal_decl(t)
-        let tr = self.res.decls[req].parent
-        var k = 0
-        while k < self.conformances.len() {
-            let c = self.conformances[k]
-            k = k + 1
-            if c.type_decl != d || not self.trait_refines(c.trait_decl, tr) {
-                continue
-            }
-            var j = 0
-            while j < c.status_count {
-                let st = self.statuses[c.status_first + j]
-                j = j + 1
-                if st.requirement != req {
-                    continue
-                }
-                if st.kind == TcStatusKind.Written && st.member >= 0 {
-                    return st.member
-                }
-                if st.kind == TcStatusKind.Default {
-                    return req
-                }
-                return -1
-            }
-        }
-        return -1
     }
 
     // Whether type `t` is on the Copy tier, with the parameters of `acc`'s

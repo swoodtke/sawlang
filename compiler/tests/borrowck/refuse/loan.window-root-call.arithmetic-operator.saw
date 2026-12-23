@@ -1,0 +1,39 @@
+// refuses: loan.window-root-call at 36:24
+// an operator a conformance gives is a call of its `add`, so inside the
+// window it reaches the root that `add` opens, as a named call would
+// (SL-1156)
+
+struct Boot {
+    count: Int
+    tag: Int
+}
+
+unsafe static var BOOT: Boot
+
+func boot_slot() unsafe sync borrows(sync, BOOT) -> &var Boot {
+    lend BOOT
+}
+
+func count() unsafe borrows(BOOT.count) -> &Int {
+    lend BOOT.count
+}
+
+struct Key {
+    n: Int
+}
+
+extension Key: Addable {
+    func add(&self, other: &Self) -> Self {
+        boot_slot() = Boot(count: self.n, tag: other.n)
+        Key(n: self.n + other.n)
+    }
+}
+
+func main() {
+    let a = Key(n: 1)
+    let before = a + a
+    borrow let c = count() {
+        let within = a + before
+        print("{} {}", c, within.n)
+    }
+}

@@ -1,0 +1,18 @@
+// refuses: effect.thread-body at 16:48
+// message: closure calls `Reading.add`
+// an operator that suspends in a `Thread.spawn` body (SL-1372)
+
+import std.task.{yield_now}
+
+struct Reading { n: Int }
+extension Reading: Addable {
+    func add(&self, other: &Self) -> Self {
+        yield_now()
+        Reading(n: self.n + other.n)
+    }
+}
+
+func main() {
+    var t = try! Thread.spawn { (Reading(n: 1) + Reading(n: 2)).n }
+    print(t.join())
+}

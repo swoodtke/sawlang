@@ -473,17 +473,6 @@ extension TcProgram {
         }
     }
 
-    // Whether `t` is a raw-backed enum, whose case adopts an integer slot as
-    // the constant of its backing (spec, Flag enums).
-    func is_raw_backed(&self, t: Int) -> Bool {
-        let info = self.types.ty(t)
-        if info.kind != TcKind.Nominal || not self.is_enum_decl(info.decl) {
-            return false
-        }
-        let backing = self.sigs[info.decl].result
-        backing >= 0 && self.is_integer(backing)
-    }
-
     // Whether one adjustment step takes `from` to `to` as its kind says.
     func step_composes(&self, kind: TcAdjustKind, from: Int, to: Int, id: Int) -> Bool {
         let fi = self.types.ty(from)

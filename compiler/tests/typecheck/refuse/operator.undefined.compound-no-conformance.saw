@@ -1,0 +1,20 @@
+// refuses: operator.undefined at 15:5
+// errors: 3
+// message: `-=` is not defined for `operator.undefined.compound-no-conformance.Money`, which does not conform to `Subtractable`
+// a compound operator asks its own trait, whichever target it writes: a local, a field, an optional chain's (SL-1372)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+struct Purse { money: Money }
+
+func main() {
+    var m = Money(cents: 5)
+    m -= m
+    var p = Purse(money: Money(cents: 1))
+    p.money *= m
+    var o: Purse? = Purse(money: Money(cents: 2))
+    o?.money -= m
+}

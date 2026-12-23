@@ -127,7 +127,8 @@ type's module or its trait's, and each (type, trait) pair is declared once.
 
 The compiler knows some std declarations by role (SL-456): `Optional`,
 `Result`, `Ordering`, the trait vocabulary it reasons about (the Copy family,
-`Deinit`, `Equatable`, `Comparable`, `Hashable`, `Printable`, `Error`, `Send`,
+`Deinit`, `Equatable`, `Comparable`, `Hashable`, `Addable`, `Subtractable`,
+`Multipliable`, `Printable`, `Error`, `Send`,
 `Sync` and their unsafe assertions, `Iterator`), the structs `Hasher`, `Range`
 and `RangeInclusive`, the panic sink every panic calls once its message is
 formatted, and the String layer: `String`, the functions the compiler lowers

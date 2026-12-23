@@ -1,0 +1,22 @@
+// refuses: type.mismatch at 17:17
+// errors: 5
+// message: `Int` takes no `type.mismatch.operator-number-left.Money` on the right of `*`
+// a number on the left takes numbers alone, a literal, a variable, a `Float` and a chain's sum among them (SL-1372)
+
+struct Money { cents: Int }
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+extension Money: Multipliable {
+    func multiply(&self, other: &Self) -> Self { Money(cents: self.cents * other.cents) }
+}
+
+func main() {
+    let m = Money(cents: 1)
+    let n = 3
+    let a = 3 * m
+    let b = n * m
+    let c = 1.5 * m
+    let d = 1 + 2 + m
+    let e = n + 2 + m
+}

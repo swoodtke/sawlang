@@ -37,6 +37,11 @@ public struct TcKnown {
     comparable: Int
     hashable: Int
     printable: Int
+    // The traits `+`, `-` and `*` ask of a type that is no number, or -1
+    // under a std that has none (SL-1372).
+    addable: Int
+    subtractable: Int
+    multipliable: Int
     error: Int
     send: Int
     sync: Int
@@ -825,7 +830,8 @@ public func tc_program(res: ResProgram, target: TcTarget) -> TcProgram {
     let known = TcKnown(optional: -1, result: -1, string: -1, void_type: -1, never: -1,
                         unsafe_pointer: -1, unsafe_const_pointer: -1, copy: -1, explicit_copy: -1,
                         no_copy: -1, deinit: -1, equatable: -1, comparable: -1,
-                        hashable: -1, printable: -1, error: -1, send: -1, sync: -1,
+                        hashable: -1, printable: -1, addable: -1, subtractable: -1, multipliable: -1,
+                        error: -1, send: -1, sync: -1,
                         unsafe_send: -1, unsafe_sync: -1, interior: -1, atomic: -1, serialize: -1,
                         deserialize: -1, int: -1, uint: -1, int8: -1, int16: -1, int32: -1,
                         int64: -1, uint8: -1, uint16: -1, uint32: -1, uint64: -1, float: -1,
@@ -1063,6 +1069,44 @@ extension TcProgram {
     public func child_count(&self, id: Int) -> Int { self.res.child_count(id) }
 
     public func is_leaf(&self, id: Int) -> Bool { self.res.is_leaf(id) }
+
+    // Whether node `id` is an arithmetic chain or a compound assignment, whose
+    // operators' calls are recorded at the operators' own leaves
+    // (`record_operator_call`).
+    public func holds_operator_calls(&self, id: Int) -> Bool {
+        guard let alt = self.node_alt(id) else {
+            return false
+        }
+        alt == Alt.Expr_Additive || alt == Alt.Expr_Multiplicative || alt == Alt.Stmt_CompoundAssign || alt == Alt.Stmt_OptionalAssign_Compound || alt == Alt.Stmt_OptionalAssign_BorrowCompound
+    }
+
+    // The first call an operator of arithmetic chain `e` makes, or -1 when
+    // each is built in.
+    public func operator_call_in(&self, e: Int) -> Int {
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            let c = self.child(e, k)
+            if self.is_leaf(c) && self.call_at[c] >= 0 {
+                return self.call_at[c]
+            }
+            k = k + 1
+        }
+        -1
+    }
+
+    // Whether trait `tr` is one an arithmetic operator is found through.
+    public func is_arithmetic_trait(&self, tr: Int) -> Bool {
+        let k = self.known
+        tr >= 0 && (tr == k.addable || tr == k.subtractable || tr == k.multipliable)
+    }
+
+    // Whether type declaration `d` is a number's, an integer's or `Float`'s,
+    // each of which meets the arithmetic traits by the built-in operations.
+    public func is_number_decl(&self, d: Int) -> Bool {
+        let k = self.known
+        d >= 0 && (d == k.float || d == k.int || d == k.uint || d == k.int8 || d == k.int16 || d == k.int32 || d == k.int64 || d == k.uint8 || d == k.uint16 || d == k.uint32 || d == k.uint64)
+    }
 
     // The catch block of an inline `catch` or a `try` block at `id`, which
     // declares its `error` binding, or -1.

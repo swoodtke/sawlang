@@ -128,6 +128,29 @@ public trait Comparable {
     func compare(&self, other: &Self) -> Ordering
 }
 
+/// A type `+` and `+=` add, both operands and the result of the one type.
+///
+/// Every integer type and `Float` conform. Neither operand is consumed.
+public trait Addable {
+    func add(&self, other: &Self) -> Self
+}
+
+/// A type `-` and `-=` subtract, both operands and the result of the one
+/// type.
+///
+/// Every integer type and `Float` conform. Neither operand is consumed.
+public trait Subtractable {
+    func subtract(&self, other: &Self) -> Self
+}
+
+/// A type `*` and `*=` multiply, both operands and the result of the one
+/// type.
+///
+/// Every integer type and `Float` conform. Neither operand is consumed.
+public trait Multipliable {
+    func multiply(&self, other: &Self) -> Self
+}
+
 /// The streaming hash accumulator: an FNV-1a feed, a SplitMix64 finish.
 ///
 /// The state is 64 bits on every target, so a digest does not depend on the

@@ -1,0 +1,21 @@
+// Conformance row V199 — only a conformance makes an operator
+//
+// `add` is an ordinary method name, and a type that declares one has not
+// asked for `+`: the operator is found through the conformance to `Addable`
+// and never by the method's name (SL-1372).
+// EXPECT: error
+// EXPECT-ERROR-RULE: operator.undefined
+// EXPECT-ERROR-CONTAINS: which does not conform to `Addable`; its `add` method is not used without the conformance
+
+struct Basket { items: Int }
+
+extension Basket {
+    func add(&self, other: &Self) -> Self { Basket(items: self.items + other.items) }
+}
+
+func main() {
+    let a = Basket(items: 1)
+    let b = Basket(items: 2)
+    print(a.add(&b).items)
+    print((a + b).items)
+}

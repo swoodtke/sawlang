@@ -1,0 +1,230 @@
+module operators
+
+fn operators.Token.deinit() -> Void {
+    let _0: Void;  // return
+    let _1: &var operators.Token;  // self
+
+    bb0: {
+        return;
+    }
+}
+
+fn operators.Token.add(other: &operators.Token) -> operators.Token {
+    let _0: operators.Token;  // return
+    let _1: &operators.Token;  // self
+    let _2: &operators.Token;  // param other
+    let _3: Int;
+    let _4: operators.Token;
+
+    bb0: {
+        _3 = Add(copy (*_1).n, copy (*_2).n);
+        _4 = operators.Token { n: move _3 };
+        _0 = move _4;
+        return;
+    }
+}
+
+fn operators.Money.add(other: &operators.Money) -> operators.Money {
+    let _0: operators.Money;  // return
+    let _1: &operators.Money;  // self
+    let _2: &operators.Money;  // param other
+    let _3: Int;
+    let _4: operators.Money;
+
+    bb0: {
+        _3 = Add(copy (*_1).cents, copy (*_2).cents);
+        _4 = operators.Money { cents: move _3 };
+        _0 = move _4;
+        return;
+    }
+}
+
+fn operators.make(n: Int) -> operators.Token {
+    let _0: operators.Token;  // return
+    let _1: Int;  // param n
+    let _2: operators.Token;
+
+    bb0: {
+        _2 = operators.Token { n: copy _1 };
+        _0 = move _2;
+        return;
+    }
+}
+
+fn operators.chain(a: &operators.Token) -> operators.Token {
+    let _0: operators.Token;  // return
+    let _1: &operators.Token;  // param a
+    let _2: &operators.Token;
+    let _3: operators.Token;
+    let _4: &operators.Token;
+    let _5: operators.Token;
+    let _6: &operators.Token;
+    let _7: operators.Token;
+    let _8: &operators.Token;
+    let _9: operators.Token;
+
+    bb0: {
+        _2 = ref(shared, (*_1));
+        _3 = call operators.make(n: Int) [const 1: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _4 = ref(shared, _3);
+        _5 = call operators.Token.add(other: &operators.Token) (owner operators.Token) [move _2, move _4] -> [return: bb2];
+    }
+
+    bb2: {
+        _6 = ref(shared, _5);
+        _7 = call operators.make(n: Int) [const 2: Int] -> [return: bb3];
+    }
+
+    bb3: {
+        _8 = ref(shared, _7);
+        _9 = call operators.Token.add(other: &operators.Token) (owner operators.Token) [move _6, move _8] -> [return: bb4];
+    }
+
+    bb4: {
+        _0 = move _9;
+        drop(_7);
+        drop(_5);
+        drop(_3);
+        return;
+    }
+}
+
+fn operators.compound(h: &var operators.Holder) -> Void {
+    let _0: Void;  // return
+    let _1: &var operators.Holder;  // param h
+    let _2: operators.Token;
+    let _3: &operators.Token;
+    let _4: &operators.Token;
+    let _5: operators.Token;
+
+    bb0: {
+        _2 = call operators.make(n: Int) [const 3: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = ref(shared, _2);
+        _4 = ref(shared, (*_1).token);
+        _5 = call operators.Token.add(other: &operators.Token) (owner operators.Token) [move _4, move _3] -> [return: bb2];
+    }
+
+    bb2: {
+        drop((*_1).token);
+        (*_1).token = move _5;
+        drop(_2);
+        return;
+    }
+}
+
+fn operators.hopped(o: &var operators.Holder?) -> Void {
+    let _0: Void;  // return
+    let _1: &var operators.Holder?;  // param o
+    let _2: operators.Token;
+    let _3: &operators.Token;
+    let _4: &operators.Token;
+    let _5: &operators.Token;
+    let _6: operators.Token;
+
+    bb0: {
+        _2 = call operators.make(n: Int) [const 4: Int] -> [return: bb1];
+    }
+
+    bb1: {
+        _3 = ref(shared, _2);
+        _4 = move _3;
+        switch discriminant((*_1)) -> [Some: bb3, None: bb2];
+    }
+
+    bb2: {
+        drop(_2);
+        return;
+    }
+
+    bb3: {
+        _5 = ref(shared, ((*_1) as Some).0.token);
+        _6 = call operators.Token.add(other: &operators.Token) (owner operators.Token) [move _5, move _4] -> [return: bb4];
+    }
+
+    bb4: {
+        drop(((*_1) as Some).0.token);
+        ((*_1) as Some).0.token = move _6;
+        goto -> bb2;
+    }
+}
+
+fn operators.elements(v: &var std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>) -> Void {
+    let _0: Void;  // return
+    let _1: &var std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>;  // param v
+    let _2: operators.Money;
+    let _3: &operators.Money;
+    let _4: &std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>;
+    let _5: &operators.Money;
+    let _6: &var operators.Money;
+    let _7: &var std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>;
+    let _8: &operators.Money;
+    let _9: operators.Money;
+    window w0: std.vector.Vector.[](index: Int) shared;
+    window w1: std.vector.Vector.[](index: Int) exclusive;
+
+    bb0: {
+        _4 = ref(shared, (*_1));
+        _3 = window_open w0 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>) [move _4, const 1: Int] -> [present: bb1];
+    }
+
+    bb1: {
+        _2 = copy (*_3);
+        window_close w0 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>) -> [return: bb2];
+    }
+
+    bb2: {
+        _5 = ref(shared, _2);
+        _7 = ref(exclusive, (*_1));
+        _6 = window_open w1 prologue std.vector.Vector.[](index: Int) (owner std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>) [move _7, const 0: Int] -> [present: bb3];
+    }
+
+    bb3: {
+        _8 = ref(shared, (*_6));
+        _9 = call operators.Money.add(other: &operators.Money) (owner operators.Money) [move _8, move _5] -> [return: bb4];
+    }
+
+    bb4: {
+        (*_6) = move _9;
+        window_close w1 epilogue std.vector.Vector.[](index: Int) (owner std.vector.Vector<operators.Money, std.alloc.GlobalAllocator>) -> [return: bb5];
+    }
+
+    bb5: {
+        return;
+    }
+}
+
+fn operators.generic(a: T, b: T) -> T {
+    let _0: T;  // return
+    let _1: T;  // param a
+    let _2: T;  // param b
+    let _3: &T;
+    let _4: &T;
+    let _5: T;
+
+    bb0: {
+        _3 = ref(shared, _1);
+        _4 = ref(shared, _2);
+        _5 = call Addable.add(other: &Self) (owner T) [move _3, move _4] -> [return: bb1] suspends when T.Addable.add park? site;
+    }
+
+    bb1: {
+        _0 = move _5;
+        drop(_2);
+        drop(_1);
+        return;
+    }
+}
+
+fn operators.main() -> Void {
+    let _0: Void;  // return
+
+    bb0: {
+        return;
+    }
+}

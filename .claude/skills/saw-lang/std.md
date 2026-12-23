@@ -181,8 +181,8 @@ func main() {
   While it lives, the signal's default action is off. One watch per signal;
   repeats may merge. [concurrency.md](concurrency.md) shows a graceful shutdown.
 - `Instant.now()` and `elapsed()` measure with a monotonic clock. `Duration`
-  constructors take a `UInt64`: `Duration.ms(n as UInt64)`. Durations compare but
-  don't add.
+  constructors take a `UInt64`: `Duration.ms(n as UInt64)`. Durations
+  compare, add and subtract, and panic below zero or past the range.
 
 ## Data
 

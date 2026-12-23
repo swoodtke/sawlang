@@ -1,0 +1,64 @@
+// Operators a conformance gives (SL-1372): a chain's record per step, each at
+// its operator's own leaf (a compound assignment's call is mir's `operators`);
+// both operands borrowed; the implementation named on a concrete type, the
+// requirement on a type parameter, `Self` and a number's own methods; a number
+// built in, whatever conforms.
+
+struct Money { cents: Int }
+
+extension Money: Addable {
+    func add(&self, other: &Self) -> Self { Money(cents: self.cents + other.cents) }
+}
+
+extension Money: Subtractable {
+    func subtract(&self, other: &Self) -> Self { Money(cents: self.cents - other.cents) }
+}
+
+struct Token { n: Int }
+
+extension Token: NoCopy {}
+
+extension Token: Addable {
+    func add(&self, other: &Self) -> Self { Token(n: self.n + other.n) }
+}
+
+struct Wrap<T> { value: T }
+
+extension Wrap<T: Addable>: Addable {
+    func add(&self, other: &Self) -> Self { Wrap(value: self.value + other.value) }
+}
+
+type Price = Money
+
+trait Doubling: Addable {
+    func doubled(&self) -> Self { self + self }
+}
+
+extension Int: Doubling {}
+
+struct Purse { money: Money }
+
+func chain(a: Money, b: &Money, c: Money) -> Money { a + b - c }
+
+func generic<T: Addable + Multipliable>(a: T, b: T) -> T { a + a * b }
+
+func compound(p: &var Purse, o: &var Purse?, v: &var Vector<Money>, by: Money) {
+    p.money += by
+    o?.money -= by
+    v[0] += v[1]
+}
+
+func moved(a: Token, b: Token) -> Token { a + move b }
+
+func wrapped(a: Wrap<Int>) -> Wrap<Int> { a + a }
+
+func alias(a: Price, b: Price) -> Money { a + b }
+
+func diverges(a: Money) -> Money { a + panic("no right side") }
+
+func numbers(n: Int, f: Float) -> Int {
+    let g = f + 1.5
+    n + 2 * n - n.add(&1)
+}
+
+func main() {}

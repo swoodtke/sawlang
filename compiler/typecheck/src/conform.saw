@@ -375,6 +375,43 @@ extension TcProgram {
         false
     }
 
+    // The declaration that implements requirement `req` for concrete type
+    // `t`: the member its conformance's status names, the requirement itself
+    // for a default body, or -1 for a derivation, a builtin conformance or
+    // none.
+    public func impl_of(&self, t: Int, req: Int) -> Int {
+        let info = self.types.ty(t)
+        if info.kind != TcKind.Nominal {
+            return -1
+        }
+        let d = info.decl
+        let tr = self.res.decls[req].parent
+        var k = 0
+        while k < self.conformances.len() {
+            let c = self.conformances[k]
+            k = k + 1
+            if c.type_decl != d || not self.trait_refines(c.trait_decl, tr) {
+                continue
+            }
+            var j = 0
+            while j < c.status_count {
+                let st = self.statuses[c.status_first + j]
+                j = j + 1
+                if st.requirement != req {
+                    continue
+                }
+                if st.kind == TcStatusKind.Written && st.member >= 0 {
+                    return st.member
+                }
+                if st.kind == TcStatusKind.Default {
+                    return req
+                }
+                return -1
+            }
+        }
+        return -1
+    }
+
     // The trait a conformance to `tr` requires of its type beside it, or -1.
     // `Comparable` and `Hashable` each require `Equatable`, so `==` agrees
     // with `compare` and with `hash`; the prelude lists no parent for either,
@@ -929,7 +966,9 @@ extension TcProgram {
                     } else if (self.sigs[req].flags & TC_FLAG_DEFAULT_BODY) != 0 {
                         try! self.statuses.push(TcStatus(requirement: req, kind: TcStatusKind.Default,
                                                          member: -1))
-                    } else if self.is_implicit(req) {
+                    } else if self.is_implicit(req) || (self.is_arithmetic_trait(info.parent) && self.is_number_decl(c.type_decl)) {
+                        // A trait refining `Addable` asks a number for no
+                        // `add`: its own operation meets it.
                         try! self.statuses.push(TcStatus(requirement: req, kind: TcStatusKind.Implicit,
                                                          member: -1))
                     } else if self.is_derivable(req) && synthesize {

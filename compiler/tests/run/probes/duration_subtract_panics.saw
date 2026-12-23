@@ -1,0 +1,12 @@
+// probe: panics
+// about: a `Duration` taken from a shorter one panics, naming the operation and both spans (SL-1372)
+// speeds: -O0 -O2
+// prints: start
+// panics: Duration.subtract: 5ms - 2.00s is less than zero, and a span is never negative
+
+func main() {
+    print("start")
+    var left = Duration.ms(5)
+    left -= Duration.secs(2)
+    print(left)
+}

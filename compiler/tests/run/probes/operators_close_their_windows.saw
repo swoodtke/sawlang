@@ -1,0 +1,49 @@
+// probe: stated
+// about: each operator of a chain closes the windows its operands opened before the next operand runs, so a lock read by the first is free for the last, which may take it again or suspend, as with the calls the chain stands for (SL-1372)
+// speeds: -O0 -O2
+// prints: lock taken again by a later operand: 7
+// prints: the same with calls: 7
+// prints: the same with numbers: 7
+// prints: a later operand suspends: 113
+// prints: an accessor opened twice in one chain: 12
+import std.mutex.{Mutex}
+
+struct Tally { n: Int }
+
+extension Tally: Addable {
+    func add(&self, other: &Self) -> Self { Tally(n: self.n + other.n) }
+}
+
+func read(m: &Arc<Mutex<Tally>>) -> Tally { m.value().get() }
+
+func slow(n: Int) -> Tally {
+    sleep(Duration.ms(1))
+    Tally(n: n)
+}
+
+struct Shelf { items: Vector<Tally>, asked: Int }
+extension Shelf: NoCopy {}
+
+extension Shelf {
+    func at(&var self, i: Int) borrows -> &var Tally {
+        self.asked += 1
+        lend self.items[i]
+    }
+}
+
+func main() {
+    let m = try! Arc(value: Mutex(Tally(n: 1)))
+    let same = m
+    let again = m.value().lock() + Tally(n: 5) + read(&same)
+    print("lock taken again by a later operand: {}", again.n)
+    let called = m.value().lock().add(&Tally(n: 5)).add(&read(&same))
+    print("the same with calls: {}", called.n)
+    print("the same with numbers: {}", m.value().lock().n + 5 + read(&same).n)
+
+    let waited = m.value().lock() + Tally(n: 12) + slow(100)
+    print("a later operand suspends: {}", waited.n)
+
+    var shelf = Shelf(items: [Tally(n: 3), Tally(n: 4)], asked: 0)
+    let both = shelf.at(0) + Tally(n: 5) + shelf.at(1)
+    print("an accessor opened twice in one chain: {}", both.n)
+}

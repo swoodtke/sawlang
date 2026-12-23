@@ -1,0 +1,26 @@
+// Conformance row K320 — an operator that suspends is a suspension point
+//
+// An `add` may suspend, as an `equals` may, and `a + b` then suspends where
+// it is written: a task parks there, and a `sync` function, a thread body and
+// a lock's window refuse it, naming the method the operator calls (SL-1372).
+// EXPECT: error
+// EXPECT-ERROR-RULE: effect.sync
+// EXPECT-ERROR-CONTAINS: it calls `Reading.add`, which may suspend
+
+import std.task.{yield_now}
+
+struct Reading { n: Int }
+extension Reading: Addable {
+    func add(&self, other: &Self) -> Self {
+        yield_now()
+        Reading(n: self.n + other.n)
+    }
+}
+
+func total(a: &Reading, b: &Reading) sync -> Reading {
+    a + b
+}
+
+func main() {
+    print(total(&Reading(n: 1), &Reading(n: 2)).n)
+}

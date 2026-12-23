@@ -1,0 +1,24 @@
+// refuses: borrows.sync-window at 20:11
+// errors: 2
+// message: this call may suspend while a borrow from `Mutex.lock` is open
+// an operator that suspends in a lock's window, plain and compound (SL-1372)
+
+import std.mutex.{Mutex}
+import std.task.{yield_now}
+
+struct Reading { n: Int }
+extension Reading: Addable {
+    func add(&self, other: &Self) -> Self {
+        yield_now()
+        Reading(n: self.n + other.n)
+    }
+}
+
+func main() {
+    let shared = Mutex(value: Reading(n: 1))
+    borrow var r = shared.lock() {
+        r += Reading(n: 2)
+        let sum = r + r
+        print(sum.n)
+    }
+}

@@ -1,0 +1,30 @@
+// probe: stated
+// about: `Duration` adds and subtracts, plain and compound, in a generic sum and beside its comparisons (SL-1372)
+// speeds: -O0 -O2
+// prints: 2.50s 1.50s
+// prints: 2.75s
+// prints: 0ns
+// prints: total 350ms
+// prints: past the limit true
+// prints: 584y ends 18446744073709551615
+
+func sum<T: Addable>(values: &Vector<T>, start: T) -> T {
+    var total = move start
+    for x in values.iter() { total += x }
+    move total
+}
+
+func main() {
+    let long = Duration.secs(2)
+    let short = Duration.ms(500)
+    print("{long + short} {long - short}")
+    var d = long
+    d += short + Duration.ms(300)
+    d -= Duration.ms(50)
+    print(d)
+    print(d - d)
+    let steps: Vector<Duration> = [Duration.ms(100), Duration.ms(200), Duration.ms(50)]
+    print("total {sum(&steps, Duration.ns(0))}")
+    print("past the limit {long + short > Duration.secs(1) + Duration.secs(1)}")
+    print("584y ends {(Duration.ns(UInt64.max - 1) + Duration.ns(1)).as_nanos()}")
+}

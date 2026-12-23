@@ -1,0 +1,11 @@
+// probe: panics
+// about: a `Duration` sum past the representable span panics, naming the operation and both spans (SL-1372)
+// speeds: -O0 -O2
+// prints: start
+// panics: Duration.add: 18446744073.70s + 1.00s is past the representable span
+
+func main() {
+    print("start")
+    let most = Duration.ns(UInt64.max)
+    print(most + Duration.secs(1))
+}

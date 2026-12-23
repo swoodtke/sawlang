@@ -1508,9 +1508,72 @@ extension MonoProgram {
             out.arm_first = arm_first
         }
         if b.call >= 0 {
-            out.call = self.copy_call(k, b.call)
+            let op = self.number_operator(k, b.call)
+            if op.len() > 0 {
+                self.copy_as_number(k, &var out, b.call, op)
+            } else {
+                out.call = self.copy_call(k, b.call)
+            }
         }
         out
+    }
+
+    // THE NUMBER OPERATOR: the operator that call `c` is at item `k` when it
+    // is `add`, `subtract` or `multiply` through the builtin conformance of a
+    // number; "" for every other call. A generic's `a + b` is then the
+    // operation a number's own `a + b` is, checked and reported where the
+    // generic writes it, so no body stands for it (SL-1372).
+    // ENTRY POINTS:
+    //     copy_block
+    func number_operator(&var self, k: Int, c: Int) -> String {
+        let info = self.dp.bc.mir.calls[c]
+        if info.kind != MirCallKind.Function || info.target < 0 || info.owner < 0 {
+            return ""
+        }
+        let decl = self.dp.bc.mir.tc.res.decls[info.target]
+        if decl.kind != ResDeclKind.Requirement || not self.dp.bc.mir.tc.is_arithmetic_trait(decl.parent) {
+            return ""
+        }
+        if not self.dp.bc.mir.tc.is_numeric(self.concrete_type(k, info.owner)) {
+            return ""
+        }
+        let known = self.dp.bc.mir.tc.known
+        if decl.parent == known.addable {
+            return "+"
+        }
+        if decl.parent == known.subtractable { "-" } else { "*" }
+    }
+
+    // Call `c`, whose two operands are references, as `dest = *a op *b` at
+    // the end of block `out`, which then goes on to the call's return edge.
+    func copy_as_number(&var self, k: Int, out: &var MirBlock, c: Int, op: String) {
+        let info = self.dp.bc.mir.calls[c]
+        let dest = self.copy_place(k, info.dest)
+        let ty = self.dp.bc.mir.places[dest].ty
+        var read = Vector<Int>()
+        var j = 0
+        while j < info.arg_count {
+            let o = self.copy_operand(k, self.dp.bc.mir.lists[info.arg_first + j])
+            let held = self.dp.bc.mir.operands[o].place
+            let referent = self.dp.bc.mir.project(held, MirProjKind.Deref, -1, -1, ty)
+            try! read.push(self.dp.bc.mir.op_copy(referent))
+            j = j + 1
+        }
+        let rvalue = self.dp.bc.mir.rv_over(MirRvalueKind.Binary, ty, op, &read)
+        let at = self.dp.bc.mir.stmts.len()
+        try! self.dp.bc.mir.stmts.push(MirStmt(kind: MirStmtKind.Assign, place: dest, rvalue: rvalue, yields: false,
+                                               next: -1, node: info.node, closing: false))
+        if out.first < 0 {
+            out.first = at
+        } else {
+            var prev = self.dp.bc.mir.stmts[out.last]
+            prev.next = at
+            self.dp.bc.mir.stmts[out.last] = prev
+        }
+        out.last = at
+        out.term = MirTermKind.Goto
+        out.target = info.next
+        out.call = -1
     }
 
     func copy_place(&var self, k: Int, p: Int) -> Int {

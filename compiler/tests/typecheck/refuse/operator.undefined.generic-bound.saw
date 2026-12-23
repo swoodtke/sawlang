@@ -1,0 +1,22 @@
+// refuses: operator.undefined at 6:34
+// errors: 4
+// message: `+` on a `T` needs the bound `T: Addable`
+// an operator over a type parameter whose bounds do not give it, plain and compound, and one bound giving one operator alone (SL-1372)
+
+func plain<T>(a: T, b: T) -> T { a + b }
+
+func compound<T>(a: T, b: T) -> T {
+    var x = move a
+    x += b
+    move x
+}
+
+func other<T: Addable>(a: T, b: T) -> T { a * b }
+
+struct Pair<T> { a: T, b: T }
+
+extension Pair<T> {
+    func difference(&self) -> T { self.a - self.b }
+}
+
+func main() {}

@@ -1,0 +1,49 @@
+// Conformance row V196 — a chain's middle results drop once, with the
+// statement
+//
+// `a + b + c` runs left to right, one call per operator, and each middle
+// result is a temporary of the statement: it dies at the statement's end,
+// after the last call has read it, and the temporaries die last made first
+// (SL-1372). The final result is the binding's.
+// EXPECT: success
+// EXPECT-OUTPUT:
+// make 1
+// make 2
+// 1 + 2
+// make 4
+// 3 + 4
+// drop 4
+// drop 3
+// drop 2
+// drop 1
+// got 7
+// make 10
+// make 20
+// 10 + 20
+// value 30
+// drop 30
+// drop 20
+// drop 10
+// drop 7
+
+struct Token { n: Int }
+extension Token: NoCopy {
+    func deinit(&var self) { print("drop {self.n}") }
+}
+extension Token: Addable {
+    func add(&self, other: &Self) -> Self {
+        print("{self.n} + {other.n}")
+        Token(n: self.n + other.n)
+    }
+}
+
+func make(n: Int) -> Token {
+    print("make {n}")
+    Token(n: n)
+}
+
+func main() {
+    let sum = make(1) + make(2) + make(4)
+    print("got {sum.n}")
+    print("value {(make(10) + make(20)).n}")
+}
