@@ -67,7 +67,8 @@ enum TcWriteRefusal {
     case SharedBorrow,
     // A place reached through an `UnsafeConstPointer`.
     case ReadOnlyPointer,
-    // A pattern's binding, in the guard of its own arm.
+    // A pattern's binding, or the `match`'s own scrutinee, in the guard of an
+    // arm.
     case Guard
 }
 
@@ -167,6 +168,10 @@ extension TcProgram {
                 verdict = TcWriteVerdict.refused(TcWriteRefusal.SharedBorrow, shared_at)
             } else {
                 verdict = self.place_verdict(place, &var tables)
+                let held = if verdict.ok { self.guarded_scrutinee(place, &tables) } else { -1 }
+                if held >= 0 {
+                    verdict = TcWriteVerdict.refused(TcWriteRefusal.Guard, held)
+                }
             }
             if not verdict.ok {
                 let parent = tables.parents[at]
@@ -940,6 +945,108 @@ extension TcProgram {
             at = tables.parents[at]
         }
         false
+    }
+
+    // The scrutinee that a write of place `place` in a `match`'s guard would
+    // change, or -1. A guard that fails leaves the scrutinee to the next arm,
+    // and one that holds leaves its arm the bindings that read it in place, so
+    // a guard writes no part of it and nothing it is a part of, whatever the
+    // pattern names. A scrutinee an accessor lends is left to the window, which
+    // already keeps its root from being written (SL-1398).
+    func guarded_scrutinee(&self, place: Int, tables: &TcMutTables) -> Int {
+        var below = place
+        var at = tables.parents[place]
+        while at >= 0 {
+            if self.has_alt(at, Alt.Expr_MatchArm) && below != self.res.first_node_child(at) && below != self.res.last_node_child(at) {
+                var e = tables.parents[at]
+                while e >= 0 && not self.has_alt(e, Alt.Expr_Match) {
+                    e = tables.parents[e]
+                }
+                let scrutinee = if e >= 0 { self.res.first_node_child(e) } else { -1 }
+                if scrutinee >= 0 && self.places_overlap(place, scrutinee) {
+                    return scrutinee
+                }
+            }
+            below = at
+            at = tables.parents[at]
+        }
+        -1
+    }
+
+    // Whether places `a` and `b` are one, or one is a part of the other. Any
+    // two elements of one array may be the same one. A place that reaches
+    // through an accessor or a pointer overlaps nothing here.
+    func places_overlap(&self, a: Int, b: Int) -> Bool {
+        var one = Vector<Int>()
+        var two = Vector<Int>()
+        if not self.stored_path(a, &var one) || not self.stored_path(b, &var two) {
+            return false
+        }
+        // Each path ends at its root, so both are read from there.
+        var i = one.len() - 1
+        var j = two.len() - 1
+        let x = self.binding_at(self.place_leaf(one[i]))
+        let y = self.binding_at(self.place_leaf(two[j]))
+        if x.kind != y.kind || x.node != y.node || x.decl != y.decl {
+            return false
+        }
+        while i > 0 && j > 0 {
+            i = i - 1
+            j = j - 1
+            if not self.same_step(one[i], two[j]) {
+                return false
+            }
+        }
+        true
+    }
+
+    // The leaf that names root `e`, a name or `self`.
+    func place_leaf(&self, e: Int) -> Int {
+        if self.has_alt(e, Alt.Expr_Self) { e } else { self.res.first_leaf(e) }
+    }
+
+    // Appends place `e`'s steps, itself first and its root last, and says
+    // whether they all stay in storage the root holds.
+    func stored_path(&self, e: Int, steps: &var Vector<Int>) -> Bool {
+        var at = e
+        while at >= 0 {
+            if self.has_alt(at, Alt.Expr_Paren) {
+                at = self.res.first_node_child(at)
+                continue
+            }
+            try! steps.push(at)
+            if self.has_alt(at, Alt.Expr_Name) || self.has_alt(at, Alt.Expr_NameRef) || self.has_alt(at, Alt.Expr_Self) {
+                return true
+            }
+            let subscript = self.has_alt(at, Alt.Expr_Subscript_Single) || self.has_alt(at, Alt.Expr_Subscript_Multi)
+            if subscript {
+                let c = self.call_at[at]
+                var base = self.final_type(self.res.first_node_child(at))
+                if self.referent(base) >= 0 {
+                    base = self.referent(base)
+                }
+                let lent = c >= 0 && self.calls[c].target >= 0
+                if lent || self.kind_of(base) != TcKind.Array {
+                    return false
+                }
+            } else if not self.has_alt(at, Alt.Expr_Member) && not self.has_alt(at, Alt.Expr_TupleIndex) && not self.payload_step(at) {
+                return false
+            }
+            at = self.res.first_node_child(at)
+        }
+        false
+    }
+
+    // Whether steps `a` and `b` over one base name the same part of it, or
+    // may: the same field, element or payload, or two elements of an array.
+    func same_step(&self, a: Int, b: Int) -> Bool {
+        let field = self.has_alt(a, Alt.Expr_Member) || self.has_alt(a, Alt.Expr_TupleIndex)
+        let other = self.has_alt(b, Alt.Expr_Member) || self.has_alt(b, Alt.Expr_TupleIndex)
+        if field && other {
+            let m = self.node_module(a)
+            return self.text(m, self.res.last_leaf_of(a)).equals(self.text(m, self.res.last_leaf_of(b)))
+        }
+        field == other
     }
 
     // Whether a write through `&var` reference binding `binding` may be made

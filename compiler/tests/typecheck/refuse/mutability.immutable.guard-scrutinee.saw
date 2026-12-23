@@ -1,0 +1,20 @@
+// refuses: mutability.immutable at 17:36
+// errors: 1
+// message: and a guard only reads `o`, since a later arm must find the value unchanged when it fails: write it in the arm's body
+// a guard that writes its `match`'s own scrutinee, whose payload `p` names
+// (SL-1398)
+
+struct P { n: Int }
+
+func clear(o: &var P?) -> Bool {
+    o = None
+    true
+}
+
+func main() {
+    var o: P? = P(n: 1)
+    match o {
+        case Some(p) if clear(&var o) -> print(p.n),
+        case _ -> {}
+    }
+}

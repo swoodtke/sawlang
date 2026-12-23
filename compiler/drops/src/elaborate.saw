@@ -25,8 +25,8 @@ import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MirAccess, MirAccessKind, MirInit,
                                   mir_init_apply_all_to}
 import sawmir.model.{MirBlock, MirCall, MirCallKind, MirConstKind, MirDiag, MirFuncKind, MirLocal, MirLocalKind,
-                         MirOperandKind, MirProjKind, MirRvalueKind, MirStmt, MirStmtKind, MirTermKind,
-                         mir_owes_fate}
+                         MirOperandKind, MirProjKind, MirRvalueKind, MirStmt, MirStmtKind, MirSwitchKind,
+                         MirTermKind, mir_owes_fate}
 import sawmir.program.{mir_diag_message}
 import sawmir.split.{MirHalf}
 import sawresolve.dump.{res_sort_strings}
@@ -282,9 +282,12 @@ extension DropsProgram {
             try! order.push(s)
             s = self.bc.mir.stmts[s].next
         }
-        var fresh = old
-        fresh.first = -1
-        fresh.last = -1
+        // The rebuilt block is open until its last piece takes `old`'s
+        // terminator: a guarded drop ends this piece in a switch of its own,
+        // which would keep any edge of `old`'s it does not set (SL-1408).
+        let fresh = MirBlock(first: -1, last: -1, term: MirTermKind.Open, target: -1,
+                             switch_kind: MirSwitchKind.Bool, operand: -1, place: -1, arm_first: 0, arm_count: 0,
+                             otherwise: -1, call: -1, term_node: old.term_node, term_closing: old.term_closing)
         self.bc.mir.blocks[at] = fresh
         self.bc.mir.enter(b)
         if b == 0 {

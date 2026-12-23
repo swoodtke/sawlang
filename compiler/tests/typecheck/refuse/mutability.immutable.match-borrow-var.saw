@@ -1,0 +1,13 @@
+// refuses: mutability.immutable at 9:11
+// errors: 1
+// message: this exclusive borrow of `c` would let it be written, and `c` is a `let` binding
+// a `borrow var` payload writes the scrutinee as `&var` does, so a `let` is
+// refused (SL-1396)
+
+func main() {
+    let c: Int? = 1
+    match c {
+        case Some(borrow var n) -> { n += 1 },
+        case None -> {}
+    }
+}

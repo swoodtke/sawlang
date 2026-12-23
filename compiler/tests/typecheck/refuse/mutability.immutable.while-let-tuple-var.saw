@@ -1,0 +1,17 @@
+// refuses: mutability.immutable at 12:38
+// errors: 1
+// message: this method's receiver is `&self`
+// the same in a `while let`, under `&self`
+
+struct Res: NoCopy { n: Int }
+
+struct Holder: NoCopy { p: (Res?, Int)? }
+
+extension Holder {
+    func f(&self) {
+        while let (Some(var r), _) = self.p {
+            r.n = 99
+            break
+        }
+    }
+}

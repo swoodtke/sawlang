@@ -8,7 +8,8 @@
 //     guarded drop's path is never partly moved, and its block is entered
 //     only on its flag's true edge;
 //   - every flag is set before a guard reads it, on every path (the flag
-//     local itself is definitely whole at the switch);
+//     local itself is definitely whole at the switch), and the switch has the
+//     flag's two edges alone;
 //   - no owned local is still whole, or partly moved, at a `return`, nor a
 //     field of a `consumes` body's receiver, so every value is destroyed
 //     exactly once on every path to a return; a path that diverges reaches
@@ -216,6 +217,9 @@ extension DropsProgram {
                     let flag = self.flag_read(f, block.operand)
                     if flag >= 0 && cur.state[flag] != MIR_INIT_WHOLE {
                         self.verify_problem(f, b, -1, "reads a drop flag some path has not set", &var out)
+                    }
+                    if flag >= 0 && block.otherwise >= 0 {
+                        self.verify_problem(f, b, -1, "switches on a drop flag with an edge past its two values", &var out)
                     }
                 }
                 let term = self.bc.mir.init_term_accesses(f, b, &facts)

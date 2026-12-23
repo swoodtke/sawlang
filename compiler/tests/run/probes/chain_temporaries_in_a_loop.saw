@@ -1,0 +1,87 @@
+// probe: stated
+// about: a temporary made past a `?.` hop is destroyed once in each pass of a loop that makes it, and not at all in a pass that skips the hop (SL-1407)
+// speeds: -O0 -O2
+// leaks: none
+// prints: bump 4
+// prints: drop 4
+// prints: bump 4
+// prints: drop 4
+// prints: drop 1
+// prints: end
+// prints: get 5
+// prints: 5
+// prints: drop 5
+// prints: drop 1
+// prints: -1
+// prints: see 7
+// prints: drop 7
+// prints: see 7
+// prints: drop 7
+// prints: drop 1
+// prints: end
+// prints: get 6
+// prints: drop 6
+// prints: get 6
+// prints: drop 6
+// prints: get 6
+// prints: drop 6
+// prints: turns 3
+// prints: drop 1
+
+import std.task.{yield_now}
+
+struct Res: NoCopy { id: Int, held: Box<Int> }
+
+extension Res {
+    init(id: Int) -> Res { Res(id: id, held: try! Box.make(id)) }
+    func deinit(&var self) { print("drop {self.held.value()}") }
+    func bump(&var self, by: Int) { print("bump {by}") }
+    func get(&self, by: Int) -> Int {
+        print("get {by}")
+        by
+    }
+    func see(&self, other: &Res) {
+        yield_now()
+        print("see {other.id}")
+    }
+}
+
+func each_pass() {
+    var r: Res? = Res(id: 1)
+    for _ in 0..2 { r?.bump(Res(id: 4).id) }
+}
+
+func some_passes() {
+    var r: Res? = Res(id: 1)
+    for _ in 0..2 {
+        print(r?.get(Res(id: 5).id) ?? -1)
+        r = None
+    }
+}
+
+func across_a_suspension() {
+    var r: Res? = Res(id: 1)
+    var turns = 0
+    while turns < 3 {
+        turns += 1
+        if turns == 2 { continue }
+        r?.see(&Res(id: 7))
+    }
+}
+
+func in_the_head() {
+    var r: Res? = Res(id: 1)
+    var turns = 0
+    while (r?.get(Res(id: 6).id) ?? 0) > turns * 4 { turns += 1 }
+    turns += 1
+    print("turns {turns}")
+}
+
+func main() {
+    each_pass()
+    print("end")
+    some_passes()
+    across_a_suspension()
+    print("end")
+    in_the_head()
+}

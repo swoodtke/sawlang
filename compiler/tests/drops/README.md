@@ -236,7 +236,8 @@ that fact sound. It fails, naming the function and the block, on:
 - a plain drop of a path some path leaves not whole, which covers a second
   drop; a guarded drop of a partly moved path, or in a block its flag's true
   edge does not alone enter;
-- a switch reading a flag some path has not set;
+- a switch reading a flag some path has not set, or with an edge past the
+  flag's two values;
 - a `return` where an owned local, or an owning field or element of a
   partly moved one, may still be whole, or where an owning field of a
   `consumes` body's receiver may: its fields are read from its type, so a
@@ -254,9 +255,11 @@ that fact sound. It fails, naming the function and the block, on:
 The verifier reads no text, so each rejection that matters is pinned by a unit
 program that elaborates a fixture of `inject/`, edits it, and requires the
 report: `compiler/drops/tests/verify_flags.saw` turns the move a flag's clear
-stands for into a copy, and `compiler/drops/tests/verify_consumed.saw`
-removes a consumed receiver's drop of a refilled field, then of a field only
-that drop names.
+stands for into a copy, `compiler/drops/tests/verify_consumed.saw` removes a
+consumed receiver's drop of a refilled field, then of a field only that drop
+names, and `compiler/drops/tests/verify_passes.saw` gives a guarded drop's
+switch an edge past the flag's two values, which a block split before a
+`match`'s switch must not hand on (SL-1408).
 
 **A limit: the leak check does not follow enum payloads.** At a `return` it
 follows a partly moved value's fields and tuple elements, never a payload

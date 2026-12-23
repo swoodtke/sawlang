@@ -1,0 +1,13 @@
+// refuses: mutability.immutable at 12:31
+// errors: 1
+// message: `p` is a `let` binding
+// a `let` of its own
+
+struct Res: NoCopy { n: Int }
+
+func made() -> (Res?, Int) { (Res(n: 1), 2) }
+
+func main() {
+    let p: (Res?, Int)? = made()
+    if let (Some(var r), _) = p { r.n = 99 }
+}

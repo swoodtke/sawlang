@@ -1,0 +1,168 @@
+// A temporary that some passes of a loop make and others do not is dropped
+// once in each pass, which the MIR verifier admits, and it still refuses each
+// drop that is one too many or one too few (SL-1407). The verifier reads no
+// text, so `compiler/tests/drops/inject/passes.saw` is lowered and found
+// clean, then its loop's drop of that temporary is edited three ways:
+// repeated, turned on a local that lives around the loop, and unlinked. Then
+// the program is elaborated and found clean, and the switch a guarded drop
+// ends its block in is given the edge the block's own switch has, which the
+// drops verifier refuses (SL-1408). Paths are the repository root's, where
+// the runner runs.
+import sawborrowck.check.{borrowck_rules}
+import sawborrowck.program.{borrowck_program}
+import sawdrops.elaborate.{drops_rules}
+import sawdrops.program.{DropsProgram, drops_program}
+import sawdrops.verify.{drops_verify_module}
+import sawmir.api.{mir_lower_file}
+import sawmir.model.{MirLocalKind, MirStmtKind, MirSwitchKind, MirTermKind}
+import sawmir.program.{MirProgram}
+import sawmir.verify.{mir_verify_module}
+import sawtarget.layout.{target_front_end}
+
+// The index of module `name`.
+func module_index(p: &MirProgram, name: String) -> Int {
+    var m = 0
+    while m < p.tc.res.module_count() {
+        if p.tc.res.module_name(m).equals(name) {
+            return m
+        }
+        m = m + 1
+    }
+    panic("the fixture did not load: run from the repository root")
+}
+
+// Module `m`'s function `name`.
+func function_index(p: &MirProgram, m: Int, name: String) -> Int {
+    var f = 0
+    while f < p.funcs.len() {
+        let info = p.funcs[f]
+        if info.module == m && info.decl >= 0 && p.tc.res.name_text(p.tc.res.decls[info.decl].name).equals(name) {
+            return f
+        }
+        f = f + 1
+    }
+    panic("the fixture has no function {}", name)
+}
+
+// The drop of the temporary `turns` makes past its hop: the one of a whole
+// temporary in a block that goes back to the loop.
+func pass_drop(p: &MirProgram, f: Int) -> Int {
+    let info = p.funcs[f]
+    var b = 0
+    while b < info.block_count {
+        let block = p.blocks[info.block_first + b]
+        b = b + 1
+        if block.first < 0 || block.term != MirTermKind.Goto {
+            continue
+        }
+        let stmt = p.stmts[block.first]
+        if stmt.kind == MirStmtKind.Drop && p.places[stmt.place].count == 0 {
+            let l = p.places[stmt.place].local
+            if p.locals[info.local_first + l].kind == MirLocalKind.Temp {
+                return block.first
+            }
+        }
+    }
+    panic("the fixture's loop drops no temporary")
+}
+
+// The drop of the binding `kept` of `turns`, whose place names that local.
+func kept_place(p: &MirProgram, f: Int) -> Int {
+    let info = p.funcs[f]
+    var k = 0
+    while k < p.stmts.len() {
+        let stmt = p.stmts[k]
+        k = k + 1
+        if stmt.kind == MirStmtKind.Drop && stmt.place >= 0 && p.places[stmt.place].count == 0 {
+            let l = p.places[stmt.place].local
+            if l >= 0 && l < info.local_count {
+                let local = p.locals[info.local_first + l]
+                if local.name >= 0 && p.tc.res.name_text(local.name).equals("kept") {
+                    return stmt.place
+                }
+            }
+        }
+    }
+    panic("the fixture drops no `kept`")
+}
+
+func reports(lines: &Vector<String>, word: String) -> Bool {
+    for line in lines {
+        if line.contains(word) {
+            return true
+        }
+    }
+    false
+}
+
+func main() {
+    let names = Vector<String>()
+    let dirs = Vector<String>()
+    var lowerings = 0
+    var mir = mir_lower_file("compiler/tests/drops/inject/passes.saw", "std", &names, &dirs, &var lowerings,
+                             target: target_front_end("arm64-apple-darwin", ""))
+    let entry = module_index(&mir, "passes")
+    let before = mir_verify_module(&var mir, entry)
+    assert(before.len() == 0, "the fixture's MIR is not clean before the edits")
+
+    let turns = function_index(&mir, entry, "turns")
+    let s = pass_drop(&mir, turns)
+    let whole = mir.stmts[s]
+
+    // The same drop again, right after the first.
+    var twice = whole
+    twice.next = mir.stmts.len()
+    try! mir.stmts.push(whole)
+    mir.stmts[s] = twice
+    let repeated = mir_verify_module(&var mir, entry)
+    assert(reports(&repeated, "may be dropped twice"), "the verifier admits a drop repeated in one pass")
+
+    // A local that lives around the loop, dropped in each pass.
+    var outer = whole
+    outer.place = kept_place(&mir, turns)
+    mir.stmts[s] = outer
+    let around = mir_verify_module(&var mir, entry)
+    assert(reports(&around, "may be dropped twice"), "the verifier admits a loop dropping a local around it")
+
+    // No drop of the temporary at all: the next pass writes over it.
+    var none = whole
+    none.kind = MirStmtKind.Budget
+    mir.stmts[s] = none
+    let undropped = mir_verify_module(&var mir, entry)
+    assert(reports(&undropped, "is assigned while it may still be live"), "the verifier admits a temporary no pass drops")
+    mir.stmts[s] = whole
+
+    var bc = borrowck_program(move mir)
+    var m = 0
+    while m < bc.mir.tc.res.module_count() {
+        let info = bc.mir.tc.res.module(m)
+        if info.available && not info.interface_only {
+            bc.check_module(m)
+        }
+        m = m + 1
+    }
+    assert(bc.diags.len() == 0 && bc.mir.diags.len() == 0, "the fixture is refused")
+    var p = drops_program(move bc)
+    p.elaborate_module(entry)
+    assert(p.problems.len() == 0, "elaborating the fixture meets a problem")
+    let clean = drops_verify_module(&var p, entry)
+    assert(clean.len() == 0, "the fixture's elaborated MIR is not clean before the edit")
+
+    let given_back = function_index(&p.bc.mir, entry, "given_back")
+    let info = p.bc.mir.funcs[given_back]
+    var edited = false
+    var b = 0
+    while b < info.block_count {
+        var block = p.bc.mir.blocks[info.block_first + b]
+        if not edited && block.term == MirTermKind.Switch && block.switch_kind == MirSwitchKind.Bool {
+            assert(block.otherwise < 0, "a guarded drop's switch kept an edge of its block's own")
+            block.otherwise = 0
+            p.bc.mir.blocks[info.block_first + b] = block
+            edited = true
+        }
+        b = b + 1
+    }
+    assert(edited, "the fixture has no guarded drop")
+    let past = drops_verify_module(&var p, entry)
+    assert(reports(&past, "with an edge past its two values"), "the verifier admits a drop flag's switch that goes elsewhere")
+}

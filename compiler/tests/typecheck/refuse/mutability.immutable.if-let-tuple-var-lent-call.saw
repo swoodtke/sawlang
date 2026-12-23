@@ -1,0 +1,11 @@
+// refuses: mutability.immutable at 10:31
+// a `var` under a head's tuple writes the place an accessor's call lends, so
+// the root is written too (SL-1397)
+
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func main() {
+    let v = Vector<(Res?, Int)>()
+    if let (Some(var r), _) = v.find(0) { r.n = 99 }
+}

@@ -740,7 +740,15 @@ nowhere, and checks, from the MIR alone:
   borrows, writes a part of, or indexes with a local after its drop with no
   assignment between. The drop semantics, drop it if it is still initialised,
   make such a drop harmless at run time, so this is the check that tells a
-  lowering's misplaced exit apart from a correct one. These move-path facts,
+  lowering's misplaced exit apart from a correct one. A local's life begins at
+  the nearest block that dominates its every access, so in a loop that holds
+  them all each pass begins one, and two drops in two passes are two values'
+  (`dropped_in_life`): a temporary made past a `?.` hop is
+  dropped at the end of its statement, on the hop's absent path too, where the
+  pass made none. The unit program `compiler/drops/tests/verify_passes.saw`
+  finds such a loop clean, then repeats its drop, turns it on a local that
+  lives around the loop, and unlinks it, and requires a report each time
+  (SL-1407). These move-path facts,
   and the liveness at a `return`, are the initialisation analysis's
   (`compiler/mir/src/initialisation.saw`, specified in
   `compiler/tests/borrowck/README.md`), whose other client is the borrow

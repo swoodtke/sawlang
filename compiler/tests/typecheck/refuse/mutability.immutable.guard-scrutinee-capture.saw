@@ -1,0 +1,19 @@
+// refuses: mutability.immutable at 14:13
+// errors: 1
+// message: and a guard only reads `o`
+// a closure the guard calls, which borrows the scrutinee
+
+struct P { n: Int }
+
+func run(f: () -> Bool) -> Bool { f() }
+
+func main() {
+    var o: P? = P(n: 1)
+    match o {
+        case Some(p) if run({ [&var o] in
+            o = None
+            true
+        }) -> print(p.n),
+        case _ -> {}
+    }
+}

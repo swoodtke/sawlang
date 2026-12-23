@@ -1,5 +1,6 @@
 // EXPECT: error
-// EXPECT-ERROR-CONTAINS: 'guard' else block must exit the scope
+// EXPECT-ERROR-RULE: guard.falls-through
+// EXPECT-ERROR-CONTAINS: this `else` block can reach its end here
 
 func test(x: Int?) -> Int {
     guard let value = x else {
@@ -10,5 +11,5 @@ func test(x: Int?) -> Int {
 }
 
 func main() {
-    print(test(Some(42)))
+    print(test(42))
 }

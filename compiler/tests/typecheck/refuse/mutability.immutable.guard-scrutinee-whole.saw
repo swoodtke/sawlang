@@ -1,0 +1,23 @@
+// refuses: mutability.immutable at 20:25
+// errors: 1
+// message: and a guard only reads `q.o`
+// a `&var self` method of the value the scrutinee is a field of
+
+struct P { n: Int }
+
+struct Q { o: P?, k: Int }
+
+extension Q {
+    func clear(&var self) -> Bool {
+        self.o = None
+        true
+    }
+}
+
+func main() {
+    var q = Q(o: P(n: 1), k: 2)
+    match q.o {
+        case Some(p) if q.clear() -> print(p.n),
+        case _ -> {}
+    }
+}

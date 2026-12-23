@@ -1,0 +1,49 @@
+// The program compiler/drops/tests/verify_passes.saw lowers, elaborates and
+// edits. In `turns` the temporary a `?.` hop's argument makes is dropped at
+// the end of its statement on the hop's absent path too, once in each pass
+// of the loop, while `kept` lives around it. In `given_back` a guarded drop
+// splits a block that ends in a `match`'s switch.
+
+struct Res {
+    name: String
+}
+
+extension Res: NoCopy {}
+
+extension Res {
+    func see(&self, other: &Res) -> Int {
+        self.name.len() + other.name.len()
+    }
+}
+
+enum Slot: NoCopy {
+    case Full(a: Res, b: Res)
+    case Empty
+}
+
+func turns(some: Bool) {
+    let kept = Res(name: "kept")
+    let r: Res? = if some { Res(name: "r") } else { None }
+    for _ in 0..2 {
+        r?.see(&Res(name: "made"))
+    }
+    print(kept.name)
+}
+
+func given_back() {
+    var a: Res? = Res(name: "a")
+    let slot = Slot.Full(a: Res(name: "b"), b: Res(name: "c"))
+    if let b = move a {
+        a = move b
+    }
+    a = Res(name: "d")
+    match slot {
+        case Full(q, _) -> print(q.name),
+        case _ -> {}
+    }
+}
+
+func main() {
+    turns(true)
+    given_back()
+}

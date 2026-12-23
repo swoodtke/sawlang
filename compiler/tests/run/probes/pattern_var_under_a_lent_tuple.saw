@@ -1,0 +1,57 @@
+// probe: stated
+// about: a `var` or a `borrow var` under an `if let`'s or a `while let`'s tuple pattern writes the element in place when a call or a subscript of an accessor lends it, at each copy tier (SL-1397)
+// speeds: -O0 -O2
+// prints: found 99
+// prints: subscript 98
+// prints: borrow var 97
+// prints: else if 96
+// prints: while 3
+// prints: map 5
+// prints: plain payload 8
+// prints: marked 7
+struct Res { n: Int }
+extension Res: NoCopy {}
+
+func shown(label: String, v: &Vector<(Res?, Int)>) {
+    print("{} {}", label, v[0].0!.n)
+}
+
+func through(v: &var Vector<(Res?, Int)>) {
+    if let (Some(var r), _) = v.find(0) { r.n = 99 }
+}
+
+func main() {
+    var v = Vector<(Res?, Int)>()
+    try! v.push((Res(n: 1), 2))
+    through(&var v)
+    shown("found", &v)
+    var o = Vector<(Res?, Int)?>()
+    let whole: (Res?, Int) = (Res(n: 1), 2)
+    try! o.push(move whole)
+    if let (Some(var r), _) = o[0] {
+        r.n = 98
+        print("subscript {}", r.n)
+    }
+    if let (Some(borrow var r), _) = v.find(0) { r.n = 97 }
+    shown("borrow var", &v)
+    if let _ = v.find(5) { print("no") } else if let (Some(var r), _) = v.find(0) { r.n = 96 }
+    shown("else if", &v)
+    var turns = 0
+    while let (Some(var r), _) = v.find(0) {
+        r.n = 0
+        turns += 1
+        if turns == 3 { break }
+    }
+    print("while {}", turns)
+    var m: Map<String, (Res?, Int)> = {:}
+    m["a"] = (Res(n: 4), 1)
+    let key = "a"
+    if let (Some(var r), _) = m.find(&key) { r.n += 1 }
+    print("map {}", m["a"].0!.n)
+    var plain = Vector<(Int?, Int)>()
+    try! plain.push((7, 1))
+    if let (Some(var n), _) = plain.find(0) { n += 1 }
+    if let (Some(n), _) = plain.find(0) { print("plain payload {}", n) }
+    if let (Some(&var r), _) = v.find(0) { r.n = 7 }
+    shown("marked", &v)
+}

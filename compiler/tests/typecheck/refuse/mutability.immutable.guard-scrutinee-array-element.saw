@@ -1,0 +1,19 @@
+// refuses: mutability.immutable at 16:36
+// errors: 1
+// message: and a guard only reads `a[0]`
+// an array's element is matched where it sits
+
+struct P { n: Int }
+
+func clear(o: &var P?) -> Bool {
+    o = None
+    true
+}
+
+func main() {
+    var a: [P?; 2] = [P(n: 1), P(n: 2)]
+    match a[0] {
+        case Some(p) if clear(&var a[0]) -> print(p.n),
+        case _ -> {}
+    }
+}

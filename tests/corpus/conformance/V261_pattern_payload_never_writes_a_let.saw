@@ -1,0 +1,19 @@
+// Conformance row V261 — a payload a pattern binds to write never writes a
+// `let`
+//
+// `var r` under the tuple of an `if let` names the payload in the place that
+// holds it, since a `Res` is not copied, so the head asks that the place be
+// writable, as a `match` arm's `&var` and `borrow var` do (SL-1396, SL-1397).
+// EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: `pair` is a `let` binding, which is never written
+
+struct Res: NoCopy { id: Int }
+
+func made() -> (Res?, Int) { (Res(id: 1), 2) }
+
+func main() {
+    let pair: (Res?, Int)? = made()
+    if let (Some(var r), _) = pair { r.id = 99 }
+    print(pair!.0!.id)
+}

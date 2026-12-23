@@ -612,6 +612,8 @@ conformance/V254_statement_arm_gives_no_value.saw	pass	judged by its own directi
 conformance/V255_break_in_a_loop_head_leaves_the_outer_loop.saw	pass	judged by its own directives	-
 conformance/V256_never_payload_is_read_and_ends.saw	pass	judged by its own directives	-
 conformance/V25_implicitcopy_deinit_once.saw	pass	judged by its own directives	-
+conformance/V260_guard_never_writes_the_scrutinee.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `slots[0]` would let it be written, and a guard only reads `slots[0]`, since a later arm must find the value unchanged when it fails: write it in the arm
+conformance/V261_pattern_payload_never_writes_a_let.saw	pass	judged by its own directives	mutability.immutable: this exclusive borrow of `pair` would let it be written, and `pair` is a `let` binding, which is never written: every binding is initialized where it is declared, so only a `var`
 conformance/V26_copy_atomic_local.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `Atomic<Int>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 conformance/V27_atomic_field_no_policy.saw	pass	judged by its own directives	copy.undeclared-policy: `Holder` holds `Holder.n` of type `Atomic<Int>`, which is NoCopy, so it declares its own policy: `extension Holder: NoCopy {}`, or `@synthesize` an ExplicitCopy
 conformance/V28_atomic_holder_declares_nocopy.saw	pass	judged by its own directives	-
@@ -1816,7 +1818,7 @@ generics_simple.saw	pass	judged by its own directives	-
 glob_import_conformance.saw	pass	judged by its own directives	-
 guard_let.saw	pass	judged by its own directives	-
 guard_let_deinit_binding.saw	pass	judged by its own directives	-
-guard_let_no_exit_error.saw	refused	resolve name.undefined	cannot find `Some` in scope; `Some` is a pattern only, and a value is wrapped for you where an Optional is expected: write the value alone
+guard_let_no_exit_error.saw	pass	judged by its own directives	guard.falls-through: this `else` block can reach its end here, and the code after a `guard` counts on `let value = x`: leave with `return …` (a value of `Int`) or `panic("…")`. Where both paths go on,
 guard_let_scope.saw	pass	judged by its own directives	-
 guard_var.saw	pass	judged by its own directives	-
 hashable_auto_struct.saw	pass	judged by its own directives	-

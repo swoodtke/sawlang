@@ -1,0 +1,67 @@
+// probe: stated
+// about: an Optional or an enum taken apart, given back on one path and assigned again is destroyed once before a later `match` that consumes another enum (SL-1408)
+// speeds: -O0 -O2
+// leaks: none
+// prints: drop 1
+// prints: drop 2
+// prints: drop 3
+// prints: drop 4
+// prints: end
+// prints: drop 1
+// prints: took 3
+// prints: drop 3
+// prints: drop 2
+// prints: end
+// prints: drop 1
+// prints: drop 2
+// prints: drop 3
+// prints: drop 4
+// prints: drop 2
+// prints: drop 3
+// prints: drop 4
+
+import std.task.{yield_now}
+
+struct Res: NoCopy { id: Int, held: Box<Int> }
+
+extension Res {
+    init(id: Int) -> Res { Res(id: id, held: try! Box.make(id)) }
+    func deinit(&var self) { print("drop {self.held.value()}") }
+}
+
+enum Slot: NoCopy { case Two(a: Res, b: Res), case One(a: Res), case Zero }
+
+func optional() {
+    var a: Res? = Res(id: 1)
+    let slot = Slot.Two(a: Res(id: 2), b: Res(id: 3))
+    if let b = move a { a = move b }
+    a = Res(id: 4)
+    match slot { case Two(q, _) -> {}, case _ -> {} }
+}
+
+func an_enum() {
+    var a = Slot.One(a: Res(id: 1))
+    let slot = Slot.Two(a: Res(id: 2), b: Res(id: 3))
+    match a { case One(b) -> { a = Slot.One(a: move b) }, case _ -> {} }
+    a = Slot.Zero
+    match slot { case Two(_, q) -> print("took {q.id}"), case _ -> {} }
+}
+
+func in_a_loop() {
+    var a: Res? = Res(id: 1)
+    for _ in 0..2 {
+        let slot = Slot.Two(a: Res(id: 2), b: Res(id: 3))
+        yield_now()
+        if let b = move a { a = move b }
+        a = Res(id: 4)
+        match slot { case Two(q, _) -> {}, case _ -> {} }
+    }
+}
+
+func main() {
+    optional()
+    print("end")
+    an_enum()
+    print("end")
+    in_a_loop()
+}

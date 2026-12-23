@@ -1,0 +1,18 @@
+// refuses: mutability.immutable at 14:34
+// errors: 1
+// message: and a guard only reads `t`
+// an element of a tuple that a later arm tests
+
+func bump(n: &var Int) -> Bool {
+    n += 1
+    false
+}
+
+func main() {
+    var t = (1, 2)
+    match t {
+        case (1, 2) if bump(&var t.1) -> print(1),
+        case (_, 3) -> print(3),
+        case _ -> print(0)
+    }
+}

@@ -1,0 +1,19 @@
+// refuses: mutability.immutable at 16:35
+// errors: 1
+// message: and a guard only reads `o`
+// a part of the scrutinee is the scrutinee
+
+struct P { n: Int }
+
+func bump(n: &var Int) -> Bool {
+    n += 1
+    true
+}
+
+func main() {
+    var o: P? = P(n: 1)
+    match o {
+        case Some(p) if bump(&var o!.n) -> print(p.n),
+        case _ -> {}
+    }
+}

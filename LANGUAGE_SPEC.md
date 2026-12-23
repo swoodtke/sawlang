@@ -2432,9 +2432,12 @@ func main() {
 
 The rest follows from treating what is left over as a binding:
 
-- A guard takes nothing and writes none of its arm's bindings
-  (`mutability.immutable`). It reads them, and when it fails and a
-  later arm runs, the arm finally taken decides what is left over.
+- A guard takes nothing, and writes neither its arm's bindings nor the
+  scrutinee, a part of it or a value it is a part of
+  (`mutability.immutable`). The rule judges names: a write that reaches the
+  scrutinee through a raw pointer is the author's to keep out. A guard reads
+  them, and when it fails and a later arm runs, the arm finally taken decides
+  what is left over.
 - The `match` holds the scrutinee in storage of its own. Assigning the consumed
   variable inside an arm (a moved `var` revives on assignment) starts a new
   value; what the arm left over of the old one still dies when the arm

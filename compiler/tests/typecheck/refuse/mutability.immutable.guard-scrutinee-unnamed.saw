@@ -1,0 +1,20 @@
+// refuses: mutability.immutable at 16:36
+// errors: 1
+// message: and a guard only reads `o`
+// no name reads the payload in this arm, and the next arm still does
+
+struct P { n: Int }
+
+func clear(o: &var P?) -> Bool {
+    o = None
+    false
+}
+
+func main() {
+    var o: P? = P(n: 1)
+    match o {
+        case Some(_) if clear(&var o) -> print(1),
+        case Some(p) -> print(p.n),
+        case None -> {}
+    }
+}

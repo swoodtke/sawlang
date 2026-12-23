@@ -1,0 +1,13 @@
+// refuses: mutability.immutable at 12:31
+// errors: 1
+// message: this exclusive borrow of `h.p` would let it be written, and `h` is a shared reference
+// a `var` payload under an `if let`'s tuple pattern writes the place a
+// payload that does not copy is borrowed in (SL-1397)
+
+struct Res: NoCopy { n: Int }
+
+struct Holder: NoCopy { p: (Res?, Int)? }
+
+func f(h: &Holder) {
+    if let (Some(var r), _) = h.p { r.n = 99 }
+}

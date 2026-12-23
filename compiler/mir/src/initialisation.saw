@@ -255,7 +255,7 @@ extension MirInit {
 
 // The conditions access `a` leaves its path and every path inside it in, or 0
 // when it changes nothing (`MirInit.apply`).
-func mir_init_access_sets(a: &MirAccess) -> Int {
+public func mir_init_access_sets(a: &MirAccess) -> Int {
     if a.path < 0 || a.cut {
         return 0
     }

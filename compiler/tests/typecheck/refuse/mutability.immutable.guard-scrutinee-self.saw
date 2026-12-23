@@ -1,0 +1,20 @@
+// refuses: mutability.immutable at 14:17
+// errors: 1
+// message: and a guard only reads `self.o`
+// a field of the receiver, written in the closure the guard runs
+
+struct Q { o: Int?, k: Int }
+
+func run(f: () -> Bool) -> Bool { f() }
+
+extension Q {
+    func first(&var self) -> Int {
+        match self.o {
+            case Some(n) if run({ [&var self] in
+                self.o = None
+                true
+            }) -> n,
+            case _ -> 0
+        }
+    }
+}

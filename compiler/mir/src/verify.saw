@@ -25,9 +25,9 @@
 //     so every scope exit drops it; no window is open at a `return` or when
 //     it opens again, so every path out of its body closes it; no path is
 //     dropped whole once a move has taken a part out of it; no path drops a
-//     place twice, or uses a local after its drop, with no assignment
-//     between. The move-path facts are the initialisation analysis's
-//     (initialisation.saw);
+//     place twice in one life of its local, or uses a local after its
+//     drop, with no assignment between. The move-path facts are the
+//     initialisation analysis's (initialisation.saw);
 //   - no path of a body but an accessor's reaches a `return` with the
 //     result unassigned;
 //   - an accessor's epilogue carries exactly its prologue's carried windows,
@@ -54,7 +54,7 @@ import sawmir.build.{mir_func_local}
 import sawmir.dump.{mir_module_functions}
 import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_MOVED, MIR_INIT_PARTIAL, MIR_INIT_UNASSIGNED, MIR_INIT_WHOLE,
                         MIR_RECORD_ABSENT, MIR_RECORD_GONE, MIR_RECORD_MAYBE, MIR_RECORD_WHOLE, MirAccess, MirAccessKind, MirInit,
-                        mir_record_field_shared, mir_record_kind_held}
+                        mir_init_access_sets, mir_record_field_shared, mir_record_kind_held}
 // For the extension writing `is_unit_type`.
 import sawmir.lower.{MirVal}
 import sawmir.model.{MirAccessor, MirBlock, MirCall, MirCallKind, MirFuncKind, MirLocalKind, MirOperandKind, MirProjKind, MirRvalue, MirRvalueKind,
@@ -77,6 +77,53 @@ import sawtypecheck.summaries.{TcAcc}
 import sawtypecheck.tier.{tc_max}
 import sawtypecheck.typeops.{TcClient}
 import sawtypecheck.types.{TcKind}
+
+// What a block's last access of a path leaves of it (`last_setting`): no
+// access sets it, a drop does, or something else does.
+static MIR_SETS_NOTHING: Int = 0
+static MIR_SETS_DROPPED: Int = 1
+static MIR_SETS_OTHER: Int = 2
+
+// Where each local's life begins in one function (`find_lives`), found when a
+// drop is first in doubt; `birth` is empty until then. Block `b`'s
+// predecessors are `preds[pred_first[b]]` up to `preds[pred_first[b + 1]]`.
+struct MirLives {
+    birth: Vector<Int>
+    pred_first: Vector<Int>
+    preds: Vector<Int>
+}
+
+extension MirLives: NoCopy {}
+
+// The nearest block that dominates both `a` and `b`, where `above` holds each
+// block's immediate dominator and `number` its place in reverse postorder.
+func mir_shared_dominator(above: &Vector<Int>, number: &Vector<Int>, a: Int, b: Int) -> Int {
+    var x = a
+    var y = b
+    while x != y {
+        if number[x] > number[y] {
+            x = above[x]
+        } else {
+            y = above[y]
+        }
+    }
+    x
+}
+
+// Widens the birth of each local `accesses`, made in block `b`, name.
+func mir_note_births(accesses: &Vector<MirAccess>, facts: &MirInit, b: Int, above: &Vector<Int>,
+                     number: &Vector<Int>, lives: &var MirLives) {
+    var k = 0
+    while k < accesses.len() {
+        let q = accesses[k].path
+        k = k + 1
+        if q >= 0 {
+            let l = facts.path_local[q]
+            let had = lives.birth[l]
+            lives.birth[l] = if had < 0 { b } else { mir_shared_dominator(&above, &number, had, b) }
+        }
+    }
+}
 
 // Every problem the verifier finds in the functions module `m`'s bodies
 // lowered to, one line each.
@@ -2235,6 +2282,7 @@ extension MirProgram {
         let moves = partial.len() == 0 && replaced.len() == 0
         let open = self.window_entries(f)
         var cur = facts.cursor()
+        var lives = MirLives(birth: Vector<Int>(), pred_first: Vector<Int>(), preds: Vector<Int>())
         var b = 0
         while b < info.block_count {
             if facts.reached[b] {
@@ -2249,11 +2297,11 @@ extension MirProgram {
                 var s = block.first
                 while s >= 0 {
                     let accesses = self.init_stmt_accesses(f, s, &facts)
-                    self.check_accesses(f, b, &facts, &var cur, &accesses, moves, &var out)
+                    self.check_accesses(f, b, &facts, &var cur, &accesses, moves, &var lives, &var out)
                     s = self.stmts[s].next
                 }
                 let accesses = self.init_term_accesses(f, b, &facts)
-                self.check_accesses(f, b, &facts, &var cur, &accesses, moves, &var out)
+                self.check_accesses(f, b, &facts, &var cur, &accesses, moves, &var lives, &var out)
                 if block.term == MirTermKind.Return {
                     self.check_return(f, b, &facts, &cur.state, &windows, moves, &var out)
                 }
@@ -2321,20 +2369,20 @@ extension MirProgram {
     // whose part some path moved out; an assignment to a whole owned local
     // that may still be live, so the scope exit before it does not drop it.
     func check_accesses(&self, f: Int, b: Int, facts: &MirInit, cur: &var MirCursor,
-                        accesses: &Vector<MirAccess>, moves: Bool, out: &var Vector<String>) {
+                        accesses: &Vector<MirAccess>, moves: Bool, lives: &var MirLives, out: &var Vector<String>) {
         var k = 0
         while k < accesses.len() {
             let a = accesses[k]
             k = k + 1
             if moves && a.path >= 0 {
-                self.check_access(f, b, &facts, &cur.state, &a, &var out)
+                self.check_access(f, b, &facts, &cur.state, &a, &var lives, &var out)
             }
             facts.apply_to(&var cur, &a)
         }
     }
 
     func check_access(&self, f: Int, b: Int, facts: &MirInit, state: &Vector<Int>, a: &MirAccess,
-                      out: &var Vector<String>) {
+                      lives: &var MirLives, out: &var Vector<String>) {
         let local = facts.path_local[a.path]
         let whole = a.path == local
         if a.kind == MirAccessKind.Drop && not a.cut {
@@ -2345,7 +2393,7 @@ extension MirProgram {
                 try! text.append(" is dropped whole after a part of it moved out: a destructure does not dissolve it")
                 self.problem(f, &var out, text.build())
             }
-            if (own & MIR_INIT_DROPPED) != 0 {
+            if (own & MIR_INIT_DROPPED) != 0 && self.dropped_in_life(f, b, &facts, &a, &var lives) {
                 var text = StringBuilder()
                 try! text.append(self.path_noun(&facts, a.path))
                 try! text.append(" may be dropped twice in bb")
@@ -2375,6 +2423,212 @@ extension MirProgram {
             try! text.append(b)
             try! text.append(" after a path dropped it, and nothing assigns it between")
             self.problem(f, &var out, text.build())
+        }
+    }
+
+    // Whether drop access `at` of block `b` may follow another drop of its
+    // path in the same life of its local, with nothing assigning the path
+    // between. A local's life begins where control passes the block that
+    // stands before its every access (`MirLives.birth`), so each pass of a
+    // loop that holds them all starts with the local holding nothing, and what
+    // an earlier pass dropped is another value's drop: a temporary made past a
+    // `?.` hop is dropped at the end of its statement on the hop's absent path
+    // too, where the pass made none. The walk goes backward from the drop, and
+    // only for one the conditions leave in doubt (SL-1407).
+    func dropped_in_life(&self, f: Int, b: Int, facts: &MirInit, at: &MirAccess, lives: &var MirLives) -> Bool {
+        let info = self.funcs[f]
+        let q = at.path
+        let near = self.last_setting(f, b, &facts, q, at.stmt, -1)
+        if near != MIR_SETS_NOTHING {
+            return near == MIR_SETS_DROPPED
+        }
+        if lives.birth.len() == 0 {
+            self.find_lives(f, &facts, &var lives)
+        }
+        let birth = lives.birth[facts.path_local[q]]
+        var seen = Vector<Bool>()
+        var k = 0
+        while k < info.block_count {
+            try! seen.push(false)
+            k = k + 1
+        }
+        var pending = Vector<Int>()
+        try! pending.push(b)
+        while let here = pending.pop() {
+            if here == birth {
+                continue
+            }
+            k = lives.pred_first[here]
+            while k < lives.pred_first[here + 1] {
+                let p = lives.preds[k]
+                k = k + 1
+                if seen[p] {
+                    continue
+                }
+                let found = self.last_setting(f, p, &facts, q, -1, here)
+                if found == MIR_SETS_DROPPED {
+                    return true
+                }
+                if found == MIR_SETS_NOTHING {
+                    seen[p] = true
+                    try! pending.push(p)
+                }
+            }
+        }
+        false
+    }
+
+    // Fills `lives` for function `f`: the predecessors of each block the
+    // entry reaches, and by local the block its life begins in, the nearest
+    // one that dominates every access of it, or -1 when nothing reached names
+    // the local.
+    func find_lives(&self, f: Int, facts: &MirInit, lives: &var MirLives) {
+        let count = self.funcs[f].block_count
+        let order = self.init_block_order(f)
+        var number = Vector<Int>()
+        var above = Vector<Int>()
+        var sizes = Vector<Int>()
+        var k = 0
+        while k < count {
+            try! number.push(0)
+            try! above.push(-1)
+            try! sizes.push(0)
+            k = k + 1
+        }
+        k = 0
+        while k < order.len() {
+            let b = order[k]
+            number[b] = k
+            k = k + 1
+            if facts.reached[b] {
+                let succ = self.init_successors(f, b)
+                var j = 0
+                while j < succ.len() {
+                    sizes[succ[j]] += 1
+                    j = j + 1
+                }
+            }
+        }
+        var total = 0
+        k = 0
+        while k < count {
+            try! lives.pred_first.push(total)
+            total = total + sizes[k]
+            sizes[k] = lives.pred_first[k]
+            k = k + 1
+        }
+        try! lives.pred_first.push(total)
+        k = 0
+        while k < total {
+            try! lives.preds.push(-1)
+            k = k + 1
+        }
+        k = 0
+        while k < count {
+            if facts.reached[k] {
+                let succ = self.init_successors(f, k)
+                var j = 0
+                while j < succ.len() {
+                    lives.preds[sizes[succ[j]]] = k
+                    sizes[succ[j]] += 1
+                    j = j + 1
+                }
+            }
+            k = k + 1
+        }
+        // Each block's immediate dominator, in `above`: over the reverse
+        // postorder, the nearest block its predecessors settled so far share,
+        // to the fixpoint.
+        if count > 0 {
+            above[0] = 0
+        }
+        var changed = true
+        while changed {
+            changed = false
+            k = 0
+            while k < order.len() {
+                let b = order[k]
+                k = k + 1
+                if b == 0 || not facts.reached[b] {
+                    continue
+                }
+                var near = -1
+                var j = lives.pred_first[b]
+                while j < lives.pred_first[b + 1] {
+                    let p = lives.preds[j]
+                    j = j + 1
+                    if above[p] >= 0 {
+                        near = if near < 0 { p } else { mir_shared_dominator(&above, &number, near, p) }
+                    }
+                }
+                if near != above[b] {
+                    above[b] = near
+                    changed = true
+                }
+            }
+        }
+        k = 0
+        while k < facts.local_count {
+            try! lives.birth.push(-1)
+            k = k + 1
+        }
+        k = 0
+        while k < count {
+            let b = k
+            k = k + 1
+            if not facts.reached[b] {
+                continue
+            }
+            var s = self.blocks[self.funcs[f].block_first + b].first
+            while s >= 0 {
+                let accesses = self.init_stmt_accesses(f, s, &facts)
+                mir_note_births(&accesses, &facts, b, &above, &number, &var lives)
+                s = self.stmts[s].next
+            }
+            let accesses = self.init_term_accesses(f, b, &facts)
+            mir_note_births(&accesses, &facts, b, &above, &number, &var lives)
+        }
+    }
+
+    // What the last access of block `b` that sets path `q` leaves it: one of
+    // the `MIR_SETS_` answers. The accesses are those before statement
+    // `before`, or with -1 the whole block's as the edge to `target` carries
+    // them, which a call's destination is not written on when it is absent.
+    func last_setting(&self, f: Int, b: Int, facts: &MirInit, q: Int, before: Int, target: Int) -> Int {
+        let info = self.funcs[f]
+        let block = self.blocks[info.block_first + b]
+        var found = MIR_SETS_NOTHING
+        var s = block.first
+        while s >= 0 && s != before {
+            let accesses = self.init_stmt_accesses(f, s, &facts)
+            self.note_settings(&accesses, &facts, q, -1, &var found)
+            s = self.stmts[s].next
+        }
+        if before < 0 {
+            let unwritten = target >= 0 && self.init_unwritten_edge(f, b) == target
+            let accesses = self.init_term_accesses(f, b, &facts)
+            self.note_settings(&accesses, &facts, q, if unwritten { self.calls[block.call].dest } else { -1 }, &var found)
+        }
+        found
+    }
+
+    // `accesses`' effect on path `q`, but for a write of place `skip`.
+    func note_settings(&self, accesses: &Vector<MirAccess>, facts: &MirInit, q: Int, skip: Int, found: &var Int) {
+        var k = 0
+        while k < accesses.len() {
+            let a = accesses[k]
+            k = k + 1
+            let sets = mir_init_access_sets(&a)
+            if sets == 0 || (a.kind == MirAccessKind.Write && a.place == skip) {
+                continue
+            }
+            var up = q
+            while up >= 0 && up != a.path {
+                up = facts.path_parent[up]
+            }
+            if up >= 0 {
+                found = if sets == MIR_INIT_DROPPED { MIR_SETS_DROPPED } else { MIR_SETS_OTHER }
+            }
         }
     }
 

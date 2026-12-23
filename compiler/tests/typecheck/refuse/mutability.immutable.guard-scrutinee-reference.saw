@@ -1,0 +1,16 @@
+// refuses: mutability.immutable at 13:36
+// errors: 1
+// message: and a guard only reads `o`
+// a scrutinee behind a `&var` parameter
+
+func clear(o: &var Int?) -> Bool {
+    o = None
+    true
+}
+
+func first(o: &var Int?) -> Int {
+    match o {
+        case Some(n) if clear(&var o) -> n,
+        case _ -> 0
+    }
+}

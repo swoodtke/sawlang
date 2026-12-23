@@ -1,0 +1,11 @@
+// refuses: mutability.immutable at 7:11
+// errors: 1
+// message: `c` is a parameter taken by value
+// a parameter taken by value
+
+func f(c: Int?) {
+    match c {
+        case Some(borrow var n) -> { n += 1 },
+        case None -> {}
+    }
+}

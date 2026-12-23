@@ -9383,7 +9383,8 @@ extension TcProgram {
         }
         if place && (named || tupled) && not self.has_error(t) && self.is_optional(t) {
             self.lend_heads[head] = true
-            self.lend_mode(subject, writable || marks)
+            let writes = tupled && self.pattern_binds(target) == TcArmBinds.Writes
+            self.lend_mode(subject, writable || marks || writes)
             var kind = PatternHead.IfLet
             if guarded {
                 kind = PatternHead.GuardLet
@@ -9420,8 +9421,15 @@ extension TcProgram {
             self.check_marks(target, subject, from, if loops { "while let " } else { "if let " })
             return
         }
-        if from == TcOrigin.Borrowed && self.pattern_binds(target) != TcArmBinds.Nothing {
+        let binds = self.pattern_binds(target)
+        if from == TcOrigin.Borrowed && binds != TcArmBinds.Nothing {
             self.lend_heads[head] = true
+            // A `var` payload under the tuple writes the place it is borrowed
+            // in, as a `match` arm's does, so the subject is a write position
+            // (SL-1397).
+            if tupled && binds == TcArmBinds.Writes {
+                self.lend_mode(subject, true)
+            }
         }
         if from == TcOrigin.Place && self.has_alt(head, Alt.Stmt_Guard_Let) && self.uncopied_part(target, payload) >= 0 {
             self.refuse_guard_borrow(target, subject, payload)
@@ -9438,14 +9446,19 @@ extension TcProgram {
         self.bind_target(target, payload, from)
     }
 
-    // Whether a pattern of `match` `e` holds a `&var` binding.
+    // Whether a pattern of `match` `e` holds a binding that writes the
+    // original, a `&var` one or `borrow var`, its deprecated spelling.
     func arm_marks(&self, e: Int) -> Bool {
         let n = self.child_count(e)
         var k = 0
         while k < n {
             let arm = self.child(e, k)
             k = k + 1
-            if self.has_alt(arm, Alt.Expr_MatchArm) && self.first_mark(self.res.first_node_child(arm)) >= 0 {
+            if not self.has_alt(arm, Alt.Expr_MatchArm) {
+                continue
+            }
+            let pattern = self.res.first_node_child(arm)
+            if self.first_mark(pattern) >= 0 || self.first_pattern(pattern, Alt.Pat_BorrowBinding_Var) >= 0 {
                 return true
             }
         }

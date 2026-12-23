@@ -1,0 +1,23 @@
+// Conformance row V260 — a `match`'s guard never writes the value it matches
+//
+// The arm's `p` reads the element where it sits, and a guard that fails hands
+// the element to the next arm, so the guard may not clear it: the name would
+// read a payload that is gone (SL-1398).
+// EXPECT: error
+// EXPECT-ERROR-RULE: mutability.immutable
+// EXPECT-ERROR-CONTAINS: and a guard only reads `slots[0]`
+
+struct Page { number: Int }
+
+func evict(slot: &var Page?) -> Bool {
+    slot = None
+    true
+}
+
+func main() {
+    var slots: [Page?; 2] = [Page(number: 1), Page(number: 2)]
+    match slots[0] {
+        case Some(p) if evict(&var slots[0]) -> print(p.number),
+        case _ -> print("none")
+    }
+}
