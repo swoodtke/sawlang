@@ -1,0 +1,18 @@
+// refuses: type.not-a-value at 13:32
+// errors: 1
+// message: `Item` names the type `(Int, Int)`, which has no constructions: write the value itself
+// an associated type an extension assigns a tuple, called (SL-1388)
+
+trait Source {
+    type Item
+    func next(&self) -> Item
+}
+struct Pairs { n: Int }
+extension Pairs: Source {
+    type Item = (Int, Int)
+    func next(&self) -> Item { Item((self.n, 1)) }
+}
+
+func main() {
+    print(Pairs(n: 1).next().0)
+}

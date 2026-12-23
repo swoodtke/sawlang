@@ -1,0 +1,8 @@
+// refuses: trait.cycle at 6:14
+// errors: 1
+// message: trait `Shape` refines itself: `Shape` -> `Shape`
+// a trait that lists itself as a parent (SL-1393)
+
+trait Shape: Shape { func area(&self) -> Int }
+
+func main() { }

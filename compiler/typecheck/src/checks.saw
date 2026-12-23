@@ -524,6 +524,7 @@ extension TcProgram {
     // ENTRY POINTS:
     //     tc_check_derived_conformances
     public func check_derived_conformances(&var self, layer: &FrontLayer) {
+        self.check_trait_cycles(&layer)
         self.check_deinit_parents(&layer)
         self.check_assertion_positions(&layer)
         var k = layer.tc_conformance_first
@@ -600,6 +601,105 @@ extension TcProgram {
         }
         try! msg.append("; a conformance requires the parent and never grants it")
         self.refuse_in(c.module, c.node, "conformance.derived-parent", msg.build())
+    }
+
+    // A trait that refines itself, directly or through its parents, refused
+    // once per cycle at the parent that starts it. No type could conform to one
+    // trait of the cycle before the others, and a parent list is finite only
+    // where it ends (spec, Traits). A cycle lies in one layer, since an earlier
+    // layer names none of this one's traits.
+    func check_trait_cycles(&var self, layer: &FrontLayer) {
+        let first = layer.decl_first
+        let n = self.res.decls.len() - first
+        var reported = tc_bools(n)
+        var k = 0
+        while k < n {
+            let d = first + k
+            k = k + 1
+            let info = self.res.decls[d]
+            if info.kind != ResDeclKind.Trait || info.node < 0 || reported[d - first] {
+                continue
+            }
+            let path = self.trait_cycle(d)
+            if path.len() == 0 {
+                continue
+            }
+            var msg = StringBuilder()
+            try! msg.append("trait `")
+            try! msg.append(self.res.decl_path(d))
+            try! msg.append("` refines itself: ")
+            var j = 0
+            while j < path.len() {
+                reported[path[j] - first] = true
+                try! msg.append("`")
+                try! msg.append(self.res.decl_path(path[j]))
+                try! msg.append("` -> ")
+                j = j + 1
+            }
+            try! msg.append("`")
+            try! msg.append(self.res.decl_path(d))
+            try! msg.append("`; a parent is a trait this one adds to, so none may lead back to it")
+            let next = if path.len() > 1 { path[1] } else { d }
+            let site = self.parent_node(d, next)
+            self.refuse_in(info.module, if site >= 0 { site } else { info.leaf }, "trait.cycle", msg.build())
+        }
+    }
+
+    // The traits on a shortest path from trait `d` through its parents back to
+    // `d`, `d` first, or an empty list where none leads back.
+    func trait_cycle(&self, d: Int) -> Vector<Int> {
+        var found = Vector<Int>()
+        var from = Vector<Int>()
+        try! found.push(d)
+        try! from.push(-1)
+        var at = 0
+        while at < found.len() {
+            let s = self.sigs[found[at]]
+            var k = 0
+            while k < s.trait_count {
+                let parent = self.traits[s.trait_first + k]
+                k = k + 1
+                if parent == d {
+                    var back = Vector<Int>()
+                    var step = at
+                    while step >= 0 {
+                        try! back.push(found[step])
+                        step = from[step]
+                    }
+                    var path = Vector<Int>()
+                    var j = back.len() - 1
+                    while j >= 0 {
+                        try! path.push(back[j])
+                        j = j - 1
+                    }
+                    return move path
+                }
+                if not tc_contains(&found, parent) {
+                    try! found.push(parent)
+                    try! from.push(at)
+                }
+            }
+            at = at + 1
+        }
+        Vector<Int>()
+    }
+
+    // The path in trait `d`'s parent list that names trait `parent`, or -1.
+    func parent_node(&self, d: Int, parent: Int) -> Int {
+        let node = self.res.decls[d].node
+        let n = self.child_count(node)
+        var k = 0
+        while k < n {
+            let c = self.child(node, k)
+            k = k + 1
+            if self.has_alt(c, Alt.Type_Path) {
+                let b = self.binding_at(self.child(c, self.child_count(c) - 1))
+                if b.kind == ResBindKind.Decl && b.decl == parent {
+                    return c
+                }
+            }
+        }
+        -1
     }
 
     // A user trait listing `Deinit` as a parent. Only the copy policies,

@@ -1,0 +1,2 @@
+import shapes.{Shape as Outline}
+public trait Shape: Outline { func area(&self) -> Int }

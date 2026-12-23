@@ -1,0 +1,11 @@
+// refuses: type.not-a-value at 9:13
+// errors: 2
+// message: `shapes.Shape` is a trait, which a call does not build
+// a trait of another module called through its qualifier, and through the name
+// an import gives it (SL-1388)
+import shapes
+import shapes.{Shape as Outline}
+func main() {
+    let a = shapes.Shape(1)
+    let b = Outline(1)
+}

@@ -1,0 +1,13 @@
+// refuses: loan.window-root at 11:14
+// an `if let` over a conditional lend whose payload is ExplicitCopy: no `let`
+// takes the lend, so the refusal names the `.copy()` that builds (SL-1395)
+// message: `row` now holds `rows.first()`'s place for this block, so `rows` is borrowed until the `}`. To work on `rows` inside it, copy the payload out first: `if let row = rows.first().copy() { … }`
+
+func main() {
+    var rows = Vector<Vector<Int>>()
+    try! rows.push([1])
+    if let row = rows.first() {
+        print(row.len())
+        try! rows.push([3])
+    }
+}

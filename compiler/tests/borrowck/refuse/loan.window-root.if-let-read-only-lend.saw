@@ -1,0 +1,21 @@
+// refuses: loan.window-root at 19:9
+// an `if let` over a stored Optional that an accessor lends read-only, where
+// `take()` has no writable place to empty (SL-1395)
+// message: To work on `shelf` inside it, copy the payload out first: `if let row = shelf[0].copy() { … }`
+
+struct Shelf<T> { items: Vector<T>, seen: Int }
+extension Shelf<T>: NoCopy {}
+extension Shelf<T> {
+    func [](&self, index: Int) borrows -> &T { lend self.items[index] }
+}
+
+func main() {
+    var rows = Vector<Vector<Int>?>()
+    try! rows.push([1])
+    var shelf = Shelf<Vector<Int>?>(items: move rows, seen: 0)
+
+    if let row = shelf[0] {
+        print(row.len())
+        shelf.seen = 1
+    }
+}

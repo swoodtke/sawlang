@@ -1,0 +1,11 @@
+// refuses: call.not-callable at 6:5
+// message: this is called, and it is a `Int`, not a function
+// a const generic parameter called: it is a value of its declared type (SL-1388)
+
+func width<const N: Int>() -> Int {
+    N(1)
+}
+
+func main() {
+    print(width<3>())
+}

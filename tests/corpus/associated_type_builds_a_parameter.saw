@@ -1,0 +1,24 @@
+// An associated type an extension assigns a type parameter is built as the
+// parameter is, through the bound's init requirement (SL-1388).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 4
+
+trait Make { init(size: Int) -> Self }
+struct Tally { size: Int }
+extension Tally: Make {}
+
+trait Source {
+    type Item
+    func next(&self) -> Item
+}
+struct Repeat<T: Make> { size: Int }
+extension Repeat<T: Make>: Source {
+    type Item = T
+    func next(&self) -> Item { Item(size: self.size) }
+}
+
+func main() {
+    print(Repeat<Tally>(size: 4).next().size)
+}

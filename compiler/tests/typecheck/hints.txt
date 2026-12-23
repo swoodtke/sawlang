@@ -949,3 +949,227 @@ func main() { }
 // says: write `if &var p = … { … }`
 func f(o: &var Int?) { if let &var p = o { p = 1 } }
 func main() { }
+
+=== trait-called-to-conform
+// text: NoCopy
+// also: let s = NoCopy(r) => let s = move r
+// also: struct Res { id: Int } => struct Res { id: Int }\nextension Res: NoCopy {}
+// apply: NoCopy
+// says: write `extension Res: NoCopy {}` beside its declaration
+struct Res { id: Int }
+func main() { let r = Res(id: 1); let s = NoCopy(r); print(s.id) }
+
+=== trait-called-with-requirements
+// text: Shape
+// also: Shape(r) => move r
+// also: struct Res { id: Int } => struct Res { id: Int }\nextension Res: Shape { func area(&self) -> Int { 1 } }
+// apply: Shape
+// says: write `extension Res: Shape { ... }`
+trait Shape { func area(&self) -> Int }
+struct Res { id: Int }
+func main() { let r = Res(id: 1); let s = Shape(r); print(s.id) }
+
+=== trait-called-on-a-conforming-value
+// text: Shape
+// also: Shape(Res(id: 1)) => Box<any Shape>.make(Res(id: 1))
+// apply: Shape
+// says: `Box<any Shape>.make(...)`
+trait Shape { func area(&self) -> Int }
+struct Res { id: Int }
+extension Res: Shape { func area(&self) -> Int { self.id } }
+func main() { let s = Shape(Res(id: 1)); print(s.area()) }
+
+=== trait-called-in-a-generic
+// text: Make
+// also: Make(size: 1) => T(size: 1)
+// apply: Make
+// says: `T(...)`
+trait Make { init(size: Int) -> Self }
+func made<T: Make>() -> T { Make(size: 1) }
+func main() { }
+
+=== associated-type-called
+// text: Item
+// also: Item(1) } => self.make_first() }\n    func make_first(&self) -> Item
+// apply: Item
+// says: `func make(...) -> Item`
+trait Source {
+    type Item
+    func first(&self) -> Item { Item(1) }
+}
+func main() { }
+
+=== type-argument-of-a-function
+// text: make
+// also: = make<T>() => = make<Int>()
+// apply: make<T>
+func make<T>() -> T? { None }
+func main() { let x = make(); print(x.is_none()) }
+
+=== type-argument-of-an-imported-function
+// text: m.make
+// also: m.make<T> => m.make<Int>
+// apply: m.make<T>
+import m
+func main() { let x = m.make(); print(x.is_none()) }
+--- m.saw
+public func make<T>() -> T? { None }
+
+=== type-argument-of-a-renamed-function
+// text: build
+// also: build<T> => build<Int>
+// apply: build<T>
+import m.{make as build}
+func main() { let x = build(); print(x.is_none()) }
+--- m.saw
+public func make<T>() -> T? { None }
+
+=== type-arguments-beside-a-solved-one
+// text: pair
+// also: = pair<A, B>( => = pair<Int, String>(
+// apply: pair<A, B>
+func pair<A, B>(a: A) -> B? { None }
+func main() { let x = pair(1); print(x.is_none()) }
+
+=== const-argument-of-a-function
+// text: width
+// also: width<N> => width<4>
+// apply: width<N>
+func width<const N: Int>() -> Int { N }
+func main() { print(width()) }
+
+=== const-argument-no-length-binds
+// text: width
+// also: width<N> => width<1>
+// apply: width<N>
+// says: only inside a length or an argument such as `N + 1`
+func width<const N: Int>(xs: [Int; N + 1]) -> Int { N }
+func main() { print(width([1, 2])) }
+
+=== type-argument-of-a-method
+// text: r.make
+// also: r.make<T> => r.make<Int>
+// apply: r.make<T>
+struct Res { id: Int }
+extension Res { func make<T>(&self) -> T? { None } }
+func main() { let r = Res(id: 1); let x = r.make(); print(x.is_none()) }
+
+=== type-argument-of-a-method-on-a-call
+// text: res().make
+// also: make<T>() => res().make<Int>()
+// apply: make<T>
+struct Res { id: Int }
+extension Res { func make<T>(&self) -> T? { None } }
+func res() -> Res { Res(id: 1) }
+func main() { let x = res().make(); print(x.is_none()) }
+
+=== type-argument-of-a-static-method
+// text: Res.make
+// also: Res.make<T> => Res.make<Int>
+// apply: Res.make<T>
+struct Res { id: Int }
+extension Res { static func make<T>() -> T? { None } }
+func main() { let x = Res.make(); print(x.is_none()) }
+
+=== type-argument-of-a-static-on-a-generic-type
+// text: Wrap.count
+// also: Wrap<T>.count => Wrap<Int>.count
+// apply: Wrap<T>.count
+struct Wrap<T> { value: T }
+extension Wrap<T> { static func count() -> Int { 3 } }
+func main() { print(Wrap.count()) }
+
+=== type-argument-of-a-construction
+// text: Vector
+// also: Vector<T> => Vector<Int>
+// apply: Vector<T>
+func main() { let x = Vector(); print(x.len()) }
+
+=== type-arguments-of-a-case
+// text: Either.Left
+// also: Either<A, B>.Left => Either<Int, String>.Left
+// apply: Either<A, B>.Left
+enum Either<A, B> { case Left(a: A), case Right(b: B) }
+func main() { let x = Either.Left(a: 1); print(1) }
+
+=== type-argument-of-a-bare-case
+// text: Maybe.Nothing
+// also: Maybe<T>.Nothing => Maybe<Int>.Nothing
+// apply: Maybe<T>.Nothing
+enum Maybe<T> { case Nothing, case Just(value: T) }
+func main() { let x = Maybe.Nothing; match x { case Nothing -> print(0), case Just(v) -> print(1) } }
+
+=== head-window-over-an-explicit-copy
+// text: rows
+// also: rows.first() { => rows.first().copy() {
+// apply: rows
+// says: `if let row = rows.first().copy() { … }`
+func main() {
+    var rows: Vector<Vector<Int>> = [[1]]
+    if let row = rows.first() { print(row.len()); try! rows.push([3]) }
+}
+
+=== head-window-over-an-explicit-copy-parameter
+// text: rows
+// also: rows.first() { => rows.first().copy() {
+// apply: rows
+// says: `if let row = rows.first().copy() { … }`
+func grow<T: ExplicitCopy>(rows: &var Vector<T>, last: T) {
+    if let row = rows.first() { try! rows.push(move last) }
+}
+func main() { }
+
+=== head-window-over-a-copy
+// text: rows
+// also: if let row = rows.first() { => let row = rows.first()\n    if let row = row {
+// apply: rows
+// says: `let row = rows.first()`
+func main() {
+    var rows: Vector<Int> = [1]
+    if let row = rows.first() { print(row); try! rows.push(3) }
+}
+
+=== head-window-over-a-tuple
+// text: pairs
+// also: pairs.first() { => pairs.first().copy() {
+// apply: pairs
+// says: `if let (name, count) = pairs.first().copy() { … }`
+func main() {
+    var pairs = Vector<(String, Int)>()
+    if let (name, count) = pairs.first() { let _ = pairs.pop(); print("{name} {count}") }
+}
+
+=== head-window-over-a-read-only-lend
+// text: shelf
+// also: shelf[0] { => shelf[0].copy() {
+// apply: shelf
+// says: `if let row = shelf[0].copy() { … }`
+struct Shelf<T> { items: Vector<T>, seen: Int }
+extension Shelf<T>: NoCopy {}
+extension Shelf<T> { func [](&self, index: Int) borrows -> &T { lend self.items[index] } }
+func main() {
+    var shelf = Shelf<Vector<Int>?>(items: Vector<Vector<Int>?>(), seen: 0)
+    if let row = shelf[0] { print(row.len()); shelf.seen = 1 }
+}
+
+=== head-window-over-no-copy
+// text: held
+// also: ; try! held.push(Res(id: 2)) } => }\n    try! held.push(Res(id: 2))
+// apply: held
+// says: finish with `res` and close this block first
+struct Res { id: Int }
+extension Res: NoCopy {}
+func main() {
+    var held = Vector<Res>()
+    if let res = held.first() { print(res.id); try! held.push(Res(id: 2)) }
+}
+
+=== head-window-that-writes
+// text: rows
+// also: ; try! rows.push([3]) } => }\n    try! rows.push([3])
+// apply: rows
+// says: finish with `row` and close this block first
+func main() {
+    var rows: Vector<Vector<Int>> = [[1]]
+    if &var row = rows.find(0) { try! row.push(2); try! rows.push([3]) }
+}

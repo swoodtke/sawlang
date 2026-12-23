@@ -1,0 +1,7 @@
+// refuses: trait.cycle at shapes.saw:2:21
+// errors: 1
+// message: trait `Shape` refines itself: `Shape` -> `Shape`
+// an imported module's trait that reaches itself through the name its own
+// import gives it (SL-1393)
+import shapes
+func main() { }

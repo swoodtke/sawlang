@@ -3279,6 +3279,16 @@ trait ExplicitCopy: Deinit {
 }
 ```
 
+**A trait never refines itself**, directly or through its parents. A cycle is
+refused at the first trait on it, and the message names the path:
+
+```saw-error
+// error-rule: trait.cycle
+// error-contains: trait `Shape` refines itself: `Shape` -> `Solid` -> `Shape`
+trait Shape: Solid { func area(&self) -> Int }
+trait Solid: Shape { func volume(&self) -> Int }
+```
+
 **An associated type may carry bounds and the `borrows` marker.** A bound list
 is spelled as a generic parameter's: `type Iter: LendingIterator`, or
 `type Iter: A + B`. `borrows type Iter` declares that every conformer assigns a
@@ -16410,7 +16420,7 @@ spelling:
 // error-contains: cannot infer type argument `T` of `Vector`
 let v = Vector()
 // error: cannot infer type argument `T` of `Vector`: nothing in the call
-//        determines it; write it, as `<T = ...>` does for a type
+//        determines it; write `Vector<T>` with a type for `T`
 ```
 
 **Default type parameters.** A trailing type parameter may declare a **default

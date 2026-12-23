@@ -207,8 +207,14 @@ extension MirProgram {
     // scope, and the conformances its module's code, test code when the
     // declaration is test-only, may use.
     public func satisfies_here(&var self, t: Int, tr: Int) -> Bool {
-        let d = self.funcs[self.cur].decl
-        let viewer = self.funcs[self.cur].module
+        let f = self.cur
+        self.satisfies_in(f, t, tr)
+    }
+
+    // `satisfies_here`, for function `f`.
+    public func satisfies_in(&var self, f: Int, t: Int, tr: Int) -> Bool {
+        let d = self.funcs[f].decl
+        let viewer = self.funcs[f].module
         var ext = -1
         var in_test = false
         if d >= 0 {

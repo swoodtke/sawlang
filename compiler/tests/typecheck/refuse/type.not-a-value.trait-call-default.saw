@@ -1,0 +1,11 @@
+// refuses: type.not-a-value at 7:23
+// errors: 1
+// message: `Shape` is a trait, which a call does not build: build a type that conforms to it
+// a trait called in a parameter's default value (SL-1388)
+
+trait Shape { func area(&self) -> Int }
+func scaled(by: Int = Shape(1)) -> Int { by }
+
+func main() {
+    print(scaled())
+}

@@ -1,0 +1,11 @@
+// refuses: type.not-a-value at 8:43
+// errors: 1
+// message: `Item` is an associated type, which each conforming type names and a call does not build: declare a requirement that returns one, as `func make(...) -> Item`, and call it
+// a trait's own associated type called in a default body (SL-1388)
+
+trait Source {
+    type Item
+    func first(&self) -> Int { let made = Item(1); 2 }
+}
+
+func main() { }

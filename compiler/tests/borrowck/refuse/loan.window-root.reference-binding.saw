@@ -1,6 +1,7 @@
-// refuses: loan.window-root at 11:14
-// a lent place is held to the `}`, past the binding's last use (SL-1383)
-// message: `v` is borrowed exclusively here while the window of `find` opened at 9:5 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root is reached only through the window's binding
+// refuses: loan.window-root at 12:14
+// a lent place is held to the `}`, past the binding's last use, and a copy
+// would not take the binding's writes (SL-1383)
+// message: `p` now holds `v.find(0)`'s place for this block, so `v` is borrowed until the `}`. To work on `v`, finish with `p` and close this block first: a write to a copy would not reach `v`
 
 struct Part { n: Int }
 

@@ -1,17 +1,42 @@
-// warns: 2
+// warns: 3
 // lint: unmarked-var
 // fix: none
 // a tuple whose `var` writes the parts of the original is reported and left as
-// written, since `&var` takes one name (SL-1383)
+// written, since `&var` takes one name: an `if`, a `while`, and a `for` over an
+// iterator that lends `&var` (SL-1383)
 // message: `var (a, b)` binds the parts of the original, and a later release refuses it unmarked: bind the whole, `if &var pair = …`, and write `pair.0`
 // message: bind the whole, `while &var pair = …`, and write `pair.0`
+// message: bind the whole, `for &var pair in …`, and write `pair.0`
+
+struct Ledger { pairs: Vector<(Int, Int)> }
+extension Ledger: NoCopy {}
+
+borrows struct PairWalk {
+    ledger: &var Ledger
+    index: Int
+}
+
+extension PairWalk: LendingIterator {
+    type Item = (Int, Int)
+    func next(&var self) borrows -> &var (Int, Int)? {
+        if self.index >= self.ledger.pairs.len() { return None }
+        let i = self.index
+        self.index = i + 1
+        lend self.ledger.pairs[i]
+    }
+}
+
+extension Ledger {
+    func each_pair(&var self) borrows -> PairWalk { PairWalk(ledger: lends self, index: 0) }
+}
 
 func main() {
-    var pairs: Vector<(Int, Int)> = [(1, 2)]
-    if var (a, b) = pairs.find(0) { a = b }
-    while var (a, _) = pairs.find(0) {
+    var ledger = Ledger(pairs: [(1, 2)])
+    if var (a, b) = ledger.pairs.find(0) { a = b }
+    while var (a, _) = ledger.pairs.find(0) {
         a = 3
         break
     }
-    print(pairs[0].0)
+    for var (a, b) in ledger.each_pair() { a = b + 7 }
+    print(ledger.pairs[0].0)
 }

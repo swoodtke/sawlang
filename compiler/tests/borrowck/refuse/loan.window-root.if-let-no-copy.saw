@@ -1,0 +1,16 @@
+// refuses: loan.window-root at 14:14
+// an `if let` over a conditional lend whose payload has no copy: only finishing
+// with the name frees the root (SL-1395)
+// message: `res` now holds `held.first()`'s place for this block, so `held` is borrowed until the `}`. To work on `held`, finish with `res` and close this block first: a `
+// message: Res` has no copy to work on instead
+
+struct Res { id: Int }
+extension Res: NoCopy {}
+
+func main() {
+    var held = Vector<Res>()
+    if let res = held.first() {
+        print(res.id)
+        try! held.push(Res(id: 2))
+    }
+}

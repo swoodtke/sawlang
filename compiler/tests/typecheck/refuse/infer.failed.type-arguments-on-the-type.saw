@@ -1,0 +1,13 @@
+// refuses: infer.failed at 11:19
+// errors: 2
+// message: nothing in the call determines it; write `Pair<A, B>.empty` with an argument for each
+// a static on a generic type: its arguments go on the type (SL-1394)
+
+struct Pair<A, B> { first: A?, second: B? }
+extension Pair<A, B> {
+    static func empty() -> Pair<A, B> { Pair(first: None, second: None) }
+}
+func main() {
+    let nothing = Pair.empty()
+    print(nothing.first.is_none())
+}

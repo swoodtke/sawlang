@@ -5443,9 +5443,98 @@ extension TcProgram {
         var msg = StringBuilder()
         try! msg.append("the type arguments of `")
         try! msg.append(self.res.decl_path(d))
-        try! msg.append("` cannot be inferred here; write them, or give the position a type")
+        try! msg.append("` cannot be inferred here")
+        try! msg.append(self.written_arguments_hint(e, d))
+        try! msg.append(", or give the position a type")
         self.refuse(e, "infer.failed", msg.build())
         self.error_type
+    }
+
+    // "; write `make<T>` with a type for `T`": where `e`, a call or a case,
+    // takes the type arguments of `owner`, the generic function it calls or
+    // the generic type its head names, spelled as this file names the head.
+    // A type's own arguments go on the type and a function's on its name, so
+    // `W.make()` over a generic `W` is written `W<A>.make`. The names of the
+    // parameters stand where the reader's arguments go. An implicit case has
+    // no head to write them on, so its enum is named.
+    func written_arguments_hint(&var self, e: Int, owner: Int) -> String {
+        self.ensure_generics(owner)
+        let s = self.sigs[owner]
+        let calls = self.is_call_alt(e)
+        let callee = if calls { self.res.first_node_child(e) } else { e }
+        let info = self.res.decls[owner]
+        var head = self.name_text(info.name)
+        var tail = ""
+        if self.has_alt(callee, Alt.Expr_Name) || self.has_alt(callee, Alt.Expr_Member) {
+            var node = callee
+            let on_type = info.kind == ResDeclKind.Struct || info.kind == ResDeclKind.Enum
+            if on_type && not self.constructs_at(e) && self.has_alt(callee, Alt.Expr_Member) {
+                node = self.res.first_node_child(callee)
+                tail = self.text(self.current, self.res.first_leaf(callee))
+            }
+            let path = self.dotted_text(node)
+            if path.len() > 0 && not path.equals("Self") {
+                head = path
+            }
+        }
+        // A trailing parameter with a default may stay off the list, unless
+        // every one has a default.
+        var count = s.generic_count
+        while count > 0 && self.generics[s.generic_first + count - 1].default_type >= 0 {
+            count = count - 1
+        }
+        if count == 0 {
+            count = s.generic_count
+        }
+        var out = StringBuilder()
+        try! out.append("; write `")
+        try! out.append(head)
+        try! out.append("<")
+        var k = 0
+        while k < count {
+            if k > 0 {
+                try! out.append(", ")
+            }
+            try! out.append(self.name_text(self.generics[s.generic_first + k].name))
+            k = k + 1
+        }
+        try! out.append(">")
+        if tail.len() > 0 {
+            try! out.append(".")
+            try! out.append(tail)
+        }
+        if count == 1 {
+            let g = self.generics[s.generic_first]
+            try! out.append(if g.is_const { "` with a value for `" } else { "` with a type for `" })
+            try! out.append(self.name_text(g.name))
+            try! out.append("`")
+        } else {
+            try! out.append("` with an argument for each")
+        }
+        out.build()
+    }
+
+    // Whether `e` is a call whose whole head names the type it constructs.
+    func constructs_at(&self, e: Int) -> Bool {
+        let at = self.res_call_at[e]
+        at >= 0 && self.res.calls[at].classification == ResCallClass.Init
+    }
+
+    // `a.b.c` where expression `e` is names and members alone, without the type
+    // arguments any of them writes; "" for any other expression.
+    func dotted_text(&self, e: Int) -> String {
+        let name = self.res.first_leaf(e)
+        if self.has_alt(e, Alt.Expr_Name) {
+            return self.text(self.current, name)
+        }
+        if not self.has_alt(e, Alt.Expr_Member) {
+            return ""
+        }
+        let base = self.dotted_text(self.res.first_node_child(e))
+        if base.len() == 0 {
+            return ""
+        }
+        "{base}.{self.text(self.current, name)}"
     }
 
     // `t.0`: a tuple's element.
@@ -9877,9 +9966,16 @@ extension TcProgram {
     }
 
     // Whether `PLACE.take()` compiles for place `e`, as far as a hint may
-    // say: every lend on the way, a subscript's or a call's, has an accessor
-    // lending writably, and the root under them is writable.
+    // say: every lend on the way has an accessor lending writably, and the
+    // root under them is writable.
     func take_reaches(&self, e: Int) -> Bool {
+        let root = self.writable_lend_root(e)
+        root >= 0 && self.hint_root(root).writable
+    }
+
+    // The place under every lend on the way to place `e`, a subscript's or a
+    // call's, or -1 where one of them has no accessor lending writably.
+    public func writable_lend_root(&self, e: Int) -> Int {
         var at = e
         var steps = 0
         while steps < 64 && at >= 0 {
@@ -9888,16 +9984,16 @@ extension TcProgram {
             if c >= 0 {
                 let call = self.calls[c]
                 if not self.lends_writably(call.target) && not self.lends_writably(call.twin) {
-                    return false
+                    return -1
                 }
                 at = self.call_receiver(at)
             } else if self.has_alt(at, Alt.Expr_Member) || self.has_alt(at, Alt.Expr_TupleIndex) || self.payload_step(at) || self.has_alt(at, Alt.Expr_Paren) {
                 at = self.res.first_node_child(at)
             } else {
-                return self.hint_root(at).writable
+                return at
             }
         }
-        false
+        -1
     }
 
     // Whether declaration `d` is an accessor that lends a writable place.
@@ -11286,6 +11382,16 @@ extension TcProgram {
         if t < 0 {
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
+        }
+        let owner = self.param_owner(b.node)
+        let index = self.param_index(b.node)
+        if owner >= 0 && index >= 0 {
+            // A const parameter is a value, not a type.
+            let declared = self.const_parameter_declared_type(owner, index)
+            if declared >= 0 {
+                let callee = self.res.first_node_child(e)
+                return self.call_function_value(e, callee, declared, &args)
+            }
         }
         self.bound_construction(e, t, &args, want)
     }
@@ -13966,6 +14072,11 @@ extension TcProgram {
                     if info.kind == ResDeclKind.Alias && not self.has_error(aliased) {
                         return self.alias_construct(e, callee, b.decl, &args)
                     }
+                    if aliased >= 0 && self.kind_of(aliased) == TcKind.Param {
+                        // An associated type that names a type parameter is
+                        // built as the parameter is.
+                        return self.bound_construction(e, aliased, &args, want)
+                    }
                 }
             }
         } else if b.kind == ResBindKind.SelfType && b.decl >= 0 && self.is_nominal(b.decl) {
@@ -13974,6 +14085,7 @@ extension TcProgram {
         let leaf = self.res.first_leaf(callee)
         if d < 0 {
             self.type_args_alone(&args)
+            self.refuse_unbuildable(e, callee, b, &args)
             let poisoned = self.error_type
             return self.set_type(e, poisoned, false)
         }
@@ -14058,6 +14170,113 @@ extension TcProgram {
             return self.set_type(e, poisoned, false)
         }
         self.resolve_call(e, &cands, &args, &pinned, -1, want)
+    }
+
+    // Refuses call `e`, whose head names a declaration no call builds: a
+    // trait, an associated type, or one an extension assigns a type with no
+    // constructions, a tuple's or a function's. Silent only where resolution
+    // or the assigned type is refused already, which leaves the call poisoned.
+    // The arguments are typed.
+    func refuse_unbuildable(&var self, e: Int, callee: Int, b: ResBinding, args: &TcArgs) {
+        if b.kind == ResBindKind.Error || b.kind == ResBindKind.Unbound {
+            return
+        }
+        let m = self.current
+        let head = self.text(m, callee)
+        let kind = if b.decl >= 0 { self.res.decls[b.decl].kind } else { ResDeclKind.Alias }
+        var msg = StringBuilder()
+        try! msg.append("`")
+        try! msg.append(head)
+        if kind == ResDeclKind.Trait {
+            try! msg.append("` is a trait, which a call does not build")
+            try! msg.append(self.conforming_text(b.decl, head, &args))
+        } else if kind == ResDeclKind.AssocType {
+            try! msg.append("` is an associated type, which each conforming type names and a call does not build: declare a requirement that returns one, as `func make(...) -> ")
+            try! msg.append(head)
+            try! msg.append("`, and call it")
+        } else if b.decl >= 0 && (kind == ResDeclKind.Alias || kind == ResDeclKind.TypeAssign) {
+            let named = self.alias_type(b.decl, -1)
+            if named < 0 || self.has_error(named) {
+                return
+            }
+            try! msg.append("` names the type `")
+            try! msg.append(self.type_text(named))
+            try! msg.append("`, which has no constructions: write the value itself")
+        } else {
+            try! msg.append("` names a type, a module or a trait, not a value")
+        }
+        self.refuse(e, "type.not-a-value", msg.build())
+    }
+
+    // What a call of trait `tr`, written `head`, may have meant: a conformance
+    // of its one argument's type, the argument behind the trait, or a type
+    // that conforms. A conformance is spelled whole only where it surely
+    // compiles.
+    func conforming_text(&var self, tr: Int, head: String, args: &TcArgs) -> String {
+        var t = -1
+        if args.values.len() == 1 && args.labels[0] < 0 {
+            t = self.final_type(args.values[0])
+            let inner = self.referent(t)
+            if inner >= 0 {
+                t = inner
+            }
+        }
+        let d = if t >= 0 && not self.has_error(t) { self.nominal_decl(t) } else { -1 }
+        let known = self.known
+        self.ensure_generics(tr)
+        var out = StringBuilder()
+        let derived = tr == known.send || tr == known.sync || tr == known.unsafe_send || tr == known.unsafe_sync
+        let ruled = derived || tr == known.deinit || tr == known.copy || tr == known.explicit_copy || tr == known.zero_init
+        if d >= 0 && not derived && self.sigs[tr].generic_count == 0 {
+            let env = self.current_decl
+            let ext = self.current_ext
+            let viewer = self.current
+            let in_test = self.current_test
+            let own = self.res.decls[d].module == viewer && (self.is_struct_decl(d) || self.is_enum_decl(d))
+            if self.satisfies(t, tr, env, ext, viewer, in_test) {
+                try! out.append(": a value that conforms is used as it is")
+                if not self.is_primitive_decl(d) && self.object_safety_reason(tr).len() == 0 {
+                    try! out.append(", and `Box<any ")
+                    try! out.append(head)
+                    try! out.append(">.make(...)` holds one of any conforming type")
+                }
+                return out.build()
+            }
+            let undecided = tr != known.no_copy || self.declared_policy(d) < 0
+            if own && not ruled && undecided && self.sigs[d].generic_count == 0 {
+                try! out.append(": to make `")
+                try! out.append(self.name_text(self.res.decls[d].name))
+                try! out.append("` conform, write `extension ")
+                try! out.append(self.name_text(self.res.decls[d].name))
+                try! out.append(": ")
+                try! out.append(head)
+                if tr == known.no_copy || self.requires_nothing(tr) {
+                    try! out.append(" \{\}` beside its declaration")
+                } else {
+                    try! out.append(" \{ ... \}` with what the trait requires")
+                }
+                return out.build()
+            }
+        }
+        try! out.append(": build a type that conforms to it")
+        let members = self.members_of(tr)
+        var k = 0
+        while k < members.len() {
+            if self.res.decls[members[k]].kind == ResDeclKind.InitRequirement {
+                try! out.append(", or, in a function generic over `<T: ")
+                try! out.append(head)
+                try! out.append(">`, `T(...)`")
+                break
+            }
+            k = k + 1
+        }
+        out.build()
+    }
+
+    // Whether trait `tr` declares no member and refines no trait, so an empty
+    // extension conforms to it.
+    func requires_nothing(&self, tr: Int) -> Bool {
+        self.members_of(tr).len() == 0 && self.trait_and_ancestors(tr).len() == 1
     }
 
     // Whether any extension anywhere in the program declares an `init` of
@@ -16361,16 +16580,15 @@ extension TcProgram {
                         try! msg.append(self.res.decl_path(owner))
                         try! msg.append("`: it appears in this call's parameter types only inside a length or an argument such as `")
                         try! msg.append(self.type_text(solve.symbolic_type))
-                        try! msg.append("`, and an argument's length binds a bare `[T; N]` alone; write it on the call")
+                        try! msg.append("`, and an argument's length binds a bare `[T; N]` alone")
                     } else {
                         try! msg.append("cannot infer type argument `")
                         try! msg.append(self.name_text(g.name))
                         try! msg.append("` of `")
                         try! msg.append(self.res.decl_path(owner))
-                        try! msg.append("`: nothing in the call determines it; write it, as `<")
-                        try! msg.append(self.name_text(g.name))
-                        try! msg.append(" = ...>` does for a type")
+                        try! msg.append("`: nothing in the call determines it")
                     }
+                    try! msg.append(self.written_arguments_hint(e, owner))
                     self.refuse(e, "infer.failed", msg.build())
                     solve.sol[k] = self.error_type
                 }
@@ -18778,7 +18996,13 @@ extension TcProgram {
             } else if direct == TcUse.Copy || direct == TcUse.Temp || direct == TcUse.Move {
                 role = TcRole.Getitem
             } else if (direct == TcUse.Project || direct == TcUse.Test) && not writes && not lent_now && plain && not (lending && self.only_tested(e, &parents)) {
-                role = TcRole.Getitem
+                // A binding head takes the `borrows` member of a pair, and a
+                // getitem derived from it copies: only an element that copies
+                // silently has one, whatever the plain member of the pair is.
+                let element = self.expr_types[e]
+                if not lending || element < 0 || self.has_error(element) || self.copies_silently(element) {
+                    role = TcRole.Getitem
+                }
             }
             self.settle_subscript(at, role, writes, lending)
             let settled = self.calls[at]

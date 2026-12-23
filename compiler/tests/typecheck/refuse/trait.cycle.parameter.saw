@@ -1,0 +1,8 @@
+// refuses: trait.cycle at 6:20
+// errors: 1
+// message: trait `Convert` refines itself: `Convert` -> `Convert`
+// a trait with a type parameter (SL-1393)
+
+trait Convert<To>: Convert { func converted(&self) -> To }
+
+func main() { }

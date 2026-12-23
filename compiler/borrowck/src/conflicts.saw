@@ -23,6 +23,7 @@ import sawparse.grammar.{Alt}
 import sawresolve.collect.{res_is_top_level}
 import sawresolve.dump
 import sawresolve.model.{ResCallClass, ResDeclKind}
+import sawtypecheck.adjust
 import sawtypecheck.bodies.{tc_check_bodies}
 import sawtypecheck.checks.{tc_check_unsafe}
 import sawtypecheck.conform.{TcSubst}
@@ -1255,15 +1256,19 @@ extension BorrowckProgram {
     }
 
     // The `if let`, `if var`, `while let` or `while var` head whose subject
-    // is the lend window call `node` opens, holding its place for the block,
-    // or -1 (typecheck's `lend_heads`).
+    // is the lend window call `node` opens, holding its place for the block
+    // (typecheck's `lend_heads`), or the `&var p = e` of an `if` or a `while`,
+    // which always holds it; -1 for any other.
     func lend_head_of(&var self, node: Int) -> Int {
         if node < 0 {
             return -1
         }
         self.node_parents()
         let head = self.parents[node]
-        if head < 0 || head >= self.mir.tc.lend_heads.len() || not self.mir.tc.lend_heads[head] || self.mir.tc.res.last_node_child(head) != node {
+        if head < 0 || head >= self.mir.tc.lend_heads.len() || self.mir.tc.res.last_node_child(head) != node {
+            return -1
+        }
+        if not self.mir.tc.lend_heads[head] && not self.mir.tc.has_alt(head, Alt.Expr_ReferenceBinding_Name) {
             return -1
         }
         head
@@ -1272,8 +1277,11 @@ extension BorrowckProgram {
     // A root reached inside the block of a head that binds a lend's place:
     // the head holds the place, and the root with it, until the block's `}`,
     // which code written against v0.18.0's copying `if let` does not expect.
-    // Over a conditional lend the way out is an optional copy; over a stored
-    // Optional whose payload does not copy it is `take()` (SL:borrowing §12.5).
+    // Over a stored Optional whose payload does not copy the way out is
+    // `take()`, where the lend is writable. Otherwise it is a copy, an optional
+    // one for a Copy payload and `.copy()` for one that spells it. A payload
+    // with neither, and a head that writes its place, leave only finishing
+    // with the name (SL:borrowing §12.5).
     func report_head_window(&var self, f: Int, a: &BorrowckAccess, n: Int, head: Int, facts: &var BorrowckLoans,
                             reported: &var Vector<Int>) {
         let loan = facts.loans[n]
@@ -1291,12 +1299,37 @@ extension BorrowckProgram {
         try! msg.append(root_text)
         try! msg.append("` is borrowed until the `\}`. To work on `")
         try! msg.append(root_text)
-        if self.mir.tc.has_alt(head, Alt.Expr_OptionalBinding_Let) && not self.mir.tc.lends_conditionally(self.mir.tc.res.last_node_child(head)) {
+        let subject = self.mir.tc.res.last_node_child(head)
+        let lets = self.mir.tc.has_alt(head, Alt.Expr_OptionalBinding_Let)
+        let place = self.mir.tc.final_type(subject)
+        let payload = if self.mir.tc.is_optional(place) { self.mir.tc.arg_of(place, 0) } else { place }
+        let known = self.mir.tc.known
+        let named = not self.mir.tc.has_alt(target, Alt.Pat_Tuple_Positional)
+        if lets && not self.mir.tc.lends_conditionally(subject) && self.mir.tc.writable_lend_root(subject) >= 0 {
             try! msg.append("` inside it, take the payload out first: `if let ")
             try! msg.append(self.mir.tc.text(m, target))
             try! msg.append(" = ")
             try! msg.append(lent)
             try! msg.append(".take() \{ … \}` leaves `None` behind")
+        } else if not lets || not self.mir.satisfies_in(f, payload, known.explicit_copy) {
+            try! msg.append("`, finish with `")
+            try! msg.append(self.mir.tc.text(m, target))
+            try! msg.append("` and close this block first: ")
+            if lets {
+                try! msg.append("a `")
+                try! msg.append(self.mir.tc.type_text(payload))
+                try! msg.append("` has no copy to work on instead")
+            } else {
+                try! msg.append("a write to a copy would not reach `")
+                try! msg.append(root_text)
+                try! msg.append("`")
+            }
+        } else if not named || not self.mir.satisfies_in(f, payload, known.copy) {
+            try! msg.append("` inside it, copy the payload out first: `if let ")
+            try! msg.append(self.mir.tc.text(m, target))
+            try! msg.append(" = ")
+            try! msg.append(lent)
+            try! msg.append(".copy() \{ … \}`")
         } else {
             try! msg.append("` inside it, copy the value out first: `let ")
             try! msg.append(self.mir.tc.text(m, target))

@@ -1,0 +1,13 @@
+// refuses: loan.window-root at 10:17
+// a tuple head over a conditional lend: no `let` names the parts of an
+// Optional, so a Copy payload's way out is `.copy()` too (SL-1395)
+// message: To work on `pairs` inside it, copy the payload out first: `if let (name, count) = pairs.first().copy() { … }`
+
+func main() {
+    var pairs = Vector<(String, Int)>()
+    try! pairs.push(("a", 1))
+    if let (name, count) = pairs.first() {
+        let _ = pairs.pop()
+        print("{name} {count}")
+    }
+}

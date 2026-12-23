@@ -84,6 +84,7 @@ assert_pass.saw	pass	judged by its own directives	-
 assignment_target_adopts_fixed_width.saw	pass	judged by its own directives	-
 assignment_target_literal_out_of_range.saw	pass	judged by its own directives	type.mismatch: integer literal 999 does not fit in `UInt8` (range 0..=255)
 associated_type.saw	pass	judged by its own directives	-
+associated_type_builds_a_parameter.saw	pass	judged by its own directives	-
 associated_type_generic.saw	refused	resolve name.undefined	cannot find `Item` in scope; an associated type of a bound is named through its type parameter, as `T.Item`
 async_main_nested_sleep.saw	pass	judged by its own directives	-
 async_main_sleep_yield.saw	pass	judged by its own directives	-
@@ -1199,7 +1200,7 @@ errors/const_operand_does_not_fit_error.saw	pass	judged by its own directives	co
 errors/const_static_leaf_names_mutable_error.saw	pass	judged by its own directives	static.not-constant: `LIVE` is not a constant, and a static's initializer is a constant expression: it names an `unsafe static var`, whose value belongs to the running program; state that has to be co
 errors/constructor_inference_bound_violated.saw	pass	judged by its own directives	type.bound: `constructor_inference_bound_violated.Res` does not satisfy `Copy`, the bound on `T` of `NeedsCopy`
 errors/constructor_inference_slot_conflicts_with_argument.saw	pass	judged by its own directives	type.mismatch: expected `Int`, the type of the field, and found `String`; cannot infer type argument `T` for struct `Wrap`: it is required to be both `Int` and `String`, by the declared type and by th
-errors/constructor_inference_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `Vector`: nothing in the call determines it; write it, as `<T = ...>` does for a type
+errors/constructor_inference_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `Vector`: nothing in the call determines it; write `Vector<T>` with a type for `T`
 errors/consumes_beside_borrows.saw	pass	judged by its own directives	consumes.borrows: `consumes` and `borrows` are mutually exclusive: a `borrows` method lends storage its receiver keeps, and a `consumes` method ends the receiver
 errors/consumes_conformance_method.saw	pass	judged by its own directives	conformance.signature: `Builder.finish` does not meet `Ender.finish`, as `Builder` conforms to `Ender` needs: a requirement is never met by a `consumes` method
 errors/consumes_field_move_in_a_loop.saw	pass	judged by its own directives	consumes.some-paths: a `consumes` body leaves `self.a` moved out on some paths to a return and not on others; move it on every path or on none, or assign it again where it stays out, since the receive
@@ -1231,7 +1232,7 @@ errors/coro_suspending_closure_body_in_a_visitor.saw	pass	judged by its own dire
 errors/coro_suspending_recursion.saw	pass	judged by its own directives	coro.suspending-cycle: suspending recursion allocates a frame on the heap at each level: the cycle `loop -> loop` — `--no-hidden-alloc` forbids allocations the source does not name; break the cycle (a
 errors/coro_value_while_suspending_condition.saw	refused	typecheck slice.not-yet	`syntax.stmt.break` is not in the bootstrap slice yet
 errors/default_type_param_bound.saw	pass	judged by its own directives	type.bound: `Int` does not satisfy `Marker`, the bound on `A` of `Crate`
-errors/default_type_param_too_few.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `B` of `Pair`: nothing in the call determines it; write it, as `<B = ...>` does for a type
+errors/default_type_param_too_few.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `B` of `Pair`: nothing in the call determines it; write `Pair<A, B>` with an argument for each
 errors/deinit_needs_copy_policy.saw	pass	judged by its own directives	conformance.deinit: `Res` conforms to `Deinit` directly, and `Deinit` takes no conformance: a hand-written `deinit` goes in the type's copy policy, `NoCopy`, `ExplicitCopy` or `Copy`
 errors/deinit_policy_migration_moves.saw	pass	judged by its own directives	copy.undeclared-policy: `Pair` holds `Pair.a` of type `deinit_policy_migration_moves.Res`, which is NoCopy, so it declares its own policy: `extension Pair: NoCopy {}`, or `@synthesize` an ExplicitCopy
 errors/deinit_suspend.saw	pass	judged by its own directives	effect.sync: `Resource.deinit` is a `deinit`, which runs where nothing may suspend, and it calls `__saw_test_suspend`, which may suspend
@@ -1242,7 +1243,7 @@ errors/diagnostics_brace_too_many.saw	pass	judged by its own directives	resolve.
 errors/diagnostics_collection_literals.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> Int`; `{4}` is a closure, and a set of one value is `try! Set.of(4)`
 errors/diagnostics_collection_literals_near_misses.saw	pass	judged by its own directives	type.mismatch: expected `std.set.Set<Int, std.alloc.GlobalAllocator>`, the type of the annotated binding, and found `() sendable -> String`
 errors/diagnostics_every_parse_error.saw	pass	judged by its own directives	resolve.parse-refused: expected an expression (parse-error)
-errors/diagnostics_first_of_a_run.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static)
+errors/diagnostics_first_of_a_run.saw	pass	judged by its own directives	resolve.parse-refused: a method that is not `static` takes a receiver (syntax.rule.receiver-and-static): declare `&self` or `&var self` first, or declare the method `static`
 errors/diagnostics_innermost_bracket.saw	pass	judged by its own directives	resolve.parse-refused: this bracket is never closed (syntax.lex.unclosed-bracket); 4 more refusals follow: `sawc parse --check tests/corpus/errors/diagnostics_innermost_bracket.saw` lists them
 errors/diagnostics_interpolation_quote.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error): a quote inside an interpolation is written with no `\`
 errors/diagnostics_lexical_errors.saw	pass	judged by its own directives	resolve.parse-refused: Unexpected character (parse-error)
@@ -1307,7 +1308,7 @@ errors/import_std_symbol_elsewhere.saw	pass	judged by its own directives	import.
 errors/infer_bound_violation.saw	pass	judged by its own directives	type.bound: `Int` does not satisfy `Tagged`, the bound on `U` of `Bin.stash`
 errors/infer_conflict.saw	pass	judged by its own directives	infer.failed: cannot infer `T` for `both`: it is required to be both `Int` and `String`
 errors/infer_overload_ambiguous.saw	xfail	XFAIL SL-1280	accepts a refusal test: its directives expect a refusal
-errors/infer_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `make`: nothing in the call determines it; write it, as `<T = ...>` does for a type
+errors/infer_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `make`: nothing in the call determines it; write `make<T>` with a type for `T`
 errors/init_result_ok_must_be_receiver.saw	pass	judged by its own directives	init.result: an `init` returns its receiver, `init_result_ok_must_be_receiver.Third`, or `Result<init_result_ok_must_be_receiver.Third, E>`, and this one returns `Result<init_result_ok_must_be_receive
 errors/init_return_must_name_receiver.saw	refused	typecheck member.unknown	`Int` has no member `m` this module can see
 errors/init_return_optional_encodes_as_result.saw	pass	judged by its own directives	init.result: an `init` may not return an optional: an optional creation is `Result<init_return_optional_encodes_as_result.Other, E>`, because a `None` names no cause
@@ -1345,13 +1346,13 @@ errors/move_in_a_while_condition_positions.saw	pass	judged by its own directives
 errors/multiple.saw	refused	resolve name.undefined	cannot find `y` in scope
 errors/mutex_guarded_for_suspends.saw	pass	judged by its own directives	borrows.sync-window: this call may suspend while a borrow from `Mutex.lock` is open, and that accessor is `borrows(sync)`: its borrow cannot be held across a suspension, so end the borrow before the c
 errors/mutex_lock_suspend.saw	pass	judged by its own directives	borrows.sync-window: this call may suspend while a borrow from `Mutex.lock` is open, and that accessor is `borrows(sync)`: its borrow cannot be held across a suspension, so end the borrow before the c
-errors/named_lend_root_in_block.saw	pass	judged by its own directives	loan.window-root: `v` is borrowed exclusively here while the window of `find` opened at 15:5 holds `v` exclusively until the window closes; a window charges its whole root until it closes, so the root
+errors/named_lend_root_in_block.saw	pass	judged by its own directives	loan.window-root: `e` now holds `v.find(i)`'s place for this block, so `v` is borrowed until the `}`. To work on `v`, finish with `e` and close this block first: a write to a copy would not reach `v`
 errors/never_emitted_instance_reports.saw	xfail	XFAIL SL-752	accepts a refusal test: its directives expect a refusal
 errors/no_copy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `no_copy.FileHandle`, which is NoCopy, by value: only a Copy type copies silently; write `move f1` to take it, or borrow it
 errors/no_copy_containment.saw	pass	judged by its own directives	copy.undeclared-policy: `Connection` holds `Connection.handle` of type `no_copy_containment.FileHandle`, which is NoCopy, so it declares its own policy: `extension Connection: NoCopy {}`, or `@synthes
 errors/no_hidden_alloc_closure_pushed_into_a_vector.saw	pass	judged by its own directives	alloc.hidden: an escaping closure heap-allocates its captured environment — `--no-hidden-alloc` forbids allocations the source does not name; pass the closure straight to the call that runs it (a non-
 errors/nocopy_override_implicit_tier_copy.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `nocopy_override_implicit_tier_copy.Ticket`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
-errors/none_default_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `with_default`: nothing in the call determines it; write it, as `<T = ...>` does for a type
+errors/none_default_underdetermined.saw	pass	judged by its own directives	infer.failed: cannot infer type argument `T` of `with_default`: nothing in the call determines it; write `with_default<T>` with a type for `T`
 errors/offload_freestanding_reject.saw	pass	judged by its own directives	extern.freestanding-blocking: `extern blocking func slow` is not available in the freestanding profile: blocking-call offload needs the hosted thread pool, which the freestanding runtime does not prov
 errors/offload_pointer_sync_reject.saw	pass	judged by its own directives	effect.sync: `fill` is declared `sync`, and it calls `slow_into`, which may suspend
 errors/offload_signature_reject.saw	pass	judged by its own directives	extern.offload-c-abi: `extern blocking func slow_named`: parameter `s` has type `String`, which is not C-ABI-safe: an offloaded signature allows fixed-width integers, `Int`/`UInt`, `Float` and pointer
@@ -2604,6 +2605,7 @@ struct_optional_cascade_error.saw	pass	judged by its own directives	copy.undecla
 struct_string_field_release.saw	pass	judged by its own directives	-
 structs.saw	pass	judged by its own directives	-
 structs_advanced.saw	pass	judged by its own directives	-
+subscript_pair_head_takes_the_lend.saw	pass	judged by its own directives	-
 suspend_intrinsic.saw	pass	judged by its own directives	-
 suspending_binding_scrutinee_propagates_a_try.saw	pass	judged by its own directives	-
 suspending_return_propagates_a_try.saw	pass	judged by its own directives	-

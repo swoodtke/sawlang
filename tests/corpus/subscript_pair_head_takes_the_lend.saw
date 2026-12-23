@@ -1,0 +1,69 @@
+// A subscript declared both ways, a getitem and a `borrows` place, under a
+// binding head: the head takes the place, so a payload that does not copy
+// silently is read where it sits, never through a getitem derived from the
+// lend. A `match` calls the declared getitem (SL-1392).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// lend 7 close
+// lend 7 close
+// lend 7 close
+// lend 9 close
+// lend 5 close
+// read 1
+// end 1
+// end 9
+// end 7
+
+struct Res { id: Int }
+extension Res: NoCopy {
+    func deinit(&var self) { print("end {}", self.id) }
+}
+struct Slot { held: Res? }
+extension Slot: NoCopy {}
+
+struct Shelf<T> { items: Vector<T>, spare: () -> T }
+extension Shelf<T>: NoCopy {}
+
+extension Shelf<T> {
+    func [](&self, index: Int) -> T {
+        print("read ", terminator: "")
+        return (self.spare)()
+    }
+    func [](&self, index: Int) borrows -> &T {
+        print("lend ", terminator: "")
+        lend self.items[index]
+        print("close")
+    }
+}
+
+func heads(shelf: &Shelf<Res?>) {
+    if let res = shelf[0] { print("{} ", res.id, terminator: "") }
+    if shelf.items.is_empty() { } else if let res = shelf[0] { print("{} ", res.id, terminator: "") }
+    while let res = shelf[0] {
+        print("{} ", res.id, terminator: "")
+        break
+    }
+}
+
+func main() {
+    var held = Vector<Res?>()
+    try! held.push(Res(id: 7))
+    let shelf = Shelf<Res?>(items: move held, spare: { Res(id: 1) })
+    heads(&shelf)
+
+    var slots = Vector<Slot>()
+    try! slots.push(Slot(held: Res(id: 9)))
+    let slotted = Shelf<Slot>(items: move slots, spare: { Slot(held: None) })
+    if let res = slotted[0].held { print("{} ", res.id, terminator: "") }
+
+    var rows = Vector<Vector<Int>?>()
+    try! rows.push([5])
+    let listed = Shelf<Vector<Int>?>(items: move rows, spare: { None })
+    if let row = listed[0] { print("{} ", row[0], terminator: "") }
+
+    match shelf[0] {
+        case Some(res) -> print(res.id),
+        case None -> print("none")
+    }
+}

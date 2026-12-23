@@ -1,0 +1,17 @@
+// refuses: type.not-a-value at 12:13
+// errors: 5
+// message: `NoCopy` is a trait, which a call does not build: to make `Res` conform, write `extension Res: NoCopy {}` beside its declaration
+// a trait called as a constructor (SL-1388): with a value of a type that could
+// conform, of one that conforms, and with none, where a type can be built
+
+trait Shape { func area(&self) -> Int }
+trait Make { init(size: Int) -> Self }
+struct Res { id: Int }
+extension Int: Shape { func area(&self) -> Int { self } }
+func main() {
+    let r = NoCopy(Res(id: 1))
+    let s = Shape(Res(id: 1))
+    let t = Shape(4)
+    let u = Make(size: 1)
+    print(Iterator())
+}

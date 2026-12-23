@@ -8,7 +8,7 @@
 // EXPECT-ERROR-CONTAINS: `h.res` is borrowed here while the borrow
 // EXPECT-ERROR-CONTAINS: `r` is moved here while the borrow
 // EXPECT-ERROR-CONTAINS: `s` is dropped here while the borrow
-// EXPECT-ERROR-CONTAINS: `v` is borrowed exclusively here while the window of `find`
+// EXPECT-ERROR-CONTAINS: `r` now holds `v.find(0)`'s place for this block, so `v` is borrowed until the `}`
 
 struct Res { id: Int }
 extension Res: NoCopy {}

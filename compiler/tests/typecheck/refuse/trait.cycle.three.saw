@@ -1,0 +1,12 @@
+// refuses: trait.cycle at 8:26
+// errors: 1
+// message: trait `Reader` refines itself: `Reader` -> `Source` -> `Stream` -> `Reader`; a parent is a trait this one adds to, so none may lead back to it
+// a cycle of three, once, at the first trait on it and the parent that starts
+// it; a trait that leads into the cycle is not on it (SL-1393)
+
+trait Buffered: Reader { }
+trait Reader: Printable, Source { }
+trait Source: Stream { }
+trait Stream: Reader { }
+
+func main() { }
