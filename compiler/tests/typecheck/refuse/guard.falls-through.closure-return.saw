@@ -1,0 +1,12 @@
+// refuses: guard.falls-through at 10:5
+// errors: 1
+// message: can reach its end here
+// a `return` in a closure leaves the closure, not the function
+
+func g(o: Int?) -> Int {
+    guard let x = o else {
+        let leave = { return }
+        leave()
+    }
+    x
+}

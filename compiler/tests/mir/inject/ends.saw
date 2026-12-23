@@ -1,0 +1,22 @@
+// Each end the lowering marks unreachable on typecheck's word, reached by a
+// call of `stop`: a `guard`'s `else` block, an `if` whose every branch leaves
+// and a body that returns `Never`. `compiler/mir/tests/verify_ends.saw` lowers
+// it clean, then with each of those calls recorded as one that returns.
+
+func stop() -> Never { while { } }
+
+func guarded(b: Bool) -> Int {
+    guard b else { stop() }
+    1
+}
+
+func branched(b: Bool) {
+    if b { stop() } else { return }
+}
+
+func halted() -> Never { stop() }
+
+func main() {
+    print(guarded(true))
+    branched(false)
+}

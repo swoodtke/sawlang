@@ -603,6 +603,13 @@ conformance/V212_reference_binding_beside_a_move.saw	pass	judged by its own dire
 conformance/V213_for_reference_writes_each_element.saw	pass	judged by its own directives	-
 conformance/V214_reference_binding_spellings.saw	pass	judged by its own directives	resolve.parse-refused: `&var` refers to one place, so it binds one name, never a tuple (syntax.stmt.refused-reference-tuple): write `&var pair`, then reach the parts as `pair.0` and `pair.1`
 conformance/V21_optional_explicitcopy_transfer.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `std.vector.Vector<Int, std.alloc.GlobalAllocator>?`, which is ExplicitCopy, by value: only a Copy type copies silently; write `move o` to take it, `
+conformance/V250_guard_else_leaves.saw	pass	judged by its own directives	guard.falls-through: this `else` block goes on when this `if` takes no branch, and the code after a `guard` counts on `let x = o`: leave with `return …` (a value of `Int`) or `panic("…")`. Where both
+conformance/V251_guard_else_every_way_out.saw	pass	judged by its own directives	-
+conformance/V252_never_body_reaches_no_end.saw	pass	judged by its own directives	type.mismatch: this body can reach its end, and its function returns `Never`, which says that a call of it never comes back: end it with `panic("…")`, `while { }` or a call of a `-> Never` function
+conformance/V253_closure_that_ends_gives_no_value.saw	pass	judged by its own directives	type.mismatch: this closure produces no value, and it returns `Int`: end it with an expression of that type, or return one
+conformance/V254_statement_arm_gives_no_value.saw	pass	judged by its own directives	type.mismatch: this branch produces no value, and the branches merge into `String`
+conformance/V255_break_in_a_loop_head_leaves_the_outer_loop.saw	pass	judged by its own directives	-
+conformance/V256_never_payload_is_read_and_ends.saw	pass	judged by its own directives	-
 conformance/V25_implicitcopy_deinit_once.saw	pass	judged by its own directives	-
 conformance/V26_copy_atomic_local.saw	pass	judged by its own directives	transfer.implicit-copy: this reads a place of type `Atomic<Int>`, which is NoCopy, by value: only a Copy type copies silently; write `move a` to take it, or borrow it
 conformance/V27_atomic_field_no_policy.saw	pass	judged by its own directives	copy.undeclared-policy: `Holder` holds `Holder.n` of type `Atomic<Int>`, which is NoCopy, so it declares its own policy: `extension Holder: NoCopy {}`, or `@synthesize` an ExplicitCopy

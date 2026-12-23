@@ -1,0 +1,20 @@
+// Conformance row V254 — a `match` arm that is a statement gives no value
+//
+// An arm `case _ -> k = 3` in a `match` whose value is read would leave that
+// value unwritten, so it is refused as a block that ends in the assignment is
+// (SL-1400).
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: this branch produces no value, and the branches merge into `String`
+
+func name(n: Int) -> String {
+    var k = 0
+    match n {
+        case 0 -> "zero",
+        case _ -> k = 3
+    }
+}
+
+func main() {
+    print(name(4))
+}

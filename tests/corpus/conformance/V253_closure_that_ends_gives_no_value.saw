@@ -1,0 +1,17 @@
+// Conformance row V253 — a closure that ends in a statement gives no value
+//
+// A closure is held to its result as a function is: one that returns an
+// `Int` and ends in an assignment would hand its caller storage nothing
+// wrote (SL-1400).
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: this closure produces no value, and it returns `Int`
+
+func run(f: () -> Int) -> Int { f() }
+
+func main() {
+    print(run({
+        var n = 1
+        n += 1
+    }))
+}

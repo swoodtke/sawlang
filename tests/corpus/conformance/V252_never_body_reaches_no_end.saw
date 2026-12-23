@@ -1,0 +1,16 @@
+// Conformance row V252 — a body that returns `Never` never reaches its end
+//
+// Nothing follows a call of a `-> Never` function, so a body that ends in a
+// statement would run on into whatever the program holds next. The path past
+// the `guard` here is such an end (SL-1400).
+// EXPECT: error
+// EXPECT-ERROR-RULE: type.mismatch
+// EXPECT-ERROR-CONTAINS: this body can reach its end, and its function returns `Never`
+
+func give_up(ready: Bool) -> Never {
+    guard ready else { panic("not ready") }
+}
+
+func main() {
+    give_up(true)
+}

@@ -1,0 +1,59 @@
+// Conformance row V255 — a `break` in a loop's head leaves the loop around it
+//
+// A loop is open for its body alone, so a `break` or a `continue` in the
+// condition of a `while`, the subject of a `while let` or the operand of a
+// `for` belongs to the loop around it. An infinite loop left that way is not
+// `Never`, and the code after it runs (SL-1400).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// while 1
+// while let 1
+// for 1
+// continue 3 0
+
+import std.task.{yield_now}
+
+func from_while(done: Bool) -> Int {
+    var passes = 0
+    while {
+        passes += 1
+        yield_now()
+        while if done { break } else { true } { passes += 10 }
+    }
+    passes
+}
+
+func from_while_let(o: Int?) -> Int {
+    var passes = 0
+    while {
+        passes += 1
+        while let x = if o == None { break } else { o } { passes += x }
+    }
+    passes
+}
+
+func from_for(done: Bool) -> Int {
+    var passes = 0
+    while {
+        passes += 1
+        for i in 0..(if done { break } else { 2 }) { passes += i }
+    }
+    passes
+}
+
+func main() {
+    print("while {from_while(true)}")
+    print("while let {from_while_let(None)}")
+    print("for {from_for(true)}")
+
+    var passes = 0
+    var rest = 0
+    let skip = true
+    while passes < 3 {
+        passes += 1
+        while if skip { continue } else { false } { }
+        rest += 1
+    }
+    print("continue {passes} {rest}")
+}

@@ -1,0 +1,14 @@
+// refuses: guard.falls-through at 10:32
+// errors: 1
+// message: leave with `return …` (a value of `Int`), `break`, `continue` or `panic("…")`
+// an empty `else` in a loop, which `break` and `continue` leave too
+
+func g(o: Int?) -> Int {
+    var i = 0
+    while i < 3 {
+        i += 1
+        guard let x = o else { }
+        i += x
+    }
+    i
+}

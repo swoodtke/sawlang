@@ -1,0 +1,17 @@
+// refuses: guard.falls-through at 12:9
+// errors: 1
+// message: can reach its end here
+// the branch that goes on is named, not the block
+
+func g(o: Int?, n: Int) -> Int {
+    guard let x = o else {
+        if n == 0 {
+            return 7
+        } else if n == 1 {
+            print(1)
+        } else {
+            panic("bad")
+        }
+    }
+    x
+}

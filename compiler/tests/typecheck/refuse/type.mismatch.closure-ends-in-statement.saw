@@ -1,0 +1,14 @@
+// refuses: type.mismatch at 10:15
+// errors: 1
+// message: this closure produces no value, and it returns `Int`: end it with an expression of that type, or return one
+// a closure whose last statement is no expression gives its caller nothing
+// to read (SL-1400)
+
+func run(f: () -> Int) -> Int { f() }
+
+func main() {
+    print(run({
+        var n = 1
+        n += 1
+    }))
+}

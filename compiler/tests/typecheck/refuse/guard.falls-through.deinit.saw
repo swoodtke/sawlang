@@ -1,0 +1,13 @@
+// refuses: guard.falls-through at 10:46
+// errors: 1
+// message: leave with `return` or `panic("…")`
+// a `deinit`'s body
+
+struct Handle: NoCopy { n: Int }
+
+extension Handle {
+    func deinit(&var self) {
+        guard self.n > 3 else { print("low") }
+        print("end")
+    }
+}

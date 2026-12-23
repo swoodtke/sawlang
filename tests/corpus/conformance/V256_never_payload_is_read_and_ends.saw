@@ -1,0 +1,24 @@
+// Conformance row V256 — unwrapping a `Never` payload panics, and nothing
+// follows it
+//
+// A `Result<Never, E>` holds an error and nothing else, so `try!` on one is a
+// panic wherever it stands, the tail of an `Int` function included, and the
+// `catch` of a `try` on one always runs (SL-1400).
+//
+// EXPECT: panic
+// EXPECT-PANIC-CONTAINS: try! failed: refused 2
+// EXPECT-OUTPUT:
+// caught 1
+
+func refuse(n: Int) -> Result<Never, String> { return "refused {n}" }
+
+func caught() -> Int {
+    try refuse(1) catch { return 1 }
+}
+
+func forced() -> Int { try! refuse(2) }
+
+func main() {
+    print("caught {caught()}")
+    print(forced())
+}

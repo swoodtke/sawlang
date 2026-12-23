@@ -1,0 +1,11 @@
+// refuses: guard.falls-through at 8:49
+// errors: 1
+// message: can reach its end here
+// an arm that is an expression with a value
+
+func g(o: Int?, n: Int) -> Int {
+    guard let x = o else {
+        match n { case 0 -> return 7, case _ -> print(1) }
+    }
+    x
+}

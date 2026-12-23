@@ -1,0 +1,12 @@
+// refuses: guard.falls-through at 10:5
+// errors: 1
+// message: this `else` block can reach its end here, and the code after a `guard` counts on `let x = o`: leave with `return …` (a value of `Int`) or `panic("…")`. Where both paths go on, use `if let x = o { … } else { … }`
+// a `guard let` whose `else` runs to its `}`, where `x` has no value
+// (SL-1400)
+
+func g(o: Int?) -> Int {
+    guard let x = o else {
+        print(1)
+    }
+    x
+}

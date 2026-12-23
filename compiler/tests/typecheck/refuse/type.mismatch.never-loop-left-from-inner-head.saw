@@ -1,0 +1,9 @@
+// refuses: type.mismatch at 8:5
+// errors: 1
+// message: expected `Never`, the type of the function's result
+// a `break` in an inner loop's head leaves the loop around it, so that loop
+// is not `Never` (SL-1400)
+
+func f(b: Bool) -> Never {
+    while { while if b { break } else { true } { } }
+}

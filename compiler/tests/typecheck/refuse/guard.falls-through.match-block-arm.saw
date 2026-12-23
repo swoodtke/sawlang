@@ -1,0 +1,15 @@
+// refuses: guard.falls-through at 11:34
+// errors: 1
+// message: can reach its end here
+// an arm that is a block and does not leave
+
+func g(o: Int?, n: Int) -> Int {
+    guard let x = o else {
+        match n {
+            case 0 -> { return 7 },
+            case 1 -> panic("bad"),
+            case _ -> { print(1) }
+        }
+    }
+    x
+}

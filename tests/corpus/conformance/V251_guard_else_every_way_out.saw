@@ -1,0 +1,113 @@
+// Conformance row V251 — every way out of a `guard`'s `else` block
+//
+// The block leaves when any statement of it does: `return`, `break` and
+// `continue` of a loop around the guard, `panic`, a call of a `-> Never`
+// function, a `while` with no `break`, and an `if` or a `match` whose every
+// branch leaves. The same in a body that suspends, a generic one, a closure
+// and an accessor (SL-1400).
+//
+// EXPECT: success
+// EXPECT-OUTPUT:
+// 1 1 8 2 7
+// 1 1 8 2 7
+// 5 3
+// none 4
+// inner
+// 9
+
+import std.task.{yield_now}
+
+enum Kind { case First, case Coded(n: Int), case Last }
+
+func stop(why: String) -> Never { panic("{}", why) }
+
+func walk(o: Int?, mode: Int, kind: Kind) -> Int {
+    var i = 0
+    while i < 9 {
+        i += 1
+        guard i != 2 else { continue }
+        guard i != 7 else { break }
+        guard let x = o else {
+            if mode == 0 {
+                return 1
+            } else if mode == 1 {
+                break
+            } else {
+                stop("mode")
+            }
+        }
+        guard x > 0 else {
+            match kind {
+                case First -> return 2,
+                case Coded(n) -> { return n },
+                case Last -> panic("last")
+            }
+        }
+    }
+    guard i < 100 else { while { } }
+    guard i < 100 else { stop("i") }
+    i
+}
+
+// The same guards in a body that suspends before and inside them.
+func walk_slowly(o: Int?, mode: Int, kind: Kind) -> Int {
+    var i = 0
+    while i < 9 {
+        i += 1
+        yield_now()
+        guard i != 2 else { yield_now(); continue }
+        guard i != 7 else { yield_now(); break }
+        guard let x = o else {
+            yield_now()
+            if mode == 0 {
+                return 1
+            } else if mode == 1 {
+                break
+            } else {
+                stop("mode")
+            }
+        }
+        guard x > 0 else {
+            match kind {
+                case First -> { yield_now(); return 2 },
+                case Coded(n) -> { yield_now(); return n },
+                case Last -> panic("last")
+            }
+        }
+    }
+    i
+}
+
+func or_else<T: Copy>(o: T?, other: T) -> T {
+    guard let x = o else { return other }
+    x
+}
+
+struct Slot { n: Int }
+
+extension Slot {
+    func at(&var self, i: Int) borrows -> &var Int? {
+        guard i == 0 else { return None }
+        lend self.n
+    }
+}
+
+func main() {
+    print("{walk(None, 0, Kind.First)} {walk(None, 1, Kind.First)} {walk(-1, 0, Kind.Coded(n: 8))} {walk(-1, 0, Kind.First)} {walk(3, 0, Kind.Last)}")
+    print("{walk_slowly(None, 0, Kind.First)} {walk_slowly(None, 1, Kind.First)} {walk_slowly(-1, 0, Kind.Coded(n: 8))} {walk_slowly(-1, 0, Kind.First)} {walk_slowly(3, 0, Kind.Last)}")
+    print("{or_else(None, 5)} {or_else(3, 5)}")
+
+    var slot = Slot(n: 4)
+    if let n = slot.at(1) { print(n) } else { print("none {slot.n}") }
+
+    let absent: Int? = None
+    let report = {
+        guard let x = absent else {
+            print("inner")
+            return
+        }
+        print(x)
+    }
+    report()
+    print(9)
+}

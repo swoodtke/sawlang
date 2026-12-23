@@ -1,0 +1,9 @@
+// refuses: guard.falls-through at 7:37
+// errors: 1
+// message: leave with `return …` (the error, or a value of `Int`) or `panic("…")`
+// in a function that can fail
+
+func g(o: Int?) -> Result<Int, String> {
+    guard let x = o else { print(1) }
+    x
+}

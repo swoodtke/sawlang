@@ -1,0 +1,11 @@
+// refuses: guard.falls-through at 8:41
+// errors: 1
+// message: counts on `let x = o`
+// a trait's default body
+
+trait Reader {
+    func read(&self, o: Int?) -> Int {
+        guard let x = o else { print(1) }
+        x
+    }
+}

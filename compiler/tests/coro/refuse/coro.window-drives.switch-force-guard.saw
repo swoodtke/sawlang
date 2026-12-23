@@ -50,6 +50,7 @@ func form_guard() -> Int {
         b = 1
         guard try! r else {
             print("guarded")
+            return 1
         }
         b = 2
         print("inside the window (guard): {}", b)

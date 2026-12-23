@@ -1,0 +1,15 @@
+// refuses: guard.falls-through at 9:45
+// errors: 1
+// message: leave with `return` (with the value the closure gives, if any) or `panic("…")`
+// a closure's own `guard`, in a loop its body is not part of
+
+func g(o: Int?) {
+    for i in 0..2 {
+        let run = {
+            guard let x = o else { print(1) }
+            print(x)
+        }
+        run()
+        print(i)
+    }
+}

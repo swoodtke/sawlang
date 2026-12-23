@@ -1,0 +1,16 @@
+// probe: panics
+// about: `!` on a `Never?` at the tail of an `Int` function is read, so it panics, and its value is never used (SL-1400)
+// speeds: -O0 -O2
+// prints: absent 3
+// panics: force unwrap of None
+
+func absent(o: Never?) -> Int {
+    if let x = o { x } else { 3 }
+}
+
+func forced(o: Never?) -> Int { o! }
+
+func main() {
+    print("absent {absent(None)}")
+    print(forced(None))
+}

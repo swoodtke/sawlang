@@ -1,0 +1,9 @@
+// refuses: guard.falls-through at 7:37
+// errors: 1
+// message: leave with `return …` (a value of `T`) or `panic("…")`
+// a generic body is asked once, for every instantiation
+
+func g<T: Copy>(o: T?) -> T {
+    guard let x = o else { print(1) }
+    x
+}

@@ -1,0 +1,13 @@
+// refuses: guard.falls-through at 10:42
+// errors: 1
+// message: counts on `of > 0`
+// an `init` that would build from what the guard refused
+
+struct Port { number: Int }
+
+extension Port {
+    init(of: Int) -> Port {
+        guard of > 0 else { print("bad") }
+        Port(number: of)
+    }
+}

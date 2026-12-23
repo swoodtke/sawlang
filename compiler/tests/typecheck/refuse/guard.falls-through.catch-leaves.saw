@@ -1,0 +1,14 @@
+// refuses: guard.falls-through at 12:67
+// errors: 1
+// message: can reach its end here
+// a `catch` that leaves says nothing of the path with no error
+
+func load(n: Int) -> Result<Int, String> {
+    if n == 0 { return "empty" }
+    n
+}
+
+func g(o: Int?) -> Int {
+    guard let x = o else { let _ = try load(1) catch { return 4 } }
+    x
+}

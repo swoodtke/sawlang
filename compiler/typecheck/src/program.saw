@@ -1156,20 +1156,33 @@ extension TcProgram {
     // says so (`res_twin_message`).
     public func refuse_in(&var self, m: Int, id: Int, rule: String, message: String) {
         let n = self.res.nodes[id]
+        self.refuse_span(m, id, n.start, n.end, rule, message)
+    }
+
+    // A refusal at the closing `}` of block `id` of the module being built,
+    // which no node of its own stands for.
+    public func refuse_close(&var self, id: Int, rule: String, message: String) {
+        let end = self.res.nodes[id].end
+        let m = self.current
+        self.refuse_span(m, id, end - 1, end, rule, message)
+    }
+
+    // `refuse_in`'s record, for the bytes `start..<end` at node `id`.
+    func refuse_span(&var self, m: Int, id: Int, start: Int, end: Int, rule: String, message: String) {
         let note = self.is_interface(m)
         var text = message
         if self.res.twin_at(id) >= 0 {
             var k = 0
             while k < self.diags.len() {
                 let d = self.diags[k]
-                if d.module == m && d.start == n.start && d.end == n.end && d.id.equals(rule) {
+                if d.module == m && d.start == start && d.end == end && d.id.equals(rule) {
                     return
                 }
                 k = k + 1
             }
             text = res_twin_message(message)
         }
-        try! self.diags.push(TcDiag(module: m, start: n.start, end: n.end, id: rule,
+        try! self.diags.push(TcDiag(module: m, start: start, end: end, id: rule,
                                     message: text, note: note))
     }
 

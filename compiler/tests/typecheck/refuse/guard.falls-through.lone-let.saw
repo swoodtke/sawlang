@@ -1,0 +1,10 @@
+// refuses: guard.falls-through at 8:55
+// errors: 1
+// message: can reach its end here
+// a binding whose value is a `panic` is no statement that leaves, here as at
+// the end of a function: write the `panic` alone
+
+func g(o: Int?) -> Int {
+    guard let x = o else { let y: Int = panic("none") }
+    x
+}

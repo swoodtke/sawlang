@@ -1,0 +1,8 @@
+// refuses: type.mismatch at 8:25
+// errors: 1
+// message: this closure can reach its end, and it returns `Never`
+// a closure passed where a `() -> Never` is expected
+
+func run(f: () -> Never) -> Int { f() }
+
+func main() { print(run({ let _ = 1 })) }

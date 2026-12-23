@@ -1,0 +1,7 @@
+// refuses: loop.outside at 6:34
+// errors: 1
+// the same for a `continue` in a `while let` head
+
+func f(o: Int?) {
+    while let x = if o == None { continue } else { o } { print(x) }
+}

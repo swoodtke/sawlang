@@ -1,0 +1,9 @@
+// refuses: guard.falls-through at 7:28
+// errors: 1
+// message: this `else` block goes on when this `if` takes no branch
+// one branch leaves, and none is taken when `b` is false
+
+func g(o: Int?, b: Bool) -> Int {
+    guard let x = o else { if b { return 7 } }
+    x
+}

@@ -1,0 +1,119 @@
+// The lowering reports control that reaches an end typecheck says nothing
+// reaches, and the verifier a `return` a path reaches with no value, so a
+// check typecheck lacks stops the build and is never code that runs on past
+// its end (SL-1400). No source reaches either, so the fixture
+// `compiler/tests/mir/inject/ends.saw` is lowered and found clean, then
+// lowered again with each call of its `-> Never` function recorded as a
+// `Void` one, and each of the three ends must be reported once. Then the
+// clean program's `guarded` loses the assignment of its result. Paths are the
+// repository root's, where the runner runs.
+import sawasserts.layout.{asserts_inputs, asserts_run_layer}
+import sawmir.api.{mir_empty_front, mir_run_layer}
+import sawmir.derive.{mir_lower_derived_bodies}
+import sawmir.lower.{mir_lower_program}
+import sawmir.model.{MirFuncKind, MirStmtKind, MirTermKind}
+import sawmir.program.{MirProgram}
+import sawmir.verify.{mir_verify_module}
+import sawparse.grammar.{Alt}
+import sawresolve.layer.{FrontLayerKind, front_layer}
+import sawtarget.layout.{target_front_end}
+// For the extensions writing `node_module`, `void_type` and `is_never`.
+import sawtypecheck.checks.{tc_check_unsafe}
+import sawtypecheck.declarations.{tc_build_signatures}
+import sawtypecheck.typeops.{TcClient}
+
+static FIXTURE_ENDS: Int = 3
+
+// The fixture lowered; with `returning`, each call typed `Never` in it is
+// recorded as a `Void` one between the checks and the lowering.
+func lowered(returning: Bool) -> MirProgram {
+    let names = Vector<String>()
+    let dirs = Vector<String>()
+    let target = target_front_end("arm64-apple-darwin", "")
+    var p = mir_empty_front("std", target)
+    let inputs = asserts_inputs("compiler/tests/mir/inject/ends.saw", &names, &dirs, target, false)
+    var std = front_layer(FrontLayerKind.Std)
+    mir_run_layer(&var p, &var std, &inputs)
+    var layer = front_layer(FrontLayerKind.Program)
+    asserts_run_layer(&var p.tc, &var layer, &inputs)
+    assert(p.tc.error_count() == 0, "the fixture is refused: run from the repository root")
+    if returning {
+        let none = p.tc.void_type()
+        let m = module_index(&p, "ends")
+        var id = 0
+        while id < p.tc.expr_types.len() {
+            let t = p.tc.expr_types[id]
+            if t >= 0 && p.tc.node_module(id) == m && p.tc.is_never(t) && p.tc.has_alt(id, Alt.Expr_Call_Paren) {
+                p.tc.expr_types[id] = none
+            }
+            id = id + 1
+        }
+    }
+    p.begin_layer(&var layer)
+    mir_lower_program(&var p, &layer)
+    mir_lower_derived_bodies(&var p, &layer)
+    move p
+}
+
+// The index of module `name`, or -1.
+func module_index(p: &MirProgram, name: String) -> Int {
+    var m = 0
+    while m < p.tc.res.module_count() {
+        if p.tc.res.module_name(m).equals(name) {
+            return m
+        }
+        m = m + 1
+    }
+    -1
+}
+
+// How many of `lines` hold `word`.
+func count_holding(lines: &Vector<String>, word: String) -> Int {
+    var n = 0
+    for line in lines {
+        if line.contains(word) {
+            n = n + 1
+        }
+    }
+    n
+}
+
+// Unlinks the one assignment before the first `return` of module `m`'s
+// function `name`.
+func drop_result(p: &var MirProgram, m: Int, name: String) {
+    var f = 0
+    while f < p.funcs.len() {
+        let info = p.funcs[f]
+        f = f + 1
+        if info.module != m || info.kind != MirFuncKind.Body || not p.tc.res.name_text(p.tc.res.decls[info.decl].name).equals(name) {
+            continue
+        }
+        var b = 0
+        while b < info.block_count {
+            var block = p.blocks[info.block_first + b]
+            if block.term == MirTermKind.Return && block.first >= 0 {
+                assert(p.stmts[block.first].kind == MirStmtKind.Assign, "the block of the `return` begins with no assignment")
+                block.first = p.stmts[block.first].next
+                p.blocks[info.block_first + b] = block
+                return
+            }
+            b = b + 1
+        }
+    }
+    panic("the fixture has no function {}", name)
+}
+
+func main() {
+    var clean = lowered(returning: false)
+    let m = module_index(&clean, "ends")
+    let before = mir_verify_module(&var clean, m)
+    assert(clean.problems.len() == 0 && before.len() == 0, "the fixture's MIR is not clean before the edit")
+
+    drop_result(&var clean, m, "guarded")
+    let after = mir_verify_module(&var clean, m)
+    assert(count_holding(&after, "may give no value") == 1, "the verifier admits a `return` that gives no value")
+
+    let edited = lowered(returning: true)
+    let ends = count_holding(&edited.problems, "control reaches an end that typecheck says nothing reaches")
+    assert(ends == FIXTURE_ENDS, "the lowering reports {} of the fixture's ends", ends)
+}

@@ -1,0 +1,7 @@
+// refuses: type.mismatch at 7:22
+// errors: 1
+// message: this body can reach its end
+// an empty body, exported
+
+@export("board_stop")
+func stop() -> Never { }

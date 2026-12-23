@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 9:38
+// errors: 1
+// message: this branch produces no value, and the branches merge into `Int`
+// an arm that is an assignment gives the `match` no value, as a block that
+// ends in one does not (SL-1400)
+
+func f(n: Int) -> Int {
+    var k = 0
+    match n { case 0 -> 7, case _ -> k = 3 }
+}

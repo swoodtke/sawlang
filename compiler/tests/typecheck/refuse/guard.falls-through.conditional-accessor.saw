@@ -1,0 +1,14 @@
+// refuses: guard.falls-through at 11:38
+// errors: 1
+// message: leave with `return None` or `panic("…")`
+// an accessor that may lend nothing, derived twin included
+
+struct Slot { n: Int }
+
+extension Slot {
+    @synthesize(shared)
+    func at(&var self, i: Int) borrows -> &var Int? {
+        guard i == 0 else { print(i) }
+        lend self.n
+    }
+}

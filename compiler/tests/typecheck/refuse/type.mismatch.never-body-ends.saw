@@ -1,0 +1,10 @@
+// refuses: type.mismatch at 7:22
+// errors: 1
+// message: this body can reach its end, and its function returns `Never`, which says that a call of it never comes back: end it with `panic("…")`, `while { }` or a call of a `-> Never` function
+// a body that ends in a statement has no tail to refuse, and a call of it
+// is followed by nothing (SL-1400)
+
+func stop() -> Never {
+    let code = 1
+    let _ = code
+}

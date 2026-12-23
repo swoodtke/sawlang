@@ -1,0 +1,8 @@
+// refuses: type.mismatch at 6:29
+// errors: 1
+// message: this body can reach its end
+// the path past a `guard` ends the body
+
+func stop(b: Bool) -> Never {
+    guard b else { panic("no") }
+}

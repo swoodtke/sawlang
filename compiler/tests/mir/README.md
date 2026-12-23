@@ -720,6 +720,16 @@ nowhere, and checks, from the MIR alone:
   is assigned again, so every scope exit drops it; no window may still be
   open at a `return`, or when it opens again, so every path out of its body
   closes it;
+- no path reaches a `return` with the result unassigned, unless the result
+  holds nothing (`Void`, `Never`, `()`), since the caller reads it; an
+  accessor's halves are left out, what they lend being the effect checks'
+  question. The lowering itself reports control that reaches an end typecheck says nothing
+  reaches, a `guard`'s `else` block, a construct typed `Never` or a body that
+  returns `Never` (`end_unreached`). Typecheck refuses every source that
+  would do either, so the unit program `compiler/mir/tests/verify_ends.saw`
+  lowers `inject/ends.saw` with its `-> Never` calls recorded as ones that
+  return, and unlinks a result's assignment, and requires each report
+  (SL-1400);
 - no path drops a place whole once a move has taken any part out of it (a
   field, an element, a payload, not through a reference): a consuming
   destructure dissolves its value, and the move ends the local's life. There

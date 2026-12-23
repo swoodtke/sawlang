@@ -1,0 +1,12 @@
+// refuses: guard.falls-through at 8:43
+// errors: 1
+// message: counts on its condition: leave with `return …` (a value of `Int`) or `panic("…")`. Where both paths go on, use an `if` with an `else`
+// a head that takes two lines is not repeated
+
+func g(a: Int?, b: Int) -> Int {
+    guard let x = pick(a,
+                       b) else { print(1) }
+    x
+}
+
+func pick(a: Int?, b: Int) -> Int? { if b > 0 { a } else { None } }

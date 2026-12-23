@@ -1,0 +1,9 @@
+// refuses: guard.falls-through at 7:44
+// errors: 1
+// message: can reach its end here
+// a `break` of a loop inside the block leaves that loop and not the block
+
+func g(o: Int?) -> Int {
+    guard let x = o else { while { break } }
+    x
+}

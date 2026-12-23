@@ -28,6 +28,8 @@
 //     place twice, or uses a local after its drop, with no assignment
 //     between. The move-path facts are the initialisation analysis's
 //     (initialisation.saw);
+//   - no path of a body but an accessor's reaches a `return` with the
+//     result unassigned;
 //   - an accessor's epilogue carries exactly its prologue's carried windows,
 //     in order, and each `lend` site marks open only carried windows;
 //   - a window's presence local is the Optional its conditional open writes,
@@ -50,9 +52,11 @@
 
 import sawmir.build.{mir_func_local}
 import sawmir.dump.{mir_module_functions}
-import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_MOVED, MIR_INIT_PARTIAL, MIR_INIT_WHOLE, MIR_RECORD_ABSENT,
-                        MIR_RECORD_GONE, MIR_RECORD_MAYBE, MIR_RECORD_WHOLE, MirAccess, MirAccessKind, MirInit,
+import sawmir.initialisation.{MIR_INIT_DROPPED, MIR_INIT_MOVED, MIR_INIT_PARTIAL, MIR_INIT_UNASSIGNED, MIR_INIT_WHOLE,
+                        MIR_RECORD_ABSENT, MIR_RECORD_GONE, MIR_RECORD_MAYBE, MIR_RECORD_WHOLE, MirAccess, MirAccessKind, MirInit,
                         mir_record_field_shared, mir_record_kind_held}
+// For the extension writing `is_unit_type`.
+import sawmir.lower.{MirVal}
 import sawmir.model.{MirAccessor, MirBlock, MirCall, MirCallKind, MirFuncKind, MirLocalKind, MirOperandKind, MirProjKind, MirRvalue, MirRvalueKind,
                          MirDriveForm, MirSpawnForm, MirStmt, MirStmtKind, MirSuspend, MirSwitchKind,
                          MirTermKind, mir_spawn_leading}
@@ -2266,10 +2270,21 @@ extension MirProgram {
 
     // A `return`: no owned local may still be live, assigned or moved whole
     // and not dropped, and no window open, except what a prologue's `lend`
-    // hands its epilogue.
+    // hands its epilogue; and a result that holds anything is assigned on
+    // every path here, since the caller reads it. An accessor's halves are
+    // left out: what they lend on each path is the effect checks' question.
     func check_return(&self, f: Int, b: Int, facts: &MirInit, state: &Vector<Int>, windows: &Vector<Bool>,
                       moves: Bool, out: &var Vector<String>) {
         let info = self.funcs[f]
+        let half = info.kind == MirFuncKind.Prologue || info.kind == MirFuncKind.Epilogue
+        let holds = not self.is_unit_type(mir_func_local(&self, f, 0).ty)
+        if holds && not half && (state[0] & MIR_INIT_UNASSIGNED) != 0 {
+            var text = StringBuilder()
+            try! text.append("a `return` in bb")
+            try! text.append(b)
+            try! text.append(" may give no value: a path reaches it and assigns the result nothing")
+            self.problem(f, &var out, text.build())
+        }
         var k = 0
         while k < info.local_count && moves {
             let l = mir_func_local(&self, f, k)

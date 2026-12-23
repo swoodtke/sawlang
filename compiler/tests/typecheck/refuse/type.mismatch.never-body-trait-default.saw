@@ -1,0 +1,8 @@
+// refuses: type.mismatch at 7:31
+// errors: 1
+// message: this body can reach its end
+// a trait's default body
+
+trait Halts {
+    func stop(&self) -> Never { let _ = 1 }
+}

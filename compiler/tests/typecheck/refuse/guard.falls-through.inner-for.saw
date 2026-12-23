@@ -1,0 +1,13 @@
+// refuses: guard.falls-through at 9:73
+// errors: 1
+// message: `break`, `continue` or `panic("…")`
+// a `for` inside the block may run no pass, whatever its body does
+
+func g(o: Int?) -> Int {
+    var sum = 0
+    while sum < 10 {
+        guard let x = o else { for k in 0..2 { if k == 1 { return k } } }
+        sum += x
+    }
+    sum
+}

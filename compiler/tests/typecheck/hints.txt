@@ -1,5 +1,81 @@
 The cases of hints_check.py, which says how one is written.
 
+=== guard-that-goes-on
+// text: print(1) }
+// says: `return …` (a value of `Int`)
+// says: use `if let x = o { … } else { … }`
+// also: // done => }
+// apply: panic("…")
+func g(o: Int?) -> Int {
+    guard let x = o else { print(1) } // done
+    x
+}
+func main() { print(g(3)) }
+
+=== guard-that-goes-on-in-a-void-function
+// text: print(1) }
+// says: use `if n > 3 { … } else { … }`
+// also: // done => }
+// apply: return
+// also: // done => }
+// apply: panic("…")
+func g(n: Int) {
+    guard n > 3 else { print(1) } // done
+    print(n)
+}
+func main() { g(3) }
+
+=== guard-that-goes-on-in-an-optional-function
+// text: print(1) }
+// says: use `if var x = o { … } else { … }`
+// also: // done => }
+// apply: return None
+func g(o: Int?) -> String? {
+    guard var x = o else { print(1) } // done
+    x += 1
+    "{x}"
+}
+func main() { let _ = g(3) }
+
+=== guard-that-goes-on-in-a-loop
+// text: print(1) }
+// says: `return …` (the error, or a value of `Int`)
+// also: // done => }
+// apply: break
+// also: // done => }
+// apply: continue
+func g(o: Int?) -> Result<Int, String> {
+    var sum = 0
+    while sum < 3 {
+        guard let x = o else { print(1) } // done
+        sum += x
+    }
+    sum
+}
+func main() { let _ = g(3) }
+
+=== guard-that-goes-on-with-both-paths
+// text: guard let x = o else { print(1) }
+// says: `if let x = o { … } else { … }`
+// silent
+func g(o: Int?) {
+    guard let x = o else { print(1) }
+    print(x)
+}
+func main() { g(3) }
+
+=== never-body-that-ends
+// text: { let _ = 1 }
+// says: a call of a `-> Never` function
+// also: -> Never => -> Never {
+// also: // done => }
+// apply: panic("…")
+// also: -> Never => -> Never {
+// also: // done => }
+// apply: while { }
+func stop() -> Never { let _ = 1 } // done
+func main() { stop() }
+
 === err-returned
 // text: return Err("missing )")
 // apply: return "missing )"

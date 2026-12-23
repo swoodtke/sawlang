@@ -393,6 +393,8 @@ extension MirProgram {
         self.absent_blocks = Vector<Int>()
         self.absent_roots = Vector<Int>()
         self.absent_chains = Vector<Int>()
+        self.unreached = Vector<Int>()
+        self.unreached_nodes = Vector<Int>()
         self.refused = false
         let _ = self.source_at(root)
         let _ = self.new_local(result, MirLocalKind.Return, -1, -1)
@@ -414,6 +416,9 @@ extension MirProgram {
     public func finish_function(&var self) {
         if self.live() {
             let root = self.funcs[self.cur].root
+            if self.tc.is_never(self.local_type(0)) {
+                self.end_unreached(root)
+            }
             let saved = self.source_closing(root)
             self.unwind_to(0)
             self.ret()
@@ -437,6 +442,7 @@ extension MirProgram {
             self.mark_successors(b, &var referenced)
             b = b + 1
         }
+        self.check_unreached(&referenced)
         b = 0
         while b < info.block_count {
             let block = self.block(b)
@@ -458,6 +464,45 @@ extension MirProgram {
             k = k + 1
         }
         self.touched = Vector<Int>()
+    }
+
+    // Closes the current block, if control stands in one, where typecheck
+    // says it never arrives: the end of `node`. A block nothing jumps to is
+    // the join a construct makes for branches that all leave; `check_unreached`
+    // asks that of each once the function's edges are known, so a program
+    // typecheck let through by mistake is an INVARIANT and never code that
+    // runs on past its end.
+    //
+    // ENTRY POINTS:
+    //     lower_guard_else (a `guard`'s `else` block; `guard.falls-through`)
+    //     lower_control (an `if`, `match`, `try` block, `borrow` block or
+    //         loop typed `Never`)
+    //     finish_function (a body that gives `Never`)
+    func end_unreached(&var self, node: Int) {
+        if self.live() {
+            try! self.unreached.push(self.current)
+            try! self.unreached_nodes.push(node)
+        }
+        self.unreachable()
+    }
+
+    // `end_unreached`'s blocks against `referenced`, whether a block of the
+    // function is the entry or has an edge to it.
+    func check_unreached(&var self, referenced: &Vector<Bool>) {
+        var k = 0
+        while k < self.unreached.len() {
+            if referenced[self.unreached[k]] {
+                self.missing(self.unreached_nodes[k], "control reaches an end that typecheck says nothing reaches")
+                let f = self.cur
+                var info = self.funcs[f]
+                info.refused = true
+                self.funcs[f] = info
+            }
+            k = k + 1
+        }
+        // A layer's stored state holds nothing of the function last lowered.
+        self.unreached = Vector<Int>()
+        self.unreached_nodes = Vector<Int>()
     }
 
     func mark_successors(&self, b: Int, seen: &var Vector<Bool>) {
@@ -827,6 +872,9 @@ extension MirProgram {
         } else {
             let ret = self.place_local(0)
             self.lower_statements(e, ret)
+            if self.live() && self.block_tail(e) < 0 && self.returns_void_ok(result) {
+                self.assign_void_ok(ret)
+            }
         }
         let saved = self.source_closing(e)
         self.close_scope()
@@ -1789,8 +1837,7 @@ extension MirProgram {
         let absent = self.close_head(&opened)
         let present = self.current
         self.enter(absent)
-        self.lower_block(block, -1)
-        self.unreachable()
+        self.lower_guard_else(block)
         self.enter(present)
         let depth = self.scope_depth()
         self.release_replaced(&bound, depth)
@@ -1820,9 +1867,19 @@ extension MirProgram {
         let fail = self.new_block()
         self.switch_bool(o, pass, fail)
         self.enter(fail)
-        self.lower_block(block, -1)
-        self.unreachable()
+        self.lower_guard_else(block)
         self.enter(pass)
+    }
+
+    // A `guard`'s `else` block, in the block its test fails into: it leaves,
+    // so nothing follows it.
+    //
+    // ENTRY POINTS:
+    //     lower_guard_let
+    //     lower_guard_condition
+    func lower_guard_else(&var self, block: Int) {
+        self.lower_block(block, -1)
+        self.end_unreached(block)
     }
 
     // A condition's operand, its temporaries dropped before the branch reads
@@ -1893,6 +1950,9 @@ extension MirProgram {
             return self.dead_operand(t)
         }
         var v = self.lower_val(e)
+        if self.live() && self.tc.is_never(self.tc.expr_types[e]) {
+            self.read_never(v, e)
+        }
         var a = self.tc.adj_head[e]
         while a >= 0 {
             let adj = self.tc.adjusts[a]
@@ -1902,6 +1962,16 @@ extension MirProgram {
         let o = self.transfer(v, u, e, want_ref)
         self.hold_operand(o)
         o
+    }
+
+    // Expression `e` of type `Never` whose value is a place, the payload of a
+    // `Never?` or of a `Result<Never, E>` that `!` or `try!` unwraps: reading
+    // it is what panics, and as no `Never` exists nothing follows the read.
+    func read_never(&var self, v: MirVal, e: Int) {
+        let p = self.as_place(v, e)
+        let rv = self.rv_use(self.op_copy(p))
+        let _ = self.temp_of(rv)
+        self.unreachable()
     }
 
     // A placeholder for the value of an expression control never leaves; no
@@ -6135,7 +6205,7 @@ extension MirProgram {
             self.assign(dest, rv)
         }
         self.close_try_windows(&windows)
-        self.goto(join)
+        self.join_payload(t, join)
         self.enter(bad)
         let error = self.project(p, MirProjKind.Payload, err, 0, et)
         let l = self.error_local(handler, et)
@@ -6145,6 +6215,20 @@ extension MirProgram {
         self.lower_catch_block(handler, l, dest)
         self.goto(join)
         self.enter(join)
+    }
+
+    // Ends the `Ok` path of a `try … catch` whose payload has type `t`: on to
+    // `join`, or nowhere for a `Never` payload, whose `Ok` is never made.
+    //
+    // ENTRY POINTS:
+    //     lower_try_catch
+    //     try_catch_place
+    func join_payload(&var self, t: Int, join: Int) {
+        if self.tc.is_never(t) {
+            self.unreachable()
+        } else {
+            self.goto(join)
+        }
     }
 
     // The windows registered since scope entry `mark`, newest first: those
@@ -6681,7 +6765,7 @@ extension MirProgram {
         self.lower_control_as(e, alt, dest)
         let t = self.tc.expr_types[e]
         if self.tc.is_never(t) {
-            self.unreachable()
+            self.end_unreached(e)
         }
         self.source_restore(saved)
     }
@@ -7746,7 +7830,7 @@ extension MirProgram {
         if consuming {
             self.dissolve(p, &taken, e)
         }
-        self.goto(join)
+        self.join_payload(t, join)
         self.enter(bad)
         let error = self.project(p, MirProjKind.Payload, err, 0, et)
         let l = self.error_local(handler, et)

@@ -1027,6 +1027,39 @@ func main() {
 }
 ```
 
+#### The `else` block of a `guard`
+
+A `guard` tests an Optional or a condition, and the code after it counts on what
+the test found: the name `guard let` binds has a value, or the condition holds.
+So its `else` block may not reach its end. The block leaves when a statement of
+it does:
+
+- `return`;
+- `break` or `continue`, for a loop around the `guard`. One in a loop inside
+  the block leaves that loop only;
+- an expression of type `Never` (see [Never](#never)): `panic(…)`, a call of a
+  `-> Never` function, a `while { }` with no `break`, or an `if` with an `else`
+  or a `match` whose every branch leaves.
+
+A block that can go on is refused where the first path of it does, as
+`guard.falls-through`. When both paths are meant to go on, use an `if` with an
+`else`.
+
+```saw-error
+// error-rule: guard.falls-through
+// error-contains: this `else` block can reach its end here
+func double(input: Int?) -> Int {
+    guard let n = input else {
+        print("nothing to double")
+    }
+    // error: this `else` block can reach its end here, and the code after a
+    //        `guard` counts on `let n = input`: leave with `return …` (a value
+    //        of `Int`) or `panic("…")`. Where both paths go on, use
+    //        `if let n = input { … } else { … }`
+    n * 2
+}
+```
+
 #### Diverging loops
 
 A conditionless `while { ... }` whose body contains no `break` **diverges**: no
@@ -1058,7 +1091,9 @@ where it stands. A diverging loop is a valid `guard` exit
 contributes no type to the branch join.
 
 `break` and `continue` belong to the innermost loop that encloses them in the
-same function body. One with no such loop is a compile error. A closure body is
+same function body. A loop encloses its body and not its head: a `break` in the
+condition of a `while`, the subject of a `while let` or the operand of a `for`
+belongs to the loop around that one. One with no such loop is a compile error. A closure body is
 a function body of its own, so a `break` or `continue` inside a closure can't
 leave or restart a loop outside it; that is the same error.
 
@@ -1510,6 +1545,19 @@ hint: a task is something to wait for, and a `Never` body gives it a result
 that cannot exist. Write a forever-task as `-> Void` with a loop —
 `func serve() { while { ... } }` — and end it by cancelling the task or
 breaking the loop
+```
+
+**A body that returns `Never` may not reach its end.** Nothing follows a call of
+it, so a function or a closure whose last statement is a binding, an assignment
+or a `guard` is refused, as one whose last expression is not `Never` is:
+
+```saw-error
+// error-rule: type.mismatch
+// error-contains: this body can reach its end
+func give_up(ready: Bool) -> Never {
+    guard ready else { panic("not ready") }
+    // error: this body can reach its end, and its function returns `Never`
+}
 ```
 
 A `-> Never` function is otherwise unrestricted, including a suspending one
@@ -9723,6 +9771,28 @@ rule covers are the ones whose value is a block tail they hand on: a value
 and `break <value>`, whose merged home is the loop's (not built in `sawc` yet,
 SL-674). Reading a `Copy` value in an arm retains it, the same as reading one
 anywhere else.
+
+#### A body that ends in a statement
+
+A body or a branch whose last statement is not an expression gives no value. A
+function with a result other than `Void` is refused for it, and so are a closure
+whose expected type has one and a branch of an `if` or a `match` whose value is
+used, an arm written as a statement (`case _ -> n = 3`) included. The one
+exception is a function or a closure that returns `Result<Void, E>`, which
+succeeds by reaching its end.
+
+```saw-error
+// error-rule: type.mismatch
+// error-contains: this branch produces no value, and the branches merge into `Int`
+func pages(size: Int) -> Int {
+    var rounded = size
+    match size % 4096 {
+        case 0 -> size / 4096,
+        case _ -> rounded += 4096
+    }
+    // error: this branch produces no value, and the branches merge into `Int`
+}
+```
 
 #### A closure body's tail is a transfer
 

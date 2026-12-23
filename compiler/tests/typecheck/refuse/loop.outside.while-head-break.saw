@@ -1,0 +1,8 @@
+// refuses: loop.outside at 7:18
+// errors: 1
+// a loop is open for its body alone, so a `break` in its condition has no
+// loop here (SL-1400)
+
+func f(b: Bool) {
+    while if b { break } else { true } { }
+}

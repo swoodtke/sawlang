@@ -1,0 +1,9 @@
+// refuses: guard.falls-through at 7:33
+// errors: 1
+// message: counts on `n > 3`
+// a `guard` over a condition binds nothing, and still promises it holds
+
+func g(n: Int) -> Int {
+    guard n > 3 else { print(1) }
+    n
+}

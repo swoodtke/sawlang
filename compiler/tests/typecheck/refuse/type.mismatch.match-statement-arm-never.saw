@@ -1,0 +1,9 @@
+// refuses: type.mismatch at 8:48
+// errors: 1
+// message: this branch produces no value, and the branches merge into `Never`
+// the same where every arm must leave
+
+func f(n: Int) -> Never {
+    var k = 0
+    match n { case 0 -> panic("no"), case _ -> k = 3 }
+}

@@ -1,0 +1,30 @@
+// probe: stated
+// about: a closure that returns `Result<Void, E>` succeeds by reaching its end, whatever its last statement (SL-1400)
+// speeds: -O0 -O2
+// prints: ok
+// prints: ok
+// prints: ok
+// prints: error 2
+// prints: ok
+
+func run(f: (Int) -> Result<Void, String>, n: Int) {
+    match f(n) {
+        case Ok(_) -> print("ok"),
+        case Err(e) -> print("error {e.len()}")
+    }
+}
+
+func main() {
+    run({ n in let _ = n }, 1)
+    run({ n in }, 1)
+    run({ n in
+        var sum = n
+        sum += 1
+    }, 1)
+    let checked: (Int) escaping -> Result<Void, String> = { n in
+        guard n > 1 else { return "no" }
+        let _ = n
+    }
+    run({ n in checked(n) }, 1)
+    run({ n in checked(n) }, 2)
+}

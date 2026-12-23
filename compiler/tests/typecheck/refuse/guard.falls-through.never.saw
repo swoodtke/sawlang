@@ -1,0 +1,9 @@
+// refuses: guard.falls-through at 7:37
+// errors: 1
+// message: leave with `panic("…")`. Where
+// a function that never returns has no `return` to offer
+
+func g(o: Int?) -> Never {
+    guard let x = o else { print(1) }
+    panic("{x}")
+}

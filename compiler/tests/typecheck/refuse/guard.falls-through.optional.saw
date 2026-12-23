@@ -1,0 +1,9 @@
+// refuses: guard.falls-through at 7:37
+// errors: 1
+// message: leave with `return None` or `panic("…")`
+// in a function whose result may be absent
+
+func g(o: Int?) -> String? {
+    guard let x = o else { print(1) }
+    "{x}"
+}

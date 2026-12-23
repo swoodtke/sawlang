@@ -1,0 +1,13 @@
+// refuses: guard.falls-through at 10:41
+// errors: 1
+// message: leave with `panic("…")`. Where
+// an accessor that always lends: its `else` may not lend and go on
+
+struct Slot { n: Int }
+
+extension Slot {
+    func at(&var self, i: Int) borrows -> &var Int {
+        guard i == 0 else { lend self.n }
+        lend self.n
+    }
+}

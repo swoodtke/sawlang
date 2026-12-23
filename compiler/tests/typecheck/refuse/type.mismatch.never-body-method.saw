@@ -1,0 +1,12 @@
+// refuses: type.mismatch at 11:31
+// errors: 1
+// message: this body can reach its end
+// a method that meets a requirement, whose callers go through the trait
+
+trait Halts { func stop(&self) -> Never }
+
+struct Board { n: Int }
+
+extension Board: Halts {
+    func stop(&self) -> Never { let _ = self.n }
+}

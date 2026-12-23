@@ -1,0 +1,12 @@
+// refuses: guard.falls-through at 9:49
+// errors: 1
+// message: can reach its end here
+// an arm that is a statement, an assignment
+
+func g(o: Int?, n: Int) -> Int {
+    var k = 0
+    guard let x = o else {
+        match n { case 0 -> return 7, case _ -> k = 1 }
+    }
+    x + k
+}

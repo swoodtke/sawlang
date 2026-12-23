@@ -1,0 +1,10 @@
+// refuses: guard.falls-through at 7:37
+// errors: 1
+// message: counts on `var x = o`: leave with `return` or `panic("…")`. Where both paths go on, use `if var x = o { … } else { … }`
+// `guard var` in a function that returns nothing
+
+func g(o: Int?) {
+    guard var x = o else { print(1) }
+    x += 1
+    print(x)
+}

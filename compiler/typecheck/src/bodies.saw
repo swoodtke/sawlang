@@ -502,9 +502,7 @@ extension TcProgram {
             let _ = self.check_block(block, TC_WANT_STMT, TcTail.Body)
         } else {
             let t = self.check_block(block, s.result, TcTail.Body)
-            if t >= 0 && self.is_void(t) && not self.is_never(s.result) && not self.returns_void_ok(s.result) {
-                self.refuse_body_falls_off(block, s.result)
-            }
+            self.check_body_end(block, t, s.result)
         }
     }
 
@@ -602,12 +600,56 @@ extension TcProgram {
         }
     }
 
-    func refuse_body_falls_off(&var self, block: Int, result: Int) {
+    // THE BODY-END FUNNEL: `body`, a function's block or a closure, typed `t`
+    // against a `result` that is not `Void`. A body typed `Void` reaches its
+    // end with nothing to give, which is a value only where the result is a
+    // `Result<Void, E>`; one that gives `Never` may not reach it at all, and
+    // lowering follows each call of it with nothing. A `Never` body or a
+    // closure that ends in an expression is refused there, by its tail's own
+    // check.
+    // ENTRY POINTS:
+    //     check_function_body
+    //     closure_typed
+    func check_body_end(&var self, body: Int, t: Int, result: Int) {
+        if t < 0 || not self.is_void(t) || self.is_void(result) || self.returns_void_ok(result) || self.has_error(result) {
+            return
+        }
+        let never = self.is_never(result)
+        let closure = self.has_alt(body, Alt.Expr_Closure)
+        if (never || closure) && self.ends_in_value(body) {
+            return
+        }
         var msg = StringBuilder()
-        try! msg.append("this body produces no value, and its function returns `")
-        try! msg.append(self.type_text(result))
-        try! msg.append("`: end it with an expression of that type, or return one")
-        self.refuse(block, "type.mismatch", msg.build())
+        if never {
+            try! msg.append(if closure { "this closure" } else { "this body" })
+            try! msg.append(" can reach its end, and ")
+            try! msg.append(if closure { "it" } else { "its function" })
+            try! msg.append(" returns `Never`, which says that a call of it never comes back: end it with `panic(\"…\")`, `while \{ \}` or a call of a `-> Never` function")
+        } else {
+            try! msg.append(if closure { "this closure" } else { "this body" })
+            try! msg.append(" produces no value, and ")
+            try! msg.append(if closure { "it" } else { "its function" })
+            try! msg.append(" returns `")
+            try! msg.append(self.type_text(result))
+            try! msg.append("`: end it with an expression of that type, or return one")
+        }
+        self.refuse(body, "type.mismatch", msg.build())
+    }
+
+    // Whether the last statement of `body`, a block or a closure, is an
+    // expression.
+    func ends_in_value(&self, body: Int) -> Bool {
+        var last = -1
+        let n = self.child_count(body)
+        var k = 0
+        while k < n {
+            let c = self.child(body, k)
+            if self.is_statement_child(c) {
+                last = c
+            }
+            k = k + 1
+        }
+        last >= 0 && self.has_alt(last, Alt.Stmt_Expr)
     }
 }
 
@@ -759,10 +801,10 @@ extension TcProgram {
         match alt {
             case Stmt_Expr -> {
                 let e = self.res.first_node_child(s)
-                let t = self.expr(e, TC_WANT_STMT)
+                let _ = self.expr(e, TC_WANT_STMT)
                 self.consume(e)
                 self.check_discarded(e)
-                self.is_never(t)
+                self.statement_leaves(s)
             },
             case Stmt_Let_Immutable -> {
                 self.check_let(s)
@@ -811,15 +853,15 @@ extension TcProgram {
             },
             case Stmt_Return -> {
                 self.check_return(s)
-                true
+                self.statement_leaves(s)
             },
             case Stmt_Break -> {
                 self.check_break(s)
-                true
+                self.statement_leaves(s)
             },
             case Stmt_Continue -> {
                 self.check_continue(s)
-                true
+                self.statement_leaves(s)
             },
             case Stmt_Lend -> {
                 self.check_lend(s)
@@ -848,6 +890,25 @@ extension TcProgram {
                 false
             }
         }
+    }
+
+    // THE DIVERGENCE RULE: whether checked statement `s` leaves, so control
+    // never reaches the statement after it: a `return`, `break` or
+    // `continue`, or an expression typed `Never` (`panic`, a call of a
+    // `-> Never` function, a `while` with no `break`, an `if` or `match`
+    // whose every branch leaves). A block that holds one is typed `Never`,
+    // and lowering marks what follows it unreachable, so nothing else
+    // decides it.
+    // ENTRY POINTS:
+    //     check_statement_as (what `check_block` and `check_statements` type
+    //         a block by)
+    //     block_leaves (a checked block, for `open_end`)
+    func statement_leaves(&self, s: Int) -> Bool {
+        if self.has_alt(s, Alt.Stmt_Expr) {
+            let t = self.expr_types[self.res.first_node_child(s)]
+            return t >= 0 && self.is_never(t)
+        }
+        self.has_alt(s, Alt.Stmt_Return) || self.has_alt(s, Alt.Stmt_Break) || self.has_alt(s, Alt.Stmt_Continue)
     }
 
     // `let x = e`, `let x: T = e`, and their `var` forms.
@@ -1939,7 +2000,7 @@ extension TcProgram {
             k = k + 1
         }
         self.check_optional_binding(s, target, subject)
-        let _ = self.check_block(block, TC_WANT_STMT, TcTail.Plain)
+        self.check_guard_else(s, block)
     }
 
     // `guard cond else { ... }`.
@@ -1950,13 +2011,236 @@ extension TcProgram {
             let c = self.child(s, k)
             if not self.is_leaf(c) {
                 if self.has_alt(c, Alt.Stmt_Block) {
-                    let _ = self.check_block(c, TC_WANT_STMT, TcTail.Plain)
+                    self.check_guard_else(s, c)
                 } else {
                     self.check_condition(c)
                 }
             }
             k = k + 1
         }
+    }
+
+    // THE GUARD-ELSE FUNNEL: `block`, the `else` block of `guard` statement
+    // `s`. The code after the guard counts on what its head tests, and a
+    // binding of the head has no value when the test fails, so the block may
+    // not reach its end (`guard.falls-through`). Lowering marks that end
+    // unreachable on this word (SL-1400).
+    // ENTRY POINTS:
+    //     check_guard_let (`guard let`, `guard var`)
+    //     check_guard_condition
+    func check_guard_else(&var self, s: Int, block: Int) {
+        let t = self.check_block(block, TC_WANT_STMT, TcTail.Plain)
+        if self.is_never(t) || self.has_error(t) {
+            return
+        }
+        let end = self.open_end(block)
+        if end >= 0 {
+            self.refuse_guard_falls(s, block, end)
+        }
+    }
+
+    // Whether checked block `b` leaves, as `check_block` types it `Never`.
+    func block_leaves(&self, b: Int) -> Bool {
+        let n = self.child_count(b)
+        var k = 0
+        while k < n {
+            let c = self.child(b, k)
+            k = k + 1
+            if not self.is_leaf(c) && self.statement_leaves(c) {
+                return true
+            }
+        }
+        false
+    }
+
+    // Where control first reaches the end of checked block `b`, which does
+    // not leave: a block, at its `}`, `b` itself or the first branch of its
+    // last statement that goes on; a `match` arm's body that is no block; or
+    // an `if` with no `else`, which goes on when it takes no branch. -1 when
+    // a refusal inside `b` keeps it from being known.
+    func open_end(&self, b: Int) -> Int {
+        var last = -1
+        let n = self.child_count(b)
+        var k = 0
+        while k < n {
+            let c = self.child(b, k)
+            k = k + 1
+            if not self.is_leaf(c) {
+                last = c
+            }
+        }
+        if last < 0 || not self.has_alt(last, Alt.Stmt_Expr) {
+            return b
+        }
+        let e = self.unparen(self.res.first_node_child(last))
+        let t = self.expr_types[e]
+        if t < 0 || self.has_error(t) {
+            return -1
+        }
+        if self.has_alt(e, Alt.Expr_If) {
+            return self.open_branch(e)
+        }
+        if self.has_alt(e, Alt.Expr_Match) {
+            return self.open_arm(e)
+        }
+        b
+    }
+
+    // `open_end` of `if` expression `e`, which does not leave.
+    func open_branch(&self, e: Int) -> Int {
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            let c = self.child(e, k)
+            k = k + 1
+            var block = -1
+            if self.has_alt(c, Alt.Expr_ElseIf) {
+                block = self.arm_block(c)
+            } else if self.has_alt(c, Alt.Stmt_Block) {
+                block = c
+            }
+            if block >= 0 && not self.block_leaves(block) {
+                return self.open_end(block)
+            }
+        }
+        e
+    }
+
+    // `open_end` of `match` expression `e`, which does not leave.
+    func open_arm(&self, e: Int) -> Int {
+        let n = self.child_count(e)
+        var k = 0
+        while k < n {
+            let arm = self.child(e, k)
+            k = k + 1
+            if not self.has_alt(arm, Alt.Expr_MatchArm) {
+                continue
+            }
+            let body = self.res.last_node_child(arm)
+            if self.has_alt(body, Alt.Stmt_Block) {
+                if not self.block_leaves(body) {
+                    return self.open_end(body)
+                }
+            } else if res_is_statement_alt(self.node_alt(body)) {
+                if not self.statement_leaves(body) {
+                    return body
+                }
+            } else {
+                let t = self.expr_types[body]
+                if t < 0 || self.has_error(t) {
+                    return -1
+                }
+                if not self.is_never(t) {
+                    return body
+                }
+            }
+        }
+        e
+    }
+
+    // The refusal of `guard` statement `s`, whose `else` block `block` goes on
+    // at `end` (`open_end`): each way to leave from here, and the `if` with an
+    // `else` for a program that means both paths to go on.
+    func refuse_guard_falls(&var self, s: Int, block: Int, end: Int) {
+        let head = self.guard_head(s, block)
+        var ways = Vector<String>()
+        let gives = self.leaving_return()
+        if gives.len() > 0 {
+            try! ways.push(gives)
+        }
+        let depth = self.loop_breaks.len()
+        if depth > 0 && self.loop_breaks[depth - 1] >= 0 {
+            try! ways.push("`break`")
+            try! ways.push("`continue`")
+        }
+        try! ways.push("`panic(\"…\")`")
+        var msg = StringBuilder()
+        if self.has_alt(end, Alt.Expr_If) {
+            try! msg.append("this `else` block goes on when this `if` takes no branch")
+        } else {
+            try! msg.append("this `else` block can reach its end here")
+        }
+        try! msg.append(", and the code after a `guard` counts on ")
+        if head.len() > 0 {
+            try! msg.append("`")
+            try! msg.append(head)
+            try! msg.append("`")
+        } else {
+            try! msg.append("its condition")
+        }
+        try! msg.append(": leave with ")
+        var k = 0
+        while k < ways.len() {
+            if k > 0 {
+                try! msg.append(if k + 1 == ways.len() { " or " } else { ", " })
+            }
+            try! msg.append(ways[k])
+            k = k + 1
+        }
+        try! msg.append(". Where both paths go on, use ")
+        if head.len() > 0 {
+            try! msg.append("`if ")
+            try! msg.append(head)
+            try! msg.append(" \{ … \} else \{ … \}`")
+        } else {
+            try! msg.append("an `if` with an `else`")
+        }
+        if self.has_alt(end, Alt.Stmt_Block) {
+            self.refuse_close(end, "guard.falls-through", msg.build())
+        } else {
+            self.refuse(end, "guard.falls-through", msg.build())
+        }
+    }
+
+    // What `guard` statement `s` tests, as written between `guard` and the
+    // `else` of `block`, or "" when it takes more than one line.
+    func guard_head(&self, s: Int, block: Int) -> String {
+        let text = self.res.module_text(self.current)
+        let start = self.res.nodes[s].start + "guard".len()
+        let written = text.substring(start, self.res.nodes[block].start).trim()
+        if written.contains("\n") || written.contains("\t") || not written.ends_with("else") {
+            return ""
+        }
+        written.substring(0, written.len() - "else".len()).trim()
+    }
+
+    // How the body being checked is left with `return`, for a message: the
+    // word alone where it gives nothing, the value where only one says that
+    // nothing was found, and what the value is otherwise; "" where no
+    // `return` can stand, in a body that gives `Never` or always lends.
+    func leaving_return(&self) -> String {
+        let result = self.body_result
+        if self.body_lends {
+            let lent = self.sigs[self.current_decl].lending
+            let absent = lent == TcLend.ConditionalPlace || lent == TcLend.ConditionalSlice
+            return if absent { "`return None`" } else { "" }
+        }
+        if result < 0 && self.result_open {
+            return "`return` (with the value the closure gives, if any)"
+        }
+        if result < 0 || self.is_void(result) || self.has_error(result) {
+            return "`return`"
+        }
+        if self.is_never(result) {
+            return ""
+        }
+        if self.is_optional(result) {
+            return "`return None`"
+        }
+        if self.returns_void_ok(result) {
+            return "`return …` (the error)"
+        }
+        var way = StringBuilder()
+        try! way.append("`return …` (")
+        if self.is_result(result) {
+            try! way.append("the error, or a value of `")
+            try! way.append(self.type_text(self.arg_of(result, 0)))
+        } else {
+            try! way.append("a value of `")
+            try! way.append(self.type_text(result))
+        }
+        try! way.append("`)")
+        way.build()
     }
 
     // A condition: a `Bool`.
@@ -8419,6 +8703,7 @@ extension TcProgram {
             body = self.check_statements(e, TC_WANT_STMT, TcTail.Closure)
         } else if result >= 0 {
             body = self.check_statements(e, result, TcTail.Closure)
+            self.check_body_end(e, body, result)
         } else {
             body = self.check_statements(e, TC_WANT_NONE, TcTail.Closure)
             never = self.is_never(body) && self.body_result < 0
@@ -10110,7 +10395,11 @@ extension TcProgram {
             if self.check_statement(body) {
                 return self.never_type()
             }
-            return self.void_type()
+            let none = self.void_type()
+            if not stmt && slot >= 0 {
+                self.check_branch_value(body, none, slot)
+            }
+            return none
         }
         if stmt {
             let t = self.expr(body, TC_WANT_STMT)
@@ -10131,27 +10420,43 @@ extension TcProgram {
     // `while cond { }` and `while { }`, which diverges when nothing breaks it.
     func while_expr(&var self, e: Int) -> Int {
         let infinite = self.has_alt(e, Alt.Expr_While_Infinite)
-        try! self.loop_breaks.push(0)
+        var breaks = 0
         let n = self.child_count(e)
         var k = 0
         while k < n {
             let c = self.child(e, k)
             if not self.is_leaf(c) {
                 if self.has_alt(c, Alt.Stmt_Block) {
-                    let _ = self.check_block(c, TC_WANT_STMT, TcTail.Plain)
+                    breaks = self.check_loop_body(c)
                 } else {
                     self.check_condition(c)
                 }
             }
             k = k + 1
         }
-        let breaks = self.pop_loop()
         if infinite && breaks == 0 {
             let t = self.never_type()
             return self.set_type(e, t, false)
         }
         let t = self.void_type()
         self.set_type(e, t, false)
+    }
+
+    // THE LOOP-BODY FUNNEL: `block`, the body of a loop whose head is checked
+    // already, and the count of the `break`s in it that are the loop's own. A
+    // loop is open for its body alone: a `break` or a `continue` in its head,
+    // `while if done { break } else { more() } { … }`, belongs to the loop
+    // around it, as lowering has it, so an infinite one around it is left and
+    // is not `Never` (SL-1400).
+    // ENTRY POINTS:
+    //     while_expr
+    //     while_let_expr
+    //     while_borrow_expr
+    //     for_expr
+    func check_loop_body(&var self, block: Int) -> Int {
+        try! self.loop_breaks.push(0)
+        let _ = self.check_block(block, TC_WANT_STMT, TcTail.Plain)
+        self.pop_loop()
     }
 
     // The innermost loop's count of `break`s, as it closes.
@@ -10174,7 +10479,6 @@ extension TcProgram {
     // `while let x = e { }`.
     func while_let_expr(&var self, e: Int) -> Int {
         let target = self.res.first_node_child(e)
-        try! self.loop_breaks.push(0)
         var subject = -1
         var block = -1
         let n = self.child_count(e)
@@ -10191,8 +10495,7 @@ extension TcProgram {
             k = k + 1
         }
         self.check_optional_binding(e, target, subject)
-        let _ = self.check_block(block, TC_WANT_STMT, TcTail.Plain)
-        let _ = self.pop_loop()
+        let _ = self.check_loop_body(block)
         let t = self.void_type()
         self.set_type(e, t, false)
     }
@@ -10200,7 +10503,6 @@ extension TcProgram {
     // `while &var x = e { }`, and the deprecated `while borrow let` and `while
     // borrow var`: a loop whose head node binds a place afresh each pass.
     func while_borrow_expr(&var self, e: Int) -> Int {
-        try! self.loop_breaks.push(0)
         let n = self.child_count(e)
         var k = 0
         while k < n {
@@ -10210,12 +10512,11 @@ extension TcProgram {
                 continue
             }
             if self.has_alt(c, Alt.Stmt_Block) {
-                let _ = self.check_block(c, TC_WANT_STMT, TcTail.Plain)
+                let _ = self.check_loop_body(c)
             } else {
                 self.check_borrow_unwrap(c, "while")
             }
         }
-        let _ = self.pop_loop()
         let t = self.void_type()
         self.set_type(e, t, false)
     }
@@ -10285,9 +10586,7 @@ extension TcProgram {
             self.require_irrefutable(target, PatternHead.For)
             self.bind_target(target, item, TcOrigin.Temporary)
         }
-        try! self.loop_breaks.push(0)
-        let _ = self.check_block(body, TC_WANT_STMT, TcTail.Plain)
-        let _ = self.pop_loop()
+        let _ = self.check_loop_body(body)
         let v = self.void_type()
         self.set_type(e, v, false)
     }

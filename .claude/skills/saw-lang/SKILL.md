@@ -471,7 +471,7 @@ func main() {
   writes in place. That is the older spelling, and a later release refuses it:
   never write it. `unmarked-var` reports it and `sawc fix` writes the `&var`.
 - `guard let x = maybe else { return }` and `guard cond else { … }` must leave
-  the scope. `while let` has no `else`.
+  the scope on every path (`guard.falls-through`). `while let` has no `else`.
 - There is no `if let` over a `Result`: use `try?`, `match` or an inline catch.
 
 ## Errors

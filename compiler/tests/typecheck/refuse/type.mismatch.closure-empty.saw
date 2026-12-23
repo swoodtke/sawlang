@@ -1,0 +1,8 @@
+// refuses: type.mismatch at 8:25
+// errors: 1
+// message: this closure produces no value, and it returns `String`
+// an empty closure
+
+func run(f: () -> String) -> String { f() }
+
+func main() { print(run({ })) }

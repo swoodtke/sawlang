@@ -1,0 +1,19 @@
+// Conformance row V250 — the `else` block of a `guard` may not reach its end
+//
+// The code after the guard counts on what the guard tests, and here on `x`,
+// which has no value when `o` is absent. A block that can run on to its `}`
+// is refused, on every path of an `if` or a `match` in it (SL-1400).
+// EXPECT: error
+// EXPECT-ERROR-RULE: guard.falls-through
+// EXPECT-ERROR-CONTAINS: this `else` block goes on when this `if` takes no branch
+
+func first(o: Int?, quiet: Bool) -> Int {
+    guard let x = o else {
+        if quiet { return 0 }
+    }
+    x
+}
+
+func main() {
+    print(first(None, false))
+}
