@@ -1,0 +1,69 @@
+// probe: stated
+// about: a cancel of a pool task pinned to a worker that waits in place, made while that worker makes the process's reactor, wakes the task at once, conformance row K325 (SL-1380)
+// speeds: -O0 -O2
+// c helper: reactor_made_late.c
+// prints: pinned task cancelled: true
+// prints: joiner got 7
+// `occupy` holds one worker, so the other runs `pinned`, which parks holding a
+// group and so stays that worker's, and then `joiner`, whose join waits in
+// place over a child's sleep. That wait is what makes the reactor.
+import std.task.*
+
+extern "C" {
+    func probe_await_makers(threads: Int) safe
+    func probe_posted() safe
+    func probe_seen() safe
+}
+
+static OCCUPIED: Atomic<Bool>
+static ALL_SPAWNED: Atomic<Bool>
+static FINISHED: Atomic<Bool>
+
+// `sync`, so its worker runs nothing else until the program is done.
+func occupy() sync {
+    OCCUPIED.store(true)
+    while not FINISHED.load() { }
+}
+
+func await_spawns() sync {
+    while not ALL_SPAWNED.load() { }
+}
+
+func quick() -> Int { 1 }
+
+func pinned() -> Bool {
+    var held = TaskGroup()
+    let h = held.spawn(quick())
+    await_spawns()
+    sleep(Duration.secs(60))
+    let asked = cancelled()
+    probe_seen()
+    let _ = h.join()
+    asked
+}
+
+func nap() -> Int {
+    sleep(Duration.ms(20))
+    7
+}
+
+func joiner() -> Int {
+    var g = TaskGroup()
+    let h = g.spawn(nap())
+    h.join()
+}
+
+func main() blocking {
+    var pool = try! TaskGroup(threads: 2)
+    let a = pool.spawn(occupy())
+    while not OCCUPIED.load() { }
+    let p = pool.spawn(pinned())
+    let j = pool.spawn(joiner())
+    ALL_SPAWNED.store(true)
+    probe_await_makers(1)
+    p.cancel()
+    probe_posted()
+    print("pinned task cancelled: {}", p.join())
+    print("joiner got {}", j.join())
+    FINISHED.store(true)
+}

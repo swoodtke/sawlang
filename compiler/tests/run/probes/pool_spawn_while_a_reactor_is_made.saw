@@ -1,0 +1,38 @@
+// probe: stated
+// about: a task spawned into a pool while its workers make the process's reactor runs at once, not when their next timer ends, conformance row K325 (SL-1380)
+// speeds: -O0 -O2
+// c helper: reactor_made_late.c
+// prints: spawned task ran
+// prints: sleeper woke
+// Both workers are idle over one sleeper, and each is held inside the making of
+// the reactor until the spawn is posted. The spawn cannot poke a reactor that
+// does not exist, so a worker has to look at the queue again once it has one.
+import std.task.*
+
+static WORKERS: Int = 2
+
+extern "C" {
+    func probe_await_makers(threads: Int) safe
+    func probe_posted() safe
+    func probe_seen() safe
+}
+
+func sleeper() -> String {
+    sleep(Duration.ms(20))
+    "sleeper woke"
+}
+
+func spawned() -> String {
+    probe_seen()
+    "spawned task ran"
+}
+
+func main() {
+    var pool = try! TaskGroup(threads: WORKERS)
+    let nap = pool.spawn(sleeper())
+    probe_await_makers(WORKERS)
+    let late = pool.spawn(spawned())
+    probe_posted()
+    print(late.join())
+    print(nap.join())
+}

@@ -13,11 +13,12 @@ func gather(ch: Channel<Int>) -> Int {
     try! ch.receive()
 }
 
-// Parked on its sleep when the window opens; then holds a group across its
+// Parked on a sleep when the window opens; then holds a group across its
 // child's join, which its worker makes in place while the child waits for a
-// sender.
+// sender. It joins only once the window is open, since two waiters that joined
+// ahead of it would hold both workers, and `holder` would never run (SL-1181).
 func waiter(ch: Channel<Int>) -> Int {
-    sleep(Duration.ms(10))
+    while OPEN.load() == 0 { sleep(Duration.ms(1)) }
     var g = TaskGroup()
     let c = g.spawn(gather(ch.copy()))
     c.join()

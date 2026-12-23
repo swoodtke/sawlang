@@ -3007,11 +3007,12 @@ func idle(waiter: Int, record: UnsafePointer<ExecutorRecord>) unsafe -> Bool {
             return true
         }
     }
-    // A writer pokes only a reactor that exists, so a channel wait publishes
-    // one and then looks again. Every later look follows the publication, and
-    // a writer either set its word before it, which that look sees, or reads
-    // the reactor after it and pokes.
-    if look.channel && REACTOR.load() == 0 {
+    // A poke reaches only a reactor that exists, so a wait publishes one and
+    // then looks again. Every later look follows the publication, and a writer
+    // either made its change before it, which that look sees, or reads the
+    // reactor after it and pokes. A timer's wait needs this as a channel's
+    // does: a cancel ends it from another thread (SL-1380).
+    if (look.waits || look.channel) && REACTOR.load() == 0 {
         let _ = host_reactor()
         return true
     }
@@ -3506,11 +3507,11 @@ func host_reactor() unsafe -> Int {
 // so it looks again at what changed. A program that never waited makes none,
 // so its channel traffic costs neither a descriptor nor an allocation.
 //
-// The poke and the look form one handshake with `idle`, which publishes the
-// reactor before its last look: the writer stores its change and then reads
-// `REACTOR`, the waiter stores `REACTOR` and then reads the change, all
-// sequentially consistent, so at least one of the two sees the other's store.
-// Release and acquire alone would allow both to miss.
+// The poke and the look form one handshake with `idle` and `worker_turn`,
+// which publish the reactor before their last look: the writer stores its
+// change and then reads `REACTOR`, the waiter stores `REACTOR` and then reads
+// the change, all sequentially consistent, so at least one of the two sees
+// the other's store. Release and acquire alone would allow both to miss.
 //
 // ENTRY POINTS:
 //   thread_event
@@ -4123,9 +4124,10 @@ func worker_turn(at: UnsafePointer<GroupCore>, record: UnsafePointer<ExecutorRec
         __saw_rt_pthread_cond_wait(queue_cond(at), queue_mutex(at))
         return true
     }
-    // A writer pokes only a reactor that exists, so a channel wait publishes
-    // one and then looks again, as `idle` does.
-    if look.channel && REACTOR.load() == 0 {
+    // A poke reaches only a reactor that exists, so the worker publishes one
+    // and then looks again, whatever it is to wait for, as `idle` does: a spawn
+    // or a cancel made while it was being created poked nothing (SL-1380).
+    if REACTOR.load() == 0 {
         unlock_queue(at)
         let _ = host_reactor()
         lock_queue(at)

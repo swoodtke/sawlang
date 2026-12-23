@@ -1,0 +1,95 @@
+/* The C side of pool_{spawn,cancel}_while_a_reactor_is_made.saw: holds the
+   making of the process's reactor open until the program has posted its change
+   (a spawn, a cancel), so a poke meets a worker that is about to poll a reactor
+   no one can poke yet. The runtime's calls bind to these definitions ahead of
+   the C library's.
+
+   Until the program says its change was seen, a poll waits PATIENCE_MS whatever
+   timeout it was given, so a change no worker looks for is a failure here
+   rather than a short delay. */
+#define _GNU_SOURCE
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#define PATIENCE_MS 10000
+
+static atomic_int makers;
+static atomic_int posted;
+static atomic_int seen;
+
+/* Spins, a millisecond at a time, until `word` reaches `least`. */
+static void wait_for(atomic_int *word, int least, const char *what) {
+    for (int waited = 0; atomic_load(word) < least; waited++) {
+        if (waited > PATIENCE_MS) {
+            fprintf(stderr, "reactor_made_late: %s\n", what);
+            _exit(1);
+        }
+        usleep(1000);
+    }
+}
+
+/* Returns once `threads` threads are making the reactor. */
+void probe_await_makers(long threads) {
+    wait_for(&makers, (int)threads, "no worker made the reactor");
+}
+
+void probe_posted(void) { atomic_store(&posted, 1); }
+
+void probe_seen(void) { atomic_store(&seen, 1); }
+
+static void hold_maker(void) {
+    atomic_fetch_add(&makers, 1);
+    wait_for(&posted, 1, "the program never posted its change");
+}
+
+static void refuse_unseen(int events) {
+    if (events == 0 && !atomic_load(&seen)) {
+        fprintf(stderr, "reactor_made_late: a worker polled past the change, and nothing woke it\n");
+        _exit(1);
+    }
+}
+
+#ifdef __APPLE__
+#include <dlfcn.h>
+#include <sys/event.h>
+#include <time.h>
+
+int kqueue(void) {
+    hold_maker();
+    int (*real)(void) = (int (*)(void))dlsym(RTLD_NEXT, "kqueue");
+    return real();
+}
+
+int kevent(int kq, const struct kevent *changes, int nchanges, struct kevent *events, int nevents,
+           const struct timespec *timeout) {
+    static const struct timespec patience = {PATIENCE_MS / 1000, 0};
+    int (*real)(int, const struct kevent *, int, struct kevent *, int, const struct timespec *) =
+        (int (*)(int, const struct kevent *, int, struct kevent *, int, const struct timespec *))
+            dlsym(RTLD_NEXT, "kevent");
+    if (nevents == 0 || atomic_load(&seen)) {
+        return real(kq, changes, nchanges, events, nevents, timeout);
+    }
+    int n = real(kq, changes, nchanges, events, nevents, &patience);
+    refuse_unseen(n);
+    return n;
+}
+#else
+#include <sys/epoll.h>
+#include <sys/syscall.h>
+
+int epoll_create1(int flags) {
+    hold_maker();
+    return (int)syscall(SYS_epoll_create1, flags);
+}
+
+int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout) {
+    int patient = !atomic_load(&seen);
+    int n = (int)syscall(SYS_epoll_pwait, epfd, events, maxevents, patient ? PATIENCE_MS : timeout, NULL, 8);
+    if (patient) {
+        refuse_unseen(n);
+    }
+    return n;
+}
+#endif
